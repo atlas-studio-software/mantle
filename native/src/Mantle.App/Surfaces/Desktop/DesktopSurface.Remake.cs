@@ -45,6 +45,7 @@ internal sealed partial class DesktopSurface
     {
         if (_destroyed || _win != win) return;   // our own Destroy, or a window already replaced
         _win = null; _shown = false; _held = false;
+        _gate.Closed();   // a show still on its way for this window is dropped (DeskShowGate)
         _panes?.GlassRelease();   // its window is gone: the panes made with the next one get their own
         System.Threading.Interlocked.Exchange(ref s_attached, 0);
         _recheckT?.Stop();
@@ -66,7 +67,7 @@ internal sealed partial class DesktopSurface
             if (_ladder != null) return _ladder;
             var ui = System.Threading.SynchronizationContext.Current ?? new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(_ctx.Dispatcher);
             _ladder = new RemakeLadder(new Mantle.Core.Features.HostClock(null, ui), AttemptAsync);
-            _ladder.Done += (n, when) => _ = UnderTheIconsAsync(n, when);
+            _ladder.Done += (n, when) => DeskShowGate.Observe(UnderTheIconsAsync(n, when), _ctx.Log.Line, "showing it under the icons");
             _ladder.GaveUp += GiveUp;
             return _ladder;
         }
@@ -80,7 +81,17 @@ internal sealed partial class DesktopSurface
     Task RemakeAsync(int n, bool make, string? when) => Ladder.RunAsync(n, make, when);
 
     /// One try: null when it did not run (destroyed, put back, or a test run that makes it without attaching).
+    /// A try that throws counts as a refused try (the ladder retries, then gives up), never as an unobserved task.
     async Task<RemakeTry?> AttemptAsync(int n, bool make, string? when)
+    {
+        try { return await TryAttachAsync(n, make, when); }
+        catch (Exception e) {
+            _ctx.Log.Line($"a try to put it under the icons threw ({e.GetType().Name}: {e.Message}); counted as a refused try");
+            return new RemakeTry(false, e.Message);
+        }
+    }
+
+    async Task<RemakeTry?> TryAttachAsync(int n, bool make, string? when)
     {
         if (_destroyed || Paused()) return null;
         if (make || _win == null) {
@@ -96,20 +107,36 @@ internal sealed partial class DesktopSurface
             }
             _held = true;   // hidden until it is under the icons: shown over the apps it would eat every click
         }
-        var r = await AttachAsync(when ?? "made again after Explorer restarted");
+        int gen = _gate.Gen;   // the window this try is for: a newer one or a close before the answer makes it late
+        var r = await AttachAsync(when ?? "made again after Explorer restarted", gen);
         if (_destroyed) return null;
+        if (r.Late != null) { _ctx.Log.Line($"a late answer to the try to put window {gen} under the icons was dropped: {r.Late}"); return null; }
         _lastMode = r.Mode;
         return new RemakeTry(r.Ok, r.Error);
     }
 
+    /// The ladder's Done, after the try's answer (in the same turn or a later one of this thread): the window it attached
+    /// may have closed, been given up on or been replaced since, and again while a pending fit runs. It shows only that same, still open window; a late
+    /// one is dropped and said (DeskShowGate). Its failures are logged by DeskShowGate.Observe at the Done wiring.
     async Task UnderTheIconsAsync(int n, string? when)
     {
+        string what = when != null ? $"going under the icons {when}" : "going under the icons again";
+        int gen = _gate.AttachedGen;
+        if (DroppedLate(gen, what)) return;
         _held = false;
         if (_fitPending != null) await FitAsync(_fitPending + ", now that it is under the icons", true);
+        if (DroppedLate(gen, what + " and being sized")) return;
         Show(when != null ? $"under the icons {when}" : "made again and under the icons");
         _ctx.Log.Line(when != null
             ? $"under the icons ({_lastMode ?? "mode not reported"}) on retry {n + 1} {when}"
             : $"made again and back under the icons ({_lastMode ?? "mode not reported"}) on attempt {n + 1}");
+    }
+
+    bool DroppedLate(int gen, string what)
+    {
+        if (_gate.Late(gen) is not { } why) return false;
+        _ctx.Log.Line($"a late show after {what} was dropped: {why}");
+        return true;
     }
 
     /// Out of tries: the layer is closed, NEVER shown over the apps; Windows' own wallpaper shows (main.js desktopGiveUp).
@@ -117,6 +144,7 @@ internal sealed partial class DesktopSurface
     {
         var w = _win;
         _win = null; _held = false; _shown = false;
+        _gate.Closed();
         _recheckT?.Stop();
         Rest("given up on");
         if (_coverOn) CoverHealth(false, WidgetCover.NoLayer);

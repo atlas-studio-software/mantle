@@ -92,7 +92,39 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     DeskMenuKeys? _keys;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
 
-    public bool Shown => _shown && _win?.AppWindow is { IsVisible: true };
+    public bool Shown => _shown && _win != null && (AppWin() is { } a ? a.IsVisible : Win32.IsWindowVisible(_hwnd));
+
+    // lane r17-desktop-show: every window has a number; a late show meant for a closed or replaced one is dropped
+    readonly DeskShowGate _gate = new();
+    bool _saidNoApp;
+    const long WS_CHILD = 0x40000000L;
+
+    /// WinUI's AppWindow for the layer's window, or null: none made yet, closed, or (live) a child of Explorer's desktop
+    /// after the sidecar's attach (SetParent + WS_CHILD), where Window.AppWindow can be null. The first null on a live
+    /// window is said once; the shows, hides and reads then go through the window handle (DeskShowGate.Road).
+    AppWindow? AppWin()
+    {
+        if (_win == null) return null;
+        AppWindow? a;
+        try { a = _win.AppWindow; } catch (Exception) { a = null; }
+        if (a == null && !_saidNoApp) {
+            _saidNoApp = true;
+            _ctx.Log.Line($"its window has no AppWindow now ({(IsChild() ? "a child of Explorer's desktop" : "not a child window")}): it is shown, hidden and read through its window handle");
+        }
+        return a;
+    }
+
+    bool IsChild() => _hwnd != IntPtr.Zero && (Win32.GetWindowLongPtr(_hwnd, Win32.GWL_STYLE).ToInt64() & WS_CHILD) != 0;
+
+    /// The window's place and size in physical px on screen: the AppWindow's for a top-level window (as before), the
+    /// window rect for a child of Explorer's desktop (an AppWindow's Position is not screen px there) or with no AppWindow.
+    (global::Windows.Graphics.PointInt32 Pos, global::Windows.Graphics.SizeInt32 Size) Where()
+    {
+        if (!IsChild() && AppWin() is { } a) return (a.Position, a.Size);
+        if (_hwnd != IntPtr.Zero && Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var r))
+            return (new global::Windows.Graphics.PointInt32(r.Left, r.Top), new global::Windows.Graphics.SizeInt32(r.Right - r.Left, r.Bottom - r.Top));
+        return (default, default);
+    }
 
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
     {
@@ -134,6 +166,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         AutomationProperties.SetAutomationId(_root, "desktop.layer");
         AutomationProperties.SetName(_root, "Desktop layer");   // a panel with no name has no automation peer: the tests read its theme here
         _win = new Window { Title = "Mantle desktop", Content = _root };
+        _gate.Made();
         var p = OverlappedPresenter.Create();
         p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = false;   // not resizable even in --test: a resizable borderless window stayed a white sheet on the runner
         p.SetBorderAndTitleBar(false, false);
@@ -180,7 +213,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         // out of tries it is closed, never shown (GiveUp)
         _held = true;
         _ctx.Log.Line("held hidden until it is under the icons (shown over the apps it would sit above every window)");
-        _ = RemakeAsync(0, false, "at start");
+        DeskShowGate.Observe(RemakeAsync(0, false, "at start"), _ctx.Log.Line, "the first try to put it under the icons");
     }
 
     /// The window's place: the primary display's bounds live; an ordinary 960x540 window in --test, at the work area's corner + 40.
@@ -225,11 +258,17 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         // showInactive, never activated: an Activate (the menu's road) made the layer the app's front window, ahead of
         // the bar (ci smoke: MainWindowHandle) and took the foreground for a moment (bench focus checks). It draws without
         // one; what kept it a white sheet was a resizable presenter (CI 43023226210).
-        _win.AppWindow.Show(false);
-        Mantle.App.Shell.Windowing.WindowKinds.StripFrame(_hwnd);   // the presenter puts frame bits back at a show
+        // Live, this runs after the sidecar made the window a child of Explorer's desktop, where Window.AppWindow can be
+        // null (lane r17-desktop-show: showing through it threw a NullReferenceException from UnderTheIconsAsync):
+        // then the handle is shown, without activation
+        var app = AppWin();
+        if (DeskShowGate.Road(app != null) == "app") app!.Show(false);
+        else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        // the presenter puts frame bits back at a show; StripFrame writes WS_POPUP, so never on a child (it would undo the attach)
+        if (DeskShowGate.StripFrame(IsChild())) Mantle.App.Shell.Windowing.WindowKinds.StripFrame(_hwnd);
         _shown = true;
         _panes?.GlassUp(_dark);
-        var pos = _win.AppWindow.Position; var size = _win.AppWindow.Size;
+        var (pos, size) = Where();
         string where = _ctx.Test ? "as an ordinary window (a test run never puts it under the icons)" : "on the primary display";
         _ctx.Log.Line($"shown {where} at {pos.X},{pos.Y} {size.Width}x{size.Height} px, scale {(Win32.GetDpiForWindow(_hwnd) / 96.0).ToString("0.##", CultureInfo.InvariantCulture)} ({why})");
         StartShellWatch();
@@ -242,7 +281,8 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     {
         if (_win == null) return;
         CloseMenu(why);
-        _win.AppWindow.Hide();
+        if (AppWin() is { } app) app.Hide();
+        else Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
         _panes?.GlassDown();
         _ctx.Log.Line($"parked, hidden ({why})");
@@ -252,6 +292,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     public void Destroy(string why)
     {
         _destroyed = true;
+        _gate.Destroyed();
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
         _awake = false;
@@ -278,24 +319,29 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         _postHost(() => set(s => s with { Desktop = d }));
     }
 
-    async Task<(bool Ok, string? Mode, string? Error)> AttachAsync(string why)
+    /// <paramref name="gen"/>: the number of the window this try is for (DeskShowGate); an answer that lands after that
+    /// window closed or was replaced changes nothing (Late says why) and the try counts as not run.
+    async Task<(bool Ok, string? Mode, string? Error, string? Late)> AttachAsync(string why, int gen)
     {
-        var r = await Sidecar("desktop", new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture) });
+        var hwnd = _hwnd;
+        var r = await Sidecar("desktop", new JsonObject { ["hwnd"] = hwnd.ToInt64().ToString(CultureInfo.InvariantCulture) });
+        if (_gate.Late(gen) is { } late) return (false, null, null, late);
         if (!r.Ok) {
             SetDesktopPiece(new DesktopPiece(false, null, DesktopLayer.AttachFailed(r.Error ?? "no reason came back", _held)));
             _ctx.Log.Line($"NOT under the icons: {r.Error} ({why})");
-            return (false, null, r.Error ?? "no reason came back");
+            return (false, null, r.Error ?? "no reason came back", null);
         }
         string? mode = r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
         _mode = mode;
-        System.Threading.Interlocked.Exchange(ref s_attached, _hwnd.ToInt64());
+        _gate.Attached(gen);
+        System.Threading.Interlocked.Exchange(ref s_attached, hwnd.ToInt64());
         SetDesktopPiece(new DesktopPiece(true, mode, DesktopLayer.Attached(mode)));
         _ctx.Log.Line($"under the icons ({mode ?? "mode not reported"}) ({why})");
         if (mode == "progman-front") {
             _recheckT ??= Timer(TimeSpan.FromMilliseconds(DesktopLayer.RecheckMs), () => _ = RecheckAsync(), repeat: true);
             _recheckT.Start();
         }
-        return (true, mode, null);
+        return (true, mode, null, null);
     }
 
     bool _recheckBad;
@@ -461,7 +507,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     {
         if (_win == null || _panes == null || _root?.XamlRoot == null || !_shown) return;
         double scale = _root.XamlRoot.RasterizationScale;
-        var pos = _win.AppWindow.Position;
+        var pos = Where().Pos;
         var parts = new List<string>();
         var rects = new List<(string, int, int, int, int)>();
         foreach (var p in new[] { _panes.Clock, _panes.Stats, _panes.Mc, _panes.Strip }) {
@@ -502,7 +548,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     /// The test road (deskmenu surface): open at the fixture's point, else 300,200 px into the layer.
     internal void OpenMenuForTest(string why)
     {
-        var pos = _win?.AppWindow.Position ?? new global::Windows.Graphics.PointInt32();
+        var pos = _win != null ? Where().Pos : new global::Windows.Graphics.PointInt32();
         var at = _fx?.MenuAt ?? (300, 200);
         OpenMenu(pos.X + at.X, pos.Y + at.Y, 0, why);
     }

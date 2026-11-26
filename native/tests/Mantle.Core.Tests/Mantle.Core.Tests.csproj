@@ -30,5 +30,8 @@
     <!-- lane r16-sep-wiring: the app's pure separation pass-through (no WinUI) is linked here so the unit stage runs the
          app's own code against Core (LevitateLiftTests) -->
     <Compile Include="..\..\src\Mantle.App\Shell\Levitate\LevitateLift.cs" Link="Look\LevitateLift.linked.cs" />
+    <!-- lane r17-desktop-show: the desktop layer's pure show gate (no WinUI) is linked here so the unit stage runs the race
+         orders a late continuation can take (DeskShowGateTests) -->
+    <Compile Include="..\..\src\Mantle.App\Surfaces\Desktop\DeskShowGate.cs" Link="Features\Desktop\DeskShowGate.linked.cs" />
   </ItemGroup>
 </Project>
