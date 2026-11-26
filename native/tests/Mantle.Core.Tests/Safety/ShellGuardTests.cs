@@ -90,6 +90,10 @@ public class ShellGuardTests
         await r.G.RestoreAsync("Mantle was asked to quit");
         Assert.Equal(new[] { "edgeclip", "tbhide", "taskbar", "hotkey" }, r.P.Calls.Select(c => c.Verb).ToArray());
         Assert.Contains("\"on\":false", r.P.Calls[1].ArgsJson);
+        // lane r17-wintap: the restore turns the Win tap (and every other hook use) off, whatever the start asked
+        Assert.Contains("\"winTap\":false", r.P.Calls[3].ArgsJson);
+        Assert.Contains("\"altTab\":false", r.P.Calls[3].ArgsJson);
+        Assert.Contains("\"chords\":[]", r.P.Calls[3].ArgsJson);
         Assert.Equal("the Windows taskbar is back the way you had it: Mantle was asked to quit", r.S.Taskbar.Reason);
         Assert.StartsWith("the app bar is gone", r.S.Workarea.Reason);
         Assert.StartsWith("the desktop layer is detached", r.S.Desktop.Reason);

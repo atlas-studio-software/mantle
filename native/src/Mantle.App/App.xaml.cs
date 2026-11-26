@@ -142,6 +142,7 @@ public partial class MantleApp : Application
     StateFeed? _feed;
     SessionEnd? _sessionEnd;
     RestCoordinator? _rest;
+    HookHealth? _hookHealth;
     AppBarLease? _appBar;
     volatile bool _barOpen;
     readonly Shutdown _shutdown = new(l => Host.Log.Line(l), Host.RecoveryCommand);
@@ -465,6 +466,10 @@ public partial class MantleApp : Application
             Platform = _platform, Events = _events, State = _hub, Clock = clock, Features = _features, Test = test,
             NoLauncher = Host.Env("MANTLE_NO_LAUNCHER") == "1" || !SurfaceHost.Builds(ShellRestParts.Launcher),
             Closing = () => _shutdown.Started, Log = l => log("mantle: " + l),
+            // lane r17-wintap: the same gate as ShellGuard's Blocked, and the hook's solo Win tap toggles the launcher
+            // (main.js toggleLauncher('the Win key'); the Alt+Space road)
+            Blocked = () => _platform!.BlockedReason(),
+            OnWinTap = () => { if (_surfaceControl is { } sc) _ = SurfaceControl.ToggleFromKey(sc, "launcher", "the Win key", log); else log("mantle: the Win key: the surfaces are not set up, so the launcher did not open"); },
             Parts = new ShellRestParts(new ShellRestPartsOptions {
                 Made = () => surfaces?.Made ?? Array.Empty<string>(),
                 BarOpen = () => _barOpen,
@@ -472,6 +477,9 @@ public partial class MantleApp : Application
             }),
         });
         _rest.TrimSoon("60 s after start");
+        // SC-126 (lane r17-wintap): every wake and unlock asks the sidecar to put its hooks back; a failed re-install is the
+        // Win key piece until a later one works
+        _hookHealth = new HookHealth(_platform, _hub, l => log("mantle: " + l), () => _platform!.BlockedReason());
 
         // SAFE-020..024: crash recovery with the native record (MantleNative.exe, never Electron)
         _supervisor = new Supervisor(new SupervisorOptions {
@@ -593,6 +601,9 @@ public partial class MantleApp : Application
         if (Host.Args.Kind != RunKind.Live) return;
         if (n == 1) await _guard.ApplyLiveAsync().ConfigureAwait(true); else await _guard.ReapplyAfterRestartAsync().ConfigureAwait(true);
         if (_features != null) await _features.ApplyLiveAsync("the sidecar is ready").ConfigureAwait(true);
+        // KEY-003 / LAU-258 (lane r17-wintap; main.js applyLive step 4): every sidecar start of a live run asks for the
+        // solo-Win-tap hook once (a new sidecar holds none); RestCoordinator skips it while resting or blocked
+        if (_rest != null && !_guard.Quitting) await _rest.ArmWinTapAsync(n == 1 ? "the sidecar is ready" : "the sidecar started again").ConfigureAwait(true);
     }
 
     ISupervisorChild SpawnSupervisor(string exe, IReadOnlyList<string> args, Action<string> line, Action<int?> exited)
@@ -682,6 +693,8 @@ public partial class MantleApp : Application
         // powerMonitor 'resume' only: timer.wake (TIMER-047: a timeout can be late across a sleep) and gcal.resume (BAR-463),
         // each started at once; a failed one is one log line (lane r11-app-wiring)
         _ = WakeCalls.RunAsync(_bus, why, Host.Log.Line);
+        // SC-126 (lane r17-wintap): Windows can drop the low-level hooks across a sleep or a lock without saying so
+        if (_hookHealth != null && Host.Args.Kind == RunKind.Live && !_shutdown.Started) _ = _hookHealth.RearmAsync(why);
     }
 
     /// Log-only (look.md, the look.json timing): a UI-thread job of the look path long enough to be felt is named.

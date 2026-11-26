@@ -78,6 +78,8 @@ public sealed class ShellGuard
         _p.OnStatus(st => { if (st.State == PlatformState.Down) Unavailable(st.Reason); });
     }
 
+    /// A restore or quit has begun: nothing takes the shell (or the Win key) again (ReapplyAfterRestartAsync's own rule).
+    public bool Quitting => _quitting;
     public int TbHideTries => _tbTries;
     public bool TbHideRetrying => _tbRetry != null;
     /// The restore chain (a test awaits it).

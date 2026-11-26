@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
 using Mantle.Core.Platform;
+using Mantle.Core.State;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features;
@@ -34,7 +35,9 @@ public class RestCoordinatorTests
         public readonly Parts Parts = new();
         public readonly RestCoordinator Rest;
         public bool Closing;
-        public Kit(ManualTime t, bool test = true, bool withFeatures = true)
+        public int WinTaps;
+        public string? BlockedWhy;
+        public Kit(ManualTime t, bool test = true, bool withFeatures = true, bool noLauncher = false, bool blockedOption = false)
         {
             Rig = new Rig(t, test);
             Rig.Platform.SetStatus(PlatformState.Ok, "running");
@@ -44,6 +47,7 @@ public class RestCoordinatorTests
             {
                 Platform = Rig.Platform, Events = Rig.Events, State = Rig.Hub, Clock = new HostClock(t), Features = withFeatures ? Rig.Host : null,
                 Parts = Parts, Test = test, Closing = () => Closing, Log = Rig.Lines.Add,
+                NoLauncher = noLauncher, Blocked = blockedOption ? () => BlockedWhy : null, OnWinTap = () => WinTaps++,
             });
         }
     }
@@ -156,5 +160,113 @@ public class RestCoordinatorTests
         Assert.True(a.Ok);
         Assert.Equal("VALORANT runs", k.Rest.RestingWhy);
         Assert.Same(k.Rest, k.Rig.Host.RestHost);
+    });
+
+    // ---- lane r17-wintap: KEY-003 / LAU-258, the solo-Win-tap hook asked at start (main.js applyLive step 4)
+
+    static int Asks(Kit k, bool on) => k.Rig.Platform.Calls.Count(c => c.Verb == "hotkey" && c.ArgsJson.Contains(on ? "\"winTap\":true" : "\"winTap\":false"));
+
+    [Fact]
+    public void ALiveStart_AsksForTheWinTapOnce_AndSetsThePieceFromTheReply() => HostLoop.Run(async (loop, t) =>
+    {
+        var k = new Kit(t, test: false);
+        Assert.Equal(ShellState.NotStartedYet, k.Rig.Hub.Current.Hotkey.Reason);   // what the live log showed, forever
+        var a = await Settle(loop, t, k.Rest.ArmWinTapAsync("the sidecar is ready"));
+        Assert.True(a.Ok);
+        Assert.Equal(1, k.Rig.Platform.Calls.Count(c => c.Verb == "hotkey"));
+        Assert.Equal(1, Asks(k, true));
+        Assert.True(k.Rig.Hub.Current.Hotkey.WinTap);
+        Assert.False(k.Rig.Hub.Current.Hotkey.Resting);
+        Assert.Equal("a tap of the Win key opens the Mantle launcher", k.Rig.Hub.Current.Hotkey.Reason);
+        Assert.True(k.Rig.Logged("the Win key (the sidecar is ready): a tap of the Win key opens the Mantle launcher"));
+    });
+
+    [Fact]
+    public void ALiveStart_TakesThePieceFromWhatTheSidecarSaid_InstalledOrNotOrFailed() => HostLoop.Run(async (loop, t) =>
+    {
+        var no = new Kit(t, test: false);
+        no.Rig.Platform.Answer("hotkey", "{\"installed\":false}");
+        Assert.False((await Settle(loop, t, no.Rest.ArmWinTapAsync("the sidecar is ready"))).Ok);
+        Assert.False(no.Rig.Hub.Current.Hotkey.WinTap);
+        Assert.Equal("the sidecar did not install the Win key hook and did not say why", no.Rig.Hub.Current.Hotkey.Reason);
+
+        var bad = new Kit(t, test: false);
+        bad.Rig.Platform.Handle("hotkey", _ => PlatformReply.Fail(PlatformOutcome.Failed, "SetWindowsHookEx failed (5)"));
+        Assert.False((await Settle(loop, t, bad.Rest.ArmWinTapAsync("the sidecar is ready"))).Ok);
+        Assert.Equal(1, Asks(bad, true));
+        Assert.False(bad.Rig.Hub.Current.Hotkey.WinTap);
+        Assert.Equal("the Win key still opens the Windows Start menu: SetWindowsHookEx failed (5)", bad.Rig.Hub.Current.Hotkey.Reason);
+    });
+
+    [Fact]
+    public void ATestRun_NeverAsksForTheWinTap_AndNeverRoutesATap() => HostLoop.Run(async (loop, t) =>
+    {
+        var k = new Kit(t, test: true);
+        var a = await Settle(loop, t, k.Rest.ArmWinTapAsync("the sidecar is ready"));
+        Assert.Equal(0, k.Rig.Platform.Calls.Count(c => c.Verb == "hotkey"));
+        Assert.False(k.Rig.Hub.Current.Hotkey.WinTap);
+        Assert.Equal("test mode: the Win key hook was not installed", k.Rig.Hub.Current.Hotkey.Reason);
+        Assert.Equal("test mode: the Win key hook was not installed", a.Text);
+        k.Rig.Platform.Raise("hotkey", "{\"name\":\"win\"}");
+        Assert.Equal(0, k.WinTaps);
+    });
+
+    [Fact]
+    public void NoLauncher_ABlockedSidecar_OrAClosingMantle_NeverAsk_AndSaySo() => HostLoop.Run(async (loop, t) =>
+    {
+        var none = new Kit(t, test: false, noLauncher: true);
+        await Settle(loop, t, none.Rest.ArmWinTapAsync("the sidecar is ready"));
+        Assert.Equal(0, none.Rig.Platform.Calls.Count(c => c.Verb == "hotkey"));
+        Assert.Equal("there is no launcher in this run, so the Win key opens Windows' Start", none.Rig.Hub.Current.Hotkey.Reason);
+
+        var blocked = new Kit(t, test: false, blockedOption: true) { BlockedWhy = "the sidecar has not finished starting" };
+        await Settle(loop, t, blocked.Rest.ArmWinTapAsync("the sidecar is ready"));
+        Assert.Equal(0, blocked.Rig.Platform.Calls.Count(c => c.Verb == "hotkey"));   // the option wins over a ready status
+        Assert.Equal("the Win key still opens the Windows Start menu: the sidecar has not finished starting", blocked.Rig.Hub.Current.Hotkey.Reason);
+
+        var closing = new Kit(t, test: false) { Closing = true };
+        Assert.Equal("Mantle is closing", (await Settle(loop, t, closing.Rest.ArmWinTapAsync("the sidecar is ready"))).Reason);
+        Assert.Equal(0, closing.Rig.Platform.Calls.Count(c => c.Verb == "hotkey"));
+    });
+
+    [Fact]
+    public void AStart_ThenARest_ThenAWake_StillWorks_AndAStartWhileRestingDoesNotTakeTheKey() => HostLoop.Run(async (loop, t) =>
+    {
+        var k = new Kit(t, test: false);
+        k.Rig.Host.Load(new[] { k.Rig.D("snap", rest: true) });
+        await k.Rig.Host.Installed;
+        await Settle(loop, t, k.Rest.ArmWinTapAsync("the sidecar is ready"));
+        Assert.True(k.Rig.Hub.Current.Hotkey.WinTap);
+        await Settle(loop, t, k.Rest.RestAsync(true, "VALORANT runs"));
+        Assert.Equal(1, Asks(k, false));
+        Assert.True(k.Rig.Hub.Current.Hotkey.Resting);
+        // a sidecar that starts again during the rest: no ask, the resting words stay
+        var mid = await Settle(loop, t, k.Rest.ArmWinTapAsync("the sidecar started again"));
+        Assert.True(mid.Same);
+        Assert.Equal(1, Asks(k, true));
+        Assert.True(k.Rig.Hub.Current.Hotkey.Resting);
+        k.Rig.Platform.Raise("hotkey", "{\"name\":\"win\"}");   // the key is Windows' while resting
+        Assert.Equal(0, k.WinTaps);
+        var w = await Settle(loop, t, k.Rest.RestAsync(false, "VALORANT exited"));
+        Assert.True(w.Ok);
+        Assert.Equal(2, Asks(k, true));   // the wake's ask, through the same helper
+        Assert.True(k.Rig.Hub.Current.Hotkey.WinTap);
+        Assert.False(k.Rig.Hub.Current.Hotkey.Resting);
+        Assert.Equal("a tap of the Win key opens the Mantle launcher", k.Rig.Hub.Current.Hotkey.Reason);
+    });
+
+    [Fact]
+    public void TheHooksWinTap_TogglesTheLauncher_OnlyForTheWinName() => HostLoop.Run(async (loop, t) =>
+    {
+        var k = new Kit(t, test: false);
+        await Settle(loop, t, k.Rest.ArmWinTapAsync("the sidecar is ready"));
+        k.Rig.Platform.Raise("hotkey", "{\"name\":\"win\"}");
+        Assert.Equal(1, k.WinTaps);
+        k.Rig.Platform.Raise("hotkey", "{\"name\":\"other\"}");
+        k.Rig.Platform.Raise("hotkey", "{}");
+        Assert.Equal(1, k.WinTaps);
+        k.Closing = true;
+        k.Rig.Platform.Raise("hotkey", "{\"name\":\"win\"}");
+        Assert.Equal(1, k.WinTaps);
     });
 }

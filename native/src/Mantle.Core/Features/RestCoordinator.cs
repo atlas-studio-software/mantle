@@ -68,6 +68,12 @@ public sealed class RestOptions
     public bool NoLauncher { get; init; }
     /// Mantle is shutting down.
     public Func<bool> Closing { get; init; } = () => false;
+    /// Why a sidecar call cannot be sent now, or null (the app passes the platform's BlockedReason, as ShellGuard's
+    /// Blocked does); unset: the platform's status must be ready.
+    public Func<string?>? Blocked { get; init; }
+    /// KEY-003: the sidecar's hook saw a solo Win tap (event hotkey, name "win"): toggle the launcher
+    /// (main.js toggleLauncher('the Win key')). Never called in a test run or while Mantle rests.
+    public Action? OnWinTap { get; init; }
     public Action<string>? Log { get; init; }
     /// A destroyed window's process takes a moment to exit; the numbers are read after it has.
     public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(1500);
@@ -98,6 +104,80 @@ public sealed class RestCoordinator : IRestHost
         _o = o ?? throw new ArgumentNullException(nameof(o));
         _log = o.Log ?? (_ => { });
         if (o.Features != null) o.Features.RestHost = this;
+        _o.Platform.On("hotkey", e => OnHotkeyEvent(e.Body));
+    }
+
+    /// The sidecar's hook said a solo Win tap happened (sidecar Program.cs: {ev:"hotkey", name:"win"}).
+    void OnHotkeyEvent(JsonElement m)
+    {
+        if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() != "win") return;
+        if (_o.Test || _rest != null || _o.Closing()) return;
+        try { _o.OnWinTap?.Invoke(); } catch (Exception e) { _log($"the Win key: the launcher toggle threw ({e.Message})"); }
+    }
+
+    /// <summary>KEY-003 / LAU-258 (main.js applyLive step 4): on every sidecar start of a live run, ask the sidecar
+    /// for the solo-Win-tap hook once and set the Win key piece from its reply. Not in a test run, not while Mantle
+    /// rests (the Win key is Windows' Start until the wake asks), not without a launcher, not while the sidecar
+    /// cannot be asked. Serialised with the rests and wakes, so a reply can never land after a rest gave the key
+    /// back. Never faults.</summary>
+    public Task<RestAnswer> ArmWinTapAsync(string why)
+    {
+        var prev = _chain;
+        _chain = ArmNext(prev, why ?? "Mantle took over the shell");
+        return _chain;
+    }
+
+    async Task<RestAnswer> ArmNext(Task<RestAnswer> prev, string why)
+    {
+        try { await prev; } catch { /* the last one answered for itself */ }
+        try
+        {
+            if (_o.Closing()) return new RestAnswer(false, "Mantle is closing");
+            if (_o.Test)
+            {
+                _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, TestWords) });
+                return new RestAnswer(true, Text: TestWords);
+            }
+            if (_rest != null) return new RestAnswer(true, Same: true, Text: $"Mantle rests ({_rest.Why}); the wake asks for the Win key");
+            if (_o.NoLauncher || _o.Parts is { LauncherAlive: false })
+            {
+                const string none = "there is no launcher in this run, so the Win key opens Windows' Start";
+                _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, none) });
+                _log($"the Win key ({why}): {none}");
+                return new RestAnswer(false, none);
+            }
+            if (Blocked() is { } blocked)
+            {
+                var w = $"the Win key still opens the Windows Start menu: {blocked}";
+                _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, w) });
+                _log($"the Win key ({why}): {w}");
+                return new RestAnswer(false, w);
+            }
+            var piece = await AskWinTapAsync();
+            _log($"the Win key ({why}): {piece.Reason}");
+            return new RestAnswer(piece.WinTap, piece.WinTap ? null : piece.Reason, Text: piece.Reason);
+        }
+        catch (Exception e) { return new RestAnswer(false, e.Message); }
+    }
+
+    const string TestWords = "test mode: the Win key hook was not installed";
+
+    /// The one ask for the Win-tap hook (the start and the wake): <c>hotkey {winTap:true}</c>, and the Win key piece
+    /// from the reply (main.js applyLive step 4 / wakeNow). A reply that lands after Mantle began closing never claims
+    /// the key.
+    async Task<HotkeyPiece> AskWinTapAsync()
+    {
+        var r = await _o.Platform.CallAsync("hotkey", new JsonObject { ["winTap"] = true }, _o.HotkeyTimeout);
+        HotkeyPiece piece;
+        if (r.Ok)
+        {
+            var installed = r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("installed", out var i) && i.ValueKind == JsonValueKind.True;
+            piece = new HotkeyPiece(installed, installed ? "a tap of the Win key opens the Mantle launcher" : "the sidecar did not install the Win key hook and did not say why");
+        }
+        else piece = new HotkeyPiece(false, $"the Win key still opens the Windows Start menu: {r.Error}");
+        if (_o.Closing()) return new HotkeyPiece(false, "Mantle is closing");
+        _o.State.Set(s => s with { Hotkey = piece });
+        return piece;
     }
 
     public RestState? Resting => _rest;
@@ -123,7 +203,7 @@ public sealed class RestCoordinator : IRestHost
         return a;
     }
 
-    string? Blocked() => _o.Platform.Status.Ready ? null : _o.Platform.Status.Reason;
+    string? Blocked() => _o.Blocked != null ? _o.Blocked() : (_o.Platform.Status.Ready ? null : _o.Platform.Status.Reason);
 
     static string Mb(long n) => n >= 1024 ? $"{n / 1024.0:0.0} GB" : $"{n} MB";
 
@@ -212,17 +292,8 @@ public sealed class RestCoordinator : IRestHost
         {
             Part(parts.MakeLauncher, "the launcher");
             back.Add("launcher");
-            if (_o.Test) _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, "test mode: the Win key hook was not installed") });
-            else if (Blocked() == null)
-            {
-                var r = await _o.Platform.CallAsync("hotkey", new JsonObject { ["winTap"] = true }, _o.HotkeyTimeout);
-                if (r.Ok)
-                {
-                    var installed = r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("installed", out var i) && i.ValueKind == JsonValueKind.True;
-                    _o.State.Set(s => s with { Hotkey = new HotkeyPiece(installed, installed ? "a tap of the Win key opens the Mantle launcher" : "the sidecar did not install the Win key hook and did not say why") });
-                }
-                else _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, $"the Win key still opens the Windows Start menu: {r.Error}") });
-            }
+            if (_o.Test) _o.State.Set(s => s with { Hotkey = new HotkeyPiece(false, TestWords) });
+            else if (Blocked() == null) await AskWinTapAsync();
         }
         var min = (long)Math.Round((_o.Clock.NowMs - was.Since) / 60000.0, MidpointRounding.AwayFromZero);
         var text = $"back after {min} min ({why}): {(back.Count > 0 ? string.Join(", ", back) : "nothing to bring back")}{(was.Wallpaper ? ", wallpaper" : "")}";
