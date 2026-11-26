@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -56,12 +57,23 @@ public sealed partial class TopBarFeature
         }, TaskScheduler.Default);
     }
 
+    /// The window check through the sidecar. A call that failed (not started, refused, timed out, an error) or an answer
+    /// with no object is "could not ask" (HintProc.CouldNotAsk: the window stays pending); only the sidecar's own answer
+    /// (ok:false: no such window, its process could not be read; or a path) can fail the check.
     async Task<HintProc> WinProc(string hwnd)
     {
-        var r = await _ctx.Platform.CallAsync("winproc", new JsonObject { ["hwnd"] = hwnd }, TimeSpan.FromMilliseconds(2000)).ConfigureAwait(false);
-        if (!r.Ok) return new HintProc(false, Reason: r.Error ?? "the Mantle helper gave no reason");
+        PlatformReply r;
+        try { r = await _ctx.Platform.CallAsync("winproc", new JsonObject { ["hwnd"] = hwnd }, TimeSpan.FromMilliseconds(2000)).ConfigureAwait(false); }
+        catch (Exception e) { return HintProc.CouldNotAsk(e.Message); }
+        return ProcFromReply(r);
+    }
+
+    /// The winproc reply -> the check's answer (pure; TopRowHintsTests pins the split).
+    internal static HintProc ProcFromReply(PlatformReply r)
+    {
+        if (!r.Ok) return HintProc.CouldNotAsk(r.Error ?? "the Mantle helper gave no reason");
         var x = r.Result;
-        if (x.ValueKind != JsonValueKind.Object) return new HintProc(false, Reason: "the Mantle helper's answer had no window");
+        if (x.ValueKind != JsonValueKind.Object) return HintProc.CouldNotAsk("the Mantle helper's answer had no window");
         bool ok = x.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         int pid = x.TryGetProperty("pid", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var pi) ? pi : 0;
         string? path = x.TryGetProperty("path", out var pa) && pa.ValueKind == JsonValueKind.String ? pa.GetString() : null;
@@ -90,6 +102,14 @@ public sealed partial class TopBarFeature
         });
     }
 
-    void HintsSidecarReady() => _hints?.ResendAll();
+    /// A new sidecar: every window check that could not run runs again (its held message is applied if it passes), then
+    /// every kept hint goes to the new sidecar again (TOP-374).
+    void HintsSidecarReady()
+    {
+        if (_hints == null) return;
+        int n = _hints.RecheckWaiting();
+        if (n > 0) _ctx.Log($"hints: the Mantle helper is ready: {n} waiting window check(s) run again");
+        _hints.ResendAll();
+    }
     void StopHints() { _hints?.Stop(); _hints = null; }
 }

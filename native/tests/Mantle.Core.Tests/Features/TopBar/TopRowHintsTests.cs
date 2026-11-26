@@ -245,4 +245,153 @@ public sealed class TopRowHintsTests
         Assert.Equal(@"\\.\pipe\look-sync-toprow", TopBarFeature.HintsPipe(false, null, 77).Pipe);
         Assert.Equal(@"\\.\pipe\mine", TopBarFeature.HintsPipe(true, "mine", 77).Pipe);
     }
+
+    // ---- lane r17-hints-ready: a check that could not run is not a failure (look-sync CONTRACT.md "Process check",
+    // 69b65e9). The trial's log: a Quartz message 1 s before the sidecar was ready failed its check and was dropped for good.
+    volatile bool _helperUp;
+    readonly List<Action> _timers = new();
+    const string NotUp = "cannot run \"winproc\": the sidecar has not finished starting";
+    const string Flat2 = "{\"kind\":\"flat\",\"rgb\":[40,50,60]}";
+    sealed class Off : IDisposable { readonly Action _a; public Off(Action a) { _a = a; } public void Dispose() => _a(); }
+
+    TopRowHints MakeWaiting() => new(new TopRowHintsOptions
+    {
+        PipeName = "unused-" + Guid.NewGuid().ToString("N"), Home = Home,
+        Now = () => Interlocked.Read(ref _now), Dark = () => _dark,
+        Log = l => { lock (_logs) _logs.Add(l); },
+        Forward = (h, a, t, m) => { lock (_fwd) _fwd.Add((h, a, t?.ToJsonString(), m.Why)); },
+        ProcOf = h =>
+        {
+            Interlocked.Increment(ref _checks);
+            if (!_helperUp) return Task.FromResult(HintProc.CouldNotAsk(NotUp));
+            return Task.FromResult(_owners.TryGetValue(h, out var p) ? new HintProc(true, 4242, p) : new HintProc(false, Reason: "there is no such window"));
+        },
+        Later = (ms, a) => { Assert.Equal(TopRowHints.WaitRetryMs, ms); lock (_timers) _timers.Add(a); return new Off(() => { lock (_timers) _timers.Remove(a); }); },
+    });
+    int Timers() { lock (_timers) return _timers.Count; }
+    void FireTimers() { Action[] a; lock (_timers) { a = _timers.ToArray(); _timers.Clear(); } foreach (var x in a) x(); }
+    int LogsWith(string part) { lock (_logs) return _logs.Count(l => l.Contains(part, StringComparison.Ordinal)); }
+
+    [Fact]
+    public void A_message_before_the_helper_is_ready_is_held_and_applied_when_it_is_ready()
+    {
+        _owners["131072"] = QuartzExe;
+        using var h = MakeWaiting();
+        var c = h.Connect()!;
+        Send(h, c, Line("quartz", "131072", 0, Flat));
+        Assert.True(Until(() => LogsWith("waiting for the Mantle helper to check window 131072 of quartz") == 1 && Timers() == 1));
+        Assert.Equal(0, Fwds());
+        Assert.Equal(0, Ignored(h, "window check failed"));   // not a failure
+        Assert.Equal(1, Timers());                             // one 2 s retry, not one per message
+        _helperUp = true;
+        Assert.Equal(1, h.RecheckWaiting());                   // the helper's ready (TopBarFeature.HintsSidecarReady)
+        Assert.True(Until(() => Fwds() == 1));
+        Assert.Equal(("131072", "quartz", Flat, (string?)null), Last());
+        Assert.True(Until(() => LogsWith("window 131072 of quartz was checked once the Mantle helper answered: its held message is applied") == 1));
+        Assert.Equal(1, LogsWith("waiting for the Mantle helper"));   // said once
+        Assert.Equal(0, h.RecheckWaiting());                          // nothing waits any more
+    }
+
+    [Fact]
+    public void A_newer_message_while_waiting_wins_and_the_2_s_timer_applies_it()
+    {
+        _owners["131072"] = QuartzExe;
+        using var h = MakeWaiting();
+        var c = h.Connect()!;
+        Send(h, c, Line("quartz", "131072", 0, Flat));
+        Assert.True(Until(() => LogsWith("waiting for the Mantle helper") == 1 && Timers() == 1));
+        Send(h, c, Line("quartz", "131072", 1, Flat2));
+        Send(h, c, Line("quartz", "131072", 2, Flat));
+        Send(h, c, Line("quartz", "131072", 3, Flat2));
+        Assert.Equal(1, Volatile.Read(ref _checks));   // no check per message while one waits
+        Assert.Equal(1, LogsWith("waiting for the Mantle helper"));
+        FireTimers();                                   // still not up: tried again, still held
+        Assert.True(Until(() => Volatile.Read(ref _checks) == 2 && Timers() == 1));
+        Assert.Equal(0, Fwds());
+        _helperUp = true;
+        FireTimers();
+        Assert.True(Until(() => Fwds() == 1));
+        Assert.Equal(Flat2, Last().Top);                // the newest one
+        Assert.Equal(0, Timers());                      // nothing runs at rest after it
+    }
+
+    [Fact]
+    public void A_real_failure_still_waits_30_s_and_starts_no_timer()
+    {
+        _helperUp = true;
+        using var h = MakeWaiting();
+        var c = h.Connect()!;
+        Send(h, c, Line("quartz", "131072", 0, Flat));   // no such window: the helper's real answer
+        Assert.True(Until(() => Ignored(h, "window check failed") == 1));
+        _owners["131072"] = QuartzExe;
+        Interlocked.Add(ref _now, 1000);
+        Send(h, c, Line("quartz", "131072", 1, Flat));
+        Assert.Equal(2, Ignored(h, "window check failed"));
+        Assert.Equal(0, h.RecheckWaiting());              // a failure is not waiting: the ready does not re-run it
+        Assert.Equal(1, Volatile.Read(ref _checks));
+        Assert.Equal(0, Timers());
+        Interlocked.Add(ref _now, TopRowHints.RecheckMs);
+        Send(h, c, Line("quartz", "131072", 2, Flat2));
+        Assert.True(Until(() => Fwds() == 1));
+        Assert.Equal(Flat2, Last().Top);
+        Assert.Equal(0, LogsWith("waiting for the Mantle helper"));
+    }
+
+    [Fact]
+    public void An_ok_window_whose_re_verify_cannot_ask_keeps_its_hint()
+    {
+        _owners["131072"] = QuartzExe;
+        _helperUp = true;
+        using var h = MakeWaiting();
+        var c = h.Connect()!;
+        Send(h, c, Line("quartz", "131072", 0, Flat));
+        Assert.True(Until(() => Fwds() == 1));
+        _helperUp = false;                                // the sidecar restarts, say
+        Interlocked.Add(ref _now, TopRowHints.RecheckMs + 1);
+        Send(h, c, Line("quartz", "131072", 1, Flat2));  // taken at once; the 30 s re-verify starts in the background
+        Assert.True(Until(() => Fwds() == 2 && Volatile.Read(ref _checks) == 2 && h.Wakes >= 2));
+        Thread.Sleep(50);                                 // the answer's continuation holds the lock briefly
+        Send(h, c, Line("quartz", "131072", 2, Flat));
+        Assert.True(Until(() => Fwds() == 3));
+        lock (_fwd) Assert.DoesNotContain(_fwd, f => f.Top == null);   // never dropped
+        Assert.Equal(Flat, Last().Top);
+        Assert.Equal(2, Volatile.Read(ref _checks));     // the re-verify waits another 30 s, no ask per message
+        Assert.Equal(0, Timers());
+        Assert.Equal(0, h.RecheckWaiting());
+    }
+
+    [Fact]
+    public void A_disconnect_while_waiting_forgets_the_window()
+    {
+        _owners["131072"] = QuartzExe;
+        using var h = MakeWaiting();
+        var c = h.Connect()!;
+        Send(h, c, Line("quartz", "131072", 0, Flat));
+        Assert.True(Until(() => LogsWith("waiting for the Mantle helper") == 1 && Timers() == 1));
+        h.Disconnect(c);
+        _helperUp = true;
+        Assert.Equal(0, h.RecheckWaiting());
+        FireTimers();
+        Thread.Sleep(50);
+        Assert.Equal(0, Fwds());
+        Assert.Equal(1, Volatile.Read(ref _checks));
+    }
+
+    [Fact]
+    public void The_winproc_reply_is_split_into_could_not_ask_and_a_real_answer()
+    {
+        static System.Text.Json.JsonElement J(string s) => System.Text.Json.JsonDocument.Parse(s).RootElement.Clone();
+        foreach (var o in new[] { Mantle.Core.Platform.PlatformOutcome.Refused, Mantle.Core.Platform.PlatformOutcome.TimedOut, Mantle.Core.Platform.PlatformOutcome.Failed, Mantle.Core.Platform.PlatformOutcome.Cancelled })
+        {
+            var r = TopBarFeature.ProcFromReply(Mantle.Core.Platform.PlatformReply.Fail(o, "the sidecar has not finished starting"));
+            Assert.False(r.Ok); Assert.False(r.Asked); Assert.Equal("the sidecar has not finished starting", r.Reason);
+        }
+        var odd = TopBarFeature.ProcFromReply(Mantle.Core.Platform.PlatformReply.Success(J("[1]")));
+        Assert.False(odd.Asked);
+        var gone = TopBarFeature.ProcFromReply(Mantle.Core.Platform.PlatformReply.Success(J("{\"ok\":false,\"reason\":\"there is no such window\"}")));
+        Assert.True(gone.Asked); Assert.False(gone.Ok); Assert.Equal("there is no such window", gone.Reason);
+        var yes = TopBarFeature.ProcFromReply(Mantle.Core.Platform.PlatformReply.Success(J("{\"ok\":true,\"pid\":7,\"path\":\"C:\\\\Q\\\\Quartz.exe\"}")));
+        Assert.True(yes.Asked); Assert.True(yes.Ok); Assert.Equal(7, yes.Pid); Assert.Equal(@"C:\Q\Quartz.exe", yes.Path);
+        Assert.True(new HintProc(false, Reason: "x").Asked);   // the default: an answer
+    }
 }

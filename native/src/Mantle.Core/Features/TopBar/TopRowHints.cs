@@ -24,7 +24,15 @@ namespace Mantle.Core.Features.TopBar;
 // base (TOP-375) and the capture verdicts (TOP-373) are the glass / under-colour work, not this class.
 // Nothing runs at rest: the pipe waits on an overlapped connect, a client's reads on overlapped reads, no timer unless
 // the pipe was busy (then one retry every 10 s). A handler never throws out: a bug is logged once.
-public sealed record HintProc(bool Ok, int Pid = 0, string? Path = null, string? Reason = null);
+/// The window check's answer. <paramref name="Asked"/> false = the check could not run (the helper is not up yet, a
+/// timeout, no answer, a throw): that is NOT a failure (look-sync CONTRACT.md "Process check", 69b65e9). Only an answer
+/// with Asked true can fail a check: Ok false (no such window, its process could not be read) or an owner that is not
+/// the app's.
+public sealed record HintProc(bool Ok, int Pid = 0, string? Path = null, string? Reason = null, bool Asked = true)
+{
+    /// The check could not run (never a failure).
+    public static HintProc CouldNotAsk(string reason) => new(false, Reason: reason, Asked: false);
+}
 public sealed record HintMeta(long Seq, double T, long RecvAt, string? Why = null);
 
 public sealed class TopRowHintsOptions
@@ -46,6 +54,8 @@ public sealed class TopRowHintsOptions
     /// Each time the listener wakes (a connect, a read, a busy-pipe retry, a window check answering): --test logs it,
     /// so a run where nobody connects can show the listener never woke at rest.
     public Action<string>? OnWake { get; init; }
+    /// A one-shot timer (ms, what): the 2 s retry of a check that could not run (tests drive it by hand).
+    public Func<int, Action, IDisposable>? Later { get; init; }
 }
 
 public sealed class TopRowHints : IDisposable
@@ -53,6 +63,9 @@ public sealed class TopRowHints : IDisposable
     public const string DefaultPipe = @"\\.\pipe\look-sync-toprow";
     public const int MaxLine = 8192, MaxColsIn = 4096, MaxColsOut = 480, RecheckMs = 30000, RetryListenMs = 10000, LogEveryMs = 60000;
     public const int MaxClients = 32, MaxHwndsPerClient = 64;
+    /// A check that could not run is tried again at most this often by timer, for at most WaitTimerMs of waiting; the
+    /// helper's ready (RecheckWaiting) and a newer message from the window try it again after that.
+    public const int WaitRetryMs = 2000, WaitTimerMs = 60000;
     public static readonly string[] Apps = { "quartz", "helm" };
     static readonly Regex HwndRx = new("^[1-9][0-9]{0,19}$", RegexOptions.Compiled);
 
@@ -172,7 +185,9 @@ public sealed class TopRowHints : IDisposable
         internal Action? Shut;
     }
     sealed class Hint { public required string App; public required JsonObject Top; public required HintMeta Meta; public required Conn From; }
-    sealed class Check { public string State = "pending"; public long At; public int? Pid; public string? Why, Detail; public Pending? Latest; public bool Bg; }
+    /// Waiting: pending because the check could not run (Latest is held); InFlight: a check call has not answered yet;
+    /// WaitSince: when the waiting began (the timer's limit).
+    sealed class Check { public string State = "pending"; public long At; public int? Pid; public string? Why, Detail; public Pending? Latest; public bool Bg, Waiting, InFlight; public long WaitSince; public string App = "", Hwnd = ""; }
     sealed record Pending(Msg Msg, Conn From, long RecvAt);
 
     readonly object _gate = new();
@@ -189,7 +204,9 @@ public sealed class TopRowHints : IDisposable
     readonly Dictionary<string, long> _lastLogged = new();
     readonly Dictionary<string, (string? Mismatch, long? Since)> _apps = new() { ["quartz"] = (null, null), ["helm"] = (null, null) };
     readonly HashSet<string> _mismatchLogged = new();
-    bool _bugLogged, _listening, _stopped;
+    bool _bugLogged, _listening, _stopped, _waitSaid, _timerSaid;
+    IDisposable? _retry;
+    readonly Func<int, Action, IDisposable> _later;
     long _wakes;
     /// How often the listener woke (see TopRowHintsOptions.OnWake). 0 while nobody connects.
     public long Wakes => Interlocked.Read(ref _wakes);
@@ -206,6 +223,7 @@ public sealed class TopRowHints : IDisposable
         _now = o.Now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         _home = o.Home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _retryMs = o.RetryMs > 0 ? o.RetryMs : RetryListenMs;
+        _later = o.Later ?? ((ms, what) => new Timer(_ => what(), null, ms, Timeout.Infinite));
     }
 
     public string Pipe => _pipe;
@@ -231,23 +249,41 @@ public sealed class TopRowHints : IDisposable
     }
 
     // ---- the window check: once per (app, hwnd), cached
+    // A check that could not run is not a failure (look-sync CONTRACT.md "Process check", 69b65e9; the trial's log: a
+    // Quartz message 1 s before the sidecar was ready was dropped for good): the window stays pending with its latest
+    // message held, the check runs again on the helper's ready (RecheckWaiting) and by timer at most every 2 s, and a
+    // passed check applies the held message. Only a real answer fails a check, and the 30 s rule is for those.
     void RunCheck(string key, string app, string hwnd, Check c)
     {
+        c.InFlight = true; c.App = app; c.Hwnd = hwnd;
         Task<HintProc> p;
-        try { p = _procOf(hwnd) ?? Task.FromResult(new HintProc(false, Reason: "no answer")); }
-        catch (Exception e) { p = Task.FromResult(new HintProc(false, Reason: e.Message)); }
+        try { p = _procOf(hwnd) ?? Task.FromResult(HintProc.CouldNotAsk("no answer")); }
+        catch (Exception e) { p = Task.FromResult(HintProc.CouldNotAsk(e.Message)); }
         p.ContinueWith(t =>
         {
             Woke("a window check answered");
-            var r = t.IsCompletedSuccessfully ? t.Result : new HintProc(false, Reason: t.Exception?.InnerException?.Message ?? "the check was cancelled");
+            var r = t.IsCompletedSuccessfully ? t.Result ?? HintProc.CouldNotAsk("no answer")
+                : HintProc.CouldNotAsk(t.Exception?.InnerException?.Message ?? "the check was cancelled");
             lock (_gate)
             {
                 try
                 {
                     if (!_checks.TryGetValue(key, out var cur) || cur != c) return;   // forgotten meanwhile
+                    c.InFlight = false;
+                    if (!r.Asked)
+                    {
+                        if (c.State == "ok") { c.At = _now(); c.Bg = false; return; }   // a re-verify that could not run keeps the hint
+                        if (!c.Waiting) { c.Waiting = true; c.WaitSince = _now(); }
+                        c.Detail = r.Reason;
+                        if (!_waitSaid) { _waitSaid = true; Say($"waiting for the Mantle helper to check window {hwnd} of {app} ({r.Reason}); its latest message is held, and the check runs again when the helper is ready (logged once)"); }
+                        ScheduleRetry();
+                        return;
+                    }
+                    bool waited = c.Waiting;
+                    c.Waiting = false; _waitSaid = false; _timerSaid = false;
                     int? prevPid = c.Pid;
                     c.At = _now(); c.Bg = false;
-                    if (r == null || !r.Ok) { c.State = "fail"; c.Why = "window check failed"; c.Detail = r?.Reason ?? "no answer"; }
+                    if (!r.Ok) { c.State = "fail"; c.Why = "window check failed"; c.Detail = r.Reason ?? "no answer"; }
                     else if (!AppOwns(app, r.Path, _home)) { c.State = "fail"; c.Why = "window is not that app's"; c.Detail = r.Path; c.Pid = r.Pid; }
                     else { c.State = "ok"; c.Pid = r.Pid; c.Why = null; }
                     if (c.State == "fail")
@@ -258,10 +294,69 @@ public sealed class TopRowHints : IDisposable
                     else if (prevPid != null && prevPid != c.Pid) Say($"window {hwnd} of {app} now belongs to process {c.Pid} (was {prevPid}); still {app}'s");
                     var l = c.Latest; c.Latest = null;
                     if (l != null && c.State == "ok") Accept(l);
+                    if (waited) Say($"window {hwnd} of {app} was checked once the Mantle helper answered: {(c.State == "ok" ? (l != null ? "its held message is applied" : "nothing was held") : c.Why)}");
                 }
                 catch (Exception e) { Bug("the window check", e); }
             }
         }, TaskScheduler.Default);
+    }
+
+    /// One timer for every waiting check (under _gate). Not at rest: only while a check waits, for at most WaitTimerMs.
+    void ScheduleRetry()
+    {
+        if (_retry != null || _stopped) return;
+        _retry = _later(WaitRetryMs, RetryWaiting);
+    }
+
+    void RetryWaiting()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                _retry?.Dispose(); _retry = null;
+                if (_stopped) return;
+                bool any = false;
+                foreach (var kv in _checks.ToArray())
+                {
+                    var c = kv.Value;
+                    if (!c.Waiting || c.InFlight) continue;
+                    if (_now() - c.WaitSince >= WaitTimerMs)
+                    {
+                        if (!_timerSaid) { _timerSaid = true; Say($"the Mantle helper still cannot check window {c.Hwnd} of {c.App} after {WaitTimerMs / 1000} s; its message stays held, and the helper's next start or the window's next message tries again (logged once)"); }
+                        continue;
+                    }
+                    any = true;
+                    Woke("a waiting window check is tried again");
+                    RunCheck(kv.Key, c.App, c.Hwnd, c);
+                }
+                if (!any) return;
+            }
+            catch (Exception e) { Bug("the window check retry", e); }
+        }
+    }
+
+    /// <summary>The Mantle helper is ready (a sidecar start): every check that could not run runs again at once.
+    /// Returns how many were started. The caller sends the kept hints again after it (ResendAll).</summary>
+    public int RecheckWaiting()
+    {
+        lock (_gate)
+        {
+            int n = 0;
+            try
+            {
+                foreach (var kv in _checks.ToArray())
+                {
+                    var c = kv.Value;
+                    if (!c.Waiting || c.InFlight) continue;
+                    c.WaitSince = _now();
+                    RunCheck(kv.Key, c.App, c.Hwnd, c);
+                    n++;
+                }
+            }
+            catch (Exception e) { Bug("the window check on ready", e); }
+            return n;
+        }
     }
 
     void Accept(Pending l)
@@ -317,7 +412,13 @@ public sealed class TopRowHints : IDisposable
             if (!c.Bg && _now() - c.At >= RecheckMs) { c.Bg = true; RunCheck(key, msg.App, msg.Hwnd, c); }
             return;
         }
-        if (c is { State: "pending" }) { c.Latest = l; return; }
+        if (c is { State: "pending" })
+        {
+            c.Latest = l;   // the newer message wins
+            // a waiting check past the timer's limit: this message starts the 2 s tries again
+            if (c.Waiting && !c.InFlight && _now() - c.WaitSince >= WaitTimerMs) { c.WaitSince = _now(); ScheduleRetry(); }
+            return;
+        }
         if (c is { State: "fail" } && _now() - c.At < RecheckMs) { Count(c.Why!, msg.App); return; }
         c = new Check { State = "pending", At = _now(), Latest = l, Pid = c?.Pid };
         _checks[key] = c;
@@ -394,7 +495,7 @@ public sealed class TopRowHints : IDisposable
                 {
                     if (_seqs.TryGetValue(hw, out var sq) && sq.From == st) _seqs.Remove(hw);
                     foreach (var a in Apps)
-                        if (_checks.TryGetValue(a + "|" + hw, out var c) && (c.State != "pending" || c.Latest?.From == st)) _checks.Remove(a + "|" + hw);
+                        if (_checks.TryGetValue(a + "|" + hw, out var c) && (c.State != "pending" || c.Latest?.From == st || (c.Waiting && c.Latest == null))) _checks.Remove(a + "|" + hw);
                 }
                 st.Parts.Clear();
             }
@@ -516,6 +617,7 @@ public sealed class TopRowHints : IDisposable
         lock (_gate)
         {
             _stopped = true;
+            _retry?.Dispose(); _retry = null;
             try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
             foreach (var hw in _hints.Keys.ToArray()) Drop(hw, "Mantle stopped listening");
             conns = _conns.ToArray();
