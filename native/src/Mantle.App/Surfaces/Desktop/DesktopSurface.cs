@@ -259,7 +259,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         // the bar (ci smoke: MainWindowHandle) and took the foreground for a moment (bench focus checks). It draws without
         // one; what kept it a white sheet was a resizable presenter (CI 43023226210).
         // Live, this runs after the sidecar made the window a child of Explorer's desktop, where Window.AppWindow can be
-        // null (lane r17-desktop-show: `_win.AppWindow.Show(false)` threw a NullReferenceException from UnderTheIconsAsync):
+        // null (lane r17-desktop-show: showing through it threw a NullReferenceException from UnderTheIconsAsync):
         // then the handle is shown, without activation
         var app = AppWin();
         if (DeskShowGate.Road(app != null) == "app") app!.Show(false);
