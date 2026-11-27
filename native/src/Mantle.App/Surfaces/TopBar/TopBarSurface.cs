@@ -530,8 +530,9 @@ internal sealed partial class TopBarSurface : ISurface
 
     // ------------------------------------------------------------------ the see-through look (look.md SEE-012)
     /// The strip paints look.json's desktop.still SHARP, cover-fit to the primary and lined up with the screen (the bar
-    /// is its top strip), under one tint: washAlpha's mode and Dim, raised in Automatic by the native guard's worst strip
-    /// over the bar's own band (at least 140 DIP; NativeGuard.ForWindow). Shared with every window (Shell/Glass): one
+    /// is its top strip), under one tint: the ground (lane r18-topbar-islands, look-sync v2 "The ground has no raise"),
+    /// black at exactly Dim, never raised by the native guard, so it meets every app's frame below without a seam (it was
+    /// raised over the bar's 140 DIP band, e.g. 0.30 to 0.64 on a bright still). Shared with every window (Shell/Glass): one
     /// decoded picture, a move only shifts its brush, nothing runs at rest (no timer; the 1 s stats only redraw text).
     /// No still: the earlier fills (TOP-180) and the log says why. The light bottom line stays in both cases.
     void MakeGlass()
@@ -539,7 +540,8 @@ internal sealed partial class TopBarSurface : ISurface
         if (Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) return;   // the Electron screenshot pairs keep the earlier look
         _glass = new Mantle.App.Shell.Glass.GlassLayer("top bar", _hwnd, new CornerRadius(0),
             s => FrameNative.GetWindowRect(_hwnd, out var r) ? (r.Left, r.Top) : (0.0, 0.0),
-            plain => { _glassUp = !plain; _face.Background = plain ? Br(_dark ? "LgFillPop" : "LgFillFb") : null; });
+            plain => { _glassUp = !plain; _face.Background = plain ? Br(_dark ? "LgFillPop" : "LgFillFb") : null; },
+            ground: true);   // look-sync v2 "The ground has no raise": the strip is the picture x (1 - Dim), never raised
         _faceGrid.Children.Insert(0, _glass.Tint);
         _faceGrid.Children.Insert(0, _glass.Picture);
         _menuGlass = new Mantle.App.Shell.Glass.MenuGlass("top bar menu", _hwnd);

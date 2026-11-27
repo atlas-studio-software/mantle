@@ -13,13 +13,13 @@ public sealed partial class GlassTests
 {
     /// Points of the rectangles that must ALL be the still under the window's tint (nothing is drawn there): a few looks
     /// while the picture lands, then every point within the tolerance.
-    static (int N, int Worst) Strict(string dir, string name, IntPtr h, Func<(int, int, int, int)[]> rects, bool dark, string what, bool outer)
+    static (int N, int Worst) Strict(string dir, string name, IntPtr h, Func<(int, int, int, int)[]> rects, bool dark, string what, bool outer, bool ground = false)
     {
         (int N, int Worst, int Good, string Bad) c = (0, 0, 0, "");
         double a = 0;
         for (int i = 0; i < 12; i++) {
             a = TintOf(dir, name, dark);
-            c = CheckIn(h, rects(), 3, dark, a, what, outer);
+            c = CheckIn(h, rects(), 3, dark, a, what, outer, ground);
             if (c.N >= 12 && c.Worst <= Tol) break;
             Thread.Sleep(250);
         }
@@ -37,6 +37,10 @@ public sealed partial class GlassTests
     }
 
     const string AutoWords = @" \d\.\d\d \(Automatic: [0-9.]+, (raised to [0-9.]+ so text stays readable|text already reads) over this window's part of the picture";
+
+    /// The top bar's strip is ground (lane r18-topbar-islands, look-sync v2 "The ground has no raise"): exactly Dim, black,
+    /// never raised by the native guard (it was raised over the bar's 140 DIP band, a seam against every app's frame).
+    static string GroundWords(bool dark) => " " + (dark ? DarkDim : LightDim).ToString("0.00", CultureInfo.InvariantCulture) + @" \(the ground: Dim only, no raise\)";
 
     [TestMethod]
     [DataRow("dark")]
@@ -59,8 +63,9 @@ public sealed partial class GlassTests
         Assert.AreNotEqual(IntPtr.Zero, bar, "no top bar window:\n" + Tail(dir));
         Host.LogContains(() => FrameProbe.Log(dir), "glass top bar: painted the desktop still", "the top bar painted the still", 8000);
         StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex("glass top bar: no picture"), "the top bar fell back to its plain fill");
-        // Automatic: the native guard's worst strip over the bar's own band (at least 140 DIP), not Electron's own tint
-        StringAssert.Matches(FrameProbe.Log(dir), new Regex(@"glass top bar: painted the desktop still [^\r\n]*tint " + theme + AutoWords));
+        // the ground: exactly Dim (no raise from the native guard's worst strip over the bar's band), not Electron's own tint
+        StringAssert.Matches(FrameProbe.Log(dir), new Regex(@"glass top bar: painted the desktop still [^\r\n]*tint " + theme + GroundWords(dark)));
+        StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"glass top bar: [^\r\n]*tint (dark|light) [^\r\n]*raised to"), "the top bar's ground was raised");
 
         // the strip: the rows above and below its 22 DIP controls (the light bottom line, row 27, is left out), the full width
         double s = Math.Max(96u, GetDpiForWindow(bar)) / 96.0;
@@ -69,7 +74,7 @@ public sealed partial class GlassTests
             Assert.IsTrue(FrameProbe.GetWindowRect(bar, out var r), "no top bar rect");
             return new[] { (r.Left + 2, r.Right - 2, r.Top, r.Top + (int)Math.Floor(3 * s)), (r.Left + 2, r.Right - 2, r.Top + (int)Math.Ceiling(25 * s), r.Top + (int)Math.Floor(27 * s)) };
         }
-        var strip = Strict(dir, "top bar", bar, Strip, dark, theme + "-topbar-strip", outer: true);
+        var strip = Strict(dir, "top bar", bar, Strip, dark, theme + "-topbar-strip", outer: true, ground: true);
 
         // a dropdown (the Mantle menu): its padding inside the hairline, above and below the rows
         El(bar, "topbar.title.mantle").AsButton().Invoke();

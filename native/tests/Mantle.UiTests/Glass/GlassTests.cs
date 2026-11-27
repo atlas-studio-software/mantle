@@ -82,7 +82,9 @@ public sealed partial class GlassTests
     /// wash composited in 8 bits. Null when the point is within 20 still px of a block edge (left to the scaler);
     /// <paramref name="outer"/>: the still's own outer edges are not block edges (nothing there to blend with), so a
     /// surface on the screen's top rows (the top bar) has points.
-    static (int R, int G, int B)? Expected(int sx, int sy, Win32.RECT mon, bool dark, double alpha, bool outer = false)
+    /// <param name="ground">the window's ground (the top bar's strip, look-sync v2 "The ground has no raise"): black at the
+    /// tint, the picture x (1 - Dim), in both themes; else the wash colours (dark rgb(9, 10, 11), light white)</param>
+    static (int R, int G, int B)? Expected(int sx, int sy, Win32.RECT mon, bool dark, double alpha, bool outer = false, bool ground = false)
     {
         int mw = mon.Right - mon.Left, mh = mon.Bottom - mon.Top;
         double k = Math.Max(mw / (double)StillW, mh / (double)StillH);
@@ -92,7 +94,7 @@ public sealed partial class GlassTests
         if (outer ? Near(u, StillW) || Near(v, StillH) : u % Block < 20 || u % Block > Block - 20 || v % Block < 20 || v % Block > Block - 20) return null;
         var c = BlockColour((int)(u / Block), (int)(v / Block));
         double a = Math.Round(alpha * 255) / 255;
-        int w0 = dark ? 9 : 255, w1 = dark ? 10 : 255, w2 = dark ? 11 : 255;
+        int w0 = ground ? 0 : dark ? 9 : 255, w1 = ground ? 0 : dark ? 10 : 255, w2 = ground ? 0 : dark ? 11 : 255;
         return ((int)Math.Round(c.R * (1 - a) + w0 * a), (int)Math.Round(c.G * (1 - a) + w1 * a), (int)Math.Round(c.B * (1 - a) + w2 * a));
     }
 
@@ -107,7 +109,7 @@ public sealed partial class GlassTests
 
     /// Sample screen rectangles (x0, x1, y0, y1) every <paramref name="step"/> px: every point not near a block edge.
     /// -> (points, worst channel error, points within the tolerance, the failures' words).
-    static (int N, int Worst, int Good, string Bad) CheckIn(IntPtr h, (int X0, int X1, int Y0, int Y1)[] rects, int step, bool dark, double alpha, string what, bool outer = false)
+    static (int N, int Worst, int Good, string Bad) CheckIn(IntPtr h, (int X0, int X1, int Y0, int Y1)[] rects, int step, bool dark, double alpha, string what, bool outer = false, bool ground = false)
     {
         var mon = Monitor(h);
         int n = 0, worst = 0, good = 0; var bad = new StringBuilder();
@@ -116,7 +118,7 @@ public sealed partial class GlassTests
             var px = Win32.Grab(x0, y0, x1 - x0, y1 - y0);
             for (int y = y0; y < y1; y += step)
                 for (int x = x0; x < x1; x += step) {
-                    if (Expected(x, y, mon, dark, alpha, outer) is not { } e) continue;
+                    if (Expected(x, y, mon, dark, alpha, outer, ground) is not { } e) continue;
                     int i = ((y - y0) * (x1 - x0) + (x - x0)) * 4;
                     int b = px[i], g = px[i + 1], rr = px[i + 2];
                     int err = Math.Max(Math.Abs(rr - e.R), Math.Max(Math.Abs(g - e.G), Math.Abs(b - e.B)));
