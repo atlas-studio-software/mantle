@@ -497,6 +497,12 @@ this area.
      TOP-373 (capture verdicts -> `Mismatch` / `Confirmed`, the strip note after 10 s), TOP-374's look-change half
      (`ResendAll` in dark when the look changes; the new-sidecar half is wired), TOP-375 (the wash base). All of these
      need the colour layer under the bar, which is the glass lane's; `TopRowHints` already has the calls they need.
+     **2026-11-27 (r18-hints-kept, look-sync CONTRACT "v2 Mantle (native, 2026-11-27)"):** native runs no colour layer,
+     so `ForwardHint` sends no `underhint` (the sidecar queued every hint for a layer thread that never ran, unbounded)
+     and logs `hints: kept a <kind> hint from <app> (not painted: native has no colour layer)` instead, per app at most
+     once a minute and on each change of kind, never sooner than 1 s after that app's last line (`HintKeptLog`).
+     `HintsConfig.Layer` turns forwarding back on for a future layer. The sidecar's `_inbox` is NOT capped: Electron
+     forwards hints whether or not its layer runs and relies on the queue (see the r18 lane report).
    - Data + IPC (statsDetail, invoke, uia, window, power left; newWindow, about, settings, ...).
 2. **Parts of started sections not ported:**
    - Page and strip: TOP-003 menubar role (custom automation peers for the bar and its titles).
