@@ -111,8 +111,9 @@ public partial class TopBarSurfaceTests
 
     static void FrameNativeRect(IntPtr h, out Win32.RECT r) => FrameProbe.GetWindowRect(h, out r);
 
-    /// The strip's face where nothing is drawn on it: the 22 DIP controls are centred in the 28 DIP strip, so rows 1..2
-    /// DIP from the top hold only the fill, across the middle half of the width.
+    /// The strip's face where nothing is drawn on it: the islands (lane r18-topbar-islands, 24 DIP tall at 2 DIP; the
+    /// electron face's 22 DIP controls centred) leave the rows from 1 DIP to under 2 DIP below the top to the ground's fill,
+    /// across the middle half of the width.
     static double Face(IntPtr bar)
     {
         FrameProbe.GetWindowRect(bar, out var r);

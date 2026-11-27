@@ -21,6 +21,7 @@ internal sealed class GlassLayer
     readonly IntPtr _hwnd;
     readonly Func<double, (double X, double Y)> _origin;   // scale -> the layers' top-left on screen, physical px
     readonly Action<bool> _plain;                           // true: the window shows its own plain fill (no picture)
+    readonly bool _ground;                                  // the ground (the top bar's strip): exactly Dim, no raise (GlassTint)
     readonly ImageBrush _brush = new() { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
     readonly CompositeTransform _tr = new();
     readonly SolidColorBrush _tint = new();
@@ -39,9 +40,11 @@ internal sealed class GlassLayer
     /// "picture" while the still is up, else "plain: why" (tests and logs).
     public string State { get; private set; } = "not shown yet";
 
-    public GlassLayer(string name, IntPtr hwnd, CornerRadius radius, Func<double, (double X, double Y)> origin, Action<bool> plain)
+    /// <param name="ground">the layer is ground, not an island (look-sync v2 "The ground has no raise"): its tint is exactly
+    /// Dim in black, never raised by the guard. Only the top bar passes it (GlassTintTests checks that).</param>
+    public GlassLayer(string name, IntPtr hwnd, CornerRadius radius, Func<double, (double X, double Y)> origin, Action<bool> plain, bool ground = false)
     {
-        _name = name; _hwnd = hwnd; _origin = origin; _plain = plain;
+        _name = name; _hwnd = hwnd; _origin = origin; _plain = plain; _ground = ground;
         _brush.Transform = _tr;
         Picture = new Border { Background = _brush, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         Tint = new Border { Background = _tint, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
@@ -150,21 +153,26 @@ internal sealed class GlassLayer
     }
 
     /// The tint for the theme in effect: look-sync washAlpha's mode and Dim, and in Automatic the native guard's worst strip
-    /// over this window's rows (its top on its monitor, its height, at least 140 DIP; NativeGuard.ForWindow).
+    /// over this window's rows (its top on its monitor, its height, at least 140 DIP; NativeGuard.ForWindow). A ground layer
+    /// (the top bar's strip) is exactly Dim in black and the guard is not asked (GlassTint.For).
     WashResult Tinted()
     {
         var look = DesktopGlass.Look;
         var shared = look?.For(_dark) ?? Wash.Alpha(null, null, _dark ? "dark" : "light", "the look has not been read yet");
-        var w = shared;
-        if (_pic != null) {
-            var (_, oy) = _origin(_scale);
-            double h = Picture.ActualHeight;
-            if (!(h > 0) && Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var wr)) h = (wr.Bottom - wr.Top) / _scale;
-            w = NativeGuard.ForWindow(shared, _pic.Guard(_dark), (oy - _mon.Top) / _scale, h);
+        Func<WashResult>? raise = null;
+        if (_pic is { } pic) {
+            raise = () => {
+                var (_, oy) = _origin(_scale);
+                double h = Picture.ActualHeight;
+                if (!(h > 0) && Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var wr)) h = (wr.Bottom - wr.Top) / _scale;
+                return NativeGuard.ForWindow(shared, pic.Guard(_dark), (oy - _mon.Top) / _scale, h);
+            };
         }
+        var w = GlassTint.For(shared, _ground, raise);
         _wash = w;
-        int[] rgb = _dark ? LookHost.DarkBar : LookHost.LightFill;   // the wash colours (CONTRACT desktop.guard: rgb(9 10 11); light: white)
-        _tint.Color = new Windows.UI.Color { A = (byte)Math.Round(Math.Clamp(w.Alpha, 0, 1) * 255), R = (byte)rgb[0], G = (byte)rgb[1], B = (byte)rgb[2] };
+        // the wash colours (CONTRACT desktop.guard: rgb(9 10 11); light: white); the ground is black (the picture x (1 - Dim))
+        var rgb = GlassTint.Rgb(_ground, _dark, LookHost.DarkBar, LookHost.LightFill);
+        _tint.Color = new Windows.UI.Color { A = (byte)Math.Round(Math.Clamp(w.Alpha, 0, 1) * 255), R = rgb.R, G = rgb.G, B = rgb.B };
         return w;
     }
 

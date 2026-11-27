@@ -33,5 +33,11 @@
     <!-- lane r17-desktop-show: the desktop layer's pure show gate (no WinUI) is linked here so the unit stage runs the race
          orders a late continuation can take (DeskShowGateTests) -->
     <Compile Include="..\..\src\Mantle.App\Surfaces\Desktop\DeskShowGate.cs" Link="Features\Desktop\DeskShowGate.linked.cs" />
+    <!-- lane r18-topbar-islands: the glass layer's pure tint decision (no WinUI) is linked here so the unit stage checks the
+         top bar's ground is exactly Dim and every other layer keeps the guard's raise (GlassTintTests) -->
+    <Compile Include="..\..\src\Mantle.App\Shell\Glass\GlassTint.cs" Link="Look\GlassTint.linked.cs" />
+    <!-- lane r18-topbar-islands: the top bar's islands numbers (pure) are linked here so the unit stage pins them against
+         the prototype's CSS (TopBarIslandsSpecTests) -->
+    <Compile Include="..\..\src\Mantle.App\Surfaces\TopBar\TopBarIslands.cs" Link="Look\TopBarIslands.linked.cs" />
   </ItemGroup>
 </Project>
