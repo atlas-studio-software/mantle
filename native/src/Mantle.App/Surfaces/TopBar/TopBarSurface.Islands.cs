@@ -91,8 +91,8 @@ internal sealed partial class TopBarSurface
         _lvStats?.Place(_hwnd, _isStats, _dark);
         _lvTools?.Place(_hwnd, _isTools, _dark);
         string said = FormattableString.Invariant(
-            $"menus {_isLeft.ActualOffset.X:0.#}+{_isLeft.ActualWidth:0.#}, stats {_isStats.ActualOffset.X:0.#}+{_isStats.ActualWidth:0.#}, tools {_isTools.ActualOffset.X:0.#}+{_isTools.ActualWidth:0.#}, " +
-            $"{_isLeft.ActualHeight:0.#} tall at {_isLeft.ActualOffset.Y:0.#} in a {_bar.ActualWidth:0.#} DIP band (radius {_isLeft.CornerRadius.TopLeft:0.#})");
+            $"menus {_isLeft.ActualOffset.X:0.#}+{_isLeft.ActualWidth:0.#}, stats {_isStats.ActualOffset.X:0.#}+{_isStats.ActualWidth:0.#}, tools {_isTools.ActualOffset.X:0.#}+{_isTools.ActualWidth:0.#}, ")
+            + FormattableString.Invariant($"{_isLeft.ActualHeight:0.#} tall at {_isLeft.ActualOffset.Y:0.#} in a {_bar.ActualWidth:0.#} DIP band (radius {_isLeft.CornerRadius.TopLeft:0.#})");
         if (said != _islandsSaid) { _islandsSaid = said; _ctx.Log.Line($"islands ({why}): {said}"); }
     }
 
