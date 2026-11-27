@@ -9,20 +9,30 @@ namespace Mantle.Core.Features.TopBar;
 
 // lib/features/topbar.js's TOP-ROW HINTS (TOP-362..371, 374): TopRowHints listens on \\.\pipe\look-sync-toprow (a --test
 // run on look-sync-toprow-test-<pid>, never the live one; LOOK_SYNC_TOPROW_PIPE overrides), checks each sender's window
-// with the sidecar's `winproc`, keeps hints in dark only, and hands them to the sidecar's colour layer (`underhint`).
-// The layer itself, the wash base and the capture verdicts are the glass / under-colour work: until a layer runs, the
-// sidecar's refusal is said once per reason. A new sidecar gets every kept hint again (TOP-374).
+// with the sidecar's `winproc` and keeps hints in dark only. Native Mantle paints its bar on the islands look, not from
+// hints (look-sync CONTRACT "Top-row hints (v1)", "v2 Mantle (native, 2026-11-27)"): it runs no colour layer, so a kept
+// hint goes NOWHERE (no `underhint`: the sidecar would queue it for a layer that never drains it) and the log says
+// "kept ... (not painted ...)", rate-limited by HintKeptLog. Only a colour layer that runs (HintsConfig.Layer) turns
+// forwarding to the sidecar's `underhint` back on; then a refusal is said once per reason, and a new sidecar gets every
+// kept hint again (TOP-374).
 public sealed partial class TopBarFeature
 {
     public const string HintsPipeEnv = "LOOK_SYNC_TOPROW_PIPE";
     /// App: is the shell dark now (the look's resolved theme)? Unset (unit tests): the hints never listen.
-    public sealed record HintsConfig(Func<bool> Dark);
+    /// Layer: does a colour layer that paints hints run now? Null (native today): none, so nothing is forwarded.
+    public sealed record HintsConfig(Func<bool> Dark, Func<bool>? Layer = null);
     static HintsConfig? _hintsConfig;
     public static void ConfigureHints(HintsConfig c) => _hintsConfig = c;
 
     TopRowHints? _hints;
     readonly HashSet<string> _hintRefused = new();
+    readonly HintKeptLog _hintKept = new();
+    /// Tests: stands in for HintsConfig.Layer on this instance (the config is static and shared).
+    internal Func<bool>? HintLayerForTest;
     public JsonObject? HintsView => _hints?.View();
+
+    /// Is a colour layer painting hints now? Native has none (CONTRACT "v2 Mantle (native, 2026-11-27)").
+    bool HintLayerRuns() { var f = HintLayerForTest ?? _hintsConfig?.Layer; try { return f != null && f(); } catch (Exception) { return false; } }
 
     /// The pipe this run listens on: the env override, else a --test run's own, else the live one. A --test run never
     /// takes the live pipe, even when the override names it.
@@ -81,11 +91,19 @@ public sealed partial class TopBarFeature
         return new HintProc(ok, pid, path, ok ? null : reason ?? "the Mantle helper gave no reason");
     }
 
-    /// To the sidecar's colour layer: {hwnd, app, top} or {hwnd, top: null}. A refusal is said once per reason (a
-    /// sidecar with no layer running refuses every hint).
-    void ForwardHint(string hwnd, string app, JsonObject? top, HintMeta meta)
+    /// To the sidecar's colour layer: {hwnd, app, top} or {hwnd, top: null}, only while a layer runs; a refusal is said
+    /// once per reason. With no layer (native today) nothing is sent: a kept hint is said in the log (HintKeptLog's rate
+    /// limit), a forget says nothing.
+    internal void ForwardHint(string hwnd, string app, JsonObject? top, HintMeta meta)
     {
         if (_stopped) return;
+        if (!HintLayerRuns())
+        {
+            if (top == null) return;
+            string kind = top["kind"] is JsonValue k && k.TryGetValue<string>(out var ks) ? ks : "unknown";
+            if (_hintKept.Say(app, kind, Now)) _ctx.Log($"hints: kept a {kind} hint from {app} (not painted: native has no colour layer)");
+            return;
+        }
         var args = top != null ? new JsonObject { ["hwnd"] = hwnd, ["app"] = app, ["top"] = top.DeepClone() } : new JsonObject { ["hwnd"] = hwnd, ["top"] = null };
         _ = Task.Run(async () =>
         {
