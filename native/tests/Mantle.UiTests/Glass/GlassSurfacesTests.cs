@@ -67,12 +67,26 @@ public sealed partial class GlassTests
         StringAssert.Matches(FrameProbe.Log(dir), new Regex(@"glass top bar: painted the desktop still [^\r\n]*tint " + theme + GroundWords(dark)));
         StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"glass top bar: [^\r\n]*tint (dark|light) [^\r\n]*raised to"), "the top bar's ground was raised");
 
-        // the strip: the rows above and below its 22 DIP controls (the light bottom line, row 27, is left out), the full width
+        // the islands (lane r18-topbar-islands): three levitated islands on the ground, each its own frost of the still
+        foreach (var what in new[] { "menus", "stats", "tools" })
+            Host.LogContains(() => FrameProbe.Log(dir), "levitate top bar " + what + " island: frost ", "the top bar's " + what + " island never laid its frost", 8000);
+        StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"levitate top bar \w+ island: the flat fallback colour"), "a top bar island fell back to the flat colour over a still");
+
+        // the ground (no island there, no light line over the picture): the rows above and below the islands (2 DIP of
+        // ground each, the islands 24 DIP tall at 2), the full width, and the whole height between the menus island and the
+        // stats island (prototype top.css: margin-left auto). Was the rows above and below the 22 DIP controls (old look).
         double s = Math.Max(96u, GetDpiForWindow(bar)) / 96.0;
         (int, int, int, int)[] Strip()
         {
             Assert.IsTrue(FrameProbe.GetWindowRect(bar, out var r), "no top bar rect");
-            return new[] { (r.Left + 2, r.Right - 2, r.Top, r.Top + (int)Math.Floor(3 * s)), (r.Left + 2, r.Right - 2, r.Top + (int)Math.Ceiling(25 * s), r.Top + (int)Math.Floor(27 * s)) };
+            var menus = El(bar, "topbar.island.left").BoundingRectangle;
+            var stats = El(bar, "topbar.island.stats").BoundingRectangle;
+            int bottom = r.Top + (int)Math.Round(28 * s, MidpointRounding.AwayFromZero);
+            return new[] {
+                (r.Left + 2, r.Right - 2, r.Top, r.Top + (int)Math.Floor(2 * s)),
+                (r.Left + 2, r.Right - 2, r.Top + (int)Math.Ceiling(26 * s), bottom),
+                (menus.Right + 2, stats.Left - 2, r.Top, bottom),
+            };
         }
         var strip = Strict(dir, "top bar", bar, Strip, dark, theme + "-topbar-strip", outer: true, ground: true);
 
