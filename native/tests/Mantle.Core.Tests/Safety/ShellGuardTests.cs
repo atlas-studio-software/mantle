@@ -59,6 +59,68 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public async Task R19_item6_a_refused_autohide_is_retried_and_the_taskbar_pip_clears_when_it_works()
+    {
+        var r = new Rig();
+        int asked = 0;
+        r.P.Handle("taskbar", _ => ++asked == 1
+            ? PlatformReply.Fail(PlatformOutcome.Failed, "Explorer did not answer")
+            : PlatformReply.Success(JsonDocument.Parse("{\"autohide\":true,\"wasAutohide\":false}").RootElement.Clone()));
+        Assert.False(TaskbarProblem.Showing(r.S));   // nothing asked yet: the start-up gap is no problem
+        await r.G.ApplyLiveAsync();   // edgeclip / tbhide are unanswered here; only the auto-hide flag matters
+        Assert.False(r.S.Taskbar.Autohide);
+        Assert.Contains("could not put the Windows taskbar on auto-hide, so it is untouched: Explorer did not answer; trying again in 1 s (attempt 2)", r.S.Taskbar.Reason);
+        Assert.True(r.G.AutohideRetrying);
+        Assert.True(TaskbarProblem.Showing(r.S));    // refused: the pip is honest
+        r.Host.Advance(1000); await Task.Yield(); await Task.Yield();
+        Assert.Equal(2, asked);
+        Assert.True(r.S.Taskbar.Autohide);
+        Assert.Equal(0, r.G.AutohideTries);
+        Assert.False(r.G.AutohideRetrying);
+        Assert.False(TaskbarProblem.Showing(r.S));   // the pip clears on the answer that works
+        Assert.Contains(r.Log, l => l.Contains("taskbar auto-hide in force on attempt 2"));
+    }
+
+    [Fact]
+    public async Task R19_item6_still_always_visible_is_retried_too_and_quitting_stops_the_ladder()
+    {
+        var r = new Rig();
+        r.P.Answer("taskbar", "{\"autohide\":false,\"wasAutohide\":false}");
+        await r.G.ApplyLiveAsync();
+        Assert.Contains("still always visible; trying again in 1 s (attempt 2)", r.S.Taskbar.Reason);
+        r.Host.Advance(1000); await Task.Yield(); await Task.Yield();
+        Assert.Equal(2, r.P.Calls.Count(c => c.Verb == "taskbar"));
+        Assert.True(r.G.AutohideRetrying);
+        r.P.Answer("edgeclip", "{}").Answer("tbhide", "{\"reason\":\"region cleared\"}").Answer("taskbar", "{\"restored\":true,\"state\":0}").Answer("hotkey", "{}");
+        await r.G.RestoreAsync("quit");
+        Assert.False(r.G.AutohideRetrying);
+        int calls = r.P.Calls.Count(c => c.Verb == "taskbar");
+        r.Host.Advance(300000);
+        Assert.Equal(calls, r.P.Calls.Count(c => c.Verb == "taskbar"));
+        var test = new Rig(test: true);
+        test.P.Answer("taskbar", "{\"autohide\":false}");
+        await test.G.ApplyLiveAsync();
+        Assert.False(test.G.AutohideRetrying);   // never in a test run
+    }
+
+    [Fact]
+    public void R19_item6_the_taskbar_pip_rule_skips_the_start_gap_the_put_back_and_test_runs()
+    {
+        var live = ShellState.Initial(ShellMode.Live, BarEdge.Bottom);
+        Assert.False(TaskbarProblem.Showing(null));
+        Assert.False(TaskbarProblem.Showing(live));                                                                  // not started yet
+        Assert.True(TaskbarProblem.Showing(live with { Taskbar = new TaskbarPiece(false, false, "refused") }));
+        Assert.False(TaskbarProblem.Showing(live with { Taskbar = new TaskbarPiece(true, false, "auto-hide") }));
+        Assert.False(TaskbarProblem.Showing(live with { Taskbar = new TaskbarPiece(false, false, "put back", PutBack: true) }));
+        Assert.False(TaskbarProblem.Showing(ShellState.Initial(ShellMode.Test, BarEdge.Bottom) with { Taskbar = new TaskbarPiece(false, false, "refused") }));
+        var r = new Rig();
+        r.Hub.Set(s => s with { Taskbar = new TaskbarPiece(true, false, "auto-hide") });
+        r.G.MarkRestored("asked to quit");
+        Assert.True(r.S.Taskbar.PutBack);
+        Assert.False(TaskbarProblem.Showing(r.S));   // the quit's put-back used to flash "Windows would not let Mantle hide its taskbar"
+    }
+
+    [Fact]
     public async Task SAFE003_SAFE004_a_refused_tbhide_climbs_the_ladder_and_stops_once_quitting()
     {
         var r = new Rig();

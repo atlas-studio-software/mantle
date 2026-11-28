@@ -31,7 +31,9 @@ public sealed record SidecarPiece(PlatformState Status, string Reason);
 /// <remarks>Mantle flips the OS auto-hide flag and never hides the taskbar window (the 2026-09-21
 /// incident). <see cref="WasAutohide"/> is what Windows said before Mantle touched it (null = not
 /// read yet). <see cref="Hidden"/> is a mirror of <see cref="Autohide"/>, never set on its own.</remarks>
-public sealed record TaskbarPiece(bool Autohide, bool? WasAutohide, string Reason)
+/// <see cref="PutBack"/>: Mantle put the taskbar back the way the user had it (a quit or a restore), so it is
+/// supposed to show and is no problem (TaskbarProblem).
+public sealed record TaskbarPiece(bool Autohide, bool? WasAutohide, string Reason, bool PutBack = false)
 {
     public bool Hidden => Autohide;
 }

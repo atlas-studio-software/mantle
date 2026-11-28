@@ -61,6 +61,9 @@ public sealed class ShellGuard
     Task _chain = Task.CompletedTask;
     IDisposable? _tbRetry;
     int _tbTries;
+    // r19 item 6: the auto-hide flag gets the same ladder as tbhide (it had none: a refusal stayed until a sidecar restart)
+    IDisposable? _ahRetry;
+    int _ahTries;
     bool _quitting;
     bool? _lastRestoreDone;
     double _readyAt;
@@ -82,6 +85,8 @@ public sealed class ShellGuard
     public bool Quitting => _quitting;
     public int TbHideTries => _tbTries;
     public bool TbHideRetrying => _tbRetry != null;
+    public int AutohideTries => _ahTries;
+    public bool AutohideRetrying => _ahRetry != null;
     /// The restore chain (a test awaits it).
     public Task Restoring => _chain;
 
@@ -100,21 +105,25 @@ public sealed class ShellGuard
     /// <summary>The shell part of a live start, in main.js's order: taskbar auto-hide, edge clip, taskbar hiding.</summary>
     public async Task ApplyLiveAsync()
     {
-        await ApplyAutohideAsync().ConfigureAwait(true);
+        await ApplyAutohideAsync(fresh: true).ConfigureAwait(true);
         if (!_o.Dock) {
             await ApplyEdgeClipAsync().ConfigureAwait(true);
             await ApplyTbHideAsync(fresh: true).ConfigureAwait(true);
         }
     }
 
-    async Task ApplyAutohideAsync()
+    async Task ApplyAutohideAsync(bool fresh = false)
     {
+        if (fresh) { _ahRetry?.Dispose(); _ahRetry = null; _ahTries = 0; }
         var r = await _p.CallAsync("taskbar", Args(("mode", "autohide"))).ConfigureAwait(true);
         if (!r.Ok) {
             string why = r.Error ?? "the sidecar did not say why";
-            Set(s => s with { Taskbar = new TaskbarPiece(false, s.Taskbar.WasAutohide, ProcessPlatform.IsOldExeError(why)
+            bool old = ProcessPlatform.IsOldExeError(why);
+            string again = old ? "" : RetryAutohide();
+            Set(s => s with { Taskbar = new TaskbarPiece(false, s.Taskbar.WasAutohide, old
                 ? $"the sidecar refused \"taskbar auto-hide\": {why}{Note()}"
-                : $"could not put the Windows taskbar on auto-hide, so it is untouched: {why}{Note()}") });
+                : $"could not put the Windows taskbar on auto-hide, so it is untouched: {why}{again}{Note()}") });
+            if (!old) _o.Log($"mantle: taskbar auto-hide NOT in force: {why}{again}");
             return;
         }
         bool on = Bool(r.Result, "autohide");
@@ -122,9 +131,26 @@ public sealed class ShellGuard
         string wasText = was == true ? "it was already auto-hide" : was == false ? "it was always visible before"
             : "the sidecar did not say what it was before, so the restore aims at \"always visible\"";
         string unverified = MaybeBool(r.Result, "verified") == false ? " -- the sidecar could not read the flag back to confirm it" : "";
+        string again2 = on ? "" : RetryAutohide();
+        int tries = _ahTries;
+        if (on) { _ahTries = 0; _ahRetry?.Dispose(); _ahRetry = null; }
         Set(s => s with { Taskbar = new TaskbarPiece(on, was, on
             ? $"Windows taskbar set to auto-hide ({wasText}; the original is put back on exit){unverified}{Note()}"
-            : $"the sidecar ran the auto-hide command and the Windows taskbar is still always visible{Note()}") });
+            : $"the sidecar ran the auto-hide command and the Windows taskbar is still always visible{again2}{Note()}") });
+        if (!on) _o.Log($"mantle: taskbar auto-hide NOT in force: the Windows taskbar is still always visible{again2}");
+        else if (tries > 0) _o.Log($"mantle: taskbar auto-hide in force on attempt {tries + 1}");
+    }
+
+    /// The auto-hide ladder: tbhide's steps (TbHideRetryMs, then every TbHideRetryAfterMs). Never in a test run, never
+    /// once quitting; a fresh ApplyLiveAsync (a new sidecar) starts it over.
+    string RetryAutohide()
+    {
+        if (_o.Test || _quitting) return "";
+        if (_ahRetry != null) return "; trying again soon";
+        int ms = _ahTries < TbHideRetryMs.Length ? TbHideRetryMs[_ahTries] : TbHideRetryAfterMs;
+        _ahTries++;
+        _ahRetry = _o.Host.Delay(TimeSpan.FromMilliseconds(ms), () => { _ahRetry = null; if (!_quitting) _ = ApplyAutohideAsync(); });
+        return $"; trying again in {Math.Round(ms / 1000.0).ToString(CultureInfo.InvariantCulture)} s (attempt {_ahTries + 1})";
     }
 
     public async Task ApplyEdgeClipAsync()
@@ -279,7 +305,7 @@ public sealed class ShellGuard
     public void MarkRestored(string why)
     {
         Set(s => s with {
-            Taskbar = s.Taskbar with { Autohide = false, Reason = $"the Windows taskbar is back the way you had it: {why}" },
+            Taskbar = s.Taskbar with { Autohide = false, PutBack = true, Reason = $"the Windows taskbar is back the way you had it: {why}" },
             Workarea = new WorkareaPiece(false, $"the app bar is gone and the whole screen is available again: {why}"),
             Desktop = new DesktopPiece(false, null, $"the desktop layer is detached: {why}"),
             Hotkey = s.Hotkey with { WinTap = false, Reason = $"the Win key opens the Windows Start menu again: {why}" },
@@ -304,7 +330,7 @@ public sealed class ShellGuard
     async Task ReleaseTbHideAsync(string why)
     {
         _quitting = true;
-        _tbRetry?.Dispose(); _tbRetry = null;
+        _tbRetry?.Dispose(); _tbRetry = null; _ahRetry?.Dispose(); _ahRetry = null;
         if (!_o.TbHide || (_o.Test && !_o.TestTbhide) || Blocked() != null) return;
         var r = await _p.CallAsync("tbhide", Args(("on", false)), TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
         if (r.Ok) {
@@ -335,7 +361,7 @@ public sealed class ShellGuard
     {
         if (_o.Test) {
             _quitting = true;
-            _tbRetry?.Dispose(); _tbRetry = null;
+            _tbRetry?.Dispose(); _tbRetry = null; _ahRetry?.Dispose(); _ahRetry = null;
             Set(s => s with {
                 Taskbar = s.Taskbar with { Autohide = false, Reason = "test mode: nothing was changed, so there is nothing to restore" },
                 Workarea = new WorkareaPiece(false, "test mode: no app bar was registered, so there is nothing to give back"),

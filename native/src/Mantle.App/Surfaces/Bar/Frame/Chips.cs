@@ -43,7 +43,7 @@ internal sealed class Chips
             o.Add(s.Sidecar.Status == PlatformState.Starting
                 ? new Chip("sidecar", "Starting up", "Mantle is still connecting to Windows; apps, sound and network fill in within a few seconds", "")
                 : new Chip("sidecar", "Windows link lost", "Mantle cannot reach Windows right now, so apps, sound and network may not update. If it does not come back, restart Mantle from this menu", "warn"));
-        if (s.Mode == ShellMode.Live && !s.Taskbar.Hidden)
+        if (TaskbarProblem.Showing(s))   // r19 item 6: not in the start-up gap (not started yet), not after the put-back
             o.Add(new Chip("taskbar", "Windows taskbar showing", "Windows would not let Mantle hide its taskbar. Restarting Mantle usually fixes this", ""));
         // not started yet is not known to be detached; a test run never attaches the layer on purpose (DesktopLayer.TestNeverAttached),
         // so there it is not a problem (lane r14-bar-review: every --test capture wore this pip), as the hotkey chip below
