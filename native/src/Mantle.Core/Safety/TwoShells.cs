@@ -30,7 +30,11 @@ public static class TwoShells
 {
     public const string ElectronLockFile = "lockfile";
 
-    public sealed record Facts(LockState Lock, IReadOnlyList<int> InstalledPids, ShellStateNote State, bool StatePidAlive, string? StatePidName, string? LockNote = null);
+    /// StatePidOurs: the shell-state.json owner is THIS native's own helper (an exe in this native's own folder, e.g. its
+    /// Mantle.Sidecar.exe): a live native writes the shared shell-state.json through its sidecar, so that session is ours,
+    /// not Electron's. Without this the write gate refused every user file while native ran live (notif-banners.json,
+    /// notifications-seen.json, supervisor-main.json, token.bin; seen in a live log, 2026-11-26).
+    public sealed record Facts(LockState Lock, IReadOnlyList<int> InstalledPids, ShellStateNote State, bool StatePidAlive, string? StatePidName, string? LockNote = null, bool StatePidOurs = false);
 
     /// <summary>Is the lock file at <paramref name="file"/> held by a running process? (Read-only.)</summary>
     public static (LockState State, string? Note) ProbeLock(string file)
@@ -65,7 +69,7 @@ public static class TwoShells
         if (f.Lock == LockState.Held) why.Add("its single-instance lock is held in its profile");
         else if (f.Lock == LockState.Unknown) why.Add(f.LockNote ?? "its lock file could not be checked, so it is taken as held");
         if (f.InstalledPids.Count > 0) why.Add($"Mantle.exe is running (pid {string.Join(", ", f.InstalledPids)})");
-        if (f.State.Restored == false && f.State.Pid is { } pid && f.StatePidAlive)
+        if (f.State.Restored == false && f.State.Pid is { } pid && f.StatePidAlive && !f.StatePidOurs)
             why.Add($"its shell-state.json shows a live session that has not put Windows back, owned by pid {pid}{(f.StatePidName != null ? " (" + f.StatePidName + ")" : "")}, which is still running");
         return why;
     }
@@ -77,9 +81,11 @@ public static class TwoShells
         return why.Count == 0 ? null : "Electron Mantle is running (" + string.Join("; ", why) + ")";
     }
 
-    /// Read the facts from this machine (read-only).
-    public static Facts Probe(string electronProfile, string? installedExe)
+    /// Read the facts from this machine (read-only). <paramref name="ownDir"/>: this native's own folder (default: the
+    /// running exe's, AppContext.BaseDirectory); a shell-state owner whose exe lives there is this native's own helper.
+    public static Facts Probe(string electronProfile, string? installedExe, string? ownDir = null)
     {
+        ownDir ??= AppContext.BaseDirectory;
         var (lockState, lockNote) = ProbeLock(Path.Combine(electronProfile, ElectronLockFile));
         var installed = new List<int>();
         if (installedExe != null) {
@@ -90,11 +96,26 @@ public static class TwoShells
             }
         }
         var state = ShellStateNote.Read(Path.Combine(electronProfile, "shell-state.json"));
-        bool alive = false; string? name = null;
+        bool alive = false, ours = false; string? name = null;
         if (state.Pid is { } pid && pid != Environment.ProcessId) {
-            try { using var p = Process.GetProcessById(pid); alive = !p.HasExited; name = p.ProcessName; } catch (Exception) { alive = false; }
+            try {
+                using var p = Process.GetProcessById(pid); alive = !p.HasExited; name = p.ProcessName;
+                if (alive) { string? path = null; try { path = p.MainModule?.FileName; } catch (Exception) { /* not readable: not ours (fail closed) */ } ours = InFolder(path, ownDir); }
+            } catch (Exception) { alive = false; }
         }
-        return new Facts(lockState, installed, state, alive, name, lockNote);
+        return new Facts(lockState, installed, state, alive, name, lockNote, ours);
+    }
+
+    /// <summary>Is the exe at <paramref name="exe"/> directly in <paramref name="dir"/> (this native's own folder)? Full
+    /// paths, case-insensitive, no prefix tricks (C:\a\b is not inside C:\a\bc). Null or unreadable = no.</summary>
+    public static bool InFolder(string? exe, string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(exe) || string.IsNullOrWhiteSpace(dir)) return false;
+        try {
+            string d = Path.GetFullPath(dir).TrimEnd('\\', '/');
+            string e = Path.GetDirectoryName(Path.GetFullPath(exe)) ?? "";
+            return d.Length > 0 && string.Equals(e.TrimEnd('\\', '/'), d, StringComparison.OrdinalIgnoreCase);
+        } catch (Exception) { return false; }
     }
 
     static IEnumerable<Process> SafeProcesses(string name)

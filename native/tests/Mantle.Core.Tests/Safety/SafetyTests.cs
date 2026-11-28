@@ -106,6 +106,59 @@ public class SafetyTests
     }
 
     [Fact]
+    public void SAFE038_a_live_session_owned_by_this_natives_own_sidecar_is_not_electron()
+    {
+        // a live native writes the shared shell-state.json through ITS sidecar: that owner is ours, so neither the start
+        // check nor the write gate may read it as Electron (the gate refused notif-banners.json etc. while native ran live)
+        var live = new ShellStateNote(true, true, false, 77, null);
+        var ours = new TwoShells.Facts(LockState.Absent, Array.Empty<int>(), live, true, "Mantle.Sidecar", null, StatePidOurs: true);
+        Assert.Null(TwoShells.Verdict(ours));
+        Assert.Null(TwoShells.GateWords(ours));
+        // the other signals still count when the session is ours
+        Assert.Contains("its single-instance lock is held in its profile", TwoShells.GateWords(ours with { Lock = LockState.Held }));
+        Assert.Contains("Mantle.exe is running (pid 42)", TwoShells.GateWords(ours with { InstalledPids = new[] { 42 } }));
+        // not ours: unchanged
+        Assert.Contains("owned by pid 77 (Mantle.Sidecar), which is still running", TwoShells.GateWords(ours with { StatePidOurs = false }));
+    }
+
+    [Fact]
+    public void SAFE038_in_folder_means_directly_in_this_natives_own_folder()
+    {
+        Assert.True(TwoShells.InFolder(@"C:\N\4d8bae8e\Mantle.Sidecar.exe", @"C:\N\4d8bae8e"));
+        Assert.True(TwoShells.InFolder(@"c:\n\4D8BAE8E\mantle.sidecar.exe", @"C:\N\4d8bae8e\"));
+        Assert.False(TwoShells.InFolder(@"C:\N\4d8bae8e-old\Mantle.Sidecar.exe", @"C:\N\4d8bae8e"));     // a prefix is not the folder
+        Assert.False(TwoShells.InFolder(@"C:\N\4d8bae8e\bin\Mantle.Sidecar.exe", @"C:\N\4d8bae8e"));     // a subfolder is not the folder
+        Assert.False(TwoShells.InFolder(@"C:\live\sidecar\bin\Mantle.Sidecar.exe", @"C:\N\4d8bae8e"));   // Electron's sidecar
+        Assert.False(TwoShells.InFolder(null, @"C:\N\4d8bae8e"));
+        Assert.False(TwoShells.InFolder(@"C:\N\4d8bae8e\Mantle.Sidecar.exe", null));
+        Assert.False(TwoShells.InFolder(@"C:\N\4d8bae8e\Mantle.Sidecar.exe", "  "));
+    }
+
+    [Fact]
+    public void SAFE038_the_probe_marks_a_live_owner_ours_only_when_its_exe_is_in_our_folder()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "mantle-twoshells-own-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/c ping -n 30 127.0.0.1 >nul")
+            { UseShellExecute = false, CreateNoWindow = true };
+        using var owner = System.Diagnostics.Process.Start(psi)!;
+        try {
+            File.WriteAllText(Path.Combine(dir, "shell-state.json"), "{\"restored\":false,\"pid\":" + owner.Id + "}");
+            var mine = TwoShells.Probe(dir, null, Environment.SystemDirectory);
+            Assert.True(mine.StatePidAlive);
+            Assert.True(mine.StatePidOurs);
+            Assert.Null(TwoShells.GateWords(mine));
+            var theirs = TwoShells.Probe(dir, null, dir);
+            Assert.True(theirs.StatePidAlive);
+            Assert.False(theirs.StatePidOurs);
+            Assert.Contains("which is still running", TwoShells.GateWords(theirs));
+        } finally {
+            try { owner.Kill(); owner.WaitForExit(5000); } catch (Exception) { }
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
+    [Fact]
     public void SAFE038_the_probe_reads_the_lock_file_and_the_state_file_and_writes_nothing()
     {
         using var d = new TestDir("shells");
