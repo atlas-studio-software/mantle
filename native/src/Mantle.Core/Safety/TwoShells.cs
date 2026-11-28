@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using Mantle.Core.Data;
 
 namespace Mantle.Core.Safety;
@@ -100,10 +102,34 @@ public static class TwoShells
         if (state.Pid is { } pid && pid != Environment.ProcessId) {
             try {
                 using var p = Process.GetProcessById(pid); alive = !p.HasExited; name = p.ProcessName;
-                if (alive) { string? path = null; try { path = p.MainModule?.FileName; } catch (Exception) { /* not readable: not ours (fail closed) */ } ours = InFolder(path, ownDir); }
+                if (alive) {
+                    string? path = ImagePath(pid);
+                    if (path == null) { try { path = p.MainModule?.FileName; } catch (Exception) { /* not readable: not ours (fail closed) */ } }
+                    ours = InFolder(path, ownDir);
+                }
             } catch (Exception) { alive = false; }
         }
         return new Facts(lockState, installed, state, alive, name, lockNote, ours);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder name, ref int size);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    /// <summary>The exe path of process <paramref name="pid"/>, or null. PROCESS_QUERY_LIMITED_INFORMATION and
+    /// QueryFullProcessImageName read no module list, so this works the moment a process starts (Process.MainModule can
+    /// throw then: the r19 cloud run 46191237635 failed on exactly that) and for a process of the same user that runs
+    /// elevated. Read-only.</summary>
+    public static string? ImagePath(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try {
+            var sb = new StringBuilder(1024);
+            int size = sb.Capacity;
+            return QueryFullProcessImageNameW(h, 0, sb, ref size) && size > 0 ? sb.ToString(0, size) : null;
+        } catch (Exception) { return null; }
+        finally { CloseHandle(h); }
     }
 
     /// <summary>Is the exe at <paramref name="exe"/> directly in <paramref name="dir"/> (this native's own folder)? Full

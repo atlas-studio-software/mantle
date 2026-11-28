@@ -144,6 +144,10 @@ public class SafetyTests
         using var owner = System.Diagnostics.Process.Start(psi)!;
         try {
             File.WriteAllText(Path.Combine(dir, "shell-state.json"), "{\"restored\":false,\"pid\":" + owner.Id + "}");
+            // read the moment the owner starts (Process.MainModule threw here on the runner: run 46191237635)
+            Assert.Equal(Path.Combine(Environment.SystemDirectory, "cmd.exe"), TwoShells.ImagePath(owner.Id), StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(Environment.ProcessPath, TwoShells.ImagePath(Environment.ProcessId), StringComparer.OrdinalIgnoreCase);
+            Assert.Null(TwoShells.ImagePath(0));   // the idle process: not readable, so not ours
             var mine = TwoShells.Probe(dir, null, Environment.SystemDirectory);
             Assert.True(mine.StatePidAlive);
             Assert.True(mine.StatePidOurs);
