@@ -89,6 +89,28 @@ public sealed class TopBarMenu
         return m;
     }
 
+    /// TOP-171 refreshToolMenu (topbar.js:203-215): a new timer.state while the timer's menu is open replaces its rows
+    /// (closing any submenu), keeps the hovered row when it still exists and an armed row by its action; never while
+    /// the Custom… box is open. True when the rows changed (re-render).
+    public bool RefreshTool(IReadOnlyList<TopBarItem> items)
+    {
+        if (Tool != "timer" || Edit != null || Stack.Count == 0) return false;
+        var lv = Stack[0];
+        if (Sig(items) == Sig(lv.Items)) return false;
+        string? armedAct = Armed is { } a ? a.Item.Act : null;
+        long armedAt = Armed?.At ?? 0;
+        lv.Items = items;
+        if (lv.Sel >= items.Count) lv.Sel = -1;
+        Stack.RemoveRange(1, Stack.Count - 1);
+        var again = armedAct == null ? null : items.FirstOrDefault(x => x.Act == armedAct);
+        Armed = again != null ? (again, armedAt) : null;
+        return true;
+    }
+
+    /// The rows as words (topbar.js compares JSON.stringify): what a re-render would change.
+    static string Sig(IReadOnlyList<TopBarItem>? items) => items == null ? "" : string.Join("\u001f", items.Select(it =>
+        $"{it.T}\u001e{it.Label}\u001e{it.Act}\u001e{it.Enabled}\u001e{it.Confirm}\u001e{it.Ms}\u001e{it.Bad}\u001e{it.Key}\u001e[{Sig(it.Items)}]"));
+
     public static TopBarMenu ForMore(IReadOnlyList<TopBarTitle> titles, int first, double x)
     {
         var rows = titles.Skip(first).Select((t, k) => new TopBarItem("item", t.Label, Enabled: t.Enabled, Items: t.Items, Pos: t.Pos, Id: t.Id,
@@ -209,7 +231,8 @@ public sealed class TopBarMenu
     }
 
     /// The armed row's 4 s ran out (TOP-051): true when it was still that row (re-render).
-    public bool Disarm(TopBarItem it) { if (Armed is { } a && ReferenceEquals(a.Item, it)) { Armed = null; return true; } return false; }
+    /// In a tool menu the armed row may be a fresh copy after RefreshTool (TOP-171), so it is matched by its action there.
+    public bool Disarm(TopBarItem it) { if (Armed is { } a && (ReferenceEquals(a.Item, it) || (Tool != null && it.Act != null && a.Item.Act == it.Act))) { Armed = null; return true; } return false; }
 
     /// commitEdit (TOP-040/042): the name box's Enter.
     /// TOP-167 (topbar.js:768-783): the timer's Custom… box is checked here first (TimerCore.Parse), so a typo keeps the

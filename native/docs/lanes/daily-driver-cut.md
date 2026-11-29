@@ -173,3 +173,23 @@ in TopBarSurface.cs.
 | `ToolTipService.SetToolTip`, `Microsoft.UI.Xaml.Automation.AutomationProperties.SetName` | WinUI |
 | XAML keys `LgInk` / `LgInk2` (electron face) | Theme/Tokens.xaml:24, :94 / :25, :95 |
 | XAML keys `LvBarInk` / `LvBarInk2` (islands, via LvFor) | Theme/Levitate.xaml:48, :68 / :49, :69 |
+
+### 6. TOP-171: a new timer.state refreshes the open timer menu (Core RefreshTool + App hook)
+
+Files: TopBarMenu.cs (`RefreshTool`, `Sig`; `Disarm` also matches an armed row by its action inside a tool menu, since
+a refresh re-points Armed at the fresh copy while the App's 4 s disarm timer still holds the old one),
+TopBarSurface.Timer.cs (the timer.state handler calls RefreshTool and re-renders), TopBarTimerTests.cs (+2 facts).
+Electron: topbar.js:203-215 refreshToolMenu (JSON.stringify compare, the hovered row kept unless past the end, the
+stack cut to one level, the armed row kept by its act; never while S.edit).
+
+| Reference | Declared at |
+|---|---|
+| `TopBarMenu.RefreshTool(IReadOnlyList<TopBarItem>)`, `Sig(IReadOnlyList<TopBarItem>?)` (new; no other `Sig` in TopBarMenu) | TopBarMenu.cs:95, :111 |
+| `TopBarMenu.Disarm(TopBarItem)` (changed) | TopBarMenu.cs:235 |
+| `Tool`, `Edit`, `Armed` (`(TopBarItem Item, long At)?`), `Stack`, `MenuLevel.Items / Sel` | TopBarMenu.cs:53, :61, :60, :59; :16, :17 |
+| `Enumerable.FirstOrDefault`, `Select` (`using System.Linq` already at TopBarMenu.cs:3) | BCL |
+| `TopBarItem.T / Label / Act / Enabled / Confirm / Ms / Bad / Key / Items` | TopBarModel.cs:16-22 |
+| Test: `TopBarMenu.PushSub(level, i, rowLeft, rowRight, rowTop, srcKind)` returning `(bool Pushed, int? Title, bool Refresh)` | TopBarMenu.cs:328 |
+| Test: `TopBarMenu.ForStat(string)`, `Assert.Single`, `Assert.Same` | TopBarMenu.cs (ForStat); xUnit |
+| App: `_open is { Tool: "timer" } o`, `RenderMenus()`, `TopBarTimer.Menu`, `_timerView`, `WallMs` | TopBarSurface.Menus.cs:25, :272; TopBarTimer.cs:72; TopBarSurface.Timer.cs:18, :23 |
+| XAML resource keys | none |

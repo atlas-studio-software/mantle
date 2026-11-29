@@ -32,6 +32,8 @@ internal sealed partial class TopBarSurface
             _timerView = st.ValueKind == JsonValueKind.Object ? JsJson.FromElement(st) as JsonObject : null;
             RenderRight(); Fit();   // TOP-161: the face follows the state (topbar.js:830 renderStats)
             Retick();
+            // TOP-171 (topbar.js:203 refreshToolMenu): an open timer menu takes the new rows, keeping the hovered and armed ones
+            if (_open is { Tool: "timer" } o && o.RefreshTool(TopBarTimer.Menu(_timerView, WallMs))) RenderMenus();
         }));
     }
 

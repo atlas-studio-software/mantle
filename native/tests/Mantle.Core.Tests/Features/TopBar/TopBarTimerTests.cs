@@ -226,6 +226,47 @@ public sealed class TopBarTimerTests
     }
 
     [Fact]
+    public void A_new_timer_state_refreshes_the_open_menu_keeping_the_hovered_and_armed_rows_TOP_171()
+    {
+        var running = View("timer", ("endAt", At), ("label", "Tea"));
+        var m = Open(running, At - 10 * M);
+        Assert.False(m.RefreshTool(TopBarTimer.Menu(running, At - 9 * M, TimeZoneInfo.Utc)));   // the same rows a minute on: nothing to draw
+        m.Top.Sel = 2;
+        Assert.Equal(MenuDo.Armed, m.Activate(0, 3, At, null, null).Do);                    // Cancel armed
+        Assert.True(m.PushSub(0, 5, 10, 200, 60, null).Pushed);                              // Start another ▸ open
+        var paused = View("timer", ("paused", true), ("leftMs", 9 * M), ("label", "Tea"));
+        Assert.True(m.RefreshTool(TopBarTimer.Menu(paused, At, TimeZoneInfo.Utc)));
+        Assert.Equal("Resume", m.Top.Items[1].Label);
+        Assert.Single(m.Stack);                                                               // the submenu closed
+        Assert.Equal(2, m.Top.Sel);
+        Assert.Equal(("timerCancel", At), (m.Armed!.Value.Item.Act, m.Armed.Value.At));      // the armed Cancel, by its action
+        Assert.Same(m.Top.Items[3], m.Armed.Value.Item);
+        var keepArmed = m.Armed;
+        // the App's 4 s disarm holds the row it armed (the old copy): in a tool menu it still disarms the fresh one
+        Assert.True(m.Disarm(new TopBarItem("item", "Cancel timer", Act: "timerCancel")));
+        Assert.Null(m.Armed);
+        m.Armed = keepArmed;
+        // the timer ended: idle rows, the armed Cancel is gone, a selection past the end is dropped
+        m.Top.Sel = 7;
+        Assert.True(m.RefreshTool(TopBarTimer.Menu(View("idle"), At, TimeZoneInfo.Utc)));
+        Assert.Null(m.Armed);
+        Assert.Equal(7, m.Top.Sel);   // 8 idle rows: row 7 (Stopwatch) still exists
+        Assert.True(m.RefreshTool(TopBarTimer.Menu(View("stopwatch", ("startAt", At)), At)));
+        Assert.Equal(-1, m.Top.Sel);  // 6 stopwatch rows: 7 is past the end
+    }
+
+    [Fact]
+    public void No_refresh_while_the_Custom_box_is_open_or_for_another_menu_TOP_171()
+    {
+        var m = Open(View("idle"), At);
+        m.Activate(0, 5, At, null, null);   // Custom… box open
+        Assert.False(m.RefreshTool(TopBarTimer.Menu(View("timer", ("endAt", At)), At - M, TimeZoneInfo.Utc)));
+        Assert.Equal("5 minutes", m.Top.Items[0].Label);
+        Assert.False(TopBarMenu.ForStat("cpu").RefreshTool(TopBarTimer.Menu(null, At)));
+        Assert.False(TopBarMenu.ForTool("notes", TopBarTimer.Menu(null, At), 500).RefreshTool(TopBarTimer.Menu(View("idle"), At)));
+    }
+
+    [Fact]
     public void The_view_reads_numbers_written_as_doubles_too()
     {
         var st = TopBarTimer.StateOf(View("timer", ("endAt", (double)At), ("totalMs", 300000.0)))!;
