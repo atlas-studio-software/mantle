@@ -67,22 +67,19 @@ public sealed partial class GlassTests
         StringAssert.Matches(FrameProbe.Log(dir), new Regex(@"glass top bar: painted the desktop still [^\r\n]*tint " + theme + GroundWords(dark)));
         StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"glass top bar: [^\r\n]*tint (dark|light) [^\r\n]*raised to"), "the top bar's ground was raised");
 
-        // the islands (lanes r18-topbar-islands, r19-topbar-stats): two levitated islands on the ground (the menus, the
-        // tools), each its own frost of the still; the stats have no island, so no frost of their own
-        foreach (var what in new[] { "menus", "tools" })
-            Host.LogContains(() => FrameProbe.Log(dir), "levitate top bar " + what + " island: frost ", "the top bar's " + what + " island never laid its frost", 8000);
-        StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"levitate top bar stats island"), "the top bar's stats still have an island");
-        StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"levitate top bar \w+ island: the flat fallback colour"), "a top bar island fell back to the flat colour over a still");
+        // no islands (r19-topbar-stats; r18-topbar-islands had three, each its own frost of the still): the menus, the stats
+        // and the tools sit on the ground, so nothing on the top bar is levitated
+        StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"levitate top bar "), "the top bar laid levitated layers (r19-topbar-stats: no islands)");
 
-        // the ground (no island there, no light line over the picture): the rows above and below the islands (2 DIP of
-        // ground each, the islands 24 DIP tall at 2), the full width, and the whole height between the menus island and the
-        // stats (prototype top.css: margin-left auto). Was the rows above and below the 22 DIP controls (old look).
+        // the ground (no light line over the picture): the rows above and below the groups (2 DIP of ground each, the
+        // hosts 24 DIP tall at 2), the full width, and the whole height between the menus and the stats (prototype
+        // top.css: margin-left auto). Was the rows above and below the 22 DIP controls (old look).
         double s = Math.Max(96u, GetDpiForWindow(bar)) / 96.0;
         (int, int, int, int)[] Strip()
         {
             Assert.IsTrue(FrameProbe.GetWindowRect(bar, out var r), "no top bar rect");
-            var menus = El(bar, "topbar.island.left").BoundingRectangle;
-            var stats = El(bar, "topbar.stats").BoundingRectangle;   // the stats' bare host (r19-topbar-stats)
+            var menus = El(bar, "topbar.menus").BoundingRectangle;   // the bare hosts (r19-topbar-stats)
+            var stats = El(bar, "topbar.stats").BoundingRectangle;
             int bottom = r.Top + (int)Math.Round(28 * s, MidpointRounding.AwayFromZero);
             return new[] {
                 (r.Left + 2, r.Right - 2, r.Top, r.Top + (int)Math.Floor(2 * s)),

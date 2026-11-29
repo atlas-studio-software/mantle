@@ -14,8 +14,8 @@ namespace Mantle.Core.Tests.Look;
 /// link) against the approved prototype, apps-r3/mantle-bar panels/top.css and look.css (light-mantle's top.css is the
 /// same file). Plan v0.2's prototype-spec numeric checks in unit: the numbers, never a pixel compare. Plus source checks
 /// of the host (TopBarSurface.Islands.cs): every island is a LevitatePanel with its whole layer list, text reads in
-/// LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the strip. Since r19-topbar-stats the islands are
-/// two (menus, tools) and the stats sit on the ground in a bare host.
+/// LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the strip. Since r19-topbar-stats there are no
+/// islands: the menus, the stats and the tools sit on the ground in bare hosts in the islands' place.
 /// </summary>
 public class TopBarIslandsSpecTests
 {
@@ -71,31 +71,31 @@ public class TopBarIslandsSpecTests
     }
 
     [Fact]
-    public void The_host_lays_one_levitate_panel_per_island_with_its_whole_layer_list()
+    public void The_top_bar_has_no_islands_and_lays_no_levitated_layers()
     {
+        // r19-topbar-stats (the owner, 2026-11-28, two screenshots: the islands behind the menus, the stats and the buttons
+        // gone, "like the old Mantle"); r18-topbar-islands had one LevitatePanel per island
         string code = Src("TopBarSurface.Islands.cs");
-        Assert.Single(Regex.Matches(code, @"new LevitatePanel\("));
-        Assert.Contains("var layers = lev.Layers;", code);
-        Assert.DoesNotMatch(new Regex(@"\blev\.(Picture|Dim|Film|Sep|Sheen)\b"), code);
-        foreach (var id in new[] { "topbar.island.left", "topbar.island.tools" })
-            Assert.Contains("\"" + id + "\"", code);
-        // two islands only (the menus, the tools): r19-topbar-stats took the stats' island away
-        Assert.Equal(2, Regex.Matches(code, @"\bIsland\(""topbar\.island\.").Count);
-        // placed from the layout, hovered, themed, put down and released like the bottom bar's islands
-        foreach (var call in new[] { ".Place(_hwnd, _isLeft, _dark)", ".Place(_hwnd, _isTools, _dark)", "lev.Hover(true)", "lev.Hover(false)", ".Theme(_dark)", ".Down()", ".Release()" })
-            Assert.Contains(call, code);
+        Assert.DoesNotContain("new LevitatePanel(", code);
+        Assert.DoesNotMatch(new Regex(@"\.Layers\b|\blev\.|Hover\(|_lv[A-Z]"), code);
+        Assert.DoesNotMatch(new Regex(@"topbar\.island\."), code);
+        Assert.DoesNotMatch(new Regex(@"_is(Left|Stats|Tools)\b"), code);
+        foreach (var f in new[] { "TopBarSurface.cs", "TopBarSurface.Motion.cs", "TopBarSurface.Menus.cs", "TopBarSurface.Stats.cs" })
+            Assert.DoesNotContain("new LevitatePanel(", Src(f));
     }
 
     [Fact]
-    public void The_stats_sit_on_the_ground_in_a_bare_host_with_no_island()
+    public void The_menus_stats_and_tools_sit_on_the_ground_in_bare_hosts_in_the_islands_place()
     {
-        // r19-topbar-stats (the owner, 2026-11-28: the dark island behind CPU / RAM / GPU / NET / PING gone, "like the old
-        // Mantle"): the stats are in topbar.stats, a host with no LevitatePanel and so no frost, dim, film, separation or
-        // sheen; in the island's place and size (IslandH, VAir, PadX), so the menus room and the tools island do not move
+        // each group in a host with no LevitatePanel and so no frost, dim, film, separation or sheen; in the island's place
+        // and size (IslandH, VAir, PadX, the sides and gaps), so no control moves
         string code = Src("TopBarSurface.Islands.cs");
-        Assert.DoesNotContain("topbar.island.stats", code);
-        Assert.DoesNotMatch(new Regex(@"_lvStats|_isStats"), code);
-        Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", _right, 1, HorizontalAlignment.Right, band);", code);
+        Assert.Contains("_menusHost = OnGround(\"topbar.menus\", \"Menus\", \"menus\", _left, 0, HorizontalAlignment.Left, band);", code);
+        Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", \"stats\", _right, 1, HorizontalAlignment.Right, band);", code);
+        Assert.Contains("_toolsHost = OnGround(\"topbar.tools\", \"Tools\", \"tools\", _tools, 2, HorizontalAlignment.Right, band);", code);
+        Assert.Equal(3, Regex.Matches(code, @"= OnGround\(").Count);
+        Assert.Contains("_bar.Padding = new Thickness(TopBarIslands.Side, 0, TopBarIslands.Side, 0);", code);
+        Assert.Contains("_bar.ColumnSpacing = TopBarIslands.Between;", code);
         var host = Regex.Match(code, @"UiaGrid OnGround\((?<body>.*?)\n    \}", RegexOptions.Singleline);
         Assert.True(host.Success, "no OnGround in TopBarSurface.Islands.cs");
         string body = host.Groups["body"].Value;
@@ -108,8 +108,8 @@ public class TopBarIslandsSpecTests
         // nothing raises the ground under them: no tint, film or guard of their own (look-sync v2 "The ground has no raise")
         foreach (var raise in new[] { "Film", "Tint", "Guard", "Shadow" })
             Assert.DoesNotContain(raise, body);
-        // the menus room still takes the stats host off
-        Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _isTools.DesiredSize.Width)", Src("TopBarSurface.cs"));
+        // the menus room still takes the stats and tools hosts off
+        Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width)", Src("TopBarSurface.cs"));
     }
 
     [Fact]

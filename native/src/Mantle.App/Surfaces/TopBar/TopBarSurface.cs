@@ -40,8 +40,8 @@ namespace Mantle.App.Surfaces.TopBar;
 // 2026-11-11 decision) replaces Electron's blurred strip and its colour under: the desktop still, sharp and lined up
 // with the screen (the bar is the top strip of it), under one tint, in both themes; those fills stay for no still.
 // The islands look (lane r18-topbar-islands, every run but MANTLE_TEST_GLASS=electron): the strip is ground (the still
-// x (1 - Dim), never raised) under two levitated islands, the menus and the tools, with the stats straight on the
-// ground between them (r19-topbar-stats; TopBarSurface.Islands.cs).
+// x (1 - Dim), never raised) with the menus, the stats and the tools straight on it, no islands (r19-topbar-stats;
+// TopBarSurface.Islands.cs).
 // The dropdowns and their keys are TopBarSurface.Menus.cs, the stat dropdowns TopBarSurface.Stats.cs. Not drawn yet
 // (docs/lanes/topbar.md "Left"): app power, the ping test, the menus' motion and glass.
 [Surface("topbar", AtStart = true)]
@@ -372,7 +372,7 @@ internal sealed partial class TopBarSurface : ISurface
         double gap = _islands ? TopBarIslands.InnerGap : 0;
         var w = btns.Select(b => { b.Measure(inf); return b.DesiredSize.Width + gap; }).ToList();
         double avail;
-        if (_islands && _statsHost != null && _isTools != null) { _statsHost.Measure(inf); _isTools.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _isTools.DesiredSize.Width) + gap; }
+        if (_islands && _statsHost != null && _toolsHost != null) { _statsHost.Measure(inf); _toolsHost.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width) + gap; }
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
         if (avail <= 0) return;
         var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(8, 0, 8, 0);
@@ -538,7 +538,7 @@ internal sealed partial class TopBarSurface : ISurface
         else Win32.SetWindowPos(_hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         _shown = true;
         _glass?.Up(_dark);   // placed already: the still for its monitor, lined up, in this theme
-        PlaceIslands("shown");   // and each island's frost (TopBarSurface.Islands.cs)
+        SayLayout("shown");   // where the three groups are (TopBarSurface.Islands.cs)
         _ = _ctx.CallAsync("topbar.shown", new JsonObject { ["on"] = true });
         _ctx.Log.Line("shown (" + why + ")");
     }
@@ -548,7 +548,6 @@ internal sealed partial class TopBarSurface : ISurface
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
         _glass?.Down();
-        IslandsDown();
         CloseAll(false, "the bar was hidden");
         _ = _ctx.CallAsync("topbar.shown", new JsonObject { ["on"] = false });
         _ctx.Log.Line("hidden (" + why + ")");
@@ -650,7 +649,6 @@ internal sealed partial class TopBarSurface : ISurface
         _subs.Clear();
         _noteT?.Stop(); _noteT = null;
         _glass?.Release(); _menuGlass?.Down();   // the see-through look: no look change reaches a closed window
-        IslandsRelease();
         try { _win?.Close(); } catch (Exception) { /* already gone */ }
         _shown = false;
         _ctx?.Log.Line("destroyed (" + why + ")");
