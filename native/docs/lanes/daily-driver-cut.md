@@ -1,0 +1,48 @@
+# Lane notes: the daily-driver cut list (native/r19-topbar-stats, overnight 2026-11-29)
+
+Brief (the EM, t_1773c9): the owner has run native r19 live since 2026-11-28. These are the PARITY rows that are
+still `todo` and that he meets in daily use, ranked by how often (top bar, launcher, windows/snap, timer/notes, the
+settings he uses, tray/startup). At most 25. Each row: the PARITY id(s), what, the Electron source on master
+6f5735bb (file:line), a size (S / M / L), and where it lands (Core = pure Mantle.Core with xUnit tests; App = the
+Mantle.App surface / XAML; WDE = mostly a new screen, left to the Windows Desktop Engineer).
+
+How the native state was checked: by reading the r19-topbar-stats tree at 93309cb5, not by running it. A row
+marked `todo` in PARITY that turned out to be built (for example the launcher's calculator, LauncherGroups.cs:100,
+and the Layouts submenu, TopBarMenu.CallFor) is left out.
+
+Electron paths: `model.js` = ui/topbar/model.js, `topbar.js` = ui/topbar/topbar.js, `launcher.js` =
+ui/launcher/launcher.js, all at origin/master 6f5735bb.
+
+## The list
+
+| # | PARITY | What (daily hit) | Electron (master) | Size | Lands |
+|---:|---|---|---|---|---|
+| 1 | TOP-165, TIMER-009 | The timer button opens its menu hung from its right edge (240 px); a second click closes it. Today the native button only calls `timer.state` (TopBarSurface.cs:396-400): no timer can be started from native at all | topbar.js:194 openTool, :216 toolClick | M | Core + App |
+| 2 | TOP-166, TIMER-010, -012 | Idle menu: 5 / 15 / 25 / 50 minutes, Custom…, Stopwatch | model.js:265 TIMER_PRESETS, :270 presetItems, :288 timerMenu (idle arm :308-315) | S | Core |
+| 3 | TOP-168, TIMER-013..017 | Running timer menu: info "<label> timer · ends <h:mm>", Pause/Resume, Add 5 minutes, Cancel timer (asks first), Start another ▸ | model.js:292-299 | S | Core |
+| 4 | TOP-169, TIMER-018..022 | Stopwatch menu: info "Stopwatch · running / paused at <t>", Pause/Resume, Reset to 0:00, Stop stopwatch (asks first), Start a timer ▸ | model.js:300-307 | S | Core |
+| 5 | TOP-170, TIMER-023..025 | The menu's warn rows: no state yet, not kept across a restart, done pop-up failed | model.js:316-318 | S | Core |
+| 6 | TOP-167, TIMER-011 | Custom… turns into a box ("Minutes (12) or h:mm (1:30)", max 12); a digit typed with the menu open starts it; a bad length keeps the box and says why; Enter starts `timer.start {text}` | topbar.js:495-500 activate, :725-729 digit, :768-783 commitEdit | M | Core + App |
+| 7 | TOP-161, TOP-162, TIMER-003..005 | The running face: glyph + "18:42" (tabular, min 4.6ch), tooltip "<label> timer · ends <h:mm>"; paused: pause glyph, muted, "paused with <t> left"; stopwatch counts up | model.js:276-286 timerCell, topbar.js:157-171 toolsHtml | S | Core + App |
+| 8 | TOP-163, TIMER-006 | The face redraws once per shown second (next change + 15 ms, min 20); nothing ticks idle or paused | topbar.js:173-188 retick, tickCell | S | App (Core TimerCore.BarRedrawMs exists) |
+| 9 | TOP-171, TIMER-026 | A new `timer.state` while the menu is open replaces its rows, keeping the hovered row and an armed Cancel | topbar.js:203-215 refreshToolMenu, :824-835 | S | Core + App |
+| 10 | TOP-172, TIMER-027 | A refused timer command shows "Timer: <reason>" as the strip note | topbar.js:520-525, :782 | S | App |
+| 11 | TOP-173 | The notes button: tooltip "Quick notes (Win+Alt+N) · N notes", pressed while the pad is open, amber when a save failed, from `notes.state`. Native draws it from `NotesButton(null)` once (TopBarSurface.cs:323) and never listens | model.js:322-329 notesButton, topbar.js:836 | S | App (Core TopBarModel.NotesButton exists) |
+| 12 | TOP-174, NOTE-002 | The notes click sends `notes.toggle {x, app, via, wasOpen}` so the pad opens under the button and gives the keyboard back to the app; native sends no args (TopBarSurface.cs:398) | topbar.js:216-227 toolClick | S | App |
+| 13 | LAU-058, LAU-059, LAU-060 | What was typed survives a close and reopen for 90 s (Esc / Win tap); an action that ran starts the next open clean; Win+S brings its own query. Not found in the native launcher | launcher.js:97-100 KEEP_MS | S | Core + App |
+| 14 | LAU-101..107, LAU-233..235 | Win+R opens the launcher in Run mode with the last line and the history. Native says "Run (Win+R) is not in the native build yet" (LauncherSurface.Quick.cs:188), so Win+R stays Windows' own Run box | lib/features/run.js:84-89, lib/run-line.js | L | WDE (launcher mode) + Core |
+| 15 | LAU-236..257 | The run line planner: folders, URLs, `%VAR%`, `shell:` names, quoted paths, unquoted paths with spaces, other schemes | lib/run-line.js:31 expandEnv, :88 shellFolder, :98 splitFirst, :111 splits, :126 problem | M | Core |
+| 16 | LAU-243..245 | Run history: Mantle's own list, newest first, max 50, only lines that ran; completion (starts-with first, then contains) | lib/run-line.js:227 mergeHistory, :240 remember; lib/features/run.js:84 | S | Core |
+| 17 | NOTE-005..102 (the pad) | The notes pad window itself (tabs, find, footer, Esc hand-back). No pad surface exists under Mantle.App/Surfaces (Core NotesFeature/NotesPad do) | lib/features/notes.js:156 ensureWin, ui/notes/notes.js | L | WDE |
+| 18 | TIMER-060..079 | The timer's done pop-up face (344 x 132, +1 / +5 min, Restart, Dismiss, chime). Native shows the done notice as an own banner (TimerDoneNotice.ToBannerPost, lane r10-timer), so it is not lost, only plainer | lib/features/timer.js:229 showPopup, ui/timer/ | L | WDE |
+| 19 | TOP-206, TOP-207, SNAP-103, SWI-124 | The switches he flips in Mantle Settings (top bar hidden / over games, snapping, Alt+Tab). Native has no Settings surface | lib/features/topbar.js (ctx.onOption) | L | WDE |
+| 20 | TOP-008, TOP-009, TOP-027 | Re-fit of the left side on a resize, on the 1 s sample and when a note appears | topbar.js (resize listener, renderStats) | S | App (not checked how much native already does) |
+
+Not listed: tray/startup. The native logon task "Mantle Native" exists (Mantle.Core/Boot/LogonTask.cs:25), and the
+crash-recovery line is drawn (App.xaml.cs:214 Crash.RecoveryLine), so BOOT-001..014 and TRAY-009 read as
+Electron-specific install rows, not daily gaps. Not checked on the live desktop.
+
+## Tonight's order
+
+Items 7, 2-5, 1 and 6 (Core), then 1, 7-8 (App), 11, 12, then 13 if there is room: at most 8 commits. Each commit's
+resolve table follows below.
