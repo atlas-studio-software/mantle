@@ -75,6 +75,7 @@ WinUI's layout rounding, as it is for Chromium (not checked side by side).
 | app name weight | SemiBold | SemiBold (600) | topbar.css:134 `.t.bold font-weight: 600` |
 | app name max width | 240 | none (Fit gives way) | topbar.css:134 (no max-width); :116-121 |
 | stat padding / key to value | 0 8 / 5 | 0 8 / 5 | topbar.css:145 `.st padding: 0 8px; gap: 5px` |
+| stat value figures | tabular (Tabular(), 1239a718) | tabular, now pinned | topbar.css:145 `.st font-variant-numeric: tabular-nums` → Tabular() |
 | stat key | 11, 600, .02em | 11, 600, .02em | topbar.css:148 |
 | stat value size | 12 | 12.5 light / 13 dark | topbar.css:149 `.st .v` (no size; the body's :22 / :280) |
 | "stats paused" | 12 / 0 8 | 11.5 / 0 8 | topbar.css:156 `.paused font-size: 11.5px; padding: 0 8px` |

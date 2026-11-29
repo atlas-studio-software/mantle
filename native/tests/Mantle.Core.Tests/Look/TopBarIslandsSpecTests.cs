@@ -132,6 +132,23 @@ public class TopBarIslandsSpecTests
         Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width)", bar);
     }
 
+    [Fact]
+    public void A_stat_value_has_tabular_digits_like_Electrons_st()
+    {
+        // topbar.css:145 .st { font-variant-numeric: tabular-nums } -> Tabular() (TopBarSurface.cs, since 1239a718): the
+        // value is a Run with Typography NumeralAlignment.Tabular; a refusal is logged once and the cell keeps its MinWidth
+        string bar = Src("TopBarSurface.cs");
+        Assert.Contains("var run = Tabular(c.Value);", bar);
+        Assert.Contains("_cells[c.Key] = new Cell { B = b, V = run,", bar);
+        Assert.Contains("if (cell.V.Text != c.Value) cell.V.Text = c.Value;", bar);   // the 1 s sample keeps the same Run
+        var fn = Regex.Match(bar, @"Microsoft\.UI\.Xaml\.Documents\.Run Tabular\(string text\)(?<body>.*?)\n    \}", RegexOptions.Singleline);
+        Assert.True(fn.Success, "no Tabular(string) in TopBarSurface.cs");
+        string body = fn.Groups["body"].Value;
+        Assert.Contains("Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(run, FontNumeralAlignment.Tabular);", body);
+        Assert.Contains("if (!_tabularSaid) { _tabularSaid = true; _ctx.Log.Line(", body);
+        Assert.Contains("bool _tabularSaid;", bar);
+    }
+
     /// The code of a file with its comments taken out (so a comment that names what is not done does not count).
     static string Code(string file) => Regex.Replace(Src(file), @"//[^\r\n]*", "");
 
