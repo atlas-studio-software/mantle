@@ -6,8 +6,9 @@ namespace Mantle.UiTests.TopBar;
 /// <summary>
 /// Lanes r18-topbar-islands and r19-topbar-stats: the top bar's three groups (apps-r3/mantle-bar panels/top.css), the
 /// menus (topbar.menus), the computer stats (topbar.stats) and the tools (topbar.tools), straight on its ground with NO
-/// islands (r19: the owner, 2026-11-28; r18 had three levitated islands in these places); the prototype's sides (12) and
-/// gaps (6), fitted to native's 28 DIP band (24 DIP hosts, 2 DIP of ground above and below); the LvBar* inks in both
+/// islands (r19: the owner, 2026-11-28; r18 had three levitated islands in these places);
+/// Electron Mantle's geometry (ui/topbar/topbar.css on master: 8 DIP sides, 10 and 2 DIP gaps, 22 DIP buttons centred in
+/// the 28 DIP band; r19, replacing the prototype's 12 / 6 / 24); the LvBar* inks in both
 /// themes; nothing levitated. MANTLE_TEST_GLASS=electron
 /// keeps the strip with no islands. The ground's tint (exactly Dim, never raised) is checked over a fixture still in
 /// Glass/GlassSurfacesTests (it needs a still to say a tint).
@@ -38,16 +39,16 @@ public partial class TopBarSurfaceTests
         var tools = Box(win, "topbar.tools");
         Console.WriteLine($"islands at {s * 100:0} %: menus {menus}, stats {stats}, tools {tools}, window {r.Left},{r.Top},{r.Right},{r.Bottom}");
         Host.Screenshot("topbar-islands-light");
+        // Electron Mantle's bar (ui/topbar/topbar.css on master 6f5735bb): every host the whole 28 DIP band (:14)
         foreach (var (name, b) in new[] { ("menus", menus), ("stats", stats), ("tools", tools) }) {
-            Near(r.Top + 2 * s, b.Top, 1.5, name + " host's top (2 DIP of ground above)");
-            Near(24 * s, b.Height, 2, name + " host's height (24 DIP in the 28 DIP band)");
-            Assert.IsTrue(b.Bottom <= r.Top + Math.Round(28 * s) - 1, $"{name} host reaches the band's bottom: {b}");
+            Near(r.Top, b.Top, 1.5, name + " host's top (the band's top)");
+            Near(28 * s, b.Height, 2, name + " host's height (the 28 DIP band, topbar.css:14)");
         }
-        // top.css: the sides 12 from the screen's edges, 6 between the stats and the tools, the stats pushed right
-        Near(r.Left + 12 * s, menus.Left, 2, "the menus' left (12 DIP from the screen's edge)");
-        Near(r.Right - 12 * s, tools.Right, 2, "the tools' right (12 DIP from the screen's edge)");
-        Near(6 * s, tools.Left - stats.Right, 2, "the gap between the stats and the tools");
-        Assert.IsTrue(stats.Left - menus.Right >= 6 * s - 1, $"the stats are not to the right of the menus: {menus} then {stats}");
+        // the sides 8 from the screen's edges (:33), 10 between the menus and the stats (:32), 2 to the tools (:124)
+        Near(r.Left + 8 * s, menus.Left, 2, "the menus' left (8 DIP from the screen's edge, topbar.css:33)");
+        Near(r.Right - 8 * s, tools.Right, 2, "the tools' right (8 DIP from the screen's edge, topbar.css:33)");
+        Near(2 * s, tools.Left - stats.Right, 2, "the gap between the stats and the tools (topbar.css:124)");
+        Assert.IsTrue(stats.Left - menus.Right >= 10 * s - 1, $"the stats are not 10 DIP right of the menus (topbar.css:32): {menus} then {stats}");
 
         // every control in its host, with its id and words as before
         foreach (var id in new[] { "topbar.title.mantle", "topbar.title.app", "topbar.title.m0" })
@@ -56,8 +57,11 @@ public partial class TopBarSurfaceTests
             Assert.IsTrue(Inside(stats, Box(win, "topbar.stat." + k)), "topbar.stat." + k + " is not in the stats host");
         foreach (var id in new[] { "topbar.tool.timer", "topbar.tool.notes" })
             Assert.IsTrue(Inside(tools, Box(win, id)), id + " is not in the tools host");
-        Near(28 * s, Box(win, "topbar.tool.timer").Width, 2, "the timer button's width (top.css .tb-tool 28)");
-        Near(20 * s, Box(win, "topbar.title.mantle").Height, 2, "a title's height (the island less 2 DIP above and below)");
+        Near(28 * s, Box(win, "topbar.tool.timer").Width, 2, "the timer button's width (7 + the 14 glyph + 7: topbar.css:303, :138)");
+        Near(4 * s, Box(win, "topbar.tool.timer").Left - tools.Left, 2, "the timer's left margin (topbar.css:304)");
+        Near(22 * s, Box(win, "topbar.title.mantle").Height, 2, "a title's height (topbar.css:130 .t 22px)");
+        Near(r.Top + 3 * s, Box(win, "topbar.title.mantle").Top, 1.5, "a title's top (22 DIP centred in 28: 3 DIP above)");
+        Near(22 * s, Box(win, "topbar.stat.cpu").Height, 2, "a stat's height (topbar.css:130, .st is a .t)");
         Assert.AreEqual("Notepad++", Find(win, "topbar.title.app").Name);
 
         // r19-topbar-stats: nothing is levitated (no island behind the menus, the stats or the tools)

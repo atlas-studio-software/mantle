@@ -198,11 +198,11 @@ internal static class DesktopGlass
                 long g0 = Stopwatch.GetTimestamp();
                 var d = NativeGuard.Rows(p, w, h, scale, dark: true);
                 var l = NativeGuard.Rows(p, w, h, scale, dark: false);
-                // the top bar's item rows (TopBarIslands: VAir down to VAir + IslandH in the 28 DIP band), physical px
+                // the top bar's item rows (TopBarIslands: the 22 DIP buttons centred in the 28 DIP band, 3 to 25), physical px
                 try {
-                    double band = Mantle.Core.Features.TopBar.TopBarRules.BarDip;
-                    int y0 = (int)Math.Floor(Mantle.App.Surfaces.TopBar.TopBarIslands.VAir * scale);
-                    int y1 = (int)Math.Ceiling((Mantle.App.Surfaces.TopBar.TopBarIslands.VAir + Mantle.App.Surfaces.TopBar.TopBarIslands.IslandH(band)) * scale);
+                    double band = Mantle.Core.Features.TopBar.TopBarRules.BarDip, itemTop = Mantle.App.Surfaces.TopBar.TopBarIslands.ItemTop(band);
+                    int y0 = (int)Math.Floor(itemTop * scale);
+                    int y1 = (int)Math.Ceiling((band - itemTop) * scale);
                     top = Mantle.Core.Features.TopBar.InkGround.FromBgra(p, w, h, y0, y1);
                 } catch (ArgumentException e) { topWhy = e.Message; }
                 return (p, a, b, d, l, (Stopwatch.GetTimestamp() - g0) * 1000.0 / Stopwatch.Frequency);

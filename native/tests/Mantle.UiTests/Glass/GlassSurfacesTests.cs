@@ -71,8 +71,8 @@ public sealed partial class GlassTests
         // and the tools sit on the ground, so nothing on the top bar is levitated
         StringAssert.DoesNotMatch(FrameProbe.Log(dir), new Regex(@"levitate top bar "), "the top bar laid levitated layers (r19-topbar-stats: no islands)");
 
-        // the ground (no light line over the picture): the rows above and below the groups (2 DIP of ground each, the
-        // hosts 24 DIP tall at 2), the full width, and the whole height between the menus and the stats (prototype
+        // the ground (no light line over the picture): the rows above and below the buttons (the 22 DIP buttons are
+        // centred in the 28 DIP band, 3 DIP of ground each side; these rows are the outer 2), the full width, and the whole height between the menus and the stats (prototype
         // top.css: margin-left auto). Was the rows above and below the 22 DIP controls (old look).
         double s = Math.Max(96u, GetDpiForWindow(bar)) / 96.0;
         (int, int, int, int)[] Strip()

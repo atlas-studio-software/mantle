@@ -10,12 +10,13 @@ using Xunit;
 namespace Mantle.Core.Tests.Look;
 
 /// <summary>
-/// Lane r18-topbar-islands: the top bar's islands numbers (Mantle.App/Surfaces/TopBar/TopBarIslands.cs, compiled in as a
-/// link) against the approved prototype, apps-r3/mantle-bar panels/top.css and look.css (light-mantle's top.css is the
-/// same file). Plan v0.2's prototype-spec numeric checks in unit: the numbers, never a pixel compare. Plus source checks
-/// of the host (TopBarSurface.Islands.cs): every island is a LevitatePanel with its whole layer list, text reads in
-/// LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the strip. Since r19-topbar-stats there are no
-/// islands: the menus, the stats and the tools sit on the ground in bare hosts in the islands' place.
+/// The bare top bar's numbers (Mantle.App/Surfaces/TopBar/TopBarIslands.cs, compiled in as a link). Since r19-topbar-stats
+/// (the CEO for the owner, 2026-11-28: "like the old mantle") they are ELECTRON Mantle's top bar on ~/mantle origin/master
+/// 6f5735bb: ui/topbar/topbar.css and ui/shared/glass-light.css, one pin per number with its line; they replace r18's
+/// apps-r3 prototype pins (top.css / look.css). Plan v0.2's spec checks in unit: the numbers, never a pixel compare. Plus
+/// source checks of the host (TopBarSurface.Islands.cs, TopBarSurface.cs): no islands, every group in a bare host on the
+/// ground with Electron's sides and gaps, text in LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the
+/// strip.
 /// </summary>
 public class TopBarIslandsSpecTests
 {
@@ -24,49 +25,46 @@ public class TopBarIslandsSpecTests
     static string Src(string file) => File.ReadAllText(Path.Combine(TopBarDir, file));
 
     [Fact]
-    public void The_prototype_numbers_are_top_css()
+    public void The_numbers_are_Electron_Mantles_top_bar_on_master()
     {
-        Assert.Equal(12, TopBarIslands.ProtoAir);       // top.css 4: .tb top / left / right var(--gap); look.css 47: --gap 12px
-        Assert.Equal(32, TopBarIslands.ProtoIslandH);   // top.css 4: .tb height 32px; 9: .tb > .island height 32px
-        Assert.Equal(28, TopBarIslands.ProtoBtnH);      // top.css 15: .tb .btn height 28px
-        Assert.Equal(6, TopBarIslands.Between);         // top.css 5: .tb gap 6px
-        Assert.Equal(4, TopBarIslands.PadX);            // top.css 9: .tb > .island padding 0 4px
-        Assert.Equal(4, TopBarIslands.InnerGap);        // top.css 9: .tb > .island gap 4px
-        Assert.Equal(8, TopBarIslands.BtnPadX);         // top.css 15: .tb .btn padding 0 8px
-        Assert.Equal(28, TopBarIslands.ToolW);          // top.css 21: .tb-tool width 28px; padding 0
-        Assert.Equal(12, TopBarIslands.Radius);         // look.css 88: .island border-radius var(--r-isl); 36: --r-isl 12px
-        Assert.Equal(8, TopBarIslands.BtnRadius);       // look.css 101: .btn border-radius var(--r-m); 36: --r-m 8px
-        Assert.Equal(13, TopBarIslands.TitleFs);        // top.css 15: font-size var(--fs-s); look.css 12: --fs-s 13px
-        Assert.Equal(11, TopBarIslands.StatKeyFs);      // top.css 24: .tb-st .k var(--fs-2xs); look.css 12: 11px
-        Assert.Equal(20, TopBarIslands.StatKeySpacing); // top.css 24: letter-spacing .02em (WinUI thousandths of an em)
-        Assert.Equal(12, TopBarIslands.StatValFs);      // top.css 25: .tb-st .v var(--fs-xs); look.css 12: 12px
-        Assert.Equal(16, TopBarIslands.Icon);           // top.css 18: .tb-t.mark svg 16px; look.css 74: .ic 16px
-        Assert.Equal(240, TopBarIslands.BoldMaxW);      // top.css 16: .tb-t.bold max-width 240px
-    }
-
-    [Fact]
-    public void Native_fits_the_islands_to_its_28_DIP_band_with_the_prototypes_inset()
-    {
-        Assert.Equal(28, TopBarRules.BarDip);                       // Core's band (the app bar it reserves)
-        Assert.Equal(TopBarIslands.ProtoAir, TopBarIslands.Side);   // the sides stay the prototype's 12
-        Assert.Equal(2, TopBarIslands.BtnInset);                    // (32 - 28) / 2: a button 2 inside its island
-        Assert.Equal(2, TopBarIslands.VAir);
-        Assert.Equal(24, TopBarIslands.IslandH(TopBarRules.BarDip));
-        Assert.Equal(20, TopBarIslands.BtnH(TopBarRules.BarDip));
-        // a band as tall as the prototype's island plus native's air gives back the prototype's 28 DIP buttons
-        Assert.Equal(TopBarIslands.ProtoBtnH, TopBarIslands.IslandH(TopBarIslands.ProtoIslandH + 2 * TopBarIslands.VAir) - 2 * TopBarIslands.BtnInset);
-        // the islands fit inside the band, ground above and below
-        Assert.True(TopBarIslands.VAir + TopBarIslands.IslandH(TopBarRules.BarDip) + TopBarIslands.VAir <= TopBarRules.BarDip);
-        Assert.True(TopBarIslands.IslandH(TopBarRules.BarDip) / 2 >= TopBarIslands.Radius, "the radius 12 must fit the 24 DIP island");
+        Assert.Equal(28, TopBarIslands.Band);           // topbar.css:14 --tb-h 28px
+        Assert.Equal(TopBarRules.BarDip, TopBarIslands.Band);   // = Core's band (the app bar it reserves): no difference
+        Assert.Equal(8, TopBarIslands.Side);            // topbar.css:33 #bar padding 0 8px
+        Assert.Equal(10, TopBarIslands.GroupGap);       // topbar.css:32 #bar gap 10px
+        Assert.Equal(0, TopBarIslands.LeftGap);         // topbar.css:123 #left: no gap
+        Assert.Equal(2, TopBarIslands.RightGap);        // topbar.css:124 #right gap 2px
+        Assert.Equal(22, TopBarIslands.BtnH);           // topbar.css:130 .t height 22px
+        Assert.Equal(9, TopBarIslands.BtnPadX);         // topbar.css:130 .t padding 0 9px
+        Assert.Equal(6, TopBarIslands.BtnRadius);       // topbar.css:130 var(--lg-r-ctl); glass-light.css:187 (:331 dark) 6px
+        Assert.Equal(600, TopBarIslands.BoldWeight);    // topbar.css:134 .t.bold font-weight 600
+        Assert.Equal(8, TopBarIslands.GlyphPadX);       // topbar.css:137 .t.glyph padding 0 8px
+        Assert.Equal(14, TopBarIslands.Glyph);          // topbar.css:138 .t.glyph svg 14px
+        Assert.Equal(8, TopBarIslands.MorePadX);        // topbar.css:136 .t.more padding 0 8px
+        Assert.Equal(14, TopBarIslands.MoreFs);         // topbar.css:136 .t.more font-size 14px
+        Assert.Equal(7, TopBarIslands.ToolPadX);        // topbar.css:303 .t.tool padding 0 7px (beats :137 by order)
+        Assert.Equal(4, TopBarIslands.TimerGap);        // topbar.css:304 the timer's margin-left 4px
+        Assert.Equal(12.5, TopBarIslands.TextFsLight);  // topbar.css:22 body font-size 12.5px
+        Assert.Equal(13, TopBarIslands.TextFsDark);     // topbar.css:280 dark body font-size 13px
+        Assert.Equal(12.5, TopBarIslands.TextFs(false));
+        Assert.Equal(13, TopBarIslands.TextFs(true));
+        Assert.Equal(8, TopBarIslands.StatPadX);        // topbar.css:145 .st padding 0 8px
+        Assert.Equal(5, TopBarIslands.StatGap);         // topbar.css:145 .st gap 5px
+        Assert.Equal(11, TopBarIslands.StatKeyFs);      // topbar.css:148 .st .k font-size 11px (weight 600)
+        Assert.Equal(20, TopBarIslands.StatKeySpacing); // topbar.css:148 letter-spacing .02em (WinUI thousandths of an em)
+        Assert.Equal(11.5, TopBarIslands.PausedFs);     // topbar.css:156 .paused font-size 11.5px
+        Assert.Equal(8, TopBarIslands.PausedPadX);      // topbar.css:156 .paused padding 0 8px
+        // centred in the band (topbar.css:32 align-items: center): 3 DIP above and below the 22 DIP buttons
+        Assert.Equal(3, TopBarIslands.ItemTop(TopBarRules.BarDip));
+        Assert.Equal(TopBarRules.BarDip, TopBarIslands.ItemTop(TopBarRules.BarDip) * 2 + TopBarIslands.BtnH);
     }
 
     [Theory]
-    [InlineData(1920, 600, 60)]
-    [InlineData(1366, 640, 60)]
+    [InlineData(1920, 610, 62)]
+    [InlineData(1366, 650, 62)]
     [InlineData(1280, 0, 0)]
-    public void The_menus_room_takes_off_the_sides_its_padding_the_two_gaps_and_the_other_islands(double barW, double statsW, double toolsW)
+    public void The_menus_room_takes_off_the_two_sides_and_the_measured_hosts_with_their_gaps(double barW, double statsW, double toolsW)
     {
-        double want = barW - 12 - 12 - 4 - 4 - 6 - 6 - statsW - toolsW;
+        double want = barW - 8 - 8 - statsW - toolsW;
         Assert.Equal(want, TopBarIslands.LeftRoom(barW, statsW, toolsW));
     }
 
@@ -85,17 +83,20 @@ public class TopBarIslandsSpecTests
     }
 
     [Fact]
-    public void The_menus_stats_and_tools_sit_on_the_ground_in_bare_hosts_in_the_islands_place()
+    public void The_menus_stats_and_tools_sit_on_the_ground_with_Electrons_sides_gaps_and_buttons()
     {
-        // each group in a host with no LevitatePanel and so no frost, dim, film, separation or sheen; in the island's place
-        // and size (IslandH, VAir, PadX, the sides and gaps), so no control moves
+        // each group in a host with no LevitatePanel and so no frost, dim, film, separation or sheen; the whole band tall,
+        // its buttons centred; 8 DIP sides, 10 DIP between the menus and the stats, 2 DIP between the stats and the tools
         string code = Src("TopBarSurface.Islands.cs");
-        Assert.Contains("_menusHost = OnGround(\"topbar.menus\", \"Menus\", \"menus\", _left, 0, HorizontalAlignment.Left, band);", code);
-        Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", \"stats\", _right, 1, HorizontalAlignment.Right, band);", code);
-        Assert.Contains("_toolsHost = OnGround(\"topbar.tools\", \"Tools\", \"tools\", _tools, 2, HorizontalAlignment.Right, band);", code);
+        Assert.Contains("_menusHost = OnGround(\"topbar.menus\", \"Menus\", \"menus\", _left, 0, HorizontalAlignment.Left, band, 0);", code);
+        Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", \"stats\", _right, 1, HorizontalAlignment.Right, band, TopBarIslands.GroupGap);", code);
+        Assert.Contains("_toolsHost = OnGround(\"topbar.tools\", \"Tools\", \"tools\", _tools, 2, HorizontalAlignment.Right, band, TopBarIslands.RightGap);", code);
         Assert.Equal(3, Regex.Matches(code, @"= OnGround\(").Count);
         Assert.Contains("_bar.Padding = new Thickness(TopBarIslands.Side, 0, TopBarIslands.Side, 0);", code);
-        Assert.Contains("_bar.ColumnSpacing = TopBarIslands.Between;", code);
+        Assert.Contains("_bar.ColumnSpacing = 0;", code);
+        Assert.Contains("_left.Spacing = TopBarIslands.LeftGap;", code);
+        Assert.Contains("_right.Spacing = TopBarIslands.RightGap;", code);
+        Assert.Contains("Spacing = TopBarIslands.RightGap };", code);   // the tools' own row
         var host = Regex.Match(code, @"UiaGrid OnGround\((?<body>.*?)\n    \}", RegexOptions.Singleline);
         Assert.True(host.Success, "no OnGround in TopBarSurface.Islands.cs");
         string body = host.Groups["body"].Value;
@@ -103,13 +104,32 @@ public class TopBarIslandsSpecTests
         Assert.DoesNotContain("Layers", body);
         Assert.DoesNotContain("Hover", body);
         Assert.DoesNotContain("CornerRadius", body);
-        foreach (var part in new[] { "Height = TopBarIslands.IslandH(band)", "Margin = new Thickness(0, TopBarIslands.VAir, 0, 0)", "Background = ClearBrush()", "new Thickness(TopBarIslands.PadX, 0, TopBarIslands.PadX, 0)" })
+        foreach (var part in new[] { "Height = band", "Margin = new Thickness(gap, 0, 0, 0)", "Background = ClearBrush()", "content.Margin = new Thickness(0);", "content.VerticalAlignment = VerticalAlignment.Center;" })
             Assert.Contains(part, body);
         // nothing raises the ground under them: no tint, film or guard of their own (look-sync v2 "The ground has no raise")
         foreach (var raise in new[] { "Film", "Tint", "Guard", "Shadow" })
             Assert.DoesNotContain(raise, body);
-        // the menus room still takes the stats and tools hosts off
-        Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width)", Src("TopBarSurface.cs"));
+        // the buttons, glyphs and type: Electron's, through TopBarIslands (TopBarSurface.cs)
+        string bar = Src("TopBarSurface.cs");
+        foreach (var part in new[] {
+            "b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl(\"LgRCtl\", 6))",
+            "b.FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5",
+            "b.Height = TopBarIslands.BtnH; b.Padding = new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0);",
+            "b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph,",
+            "b.Padding = new Thickness(TopBarIslands.StatPadX, 0, TopBarIslands.StatPadX, 0);",
+            "Spacing = TopBarIslands.StatGap };",
+            "if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);",
+            "Glyph(TimerPath, TopBarIslands.Glyph,",
+            "Glyph(NotePath, TopBarIslands.Glyph,",
+            "tool.Padding = new Thickness(TopBarIslands.ToolPadX, 0, TopBarIslands.ToolPadX, 0);",
+            "timer.Margin = new Thickness(TopBarIslands.TimerGap, 0, 0, 0);",
+            "FontSize = _islands ? TopBarIslands.PausedFs",
+            "FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5 };   // 1ch",
+        })
+            Assert.Contains(part, bar);
+        Assert.DoesNotContain("BoldMaxW", bar);   // Electron caps no title (the app's name gives way through Fit)
+        // the menus room takes the measured stats and tools hosts off (their margins are their gaps)
+        Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width)", bar);
     }
 
     /// The code of a file with its comments taken out (so a comment that names what is not done does not count).

@@ -8,14 +8,15 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Mantle.App.Surfaces.TopBar;
 
-// The top bar's three groups on its ground (apps-r3/mantle-bar panels/top.css, the numbers are TopBarIslands): the menus
+// The top bar's three groups on its ground (Electron Mantle's top bar, ui/topbar/topbar.css on master; the numbers are TopBarIslands): the menus
 // (the Mantle mark, the app's bold name, its menus), the computer stats and the tools (timer, notes). Every run but
 // MANTLE_TEST_GLASS=electron; there the strip stays exactly as before and nothing here runs.
 //  - Lane r18-topbar-islands drew each group as a levitated island. r19-topbar-stats (the owner, 2026-11-28, two
 //    screenshots, "like the old Mantle") took all three islands away: every group sits straight on the bar's ground in a
 //    bare host (topbar.menus, topbar.stats, topbar.tools). A host has no LevitatePanel, so no frost, dim, film,
-//    separation or hover sheen; it has a clear background (still hit-testable), no radius, and the island's place and
-//    size (IslandH, VAir, PadX, the 12 sides and the 6 gaps), so no control moves.
+//    separation or hover sheen; it has a clear background (still hit-testable) and no radius. The geometry is Electron
+//    Mantle's bar (the CEO for the owner, 2026-11-28): 8 DIP sides, 10 DIP between the menus and the stats, 2 DIP between
+//    the stats and the tools, every host the full 28 DIP band with its 22 DIP buttons centred (TopBarIslands).
 //  - The ground is the strip's GlassLayer (ground: true): the sharp still x (1 - Dim), never raised (look-sync v2 "The
 //    ground has no raise"); no light bottom line over the picture. Nothing else helps the words read (no tint, film,
 //    shadow or halo of their own): readability is the per-item ink alone (TopBarSurface.Ink.cs, Core TopBarInk).
@@ -40,31 +41,32 @@ internal sealed partial class TopBarSurface
         _bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // .tb-left, then margin-left auto
         _bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });                       // .tb-stats
         _bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });                       // .tb-tools
-        _bar.Padding = new Thickness(TopBarIslands.Side, 0, TopBarIslands.Side, 0);
-        _bar.ColumnSpacing = TopBarIslands.Between;
-        _left.Spacing = TopBarIslands.InnerGap;
-        _right.Spacing = TopBarIslands.InnerGap;
+        _bar.Padding = new Thickness(TopBarIslands.Side, 0, TopBarIslands.Side, 0);   // topbar.css:33 #bar padding 0 8px
+        _bar.ColumnSpacing = 0;                                                         // the gaps are the hosts' own margins
+        _left.Spacing = TopBarIslands.LeftGap;                                          // topbar.css:123 #left: no gap
+        _right.Spacing = TopBarIslands.RightGap;                                        // topbar.css:124 #right gap 2px
         Grid.SetColumn(_right, 0);
-        _tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = TopBarIslands.InnerGap };
-        _menusHost = OnGround("topbar.menus", "Menus", "menus", _left, 0, HorizontalAlignment.Left, band);
-        _statsHost = OnGround("topbar.stats", "Computer stats", "stats", _right, 1, HorizontalAlignment.Right, band);
-        _toolsHost = OnGround("topbar.tools", "Tools", "tools", _tools, 2, HorizontalAlignment.Right, band);
+        _tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = TopBarIslands.RightGap };
+        _menusHost = OnGround("topbar.menus", "Menus", "menus", _left, 0, HorizontalAlignment.Left, band, 0);
+        _statsHost = OnGround("topbar.stats", "Computer stats", "stats", _right, 1, HorizontalAlignment.Right, band, TopBarIslands.GroupGap);   // topbar.css:32 #bar gap 10px
+        _toolsHost = OnGround("topbar.tools", "Tools", "tools", _tools, 2, HorizontalAlignment.Right, band, TopBarIslands.RightGap);         // in #right: gap 2px
         _left.HorizontalAlignment = HorizontalAlignment.Left;
     }
 
-    /// One group's host: the island's place and size, nothing of its look. No levitated layers, a clear background
-    /// (hit-testable, so a click between two buttons still lands on the bar), square, no hover sheen.
-    UiaGrid OnGround(string id, string name, string what, StackPanel content, int col, HorizontalAlignment align, double band)
+    /// One group's host: the whole band tall, its buttons centred in it (#bar align-items: center), <paramref name="gap"/>
+    /// DIP of air on its left. No levitated layers, a clear background (hit-testable, so a click between two buttons still
+    /// lands on the bar), square, no hover sheen.
+    UiaGrid OnGround(string id, string name, string what, StackPanel content, int col, HorizontalAlignment align, double band, double gap)
     {
         var g = new UiaGrid
         {
-            Height = TopBarIslands.IslandH(band), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = align,
-            Margin = new Thickness(0, TopBarIslands.VAir, 0, 0), Background = ClearBrush(),
+            Height = band, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = align,
+            Margin = new Thickness(gap, 0, 0, 0), Background = ClearBrush(),
         };
         AutomationProperties.SetAutomationId(g, id);
         AutomationProperties.SetName(g, name);
         Grid.SetColumn(g, col);
-        content.Margin = new Thickness(TopBarIslands.PadX, 0, TopBarIslands.PadX, 0);
+        content.Margin = new Thickness(0);
         content.VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(content);
         g.SizeChanged += (_, _) => SayLayout(what + " changed size");

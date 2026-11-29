@@ -43,3 +43,48 @@ Mantle Engineer makes this Mantle.App change, which is normally the Windows Desk
   and at most once a minute.
 - Pictures: `TopBarInkShotsTests` crops the bar over fog-flow.jpg (bright) and night-fjord.jpg (dark), both from the
   repo's public assets/backgrounds, in both themes at Dim 0.20, into native/out/ui/topbar-ink-<bright|dark>-<theme>.png.
+
+## Geometry: Electron Mantle's top bar (2026-11-28, the CEO for the owner via the EM t_c3f11b / t_8d3d81)
+
+Owen: "don't have it there like the old mantle". The prototype's numbers are retired. Every number below is from
+~/mantle origin/master **6f5735bb** (`ui/topbar/topbar.css`, `ui/shared/glass-light.css`), read only, and lives in
+`Surfaces/TopBar/TopBarIslands.cs`. Electron's page zoom is the monitor's scale, so a CSS px of its bar is a DIP here.
+Electron's band is 28 (`topbar.css:14 --tb-h`), the same as native's `TopBarRules.BarDip`. So no number had to change
+for native's band, and none rounds differently from Electron's in DIP. Physical-pixel rounding at 125 % / 150 % is
+WinUI's layout rounding, as it is for Chromium (not checked side by side).
+
+| Number | Native before (bd374472, prototype) | Native now | Electron master 6f5735bb |
+|---|---|---|---|
+| band | 28 | 28 | topbar.css:14 `--tb-h: 28px` |
+| side padding | 12 | 8 | topbar.css:33 `#bar padding: 0 8px` |
+| gap menus to stats | 6 | 10 (the stats host's left margin) | topbar.css:32 `#bar gap: 10px` |
+| gap stats to tools | 6 | 2 (the tools host's left margin) | topbar.css:124 `#right gap: 2px` |
+| gap between titles | 4 | 0 | topbar.css:123 `#left` (no gap) |
+| gap between stats | 4 | 2 | topbar.css:124 `#right gap: 2px` |
+| gap between the tools | 4 | 2, plus the timer's 4 | topbar.css:124; :304 timer `margin-left: 4px` |
+| host height / place | 24 at 2 DIP | 28 at 0 (the whole band) | topbar.css:122 `#left, #right height: 100%` |
+| button height | 20 | 22 | topbar.css:130 `.t height: 22px` |
+| vertical centring | 2 + 2 DIP inset | (28 - 22) / 2 = 3 above and below | topbar.css:32 `align-items: center` |
+| title padding | 0 8 | 0 9 | topbar.css:130 `.t padding: 0 9px` |
+| button radius | 8 | 6 | topbar.css:130 `var(--lg-r-ctl)`; glass-light.css:187 (and :331 in dark) `--lg-r-ctl: 6px` |
+| Mantle mark padding / size | 0 8 / 16 | 0 8 / 14 | topbar.css:137 `.t.glyph padding: 0 8px`; :138 `svg 14px` |
+| tool padding / width | 0 6 / fixed 28 | 0 7 / auto (7 + 14 + 7 = 28) | topbar.css:303 `.t.tool padding: 0 7px` (beats :137 by order); :138 |
+| tool glyph | 16 | 14 | topbar.css:138 |
+| "»" padding / size | 0 8 / 14 | 0 8 / 14 | topbar.css:136 `.t.more padding: 0 8px; font-size: 14px` |
+| app name, menus: size | 13 | 12.5 light / 13 dark | topbar.css:22 `body font-size: 12.5px`; :280 dark `13px` |
+| app name weight | SemiBold | SemiBold (600) | topbar.css:134 `.t.bold font-weight: 600` |
+| app name max width | 240 | none (Fit gives way) | topbar.css:134 (no max-width); :116-121 |
+| stat padding / key to value | 0 8 / 5 | 0 8 / 5 | topbar.css:145 `.st padding: 0 8px; gap: 5px` |
+| stat key | 11, 600, .02em | 11, 600, .02em | topbar.css:148 |
+| stat value size | 12 | 12.5 light / 13 dark | topbar.css:149 `.st .v` (no size; the body's :22 / :280) |
+| "stats paused" | 12 / 0 8 | 11.5 / 0 8 | topbar.css:156 `.paused font-size: 11.5px; padding: 0 8px` |
+| the note | 11.5 | 11.5 (unchanged) | topbar.css:160 `.warn font-size: 11.5px` |
+| item rows the ink reads | 2 to 26 DIP | 3 to 25 DIP | the buttons' rows (topbar.css:130 + :32) |
+
+- WinUI takes 12.5 as a FontSize, so the stat value is Electron's 12.5 / 13. Nothing forces 12.
+- The pins are in TopBarIslandsSpecTests `The_numbers_are_Electron_Mantles_top_bar_on_master` (one assert per number,
+  with its line) and `The_menus_stats_and_tools_sit_on_the_ground_with_Electrons_sides_gaps_and_buttons` (the host and
+  TopBarSurface.cs use them).
+- They replace `The_prototype_numbers_are_top_css` and `Native_fits_the_islands_to_its_28_DIP_band_with_the_prototypes_inset`
+  (ProtoAir, ProtoIslandH, ProtoBtnH, Between, PadX, InnerGap, BtnPadX 8, ToolW, Radius, BtnRadius 8, TitleFs, StatValFs,
+  Icon, BoldMaxW, BtnInset, VAir, IslandH, BtnH(band)).

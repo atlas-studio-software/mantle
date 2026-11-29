@@ -204,12 +204,12 @@ internal sealed partial class TopBarSurface : ISurface
         var b = (Button)XamlReader.Load($"<Button {Ns} Height='22' Padding='9,0,9,0' VerticalAlignment='Center' ClickMode='Press' IsTabStop='True' UseSystemFocusVisuals='False'>"
             + "<Button.Template><ControlTemplate TargetType='Button'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}' Padding='{TemplateBinding Padding}'>"
             + "<ContentPresenter Content='{TemplateBinding Content}' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Center' HorizontalAlignment='Left'/></Border></ControlTemplate></Button.Template></Button>");
-        Step("corner", () => b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl("LgRCtl", 6)));
+        Step("corner", () => b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl("LgRCtl", 6)));   // topbar.css:130, glass-light.css:187
         Step("fill", () => b.Background = ClearBrush());
         Step("ink", () => b.Foreground = Ib(id, "LgInk"));   // the side the item wears (TopBarSurface.Ink.cs)
         Step("font", () => b.FontFamily = TextFont);
-        Step("font size", () => b.FontSize = _islands ? TopBarIslands.TitleFs : _dark ? 13 : 12.5);
-        if (_islands) Step("islands size", () => { b.Height = TopBarIslands.BtnH(TopBarRules.BarDip); b.Padding = new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0); });
+        Step("font size", () => b.FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5);   // topbar.css:22 / :280
+        if (_islands) Step("bar size", () => { b.Height = TopBarIslands.BtnH; b.Padding = new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0); });   // topbar.css:130 .t 22 tall, 0 9px
         Step("weight", () => b.FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal);
         Step("automation id", () => AutomationProperties.SetAutomationId(b, id));
         Step("automation name", () => AutomationProperties.SetName(b, name));
@@ -256,7 +256,7 @@ internal sealed partial class TopBarSurface : ISurface
             string id = "topbar.title." + t.Key;
             var b = MakeButton(id, t.Glyph ? "Mantle" : t.Label, t.Bold);
             b.Tag = t.Key;
-            if (t.Glyph) { b.Padding = new Thickness(8, 0, 8, 0); b.Content = Glyph(GlyphPath, _islands ? TopBarIslands.Icon : 14, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
+            if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
             else b.Content = new TextBlock { Text = t.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontWeight = b.FontWeight };
             if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");   // TOP-021: a disabled title is dimmed (the islands look: text-2)
             if (IsOpen(b)) b.Background = Ib(id, "LgPress");
@@ -282,7 +282,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (_note != null) _right.Children.Add(NoteView(_note));
         if (_paused != null)   // TOP-099: "stats paused", the reason as its tooltip
         {
-            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.StatValFs : _dark ? 12 : 11.5, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.PausedFs : _dark ? 12 : 11.5, Margin = new Thickness(TopBarIslands.PausedPadX, 0, TopBarIslands.PausedPadX, 0), VerticalAlignment = VerticalAlignment.Center };   // topbar.css:156
             ToolTipService.SetToolTip(p, _paused);
             AutomationProperties.SetAutomationId(p, "topbar.stats.paused"); AutomationProperties.SetName(p, TopBarStatMenu.PausedWords + ": " + _paused);
             _right.Children.Add(p);
@@ -295,13 +295,13 @@ internal sealed partial class TopBarSurface : ISurface
                 string sid = "topbar.stat." + c.Key;
                 var b = MakeButton(sid, c.Label + " " + c.Value);
                 b.Tag = "stat:" + c.Key;
-                b.Padding = new Thickness(8, 0, 8, 0);
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                b.Padding = new Thickness(TopBarIslands.StatPadX, 0, TopBarIslands.StatPadX, 0);   // topbar.css:145 .st padding 0 8px
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = TopBarIslands.StatGap };   // .st gap 5px
                 row.Children.Add(new TextBlock { Text = c.Label, FontSize = _islands ? TopBarIslands.StatKeyFs : 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = _islands ? TopBarIslands.StatKeySpacing : 20, Foreground = Ib(sid, "LgInk2"), VerticalAlignment = VerticalAlignment.Center });
                 double min = c.Key switch { "cpu" or "gpu" => 4.6, "mem" => 11.5, "net" => 20.5, "ping" => 6.1, _ => 0 } * ch;
                 string ink = c.Why != null ? "LgInk2" : c.Warn ? "LgWarn" : "LgInk";
                 var v = new TextBlock { MinWidth = min, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Ib(sid, ink) };
-                if (_islands) v.FontSize = TopBarIslands.StatValFs;   // top.css .tb-st .v: --fs-xs
+                if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);   // topbar.css:149 .st .v: no size of its own, the body's 12.5 / 13 (:22, :280)
                 var run = Tabular(c.Value);
                 v.Inlines.Add(run);
                 row.Children.Add(v);
@@ -317,21 +317,20 @@ internal sealed partial class TopBarSurface : ISurface
         }
         var timer = MakeButton("topbar.tool.timer", "Timer and stopwatch");
         timer.Tag = "tool:timer"; timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
-        timer.Content = Glyph(TimerPath, _islands ? TopBarIslands.Icon : 14, Ib("topbar.tool.timer", "LgInk"));
+        timer.Content = Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk"));
         ToolTipService.SetToolTip(timer, "Timer and stopwatch");
         timer.Click += (_, _) => OnTool("timer");
         var nb = TopBarModel.NotesButton(null);
         var notes = MakeButton("topbar.tool.notes", "Quick notes");
         notes.Tag = "tool:notes"; notes.Padding = new Thickness(7, 0, 7, 0);
-        notes.Content = Glyph(NotePath, _islands ? TopBarIslands.Icon : 14, Ib("topbar.tool.notes", "LgInk"));
+        notes.Content = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", "LgInk"));
         ToolTipService.SetToolTip(notes, nb.Title);
         notes.Click += (_, _) => OnTool("notes");
         if (_islands)
         {
-            // the tools island (top.css .tb-tool: 28 wide, padding 0, the 16 glyph centred: the template's presenter sits
-            // left, so the glyph is centred by an even padding of (28 - 16) / 2)
-            double side = (TopBarIslands.ToolW - TopBarIslands.Icon) / 2;
-            foreach (var tool in new[] { timer, notes }) { tool.Padding = new Thickness(side, 0, side, 0); tool.Width = TopBarIslands.ToolW; tool.Margin = new Thickness(0); }
+            // the tools (topbar.css:303 .t.tool padding 0 7px, :304 the timer's margin-left 4px; the 14 glyph, :138)
+            foreach (var tool in new[] { timer, notes }) { tool.Padding = new Thickness(TopBarIslands.ToolPadX, 0, TopBarIslands.ToolPadX, 0); tool.Width = double.NaN; tool.Margin = new Thickness(0); }
+            timer.Margin = new Thickness(TopBarIslands.TimerGap, 0, 0, 0);
             _tools.Children.Add(timer); _tools.Children.Add(notes);
         }
         else { _right.Children.Add(timer); _right.Children.Add(notes); }
@@ -357,7 +356,7 @@ internal sealed partial class TopBarSurface : ISurface
     double Ch()
     {
         if (_ch > 0) return _ch;
-        var t = new TextBlock { Text = "0000000000", FontFamily = TextFont, FontSize = _islands ? TopBarIslands.StatValFs : _dark ? 13 : 12.5 };   // 1ch of the figures' own font
+        var t = new TextBlock { Text = "0000000000", FontFamily = TextFont, FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5 };   // 1ch of the figures' own font
         t.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         return _ch = Math.Max(1, t.DesiredSize.Width / 10);
     }
@@ -368,17 +367,17 @@ internal sealed partial class TopBarSurface : ISurface
         if (_openKey != null || _left.Children.Count < 2) return;
         var inf = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
         var btns = _left.Children.OfType<Button>().Where(b => (b.Tag as string) != "more").ToList();
-        foreach (var b in btns) { b.Visibility = Visibility.Visible; b.MaxWidth = _islands && (b.Tag as string) == "app" ? TopBarIslands.BoldMaxW : double.PositiveInfinity; }
+        foreach (var b in btns) { b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity; }   // Electron caps no title (topbar.css:134)
         _left.Children.OfType<Button>().Where(b => (b.Tag as string) == "more").ToList().ForEach(b => _left.Children.Remove(b));
-        // the islands look: each title is followed by the island's 4 DIP gap, so each width and the room carry one gap
-        double gap = _islands ? TopBarIslands.InnerGap : 0;
+        // the titles touch (topbar.css:123 #left: no gap), in both faces
+        double gap = _islands ? TopBarIslands.LeftGap : 0;
         var w = btns.Select(b => { b.Measure(inf); return b.DesiredSize.Width + gap; }).ToList();
         double avail;
         if (_islands && _statsHost != null && _toolsHost != null) { _statsHost.Measure(inf); _toolsHost.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width) + gap; }
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
         if (avail <= 0) return;
-        var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(8, 0, 8, 0);
-        more.Content = new TextBlock { Text = "»", FontSize = 14, Foreground = Ib("topbar.more", "LgInk2") };
+        var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(TopBarIslands.MorePadX, 0, TopBarIslands.MorePadX, 0);   // topbar.css:136
+        more.Content = new TextBlock { Text = "»", FontSize = TopBarIslands.MoreFs, Foreground = Ib("topbar.more", "LgInk2") };
         ToolTipService.SetToolTip(more, "More menus");
         more.Measure(inf);
         var fit = TopBarModel.FitTitles(w, more.DesiredSize.Width + gap, avail);
