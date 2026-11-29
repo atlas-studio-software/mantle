@@ -332,7 +332,8 @@ internal sealed partial class TopBarSurface : ISurface
         notes.Content = nb.Bad ? NotesBadFace(noteGlyph) : (UIElement)noteGlyph;   // topbar.css:309-310: a failed save is amber with a dot
         if (nb.Open) notes.Background = Ib("topbar.tool.notes", "LgPress");   // pressed while the pad is open (topbar.css:140)
         ToolTipService.SetToolTip(notes, nb.Title);
-        notes.Click += (_, _) => OnTool("notes");
+        notes.Click += (_, _) => OnNotesPress();   // TOP-174: notes.toggle {x, app, via, wasOpen} (TopBarSurface.Notes.cs)
+        _notesBtn = notes;
         if (_islands)
         {
             // the tools (topbar.css:303 .t.tool padding 0 7px, :304 the timer's margin-left 4px; the 14 glyph, :138)

@@ -214,3 +214,29 @@ The pin "Glyph(NotePath, TopBarIslands.Glyph," stays in TopBarSurface.cs.
 | local `noteGlyph` (no other `noteGlyph` in RenderRight) | TopBarSurface.cs:331 |
 | XAML keys `LgWarn` (electron) / `LvBarWarn` (islands, via LvFor) | Theme/Tokens.xaml:46, :116; Theme/Levitate.xaml:52, :72 |
 | XAML keys `LgPress` / `LvBarFillOn`; `LgInk` / `LvBarInk` | as in tables 4 and 5 |
+
+### 8. TOP-174 (NOTE-002): the notes click sends notes.toggle {x, app, via, wasOpen}
+
+Files: TopBarSurface.Notes.cs (`_notesBtn`, `OnNotesPress`, `NotesX`), TopBarSurface.cs (the notes button's click and
+`_notesBtn`). Electron: topbar.js:216-227. Any open menu closes first (no refocus). `x` is the button's right edge in
+screen DIP (window.screenX + rect.right); native NotesFeature reads only `app` and `wasOpen` today (NotesFeature.cs
+:182-198) and has no pad to place, so `x` is for the pad screen when it comes (WDE, cut list row 17). A refusal now
+shows on the strip: native answers every press with NotesFeature.NoSurface ("the notes pad is not drawn in native
+Mantle yet, so Win+Alt+N stays Windows' own"), so a press says that instead of doing nothing. UI: the log line still
+starts "tool pressed: notes" (TopBarSurfaceTests:176); not checked: whether the 8 s strip note that now follows the
+press in TopBarSurfaceTests disturbs its theme half (Face(bar) is measured 400 ms later, with the note on screen in
+both themes).
+
+| Reference | Declared at |
+|---|---|
+| new `using System` (Math), `using Mantle.Core.Features.TopBar` (TopBarModel) in Notes.cs | BCL; TopBarModel.cs:8 |
+| `TopBarModel.NotesButton(_notesView).Open` | TopBarModel.cs:281 |
+| `_open`, `CloseAll(bool, string)`, `_focus` (`JsonObject?`), `_hwnd`, `_root`, `SetNote(string?)` | TopBarSurface.Menus.cs:25, :161; TopBarSurface.cs:72, :59, :60, :416 |
+| `ISurfaceContext.CallAsync(string, JsonObject?)` returns `ValueTask<CommandResult>` | Shell/ISurface.cs:86 |
+| `CommandResult(bool Ok, JsonElement Result, string? Error)` | Core Commands/ICommandBus.cs:63 |
+| `Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(IntPtr, out Win32.RECT)`, `RECT.Left` | Bar/Frame/FrameNative.cs:13; Native/Win32.cs:101 |
+| `Mantle.App.Native.Win32.GetDpiForWindow(IntPtr)` returns `uint` (the same `Math.Max(1, …) / 96.0` as TopBarSurface.Ink.cs:78) | Native/Win32.cs:107 |
+| the command `notes.toggle` and its args `app`, `wasOpen`, `via` | Core Notes/NotesFeature.cs:126, :182-198 |
+| new: `_notesBtn`, `OnNotesPress`, `NotesX` | TopBarSurface.Notes.cs:32, :38, :52 |
+| implicit `double?` / `bool` / `string` to `JsonNode?`; `JsonNode.DeepClone()` | System.Text.Json.Nodes |
+| XAML resource keys | none new |
