@@ -90,6 +90,63 @@ public sealed class TopBarTimerTests
         Assert.Equal("Stopwatch · 2:03 (paused)", c.Title);
     }
 
+    static string Rows(System.Collections.Generic.IReadOnlyList<TopBarItem> items) =>
+        string.Join(" | ", System.Linq.Enumerable.Select(items, it => it.T == "sep" ? "-" : it.T == "info" ? "(" + it.Label + (it.Bad ? " !" : "") + ")" : it.Label + (it.Items != null ? " >" : "")));
+
+    [Fact]
+    public void Idle_menu_is_the_presets_custom_and_the_stopwatch_TOP_166()
+    {
+        var m = TopBarTimer.Menu(View("idle", ("persist", new JsonObject { ["ok"] = true })), At);
+        Assert.Equal("5 minutes | 15 minutes | 25 minutes | 50 minutes | - | Custom… | - | Stopwatch", Rows(m));
+        Assert.Equal(new long?[] { 5 * M, 15 * M, 25 * M, 50 * M }, new[] { m[0].Ms, m[1].Ms, m[2].Ms, m[3].Ms });
+        Assert.All(new[] { m[0], m[1], m[2], m[3] }, it => Assert.Equal("timerStart", it.Act));
+        var custom = m[5];
+        Assert.Equal(("timerCustom", "12 or 1:30", "c", "Minutes (12) or h:mm (1:30)", (int?)12), (custom.Act, custom.Key, custom.Mn, custom.Placeholder, custom.MaxLength));
+        Assert.Equal("timerStopwatch", m[7].Act);
+        Assert.Null(m[0].Mn);   // presets: the label's first letter, as model.js mn ''
+    }
+
+    [Fact]
+    public void Running_timer_menu_says_when_it_ends_and_asks_before_cancelling_TOP_168()
+    {
+        var v = View("timer", ("endAt", At), ("label", "Tea"), ("paused", false), ("persist", new JsonObject { ["ok"] = true }));
+        var m = TopBarTimer.Menu(v, At - 10 * M, TimeZoneInfo.Utc);
+        Assert.Equal("(Tea timer · ends 9:14 PM) | Pause | Add 5 minutes | Cancel timer | - | Start another >", Rows(m));
+        Assert.Equal(("timerPause", "timerAdd", (long?)300000, "timerCancel", "Click again to cancel the timer"), (m[1].Act, m[2].Act, m[2].Ms, m[3].Act, m[3].Confirm));
+        Assert.False(m[0].Enabled);
+        Assert.Equal("s", m[5].Mn);
+        Assert.Equal("5 minutes | 15 minutes | 25 minutes | 50 minutes | - | Stopwatch", Rows(m[5].Items!));
+        var paused = TopBarTimer.Menu(View("timer", ("paused", true), ("leftMs", 4 * M), ("label", "Tea")), At, TimeZoneInfo.Utc);
+        Assert.Equal("(Tea timer · paused with 4:00 left) | Resume | Add 5 minutes | Cancel timer | - | Start another >", Rows(paused));
+        Assert.Equal("timerResume", paused[1].Act);
+    }
+
+    [Fact]
+    public void Stopwatch_menu_holds_its_words_still_and_asks_before_stopping_TOP_169()
+    {
+        var run = TopBarTimer.Menu(View("stopwatch", ("startAt", At)), At + 65 * S);
+        Assert.Equal("(Stopwatch · running) | Pause | Reset to 0:00 | Stop stopwatch | - | Start a timer >", Rows(run));
+        Assert.Equal(Rows(run), Rows(TopBarTimer.Menu(View("stopwatch", ("startAt", At)), At + 99 * S)));   // not every second
+        Assert.Equal(("timerStopwatch", "timerCancel", "Click again to stop the stopwatch"), (run[2].Act, run[3].Act, run[3].Confirm));
+        Assert.Equal("5 minutes | 15 minutes | 25 minutes | 50 minutes", Rows(run[5].Items!));
+        var paused = TopBarTimer.Menu(View("stopwatch", ("paused", true), ("elapsedMs", 65 * S)), At);
+        Assert.Equal("(Stopwatch · paused at 1:05) | Resume | Reset to 0:00 | Stop stopwatch | - | Start a timer >", Rows(paused));
+    }
+
+    [Fact]
+    public void Warn_rows_for_no_answer_a_failed_save_and_a_failed_done_popup_TOP_170()
+    {
+        var none = TopBarTimer.Menu(null, At);
+        Assert.Equal("(" + TopBarTimer.NoAnswer + " !)", Rows(new[] { none[^1] }));
+        Assert.Equal("5 minutes", none[0].Label);   // still the idle rows: a press can try
+        var bad = TopBarTimer.Menu(View("idle", ("persist", new JsonObject { ["ok"] = false, ["reason"] = "the disk is full" }),
+            ("done", new JsonObject { ["label"] = "Tea", ["popup"] = "failed", ["reason"] = "the banner was refused" })), At);
+        Assert.Equal("(Not kept across a restart: the disk is full !) | (Timer done: Tea. Its pop-up did not show: the banner was refused !)", Rows(new[] { bad[^2], bad[^1] }));
+        var plain = TopBarTimer.Menu(View("idle", ("persist", new JsonObject { ["ok"] = false }), ("done", new JsonObject { ["popup"] = "failed" })), At);
+        Assert.Equal("(Not kept across a restart: the settings file cannot be written !) | (Timer done: . Its pop-up did not show: no reason came back !)", Rows(new[] { plain[^2], plain[^1] }));
+        Assert.DoesNotContain(TopBarTimer.Menu(View("idle", ("done", new JsonObject { ["popup"] = "shown" })), At), it => it.Bad);
+    }
+
     [Fact]
     public void The_view_reads_numbers_written_as_doubles_too()
     {

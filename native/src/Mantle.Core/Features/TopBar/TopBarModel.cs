@@ -16,7 +16,10 @@ namespace Mantle.Core.Features.TopBar;
 public sealed record TopBarItem(string T, string? Label = null, string? Act = null, bool Enabled = true, bool Checked = false,
     string? Key = null, IReadOnlyList<TopBarItem>? Items = null, string? Power = null, string? Confirm = null, string? Mn = null,
     int? Id = null, int? Pos = null, bool Radio = false, bool OwnerDraw = false, bool Lazy = false, string? Layout = null,
-    string? Exe = null, IReadOnlyList<string>? Args = null, int? Ti = null, string? Source = null);
+    string? Exe = null, IReadOnlyList<string>? Args = null, int? Ti = null, string? Source = null,
+    // the timer's menu (TopBarTimer.Menu, model.js timerMenu): the length a row starts or adds, a warn-ink info row,
+    // and the Custom… box's placeholder and length cap
+    long? Ms = null, bool Bad = false, string? Placeholder = null, int? MaxLength = null);
 
 /// <summary>One top-level title on the strip. <c>Glyph</c> = the Mantle glyph; <c>Bold</c> = the app's name.</summary>
 public sealed record TopBarTitle(string Key, string Label, bool Glyph = false, bool Bold = false, bool Enabled = true,

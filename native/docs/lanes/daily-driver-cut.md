@@ -69,3 +69,24 @@ Files: src/Mantle.Core/Features/TopBar/TopBarTimer.cs (new), tests/Mantle.Core.T
 | `TimeZoneInfo.Utc`, `DateTimeOffset.ToUnixTimeMilliseconds`, `Math.Round` | System |
 | `[Fact]`, `Assert.Null / Equal / True / False` | xUnit |
 | XAML resource keys | none |
+
+### 2. TOP-166, TOP-168, TOP-169, TOP-170: the timer's menu rows (Core TopBarTimer.Menu)
+
+Files: src/Mantle.Core/Features/TopBar/TopBarTimer.cs, src/Mantle.Core/Features/TopBar/TopBarModel.cs (TopBarItem gets
+four optional fields at the END of its parameter list, so every existing positional and named call stays as it was;
+no deconstruction of TopBarItem exists in src or tests), tests/Mantle.Core.Tests/Features/TopBar/TopBarTimerTests.cs.
+
+| Reference | Declared at |
+|---|---|
+| new `using System.Collections.Generic`, `using System.Linq` (TopBarTimer.cs) | BCL (`List<T>`, `IReadOnlyList<T>`, `Enumerable.Select / ToList`) |
+| `TopBarItem(T, Label, Act, Enabled, …, Key, Items, …, Confirm, Mn, …)` named args | TopBarModel.cs:16-19 |
+| `TopBarItem.Ms / Bad / Placeholder / MaxLength` (new) | TopBarModel.cs:22 |
+| `TopBarTimer.Presets / AddMs / NoAnswer / CancelAsk / StopAsk / CustomPlaceholder / CustomMax` | TopBarTimer.cs:53-61 |
+| `PresetItems` / `Info` / `Sep` / `Menu` | TopBarTimer.cs:63 / :66 / :67 / :72 |
+| `StateOf`, `Cell`, `TimerCell.Title / Text` | TopBarTimer.cs:19, :35, :13 |
+| `TimerKind.Timer / Stopwatch`, `TimerState.Paused / Kind` | Timer/TimerCore.cs:23, :26 |
+| `CultureInfo.InvariantCulture` (fully qualified `System.Globalization`) | BCL |
+| `JsonValue.TryGetValue<bool>`, `JsonObject` indexer | System.Text.Json.Nodes |
+| Test: `Assert.All`, `Assert.DoesNotContain(IEnumerable<T>, Predicate<T>)`, tuple `Assert.Equal`; `IReadOnlyList<T>[^1]` (Count + indexer) | xUnit; C# index-from-end on Count/indexer types |
+| The view's `persist {ok, reason}` and `done {label, popup, reason}` | TimerEngine.cs:548-550 (done), :568 (persist) |
+| XAML resource keys | none |
