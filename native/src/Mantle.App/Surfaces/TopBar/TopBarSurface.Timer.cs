@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
 using Mantle.Core.Features.TopBar;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Mantle.App.Surfaces.TopBar;
@@ -28,6 +30,8 @@ internal sealed partial class TopBarSurface
         _subs.Add(_ctx.On<JsonElement>("timer.state", st =>
         {
             _timerView = st.ValueKind == JsonValueKind.Object ? JsJson.FromElement(st) as JsonObject : null;
+            RenderRight(); Fit();   // TOP-161: the face follows the state (topbar.js:830 renderStats)
+            Retick();
         }));
     }
 
@@ -41,6 +45,58 @@ internal sealed partial class TopBarSurface
         PaintTitles();
         RenderMenus();
         _ctx.Log.Line($"tool pressed: timer (open; {_open.Top.Items.Count} rows{(_timerView == null ? "; no timer.state yet" : "")})");
+    }
+
+    // ---- the face (TOP-161/162) and its tick (TOP-163)
+    /// topbar.js PAUSE_GLYPH (:49): two strokes, 1.75 wide.
+    const string PausePath = "M5.75,4.5 V11.5 M10.25,4.5 V11.5";
+    /// The time's text, so a tick sets its words only (topbar.js tickCell); null while the plain glyph shows.
+    Microsoft.UI.Xaml.Documents.Run? _timerRun;
+    DispatcherQueueTimer? _timerTick;
+
+    /// topbar.js toolsHtml (:157-171) and topbar.css:305-308: the 13 DIP glyph (the pause glyph while paused), 5 DIP,
+    /// then the time right-aligned in at least 4.6ch with tabular figures; paused in ink-2.
+    StackPanel TimerFace(TimerCell c)
+    {
+        const string id = "topbar.tool.timer";
+        string ink = c.Paused ? "LgInk2" : "LgInk";
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        row.Children.Add(c.Paused ? Glyph(PausePath, 13, Ib(id, ink), 1.75) : Glyph(TimerPath, 13, Ib(id, ink)));
+        var v = new TextBlock { MinWidth = 4.6 * Ch(), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Ib(id, ink) };
+        if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);
+        var run = Tabular(c.Text);
+        v.Inlines.Add(run);
+        row.Children.Add(v);
+        _timerRun = run;
+        return row;
+    }
+
+    /// TOP-163 retick (topbar.js:173-180): one one-shot per shown second (the next change + 15 ms, at least 20 ms,
+    /// TimerCore.BarRedrawMs); nothing is armed while nothing runs or it is paused. DIFFERENCE: Electron also stops
+    /// while the page is hidden; here it stops only while the bar has never been shown (a hidden-by-hand bar keeps a
+    /// 1 Hz tick of one text node while a timer runs, so the peek shows the right time at once).
+    void Retick()
+    {
+        _timerTick?.Stop();
+        if (!_shown || TopBarTimer.StateOf(_timerView) is not { } st) return;
+        if (global::Mantle.Core.Features.Timers.TimerCore.BarRedrawMs(st, WallMs) is not { } ms) return;
+        if (_timerTick == null)
+        {
+            _timerTick = _win.DispatcherQueue.CreateTimer();
+            _timerTick.IsRepeating = false;
+            _timerTick.Tick += (t, _) => { t.Stop(); TickCell(); Retick(); };
+        }
+        _timerTick.Interval = TimeSpan.FromMilliseconds(ms);
+        _timerTick.Start();
+    }
+
+    /// tickCell (topbar.js:182-188): the words only; a new width ("9:59" after "10:00") lays the right side out again.
+    void TickCell()
+    {
+        var c = TopBarTimer.Cell(TopBarTimer.StateOf(_timerView), WallMs);
+        if (_timerRun == null || c == null || _timerRun.Text.Length != c.Text.Length) { RenderRight(); Fit(); return; }
+        _timerRun.Text = c.Text;
+        if (_timerBtn != null) { ToolTipService.SetToolTip(_timerBtn, c.Title); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_timerBtn, c.Title); }
     }
 
     /// The button's right edge in the bar's DIP (topbar.js: getBoundingClientRect().right), else 4 DIP in from the end.

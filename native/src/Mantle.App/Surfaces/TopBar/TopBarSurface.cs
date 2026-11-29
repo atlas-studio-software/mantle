@@ -315,10 +315,13 @@ internal sealed partial class TopBarSurface : ISurface
                 _right.Children.Add(b);
             }
         }
-        var timer = MakeButton("topbar.tool.timer", "Timer and stopwatch");
+        // TOP-161/162: a running or paused timer or stopwatch shows its time (TopBarSurface.Timer.cs TimerFace)
+        var tcell = TopBarTimer.Cell(TopBarTimer.StateOf(_timerView), WallMs);
+        _timerRun = null;
+        var timer = MakeButton("topbar.tool.timer", tcell?.Title ?? "Timer and stopwatch");
         timer.Tag = "tool:timer"; timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
-        timer.Content = Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk"));
-        ToolTipService.SetToolTip(timer, "Timer and stopwatch");
+        timer.Content = tcell == null ? (UIElement)Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk")) : TimerFace(tcell);
+        ToolTipService.SetToolTip(timer, tcell?.Title ?? "Timer and stopwatch");
         timer.Click += (_, _) => OnTimerPress();   // TOP-165: its menu (TopBarSurface.Timer.cs)
         _timerBtn = timer;
         if (IsOpen(timer)) timer.Background = Ib("topbar.tool.timer", "LgPress");
@@ -336,6 +339,7 @@ internal sealed partial class TopBarSurface : ISurface
             _tools.Children.Add(timer); _tools.Children.Add(notes);
         }
         else { _right.Children.Add(timer); _right.Children.Add(notes); }
+        if (tcell != null) timer.Padding = new Thickness(7, 0, 8, 0);   // topbar.css:305 .t.tm padding 0 8px 0 7px
     }
 
     bool _tabularSaid;
@@ -542,6 +546,7 @@ internal sealed partial class TopBarSurface : ISurface
         // (a full-screen backdrop hid it), so the strip goes to the top of the plain z-order, still not topmost or active
         else Win32.SetWindowPos(_hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         _shown = true;
+        Retick();   // TOP-163: a timer that ran before the first show starts ticking now (TopBarSurface.Timer.cs)
         _glass?.Up(_dark);   // placed already: the still for its monitor, lined up, in this theme
         SayLayout("shown");   // where the three groups are (TopBarSurface.Islands.cs)
         _ = _ctx.CallAsync("topbar.shown", new JsonObject { ["on"] = true });

@@ -146,3 +146,30 @@ the new line "tool pressed: timer (open; 8 rows)" still contains it.
 | `DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()` | System |
 | XAML keys: `LgPress` (electron face) / `LvBarFillOn` (islands, via LvFor) | Theme/Tokens.xaml:31 (light), :101 (dark); Theme/Levitate.xaml:56, :76 |
 | XAML keys: `LgWarn` / `LgInk3` (Info rows, bad / plain) | Theme/Tokens.xaml:46, :116 / :26, :96 |
+
+### 5. TOP-161, TOP-162, TOP-163 (App): the running face and its once-a-second tick
+
+Files: TopBarSurface.Timer.cs (TimerFace, Retick, TickCell, PausePath; timer.state now redraws the right side and
+re-arms the tick), TopBarSurface.cs (RenderRight draws the cell when one runs: the automation name and tooltip are the
+cell's title, as topbar.js's aria-label; padding 0 8 0 7, topbar.css:305; `Retick()` after the first `_shown = true`).
+Electron: topbar.js:157-188, topbar.css:305-308. Difference (written in Retick's comment): the tick does not stop while
+the bar is hidden by hand, only before the first show; it sets one Run's text per second while a timer runs. The pins
+in TopBarIslandsSpecTests still hold: "Glyph(TimerPath, TopBarIslands.Glyph," and "var run = Tabular(c.Value);" stay
+in TopBarSurface.cs.
+
+| Reference | Declared at |
+|---|---|
+| new `using Microsoft.UI.Dispatching`, `using Microsoft.UI.Xaml` (Timer.cs) | WinUI (`DispatcherQueueTimer`; `TextAlignment`, `VerticalAlignment`, `UIElement`) |
+| `TopBarTimer.Cell / StateOf`, `TimerCell.Text / Title / Paused` | Core TopBarTimer.cs:35 / :19, :13 |
+| `global::Mantle.Core.Features.Timers.TimerCore.BarRedrawMs(TimerState, long)` returns `long?` | Timer/TimerCore.cs:233 |
+| `Glyph(string, double, Brush, double stroke = 1.5)` returns `Viewbox`; cast to `UIElement` for the conditional | TopBarSurface.cs:235 |
+| `TimerPath` | TopBarSurface.cs:54 |
+| `Tabular(string)` returns `Microsoft.UI.Xaml.Documents.Run` | TopBarSurface.cs:349 |
+| `Ch()`, `Fit()`, `RenderRight()`, `MakeButton(id, name, bold)` | TopBarSurface.cs:362, :371, :277, :202 |
+| `_win` (`Window`, its `DispatcherQueue.CreateTimer()`), `_shown`, `_dark`, `_islands` | TopBarSurface.cs:58, :69, :69; TopBarSurface.Islands.cs:28 |
+| `TopBarIslands.TextFs(bool)` | TopBarIslands.cs:57 |
+| `_timerView`, `_timerBtn`, `WallMs` | TopBarSurface.Timer.cs:18, :20, :23 |
+| new: `PausePath`, `_timerRun`, `_timerTick`, `TimerFace`, `Retick`, `TickCell` | TopBarSurface.Timer.cs:50, :52, :53, :57, :76, :92 |
+| `ToolTipService.SetToolTip`, `Microsoft.UI.Xaml.Automation.AutomationProperties.SetName` | WinUI |
+| XAML keys `LgInk` / `LgInk2` (electron face) | Theme/Tokens.xaml:24, :94 / :25, :95 |
+| XAML keys `LvBarInk` / `LvBarInk2` (islands, via LvFor) | Theme/Levitate.xaml:48, :68 / :49, :69 |
