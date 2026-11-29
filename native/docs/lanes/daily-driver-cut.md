@@ -240,3 +240,37 @@ both themes).
 | new: `_notesBtn`, `OnNotesPress`, `NotesX` | TopBarSurface.Notes.cs:32, :38, :52 |
 | implicit `double?` / `bool` / `string` to `JsonNode?`; `JsonNode.DeepClone()` | System.Text.Json.Nodes |
 | XAML resource keys | none new |
+
+### 8a. Fix to item 8 (CEO review via the EM t_3cb9a4): the refused-notes note shows once per run
+
+The strip note "Quick notes: <reason>" now shows only for the FIRST refused notes press of the app process; every later
+refusal is one log line, "tool pressed: notes (refused: <reason>; said once on the strip already)", and no note. The
+once-per-run rule is in Core (`NotesRefusalNote`, pinned by xUnit `NotesRefusalNoteTests`, 3 facts). The App keeps ONE
+instance in a `static readonly` field, because a surface can be destroyed and made again in the same process
+(SurfaceHost.cs:97-100 `Slot.Create` calls `_d.Create()` anew), and a per-surface field would show the note again.
+
+TopBarSurfaceTests' theme half: yes, the note could be on screen. The notes press (TopBarSurfaceTests.cs:176) is the
+run's first refusal, so it still shows the note; SetNote runs right after the logged line that Press waits for
+(TopBarSurface.Notes.cs:48-49), the note lives 8 s (TopBarSurface.cs:426-427), and Face(bar) is read 400 ms later
+(:196-197 after this change) and again after the dark switch (:202), well inside 8 s. Fix chosen: the UI test now
+presses notes a second time, asserts the once-per-run rule from the log (exactly one "topbar: note: Quick notes: "),
+then waits up to 10 s for a "topbar: note cleared" AFTER that note before the theme half (TopBarSurfaceTests.cs
+:177-192). Why this over a fixture/flag: it adds no test-only road to the App, and it turns the new rule into a
+functional UI check. Cost: about 8 s on that one test. If the press is not refused (a pad exists), the block is
+skipped and says so.
+
+| Reference | Declared at |
+|---|---|
+| new type `Mantle.Core.Features.TopBar.NotesRefusalNote` (sealed class) | Core Features/TopBar/NotesRefusalNote.cs:12 |
+| new: `NotesRefusalNote.Prefix`, `NoReason`, `AlreadySaid` (const string) | NotesRefusalNote.cs:14, :16, :18 |
+| new: `_shown` (int), `Next(string?)` returns `string?`, `Shown` (bool), `static Text(string?)` returns `string` | NotesRefusalNote.cs:20, :23, :26, :29 |
+| new `using System.Threading` (Interlocked, Volatile) in NotesRefusalNote.cs (Core has ImplicitUsings disabled) | BCL System.Threading |
+| new: `static readonly NotesRefusalNote NotesRefusal` | App TopBarSurface.Notes.cs:54 |
+| changed: `OnNotesPress` (local `note`, the log line, `SetNote(note)`) | TopBarSurface.Notes.cs:39, :47-49 |
+| `NotesRefusalNote` in Notes.cs via the existing `using Mantle.Core.Features.TopBar` | TopBarSurface.Notes.cs:5 |
+| new test class `Mantle.Core.Tests.Features.TopBar.NotesRefusalNoteTests` and its 3 facts | Core.Tests Features/TopBar/NotesRefusalNoteTests.cs:13, :16, :34, :43 |
+| new usings in NotesRefusalNoteTests.cs: `System.Threading.Tasks` (Parallel), `Mantle.Core.Features.Notes` (NotesFeature.NoSurface), `Mantle.Core.Features.TopBar`, `Xunit` | BCL; Core Notes/NotesFeature.cs:12, :51; TopBar/NotesRefusalNote.cs:3; xunit 2.9.3 `Assert.Single(IEnumerable<T>, Predicate<T>)` |
+| UI test: `Host.LogContains`, `Host.Until(Func<bool>, int, int)`, `Tail(string)`, `Press(...)` | UiTests Host.cs:87, :79; TopBarSurfaceTests.cs:66, :133 |
+| UI test: `System.Text.RegularExpressions.Regex.Matches` (fully qualified, as at :160) | BCL |
+| the log lines matched: `note: <text>`, `note cleared`, `note cleared after 8 s` (prefixed "topbar: ") | TopBarSurface.cs:422, :427 |
+| XAML resource keys | none new |

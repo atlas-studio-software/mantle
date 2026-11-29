@@ -174,6 +174,22 @@ public partial class TopBarSurfaceTests
         Press(app, win, "topbar.tool.timer", "topbar: tool pressed: timer");
         Assert.AreEqual("Quick notes", Find(win, "topbar.tool.notes").Name);
         Press(app, win, "topbar.tool.notes", "topbar: tool pressed: notes");
+        // TOP-174: native has no notes pad yet, so the press is refused. The first refusal of the run puts a note on the
+        // strip; the second is one log line only (NotesRefusalNote: once per run).
+        if (app.Log.Contains("topbar: tool pressed: notes (refused: ", StringComparison.Ordinal))
+        {
+            Host.LogContains(() => app.Log, "topbar: note: Quick notes: ", "the first refused notes press put no note on the strip", 4000);
+            Press(app, win, "topbar.tool.notes", "; said once on the strip already)");
+            Thread.Sleep(300);
+            int notes = System.Text.RegularExpressions.Regex.Matches(app.Log, "topbar: note: Quick notes: ").Count;
+            Assert.AreEqual(1, notes, "the refused-notes note was shown " + notes + " times in one run (want once)");
+            // the theme half reads the strip's face with no note on it: the note clears itself 8 s after it was set
+            // (TopBarSurface.cs SetNote). Only a clear AFTER this note counts (a stat or menu note earlier may have cleared).
+            bool cleared = Host.Until(() => app.Log is var l && l.LastIndexOf("topbar: note: Quick notes: ", StringComparison.Ordinal) is var at && at >= 0
+                && l.IndexOf("topbar: note cleared", at, StringComparison.Ordinal) > at, 10000, 50);
+            Assert.IsTrue(cleared, "the refused-notes note did not clear itself in 10 s:\n" + Tail(app.Log));
+        }
+        else Console.WriteLine("the notes press was not refused here, so there is no refused-notes note to check");
         Assert.IsFalse(app.Proc.HasExited, "the app exited while the strip's controls were pressed");
 
         // dark: the strip follows the host's theme event (theme.set, as a page calls it)
