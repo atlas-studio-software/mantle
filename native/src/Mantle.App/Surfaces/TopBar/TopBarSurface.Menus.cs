@@ -173,8 +173,8 @@ internal sealed partial class TopBarSurface
 
     void PaintTitles()
     {
-        foreach (var b in _left.Children.OfType<Button>()) b.Background = IsOpen(b) ? Sb("LgPress") : ClearBrush();
-        foreach (var c in _cells.Values) c.B.Background = IsOpen(c.B) ? Sb("LgPress") : ClearBrush();   // TOP-100: the open stat's pressed wash (islands: fill-2)
+        foreach (var b in _left.Children.OfType<Button>()) b.Background = IsOpen(b) ? Ib(AutomationProperties.GetAutomationId(b), "LgPress") : ClearBrush();
+        foreach (var c in _cells.Values) c.B.Background = IsOpen(c.B) ? Ib(AutomationProperties.GetAutomationId(c.B), "LgPress") : ClearBrush();   // TOP-100: the open stat's pressed wash (islands: fill-2)
     }
 
     // ------------------------------------------------------------------ steps

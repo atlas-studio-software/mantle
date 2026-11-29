@@ -112,6 +112,44 @@ public class TopBarIslandsSpecTests
         Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width)", Src("TopBarSurface.cs"));
     }
 
+    /// The code of a file with its comments taken out (so a comment that names what is not done does not count).
+    static string Code(string file) => Regex.Replace(Src(file), @"//[^\r\n]*", "");
+
+    [Fact]
+    public void No_layer_is_painted_behind_any_item_the_ink_alone_carries_it()
+    {
+        // look-sync DRAFT topbar-ink 9905d43 / CONTRACT:382: no film, separation, tint, scrim or shadow behind an item; the
+        // per-item ink code changes inks only and reads the decoded picture, never the screen
+        string ink = Code("TopBarSurface.Ink.cs");
+        foreach (var no in new[] { "Background", "Opacity", "Shadow", "new Border", "Rectangle", "Film", "Tint", "Scrim", "LevitatePanel", "Separation" })
+            Assert.DoesNotContain(no, ink);
+        foreach (var capture in new[] { "RenderTargetBitmap", "CopyFromScreen", "BitBlt", "PrintWindow", "GraphicsCapture" })
+            Assert.DoesNotContain(capture, ink);
+        Assert.Contains("IslandsInk.Token(SideOf(id) == InkSide.Light, LvFor(lg), _ctx.Log.Line)", ink);
+        Assert.Contains("TopBarInk.Pick(l.Ground.Under(x0, x1, l.Alpha)", ink);
+        // and nothing in the hosts either (OnGround: a clear background only)
+        string hosts = Code("TopBarSurface.Islands.cs");
+        Assert.Single(Regex.Matches(hosts, @"Background\s*="));
+        Assert.Contains("Background = ClearBrush()", hosts);
+    }
+
+    [Fact]
+    public void Every_items_ink_goes_through_the_side_it_wears_so_a_redrawn_item_starts_on_its_last_ink()
+    {
+        foreach (var f in new[] { "TopBarSurface.cs", "TopBarSurface.Menus.cs", "TopBarSurface.Stats.cs", "TopBarSurface.Motion.cs" })
+            Assert.DoesNotContain("Sb(", Code(f));
+        string bar = Code("TopBarSurface.cs");
+        Assert.Contains("Step(\"ink\", () => b.Foreground = Ib(id, \"LgInk\"));", bar);
+        Assert.Contains("Foreground = Ib(sid, ink) };", bar);                                   // a stat cell's value, drawn
+        Assert.Contains("cell.T.Foreground = Ib(\"topbar.stat.\" + c.Key, ink);", bar);          // the 1 s sample: words only, same side
+        Assert.Contains("_glass.Relaid += why => Inks(why);", bar);                              // decided again when the ground is
+        Assert.Contains("Inks(\"the layout changed: \" + why);", Code("TopBarSurface.Islands.cs"));
+        // a side is kept per item id and read before anything is drawn
+        string ink = Code("TopBarSurface.Ink.cs");
+        Assert.Contains("InkSide SideOf(string id) => _side.TryGetValue(id, out var s) ? s : TopBarInk.ThemeSide(_dark);", ink);
+        Assert.DoesNotMatch(new Regex(@"DispatcherTimer|ThreadPoolTimer|\.Tick\b|CompositionTarget"), ink);   // never per frame
+    }
+
     [Fact]
     public void The_host_keeps_its_electron_face_switch()
     {

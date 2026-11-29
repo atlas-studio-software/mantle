@@ -206,7 +206,7 @@ internal sealed partial class TopBarSurface : ISurface
             + "<ContentPresenter Content='{TemplateBinding Content}' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Center' HorizontalAlignment='Left'/></Border></ControlTemplate></Button.Template></Button>");
         Step("corner", () => b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl("LgRCtl", 6)));
         Step("fill", () => b.Background = ClearBrush());
-        Step("ink", () => b.Foreground = Sb("LgInk"));
+        Step("ink", () => b.Foreground = Ib(id, "LgInk"));   // the side the item wears (TopBarSurface.Ink.cs)
         Step("font", () => b.FontFamily = TextFont);
         Step("font size", () => b.FontSize = _islands ? TopBarIslands.TitleFs : _dark ? 13 : 12.5);
         if (_islands) Step("islands size", () => { b.Height = TopBarIslands.BtnH(TopBarRules.BarDip); b.Padding = new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0); });
@@ -216,7 +216,7 @@ internal sealed partial class TopBarSurface : ISurface
         Step("focus ring", () => { b.BorderThickness = new Thickness(0); FocusRing(b); });   // TOP-028 (TopBarSurface.Motion.cs)
         Step("hover", () =>
         {
-            b.PointerEntered += (_, _) => { if (!IsOpen(b)) b.Background = Sb("LgHover"); };
+            b.PointerEntered += (_, _) => { if (!IsOpen(b)) b.Background = Ib(id, "LgHover"); };
             b.PointerExited += (_, _) => { if (!IsOpen(b)) b.Background = ClearBrush(); };
         });
         return b;
@@ -253,12 +253,13 @@ internal sealed partial class TopBarSurface : ISurface
         for (int ti = 0; ti < _titles.Count; ti++)
         {
             var t = _titles[ti]; int idx = ti;
-            var b = MakeButton("topbar.title." + t.Key, t.Glyph ? "Mantle" : t.Label, t.Bold);
+            string id = "topbar.title." + t.Key;
+            var b = MakeButton(id, t.Glyph ? "Mantle" : t.Label, t.Bold);
             b.Tag = t.Key;
-            if (t.Glyph) { b.Padding = new Thickness(8, 0, 8, 0); b.Content = Glyph(GlyphPath, _islands ? TopBarIslands.Icon : 14, Sb("LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
+            if (t.Glyph) { b.Padding = new Thickness(8, 0, 8, 0); b.Content = Glyph(GlyphPath, _islands ? TopBarIslands.Icon : 14, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
             else b.Content = new TextBlock { Text = t.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontWeight = b.FontWeight };
-            if (!t.Enabled) b.Foreground = Sb("LgInk3");   // TOP-021: a disabled title is dimmed (the islands look: text-2)
-            if (IsOpen(b)) b.Background = Sb("LgPress");
+            if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");   // TOP-021: a disabled title is dimmed (the islands look: text-2)
+            if (IsOpen(b)) b.Background = Ib(id, "LgPress");
             b.Click += (_, _) => OnTitlePress(idx);
             ArmDrag(b);
             b.PointerEntered += (_, _) => Slide(idx);
@@ -281,7 +282,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (_note != null) _right.Children.Add(NoteView(_note));
         if (_paused != null)   // TOP-099: "stats paused", the reason as its tooltip
         {
-            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Sb("LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.StatValFs : _dark ? 12 : 11.5, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.StatValFs : _dark ? 12 : 11.5, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             ToolTipService.SetToolTip(p, _paused);
             AutomationProperties.SetAutomationId(p, "topbar.stats.paused"); AutomationProperties.SetName(p, TopBarStatMenu.PausedWords + ": " + _paused);
             _right.Children.Add(p);
@@ -291,14 +292,15 @@ internal sealed partial class TopBarSurface : ISurface
             double ch = Ch();
             foreach (var c in TopBarModel.StatCells(_stats))
             {
-                var b = MakeButton("topbar.stat." + c.Key, c.Label + " " + c.Value);
+                string sid = "topbar.stat." + c.Key;
+                var b = MakeButton(sid, c.Label + " " + c.Value);
                 b.Tag = "stat:" + c.Key;
                 b.Padding = new Thickness(8, 0, 8, 0);
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                row.Children.Add(new TextBlock { Text = c.Label, FontSize = _islands ? TopBarIslands.StatKeyFs : 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = _islands ? TopBarIslands.StatKeySpacing : 20, Foreground = Sb("LgInk2"), VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new TextBlock { Text = c.Label, FontSize = _islands ? TopBarIslands.StatKeyFs : 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = _islands ? TopBarIslands.StatKeySpacing : 20, Foreground = Ib(sid, "LgInk2"), VerticalAlignment = VerticalAlignment.Center });
                 double min = c.Key switch { "cpu" or "gpu" => 4.6, "mem" => 11.5, "net" => 20.5, "ping" => 6.1, _ => 0 } * ch;
                 string ink = c.Why != null ? "LgInk2" : c.Warn ? "LgWarn" : "LgInk";
-                var v = new TextBlock { MinWidth = min, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Sb(ink) };
+                var v = new TextBlock { MinWidth = min, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Ib(sid, ink) };
                 if (_islands) v.FontSize = TopBarIslands.StatValFs;   // top.css .tb-st .v: --fs-xs
                 var run = Tabular(c.Value);
                 v.Inlines.Add(run);
@@ -307,7 +309,7 @@ internal sealed partial class TopBarSurface : ISurface
                 var tip = c.Title ?? c.Why ?? "";
                 if (tip.Length > 0) ToolTipService.SetToolTip(b, tip);
                 _cells[c.Key] = new Cell { B = b, V = run, T = v, Ink = ink, Name = c.Label + " " + c.Value, Tip = tip };
-                if (IsOpen(b)) b.Background = Sb("LgPress");
+                if (IsOpen(b)) b.Background = Ib(id, "LgPress");
                 b.Click += (_, _) => OnStat(c.Key);
                 ArmDrag(b);
                 _right.Children.Add(b);
@@ -315,13 +317,13 @@ internal sealed partial class TopBarSurface : ISurface
         }
         var timer = MakeButton("topbar.tool.timer", "Timer and stopwatch");
         timer.Tag = "tool:timer"; timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
-        timer.Content = Glyph(TimerPath, _islands ? TopBarIslands.Icon : 14, Sb("LgInk"));
+        timer.Content = Glyph(TimerPath, _islands ? TopBarIslands.Icon : 14, Ib("topbar.tool.timer", "LgInk"));
         ToolTipService.SetToolTip(timer, "Timer and stopwatch");
         timer.Click += (_, _) => OnTool("timer");
         var nb = TopBarModel.NotesButton(null);
         var notes = MakeButton("topbar.tool.notes", "Quick notes");
         notes.Tag = "tool:notes"; notes.Padding = new Thickness(7, 0, 7, 0);
-        notes.Content = Glyph(NotePath, _islands ? TopBarIslands.Icon : 14, Sb("LgInk"));
+        notes.Content = Glyph(NotePath, _islands ? TopBarIslands.Icon : 14, Ib("topbar.tool.notes", "LgInk"));
         ToolTipService.SetToolTip(notes, nb.Title);
         notes.Click += (_, _) => OnTool("notes");
         if (_islands)
@@ -376,7 +378,7 @@ internal sealed partial class TopBarSurface : ISurface
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
         if (avail <= 0) return;
         var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(8, 0, 8, 0);
-        more.Content = new TextBlock { Text = "»", FontSize = 14, Foreground = Sb("LgInk2") };
+        more.Content = new TextBlock { Text = "»", FontSize = 14, Foreground = Ib("topbar.more", "LgInk2") };
         ToolTipService.SetToolTip(more, "More menus");
         more.Measure(inf);
         var fit = TopBarModel.FitTitles(w, more.DesiredSize.Width + gap, avail);
@@ -423,11 +425,11 @@ internal sealed partial class TopBarSurface : ISurface
     FrameworkElement NoteView(string text)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(7, 2, 7, 2), VerticalAlignment = VerticalAlignment.Center };
-        row.Children.Add(Glyph(WarnPath, 12, Sb("LgWarn"), 1.3));
+        row.Children.Add(Glyph(WarnPath, 12, Ib("topbar.note", "LgWarn"), 1.3));
         double vw = _root.ActualWidth > 0 ? _root.ActualWidth : 1280;
         row.Children.Add(new TextBlock
         {
-            Text = text.Length > 60 ? text[..57] + "…" : text, FontFamily = TextFont, FontSize = 11.5, Foreground = Sb("LgInk"),
+            Text = text.Length > 60 ? text[..57] + "…" : text, FontFamily = TextFont, FontSize = 11.5, Foreground = Ib("topbar.note", "LgInk"),
             TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Min(360, vw * 0.28) - 30,
             VerticalAlignment = VerticalAlignment.Center,
         });
@@ -473,17 +475,19 @@ internal sealed partial class TopBarSurface : ISurface
     /// A sample on cells already drawn: only what changed is set (fixed decimals and fixed minimum widths, so no re-fit).
     void UpdateCells()
     {
+        bool warnFlip = false;   // a stat turned warn or back: its inks are the warn pair now (or no more), so it is decided again
         foreach (var c in TopBarModel.StatCells(_stats))
         {
             if (!_cells.TryGetValue(c.Key, out var cell)) continue;
             if (cell.V.Text != c.Value) cell.V.Text = c.Value;
             string ink = c.Why != null ? "LgInk2" : c.Warn ? "LgWarn" : "LgInk";
-            if (cell.Ink != ink) { cell.Ink = ink; cell.T.Foreground = Sb(ink); }
+            if (cell.Ink != ink) { warnFlip |= (cell.Ink == "LgWarn") != (ink == "LgWarn"); cell.Ink = ink; cell.T.Foreground = Ib("topbar.stat." + c.Key, ink); }
             string name = c.Label + " " + c.Value;
             if (cell.Name != name) { cell.Name = name; AutomationProperties.SetName(cell.B, name); }
             string tip = c.Title ?? c.Why ?? "";
             if (cell.Tip != tip) { cell.Tip = tip; ToolTipService.SetToolTip(cell.B, tip.Length > 0 ? tip : null); }
         }
+        if (warnFlip) Inks("a stat's warn ink changed");   // after the loop: a re-draw rebuilds _cells
     }
     void OnVisible(TopBarVisible v)
     {
@@ -568,6 +572,7 @@ internal sealed partial class TopBarSurface : ISurface
             s => FrameNative.GetWindowRect(_hwnd, out var r) ? (r.Left, r.Top) : (0.0, 0.0),
             plain => { _glassUp = !plain; _face.Background = plain ? Br(_dark ? "LgFillPop" : "LgFillFb") : null; Line(); },
             ground: true);   // look-sync v2 "The ground has no raise": the strip is the picture x (1 - Dim), never raised
+        _glass.Relaid += why => Inks(why);   // per-item ink: decided again only when the ground is (TopBarSurface.Ink.cs)
         _faceGrid.Children.Insert(0, _glass.Tint);
         _faceGrid.Children.Insert(0, _glass.Picture);
         _menuGlass = new Mantle.App.Shell.Glass.MenuGlass("top bar menu", _hwnd);

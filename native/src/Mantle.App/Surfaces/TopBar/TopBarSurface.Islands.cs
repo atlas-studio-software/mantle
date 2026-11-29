@@ -86,7 +86,7 @@ internal sealed partial class TopBarSurface
         string said = FormattableString.Invariant(
             $"menus {_menusHost.ActualOffset.X:0.#}+{_menusHost.ActualWidth:0.#}, stats {_statsHost.ActualOffset.X:0.#}+{_statsHost.ActualWidth:0.#}, tools {_toolsHost.ActualOffset.X:0.#}+{_toolsHost.ActualWidth:0.#}, ")
             + FormattableString.Invariant($"{_menusHost.ActualHeight:0.#} tall at {_menusHost.ActualOffset.Y:0.#} in a {_bar.ActualWidth:0.#} DIP band, on the ground");
-        if (said != _islandsSaid) { _islandsSaid = said; _ctx.Log.Line($"groups ({why}): {said}"); }
+        if (said != _islandsSaid) { _islandsSaid = said; _ctx.Log.Line($"groups ({why}): {said}"); Inks("the layout changed: " + why); }
     }
 
     /// The theme changed: the inks are said once per theme.

@@ -40,6 +40,16 @@ internal sealed class GlassLayer
     /// "picture" while the still is up, else "plain: why" (tests and logs).
     public string State { get; private set; } = "not shown yet";
 
+    /// The ground exactly as laid now, for the top bar's per-item ink (lane r19-topbar-stats, Core TopBarInk): the
+    /// picture's top-row extremes, the tint's alpha as the screen lays it (its alpha byte: Dim for the ground), and the
+    /// monitor's left edge in physical px (column 0 of the picture). Null while the picture is not up (a plain fill).
+    public (Mantle.Core.Features.TopBar.InkGround Ground, double Alpha, int MonLeft)? Laid =>
+        _up && _pic?.TopRow is { } g && _wash is { } w && State == "picture" ? (g, NativeGuard.Alpha8(w.Alpha), _mon.Left) : null;
+
+    /// The ground changed: the picture, its tint (Dim, theme), or its line-up (a move); also when it went plain.
+    /// Never at rest: only from the paths that change what is laid.
+    public event Action<string>? Relaid;
+
     /// <param name="ground">the layer is ground, not an island (look-sync v2 "The ground has no raise"): its tint is exactly
     /// Dim in black, never raised by the guard. Only the top bar passes it (GlassTintTests checks that).</param>
     public GlassLayer(string name, IntPtr hwnd, CornerRadius radius, Func<double, (double X, double Y)> origin, Action<bool> plain, bool ground = false)
@@ -74,7 +84,7 @@ internal sealed class GlassLayer
     public void Down() => _up = false;
 
     /// The theme in effect changed (the tint follows; the picture is the same in both themes).
-    public void Theme(bool dark) { _dark = dark; if (_up && _pic != null) Tinted(); }
+    public void Theme(bool dark) { _dark = dark; if (_up && _pic != null) { Tinted(); Relaid?.Invoke("the theme changed"); } }
 
     /// The window moved (or was placed again, or the layers were laid out again): only the picture's translation changes.
     /// Said only when the offset or the tint moved (the top bar is placed again at every menu open, in the same place).
@@ -92,6 +102,7 @@ internal sealed class GlassLayer
         if (!tinted && Math.Abs(dx - lx) < 0.005 && Math.Abs(dy - ly) < 0.005) return;
         string tint = tinted ? $"; tint {(_dark ? "dark" : "light")} {w.Alpha:0.00} ({w.Text})" : "";
         Host.Log.Line($"glass {_name}: {why}: the picture's offset is now ({dx:0.##}, {dy:0.##}) DIP (no decode, no pixel work){tint}");
+        Relaid?.Invoke(why);
     }
 
 
@@ -141,6 +152,7 @@ internal sealed class GlassLayer
         _said = null;
         Host.Log.Line($"glass {_name}: painted the desktop still ({why}): {p.Words}; monitor {FrameNative.Rect(mon)} at scale {scale:0.##}; offset ({dx:0.##}, {dy:0.##}) DIP; " +
             $"tint {(_dark ? "dark" : "light")} {w.Alpha:0.00} ({w.Text})");
+        Relaid?.Invoke("painted (" + why + ")");
     }
 
     (double, double) Offset()
@@ -182,6 +194,6 @@ internal sealed class GlassLayer
         Picture.Visibility = Tint.Visibility = Visibility.Collapsed;
         _plain(true);
         State = "plain: " + why;
-        if (why != _said) { _said = why; Host.Log.Line($"glass {_name}: no picture, a plain fill: {why}"); }
+        if (why != _said) { _said = why; Host.Log.Line($"glass {_name}: no picture, a plain fill: {why}"); Relaid?.Invoke("no picture"); }
     }
 }

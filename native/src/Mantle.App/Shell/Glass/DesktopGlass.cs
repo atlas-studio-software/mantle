@@ -46,6 +46,10 @@ internal sealed class GlassPic
     public required GuardRows GuardDark { get; init; }
     public required GuardRows GuardLight { get; init; }
     public GuardRows Guard(bool dark) => dark ? GuardDark : GuardLight;
+    /// The top bar's per-item ink ground (lane r19-topbar-stats, Core TopBarInk): each column's darkest and brightest pixel
+    /// over the top bar's item rows (VAir to VAir + IslandH DIP at this scale), worked out once on the pool thread from these
+    /// very pixels, so a pick reads no pixel and never a screen capture. Null when it could not be made (logged).
+    public Mantle.Core.Features.TopBar.InkGround? TopRow { get; init; }
 }
 
 internal static class DesktopGlass
@@ -187,12 +191,20 @@ internal static class DesktopGlass
     {
         long t0 = Stopwatch.GetTimestamp();
         byte[] px; int iw, ih; GuardRows gd, gl; double gms;
+        Mantle.Core.Features.TopBar.InkGround? top = null; string? topWhy = null;
         try {
             (px, iw, ih, gd, gl, gms) = await Task.Run(() => {
                 var (p, a, b) = Decode(path, w, h);
                 long g0 = Stopwatch.GetTimestamp();
                 var d = NativeGuard.Rows(p, w, h, scale, dark: true);
                 var l = NativeGuard.Rows(p, w, h, scale, dark: false);
+                // the top bar's item rows (TopBarIslands: VAir down to VAir + IslandH in the 28 DIP band), physical px
+                try {
+                    double band = Mantle.Core.Features.TopBar.TopBarRules.BarDip;
+                    int y0 = (int)Math.Floor(Mantle.App.Surfaces.TopBar.TopBarIslands.VAir * scale);
+                    int y1 = (int)Math.Ceiling((Mantle.App.Surfaces.TopBar.TopBarIslands.VAir + Mantle.App.Surfaces.TopBar.TopBarIslands.IslandH(band)) * scale);
+                    top = Mantle.Core.Features.TopBar.InkGround.FromBgra(p, w, h, y0, y1);
+                } catch (ArgumentException e) { topWhy = e.Message; }
                 return (p, a, b, d, l, (Stopwatch.GetTimestamp() - g0) * 1000.0 / Stopwatch.Frequency);
             });
         }
@@ -212,7 +224,8 @@ internal static class DesktopGlass
         Host.Log.Line("glass: the desktop still " + words + FormattableString.Invariant($" (the copy into the shared bitmap: {copy:0.0} ms on the UI thread)"));
         var (dn, ds) = gd.NeedOver(0, gd.HeightDip); var (ln, ls) = gl.NeedOver(0, gl.HeightDip);
         Host.Log.Line(FormattableString.Invariant($"glass: the readability guard over the sharp still ({gd.Strips} strips of {NativeGuard.StripDip:0} DIP, a {gd.BoxPx} px glyph box, 4.5:1, 8-bit) worked out once in {gms:0} ms: dark needs up to {Math.Min(1, dn):0.00} (at {gd.StripTop(ds) / scale:0} DIP), light up to {Math.Min(1, ln):0.00} (at {gl.StripTop(ls) / scale:0} DIP)"));
-        return new GlassPic { Key = key, Bitmap = bmp, W = w, H = h, Words = words, GuardDark = gd, GuardLight = gl };
+        if (top == null) Host.Log.Line("glass: the top bar's ink ground could not be worked out (" + (topWhy ?? "no reason") + "): its items keep the theme's ink");
+        return new GlassPic { Key = key, Bitmap = bmp, W = w, H = h, Words = words, GuardDark = gd, GuardLight = gl, TopRow = top };
     }
 
     /// Cover-fit and centred, the way the desktop draws the still (and look-sync's guard reads it): scale = max(w/iw, h/ih),

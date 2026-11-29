@@ -28,3 +28,18 @@ Mantle Engineer makes this Mantle.App change, which is normally the Windows Desk
   - LevitateLiftTests: TopBarSurface.Islands.cs is no longer a Levitate host.
   - The UI tests TopBarIslandsTests and GlassSurfacesTests: the topbar.menus / .stats / .tools ids, and no
     "levitate top bar" line.
+
+## Per-item ink (2026-11-28, the CEO via the EM t_72eab1; look-sync DRAFT topbar-ink 9905d43)
+
+- Readability on the bare bar is the ink alone. Core `TopBarInk` is pure and tested in TopBarInkTests.
+- Each item (menu title, stat, tool, note, "»"), keyed by its automation id, reads the ground under its own x-range.
+  The ground comes from `InkGround`: each column's darkest and brightest pixel over the item rows, taken once from the
+  decoded picture (`GlassPic.TopRow`), multiplied by (1 - the tint's alpha byte), i.e. by (1 - Dim).
+- It wears the light ink (the dark theme's LvBar*) or the dark ink (the light theme's), whichever has the higher worst
+  contrast over its inks: ink and ink-2, plus warn for a warn word. It changes side only for a gain of 0.5:1 or more.
+- It is decided again on `GlassLayer.Relaid` (the picture, its tint, the theme, a move, plain), on a layout change, and
+  when a stat turns warn. It is never decided at rest. A re-drawn item reads its last side (`Ib(id, lg)`).
+- Nothing is painted behind an item. No contrast promise: `InkBelowLog` logs the items under 4.5:1 by id, on each change
+  and at most once a minute.
+- Pictures: `TopBarInkShotsTests` crops the bar over fog-flow.jpg (bright) and night-fjord.jpg (dark), both from the
+  repo's public assets/backgrounds, in both themes at Dim 0.20, into native/out/ui/topbar-ink-<bright|dark>-<theme>.png.
