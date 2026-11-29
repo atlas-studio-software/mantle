@@ -79,6 +79,16 @@ public sealed class TopBarMenu
     }
 
     /// TOP-070 openMore: one row per hidden title; a row opens that title's menu as a submenu.
+    /// TOP-165 openTool (topbar.js:194-201): a tool's dropdown (the timer's rows, TopBarTimer.Menu), hung from the
+    /// button's right edge: its left edge 240 px left of <paramref name="right"/>, at least 4 px in. Ti is -1 (no title).
+    public const double ToolW = 240;
+    public static TopBarMenu ForTool(string tool, IReadOnlyList<TopBarItem> items, double right)
+    {
+        var m = new TopBarMenu { Ti = -1, Tool = tool };
+        m.Stack.Add(new MenuLevel { Items = items, X = Math.Max(EdgeGap, Math.Round(right) - ToolW) });
+        return m;
+    }
+
     public static TopBarMenu ForMore(IReadOnlyList<TopBarTitle> titles, int first, double x)
     {
         var rows = titles.Skip(first).Select((t, k) => new TopBarItem("item", t.Label, Enabled: t.Enabled, Items: t.Items, Pos: t.Pos, Id: t.Id,
@@ -139,6 +149,13 @@ public sealed class TopBarMenu
         static JsonObject O(params (string K, JsonNode? V)[] kv) { var o = new JsonObject(); foreach (var (k, v) in kv) o[k] = v; return o; }
         switch (it.Act)
         {
+            // TOP-165..169: the timer's rows (topbar.js:520-525); a refusal reads "Timer: <reason>" on the strip (TOP-172)
+            case "timerStart": return new("timer.start", O(("ms", it.Ms)), "Timer");
+            case "timerStopwatch": return new("timer.stopwatch", null, "Timer");
+            case "timerPause": return new("timer.pause", null, "Timer");
+            case "timerResume": return new("timer.resume", null, "Timer");
+            case "timerAdd": return new("timer.add", O(("ms", it.Ms)), "Timer");
+            case "timerCancel": return new("timer.cancel", null, "Timer");
             case "layoutRestore": return new("layouts.restore", O(("name", it.Layout), ("via", "the Mantle menu")), label);
             case "layoutSave": return new("layouts.save", O(("name", it.Layout), ("replace", true)), label);
             case "layoutDelete": return new("layouts.delete", O(("name", it.Layout)), label);
@@ -173,7 +190,7 @@ public sealed class TopBarMenu
         if (it == null || it.T == "sep" || it.T == "info" || !it.Enabled) return MenuStep.None;
         if (it.Items != null) return new(MenuDo.OpenSub, level, i);
         if (Edit is { } ed && ReferenceEquals(ed.Item, it)) return MenuStep.None;   // a click in the name box
-        if (it.Act is "layoutNew" or "layoutRename")
+        if (it.Act is "layoutNew" or "layoutRename" or "timerCustom")   // TOP-167: a timer length, typed right here
         {
             Armed = null;
             Edit = (it, it.Act == "layoutRename" ? it.Layout ?? "" : "");
@@ -195,9 +212,19 @@ public sealed class TopBarMenu
     public bool Disarm(TopBarItem it) { if (Armed is { } a && ReferenceEquals(a.Item, it)) { Armed = null; return true; } return false; }
 
     /// commitEdit (TOP-040/042): the name box's Enter.
+    /// TOP-167 (topbar.js:768-783): the timer's Custom… box is checked here first (TimerCore.Parse), so a typo keeps the
+    /// box open with the reason as the level's warn line and returns null (Edit stays set: re-render, do not close);
+    /// a good length is timer.start {text}, closing the menu.
     public MenuCall? Commit()
     {
         if (Edit is not { } ed) return null;
+        if (ed.Item.Act == "timerCustom")
+        {
+            var len = global::Mantle.Core.Features.Timers.TimerCore.Parse(ed.Value);
+            if (!len.Ok) { Top.Info = len.Reason; Top.Bad = true; return null; }
+            Edit = null;
+            return new("timer.start", new JsonObject { ["text"] = ed.Value }, "Timer");
+        }
         Edit = null;
         bool renaming = ed.Item.Act == "layoutRename";
         return renaming
@@ -209,11 +236,34 @@ public sealed class TopBarMenu
     /// "ArrowLeft", "Enter", " ", or one character.
     public MenuStep Key(string key, long now, JsonObject? focus, JsonObject? src)
     {
-        if (Edit != null)
+        bool digit = key.Length == 1 && key[0] >= '0' && key[0] <= '9';
+        if (Edit is { } ed)
         {
             if (key == "Enter") return new(MenuDo.Commit);
             if (key == "Escape") { Edit = null; return MenuStep.Render; }   // the box closes, the menu stays
+            // TOP-167 (topbar.js:727-728): a digit that missed the Custom… box (it had no focus) is added to it, never restarts it
+            if (digit && ed.Item.Act == "timerCustom")
+            {
+                int cap = ed.Item.MaxLength ?? TopBarTimer.CustomMax;
+                string v = ed.Value + key;
+                Edit = (ed.Item, v.Length > cap ? v[..cap] : v);
+                return MenuStep.Render;
+            }
             return MenuStep.None;   // every other key types into the box
+        }
+        // TOP-167 (topbar.js:725-729): in the timer's menu a digit opens Custom… with it ("12" Enter = 12 minutes)
+        if (digit && Tool == "timer" && Stack.Count == 1)
+        {
+            var top = Stack[0];
+            int cj = -1;
+            for (int ck = 0; ck < top.Items.Count; ck++) if (top.Items[ck].Act == "timerCustom") { cj = ck; break; }
+            if (cj >= 0)
+            {
+                Armed = null;
+                Edit = (top.Items[cj], key);
+                top.Sel = cj; top.Info = null; top.Bad = false;
+                return MenuStep.Render;
+            }
         }
         if (Stat != null)   // TOP-090: a stat dropdown has no rows of its own; Escape closes it, Left / Right walk the titles
             return key switch

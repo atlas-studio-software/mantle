@@ -147,6 +147,84 @@ public sealed class TopBarTimerTests
         Assert.DoesNotContain(TopBarTimer.Menu(View("idle", ("done", new JsonObject { ["popup"] = "shown" })), At), it => it.Bad);
     }
 
+    // ---- the menu machine with the timer's rows (TopBarMenu.ForTool / CallFor / Commit / Key)
+    static string A(MenuCall c) => c.Verb + " " + (c.Args?.ToJsonString() ?? "");
+    static TopBarMenu Open(JsonObject? view, long now) => TopBarMenu.ForTool("timer", TopBarTimer.Menu(view, now, TimeZoneInfo.Utc), 1900);
+
+    [Fact]
+    public void The_timer_menu_hangs_from_the_buttons_right_edge_TOP_165()
+    {
+        var m = Open(View("idle"), At);
+        Assert.Equal(("timer", -1), (m.Tool, m.Ti));
+        Assert.Equal(1900 - 240, m.Top.X);
+        Assert.Equal(TopBarMenu.EdgeGap, TopBarMenu.ForTool("timer", TopBarTimer.Menu(null, At), 100).Top.X);   // never off the left
+        Assert.Equal(MenuDo.Nothing, m.Key("ArrowRight", At, null, null).Do);   // a tool never walks into the titles (TOP-089)
+    }
+
+    [Fact]
+    public void Each_timer_row_calls_its_timer_command_TOP_165_168_169()
+    {
+        var idle = Open(View("idle"), At);
+        var s = idle.Activate(0, 2, At, null, null);   // 25 minutes
+        Assert.Equal((MenuDo.Call, "timer.start {\"ms\":1500000}", "Timer"), (s.Do, A(s.Call!), s.Call!.Label));
+        Assert.Equal("timer.stopwatch ", A(idle.Activate(0, 7, At, null, null).Call!));
+
+        var run = Open(View("timer", ("endAt", At), ("label", "Tea")), At - M);
+        Assert.Equal("timer.pause ", A(run.Activate(0, 1, At, null, null).Call!));
+        Assert.Equal("timer.add {\"ms\":300000}", A(run.Activate(0, 2, At, null, null).Call!));
+        Assert.Equal(MenuDo.Armed, run.Activate(0, 3, At, null, null).Do);                       // Cancel asks first
+        Assert.Equal("Click again to cancel the timer", TopBarMenu.Row(run.Top.Items[3], armed: true).Label);
+        Assert.Equal(MenuDo.Nothing, run.Activate(0, 3, At + TopBarMenu.ArmMinMs - 1, null, null).Do);
+        Assert.Equal("timer.cancel ", A(run.Activate(0, 3, At + TopBarMenu.ArmMinMs, null, null).Call!));
+        Assert.Equal(MenuDo.OpenSub, run.Activate(0, 5, At, null, null).Do);                     // Start another ▸
+
+        var paused = Open(View("timer", ("paused", true), ("leftMs", M)), At);
+        Assert.Equal("timer.resume ", A(paused.Activate(0, 1, At, null, null).Call!));
+        var sw = Open(View("stopwatch", ("startAt", At)), At + S);
+        Assert.Equal("timer.stopwatch ", A(sw.Activate(0, 2, At, null, null).Call!));           // Reset to 0:00
+        Assert.Equal(MenuDo.Nothing, sw.Activate(0, 0, At, null, null).Do);                      // the info row
+    }
+
+    [Fact]
+    public void Custom_opens_a_box_that_checks_the_length_before_it_starts_TOP_167()
+    {
+        var m = Open(View("idle"), At);
+        Assert.Equal(MenuDo.Render, m.Activate(0, 5, At, null, null).Do);
+        Assert.Equal("", m.Edit!.Value.Value);
+        m.Edit = (m.Edit.Value.Item, "abc");
+        Assert.Null(m.Commit());                              // a typo keeps the box and says why
+        Assert.NotNull(m.Edit);
+        Assert.Equal((TimerCore.Junk, true), (m.Top.Info, m.Top.Bad));
+        m.Edit = (m.Edit!.Value.Item, "0");
+        Assert.Null(m.Commit());
+        Assert.Equal(TimerCore.Zero, m.Top.Info);
+        m.Edit = (m.Edit!.Value.Item, "1:30");
+        var c = m.Commit()!;
+        Assert.Equal(("timer.start {\"text\":\"1:30\"}", "Timer"), (A(c), c.Label));
+        Assert.Null(m.Edit);
+        // Escape in the box closes the box, not the menu
+        m.Activate(0, 5, At, null, null);
+        Assert.Equal(MenuDo.Render, m.Key("Escape", At, null, null).Do);
+        Assert.Null(m.Edit);
+    }
+
+    [Fact]
+    public void A_digit_typed_in_the_timer_menu_starts_Custom_with_it_TOP_167()
+    {
+        var m = Open(View("idle"), At);
+        Assert.Equal(MenuDo.Render, m.Key("1", At, null, null).Do);
+        Assert.Equal(("1", 5), (m.Edit!.Value.Value, m.Top.Sel));
+        Assert.Equal(MenuDo.Render, m.Key("2", At, null, null).Do);   // a digit that missed the box adds to it
+        Assert.Equal("12", m.Edit!.Value.Value);
+        for (int i = 0; i < 20; i++) m.Key("9", At, null, null);
+        Assert.Equal(TopBarTimer.CustomMax, m.Edit!.Value.Value.Length);
+        Assert.Equal(MenuDo.Commit, m.Key("Enter", At, null, null).Do);
+        // a running timer's menu has no Custom… row: a digit is just a key there
+        var run = Open(View("timer", ("endAt", At)), At - M);
+        Assert.Equal(MenuDo.Nothing, run.Key("5", At, null, null).Do);
+        Assert.Null(run.Edit);
+    }
+
     [Fact]
     public void The_view_reads_numbers_written_as_doubles_too()
     {

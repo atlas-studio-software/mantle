@@ -90,3 +90,31 @@ no deconstruction of TopBarItem exists in src or tests), tests/Mantle.Core.Tests
 | Test: `Assert.All`, `Assert.DoesNotContain(IEnumerable<T>, Predicate<T>)`, tuple `Assert.Equal`; `IReadOnlyList<T>[^1]` (Count + indexer) | xUnit; C# index-from-end on Count/indexer types |
 | The view's `persist {ok, reason}` and `done {label, popup, reason}` | TimerEngine.cs:548-550 (done), :568 (persist) |
 | XAML resource keys | none |
+
+### 3. TOP-165, TOP-167 (Core): the menu machine runs the timer's rows and its Custom… box
+
+Files: src/Mantle.Core/Features/TopBar/TopBarMenu.cs, tests/Mantle.Core.Tests/Features/TopBar/TopBarTimerTests.cs.
+What: `TopBarMenu.ForTool` (topbar.js:194 openTool: left = right − 240, at least 4 in); `CallFor` maps timerStart /
+timerStopwatch / timerPause / timerResume / timerAdd / timerCancel to timer.start {ms} / .stopwatch / .pause /
+.resume / .add {ms} / .cancel (topbar.js:520-525), each labelled "Timer" so a refusal reads "Timer: <reason>"
+(TOP-172); `Activate` opens the box for timerCustom like layoutNew; `Commit` checks a Custom… length with
+TimerCore.Parse first and keeps the box with the reason (returns null, Edit still set) or calls timer.start {text}
+(topbar.js:768-783); `Key` opens Custom… on a digit in the timer's menu and adds a digit that missed the box, capped
+at the row's MaxLength (topbar.js:725-729). Difference: a failed start's default words are TopBarMenu.ResultNote's
+"it did not happen, and no reason came back", not Electron's "it did not start, …" (the feature always gives a reason).
+
+| Reference | Declared at |
+|---|---|
+| `TopBarMenu.ForTool`, `ToolW` (new) | TopBarMenu.cs:85, :84 |
+| `TopBarMenu.Tool / Ti / Stack / Top / Armed / Edit` | TopBarMenu.cs:53, :50, :59, :63, :60, :61 |
+| `MenuLevel.Items / X / Sel / Info / Bad` | TopBarMenu.cs:16, :20, :17, :24, :24 |
+| `TopBarMenu.EdgeGap`, `ArmMinMs` | TopBarMenu.cs:48, :47 |
+| `MenuCall(Verb, Args, Label)`, `MenuStep`, `MenuDo.Render / Commit / Armed / OpenSub / Nothing / Call` | TopBarMenu.cs:31, :38, :33 |
+| `CallFor`'s local `O(params (string K, JsonNode? V)[])` with `it.Ms` (`long?` to `JsonNode?`, the implicit operator) | TopBarMenu.cs (inside CallFor); System.Text.Json.Nodes |
+| `TopBarItem.Ms / MaxLength / Act / Confirm / Items` | TopBarModel.cs:16-22 |
+| `TopBarTimer.CustomMax` | TopBarTimer.cs:61 |
+| `global::Mantle.Core.Features.Timers.TimerCore.Parse(string?)` returns `TimerLength(Ok, Ms, Label, Reason)` | Timer/TimerCore.cs:84, :35 |
+| Test: `TimerCore.Junk / Zero` | Timer/TimerCore.cs:50 / :51 |
+| Test: `TopBarMenu.Row(TopBarItem it, bool armed)`, `Activate(level, i, now, focus, src)`, `Key(key, now, focus, src)` | TopBarMenu.cs (Row, Activate, Key) |
+| Locals in `Key`: `digit`, `ed`, `cap`, `v`, `top`, `cj`, `ck` (none reused later in the method: its own `j`, `level`, `lv`, `sel` stay unique) | TopBarMenu.cs:239-266 |
+| XAML resource keys | none |
