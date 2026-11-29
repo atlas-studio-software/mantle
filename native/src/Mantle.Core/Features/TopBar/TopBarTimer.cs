@@ -1,0 +1,57 @@
+using System;
+using System.Text.Json.Nodes;
+using Mantle.Core.Features.Timers;
+
+namespace Mantle.Core.Features.TopBar;
+
+// The top bar's timer button (lane daily-driver, docs/lanes/daily-driver-cut.md): ui/topbar/model.js timerCell on
+// Electron master 6f5735bb (:276-286), ported as pure rules. The bar only DRAWS timer.state (TimerEngine.View, the
+// event "timer.state"); the time itself is kept by the timer feature. No clock of its own: every call takes "now".
+
+/// <summary>What the bar shows for a running or paused timer or stopwatch (model.js timerCell): the time, whether it
+/// counts up, whether it is paused (the pause glyph, muted ink), and the tooltip.</summary>
+public sealed record TimerCell(string Text, bool Up, bool Paused, string Title);
+
+public static class TopBarTimer
+{
+    /// timer.state as the bar reads it: null = no state yet (the feature has not answered). Only the fields of its
+    /// shape mean anything (TimerEngine.View: kind, paused, endAt, leftMs, totalMs, label, startAt, elapsedMs).
+    public static TimerState? StateOf(JsonObject? v)
+    {
+        if (v == null) return null;
+        string? kind = Str(v, "kind");
+        bool paused = v["paused"] is JsonValue p && p.TryGetValue<bool>(out var pb) && pb;
+        return kind switch
+        {
+            "timer" => new TimerState(TimerKind.Timer, paused, EndAt: Long(v, "endAt"), LeftMs: Long(v, "leftMs"), TotalMs: Long(v, "totalMs"), Label: Str(v, "label") ?? ""),
+            "stopwatch" => new TimerState(TimerKind.Stopwatch, paused, StartAt: Long(v, "startAt"), ElapsedMs: Long(v, "elapsedMs")),
+            _ => TimerState.Idle,
+        };
+    }
+
+    /// TOP-161 / TOP-162 (TIMER-003..005): the cell, or null for the plain glyph (nothing runs). A timer counts down
+    /// (TimerCore.FormatClock: CEIL), a stopwatch up (FLOOR); paused shows the frozen time. <paramref name="zone"/> is
+    /// the "ends 9:14 PM" clock's zone (null: the PC's own; tests pass UTC).
+    public static TimerCell? Cell(TimerState? st, long now, TimeZoneInfo? zone = null)
+    {
+        if (st == null || (st.Kind != TimerKind.Timer && st.Kind != TimerKind.Stopwatch)) return null;
+        if (st.Kind == TimerKind.Timer)
+        {
+            long left = st.Paused ? st.LeftMs : TimerCore.LeftMs(st, now);
+            string t = TimerCore.FormatClock(left);
+            string name = st.Label.Length > 0 ? st.Label : "Timer";
+            return new TimerCell(t, false, st.Paused,
+                name + " timer · " + (st.Paused ? "paused with " + t + " left" : "ends " + TimerCore.TimeOfDay(st.EndAt, zone)));
+        }
+        string e = TimerCore.FormatClock(st.Paused ? st.ElapsedMs : TimerCore.ElapsedMs(st, now), up: true);
+        return new TimerCell(e, true, st.Paused, "Stopwatch · " + e + (st.Paused ? " (paused)" : ""));
+    }
+
+    static string? Str(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    static long Long(JsonObject o, string k)
+    {
+        if (o[k] is not JsonValue v) return 0;
+        if (v.TryGetValue<long>(out var l)) return l;
+        return v.TryGetValue<double>(out var d) && !double.IsNaN(d) && !double.IsInfinity(d) ? (long)Math.Round(d) : 0;
+    }
+}

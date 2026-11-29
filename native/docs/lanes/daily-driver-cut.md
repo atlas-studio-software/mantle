@@ -46,3 +46,26 @@ Electron-specific install rows, not daily gaps. Not checked on the live desktop.
 
 Items 7, 2-5, 1 and 6 (Core), then 1, 7-8 (App), 11, 12, then 13 if there is room: at most 8 commits. Each commit's
 resolve table follows below.
+
+## Resolve tables (one per commit; names checked by reading the source, nothing compiled)
+
+### 1. TOP-161, TOP-162: the timer cell (Core TopBarTimer.StateOf / Cell)
+
+Files: src/Mantle.Core/Features/TopBar/TopBarTimer.cs (new), tests/Mantle.Core.Tests/Features/TopBar/TopBarTimerTests.cs (new).
+
+| Reference | Declared at |
+|---|---|
+| `using Mantle.Core.Features.Timers` | namespace of TimerCore.cs:10 (Timers, not Timer: r10-timer.md) |
+| `using Mantle.Core.Features.TopBar` (test) | TopBarModel.cs:8 |
+| `using System`, `System.Text.Json.Nodes`; `using Xunit` (test) | BCL; xUnit |
+| `TimerKind` `{ Idle, Timer, Stopwatch }` | Timer/TimerCore.cs:23 |
+| `TimerState(Kind, Paused, EndAt, LeftMs, TotalMs, Label, StartedAt, StartAt, ElapsedMs, Of)` named args | Timer/TimerCore.cs:26-27 |
+| `TimerState.Idle` | Timer/TimerCore.cs:29 |
+| `TimerCore.LeftMs(TimerState, long)` / `ElapsedMs(TimerState, long)` | Timer/TimerCore.cs:178 / :181 |
+| `TimerCore.FormatClock(long ms, bool up = false)` | Timer/TimerCore.cs:134 |
+| `TimerCore.TimeOfDay(long ms, TimeZoneInfo? zone = null)` | Timer/TimerCore.cs:145 |
+| `TimerCell`, `TopBarTimer.StateOf`, `.Cell` | TopBarTimer.cs:13, :19, :35 (new; no other type of either name in src or tests) |
+| `JsonObject` indexer, `JsonValue.TryGetValue<T>`, the implicit `long`/`bool`/`string`/`double` to `JsonNode` | System.Text.Json.Nodes |
+| `TimeZoneInfo.Utc`, `DateTimeOffset.ToUnixTimeMilliseconds`, `Math.Round` | System |
+| `[Fact]`, `Assert.Null / Equal / True / False` | xUnit |
+| XAML resource keys | none |
