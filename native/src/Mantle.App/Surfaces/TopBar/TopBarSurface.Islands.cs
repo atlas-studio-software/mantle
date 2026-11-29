@@ -18,7 +18,7 @@ namespace Mantle.App.Surfaces.TopBar;
 //    size (IslandH, VAir, PadX, the 12 sides and the 6 gaps), so no control moves.
 //  - The ground is the strip's GlassLayer (ground: true): the sharp still x (1 - Dim), never raised (look-sync v2 "The
 //    ground has no raise"); no light bottom line over the picture. Nothing else helps the words read (no tint, film,
-//    shadow or halo of their own): a readability aid waits for the Product Designer's spec and the Engineering Manager.
+//    shadow or halo of their own): readability is the per-item ink alone (TopBarSurface.Ink.cs, Core TopBarInk).
 //  - Inks: Theme/Levitate.xaml's LvBar* set through IslandsInk (dark and light), the focus ring in the islands accent.
 //    Text is LvBarInk / LvBarInk2 (no text-3 for words that must read). A button's own hover and open fills stay
 //    (LvBarFillHover, LvBarFillOn). The dropdowns keep their own look.
