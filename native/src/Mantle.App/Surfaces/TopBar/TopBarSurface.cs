@@ -40,7 +40,8 @@ namespace Mantle.App.Surfaces.TopBar;
 // 2026-11-11 decision) replaces Electron's blurred strip and its colour under: the desktop still, sharp and lined up
 // with the screen (the bar is the top strip of it), under one tint, in both themes; those fills stay for no still.
 // The islands look (lane r18-topbar-islands, every run but MANTLE_TEST_GLASS=electron): the strip is ground (the still
-// x (1 - Dim), never raised) under three levitated islands, the menus, the stats and the tools (TopBarSurface.Islands.cs).
+// x (1 - Dim), never raised) under two levitated islands, the menus and the tools, with the stats straight on the
+// ground between them (r19-topbar-stats; TopBarSurface.Islands.cs).
 // The dropdowns and their keys are TopBarSurface.Menus.cs, the stat dropdowns TopBarSurface.Stats.cs. Not drawn yet
 // (docs/lanes/topbar.md "Left"): app power, the ping test, the menus' motion and glass.
 [Surface("topbar", AtStart = true)]
@@ -371,7 +372,7 @@ internal sealed partial class TopBarSurface : ISurface
         double gap = _islands ? TopBarIslands.InnerGap : 0;
         var w = btns.Select(b => { b.Measure(inf); return b.DesiredSize.Width + gap; }).ToList();
         double avail;
-        if (_islands && _isStats != null && _isTools != null) { _isStats.Measure(inf); _isTools.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _isStats.DesiredSize.Width, _isTools.DesiredSize.Width) + gap; }
+        if (_islands && _statsHost != null && _isTools != null) { _statsHost.Measure(inf); _isTools.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _isTools.DesiredSize.Width) + gap; }
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
         if (avail <= 0) return;
         var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(8, 0, 8, 0);

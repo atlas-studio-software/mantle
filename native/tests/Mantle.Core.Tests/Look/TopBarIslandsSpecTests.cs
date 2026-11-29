@@ -14,7 +14,8 @@ namespace Mantle.Core.Tests.Look;
 /// link) against the approved prototype, apps-r3/mantle-bar panels/top.css and look.css (light-mantle's top.css is the
 /// same file). Plan v0.2's prototype-spec numeric checks in unit: the numbers, never a pixel compare. Plus source checks
 /// of the host (TopBarSurface.Islands.cs): every island is a LevitatePanel with its whole layer list, text reads in
-/// LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the strip.
+/// LvBarInk / LvBarInk2 (never text-3), and the electron face keeps the strip. Since r19-topbar-stats the islands are
+/// two (menus, tools) and the stats sit on the ground in a bare host.
 /// </summary>
 public class TopBarIslandsSpecTests
 {
@@ -76,11 +77,44 @@ public class TopBarIslandsSpecTests
         Assert.Single(Regex.Matches(code, @"new LevitatePanel\("));
         Assert.Contains("var layers = lev.Layers;", code);
         Assert.DoesNotMatch(new Regex(@"\blev\.(Picture|Dim|Film|Sep|Sheen)\b"), code);
-        foreach (var id in new[] { "topbar.island.left", "topbar.island.stats", "topbar.island.tools" })
+        foreach (var id in new[] { "topbar.island.left", "topbar.island.tools" })
             Assert.Contains("\"" + id + "\"", code);
+        // two islands only (the menus, the tools): r19-topbar-stats took the stats' island away
+        Assert.Equal(2, Regex.Matches(code, @"\bIsland\(""topbar\.island\.").Count);
         // placed from the layout, hovered, themed, put down and released like the bottom bar's islands
-        foreach (var call in new[] { ".Place(_hwnd, _isLeft, _dark)", ".Place(_hwnd, _isStats, _dark)", ".Place(_hwnd, _isTools, _dark)", "lev.Hover(true)", "lev.Hover(false)", ".Theme(_dark)", ".Down()", ".Release()" })
+        foreach (var call in new[] { ".Place(_hwnd, _isLeft, _dark)", ".Place(_hwnd, _isTools, _dark)", "lev.Hover(true)", "lev.Hover(false)", ".Theme(_dark)", ".Down()", ".Release()" })
             Assert.Contains(call, code);
+    }
+
+    [Fact]
+    public void The_stats_sit_on_the_ground_in_a_bare_host_with_no_island()
+    {
+        // r19-topbar-stats (the owner, 2026-11-28: the dark island behind CPU / RAM / GPU / NET / PING gone, "like the old
+        // Mantle"): the stats are in topbar.stats, a host with no LevitatePanel and so no frost, dim, film, separation or
+        // sheen; in the island's place and size (IslandH, VAir, PadX), so the menus room and the tools island do not move
+        string code = Src("TopBarSurface.Islands.cs");
+        Assert.DoesNotContain("topbar.island.stats", code);
+        Assert.DoesNotMatch(new Regex(@"_lvStats|_isStats"), code);
+        Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", _right, 1, HorizontalAlignment.Right, band);", code);
+        var host = Regex.Match(code, @"UiaGrid OnGround\((?<body>.*?)\n    \}", RegexOptions.Singleline);
+        Assert.True(host.Success, "no OnGround in TopBarSurface.Islands.cs");
+        string body = host.Groups["body"].Value;
+        Assert.DoesNotContain("LevitatePanel", body);
+        Assert.DoesNotContain("Layers", body);
+        Assert.DoesNotContain("Hover", body);
+        Assert.DoesNotContain("CornerRadius", body);
+        foreach (var part in new[] { "Height = TopBarIslands.IslandH(band)", "Margin = new Thickness(0, TopBarIslands.VAir, 0, 0)", "Background = ClearBrush()", "new Thickness(TopBarIslands.PadX, 0, TopBarIslands.PadX, 0)" })
+            Assert.Contains(part, body);
+        // nothing raises the ground under them: no tint, film or guard of their own (look-sync v2 "The ground has no raise")
+        foreach (var raise in new[] { "Film", "Tint", "Guard", "Shadow" })
+            Assert.DoesNotContain(raise, body);
+        // the menus room still takes the stats host off
+        Assert.Contains("TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _isTools.DesiredSize.Width)", Src("TopBarSurface.cs"));
+    }
+
+    [Fact]
+    public void The_host_keeps_its_electron_face_switch()
+    {
         string bar = Src("TopBarSurface.cs");
         Assert.Contains("if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) BuildIslands();", bar);
         Assert.Contains("if (Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) return;", bar);   // MakeGlass: the electron face keeps its strip

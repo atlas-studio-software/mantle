@@ -1,6 +1,7 @@
 // TopBarIslands.cs - the top bar's islands look in numbers (lane r18-topbar-islands): apps-r3/mantle-bar panels/top.css
-// and look.css (the same in apps-r3/light-mantle). Three islands on the bar's ground: the menus (the Mantle mark, the
-// app's bold name, its menus), the computer stats, the tools (timer, notes); each one a LevitatePanel (TopBarSurface.
+// and look.css (the same in apps-r3/light-mantle). On the bar's ground: the menus island (the Mantle mark, the
+// app's bold name, its menus), the computer stats (NO island since r19-topbar-stats, the owner 2026-11-28: a bare host
+// in the same place and size), the tools island (timer, notes); each island a LevitatePanel (TopBarSurface.
 // Islands.cs). The prototype's band is 12 + 32 DIP; native's band is Mantle.Core TopBarRules.BarDip (28, the app bar
 // Core reserves), so the islands keep the prototype's sides, gaps, padding, radii and type and are fitted to the band
 // in height: 2 DIP of ground above and below, the buttons 2 DIP inside the island, as the prototype's 28 in its 32.
@@ -61,7 +62,8 @@ internal static class TopBarIslands
     public static double BtnH(double band) => IslandH(band) - 2 * BtnInset;
 
     /// The room the menus island's buttons have (DIP) in a bar <paramref name="barW"/> wide, with the stats and tools
-    /// islands <paramref name="statsW"/> and <paramref name="toolsW"/> wide (their padding included): the sides, the menus
+    /// hosts <paramref name="statsW"/> and <paramref name="toolsW"/> wide (their padding included; the stats host keeps the
+    /// island's padding though it has no island): the sides, the menus
     /// island's own padding and the two gaps between the islands taken off.
     public static double LeftRoom(double barW, double statsW, double toolsW) => barW - 2 * Side - 2 * PadX - 2 * Between - statsW - toolsW;
 }

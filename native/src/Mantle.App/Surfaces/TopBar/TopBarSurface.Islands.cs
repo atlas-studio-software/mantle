@@ -18,12 +18,18 @@ namespace Mantle.App.Surfaces.TopBar;
 //  - Inks: Theme/Levitate.xaml's LvBar* set through IslandsInk (dark and light), the focus ring in the islands accent.
 //    Text is LvBarInk / LvBarInk2 (no text-3 for words that must read). The dropdowns keep their own look.
 //  - No float shadow: the window is the 28 DIP band, so a shadow under the islands would be cut at its bottom edge.
+//  - r19-topbar-stats (the owner, 2026-11-28, "like the old Mantle"): the computer stats have NO island. They sit
+//    straight on the ground in a bare host (topbar.stats: no LevitatePanel, no frost, dim, film, separation or sheen,
+//    clear background, no radius), in the island's place and size so nothing else on the bar moves. The ground under
+//    them stays the picture x (1 - Dim) (look-sync v2 "The ground has no raise"); the stats keep LvBarInk / LvBarInk2.
+//    Two islands remain: the menus and the tools.
 internal sealed partial class TopBarSurface
 {
     bool _islands;                                  // the islands look (not MANTLE_TEST_GLASS=electron)
-    UiaGrid? _isLeft, _isStats, _isTools;
+    UiaGrid? _isLeft, _isTools;
+    UiaGrid? _statsHost;                            // the stats on the ground (no island)
     StackPanel _tools = null!;                      // the tools island's buttons (the electron face keeps them in _right)
-    LevitatePanel? _lvLeft, _lvStats, _lvTools;
+    LevitatePanel? _lvLeft, _lvTools;
     string _islandsSaid = "", _islandInksSaid = "";
 
     /// The band as three islands, from Build (before the first render): _left, _right and _tools become their contents.
@@ -43,7 +49,7 @@ internal sealed partial class TopBarSurface
         Grid.SetColumn(_right, 0);
         _tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = TopBarIslands.InnerGap };
         _isLeft = Island("topbar.island.left", "Menus island", "menus", _left, 0, HorizontalAlignment.Left, band, out _lvLeft);
-        _isStats = Island("topbar.island.stats", "Computer stats island", "stats", _right, 1, HorizontalAlignment.Right, band, out _lvStats);
+        _statsHost = OnGround("topbar.stats", "Computer stats", _right, 1, HorizontalAlignment.Right, band);
         _isTools = Island("topbar.island.tools", "Tools island", "tools", _tools, 2, HorizontalAlignment.Right, band, out _lvTools);
         _left.HorizontalAlignment = HorizontalAlignment.Left;
     }
@@ -75,23 +81,42 @@ internal sealed partial class TopBarSurface
         return g;
     }
 
+    /// The stats' host (r19-topbar-stats): the island's place and size, nothing of its look. No levitated layers, a clear
+    /// background (hit-testable, so a click between two stats still lands on the bar), square, no hover sheen.
+    UiaGrid OnGround(string id, string name, StackPanel content, int col, HorizontalAlignment align, double band)
+    {
+        var g = new UiaGrid
+        {
+            Height = TopBarIslands.IslandH(band), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = align,
+            Margin = new Thickness(0, TopBarIslands.VAir, 0, 0), Background = ClearBrush(),
+        };
+        AutomationProperties.SetAutomationId(g, id);
+        AutomationProperties.SetName(g, name);
+        Grid.SetColumn(g, col);
+        content.Margin = new Thickness(TopBarIslands.PadX, 0, TopBarIslands.PadX, 0);
+        content.VerticalAlignment = VerticalAlignment.Center;
+        g.Children.Add(content);
+        g.SizeChanged += (_, _) => PlaceIslands("stats changed size");
+        _bar.Children.Add(g);
+        return g;
+    }
+
     /// After the window is made: a move places the islands' frost again (the ground's own move is MakeGlass's).
     void IslandsMade()
     {
         if (!_islands) return;
         _win.AppWindow.Changed += (_, e) => { if (e.DidPositionChange) PlaceIslands("the window moved"); };
-        _ctx.Log.Line("top bar look: three islands (lane r18-topbar-islands), the ground at Dim; MANTLE_TEST_GLASS=electron keeps the strip");
+        _ctx.Log.Line("top bar look: two islands, the stats on the ground (lanes r18-topbar-islands, r19-topbar-stats), the ground at Dim; MANTLE_TEST_GLASS=electron keeps the strip");
     }
 
     /// The islands' frost lined up with where they are on the screen now (cheap when nothing moved: LevitatePanel.Place).
     void PlaceIslands(string why)
     {
-        if (!_islands || !_shown || _isLeft == null || _isStats == null || _isTools == null) return;
+        if (!_islands || !_shown || _isLeft == null || _statsHost == null || _isTools == null) return;
         _lvLeft?.Place(_hwnd, _isLeft, _dark);
-        _lvStats?.Place(_hwnd, _isStats, _dark);
         _lvTools?.Place(_hwnd, _isTools, _dark);
         string said = FormattableString.Invariant(
-            $"menus {_isLeft.ActualOffset.X:0.#}+{_isLeft.ActualWidth:0.#}, stats {_isStats.ActualOffset.X:0.#}+{_isStats.ActualWidth:0.#}, tools {_isTools.ActualOffset.X:0.#}+{_isTools.ActualWidth:0.#}, ")
+            $"menus {_isLeft.ActualOffset.X:0.#}+{_isLeft.ActualWidth:0.#}, stats on the ground {_statsHost.ActualOffset.X:0.#}+{_statsHost.ActualWidth:0.#}, tools {_isTools.ActualOffset.X:0.#}+{_isTools.ActualWidth:0.#}, ")
             + FormattableString.Invariant($"{_isLeft.ActualHeight:0.#} tall at {_isLeft.ActualOffset.Y:0.#} in a {_bar.ActualWidth:0.#} DIP band (radius {_isLeft.CornerRadius.TopLeft:0.#})");
         if (said != _islandsSaid) { _islandsSaid = said; _ctx.Log.Line($"islands ({why}): {said}"); }
     }
@@ -101,7 +126,6 @@ internal sealed partial class TopBarSurface
     {
         if (!_islands) return;
         _lvLeft?.Theme(_dark);
-        _lvStats?.Theme(_dark);
         _lvTools?.Theme(_dark);
         PlaceIslands("the theme changed");
         var acc = IslandsInk.Accent(_dark, _ctx.Log.Line);
@@ -110,8 +134,8 @@ internal sealed partial class TopBarSurface
         if (inks != _islandInksSaid) { _islandInksSaid = inks; _ctx.Log.Line(inks); }
     }
 
-    void IslandsDown() { _lvLeft?.Down(); _lvStats?.Down(); _lvTools?.Down(); }
-    void IslandsRelease() { _lvLeft?.Release(); _lvStats?.Release(); _lvTools?.Release(); }
+    void IslandsDown() { _lvLeft?.Down(); _lvTools?.Down(); }
+    void IslandsRelease() { _lvLeft?.Release(); _lvTools?.Release(); }
 
     /// The strip's brush for an Lg key: its LvBar* twin in the islands look (Theme/Levitate.xaml through IslandsInk), the
     /// key itself on the electron face.
