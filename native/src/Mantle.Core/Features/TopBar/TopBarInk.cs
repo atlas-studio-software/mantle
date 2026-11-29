@@ -109,7 +109,7 @@ public static class TopBarInk
         return new Rgb(ink.R * a + g.R * (1 - a), ink.G * a + g.G * (1 - a), ink.B * a + g.B * (1 - a));
     }
 
-    static double L(Rgb c) => LookGuard.Lum(c.R, c.G, c.B);
+    static double L(Rgb c) => GlassAdapt.Lum(c.R, c.G, c.B);
 
     /// The worst contrast of any of <paramref name="inks"/> over any of <paramref name="ground"/>; NaN with no ground.
     public static double Worst(IReadOnlyList<Rgb> ground, IReadOnlyList<Rgba> inks)
@@ -121,7 +121,7 @@ public static class TopBarInk
             double lg = L(g);
             foreach (var ink in inks)
             {
-                double c = LookGuard.Contrast(L(Over(ink, g)), lg);
+                double c = GlassAdapt.Contrast(L(Over(ink, g)), lg);
                 if (c < worst) worst = c;
             }
         }
