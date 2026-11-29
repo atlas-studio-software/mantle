@@ -118,3 +118,31 @@ at the row's MaxLength (topbar.js:725-729). Difference: a failed start's default
 | Test: `TopBarMenu.Row(TopBarItem it, bool armed)`, `Activate(level, i, now, focus, src)`, `Key(key, now, focus, src)` | TopBarMenu.cs (Row, Activate, Key) |
 | Locals in `Key`: `digit`, `ed`, `cap`, `v`, `top`, `cj`, `ck` (none reused later in the method: its own `j`, `level`, `lv`, `sel` stay unique) | TopBarMenu.cs:239-266 |
 | XAML resource keys | none |
+
+### 4. TOP-165, TOP-167, TOP-170 (App): the timer button opens its menu
+
+Files: src/Mantle.App/Surfaces/TopBar/TopBarSurface.Timer.cs (new partial), TopBarSurface.cs (the timer button's
+click, `_timerBtn`, its pressed wash when drawn while open), TopBarSurface.Menus.cs (InstallTimer from InstallMenus;
+PaintTitles repaints the timer's pressed wash; the Commit step re-renders instead of closing when a bad length kept
+the box; an info row's warn ink follows `TopBarItem.Bad`; the edit box takes the row's MaxLength, Placeholder and the
+name "Timer length"). The face, the tick and the refresh of an open menu are items 5 and 6. Electron: topbar.js:194,
+:216, :824, :768-783. UI: TopBarSurfaceTests presses topbar.tool.timer and waits for "topbar: tool pressed: timer";
+the new line "tool pressed: timer (open; 8 rows)" still contains it.
+
+| Reference | Declared at |
+|---|---|
+| new `using System`, `System.Text.Json`, `System.Text.Json.Nodes`, `Mantle.Core.Data`, `Mantle.Core.Features.TopBar`, `Microsoft.UI.Xaml.Controls` (Timer.cs) | BCL; Mantle.Core/Data/JsJson.cs (namespace Mantle.Core.Data); TopBarModel.cs:8; WinUI |
+| `JsJson.FromElement(JsonElement)` returns `JsonNode?` | Mantle.Core/Data/JsJson.cs:25, :44 |
+| `ISurfaceContext.On<T>(string, Action<T>)` (re-posted to the UI thread, replays the current value) | Shell/ISurface.cs:89 |
+| `ISurfaceContext.Log.Line`, `_ctx` | Shell/ISurface.cs:76; TopBarSurface.cs:57 |
+| `_subs` (`List<IDisposable>`) | TopBarSurface.cs:67 |
+| `_open` (`TopBarMenu?`), `_openKey`, `IsOpen(Button)` | TopBarSurface.Menus.cs:25; TopBarSurface.cs:71, :233 |
+| `CloseAll(bool, string)`, `PaintTitles()`, `RenderMenus()`, `InstallMenus()` | TopBarSurface.Menus.cs:161, :175, :272, :50 |
+| `_root` (`Grid`), `Ib(string, string)`, `ClearBrush()` | TopBarSurface.cs:60; TopBarSurface.Ink.cs:37; TopBarSurface.cs:177 |
+| `TopBarMenu.ForTool`, `.Tool`, `.Top.Items`, `.Edit`, `.Commit()` | TopBarMenu.cs:85, :53, :63, :61, :218 |
+| `TopBarTimer.Menu(JsonObject?, long, TimeZoneInfo?)` | TopBarTimer.cs:72 |
+| `TopBarItem.Bad / MaxLength / Placeholder / Act` | TopBarModel.cs:16-22 |
+| `UIElement.TransformToVisual(...).TransformPoint(default)` (Windows.Foundation.Point), `FrameworkElement.ActualWidth` | WinUI (the same call as TopBarSurface.Ink.cs:88) |
+| `DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()` | System |
+| XAML keys: `LgPress` (electron face) / `LvBarFillOn` (islands, via LvFor) | Theme/Tokens.xaml:31 (light), :101 (dark); Theme/Levitate.xaml:56, :76 |
+| XAML keys: `LgWarn` / `LgInk3` (Info rows, bad / plain) | Theme/Tokens.xaml:46, :116 / :26, :96 |

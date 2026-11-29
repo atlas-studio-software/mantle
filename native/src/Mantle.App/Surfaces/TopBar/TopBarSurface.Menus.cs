@@ -57,6 +57,7 @@ internal sealed partial class TopBarSurface
         };
         _subs.Add(_ctx.On<bool>("topbar.peek", on => { _peeking = on; RefreshTitles(); }));
         InstallPingTest();   // TopBarSurface.PingTest.cs
+        InstallTimer();      // TopBarSurface.Timer.cs: the last timer.state
         InstallDragEnd();    // TopBarSurface.Motion.cs
         _subs.Add(_ctx.On<JsonElement>("topbar.state", st =>
         {
@@ -175,6 +176,7 @@ internal sealed partial class TopBarSurface
     {
         foreach (var b in _left.Children.OfType<Button>()) b.Background = IsOpen(b) ? Ib(AutomationProperties.GetAutomationId(b), "LgPress") : ClearBrush();
         foreach (var c in _cells.Values) c.B.Background = IsOpen(c.B) ? Ib(AutomationProperties.GetAutomationId(c.B), "LgPress") : ClearBrush();   // TOP-100: the open stat's pressed wash (islands: fill-2)
+        if (_timerBtn != null) _timerBtn.Background = IsOpen(_timerBtn) ? Ib("topbar.tool.timer", "LgPress") : ClearBrush();   // TOP-165: the open timer's pressed wash
     }
 
     // ------------------------------------------------------------------ steps
@@ -218,6 +220,7 @@ internal sealed partial class TopBarSurface
                 break;
             case MenuDo.Commit:
                 var c = o.Commit();
+                if (c == null && o.Edit != null) { RenderMenus(); break; }   // TOP-167: a bad timer length keeps the box with its reason
                 CloseAll(true, "the name box's Enter");
                 if (c != null) _ = Run(c, null);
                 break;
@@ -354,7 +357,7 @@ internal sealed partial class TopBarSurface
     {
         var it = lv.Items[i];
         if (it.T == "sep") return (new Border { Height = 1, Margin = _dark ? new Thickness(6, 4, 6, 4) : new Thickness(8, 4, 8, 4), Background = Br(_dark ? "LgDivider" : "LgSunk") }, null);
-        if (it.T == "info") return (Info(it.Label ?? "", false, $"topbar.menu.{level}.{i}"), null);
+        if (it.T == "info") return (Info(it.Label ?? "", it.Bad, $"topbar.menu.{level}.{i}"), null);
         bool armed = o.Armed is { } a && ReferenceEquals(a.Item, it);
         var (label, check, key, arrow, off) = TopBarMenu.Row(it, armed);
         var b = (Button)XamlReader.Load($"<Button {Ns} Height='24' Padding='6,0,8,0' HorizontalAlignment='Stretch' HorizontalContentAlignment='Stretch' ClickMode='Release' IsTabStop='False' UseSystemFocusVisuals='False'>"
@@ -374,8 +377,8 @@ internal sealed partial class TopBarSurface
         if (editing)
         {
             // TOP-042/082: the name box, typed in the menu itself
-            var box = new TextBox { Text = o.Edit!.Value.Value, MaxLength = 40, PlaceholderText = "Name it, e.g. Work", MinWidth = 150, Height = 20, MinHeight = 20, Padding = new Thickness(6, 0, 6, 0), FontSize = 12, IsSpellCheckEnabled = false };
-            AutomationProperties.SetName(box, "Layout name");
+            var box = new TextBox { Text = o.Edit!.Value.Value, MaxLength = it.MaxLength ?? 40, PlaceholderText = it.Placeholder ?? "Name it, e.g. Work", MinWidth = 150, Height = 20, MinHeight = 20, Padding = new Thickness(6, 0, 6, 0), FontSize = 12, IsSpellCheckEnabled = false };
+            AutomationProperties.SetName(box, it.Act == "timerCustom" ? "Timer length" : "Layout name");
             AutomationProperties.SetAutomationId(box, "topbar.menu.namebox");
             NoClearButton(box);
             box.TextChanged += (_, _) => { if (_open?.Edit is { } e2) _open.Edit = (e2.Item, box.Text); };

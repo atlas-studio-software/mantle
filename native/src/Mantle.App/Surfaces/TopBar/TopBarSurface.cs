@@ -319,7 +319,9 @@ internal sealed partial class TopBarSurface : ISurface
         timer.Tag = "tool:timer"; timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
         timer.Content = Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk"));
         ToolTipService.SetToolTip(timer, "Timer and stopwatch");
-        timer.Click += (_, _) => OnTool("timer");
+        timer.Click += (_, _) => OnTimerPress();   // TOP-165: its menu (TopBarSurface.Timer.cs)
+        _timerBtn = timer;
+        if (IsOpen(timer)) timer.Background = Ib("topbar.tool.timer", "LgPress");
         var nb = TopBarModel.NotesButton(null);
         var notes = MakeButton("topbar.tool.notes", "Quick notes");
         notes.Tag = "tool:notes"; notes.Padding = new Thickness(7, 0, 7, 0);
