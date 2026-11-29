@@ -309,7 +309,7 @@ internal sealed partial class TopBarSurface : ISurface
                 var tip = c.Title ?? c.Why ?? "";
                 if (tip.Length > 0) ToolTipService.SetToolTip(b, tip);
                 _cells[c.Key] = new Cell { B = b, V = run, T = v, Ink = ink, Name = c.Label + " " + c.Value, Tip = tip };
-                if (IsOpen(b)) b.Background = Ib(id, "LgPress");
+                if (IsOpen(b)) b.Background = Ib(sid, "LgPress");
                 b.Click += (_, _) => OnStat(c.Key);
                 ArmDrag(b);
                 _right.Children.Add(b);
