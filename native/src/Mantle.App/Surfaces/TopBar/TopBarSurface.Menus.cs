@@ -58,6 +58,7 @@ internal sealed partial class TopBarSurface
         _subs.Add(_ctx.On<bool>("topbar.peek", on => { _peeking = on; RefreshTitles(); }));
         InstallPingTest();   // TopBarSurface.PingTest.cs
         InstallTimer();      // TopBarSurface.Timer.cs: the last timer.state
+        InstallNotes();      // TopBarSurface.Notes.cs: the last notes.state
         InstallDragEnd();    // TopBarSurface.Motion.cs
         _subs.Add(_ctx.On<JsonElement>("topbar.state", st =>
         {

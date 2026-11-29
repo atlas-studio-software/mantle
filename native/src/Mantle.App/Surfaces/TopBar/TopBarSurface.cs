@@ -325,10 +325,12 @@ internal sealed partial class TopBarSurface : ISurface
         timer.Click += (_, _) => OnTimerPress();   // TOP-165: its menu (TopBarSurface.Timer.cs)
         _timerBtn = timer;
         if (IsOpen(timer)) timer.Background = Ib("topbar.tool.timer", "LgPress");
-        var nb = TopBarModel.NotesButton(null);
+        var nb = TopBarModel.NotesButton(_notesView);   // TOP-173: from notes.state (TopBarSurface.Notes.cs)
         var notes = MakeButton("topbar.tool.notes", "Quick notes");
         notes.Tag = "tool:notes"; notes.Padding = new Thickness(7, 0, 7, 0);
-        notes.Content = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", "LgInk"));
+        var noteGlyph = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", nb.Bad ? "LgWarn" : "LgInk"));
+        notes.Content = nb.Bad ? NotesBadFace(noteGlyph) : (UIElement)noteGlyph;   // topbar.css:309-310: a failed save is amber with a dot
+        if (nb.Open) notes.Background = Ib("topbar.tool.notes", "LgPress");   // pressed while the pad is open (topbar.css:140)
         ToolTipService.SetToolTip(notes, nb.Title);
         notes.Click += (_, _) => OnTool("notes");
         if (_islands)

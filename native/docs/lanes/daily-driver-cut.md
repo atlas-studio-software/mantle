@@ -193,3 +193,24 @@ stack cut to one level, the armed row kept by its act; never while S.edit).
 | Test: `TopBarMenu.ForStat(string)`, `Assert.Single`, `Assert.Same` | TopBarMenu.cs (ForStat); xUnit |
 | App: `_open is { Tool: "timer" } o`, `RenderMenus()`, `TopBarTimer.Menu`, `_timerView`, `WallMs` | TopBarSurface.Menus.cs:25, :272; TopBarTimer.cs:72; TopBarSurface.Timer.cs:18, :23 |
 | XAML resource keys | none |
+
+### 7. TOP-173: the notes button follows notes.state
+
+Files: src/Mantle.App/Surfaces/TopBar/TopBarSurface.Notes.cs (new partial: `_notesView`, `InstallNotes`,
+`NotesBadFace`), TopBarSurface.cs (RenderRight draws the button from `TopBarModel.NotesButton(_notesView)`, no longer
+`NotesButton(null)`: tooltip with the count, pressed wash while open, amber glyph and a 5 DIP warn dot after a failed
+save), TopBarSurface.Menus.cs (InstallMenus calls InstallNotes). Electron: topbar.js:168-169, :836; model.js:322-329;
+topbar.css:140, :309-310. The automation name stays "Quick notes" (topbar.js aria-label; TopBarSurfaceTests:175).
+The pin "Glyph(NotePath, TopBarIslands.Glyph," stays in TopBarSurface.cs.
+
+| Reference | Declared at |
+|---|---|
+| new `using System.Text.Json`, `System.Text.Json.Nodes`, `Mantle.Core.Data`, `Microsoft.UI.Xaml`, `Microsoft.UI.Xaml.Controls`, `Microsoft.UI.Xaml.Shapes` (Notes.cs) | BCL; Mantle.Core/Data/JsJson.cs; WinUI (`UIElement`, `VerticalAlignment`; `StackPanel`, `Orientation`; `Ellipse`) |
+| `TopBarModel.NotesButton(JsonObject?)` returns `(bool Open, bool Bad, string Title)` | Core TopBarModel.cs:281 |
+| the event `notes.state`, replayed; its fields `open`, `count`, `saved {ok, reason}` | Core Notes/NotesFeature.cs:35, :125; :339-344 |
+| `JsJson.FromElement`, `ISurfaceContext.On<T>`, `_subs`, `_ctx` | Data/JsJson.cs:44; Shell/ISurface.cs:89; TopBarSurface.cs:67, :57 |
+| `RenderRight()`, `Fit()`, `Glyph(...)`, `NotePath`, `Ib(...)` | TopBarSurface.cs:277, :373, :235, :55; TopBarSurface.Ink.cs:37 |
+| new: `_notesView`, `InstallNotes`, `NotesBadFace(UIElement)` | TopBarSurface.Notes.cs:17, :20, :30 |
+| local `noteGlyph` (no other `noteGlyph` in RenderRight) | TopBarSurface.cs:331 |
+| XAML keys `LgWarn` (electron) / `LvBarWarn` (islands, via LvFor) | Theme/Tokens.xaml:46, :116; Theme/Levitate.xaml:52, :72 |
+| XAML keys `LgPress` / `LvBarFillOn`; `LgInk` / `LvBarInk` | as in tables 4 and 5 |
