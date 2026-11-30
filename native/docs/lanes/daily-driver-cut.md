@@ -274,3 +274,26 @@ skipped and says so.
 | UI test: `System.Text.RegularExpressions.Regex.Matches` (fully qualified, as at :160) | BCL |
 | the log lines matched: `note: <text>`, `note cleared`, `note cleared after 8 s` (prefixed "topbar: ") | TopBarSurface.cs:422, :427 |
 | XAML resource keys | none new |
+
+### 8b. TopBarSurfaceTests `Press`: an element gone under its own press (EM t_9c78e7)
+
+Run 20261130-013304-4447c2 (gh 46335630941) failed at TopBarSurfaceTests.cs:174, the timer press:
+`InvokePattern.Invoke()` threw `Win32Exception` 0x8000000B, and no app log came back. `Press` now never presses
+twice. It counts the expected line before the press, then:
+- Invoke throws 0x8000000B: the log decides. The line came again, so the handler ran and its own redraw replaced the
+  element: pass, with one Console line "<id> replaced during its own press". It did not come: fail (a lost click).
+- any other Invoke error: rethrown as AssertFailedException.
+- every failure, including "pressed but logged nothing", carries the app log's last 40 lines.
+
+The wait is now for one MORE line than before the press, not "the log contains it". Every Press line in this test is
+new at its press (checked: the 11 calls at :155-192), so this is stricter and changes no green path.
+
+| Reference | Declared at |
+|---|---|
+| new: `const int ElementGone` (0x8000000B), `static bool IsGone(Win32Exception)` | TopBarSurfaceTests.cs:135, :137 |
+| changed: `Press(App, AutomationElement, string, string)` | TopBarSurfaceTests.cs:144 |
+| `Count(string, string)`, already in the partial class (not declared again) | TopBarPingTestTests.cs:136 |
+| `Find`, `Tail(string)`, `Host.Until(Func<bool>, int, int)` | TopBarSurfaceTests.cs:125, :66; Host.cs:79 |
+| `System.ComponentModel.Win32Exception` (`NativeErrorCode`, `HResult`), written out in full; `AssertFailedException(string, Exception)` | BCL; MSTest 3.6.4 |
+| new usings | none |
+| XAML resource keys | none |

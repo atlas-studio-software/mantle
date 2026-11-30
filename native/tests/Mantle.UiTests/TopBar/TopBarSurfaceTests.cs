@@ -129,11 +129,34 @@ public partial class TopBarSurfaceTests
         return e!;
     }
 
-    /// The control's own road through UI Automation (Invoke), then its log line.
+    /// UIA's answer when the element was thrown away under its own press (E_BOUNDS): the strip's redraw (RenderRight
+    /// makes the right side's buttons again) can replace a button while a press is in flight. Run 20261130-013304-4447c2
+    /// (gh 46335630941) failed the timer press with exactly this.
+    const int ElementGone = unchecked((int)0x8000000B);
+
+    static bool IsGone(System.ComponentModel.Win32Exception e) =>
+        e.NativeErrorCode == ElementGone || e.HResult == ElementGone || e.InnerException?.HResult == ElementGone;
+
+    /// The control's own road through UI Automation (Invoke), then a NEW log line (one more than before the press). A press
+    /// is never retried, so a lost click cannot hide: if Invoke says the element is gone (0x8000000B), the log line decides.
+    /// The line came: the handler ran and its own redraw replaced the element (pass, and say so). It did not: the click was
+    /// lost (fail). Any other Invoke error is rethrown. Every failure carries the app log's last 40 lines.
     static void Press(App app, AutomationElement win, string id, string line)
     {
-        Find(win, id).AsButton().Invoke();
-        Host.LogContains(() => app.Log, line, id + " was pressed but logged nothing", 4000);
+        var el = Find(win, id);
+        int before = Count(app.Log, line);
+        bool gone = false;
+        try { el.AsButton().Invoke(); }
+        catch (System.ComponentModel.Win32Exception e) when (IsGone(e)) { gone = true; }
+        catch (Exception e) when (e is not AssertFailedException)
+        {
+            throw new AssertFailedException($"{id}: the press threw {e.GetType().Name}: {e.Message}\napp log, last 40 lines:\n{Tail(app.Log)}", e);
+        }
+        if (!Host.Until(() => Count(app.Log, line) > before, 4000, 50))
+            Assert.Fail(gone
+                ? $"{id}: the element was gone under its press (0x8000000B) and in 4 s the log never said \"{line}\" again, so the click was lost\napp log, last 40 lines:\n{Tail(app.Log)}"
+                : $"{id} was pressed but logged nothing: in 4 s the log never said \"{line}\" again\napp log, last 40 lines:\n{Tail(app.Log)}");
+        if (gone) Console.WriteLine(id + " replaced during its own press (UIA 0x8000000B; its log line came, so its handler ran)");
     }
 
     /// TOP-001/002/215/216/222 and the titles of TOP-018..025: made, parked, shown at the top, every control pressed, both themes.
