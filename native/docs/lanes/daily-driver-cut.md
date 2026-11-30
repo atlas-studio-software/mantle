@@ -515,3 +515,32 @@ Comments and this doc only: look-sync main moved on to 105c045. Per the EM, look
 | types / members | none changed |
 | usings | none |
 | XAML resource keys | none |
+
+### 16. The Top bar row in quick settings (EM round 2 C)
+
+The FUNCTION of Electron master 6f5735bb ui/bar/topbarhide.js: a row "Top bar" in quick settings (bar.js:2854, after
+the Game mode row) that says the top bar's state in one line and hides or shows it by hand, because a top bar hidden
+by its menu or Win+Alt+T is gone from the screen and this row is where "hidden" is said and undone. `view` (:25-72):
+shown "Shown · Win+Alt+T hides it" (button Hide top bar); hidden "Hidden · point at the top to peek" (button Show
+top bar, the why line naming the way back), or "Hidden · Win+Alt+T to show" with a warning when the peek watch cannot
+work; aside "Aside · <app> full screen" / "a game" / "locked" with the signal as its why; switched off in the tray;
+resting for a game (not a warning); no answer "Unavailable" (warning). The button (:100-115) calls topbar.hidden
+{on, via: "quick settings"}, says "Hiding…" / "Showing…" while it runs, and a refusal gets its own warning line.
+Native: Core TopBarQsRow (the view, one to one, plus PressWants / Failed), App TopBarRow drawn in native's own
+quick-settings look (the Game mode row's tile button and type; the Show button in the accent fill like .tbbtn.on),
+in the More settings view between game mode and hot corners (quick.js sysHTML's four rows; the go-row's sub line now
+names all four). native's topbar.state / topbar.hidden already have Electron's shape (TopBarFeature.cs:125-126,
+:196-202). The MANTLE_TEST_QS_NO_GAMEMODE pair mode leaves it out with the other rows. The UI test reads the row and
+does not press it (a press would hide the test's top bar). Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `TopBarQsView(Dead, Hidden, Sub, Label, Title, Why, Warn)`, `TopBarQsRow.Name/Hide/Show`, `Of(JsonObject?)`, `PressWants`, `Failed` | Core Features/TopBar/TopBarQsRow.cs:9, :20, :27, :63, :66 |
+| new: `TopBarRow` (`Root`, `Attach(SurfaceLink)`, `Opened(bool)`, `Theme(bool)`, `Press`, `Paint`, `MakeButton`, `Dispose`) | App Surfaces/Bar/QuickSettings/TopBarRow.cs:25, :66, :73, :83, :85, :101, :133 |
+| `SurfaceLink.On<T>(string, Action<T>, Action<string>?)`, `CallAsync(string, JsonObject?)` -> `CommandResult` (`Ok`, `Result`, `Error`) | Core Lifecycle/SurfaceWires.cs:164, :134 |
+| QsPanel: `_tb` field, made and placed, Attach, Opened (x2), Theme | QsPanel.cs:67, :154-155, :234, :245, :274, :260 |
+| QsPanel.MoreSettings: `MoreSub` "Power mode, game mode, top bar, hot corners", the row moved one level down | QsPanel.MoreSettings.cs:20, :32 |
+| topbar.state / topbar.hidden commands, `ViewObj` | Core Features/TopBar/TopBarFeature.cs:125, :126, :196 |
+| tests: Core TopBarQsRowTests (5 facts); UI `More_settings_view_has_a_top_bar_row` runs (no skip), the sparse test's sub line and main-view absence list | Core.Tests Features/TopBar/TopBarQsRowTests.cs; UiTests QuickSettings/QuickSettingsTests.cs |
+| usings: TopBarRow: System, System.Linq, System.Text.Json, System.Text.Json.Nodes, System.Threading.Tasks, Mantle.Core.Features.TopBar, Mantle.Core.Lifecycle, Microsoft.UI.Xaml(.Automation/.Controls/.Markup/.Media); TopBarQsRow: System.Text.Json.Nodes, System.Text.RegularExpressions | BCL / Core / WinUI |
+| XAML / theme keys used (all existing, as GameModeRow): LgInk, LgInk2, LgInk3, LgWarn, LgSunk, LgCard, LgTile, LgAcc, LgAccOn, LgHover, LgPress | |
