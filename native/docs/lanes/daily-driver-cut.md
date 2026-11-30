@@ -393,3 +393,42 @@ that comes true; a pass returns as soon as it does).
 | changed: `Until(Func<bool>, int ms = 10000)` (was 3000) | Core.Tests Features/TopBar/TopRowHintsTests.cs:42 |
 | `RunCheck` continuation on `TaskScheduler.Default` | Core Features/TopBar/TopRowHints.cs:262 |
 | usings / XAML keys | none |
+### 13. The left side keeps its buttons (the CEO t_20b024 via the EM t_c5c050; branch native/r19-topbar-left)
+
+Render cleared the left panel and made every title again, and Fit made a new "»" on every run. With the ink (item 9),
+every side change re-renders the whole strip (TopBarSurface.Ink.cs:115, and :96 when the picture goes), so the titles
+were remade more often than on the owner's c0000dcc. Now each title is made once per title key (Core KeptPool, keyed by
+its automation id), its Click, drag and hover-slide wired once (MakeTitle), and restyled in place (StyleTitle: visible,
+no width cap, face, weight, ink, name, tooltip, fill); "»" is made once (MakeMore) and restyled by Fit (StyleMore). The
+left panel changes only through Core TopBarLeft.Steps: when the titles and "»"'s place are the same, nothing; else
+"»" comes out, only the titles that come or go are removed or inserted (TopBarRight.Steps), and "»" goes in at its
+place, so no title is ever moved (TopBarRight.Steps alone would move titles when "»" moves right). Render keeps "»"
+where it is only when Fit places it right after (no menu open, at least two titles); otherwise it comes out, as Clear()
+did. Fit never adds or removes a title (it reads the laid ones). Fit's early returns are as before: frozen while a menu
+is open; with no room "»" comes out and every title stays shown.
+
+A press finds its index from its key when the click fires (TopBarLeft.Pick), never from the index captured when the
+button was made. Keys are positional ("m2" is the app's third menu), so a kept title can be relabelled: a click on a
+title whose label is no longer the one it was drawn with (RefreshTitles with a menu open, or an app switch before a
+restyle) is dropped with one line ("title press dropped: <key> (...); no menu opened", the key only, no label). The
+buttons use ClickMode Press (MakeButton), so the click fires inside the pointer-down and no instance handler runs before
+it: "the label at pointer-down" is the label the button wears when its click fires, recorded by StyleTitle
+(_titleShown). A hover-slide over such a title does not slide (said in --test only).
+
+Follow-up, not in this commit (the EM's call): with no room (Fit's avail <= 0 return) "»" comes out but _fitShown
+keeps its last value, which BarCount and KeyOf (Menus.cs:76, :92) read. Not compiled, not run.
+
+| Reference | Declared at |
+|---|---|
+| new type `TitlePick(int Index, string? Dropped)` (`Ok`); `TopBarLeft` (`More`, `Title`, `IsTitle`, `KeyOf`, `Order`, `MoreAt`, `TitleKeys`, `Steps`, `Pick`) | Core Features/TopBar/TopBarLeft.cs:20, :22, :25, :28, :32, :35, :38, :41, :50, :57, :63, :81 |
+| reused: `RightStep`, `TopBarRight.Steps`, `TopBarRight.Apply` (tests), `KeptPool<T>` (`Get`, `Made`) | Core TopBarRight.cs:19, :45, :65, :81 |
+| `TopBarTitle` (`Key`, `Label`, `Glyph`, `Bold`, `Enabled`) | Core TopBarModel.cs:25 |
+| App: new `_titlePool`, `_moreBtn`, `_leftNow`, `_titleShown` | TopBarSurface.cs:256, :257, :259, :260 |
+| App: changed `Render`; new `MakeTitle`, `StyleTitle`, `MakeMore`, `StyleMore` | TopBarSurface.cs:262; :279, :292, :313, :324 |
+| App: `ElementFor` (titles and "»"), `Arrange(Panel, string side, List<string>, IReadOnlyList<string>, bool left = false)` (the log names the panel) | TopBarSurface.cs:461, :471 |
+| App: changed `Fit` (no MakeButton, no Remove / Insert: Arrange); new `OnTitleKey`, `SlideKey` | TopBarSurface.cs:516; :553, :561 |
+| App, unchanged callers: `OnTitlePress(int)`, `Slide(int)`, `IsOpen`, `PaintTitles`, `TitleX`, `KeyOf(int)`, `ArmDrag`, `Theme(Button, string)`, `Step`, `Ib` | Menus.cs:86, TopBarSurface.cs:548, :239, Menus.cs:176, :78, :92, Motion.cs:67, TopBarSurface.cs:224, :231, Ink.cs:44 |
+| WinUI: `UIElementCollection.Insert` / `RemoveAt`, `ToolTipService.SetToolTip(obj, null)`, `UIElement.Visibility`, `FrameworkElement.MaxWidth` | WinUI |
+| usings | none new (TopBarSurface.cs has System, System.Collections.Generic, System.Linq, Mantle.Core.Features.TopBar; TopBarLeft.cs: System, System.Collections.Generic, System.Linq) |
+| tests: Core `TopBarLeftTests` (7); `TopBarRightTests` pins moved to the new `Arrange` head and `Arrange(_right, "right side", ...)`; UI `TopBarKeepTests`: `KeptTitles`, `LeftRids`, `SameLeft`, `WriteLook`, 1 test (reuses `Rid`, `HeldPress`, `Press`, `Count`, `MoveWin`, `Second`) | Core.Tests Features/TopBar/TopBarLeftTests.cs, TopBarRightTests.cs:145, :158-160; UiTests TopBar/TopBarKeepTests.cs:87-196 |
+| XAML resource keys | none new |
