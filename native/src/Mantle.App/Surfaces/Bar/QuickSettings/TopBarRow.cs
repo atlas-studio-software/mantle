@@ -22,7 +22,7 @@ namespace Mantle.App.Surfaces.Bar.QuickSettings;
 /// Game mode row's tile button and type). Ids: qs.topbar (Name "Top bar"), qs.topbar.sub, qs.topbar.button, qs.topbar.why.
 /// Log: <c>qs: top bar row: hide|show asked (...)</c>.
 /// </summary>
-internal sealed class TopBarRow : IDisposable
+internal sealed partial class TopBarRow : IDisposable
 {
     readonly Func<string, Brush> _b;
     readonly Action<string> _log;
