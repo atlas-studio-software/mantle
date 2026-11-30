@@ -89,7 +89,10 @@ internal sealed partial class TopBarSurface
         OpenMenu(ti);
         _ctx.Log.Line($"title pressed: {KeyOf(ti)} ({(_open != null ? "open; " + _open.Top.Items.Count + " rows" : "closed; nothing to open")})");
     }
-    string KeyOf(int ti) => ti == _fitShown && _fitShown < _titles.Count ? "more" : ti < _titles.Count ? _titles[ti].Key : "?";
+    /// A title's key by its index; "?" for none. A tool's menu has Ti -1 (TopBarMenu.ForTool): before this guard,
+    /// _titles[-1] threw ArgumentOutOfRangeException inside the timer's Click (WinRT hands it to UIA as E_BOUNDS
+    /// 0x8000000B; a real click reaches App.UnhandledException, which quits Mantle).
+    string KeyOf(int ti) => ti < 0 ? "?" : ti == _fitShown && _fitShown < _titles.Count ? "more" : ti < _titles.Count ? _titles[ti].Key : "?";
 
     void OpenMenu(int ti)
     {
@@ -331,7 +334,7 @@ internal sealed partial class TopBarSurface
         };
         _menuGlass?.Dress(level, dd.Box);   // the desktop still and the tint inside the box (look.md SEE-012)
         AutomationProperties.SetAutomationId(dd.Sv, $"topbar.menu.{level}");   // a Border has no automation peer; the ScrollViewer has
-        AutomationProperties.SetName(dd.Sv, level == 0 ? (o.IsMore ? "More menus" : KeyOf(o.Ti)) : "Submenu");
+        AutomationProperties.SetName(dd.Sv, level == 0 ? (o.Tool is { } tool ? tool : o.IsMore ? "More menus" : KeyOf(o.Ti)) : "Submenu");   // a tool's menu: its tool ("timer")
         lv.Shown = true;
         return dd;
     }

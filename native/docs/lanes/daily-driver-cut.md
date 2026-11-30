@@ -351,3 +351,27 @@ layout or check). Not compiled.
 | DesktopGlass.cs: the `TopRow` doc only (the `FromBgra` call is unchanged) | DesktopGlass.cs:49-53 |
 | tests: TopBarInkTests rewritten (15 facts/theories); TopBarIslandsSpecTests pins moved, new `Every_bar_text_and_icon_is_full_strength_ink_and_a_warn_role_the_warn_pair` | Core.Tests Features/TopBar/TopBarInkTests.cs; Look/TopBarIslandsSpecTests.cs:194 |
 | XAML resource keys | none new; items no longer read `LvBarInk` / `LvBarInk2` / `LvBarWarn` (hover / pressed still `LvBarFillHover` / `LvBarFillOn` via `LvFor`) |
+
+### 11. The timer's press threw: KeyOf(-1) (EM t_255e02, part 1)
+
+The timer press failed in runs 20261130-013304-4447c2 (:174) and 20261130-050513-976345 (TopBarSurfaceTests.cs:197,
+TopBarKeepTests.cs:57) with UIA 0x8000000B (E_BOUNDS). The cause was not a gone element. The timer's own Click
+threw: OnTimerPress (TopBarSurface.Timer.cs:42) opens `TopBarMenu.ForTool`, whose Ti is -1 (Core TopBarMenu.cs:87);
+RenderMenus -> MakeDropdown names level 0 with `KeyOf(o.Ti)`; KeyOf(-1) passed `ti < _titles.Count` and read
+`_titles[-1]` (a List: ArgumentOutOfRangeException), which WinRT gives back to the UIA caller as E_BOUNDS. So the
+"tool pressed: timer" line (logged after RenderMenus) never came. A real click runs the same Click handler
+(ClickMode Press changes only when it fires), so on this build it reaches App.UnhandledException
+(App.xaml.cs:66-80): "UNHANDLED:", then Quit(crash). Inferred from code; not run live. The owner's live c0000dcc predates
+the timer menu (362bd48b) and uses the old OnTool("timer").
+Fix: KeyOf returns "?" for ti < 0; a tool's dropdown is named by its tool ("timer"). The two comments that blamed a
+thrown-away button are corrected (no logic change in Press / IsGone). Not compiled locally.
+
+| Reference | Declared at |
+|---|---|
+| changed: `KeyOf(int)` guards ti < 0 | App Surfaces/TopBar/TopBarSurface.Menus.cs:95 |
+| changed: `MakeDropdown` level-0 name `o.Tool is { } tool ? tool : ...` | TopBarSurface.Menus.cs:337 |
+| `TopBarMenu.Ti` (int), `IsMore` (bool), `Tool` (string?), `ForTool` sets Ti = -1 | Core Features/TopBar/TopBarMenu.cs:50, :51, :53, :87 |
+| `_titles` is `IReadOnlyList<TopBarTitle>` (a List from TopBarModel.Titles) | TopBarSurface.Menus.cs (field), Core TopBarModel.cs:180 |
+| comments only: TopBarSurface.cs:283-285 (KeptPool doc), UiTests TopBar/TopBarSurfaceTests.cs:132-137 (ElementGone doc) | |
+| usings | none new (`AutomationProperties` from Microsoft.UI.Xaml.Automation, already used) |
+| XAML resource keys | none |

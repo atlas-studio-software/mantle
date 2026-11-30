@@ -281,7 +281,8 @@ internal sealed partial class TopBarSurface : ISurface
     /// The stat cells shown now (by stat key): the kept instances from _cellPool, refilled on every redraw.
     readonly Dictionary<string, Cell> _cells = new();
     /// The right side's buttons, made ONCE per key and restyled in place on every redraw (Core TopBarRight / KeptPool): a
-    /// press on one never lands on a button a redraw threw away (run 20261130-013304-4447c2: UIA 0x8000000B on the timer).
+    /// press on one never lands on a button a redraw threw away. (The timer's UIA 0x8000000B in run 20261130-013304-4447c2
+    /// was its own Click throwing, KeyOf(-1) in TopBarSurface.Menus.cs, not a thrown-away button.)
     KeptPool<Cell>? _cellPool;
     KeptPool<Button>? _toolPool;
     /// What each panel holds now, by key, in order (the strip note and "stats paused" get a new key each time they are made).

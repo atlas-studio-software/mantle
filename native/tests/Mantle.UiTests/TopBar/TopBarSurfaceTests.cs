@@ -130,8 +130,10 @@ public partial class TopBarSurfaceTests
     }
 
     /// UIA's answer when the element was thrown away under its own press (E_BOUNDS): the strip's redraw (RenderRight
-    /// makes the right side's buttons again) can replace a button while a press is in flight. Run 20261130-013304-4447c2
-    /// (gh 46335630941) failed the timer press with exactly this.
+    /// makes the right side's buttons again) can replace a button while a press is in flight. CORRECTION: the timer's
+    /// 0x8000000B in runs 20261130-013304-4447c2 and 20261130-050513-976345 was NOT a gone element: its own Click threw
+    /// ArgumentOutOfRangeException (KeyOf(-1), TopBarSurface.Menus.cs) and WinRT returned that as E_BOUNDS. In run
+    /// 20261130-050513-976345 that throw did not match IsGone and no log line came, so the press failed, rightly.
     const int ElementGone = unchecked((int)0x8000000B);
 
     static bool IsGone(System.ComponentModel.Win32Exception e) =>
