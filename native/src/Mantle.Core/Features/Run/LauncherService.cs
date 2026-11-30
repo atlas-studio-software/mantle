@@ -169,6 +169,10 @@ public sealed class LauncherService
     public LauncherItem? Find(string id) =>
         _current.Items.FirstOrDefault(i => i.Id == id) ?? _lastHits.Select(h => h.Item).FirstOrDefault(i => i.Id == id);
 
+    /// <summary>Round 3a: opens Mantle Settings (via) on the host thread; null = it opened, else why not. Unset: the
+    /// "Mantle Settings" row opens Windows' own Settings, as before.</summary>
+    public Func<string, string?>? OpenSettings { get; set; }
+
     /// apps.launch {id}: the row from the index, else from the last search's hits (a typed URL is only there).
     public LaunchResult Launch(string id, bool? dryRun = null)
     {
@@ -179,6 +183,16 @@ public sealed class LauncherService
             return new LaunchResult(false, why != null ? why.Reason : "nothing in the index has the id \"" + id + "\"");
         }
         bool dry = Test || dryRun == true;
+        // round 3a: the "Mantle Settings" row opens Mantle's island when it can (on the host thread, where this runs);
+        // else Windows' own Settings, as before, and the log says why
+        if (item.Path == "mantle:settings" && OpenSettings is { } open)
+        {
+            if (dry) return new LaunchResult(true, "dry run: would open Mantle Settings", true);
+            string? no;
+            try { no = open("the launcher"); } catch (Exception e) { no = "it threw (" + e.GetType().Name + ")"; }
+            if (no == null) { _log.Line("launcher: launch setting \"" + item.Name + "\": ok (opened Mantle Settings)"); return new LaunchResult(true, "opened Mantle Settings"); }
+            _log.Line("launcher: Mantle Settings did not open (" + no + "), so Windows Settings opens");
+        }
         var r = LauncherLaunch.Launch(item, dry);
         _log.Line("launcher: launch " + item.Kind + " \"" + item.Name + "\": " + (r.Ok ? "ok" : "FAILED") + (r.Reason.Length > 0 ? " (" + r.Reason + ")" : ""));
         return r;

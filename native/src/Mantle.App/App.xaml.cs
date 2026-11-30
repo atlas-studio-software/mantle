@@ -276,6 +276,15 @@ public partial class MantleApp : Application
         Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Clock: clock, HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(_platform)));
         // Task View: no surface yet, so it reports itself unhealthy and Win+Tab stays Windows' own (TaskViewFeature.NoSurface)
         Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Clock: clock));
+        // ---- Mantle Settings wiring (round 3a): [Feature("settings")] opens and closes the island (Surfaces/Settings) on its UI
+        // thread; until that surface is made (StartSurfaces, below) an open is refused in words. The switcher's settings go
+        // through the bus (caller "settings"). Win+I is taken only while the feature is on and healthy.
+        var settingsBus = _bus!;
+        Mantle.Core.Features.Settings.SettingsFeature.Configure(new(
+            Show: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Ask,
+            Call: (name, args) => settingsBus.CallAsync(name, args, "settings"),
+            Clock: clock,
+            Hide: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Close));
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
@@ -338,6 +347,10 @@ public partial class MantleApp : Application
         var launcherIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(launcherPlatform), () => loop.NowMs,
             () => launcherPlatform.Status.Ready ? null : (launcherPlatform.Status.Reason.Length > 0 ? launcherPlatform.Status.Reason : "it is not running"));
         launcher.IconSource = path => launcherIcons.ForAsync(new[] { path });
+        // round 3a: the "Mantle Settings" row opens Mantle's island (host thread, where apps.launch runs); else Windows' own
+        launcher.OpenSettings = via => Mantle.Core.Features.Settings.SettingsFeature.Current is { } st
+            ? (st.Open(default, via) is { Ok: false } no ? no.Error ?? "it did not open" : null)
+            : "Mantle Settings is not running";
         // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
         Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
         _ = launcher.IndexAsync();

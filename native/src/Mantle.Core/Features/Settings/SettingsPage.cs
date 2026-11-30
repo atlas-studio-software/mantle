@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace Mantle.Core.Features.Settings;
+
+/// <summary>
+/// Round 3a, App half: what the Mantle Settings island draws, as PURE code (the App only lays it out). From the Product
+/// Designer's native spec apps-r3/native/SETTINGS.md (proto/designs b1854f3): the four groups and "Other", each row's name
+/// (the label before any brackets), its one-line status from features.list, the switch's state, the find filter and the
+/// refusal words. Electron's function is lib/features/settings.js (master 6f5735bb), never its look.
+/// </summary>
+public static class SettingsPage
+{
+    /// The ink a status line is drawn in (Theme/Levitate.xaml LvBarInk2 / LvBarWarn / LvBarDown).
+    public enum Tone { Quiet, Warn, Down }
+
+    /// One row: the feature, its name and status, the switch (on, and locked = shown off and does not move).
+    public sealed record Row(string Name, string Label, string Group, string Status, Tone Tone, bool On, bool Locked, IReadOnlyList<string> Chords);
+
+    /// One group as drawn: its head and its rows, in the spec's order.
+    public sealed record Group(string Name, IReadOnlyList<Row> Rows);
+
+    public const string Other = "Other";
+    /// A refused switch's words stay this long (or until the next change).
+    public const int RefusedMs = 6000;
+    /// features.list answers at once; past this the placeholder rows show.
+    public const int LoadingMs = 300;
+    public const int Placeholders = 6;
+
+    public const string FindPlaceholder = "Find a setting";
+    public const string ListFailed = "Mantle couldn't list its features";
+    public const string Refused = "Couldn't switch it";
+    public const string OffWords = "Off";
+    public const string OnWords = "On";
+    public const string RestingWords = "Paused while a game runs";
+    public const string StoppedWords = "Stopped. It comes back when Mantle restarts";
+
+    /// The spec's groups (SETTINGS.md "Layout"), in order, with native's feature names in the spec's row order.
+    public static readonly IReadOnlyList<(string Group, string[] Features)> Groups = new (string, string[])[]
+    {
+        ("Bar", new[] { "topbar", "downloads", "helmbadge", "timer", "gcal" }),
+        ("Windows and keys", new[] { "switcher", "taskview", "snap", "ontop", "corners", "quicklinks", "clipboard", "emoji", "notes" }),
+        ("Pop-ups and desktop", new[] { "osd", "toasts", "deskmenu", "widgethide" }),
+        ("Games and power", new[] { "gamemode", "powermode", "autopause" }),
+    };
+
+    /// <summary>Not listed: Mantle Settings itself (switching it off from inside would close the island, with only the tray
+    /// to bring it back; the tray keeps its switch).</summary>
+    public static bool Listed(string name) => name != SettingsFeature.Name;
+
+    /// The group a feature is drawn in; a feature the spec did not place goes under Other.
+    public static string GroupOf(string name)
+    {
+        foreach (var (g, fs) in Groups) if (Array.IndexOf(fs, name) >= 0) return g;
+        return Other;
+    }
+
+    /// The order inside its group (a feature under Other sorts after the placed ones, by its label).
+    static int OrderOf(string name)
+    {
+        foreach (var (_, fs) in Groups) { int i = Array.IndexOf(fs, name); if (i >= 0) return i; }
+        return int.MaxValue;
+    }
+
+    /// The row's name: the label before any brackets ("Downloads shelf (bar)" -> "Downloads shelf").
+    public static string NameOf(string label)
+    {
+        int at = label.IndexOf(" (", StringComparison.Ordinal);
+        if (at < 0) at = label.IndexOf('(');
+        return (at > 0 ? label[..at] : label).Trim();
+    }
+
+    /// What is in the label's brackets ("Quick notes (Win+Alt+N)" -> "Win+Alt+N"), or null.
+    public static string? Brackets(string label)
+    {
+        int open = label.IndexOf('(');
+        int close = label.LastIndexOf(')');
+        if (open < 0 || close <= open + 1) return null;
+        var s = label[(open + 1)..close].Trim();
+        return s.Length > 0 ? s : null;
+    }
+
+    /// <summary>The status line and the switch for one features.list record (SETTINGS.md "Status line"), first match wins:
+    /// did not load, stopped at put-back, broken, off, resting, keys not working, not healthy, on.</summary>
+    public static Row RowOf(JsonElement f)
+    {
+        string S(string k) => f.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        bool B(string k, bool d) => f.TryGetProperty(k, out var v) ? v.ValueKind == JsonValueKind.True || (v.ValueKind != JsonValueKind.False && d) : d;
+        string name = S("name"), label = S("label");
+        if (label.Length == 0) label = name;
+        var chords = f.TryGetProperty("chords", out var c) && c.ValueKind == JsonValueKind.Array
+            ? c.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray() : Array.Empty<string>();
+        bool enabled = B("enabled", false), loaded = B("loaded", true), stopped = B("stopped", false), ok = B("ok", true), keys = B("keys", true);
+        string reason = S("reason"), keysReason = S("keysReason"), resting = S("resting"), broken = S("broken");
+        string group = GroupOf(name), shown = NameOf(label);
+        Row R(string status, Tone tone, bool on, bool locked = false) => new(name, shown, group, status, tone, on, locked, chords);
+        if (!loaded) return R(Why("Didn't load", reason), Tone.Warn, false, locked: true);
+        if (stopped) return R(StoppedWords, Tone.Warn, false, locked: true);
+        if (broken.Length > 0) return R("Stopped after an error: " + broken, Tone.Down, enabled);
+        if (!enabled) return R(OffWords, Tone.Quiet, false);
+        if (resting.Length > 0) return R(RestingWords, Tone.Quiet, true);
+        if (chords.Length > 0 && !keys) return R(Why("On, but its keys aren't working", Or(keysReason, reason)), Tone.Warn, true);
+        if (!ok) return R(Why("On, but it isn't working", reason), Tone.Warn, true);
+        return R(Cap(Brackets(label)) ?? OnWords, Tone.Quiet, true);
+    }
+
+    static string Or(string s, string d) => s.Length > 0 ? s : d;
+
+    /// The phrase, then ": <reason>" only when there is one; an empty or blank reason ends the line at the phrase, no colon
+    /// (the Product Designer's design check of c701fe35).
+    public static string Why(string phrase, string reason) => string.IsNullOrWhiteSpace(reason) ? phrase : phrase + ": " + reason.Trim();
+
+    /// A status line starts with a capital ("top bar" -> "Top bar", the spec's examples).
+    static string? Cap(string? s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>features.list's answer as rows, Settings itself left out; a record with no name is skipped.</summary>
+    public static IReadOnlyList<Row> Rows(JsonElement list)
+    {
+        if (list.ValueKind != JsonValueKind.Array) return Array.Empty<Row>();
+        var rows = new List<Row>();
+        foreach (var f in list.EnumerateArray())
+        {
+            if (f.ValueKind != JsonValueKind.Object) continue;
+            var r = RowOf(f);
+            if (r.Name.Length == 0 || !Listed(r.Name)) continue;
+            rows.Add(r);
+        }
+        return rows;
+    }
+
+    /// <summary>Does a row match the find text? Case-insensitive, on the shown name, the feature's key (its name) and its
+    /// chords. Empty text matches everything.</summary>
+    public static bool Matches(Row r, string? text)
+    {
+        var q = (text ?? "").Trim();
+        if (q.Length == 0) return true;
+        bool Has(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        return Has(r.Label) || Has(r.Name) || r.Chords.Any(Has);
+    }
+
+    /// <summary>The groups to draw for the find text: the spec's four in order, then Other; an empty group is left out.</summary>
+    public static IReadOnlyList<Group> Build(IEnumerable<Row> rows, string? text)
+    {
+        var shown = rows.Where(r => Matches(r, text)).ToList();
+        var out_ = new List<Group>();
+        foreach (var g in Groups.Select(x => x.Group).Append(Other))
+        {
+            var inG = shown.Where(r => r.Group == g).OrderBy(r => OrderOf(r.Name)).ThenBy(r => r.Label, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (inG.Length > 0) out_.Add(new Group(g, inG));
+        }
+        return out_;
+    }
+
+    /// <summary>The feature a link's row id points at: the id itself when it is a feature, else its right-most dotted part that
+    /// is one ("corners.delay" -> corners, the calendar's "time.datetime.gcal" -> gcal). Null: none of them.</summary>
+    public static string? FeatureOfRow(string? row, IEnumerable<string> names)
+    {
+        if (string.IsNullOrEmpty(row)) return null;
+        var set = new HashSet<string>(names, StringComparer.Ordinal);
+        if (set.Contains(row)) return row;
+        var parts = row.Split('.');
+        for (int i = parts.Length - 1; i >= 0; i--) if (set.Contains(parts[i])) return parts[i];
+        return null;
+    }
+
+    /// The empty find line.
+    public static string NoMatch(string text) => "No setting matches “" + text.Trim() + "”";
+
+    /// A refused switch's status line: "Couldn't switch it: <words>", or the phrase alone with no colon when no reason was given
+    /// (the no-colon rule, the Product Designer's check t_420e84; the "no reason was given" tail is gone).
+    public static string RefusedLine(string? reason) => Why(Refused, reason ?? "");
+
+    /// <summary>settings.enable's answer: ok, else the refusal's words (a failed call's error counts as a refusal).</summary>
+    public static (bool Ok, string? Reason) EnableAnswer(bool callOk, JsonElement result, string? error)
+    {
+        if (!callOk) return (false, error ?? "Mantle did not answer");
+        bool ok = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+        string? why = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+        return (ok, ok ? null : why ?? "the switch did not move");
+    }
+}
