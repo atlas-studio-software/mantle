@@ -73,7 +73,7 @@ public class TaskMgrLookTests
     {
         var b = TaskMgrCore.BuildGroups(Desk(), null, 100);
         var chrome = b.Groups.Single(g => g.File == "chrome.exe");
-        var after = TaskMgrCore.BuildGroups(Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()), null, 100);
+        var after = TaskMgrCore.BuildGroups(TaskMgrCoreTests.Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()), null, 100);
         var states = new Dictionary<string, TaskRowState> { [chrome.Key] = new("closed", Freed: chrome.Mem, At: 1000) };
         var kept = new Dictionary<string, TaskGroup> { [chrome.Key] = chrome };
         var rows = TaskMgrLook.Rows(after, k => states.TryGetValue(k, out var s) ? s : null, kept, 4999);

@@ -104,7 +104,7 @@ public class TaskMgrActsTests
         Assert.Equal("closing", acts.StateOf(chrome)!.State);
         Assert.Equal(TaskMgrActs.AlreadyOnIt, (await acts.ActAsync(A(chrome, "close")))["reason"]!.GetValue<string>());   // a second press
         f.Now = 1500;
-        acts.Update(Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()));
+        acts.Update(TaskMgrCoreTests.Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()));
         Assert.Equal("closed", acts.StateOf(chrome)!.State);
         Assert.Equal("Closed · freed 650 MB", acts.Recent[0].Text);   // spec over Electron: no "about"
         Assert.Contains(f.Log, l => l == "closed: pid 20 and its 3 other processes ended (650 MB)");
@@ -122,10 +122,10 @@ public class TaskMgrActsTests
         Assert.True(waiting["needsConfirm"]!.GetValue<bool>());   // not "Already on it": a force may follow a close
         var noWindow = Desk().Procs.Select(p => p.Pid == 20 ? p with { Windows = 0 } : p).ToArray();
         f.Now = TaskMgrActs.CloseWaitMs - 1;
-        acts.Update(Snap(noWindow));
+        acts.Update(TaskMgrCoreTests.Snap(noWindow));
         Assert.Equal("closing", acts.StateOf(chrome)!.State);
         f.Now = TaskMgrActs.CloseWaitMs;
-        acts.Update(Snap(noWindow.Where(p => p.Pid != 23).ToArray()));
+        acts.Update(TaskMgrCoreTests.Snap(noWindow.Where(p => p.Pid != 23).ToArray()));
         var s = acts.StateOf(chrome)!;
         Assert.Equal("still-running", s.State);
         Assert.Equal("Its window closed but it kept running in the background (probably in the tray). Force close ends it. (1 of its 4 processes did end)", s.Why);
@@ -136,7 +136,7 @@ public class TaskMgrActsTests
     public async Task A_Windows_process_goes_to_endpid_and_a_sidecar_refusal_is_said_on_the_row()
     {
         var f = new Fake(); var acts = f.Acts();
-        acts.Update(Snap(P(5, 2, "svchost.exe", 1, session: 0, path: null), P(60, 1, "a.exe", 1, windows: 1)));
+        acts.Update(TaskMgrCoreTests.Snap(P(5, 2, "svchost.exe", 1, session: 0, path: null), P(60, 1, "a.exe", 1, windows: 1)));
         f.Answer = "{\"ok\":false,\"needsConfirm\":true,\"title\":\"Do you want to end the system process?\"}";
         var r = await acts.ActAsync(A(Key(acts, "svchost.exe"), "close"));
         Assert.Equal("taskmgr.endpid", f.Calls[^1].Verb);
@@ -152,7 +152,7 @@ public class TaskMgrActsTests
     public async Task A_game_is_never_trimmed_and_a_trim_reports_before_and_after()
     {
         var f = new Fake(); var acts = f.Acts();
-        acts.Update(Snap(P(31, 1, "cs2.exe", 2, mb: 2000, windows: 1), P(60, 1, "a.exe", 1, mb: 500, windows: 1)));
+        acts.Update(TaskMgrCoreTests.Snap(P(31, 1, "cs2.exe", 2, mb: 2000, windows: 1), P(60, 1, "a.exe", 1, mb: 500, windows: 1)));
         var game = await acts.ActAsync(A(Key(acts, "cs2.exe"), "trim"));
         Assert.Equal("A game: Mantle never trims a game (it would stutter)", game["reason"]!.GetValue<string>());
         Assert.Empty(f.Calls);
