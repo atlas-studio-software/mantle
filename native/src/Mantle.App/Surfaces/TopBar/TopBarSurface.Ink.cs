@@ -24,7 +24,8 @@ namespace Mantle.App.Surfaces.TopBar;
 //    check moved, so a theme change over the same picture and Dim decides nothing. Never per frame at rest.
 //  - The Brightness check (look glass.<theme>.dimAuto, LevitateDim.Read) off: every item wears the light ink.
 //  - A re-drawn item (the stats every second, any Render) reads its last side from the plan, so it never flashes. An item
-//    never decided wears the light ink over a picture, and the theme's ink over the plain fill (no picture).
+//    never decided wears the light ink over a picture, and the theme's ink over the plain fill (no picture). An item's
+//    FIRST decision always re-draws (InkRound.Changed): it may have been drawn on the plain fill before the picture was laid.
 //  - NOTHING is painted behind an item to help it read: only Foreground / Stroke inks change here (TopBarIslandsSpecTests
 //    checks this file). No contrast promise; the items under 4.5:1 are logged by InkBelowLog (ids only, at most once a
 //    minute and on each change).

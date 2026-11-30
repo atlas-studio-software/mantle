@@ -216,7 +216,8 @@ public static class TopBarInk
 /// warn ink now.</summary>
 public sealed record InkItem(string Id, int X0, int X1, bool Warn);
 
-/// <summary>What one InkPlan.Decide did. <c>Decided</c> false: nothing the ink depends on moved, so nothing was read.</summary>
+/// <summary>What one InkPlan.Decide did. <c>Decided</c> false: nothing the ink depends on moved, so nothing was read.
+/// <c>Changed</c>: some item's side is new, its first decision included, so the bar must re-draw.</summary>
 public sealed record InkRound(bool Decided, bool Changed, int Light, int Dark, IReadOnlyList<(string Id, double Worst)> Below);
 
 /// <summary>
@@ -263,7 +264,10 @@ public sealed class InkPlan
             InkSide? prev = SideOf(it.Id);
             var pick = TopBarInk.Pick(ground.Under(it.X0, it.X1, dim), TopBarInk.For(it.Warn), prev);
             if (!checkOn) pick = pick with { Side = InkSide.Light };
-            if (prev != pick.Side) { changed |= prev != null || pick.Side != InkSide.Light; _side[it.Id] = pick.Side; }
+            // Any new side is a change, the FIRST decision too: an item never decided may have been drawn in the plain fill's
+            // (the theme's) ink before the picture was laid (TopBarSurface.Ink.cs SideOf), so "undecided = light" is not
+            // something the plan can assume (the light theme over night-fjord kept the dark ink: the CEO, t_cc3a28).
+            if (prev != pick.Side) { changed = true; _side[it.Id] = pick.Side; }
             if (pick.Side == InkSide.Light) light++; else dark++;
             if (!pick.NoGround && pick.Worst < TopBarInk.Need) below.Add((it.Id, pick.Worst));
         }

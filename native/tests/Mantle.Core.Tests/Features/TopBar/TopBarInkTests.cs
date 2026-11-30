@@ -140,7 +140,7 @@ public class TopBarInkTests
         Assert.True(off.Decided);
         Assert.Equal((2, 0), (off.Light, off.Dark));
         Assert.All(items, i => Assert.Equal(InkSide.Light, plan.SideOf(i.Id)));
-        Assert.False(off.Changed);   // undecided items already wear the light ink over a picture
+        Assert.True(off.Changed);    // a first decision always re-draws: the items may have been drawn on the plain fill (t_cc3a28)
         Assert.Equal(2, off.Below.Count);   // the figures are still worked out, for the log (no promise)
         var on = plan.Decide(white, Dim, checkOn: true, items);
         Assert.True(on.Decided && on.Changed);
@@ -281,5 +281,33 @@ public class TopBarInkTests
         Assert.NotNull(log.Next(new[] { ("topbar.stat.cpu", 3.0) }, 91_000));
         Assert.Equal("ink: every item reads 4.5:1 or more over its ground again", log.Next(Array.Empty<(string, double)>(), 92_000));
         Assert.Null(log.Next(Array.Empty<(string, double)>(), 200_000));
+    }
+
+    /// The light theme over a dark picture (the CEO's review of rebuild 1's topbar-ink-dark-light.png, t_cc3a28): the
+    /// items were first drawn on the plain fill in the light theme's own ink (dark), then the picture was laid and the
+    /// plan picked the light ink for all of them. The bar re-draws only when the round says Changed, so the first
+    /// decision MUST say it, or every item keeps the dark ink on a dark ground. Fails on a5ad27ac: Changed was false
+    /// there for a first decision that picked only the light ink ("undecided items already wear the light ink").
+    [Fact]
+    public void Light_theme_over_a_dark_picture_every_item_redraws_into_the_side_with_the_higher_worst_contrast()
+    {
+        var dark = InkGround.Flat(Grey(40), W);   // night-fjord's top band is luma 18-68; the bar lays it x (1 - 0.20)
+        var items = new[] { new InkItem("topbar.title.m0", 0, 60, false), new InkItem("topbar.stat.cpu", 100, 140, false), new InkItem("topbar.tool.timer", 160, 190, false) };
+        InkSide drawn = TopBarInk.ThemeSide(dark: false);   // the plain fill's ink in the light theme, before the picture
+        Assert.Equal(InkSide.Dark, drawn);
+        var plan = new InkPlan();
+        var r = plan.Decide(dark, Dim, checkOn: true, items);
+        foreach (var it in items)
+        {
+            var pick = TopBarInk.Pick(dark.Under(it.X0, it.X1, Dim), TopBarInk.For(it.Warn), null);
+            var better = pick.LightWorst > pick.DarkWorst ? InkSide.Light : InkSide.Dark;
+            Assert.Equal(InkSide.Light, better);
+            Assert.True(pick.LightWorst - pick.DarkWorst > 3, $"{it.Id}: light {pick.LightWorst:0.00} vs dark {pick.DarkWorst:0.00}");
+            Assert.Equal(better, plan.SideOf(it.Id));
+            Assert.NotEqual(drawn, plan.SideOf(it.Id));
+        }
+        Assert.Equal((3, 0), (r.Light, r.Dark));
+        Assert.True(r.Changed, "every item moved off the dark ink it was drawn in, so the bar must re-draw");
+        Assert.False(plan.Decide(dark, Dim, true, items).Decided);   // and at rest nothing is decided again
     }
 }
