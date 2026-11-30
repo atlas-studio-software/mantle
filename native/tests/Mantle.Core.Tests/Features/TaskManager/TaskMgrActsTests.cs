@@ -1,0 +1,165 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Mantle.Core.Features.TaskManager;
+using Mantle.Core.Platform;
+using Xunit;
+using static Mantle.Core.Tests.Features.TaskManager.TaskMgrCoreTests;
+
+namespace Mantle.Core.Tests.Features.TaskManager;
+
+// Round 3c (TM-150..158, TM-162..164): Close, Force close and Trim through the sidecar's own taskmgr verbs, by pid + creation
+// time, ported for function from Electron master 6f5735bb lib/features/taskmgr.js act / actOn / closeGroup / checkPending.
+public class TaskMgrActsTests
+{
+    sealed class Fake
+    {
+        public readonly List<(string Verb, string Args)> Calls = new();
+        public readonly List<string> Log = new();
+        public double Now;
+        public string Answer = "{\"done\":true,\"how\":\"wm_close\"}";
+        public string? Error;
+        public TaskMgrActs Acts(bool test = false) => new((verb, args) =>
+        {
+            Calls.Add((verb, args.ToJsonString()));
+            return new ValueTask<PlatformReply>(Error != null ? PlatformReply.Fail(PlatformOutcome.Failed, Error)
+                : PlatformReply.Success(JsonDocument.Parse(Answer).RootElement.Clone()));
+        }, test, () => Now, Log.Add);
+    }
+
+    static JsonElement A(string key, string action, bool confirmed = false, bool dryRun = false) =>
+        JsonDocument.Parse(new JsonObject { ["key"] = key, ["action"] = action, ["confirmed"] = confirmed, ["dryRun"] = dryRun }.ToJsonString()).RootElement.Clone();
+
+    static string Key(TaskMgrActs a, string file) => a.Built.Groups.Single(g => g.File == file).Key;
+
+    [Fact]
+    public async Task A_row_that_is_gone_and_an_unknown_action_are_refused_and_nothing_is_sent()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Desk());
+        Assert.Equal(TaskMgrActs.RowGone, (await acts.ActAsync(A("999|1", "close")))["reason"]!.GetValue<string>());
+        Assert.Equal("unknown action \"kill\" (close, force or trim)", (await acts.ActAsync(A(Key(acts, "notepad.exe"), "kill")))["reason"]!.GetValue<string>());
+        Assert.Empty(f.Calls);
+    }
+
+    [Fact]
+    public async Task A_protected_row_is_refused_in_its_own_words_and_the_sidecar_is_never_asked()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Desk());
+        var mantle = acts.Built.Mantle!.Key;
+        var r = await acts.ActAsync(A(mantle, "close"));
+        Assert.False(r["ok"]!.GetValue<bool>());
+        Assert.Equal("Mantle itself: close Mantle from its tray menu", r["reason"]!.GetValue<string>());
+        Assert.Equal("Not closed: Mantle itself: close Mantle from its tray menu", acts.StateOf(mantle)!.Why);
+        var ex = await acts.ActAsync(A(Key(acts, "explorer.exe"), "force", confirmed: true));
+        Assert.StartsWith("Windows' shell (Explorer)", ex["reason"]!.GetValue<string>());
+        Assert.Empty(f.Calls);
+    }
+
+    [Fact]
+    public async Task Force_close_needs_the_confirm_first_and_then_goes_by_pid_and_creation_time()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        var ask = await acts.ActAsync(A(chrome, "force"));
+        Assert.True(ask["needsConfirm"]!.GetValue<bool>());
+        Assert.Equal("Do you want to force close Google Chrome?", ask["title"]!.GetValue<string>());
+        Assert.Equal(TaskMgrActs.ConfirmFirst, ask["reason"]!.GetValue<string>());
+        Assert.Empty(f.Calls);
+        f.Answer = "{\"done\":true,\"how\":\"taskkill_force\"}";
+        var go = await acts.ActAsync(A(chrome, "force", confirmed: true));
+        Assert.True(go["ok"]!.GetValue<bool>());
+        var (verb, args) = f.Calls.Single();
+        Assert.Equal("taskmgr.close", verb);
+        var sent = JsonNode.Parse(args)!;
+        Assert.True(sent["force"]!.GetValue<bool>());
+        Assert.Equal(20, sent["root"]!.GetValue<int>());
+        Assert.Equal(new[] { "20|5", "21|6", "22|7", "23|8" },
+            sent["procs"]!.AsArray().Select(p => $"{p!["pid"]}|{p["created"]!.GetValue<string>()}").OrderBy(s => s));
+    }
+
+    [Fact]
+    public async Task A_test_Mantle_only_ever_sends_dry_runs()
+    {
+        var f = new Fake(); var acts = f.Acts(test: true);
+        acts.Update(Desk());
+        f.Answer = "{\"done\":false,\"how\":\"wm_close\",\"why\":\"would send WM_CLOSE to 1 window\"}";
+        var r = await acts.ActAsync(A(Key(acts, "notepad.exe"), "close"));
+        Assert.True(r["dryRun"]!.GetValue<bool>());
+        Assert.True(JsonNode.Parse(f.Calls.Single().Args)!["dryRun"]!.GetValue<bool>());
+        Assert.Equal("dry", acts.StateOf(Key(acts, "notepad.exe"))!.State);
+    }
+
+    [Fact]
+    public async Task A_close_is_Closed_once_every_process_is_gone_with_the_memory_it_freed()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        Assert.True((await acts.ActAsync(A(chrome, "close")))["ok"]!.GetValue<bool>());
+        Assert.Equal("closing", acts.StateOf(chrome)!.State);
+        Assert.Equal(TaskMgrActs.AlreadyOnIt, (await acts.ActAsync(A(chrome, "close")))["reason"]!.GetValue<string>());   // a second press
+        f.Now = 1500;
+        acts.Update(Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()));
+        Assert.Equal("closed", acts.StateOf(chrome)!.State);
+        Assert.Equal("Closed · freed about 650 MB", acts.Recent[0].Text);
+        Assert.Contains(f.Log, l => l == "closed: pid 20 and its 3 other processes ended (650 MB)");
+        Assert.DoesNotContain(f.Log, l => l.Contains("chrome") || l.Contains("Chrome") || l.Contains("Inbox"));   // pids and MB only
+    }
+
+    [Fact]
+    public async Task Still_running_7_s_after_a_close_says_why_and_force_is_still_allowed_while_it_waits()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        await acts.ActAsync(A(chrome, "close"));
+        var waiting = await acts.ActAsync(A(chrome, "force"));
+        Assert.True(waiting["needsConfirm"]!.GetValue<bool>());   // not "Already on it": a force may follow a close
+        var noWindow = Desk().Procs.Select(p => p.Pid == 20 ? p with { Windows = 0 } : p).ToArray();
+        f.Now = TaskMgrActs.CloseWaitMs - 1;
+        acts.Update(Snap(noWindow));
+        Assert.Equal("closing", acts.StateOf(chrome)!.State);
+        f.Now = TaskMgrActs.CloseWaitMs;
+        acts.Update(Snap(noWindow.Where(p => p.Pid != 23).ToArray()));
+        var s = acts.StateOf(chrome)!;
+        Assert.Equal("still-running", s.State);
+        Assert.Equal("Its window closed but it kept running in the background (probably in the tray). Force close ends it. (1 of its 4 processes did end)", s.Why);
+        Assert.False(acts.Recent[0].Ok);
+    }
+
+    [Fact]
+    public async Task A_Windows_process_goes_to_endpid_and_a_sidecar_refusal_is_said_on_the_row()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Snap(P(5, 2, "svchost.exe", 1, session: 0, path: null), P(60, 1, "a.exe", 1, windows: 1)));
+        f.Answer = "{\"ok\":false,\"needsConfirm\":true,\"title\":\"Do you want to end the system process?\"}";
+        var r = await acts.ActAsync(A(Key(acts, "svchost.exe"), "close"));
+        Assert.Equal("taskmgr.endpid", f.Calls[^1].Verb);
+        Assert.True(r["needsConfirm"]!.GetValue<bool>());
+        Assert.Equal(5, JsonNode.Parse(f.Calls[^1].Args)!["pid"]!.GetValue<int>());
+        f.Error = "access denied";
+        var no = await acts.ActAsync(A(Key(acts, "a.exe"), "close"));
+        Assert.Equal("Not closed: access denied", no["reason"]!.GetValue<string>());
+        Assert.Equal("failed", acts.StateOf(Key(acts, "a.exe"))!.State);
+    }
+
+    [Fact]
+    public async Task A_game_is_never_trimmed_and_a_trim_reports_before_and_after()
+    {
+        var f = new Fake(); var acts = f.Acts();
+        acts.Update(Snap(P(31, 1, "cs2.exe", 2, mb: 2000, windows: 1), P(60, 1, "a.exe", 1, mb: 500, windows: 1)));
+        var game = await acts.ActAsync(A(Key(acts, "cs2.exe"), "trim"));
+        Assert.Equal("A game: Mantle never trims a game (it would stutter)", game["reason"]!.GetValue<string>());
+        Assert.Empty(f.Calls);
+        f.Answer = "{\"before\":524288000,\"after\":104857600,\"trimmed\":1,\"rows\":[]}";
+        var t = await acts.ActAsync(A(Key(acts, "a.exe"), "trim"));
+        Assert.True(t["ok"]!.GetValue<bool>());
+        Assert.Equal("trimmed", acts.StateOf(Key(acts, "a.exe"))!.State);
+        Assert.Contains(f.Log, l => l == "trim pid 60 (1 processes): 500 -> 100 MB");
+    }
+}
