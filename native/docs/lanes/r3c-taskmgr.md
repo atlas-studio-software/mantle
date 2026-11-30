@@ -210,7 +210,7 @@ New names: no other TaskMgrFeature, TaskMgrLook, TaskRowView, TaskMemView, TaskM
 
 ## Commit 3: the Product Designer's fixes (t_420e84 / t_eb6cee)
 
-Owen said YES (via the EM): Ctrl+Shift+Esc opens Mantle Task Manager, on by default, with the game hand-back. Kept as built.
+The owner said YES (via the EM): Ctrl+Shift+Esc opens Mantle Task Manager, on by default, with the game hand-back. Kept as built.
 
 - **T1, T3: kept as built** (the PD said ok). T1 is the protected wording (Lively, a game's client, another Mantle). T3 is the sub line: "N processes", else the exe name.
 - **T2, corners:** the system border, grips and shadow stay, but the window now asks DWM for `DWMWCP_ROUND` (was `DWMWCP_DONOTROUND`). `Win32.DWMWCP_ROUND = 2` is new.

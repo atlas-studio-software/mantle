@@ -247,7 +247,7 @@ Tests: 1 new `SettingsPageTests` fact, covering the empty and non-empty reason f
 
 - **`SettingsPage.RefusedLine`:** with a reason, the line is still "Couldn't switch it: <reason>". With an empty or blank reason (or null), it is now "Couldn't switch it" alone: no colon, and the "no reason was given" tail is gone. It goes through the same `SettingsPage.Why` as the three status lines, so all four lines follow one rule. `SettingsPage.Refused` loses its trailing ": " (nothing else used it).
 - In practice `EnableAnswer` already turns a refusal with no reason into "the switch did not move", so the bare phrase shows only when a caller passes nothing at all.
-- **Kept as built** (Owen said yes): Win+I opens Mantle Settings, on by default, with the game hand-back.
+- **Kept as built** (the owner said yes): Win+I opens Mantle Settings, on by default, with the game hand-back.
 
 Tests: 1 new `SettingsPageTests` fact (null, empty, blank, and a reason with spaces round it); 1 old line asserting the tail was removed. `SettingsPageTests` now has 7 facts and the lane has 24. Written, not compiled or run.
 
