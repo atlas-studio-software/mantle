@@ -352,9 +352,9 @@ layout or check). Not compiled.
 | tests: TopBarInkTests rewritten (15 facts/theories); TopBarIslandsSpecTests pins moved, new `Every_bar_text_and_icon_is_full_strength_ink_and_a_warn_role_the_warn_pair` | Core.Tests Features/TopBar/TopBarInkTests.cs; Look/TopBarIslandsSpecTests.cs:194 |
 | XAML resource keys | none new; items no longer read `LvBarInk` / `LvBarInk2` / `LvBarWarn` (hover / pressed still `LvBarFillHover` / `LvBarFillOn` via `LvFor`) |
 
-### 11. look-sync v2.4 continuous separation (branch native/look-sync-v24; the CEO t_04d046 via the EM t_88de4a; look-sync fa53d5f)
+### 11. look-sync v2.4 continuous separation (branch native/look-sync-v24; the CEO t_04d046 via the EM t_88de4a; look-sync 55e4240)
 
-Legibility.Separation is look-sync fa53d5f's separation() one to one: ON = (a) else (b) alone (it keeps (b)'s last
+Legibility.Separation is look-sync 55e4240's separation() one to one: ON = (a) else (b) alone (it keeps (b)'s last
 allowed step; no jump to the film fallback), OFF = (a), (c), (d) with the layer scaled by g = min(1, gain / .20) on the
 .02 grid, and w = max(past the split over its band, a0 / .12) blends ON into OFF (film on the .04 grid, layer on the .02
 grid). separation-v24.json is look-sync's fixture byte for byte (sha256 f6437a23..., git blob c27488b7). The 7 v2.3
@@ -371,4 +371,14 @@ vector replay moves to the v24 file. Part B (57a0c324 against the merged per-ite
 | changed tests: SeparationV23Tests (69 of 76; 3 worked / fallback rows), LevitateLiftTests (`The_shared_v24_vectors_come_through_exactly`, 118 / 53) | SeparationV23Tests.cs:39, :77-78, :114; LevitateLiftTests.cs:81 |
 | new fixture: `separation-v24.json` (read by CallerFilePath, like v23's) | Core.Tests Look/separation-v24.json |
 | usings | none new in Legibility.cs |
+| XAML resource keys | none |
+
+### 11b. pin renamed to look-sync 55e4240 (the EM t_44de43)
+
+Comments and this doc only: look-sync main is 55e4240, whose tree is identical to the earlier pin of section 11 (the EM checked `git rev-parse <sha>^{tree}`; that commit was only rebuilt for author identity). No code, test logic or fixture change.
+
+| Reference | Declared at |
+|---|---|
+| types / members | none changed |
+| usings | none |
 | XAML resource keys | none |
