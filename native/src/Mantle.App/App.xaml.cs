@@ -276,6 +276,14 @@ public partial class MantleApp : Application
         Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Clock: clock, HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(_platform)));
         // Task View: no surface yet, so it reports itself unhealthy and Win+Tab stays Windows' own (TaskViewFeature.NoSurface)
         Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Clock: clock));
+        // ---- round 3c: Mantle's task manager. The window is Surfaces/TaskManagerWindow/TaskMgrSurface (so Window is true and
+        // Ctrl+Shift+Esc is taken while the feature is on, healthy and no game runs). Its icons come through the shared
+        // IconResolver class on the sidecar's "icon" verb (the launcher's and the bar's road), a few per sample, on the host thread.
+        var tmPlatform = _platform;
+        var tmIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(tmPlatform), () => loop.NowMs,
+            () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
+        Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
+            Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
@@ -338,6 +346,13 @@ public partial class MantleApp : Application
         var launcherIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(launcherPlatform), () => loop.NowMs,
             () => launcherPlatform.Status.Ready ? null : (launcherPlatform.Status.Reason.Length > 0 ? launcherPlatform.Status.Reason : "it is not running"));
         launcher.IconSource = path => launcherIcons.ForAsync(new[] { path });
+        // round 3c: the "Mantle Task Manager" row opens Mantle's window (on the host thread, where Launch runs)
+        launcher.OpenTaskMgr = via =>
+        {
+            if (Mantle.Core.Features.TaskManager.TaskMgrFeature.Current is not { } tm) return "Mantle's task manager is not running";
+            var r = tm.Open(via);
+            return r.Ok ? null : r.Error ?? "it did not say why";
+        };
         // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
         Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
         _ = launcher.IndexAsync();

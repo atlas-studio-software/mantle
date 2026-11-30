@@ -54,7 +54,7 @@ public class TaskMgrCoreTests
         Assert.Equal("Mantle", b.Mantle!.Name);
         Assert.Equal("mantle", b.Mantle.Kind);
         Assert.Equal(new[] { 100, 101, 102 }, b.Mantle.Procs.Select(p => p.Pid).OrderBy(p => p));
-        Assert.Equal("Mantle itself: close Mantle from its tray menu", b.Mantle.Protected);
+        Assert.Equal("Mantle can't close itself here", b.Mantle.Protected);   // spec over Electron
         var np = b.Groups.Single(g => g.File == "notepad.exe");
         Assert.Null(np.Protected);
         Assert.Equal("app", np.Kind);
@@ -75,19 +75,20 @@ public class TaskMgrCoreTests
     }
 
     [Fact]
-    public void Protected_rows_say_why_in_their_own_words()
+    public void Protected_rows_say_why_in_the_specs_short_lines()
     {
         var b = TaskMgrCore.BuildGroups(Snap(
             P(10, 1, "explorer.exe", 1, windows: 1), P(5, 2, "svchost.exe", 1, session: 0, path: null),
             P(50, 1, "Lively.exe", 2), P(51, 1, "vgc.exe", 2), P(52, 1, "RiotClientServices.exe", 2), P(53, 1, "csrss.exe", 2)), null);
         string? Why(string f) => b.Groups.Single(g => g.File == f).Protected;
-        Assert.Equal("Windows' shell (Explorer): closing it takes the desktop and file windows with it", Why("explorer.exe"));
-        Assert.Equal("A Windows service: Windows needs it running", Why("svchost.exe"));
+        // round 3c, spec over Electron (TASK-MANAGER.md "Protected"): Windows, Explorer and Windows' own parts share one line
+        Assert.Equal("Windows needs this", Why("explorer.exe"));
+        Assert.Equal("Windows needs this", Why("svchost.exe"));
         Assert.Equal("windows", b.Groups.Single(g => g.File == "svchost.exe").Kind);
-        Assert.Equal("Lively, your wallpaper app: Mantle never closes it", Why("Lively.exe"));
-        Assert.Equal("A game's anti-cheat: closing it stops the game from starting", Why("vgc.exe"));
-        Assert.StartsWith("A game's client (Riot Client, League)", Why("RiotClientServices.exe"));
-        Assert.Equal("Part of Windows: Windows needs it running", Why("csrss.exe"));
+        Assert.Equal("Your wallpaper app: Mantle leaves it running", Why("Lively.exe"));    // not in the spec: the same short form
+        Assert.Equal("Anti-cheat: close the game first", Why("vgc.exe"));
+        Assert.Equal("A game's client: Mantle leaves it running", Why("RiotClientServices.exe"));   // not in the spec
+        Assert.Equal("Windows needs this", Why("csrss.exe"));
         Assert.All(b.Groups, g => Assert.False(TaskMgrCore.ActionsFor(g).Close));
     }
 
@@ -135,9 +136,15 @@ public class TaskMgrCoreTests
     }
 
     [Fact]
-    public void Megabytes_read_as_Task_Manager_writes_them_and_filetimes_compare_as_numbers()
+    public void Memory_reads_312_MB_under_1_GB_and_1_42_GB_from_it_and_filetimes_compare_as_numbers()
     {
-        Assert.Equal("1,234 MB", TaskMgrCore.MbText(1234 * MB));
+        // round 3c, spec over Electron ("1,234 MB")
+        Assert.Equal("312 MB", TaskMgrCore.MbText(312 * MB));
+        Assert.Equal("1023 MB", TaskMgrCore.MbText(1023 * MB));
+        Assert.Equal("1.00 GB", TaskMgrCore.MbText(1024 * MB));
+        Assert.Equal("1.42 GB", TaskMgrCore.MbText((long)(1.42 * 1024 * MB)));
+        Assert.Equal("1.21 GB", TaskMgrCore.MbText(1234 * MB));
+        Assert.Equal("0 MB", TaskMgrCore.MbText(0));
         Assert.Equal("—", TaskMgrCore.MbText(-1));
         Assert.True(TaskMgrCore.Newer("10", "9"));
         Assert.False(TaskMgrCore.Newer("0009", "10"));

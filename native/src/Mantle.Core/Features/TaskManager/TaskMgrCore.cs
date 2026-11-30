@@ -110,20 +110,25 @@ public static class TaskMgrCore
         return Regex.Replace(f, @"\.exe$", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
-    /// <summary>Why this ROOT's row may never be closed, in the row's words, or null (:77-89 protectedWhy).</summary>
+    /// <summary>Why this ROOT's row may never be closed, in the row's words, or null (:77-89 protectedWhy). Round 3c, spec over
+    /// Electron (apps-r3/native/TASK-MANAGER.md "Protected"): the short lines "Windows needs this", "Mantle can't close itself
+    /// here", "Anti-cheat: close the game first"; the three rows the spec does not word (Lively, a game's client, another
+    /// Mantle) got lines in the same short form.</summary>
     public static string? ProtectedWhy(TaskProc root, bool mantleRoot, IEnumerable<TaskProc>? members)
     {
-        if (mantleRoot) return "Mantle itself: close Mantle from its tray menu";
+        if (mantleRoot) return MantleWhy;
         var f = Low(root.File);
-        if (root.Pid <= 4 || root.Session == 0) return "A Windows service: Windows needs it running";
-        if (f == "explorer.exe") return "Windows' shell (Explorer): closing it takes the desktop and file windows with it";
-        if (SystemNames.Contains(f)) return "Part of Windows: Windows needs it running";
-        if (Lively.IsMatch(root.File)) return "Lively, your wallpaper app: Mantle never closes it";
-        if (AntiCheat.IsMatch(root.File)) return "A game's anti-cheat: closing it stops the game from starting";
-        if (GameClient.IsMatch(root.File) && !IsGame(root.File)) return "A game's client (Riot Client, League): Mantle never closes or trims it; a trim made Riot Client hang";
-        if ((members ?? Array.Empty<TaskProc>()).Any(m => Sidecar.IsMatch(m.File))) return "Another Mantle (its sidecar runs here)";
+        if (root.Pid <= 4 || root.Session == 0) return WindowsWhy;
+        if (f == "explorer.exe") return WindowsWhy;
+        if (SystemNames.Contains(f)) return WindowsWhy;
+        if (Lively.IsMatch(root.File)) return "Your wallpaper app: Mantle leaves it running";
+        if (AntiCheat.IsMatch(root.File)) return AntiCheatWhy;
+        if (GameClient.IsMatch(root.File) && !IsGame(root.File)) return "A game's client: Mantle leaves it running";
+        if ((members ?? Array.Empty<TaskProc>()).Any(m => Sidecar.IsMatch(m.File))) return "Another Mantle: close it from its tray";
         return null;
     }
+
+    public const string WindowsWhy = "Windows needs this", MantleWhy = "Mantle can't close itself here", AntiCheatWhy = "Anti-cheat: close the game first";
 
     /// <summary>CPU % per process key between two snapshots; a process new in <paramref name="cur"/> has none (:94-104 cpuMap).</summary>
     public static IReadOnlyDictionary<string, double> CpuMap(TaskSnapshot? prev, TaskSnapshot? cur)
@@ -247,9 +252,16 @@ public static class TaskMgrCore
         return new(true, true, !g.Game, g.Game ? "A game: Mantle never trims a game (it would stutter)" : null);
     }
 
-    /// "532 MB" / "1,234 MB" (:304-307 mb).
-    public static string MbText(long bytes) => bytes < 0 ? "—"
-        : string.Format(global::System.Globalization.CultureInfo.InvariantCulture, "{0:#,0} MB", Math.Round((double)bytes / Mb, MidpointRounding.AwayFromZero));
+    /// <summary>Round 3c, spec over Electron (:304-307 mb wrote "1,234 MB"): "312 MB" under 1 GB, "1.42 GB" from 1 GB (1024 MB,
+    /// counted on the rounded MB, so 1023.6 MB is "1.00 GB", never "1024 MB"); "—" for a negative.</summary>
+    public static string MbText(long bytes)
+    {
+        if (bytes < 0) return "—";
+        double mb = Math.Round((double)bytes / Mb, MidpointRounding.AwayFromZero);
+        return mb >= 1024
+            ? ((double)bytes / (Mb * 1024)).ToString("0.00", global::System.Globalization.CultureInfo.InvariantCulture) + " GB"
+            : mb.ToString("0", global::System.Globalization.CultureInfo.InvariantCulture) + " MB";
+    }
 
     /// Whole MB for the log (taskmgr.js:78 mbNum).
     public static long MbNum(long bytes) => (long)Math.Round((double)Math.Max(0, bytes) / Mb, MidpointRounding.AwayFromZero);

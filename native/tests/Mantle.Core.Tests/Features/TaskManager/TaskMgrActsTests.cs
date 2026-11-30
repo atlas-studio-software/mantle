@@ -52,10 +52,10 @@ public class TaskMgrActsTests
         var mantle = acts.Built.Mantle!.Key;
         var r = await acts.ActAsync(A(mantle, "close"));
         Assert.False(r["ok"]!.GetValue<bool>());
-        Assert.Equal("Mantle itself: close Mantle from its tray menu", r["reason"]!.GetValue<string>());
-        Assert.Equal("Not closed: Mantle itself: close Mantle from its tray menu", acts.StateOf(mantle)!.Why);
+        Assert.Equal("Mantle can't close itself here", r["reason"]!.GetValue<string>());
+        Assert.Equal("Mantle can't close itself here", acts.StateOf(mantle)!.Why);   // round 3c: the bare reason; the row reads "Refused · ..."
         var ex = await acts.ActAsync(A(Key(acts, "explorer.exe"), "force", confirmed: true));
-        Assert.StartsWith("Windows' shell (Explorer)", ex["reason"]!.GetValue<string>());
+        Assert.Equal("Windows needs this", ex["reason"]!.GetValue<string>());
         Assert.Empty(f.Calls);
     }
 
@@ -67,7 +67,7 @@ public class TaskMgrActsTests
         var chrome = Key(acts, "chrome.exe");
         var ask = await acts.ActAsync(A(chrome, "force"));
         Assert.True(ask["needsConfirm"]!.GetValue<bool>());
-        Assert.Equal("Do you want to force close Google Chrome?", ask["title"]!.GetValue<string>());
+        Assert.Equal("Force close Google Chrome? Anything unsaved in it is lost.", ask["title"]!.GetValue<string>());   // spec over Electron
         Assert.Equal(TaskMgrActs.ConfirmFirst, ask["reason"]!.GetValue<string>());
         Assert.Empty(f.Calls);
         f.Answer = "{\"done\":true,\"how\":\"taskkill_force\"}";
@@ -106,7 +106,7 @@ public class TaskMgrActsTests
         f.Now = 1500;
         acts.Update(Snap(Desk().Procs.Where(p => p.File != "chrome.exe").ToArray()));
         Assert.Equal("closed", acts.StateOf(chrome)!.State);
-        Assert.Equal("Closed · freed about 650 MB", acts.Recent[0].Text);
+        Assert.Equal("Closed · freed 650 MB", acts.Recent[0].Text);   // spec over Electron: no "about"
         Assert.Contains(f.Log, l => l == "closed: pid 20 and its 3 other processes ended (650 MB)");
         Assert.DoesNotContain(f.Log, l => l.Contains("chrome") || l.Contains("Chrome") || l.Contains("Inbox"));   // pids and MB only
     }
@@ -145,7 +145,7 @@ public class TaskMgrActsTests
         f.Error = "access denied";
         var no = await acts.ActAsync(A(Key(acts, "a.exe"), "close"));
         Assert.Equal("Not closed: access denied", no["reason"]!.GetValue<string>());
-        Assert.Equal("failed", acts.StateOf(Key(acts, "a.exe"))!.State);
+        Assert.Equal(("failed", "access denied"), (acts.StateOf(Key(acts, "a.exe"))!.State, acts.StateOf(Key(acts, "a.exe"))!.Why));
     }
 
     [Fact]

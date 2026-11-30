@@ -94,7 +94,7 @@ public sealed class TaskMgrActs
             {
                 _pending.Remove(key);
                 Set(key, new TaskRowState("closed", Freed: p.Mem));
-                _recent.Insert(0, new TaskRecent(p.Name, $"Closed · freed about {TaskMgrCore.MbText(p.Mem)}", true, now));
+                _recent.Insert(0, new TaskRecent(p.Name, TaskMgrLook.Closed(p.Mem), true, now));   // spec over Electron: no "about"
                 _log($"closed: pid {p.Root} and its {p.Procs.Count - 1} other processes ended ({TaskMgrCore.MbNum(p.Mem)} MB)");
                 continue;
             }
@@ -148,13 +148,13 @@ public sealed class TaskMgrActs
         }
         if (action == "trim") return await TrimAsync(g, can, dry).ConfigureAwait(true);
         if (action != "close" && action != "force") return No($"unknown action \"{action}\" (close, force or trim)");
-        if (!can.Close) { Set(g.Key, new TaskRowState("failed", $"Not closed: {can.Why}")); return No(can.Why!); }
+        if (!can.Close) { Set(g.Key, new TaskRowState("failed", can.Why)); return No(can.Why!); }   // the row reads "Refused · <why>"
         var force = action == "force";
         if (force && !confirmed)
             return new JsonObject
             {
-                ["ok"] = false, ["needsConfirm"] = true, ["title"] = $"Do you want to force close {g.Name}?",
-                ["text"] = $"{g.Name} ends at once, without a chance to save. Anything unsaved in it is lost.",
+                ["ok"] = false, ["needsConfirm"] = true, ["title"] = TaskMgrLook.ForceLine(g.Name),   // spec over Electron
+                ["text"] = null,
                 ["check"] = null, ["button"] = "Force close", ["reason"] = ConfirmFirst, ["needsAdmin"] = false, ["dryRun"] = dry,
             };
         Set(g.Key, new TaskRowState("closing", How: force ? "taskkill_force" : null));
@@ -181,11 +181,12 @@ public sealed class TaskMgrActs
     {
         var r = await _call("taskmgr.close", new JsonObject { ["procs"] = ProcsJson(g), ["root"] = g.Root, ["force"] = force, ["dryRun"] = dry }).ConfigureAwait(true);
         JsonObject Row(bool ok, string? why) => new() { ["ok"] = ok, ["reason"] = ok ? null : why, ["key"] = g.Key, ["name"] = g.Name, ["mem"] = g.Mem, ["why"] = why };
+        // round 3c: the answer keeps "Not closed: <reason>"; the row's state keeps the bare reason (it reads "Refused · <reason>")
         if (!r.Ok)
         {
-            var why = r.Error == Passive ? "Not closed: this is a test Mantle, which never closes anything" : $"Not closed: {r.Error}";
-            Set(g.Key, new TaskRowState("failed", why));
-            return Row(false, why);
+            var bare = r.Error == Passive ? "this is a test Mantle, which never closes anything" : r.Error;
+            Set(g.Key, new TaskRowState("failed", bare));
+            return Row(false, string.IsNullOrWhiteSpace(bare) ? "Not closed" : $"Not closed: {bare}");
         }
         var x = r.Result;
         var how = Str(x, "how");
@@ -201,9 +202,9 @@ public sealed class TaskMgrActs
         if (!(x.ValueKind == JsonValueKind.Object && x.TryGetProperty("done", out var done) && done.ValueKind == JsonValueKind.True))
         {
             var r0 = RefusedWords(x);
-            var why = $"Not closed: {xWhy ?? (r0.Length > 0 ? r0 : "Windows gave no reason")}";
-            Set(g.Key, new TaskRowState("failed", why));
-            return Row(false, why);
+            var bare = xWhy ?? (r0.Length > 0 ? r0 : "Windows gave no reason");
+            Set(g.Key, new TaskRowState("failed", bare));
+            return Row(false, $"Not closed: {bare}");
         }
         _pending[g.Key] = new Pending(g.Name, g.Root, g.Procs, g.Mem, how ?? "", g.Windows, _now());
         var note = xWhy ?? (RefusedWords(x) is { Length: > 0 } rw ? rw : null);
