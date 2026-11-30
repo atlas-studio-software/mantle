@@ -744,6 +744,7 @@ internal sealed partial class TopBarSurface : ISurface
     public void Destroy(string why)
     {
         DriftStop();
+        NotesGone();   // TopBarSurface.Notes.cs: the notes pad stops reading this bar's button
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
         _noteT?.Stop(); _noteT = null;

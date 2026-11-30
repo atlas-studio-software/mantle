@@ -107,6 +107,32 @@ public sealed class NotesFeature : IFeature
     /// The open pad's notice and footer read these.
     public JsonObject Saved => (JsonObject)_saved.DeepClone();
 
+    /// <summary>Round 3b: when the pending autosave is due (the feature's clock, ms), or null with nothing pending. The pad's
+    /// foot says "Saving…" only for a save still unsaved <see cref="NotesPadLook.SlowMs"/> past this.</summary>
+    public long? SaveDueAt => _auto.DueAt;
+    /// Round 3b: the feature's clock now (ms), the one <see cref="SaveDueAt"/> and saved.at are on.
+    public long NowMs => Now();
+
+    /// <summary>Round 3b: a copy of the pad for its surface, taken on the host thread (the surface posts here and gets the
+    /// copy back on its UI thread). Nothing in it is logged.</summary>
+    public NotesPadView View()
+    {
+        long? at = _saved["at"] is JsonValue av && av.TryGetValue<long>(out long t) ? t : null;
+        return new NotesPadView(
+            Pad.Notes.Select(n => new PadNoteView(n.Id, n.Text)).ToArray(), Pad.ActiveId, Pad.Generation, Pad.Loaded, Pad.LoadError,
+            Pad.ReadOnly, Pad.CanDelete, Pad.Undo != null, Pad.Dirty, _saved["ok"]?.GetValue<bool>() == true, at,
+            _saved["reason"]?.GetValue<string>(), _store.File, SaveDueAt, Now(), _refocus, _open);
+    }
+
+    /// <summary>Round 3b: the foot's Try again after "Couldn't open your notes": the file is read again, and nothing is written
+    /// over it. False when it is already open, the feature is stopped, or it still cannot be read.</summary>
+    public bool TryLoadAgain()
+    {
+        if (_stopped || Pad.Loaded) return false;
+        LoadFile();
+        return Pad.Loaded;
+    }
+
     long Now() => _h.Now?.Invoke() ?? _clock.Time.GetUtcNow().ToUnixTimeMilliseconds();
     DateTime LocalNow() => _h.LocalNow?.Invoke() ?? DateTime.Now;
 

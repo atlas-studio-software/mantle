@@ -395,4 +395,53 @@ public sealed class NotesFeatureTests : IDisposable
     });
 
     int _drops;
+
+    // ---- round 3b, App half: the copy the pad surface reads, the slow-save clock, Try again ----
+
+    [Fact]
+    public void The_pads_copy_carries_the_text_and_the_save_due_400_ms_after_a_key_on_the_features_own_clock() => T(async k =>
+    {
+        await Call(k, "open");
+        var before = k.F.View();
+        string id = Type(k, Secret);
+        var v = k.F.View();
+        Assert.True(v.Dirty);
+        Assert.Equal(v.NowMs + NotesAutosave.QuietMs, v.SaveDueAt);
+        Assert.Equal(k.F.NowMs, v.NowMs);
+        Assert.Equal(Secret, Assert.Single(v.Notes, n => n.Id == id).Text);
+        Assert.Equal(before.Generation, v.Generation);                    // typing never replaces what the pad shows
+        Assert.False(NotesPadLook.Slow(v.Dirty, v.SavedOk, v.SaveDueAt, v.NowMs + NotesAutosave.QuietMs + NotesPadLook.SlowMs - 1));
+        Assert.True(NotesPadLook.Slow(v.Dirty, v.SavedOk, v.SaveDueAt, v.NowMs + NotesAutosave.QuietMs + NotesPadLook.SlowMs));
+        k.R.Time.AdvanceMs(450);
+        var after = k.F.View();
+        Assert.False(after.Dirty);
+        Assert.Null(after.SaveDueAt);
+        Assert.True(after.SavedOk);
+        Assert.NotNull(after.SavedAt);
+        Assert.Equal("1 note · Saved 3:00 PM", NotesPadLook.FootOf(after, after.NowMs, false, _ => "3:00 PM").Words);
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_file_that_cannot_be_read_opens_read_only_and_Try_again_reads_it_once_it_can_writing_nothing_over_it() => T(async k =>
+    {
+        Directory.CreateDirectory(NotesMd);                               // a folder where notes.md should be: not readable as notes
+        await Call(k, "open");
+        var v = k.F.View();
+        Assert.False(v.Loaded);
+        Assert.True(v.ReadOnly);
+        Assert.Contains("is a folder, not a file", v.LoadError);
+        var foot = NotesPadLook.FootOf(v, v.NowMs, false);
+        Assert.True(foot.Warn && foot.TryAgain);
+        Assert.StartsWith("Couldn't open your notes: ", foot.Words);
+        Assert.False(k.F.TryLoadAgain());                                 // still a folder
+        Assert.True(Directory.Exists(NotesMd));                           // nothing was written over it
+        Directory.Delete(NotesMd);
+        Assert.True(k.F.TryLoadAgain());
+        var w = k.F.View();
+        Assert.True(w.Loaded);
+        Assert.Null(w.LoadError);
+        Assert.True(w.Generation > v.Generation);                         // the pad replaces its shown text
+        Assert.False(k.F.TryLoadAgain());                                 // already open: nothing read again
+    });
 }

@@ -2,35 +2,41 @@ using System;
 
 namespace Mantle.Core.Features.Notes;
 
-/// <summary>A rectangle in DIP (the primary display's bounds, or the pad window's place).</summary>
-public readonly record struct PadRect(int X, int Y, int Width, int Height);
+/// <summary>A rectangle in DIP (a display's bounds, its work area, or the pad's place).</summary>
+public readonly record struct PadRect(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+}
 
 /// <summary>
-/// Round 3b (NOTE-017, Core half): where the notes pad's window goes, PURE, ported for FUNCTION from Electron master
-/// 6f5735bb lib/features/notes.js place() and its sizes (BAR_H, GAP, PAD_W/PAD_H, SIDE/BOTTOM, WIN_W/WIN_H). It goes on the
-/// primary display only. The pad's RIGHT edge is at the notes icon's x, else 8 DIP in from the display's right edge.
-/// The pad stays 4 DIP inside the display's edges. The window's top is the display's top + the bar (28) + 2. The window
-/// is the pad plus 16 DIP on each side and 24 below for its shadow. How it looks is the screen's (the PD spec).
+/// Round 3b (NOTE-017): where the notes pad island goes, PURE. The numbers are the Product Designer's native spec
+/// apps-r3/native/NOTES-PAD.md (proto/designs b1854f3), "spec over Electron 380x340": Electron master 6f5735bb
+/// lib/features/notes.js place() drew a 380 x 340 pad 2 DIP under a 28 DIP bar and 4 DIP inside the display. Here the
+/// island is 400 x 360. Its top is the top bar's bottom + 12. Its RIGHT edge lines up with the notes button's right edge,
+/// kept 12 from the display's edges. Win+Alt+N puts it under the button too (the caller reads the button). With no top
+/// bar (off, or hidden) it sits 12 from the top right of the work area. Only the island is placed here; the window round
+/// it (the shadow's room) is the surface's.
 /// </summary>
 public static class NotesPadPlace
 {
-    public const int BarH = 28, Gap = 2;
-    public const int PadW = 380, PadH = 340;
-    public const int Side = 16, Bottom = 24;
-    public const int WinW = PadW + 2 * Side, WinH = PadH + Bottom;
-    /// Where a closed pad's window waits (notes.js park()).
+    public const int PadW = 400, PadH = 360, Air = 12;
+    /// Where a parked window waits (off every screen).
     public const int Parked = -32000;
 
-    /// <summary>The window's place on <paramref name="primary"/> (DIP). <paramref name="iconX"/> = the notes icon's x (the
-    /// pad's right edge), or null / not a number for the chord.</summary>
-    public static PadRect Place(PadRect primary, double? iconX)
+    /// <summary>The island on <paramref name="display"/> / <paramref name="work"/> (DIP). <paramref name="buttonRight"/> and
+    /// <paramref name="barBottom"/> = the notes button's right edge and the top bar's bottom on the screen; both must be
+    /// real numbers, else the pad goes to the work area's top right.</summary>
+    public static PadRect Place(PadRect display, PadRect work, double? buttonRight, double? barBottom)
     {
-        var right = iconX is double x && double.IsFinite(x) ? x : primary.X + primary.Width - 8;
-        var left = (int)Math.Floor(right - PadW - Side + 0.5);   // JS Math.round: a half goes up, also below zero
-        left = Math.Max(primary.X + 4 - Side, Math.Min(left, primary.X + primary.Width - 4 - Side - PadW));
-        return new PadRect(left, primary.Y + BarH + Gap, WinW, WinH);
+        bool bar = buttonRight is double r && double.IsFinite(r) && barBottom is double b && double.IsFinite(b);
+        double right = bar ? buttonRight!.Value : work.Right - Air;
+        double top = bar ? barBottom!.Value + Air : work.Y + Air;
+        int left = Round(right - PadW);
+        left = Math.Max(display.X + Air, Math.Min(left, display.Right - Air - PadW));
+        return new PadRect(left, Round(top), PadW, PadH);
     }
 
-    /// The parked place (off every screen).
-    public static PadRect Park => new(Parked, Parked, WinW, WinH);
+    /// A half goes up, also below zero (JS Math.round, as the top bar rounds the button's edge).
+    static int Round(double v) => (int)Math.Floor(v + 0.5);
 }

@@ -1,0 +1,644 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using Mantle.App.Shell.Levitate;
+using Mantle.App.Surfaces.Launcher;
+using Mantle.Core.Features.Notes;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+
+namespace Mantle.App.Surfaces.QuickNotes;
+
+// Round 3b, App half: what is inside the pad island (NOTES-PAD.md "Layout", "States", "Keyboard"): the tabs row, the find
+// row, the text and the foot. Everything it shows comes from the copy (NotesPadView) and Core NotesPadLook; every change
+// goes to the host (OnHost) and comes back as a new copy.
+internal sealed partial class NotesSurface
+{
+    const double TopRowDip = 40, FindRowDip = 40, FootDip = 32, TabDip = 28, RoundDip = 28;
+    const string Icons = "Segoe Fluent Icons, Segoe MDL2 Assets";
+
+    NotesPadView? _view;
+    long _viewTick;                                  // Environment.TickCount64 when _view came in
+    string _shownId = "";
+    int _shownGen = -1;
+    bool _settingText;
+    ScrollViewer _tabsScroll = null!;
+    LauncherStack _tabs = null!;
+    Border _pill = null!;
+    readonly List<NoteTab> _tabButtons = new();
+    Button _findBtn = null!, _newBtn = null!, _prevBtn = null!, _nextBtn = null!, _closeFindBtn = null!, _delBtn = null!, _undoBtn = null!, _tryBtn = null!;
+    Grid _findRow = null!;
+    TextBox _findBox = null!, _text = null!;
+    TextBlock _count = null!, _status = null!;
+    Border _hair = null!;
+    readonly Dictionary<string, SolidColorBrush> _boxBrushes = new();
+    DispatcherQueueTimer? _slowT, _loadingT, _undoT;
+    bool _undoShown, _loadingShown, _lastNotSaved, _pillPlaced;
+    string? _deleteRefused;
+    IReadOnlyList<NotesFind.Hit> _hits = Array.Empty<NotesFind.Hit>();
+    int _cur;
+    (string Id, int At, int Len)? _pendingSelect;
+    double _pillX, _pillW;
+
+    void Build()
+    {
+        // a window made again after the idle drop starts from nothing
+        _tabButtons.Clear(); _boxBrushes.Clear();
+        _pillPlaced = false; _pillX = _pillW = 0; _shownGen = -1; _shownId = ""; _hits = Array.Empty<NotesFind.Hit>(); _pendingSelect = null;
+        // ---- top row: the tabs (a TabList "Notes"), then Find and New note
+        _tabs = new LauncherStack(AutomationControlType.Tab) { Orientation = Orientation.Horizontal, Spacing = 0 };
+        AutomationProperties.SetName(_tabs, NotesPadLook.TabsName);
+        AutomationProperties.SetAutomationId(_tabs, "notes.tabs");
+        _pill = new Border { Width = 40, Height = TabDip, CornerRadius = new CornerRadius(TabDip / 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(_pill, true);
+        var tabsHost = new Grid();
+        tabsHost.Children.Add(_pill);
+        tabsHost.Children.Add(_tabs);
+        _tabsScroll = new ScrollViewer
+        {
+            Content = tabsHost, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled, IsTabStop = false,
+        };
+        _findBtn = Round("", NotesPadLook.Find, "notes.find");       // Search
+        _findBtn.Click += (_, _) => OpenFind();
+        _newBtn = Round("", NotesPadLook.NewNote, "notes.new");      // Add
+        _newBtn.Click += (_, _) => NewNote();
+        var top = new Grid { Height = TopRowDip, Padding = new Thickness(8, 6, 8, 6), ColumnSpacing = 4 };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_findBtn, 1); Grid.SetColumn(_newBtn, 2);
+        top.Children.Add(_tabsScroll); top.Children.Add(_findBtn); top.Children.Add(_newBtn);
+
+        // ---- the find row (Ctrl+F or Find): pushes the text down, no overlay
+        _findBox = new TextBox
+        {
+            Height = 32, MinHeight = 0, FontSize = 13, BorderThickness = new Thickness(0), Padding = new Thickness(10, 6, 10, 0),
+            CornerRadius = new CornerRadius(8), PlaceholderText = NotesPadLook.FindPlaceholder, IsSpellCheckEnabled = false,
+            IsTextPredictionEnabled = false, VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(_findBox, NotesPadLook.FindPlaceholder);
+        AutomationProperties.SetAutomationId(_findBox, "notes.find.field");
+        Brushes(_findBox, "find:");
+        _findBox.TextChanged += (_, _) => RunFind(keepCurrent: false);
+        _findBox.PreviewKeyDown += OnFindKey;
+        _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);   // "2 of 5", tabular
+        _prevBtn = Round("", NotesPadLook.Prev, "notes.find.prev");  // ChevronUp
+        _prevBtn.Click += (_, _) => Step(-1);
+        _nextBtn = Round("", NotesPadLook.Next, "notes.find.next");  // ChevronDown
+        _nextBtn.Click += (_, _) => Step(1);
+        _closeFindBtn = Round("", NotesPadLook.CloseFind, "notes.find.close");   // Cancel
+        _closeFindBtn.Click += (_, _) => CloseFind(focusText: true);
+        _findRow = new Grid { Height = FindRowDip, Padding = new Thickness(8, 4, 8, 4), ColumnSpacing = 2, Visibility = Visibility.Collapsed };
+        _findRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int i = 0; i < 4; i++) _findRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_count, 1); Grid.SetColumn(_prevBtn, 2); Grid.SetColumn(_nextBtn, 3); Grid.SetColumn(_closeFindBtn, 4);
+        _findRow.Children.Add(_findBox); _findRow.Children.Add(_count); _findRow.Children.Add(_prevBtn); _findRow.Children.Add(_nextBtn); _findRow.Children.Add(_closeFindBtn);
+
+        // ---- the text: no field fill (the island is the paper), spell check on
+        _text = new TextBox
+        {
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsSpellCheckEnabled = true, BorderThickness = new Thickness(0),
+            Padding = new Thickness(16, 8, 16, 12), FontSize = 13, MinHeight = 0, PlaceholderText = NotesPadLook.Placeholder,
+            FontFamily = Font("LvFontText"), IsReadOnly = true, VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        ScrollViewer.SetVerticalScrollBarVisibility(_text, ScrollBarVisibility.Auto);
+        AutomationProperties.SetName(_text, NotesPadLook.TextName);
+        AutomationProperties.SetAutomationId(_text, "notes.text");
+        Brushes(_text, "text:");
+        _text.TextChanged += (_, _) => OnTyped();
+
+        // ---- the foot: a hair above, the status at left, Delete (or Undo, or Try again) at right
+        _hair = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Top };
+        _status = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetAutomationId(_status, "notes.status");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        _delBtn = Round("", NotesPadLook.Delete, "notes.delete");   // Delete
+        _delBtn.Click += (_, _) => DeleteNote();
+        _undoBtn = Pill(NotesPadLook.Undo, "notes.undo");
+        _undoBtn.Click += (_, _) => UndoDelete();
+        _tryBtn = Pill(NotesPadLook.TryAgain, "notes.retry");
+        _tryBtn.Click += (_, _) => { _loadingShown = false; OnHost(f => f.TryLoadAgain()); };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        right.Children.Add(_tryBtn); right.Children.Add(_undoBtn); right.Children.Add(_delBtn);
+        var foot = new Grid { Height = FootDip, Padding = new Thickness(16, 0, 8, 0), ColumnSpacing = 8 };
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(right, 1);
+        foot.Children.Add(_hair); foot.Children.Add(_status); foot.Children.Add(right);
+        Grid.SetColumnSpan(_hair, 2);
+        _hair.Margin = new Thickness(-16, 0, -8, 0);
+
+        // tab order: tabs, Find, New note, (the find row), text, Delete
+        _findBtn.TabIndex = 1; _newBtn.TabIndex = 2; _findBox.TabIndex = 3; _prevBtn.TabIndex = 4; _nextBtn.TabIndex = 5; _closeFindBtn.TabIndex = 6;
+        _text.TabIndex = 7; _tryBtn.TabIndex = 8; _undoBtn.TabIndex = 8; _delBtn.TabIndex = 8;
+
+        var body = new Grid();
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(_findRow, 1); Grid.SetRow(_text, 2); Grid.SetRow(foot, 3);
+        body.Children.Add(top); body.Children.Add(_findRow); body.Children.Add(_text); body.Children.Add(foot);
+
+        // the island: the Levitate layers, then the content
+        var r = new CornerRadius(Radius);
+        _lev = new LevitatePanel("notes", r);
+        _panelGrid = new LauncherGrid(AutomationControlType.Window) { CornerRadius = r, Background = new SolidColorBrush(default) };
+        foreach (var l in _lev.Layers) _panelGrid.Children.Add(l);
+        _panelGrid.Children.Add(body);
+        _panelGrid.PointerEntered += (_, _) => _lev?.Hover(true);
+        _panelGrid.PointerExited += (_, _) => _lev?.Hover(false);
+        AutomationProperties.SetAutomationId(_panelGrid, "notes.pad");
+        AutomationProperties.SetName(_panelGrid, NotesPadLook.Title);
+        _panel = new Border
+        {
+            Width = NotesPadPlace.PadW, Height = NotesPadPlace.PadH, CornerRadius = r, Child = _panelGrid,
+            Margin = new Thickness(Room.Left, Room.Top, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        };
+        _shadow = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _root = new Grid { Background = new SolidColorBrush(default) };   // the shadow's room takes a press: a click outside
+        _root.Children.Add(_shadow);
+        _root.Children.Add(_panel);
+        _root.PointerPressed += (_, e) =>
+        {
+            if (!_shown) return;
+            var at = e.GetCurrentPoint(_panel).Position;
+            if (at.X >= 0 && at.Y >= 0 && at.X < _panel.ActualWidth && at.Y < _panel.ActualHeight) return;
+            e.Handled = true;
+            OnHost(f => f.Blurred(closes: true), copy: false);           // a click outside: closed, no refocus
+        };
+        _root.PreviewKeyDown += OnPadKey;
+        Foot();
+    }
+
+    // ---- building blocks ----
+
+    /// A 28 round toolbar button with one 16 glyph; its name is also its tooltip.
+    Button Round(string glyph, string name, string id)
+    {
+        var b = new Button
+        {
+            Width = RoundDip, Height = RoundDip, Padding = new Thickness(0), CornerRadius = new CornerRadius(RoundDip / 2), BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(Icons), FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        AutomationProperties.SetName(b, name);
+        AutomationProperties.SetAutomationId(b, id);
+        ToolTipService.SetToolTip(b, name);
+        Press(b, 0.94);
+        return b;
+    }
+
+    /// A 28-tall radius 8 text button on LvBarFillOn, 12/600 (Undo, Try again).
+    Button Pill(string words, string id)
+    {
+        var b = new Button
+        {
+            Height = 28, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+            Content = new TextBlock { Text = words, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+        };
+        AutomationProperties.SetName(b, words);
+        AutomationProperties.SetAutomationId(b, id);
+        return b;
+    }
+
+    /// Press scale about the centre (.94 round buttons, .985 elsewhere), on the visual, never the layout.
+    static void Press(UIElement b, double scale)
+    {
+        b.PointerPressed += (_, _) => Scale(b, scale);
+        b.PointerReleased += (_, _) => Scale(b, 1);
+        b.PointerCaptureLost += (_, _) => Scale(b, 1);
+        b.PointerExited += (_, _) => Scale(b, 1);
+    }
+
+    static void Scale(UIElement b, double s)
+    {
+        var v = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(b);
+        var sz = b.ActualSize;
+        v.CenterPoint = new System.Numerics.Vector3(sz.X / 2, sz.Y / 2, 0);
+        v.Scale = new System.Numerics.Vector3((float)s, (float)s, 1);
+    }
+
+    /// The focus ring: the accent, 2 thick at offset 2 (LvFocusRing*), radius as the control's.
+    void Ring(Control c)
+    {
+        c.UseSystemFocusVisuals = true;
+        c.FocusVisualPrimaryBrush = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
+        c.FocusVisualPrimaryThickness = new Thickness(2);
+        c.FocusVisualSecondaryThickness = new Thickness(0);
+        c.FocusVisualMargin = new Thickness(-2);
+    }
+
+    /// A TextBox's own fills and inks, as brushes the theme repaints (no fill for the text, LvBarFillOn for find).
+    void Brushes(TextBox box, string tag)
+    {
+        foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
+                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
+                     "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlForegroundDisabled",
+                     "TextControlPlaceholderForeground", "TextControlPlaceholderForegroundPointerOver", "TextControlPlaceholderForegroundFocused" })
+        {
+            var b = new SolidColorBrush(default);
+            _boxBrushes[tag + k] = b;
+            box.Resources[k] = b;
+        }
+        try { box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0); }
+        catch (Exception e) { _ctx.Log.Line("a field's focus border could not be turned off (" + e.Message + ")"); }
+    }
+
+    static FontFamily Font(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Text, Segoe UI");
+
+    void PaintRound(Button b, bool danger = false)
+    {
+        b.Resources["ButtonBackground"] = new SolidColorBrush(default);
+        b.Resources["ButtonBackgroundPointerOver"] = Lv("LvBarFillHover");
+        b.Resources["ButtonBackgroundPressed"] = Lv("LvBarFillPressed");
+        b.Resources["ButtonBackgroundDisabled"] = new SolidColorBrush(default);
+        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBorderBrushDisabled" }) b.Resources[k] = new SolidColorBrush(default);
+        b.Resources["ButtonForeground"] = Lv("LvBarInk2");
+        b.Resources["ButtonForegroundPointerOver"] = Lv(danger ? "LvBarDown" : "LvBarInk2");   // Delete: hover text LvBarDown
+        b.Resources["ButtonForegroundPressed"] = Lv(danger ? "LvBarDown" : "LvBarInk2");
+        b.Resources["ButtonForegroundDisabled"] = Lv("LvBarInk2");
+        b.Background = new SolidColorBrush(default);
+        if (b.Content is TextBlock t) t.ClearValue(TextBlock.ForegroundProperty);   // the button's own foreground drives the glyph
+        Ring(b);
+    }
+
+    void PaintPill(Button b)
+    {
+        foreach (var k in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) b.Resources[k] = Lv(k == "ButtonBackground" ? "LvBarFillOn" : k.EndsWith("Pressed") ? "LvBarFillPressed" : "LvBarFillHover");
+        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
+        foreach (var k in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) b.Resources[k] = Lv("LvBarInk");
+        b.Background = Lv("LvBarFillOn");
+        Ring(b);
+    }
+
+    /// Every ink and fill in the theme in effect (NotesSurface.ApplyTheme).
+    void PadTheme()
+    {
+        foreach (var (k, b) in _boxBrushes)
+        {
+            bool find = k.StartsWith("find:", StringComparison.Ordinal);
+            string key = k[(k.IndexOf(':') + 1)..];
+            b.Color = key.Contains("Placeholder") ? IslandsInk.Color(_dark, "LvBarInk2", _ctx.Log.Line)
+                : key.Contains("Foreground") ? IslandsInk.Color(_dark, "LvBarInk", _ctx.Log.Line)
+                : find && key.StartsWith("TextControlBackground", StringComparison.Ordinal) ? IslandsInk.Color(_dark, "LvBarFillOn", _ctx.Log.Line)
+                : default;
+        }
+        // caret and selection use the accent, the selection at .35 (also when the field is not focused: find's stepped match)
+        var sel = IslandsInk.AccentBrush(_dark, _ctx.Log.Line); sel.Opacity = 0.35;
+        _text.SelectionHighlightColor = sel;
+        var selOff = IslandsInk.AccentBrush(_dark, _ctx.Log.Line); selOff.Opacity = 0.35;
+        _text.SelectionHighlightColorWhenNotFocused = selOff;
+        _findBox.SelectionHighlightColor = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
+        Ring(_text); Ring(_findBox);
+        _pill.Background = Lv("LvBarFillOn");
+        _hair.Background = Lv("LvBarHair");
+        _count.Foreground = Lv("LvBarInk2");
+        foreach (var b in new[] { _findBtn, _newBtn, _prevBtn, _nextBtn, _closeFindBtn }) PaintRound(b);
+        PaintRound(_delBtn, danger: true);
+        PaintPill(_undoBtn); PaintPill(_tryBtn);
+        _tabButtons.Clear(); _tabs.Children.Clear();                       // the tabs are made again in this theme
+    }
+
+    // ---- the copy comes in ----
+
+    long FeatureNow() => _view == null ? 0 : _view.NowMs + (Environment.TickCount64 - _viewTick);
+
+    void Apply(NotesPadView v)
+    {
+        if (_win == null) return;
+        _view = v;
+        _viewTick = Environment.TickCount64;
+        _loadingT?.Stop();
+        _loadingShown = false;
+        Tabs(v);
+        // the shown text is replaced only when the file was read again or another note opened, never under the caret while typing
+        if (v.Generation != _shownGen || v.ActiveId != _shownId)
+        {
+            var n = v.Notes.FirstOrDefault(x => x.Id == v.ActiveId);
+            _settingText = true;
+            _text.Text = n?.Text ?? "";
+            _settingText = false;
+            _shownGen = v.Generation; _shownId = v.ActiveId;
+            if (_pendingSelect is { } ps && ps.Id == v.ActiveId) { Select(ps.At, ps.Len); _pendingSelect = null; }
+            else _text.Select(_text.Text.Length, 0);
+        }
+        _text.IsReadOnly = v.ReadOnly;
+        _delBtn.IsEnabled = v.CanDelete;
+        if (_undoShown && !v.CanUndo) { _undoShown = false; _undoT?.Stop(); }
+        if (_findRow.Visibility == Visibility.Visible) RunFind(keepCurrent: true);
+        ArmSlow(v);
+        Foot();
+        if (_focusText && _shown && !_ctx.Test)
+        {
+            _focusText = false;
+            if (_findRow.Visibility != Visibility.Visible) { _text.Focus(FocusState.Programmatic); _text.Select(_text.Text.Length, 0); }   // the caret at the end
+        }
+    }
+
+    /// "Opening notes…" with the text empty and read-only, if the copy has not come in 300 ms.
+    void Loading()
+    {
+        _loadingT ??= _ctx.Dispatcher.CreateTimer();
+        _loadingT.Interval = TimeSpan.FromMilliseconds(NotesPadLook.LoadingMs);
+        _loadingT.IsRepeating = false;
+        _loadingT.Tick -= OnLoadingTick; _loadingT.Tick += OnLoadingTick;
+        _loadingT.Start();
+    }
+
+    void OnLoadingTick(DispatcherQueueTimer t, object o)
+    {
+        t.Stop();
+        if (!_shown) return;
+        _loadingShown = true;
+        _settingText = true; _text.Text = ""; _settingText = false;
+        _shownGen = -1;
+        _text.IsReadOnly = true;
+        Foot();
+    }
+
+    /// "Saving…" only for a slow save: the foot is drawn again 700 ms past the autosave's due time (the feature's clock).
+    void ArmSlow(NotesPadView v)
+    {
+        _slowT?.Stop();
+        if (!v.Dirty || v.SaveDueAt is not long due) return;
+        long wait = due + NotesPadLook.SlowMs - v.NowMs + 20;
+        _slowT ??= _ctx.Dispatcher.CreateTimer();
+        _slowT.Interval = TimeSpan.FromMilliseconds(Math.Max(1, wait));
+        _slowT.IsRepeating = false;
+        _slowT.Tick -= OnSlowTick; _slowT.Tick += OnSlowTick;
+        _slowT.Start();
+    }
+
+    void OnSlowTick(DispatcherQueueTimer t, object o) { t.Stop(); Foot(); }
+
+    void StopTimers() { _slowT?.Stop(); _loadingT?.Stop(); _undoT?.Stop(); _undoShown = false; }
+
+    /// The foot from Core NotesPadLook.FootOf: the words, warn ink, the path as a tooltip, Try again / Undo / Delete, and the
+    /// polite live region raised only when the line turns to "Not saved" or back.
+    void Foot()
+    {
+        var f = NotesPadLook.FootOf(_loadingShown ? null : _view, FeatureNow(), _undoShown, null, _deleteRefused);
+        if (_view == null && !_loadingShown) f = f with { Words = "" };   // before the first copy: nothing yet (the 300 ms)
+        _status.Text = f.Words;
+        _status.Foreground = Lv(f.Warn ? "LvBarWarn" : "LvBarInk2");
+        ToolTipService.SetToolTip(_status, f.Tip);
+        AutomationProperties.SetName(_status, f.Words);
+        _tryBtn.Visibility = f.TryAgain ? Visibility.Visible : Visibility.Collapsed;
+        _undoBtn.Visibility = f.Undo ? Visibility.Visible : Visibility.Collapsed;
+        _delBtn.Visibility = f.Undo || f.TryAgain ? Visibility.Collapsed : Visibility.Visible;
+        if (f.NotSavedLine != _lastNotSaved)
+        {
+            _lastNotSaved = f.NotSavedLine;
+            (FrameworkElementAutomationPeer.FromElement(_status) ?? FrameworkElementAutomationPeer.CreatePeerForElement(_status))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
+    // ---- tabs ----
+
+    void Tabs(NotesPadView v)
+    {
+        bool same = _tabButtons.Count == v.Notes.Count && _tabButtons.Select(b => (string)b.Tag).SequenceEqual(v.Notes.Select(n => n.Id));
+        if (!same)
+        {
+            _tabButtons.Clear(); _tabs.Children.Clear();
+            foreach (var n in v.Notes)
+            {
+                var b = new NoteTab
+                {
+                    Tag = n.Id, Height = TabDip, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(TabDip / 2),
+                    BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, TabIndex = 0,
+                    Content = new TextBlock { FontSize = 12, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
+                };
+                foreach (var k in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" })
+                    b.Resources[k] = k == "ButtonBackground" ? new SolidColorBrush(default) : Lv(k.EndsWith("Pressed") ? "LvBarFillPressed" : "LvBarFillHover");
+                foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
+                b.Background = new SolidColorBrush(default);
+                Ring(b);
+                Press(b, 0.985);
+                string id = n.Id;
+                b.Click += (_, _) => Activate(id, focusText: true);
+                b.KeyDown += OnTabKey;
+                b.SizeChanged += (_, _) => MovePill(instant: !_pillPlaced);
+                AutomationProperties.SetAutomationId(b, "notes.tab");
+                _tabButtons.Add(b); _tabs.Children.Add(b);
+            }
+        }
+        foreach (var b in _tabButtons)
+        {
+            var n = v.Notes.First(x => x.Id == (string)b.Tag);
+            var (words, tip, _) = NotesPadLook.TabOf(n.Text);
+            bool on = n.Id == v.ActiveId;
+            var t = (TextBlock)b.Content;
+            t.Text = words;
+            t.Foreground = Lv(on ? "LvBarInk" : "LvBarInk2");
+            ToolTipService.SetToolTip(b, tip);
+            AutomationProperties.SetName(b, words);                        // the tab's own first line only (Core rule)
+            AutomationProperties.SetItemStatus(b, on ? "selected" : "");
+            b.IsTabStop = on;                                              // roving: Tab lands on the open tab, Left/Right move
+        }
+        MovePill(instant: !_pillPlaced);
+    }
+
+    /// The LvBarFillOn pill under the open tab slides to it (320 ms, LvEaseLiftBezier: the bar's Slide), and the row scrolls it into view.
+    void MovePill(bool instant)
+    {
+        var on = _tabButtons.FirstOrDefault(b => (string)b.Tag == _view?.ActiveId);
+        if (on == null || !(on.ActualWidth > 0)) return;
+        double x = on.TransformToVisual(_tabs).TransformPoint(default).X, w = on.ActualWidth;
+        if (_pillPlaced && Math.Abs(x - _pillX) < 0.5 && Math.Abs(w - _pillW) < 0.5) return;
+        LevitateMotion.Slide(_pill, _pillX, _pillW, x, w, instant);
+        _pillX = x; _pillW = w; _pillPlaced = true;
+        if (x < _tabsScroll.HorizontalOffset || x + w > _tabsScroll.HorizontalOffset + _tabsScroll.ViewportWidth)
+            _tabsScroll.ChangeView(Math.Max(0, x + w - _tabsScroll.ViewportWidth), null, null, disableAnimation: instant);
+    }
+
+    void Activate(string id, bool focusText)
+    {
+        if (_view == null || id == _view.ActiveId) { if (focusText) _text.Focus(FocusState.Pointer); return; }
+        _focusText = focusText;
+        OnHost(f => f.Activated(id));
+    }
+
+    void OnTabKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (_view == null || _view.Notes.Count < 2) return;
+        int i = _view.Notes.ToList().FindIndex(n => n.Id == _view.ActiveId);
+        int to = e.Key switch
+        {
+            VirtualKey.Left => i - 1, VirtualKey.Right => i + 1, VirtualKey.Home => 0, VirtualKey.End => _view.Notes.Count - 1, _ => int.MinValue,
+        };
+        if (to == int.MinValue) return;
+        e.Handled = true;
+        to = ((to % _view.Notes.Count) + _view.Notes.Count) % _view.Notes.Count;
+        string id = _view.Notes[to].Id;
+        Activate(id, focusText: false);
+        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => _tabButtons.FirstOrDefault(b => (string)b.Tag == id)?.Focus(FocusState.Keyboard));
+    }
+
+    // ---- typing, new, delete, undo ----
+
+    void OnTyped()
+    {
+        if (_settingText || _view == null || _text.IsReadOnly) return;
+        string id = _shownId, text = _text.Text;
+        _deleteRefused = null;
+        OnHost(f => f.Edit(id, text));                                     // the copy comes back with the save's due time
+    }
+
+    void NewNote()
+    {
+        _focusText = true;
+        _ = _ctx.CallAsync("notes.new");                                   // the feature answers with notes.new, then the copy
+    }
+
+    void DeleteNote()
+    {
+        if (_view == null || !_view.CanDelete) return;
+        string id = _view.ActiveId;
+        var q = _ctx.Dispatcher;
+        var post = HostPost;
+        if (post == null) return;
+        post(() =>
+        {
+            var f = NotesFeature.Current;
+            if (f == null) return;
+            var r = f.DeleteNote(id);
+            var v = f.View();
+            q.TryEnqueue(() =>
+            {
+                _deleteRefused = r.Ok ? null : (r.Reason ?? "");
+                if (r.Ok && v.CanUndo) ShowUndo();
+                Apply(v);
+            });
+        });
+    }
+
+    void ShowUndo()
+    {
+        _undoShown = true;
+        _undoT ??= _ctx.Dispatcher.CreateTimer();
+        _undoT.Interval = TimeSpan.FromMilliseconds(NotesPadLook.UndoMs);
+        _undoT.IsRepeating = false;
+        _undoT.Tick -= OnUndoTick; _undoT.Tick += OnUndoTick;
+        _undoT.Start();
+    }
+
+    void OnUndoTick(DispatcherQueueTimer t, object o) { t.Stop(); _undoShown = false; Foot(); }
+
+    void UndoDelete()
+    {
+        _undoShown = false; _undoT?.Stop();
+        _focusText = true;
+        OnHost(f => f.UndoDelete());
+    }
+
+    // ---- find in all notes ----
+
+    void OpenFind()
+    {
+        if (_findRow.Visibility != Visibility.Visible)
+        {
+            _findRow.Visibility = Visibility.Visible;
+            if (NotesFind.QueryFrom(_text.SelectedText) is { } q) _findBox.Text = q;   // a short one-line selection is the query
+        }
+        _findBox.Focus(FocusState.Programmatic);
+        _findBox.SelectAll();
+        RunFind(keepCurrent: true);
+    }
+
+    void CloseFind(bool focusText)
+    {
+        if (_findRow == null || _findRow.Visibility != Visibility.Visible) return;
+        _findRow.Visibility = Visibility.Collapsed;
+        _hits = Array.Empty<NotesFind.Hit>();
+        if (focusText) _text.Focus(FocusState.Programmatic);
+    }
+
+    /// Every note in tab order, the open one as typed now; the stepped match is the only one marked (the selection).
+    void RunFind(bool keepCurrent)
+    {
+        if (_view == null) return;
+        var texts = _view.Notes.Select(n => n.Id == _shownId ? _text.Text : n.Text).ToArray();
+        _hits = NotesFind.All(_findBox.Text, texts);
+        if (!keepCurrent) _cur = 0;
+        _cur = _hits.Count == 0 ? 0 : Math.Clamp(_cur, 0, _hits.Count - 1);
+        _count.Text = _findBox.Text.Length == 0 ? "" : NotesPadLook.FindCount(_hits, _cur);
+        bool any = _hits.Count > 0;
+        _prevBtn.IsEnabled = any; _nextBtn.IsEnabled = any;
+        _prevBtn.Opacity = any ? 1 : 0.45; _nextBtn.Opacity = any ? 1 : 0.45;   // LvDisabled .45
+        if (any && !keepCurrent) Show(_hits[_cur]);
+    }
+
+    void Step(int by)
+    {
+        if (_hits.Count == 0) return;
+        _cur = ((_cur + by) % _hits.Count + _hits.Count) % _hits.Count;
+        _count.Text = NotesPadLook.FindCount(_hits, _cur);
+        Show(_hits[_cur]);
+    }
+
+    void Show(NotesFind.Hit h)
+    {
+        if (_view == null || h.Note >= _view.Notes.Count) return;
+        string id = _view.Notes[h.Note].Id;
+        if (id == _shownId) Select(h.At, h.Length);
+        else { _pendingSelect = (id, h.At, h.Length); OnHost(f => f.Activated(id)); }
+    }
+
+    void Select(int at, int len)
+    {
+        int n = _text.Text.Length;
+        at = Math.Clamp(at, 0, n);
+        _text.Select(at, Math.Clamp(len, 0, n - at));
+    }
+
+    // ---- keys ----
+
+    void OnFindKey(object sender, KeyRoutedEventArgs e)
+    {
+        bool shift = Down(VirtualKey.Shift);
+        switch (e.Key)
+        {
+            case VirtualKey.Enter: Step(shift ? -1 : 1); e.Handled = true; break;
+            case VirtualKey.Escape: CloseFind(focusText: true); e.Handled = true; break;
+        }
+    }
+
+    /// The pad's keys: Ctrl+N, Ctrl+F, Ctrl+Tab / Ctrl+Shift+Tab, Esc (find first, then the pad, with the keyboard back).
+    void OnPadKey(object sender, KeyRoutedEventArgs e)
+    {
+        bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift);
+        if (ctrl && e.Key == VirtualKey.N) { NewNote(); e.Handled = true; }
+        else if (ctrl && e.Key == VirtualKey.F) { OpenFind(); e.Handled = true; }
+        else if (ctrl && e.Key == VirtualKey.Tab && _view is { Notes.Count: > 1 } v)
+        {
+            int i = v.Notes.ToList().FindIndex(n => n.Id == v.ActiveId);
+            int to = ((i + (shift ? -1 : 1)) % v.Notes.Count + v.Notes.Count) % v.Notes.Count;
+            Activate(v.Notes[to].Id, focusText: true);
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Escape && !e.Handled)
+        {
+            e.Handled = true;
+            if (_findRow.Visibility == Visibility.Visible) CloseFind(focusText: true);
+            else _ = _ctx.CallAsync("notes.close", new JsonObject { ["refocus"] = true });
+        }
+    }
+
+    static bool Down(VirtualKey k) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+}
