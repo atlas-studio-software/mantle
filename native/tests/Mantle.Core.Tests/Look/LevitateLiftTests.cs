@@ -78,9 +78,10 @@ public class LevitateLiftTests
     }
 
     [Fact]
-    public void The_shared_v23_vectors_come_through_exactly()
+    public void The_shared_v24_vectors_come_through_exactly()
     {
-        var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(Here(), "separation-v23.json")))!;
+        // v2.4 (look-sync 105c045) is in force: its 161 vectors hold every v2.3 input (7 with new answers) plus the bands
+        var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(Here(), "separation-v24.json")))!;
         int n = 0, withSep = 0;
         foreach (var v in doc["vectors"]!.AsArray()) {
             double dim = v!["dim"]!.GetValue<double>();
@@ -91,8 +92,8 @@ public class LevitateLiftTests
             Assert.Equal(v["sep"]!.GetValue<double>(), a.Sep);
             n++; if (a.Sep > 0) withSep++;
         }
-        Assert.Equal(62, n);
-        Assert.Equal(13, withSep);
+        Assert.Equal(118, n);       // the v24 vectors at a Dim in 0.20..0.90 (v2.3's file: 62)
+        Assert.Equal(53, withSep);  // of them with a lift / shade (v2.3's file: 13)
     }
 
     [Theory]
