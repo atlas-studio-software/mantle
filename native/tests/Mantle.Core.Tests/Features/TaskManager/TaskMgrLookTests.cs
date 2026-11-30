@@ -20,8 +20,9 @@ public class TaskMgrLookTests
         Assert.False(m.Warn);
         Assert.Equal(0.7, m.Fill, 2);
         Assert.Equal("15.7 of 15.7 GB in use", TaskMgrLook.Memory((long)(15.7 * GiB), (long)(15.7 * GiB))!.Words);
-        Assert.True(TaskMgrLook.Memory(85 * GiB / 100, GiB)!.Warn);
-        Assert.False(TaskMgrLook.Memory(84 * GiB / 100, GiB)!.Warn);
+        // at the warn line exactly: 85 of 100 GiB is 85.0/100.0, the same double as WarnShare (85*GiB/100 of 1 GiB rounded down below it)
+        Assert.True(TaskMgrLook.Memory(85 * GiB, 100 * GiB)!.Warn);
+        Assert.False(TaskMgrLook.Memory(84 * GiB, 100 * GiB)!.Warn);
         Assert.Null(TaskMgrLook.Memory(1, 0));
         var snap = JsonDocument.Parse("{\"mem\":{\"total\":17179869184,\"used\":12025908428,\"avail\":5153960756}}").RootElement;
         Assert.Equal("11.2 of 16 GB in use", TaskMgrLook.MemoryOf(snap)!.Words);

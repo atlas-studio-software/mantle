@@ -103,7 +103,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
             if (_win != null) ApplyTheme();
         });
         // a switch from anywhere (the tray, a card, a game) redraws the open list, once per burst (SettingsFeature: 120 ms)
-        _changedSub = ctx.On<System.Text.Json.JsonElement>(SettingsFeature.ChangedEvent, _ => { if (_shown) _ = Load(keepFocus: true); });
+        _changedSub = ctx.On<System.Text.Json.JsonElement>(SettingsFeature.ChangedEvent, e => { if (_shown) _ = Load(keepFocus: true); });
         _live = this;
         ctx.Log.Line("listening for Win+I and Settings links; no window until the first open");
     }

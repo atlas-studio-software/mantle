@@ -123,7 +123,7 @@ public sealed class TaskMgrFeatureTests : IDisposable
         var m = k.F.Model();
         Assert.True(m.Ok);
         Assert.Equal("11.2 of 16 GB in use", m.Mem!.Words);
-        Assert.Equal(new[] { "Google Chrome", "MantleNative" }, m.Rows.Select(r => r.Name));
+        Assert.Equal(new[] { "Google Chrome", "Mantle" }, m.Rows.Select(r => r.Name));   // Mantle's own row is named "Mantle" (TaskMgrCore)
         Assert.Equal("300 MB", m.Rows[0].MemText);
         Assert.Equal(("Mantle can't close itself here", false), (m.Rows[1].Outcome, m.Rows[1].Buttons));
         var json = TaskMgrFeature.ModelJson(m);
