@@ -30,7 +30,7 @@ public static class TaskMgrLook
     public const string WindowTitle = "Mantle Task Manager", Title = "Task Manager", FindPlaceholder = "Find an app or PID";
     public const string AppHead = "App", MemoryHead = "Memory", Close = "Close", Force = "Force", ForceClose = "Force close", Cancel = "Cancel";
     public const string Closing = "Closing…", StillRunning = "Still running · it may be asking to save";
-    public const string Updates = "Updates every 1.5 s", OpenWindows = "Open Windows Task Manager";
+    public const string OpenWindows = "Open Windows Task Manager";
     public const string ListFailed = "Mantle couldn't read the running apps", TryAgain = "Try again", Clear = "Clear";
     public const string Minimise = "Minimise", CloseWindow = "Close";
 
@@ -128,4 +128,15 @@ public static class TaskMgrLook
         }
         return rows;
     }
+
+    /// The foot follows the real sampling rate (the Product Designer's fix t_420e84): "Updates every 1.5 s" while the window is
+    /// focused, "Updates every 3 s" behind; the numbers are TaskMgrFeature.FocusedMs / BehindMs, never a second copy.
+    public static string UpdatesLine(bool focused) => "Updates every " + Secs(focused ? TaskMgrFeature.FocusedMs : TaskMgrFeature.BehindMs) + " s";
+
+    static string Secs(int ms) => (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture);
+
+    /// A row's line 2 (the Product Designer's fix t_420e84: the 136 cell is too narrow for 5 of the 9 outcome lines): the
+    /// outcome, when there is one, stands in place of the sub line, in its own ink; otherwise the sub line.
+    public static (string Text, bool IsOutcome) SecondLine(string? sub, string? outcome) =>
+        string.IsNullOrEmpty(outcome) ? (sub ?? "", false) : (outcome, true);
 }

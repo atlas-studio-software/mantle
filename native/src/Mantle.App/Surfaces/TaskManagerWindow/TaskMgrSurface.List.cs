@@ -116,14 +116,14 @@ internal sealed partial class TaskMgrSurface
         heads.Children.Add(_headApp); heads.Children.Add(_headMem);
 
         // ---- the list
-        _list = new LauncherStack(AutomationControlType.List) { Padding = new Thickness(12, 0, 12, 4) };
+        _list = new LauncherStack(AutomationControlType.List) { Padding = new Thickness(12, 4, 12, 4) };   // top 4: the first row's focus ring is not clipped (PD t_420e84)
         AutomationProperties.SetAutomationId(_list, "taskmgr.list");
         AutomationProperties.SetName(_list, "Running apps");
         _list.KeyDown += OnListKey;
         _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsTabStop = false };
 
         // ---- foot 32
-        _updates = new TextBlock { Text = TaskMgrLook.Updates, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        _updates = new TextBlock { Text = TaskMgrLook.UpdatesLine(_focused), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };   // follows the real rate (View())
         _openWin = TextButton(TaskMgrLook.OpenWindows, "taskmgr.windows");
         _openWin.Click += (_, _) => OpenWindowsTaskManager();
         var foot = new Grid { Height = FootDip, Padding = new Thickness(16, 0, 16, 0) };
@@ -150,6 +150,20 @@ internal sealed partial class TaskMgrSurface
         _root.Children.Add(_panel);
         _root.PreviewKeyDown += OnWindowKey;
         _root.SizeChanged += (_, _) => LevPlace();
+        // T4: the LAST pointer in the window decides touch (handled events too, so a row's or a button's own press counts)
+        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnAnyPointer), true);
+        _root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnAnyPointer), true);
+        _lastTouch = false;
+    }
+
+    /// T4 (the Product Designer's fix t_420e84, in place of SM_MAXIMUMTOUCHES): Close and Force show always only while the
+    /// last pointer in the window was touch; a mouse or pen brings back hover/focus. Rows repaint only when it flips.
+    void OnAnyPointer(object sender, PointerRoutedEventArgs e)
+    {
+        bool touch = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch;
+        if (touch == _lastTouch) return;
+        _lastTouch = touch;
+        foreach (var r in _rows.Values) Paint(r);
     }
 
     /// The Levitate layers lined up with the picture for where the window is now (every panel's rule).
@@ -355,14 +369,17 @@ internal sealed partial class TaskMgrSurface
         words.Children.Add(name); words.Children.Add(sub);
         var mem = new TextBlock { FontSize = 13, Foreground = Lv("LvBarInk"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         Typography.SetNumeralAlignment(mem, FontNumeralAlignment.Tabular);
-        var outcome = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        // line 2: the outcome stands in place of the sub line, in its own ink, one line with an ellipsis and the whole line as its
+        // tooltip; the live region moves with it (PD t_420e84: 5 of the 9 outcome lines measure 151-236 px, wider than the 136 cell)
+        var outcome = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(outcome, AutomationLiveSetting.Polite);
+        words.Children.Add(outcome);
         var closeBtn = Pill(TaskMgrLook.Close, "taskmgr.row.close", "LvBarFillOn", "LvBarInk");
         var forceBtn = Pill(TaskMgrLook.Force, "taskmgr.row.force", "LvBarFillOn", "LvBarDown");
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         actions.Children.Add(closeBtn); actions.Children.Add(forceBtn);
-        var actionsCell = new Grid { Width = ActionsDip };
-        actionsCell.Children.Add(outcome); actionsCell.Children.Add(actions);
+        var actionsCell = new Grid { Width = ActionsDip };                   // only Close and Force now
+        actionsCell.Children.Add(actions);
 
         // the force confirm's third line (the row turns 88 tall)
         var confirmLine = new TextBlock { FontSize = 12, Foreground = Lv("LvBarInk"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -413,7 +430,8 @@ internal sealed partial class TaskMgrSurface
         r.Identity = Str(m, "identity") ?? "";
         string name = Str(m, "name") ?? "";
         r.Name.Text = name;
-        r.Sub.Text = Str(m, "sub") ?? "";
+        string sub = Str(m, "sub") ?? "";
+        r.Sub.Text = sub;
         r.Mem.Text = Str(m, "memText") ?? "";
         r.Letter.Text = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?";
         r.Label = Str(m, "label") ?? name;
@@ -429,24 +447,28 @@ internal sealed partial class TaskMgrSurface
         {
             r.OutcomeText = outcome;
             r.Outcome.Text = outcome;
+            ToolTipService.SetToolTip(r.Outcome, outcome.Length > 0 ? outcome : null);
             if (outcome.Length > 0)
                 (FrameworkElementAutomationPeer.FromElement(r.Outcome) ?? FrameworkElementAutomationPeer.CreatePeerForElement(r.Outcome))
                     ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
+        bool isOutcome = TaskMgrLook.SecondLine(sub, outcome).IsOutcome;
+        r.Outcome.Visibility = isOutcome ? Visibility.Visible : Visibility.Collapsed;   // line 2: the outcome, else the sub line
+        r.Sub.Visibility = isOutcome ? Visibility.Collapsed : Visibility.Visible;
         if (!_iconOf.ContainsKey(r.Identity) || r.Icon.Source == null) SetIcon(r);
         Paint(r);
     }
 
     /// <summary>Hover LvBarFillHover; the focused (chosen) row LvBarFillOn; no accent on rows. Close and Force show on hover or
-    /// keyboard focus of the row (or always on a touch screen) when the row offers them and no outcome stands in their place.</summary>
+    /// keyboard focus of the row (or always while the last pointer in the window was touch) when the row offers them. The
+    /// outcome is on line 2 now, so it no longer takes the buttons' place.</summary>
     void Paint(TaskRowUi r)
     {
         bool focused = r.Box.FocusState != FocusState.Unfocused || FocusWithin(r.Box);
         r.Box.Background = focused ? Lv("LvBarFillOn") : r.Hover ? Lv("LvBarFillHover") : new SolidColorBrush(default);
         bool confirming = _confirm == r.Key;
-        bool actions = r.Buttons && !confirming && (r.Hover || focused || Touch());
+        bool actions = r.Buttons && !confirming && (r.Hover || focused || _lastTouch);
         r.Actions.Visibility = actions ? Visibility.Visible : Visibility.Collapsed;
-        r.Outcome.Visibility = actions ? Visibility.Collapsed : Visibility.Visible;   // the outcome stands where the buttons were
         r.Grid.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
         r.Box.Height = confirming ? ConfirmDip : RowDip;
     }
@@ -461,10 +483,8 @@ internal sealed partial class TaskMgrSurface
         return false;
     }
 
-    /// A touch screen: Close and Force always show (the spec). Read once per window from Windows' own digitizer flag.
-    static bool Touch() => _touch ??= GetSystemMetrics(95 /* SM_MAXIMUMTOUCHES */) > 0;
-    static bool? _touch;
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    /// T4: the last pointer in the window was touch (OnAnyPointer); a new window starts as not touch.
+    bool _lastTouch;
 
     void Confirm(TaskRowUi r)
     {

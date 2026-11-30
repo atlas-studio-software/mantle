@@ -207,3 +207,54 @@ XAML keys: LvBarInk, LvBarInk2, LvBarWarn, LvBarOk (Theme/Levitate.xaml:53 / :73
 | test kit: Rig, FakePlatform.Answer / Calls, Host.RouteChord / Wanted / RestAllAsync / WakeAllAsync / SetEnabled, Events.Published, Hub.Piece | tests/Mantle.Core.Tests/Features/HostTestKit.cs:254-; Platform/FakePlatform.cs:44, :36; as NotesFeatureTests uses them |
 
 New names: no other TaskMgrFeature, TaskMgrLook, TaskRowView, TaskMemView, TaskModelView, TaskMgrSurface, TaskRow or TaskRowPeer in native/ (searched). The App namespace is `Mantle.App.Surfaces.TaskManagerWindow`, not `.TaskManager`, so it can't collide with `Mantle.Core.Features.TaskManager`.
+
+## Commit 3: the Product Designer's fixes (t_420e84 / t_eb6cee)
+
+Owen said YES (via the EM): Ctrl+Shift+Esc opens Mantle Task Manager, on by default, with the game hand-back. Kept as built.
+
+- **T1, T3: kept as built** (the PD said ok). T1 is the protected wording (Lively, a game's client, another Mantle). T3 is the sub line: "N processes", else the exe name.
+- **T2, corners:** the system border, grips and shadow stay, but the window now asks DWM for `DWMWCP_ROUND` (was `DWMWCP_DONOTROUND`). `Win32.DWMWCP_ROUND = 2` is new.
+  - The island radius goes from 20 to 8 (`TaskMgrSurface.Radius`, the LvRadiusCtlL value). One constant feeds the panel, the panel grid and `LevitatePanel("taskmgr", r)`, so the Levitate layers follow.
+  - This replaces the commit-2 notes "radius 20" (:93) and "the corners outside radius 20" (:163).
+- **T4, touch:** `GetSystemMetrics(SM_MAXIMUMTOUCHES)` and its DllImport are gone.
+  - `_root` takes PointerPressed and PointerMoved, handled ones too, and keeps `_lastTouch` = whether the last pointer in the window was touch.
+  - Close and Force show always only while `_lastTouch` is true; a mouse or pen brings back hover/focus. Rows repaint only when it flips.
+  - A window made again starts as not touch. This replaces commit 2's "Touch" decision (:145).
+- **The outcome on line 2** (the PD's own spec error: the cell is 136 wide, but 5 of 9 lines measure 151-236 px):
+  - The outcome TextBlock now sits in the words stack under the name. When there is an outcome it stands in place of the sub line (sub collapsed); otherwise the sub line shows.
+  - It is in its own ink (LvBarOk / LvBarWarn / LvBarInk2 by tone, unchanged), one line with an ellipsis, and the whole line is its tooltip.
+  - The 136 cell (`ActionsDip`) holds only Close and Force, still shown on hover/focus when offered. The outcome no longer hides the buttons, and the buttons no longer hide it.
+  - The polite live region moves with the text; ItemStatus is unchanged.
+  - Core: `TaskMgrLook.SecondLine(sub, outcome)`.
+- **The foot follows the real rate:** "Updates every 1.5 s" while focused, "Updates every 3 s" behind. The constant `TaskMgrLook.Updates` is replaced by `TaskMgrLook.UpdatesLine(focused)`, which reads `TaskMgrFeature.FocusedMs` / `BehindMs` (one source). The App sets it at build and in `View()`, which runs on every activation change.
+- **`_list` Padding 12,4,12,4** (was 12,0,12,4): the top 4 keeps the first row's focus ring from being clipped.
+
+Tests: `TaskMgrLookTests` +2 facts (the foot words for both rates and that they are the feature's own; line 2 = outcome else sub), now 7. Lane facts: Acts 8, Core 8, Feature 7, Look 7 = 30. Written, not compiled or run.
+
+### Check at the first run (commit 3)
+- T2: DWM's 8 scales with DPI (at 150 % DWM rounds about 12 physical px while the island's 8 DIP is also 12). Look at 100 % and 150 % for a gap or a double edge at the corners.
+- T4: a touch tap shows Close/Force on all rows; moving the mouse afterwards hides them again except on hover/focus.
+- Line 2: "Still running · it may be asking to save" ellipsizes at 640 wide; Narrator reads the outcome once.
+- The foot switches between 1.5 s and 3 s when the window loses and regains focus.
+
+### Resolve table, commit 3
+
+| Used | Where it is defined |
+|---|---|
+| TaskMgrLook.UpdatesLine / Secs / SecondLine (new) | src/Mantle.Core/Features/TaskManager/TaskMgrLook.cs:134 / :136 / :140 |
+| TaskMgrLook.OpenWindows (the const line, Updates removed) | TaskMgrLook.cs:33 |
+| TaskMgrFeature.FocusedMs / BehindMs / EveryMs | src/Mantle.Core/Features/TaskManager/TaskMgrFeature.cs:40 / :172 (same namespace) |
+| CultureInfo.InvariantCulture | System.Globalization (TaskMgrLook.cs:3) |
+| Win32.DWMWCP_ROUND (new) | src/Mantle.App/Native/Win32.cs:60 |
+| TaskMgrSurface.Radius = 8 | src/Mantle.App/Surfaces/TaskManagerWindow/TaskMgrSurface.cs:41; LvRadiusCtlL at src/Mantle.App/Theme/Levitate.xaml:104 |
+| the DWM call | TaskMgrSurface.cs:124 |
+| View() sets the foot | TaskMgrSurface.cs:255 (_updates field: TaskMgrSurface.List.cs:29; _focused: TaskMgrSurface.cs:50) |
+| _list padding | TaskMgrSurface.List.cs:119 |
+| OnAnyPointer / _lastTouch (new) | TaskMgrSurface.List.cs:161 / :487; AddHandler at :154-155 |
+| UIElement.PointerPressedEvent / PointerMovedEvent, AddHandler | Microsoft.UI.Xaml (List.cs using :11) |
+| PointerEventHandler, PointerRoutedEventArgs | Microsoft.UI.Xaml.Input (List.cs using :16) |
+| Microsoft.UI.Input.PointerDeviceType.Touch | written fully qualified (no new using) |
+| the outcome on line 2 | TaskMgrSurface.List.cs:376 (words stack), :382 (actions cell), :450 (tooltip), :455 (SecondLine) |
+| ToolTipService.SetToolTip | Microsoft.UI.Xaml.Controls (List.cs using :14) |
+| tests | tests/Mantle.Core.Tests/Features/TaskManager/TaskMgrLookTests.cs:90, :100 (usings :1-6, no new ones) |
+| XAML keys | LvRadiusCtlL named (value 8, not read at run time); LvBarOk / LvBarWarn / LvBarInk2 unchanged |

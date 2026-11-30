@@ -38,7 +38,8 @@ namespace Mantle.App.Surfaces.TaskManagerWindow;
 [Mantle.App.Shell.Surface("taskmgr", AtStart = true)]
 internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
 {
-    public const double Radius = 20, WDip = 640, HDip = 560, MinW = 520, MinH = 420, Air = 12, HeaderDip = 56;
+    public const double Radius = 8,   // LvRadiusCtlL (Theme/Levitate.xaml:104); DWMWCP_ROUND matches it (PD T2 t_420e84)
+                         WDip = 640, HDip = 560, MinW = 520, MinH = 420, Air = 12, HeaderDip = 56;
 
     Mantle.App.Shell.ISurfaceContext _ctx = null!;
     IDisposable? _themeSub, _openSub, _closeSub, _modelSub, _iconsSub;
@@ -119,7 +120,8 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
         _win.SystemBackdrop = new TransparentBackdrop();
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
-        int round = Win32.DWMWCP_DONOTROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+        // T2: the system border, grips and shadow stay, rounded by DWM (8 at 96 DPI) to match the island's radius 8
+        int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
         if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
@@ -250,6 +252,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
     void View()
     {
         _ = _ctx.CallAsync("taskmgr.view", new JsonObject { ["visible"] = _shown && !_closing, ["focused"] = _focused, ["minimized"] = _minimized });
+        if (_updates != null) _updates.Text = TaskMgrLook.UpdatesLine(_focused);   // the foot follows the real rate
     }
 
     /// LiftIn on open, SinkOut on close (about the centre); reduced motion: a 120 ms fade only.

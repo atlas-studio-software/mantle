@@ -83,4 +83,26 @@ public class TaskMgrLookTests
         // a kept row that is not closed (it came back, or was never closed) is not drawn from the kept copy
         Assert.DoesNotContain(TaskMgrLook.Rows(after, _ => null, kept, 2000), r => r.Key == chrome.Key);
     }
+
+    // ---- the Product Designer's fixes t_420e84
+
+    [Fact]
+    public void The_foot_says_the_real_rate_1_5_s_focused_and_3_s_behind()
+    {
+        Assert.Equal("Updates every 1.5 s", TaskMgrLook.UpdatesLine(focused: true));
+        Assert.Equal("Updates every 3 s", TaskMgrLook.UpdatesLine(focused: false));
+        // the words follow the feature's own rates, not a second copy of them
+        Assert.Equal(TaskMgrFeature.EveryMs(true, true, false), TaskMgrFeature.FocusedMs);
+        Assert.Equal(TaskMgrFeature.EveryMs(true, false, false), TaskMgrFeature.BehindMs);
+    }
+
+    [Fact]
+    public void Line_two_is_the_outcome_in_place_of_the_sub_line_else_the_sub_line()
+    {
+        Assert.Equal(("12 processes", false), TaskMgrLook.SecondLine("12 processes", ""));
+        Assert.Equal(("12 processes", false), TaskMgrLook.SecondLine("12 processes", null));
+        Assert.Equal(("", false), TaskMgrLook.SecondLine(null, null));
+        Assert.Equal((TaskMgrLook.StillRunning, true), TaskMgrLook.SecondLine("12 processes", TaskMgrLook.StillRunning));
+        Assert.Equal((TaskMgrLook.Closing, true), TaskMgrLook.SecondLine(null, TaskMgrLook.Closing));
+    }
 }
