@@ -138,8 +138,9 @@ public class TopBarIslandsSpecTests
         // topbar.css:145 .st { font-variant-numeric: tabular-nums } -> Tabular() (TopBarSurface.cs, since 1239a718): the
         // value is a Run with Typography NumeralAlignment.Tabular; a refusal is logged once and the cell keeps its MinWidth
         string bar = Src("TopBarSurface.cs");
-        Assert.Contains("var run = Tabular(c.Value);", bar);
-        Assert.Contains("_cells[c.Key] = new Cell { B = b, V = run,", bar);
+        Assert.Contains("var run = Tabular(\"\");", bar);                       // made once per stat key (MakeCell)
+        Assert.Contains("return new Cell { B = b, K = k, V = run, T = v };", bar);
+        Assert.Contains("if (cell.V.Text != c.Value) cell.V.Text = c.Value;", Regex.Match(bar, @"void StyleCell\(.*?\n    \}", RegexOptions.Singleline).Value);   // a redraw keeps the Run too
         Assert.Contains("if (cell.V.Text != c.Value) cell.V.Text = c.Value;", bar);   // the 1 s sample keeps the same Run
         var fn = Regex.Match(bar, @"Microsoft\.UI\.Xaml\.Documents\.Run Tabular\(string text\)(?<body>.*?)\n    \}", RegexOptions.Singleline);
         Assert.True(fn.Success, "no Tabular(string) in TopBarSurface.cs");
@@ -177,7 +178,7 @@ public class TopBarIslandsSpecTests
             Assert.DoesNotContain("Sb(", Code(f));
         string bar = Code("TopBarSurface.cs");
         Assert.Contains("Step(\"ink\", () => b.Foreground = Ib(id, \"LgInk\"));", bar);
-        Assert.Contains("Foreground = Ib(sid, ink) };", bar);                                   // a stat cell's value, drawn
+        Assert.Contains("v.Foreground = Ib(sid, ink);", bar);                                   // a stat cell's value, restyled
         Assert.Contains("cell.T.Foreground = Ib(\"topbar.stat.\" + c.Key, ink);", bar);          // the 1 s sample: words only, same side
         Assert.Contains("_glass.Relaid += why => Inks(why);", bar);                              // decided again when the ground is
         Assert.Contains("Inks(\"the layout changed: \" + why);", Code("TopBarSurface.Islands.cs"));

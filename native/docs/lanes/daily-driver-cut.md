@@ -297,3 +297,29 @@ new at its press (checked: the 11 calls at :155-192), so this is stricter and ch
 | `System.ComponentModel.Win32Exception` (`NativeErrorCode`, `HResult`), written out in full; `AssertFailedException(string, Exception)` | BCL; MSTest 3.6.4 |
 | new usings | none |
 | XAML resource keys | none |
+
+### 10. The right side keeps its buttons (the CEO t_f742ea via the EM t_e3d0ea)
+
+RenderRight cleared both panels and made every stat cell, the timer and the notes button again on each redraw, so a
+press on the old instance was lost (run 20261130-013304-4447c2: UIA 0x8000000B on the timer; a real click presses one
+Button and releases on its replacement). Now each of them is made once per key (Core KeptPool), its Click and drag
+wired once (MakeCell, MakeTool), and restyled in place (StyleCell, StyleTools: face/words, tooltip, automation name,
+fill, inks, sizes). The panels change only through Core TopBarRight.Steps, which inserts or removes what comes or goes
+(the strip note, "stats paused", a stat that appears or goes) and never takes out a kept child while the kept order
+holds, so a kept button stays in the tree, keeping its pointer capture. The close branch of OnTimerPress (CloseAll ->
+Render -> RenderRight) goes through the same path. Kept: topbar.stat.<key> (cpu, mem, gpu, net, ping), topbar.tool.timer,
+topbar.tool.notes. Not buttons, still made again: the strip note row (topbar.note) and "stats paused" (TextBlock).
+Not covered (left side, not RenderRight): the titles (Render) and "»" (Fit). Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new type `RightStep(bool Insert, string Key, int At)`; `TopBarRight` (`Timer`, `Notes`, `Stat`, `Order`, `Steps`, `Apply`) | Core Features/TopBar/TopBarRight.cs:19, :21, :23, :26, :31, :45, :65 |
+| new type `KeptPool<T>` (`Made`, `Get`, `Peek`) | TopBarRight.cs:81, :89, :92, :101 |
+| App: `Cell` gains `K`; new `_cellPool`, `_toolPool`, `_rightNow`, `_toolsNow`, `_words`, `_wordsSeq` | TopBarSurface.cs:280, :285, :286, :288, :289, :290 |
+| App: new `Theme(Button, string)` (MakeButton's corner / ink / font size steps, moved), `MakeCell`, `StyleCell`, `MakeTool`, `StyleTools`, `ElementFor`, `Arrange`; changed `RenderRight` | TopBarSurface.cs:224, :319, :337, :363, :379, :407, :414; :292 |
+| `TopBarCell` (record), `TopBarModel.StatCells` returns `IReadOnlyList<TopBarCell>` | Core TopBarModel.cs:29, :253 |
+| `UIElementCollection.Insert(int, UIElement)`, `RemoveAt(int)` (IList<UIElement>) | WinUI |
+| usings | none new (TopBarSurface.cs has System, System.Linq, Mantle.Core.Features.TopBar) |
+| tests: Core `TopBarRightTests` (6); UI `TopBarKeepTests.cs` (partial TopBarSurfaceTests): `KeptIds`, `Rid`, `Rids`, `Same`, `HeldPress`, 1 test; FlaUI `AutomationElement.Properties.RuntimeId` | Core.Tests Features/TopBar/TopBarRightTests.cs; UiTests TopBar/TopBarKeepTests.cs; FlaUI.UIA3 4.0.0 |
+| spec pins moved in TopBarIslandsSpecTests: `var run = Tabular("");`, `return new Cell { B = b, K = k, V = run, T = v };`, `v.Foreground = Ib(sid, ink);` | Core.Tests Look/TopBarIslandsSpecTests.cs:141-143, :181 |
+| XAML resource keys | none new |

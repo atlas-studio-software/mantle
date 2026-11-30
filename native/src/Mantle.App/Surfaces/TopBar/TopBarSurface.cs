@@ -204,11 +204,9 @@ internal sealed partial class TopBarSurface : ISurface
         var b = (Button)XamlReader.Load($"<Button {Ns} Height='22' Padding='9,0,9,0' VerticalAlignment='Center' ClickMode='Press' IsTabStop='True' UseSystemFocusVisuals='False'>"
             + "<Button.Template><ControlTemplate TargetType='Button'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}' Padding='{TemplateBinding Padding}'>"
             + "<ContentPresenter Content='{TemplateBinding Content}' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Center' HorizontalAlignment='Left'/></Border></ControlTemplate></Button.Template></Button>");
-        Step("corner", () => b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl("LgRCtl", 6)));   // topbar.css:130, glass-light.css:187
         Step("fill", () => b.Background = ClearBrush());
-        Step("ink", () => b.Foreground = Ib(id, "LgInk"));   // the side the item wears (TopBarSurface.Ink.cs)
         Step("font", () => b.FontFamily = TextFont);
-        Step("font size", () => b.FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5);   // topbar.css:22 / :280
+        Theme(b, id);
         if (_islands) Step("bar size", () => { b.Height = TopBarIslands.BtnH; b.Padding = new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0); });   // topbar.css:130 .t 22 tall, 0 9px
         Step("weight", () => b.FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal);
         Step("automation id", () => AutomationProperties.SetAutomationId(b, id));
@@ -220,6 +218,14 @@ internal sealed partial class TopBarSurface : ISurface
             b.PointerExited += (_, _) => { if (!IsOpen(b)) b.Background = ClearBrush(); };
         });
         return b;
+    }
+    /// The parts of a strip button that follow the theme and the side its item wears: MakeButton sets them once, and a
+    /// kept right-side button (it is never made again, TopBarRight) gets them again on every redraw.
+    void Theme(Button b, string id)
+    {
+        Step("corner", () => b.CornerRadius = new CornerRadius(_islands ? TopBarIslands.BtnRadius : Dbl("LgRCtl", 6)));   // topbar.css:130, glass-light.css:187
+        Step("ink", () => b.Foreground = Ib(id, "LgInk"));   // the side the item wears (TopBarSurface.Ink.cs)
+        Step("font size", () => b.FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5);   // topbar.css:22 / :280
     }
     readonly HashSet<string> _stepFailed = new();
     void Step(string what, Action a)
@@ -271,78 +277,156 @@ internal sealed partial class TopBarSurface : ISurface
 
     /// One drawn stat cell, kept so a 1 s sample only changes its words (rebuilding the right side every second cost
     /// the idle bar its CPU budget in the UI tests' idle-CPU check).
-    sealed class Cell { public Button B = null!; public Microsoft.UI.Xaml.Documents.Run V = null!; public TextBlock T = null!; public string Ink = "", Name = "", Tip = ""; }
+    sealed class Cell { public Button B = null!; public TextBlock K = null!; public Microsoft.UI.Xaml.Documents.Run V = null!; public TextBlock T = null!; public string Ink = "", Name = "", Tip = ""; }
+    /// The stat cells shown now (by stat key): the kept instances from _cellPool, refilled on every redraw.
     readonly Dictionary<string, Cell> _cells = new();
+    /// The right side's buttons, made ONCE per key and restyled in place on every redraw (Core TopBarRight / KeptPool): a
+    /// press on one never lands on a button a redraw threw away (run 20261130-013304-4447c2: UIA 0x8000000B on the timer).
+    KeptPool<Cell>? _cellPool;
+    KeptPool<Button>? _toolPool;
+    /// What each panel holds now, by key, in order (the strip note and "stats paused" get a new key each time they are made).
+    readonly List<string> _rightNow = new(), _toolsNow = new();
+    readonly Dictionary<string, UIElement> _words = new(StringComparer.Ordinal);
+    int _wordsSeq;
 
     void RenderRight()
     {
-        _right.Children.Clear();
-        if (_islands) _tools.Children.Clear();
+        _cellPool ??= new KeptPool<Cell>(MakeCell);
+        _toolPool ??= new KeptPool<Button>(MakeTool);
         _cells.Clear();
-        if (_note != null) _right.Children.Add(NoteView(_note));
+        _words.Clear();
+        string? noteKey = null, pausedKey = null;
+        if (_note != null) { noteKey = "topbar.note#" + (++_wordsSeq); _words[noteKey] = NoteView(_note); }
         if (_paused != null)   // TOP-099: "stats paused", the reason as its tooltip
         {
             var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.PausedFs : _dark ? 12 : 11.5, Margin = new Thickness(TopBarIslands.PausedPadX, 0, TopBarIslands.PausedPadX, 0), VerticalAlignment = VerticalAlignment.Center };   // topbar.css:156
             ToolTipService.SetToolTip(p, _paused);
             AutomationProperties.SetAutomationId(p, "topbar.stats.paused"); AutomationProperties.SetName(p, TopBarStatMenu.PausedWords + ": " + _paused);
-            _right.Children.Add(p);
+            pausedKey = "topbar.stats.paused#" + (++_wordsSeq); _words[pausedKey] = p;
         }
-        else
-        {
-            double ch = Ch();
-            foreach (var c in TopBarModel.StatCells(_stats))
-            {
-                string sid = "topbar.stat." + c.Key;
-                var b = MakeButton(sid, c.Label + " " + c.Value);
-                b.Tag = "stat:" + c.Key;
-                b.Padding = new Thickness(TopBarIslands.StatPadX, 0, TopBarIslands.StatPadX, 0);   // topbar.css:145 .st padding 0 8px
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = TopBarIslands.StatGap };   // .st gap 5px
-                row.Children.Add(new TextBlock { Text = c.Label, FontSize = _islands ? TopBarIslands.StatKeyFs : 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = _islands ? TopBarIslands.StatKeySpacing : 20, Foreground = Ib(sid, "LgInk2"), VerticalAlignment = VerticalAlignment.Center });
-                double min = c.Key switch { "cpu" or "gpu" => 4.6, "mem" => 11.5, "net" => 20.5, "ping" => 6.1, _ => 0 } * ch;
-                string ink = c.Why != null ? "LgInk2" : c.Warn ? "LgWarn" : "LgInk";
-                var v = new TextBlock { MinWidth = min, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Ib(sid, ink) };
-                if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);   // topbar.css:149 .st .v: no size of its own, the body's 12.5 / 13 (:22, :280)
-                var run = Tabular(c.Value);
-                v.Inlines.Add(run);
-                row.Children.Add(v);
-                b.Content = row;
-                var tip = c.Title ?? c.Why ?? "";
-                if (tip.Length > 0) ToolTipService.SetToolTip(b, tip);
-                _cells[c.Key] = new Cell { B = b, V = run, T = v, Ink = ink, Name = c.Label + " " + c.Value, Tip = tip };
-                if (IsOpen(b)) b.Background = Ib(sid, "LgPress");
-                b.Click += (_, _) => OnStat(c.Key);
-                ArmDrag(b);
-                _right.Children.Add(b);
-            }
-        }
+        var stats = _paused != null ? new List<TopBarCell>() : TopBarModel.StatCells(_stats).ToList();
+        foreach (var c in stats) { var cell = _cellPool.Get(c.Key); StyleCell(cell, c); _cells[c.Key] = cell; }
         // TOP-161/162: a running or paused timer or stopwatch shows its time (TopBarSurface.Timer.cs TimerFace)
+        var timer = _toolPool.Get(TopBarRight.Timer);
+        var notes = _toolPool.Get(TopBarRight.Notes);
+        _timerBtn = timer; _notesBtn = notes;
+        StyleTools(timer, notes);
+        Arrange(_right, _rightNow, TopBarRight.Order(noteKey, pausedKey, stats.Select(c => c.Key), toolsHere: !_islands));
+        if (_islands) Arrange(_tools, _toolsNow, new[] { TopBarRight.Timer, TopBarRight.Notes });
+    }
+
+    /// A stat cell, made once per stat key: its Click and drag are wired here and never again.
+    Cell MakeCell(string key)
+    {
+        string sid = TopBarRight.Stat(key);
+        var b = MakeButton(sid, key);
+        b.Tag = "stat:" + key;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = TopBarIslands.StatGap };   // .st gap 5px
+        var k = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var v = new TextBlock { TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        var run = Tabular("");
+        v.Inlines.Add(run);
+        row.Children.Add(k); row.Children.Add(v);
+        b.Content = row;
+        b.Click += (_, _) => OnStat(key);
+        ArmDrag(b);
+        return new Cell { B = b, K = k, V = run, T = v };
+    }
+
+    /// A kept stat cell restyled for this redraw: its words, inks, sizes, tooltip, name and fill.
+    void StyleCell(Cell cell, TopBarCell c)
+    {
+        string sid = TopBarRight.Stat(c.Key);
+        var b = cell.B;
+        Theme(b, sid);
+        b.Padding = new Thickness(TopBarIslands.StatPadX, 0, TopBarIslands.StatPadX, 0);   // topbar.css:145 .st padding 0 8px
+        cell.K.Text = c.Label;
+        cell.K.FontSize = _islands ? TopBarIslands.StatKeyFs : 11;
+        cell.K.CharacterSpacing = _islands ? TopBarIslands.StatKeySpacing : 20;
+        cell.K.Foreground = Ib(sid, "LgInk2");
+        double min = c.Key switch { "cpu" or "gpu" => 4.6, "mem" => 11.5, "net" => 20.5, "ping" => 6.1, _ => 0 } * Ch();
+        string ink = c.Why != null ? "LgInk2" : c.Warn ? "LgWarn" : "LgInk";
+        var v = cell.T;
+        v.MinWidth = min;
+        v.Foreground = Ib(sid, ink);
+        if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);   // topbar.css:149 .st .v: no size of its own, the body's 12.5 / 13 (:22, :280)
+        if (cell.V.Text != c.Value) cell.V.Text = c.Value;
+        var tip = c.Title ?? c.Why ?? "";
+        ToolTipService.SetToolTip(b, tip.Length > 0 ? tip : null);
+        string name = c.Label + " " + c.Value;
+        AutomationProperties.SetName(b, name);
+        cell.Ink = ink; cell.Name = name; cell.Tip = tip;
+        b.Background = IsOpen(b) ? Ib(sid, "LgPress") : ClearBrush();
+    }
+
+    /// The timer and the notes button, made once each: their Click is wired here and never again.
+    Button MakeTool(string key)
+    {
+        if (key == TopBarRight.Timer)
+        {
+            var timer = MakeButton(TopBarRight.Timer, "Timer and stopwatch");
+            timer.Tag = "tool:timer";
+            timer.Click += (_, _) => OnTimerPress();   // TOP-165: its menu (TopBarSurface.Timer.cs)
+            return timer;
+        }
+        var notes = MakeButton(TopBarRight.Notes, "Quick notes");
+        notes.Tag = "tool:notes";
+        notes.Click += (_, _) => OnNotesPress();   // TOP-174: notes.toggle {x, app, via, wasOpen} (TopBarSurface.Notes.cs)
+        return notes;
+    }
+
+    /// The kept timer and notes buttons restyled for this redraw: face, tooltip, name, inks, sizes and fill.
+    void StyleTools(Button timer, Button notes)
+    {
         var tcell = TopBarTimer.Cell(TopBarTimer.StateOf(_timerView), WallMs);
         _timerRun = null;
-        var timer = MakeButton("topbar.tool.timer", tcell?.Title ?? "Timer and stopwatch");
-        timer.Tag = "tool:timer"; timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
+        Theme(timer, TopBarRight.Timer);
+        string title = tcell?.Title ?? "Timer and stopwatch";
+        AutomationProperties.SetName(timer, title);
+        timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
         timer.Content = tcell == null ? (UIElement)Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk")) : TimerFace(tcell);
-        ToolTipService.SetToolTip(timer, tcell?.Title ?? "Timer and stopwatch");
-        timer.Click += (_, _) => OnTimerPress();   // TOP-165: its menu (TopBarSurface.Timer.cs)
-        _timerBtn = timer;
-        if (IsOpen(timer)) timer.Background = Ib("topbar.tool.timer", "LgPress");
+        ToolTipService.SetToolTip(timer, title);
+        timer.Background = IsOpen(timer) ? Ib("topbar.tool.timer", "LgPress") : ClearBrush();
         var nb = TopBarModel.NotesButton(_notesView);   // TOP-173: from notes.state (TopBarSurface.Notes.cs)
-        var notes = MakeButton("topbar.tool.notes", "Quick notes");
-        notes.Tag = "tool:notes"; notes.Padding = new Thickness(7, 0, 7, 0);
+        Theme(notes, TopBarRight.Notes);
+        notes.Padding = new Thickness(7, 0, 7, 0);
         var noteGlyph = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", nb.Bad ? "LgWarn" : "LgInk"));
         notes.Content = nb.Bad ? NotesBadFace(noteGlyph) : (UIElement)noteGlyph;   // topbar.css:309-310: a failed save is amber with a dot
-        if (nb.Open) notes.Background = Ib("topbar.tool.notes", "LgPress");   // pressed while the pad is open (topbar.css:140)
+        notes.Background = nb.Open || IsOpen(notes) ? Ib("topbar.tool.notes", "LgPress") : ClearBrush();   // pressed while the pad is open (topbar.css:140)
         ToolTipService.SetToolTip(notes, nb.Title);
-        notes.Click += (_, _) => OnNotesPress();   // TOP-174: notes.toggle {x, app, via, wasOpen} (TopBarSurface.Notes.cs)
-        _notesBtn = notes;
         if (_islands)
         {
             // the tools (topbar.css:303 .t.tool padding 0 7px, :304 the timer's margin-left 4px; the 14 glyph, :138)
             foreach (var tool in new[] { timer, notes }) { tool.Padding = new Thickness(TopBarIslands.ToolPadX, 0, TopBarIslands.ToolPadX, 0); tool.Width = double.NaN; tool.Margin = new Thickness(0); }
             timer.Margin = new Thickness(TopBarIslands.TimerGap, 0, 0, 0);
-            _tools.Children.Add(timer); _tools.Children.Add(notes);
         }
-        else { _right.Children.Add(timer); _right.Children.Add(notes); }
         if (tcell != null) timer.Padding = new Thickness(7, 0, 8, 0);   // topbar.css:305 .t.tm padding 0 8px 0 7px
+    }
+
+    /// The element a key stands for: this redraw's words, else the kept tool or stat cell.
+    UIElement ElementFor(string key) =>
+        _words.TryGetValue(key, out var w) ? w
+        : key == TopBarRight.Timer || key == TopBarRight.Notes ? _toolPool!.Get(key)
+        : _cellPool!.Get(key["topbar.stat.".Length..]).B;
+
+    /// Bring a panel to <paramref name="want"/> by TopBarRight.Steps: only what comes or goes is inserted or removed, so a
+    /// kept button stays in the tree through the redraw (its pointer capture and a press in flight are kept).
+    void Arrange(Panel p, List<string> now, IReadOnlyList<string> want)
+    {
+        if (p.Children.Count != now.Count)
+        {
+            // the panel was changed behind this list's back: start it again (logged, so a test sees it)
+            _ctx.Log.Line($"right side: the panel holds {p.Children.Count} children but {now.Count} were laid; laid again");
+            p.Children.Clear(); now.Clear();
+        }
+        var steps = TopBarRight.Steps(now, want, out int moved);
+        foreach (var s in steps)
+        {
+            if (s.Insert) p.Children.Insert(s.At, ElementFor(s.Key));
+            else p.Children.RemoveAt(s.At);
+        }
+        now.Clear(); now.AddRange(want);
+        if (moved > 0) _ctx.Log.Line($"right side: {moved} kept button(s) moved, their order changed");
     }
 
     bool _tabularSaid;
