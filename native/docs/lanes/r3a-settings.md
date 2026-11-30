@@ -214,3 +214,31 @@ Tests:
 - `SettingsFeatureTests`: 11 facts before, plus 6 new: Win+I toggles; a close by the island means the next Win+I opens it; off closes the island; a rest closes it; no island means Win+I stays Windows'; the catalog mark. One assertion changed: the chord check now allows Win+I.
 - `SettingsPageTests`: 5 new facts.
 - Total: 22 facts. Written, not run.
+
+## Commit 3: fixes from the Product Designer's design check of c701fe35
+
+- **Status lines with no reason** (`SettingsPage.RowOf`, the new `SettingsPage.Why`): an empty or blank reason ends the line at the phrase, with no colon and no "no reason was given" tail. So the lines read "Didn't load", "On, but its keys aren't working" and "On, but it isn't working". With a reason, the line is "<phrase>: <reason>" as before, and the ink is still LvBarWarn. The keys line takes keysReason, else the feature's reason. The refusal line (`RefusedLine`) was not part of the check and is unchanged.
+- **The last row's focus ring:** `_list` gets a bottom padding of 4 (`ListBottomDip`), and `ListHeight` adds the same 4. The ring is 2 thick at offset 2, so it sits 4 DIP below the row, and the ScrollViewer would clip it. The padding sits under every state (rows, placeholders, error, no match), so the 4 is in every height, not only the rows' one.
+- **Kept as built (the PD said ok):** the switch's linear WinUI curve (a documented difference), the quick settings on-accent pair, Settings not in its own list, and no edge fade (no fallback strip; a documented gap for v1).
+
+Check at the first run:
+- The focus ring's radius should be 10 (the row's 8 plus the offset 2). The row sets `FocusVisualMargin = -2` (SettingsSurface.List.cs, the row's ToggleButton), and the system visual may still draw at radius 8.
+- If the switch's slide looks mechanical, the fix is a composition implicit animation on Translation with LvEaseBezier (0.2,0.8,0.2,1; Theme/Levitate.xaml:179). TopBarSurface.Motion.cs already drives Translation through composition (`ElementCompositionPreview.SetIsTranslationEnabled` at :51, `StartAnimation("Translation", ...)` at :59). That one is an explicit keyframe animation, so an implicit one would be new here.
+
+Tests: 1 new `SettingsPageTests` fact, covering the empty and non-empty reason for all three lines. `SettingsPageTests` now has 6 facts, and the lane has 23. Written, not compiled or run.
+
+### Resolve table, commit 3
+
+| Used | Where it is defined |
+|---|---|
+| SettingsPage.Why (new) | src/Mantle.Core/Features/Settings/SettingsPage.cs:113 |
+| SettingsPage.RowOf, Or | SettingsPage.cs:87, :109 |
+| string.IsNullOrWhiteSpace, string.Trim | System (SettingsPage.cs:1 `using System;`) |
+| SettingsPage.Row (Status, Tone, Locked), Tone.Warn | SettingsPage.cs (unchanged since c701fe35) |
+| ListBottomDip (new const) | src/Mantle.App/Surfaces/Settings/SettingsSurface.List.cs:34 |
+| ListHeight / ListBody (new split) | SettingsSurface.List.cs:83 / :85 |
+| Thickness | Microsoft.UI.Xaml (already used in this file) |
+| LauncherStack.Padding (StackPanel) | src/Mantle.App/Surfaces/Launcher/LauncherUia.cs:18 |
+| ContentHeight (caller of ListHeight) | src/Mantle.App/Surfaces/Settings/SettingsSurface.cs:395 |
+| test F(...) helper (ok, loaded, keys, reason, keysReason, chords) | tests/Mantle.Core.Tests/Features/Settings/SettingsPageTests.cs:15 |
+| XAML keys | none new (LvEaseBezier at Theme/Levitate.xaml:179 is only named, not used) |

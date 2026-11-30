@@ -85,6 +85,29 @@ public class SettingsPageTests
     }
 
     [Fact]
+    public void An_empty_reason_ends_the_line_at_the_phrase_with_no_colon_and_a_reason_follows_one()
+    {
+        // empty: the phrase alone, no colon, no "no reason was given" tail (the Product Designer's design check of c701fe35)
+        var sick = SettingsPage.RowOf(F("taskview", "Task View (Win+Tab)", ok: false));
+        Assert.Equal(("On, but it isn't working", SettingsPage.Tone.Warn), (sick.Status, sick.Tone));
+        var bad = SettingsPage.RowOf(F("snap", "Window snapping", loaded: false, reason: "  "));
+        Assert.Equal(("Didn't load", SettingsPage.Tone.Warn, true), (bad.Status, bad.Tone, bad.Locked));
+        var keys = SettingsPage.RowOf(F("clipboard", "Clipboard history (Win+V)", keys: false, chords: new[] { "Win+V" }));
+        Assert.Equal(("On, but its keys aren't working", SettingsPage.Tone.Warn), (keys.Status, keys.Tone));
+        Assert.DoesNotContain(new[] { sick.Status, bad.Status, keys.Status }, t => t.Contains(':') || t.Contains("no reason"));
+
+        // non-empty: the phrase, a colon and the reason; the warn ink stays
+        var sick2 = SettingsPage.RowOf(F("taskview", "Task View (Win+Tab)", ok: false, reason: "the view is not drawn yet"));
+        Assert.Equal(("On, but it isn't working: the view is not drawn yet", SettingsPage.Tone.Warn), (sick2.Status, sick2.Tone));
+        Assert.Equal("Didn't load: it threw at load", SettingsPage.RowOf(F("snap", "Window snapping", loaded: false, reason: "it threw at load")).Status);
+        // the keys line takes keysReason, else the feature's reason
+        Assert.Equal("On, but its keys aren't working: the hook is not running",
+            SettingsPage.RowOf(F("clipboard", "Clipboard history (Win+V)", keys: false, reason: "the hook is not running", chords: new[] { "Win+V" })).Status);
+        Assert.Equal("Didn't load", SettingsPage.Why("Didn't load", ""));
+        Assert.Equal("Didn't load: x", SettingsPage.Why("Didn't load", "x"));
+    }
+
+    [Fact]
     public void The_list_leaves_Settings_out_keeps_the_spec_order_and_find_matches_names_keys_and_chords()
     {
         var rows = SettingsPage.Rows(List(

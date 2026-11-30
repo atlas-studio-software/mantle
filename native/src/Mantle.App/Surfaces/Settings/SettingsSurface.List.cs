@@ -31,7 +31,7 @@ namespace Mantle.App.Surfaces.SettingsIsland;
 /// </summary>
 internal sealed partial class SettingsSurface
 {
-    const double RowDip = 56, ListTopDip = 8, HeadDip = 16 + 16 + 6, TrackW = 40, TrackH = 22, Thumb = 16, ThumbInset = 3, Travel = 18;
+    const double RowDip = 56, ListTopDip = 8, ListBottomDip = 4, HeadDip = 16 + 16 + 6, TrackW = 40, TrackH = 22, Thumb = 16, ThumbInset = 3, Travel = 18;
     const double LockedOpacity = 0.45, PressScale = 0.985;             // LvDisabled .45 (the spec), LvPressScaleTile
 
     sealed class RowUi
@@ -59,7 +59,8 @@ internal sealed partial class SettingsSurface
 
     void BuildList()
     {
-        _list = new LauncherStack(AutomationControlType.List) { Padding = new Thickness(12, 0, 12, 0) };
+        // bottom 4: the last row's focus ring (2 thick at offset 2) sits 4 DIP below the row; the ScrollViewer would clip it
+        _list = new LauncherStack(AutomationControlType.List) { Padding = new Thickness(12, 0, 12, ListBottomDip) };
         AutomationProperties.SetAutomationId(_list, "settings.list");
         AutomationProperties.SetName(_list, "Mantle features");
         _list.KeyDown += OnListKey;
@@ -79,7 +80,9 @@ internal sealed partial class SettingsSurface
 
     /// The list's height for the island's size: every row and head of the WHOLE list (the find filter does not resize the
     /// island), or the state shown instead of it.
-    double ListHeight()
+    double ListHeight() => ListBottomDip + ListBody();   // _list's bottom padding is under every state, so it is in every height
+
+    double ListBody()
     {
         if (_listError != null) return 160;
         if (_data == null) return HeadDip + SettingsPage.Placeholders * RowDip;

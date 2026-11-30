@@ -96,17 +96,21 @@ public static class SettingsPage
         string reason = S("reason"), keysReason = S("keysReason"), resting = S("resting"), broken = S("broken");
         string group = GroupOf(name), shown = NameOf(label);
         Row R(string status, Tone tone, bool on, bool locked = false) => new(name, shown, group, status, tone, on, locked, chords);
-        if (!loaded) return R("Didn't load: " + Or(reason, "no reason was given"), Tone.Warn, false, locked: true);
+        if (!loaded) return R(Why("Didn't load", reason), Tone.Warn, false, locked: true);
         if (stopped) return R(StoppedWords, Tone.Warn, false, locked: true);
         if (broken.Length > 0) return R("Stopped after an error: " + broken, Tone.Down, enabled);
         if (!enabled) return R(OffWords, Tone.Quiet, false);
         if (resting.Length > 0) return R(RestingWords, Tone.Quiet, true);
-        if (chords.Length > 0 && !keys) return R("On, but its keys aren't working: " + Or(keysReason, Or(reason, "no reason was given")), Tone.Warn, true);
-        if (!ok) return R("On, but it isn't working: " + Or(reason, "no reason was given"), Tone.Warn, true);
+        if (chords.Length > 0 && !keys) return R(Why("On, but its keys aren't working", Or(keysReason, reason)), Tone.Warn, true);
+        if (!ok) return R(Why("On, but it isn't working", reason), Tone.Warn, true);
         return R(Cap(Brackets(label)) ?? OnWords, Tone.Quiet, true);
     }
 
     static string Or(string s, string d) => s.Length > 0 ? s : d;
+
+    /// The phrase, then ": <reason>" only when there is one; an empty or blank reason ends the line at the phrase, no colon
+    /// (the Product Designer's design check of c701fe35).
+    public static string Why(string phrase, string reason) => string.IsNullOrWhiteSpace(reason) ? phrase : phrase + ": " + reason.Trim();
 
     /// A status line starts with a capital ("top bar" -> "Top bar", the spec's examples).
     static string? Cap(string? s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
