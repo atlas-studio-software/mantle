@@ -237,10 +237,11 @@ internal sealed partial class TopBarSurface
     }
 
     /// TOP-108/109 openTaskMgr: Mantle's own Task Manager first; when it does not open, Windows' (a dry run in --test),
-    /// and the strip says why.
+    /// and the strip says why. The call waits for the window's own outcome from its UI thread (taskmgr.open wait:true,
+    /// answered by taskmgr.shown), so "Mantle's opened" is logged only when the window really did.
     async void OpenTaskMgr()
     {
-        var r = await _ctx.CallAsync("taskmgr.open", new JsonObject { ["view"] = "apps" });
+        var r = await _ctx.CallAsync("taskmgr.open", new JsonObject { ["view"] = "apps", ["via"] = "the top bar", ["wait"] = true });
         bool ok = r.Ok && !(r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var k) && k.ValueKind == JsonValueKind.False);
         if (ok) { _ctx.Log.Line("task manager: Mantle's opened"); return; }
         string why = (r.Ok && r.Result.TryGetProperty("reason", out var rv) ? rv.GetString() : r.Error) ?? "it did not say why";

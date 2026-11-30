@@ -37,6 +37,10 @@ public sealed class TaskMgrFeature : IFeature
     /// The spec's "Refused open" words (TASK-MANAGER.md "States").
     public const string OffWords = "Mantle's task manager is switched off in Mantle Settings; Windows' Task Manager still works (Ctrl+Shift+Esc)";
     public const string StoppedWords = "Mantle's task manager is stopped (a game is running); Windows' Task Manager still works (Ctrl+Shift+Esc)";
+    /// <summary>taskmgr.open {wait:true} answers with the window's own outcome (taskmgr.shown from its UI thread), or this
+    /// after <see cref="ShownWaitMs"/>: a caller that says "opened" must not say it before the window did.</summary>
+    public const string NoAnswerWords = "the window did not say whether it opened";
+    public const int ShownWaitMs = 5000;
     public const int FocusedMs = 1500, BehindMs = 3000, IconsPerTick = 6;
     public static readonly TimeSpan SnapshotTimeout = TimeSpan.FromSeconds(5);
 
@@ -68,6 +72,8 @@ public sealed class TaskMgrFeature : IFeature
     readonly Dictionary<string, TaskGroup> _kept = new(StringComparer.Ordinal);
     readonly Dictionary<string, string?> _icons = new(StringComparer.Ordinal);
     readonly Queue<(string Identity, string Path)> _iconQueue = new();
+    TaskCompletionSource<CommandResult>? _outcome;   // a waiting taskmgr.open's answer (taskmgr.shown or the wait running out)
+    IDisposable? _outcomeTimer;
 
     public bool IsOpen => _open;
     /// Tests: is a sample timer armed?
@@ -85,7 +91,10 @@ public sealed class TaskMgrFeature : IFeature
 
         ctx.Replay(ModelEvent, () => El(Model()));
         ctx.Replay(IconsEvent, () => El(IconsJson(_icons.Where(kv => kv.Value != null))));
-        ctx.Command("open", c => new(Open(Str(c.Args, "via") ?? "command")));
+        ctx.Command("open", c => Bool(c.Args, "wait")
+            ? OpenAndWaitAsync(Str(c.Args, "via") ?? "command")
+            : new ValueTask<CommandResult>(Open(Str(c.Args, "via") ?? "command")));
+        ctx.Command("shown", c => { Shown(Bool(c.Args, "ok"), Str(c.Args, "error")); return new ValueTask<CommandResult>(CommandResult.Success()); });
         ctx.Command("view", c => { View(Bool(c.Args, "visible"), Bool(c.Args, "focused"), Bool(c.Args, "minimized")); return new(CommandResult.Success()); });
         ctx.Command("closed", _ => { Closed("the window closed"); return new(CommandResult.Success()); });
         ctx.Command("sample", async _ => { await SampleAsync("F5").ConfigureAwait(true); return CommandResult.Success(El(Model())); });
@@ -119,6 +128,8 @@ public sealed class TaskMgrFeature : IFeature
         if (_open) CloseWindow(stop.Rest ? "a game started" : "the feature stopped");
         _stopped = true;
         _timer?.Dispose(); _timer = null;
+        _outcomeTimer?.Dispose(); _outcomeTimer = null;
+        _outcome?.TrySetResult(CommandResult.Fail(StoppedWords));
         if (Current == this) Current = null;
         return ValueTask.CompletedTask;
     }
@@ -137,6 +148,33 @@ public sealed class TaskMgrFeature : IFeature
         _ctx.Broadcast(OpenEvent, El(new JsonObject { ["via"] = via, ["place"] = place, ["again"] = again }));
         _ctx.Log(again ? $"brought to the front ({via})" : $"opened ({via})");
         return CommandResult.Success(El(new JsonObject { ["ok"] = true, ["again"] = again }));
+    }
+
+    /// <summary>taskmgr.open {wait:true} (the top bar's Open Task Manager): the open, then the window's own word from its UI
+    /// thread (taskmgr.shown), so the caller logs and shows the truth; <see cref="NoAnswerWords"/> after
+    /// <see cref="ShownWaitMs"/>.</summary>
+    async ValueTask<CommandResult> OpenAndWaitAsync(string via)
+    {
+        var r = Open(via);
+        if (!r.Ok) return r;
+        _outcome?.TrySetResult(CommandResult.Fail("a newer open asked the window first"));
+        var tcs = new TaskCompletionSource<CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _outcome = tcs;
+        _outcomeTimer?.Dispose();
+        _outcomeTimer = _clock.Later(TimeSpan.FromMilliseconds(ShownWaitMs), () => tcs.TrySetResult(CommandResult.Fail(NoAnswerWords)));
+        var answer = await tcs.Task.ConfigureAwait(true);
+        if (ReferenceEquals(_outcome, tcs)) { _outcome = null; _outcomeTimer?.Dispose(); _outcomeTimer = null; }
+        return answer;
+    }
+
+    /// <summary>taskmgr.shown {ok, error}: the window's own outcome, from its UI thread. A failed window is not open.</summary>
+    void Shown(bool ok, string? error)
+    {
+        string why = string.IsNullOrWhiteSpace(error) ? "it did not say why" : error!;
+        if (!ok) { _open = false; _ctx.Log($"the window did not open: {why}"); }
+        _outcome?.TrySetResult(ok
+            ? CommandResult.Success(El(new JsonObject { ["ok"] = true, ["shown"] = true }))
+            : CommandResult.Fail("the window did not open: " + why));
     }
 
     void CloseWindow(string why)

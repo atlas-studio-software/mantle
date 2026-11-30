@@ -63,6 +63,30 @@ internal static class Host
         lock (Started) { foreach (var p in Started) Kill(p); Started.Clear(); }
     }
 
+    /// <summary>
+    /// Every UI test profile's app log (%TEMP%\mantle-native-uitest-*\*.log, and the frame tests' native-log.txt) copied to
+    /// native/out/logs/ui-app/, which the CI artifacts already take (native/out/logs/**). After KillAll, so no file is
+    /// still being written. A diagnosis aid (r3-all run 46513358930): a failure's whole log comes back, not its last 1500 chars.
+    /// </summary>
+    public static void CopyAppLogs()
+    {
+        try
+        {
+            var to = Path.Combine(RepoRoot, "native", "out", "logs", "ui-app");
+            Directory.CreateDirectory(to);
+            string tmp = Path.GetTempPath();
+            int n = 0;
+            foreach (var dir in Directory.GetDirectories(tmp, "mantle-native-uitest-*").Concat(Directory.GetDirectories(tmp, "mantle-frame-*")))
+                foreach (var f in Directory.GetFiles(dir, "*.log").Concat(Directory.GetFiles(dir, "native-log.txt")))
+                {
+                    try { File.Copy(f, Path.Combine(to, Path.GetFileName(dir) + "--" + Path.GetFileName(f)), true); n++; }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"app log not copied: {f}: {e.Message}"); }
+                }
+            Console.WriteLine($"app logs: {n} copied to {to}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"app logs not copied: {e.Message}"); }
+    }
+
     /// <summary>Polls until the function returns a non-null value or the time runs out (then null).</summary>
     public static T? Until<T>(Func<T?> f, int ms, int stepMs = 100) where T : class
     {

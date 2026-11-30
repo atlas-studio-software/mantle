@@ -59,6 +59,8 @@ internal sealed class PopupWatch
         int mErr = Marshal.GetLastWin32Error();
         IntPtr k = FrameNative.SetWindowsHookExW(13 /* WH_KEYBOARD_LL */, _keyProc, mod, 0);
         int kErr = Marshal.GetLastWin32Error();
+        Mantle.App.Shell.HookTrace.Installed(_q, _log, "pop-up watch", "WH_MOUSE_LL", m, "pop-up watch");
+        Mantle.App.Shell.HookTrace.Installed(_q, _log, "pop-up watch", "WH_KEYBOARD_LL", k, "pop-up watch");
         if (m != IntPtr.Zero && k != IntPtr.Zero) {
             _mode = "hook (low-level mouse and keyboard hooks, armed only while a pop-up is open; they report, never swallow)";
             ready.Set();
@@ -114,11 +116,15 @@ internal sealed class PopupWatch
 
     IntPtr KeyProc(int code, IntPtr wp, IntPtr lp)
     {
+        long t0 = code >= 0 ? Mantle.App.Shell.HookTrace.Start() : 0;   // --test only: Shell/HookTrace.cs
+        string? seen = t0 != 0 ? Mantle.App.Shell.HookTrace.Key(wp, lp) : null;
         if (code >= 0 && _armed) {
             int msg = (int)wp.ToInt64();
             if ((msg == 0x0100 || msg == 0x0104) && Marshal.ReadInt32(lp, 0) == 0x1B /* KBDLLHOOKSTRUCT.vkCode: Esc */)
                 _q.TryEnqueue(() => { if (_armed) _esc(); });
         }
-        return FrameNative.CallNextHookEx(IntPtr.Zero, code, wp, lp);
+        var next = FrameNative.CallNextHookEx(IntPtr.Zero, code, wp, lp);
+        if (seen != null) Mantle.App.Shell.HookTrace.Say(_q, _log, "pop-up watch", seen, false, t0);
+        return next;
     }
 }

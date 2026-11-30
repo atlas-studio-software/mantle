@@ -78,6 +78,8 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
 
     void Open(JsonElement e)
     {
+        // which step of the open is running: a failure names it (diagnosis for r3-all run 46513358930, an empty COMException)
+        string step = "again";
         try
         {
             if (_win != null && !_closing)
@@ -86,49 +88,95 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
                 if (_win.AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized) op.Restore();
                 if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
                 _ctx.Log.Line("brought to the front");
+                Told(true, null);
                 return;
             }
+            step = "Make";
             Make();
+            step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
+            step = "Show";
+            Crumb(_ctx.Test ? "show: AppWindow.Show(false)" : "show: Activate");
             if (_ctx.Test) _win!.AppWindow.Show(false);
             else _win!.Activate();
+            step = "after Show";
             _shown = true;
             _closing = false;
             Play(true, null);
             Loading();                                                      // placeholders if the first sample is over 300 ms
             View();
             _ctx.Log.Line("shown (" + (Str(e, "via") ?? "open") + ")");
+            Told(true, null);
         }
         catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
-            _ctx.Log.Line($"did not open ({x.GetType().Name}: {x.Message})");
+            _ctx.Log.Line($"did not open at {step}: {Brief(x)}");
+            foreach (var line in Details(x)) _ctx.Log.Line("  " + line);
             _shown = false;
+            Told(false, $"at {step}: {Brief(x)}");
             _ = _ctx.CallAsync("taskmgr.closed");
         }
     }
 
+    /// The window's own outcome to the feature (taskmgr.shown), so a waiting taskmgr.open (the top bar) says the truth.
+    void Told(bool ok, string? error) =>
+        _ = _ctx.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = ok, ["error"] = error });
+
+    /// --test: one line before each WinUI / Win32 call of the open, so the last one names the call that failed.
+    void Crumb(string what) { if (_ctx.Test) _ctx.Log.Line(what); }
+
+    static string OneLine(string? s) => string.IsNullOrEmpty(s) ? "(no message)" : s.Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+    /// "COMException 0x80004005: message": the type, the HResult in hex and the message.
+    static string Brief(Exception x) => $"{x.GetType().Name} 0x{x.HResult:X8}: {OneLine(x.Message)}";
+
+    /// The stack (its first 15 frames) and every inner exception.
+    static System.Collections.Generic.IEnumerable<string> Details(Exception x)
+    {
+        var frames = (x.StackTrace ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (frames.Length == 0) yield return "stack: (none)";
+        int n = 0;
+        foreach (var f in frames) { if (++n > 15) { yield return $"... {frames.Length - 15} more frame(s)"; break; } yield return f.Trim(); }
+        for (var i = x.InnerException; i != null; i = i.InnerException) yield return "inner: " + Brief(i);
+    }
+
     void Make()
     {
+        Crumb("make: Build (the island's contents)");
         Build();                                                            // TaskMgrSurface.List.cs: the island's contents
+        Crumb("make: new Window");
         _win = new Window { Title = TaskMgrLook.WindowTitle, Content = _root };
+        Crumb("make: OverlappedPresenter.Create");
         var p = OverlappedPresenter.Create();
+        Crumb("make: presenter IsResizable/IsMaximizable/IsMinimizable");
         p.IsResizable = true; p.IsMaximizable = true; p.IsMinimizable = true;
         // the system's border (its resize grips round the edges) but no title bar: the island draws its own header
+        Crumb("make: SetBorderAndTitleBar(true, false)");
         p.SetBorderAndTitleBar(true, false);
+        Crumb("make: AppWindow.SetPresenter");
         _win.AppWindow.SetPresenter(p);
+        Crumb("make: AppWindow.IsShownInSwitchers");
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;                     // a real window: in Alt+Tab (TestQuiet: not)
+        Crumb("make: SystemBackdrop = TransparentBackdrop");
         _win.SystemBackdrop = new TransparentBackdrop();
+        Crumb("make: GetWindowHandle");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
+        Crumb("make: DwmSetWindowAttribute border colour");
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         // T2: the system border, grips and shadow stay, rounded by DWM (8 at 96 DPI) to match the island's radius 8
+        Crumb("make: DwmSetWindowAttribute corner preference");
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+        Crumb("make: ex-style (GetWindowLongPtr, SetWindowLongPtr)");
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
         if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
+        Crumb("make: TransparentBackdrop.MakeSeeThrough");
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        Crumb("make: Activated, AppWindow.Changed and AppWindow.Closing handlers");
         _win.Activated += (_, a) => { _focused = a.WindowActivationState != WindowActivationState.Deactivated; View(); };
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) =>
@@ -139,6 +187,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
             CloseNow("closed", told: false);
         };
         _root.SizeChanged += (_, _) => DragRegions();
+        Crumb("make: ApplyTheme");
         ApplyTheme();
         _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
     }
@@ -147,8 +196,11 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
     void Place(JsonElement saved)
     {
         double s = _scale;
+        Crumb("place: GetCursorPos");
         Mantle.App.Surfaces.Bar.Frame.FrameNative.GetCursorPos(out var pt);
+        Crumb("place: DisplayArea.GetFromPoint");
         var area = DisplayArea.GetFromPoint(new PointInt32(pt.X, pt.Y), DisplayAreaFallback.Nearest) ?? DisplayArea.Primary;
+        Crumb("place: DisplayArea.WorkArea");
         var work = area.WorkArea;
         RectInt32 r;
         if (saved.ValueKind == JsonValueKind.Object && Num(saved, "x") is double x && Num(saved, "y") is double y && Num(saved, "w") is double w && Num(saved, "h") is double h)
@@ -158,6 +210,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
             if (onIt == null) { _ctx.Log.Line("the saved place is on no display now; centred instead"); r = Centred(work, s); }
         }
         else r = Centred(work, s);
+        Crumb($"place: AppWindow.MoveAndResize {r.X},{r.Y} {r.Width}x{r.Height}");
         _win!.AppWindow.MoveAndResize(r);
     }
 

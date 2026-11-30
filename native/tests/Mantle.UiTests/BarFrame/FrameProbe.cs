@@ -43,12 +43,13 @@ internal static class FrameProbe
     public static bool Cloaked(IntPtr h) => DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int c, 4) == 0 && c != 0;
     public static bool Showing(IntPtr h) => h != IntPtr.Zero && Win32.IsWindowVisible(h) && !Cloaked(h);
 
-    public static void Tap(ushort vk)
+    /// A real key tap (down, up) through SendInput: how many of the 2 events Windows took (0 = blocked, e.g. by UIPI).
+    public static uint Tap(ushort vk)
     {
         var a = new KIN[2];
         a[0].type = 1; a[0].ki.vk = vk;
         a[1].type = 1; a[1].ki.vk = vk; a[1].ki.flags = 2;
-        SendInput(2, a, Marshal.SizeOf<KIN>());
+        return SendInput(2, a, Marshal.SizeOf<KIN>());
     }
 
     /// The cursor somewhere neutral: the middle of the screen, away from the bar and the edge band.

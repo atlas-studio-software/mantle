@@ -66,6 +66,7 @@ internal sealed class DeskMenuKeys
         _tid = FrameNative.GetCurrentThreadId();
         _held = 0;
         IntPtr h = FrameNative.SetWindowsHookExW(13 /* WH_KEYBOARD_LL */, _proc, FrameNative.GetModuleHandleW(IntPtr.Zero), 0);
+        Mantle.App.Shell.HookTrace.Installed(_q, _log, "desktop menu keys", "WH_KEYBOARD_LL", h, "desktop menu keys");
         said(h != IntPtr.Zero);
         ready.Set();
         if (h == IntPtr.Zero) { _tid = 0; return; }
@@ -78,6 +79,8 @@ internal sealed class DeskMenuKeys
 
     IntPtr Proc(int code, IntPtr wp, IntPtr lp)
     {
+        long t0 = code >= 0 ? Mantle.App.Shell.HookTrace.Start() : 0;   // --test only: Shell/HookTrace.cs
+        string? seen = t0 != 0 ? Mantle.App.Shell.HookTrace.Key(wp, lp) : null;
         if (code >= 0) {
             int msg = (int)wp.ToInt64();
             bool down = msg == 0x0100 || msg == 0x0104, up = msg == 0x0101 || msg == 0x0105;
@@ -89,10 +92,16 @@ internal sealed class DeskMenuKeys
                 int v = DeskMenu.NavVerdict(vk, down, anyMod, mantleInFront, false, _armed, (_held & bit) != 0);
                 if ((v & DeskMenu.NavHeld) != 0) _held |= bit; else _held &= ~bit;
                 if ((v & DeskMenu.NavReport) != 0 && DeskMenu.NavKey(vk) is { } name) _q.TryEnqueue(() => { if (_armed) _key(name); });
-                if ((v & DeskMenu.NavSwallow) != 0) return new IntPtr(1);
+                if ((v & DeskMenu.NavSwallow) != 0)
+                {
+                    if (seen != null) Mantle.App.Shell.HookTrace.Say(_q, _log, "desktop menu keys", seen, true, t0);
+                    return new IntPtr(1);
+                }
             }
         }
-        return FrameNative.CallNextHookEx(IntPtr.Zero, code, wp, lp);
+        var next = FrameNative.CallNextHookEx(IntPtr.Zero, code, wp, lp);
+        if (seen != null) Mantle.App.Shell.HookTrace.Say(_q, _log, "desktop menu keys", seen, false, t0);
+        return next;
     }
 
     static bool Pressed(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8000) != 0;

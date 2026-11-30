@@ -5,11 +5,24 @@ namespace Mantle.UiTests.TopBar;
 /// <summary>
 /// The stat dropdowns (TOP-100..108, TOP-138, TOP-090) on the made-up sample (MANTLE_TEST_TOPBAR stats=ok, Electron's
 /// mock): a press on CPU opens its dropdown hung from the cell's right edge and asks for its details; Open Task Manager
-/// closes it and the strip says what happened (a dry run in --test); PING's dropdown names its servers and asks for
+/// closes it and Mantle's own task manager opens (R3c; the top bar logs the window's real outcome); PING's dropdown names its servers and asks for
 /// nothing; a second press closes it; after a real click on CPU, Right walks to the app's first menu.
 /// </summary>
 public partial class TopBarSurfaceTests
 {
+    /// The app's visible "Mantle Task Manager" window (TaskMgrLook.WindowTitle), or zero.
+    static IntPtr TaskMgrWindow(App app)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == app.Proc.Id && Win32.Title(h) == "Mantle Task Manager" && Win32.IsWindowVisible(h)) found = h;
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     [TestMethod]
     public void Stat_dropdowns_hang_from_their_cell_ask_for_details_open_task_manager_and_walk_to_the_titles()
     {
@@ -38,13 +51,17 @@ public partial class TopBarSurfaceTests
         Assert.IsTrue(list.Top >= cell.Bottom, $"the dropdown ({list}) is not under the strip ({cell})");
         Host.Screenshot("topbar-stat-cpu");
 
-        // Open Task Manager: the dropdown closes, Mantle's own is asked for first, then Windows' as a dry run (TOP-108/109)
+        // Open Task Manager (R3c): the dropdown closes and MANTLE'S OWN task manager opens (TOP-108). The top bar waits for the
+        // window's own word from its UI thread (taskmgr.open wait:true, answered by taskmgr.shown), so "Mantle's opened" is
+        // the truth; a window that failed is "Mantle's did not open (<step>: <exception>)" and fails here, by design.
         Invoke(win, "topbar.menu.0.9");
         Host.LogContains(() => app.Log, "topbar: menu closed (Open Task Manager; refocus no)", "Open Task Manager did not close the dropdown", 4000);
-        Host.LogContains(() => app.Log, "topbar: task manager: Task Manager: Mantle's did not open (", "Open Task Manager said nothing", 4000);
-        StringAssert.Contains(app.Log, "dry run (--test): would have run ");
+        Host.LogContains(() => app.Log, "topbar: task manager: ", "Open Task Manager said nothing", 8000);
+        string said = app.Log.Split('\n').Last(l => l.Contains("topbar: task manager: ", StringComparison.Ordinal)).Trim();
+        StringAssert.Contains(said, "topbar: task manager: Mantle's opened", "Mantle's own task manager did not open; the top bar said: " + said);
+        Host.LogContains(() => app.Log, "taskmgr: shown (the top bar)", "the task manager window never said it was shown", 4000);
+        Assert.IsTrue(Host.Until(() => TaskMgrWindow(app) != IntPtr.Zero, 4000), "no visible 'Mantle Task Manager' window from the app");
         Assert.IsTrue(Host.Until(() => Height(bar) == barPx, 4000), $"the window did not shrink back: {Height(bar)} px");
-        Assert.IsTrue(Find(win, "topbar.note").Name.StartsWith("Task Manager: Mantle's did not open", StringComparison.Ordinal), "the strip does not say what Open Task Manager did");
 
         // PING: its server and the last pick, no Task Manager row, no details asked; a second press closes it (TOP-138)
         Invoke(win, "topbar.stat.ping");

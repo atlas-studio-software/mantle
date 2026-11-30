@@ -68,6 +68,31 @@ public sealed class TaskMgrFeatureTests : IDisposable
     });
 
     [Fact]
+    public void A_waiting_open_answers_with_the_windows_own_outcome_so_a_failed_window_is_never_called_opened() => T(async k =>
+    {
+        // the top bar's Open Task Manager waits for the window's word from its UI thread (taskmgr.shown)
+        var good = k.R.Bus.CallAsync("taskmgr.open", new JsonObject { ["via"] = "the top bar", ["wait"] = true });
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = true });
+        var ok = await good;
+        Assert.True(ok.Ok);
+        Assert.True(ok.Result.GetProperty("shown").GetBoolean());
+
+        var bad = k.R.Bus.CallAsync("taskmgr.open", new JsonObject { ["via"] = "the top bar", ["wait"] = true });
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = false, ["error"] = "at Make: COMException 0x80004005" });
+        var no = await bad;
+        Assert.False(no.Ok);
+        Assert.Equal("the window did not open: at Make: COMException 0x80004005", no.Error);
+        Assert.False(k.F.IsOpen);
+
+        // no word from the window: the wait runs out and says so
+        var mute = k.R.Bus.CallAsync("taskmgr.open", new JsonObject { ["via"] = "the top bar", ["wait"] = true });
+        k.R.Time.AdvanceMs(TaskMgrFeature.ShownWaitMs);
+        var none = await mute;
+        Assert.False(none.Ok);
+        Assert.Equal(TaskMgrFeature.NoAnswerWords, none.Error);
+    });
+
+    [Fact]
     public void During_a_game_the_chord_goes_back_to_Windows_Task_Manager_and_the_window_closes() => T(async k =>
     {
         Hook(k);

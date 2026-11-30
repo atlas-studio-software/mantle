@@ -79,8 +79,15 @@ public partial class TopBarSurfaceTests
             Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so it cannot get keys");
             Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the bar handed the foreground never said where its keys go");
         }
-        FrameProbe.Tap(0x28); FrameProbe.Tap(0x28); FrameProbe.Tap(0x28);
-        Host.LogContains(() => app.Log, "topbar: key: ArrowDown", "the bar got no key", 4000);
+        // diagnosis (r3-all run 46513358930: no key arrived): what SendInput took and which window was in front around the taps;
+        // the app's side is its "key trace:" and hook lines (--test)
+        IntPtr fgBefore = Win32.GetForegroundWindow();
+        uint sent = FrameProbe.Tap(0x28) + FrameProbe.Tap(0x28) + FrameProbe.Tap(0x28);
+        IntPtr fgAfter = Win32.GetForegroundWindow();
+        string keysSaid = $"SendInput took {sent} of 6 key events; in front before: {(fgBefore == bar ? "the top bar" : "'" + Win32.Title(fgBefore) + "'")} 0x{fgBefore.ToInt64():X}, " +
+                          $"after: {(fgAfter == bar ? "the top bar" : "'" + Win32.Title(fgAfter) + "'")} 0x{fgAfter.ToInt64():X}";
+        Console.WriteLine("keys: " + keysSaid);
+        Host.LogContains(() => app.Log, "topbar: key: ArrowDown", "the bar got no key (" + keysSaid + ")", 4000);
         FrameProbe.Tap(0x0D);
         Host.LogContains(() => app.Log, "topbar: menu pick: Windows Settings… -> topbar.winSettings: dry run (--test): would have opened Windows Settings (ms-settings:)", "Enter did not run the second row", 4000);
         // Right walks to the next title; Escape closes and hands the keyboard back (TOP-084, TOP-086)

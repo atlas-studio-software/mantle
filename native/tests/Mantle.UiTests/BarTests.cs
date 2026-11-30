@@ -24,6 +24,7 @@ public static class AssemblySetup
     public static void Done()
     {
         Host.KillAll();
+        Host.CopyAppLogs();   // every profile's app log into native/out/logs/ui-app/ (the CI artifacts)
         // The runner taskbar stays on auto-hide: later CI stages (bench, parity) measure the bar at the
         // bottom edge too, and switching it back would undo their setup.
     }
