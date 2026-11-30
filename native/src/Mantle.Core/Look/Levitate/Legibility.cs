@@ -54,6 +54,11 @@ public static class Separate
     public const double Step = 0.02, Max = 0.16;
     /// The dark lift's colour (white) and the light shade's (#0A0C0E).
     public const byte WhiteR = 255, WhiteG = 255, WhiteB = 255, ShadeR = 10, ShadeG = 12, ShadeB = 14;
+    /// v2.4 (CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE at look-sync fa53d5f): the blend bands. Dark: past
+    /// the split by (L(P) - SplitDark) / (SplitDark * BandDark), so the band runs from L(P) .039 to .0585. Light: past by
+    /// (SplitLight - L(P)) / BandLight, from .55 down to .45. The check's own film blends in over a0 / BandCheck. The second
+    /// fallback (d) is scaled by g = min(1, gain / BandGain), gain = S of the full layer - S of the film alone.
+    public const double BandDark = 0.5, BandLight = 0.1, BandCheck = 0.12, BandGain = 0.2;
 
     /// The layer's colour in this theme: "light" = the shade, anything else = the white lift.
     public static (byte R, byte G, byte B) RgbFor(string? theme) => Legibility.IsLight(theme) ? (ShadeR, ShadeG, ShadeB) : (WhiteR, WhiteG, WhiteB);
@@ -207,6 +212,12 @@ public static class Legibility
     /// film (steps .02, cap .16, the guard under both layers), keeping its step with the highest S. Overall the highest S
     /// wins; a tie keeps the earlier result. Every
     /// step is rounded to 2 decimals, as look-sync does. Sorts break ties by index (JS's sort is stable, C#'s is not).
+    /// v2.4 (look-sync fa53d5f, CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE), one to one with its
+    /// <c>separation()</c>: ON = (a) else (b) alone, keeping (b)'s last allowed step (no jump to the film fallback); OFF =
+    /// (a), (c), then (d) with its layer scaled by g = min(1, (S full layer - S film alone) / <see cref="Separate.BandGain"/>)
+    /// on the .02 grid (g rounding to 0 lays nothing on top). w = max(how far L(P) is past the split on the film side,
+    /// over its band; a0 / <see cref="Separate.BandCheck"/>), each clamped to 0..1: w 0 is ON, w 1 is OFF, in between the
+    /// film is ON's + w x (OFF's - ON's) on the .04 grid and the layer the same on the .02 grid; S is for what is laid.
     /// No usable sample: alpha 0, sep 0, LP / LI / S null. Pure, never throws.
     /// </summary>
     public static SeparationResult Separation(double[]?[]? samples, double dim, string? theme = null)
@@ -239,8 +250,6 @@ public static class Legibility
         SepTry Make(double a, double k) { double li = L(Island(P, a, k)); return new SepTry(a, k, li, Ratio(li, LP)); }
         bool GuardOk(double a, double k) { double g = L(Island(guard, a, k)); return light ? g >= LevitateTokens.LightFilmTarget : g <= LevitateTokens.FilmTarget; }
         double a0 = Alpha(seen, d, light);
-        SepTry best = Make(a0, 0);                                            // (a) the brightness check alone
-        void Consider(SepTry r) { if (r.S > best.S) best = r; }               // the highest S; a tie keeps the earlier
         // the lift (dark white) or shade (light) over film a: its best step or its last one, text contrast first
         SepTry? Layer(double a, bool keepBest)
         {
@@ -253,21 +262,52 @@ public static class Legibility
             }
             return keepBest ? top : r;
         }
-        if (best.S < T) {
-            bool row1 = a0 == 0 && (light ? LP > Separate.SplitLight : LP <= Separate.SplitDark);
-            if (row1) Consider(Layer(a0, false)!);                         // (b) dark white lift / light shade
-            if (!row1 || best.S < T) {                                     // (c) the film goes on past its stop
-                double a = a0; SepTry r = Make(a, 0);
+        SepTry check = Make(a0, 0);                                           // (a) the brightness check alone
+        // ON: the lift/shade row alone, (a) else (b). v2.4: no jump to the film fallback from here (it keeps its last step).
+        SepTry RowOn() => check.S >= T ? check : Layer(a0, false)!;
+        // OFF: v2.3's film rows, (a) then (c), then (d) at the cap; the highest S, a tie keeps the earlier
+        SepTry RowOff()
+        {
+            SepTry best = check;
+            void Consider(SepTry r) { if (r.S > best.S) best = r; }
+            if (best.S < T) {
+                double a = a0; SepTry r = Make(a, 0);                          // (c) the film goes on past its stop
                 while (r.S < T && a < LevitateTokens.FilmCap - 1e-9) { a = Math.Min(LevitateTokens.FilmCap, R2(a + LevitateTokens.FilmStep)); r = Make(a, 0); }
                 Consider(r);
-                if (r.S < T && a >= LevitateTokens.FilmCap - 1e-9) {       // (d) at the cap still short: the layer on top (f4356d6)
+                if (r.S < T && a >= LevitateTokens.FilmCap - 1e-9) {           // (d) at the cap still short: the layer on top
+                    // v2.4: scaled by what it gains (BandGain of S = the full layer), so (d) fades in and out instead of
+                    // switching up to .16 at once; a scaled-down layer is laid even below the full one's S (forced)
                     SepTry? top = Layer(a, true);
-                    if (top != null) Consider(top);
+                    if (top != null && top.S > r.S) {
+                        double g = Math.Min(1, (top.S - r.S) / Separate.BandGain);
+                        double k = R2(JsRound(top.K * g / Separate.Step) * Separate.Step);
+                        if (k > 0) best = Make(a, k);
+                    }
                 }
             }
+            return best;
         }
-        return new SeparationResult(best.Alpha, best.K, sepRgb, LP, best.LI, best.S);
+        // v2.4: w 0 (L(P) on the row's side of the split, and the check left the island alone) is ON; w 1 (past the band,
+        // or the check's film a0 >= BandCheck) is OFF; in between each layer is ON blended into OFF by w, on its own grid
+        double past = light ? (Separate.SplitLight - LP) / Separate.BandLight
+            : (LP - Separate.SplitDark) / (Separate.SplitDark * Separate.BandDark);
+        double w = Math.Max(Math.Min(1, Math.Max(0, past)), Math.Min(1, a0 / Separate.BandCheck));
+        SepTry res;
+        if (w <= 0) res = RowOn();
+        else if (w >= 1) res = RowOff();
+        else {
+            SepTry on = RowOn(), off = RowOff();
+            res = Make(Grid(on.Alpha + w * (off.Alpha - on.Alpha), LevitateTokens.FilmStep, LevitateTokens.FilmCap),
+                Grid(on.K + w * (off.K - on.K), Separate.Step, Separate.Max));
+        }
+        return new SeparationResult(res.Alpha, res.K, sepRgb, LP, res.LI, res.S);
     }
+
+    /// JS Math.round: the nearest integer, a half rounds up (toward +infinity), so Math.Floor(v + 0.5).
+    static double JsRound(double v) => Math.Floor(v + 0.5);
+
+    /// look-sync v2.4's grid(v, step, max): min(max, max(0, round2(Math.round(v / step) * step))).
+    static double Grid(double v, double step, double max) => Math.Min(max, Math.Max(0, R2(JsRound(v / step) * step)));
 
     /// One candidate of <see cref="Separation"/>: film alpha, layer step, L(I), S.
     sealed record SepTry(double Alpha, double K, double LI, double S);

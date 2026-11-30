@@ -351,3 +351,24 @@ layout or check). Not compiled.
 | DesktopGlass.cs: the `TopRow` doc only (the `FromBgra` call is unchanged) | DesktopGlass.cs:49-53 |
 | tests: TopBarInkTests rewritten (15 facts/theories); TopBarIslandsSpecTests pins moved, new `Every_bar_text_and_icon_is_full_strength_ink_and_a_warn_role_the_warn_pair` | Core.Tests Features/TopBar/TopBarInkTests.cs; Look/TopBarIslandsSpecTests.cs:194 |
 | XAML resource keys | none new; items no longer read `LvBarInk` / `LvBarInk2` / `LvBarWarn` (hover / pressed still `LvBarFillHover` / `LvBarFillOn` via `LvFor`) |
+
+### 11. look-sync v2.4 continuous separation (branch native/look-sync-v24; the CEO t_04d046 via the EM t_88de4a; look-sync fa53d5f)
+
+Legibility.Separation is look-sync fa53d5f's separation() one to one: ON = (a) else (b) alone (it keeps (b)'s last
+allowed step; no jump to the film fallback), OFF = (a), (c), (d) with the layer scaled by g = min(1, gain / .20) on the
+.02 grid, and w = max(past the split over its band, a0 / .12) blends ON into OFF (film on the .04 grid, layer on the .02
+grid). separation-v24.json is look-sync's fixture byte for byte (sha256 f6437a23..., git blob c27488b7). The 7 v2.3
+vectors v2.4 changes are skipped by the v2.3 test (as look-sync's own is) and pinned to their v2.4 answers. LevitateLift's
+vector replay moves to the v24 file. Part B (57a0c324 against the merged per-item ink text): no code change. Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `Separate.BandDark`, `BandLight`, `BandCheck`, `BandGain` | Core Look/Levitate/Legibility.cs (class Separate, after ShadeB) |
+| changed: `Legibility.Separation` (`check`, `RowOn`, `RowOff`, `past`, `w`, the blend) | Legibility.cs:223, :265, :267, :269, :292, :294 |
+| new: `Legibility.JsRound(double)`, `Legibility.Grid(double, double, double)` (private) | Legibility.cs:307, :310 |
+| kept: `SepTry`, `Make`, `Layer`, `GuardOk`, `R2`, `Ratio`, `Over`, `Alpha` | Legibility.cs:313 and above |
+| new tests: `SeparationV24Tests` (8 facts / theories), `Changed` (internal) | Core.Tests Look/SeparationV24Tests.cs:26, :43-203 |
+| changed tests: SeparationV23Tests (69 of 76; 3 worked / fallback rows), LevitateLiftTests (`The_shared_v24_vectors_come_through_exactly`, 118 / 53) | SeparationV23Tests.cs:39, :77-78, :114; LevitateLiftTests.cs:81 |
+| new fixture: `separation-v24.json` (read by CallerFilePath, like v23's) | Core.Tests Look/separation-v24.json |
+| usings | none new in Legibility.cs |
+| XAML resource keys | none |
