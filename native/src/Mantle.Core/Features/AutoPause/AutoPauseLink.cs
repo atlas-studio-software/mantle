@@ -67,13 +67,18 @@ public sealed class AutoPauseLink
 {
     public static readonly IReadOnlyList<int> Ports = new[] { 8787, 8788, 8789, 8790 };
     public const int ProbeMs = 600, CallMs = 4000, WatchWaitMs = 250000, RefreshMs = 60000, LegacyPollMs = 3000, NonePollMs = 10000, ReelectMs = 150, HotLoopMs = 40;
+    /// After stepping down for an app that can decide (<see cref="StepDown"/>): this long without binding, so that app
+    /// (it elects again 150 ms after our port closes) takes the port first.
+    public const int StepDownMs = 1500;
 
     /// <summary>The owner's side. <c>HostStart</c> binds (the port, or null); <c>LocalHold</c> is our own hold in our own engine
     /// (host role); <c>OnHost(from, last)</c>: we just became host, <c>last</c> = the old host's status (only after being its
-    /// client); <c>Retire(why)</c>: the host role ends (hand off or hand back).</summary>
+    /// client); <c>Retire(why)</c>: the host role ends (hand off or hand back). <c>CanServe</c>: may this app hold the port
+    /// at all (null = <c>CanHost</c>). It differs from CanHost only in native Mantle with auto-pause OFF: it still serves the
+    /// API read-only (EM t_255e02), while <c>&amp;can=host</c> and every decision stay with CanHost.</summary>
     public sealed record Options(string Name, IReadOnlyList<int> Ports, Func<bool> CanHost, Func<Task<int?>> HostStart, Action<string> HostStop,
         Func<bool, Task> LocalHold, Func<string, JsonObject?, Task> OnHost, Func<string, Task> Retire, Action<string> Log, LinkGet Get, HostClock Clock,
-        Action? OnChange = null);
+        Action? OnChange = null, Func<bool>? CanServe = null);
 
     readonly Options _o;
     string _role = "off";          // off | host | client | none
@@ -82,6 +87,7 @@ public sealed class AutoPauseLink
     bool _held, _stopped = true, _again;
     Task<string>? _electing;
     int _gen;                      // bumps on every role change: a stale loop or timer sees it and stops
+    long _quietUntil;              // StepDown: no bind before this (the clock's ms)
     CancellationTokenSource? _watchReq;
     IDisposable? _refreshTimer, _pollTimer;
 
@@ -95,6 +101,7 @@ public sealed class AutoPauseLink
     void Log(string t) { try { _o.Log(t); } catch { /* the owner's log */ } }
     void Changed() { try { _o.OnChange?.Invoke(); } catch (Exception e) { Log($"auto-pause link: the owner's change handler threw: {e.GetType().Name}"); } }
     bool CanHost() { try { return _o.CanHost(); } catch (Exception e) { Log($"auto-pause link: may-we-host threw ({e.GetType().Name}); taken as no"); return false; } }
+    bool CanServe() { if (_o.CanServe == null) return CanHost(); try { return _o.CanServe(); } catch (Exception e) { Log($"auto-pause link: may-we-serve threw ({e.GetType().Name}); taken as no"); return false; } }
 
     IDisposable Later(int ms, Action fn) => _o.Clock.Later(TimeSpan.FromMilliseconds(ms), fn);
 
@@ -148,12 +155,18 @@ public sealed class AutoPauseLink
         if (_stopped) return;
         if (_role == "host")
         {
-            if (!CanHost()) { await RetireRole("this app may not decide any more").ConfigureAwait(true); await ElectOnce(why).ConfigureAwait(true); }
+            if (!CanServe()) { await RetireRole("this app may not decide any more").ConfigureAwait(true); await ElectOnce(why).ConfigureAwait(true); }
             return;
         }
         var found = await ProbeAll(null).ConfigureAwait(true);
         if (_stopped) return;
-        switch (AutoPauseElection.Next(found != null, CanHost()))
+        if (found == null && _o.Clock.NowMs < _quietUntil && CanServe())
+        {   // just stepped down for an app that can decide: leave it the port, look again when the quiet ends
+            var g = _gen; int wait = (int)Math.Max(1, _quietUntil - _o.Clock.NowMs);
+            Later(wait, () => { if (g == _gen && !_stopped) Fire(Elect("after stepping down"), "electing"); });
+            return;
+        }
+        switch (AutoPauseElection.Next(found != null, CanServe()))
         {
             case AutoPauseElection.Step.Client: await BecomeClient(found!.Value).ConfigureAwait(true); return;
             case AutoPauseElection.Step.None: SetRole("none"); ArmNonePoll(); return;
@@ -257,7 +270,7 @@ public sealed class AutoPauseLink
 
     void ArmLegacyPoll(int g)
     {
-        if (!CanHost() || _pollTimer != null) return;   // a client that cannot take over has nothing to check for
+        if (!CanServe() || _pollTimer != null) return;   // a client that cannot take over has nothing to check for
         _pollTimer = Later(LegacyPollMs, () => Fire(LegacyPing(g), "polling the old bridge"));
     }
 
@@ -296,6 +309,19 @@ public sealed class AutoPauseLink
         return Elect("starting");
     }
 
+    /// <summary>Leave the host role but keep taking part (native, auto-pause off: an app that can decide asked to hold, or a
+    /// can=host client watches as the switch goes off). The owner's Retire hands off or hands back, the port closes (the
+    /// other app elects again 150 ms later and binds it), and this app elects again after <see cref="StepDownMs"/>, binding
+    /// nothing before then: it finds the new host and becomes its client.</summary>
+    public async Task StepDown(string why)
+    {
+        if (_stopped || _role != "host") return;
+        await RetireRole(why).ConfigureAwait(true);
+        _quietUntil = _o.Clock.NowMs + StepDownMs;
+        var g = _gen;
+        Later(StepDownMs, () => { if (g == _gen && !_stopped && _role == "off") Fire(Elect("after stepping down"), "electing"); });
+    }
+
     /// <summary>Stop taking part. Host: hand off or hand back (the owner's Retire). Client: our hold goes back first.</summary>
     public async Task Stop(string? why)
     {
@@ -321,7 +347,7 @@ public sealed class AutoPauseLink
     public Task<string> Sync()
     {
         if (_stopped) return Task.FromResult(_role);
-        if (_role == "client" && !CanHost() && _pollTimer != null) { _pollTimer.Dispose(); _pollTimer = null; }
+        if (_role == "client" && !CanServe() && _pollTimer != null) { _pollTimer.Dispose(); _pollTimer = null; }
         return _role == "client" ? Task.FromResult(_role) : Elect("a switch moved");
     }
 }

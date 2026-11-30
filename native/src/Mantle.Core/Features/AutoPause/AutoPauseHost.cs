@@ -36,10 +36,21 @@ public sealed class AutoPauseHost
         { ["play"] = "play", ["pause"] = "pause", ["toggle"] = "toggle", ["next"] = "next", ["prev"] = "previous" };
 
     /// <summary>What the host is given. <c>Spotify</c>: found, state (playing/paused/stopped/none), aumid. <c>Media</c>: the NOW
-    /// PLAYING read ({sessions, shown}) or null. <c>Control</c>: a transport command on Spotify's session.</summary>
+    /// PLAYING read ({sessions, shown}) or null. <c>Control</c>: a transport command on Spotify's session.
+    /// <c>Decides</c> (null = always): false = READ-ONLY (native Mantle with auto-pause off, EM t_255e02): /ping, /status,
+    /// /now, /sessions, /config and /watch are served; a hold (/pause) is refused, /resume is ignored, /control is refused,
+    /// so nothing here ever pauses or plays Spotify. <c>StepDown(why)</c>: asked once when a client that can decide
+    /// (/pause with can=host) wants to hold, so it can become the host.</summary>
     public sealed record Deps(AutoPauseEngine Engine, Func<(bool Found, string State, string? Aumid)> Spotify, Func<JsonObject?> Media,
         Func<string, Task<SpotifyResult>> Control, Action<string> Log, Func<long> Now, HostClock Clock, AutoPauseBind Bind,
-        IReadOnlyList<int> Ports, string Name = "mantle", Action? Changed = null, Func<Task>? Refresh = null);
+        IReadOnlyList<int> Ports, string Name = "mantle", Action? Changed = null, Func<Task>? Refresh = null,
+        Func<bool>? Decides = null, Action<string>? StepDown = null);
+
+    /// The read-only host's refusal reason (a /pause or a /control while auto-pause is off).
+    public const string OffReason = "off";
+    public const string OffWords = "Spotify auto-pause is off in Mantle, so Mantle does not pause or play Spotify";
+    /// A step-down is asked this long after the refusing answer, so the answer is written before the port closes.
+    public const int StepDownAfterMs = 50;
 
     sealed class Watcher
     {
@@ -56,7 +67,7 @@ public sealed class AutoPauseHost
     readonly Dictionary<string, (long At, int Skipped)> _refusedLogged = new(StringComparer.Ordinal);
     IDisposable? _server;
     int? _port;
-    bool _closing;
+    bool _closing, _stepping;
 
     public AutoPauseHost(Deps d) { _d = d ?? throw new ArgumentNullException(nameof(d)); }
 
@@ -64,6 +75,8 @@ public sealed class AutoPauseHost
     public bool Running => _server != null;
     public int Watching => _watchers.Count;
     string Name => _d.Name;
+    /// False while read-only (see <see cref="Deps"/>). A Decides that throws counts as read-only: never a pause by mistake.
+    public bool Decides() { try { return _d.Decides?.Invoke() ?? true; } catch { return false; } }
 
     // ---- status
 
@@ -83,6 +96,7 @@ public sealed class AutoPauseHost
             ["browserHoldTtlMs"] = _d.Engine.Config.HttpHoldTtlMs, ["adDuck"] = null,
         };
         if (action != null) { j["action"] = action; j["reason"] = reason ?? ""; }
+        if (!Decides()) j["readOnly"] = true;   // additive: auto-pause is off here, holds and transport are refused
         j["sig"] = Sig(sp.Found ? sp.State : "none", snap.WePaused, holds, snap.Suppressed);
         return j;
     }
@@ -215,6 +229,21 @@ public sealed class AutoPauseHost
     async Task<(int, JsonObject)> Route(AutoPauseRequest req, string p, AutoPauseQuery q)
     {
         if (p == "/ping" || p == "/status") return (200, StatusJson());
+        if (p == "/pause" && !Decides())
+        {   // read-only: never a hold. A client that can decide gets the port: we step down (once) after this answer, its
+            // link sees a non-host answer and elects again 150 ms later (docs/autopause-protocol.md Roles 4), and binds.
+            bool can = q.Get("can") == "host" && _d.StepDown != null;
+            LogRefusal("off-hold", "a hold came in over HTTP while auto-pause is off: refused" + (can ? "; stepping down so that app can host" : ""));
+            if (can && !_stepping)
+            {
+                _stepping = true;
+                var sd = _d.StepDown!;
+                _d.Clock.Later(TimeSpan.FromMilliseconds(StepDownAfterMs), () => sd("an app that can decide asked to hold Spotify"));
+            }
+            var no = Fail(OffReason); no["words"] = OffWords; no["server"] = Name; no["stepDown"] = can;
+            return (200, no);
+        }
+        if (p == "/resume" && !Decides()) return (200, StatusJson("none", OffWords));   // nothing is ever held here: ignored
         if (p == "/pause")
         {
             var key = AutoPauseGate.SrcKey(q.Get("src"));
@@ -250,6 +279,7 @@ public sealed class AutoPauseHost
                 catch (JsonException) { cmd = ""; }
             }
             if (!Commands.TryGetValue(cmd, out var action)) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd.Length > 16 ? cmd.Substring(0, 16) : cmd, ["reason"] = "bad cmd" });
+            if (!Decides()) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd, ["reason"] = OffReason, ["words"] = OffWords });
             var snap = _d.Engine.Snapshot(_d.Now());
             if ((cmd == "play" || cmd == "toggle") && snap.WePaused && snap.Holds.Count > 0) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd, ["reason"] = "held", ["holds"] = snap.Holds.Count });
             var r = await _d.Control(action).ConfigureAwait(true);
@@ -311,6 +341,7 @@ public sealed class AutoPauseHost
     public int? Start()
     {
         if (_server != null) return _port;
+        _stepping = false;
         foreach (var p in _d.Ports)
         {
             IDisposable? s;
