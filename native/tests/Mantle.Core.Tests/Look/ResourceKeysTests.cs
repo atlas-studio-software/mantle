@@ -120,6 +120,8 @@ public class ResourceKeysTests
     static readonly (string? File, string Call, Need Need, string How)[] Helpers = {
         // Shell/Levitate/IslandsInk.cs: Find / Token / Color(dark, "LvBar..."): ThemeDictionaries only
         (null, @"IslandsInk\.(?:Token|Color|Find)\(", Need.Themes, "IslandsInk"),
+        // Shell/Levitate/OwnedInk.cs, used as _ink.Of / Loose / Dress(..., "LvBar...") by the R3 windows: IslandsInk.Color underneath
+        (null, @"\b_ink\.(?:Of|Loose|Dress)\(", Need.Themes, "OwnedInk"),
         // Surfaces/Bar/Notifications/BarLook.cs: BarLook.B(dark, "Lg..."): ThemeDictionaries only
         (null, @"BarLook\.B\(", Need.Themes, "BarLook.B"),
         // Surfaces/Bar/Notifications/NotifPanel.cs: T("Lg...") => B(_dark, key) through `using static BarLook`

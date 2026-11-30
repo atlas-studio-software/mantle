@@ -14,7 +14,7 @@ namespace Mantle.UiTests.Corners;
 [TestClass]
 public class CornersRowTests
 {
-    static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(350); }
+    static void ClickEl(AutomationElement e) => QsClick.Click(e);   // the real click, with GlassTests' taskbar guard (QsClick)
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static void Has(string dir, string needle, string why, int ms = 8000) => Host.LogContains(() => FrameProbe.Log(dir), needle, why, ms);
 
@@ -33,15 +33,15 @@ public class CornersRowTests
         string dir = FrameProbe.NewDir("corners-row");
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture };
         using var app = BarApp.Launch("corners-row", "light", env: env, extra: new[] { "--bench-out=" + dir });
-        ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
+        // the guarded click (QsClick: one retry only when it logged that another window took the click)
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
         var w = Host.Uia.FromHandle(h);
         // lane r15-quick-launcher: the sparse quick settings keep the Hot corners row one level down, under "More settings"
         // the row takes a press only once the pop-up is on screen (a press before "shown at" can be lost)
         Has(dir, "pop-up Quick settings: shown at", "quick settings never said it was on screen");
-        ClickEl(El(w, "qs.more.row"));
-        Has(dir, "qs: the More settings view opened", "More settings did not open", 3000);
+        QsClick.Until(El(w, "qs.more.row"), () => FrameProbe.Log(dir).Contains("qs: the More settings view opened", StringComparison.Ordinal), 3000);
+        Has(dir, "qs: the More settings view opened", "More settings did not open", 500);   // the failure, with the log's end
 
         // the defaults: Task view top left, Show desktop bottom right, the other two Off
         Assert.IsTrue(Host.Until(() => El(w, "qs.corners.sub").Name == "2 on · push the pointer in", 6000), $"the sub-caption says \"{El(w, "qs.corners.sub").Name}\" and the first line \"{w.FindFirstDescendant(cf => cf.ByAutomationId("qs.corners.line.0"))?.Name}\"; log: {string.Join(" / ", FrameProbe.Log(dir).Split((char)10).Where(l => l.Contains("corners")).TakeLast(6))}");

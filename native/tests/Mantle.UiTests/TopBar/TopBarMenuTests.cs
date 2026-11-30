@@ -69,15 +69,25 @@ public partial class TopBarSurfaceTests
         // the keyboard after a real click on the glyph: Down x3, Enter runs "Windows Settings…" (TOP-083, TOP-087)
         // (as TopBarStatTests: a bar handed the foreground takes keys only once it says where they go; run 43825704178
         // sent them straight after Foreground and none arrived)
+        // r3-all fix (t_c24578): the "keys go to" count is taken BEFORE the click, and after it the test ALWAYS waits for a
+        // fresh line, whether the click itself activated the bar or the test handed it the foreground (run 46513358930
+        // sent the Downs while the click's own activation was still putting the focus back). Only a bar already in front
+        // before the click is not activated again, so it says nothing new; that case is printed and needs no wait.
         var glyph = Find(win, "topbar.title.mantle").BoundingRectangle;
+        bool frontBefore = Win32.GetForegroundWindow() == bar;
+        int acts = Count(app.Log, "topbar: window activated; keys go to ");
         ZOrder.Click(glyph.Left + glyph.Width / 2, glyph.Top + glyph.Height / 2);
         Host.LogContains(() => app.Log, "topbar: menu opened: mantle", "a real click on the glyph did not open its menu", 4000);
         if (Win32.GetForegroundWindow() != bar)
         {
             Console.WriteLine("the click did not give the bar the foreground; asking for it");
-            int acts = Count(app.Log, "topbar: window activated; keys go to ");
             Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so it cannot get keys");
-            Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the bar handed the foreground never said where its keys go");
+        }
+        if (frontBefore) Console.WriteLine("keys: the bar was already in front before the click, so no new activation and no fresh 'keys go to' line");
+        else
+        {
+            Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go (no fresh 'keys go to' line after the click)");
+            Console.WriteLine("keys: " + app.Log.Split('\n').Last(l => l.Contains("topbar: window activated; keys go to ", StringComparison.Ordinal)).Trim());
         }
         // diagnosis (r3-all run 46513358930: no key arrived): what SendInput took and which window was in front around the taps;
         // the app's side is its "key trace:" and hook lines (--test)

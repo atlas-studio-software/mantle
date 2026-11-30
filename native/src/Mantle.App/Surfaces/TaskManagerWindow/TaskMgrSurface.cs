@@ -112,10 +112,27 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
         {
             _ctx.Log.Line($"did not open at {step}: {Brief(x)}");
             foreach (var line in Details(x)) _ctx.Log.Line("  " + line);
+            if (step != "again") LetGo(step);                               // the next open really makes a new window
             _shown = false;
             Told(false, $"at {step}: {Brief(x)}");
             _ = _ctx.CallAsync("taskmgr.closed");
         }
+    }
+
+    /// <summary>A window that failed while it was made, placed or shown is let go: closed (its Closing handler stands
+    /// aside, _closing), its layers released, every handle and the rows cleared. Before this, _win stayed set and the next
+    /// open only said "brought to the front" over a window that never opened (r3-all run 46519094348).</summary>
+    void LetGo(string step)
+    {
+        var win = _win;
+        _closing = true;
+        StopTimers();
+        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        _lev?.Release(); _lev = null;
+        _win = null; _hwnd = IntPtr.Zero; _focused = false; _minimized = false; _ownMax = false;
+        ForgetRows();
+        _closing = false;
+        _ctx.Log.Line($"let the half-made window go (it failed at {step}); the next open makes a new one");
     }
 
     /// The window's own outcome to the feature (taskmgr.shown), so a waiting taskmgr.open (the top bar) says the truth.

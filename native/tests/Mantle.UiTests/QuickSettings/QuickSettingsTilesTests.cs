@@ -12,7 +12,7 @@ namespace Mantle.UiTests.QuickSettings;
 [TestClass]
 public class QuickSettingsTilesTests
 {
-    static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(350); }
+    static void ClickEl(AutomationElement e) => QsClick.Click(e);   // the real click, with GlassTests' taskbar guard (QsClick)
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
     static void Has(string dir, string needle, string why) => Host.LogContains(() => FrameProbe.Log(dir), needle, why);
@@ -41,9 +41,9 @@ public class QuickSettingsTilesTests
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture };
         using var app = BarApp.Launch("qs-tiles", "light", env: env, extra: new[] { "--bench-out=" + dir });
         Has(dir, "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken");
-        ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
+        // the guarded click (QsClick: one retry only when it logged that another window took the click)
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
         var w = Host.Uia.FromHandle(h);
         Has(dir, "qs: the panel opened from bar.volume", "no opened line");
 

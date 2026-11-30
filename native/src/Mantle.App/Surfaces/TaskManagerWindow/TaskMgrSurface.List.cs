@@ -38,6 +38,7 @@ internal sealed partial class TaskMgrSurface
     readonly Dictionary<string, TaskRowUi> _rows = new(StringComparer.Ordinal);
     readonly Dictionary<string, ImageSource?> _iconOf = new(StringComparer.Ordinal);   // kept across windows: asked once per app
     readonly Dictionary<string, SolidColorBrush> _qBrushes = new();
+    OwnedInk _ink = null!;   // the window's own brushes, repainted in place on a theme change (Shell/Levitate/OwnedInk.cs)
     List<JsonElement> _model = new();
     string? _error, _chosen, _confirm;
     bool _gotModel, _loadingShown;
@@ -59,14 +60,16 @@ internal sealed partial class TaskMgrSurface
     void Build()
     {
         _rows.Clear(); _model = new(); _gotModel = false; _error = null; _chosen = null; _confirm = null; _qBrushes.Clear();
+        _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every brush below is made here, before the window has its content
 
         // ---- header 56: the title, the memory reading and its meter, Minimise and Close
-        _title = new TextBlock { Text = TaskMgrLook.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, FontFamily = Font("LvFontDisplay"), VerticalAlignment = VerticalAlignment.Center };
+        _title = new TextBlock { Text = TaskMgrLook.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, FontFamily = Font("LvFontDisplay"), VerticalAlignment = VerticalAlignment.Center, Foreground = _ink.Of("LvBarInk") };
+        AutomationProperties.SetAutomationId(_title, "taskmgr.title");
         _memWords = new TextBlock { FontSize = 13 };
         Typography.SetNumeralAlignment(_memWords, FontNumeralAlignment.Tabular);
         AutomationProperties.SetAutomationId(_memWords, "taskmgr.memory");
         _meterFill = new Border { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-        _meterTrack = new Border { Width = 120, Height = 4, CornerRadius = new CornerRadius(2), Child = _meterFill, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        _meterTrack = new Border { Width = 120, Height = 4, CornerRadius = new CornerRadius(2), Child = _meterFill, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Background = _ink.Of("LvBarFillOn") };
         var reading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         reading.Children.Add(_memWords); reading.Children.Add(_meterTrack);
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -75,6 +78,8 @@ internal sealed partial class TaskMgrSurface
         _min.Click += (_, _) => { if (_win?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(); };
         _close = Round("", TaskMgrLook.CloseWindow, "taskmgr.close", 32);  // ChromeClose
         _close.Click += (_, _) => CloseNow("its Close button", told: false);
+        _ink.Dress(_min, "", "LvBarInk2", keep: true);
+        _ink.Dress(_close, "", "LvBarInk2", keep: true, hoverInk: "LvBarDown");   // Close's hover text LvBarDown
         _header = new Grid { Height = HeaderDip, Padding = new Thickness(16, 0, 8, 0), ColumnSpacing = 4 };
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -103,16 +108,17 @@ internal sealed partial class TaskMgrSurface
         _clear = Round("", TaskMgrLook.Clear, "taskmgr.find.clear", 28);
         _clear.Visibility = Visibility.Collapsed; _clear.IsTabStop = false;
         _clear.Click += (_, _) => { _q.Text = ""; _q.Focus(FocusState.Programmatic); };
+        _ink.Dress(_clear, "", "LvBarInk2", keep: true);
         _fieldRow = new Grid { Padding = new Thickness(12, 0, 4, 0) };
         _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_clear, 1);
         _fieldRow.Children.Add(_q); _fieldRow.Children.Add(_clear);
-        _field = new Border { Height = FindDip, Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Child = _fieldRow };
+        _field = new Border { Height = FindDip, Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Child = _fieldRow, Background = _ink.Of("LvBarFillOn") };
 
         // ---- column heads 28: words, not sort buttons
-        _headApp = new TextBlock { Text = TaskMgrLook.AppHead, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        _headMem = new TextBlock { Text = TaskMgrLook.MemoryHead, FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, MemoryRight, 0), VerticalAlignment = VerticalAlignment.Center };
+        _headApp = new TextBlock { Text = TaskMgrLook.AppHead, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = _ink.Of("LvBarInk2") };
+        _headMem = new TextBlock { Text = TaskMgrLook.MemoryHead, FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, MemoryRight, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = _ink.Of("LvBarInk2") };
         var heads = new Grid { Height = HeadsDip, Margin = new Thickness(12, 8, 12, 0) };
         heads.Children.Add(_headApp); heads.Children.Add(_headMem);
 
@@ -124,9 +130,10 @@ internal sealed partial class TaskMgrSurface
         _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsTabStop = false };
 
         // ---- foot 32
-        _updates = new TextBlock { Text = TaskMgrLook.UpdatesLine(_focused), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };   // follows the real rate (View())
+        _updates = new TextBlock { Text = TaskMgrLook.UpdatesLine(_focused), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = _ink.Of("LvBarInk2") };   // follows the real rate (View())
         _openWin = TextButton(TaskMgrLook.OpenWindows, "taskmgr.windows");
         _openWin.Click += (_, _) => OpenWindowsTaskManager();
+        _ink.Dress(_openWin, "", "LvBarInk", keep: true);
         var foot = new Grid { Height = FootDip, Padding = new Thickness(16, 0, 16, 0) };
         _openWin.HorizontalAlignment = HorizontalAlignment.Right;
         foot.Children.Add(_updates); foot.Children.Add(_openWin);
@@ -210,21 +217,9 @@ internal sealed partial class TaskMgrSurface
             Content = new TextBlock { Text = words, FontSize = 12, FontWeight = FontWeights.SemiBold },
         };
         AutomationProperties.SetName(b, words); AutomationProperties.SetAutomationId(b, id);
-        Paint(b, fill, ink, fillOpacity);
-        return b;
-    }
-
-    void Paint(Button b, string fill, string ink, double fillOpacity = 1)
-    {
-        Brush F(string k) { var br = Lv(k); if (fillOpacity < 1 && br is SolidColorBrush s) return new SolidColorBrush(s.Color) { Opacity = fillOpacity }; return br; }
-        b.Resources["ButtonBackground"] = fill.Length == 0 ? new SolidColorBrush(default) : F(fill);
-        b.Resources["ButtonBackgroundPointerOver"] = Lv("LvBarFillHover");
-        b.Resources["ButtonBackgroundPressed"] = Lv("LvBarFillPressed");
-        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
-        foreach (var k in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) b.Resources[k] = Lv(ink);
-        b.Background = fill.Length == 0 ? new SolidColorBrush(default) : F(fill);
-        if (b.Content is TextBlock t) t.ClearValue(TextBlock.ForegroundProperty);
+        _ink.Dress(b, fill, ink, keep: false, fillOpacity: fillOpacity);   // once, before it is in the window; made again on a theme change
         Ring(b);
+        return b;
     }
 
     void Ring(Control c)
@@ -239,22 +234,25 @@ internal sealed partial class TaskMgrSurface
     static FontFamily Font(string key) =>
         Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Display, Segoe UI");
 
+    /// <summary>The theme in effect: the window's own brushes take its colours IN PLACE (OwnedInk.Theme; no Resources key is
+    /// written after the window has its content: the r3-all COMException 0x800F0902), the find field's too, and the rows
+    /// are made again in it. --test says the colours the title and Close draw with now, read back from the live brushes.</summary>
     void ListTheme()
     {
-        _title.Foreground = Lv("LvBarInk");
-        _meterTrack.Background = Lv("LvBarFillOn");
-        _field.Background = Lv("LvBarFillOn");
+        _ink.Theme(_dark);
         foreach (var (k, b) in _qBrushes)
             b.Color = k.Contains("Placeholder") ? IslandsInk.Color(_dark, "LvBarInk2", _ctx.Log.Line) : k.Contains("Foreground") ? IslandsInk.Color(_dark, "LvBarInk", _ctx.Log.Line) : default;
         _q.SelectionHighlightColor = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
-        _headApp.Foreground = Lv("LvBarInk2"); _headMem.Foreground = Lv("LvBarInk2");
-        _updates.Foreground = Lv("LvBarInk2");
-        Paint(_min, "", "LvBarInk2"); Paint(_close, "", "LvBarInk2"); Paint(_clear, "", "LvBarInk2");
-        _close.Resources["ButtonForegroundPointerOver"] = Lv("LvBarDown");   // Close's hover text LvBarDown
-        Paint(_openWin, "", "LvBarInk");
+        foreach (var c in new Control[] { _min, _close, _clear, _openWin }) Ring(c);   // a property, not a resource
         ForgetRows();                                                        // the rows are made again in this theme
         Render();
+        if (_ctx.Test)
+            _ctx.Log.Line("theme " + (_dark ? "dark" : "light") + ": title ink " + Ink(_title.Foreground) + ", Close ink "
+                + Ink(_close.Resources.TryGetValue("ButtonForeground", out var cf) ? cf : null) + " (" + _ink.Count + " brushes repainted in place)");
     }
+
+    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     void ForgetRows() { _rows.Clear(); _list?.Children.Clear(); }
 

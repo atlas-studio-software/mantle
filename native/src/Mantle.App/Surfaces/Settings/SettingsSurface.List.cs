@@ -208,17 +208,20 @@ internal sealed partial class SettingsSurface
             UseSystemFocusVisuals = true, FocusVisualPrimaryBrush = IslandsInk.AccentBrush(_dark, _ctx.Log.Line),
             FocusVisualPrimaryThickness = new Thickness(2), FocusVisualSecondaryThickness = new Thickness(0), FocusVisualMargin = new Thickness(-2),
         };
-        // lightweight styling: the template's own states draw the spec's fills (rest clear, hover fill-1, pressed), never its accent
+        // lightweight styling: the template's own states draw the spec's fills (rest clear, hover fill-1, pressed), never its accent.
+        // Written once, here, before the row is in the window, with brushes of its own (_ink.Loose, never the theme
+        // dictionary's instances); a theme change makes the rows again (ListTheme), it never re-writes these keys.
         var clear = new SolidColorBrush(default);
         foreach (var k in new[] { "ToggleButtonBackground", "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundDisabled", "ToggleButtonBackgroundCheckedDisabled",
                      "ToggleButtonBorderBrush", "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed", "ToggleButtonBorderBrushDisabled",
                      "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed", "ToggleButtonBorderBrushCheckedDisabled" })
             btn.Resources[k] = clear;
-        foreach (var k in new[] { "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundCheckedPointerOver" }) btn.Resources[k] = Lv("LvBarFillHover");
-        foreach (var k in new[] { "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPressed" }) btn.Resources[k] = Lv("LvBarFillPressed");
+        var hover = _ink.Loose("LvBarFillHover"); var pressed = _ink.Loose("LvBarFillPressed"); var ink = _ink.Loose("LvBarInk");
+        foreach (var k in new[] { "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundCheckedPointerOver" }) btn.Resources[k] = hover;
+        foreach (var k in new[] { "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPressed" }) btn.Resources[k] = pressed;
         foreach (var k in new[] { "ToggleButtonForeground", "ToggleButtonForegroundPointerOver", "ToggleButtonForegroundPressed", "ToggleButtonForegroundChecked",
                      "ToggleButtonForegroundCheckedPointerOver", "ToggleButtonForegroundCheckedPressed" })
-            btn.Resources[k] = Lv("LvBarInk");
+            btn.Resources[k] = ink;
         btn.Background = clear;
         var ui = new RowUi { Btn = btn, Name = name, Status = status, Track = track, Knob = knob, Switch = sw };
         btn.Click += (_, _) => _ = Flip(ui);
@@ -367,14 +370,10 @@ internal sealed partial class SettingsSurface
         var b = new Button
         {
             Height = 32, Padding = new Thickness(14, 0, 14, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Center, Content = new TextBlock { Text = text, FontSize = 13, Foreground = Lv("LvBarInk") },
+            HorizontalAlignment = HorizontalAlignment.Center, Content = new TextBlock { Text = text, FontSize = 13 },
         };
-        b.Resources["ButtonBackground"] = Lv("LvBarFillOn");
-        b.Resources["ButtonBackgroundPointerOver"] = Lv("LvBarFillStrong");
-        b.Resources["ButtonBackgroundPressed"] = Lv("LvBarFillPressed");
-        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
-        foreach (var k in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) b.Resources[k] = Lv("LvBarInk");
-        b.Background = Lv("LvBarFillOn");
+        // once, before it is in the window, with brushes of its own (a state box is made again on a theme change)
+        _ink.Dress(b, "LvBarFillOn", "LvBarInk", keep: false, hover: "LvBarFillStrong");
         AutomationProperties.SetAutomationId(b, id);
         return b;
     }

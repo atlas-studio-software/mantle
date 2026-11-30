@@ -47,6 +47,7 @@ internal sealed partial class NotesSurface
     string? _noticeShownWords;                       // the words on screen now (announced once when they appear)
     string? _noticeHidden;                           // the ✕ hid these words: hidden until they change, this run only (kept across window rebuilds)
     readonly Dictionary<string, SolidColorBrush> _boxBrushes = new();
+    OwnedInk _ink = null!;   // the pad's own brushes, repainted in place on a theme change (Shell/Levitate/OwnedInk.cs)
     DispatcherQueueTimer? _slowT, _loadingT, _undoT;
     bool _undoShown, _loadingShown, _lastNotSaved, _pillPlaced;
     string? _deleteRefused;
@@ -59,12 +60,13 @@ internal sealed partial class NotesSurface
     {
         // a window made again after the idle drop starts from nothing
         _tabButtons.Clear(); _boxBrushes.Clear();
+        _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
         _pillPlaced = false; _pillX = _pillW = 0; _shownGen = -1; _shownId = ""; _hits = Array.Empty<NotesFind.Hit>(); _pendingSelect = null;
         // ---- top row: the tabs (a TabList "Notes"), then Find and New note
         _tabs = new LauncherStack(AutomationControlType.Tab) { Orientation = Orientation.Horizontal, Spacing = 0 };
         AutomationProperties.SetName(_tabs, NotesPadLook.TabsName);
         AutomationProperties.SetAutomationId(_tabs, "notes.tabs");
-        _pill = new Border { Width = 40, Height = TabDip, CornerRadius = new CornerRadius(TabDip / 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        _pill = new Border { Width = 40, Height = TabDip, CornerRadius = new CornerRadius(TabDip / 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Background = _ink.Of("LvBarFillOn") };
         Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(_pill, true);
         var tabsHost = new Grid();
         tabsHost.Children.Add(_pill);
@@ -97,7 +99,7 @@ internal sealed partial class NotesSurface
         Brushes(_findBox, "find:");
         _findBox.TextChanged += (_, _) => RunFind(keepCurrent: false);
         _findBox.PreviewKeyDown += OnFindKey;
-        _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
+        _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), Foreground = _ink.Of("LvBarInk2") };
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);   // "2 of 5", tabular
         _prevBtn = Round("", NotesPadLook.Prev, "notes.find.prev");  // ChevronUp
         _prevBtn.Click += (_, _) => Step(-1);
@@ -126,7 +128,7 @@ internal sealed partial class NotesSurface
 
         // ---- N4: the notice line, 28 tall between the text and the foot's hair (padding 0 8 0 16), the text gives up the 28.
         // Electron's words joined with " · ", 12 px LvBarInk2, one line with an ellipsis, the whole line as its tooltip; names only.
-        _notice = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+        _notice = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = _ink.Of("LvBarInk2") };
         AutomationProperties.SetAutomationId(_notice, "notes.notice");
         AutomationProperties.SetLiveSetting(_notice, AutomationLiveSetting.Polite);
         _noticeClose = Round("", NotesPadLook.HideNotice, "notes.notice.hide");   // Cancel, a 24 round ✕
@@ -141,11 +143,11 @@ internal sealed partial class NotesSurface
         _noticeShownWords = null;                    // a rebuilt window announces a shown notice again; _noticeHidden is kept
 
         // ---- the foot: a hair above, the status at left, Delete (or Undo, or Try again) at right
-        _hair = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Top };
+        _hair = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Top, Background = _ink.Of("LvBarHair") };
         _status = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetAutomationId(_status, "notes.status");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _delBtn = Round("", NotesPadLook.Delete, "notes.delete");   // Delete
+        _delBtn = Round("", NotesPadLook.Delete, "notes.delete", danger: true);   // Delete
         _delBtn.Click += (_, _) => DeleteNote();
         _undoBtn = Pill(NotesPadLook.Undo, "notes.undo");
         _undoBtn.Click += (_, _) => UndoDelete();
@@ -208,7 +210,9 @@ internal sealed partial class NotesSurface
     // ---- building blocks ----
 
     /// A 28 round toolbar button with one 16 glyph; its name is also its tooltip.
-    Button Round(string glyph, string name, string id)
+    /// Dressed once here, before it is in the window (OwnedInk.Dress: clear at rest, hover fill-1, pressed, its glyph in
+    /// text-2; <paramref name="danger"/>: hover and pressed text LvBarDown, Delete's); a theme change repaints its brushes.
+    Button Round(string glyph, string name, string id, bool danger = false)
     {
         var b = new Button
         {
@@ -220,6 +224,8 @@ internal sealed partial class NotesSurface
         AutomationProperties.SetAutomationId(b, id);
         ToolTipService.SetToolTip(b, name);
         Press(b, 0.94);
+        _ink.Dress(b, "", "LvBarInk2", keep: true, hoverInk: danger ? "LvBarDown" : null, pressedInk: danger ? "LvBarDown" : null, disabled: true);
+        Ring(b);
         return b;
     }
 
@@ -234,6 +240,8 @@ internal sealed partial class NotesSurface
         };
         AutomationProperties.SetName(b, words);
         AutomationProperties.SetAutomationId(b, id);
+        _ink.Dress(b, "LvBarFillOn", "LvBarInk", keep: true);             // once, before it is in the window
+        Ring(b);
         return b;
     }
 
@@ -283,34 +291,13 @@ internal sealed partial class NotesSurface
     static FontFamily Font(string key) =>
         Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Text, Segoe UI");
 
-    void PaintRound(Button b, bool danger = false)
-    {
-        b.Resources["ButtonBackground"] = new SolidColorBrush(default);
-        b.Resources["ButtonBackgroundPointerOver"] = Lv("LvBarFillHover");
-        b.Resources["ButtonBackgroundPressed"] = Lv("LvBarFillPressed");
-        b.Resources["ButtonBackgroundDisabled"] = new SolidColorBrush(default);
-        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBorderBrushDisabled" }) b.Resources[k] = new SolidColorBrush(default);
-        b.Resources["ButtonForeground"] = Lv("LvBarInk2");
-        b.Resources["ButtonForegroundPointerOver"] = Lv(danger ? "LvBarDown" : "LvBarInk2");   // Delete: hover text LvBarDown
-        b.Resources["ButtonForegroundPressed"] = Lv(danger ? "LvBarDown" : "LvBarInk2");
-        b.Resources["ButtonForegroundDisabled"] = Lv("LvBarInk2");
-        b.Background = new SolidColorBrush(default);
-        if (b.Content is TextBlock t) t.ClearValue(TextBlock.ForegroundProperty);   // the button's own foreground drives the glyph
-        Ring(b);
-    }
-
-    void PaintPill(Button b)
-    {
-        foreach (var k in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) b.Resources[k] = Lv(k == "ButtonBackground" ? "LvBarFillOn" : k.EndsWith("Pressed") ? "LvBarFillPressed" : "LvBarFillHover");
-        foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
-        foreach (var k in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) b.Resources[k] = Lv("LvBarInk");
-        b.Background = Lv("LvBarFillOn");
-        Ring(b);
-    }
-
-    /// Every ink and fill in the theme in effect (NotesSurface.ApplyTheme).
+    /// <summary>Every ink and fill in the theme in effect (NotesSurface.ApplyTheme). The pad's own brushes (Build: the round
+    /// buttons, Undo and Try again, the pill, the hair, the count and the notice) take its colours IN PLACE
+    /// (OwnedInk.Theme): no Resources key is written after the window has its content (the r3-all task manager's
+    /// COMException 0x800F0902). --test says the colours New note and Delete draw with now, read back from the brushes.</summary>
     void PadTheme()
     {
+        _ink.Theme(_dark);
         foreach (var (k, b) in _boxBrushes)
         {
             bool find = k.StartsWith("find:", StringComparison.Ordinal);
@@ -327,16 +314,15 @@ internal sealed partial class NotesSurface
         _text.SelectionHighlightColorWhenNotFocused = selOff;
         _findBox.SelectionHighlightColor = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
         Ring(_text); Ring(_findBox);
-        _pill.Background = Lv("LvBarFillOn");
-        _hair.Background = Lv("LvBarHair");
-        _count.Foreground = Lv("LvBarInk2");
-        _notice.Foreground = Lv("LvBarInk2");
-        PaintRound(_noticeClose);
-        foreach (var b in new[] { _findBtn, _newBtn, _prevBtn, _nextBtn, _closeFindBtn }) PaintRound(b);
-        PaintRound(_delBtn, danger: true);
-        PaintPill(_undoBtn); PaintPill(_tryBtn);
+        foreach (var b in new[] { _noticeClose, _findBtn, _newBtn, _prevBtn, _nextBtn, _closeFindBtn, _delBtn, _undoBtn, _tryBtn }) Ring(b);   // a property, not a resource
         _tabButtons.Clear(); _tabs.Children.Clear();                       // the tabs are made again in this theme
+        if (_ctx.Test)
+            _ctx.Log.Line("theme " + (_dark ? "dark" : "light") + ": New note ink " + Ink(_newBtn.Resources.TryGetValue("ButtonForeground", out var nf) ? nf : null)
+                + ", Delete ink " + Ink(_delBtn.Resources.TryGetValue("ButtonForeground", out var df) ? df : null) + " (" + _ink.Count + " brushes repainted in place)");
     }
+
+    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     // ---- the copy comes in ----
 
@@ -482,8 +468,10 @@ internal sealed partial class NotesSurface
                     BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, TabIndex = 0,
                     Content = new TextBlock { FontSize = 12, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
                 };
+                // written once, while the new tab is not yet in the window, with brushes of its own (never the theme
+                // dictionary's instances); a theme change makes the tabs again (PadTheme), it never re-writes these keys
                 foreach (var k in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" })
-                    b.Resources[k] = k == "ButtonBackground" ? new SolidColorBrush(default) : Lv(k.EndsWith("Pressed") ? "LvBarFillPressed" : "LvBarFillHover");
+                    b.Resources[k] = k == "ButtonBackground" ? new SolidColorBrush(default) : _ink.Loose(k.EndsWith("Pressed") ? "LvBarFillPressed" : "LvBarFillHover");
                 foreach (var k in new[] { "ButtonBorderBrush", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) b.Resources[k] = new SolidColorBrush(default);
                 b.Background = new SolidColorBrush(default);
                 Ring(b);

@@ -155,9 +155,10 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void Open(string why)
     {
         if (_shown) { _focusText = true; OnHost(null); return; }          // opening again re-pushes focus (NOTE-010)
+        bool making = _win == null;
         try
         {
-            if (_win == null) Make();
+            if (making) { Make(); making = false; }
             IntPtr fg = Win32.GetForegroundWindow();
             _back = fg != _hwnd ? fg : IntPtr.Zero;                        // NOTE-009: the app to give the keyboard back to
             Place();
@@ -179,6 +180,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             string w = $"the notes pad's window did not open ({e.GetType().Name})";
             _ctx.Log.Line(w + ": " + e.Message);
             _shown = false;
+            if (making) DropWindow("it failed while it was made");        // so the next open really makes it again (NOTE-021)
             OnHost(f => f.SurfaceBroke(w), copy: false);                  // NOTE-021: unhealthy, made again on the next open
         }
     }

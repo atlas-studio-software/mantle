@@ -87,6 +87,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
     int _seq;
     string _shadowKey = "";
     readonly System.Collections.Generic.Dictionary<string, SolidColorBrush> _qBrushes = new();
+    OwnedInk _ink = null!;   // the island's own brushes, repainted in place on a theme change (Shell/Levitate/OwnedInk.cs)
 
     public bool Shown => _shown;
 
@@ -142,16 +143,19 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
 
     void Build()
     {
+        _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
         // the header: the title at left 16, Close (32) at right 12
         _title = new TextBlock
         {
             Text = SettingsModel.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(16, 0, 0, 0), FontFamily = Font("LvFontDisplay"),
+            Margin = new Thickness(16, 0, 0, 0), FontFamily = Font("LvFontDisplay"), Foreground = _ink.Of("LvBarInk"),
         };
+        AutomationProperties.SetAutomationId(_title, "settings.title");
         _close = IconButton("", 32, 16, "Close");
         _close.HorizontalAlignment = HorizontalAlignment.Right; _close.Margin = new Thickness(0, 0, 12, 0);
         _close.TabIndex = 2;
         _close.Click += (_, _) => HideNow("Close", told: false);
+        _ink.Dress(_close, "", "LvBarInk2", keep: true);
         AutomationProperties.SetAutomationId(_close, "settings.close");
         var header = new Grid { Height = HeaderDip };
         header.Children.Add(_title);
@@ -162,7 +166,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         {
             VerticalAlignment = VerticalAlignment.Center, FontSize = 13, BorderThickness = new Thickness(0), Padding = new Thickness(0),
             MinHeight = 0, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, PlaceholderText = SettingsPage.FindPlaceholder,
-            TabIndex = 0,
+            TabIndex = 0, Foreground = _ink.Of("LvBarInk"),
         };
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
                      "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
@@ -180,11 +184,12 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         _q.Loaded += (_, _) => HideTemplateClear();
         _q.TextChanging += (_, e) => { if (e.IsContentChanging) { _clear.Visibility = _q.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; Render(); } };
         _q.PreviewKeyDown += OnFieldKey;
-        _fieldIcon = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        _fieldIcon = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Foreground = _ink.Of("LvBarInk2") };
         _clear = IconButton("", 28, 12, "Clear");
         _clear.Visibility = Visibility.Collapsed;
         _clear.IsTabStop = false;
         _clear.Click += (_, _) => { _q.Text = ""; _q.Focus(FocusState.Programmatic); };
+        _ink.Dress(_clear, "", "LvBarInk2", keep: true);
         AutomationProperties.SetAutomationId(_clear, "settings.find.clear");
         _fieldRow = new Grid { ColumnSpacing = 8, Padding = new Thickness(12, 0, 4, 0) };
         _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -192,7 +197,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_q, 1); Grid.SetColumn(_clear, 2);
         _fieldRow.Children.Add(_fieldIcon); _fieldRow.Children.Add(_q); _fieldRow.Children.Add(_clear);
-        _field = new Border { Height = FieldDip, Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Child = _fieldRow };
+        _field = new Border { Height = FieldDip, Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Child = _fieldRow, Background = _ink.Of("LvBarFillOn") };
         Grid.SetRow(_field, 1);
 
         BuildList();                                                       // SettingsSurface.List.cs: _scroll, row 2
@@ -248,20 +253,6 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         return b;
     }
 
-    /// The button's fills from the theme in effect (rest clear, hover fill-1, pressed); the glyph in text-2.
-    void PaintButton(Button b)
-    {
-        b.Resources["ButtonBackground"] = new SolidColorBrush(default);
-        b.Resources["ButtonBackgroundPointerOver"] = Lv("LvBarFillHover");
-        b.Resources["ButtonBackgroundPressed"] = Lv("LvBarFillPressed");
-        b.Resources["ButtonBorderBrush"] = new SolidColorBrush(default);
-        b.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(default);
-        b.Resources["ButtonBorderBrushPressed"] = new SolidColorBrush(default);
-        foreach (var k in new[] { "ButtonForeground", "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) b.Resources[k] = Lv("LvBarInk2");
-        b.Background = new SolidColorBrush(default);
-        if (b.Content is TextBlock t) t.Foreground = Lv("LvBarInk2");
-    }
-
     static FontFamily Font(string key) =>
         Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Display, Segoe UI");
 
@@ -291,22 +282,28 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
 
     // ---- theme: every ink and fill is the theme dictionary's LvBar* (no literal colours) ----
 
+    /// <summary>The theme in effect. The island's own brushes (the title, the field, Close and Clear: made once in Build,
+    /// written into Close's and Clear's Resources once there) take its colours IN PLACE (OwnedInk.Theme); no Resources key
+    /// is written after the window has its content (the r3-all task manager's COMException 0x800F0902 came from that).
+    /// The rows are made again in the theme. --test says the colours the title and Close draw with now.</summary>
     void ApplyTheme()
     {
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(_dark);
-        _title.Foreground = Lv("LvBarInk");
-        _fieldIcon.Foreground = Lv("LvBarInk2");
-        _field.Background = Lv("LvBarFillOn");
+        _ink.Theme(_dark);
         foreach (var (k, b) in _qBrushes)
             b.Color = k.Contains("Placeholder") ? IslandsInk.Color(_dark, "LvBarInk2", _ctx.Log.Line)
                 : k.Contains("Foreground") ? IslandsInk.Color(_dark, "LvBarInk", _ctx.Log.Line) : default;
-        _q.Foreground = Lv("LvBarInk");
         _q.SelectionHighlightColor = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
-        PaintButton(_close); PaintButton(_clear);
         ListTheme();                                                       // the rows are made again in this theme
         if (_shown) Render();
+        if (_ctx.Test)
+            _ctx.Log.Line("theme " + (_dark ? "dark" : "light") + ": title ink " + Ink(_title.Foreground) + ", Close ink "
+                + Ink(_close.Resources.TryGetValue("ButtonForeground", out var cf) ? cf : null) + " (" + _ink.Count + " brushes repainted in place)");
     }
+
+    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     // ---- open, place, close ----
 
@@ -314,9 +311,10 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
     /// query goes into the field; else the field has the focus (Win+I).</summary>
     void Open(JsonObject nav)
     {
+        bool making = _win == null;
         try
         {
-            if (_win == null) Make();
+            if (making) { Make(); making = false; }
             string? row = nav["row"]?.GetValue<string>();
             string query = nav["query"]?.GetValue<string>() ?? "";
             _wantRow = row;
@@ -343,6 +341,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
             _ctx.Log.Line($"did not open ({e.GetType().Name}: {e.Message})");
+            if (making) LetGo();                                           // a window that failed while it was made is never reused
             _shown = false;
             _ = _ctx.CallAsync("settings.closed");
         }
@@ -442,6 +441,17 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         }, 0.5, 0.5);
         if (ours && _back != IntPtr.Zero && !_ctx.Test) Win32.SetForegroundWindow(_back);   // focus goes back where it was
         _back = IntPtr.Zero;
+    }
+
+    /// A window that failed while it was made: closed, its layers released, its handles cleared, so the next open makes a
+    /// new one instead of showing a half-made one.
+    void LetGo()
+    {
+        var w = _win;
+        _win = null; _hwnd = IntPtr.Zero; _activated = false; _placed = false; _shadowKey = ""; _clearHidden = false;
+        _lev?.Release(); _lev = null;
+        try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        _ctx.Log.Line("let the half-made window go; the next open makes a new one");
     }
 
     public void Destroy(string why)
