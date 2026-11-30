@@ -544,3 +544,32 @@ does not press it (a press would hide the test's top bar). Not compiled.
 | tests: Core TopBarQsRowTests (5 facts); UI `More_settings_view_has_a_top_bar_row` runs (no skip), the sparse test's sub line and main-view absence list | Core.Tests Features/TopBar/TopBarQsRowTests.cs; UiTests QuickSettings/QuickSettingsTests.cs |
 | usings: TopBarRow: System, System.Linq, System.Text.Json, System.Text.Json.Nodes, System.Threading.Tasks, Mantle.Core.Features.TopBar, Mantle.Core.Lifecycle, Microsoft.UI.Xaml(.Automation/.Controls/.Markup/.Media); TopBarQsRow: System.Text.Json.Nodes, System.Text.RegularExpressions | BCL / Core / WinUI |
 | XAML / theme keys used (all existing, as GameModeRow): LgInk, LgInk2, LgInk3, LgWarn, LgSunk, LgCard, LgTile, LgAcc, LgAccOn, LgHover, LgPress | |
+
+### 17. A disabled bar title, native v2's treatment (TOP-021; the PD's spec t_907855 via EM round 2 E)
+
+Before: TopBarSurface.cs (d47df403 :267) `if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");` and a press still opened
+the menu. Now (Core TopBarTitleOff, App wiring): at rest the same per-item ink, weight and face as any title (the LgInk3
+foreground is gone), so a title's contrast never depends on its state; IsEnabled stays true (hover, focus, tooltip;
+the arrow-key order is unchanged); no hover fill (MakeButton's hover asks HoverFill) and no press fill (it never opens);
+its tooltip (a ToolTip object, the bar's normal delay) is "<Title> isn't available right now", the glyph keeps
+"Mantle"; a press (click, Enter, Space: all reach Click) opens nothing, logs `title pressed: <key> (disabled; nothing
+opened)`, shows the tooltip at once and hides it on pointer leave or after 4 s (a --test line says which); with a
+title's menu open, sliding onto it closes that menu (CloseAll, refocus) and an enabled title opens as before; ItemStatus
+"unavailable", Name the title. Also: the menu keys stepping onto a disabled title close the open menu like the slide (my
+reading; the spec names only the pointer), and OpenMenu never opens a disabled title (a backstop). Menu and pop-up items
+keep their dim (TopBarSurface.Menus.cs, IsEnabled = false). shell.md TOP-021 has the note. A made-up app variant
+`app=npp-off` (Search, m2, disabled) for the UI test; the plain npp fixture is unchanged. Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `TitleSlide`, `TopBarTitleOff` (`ItemStatus`, `PressTipMs`, `Tip`, `TipFor`, `StatusFor`, `HoverFill`, `PressOpens`, `PressLine`, `Slide`) | Core Features/TopBar/TopBarTitleOff.cs:4, :15-44 |
+| new: fixture `npp-off` | Core Features/TopBar/TopBarFixtures.cs:64-67 |
+| App: hover fill via `HoverFill(!TitleOff(b), IsOpen(b))` | App Surfaces/TopBar/TopBarSurface.cs:217 |
+| App: `MakeTitle` PointerExited -> `HideOffTip` | TopBarSurface.cs:287 |
+| App: `_titleOff`, `_offTips`, `_offTipT`, `_offTipKey`, `TitleOff`, `OffPress`, `OffTipTick`, `HideOffTip` | TopBarSurface.cs:294-325 |
+| App: `StyleTitle` tooltip / ItemStatus / no LgInk3 | TopBarSurface.cs:337-349 |
+| App: `Slide` by `TopBarTitleOff.Slide`, `TitleEnabled(int)` | TopBarSurface.cs:592, :602 |
+| App: `OnTitlePress` disabled branch; keys `OpenTitle` step; `OpenMenu` backstop | TopBarSurface.Menus.cs:88, :204, :103 |
+| WinUI: `ToolTip` (`Content`, `IsOpen`), `ToolTipService.SetToolTip`, `AutomationProperties.SetItemStatus`, `DispatcherQueueTimer` (`Interval`, `IsRepeating`, `Tick`, `Start`, `Stop`) via `_ctx.Dispatcher.CreateTimer()` | Microsoft.UI.Xaml.Controls / .Automation, Microsoft.UI.Dispatching (usings already in the file) |
+| tests: Core TopBarTitleOffTests (5 facts); UI TopBarTitleOffTests (1, partial TopBarSurfaceTests: `Launch`, `Up`, `Find`, `Press`, `Tail`; `Win32.Grab`, `FrameProbe.SetCursorPos/CursorAway`) | Core.Tests Features/TopBar/TopBarTitleOffTests.cs; UiTests TopBar/TopBarTitleOffTests.cs |
+| XAML keys | none new (LgHover / LgInk as before; LgInk3 no longer used by titles) |

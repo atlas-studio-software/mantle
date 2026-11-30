@@ -214,7 +214,7 @@ internal sealed partial class TopBarSurface : ISurface
         Step("focus ring", () => { b.BorderThickness = new Thickness(0); FocusRing(b); });   // TOP-028 (TopBarSurface.Motion.cs)
         Step("hover", () =>
         {
-            b.PointerEntered += (_, _) => { if (!IsOpen(b)) b.Background = Ib(id, "LgHover"); };
+            b.PointerEntered += (_, _) => { if (TopBarTitleOff.HoverFill(!TitleOff(b), IsOpen(b))) b.Background = Ib(id, "LgHover"); };   // TOP-021: none on a disabled title
             b.PointerExited += (_, _) => { if (!IsOpen(b)) b.Background = ClearBrush(); };
         });
         return b;
@@ -284,7 +284,44 @@ internal sealed partial class TopBarSurface : ISurface
         b.Click += (_, _) => OnTitleKey(key);
         ArmDrag(b);
         b.PointerEntered += (_, _) => SlideKey(key);
+        b.PointerExited += (_, _) => HideOffTip(key, "the pointer left");   // TOP-021: a press's tooltip goes with the pointer
         return b;
+    }
+
+    // ---- TOP-021: a disabled title (native v2, the PD's spec t_907855; Core TopBarTitleOff). At rest it looks like any
+    // title (same ink, weight, face); IsEnabled stays true so it hovers, focuses and keeps its tooltip; no hover or press
+    // fill; its tooltip says it isn't available; a press opens nothing and shows that tooltip at once for 4 s.
+    readonly HashSet<string> _titleOff = new(StringComparer.Ordinal);
+    readonly Dictionary<string, ToolTip> _offTips = new(StringComparer.Ordinal);
+    DispatcherQueueTimer? _offTipT;
+    string? _offTipKey;
+
+    /// A kept title button that stands for a disabled title now.
+    bool TitleOff(Button b) => b.Tag is string k && _titleOff.Contains(k);
+
+    /// A press on a disabled title: nothing opens; its tooltip shows at once and goes after 4 s or on pointer leave.
+    void OffPress(TopBarTitle t)
+    {
+        _ctx.Log.Line(TopBarTitleOff.PressLine(t.Key));
+        if (!_offTips.TryGetValue(t.Key, out var tip)) return;
+        HideOffTip(_offTipKey, "another press");
+        tip.IsOpen = true;
+        _offTipKey = t.Key;
+        _offTipT ??= _ctx.Dispatcher.CreateTimer();
+        _offTipT.Stop();
+        _offTipT.IsRepeating = false;
+        _offTipT.Interval = TimeSpan.FromMilliseconds(TopBarTitleOff.PressTipMs);
+        _offTipT.Tick -= OffTipTick; _offTipT.Tick += OffTipTick;
+        _offTipT.Start();
+    }
+    void OffTipTick(DispatcherQueueTimer t, object e) { t.Stop(); HideOffTip(_offTipKey, "4 s"); }
+    void HideOffTip(string? key, string why)
+    {
+        if (key == null || key != _offTipKey || !_offTips.TryGetValue(key, out var tip) || !tip.IsOpen) return;
+        tip.IsOpen = false;
+        _offTipKey = null;
+        _offTipT?.Stop();
+        if (_test) _ctx.Log.Line($"title tooltip hidden: {key} ({why})");
     }
 
     /// A kept title restyled for this Render: everything a new button had (visible, no width cap, the clear or pressed
@@ -296,7 +333,7 @@ internal sealed partial class TopBarSurface : ISurface
         b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity;
         Step("weight", () => b.FontWeight = t.Bold ? FontWeights.SemiBold : FontWeights.Normal);
         AutomationProperties.SetName(b, t.Glyph ? "Mantle" : t.Label);
-        if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
+        if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, TopBarTitleOff.TipFor(t)); }
         else
         {
             b.Padding = _islands ? new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0) : new Thickness(9, 0, 9, 0);   // MakeButton's
@@ -304,7 +341,12 @@ internal sealed partial class TopBarSurface : ISurface
             else b.Content = new TextBlock { Text = t.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontWeight = b.FontWeight };
             ToolTipService.SetToolTip(b, null);
         }
-        if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");   // TOP-021: a disabled title is dimmed (the islands look: text-2)
+        // TOP-021 (native v2, the PD's spec): a disabled title wears the same ink as any title (no LgInk3); its cue is no fill
+        // and its tooltip. A ToolTip object, so a press can show it at once (OffPress).
+        bool off = !TopBarTitleOff.PressOpens(t);
+        if (off) { _titleOff.Add(t.Key); var tip = _offTips.TryGetValue(t.Key, out var was) ? was : (_offTips[t.Key] = new ToolTip()); tip.Content = TopBarTitleOff.TipFor(t); ToolTipService.SetToolTip(b, tip); }
+        else { _titleOff.Remove(t.Key); if (_offTips.Remove(t.Key, out var gone)) { gone.IsOpen = false; if (_offTipKey == t.Key) _offTipKey = null; } if (!t.Glyph) ToolTipService.SetToolTip(b, null); }
+        AutomationProperties.SetItemStatus(b, TopBarTitleOff.StatusFor(t));
         b.Background = IsOpen(b) ? Ib(id, "LgPress") : ClearBrush();
         _titleShown[t.Key] = t.Label;
     }
@@ -547,7 +589,17 @@ internal sealed partial class TopBarSurface : ISurface
 
     // ------------------------------------------------------------------ the controls (the dropdowns are a later part)
     /// TOP-030: with a menu open, hovering another title opens that one (not from a stat or tool dropdown).
-    void Slide(int ti) { if (_open != null && _open.Tool == null && _open.Stat == null && _open.Ti != ti) OpenMenu(ti); }
+    void Slide(int ti)
+    {
+        switch (TopBarTitleOff.Slide(_open != null && _open.Tool == null && _open.Stat == null, _open?.Ti == ti, TitleEnabled(ti)))
+        {
+            case TitleSlide.Open: OpenMenu(ti); break;
+            case TitleSlide.Close: CloseAll(true, "slid onto a disabled title"); _ctx.Log.Line($"title slide: {KeyOf(ti)} is disabled; the open menu closed"); break;   // TOP-021
+        }
+    }
+
+    /// A bar title's Enabled by its index; null for "»" or no title.
+    bool? TitleEnabled(int ti) => ti == _fitShown && _fitShown < _titles.Count ? null : ti >= 0 && ti < _titles.Count ? TopBarTitleOff.PressOpens(_titles[ti]) : null;
 
     /// A press on a kept title: its index is found from its key when the click fires (TopBarLeft.Pick). A title whose
     /// label changed since it was drawn (the titles moved on under the press: an app switch relabelling "m2", or
