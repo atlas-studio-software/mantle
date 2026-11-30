@@ -41,13 +41,13 @@ public sealed class NotesFeatureTests : IDisposable
 
     sealed class K { public Rig R = null!; public NotesFeature F => NotesFeature.Current!; }
 
-    void T(Func<K, Task> body, bool surface = true, string? dir = null) => HostLoop.Run(async (_, time) =>
+    void T(Func<K, Task> body, bool surface = true, string? dir = null, Action? dropPad = null, SafeFile? safe = null) => HostLoop.Run(async (_, time) =>
     {
         var k = new K { R = new Rig(time, test: false) };
         k.R.HookTakesAll();
         k.R.Platform.Start();
-        var h = new NotesFeature.Host(Dir: dir ?? Dir, Safe: new SafeFile(WriteGate.Scratch(Data)), Clock: new HostClock(time),
-            LocalNow: () => new DateTime(2026, 11, 24, 15, 0, 0), RescueDir: Data, Sleep: _ => { }, Surface: surface);
+        var h = new NotesFeature.Host(Dir: dir ?? Dir, Safe: safe ?? new SafeFile(WriteGate.Scratch(Data)), Clock: new HostClock(time),
+            LocalNow: () => new DateTime(2026, 11, 24, 15, 0, 0), RescueDir: Data, Sleep: _ => { }, Surface: surface, DropPad: dropPad);
         var a = typeof(NotesFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new NotesFeature(h)) });
         await k.R.Host.Installed;
@@ -329,4 +329,70 @@ public sealed class NotesFeatureTests : IDisposable
         Assert.Equal(before, File.GetLastWriteTimeUtc(NotesMd));   // nothing typed, nothing written
         Assert.Equal(2, (await Call(k, "state")).GetProperty("count").GetInt32());
     });
+
+    // ---- round 3b: the pad's window life (NOTE-019, NOTE-021, NOTE-022), Electron master 6f5735bb lib/features/notes.js ----
+
+    [Fact]
+    public void After_10_min_closed_the_pads_window_is_dropped_and_the_next_open_makes_it_again() => T(async k =>
+    {
+        await Call(k, "open");
+        Assert.True((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        await Call(k, "close");
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs - 1);
+        Assert.Equal(0, _drops);
+        k.R.Time.AdvanceMs(1);
+        Assert.Equal(1, _drops);
+        Assert.False((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        Assert.True(k.R.Logged("the notes pad's window was closed after 10 min unused"));
+        await Call(k, "open");   // an open in between cancels the wait
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs * 2);
+        Assert.Equal(1, _drops);
+    }, dropPad: () => _drops++);
+
+    [Fact]
+    public void Unsaved_notes_keep_the_pads_window_after_10_min_and_the_wait_starts_again() => T(async k =>
+    {
+        await Call(k, "open");
+        Type(k, Secret);
+        await Call(k, "close");   // the gate refuses every write, so the note stays unsaved
+        Assert.True(k.F.Pad.Dirty);
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs);
+        Assert.Equal(0, _drops);
+        Assert.True(k.R.Logged("kept the notes pad's window after 10 min closed: its notes are not saved yet"));
+        Assert.True((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs);   // the wait started again, and the notes are still not saved
+        Assert.Equal(0, _drops);
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
+    }, dropPad: () => _drops++, safe: new SafeFile(WriteGate.Never("the disk is full")));
+
+    [Fact]
+    public void A_broken_pad_window_is_said_in_health_keeps_the_notes_and_the_next_open_is_healthy_again() => T(async k =>
+    {
+        await Call(k, "open");
+        var id = Type(k, "kept through a crash");
+        k.F.SurfaceBroke("the notes pad's window crashed");
+        Assert.False(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal("the notes pad's window crashed" + NotesFeature.BrokeTail, k.R.Hub.Piece("notes").Reason);
+        Assert.False(k.F.IsOpen);
+        Assert.Equal("kept through a crash", k.F.Pad.Notes.Single(n => n.Id == id).Text);
+        await Call(k, "open");
+        Assert.True(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal(NotesFeature.Healthy, k.R.Hub.Piece("notes").Reason);
+    });
+
+    [Fact]
+    public void A_hung_pad_window_is_unhealthy_until_it_answers_again() => T(async k =>
+    {
+        await Call(k, "open");
+        k.F.SurfaceHung(true);
+        Assert.False(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal(NotesFeature.HungWords, k.R.Hub.Piece("notes").Reason);
+        k.F.SurfaceHung(true);   // said once
+        Assert.Single(k.R.Lines, l => l == "notes: " + NotesFeature.HungWords);
+        k.F.SurfaceHung(false);
+        Assert.True(k.R.Hub.Piece("notes").Ok);
+        Assert.True(k.R.Logged("the notes pad responds again"));
+    });
+
+    int _drops;
 }
