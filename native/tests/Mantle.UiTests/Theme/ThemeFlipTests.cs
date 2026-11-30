@@ -60,7 +60,9 @@ public class ThemeFlipTests
         Directory.CreateDirectory(ud);
         File.WriteAllText(Path.Combine(ud, "theme.json"), "{\n  \"mode\": \"dark\"\n}\n");
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
-        foreach (var a in new[] { "--test", $"--profile-name={Profile}", $"--user-data={ud}" }) psi.ArgumentList.Add(a);
+        // --theme=dark: the run starts dark whatever the look-sync seed says (run 46525665188: the seed's "theme system" turned a
+        // theme.json-only dark start light 6 ms later, on a light runner); theme.set still flips a pinned run (TopBarSurfaceTests' "topbar-strip" run, --theme=light then --test-theme=dark)
+        foreach (var a in new[] { "--test", $"--profile-name={Profile}", $"--user-data={ud}", "--theme=dark" }) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";   // visible, so the windows' real pixels can be read
         using var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud };
         Assert.IsTrue(Host.Until(() => app.Proc.HasExited || Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle).Count > 0, 30000) && !app.Proc.HasExited, "the bar never came up:\n" + Tail(app.Log));
@@ -185,7 +187,7 @@ public class ThemeFlipTests
     static void Second(App app, string arg)
     {
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
-        foreach (var a in new[] { "--test", $"--profile-name={Profile}", $"--user-data={app.Ud}", arg }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "--test", $"--profile-name={Profile}", $"--user-data={app.Ud}", "--theme=dark", arg }) psi.ArgumentList.Add(a);   // the same start line, as TopBarSurfaceTests' second starts
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         using var p = Process.Start(psi)!;
         Assert.IsTrue(p.WaitForExit(15000), $"the second start ({arg}) did not exit");
