@@ -107,15 +107,20 @@ public sealed class LinkApp
     public readonly AutoPauseHost Host;
     public readonly AutoPauseLink Link;
 
-    public LinkApp(string name, IReadOnlyList<int> ports, FakeSpotify sp, FakeNet net, HostClock clock, bool canHost = true, Func<bool>? may = null)
+    /// <param name="decides">Null = an ordinary app. Given: native Mantle's auto-pause switch. False = it still serves the
+    /// API read-only (CanServe), decides nothing (CanHost and the host's Decides are false) and steps down for a client
+    /// that can decide.</param>
+    public LinkApp(string name, IReadOnlyList<int> ports, FakeSpotify sp, FakeNet net, HostClock clock, bool canHost = true, Func<bool>? may = null,
+        Func<bool>? decides = null)
     {
         Name = name;
         AutoPauseLink? link = null;
         Engine = new AutoPauseEngine(sp.For(name, () => link != null && link.Role == "host" && !net.Dead.Contains(name)), () => clock.NowMs, Logs.Add);
         Host = new AutoPauseHost(new AutoPauseHost.Deps(Engine, () => (true, sp.State, "Spotify.exe"), () => null, _ => Task.FromResult(SpotifyResult.Done),
-            Logs.Add, () => clock.NowMs, clock, net.BindFor(name), ports, name));
+            Logs.Add, () => clock.NowMs, clock, net.BindFor(name), ports, name,
+            Decides: decides, StepDown: decides == null ? null : new Action<string>(why => { _ = link!.StepDown(why); })));
         var host = Host; var engine = Engine;
-        link = new AutoPauseLink(new AutoPauseLink.Options(name, ports, () => !net.Dead.Contains(name) && canHost && (may?.Invoke() ?? true),
+        link = new AutoPauseLink(new AutoPauseLink.Options(name, ports, () => !net.Dead.Contains(name) && canHost && (may?.Invoke() ?? true) && (decides?.Invoke() ?? true),
             () => Task.FromResult(host.Start()), why => host.Stop(why),
             // The owner tells its watchers after its own hold moves (Mantle's publish() calls compat.notify()).
             async h => { if (h) await engine.AddHold("local:" + name, true, clock.NowMs, kind: "browser"); else await engine.RemoveHold("local:" + name, "done"); host.Notify(); },
@@ -130,7 +135,8 @@ public sealed class LinkApp
                 host.Notify();
             },
             async why => { if (host.SuccessorWatching()) engine.HandOff(); else { await engine.ReleaseAll(why); host.Notify(); } },
-            Logs.Add, net.GetFor(name), clock));
+            Logs.Add, net.GetFor(name), clock,
+            CanServe: decides == null ? null : new Func<bool>(() => !net.Dead.Contains(name) && canHost && (may?.Invoke() ?? true))));
         Link = link;
     }
 

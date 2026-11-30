@@ -23,6 +23,14 @@ namespace Mantle.Core.Features.AutoPause;
 /// a coexistence check that throws counts as "in charge"; --test sends dry runs only and never uses the real ports
 /// (MANTLE_AUTOPAUSE_PORT names a test port; with none Mantle decides alone and binds nothing); stopping hands back every
 /// hold and resumes what Mantle paused. Privacy: the log gets counts and states, never an app name or a title.
+///
+/// OFF STILL SERVES, READ-ONLY (EM t_255e02, the CEO's decision; a DIFFERENCE from Electron master 6f5735bb, whose
+/// lib/features/autopause.js:151/:169 tie the link to the switch): with the switch off and the helper not in charge,
+/// Mantle still takes part in the election and, when nobody hosts, binds 8787-8790 as a host Quartz can find, so its
+/// Home music island reads /now. It decides nothing: AutoPauseHost.Decides is the switch, so a hold is refused (a
+/// can=host client gets the port: StepDown), /control is refused, nothing ticks, nothing is inherited. Turning the
+/// switch on or off keeps the port (the host only changes mode); only a can=host client watching at switch-off gets
+/// the port, as before (the hand-off).
 /// </summary>
 [Feature("autopause", "Spotify auto-pause", true, Rest = true)]
 public sealed class AutoPauseFeature : IFeature
@@ -112,11 +120,13 @@ public sealed class AutoPauseFeature : IFeature
         _engine = new AutoPauseEngine(_sp, Now, Log);
         var bind = _h.Bind ?? new AutoPauseBind((port, host) => AutoPauseServer.TryStart(port, host, _clock, Log));
         _host = new AutoPauseHost(new AutoPauseHost.Deps(_engine, () => (_sp.Found, _sp.Seen(), _sp.Aumid), ReadMedia, a => _sp.Control(a),
-            Log, Now, _clock, bind, ports, "mantle", Changed: () => { Publish(); if (Wanted()) Schedule(0); }));
+            Log, Now, _clock, bind, ports, "mantle", Changed: () => { Publish(); if (Wanted()) Schedule(0); },
+            Decides: () => _ctx.Enabled, StepDown: why => _ = Safe("stepping down", () => _link.StepDown(why))));
         _link = new AutoPauseLink(new AutoPauseLink.Options("mantle", ports, () => !_stopped && !_standby && _ctx.Enabled,
             () => Task.FromResult(_host.Start()), why => _host.Stop(why),
             _ => Task.CompletedTask,
-            OnHost, Retire, Log, _h.Get ?? new LinkGet(AutoPauseNet.Get), _clock, OnChange: () => Publish()));
+            OnHost, Retire, Log, _h.Get ?? new LinkGet(AutoPauseNet.Get), _clock, OnChange: () => Publish(),
+            CanServe: () => !_stopped && !_standby));
 
         ctx.Replay(StatusEvent, () => El(_last ?? Publish()));
         ctx.Command("status", _ => Guard("status", () =>
@@ -130,7 +140,14 @@ public sealed class AutoPauseFeature : IFeature
         ctx.OnOption(Apps, (_, _) => { Log("counting: " + Mode()); Publish(); });
         ctx.OnEnabled(on =>
         {
-            if (!on) _ = Safe("the auto-pause link", async () => { await SyncLink(TurnedOff).ConfigureAwait(true); await ReleaseAll(TurnedOff).ConfigureAwait(true); });
+            if (!on) _ = Safe("the auto-pause link", async () =>
+            {
+                // a can=host client watching takes over and inherits the pause (the hand-off, as before); else the port stays,
+                // read-only, and every hold is handed back (what Mantle paused plays again)
+                if (_link.Role == "host" && _host.SuccessorWatching()) await _link.StepDown(TurnedOff).ConfigureAwait(true);
+                await SyncLink(TurnedOff).ConfigureAwait(true);
+                await ReleaseAll(TurnedOff).ConfigureAwait(true);
+            });
             else { _engine.Adopt(false); _ = CoexistCheck(); OnMedia(ReadMedia()); }
             Publish();
         });
@@ -163,7 +180,7 @@ public sealed class AutoPauseFeature : IFeature
     // ---- the link's hooks (_autopause-link.js host.start / onHost / retire)
     async Task OnHost(string from, JsonObject? last)
     {
-        if (last != null)
+        if (last != null && _ctx.Enabled)   // read-only: never take over a pause (taking over can mean a resume)
         {
             bool paused = B(last["wePaused"]) || B(last["heldByUs"]);
             long supp = B(last["repauseSuppressed"]) && Mantle.Core.Look.LookSyncCore.TryNum(last["repauseSuppressedForMs"], out double ms) && double.IsFinite(ms) ? (long)ms : 0;
@@ -180,10 +197,10 @@ public sealed class AutoPauseFeature : IFeature
         _sp.ClearSim();
     }
 
-    /// Taking part only while this auto-pause is on and the standalone helper is not in charge.
+    /// Taking part while the standalone helper is not in charge, the switch on or off (off = read-only, see the summary).
     async Task SyncLink(string why)
     {
-        bool want = !_stopped && !_standby && _ctx.Enabled;
+        bool want = !_stopped && !_standby;
         try
         {
             if (want) { if (_link.Role == "off") await _link.Start().ConfigureAwait(true); else await _link.Sync().ConfigureAwait(true); }
