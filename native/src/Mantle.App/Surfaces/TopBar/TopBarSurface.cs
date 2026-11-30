@@ -313,6 +313,7 @@ internal sealed partial class TopBarSurface : ISurface
     Button MakeMore()
     {
         var more = MakeButton(TopBarLeft.More, "More menus"); more.Tag = "more";
+        _ctx.Log.Line("» made (once per run: Fit keeps it and only moves it)");   // the keep test's witness (TopBarKeepTests)
         more.Content = new TextBlock { Text = "»", FontSize = TopBarIslands.MoreFs };
         ToolTipService.SetToolTip(more, "More menus");
         more.Click += (_, _) => OnTitlePress(_fitShown);

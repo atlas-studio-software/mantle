@@ -400,6 +400,7 @@ that comes true; a pass returns as soon as it does).
 | changed: `Until(Func<bool>, int ms = 10000)` (was 3000) | Core.Tests Features/TopBar/TopRowHintsTests.cs:42 |
 | `RunCheck` continuation on `TaskScheduler.Default` | Core Features/TopBar/TopRowHints.cs:262 |
 | usings / XAML keys | none |
+
 ### 13. The left side keeps its buttons (the CEO t_20b024 via the EM t_c5c050; branch native/r19-topbar-left)
 
 Render cleared the left panel and made every title again, and Fit made a new "»" on every run. With the ink (item 9),
@@ -451,3 +452,25 @@ round runs.
 | usings | none new (TopBarSurface.cs has System, System.Collections.Generic, System.Linq, Mantle.Core.Features.TopBar; TopBarLeft.cs: System, System.Collections.Generic, System.Linq) |
 | tests: Core `TopBarLeftTests` (7); `TopBarRightTests` pins moved to the new `Arrange` head and `Arrange(_right, "right side", ...)`; UI `TopBarKeepTests`: `KeptTitles`, `LeftRids`, `SameLeft`, `WriteLook`, 1 test (reuses `Rid`, `HeldPress`, `Press`, `Count`, `MoveWin`, `Second`) | Core.Tests Features/TopBar/TopBarLeftTests.cs, TopBarRightTests.cs:145, :158-160; UiTests TopBar/TopBarKeepTests.cs:87-196 |
 | XAML resource keys | none new |
+
+### 14. The "»" false-red question settled (EM round 2 A, on 982a2db0)
+
+Verdict: the TEST read "»" wrong; no product fault. "»" is one Button for the whole run (`_moreBtn ??= MakeMore()`,
+TopBarSurface.cs:465 and :533), and its Click and hover-slide read `_fitShown` when they fire (:313-321), so where it
+stands never matters. But Fit MOVES it the only way the design allows: Core TopBarLeft.Steps takes "»" out
+(`steps.Add(new RightStep(false, More, na))`) and puts it back in (`new RightStep(true, More, wa)`), TopBarLeft.cs:70-73,
+on every change of its place, as the keep test's narrowing (SizeChanged -> Fit) forces. SameLeft compared "»" by UIA
+runtime id across that. A runtime id is opaque and UIA promises only comparison and that ids may be reused; WinUI keeping
+it across a remove and re-insert of the same element is unproven (I found no source either way), so that check could
+fail with the product right. Not run, so there is no log: the evidence is the code above.
+Change: "»" is no longer compared by runtime id; MakeMore logs `topbar: » made (once per run: ...)` and SameLeft asserts
+that line came at most once (a second "»" would log it again). Titles are still compared by runtime id (Steps never
+takes out a title that stays).
+
+| Reference | Declared at |
+|---|---|
+| new: the `» made` log line in `MakeMore` | App Surfaces/TopBar/TopBarSurface.cs:316 |
+| changed: `SameLeft` skips "»" and asserts `Count(app.Log, "topbar: » made") <= 1` | UiTests TopBar/TopBarKeepTests.cs:102-112 |
+| `Count(string, string)` | UiTests TopBar/TopBarPingTestTests.cs:136 (partial TopBarSurfaceTests) |
+| `TopBarLeft.Steps` (the remove and insert of "»") | Core Features/TopBar/TopBarLeft.cs:63-75 |
+| usings / XAML keys | none new |

@@ -95,15 +95,20 @@ public partial class TopBarSurfaceTests
         return d;
     }
 
-    /// The same elements as before: every title, and "»" when it is on the bar both times (it may come or go with a resize).
+    /// The same elements as before: every title by its UIA runtime id. "»" is NOT compared by runtime id: Fit moves it by
+    /// taking it out and putting it back (Core TopBarLeft.Steps, TopBarLeft.cs:70-73), and a runtime id is opaque and may
+    /// change across that (UIA promises only comparison); a runtime-id check on it would be a false red. Its keep is the
+    /// app's own witness instead: "» made" is logged once per run (MakeMore), so a second line is a new "»".
     static void SameLeft(App app, AutomationElement win, Dictionary<string, string> was, string after)
     {
         var now = LeftRids(win);
         foreach (var (id, rid) in was)
         {
-            if (id == "topbar.more" && !now.ContainsKey(id)) { Console.WriteLine($"after {after}: » is not on the bar now, so it is not compared"); continue; }
+            if (id == "topbar.more") continue;
             Assert.AreEqual(rid, now[id], $"{id} is a NEW element after {after}: the left side must keep its buttons\napp log, last 40 lines:\n{Tail(app.Log)}");
         }
+        int made = Count(app.Log, "topbar: » made");
+        Assert.IsTrue(made <= 1, $"» was made {made} times by {after}: the left side must keep it\napp log, last 40 lines:\n{Tail(app.Log)}");
         Console.WriteLine($"after {after}: {string.Join(", ", was.Keys.Where(now.ContainsKey))} are the same elements");
     }
 
