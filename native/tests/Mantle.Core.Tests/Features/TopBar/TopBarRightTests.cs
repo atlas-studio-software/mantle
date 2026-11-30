@@ -142,7 +142,7 @@ public class TopBarRightTests
         Assert.Contains("_cellPool.Get(c.Key)", render);
         Assert.Contains("_toolPool.Get(TopBarRight.Timer)", render);
         Assert.Contains("_toolPool.Get(TopBarRight.Notes)", render);
-        Assert.Contains("Arrange(_right, _rightNow, TopBarRight.Order(", render);
+        Assert.Contains("Arrange(_right, \"right side\", _rightNow, TopBarRight.Order(", render);
         // Click and drag are wired where a button is made, never where it is restyled
         Assert.Contains("b.Click += (_, _) => OnStat(key);", Body(bar, "Cell MakeCell(string key)"));
         Assert.Contains("timer.Click += (_, _) => OnTimerPress();", Body(bar, "Button MakeTool(string key)"));
@@ -155,8 +155,8 @@ public class TopBarRightTests
             Assert.DoesNotContain("ArmDrag(", b);
             Assert.DoesNotContain("MakeButton(", b);
         }
-        // the panel is changed only through TopBarRight.Steps
-        string arrange = Body(bar, "void Arrange(Panel p, List<string> now, IReadOnlyList<string> want)");
-        Assert.Contains("TopBarRight.Steps(now, want, out int moved)", arrange);
+        // the panel is changed only through TopBarRight.Steps (the left side through TopBarLeft.Steps: TopBarLeftTests)
+        string arrange = Body(bar, "void Arrange(Panel p, string side, List<string> now, IReadOnlyList<string> want, bool left = false)");
+        Assert.Contains("left ? TopBarLeft.Steps(now, want, out moved) : TopBarRight.Steps(now, want, out moved)", arrange);
     }
 }

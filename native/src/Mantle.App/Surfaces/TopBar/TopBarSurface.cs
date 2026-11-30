@@ -214,7 +214,7 @@ internal sealed partial class TopBarSurface : ISurface
         Step("focus ring", () => { b.BorderThickness = new Thickness(0); FocusRing(b); });   // TOP-028 (TopBarSurface.Motion.cs)
         Step("hover", () =>
         {
-            b.PointerEntered += (_, _) => { if (!IsOpen(b)) b.Background = Ib(id, "LgHover"); };
+            b.PointerEntered += (_, _) => { if (TopBarTitleOff.HoverFill(!TitleOff(b), IsOpen(b))) b.Background = Ib(id, "LgHover"); };   // TOP-021: none on a disabled title
             b.PointerExited += (_, _) => { if (!IsOpen(b)) b.Background = ClearBrush(); };
         });
         return b;
@@ -250,29 +250,126 @@ internal sealed partial class TopBarSurface : ISurface
         return new Viewbox { Width = size, Height = size, Child = c };
     }
 
+    /// The left side's buttons, made ONCE per title key and restyled in place on every Render (Core TopBarLeft / KeptPool,
+    /// as the right side's): a press on a title or on "»" never lands on a button a redraw threw away (the ink's side
+    /// change, TopBarSurface.Ink.cs, re-renders the whole strip). The panel changes only through TopBarLeft.Steps.
+    KeptPool<Button>? _titlePool;
+    Button? _moreBtn;
+    /// What _left holds now, by automation id, in order; and the label each title showed when it was last styled.
+    readonly List<string> _leftNow = new();
+    readonly Dictionary<string, string> _titleShown = new(StringComparer.Ordinal);
+
     void Render()
     {
         if (_ctx == null) return;
         _titles = TopBarModel.Titles(_focus, _menu, _overGames, _peeking);
-        _left.Children.Clear();
+        _titlePool ??= new KeptPool<Button>(MakeTitle);
         _fitShown = int.MaxValue;
-        for (int ti = 0; ti < _titles.Count; ti++)
-        {
-            var t = _titles[ti]; int idx = ti;
-            string id = "topbar.title." + t.Key;
-            var b = MakeButton(id, t.Glyph ? "Mantle" : t.Label, t.Bold);
-            b.Tag = t.Key;
-            if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, "Mantle"); }
-            else b.Content = new TextBlock { Text = t.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontWeight = b.FontWeight };
-            if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");   // TOP-021: a disabled title is dimmed (the islands look: text-2)
-            if (IsOpen(b)) b.Background = Ib(id, "LgPress");
-            b.Click += (_, _) => OnTitlePress(idx);
-            ArmDrag(b);
-            b.PointerEntered += (_, _) => Slide(idx);
-            _left.Children.Add(b);
-        }
+        foreach (var t in _titles) StyleTitle(_titlePool.Get(TopBarLeft.Title(t.Key)), t);
+        // "»" stays where it is only when Fit runs on past its first check right after this and places it again; otherwise
+        // it comes out, as the old Clear() took it out (a menu open, fewer than two titles: Fit returns at once)
+        bool fitWillPlace = _openKey == null && _titles.Count >= 2;
+        Arrange(_left, "left side", _leftNow, TopBarLeft.Order(_titles.Select(t => t.Key), fitWillPlace ? TopBarLeft.MoreAt(_leftNow) : null), left: true);
         RenderRight();
         Fit();
+    }
+
+    /// A title button, made once per title key: its Click, drag and hover-slide are wired here and never again. The index
+    /// is found from the key when the click fires (TopBarLeft.Pick), never captured when the button was made.
+    Button MakeTitle(string id)
+    {
+        string key = TopBarLeft.KeyOf(id);
+        var b = MakeButton(id, key);
+        b.Tag = key;
+        b.Click += (_, _) => OnTitleKey(key);
+        ArmDrag(b);
+        b.PointerEntered += (_, _) => SlideKey(key);
+        b.PointerExited += (_, _) => HideOffTip(key, "the pointer left");   // TOP-021: a press's tooltip goes with the pointer
+        return b;
+    }
+
+    // ---- TOP-021: a disabled title (native v2, the PD's spec t_907855; Core TopBarTitleOff). At rest it looks like any
+    // title (same ink, weight, face); IsEnabled stays true so it hovers, focuses and keeps its tooltip; no hover or press
+    // fill; its tooltip says it isn't available; a press opens nothing and shows that tooltip at once for 4 s.
+    readonly HashSet<string> _titleOff = new(StringComparer.Ordinal);
+    readonly Dictionary<string, ToolTip> _offTips = new(StringComparer.Ordinal);
+    DispatcherQueueTimer? _offTipT;
+    string? _offTipKey;
+
+    /// A kept title button that stands for a disabled title now.
+    bool TitleOff(Button b) => b.Tag is string k && _titleOff.Contains(k);
+
+    /// A press on a disabled title: nothing opens; its tooltip shows at once and goes after 4 s or on pointer leave.
+    void OffPress(TopBarTitle t)
+    {
+        _ctx.Log.Line(TopBarTitleOff.PressLine(t.Key));
+        if (!_offTips.TryGetValue(t.Key, out var tip)) return;
+        HideOffTip(_offTipKey, "another press");
+        tip.IsOpen = true;
+        _offTipKey = t.Key;
+        _offTipT ??= _ctx.Dispatcher.CreateTimer();
+        _offTipT.Stop();
+        _offTipT.IsRepeating = false;
+        _offTipT.Interval = TimeSpan.FromMilliseconds(TopBarTitleOff.PressTipMs);
+        _offTipT.Tick -= OffTipTick; _offTipT.Tick += OffTipTick;
+        _offTipT.Start();
+    }
+    void OffTipTick(DispatcherQueueTimer t, object e) { t.Stop(); HideOffTip(_offTipKey, "4 s"); }
+    void HideOffTip(string? key, string why)
+    {
+        if (key == null || key != _offTipKey || !_offTips.TryGetValue(key, out var tip) || !tip.IsOpen) return;
+        tip.IsOpen = false;
+        _offTipKey = null;
+        _offTipT?.Stop();
+        if (_test) _ctx.Log.Line($"title tooltip hidden: {key} ({why})");
+    }
+
+    /// A kept title restyled for this Render: everything a new button had (visible, no width cap, the clear or pressed
+    /// fill), its face (the glyph or its words), weight, ink, name and tooltip.
+    void StyleTitle(Button b, TopBarTitle t)
+    {
+        string id = TopBarLeft.Title(t.Key);
+        Theme(b, id);
+        b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity;
+        Step("weight", () => b.FontWeight = t.Bold ? FontWeights.SemiBold : FontWeights.Normal);
+        AutomationProperties.SetName(b, t.Glyph ? "Mantle" : t.Label);
+        if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, TopBarTitleOff.TipFor(t)); }
+        else
+        {
+            b.Padding = _islands ? new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0) : new Thickness(9, 0, 9, 0);   // MakeButton's
+            if (b.Content is TextBlock tb) { tb.Text = t.Label; tb.FontWeight = b.FontWeight; }
+            else b.Content = new TextBlock { Text = t.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontWeight = b.FontWeight };
+            ToolTipService.SetToolTip(b, null);
+        }
+        // TOP-021 (native v2, the PD's spec): a disabled title wears the same ink as any title (no LgInk3); its cue is no fill
+        // and its tooltip. A ToolTip object, so a press can show it at once (OffPress).
+        bool off = !TopBarTitleOff.PressOpens(t);
+        if (off) { _titleOff.Add(t.Key); var tip = _offTips.TryGetValue(t.Key, out var was) ? was : (_offTips[t.Key] = new ToolTip()); tip.Content = TopBarTitleOff.TipFor(t); ToolTipService.SetToolTip(b, tip); }
+        else { _titleOff.Remove(t.Key); if (_offTips.Remove(t.Key, out var gone)) { gone.IsOpen = false; if (_offTipKey == t.Key) _offTipKey = null; } if (!t.Glyph) ToolTipService.SetToolTip(b, null); }
+        AutomationProperties.SetItemStatus(b, TopBarTitleOff.StatusFor(t));
+        b.Background = IsOpen(b) ? Ib(id, "LgPress") : ClearBrush();
+        _titleShown[t.Key] = t.Label;
+    }
+
+    /// "»", made once: its Click and hover-slide read where it stands (_fitShown) when they fire.
+    Button MakeMore()
+    {
+        var more = MakeButton(TopBarLeft.More, "More menus"); more.Tag = "more";
+        _ctx.Log.Line("» made (once per run: Fit keeps it and only moves it)");   // the keep test's witness (TopBarKeepTests)
+        more.Content = new TextBlock { Text = "»", FontSize = TopBarIslands.MoreFs };
+        ToolTipService.SetToolTip(more, "More menus");
+        more.Click += (_, _) => OnTitlePress(_fitShown);
+        more.PointerEntered += (_, _) => Slide(_fitShown);
+        return more;
+    }
+
+    /// The kept "»" restyled for this Fit: theme, padding, ink and the clear fill a new one had.
+    void StyleMore(Button more)
+    {
+        Theme(more, TopBarLeft.More);
+        more.Padding = new Thickness(TopBarIslands.MorePadX, 0, TopBarIslands.MorePadX, 0);   // topbar.css:136
+        if (more.Content is TextBlock tb) tb.Foreground = Ib(TopBarLeft.More, "LgInk2");
+        more.Background = IsOpen(more) ? Ib(TopBarLeft.More, "LgPress") : ClearBrush();
     }
 
     /// One drawn stat cell, kept so a 1 s sample only changes its words (rebuilding the right side every second cost
@@ -312,8 +409,8 @@ internal sealed partial class TopBarSurface : ISurface
         var notes = _toolPool.Get(TopBarRight.Notes);
         _timerBtn = timer; _notesBtn = notes;
         StyleTools(timer, notes);
-        Arrange(_right, _rightNow, TopBarRight.Order(noteKey, pausedKey, stats.Select(c => c.Key), toolsHere: !_islands));
-        if (_islands) Arrange(_tools, _toolsNow, new[] { TopBarRight.Timer, TopBarRight.Notes });
+        Arrange(_right, "right side", _rightNow, TopBarRight.Order(noteKey, pausedKey, stats.Select(c => c.Key), toolsHere: !_islands));
+        if (_islands) Arrange(_tools, "right side", _toolsNow, new[] { TopBarRight.Timer, TopBarRight.Notes });
     }
 
     /// A stat cell, made once per stat key: its Click and drag are wired here and never again.
@@ -404,30 +501,34 @@ internal sealed partial class TopBarSurface : ISurface
         if (tcell != null) timer.Padding = new Thickness(7, 0, 8, 0);   // topbar.css:305 .t.tm padding 0 8px 0 7px
     }
 
-    /// The element a key stands for: this redraw's words, else the kept tool or stat cell.
+    /// The element a key stands for: this redraw's words, else the kept title, "»", tool or stat cell.
     UIElement ElementFor(string key) =>
         _words.TryGetValue(key, out var w) ? w
+        : TopBarLeft.IsTitle(key) ? _titlePool!.Get(key)
+        : key == TopBarLeft.More ? (_moreBtn ??= MakeMore())
         : key == TopBarRight.Timer || key == TopBarRight.Notes ? _toolPool!.Get(key)
         : _cellPool!.Get(key["topbar.stat.".Length..]).B;
 
-    /// Bring a panel to <paramref name="want"/> by TopBarRight.Steps: only what comes or goes is inserted or removed, so a
-    /// kept button stays in the tree through the redraw (its pointer capture and a press in flight are kept).
-    void Arrange(Panel p, List<string> now, IReadOnlyList<string> want)
+    /// Bring a panel to <paramref name="want"/> by TopBarRight.Steps (the left side: TopBarLeft.Steps, which moves only
+    /// "»"): only what comes or goes is inserted or removed, so a kept button stays in the tree through the redraw (its
+    /// pointer capture and a press in flight are kept). <paramref name="side"/> names the panel in the log.
+    void Arrange(Panel p, string side, List<string> now, IReadOnlyList<string> want, bool left = false)
     {
         if (p.Children.Count != now.Count)
         {
             // the panel was changed behind this list's back: start it again (logged, so a test sees it)
-            _ctx.Log.Line($"right side: the panel holds {p.Children.Count} children but {now.Count} were laid; laid again");
+            _ctx.Log.Line($"{side}: the panel holds {p.Children.Count} children but {now.Count} were laid; laid again");
             p.Children.Clear(); now.Clear();
         }
-        var steps = TopBarRight.Steps(now, want, out int moved);
+        int moved;
+        var steps = left ? TopBarLeft.Steps(now, want, out moved) : TopBarRight.Steps(now, want, out moved);
         foreach (var s in steps)
         {
             if (s.Insert) p.Children.Insert(s.At, ElementFor(s.Key));
             else p.Children.RemoveAt(s.At);
         }
         now.Clear(); now.AddRange(want);
-        if (moved > 0) _ctx.Log.Line($"right side: {moved} kept button(s) moved, their order changed");
+        if (moved > 0) _ctx.Log.Line($"{side}: {moved} kept button(s) moved, their order changed");
     }
 
     bool _tabularSaid;
@@ -462,23 +563,25 @@ internal sealed partial class TopBarSurface : ISurface
         var inf = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
         var btns = _left.Children.OfType<Button>().Where(b => (b.Tag as string) != "more").ToList();
         foreach (var b in btns) { b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity; }   // Electron caps no title (topbar.css:134)
-        _left.Children.OfType<Button>().Where(b => (b.Tag as string) == "more").ToList().ForEach(b => _left.Children.Remove(b));
+        // the titles Fit places "»" among: the ones laid now (Fit never adds or removes a title; Render does)
+        var keys = TopBarLeft.TitleKeys(_leftNow);
         // the titles touch (topbar.css:123 #left: no gap), in both faces
         double gap = _islands ? TopBarIslands.LeftGap : 0;
         var w = btns.Select(b => { b.Measure(inf); return b.DesiredSize.Width + gap; }).ToList();
         double avail;
         if (_islands && _statsHost != null && _toolsHost != null) { _statsHost.Measure(inf); _toolsHost.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width) + gap; }
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
-        if (avail <= 0) return;
-        var more = MakeButton("topbar.more", "More menus"); more.Tag = "more"; more.Padding = new Thickness(TopBarIslands.MorePadX, 0, TopBarIslands.MorePadX, 0);   // topbar.css:136
-        more.Content = new TextBlock { Text = "»", FontSize = TopBarIslands.MoreFs, Foreground = Ib("topbar.more", "LgInk2") };
-        ToolTipService.SetToolTip(more, "More menus");
+        // no room: "»" comes out and every title stays shown, as before (the stale _fitShown is kept: a follow-up)
+        if (avail <= 0) { Arrange(_left, "left side", _leftNow, TopBarLeft.Order(keys, null), left: true); return; }
+        var more = _moreBtn ??= MakeMore();
+        StyleMore(more);
         more.Measure(inf);
         var fit = TopBarModel.FitTitles(w, more.DesiredSize.Width + gap, avail);
         if (fit.AppW is double aw && btns.Count > 1) btns[1].MaxWidth = Math.Max(0, aw - gap);
         for (int i = fit.Shown; i < btns.Count; i++) btns[i].Visibility = Visibility.Collapsed;
         _fitShown = fit.Shown;
-        if (fit.Shown < fit.N) { int mi = fit.Shown; more.Click += (_, _) => OnTitlePress(mi); more.PointerEntered += (_, _) => Slide(mi); _left.Children.Insert(fit.Shown, more); }
+        // the kept "»" goes in at fit.Shown, moves there, or comes out; no title is taken out (TopBarLeft.Steps)
+        Arrange(_left, "left side", _leftNow, TopBarLeft.Order(keys, fit.Shown < fit.N ? fit.Shown : null), left: true);
         if (_test) Note($"fit: {fit.Shown} of {fit.N} titles shown{(fit.AppW is double a ? $", app name at most {a:0} DIP" : "")}{(fit.Shown < fit.N ? ", the rest in »" : "")} ({avail:0} DIP of room)");
     }
     string _lastFit = "";
@@ -486,7 +589,36 @@ internal sealed partial class TopBarSurface : ISurface
 
     // ------------------------------------------------------------------ the controls (the dropdowns are a later part)
     /// TOP-030: with a menu open, hovering another title opens that one (not from a stat or tool dropdown).
-    void Slide(int ti) { if (_open != null && _open.Tool == null && _open.Stat == null && _open.Ti != ti) OpenMenu(ti); }
+    void Slide(int ti)
+    {
+        switch (TopBarTitleOff.Slide(_open != null && _open.Tool == null && _open.Stat == null, _open?.Ti == ti, TitleEnabled(ti)))
+        {
+            case TitleSlide.Open: OpenMenu(ti); break;
+            case TitleSlide.Close: CloseAll(true, "slid onto a disabled title"); _ctx.Log.Line($"title slide: {KeyOf(ti)} is disabled; the open menu closed"); break;   // TOP-021
+        }
+    }
+
+    /// A bar title's Enabled by its index; null for "»" or no title.
+    bool? TitleEnabled(int ti) => ti == _fitShown && _fitShown < _titles.Count ? null : ti >= 0 && ti < _titles.Count ? TopBarTitleOff.PressOpens(_titles[ti]) : null;
+
+    /// A press on a kept title: its index is found from its key when the click fires (TopBarLeft.Pick). A title whose
+    /// label changed since it was drawn (the titles moved on under the press: an app switch relabelling "m2", or
+    /// RefreshTitles with a menu open) is dropped with one line, and no menu is opened.
+    void OnTitleKey(string key)
+    {
+        var pick = TopBarLeft.Pick(_titles, key, _titleShown.TryGetValue(key, out var shown) ? shown : null);
+        if (!pick.Ok) { _ctx.Log.Line($"title press dropped: {key} ({pick.Dropped}); no menu opened"); return; }
+        OnTitlePress(pick.Index);
+    }
+
+    /// TOP-030's hover-slide from a kept title, by its key now; a title whose label changed does not slide (said in --test).
+    void SlideKey(string key)
+    {
+        if (_open == null) return;
+        var pick = TopBarLeft.Pick(_titles, key, _titleShown.TryGetValue(key, out var shown) ? shown : null);
+        if (pick.Ok) Slide(pick.Index);
+        else if (_test) _ctx.Log.Line($"title slide skipped: {key} ({pick.Dropped})");
+    }
     async void OnTool(string tool)
     {
         var r = await _ctx.CallAsync(tool == "notes" ? "notes.toggle" : "timer.state");

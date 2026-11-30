@@ -85,6 +85,7 @@ internal sealed partial class TopBarSurface
     /// TOP-029: a press on a title opens its menu; on the open title it closes it and gives the app the keyboard back.
     void OnTitlePress(int ti)
     {
+        if (TitleEnabled(ti) == false) { OffPress(_titles[ti]); return; }   // TOP-021: a disabled title opens nothing
         if (_open != null && _open.Stat == null && _open.Ti == ti) { CloseAll(true, "the open title pressed again"); _ctx.Log.Line($"title pressed: {KeyOf(ti)} (closed; refocus)"); return; }
         OpenMenu(ti);
         _ctx.Log.Line($"title pressed: {KeyOf(ti)} ({(_open != null ? "open; " + _open.Top.Items.Count + " rows" : "closed; nothing to open")})");
@@ -99,6 +100,7 @@ internal sealed partial class TopBarSurface
         if (ti == _fitShown && _fitShown < _titles.Count) { OpenMore(); return; }
         if (ti < 0 || ti >= _titles.Count) return;
         var t = _titles[ti];
+        if (!TopBarTitleOff.PressOpens(t)) return;   // TOP-021: a disabled title's menu never opens (callers say why)
         if (t.Source == "uia" && t.Lazy)   // TOP-066: the app opens its own menu
         {
             CloseAll(false, "a lazy UI Automation title");
@@ -199,6 +201,7 @@ internal sealed partial class TopBarSurface
                 int n = BarCount();
                 int next = TopBarMenu.StepTitle(o.Ti, s.Index, n);
                 if (next < 0) return;
+                if (TitleEnabled(next) == false) { CloseAll(true, "stepped onto a disabled title"); _ctx.Log.Line($"title step: {KeyOf(next)} is disabled; the open menu closed"); return; }   // TOP-021
                 OpenMenu(next);
                 if (_open != null && s.SelectFirst && _open.Move(0, 1)) RenderMenus();
                 break;

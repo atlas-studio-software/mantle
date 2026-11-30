@@ -301,8 +301,7 @@ new at its press (checked: the 11 calls at :155-192), so this is stricter and ch
 ### 10. The right side keeps its buttons (the CEO t_f742ea via the EM t_e3d0ea)
 
 RenderRight cleared both panels and made every stat cell, the timer and the notes button again on each redraw, so a
-press on the old instance was lost (run 20261130-013304-4447c2: UIA 0x8000000B on the timer; a real click presses one
-Button and releases on its replacement). Now each of them is made once per key (Core KeptPool), its Click and drag
+UIA element found before a redraw went stale (run 20261130-013304-4447c2: UIA 0x8000000B on the timer's Invoke). Now each of them is made once per key (Core KeptPool), its Click and drag
 wired once (MakeCell, MakeTool), and restyled in place (StyleCell, StyleTools: face/words, tooltip, automation name,
 fill, inks, sizes). The panels change only through Core TopBarRight.Steps, which inserts or removes what comes or goes
 (the strip note, "stats paused", a stat that appears or goes) and never takes out a kept child while the kept order
@@ -310,6 +309,14 @@ holds, so a kept button stays in the tree, keeping its pointer capture. The clos
 Render -> RenderRight) goes through the same path. Kept: topbar.stat.<key> (cpu, mem, gpu, net, ping), topbar.tool.timer,
 topbar.tool.notes. Not buttons, still made again: the strip note row (topbar.note) and "stats paused" (TextBlock).
 Not covered (left side, not RenderRight): the titles (Render) and "»" (Fit). Not compiled.
+
+Risk, corrected (the CEO t_1c7be8 via the EM t_361c2f; replaces this section's first claim and the release-mode
+reading in the EM t_9c78e7 analysis): a real mouse click is close to never lost to a redraw. Every strip button is made
+with ClickMode='Press' (TopBarSurface.cs:204 in MakeButton; the same at the owner's c0000dcc, TopBarSurface.cs:203), so
+Click fires on pointer-down, and a remake runs synchronously on the UI thread, so it cannot land between the press and
+its Click. What a remake did cost: a UIA element found before it goes stale (the test flake above, 0x8000000B), and the
+keyboard focus is lost when the focused button is thrown away. The keep fix stays, because a kept button cures both: its
+UIA element stays valid and it keeps the focus.
 
 | Reference | Declared at |
 |---|---|
@@ -393,3 +400,176 @@ that comes true; a pass returns as soon as it does).
 | changed: `Until(Func<bool>, int ms = 10000)` (was 3000) | Core.Tests Features/TopBar/TopRowHintsTests.cs:42 |
 | `RunCheck` continuation on `TaskScheduler.Default` | Core Features/TopBar/TopRowHints.cs:262 |
 | usings / XAML keys | none |
+
+### 13. The left side keeps its buttons (the CEO t_20b024 via the EM t_c5c050; branch native/r19-topbar-left)
+
+Render cleared the left panel and made every title again, and Fit made a new "»" on every run. With the ink (item 9),
+every side change re-renders the whole strip (TopBarSurface.Ink.cs:115, and :96 when the picture goes), so the titles
+were remade more often than on the owner's c0000dcc. Now each title is made once per title key (Core KeptPool, keyed by
+its automation id), its Click, drag and hover-slide wired once (MakeTitle), and restyled in place (StyleTitle: visible,
+no width cap, face, weight, ink, name, tooltip, fill); "»" is made once (MakeMore) and restyled by Fit (StyleMore). The
+left panel changes only through Core TopBarLeft.Steps: when the titles and "»"'s place are the same, nothing; else
+"»" comes out, only the titles that come or go are removed or inserted (TopBarRight.Steps), and "»" goes in at its
+place, so no title is ever moved (TopBarRight.Steps alone would move titles when "»" moves right). Render keeps "»"
+where it is only when Fit places it right after (no menu open, at least two titles); otherwise it comes out, as Clear()
+did. Fit never adds or removes a title (it reads the laid ones). Fit's early returns are as before: frozen while a menu
+is open; with no room "»" comes out and every title stays shown.
+
+A press finds its index from its key when the click fires (TopBarLeft.Pick), never from the index captured when the
+button was made. Keys are positional ("m2" is the app's third menu), so a kept title can be relabelled: a click on a
+title whose label is no longer the one it was drawn with (RefreshTitles with a menu open, or an app switch before a
+restyle) is dropped with one line ("title press dropped: <key> (...); no menu opened", the key only, no label). The
+buttons use ClickMode Press (MakeButton), so the click fires inside the pointer-down and no instance handler runs before
+it: "the label at pointer-down" is the label the button wears when its click fires, recorded by StyleTitle
+(_titleShown). A hover-slide over such a title does not slide (said in --test only).
+
+Follow-up, not in this commit (the EM's call): with no room (Fit's avail <= 0 return) "»" comes out but _fitShown
+keeps its last value, which BarCount and KeyOf (Menus.cs:76, :92) read. Not compiled, not run.
+
+Risk, corrected (the CEO t_1c7be8 via the EM t_361c2f): as in section 10, a real click on a title or on "»" is close to
+never lost to a Render, because the buttons are ClickMode='Press' (TopBarSurface.cs:204) and Click fires on
+pointer-down, before any remake can run. What remains is the UIA stale-element flake and keyboard focus lost when a
+focused title is remade; this fix stays because it cures both. Not in the switch rebuild: the CEO put the ONE rebuild on
+d47df403 (ink + the right side's keep), and this goes in the next round.
+
+Open item before this fix's round: the possible false red on "»" in TopBarKeepTests. "»" is the same instance but is
+taken out and put back (not left in place) when a Fit moves it: after a dark-theme Render (dark's larger type can change
+how many titles fit) or a resize and its put-back, and whenever a theme Render runs with a menu open. Whether WinUI keeps
+its UIA RuntimeId through that is not verified; sort that out (or compare "»" only where it was not moved) before the
+round runs.
+
+| Reference | Declared at |
+|---|---|
+| new type `TitlePick(int Index, string? Dropped)` (`Ok`); `TopBarLeft` (`More`, `Title`, `IsTitle`, `KeyOf`, `Order`, `MoreAt`, `TitleKeys`, `Steps`, `Pick`) | Core Features/TopBar/TopBarLeft.cs:20, :22, :25, :28, :32, :35, :38, :41, :50, :57, :63, :81 |
+| reused: `RightStep`, `TopBarRight.Steps`, `TopBarRight.Apply` (tests), `KeptPool<T>` (`Get`, `Made`) | Core TopBarRight.cs:19, :45, :65, :81 |
+| `TopBarTitle` (`Key`, `Label`, `Glyph`, `Bold`, `Enabled`) | Core TopBarModel.cs:25 |
+| App: new `_titlePool`, `_moreBtn`, `_leftNow`, `_titleShown` | TopBarSurface.cs:256, :257, :259, :260 |
+| App: changed `Render`; new `MakeTitle`, `StyleTitle`, `MakeMore`, `StyleMore` | TopBarSurface.cs:262; :279, :292, :313, :324 |
+| App: `ElementFor` (titles and "»"), `Arrange(Panel, string side, List<string>, IReadOnlyList<string>, bool left = false)` (the log names the panel) | TopBarSurface.cs:461, :471 |
+| App: changed `Fit` (no MakeButton, no Remove / Insert: Arrange); new `OnTitleKey`, `SlideKey` | TopBarSurface.cs:516; :553, :561 |
+| App, unchanged callers: `OnTitlePress(int)`, `Slide(int)`, `IsOpen`, `PaintTitles`, `TitleX`, `KeyOf(int)`, `ArmDrag`, `Theme(Button, string)`, `Step`, `Ib` | Menus.cs:86, TopBarSurface.cs:548, :239, Menus.cs:176, :78, :92, Motion.cs:67, TopBarSurface.cs:224, :231, Ink.cs:44 |
+| WinUI: `UIElementCollection.Insert` / `RemoveAt`, `ToolTipService.SetToolTip(obj, null)`, `UIElement.Visibility`, `FrameworkElement.MaxWidth` | WinUI |
+| usings | none new (TopBarSurface.cs has System, System.Collections.Generic, System.Linq, Mantle.Core.Features.TopBar; TopBarLeft.cs: System, System.Collections.Generic, System.Linq) |
+| tests: Core `TopBarLeftTests` (7); `TopBarRightTests` pins moved to the new `Arrange` head and `Arrange(_right, "right side", ...)`; UI `TopBarKeepTests`: `KeptTitles`, `LeftRids`, `SameLeft`, `WriteLook`, 1 test (reuses `Rid`, `HeldPress`, `Press`, `Count`, `MoveWin`, `Second`) | Core.Tests Features/TopBar/TopBarLeftTests.cs, TopBarRightTests.cs:145, :158-160; UiTests TopBar/TopBarKeepTests.cs:87-196 |
+| XAML resource keys | none new |
+
+### 14. The "»" false-red question settled (EM round 2 A, on 982a2db0)
+
+Verdict: the TEST read "»" wrong; no product fault. "»" is one Button for the whole run (`_moreBtn ??= MakeMore()`,
+TopBarSurface.cs:465 and :533), and its Click and hover-slide read `_fitShown` when they fire (:313-321), so where it
+stands never matters. But Fit MOVES it the only way the design allows: Core TopBarLeft.Steps takes "»" out
+(`steps.Add(new RightStep(false, More, na))`) and puts it back in (`new RightStep(true, More, wa)`), TopBarLeft.cs:70-73,
+on every change of its place, as the keep test's narrowing (SizeChanged -> Fit) forces. SameLeft compared "»" by UIA
+runtime id across that. A runtime id is opaque and UIA promises only comparison and that ids may be reused; WinUI keeping
+it across a remove and re-insert of the same element is unproven (I found no source either way), so that check could
+fail with the product right. Not run, so there is no log: the evidence is the code above.
+Change: "»" is no longer compared by runtime id; MakeMore logs `topbar: » made (once per run: ...)` and SameLeft asserts
+that line came at most once (a second "»" would log it again). Titles are still compared by runtime id (Steps never
+takes out a title that stays).
+
+| Reference | Declared at |
+|---|---|
+| new: the `» made` log line in `MakeMore` | App Surfaces/TopBar/TopBarSurface.cs:316 |
+| changed: `SameLeft` skips "»" and asserts `Count(app.Log, "topbar: » made") <= 1` | UiTests TopBar/TopBarKeepTests.cs:102-112 |
+| `Count(string, string)` | UiTests TopBar/TopBarPingTestTests.cs:136 (partial TopBarSurfaceTests) |
+| `TopBarLeft.Steps` (the remove and insert of "»") | Core Features/TopBar/TopBarLeft.cs:63-75 |
+| usings / XAML keys | none new |
+
+### 15. look-sync v2.4 continuous separation (branch native/look-sync-v24; the CEO t_04d046 via the EM t_88de4a; look-sync 105c045)
+
+Legibility.Separation is look-sync 105c045's separation() one to one: ON = (a) else (b) alone (it keeps (b)'s last
+allowed step; no jump to the film fallback), OFF = (a), (c), (d) with the layer scaled by g = min(1, gain / .20) on the
+.02 grid, and w = max(past the split over its band, a0 / .12) blends ON into OFF (film on the .04 grid, layer on the .02
+grid). separation-v24.json is look-sync's fixture byte for byte (sha256 f6437a23..., git blob c27488b7). The 7 v2.3
+vectors v2.4 changes are skipped by the v2.3 test (as look-sync's own is) and pinned to their v2.4 answers. LevitateLift's
+vector replay moves to the v24 file. Part B (57a0c324 against the merged per-item ink text): no code change. Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `Separate.BandDark`, `BandLight`, `BandCheck`, `BandGain` | Core Look/Levitate/Legibility.cs (class Separate, after ShadeB) |
+| changed: `Legibility.Separation` (`check`, `RowOn`, `RowOff`, `past`, `w`, the blend) | Legibility.cs:223, :265, :267, :269, :292, :294 |
+| new: `Legibility.JsRound(double)`, `Legibility.Grid(double, double, double)` (private) | Legibility.cs:307, :310 |
+| kept: `SepTry`, `Make`, `Layer`, `GuardOk`, `R2`, `Ratio`, `Over`, `Alpha` | Legibility.cs:313 and above |
+| new tests: `SeparationV24Tests` (8 facts / theories), `Changed` (internal) | Core.Tests Look/SeparationV24Tests.cs:26, :43-203 |
+| changed tests: SeparationV23Tests (69 of 76; 3 worked / fallback rows), LevitateLiftTests (`The_shared_v24_vectors_come_through_exactly`, 118 / 53) | SeparationV23Tests.cs:39, :77-78, :114; LevitateLiftTests.cs:81 |
+| new fixture: `separation-v24.json` (read by CallerFilePath, like v23's) | Core.Tests Look/separation-v24.json |
+| usings | none new in Legibility.cs |
+| XAML resource keys | none |
+
+### 11b. pin renamed (the EM t_44de43)
+
+Comments and this doc only: look-sync main had moved to a commit whose tree is identical to the earlier pin of section 11 (the EM checked `git rev-parse <sha>^{tree}`; that commit was only rebuilt for author identity). No code, test logic or fixture change.
+
+| Reference | Declared at |
+|---|---|
+| types / members | none changed |
+| usings | none |
+| XAML resource keys | none |
+
+### 11c. pin renamed to look-sync 105c045 (the EM t_eef1f9)
+
+Comments and this doc only: look-sync main moved on to 105c045. Per the EM, look-sync.js and the separation fixtures are byte-identical there (only contract text and one test differ), and the Quartz and Helm re-vendors pin 105c045 too. No code, test logic or fixture change.
+
+| Reference | Declared at |
+|---|---|
+| types / members | none changed |
+| usings | none |
+| XAML resource keys | none |
+
+### 16. The Top bar row in quick settings (EM round 2 C)
+
+The FUNCTION of Electron master 6f5735bb ui/bar/topbarhide.js: a row "Top bar" in quick settings (bar.js:2854, after
+the Game mode row) that says the top bar's state in one line and hides or shows it by hand, because a top bar hidden
+by its menu or Win+Alt+T is gone from the screen and this row is where "hidden" is said and undone. `view` (:25-72):
+shown "Shown · Win+Alt+T hides it" (button Hide top bar); hidden "Hidden · point at the top to peek" (button Show
+top bar, the why line naming the way back), or "Hidden · Win+Alt+T to show" with a warning when the peek watch cannot
+work; aside "Aside · <app> full screen" / "a game" / "locked" with the signal as its why; switched off in the tray;
+resting for a game (not a warning); no answer "Unavailable" (warning). The button (:100-115) calls topbar.hidden
+{on, via: "quick settings"}, says "Hiding…" / "Showing…" while it runs, and a refusal gets its own warning line.
+Native: Core TopBarQsRow (the view, one to one, plus PressWants / Failed), App TopBarRow drawn in native's own
+quick-settings look (the Game mode row's tile button and type; the Show button in the accent fill like .tbbtn.on),
+in the More settings view between game mode and hot corners (quick.js sysHTML's four rows; the go-row's sub line now
+names all four). native's topbar.state / topbar.hidden already have Electron's shape (TopBarFeature.cs:125-126,
+:196-202). The MANTLE_TEST_QS_NO_GAMEMODE pair mode leaves it out with the other rows. The UI test reads the row and
+does not press it (a press would hide the test's top bar). Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `TopBarQsView(Dead, Hidden, Sub, Label, Title, Why, Warn)`, `TopBarQsRow.Name/Hide/Show`, `Of(JsonObject?)`, `PressWants`, `Failed` | Core Features/TopBar/TopBarQsRow.cs:9, :20, :27, :63, :66 |
+| new: `TopBarRow` (`Root`, `Attach(SurfaceLink)`, `Opened(bool)`, `Theme(bool)`, `Press`, `Paint`, `MakeButton`, `Dispose`) | App Surfaces/Bar/QuickSettings/TopBarRow.cs:25, :66, :73, :83, :85, :101, :133 |
+| `SurfaceLink.On<T>(string, Action<T>, Action<string>?)`, `CallAsync(string, JsonObject?)` -> `CommandResult` (`Ok`, `Result`, `Error`) | Core Lifecycle/SurfaceWires.cs:164, :134 |
+| QsPanel: `_tb` field, made and placed, Attach, Opened (x2), Theme | QsPanel.cs:67, :154-155, :234, :245, :274, :260 |
+| QsPanel.MoreSettings: `MoreSub` "Power mode, game mode, top bar, hot corners", the row moved one level down | QsPanel.MoreSettings.cs:20, :32 |
+| topbar.state / topbar.hidden commands, `ViewObj` | Core Features/TopBar/TopBarFeature.cs:125, :126, :196 |
+| tests: Core TopBarQsRowTests (5 facts); UI `More_settings_view_has_a_top_bar_row` runs (no skip), the sparse test's sub line and main-view absence list | Core.Tests Features/TopBar/TopBarQsRowTests.cs; UiTests QuickSettings/QuickSettingsTests.cs |
+| usings: TopBarRow: System, System.Linq, System.Text.Json, System.Text.Json.Nodes, System.Threading.Tasks, Mantle.Core.Features.TopBar, Mantle.Core.Lifecycle, Microsoft.UI.Xaml(.Automation/.Controls/.Markup/.Media); TopBarQsRow: System.Text.Json.Nodes, System.Text.RegularExpressions | BCL / Core / WinUI |
+| XAML / theme keys used (all existing, as GameModeRow): LgInk, LgInk2, LgInk3, LgWarn, LgSunk, LgCard, LgTile, LgAcc, LgAccOn, LgHover, LgPress | |
+
+### 17. A disabled bar title, native v2's treatment (TOP-021; the PD's spec t_907855 via EM round 2 E)
+
+Before: TopBarSurface.cs (d47df403 :267) `if (!t.Enabled) b.Foreground = Ib(id, "LgInk3");` and a press still opened
+the menu. Now (Core TopBarTitleOff, App wiring): at rest the same per-item ink, weight and face as any title (the LgInk3
+foreground is gone), so a title's contrast never depends on its state; IsEnabled stays true (hover, focus, tooltip;
+the arrow-key order is unchanged); no hover fill (MakeButton's hover asks HoverFill) and no press fill (it never opens);
+its tooltip (a ToolTip object, the bar's normal delay) is "<Title> isn't available right now", the glyph keeps
+"Mantle"; a press (click, Enter, Space: all reach Click) opens nothing, logs `title pressed: <key> (disabled; nothing
+opened)`, shows the tooltip at once and hides it on pointer leave or after 4 s (a --test line says which); with a
+title's menu open, sliding onto it closes that menu (CloseAll, refocus) and an enabled title opens as before; ItemStatus
+"unavailable", Name the title. Also: the menu keys stepping onto a disabled title close the open menu like the slide (my
+reading; the spec names only the pointer), and OpenMenu never opens a disabled title (a backstop). Menu and pop-up items
+keep their dim (TopBarSurface.Menus.cs, IsEnabled = false). shell.md TOP-021 has the note. A made-up app variant
+`app=npp-off` (Search, m2, disabled) for the UI test; the plain npp fixture is unchanged. Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| new: `TitleSlide`, `TopBarTitleOff` (`ItemStatus`, `PressTipMs`, `Tip`, `TipFor`, `StatusFor`, `HoverFill`, `PressOpens`, `PressLine`, `Slide`) | Core Features/TopBar/TopBarTitleOff.cs:4, :15-44 |
+| new: fixture `npp-off` | Core Features/TopBar/TopBarFixtures.cs:64-67 |
+| App: hover fill via `HoverFill(!TitleOff(b), IsOpen(b))` | App Surfaces/TopBar/TopBarSurface.cs:217 |
+| App: `MakeTitle` PointerExited -> `HideOffTip` | TopBarSurface.cs:287 |
+| App: `_titleOff`, `_offTips`, `_offTipT`, `_offTipKey`, `TitleOff`, `OffPress`, `OffTipTick`, `HideOffTip` | TopBarSurface.cs:294-325 |
+| App: `StyleTitle` tooltip / ItemStatus / no LgInk3 | TopBarSurface.cs:337-349 |
+| App: `Slide` by `TopBarTitleOff.Slide`, `TitleEnabled(int)` | TopBarSurface.cs:592, :602 |
+| App: `OnTitlePress` disabled branch; keys `OpenTitle` step; `OpenMenu` backstop | TopBarSurface.Menus.cs:88, :204, :103 |
+| WinUI: `ToolTip` (`Content`, `IsOpen`), `ToolTipService.SetToolTip`, `AutomationProperties.SetItemStatus`, `DispatcherQueueTimer` (`Interval`, `IsRepeating`, `Tick`, `Start`, `Stop`) via `_ctx.Dispatcher.CreateTimer()` | Microsoft.UI.Xaml.Controls / .Automation, Microsoft.UI.Dispatching (usings already in the file) |
+| tests: Core TopBarTitleOffTests (5 facts); UI TopBarTitleOffTests (1, partial TopBarSurfaceTests: `Launch`, `Up`, `Find`, `Press`, `Tail`; `Win32.Grab`, `FrameProbe.SetCursorPos/CursorAway`) | Core.Tests Features/TopBar/TopBarTitleOffTests.cs; UiTests TopBar/TopBarTitleOffTests.cs |
+| XAML keys | none new (LgHover / LgInk as before; LgInk3 no longer used by titles) |

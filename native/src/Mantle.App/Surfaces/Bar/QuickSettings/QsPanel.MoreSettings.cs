@@ -10,14 +10,14 @@ namespace Mantle.App.Surfaces.Bar.QuickSettings;
 /// Lane r15-quick-settings: the sparse layout of the prototype (apps-r3/mantle-bar panels/quick.js, the default since
 /// 2026-11-24; its ?qs=full is the Electron look here). The main view keeps the tiles, the two sliders and the footer;
 /// under a hair, ONE row "More settings" goes one level down to a view with a back arrow and the title "More settings"
-/// that holds power mode, game mode and hot corners (no footer there). Native has no top bar row in quick settings, so
-/// the row's sub line names the three it holds. The islands look only: the Electron look keeps every row in the main
+/// that holds power mode, game mode, the top bar and hot corners (no footer there), quick.js sysHTML's four rows; the
+/// row's sub line names them. The islands look only: the Electron look keeps every row in the main
 /// view. Ids: qs.more.row (Name "More settings", HelpText its sub line), qs.view.more-settings (the view), qs.more.back,
-/// qs.more.title; the rows keep their own ids (qs.powermode*, qs.gamemode*, qs.corners*).
+/// qs.more.title; the rows keep their own ids (qs.powermode*, qs.gamemode*, qs.topbar*, qs.corners*).
 /// </summary>
 internal sealed partial class QsPanel
 {
-    const string MoreName = "More settings", MoreSub = "Power mode, game mode, hot corners";
+    const string MoreName = "More settings", MoreSub = "Power mode, game mode, top bar, hot corners";
     Grid? _sys;
     StackPanel? _sysStack;
     Button? _moreRow, _sysBack;
@@ -27,9 +27,9 @@ internal sealed partial class QsPanel
 
     partial void BuildMoreSettings(double pad, double gap)
     {
-        // the rows go one level down, in quick.js sysHTML's order: power mode, game mode, (top bar,) hot corners
+        // the rows go one level down, in quick.js sysHTML's order: power mode, game mode, top bar, hot corners
         _sysStack = new StackPanel { Padding = new Thickness(pad), Spacing = gap };
-        foreach (var row in new FrameworkElement[] { _pmRow, _gm.Root, _corners.Root }) {
+        foreach (var row in new FrameworkElement[] { _pmRow, _gm.Root, _tb.Root, _corners.Root }) {
             if (!_stack.Children.Contains(row)) continue;   // MANTLE_TEST_QS_NO_GAMEMODE leaves two out (the Electron pair only)
             _stack.Children.Remove(row);
             row.Margin = new Thickness(0);   // the view's 12 gap stands in for the rows' own 2 / 9

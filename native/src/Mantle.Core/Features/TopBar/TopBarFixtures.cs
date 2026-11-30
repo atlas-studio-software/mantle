@@ -61,6 +61,10 @@ public static class TopBarFixtures
                     ["items"] = NppMenu(),
                 };
                 return f;
+            case "npp-off":   // round 2 E: the same Notepad++ with its Search menu (m2) disabled, for TOP-021
+                f["menu"] = new JsonObject { ["source"] = "win32", ["hwnd"] = "4242", ["owner"] = false, ["items"] = NppMenu() };
+                ((JsonObject)((JsonArray)f["menu"]!["items"]!)[2]!)["enabled"] = false;
+                return f;
             case "chrome":
                 f["hwnd"] = "5151"; f["cls"] = "Chrome_WidgetWin_1"; f["title"] = "Inbox - Chrome"; f["exe"] = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
                 f["desc"] = "Google Chrome"; f["product"] = "Google Chrome"; f["menuReason"] = "no Win32 menu bar"; return f;

@@ -122,10 +122,10 @@ public class QuickSettingsTests
         var w = Panel(app, dir);
         var row = El(w, "qs.more.row");
         Assert.AreEqual("More settings", row.Name);
-        Assert.AreEqual("Power mode, game mode, hot corners", Help(row));
+        Assert.AreEqual("Power mode, game mode, top bar, hot corners", Help(row));
         foreach (var id in new[] { "qs.tile.wifi", "qs.more.wifi", "qs.more.bluetooth", "qs.brightness", "qs.volume", "qs.mute", "qs.more.sound", "qs.power", "qs.windows", "qs.gear" })
             El(w, id);
-        foreach (var id in new[] { "qs.powermode.balanced", "qs.gamemode.switch", "qs.corners.grid", "qs.view.more-settings" })
+        foreach (var id in new[] { "qs.powermode.balanced", "qs.gamemode.switch", "qs.topbar.button", "qs.corners.grid", "qs.view.more-settings" })
             Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId(id)), id + " is drawn on the main view; the sparse layout keeps it one level down");
         Host.Screenshot("qs-sparse-light");
 
@@ -148,12 +148,29 @@ public class QuickSettingsTests
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("qs.view.more-settings")) == null, 2000), "the More settings view is still drawn after the back arrow");
     }
 
-    /// The prototype's More settings view holds four rows; native quick settings has no Top bar row to put there (the
-    /// other three are checked above), so this check is a visible skip until one is built.
+    /// The prototype's More settings view holds four rows; the fourth is the Top bar row (round 2 C, Electron master
+    /// ui/bar/topbarhide.js): "Top bar", one status line from topbar.state, and a Hide / Show top bar button. It is read,
+    /// never pressed here (a press hides this test's top bar; Core TopBarQsRowTests covers the words and the press).
     [TestMethod]
     public void More_settings_view_has_a_top_bar_row()
     {
-        Assert.Inconclusive("not built: native quick settings has no Top bar row (the prototype's quick.js sysHTML has one); power mode, game mode and hot corners are checked by Sparse_main_view_has_the_more_settings_row_and_its_view_holds_the_rows");
+        var (app, dir) = Launch("qs-topbar-row");
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: a --test run with MANTLE_TEST_QS", 15000), "the fixture was not taken. Log:\n" + Tail(dir));
+        ClickEl(app.Find("bar.volume"));
+        var w = Panel(app, dir);
+        Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("qs.topbar")), "the Top bar row is drawn on the main view; the sparse layout keeps it one level down");
+        ClickEl(El(w, "qs.more.row"));
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the More settings view opened", 2000), "More settings did not open. Log:\n" + Tail(dir));
+        Assert.AreEqual("Top bar", El(w, "qs.topbar").Name);
+        var sub = El(w, "qs.topbar.sub");
+        var btn = El(w, "qs.topbar.button");
+        // the status comes from topbar.state once it answers; "Unavailable" would mean the top bar never answered
+        Assert.IsTrue(Host.Until(() => (sub.Name ?? "").Length > 0 && sub.Name != "Unavailable", 4000), $"the Top bar row says \"{sub.Name}\" (topbar.state did not answer?). Log:\n" + Tail(dir));
+        Console.WriteLine($"Top bar row: \"{sub.Name}\", button \"{btn.Name}\"");
+        Assert.IsTrue(btn.Name is "Hide top bar" or "Show top bar", $"the button says \"{btn.Name}\"");
+        StringAssert.Contains(sub.Name, "·", "the status line is not one of the row's states");
+        Host.Screenshot("qs-topbar-row-light");
     }
 
     /// Lane r15-quick-settings, the offline state (the prototype's ?net=off): MANTLE_TEST_NET=off draws the bar's network
