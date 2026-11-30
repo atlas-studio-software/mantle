@@ -54,7 +54,7 @@ public static class Separate
     public const double Step = 0.02, Max = 0.16;
     /// The dark lift's colour (white) and the light shade's (#0A0C0E).
     public const byte WhiteR = 255, WhiteG = 255, WhiteB = 255, ShadeR = 10, ShadeG = 12, ShadeB = 14;
-    /// v2.4 (CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE at look-sync 55e4240): the blend bands. Dark: past
+    /// v2.4 (CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE at look-sync 105c045): the blend bands. Dark: past
     /// the split by (L(P) - SplitDark) / (SplitDark * BandDark), so the band runs from L(P) .039 to .0585. Light: past by
     /// (SplitLight - L(P)) / BandLight, from .55 down to .45. The check's own film blends in over a0 / BandCheck. The second
     /// fallback (d) is scaled by g = min(1, gain / BandGain), gain = S of the full layer - S of the film alone.
@@ -212,7 +212,7 @@ public static class Legibility
     /// film (steps .02, cap .16, the guard under both layers), keeping its step with the highest S. Overall the highest S
     /// wins; a tie keeps the earlier result. Every
     /// step is rounded to 2 decimals, as look-sync does. Sorts break ties by index (JS's sort is stable, C#'s is not).
-    /// v2.4 (look-sync 55e4240, CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE), one to one with its
+    /// v2.4 (look-sync 105c045, CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE), one to one with its
     /// <c>separation()</c>: ON = (a) else (b) alone, keeping (b)'s last allowed step (no jump to the film fallback); OFF =
     /// (a), (c), then (d) with its layer scaled by g = min(1, (S full layer - S film alone) / <see cref="Separate.BandGain"/>)
     /// on the .02 grid (g rounding to 0 lays nothing on top). w = max(how far L(P) is past the split on the film side,

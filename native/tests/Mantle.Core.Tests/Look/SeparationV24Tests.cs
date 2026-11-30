@@ -11,10 +11,10 @@ namespace Mantle.Core.Tests.Look;
 
 /// <summary>
 /// look-sync v2.4 "continuous separation" (CONTRACT "2026-11-28: v2.4: continuous separation", IN FORCE at look-sync
-/// 55e4240; the CEO t_04d046 via the EM t_88de4a). separation-v24.json next to this file is look-sync's
-/// test/fixtures/separation-v24.json at 55e4240, byte for byte (rev 2, 161 cases, git blob c27488b7; written by look-sync's
+/// 105c045; the CEO t_04d046 via the EM t_88de4a). separation-v24.json next to this file is look-sync's
+/// test/fixtures/separation-v24.json at 105c045, byte for byte (rev 2, 161 cases, git blob c27488b7; written by look-sync's
 /// separation-v24.gen.js from its own separation(), so it is the reference, not an independent check): alpha and sep
-/// exactly, S within 1e-6. The other facts are look-sync's test/separation-v24.test.js at 55e4240, ported: the bound,
+/// exactly, S within 1e-6. The other facts are look-sync's test/separation-v24.test.js at 105c045, ported: the bound,
 /// Quartz's cliffs, the two-tone known limit, v2.3 outside the bands, and text contrast first.
 /// </summary>
 public class SeparationV24Tests
