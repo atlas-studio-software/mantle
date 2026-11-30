@@ -54,10 +54,16 @@ public partial class TopBarSurfaceTests
         Assert.IsNull(win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0")), "a dropdown is open after a press on the disabled title");
         Host.LogContains(() => app.Log, "topbar: title tooltip hidden: m2 (4 s)", "the press's tooltip did not show and hide itself after 4 s", 6500);
 
-        // with Edit's menu open, the real pointer slides onto Search: the open menu closes
+        // with Edit's menu open, the real pointer slides from Edit onto Search: the open menu closes. REAL moves (SendInput,
+        // MoveTo in TopBarMenuPointerTests.cs), never a SetCursorPos jump: WinUI raises PointerEntered only for real input
+        // (StripTests.Previews.cs:77-78), so rebuild 2's jump onto Search never reached SlideKey (TopBarSurface.cs:286).
         Press(app, win, "topbar.title.m1", "topbar: title pressed: m1 (open;");
-        var r = off.BoundingRectangle;
-        FrameProbe.SetCursorPos((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));
+        var edit = Mid(Find(win, "topbar.title.m1"));
+        var search = Mid(Find(win, "topbar.title.m2"));                    // read after the menu opened (the titles relaid)
+        _at = (edit.X, edit.Y);
+        MoveTo(edit.X, edit.Y);                                             // onto the open title first: no slide
+        Assert.IsFalse(app.Log.Contains("topbar: title slide: m1", StringComparison.Ordinal), "hovering the open title slid:\n" + Tail(app.Log));
+        MoveTo(search.X, search.Y);
         Host.LogContains(() => app.Log, "topbar: title slide: m2 is disabled; the open menu closed", "sliding onto the disabled title did not close Edit's menu", 3000);
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0")) == null, 2000), "a dropdown is still open after sliding onto the disabled title");
         FrameProbe.CursorAway();
