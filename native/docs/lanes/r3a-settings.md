@@ -80,3 +80,137 @@ Usings: `System`, `System.Collections.Generic`, `System.Linq`, `System.Text.Json
 | internal SettingsModel.Parse from tests | src/Mantle.Core/Mantle.Core.csproj:23 InternalsVisibleTo Mantle.Core.Tests |
 
 New namespace `Mantle.Core.Features.Settings`: no type, namespace or unqualified `Settings.` use in native/ clashes with it (searched).
+
+## Commit 2: the App half (the island), from the Product Designer's spec
+
+Spec: `apps-r3/native/SETTINGS.md` in proto/designs, local commit b1854f3 (EM t_76f477). This replaces the "Not wired" note above: `SettingsFeature` now carries `[Feature("settings", "Mantle Settings (Win+I)", true, Chords = { "Win+I" }, Rest = true)]`. Written, NOT compiled or run (no SDK on the laptop; one rebuild per round, on the EM's word).
+
+What it does:
+- **Core** `SettingsFeature`:
+  - It is in the catalog with Win+I. The App hands it `Show` and the new `Hide` through `Configure` (parameterless ctor, read at install).
+  - Win+I toggles the island: up means close, otherwise open at Home or at the place a link asked for.
+  - `settings.closed` is sent by the island when it closes itself.
+  - Switching the feature off, a game rest, or a stop closes the island.
+  - With no `Show`, the feature is unhealthy with `NoSurface`, so Win+I stays Windows' own.
+- **Core** `SettingsPage` (pure):
+  - the spec's 4 groups and their 21 features, plus Other;
+  - the row name (the label before any brackets);
+  - the status line and its ink (first match wins): did not load, stopped at put-back, broken, off, resting, keys failed, not healthy, then on (the bracket text, capitalised, or "On");
+  - the switch state, with "locked" = shown off and does not move;
+  - find (name, key, chords; case-insensitive);
+  - the refusal words, the `settings.enable` answer, and the row a link points at.
+- **Core** `LauncherService.OpenSettings`: the launcher's "Mantle Settings" row opens the island. If it cannot, Windows Settings opens as before and the log says why.
+- **App** `Surfaces/Settings/SettingsSurface(.List).cs`, `[Surface("settings", AtStart = true)]`:
+  - Only a listener at start. The window is made at the first open, then parked.
+  - Size: 560 wide, radius 20. Height is the whole list's, between 320 and the work area less 96. It is centred on the work area of the monitor under the pointer.
+  - It has the Levitate layers and the float shadow.
+  - It is a tool window: not in Alt+Tab, not on the bar.
+  - It opens with LiftIn and closes with SinkOut, about its centre. Reduced motion is handled by `Motion.Reduce`.
+  - Header 56, with the title (16/600 Display) and Close (32).
+  - Find field 36, radius 8, on fill-2, with its own clear button.
+  - Rows are 56, each a ToggleButton (UIA Toggle, Name = the feature, ItemStatus = the status line) restyled with lightweight resources: rest clear, hover LvBarFillHover, pressed LvBarFillPressed, and press scale .985. The focus ring is the system focus visual: accent, 2 thick, offset 2.
+  - Keys: roving focus. Up/Down/Home/End/PageUp/PageDown move between rows. Down from the field enters the list, and Up from the first row goes back to the field. Esc clears the field, then closes.
+  - States: placeholders after 300 ms, the error line with Try again, and the empty-find line with Clear.
+  - A refused switch springs back, and the status reads "Couldn't switch it: <words>" in LvBarWarn for 6 s or until the next change. The status TextBlock is an assertive live region and raises LiveRegionChanged.
+- **App** `App.xaml.cs`: `SettingsFeature.Configure` (Show = `SettingsSurface.Ask`, Hide = `SettingsSurface.Close`, the bus as caller "settings", the host clock), and `launcher.OpenSettings`.
+
+Entry points:
+- Win+I.
+- The top bar's Mantle menu (already RunChord("Win+I"), TopBarFeature.Commands.cs:119-125).
+- The tray's "Open Mantle Settings" (TrayController.cs:173: settings.open, shown once the command exists).
+- The desktop menu (DeskMenu.cs:37).
+- The launcher row.
+- `settings.open {section, row}` links. The row may be the feature name or a dotted id that ends in one (`corners.delay`, the calendar's `time.datetime.gcal`).
+
+Decisions in code (the spec left them open, or the code gave a reason):
+- **Switch:** quick settings has no switch control (its tiles are buttons), so one is drawn to the spec's sizes. Track 40x22, radius 11. Thumb 16, inset 3, travel 18, moved by a 160 ms `Vector3Transition`; WinUI's transition takes no bezier, so the curve is its default, not LvEaseBezier. With reduced motion there is no slide and the colours swap.
+- **On accent:** the colours quick settings uses for an "on" tile. That is `IslandsInk.Accent` (QsLook.cs:77-78: LgAcc becomes the accent, LgAccOn its ink): the track takes the accent, the thumb its ink.
+- **Groups and size:** the group names, the 4 groups and Other are kept as the spec gives them. Height follows the whole list, so typing in find never resizes the island.
+- **Settings lists itself:** no. Switching Settings off from inside would close the island, leaving only the tray to bring it back. The tray keeps that switch.
+- **A state the spec has no line for:** on, keys fine, but not healthy. It reads "On, but it isn't working: <reason>" in LvBarWarn.
+- **Locked rows** (did not load, stopped) stay focusable so the status can be read. The switch is drawn at .45 and does not move.
+
+Not built (named so nobody assumes it):
+- The list's 24 DIP edge fade. WinUI has no element opacity mask; it needs a composition mask brush, and drawing that blind is a guess. It is a documented difference until a run can look at it.
+- A "switch it in Settings" link control anywhere new. The road is `settings.open {section:"mantle", row:"<feature>"}`; AutoPauseFeature.cs:420 only says it in words.
+- Options, sections, keep-ready, Windows pages: not in v1 (spec).
+- No UI test yet.
+- No PARITY.md row was flipped. Rows stay "written, not run" until a green NATIVE-CI run.
+
+### Resolve table, commit 2
+
+Usings:
+- **SettingsSurface.cs:** `System`, `System.Text.Json.Nodes`.
+- **SettingsSurface.List.cs:** adds `System.Collections.Generic`, `System.Linq`, `System.Numerics` (Vector3), `System.Text.Json`, `System.Threading.Tasks`.
+- **Both files, Mantle namespaces:**
+  - `Mantle.App.Native` (Win32, TransparentBackdrop)
+  - `Mantle.App.Shell.Levitate` (IslandsInk, LevitatePanel, LevitateMotion, LevitateShadow)
+  - `Mantle.App.Shell.Windowing` (WindowKinds)
+  - `Mantle.App.Surfaces.Bar.Frame` (FrameNative)
+  - `Mantle.App.Surfaces.Launcher` (LauncherGrid, LauncherStack)
+  - `Mantle.App.Surfaces.Osd` (CssShadow)
+  - `Mantle.Core.Features.Settings` (SettingsFeature, SettingsModel, SettingsPage)
+  - `Mantle.Core.Look` (ThemePayload)
+  - `Mantle.Core.Look.Levitate` (Motion)
+- **Both files, WinUI namespaces:** `Microsoft.UI.Dispatching` (DispatcherQueue, DispatcherQueueTimer), `Microsoft.UI.Text` (FontWeights), `Microsoft.UI.Windowing` (OverlappedPresenter, DisplayArea, WindowActivationState via Microsoft.UI.Xaml), `Microsoft.UI.Xaml`, `.Automation`, `.Automation.Peers` (AutomationControlType, AccessibilityView, AutomationLiveSetting, AutomationEvents, FrameworkElementAutomationPeer), `.Controls`, `.Controls.Primitives` (ToggleButton), `.Input`, `.Media`, `Windows.System` (VirtualKey).
+- **SettingsPage.cs:** `System`, `System.Collections.Generic`, `System.Linq`, `System.Text.Json`.
+- **Tests:** `Mantle.Core.Features` (FeatureInfo, FeatureCommands, OptionView), `Mantle.Core.Commands` (Catalogs), `Xunit`.
+
+XAML keys read in code:
+- Theme/Levitate.xaml ThemeDictionaries, through `IslandsInk.Token`: LvBarInk :48/:68, LvBarInk2 :49/:69, LvBarWarn :52/:72, LvBarDown :54/:74, LvBarFillHover :55/:75, LvBarFillOn :56/:76, LvBarFillStrong :57/:77, LvBarFillPressed :58/:78.
+- Theme/Levitate.xaml: `LvFontDisplay` :173, read with a fallback.
+- WinUI lightweight keys:
+  - `TextControl*`, as LauncherSurface.cs:197-206.
+  - `ToggleButtonBackground*`, `ToggleButtonBorderBrush*`, `ToggleButtonForeground*`.
+  - `ButtonBackground*`, `ButtonBorderBrush*`, `ButtonForeground*`.
+
+| Used | Where it is defined |
+|---|---|
+| Win32.GWL_EXSTYLE | src/Mantle.App/Native/Win32.cs:11 |
+| Win32.WS_EX_TOOLWINDOW / WS_EX_NOACTIVATE | Win32.cs:13 |
+| Win32.WS_EX_LAYERED / WS_EX_TRANSPARENT | Win32.cs:14 |
+| Win32.LWA_ALPHA, SetLayeredWindowAttributes | Win32.cs:18, :19 |
+| Win32.GetWindowLongPtr / SetWindowLongPtr | Win32.cs:33 / :34 |
+| Win32.GetForegroundWindow / SetForegroundWindow | Win32.cs:39 / :40 |
+| Win32.ShowWindow, SW_SHOW | Win32.cs:41, :21 |
+| Win32.SetWindowPos, SWP_NOACTIVATE / SWP_NOZORDER | Win32.cs:45, :22 |
+| Win32.DwmSetWindowAttribute | Win32.cs:58 |
+| Win32.DWMWA_WINDOW_CORNER_PREFERENCE / DWMWA_BORDER_COLOR | Win32.cs:59 |
+| Win32.DWMWCP_DONOTROUND, DWMWA_COLOR_NONE | Win32.cs:60, :61 |
+| Win32.POINT, RECT | Win32.cs:100, :101 |
+| Win32.MONITORINFO (rcMonitor, rcWork) | Win32.cs:103 |
+| Win32.MonitorFromPoint, GetMonitorInfoW | Win32.cs:104, :105 |
+| Win32.GetDpiForWindow | Win32.cs:107 |
+| FrameNative.GetCursorPos | src/Mantle.App/Surfaces/Bar/Frame/FrameNative.cs:10 |
+| TransparentBackdrop (ctor), MakeSeeThrough | src/Mantle.App/Native/TransparentBackdrop.cs:14, :52 |
+| WindowKinds.Frameless / StripFrame | src/Mantle.App/Shell/Windows/WindowKinds.cs:97 / :108 |
+| LauncherGrid / LauncherStack (AutomationControlType) | src/Mantle.App/Surfaces/Launcher/LauncherUia.cs:11 / :18 |
+| CssShadow.Box, Into, FromPixels | src/Mantle.App/Surfaces/Osd/CssShadow.cs:27, :67, :74 |
+| LevitateShadow.Float | src/Mantle.App/Shell/Levitate/LevitateShadow.cs:22 |
+| LevitatePanel(name, radius), Layers, Place(7), Hover, Theme, Down, Release | src/Mantle.App/Shell/Levitate/LevitatePanel.cs:72, :60, :94, :122, :147, :150, :153 |
+| LevitateMotion.Reduced / Play / Press / Release | src/Mantle.App/Shell/Levitate/LevitateMotion.cs:25 / :99 / :76 / :77 |
+| IslandsInk.Token / Color / Accent / AccentBrush | src/Mantle.App/Shell/Levitate/IslandsInk.cs:34 / :43 / :55 / :63 |
+| Motion.SinkOut / LiftIn | src/Mantle.Core/Look/Levitate/Motion.cs:66 / :75 |
+| ThemePayload(View, Look) | src/Mantle.Core/Look/LookShell.cs:12 |
+| Host.Quiet (Mantle.App.Host) | src/Mantle.App/Program.cs:25 (class :17) |
+| SurfaceAttribute(name) { AtStart }, ISurface, ISurfaceContext (Dispatcher, Log, Test, On<T>, CallAsync) | src/Mantle.App/Shell/ISurface.cs:27, :45, :65 |
+| CommandResult(Ok, Result, Error) | src/Mantle.Core/Commands/ICommandBus.cs:63 |
+| ICommandBus.CallAsync(name, args, caller) (App: settingsBus) | ICommandBus.cs:91 |
+| IFeatureContext.OnChord / OnEnabled | src/Mantle.Core/Features/IFeature.cs:131 / :144 |
+| FeatureStop.Rest | IFeature.cs:89 |
+| FeatureHost.Wanted / FireChord / RestAllAsync (tests) | src/Mantle.Core/Features/FeatureHost.cs:197 / :375; FeatureHost.Lifecycle.cs:293 |
+| Catalogs.Features (tests) | src/Mantle.Core/Commands/HostCommands.cs:78 |
+| FeatureInfo (16 fields), FeatureCommands.ListJson (tests) | IFeatureHostAccess.cs:26; FeatureCommands.cs:45 |
+| SettingsFeature [Feature] :25, Configure :54, Current :57, settings.closed :100, OnChord :101, Toggle :119, Close :127 | src/Mantle.Core/Features/Settings/SettingsFeature.cs |
+| SettingsPage.Listed :51, GroupOf :54, NameOf :68, Brackets :76, RowOf :87, Rows :115, Matches :131, Build :140, FeatureOfRow :154, RefusedLine :168, EnableAnswer :171 | src/Mantle.Core/Features/Settings/SettingsPage.cs |
+| LauncherService.OpenSettings :174, used :188 | src/Mantle.Core/Features/Run/LauncherService.cs |
+| SettingsSurface [Surface] :43, Ask :55, Close :64, ApplyTheme :293, Open :314, Place :355, Lay :377, Shadow :398, HideNow :426 | src/Mantle.App/Surfaces/Settings/SettingsSurface.cs |
+| BuildList :60, Load :93, Render :129, MakeRow :174, Fill :230, PaintSwitch :251, Flip :270, FocusRow :386, OnListKey :397 | src/Mantle.App/Surfaces/Settings/SettingsSurface.List.cs |
+| SettingsFeature.Configure (App), launcher.OpenSettings (App) | src/Mantle.App/App.xaml.cs:283, :351 |
+
+New namespace `Mantle.App.Surfaces.SettingsIsland`. It is not `.Settings`, so it can never shadow `Mantle.Core.Features.Settings` in a file that imports both; no type named Settings exists in Mantle.App (searched).
+
+Tests:
+- `SettingsFeatureTests`: 11 facts before, plus 6 new: Win+I toggles; a close by the island means the next Win+I opens it; off closes the island; a rest closes it; no island means Win+I stays Windows'; the catalog mark. One assertion changed: the chord check now allows Win+I.
+- `SettingsPageTests`: 5 new facts.
+- Total: 22 facts. Written, not run.

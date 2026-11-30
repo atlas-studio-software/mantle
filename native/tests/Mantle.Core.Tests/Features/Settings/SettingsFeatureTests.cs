@@ -22,6 +22,7 @@ public class SettingsFeatureTests
         public readonly List<JsonObject> Shown = new();
         public readonly List<(string Name, string? Args)> Calls = new();
         public readonly List<string> Opened = new();
+        public readonly List<string> Hidden = new();
     }
 
     static readonly FeatureOption Delay = new("delay", "Delay", FeatureOptionKind.Number, 5.0) { Min = 1, Max = 30, Unit = "s" };
@@ -37,7 +38,8 @@ public class SettingsFeatureTests
             Call: switcher ? (name, args) => { k.Calls.Add((name, args?.ToJsonString())); return new ValueTask<CommandResult>(CommandResult.Success(SettingsModel.Parse(
                 "{\"ok\":true,\"reason\":null,\"altTab\":true,\"winKeys\":false,\"altTabLive\":true,\"winKeysLive\":false,\"altTabReason\":\"\",\"winKeysReason\":\"switched off\"}"))); } : null,
             OpenWindows: uri => { k.Opened.Add(uri); return null; },
-            Clock: new HostClock(time));
+            Clock: new HostClock(time),
+            Hide: window ? why => { k.Hidden.Add(why); return null; } : null);
         k.R.Host.Load(new[]
         {
             k.R.D("autopause", label: "Spotify auto-pause", rest: true),
@@ -99,7 +101,7 @@ public class SettingsFeatureTests
             Assert.True(on.GetProperty("ok").GetBoolean());
             Assert.True(k.R.Stores.Get("features.json").TryGet(n, out var back) && back.ValueKind == JsonValueKind.True);
         }
-        Assert.DoesNotContain(k.R.Host.Wanted().Chords, c => c != "Win+Alt+T");
+        Assert.DoesNotContain(k.R.Host.Wanted().Chords, c => c != "Win+Alt+T" && c != SettingsModel.Chord);   // round 3a: Settings takes Win+I
         await Call(k, "enable", new JsonObject { ["feature"] = "topbar", ["on"] = false });
         Assert.DoesNotContain("Win+Alt+T", k.R.Host.Wanted().Chords);   // off hands its chord back to Windows
     });
@@ -234,6 +236,74 @@ public class SettingsFeatureTests
         await Call(k, "switcher", new JsonObject { ["altTab"] = false, ["winKeys"] = "no" });
         Assert.Equal(("switcher.set", "{\"altTab\":false}"), k.Calls[^1]);
     }, switcher: true);
+
+    // ---- round 3a, App half: Win+I and the island's close roads ----
+
+    [Fact]
+    public void Win_I_toggles_the_island_open_at_home_and_closed_again() => T(async k =>
+    {
+        Assert.Contains(SettingsModel.Chord, k.R.Host.Wanted().Chords);   // healthy with an island: Win+I is Mantle's
+        var d = k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        Assert.True(d.Delivered, d.Reason);
+        Assert.Single(k.Shown);
+        Assert.Equal("home", k.Shown[0]["section"]!.GetValue<string>());
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        Assert.Equal(new[] { SettingsModel.Chord }, k.Hidden);
+        Assert.True(k.R.Logged("settings: closed (Win+I)"));
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");   // closed: the next one opens it again
+        Assert.Equal(2, k.Shown.Count);
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Closed_by_the_island_itself_means_the_next_Win_I_opens_it() => T(async k =>
+    {
+        await Call(k, "open", new JsonObject { ["section"] = "mantle", ["row"] = "corners", ["via"] = "a link" });
+        Assert.Equal("corners", k.Shown[^1]["row"]!.GetValue<string>());
+        await Call(k, "closed");                              // Esc, a click outside or Close
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        Assert.Empty(k.Hidden);                               // it was not closed twice
+        Assert.Equal(2, k.Shown.Count);
+        Assert.Equal("home", k.Shown[^1]["section"]!.GetValue<string>());   // a bare open with nothing up starts at Home (settings.js:420)
+    });
+
+    [Fact]
+    public void Switching_it_off_closes_the_island_and_a_closed_one_is_left_alone() => T(async k =>
+    {
+        k.R.Host.TrySetEnabled("settings", false, "the tray menu");
+        Assert.Empty(k.Hidden);                               // nothing was up
+        k.R.Host.TrySetEnabled("settings", true, "the tray menu");
+        await Call(k, "open");
+        k.R.Host.TrySetEnabled("settings", false, "the tray menu");
+        Assert.Equal(new[] { "switched off" }, k.Hidden);
+        Assert.DoesNotContain(SettingsModel.Chord, k.R.Host.Wanted().Chords);   // off: Win+I is Windows' again
+    });
+
+    [Fact]
+    public void A_game_rest_closes_the_island() => T(async k =>
+    {
+        await Call(k, "open");
+        await k.R.Host.RestAllAsync("VALORANT runs");
+        Assert.Equal(new[] { "a game started" }, k.Hidden);
+    });
+
+    [Fact]
+    public void Without_an_island_Win_I_stays_Windows_own() => T(async k =>
+    {
+        Assert.DoesNotContain(SettingsModel.Chord, k.R.Host.Wanted().Chords);
+        await Task.CompletedTask;
+    }, window: false);
+
+    [Fact]
+    public void The_catalog_carries_Mantle_Settings_with_Win_I() => HostLoop.Run((_, _) =>
+    {
+        var d = Catalogs.Features.Single(x => x.Name == SettingsFeature.Name);
+        Assert.Equal(SettingsFeature.Label, d.Label);
+        Assert.Equal(new[] { SettingsModel.Chord }, d.Chords);
+        Assert.True(d.Rest);
+        Assert.True(d.DefaultOn);
+        return Task.CompletedTask;
+    });
 
     // ---- the pure model ----
 

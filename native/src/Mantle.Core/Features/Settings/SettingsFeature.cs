@@ -17,11 +17,12 @@ namespace Mantle.Core.Features.Settings;
 /// option or health change anywhere (the tray, a card, a game) pushes ONE <c>settings.changed</c> 120 ms later while
 /// a window is up.
 ///
-/// NOT in the feature catalog yet (no [Feature] mark): nothing here draws a window, so taking Win+I now would swallow
-/// Windows' own Settings key for nothing. The screen lane adds <c>[Feature("settings", "Mantle Settings (Win+I)", true,
-/// Chords = new[] { "Win+I" }, Rest = true)]</c> with the window (<see cref="Host.Show"/>). Until then a test or the App
-/// loads it with <see cref="Descriptor"/>.
+/// Round 3a, App half: in the catalog now, with Win+I. Win+I toggles the island (open: at Home, or where a link asked;
+/// up: closed). The App hands <see cref="Host.Show"/> and <see cref="Host.Hide"/> (the island, Surfaces/Settings) through
+/// <see cref="Configure"/>; with no Show the feature is unhealthy with <see cref="NoSurface"/>, so the host hands Win+I
+/// back to Windows instead of swallowing it. A rest (a game), a stop or the switch going off closes the island.
 /// </summary>
+[Feature("settings", "Mantle Settings (Win+I)", true, Chords = new[] { "Win+I" }, Rest = true)]
 public sealed class SettingsFeature : IFeature
 {
     public const string Name = "settings";
@@ -39,16 +40,30 @@ public sealed class SettingsFeature : IFeature
     /// <summary>What the feature is given. <paramref name="Show"/> opens or fronts the window at a place (null = it is up,
     /// else why not); <paramref name="Call"/> is the command bus (switcher.settings / switcher.set);
     /// <paramref name="KeepReady"/> the keep-ready switches; <paramref name="OpenWindows"/> opens an ms-settings: page
-    /// (null = opened, else why not).</summary>
+    /// (null = opened, else why not). <paramref name="Hide"/> closes the island (Win+I while it is up, a rest, the switch
+    /// going off), with why; null = it is closing, else why not.</summary>
     public sealed record Host(Func<JsonObject, string?>? Show = null, Func<string, JsonObject?, ValueTask<CommandResult>>? Call = null,
-        KeepReady? KeepReady = null, Func<string, string?>? OpenWindows = null, HostClock? Clock = null);
+        KeepReady? KeepReady = null, Func<string, string?>? OpenWindows = null, HostClock? Clock = null, Func<string, string?>? Hide = null);
 
-    /// The descriptor a test (and, until the screen lands, nothing else) loads it with.
+    /// The descriptor a test loads it with (the same mark the catalog's has).
     public static FeatureDescriptor Descriptor(Host? host = null) =>
-        FeatureDescriptor.Of(new FeatureAttribute(Name, Label, true) { Rest = true }, () => new SettingsFeature(host ?? new Host()));
+        FeatureDescriptor.Of(new FeatureAttribute(Name, Label, true) { Chords = new[] { SettingsModel.Chord }, Rest = true }, () => new SettingsFeature(host ?? new Host()));
 
-    readonly Host _h;
-    public SettingsFeature(Host h) { _h = h ?? throw new ArgumentNullException(nameof(h)); }
+    static Host? _configured;
+    /// The App's wiring (before the host loads its features): the island's Show and Hide, the bus.
+    public static void Configure(Host h) => _configured = h;
+
+    /// The live instance (the launcher's "Mantle Settings" row opens through it, on the host thread).
+    public static SettingsFeature? Current { get; private set; }
+
+    /// Tests: forget the module scope between runs.
+    internal static void ResetModule() { _configured = null; Current = null; }
+
+    readonly Host? _given;
+    Host _h = null!;
+    /// The catalog's: the App's <see cref="Configure"/> wiring, read at install.
+    public SettingsFeature() { }
+    public SettingsFeature(Host h) { _given = h ?? throw new ArgumentNullException(nameof(h)); }
 
     IFeatureContext _ctx = null!;
     IFeatureDirectory? _features;
@@ -69,8 +84,10 @@ public sealed class SettingsFeature : IFeature
     public ValueTask InstallAsync(IFeatureContext ctx)
     {
         _ctx = ctx;
+        _h = _given ?? _configured ?? new Host();
         _features = (ctx as IFeatureHostAccess)?.Features;
         _clock = _h.Clock ?? new HostClock();   // made on the host thread, so its callbacks come back there
+        Current = this;
         ctx.Command("hello", Sync(_ => Hello()));
         ctx.Command("open", Sync(c => Open(c.Args, Str(c.Args, "via") is string v ? Cut(v, 60) : "a page")));
         ctx.Command("mantle", c => Guard(() => MantleAsync()));
@@ -79,6 +96,10 @@ public sealed class SettingsFeature : IFeature
         ctx.Command("switcher", c => Guard(() => SwitcherAsync(c.Args)));
         ctx.Command("keepReady", c => Guard(() => KeepReadyAsync(c.Args)));
         ctx.Command("openWindows", Sync(c => OpenWindows(c.Args)));
+        // the island says when it went away by itself (Esc, a click outside, Close), so the next Win+I opens it again
+        ctx.Command("closed", Sync(c => { WindowUp(false); return Plain(true, null); }));
+        ctx.OnChord(SettingsModel.Chord, _ => Toggle(SettingsModel.Chord));
+        ctx.OnEnabled(on => { if (!on) Close("switched off"); });
         _features?.OnChange((what, _) => Changed(what));
         ctx.Health(_h.Show != null, _h.Show != null ? "Win+I opens Mantle Settings" : NoSurface);
         return ValueTask.CompletedTask;
@@ -86,10 +107,32 @@ public sealed class SettingsFeature : IFeature
 
     public ValueTask StopAsync(FeatureStop stop)
     {
+        Close(stop.Rest ? "a game started" : "Mantle Settings stopped");   // the island closes with it (Electron's rest rule)
         _stopped = true;
         _changeTimer?.Dispose(); _changeTimer = null;
         _windowUp = false;   // a rest, a crash or a quit destroys the window (SETM-009)
+        if (ReferenceEquals(Current, this)) Current = null;
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Win+I: up = close it; else open at Home (or where the last link asked, settings.open's rule).</summary>
+    public void Toggle(string via)
+    {
+        if (_windowUp) { Close(via); return; }
+        var r = Open(default, via);
+        if (!r.Ok) _ctx.Log($"{via}: {r.Error}");
+    }
+
+    /// The island goes (a toggle, a rest, the switch going off). Nothing to do while it is not up.
+    void Close(string why)
+    {
+        if (!_windowUp) return;
+        _windowUp = false;
+        _changeTimer?.Dispose(); _changeTimer = null;
+        string? no;
+        try { no = _h.Hide?.Invoke(why) ?? (_h.Hide == null ? "this Mantle has no Settings island to close" : null); }
+        catch (Exception e) { no = $"the island did not close ({e.GetType().Name})"; }
+        _ctx.Log(no == null ? $"closed ({why})" : $"did not close ({why}): {no}");
     }
 
     // ---- open, hello ----
