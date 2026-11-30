@@ -375,3 +375,21 @@ thrown-away button are corrected (no logic change in Press / IsGone). Not compil
 | comments only: TopBarSurface.cs:283-285 (KeptPool doc), UiTests TopBar/TopBarSurfaceTests.cs:132-137 (ElementGone doc) | |
 | usings | none new (`AutomationProperties` from Microsoft.UI.Xaml.Automation, already used) |
 | XAML resource keys | none |
+
+### 12. TopRowHintsTests: a 10 s Until (EM t_255e02, part 1)
+
+`A_disconnect_while_waiting_forgets_the_window` failed at :370 in run 20261130-050513-976345 after exactly the
+Until's 3 s (trx duration 00:00:03.0106). The only asynchronous step before that line is the window check's
+continuation on the thread pool (Core TopRowHints.cs:262 `ContinueWith(..., TaskScheduler.Default)`); its twin
+`A_message_before_the_helper_is_ready...` takes 30 ms. The trx shows the WHOLE test process stalled across the failing
+window: 44 tests ended at 05:10:25, 1 at 05:10:26, 0 at 05:10:27, 22 at 05:10:28 (the failing test ran 05:10:25.98 to
+05:10:29.01). No other test of the class overlapped it (xUnit runs a class's tests one at a time). So: a runner
+stall, not a race in TopRowHints (once true, the condition cannot turn false: fake timers never fire, the log line is
+said once under _gate). Fix: the class's Until waits up to 10 s (every call site is an Assert.True on a condition
+that comes true; a pass returns as soon as it does).
+
+| Reference | Declared at |
+|---|---|
+| changed: `Until(Func<bool>, int ms = 10000)` (was 3000) | Core.Tests Features/TopBar/TopRowHintsTests.cs:42 |
+| `RunCheck` continuation on `TaskScheduler.Default` | Core Features/TopBar/TopRowHints.cs:262 |
+| usings / XAML keys | none |

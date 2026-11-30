@@ -39,7 +39,7 @@ public sealed class TopRowHintsTests
     static string Line(string app, string hwnd, long seq, string top) => $"{{\"v\":1,\"app\":\"{app}\",\"hwnd\":\"{hwnd}\",\"seq\":{seq},\"t\":1700000000000,\"top\":{top}}}\n";
     const string Flat = "{\"kind\":\"flat\",\"rgb\":[10,20,30]}";
     static void Send(TopRowHints h, TopRowHints.Conn c, string s) => h.Feed(c, Encoding.UTF8.GetBytes(s));
-    static bool Until(Func<bool> f, int ms = 3000) { var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < ms) { if (f()) return true; Thread.Sleep(10); } return f(); }
+    static bool Until(Func<bool> f, int ms = 10000) { var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < ms) { if (f()) return true; Thread.Sleep(10); } return f(); }
     int Fwds() { lock (_fwd) return _fwd.Count; }
     (string Hwnd, string App, string? Top, string? Why) Last() { lock (_fwd) return _fwd[^1]; }
     int Ignored(TopRowHints h, string why) => h.View()["ignored"]?[why]?.GetValue<int>() ?? 0;
