@@ -444,4 +444,32 @@ public sealed class NotesFeatureTests : IDisposable
         Assert.True(w.Generation > v.Generation);                         // the pad replaces its shown text
         Assert.False(k.F.TryLoadAgain());                                 // already open: nothing read again
     });
+
+    // ---- the notice line (the Product Designer's N4): the copy carries FILE NAMES only, Electron master 6f5735bb ui/notes/notes.js:135-139
+
+    [Fact]
+    public void The_pads_copy_names_the_outside_change_copy_and_the_newest_rescue_file_by_name_only()
+    {
+        File.WriteAllText(Path.Combine(Data, "notes-rescue 2026-11-20 101500.md"), "<!-- mantle:note -->\nolder run\n");
+        File.WriteAllText(Path.Combine(Data, "notes-rescue 2026-11-22 090000.md"), "<!-- mantle:note -->\n" + Secret + "\n");
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, "<!-- mantle:note -->\nfrom Electron\n");
+        T(async k =>
+        {
+            await Call(k, "open");
+            var v = k.F.View();
+            Assert.Null(v.OutsideName);
+            Assert.Equal("notes-rescue 2026-11-22 090000.md", v.RescuedName);          // the newest, its name only
+            Type(k, "typed here");
+            File.WriteAllText(NotesMd, "<!-- mantle:note -->\nchanged in another editor, and longer\n");   // an outside change
+            await Call(k, "close");                                                     // closing saves at once
+            var w = k.F.View();
+            Assert.Equal("notes (changed outside Mantle 2026-11-24 150000).md", w.OutsideName);
+            var words = NotesPadLook.Notice(w)!;
+            Assert.Equal("notes.md was changed outside Mantle: that version was kept as “notes (changed outside Mantle 2026-11-24 150000).md” · "
+                + "Notes an earlier run could not save were kept in “notes-rescue 2026-11-22 090000.md”", words);
+            Assert.DoesNotContain(Secret, words, StringComparison.Ordinal);            // never a note's text
+            Assert.DoesNotContain(_root, words, StringComparison.OrdinalIgnoreCase);    // no folder, names only
+        });
+    }
 }

@@ -18,7 +18,7 @@ public sealed record PadNoteView(string Id, string Text);
 public sealed record NotesPadView(
     IReadOnlyList<PadNoteView> Notes, string ActiveId, int Generation, bool Loaded, string? LoadError, bool ReadOnly,
     bool CanDelete, bool CanUndo, bool Dirty, bool SavedOk, long? SavedAt, string? SavedReason, string File,
-    long? SaveDueAt, long NowMs, string? Refocus, bool Open);
+    long? SaveDueAt, long NowMs, string? Refocus, bool Open, string? OutsideName = null, string? RescuedName = null);
 
 /// <summary>
 /// Round 3b, App half: what the quick notes pad says, PURE, from the Product Designer's native spec
@@ -117,6 +117,36 @@ public static class NotesPadLook
     public static readonly Track[] ReducedOut = { new("opacity", 1, 0, ReducedMs, 0, LevitateTokens.Ease) };
 
     /// <summary>The find row's count: "k of N" for the match stepped to, "No matches" when there is none (spec: "2 of 5").</summary>
+    // ---- the notice line (the Product Designer's N4, t_420e84/t_eb6cee; Electron master 6f5735bb ui/notes/notes.js:135-139)
+
+    /// The notice row's height, and the ✕'s name ("Hide this notice", also its tooltip).
+    public const double NoticeDip = 28;
+    public const string HideNotice = "Hide this notice";
+
+    /// Electron's words as they are, joined with " · ": the outside-change copy, then the newest rescue file. FILE NAMES
+    /// only (a full path is cut to its last part, like Electron's base()), never note text. Null when there is nothing to say.
+    public static string? Notice(string? outsideName, string? rescuedName)
+    {
+        var parts = new List<string>(2);
+        if (Base(outsideName) is { } o) parts.Add($"notes.md was changed outside Mantle: that version was kept as “{o}”");
+        if (Base(rescuedName) is { } r) parts.Add($"Notes an earlier run could not save were kept in “{r}”");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// The notice of a copy (null without one).
+    public static string? Notice(NotesPadView? v) => v == null ? null : Notice(v.OutsideName, v.RescuedName);
+
+    /// The ✕ hides the notice until its words change (this run only): shown when there are words and they are not the hidden ones.
+    public static bool NoticeShown(string? words, string? hidden) => !string.IsNullOrEmpty(words) && !string.Equals(words, hidden, StringComparison.Ordinal);
+
+    static string? Base(string? p)
+    {
+        if (string.IsNullOrWhiteSpace(p)) return null;
+        int i = p.LastIndexOfAny(new[] { '\\', '/' });
+        var b = i < 0 ? p : p[(i + 1)..];
+        return b.Length == 0 ? null : b;
+    }
+
     public static string FindCount(IReadOnlyList<NotesFind.Hit> hits, int current) =>
         hits.Count == 0 ? NotesFind.Count(hits) : NotesFind.Count(hits, Math.Clamp(current, 0, hits.Count - 1));
 }

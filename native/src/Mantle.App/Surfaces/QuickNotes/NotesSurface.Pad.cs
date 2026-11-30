@@ -22,7 +22,7 @@ namespace Mantle.App.Surfaces.QuickNotes;
 // goes to the host (OnHost) and comes back as a new copy.
 internal sealed partial class NotesSurface
 {
-    const double TopRowDip = 40, FindRowDip = 40, FootDip = 32, TabDip = 28, RoundDip = 28;
+    const double TopRowDip = 40, FindRowDip = 40, FootDip = 32, TabDip = 28, RoundDip = 28, NoticeCloseDip = 24;
     const string Icons = "Segoe Fluent Icons, Segoe MDL2 Assets";
 
     NotesPadView? _view;
@@ -39,6 +39,11 @@ internal sealed partial class NotesSurface
     TextBox _findBox = null!, _text = null!;
     TextBlock _count = null!, _status = null!;
     Border _hair = null!;
+    Grid _noticeRow = null!;                         // N4: Electron's notice line between the text and the foot's hair
+    TextBlock _notice = null!;
+    Button _noticeClose = null!;
+    string? _noticeShownWords;                       // the words on screen now (announced once when they appear)
+    string? _noticeHidden;                           // the ✕ hid these words: hidden until they change, this run only (kept across window rebuilds)
     readonly Dictionary<string, SolidColorBrush> _boxBrushes = new();
     DispatcherQueueTimer? _slowT, _loadingT, _undoT;
     bool _undoShown, _loadingShown, _lastNotSaved, _pillPlaced;
@@ -117,6 +122,22 @@ internal sealed partial class NotesSurface
         Brushes(_text, "text:");
         _text.TextChanged += (_, _) => OnTyped();
 
+        // ---- N4: the notice line, 28 tall between the text and the foot's hair (padding 0 8 0 16), the text gives up the 28.
+        // Electron's words joined with " · ", 12 px LvBarInk2, one line with an ellipsis, the whole line as its tooltip; names only.
+        _notice = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetAutomationId(_notice, "notes.notice");
+        AutomationProperties.SetLiveSetting(_notice, AutomationLiveSetting.Polite);
+        _noticeClose = Round("", NotesPadLook.HideNotice, "notes.notice.hide");   // Cancel, a 24 round ✕
+        _noticeClose.Width = _noticeClose.Height = NoticeCloseDip; _noticeClose.CornerRadius = new CornerRadius(NoticeCloseDip / 2);
+        if (_noticeClose.Content is TextBlock xg) xg.FontSize = 12;
+        _noticeClose.Click += (_, _) => HideNotice();
+        _noticeRow = new Grid { Height = NotesPadLook.NoticeDip, Padding = new Thickness(16, 0, 8, 0), ColumnSpacing = 8, Visibility = Visibility.Collapsed };
+        _noticeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _noticeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_noticeClose, 1);
+        _noticeRow.Children.Add(_notice); _noticeRow.Children.Add(_noticeClose);
+        _noticeShownWords = null;                    // a rebuilt window announces a shown notice again; _noticeHidden is kept
+
         // ---- the foot: a hair above, the status at left, Delete (or Undo, or Try again) at right
         _hair = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Top };
         _status = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -140,15 +161,16 @@ internal sealed partial class NotesSurface
 
         // tab order: tabs, Find, New note, (the find row), text, Delete
         _findBtn.TabIndex = 1; _newBtn.TabIndex = 2; _findBox.TabIndex = 3; _prevBtn.TabIndex = 4; _nextBtn.TabIndex = 5; _closeFindBtn.TabIndex = 6;
-        _text.TabIndex = 7; _tryBtn.TabIndex = 8; _undoBtn.TabIndex = 8; _delBtn.TabIndex = 8;
+        _text.TabIndex = 7; _noticeClose.TabIndex = 8; _tryBtn.TabIndex = 9; _undoBtn.TabIndex = 9; _delBtn.TabIndex = 9;
 
         var body = new Grid();
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // N4: the notice (collapsed = 0)
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(_findRow, 1); Grid.SetRow(_text, 2); Grid.SetRow(foot, 3);
-        body.Children.Add(top); body.Children.Add(_findRow); body.Children.Add(_text); body.Children.Add(foot);
+        Grid.SetRow(_findRow, 1); Grid.SetRow(_text, 2); Grid.SetRow(_noticeRow, 3); Grid.SetRow(foot, 4);
+        body.Children.Add(top); body.Children.Add(_findRow); body.Children.Add(_text); body.Children.Add(_noticeRow); body.Children.Add(foot);
 
         // the island: the Levitate layers, then the content
         var r = new CornerRadius(Radius);
@@ -306,6 +328,8 @@ internal sealed partial class NotesSurface
         _pill.Background = Lv("LvBarFillOn");
         _hair.Background = Lv("LvBarHair");
         _count.Foreground = Lv("LvBarInk2");
+        _notice.Foreground = Lv("LvBarInk2");
+        PaintRound(_noticeClose);
         foreach (var b in new[] { _findBtn, _newBtn, _prevBtn, _nextBtn, _closeFindBtn }) PaintRound(b);
         PaintRound(_delBtn, danger: true);
         PaintPill(_undoBtn); PaintPill(_tryBtn);
@@ -341,6 +365,7 @@ internal sealed partial class NotesSurface
         if (_findRow.Visibility == Visibility.Visible) RunFind(keepCurrent: true);
         ArmSlow(v);
         Foot();
+        Notice();
         if (_focusText && _shown && !_ctx.Test)
         {
             _focusText = false;
@@ -405,6 +430,38 @@ internal sealed partial class NotesSurface
             (FrameworkElementAutomationPeer.FromElement(_status) ?? FrameworkElementAutomationPeer.CreatePeerForElement(_status))
                 ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
+    }
+
+    /// N4: the notice line from Core NotesPadLook.Notice; shown unless the ✕ hid these same words; announced once (polite)
+    /// when it appears or its words change. Never logged with its words (they hold file names only, but the log gets none).
+    void Notice()
+    {
+        string? words = NotesPadLook.Notice(_view);
+        bool show = NotesPadLook.NoticeShown(words, _noticeHidden);
+        if (!show)
+        {
+            if (_noticeRow.Visibility == Visibility.Visible && _noticeClose.FocusState != FocusState.Unfocused) _text.Focus(FocusState.Programmatic);
+            _noticeRow.Visibility = Visibility.Collapsed; _noticeShownWords = null;
+            return;
+        }
+        _notice.Text = words!;
+        ToolTipService.SetToolTip(_notice, words);
+        AutomationProperties.SetName(_notice, words);
+        _noticeRow.Visibility = Visibility.Visible;
+        if (!string.Equals(words, _noticeShownWords, StringComparison.Ordinal))
+        {
+            _noticeShownWords = words;
+            (FrameworkElementAutomationPeer.FromElement(_notice) ?? FrameworkElementAutomationPeer.CreatePeerForElement(_notice))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
+    /// The ✕: hides these words until they change, this run only; focus goes back to the text.
+    void HideNotice()
+    {
+        _noticeHidden = NotesPadLook.Notice(_view);
+        _ctx.Log.Line("notes: the notice was hidden");
+        Notice();
     }
 
     // ---- tabs ----

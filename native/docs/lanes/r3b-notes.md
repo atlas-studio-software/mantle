@@ -179,3 +179,52 @@ XAML keys: LvBarInk, LvBarInk2, LvBarWarn, LvBarDown, LvBarFillHover, LvBarFillO
 | test kit: Rig.Lines, ManualTime.AdvanceMs, the T(...) helper | tests/Mantle.Core.Tests/Features/HostTestKit.cs:261, :61; NotesFeatureTests.cs:44 |
 
 `NotesSurface` is in the new namespace `Mantle.App.Surfaces.QuickNotes`, not `.Notes`, so it cannot collide with `Mantle.Core.Features.Notes` in a file that uses both. Searched native/src: there is no other `NotesSurface`, `NoteTab`, `NotesPadView`, `PadNoteView` or `NotesPadLook`.
+
+## Commit 2: the Product Designer's fixes (t_420e84 / t_eb6cee), N4 the notice line
+
+- **N1, N2, N3: kept as built** (the PD said ok). N1: "Not deleted: <reason>" stays in LvBarWarn until the next keystroke or delete, with no colon when the reason is empty. N2: no edge fades. N3: the font's own line height, the caret in LvBarInk, still a TextBox (no RichEditBox).
+- **N4, Electron's notice line** (FUNCTION from Electron master 6f5735bb ui/notes/notes.js:135-139, its words as they are):
+  - Core `NotesPadLook.Notice(outsideName, rescuedName)` joins "notes.md was changed outside Mantle: that version was kept as “<name>”" and "Notes an earlier run could not save were kept in “<name>”" with " · ". Null when there is neither.
+  - Only FILE NAMES go in. A path is cut to its last part, like Electron's base() at notes.js:46. Note text never goes in.
+  - `NotesPadView` gets two optional fields, `OutsideName` and `RescuedName`. `NotesFeature.View` fills them from `_outside["name"]` and the newest of the (up to 3) rescue files, by name.
+  - `NotesPadLook.NoticeShown(words, hidden)` is the hide rule: shown when there are words and they are not the ones the ✕ hid. `NoticeDip = 28`, `HideNotice = "Hide this notice"`.
+  - App `NotesSurface.Pad`: a new body row between the text and the foot (rows: top, find, text *, notice, foot). It is 28 tall with Padding 16,0,8,0 (CSS 0 8 0 16).
+    - The line is a TextBlock: 12 px, LvBarInk2, one line, NoWrap, MaxLines 1, CharacterEllipsis. The whole line is its tooltip and its UIA name.
+    - The ✕ is a 24 round button named "Hide this notice", with the Cancel glyph at 12 and AutomationId notes.notice.hide. It is painted like the other round buttons.
+    - Collapsed, the row takes 0; shown, the star text row gives up the 28.
+    - The ✕ hides these words until they change, for this run only: `_noticeHidden` lives on the surface object and is not reset when the window is made again.
+    - Focus on the ✕ goes back to the text when the row hides.
+    - Announced once: polite live region, raised only when the shown words appear or change, again after a window rebuild.
+    - The log gets "notes: the notice was hidden" and never the words.
+  - Tab order: text 7, ✕ 8, foot buttons 9 (they were 8).
+
+Tests: `NotesPadLookTests` +2 facts (the words, the join, names only, the hide rule), now 8. `NotesFeatureTests` +1 fact: the copy names the outside-change copy after a real outside change, and the newest rescue file, by name only, with no note text and no folder. It is now 27. Written, not compiled or run.
+
+### Check at the first run (commit 2)
+- N2: the open tab still scrolls into view (many tabs, open the last one by Ctrl+Tab and by a click).
+- N4: the notice shows on a profile with a notes-rescue file; the ✕ hides it; a new outside change brings it back with new words; Narrator reads it once.
+- N4: the text area gives up exactly 28 (the foot does not move).
+
+### Resolve table, commit 2
+
+| Used | Where it is defined |
+|---|---|
+| NotesPadView.OutsideName / RescuedName (new, optional) | src/Mantle.Core/Features/Notes/NotesPadLook.cs:21 |
+| NotesPadLook.NoticeDip / HideNotice (new) | NotesPadLook.cs:123 / :124 |
+| NotesPadLook.Notice(string?, string?) / Notice(NotesPadView?) / NoticeShown / Base (new) | NotesPadLook.cs:128 / :137 / :140 / :142 |
+| List<string>, string.Join, LastIndexOfAny | System.Collections.Generic / System (NotesPadLook.cs:1-2, already there) |
+| NotesFeature.View fills the two (_outside, _rescued) | src/Mantle.Core/Features/Notes/NotesFeature.cs:125 (_outside :100, _rescued :102); Path.GetFileName from System.IO (:3) |
+| NoticeCloseDip (new const) | src/Mantle.App/Surfaces/QuickNotes/NotesSurface.Pad.cs:25 |
+| _noticeRow / _notice / _noticeClose / _noticeShownWords / _noticeHidden (new fields) | NotesSurface.Pad.cs:42-46 |
+| the row built, ✕ via Round(...) | NotesSurface.Pad.cs:125-139 (Round at its existing def, "A 28 round toolbar button") |
+| row order | NotesSurface.Pad.cs:172 |
+| Notice() / HideNotice() (new) | NotesSurface.Pad.cs:437 / :460; called from Apply at :368 |
+| PaintRound(_noticeClose), _notice.Foreground | NotesSurface.Pad.cs:331-332 |
+| TextBlock.MaxLines / TextWrapping.NoWrap / TextTrimming.CharacterEllipsis | Microsoft.UI.Xaml.Controls / Microsoft.UI.Xaml (usings :10, :13) |
+| AutomationProperties.SetLiveSetting, AutomationLiveSetting.Polite | Microsoft.UI.Xaml.Automation (:11), as _status uses it |
+| FrameworkElementAutomationPeer, AutomationEvents.LiveRegionChanged | Microsoft.UI.Xaml.Automation.Peers (:12), as Foot() uses it |
+| Control.FocusState, FocusState.Unfocused / Programmatic | Microsoft.UI.Xaml (:10) |
+| ToolTipService.SetToolTip | Microsoft.UI.Xaml.Controls (:13) |
+| tests: V(...) helper with `with { OutsideName = ... }` | tests/Mantle.Core.Tests/Features/Notes/NotesPadLookTests.cs:11; new facts :101, :119 |
+| tests: T(...), Call, Type, Data / Dir / NotesMd, Secret | tests/Mantle.Core.Tests/Features/Notes/NotesFeatureTests.cs:44, :55, :62, :37-39, :23; new fact :451 |
+| XAML keys | LvBarInk2 (already used); no new keys |

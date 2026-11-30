@@ -94,4 +94,34 @@ public class NotesPadLookTests
         Assert.Equal("3 of 3", NotesPadLook.FindCount(hits, 7));      // clamped to the last
         Assert.Equal("No matches", NotesPadLook.FindCount(NotesFind.All("z", new[] { "a" }), 0));
     }
+
+    // ---- the notice line (the Product Designer's N4, t_420e84/t_eb6cee); words from Electron master 6f5735bb ui/notes/notes.js:136-138
+
+    [Fact]
+    public void The_notice_is_Electrons_words_joined_with_a_dot_names_only_and_nothing_when_there_is_nothing()
+    {
+        Assert.Null(NotesPadLook.Notice(null, null));
+        Assert.Null(NotesPadLook.Notice(" ", ""));
+        Assert.Null(NotesPadLook.Notice((NotesPadView?)null));
+        Assert.Null(NotesPadLook.Notice(V()));                                         // a copy with neither
+        Assert.Equal("notes.md was changed outside Mantle: that version was kept as “notes (changed outside Mantle 2026-09-27 211403).md”",
+            NotesPadLook.Notice("notes (changed outside Mantle 2026-09-27 211403).md", null));
+        Assert.Equal("Notes an earlier run could not save were kept in “notes-rescue 2026-11-24 150000.md”",
+            NotesPadLook.Notice(null, @"C:\Users\someone\AppData\Roaming\mantle\notes-rescue 2026-11-24 150000.md"));   // a path: its name only
+        Assert.Equal("notes.md was changed outside Mantle: that version was kept as “a.md” · Notes an earlier run could not save were kept in “b.md”",
+            NotesPadLook.Notice("x/a.md", "b.md"));
+        Assert.Equal(NotesPadLook.Notice("a.md", null), NotesPadLook.Notice(V() with { OutsideName = "a.md" }));
+        Assert.Equal(28, NotesPadLook.NoticeDip);
+        Assert.Equal("Hide this notice", NotesPadLook.HideNotice);
+    }
+
+    [Fact]
+    public void The_cross_hides_the_notice_until_its_words_change()
+    {
+        Assert.False(NotesPadLook.NoticeShown(null, null));
+        Assert.False(NotesPadLook.NoticeShown("", null));
+        Assert.True(NotesPadLook.NoticeShown("one", null));
+        Assert.False(NotesPadLook.NoticeShown("one", "one"));                          // hidden
+        Assert.True(NotesPadLook.NoticeShown("one · two", "one"));                     // new words: back
+    }
 }

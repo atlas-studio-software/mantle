@@ -121,7 +121,8 @@ public sealed class NotesFeature : IFeature
         return new NotesPadView(
             Pad.Notes.Select(n => new PadNoteView(n.Id, n.Text)).ToArray(), Pad.ActiveId, Pad.Generation, Pad.Loaded, Pad.LoadError,
             Pad.ReadOnly, Pad.CanDelete, Pad.Undo != null, Pad.Dirty, _saved["ok"]?.GetValue<bool>() == true, at,
-            _saved["reason"]?.GetValue<string>(), _store.File, SaveDueAt, Now(), _refocus, _open);
+            _saved["reason"]?.GetValue<string>(), _store.File, SaveDueAt, Now(), _refocus, _open,
+            _outside?["name"]?.GetValue<string>(), _rescued.Count > 0 ? Path.GetFileName(_rescued[^1]) : null);   // the notice: names only
     }
 
     /// <summary>Round 3b: the foot's Try again after "Couldn't open your notes": the file is read again, and nothing is written
