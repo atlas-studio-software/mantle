@@ -31,7 +31,7 @@ public static class SettingsPage
 
     public const string FindPlaceholder = "Find a setting";
     public const string ListFailed = "Mantle couldn't list its features";
-    public const string Refused = "Couldn't switch it: ";
+    public const string Refused = "Couldn't switch it";
     public const string OffWords = "Off";
     public const string OnWords = "On";
     public const string RestingWords = "Paused while a game runs";
@@ -168,8 +168,9 @@ public static class SettingsPage
     /// The empty find line.
     public static string NoMatch(string text) => "No setting matches “" + text.Trim() + "”";
 
-    /// A refused switch's status line: "Couldn't switch it: " + the words.
-    public static string RefusedLine(string? reason) => Refused + (string.IsNullOrWhiteSpace(reason) ? "no reason was given" : reason.Trim());
+    /// A refused switch's status line: "Couldn't switch it: <words>", or the phrase alone with no colon when no reason was given
+    /// (the no-colon rule, the Product Designer's check t_420e84; the "no reason was given" tail is gone).
+    public static string RefusedLine(string? reason) => Why(Refused, reason ?? "");
 
     /// <summary>settings.enable's answer: ok, else the refusal's words (a failed call's error counts as a refusal).</summary>
     public static (bool Ok, string? Reason) EnableAnswer(bool callOk, JsonElement result, string? error)

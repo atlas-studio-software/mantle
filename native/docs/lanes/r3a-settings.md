@@ -242,3 +242,22 @@ Tests: 1 new `SettingsPageTests` fact, covering the empty and non-empty reason f
 | ContentHeight (caller of ListHeight) | src/Mantle.App/Surfaces/Settings/SettingsSurface.cs:395 |
 | test F(...) helper (ok, loaded, keys, reason, keysReason, chords) | tests/Mantle.Core.Tests/Features/Settings/SettingsPageTests.cs:15 |
 | XAML keys | none new (LvEaseBezier at Theme/Levitate.xaml:179 is only named, not used) |
+
+## Commit 4: the refusal line follows the no-colon rule (the Product Designer's check t_420e84)
+
+- **`SettingsPage.RefusedLine`:** with a reason, the line is still "Couldn't switch it: <reason>". With an empty or blank reason (or null), it is now "Couldn't switch it" alone: no colon, and the "no reason was given" tail is gone. It goes through the same `SettingsPage.Why` as the three status lines, so all four lines follow one rule. `SettingsPage.Refused` loses its trailing ": " (nothing else used it).
+- In practice `EnableAnswer` already turns a refusal with no reason into "the switch did not move", so the bare phrase shows only when a caller passes nothing at all.
+- **Kept as built** (Owen said yes): Win+I opens Mantle Settings, on by default, with the game hand-back.
+
+Tests: 1 new `SettingsPageTests` fact (null, empty, blank, and a reason with spaces round it); 1 old line asserting the tail was removed. `SettingsPageTests` now has 7 facts and the lane has 24. Written, not compiled or run.
+
+### Resolve table, commit 4
+
+| Used | Where it is defined |
+|---|---|
+| SettingsPage.Refused (const, now "Couldn't switch it") | src/Mantle.Core/Features/Settings/SettingsPage.cs:34 |
+| SettingsPage.Why | SettingsPage.cs:113 |
+| SettingsPage.RefusedLine | SettingsPage.cs:173 (caller: src/Mantle.App/Surfaces/Settings/SettingsSurface.List.cs:299, unchanged) |
+| Assert.Equal, Assert.DoesNotContain | Xunit (SettingsPageTests.cs `using Xunit;`, already used) |
+| new fact A_refusal_with_no_reason_ends_at_the_phrase_with_no_colon | tests/Mantle.Core.Tests/Features/Settings/SettingsPageTests.cs:151 |
+| XAML keys | none |

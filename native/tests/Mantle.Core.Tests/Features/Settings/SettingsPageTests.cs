@@ -132,7 +132,6 @@ public class SettingsPageTests
     public void A_refusal_is_said_in_words_and_a_link_row_finds_its_feature()
     {
         Assert.Equal("Couldn't switch it: the switch did not move", SettingsPage.RefusedLine("the switch did not move"));
-        Assert.Equal("Couldn't switch it: no reason was given", SettingsPage.RefusedLine(" "));
         var yes = JsonDocument.Parse("{\"ok\":true,\"reason\":null}").RootElement;
         var no = JsonDocument.Parse("{\"ok\":false,\"reason\":\"Hot corners was stopped when Mantle put Windows back\"}").RootElement;
         Assert.Equal((true, (string?)null), SettingsPage.EnableAnswer(true, yes, null));
@@ -146,5 +145,16 @@ public class SettingsPageTests
         Assert.Equal("gcal", SettingsPage.FeatureOfRow("time.datetime.gcal", names));
         Assert.Null(SettingsPage.FeatureOfRow("display.scale", names));
         Assert.Null(SettingsPage.FeatureOfRow(null, names));
+    }
+
+    [Fact]
+    public void A_refusal_with_no_reason_ends_at_the_phrase_with_no_colon()
+    {
+        // the no-colon rule for the refusal line too (the Product Designer's check t_420e84)
+        Assert.Equal("Couldn't switch it", SettingsPage.RefusedLine(null));
+        Assert.Equal("Couldn't switch it", SettingsPage.RefusedLine(""));
+        Assert.Equal("Couldn't switch it", SettingsPage.RefusedLine("  "));
+        Assert.Equal("Couldn't switch it: the host is busy", SettingsPage.RefusedLine(" the host is busy "));
+        Assert.DoesNotContain("no reason was given", SettingsPage.RefusedLine(null));
     }
 }
