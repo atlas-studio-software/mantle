@@ -34,6 +34,8 @@ public sealed class NotesPad
     public bool Dirty => Rev > SavedRev;
     public bool ReadOnly => !Loaded || Deleting;
     public bool Deleting { get; private set; }
+    /// Round 3b: moves on every Load (the file read again), so the pad surface knows its shown text is replaced.
+    public int Generation { get; private set; }
 
     public NotesPad() { _notes.Add(new PadNote(NewId(), "")); ActiveId = _notes[0].Id; }
 
@@ -54,6 +56,7 @@ public sealed class NotesPad
         LoadError = loadError;
         Loaded = loadError == null;
         Rev = 0; SavedRev = 0;
+        Generation++;
     }
 
     /// The text of a note changed (typing, paste). False when typing is off or the note is gone.

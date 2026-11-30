@@ -41,13 +41,13 @@ public sealed class NotesFeatureTests : IDisposable
 
     sealed class K { public Rig R = null!; public NotesFeature F => NotesFeature.Current!; }
 
-    void T(Func<K, Task> body, bool surface = true, string? dir = null) => HostLoop.Run(async (_, time) =>
+    void T(Func<K, Task> body, bool surface = true, string? dir = null, Action? dropPad = null, SafeFile? safe = null) => HostLoop.Run(async (_, time) =>
     {
         var k = new K { R = new Rig(time, test: false) };
         k.R.HookTakesAll();
         k.R.Platform.Start();
-        var h = new NotesFeature.Host(Dir: dir ?? Dir, Safe: new SafeFile(WriteGate.Scratch(Data)), Clock: new HostClock(time),
-            LocalNow: () => new DateTime(2026, 11, 24, 15, 0, 0), RescueDir: Data, Sleep: _ => { }, Surface: surface);
+        var h = new NotesFeature.Host(Dir: dir ?? Dir, Safe: safe ?? new SafeFile(WriteGate.Scratch(Data)), Clock: new HostClock(time),
+            LocalNow: () => new DateTime(2026, 11, 24, 15, 0, 0), RescueDir: Data, Sleep: _ => { }, Surface: surface, DropPad: dropPad);
         var a = typeof(NotesFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new NotesFeature(h)) });
         await k.R.Host.Installed;
@@ -329,4 +329,147 @@ public sealed class NotesFeatureTests : IDisposable
         Assert.Equal(before, File.GetLastWriteTimeUtc(NotesMd));   // nothing typed, nothing written
         Assert.Equal(2, (await Call(k, "state")).GetProperty("count").GetInt32());
     });
+
+    // ---- round 3b: the pad's window life (NOTE-019, NOTE-021, NOTE-022), Electron master 6f5735bb lib/features/notes.js ----
+
+    [Fact]
+    public void After_10_min_closed_the_pads_window_is_dropped_and_the_next_open_makes_it_again() => T(async k =>
+    {
+        await Call(k, "open");
+        Assert.True((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        await Call(k, "close");
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs - 1);
+        Assert.Equal(0, _drops);
+        k.R.Time.AdvanceMs(1);
+        Assert.Equal(1, _drops);
+        Assert.False((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        Assert.True(k.R.Logged("the notes pad's window was closed after 10 min unused"));
+        await Call(k, "open");   // an open in between cancels the wait
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs * 2);
+        Assert.Equal(1, _drops);
+    }, dropPad: () => _drops++);
+
+    [Fact]
+    public void Unsaved_notes_keep_the_pads_window_after_10_min_and_the_wait_starts_again() => T(async k =>
+    {
+        await Call(k, "open");
+        Type(k, Secret);
+        await Call(k, "close");   // the gate refuses every write, so the note stays unsaved
+        Assert.True(k.F.Pad.Dirty);
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs);
+        Assert.Equal(0, _drops);
+        Assert.True(k.R.Logged("kept the notes pad's window after 10 min closed: its notes are not saved yet"));
+        Assert.True((await Call(k, "state")).GetProperty("windowUp").GetBoolean());
+        k.R.Time.AdvanceMs(NotesFeature.IdleMs);   // the wait started again, and the notes are still not saved
+        Assert.Equal(0, _drops);
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
+    }, dropPad: () => _drops++, safe: new SafeFile(WriteGate.Never("the disk is full")));
+
+    [Fact]
+    public void A_broken_pad_window_is_said_in_health_keeps_the_notes_and_the_next_open_is_healthy_again() => T(async k =>
+    {
+        await Call(k, "open");
+        var id = Type(k, "kept through a crash");
+        k.F.SurfaceBroke("the notes pad's window crashed");
+        Assert.False(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal("the notes pad's window crashed" + NotesFeature.BrokeTail, k.R.Hub.Piece("notes").Reason);
+        Assert.False(k.F.IsOpen);
+        Assert.Equal("kept through a crash", k.F.Pad.Notes.Single(n => n.Id == id).Text);
+        await Call(k, "open");
+        Assert.True(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal(NotesFeature.Healthy, k.R.Hub.Piece("notes").Reason);
+    });
+
+    [Fact]
+    public void A_hung_pad_window_is_unhealthy_until_it_answers_again() => T(async k =>
+    {
+        await Call(k, "open");
+        k.F.SurfaceHung(true);
+        Assert.False(k.R.Hub.Piece("notes").Ok);
+        Assert.Equal(NotesFeature.HungWords, k.R.Hub.Piece("notes").Reason);
+        k.F.SurfaceHung(true);   // said once
+        Assert.Single(k.R.Lines, l => l == "notes: " + NotesFeature.HungWords);
+        k.F.SurfaceHung(false);
+        Assert.True(k.R.Hub.Piece("notes").Ok);
+        Assert.True(k.R.Logged("the notes pad responds again"));
+    });
+
+    int _drops;
+
+    // ---- round 3b, App half: the copy the pad surface reads, the slow-save clock, Try again ----
+
+    [Fact]
+    public void The_pads_copy_carries_the_text_and_the_save_due_400_ms_after_a_key_on_the_features_own_clock() => T(async k =>
+    {
+        await Call(k, "open");
+        var before = k.F.View();
+        string id = Type(k, Secret);
+        var v = k.F.View();
+        Assert.True(v.Dirty);
+        Assert.Equal(v.NowMs + NotesAutosave.QuietMs, v.SaveDueAt);
+        Assert.Equal(k.F.NowMs, v.NowMs);
+        Assert.Equal(Secret, Assert.Single(v.Notes, n => n.Id == id).Text);
+        Assert.Equal(before.Generation, v.Generation);                    // typing never replaces what the pad shows
+        Assert.False(NotesPadLook.Slow(v.Dirty, v.SavedOk, v.SaveDueAt, v.NowMs + NotesAutosave.QuietMs + NotesPadLook.SlowMs - 1));
+        Assert.True(NotesPadLook.Slow(v.Dirty, v.SavedOk, v.SaveDueAt, v.NowMs + NotesAutosave.QuietMs + NotesPadLook.SlowMs));
+        k.R.Time.AdvanceMs(450);
+        var after = k.F.View();
+        Assert.False(after.Dirty);
+        Assert.Null(after.SaveDueAt);
+        Assert.True(after.SavedOk);
+        Assert.NotNull(after.SavedAt);
+        Assert.Equal("1 note · Saved 3:00 PM", NotesPadLook.FootOf(after, after.NowMs, false, _ => "3:00 PM").Words);
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_file_that_cannot_be_read_opens_read_only_and_Try_again_reads_it_once_it_can_writing_nothing_over_it() => T(async k =>
+    {
+        Directory.CreateDirectory(NotesMd);                               // a folder where notes.md should be: not readable as notes
+        await Call(k, "open");
+        var v = k.F.View();
+        Assert.False(v.Loaded);
+        Assert.True(v.ReadOnly);
+        Assert.Contains("is a folder, not a file", v.LoadError);
+        var foot = NotesPadLook.FootOf(v, v.NowMs, false);
+        Assert.True(foot.Warn && foot.TryAgain);
+        Assert.StartsWith("Couldn't open your notes: ", foot.Words);
+        Assert.False(k.F.TryLoadAgain());                                 // still a folder
+        Assert.True(Directory.Exists(NotesMd));                           // nothing was written over it
+        Directory.Delete(NotesMd);
+        Assert.True(k.F.TryLoadAgain());
+        var w = k.F.View();
+        Assert.True(w.Loaded);
+        Assert.Null(w.LoadError);
+        Assert.True(w.Generation > v.Generation);                         // the pad replaces its shown text
+        Assert.False(k.F.TryLoadAgain());                                 // already open: nothing read again
+    });
+
+    // ---- the notice line (the Product Designer's N4): the copy carries FILE NAMES only, Electron master 6f5735bb ui/notes/notes.js:135-139
+
+    [Fact]
+    public void The_pads_copy_names_the_outside_change_copy_and_the_newest_rescue_file_by_name_only()
+    {
+        File.WriteAllText(Path.Combine(Data, "notes-rescue 2026-11-20 101500.md"), "<!-- mantle:note -->\nolder run\n");
+        File.WriteAllText(Path.Combine(Data, "notes-rescue 2026-11-22 090000.md"), "<!-- mantle:note -->\n" + Secret + "\n");
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, "<!-- mantle:note -->\nfrom Electron\n");
+        T(async k =>
+        {
+            await Call(k, "open");
+            var v = k.F.View();
+            Assert.Null(v.OutsideName);
+            Assert.Equal("notes-rescue 2026-11-22 090000.md", v.RescuedName);          // the newest, its name only
+            Type(k, "typed here");
+            File.WriteAllText(NotesMd, "<!-- mantle:note -->\nchanged in another editor, and longer\n");   // an outside change
+            await Call(k, "close");                                                     // closing saves at once
+            var w = k.F.View();
+            Assert.Equal("notes (changed outside Mantle 2026-11-24 150000).md", w.OutsideName);
+            var words = NotesPadLook.Notice(w)!;
+            Assert.Equal("notes.md was changed outside Mantle: that version was kept as “notes (changed outside Mantle 2026-11-24 150000).md” · "
+                + "Notes an earlier run could not save were kept in “notes-rescue 2026-11-22 090000.md”", words);
+            Assert.DoesNotContain(Secret, words, StringComparison.Ordinal);            // never a note's text
+            Assert.DoesNotContain(_root, words, StringComparison.OrdinalIgnoreCase);    // no folder, names only
+        });
+    }
 }

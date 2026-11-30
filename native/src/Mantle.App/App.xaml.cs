@@ -251,10 +251,14 @@ public partial class MantleApp : Application
         // ---- notes wiring (lane r11-notes-gate): [Feature("notes")] saves through the ONE write gate. Its profile is the gate's
         // own (Host.Gate.NotesProfile, the known-folder API via NotesPaths.UserProfile), so the pad's folder is exactly the
         // gate's allowed <profile>\Documents\Mantle Notes; only a --live run that is the only shell writes there. Rescue copies
-        // go to the data root. No pad surface is drawn yet, so Surface stays false (Win+Alt+N stays Windows' own).
+        // go to the data root. Round 3b: the pad is drawn (Surfaces/QuickNotes/NotesSurface), so Surface is true and the
+        // feature's 10 min idle drop closes the pad's window through NotesSurface.Drop. The pad is read and changed only on
+        // the host thread (NotesSurface.HostPost = this loop's Post).
         // Its timers (the 400 ms autosave, the 3 s cap) run on the host's own clock, like every other feature's (stage 11).
+        Mantle.App.Surfaces.QuickNotes.NotesSurface.HostPost = loop.Post;
         Mantle.Core.Features.Notes.NotesFeature.Configure(new(Safe: Host.Files, Clock: clock, RescueDir: Host.Paths.DataRoot,
-            UserProfile: Host.Gate.NotesProfile, DataRoot: Host.Paths.DataRoot, Surface: false));
+            UserProfile: Host.Gate.NotesProfile, DataRoot: Host.Paths.DataRoot, Surface: true,
+            DropPad: Mantle.App.Surfaces.QuickNotes.NotesSurface.Drop));
         if (Mantle.Core.Features.Notes.NotesPaths.DocumentsNote(Host.Gate.NotesProfile, Mantle.Core.Features.Notes.NotesPaths.KnownDocuments()) is { } docsNote)
             log(docsNote);   // once per run: Windows' Documents was moved (OneDrive); the notes stay in the literal one
         // ---- stage 10 feature wiring (lane r11-app-wiring), before the host loads its features (FeatureSeam.Start below).

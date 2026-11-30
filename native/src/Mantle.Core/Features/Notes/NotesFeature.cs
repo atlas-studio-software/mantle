@@ -44,7 +44,16 @@ public sealed class NotesFeature : IFeature
     /// <summary>What the feature is given (tests: a temp folder, a scratch gate, a manual clock).</summary>
     public sealed record Host(string? Dir = null, SafeFile? Safe = null, HostClock? Clock = null, Func<DateTime>? LocalNow = null,
         Func<long>? Now = null, string? RescueDir = null, Action<int>? Sleep = null, string? UserProfile = null, string? DataRoot = null,
-        bool Surface = false);
+        bool Surface = false, Action? DropPad = null);
+
+    /// <summary>Round 3b (NOTE-019): a pad closed this long has its window dropped (notes.js IDLE_MS), unless its notes are not
+    /// saved; then it is kept and the wait starts again. <see cref="Host.DropPad"/> is how the surface hears it.</summary>
+    public const int IdleMs = 10 * 60 * 1000;
+    /// NOTE-022: the pad's window stopped answering.
+    public const string HungWords = "the notes pad stopped responding";
+    /// NOTE-021, native: the text lives here, not in the pad's window, so a broken window loses nothing (Electron: "notes
+    /// typed since the last save may be lost").
+    public const string BrokeTail = "; it is made again on the next open";
 
     /// <summary>Until a pad surface is attached (<see cref="Host.Surface"/>), the feature is unhealthy with these words, so the
     /// host hands Win+Alt+N back to Windows instead of swallowing a chord that would show nothing.</summary>
@@ -81,7 +90,9 @@ public sealed class NotesFeature : IFeature
     string? _rescueDir;
     readonly NotesAutosave _auto = new();
     IDisposable? _timer;
-    bool _stopped, _open;
+    IDisposable? _idle;
+    bool _stopped, _open, _windowUp, _hung;
+    string? _broke;
     long _blurClosedAt = long.MinValue / 2;
     string? _refocus;
     int _savedActive;
@@ -95,6 +106,33 @@ public sealed class NotesFeature : IFeature
     public string? RefocusTarget => _refocus;
     /// The open pad's notice and footer read these.
     public JsonObject Saved => (JsonObject)_saved.DeepClone();
+
+    /// <summary>Round 3b: when the pending autosave is due (the feature's clock, ms), or null with nothing pending. The pad's
+    /// foot says "Saving…" only for a save still unsaved <see cref="NotesPadLook.SlowMs"/> past this.</summary>
+    public long? SaveDueAt => _auto.DueAt;
+    /// Round 3b: the feature's clock now (ms), the one <see cref="SaveDueAt"/> and saved.at are on.
+    public long NowMs => Now();
+
+    /// <summary>Round 3b: a copy of the pad for its surface, taken on the host thread (the surface posts here and gets the
+    /// copy back on its UI thread). Nothing in it is logged.</summary>
+    public NotesPadView View()
+    {
+        long? at = _saved["at"] is JsonValue av && av.TryGetValue<long>(out long t) ? t : null;
+        return new NotesPadView(
+            Pad.Notes.Select(n => new PadNoteView(n.Id, n.Text)).ToArray(), Pad.ActiveId, Pad.Generation, Pad.Loaded, Pad.LoadError,
+            Pad.ReadOnly, Pad.CanDelete, Pad.Undo != null, Pad.Dirty, _saved["ok"]?.GetValue<bool>() == true, at,
+            _saved["reason"]?.GetValue<string>(), _store.File, SaveDueAt, Now(), _refocus, _open,
+            _outside?["name"]?.GetValue<string>(), _rescued.Count > 0 ? Path.GetFileName(_rescued[^1]) : null);   // the notice: names only
+    }
+
+    /// <summary>Round 3b: the foot's Try again after "Couldn't open your notes": the file is read again, and nothing is written
+    /// over it. False when it is already open, the feature is stopped, or it still cannot be read.</summary>
+    public bool TryLoadAgain()
+    {
+        if (_stopped || Pad.Loaded) return false;
+        LoadFile();
+        return Pad.Loaded;
+    }
 
     long Now() => _h.Now?.Invoke() ?? _clock.Time.GetUtcNow().ToUnixTimeMilliseconds();
     DateTime LocalNow() => _h.LocalNow?.Invoke() ?? DateTime.Now;
@@ -149,6 +187,7 @@ public sealed class NotesFeature : IFeature
     {
         // stop() writes the text before anything is torn down (NOTE-093): quit, session end and a rest all come here.
         _timer?.Dispose(); _timer = null;
+        _idle?.Dispose(); _idle = null;
         if (Pad.Loaded) Pad.Prune();
         Flush(stop.Rest ? "rest" : "stop", force: false);
         if (Pad.Dirty) {
@@ -199,6 +238,9 @@ public sealed class NotesFeature : IFeature
         if (!Pad.Loaded && Pad.LoadError == null) LoadFile();
         else if (!Pad.Dirty && _store.ChangedOnDisk()) LoadFile();   // an outside change with nothing unsaved is read again (NOTE-060)
         _open = true;
+        _windowUp = true;                                    // the surface makes (or shows) its window on this push
+        _idle?.Dispose(); _idle = null;
+        if (_broke != null) { _broke = null; _ctx.Health(true, Healthy); }   // a fresh window: healthy again (NOTE-021)
         _ctx.Broadcast(OpenEvent, El(new JsonObject { ["focus"] = true }));   // opening again just re-pushes focus (NOTE-010)
         _ctx.Log($"opened ({via}): {NotesPad.Plural(Pad.Notes.Count, "note")}");
         Push();
@@ -216,8 +258,57 @@ public sealed class NotesFeature : IFeature
         RememberActive();
         bool ok = _saved["ok"]?.GetValue<bool>() == true;
         _ctx.Log($"closed ({via}): {Counts()}, {(ok ? "saved" : "NOT saved (" + Scrub(_saved["reason"]?.GetValue<string>() ?? "") + ")")}");
+        ArmIdle();
         Push();
         return Answer(false);
+    }
+
+    // ---- the pad's window: idle drop, a broken or hung window (round 3b, NOTE-019/021/022) ----
+
+    void ArmIdle()
+    {
+        _idle?.Dispose();
+        _idle = _clock.Later(TimeSpan.FromMilliseconds(IdleMs), IdleDrop);
+    }
+
+    /// notes.js idleDestroy: after 10 min closed the window goes. Unsaved notes keep it, and the wait starts again.
+    void IdleDrop()
+    {
+        _idle = null;
+        if (_stopped || _open || !_windowUp) return;
+        Flush("idle", force: false);
+        if (Pad.Dirty) { _ctx.Log("kept the notes pad's window after 10 min closed: its notes are not saved yet"); ArmIdle(); return; }
+        _windowUp = false;
+        if (_hung) { _hung = false; _ctx.Health(true, Healthy); }
+        try { _h.DropPad?.Invoke(); } catch (Exception ex) { _ctx.Log($"dropping the pad's window threw ({ex.GetType().Name})"); }
+        _ctx.Log("the notes pad's window was closed after 10 min unused; it comes back on the next open");
+        Push();
+    }
+
+    /// <summary>The surface's window crashed or did not load (notes.js broke): unhealthy until the next open makes a new
+    /// one. The notes are in <see cref="Pad"/>, so nothing typed is lost.</summary>
+    public void SurfaceBroke(string why)
+    {
+        if (_stopped) return;
+        _broke = string.IsNullOrWhiteSpace(why) ? "the notes pad's window broke" : why;
+        _ctx.Health(false, _broke + BrokeTail);
+        _ctx.Log(Scrub(_broke) + "; the notes are kept, the pad is made again on the next open");
+        if (Pad.Dirty) Flush("broke", force: false);
+        _open = false;
+        _windowUp = false;
+        _hung = false;
+        _idle?.Dispose(); _idle = null;
+        Push();
+    }
+
+    /// <summary>The surface's window stopped (true) or started (false) answering: health follows (notes.js unresponsive /
+    /// responsive).</summary>
+    public void SurfaceHung(bool hung)
+    {
+        if (_stopped || hung == _hung) return;
+        _hung = hung;
+        _ctx.Health(!hung, hung ? HungWords : Healthy);
+        _ctx.Log(hung ? HungWords : "the notes pad responds again");
     }
 
     /// The pad lost the keyboard: unsaved text saves at once (NOTE-042). <paramref name="closes"/> = a click outside, which
@@ -343,7 +434,7 @@ public sealed class NotesFeature : IFeature
             ["file"] = _store.File, ["folder"] = _store.Dir,
             ["saved"] = _saved.DeepClone(), ["outside"] = _outside?.DeepClone(), ["loadError"] = Pad.LoadError,
             ["rescued"] = new JsonArray(_rescued.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()),
-            ["windowUp"] = false, ["test"] = _ctx.Flags.Test,
+            ["windowUp"] = _windowUp, ["test"] = _ctx.Flags.Test,
         };
         if (stateWord != null) o["state"] = stateWord;
         return o;

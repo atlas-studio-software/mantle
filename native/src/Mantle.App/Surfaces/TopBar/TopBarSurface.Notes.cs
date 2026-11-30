@@ -21,6 +21,7 @@ internal sealed partial class TopBarSurface
     /// From InstallMenus: notes.state is replayed (NotesFeature.cs:125), so the current state arrives at once.
     void InstallNotes()
     {
+        NotesAnchor = NotesAnchorNow;   // round 3b: the notes pad sits under this bar's notes button
         _subs.Add(_ctx.On<JsonElement>("notes.state", st =>
         {
             bool wasBad = TopBarModel.NotesButton(_notesView).Bad;
@@ -65,6 +66,22 @@ internal sealed partial class TopBarSurface
         double s = Math.Max(1, Mantle.App.Native.Win32.GetDpiForWindow(_hwnd)) / 96.0;
         return Math.Round(wr.Left / s + b.TransformToVisual(_root).TransformPoint(default).X + b.ActualWidth);
     }
+
+    /// <summary>Round 3b: the live top bar's notes button for the notes pad's place (NotesPadPlace): its right edge and the
+    /// bar's bottom, both in screen DIP; null while the bar is hidden or the button is not laid out. Read on the shell UI
+    /// thread (every shell surface's); from any other thread it answers null.</summary>
+    internal static Func<(double Right, double Bottom)?>? NotesAnchor;
+
+    (double Right, double Bottom)? NotesAnchorNow()
+    {
+        if (!_shown || !_ctx.Dispatcher.HasThreadAccess || NotesX() is not double x) return null;
+        if (!Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var wr)) return null;
+        double s = Math.Max(1, Mantle.App.Native.Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        return (x, Math.Round(wr.Top / s) + TopBarRules.BarDip);
+    }
+
+    /// From Destroy: a destroyed bar is no anchor.
+    void NotesGone() { if (NotesAnchor == (Func<(double Right, double Bottom)?>)NotesAnchorNow) NotesAnchor = null; }   // same method, same bar: equal
 
     /// topbar.css:310 .t.tool.bad::after: a 5 DIP warn dot 3 DIP right of the glyph.
     StackPanel NotesBadFace(UIElement glyph)
