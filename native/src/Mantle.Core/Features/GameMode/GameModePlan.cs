@@ -94,6 +94,9 @@ public static class GameModePlan
         (new(@"^explorer", RegexOptions.IgnoreCase), "Windows' own shell"),
     };
 
+    /// <summary>The "a game" names (Electron _gamemode-plan.js NEVER[1].re), for the task manager's isGame (round 3c).</summary>
+    public static Regex GameNames => Never[1].Re;
+
     /// <summary>A game not in front this long ends game mode (a quick alt-tab does not).</summary>
     public const long AwayMs = 90_000;
     public const long TrimAfterMs = 60_000;
