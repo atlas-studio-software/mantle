@@ -46,9 +46,10 @@ internal sealed class GlassPic
     public required GuardRows GuardDark { get; init; }
     public required GuardRows GuardLight { get; init; }
     public GuardRows Guard(bool dark) => dark ? GuardDark : GuardLight;
-    /// The top bar's per-item ink ground (lane r19-topbar-stats, Core TopBarInk): each column's darkest and brightest pixel
-    /// over the top bar's item rows (VAir to VAir + IslandH DIP at this scale), worked out once on the pool thread from these
-    /// very pixels, so a pick reads no pixel and never a screen capture. Null when it could not be made (logged).
+    /// The top bar's per-item ink ground (Core TopBarInk, look-sync topbar-ink 09fce99): every pixel of the top bar's item
+    /// rows (3 to 25 DIP at this scale), kept once on the pool thread from these very pixels, so a pick samples a grid of
+    /// at least 8 x 3 per item (its worst tenth) without decoding again and never from a screen capture. Null when it could
+    /// not be made (logged).
     public Mantle.Core.Features.TopBar.InkGround? TopRow { get; init; }
 }
 

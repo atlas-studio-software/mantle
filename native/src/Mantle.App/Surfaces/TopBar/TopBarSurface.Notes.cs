@@ -23,8 +23,11 @@ internal sealed partial class TopBarSurface
     {
         _subs.Add(_ctx.On<JsonElement>("notes.state", st =>
         {
+            bool wasBad = TopBarModel.NotesButton(_notesView).Bad;
             _notesView = st.ValueKind == JsonValueKind.Object ? JsJson.FromElement(st) as JsonObject : null;
             RenderRight(); Fit();   // topbar.js:836 renderStats
+            // its warn dot came or went: the item's inks changed, so its side is decided again (TopBarSurface.Ink.cs)
+            if (TopBarModel.NotesButton(_notesView).Bad != wasBad) Inks("the notes button's warn ink changed");
         }));
     }
 

@@ -323,3 +323,31 @@ Not covered (left side, not RenderRight): the titles (Render) and "»" (Fit). No
 | tests: Core `TopBarRightTests` (6); UI `TopBarKeepTests.cs` (partial TopBarSurfaceTests): `KeptIds`, `Rid`, `Rids`, `Same`, `HeldPress`, 1 test; FlaUI `AutomationElement.Properties.RuntimeId` | Core.Tests Features/TopBar/TopBarRightTests.cs; UiTests TopBar/TopBarKeepTests.cs; FlaUI.UIA3 4.0.0 |
 | spec pins moved in TopBarIslandsSpecTests: `var run = Tabular("");`, `return new Cell { B = b, K = k, V = run, T = v };`, `v.Foreground = Ib(sid, ink);` | Core.Tests Look/TopBarIslandsSpecTests.cs:141-143, :181 |
 | XAML resource keys | none new |
+
+### 9. Top-bar ink follow-up (branch native/r19-topbar-ink; the CEO t_dbdf57 via the EM t_be24e4; look-sync topbar-ink 09fce99)
+
+Full-strength ink on every bar text and icon (#EEF6F7 / #0F1E21, no ink-2), the warn pair (#E3C47E light side, #4C3300
+dark side), the worst tenth of at least 8 x 3 samples per item (replacing each column's darkest / brightest), light ink
+with the Brightness check off, and no re-decide for a theme change (Core InkPlan decides only on a new picture, Dim,
+layout or check). Not compiled.
+
+| Reference | Declared at |
+|---|---|
+| changed: `InkGround` now keeps every band row as 8-bit RGB; `FromBgra` (same signature), new `FromGrid`, `Flat(Rgb, int, int rows = Down)`, `Rows`; `Under` samples a grid | Core Features/TopBar/TopBarInk.cs:51, :64, :84, :99, :59, :107 |
+| removed: `InkGround.FromColumns`, `TopBarInk.Worst`, `Pick`'s `fallback` parameter | (TopBarInk.cs, was :77, :115, :134) |
+| new: `TopBarInk.Across`, `Down`, `MaxAcross`, `MaxDown` | TopBarInk.cs:136, :139 |
+| new: `TopBarInk.LightInk`, `DarkInk`, `LightWarn`, `DarkWarn` (`Rgba`), `For(bool)`, `InkOf(InkSide, bool)` | TopBarInk.cs:142, :143, :146, :152 |
+| new: `TopBarInk.Contrasts`, `Figure`, `TenthIndex`; changed `Pick(ground, inks, prev)` | TopBarInk.cs:165, :180, :189, :194 |
+| kept: `InkSide`, `InkSet`, `InkPick`, `Over`, `Other`, `ThemeSide` (no picture only), `InkBelowLog` | TopBarInk.cs:32, :35, :38, :212, :286 |
+| new: `InkItem(Id, X0, X1, Warn)`, `InkRound(Decided, Changed, Light, Dark, Below)`, `InkPlan` (`SideOf`, `Sides`, `Forget`, `Decide`, `Layout`) | TopBarInk.cs:217, :220, :228, :237, :240, :244, :252, :273 |
+| new using `System.Text` (StringBuilder) in TopBarInk.cs | BCL |
+| `GlassAdapt.Lum`, `GlassAdapt.Contrast`; `Rgba`; `Rgb`, `Rgb.Times` | Core Look/LookGuard.cs:45, :46, :12; Look/Levitate/Legibility.cs:9, :11 |
+| App: new `_plan`, `_inkBrush`, `InkBrush`, `BrightnessCheck`; changed `SideOf`, `Ib`, `IsWarn`, `Inks`, `Say`; removed `_side`, `InksFor`, `Rgba8`, `SideOfWas` | TopBarSurface.Ink.cs:33, :36, :57, :84; :39, :44, :78, :87, :118 |
+| App usings: + `Mantle.Core.Look.Levitate` (LevitateDim), − `Mantle.Core.Look` | Core Look/Levitate/LevitateDim.cs:21 |
+| `LevitateDim.Read(JsonNode?, string?)` returns `(double Dim, bool Auto)`; `DesktopGlass.Look`, `GlassLook.Values` | LevitateDim.cs:29; DesktopGlass.cs:74, :31 |
+| `GlassLayer.Laid` (Ground, Alpha, MonLeft), `Relaid` | Shell/Glass/GlassLayer.cs:46, :51 |
+| `TopBarModel.NotesButton(JsonObject?).Bad`, `_notesView` | Core TopBarModel.cs:281; TopBarSurface.Notes.cs:19 |
+| Notes.cs: `wasBad` and the `Inks("the notes button's warn ink changed")` call | TopBarSurface.Notes.cs:26, :30 |
+| DesktopGlass.cs: the `TopRow` doc only (the `FromBgra` call is unchanged) | DesktopGlass.cs:49-53 |
+| tests: TopBarInkTests rewritten (15 facts/theories); TopBarIslandsSpecTests pins moved, new `Every_bar_text_and_icon_is_full_strength_ink_and_a_warn_role_the_warn_pair` | Core.Tests Features/TopBar/TopBarInkTests.cs; Look/TopBarIslandsSpecTests.cs:194 |
+| XAML resource keys | none new; items no longer read `LvBarInk` / `LvBarInk2` / `LvBarWarn` (hover / pressed still `LvBarFillHover` / `LvBarFillOn` via `LvFor`) |

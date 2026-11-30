@@ -163,8 +163,8 @@ public class TopBarIslandsSpecTests
             Assert.DoesNotContain(no, ink);
         foreach (var capture in new[] { "RenderTargetBitmap", "CopyFromScreen", "BitBlt", "PrintWindow", "GraphicsCapture" })
             Assert.DoesNotContain(capture, ink);
-        Assert.Contains("IslandsInk.Token(SideOf(id) == InkSide.Light, LvFor(lg), _ctx.Log.Line)", ink);
-        Assert.Contains("TopBarInk.Pick(l.Ground.Under(x0, x1, l.Alpha)", ink);
+        Assert.Contains("IslandsInk.Token(side == InkSide.Light, LvFor(lg), _ctx.Log.Line)", ink);   // hover / pressed fills only
+        Assert.Contains("var r = _plan.Decide(l.Ground, l.Alpha, check, items);", ink);           // Core InkPlan over the laid picture
         // and nothing in the hosts either (OnGround: a clear background only)
         string hosts = Code("TopBarSurface.Islands.cs");
         Assert.Single(Regex.Matches(hosts, @"Background\s*="));
@@ -184,8 +184,23 @@ public class TopBarIslandsSpecTests
         Assert.Contains("Inks(\"the layout changed: \" + why);", Code("TopBarSurface.Islands.cs"));
         // a side is kept per item id and read before anything is drawn
         string ink = Code("TopBarSurface.Ink.cs");
-        Assert.Contains("InkSide SideOf(string id) => _side.TryGetValue(id, out var s) ? s : TopBarInk.ThemeSide(_dark);", ink);
+        Assert.Contains("InkSide SideOf(string id) => _plan.SideOf(id) ?? (_glass?.Laid is null ? TopBarInk.ThemeSide(_dark) : InkSide.Light);", ink);
         Assert.DoesNotMatch(new Regex(@"DispatcherTimer|ThreadPoolTimer|\.Tick\b|CompositionTarget"), ink);   // never per frame
+        Assert.Contains("if (!r.Decided) return;", ink);   // nothing moved (a theme change over the same ground): nothing re-drawn
+    }
+
+    /// look-sync topbar-ink 09fce99: every text and icon on the bare bar is the full-strength ink of its side (no ink-2),
+    /// a warn role the side's warn ink; the notes button's warn dot counts as a warn ink.
+    [Fact]
+    public void Every_bar_text_and_icon_is_full_strength_ink_and_a_warn_role_the_warn_pair()
+    {
+        string ink = Code("TopBarSurface.Ink.cs");
+        Assert.Contains("\"LgInk\" or \"LgInk2\" or \"LgInk3\" => InkBrush(side, false),", ink);
+        Assert.Contains("\"LgWarn\" => InkBrush(side, true),", ink);
+        Assert.Contains("var c = TopBarInk.InkOf(side, warn);", ink);
+        Assert.DoesNotContain("LvBarInk", ink);   // no LvBarInk / LvBarInk2 token for an item's words
+        Assert.Contains("(id == \"topbar.tool.notes\" && TopBarModel.NotesButton(_notesView).Bad)", ink);
+        Assert.Contains("Inks(\"the notes button's warn ink changed\");", Code("TopBarSurface.Notes.cs"));
     }
 
     [Fact]

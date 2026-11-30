@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Mantle.App.Shell.Levitate;
 using Mantle.Core.Features.TopBar;
-using Mantle.Core.Look;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -12,38 +12,55 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Mantle.App.Surfaces.TopBar;
 
-// Lane r19-topbar-stats: per-item ink on the bare top bar (look-sync CONTRACT DRAFT "v2 Mantle (native): per-item ink on
-// the bare top bar", topbar-ink 9905d43; the CEO via the EM t_72eab1). The pick itself is Core's TopBarInk (pure, tested).
-//  - Each item (a menu title, a stat, a tool, the note, the "»") is keyed by its automation id and wears one side: the
-//    light ink (the dark theme's LvBar* set) or the dark ink (the light theme's), through Ib(id, lg). An item not decided
-//    yet wears the theme's own side, so the electron face and a plain fill (no picture) look as before.
-//  - Decided again only when the ground is: the glass layer's Relaid (the picture, its tint/Dim, the theme, a move, plain)
-//    and a layout change (SayLayout), plus a stat turning warn or back (its inks change). Never per frame at rest.
-//  - A re-drawn item (the stats every second, any Render) reads its last side from _side, so it never flashes.
-//  - NOTHING is painted behind an item to help it read: only Foreground / Stroke inks change here (no Background, film,
-//    separation, tint, scrim or shadow; TopBarIslandsSpecTests checks this file). No contrast promise; the items under
-//    4.5:1 are logged by InkBelowLog (ids only, at most once a minute and on each change).
+// Per-item ink on the bare top bar (look-sync CONTRACT "v2 Mantle (native): per-item ink on the bare top bar", topbar-ink
+// 09fce99 on 9905d43; the CEO via the EM t_be24e4 / t_dbdf57). The pick and when it runs are Core's (TopBarInk, InkPlan:
+// pure, tested).
+//  - Each item (a menu title, a stat, a tool, the note, the "»") is keyed by its automation id and wears one side. Every
+//    text and icon role on it (ink, ink-2, ink-3) draws in that side's FULL-strength ink, #EEF6F7 or #0F1E21 (no ink-2 on
+//    the bare bar); a warn role draws in #E3C47E (light side) or #4C3300 (dark side). Hover and pressed fills keep their
+//    LvBar* tokens for the side.
+//  - Decided again only when the ground is: the glass layer's Relaid and a layout change (SayLayout), plus a stat or the
+//    notes button turning warn or back. InkPlan then reads nothing unless the picture, Dim, the layout or the Brightness
+//    check moved, so a theme change over the same picture and Dim decides nothing. Never per frame at rest.
+//  - The Brightness check (look glass.<theme>.dimAuto, LevitateDim.Read) off: every item wears the light ink.
+//  - A re-drawn item (the stats every second, any Render) reads its last side from the plan, so it never flashes. An item
+//    never decided wears the light ink over a picture, and the theme's ink over the plain fill (no picture).
+//  - NOTHING is painted behind an item to help it read: only Foreground / Stroke inks change here (TopBarIslandsSpecTests
+//    checks this file). No contrast promise; the items under 4.5:1 are logged by InkBelowLog (ids only, at most once a
+//    minute and on each change).
 internal sealed partial class TopBarSurface
 {
-    readonly Dictionary<string, InkSide> _side = new();
+    readonly InkPlan _plan = new();
     readonly InkBelowLog _below = new();
     string _inkSaid = "";
+    readonly Dictionary<(InkSide, bool), SolidColorBrush> _inkBrush = new();
 
-    /// An item's side now: the one decided last, else the theme's own.
-    InkSide SideOf(string id) => _side.TryGetValue(id, out var s) ? s : TopBarInk.ThemeSide(_dark);
+    /// An item's side now: the one decided last, else the light ink over a picture, else (a plain fill) the theme's.
+    InkSide SideOf(string id) => _plan.SideOf(id) ?? (_glass?.Laid is null ? TopBarInk.ThemeSide(_dark) : InkSide.Light);
 
-    /// An item's brush for an Lg key: in the new look its LvBar* token from the side it wears (light ink = the dark theme's
-    /// set); the electron face keeps the Lg key.
-    Brush Ib(string id, string lg) => _islands ? IslandsInk.Token(SideOf(id) == InkSide.Light, LvFor(lg), _ctx.Log.Line) : Br(lg);
-
-    static Rgba Rgba8(global::Windows.UI.Color c) => new(c.R, c.G, c.B, c.A / 255.0);
-
-    /// An item's inks on each side: ink and ink-2, and the warn pair for a warn word.
-    InkSet InksFor(bool warn)
+    /// An item's brush for an Lg key. In the new look: every text and icon role is its side's full-strength ink, a warn
+    /// role its side's warn ink (TopBarInk.InkOf), the hover / pressed fills their LvBar* token for the side. The electron
+    /// face keeps the Lg key.
+    Brush Ib(string id, string lg)
     {
-        var keys = warn ? new[] { "LvBarInk", "LvBarInk2", "LvBarWarn" } : new[] { "LvBarInk", "LvBarInk2" };
-        return new InkSet(keys.Select(k => Rgba8(IslandsInk.Color(true, k, _ctx.Log.Line))).ToArray(),
-                          keys.Select(k => Rgba8(IslandsInk.Color(false, k, _ctx.Log.Line))).ToArray());
+        if (!_islands) return Br(lg);
+        var side = SideOf(id);
+        return lg switch
+        {
+            "LgInk" or "LgInk2" or "LgInk3" => InkBrush(side, false),
+            "LgWarn" => InkBrush(side, true),
+            _ => IslandsInk.Token(side == InkSide.Light, LvFor(lg), _ctx.Log.Line),
+        };
+    }
+
+    /// One shared brush per (side, warn): the contract's four inks, opaque.
+    SolidColorBrush InkBrush(InkSide side, bool warn)
+    {
+        if (_inkBrush.TryGetValue((side, warn), out var b)) return b;
+        var c = TopBarInk.InkOf(side, warn);
+        b = new SolidColorBrush(new global::Windows.UI.Color { A = 255, R = (byte)c.R, G = (byte)c.G, B = (byte)c.B });
+        _inkBrush[(side, warn)] = b;
+        return b;
     }
 
     /// The items on the bar now, with their automation ids.
@@ -57,10 +74,16 @@ internal sealed partial class TopBarSurface
         }
     }
 
+    /// Does the item use a warn ink now: the note, a stat in its warn ink, the notes button after a failed save (its dot).
     bool IsWarn(string id) =>
-        id == "topbar.note" || (id.StartsWith("topbar.stat.", StringComparison.Ordinal) && _cells.TryGetValue(id["topbar.stat.".Length..], out var cell) && cell.Ink == "LgWarn");
+        id == "topbar.note"
+        || (id == "topbar.tool.notes" && TopBarModel.NotesButton(_notesView).Bad)
+        || (id.StartsWith("topbar.stat.", StringComparison.Ordinal) && _cells.TryGetValue(id["topbar.stat.".Length..], out var cell) && cell.Ink == "LgWarn");
 
-    /// Decide every item's side from the ground as laid now (TopBarInk.Pick); re-draw the strip only if a side changed.
+    /// The Brightness check switch for the theme in effect (look glass.&lt;theme&gt;.dimAuto; on unless saved off).
+    bool BrightnessCheck() => LevitateDim.Read(Mantle.App.Shell.Glass.DesktopGlass.Look?.Values, _dark ? "dark" : "light").Auto;
+
+    /// Decide every item's side from the ground as laid now (Core InkPlan); re-draw the strip only if a side changed.
     void Inks(string why)
     {
         if (!_islands || _ctx == null) return;
@@ -68,18 +91,14 @@ internal sealed partial class TopBarSurface
         if (laid is not { } l)
         {
             // no picture: the plain fill is the theme's own face, so every item goes back to the theme's ink
-            if (_side.Count == 0) return;
-            _side.Clear();
+            if (!_plan.Forget()) return;
             Say(why, "no picture under the bar: every item wears the theme's ink", new List<(string, double)>());
             Render();
             return;
         }
         if (!Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var wr)) return;
         double s = Math.Max(1, Mantle.App.Native.Win32.GetDpiForWindow(_hwnd)) / 96.0;
-        bool changed = false;
-        var below = new List<(string, double)>();
-        int light = 0, dark = 0;
-        var plain = InksFor(false); var warn = InksFor(true);
+        var items = new List<InkItem>();
         foreach (var el in InkItems())
         {
             double w = el.ActualWidth;
@@ -87,23 +106,18 @@ internal sealed partial class TopBarSurface
             string id = AutomationProperties.GetAutomationId(el);
             double x = el.TransformToVisual(_root).TransformPoint(default).X;
             int x0 = (int)Math.Floor(wr.Left + x * s) - l.MonLeft, x1 = (int)Math.Ceiling(wr.Left + (x + w) * s) - l.MonLeft;
-            InkSide? prev = _side.TryGetValue(id, out var ps) ? ps : null;
-            var pick = TopBarInk.Pick(l.Ground.Under(x0, x1, l.Alpha), IsWarn(id) ? warn : plain, prev, TopBarInk.ThemeSide(_dark));
-            if (prev != pick.Side) { _side[id] = pick.Side; changed |= SideOfWas(prev) != pick.Side; }
-            if (pick.Side == InkSide.Light) light++; else dark++;
-            if (!pick.NoGround && pick.Worst < TopBarInk.Need) below.Add((id, pick.Worst));
+            items.Add(new InkItem(id, x0, x1, IsWarn(id)));
         }
-        Say(why, $"{light} item(s) in the light ink, {dark} in the dark ink (Dim {l.Alpha:0.00})", below);
-        if (changed) Render();
+        bool check = BrightnessCheck();
+        var r = _plan.Decide(l.Ground, l.Alpha, check, items);
+        if (!r.Decided) return;   // the picture, Dim, the layout and the check are as last decided (a theme change, a move)
+        Say(why, $"{r.Light} item(s) in the light ink, {r.Dark} in the dark ink (Dim {l.Alpha:0.00}{(check ? "" : "; the Brightness check is off, so the light ink")})", r.Below.ToList());
+        if (r.Changed) Render();
     }
-
-    /// What the item showed before this pick: its last side, else the theme's (so a first pick equal to the theme's own
-    /// side re-draws nothing).
-    InkSide SideOfWas(InkSide? prev) => prev ?? TopBarInk.ThemeSide(_dark);
 
     void Say(string why, string what, List<(string, double)> below)
     {
-        string sides = string.Join(", ", _side.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + " " + (k.Value == InkSide.Light ? "light" : "dark")));
+        string sides = string.Join(", ", _plan.Sides.Select(k => k.Key + " " + (k.Value == InkSide.Light ? "light" : "dark")));
         string said = what + (sides.Length > 0 ? ": " + sides : "");
         if (said != _inkSaid) { _inkSaid = said; _ctx.Log.Line($"ink ({why}): {said}"); }
         if (_below.Next(below, Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency) is { } line) _ctx.Log.Line(line);
