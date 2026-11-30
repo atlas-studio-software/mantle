@@ -78,7 +78,8 @@ $os = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $sz = [BenchNative]::ScreenSize()
 $scr = @{ Width = $sz[0]; Height = $sz[1] }
-$sha = try { (& git -C $root rev-parse --short HEAD 2>$null) } catch { $null }
+Push-Location $PSScriptRoot   # git with literal words only (Helm's guard): same tree, so the same HEAD as git -C $root
+$sha = try { (& git rev-parse --short HEAD 2>$null) } catch { $null } finally { Pop-Location }
 $sdks = @(& dotnet --list-sdks 2>$null)
 $runner = [ordered]@{
   date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'; sha = $sha

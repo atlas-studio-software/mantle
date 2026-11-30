@@ -31,7 +31,7 @@ if (-not $env:CI -and -not $env:GITHUB_ACTIONS -and $env:MANTLE_PARITY_LOCAL -ne
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 if (-not $Out) { $Out = Join-Path $root 'native/out/parity/notifs' }
 New-Item -ItemType Directory -Force $Out | Out-Null
-if ($Build) { & (Join-Path $root 'native/tools/ci.ps1') -Stages build; if ($LASTEXITCODE) { throw "the build stage failed ($LASTEXITCODE)" } }
+if ($Build) { & (Join-Path $PSScriptRoot '..\..\ci.ps1') -Stages build; if ($LASTEXITCODE) { throw "the build stage failed ($LASTEXITCODE)" } }
 if (-not $Exe) { $Exe = if ($env:MANTLE_NATIVE_EXE) { $env:MANTLE_NATIVE_EXE } else { Join-Path $root 'native/out/bin/MantleNative/MantleNative.exe' } }
 if (-not (Test-Path $Exe)) { throw "no native app at $Exe (run with -Build)" }
 
@@ -54,18 +54,16 @@ $trayJson = $state.tray | ConvertTo-Json -Depth 30 -Compress -AsArray
 
 # ---- the backdrop: one solid colour behind the native windows (another process, not topmost)
 $c = [System.Drawing.ColorTranslator]::FromHtml($Bg)
-$ps = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = 'Notifs parity backdrop'; " +
-      "`$f.FormBorderStyle = 'None'; `$f.StartPosition = 'Manual'; `$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; " +
-      "`$f.Location = New-Object System.Drawing.Point(`$b.X, `$b.Y); `$f.Size = New-Object System.Drawing.Size(`$b.Width, `$b.Height); " +
-      "`$f.BackColor = [System.Drawing.Color]::FromArgb($($c.R), $($c.G), $($c.B)); [System.Windows.Forms.Application]::Run(`$f)"
+# the backdrop is the checked-in tools/parity/backdrop.ps1 (-Lane notifs: its title), run by its literal path
 # Started without a console (CreateNoWindow: no "Administrator: Windows PowerShell" terminal on the runner), waited
 # for, and sent to the BOTTOM of the z-order. Before 11-11 it came up as the foreground window, full-screen, while
 # the light run's bar was starting, and stayed IN FRONT of the topmost bar: the light tray grab (run 43021115803)
 # was the plain backdrop, its whole-screen grab had no bar at all, the window list had the backdrop above
 # "Mantle bar", and the app logged "raise: pop-up Notifications is shown but NOT on top (the app in front is still
 # above it)". The dark run, started with the backdrop already up, had the bar in front.
-$bsi = [System.Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ps)))")
+$bsi = [System.Diagnostics.ProcessStartInfo]::new('powershell.exe')
 $bsi.UseShellExecute = $false; $bsi.CreateNoWindow = $true
+foreach ($backArg in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot '..\backdrop.ps1'), '-Kind', 'backdrop', '-Lane', 'notifs', '-Red', $c.R, '-Green', $c.G, '-Blue', $c.B)) { $bsi.ArgumentList.Add([string]$backArg) }
 $back = [System.Diagnostics.Process]::Start($bsi)
 $up = $false
 for ($i = 0; $i -lt 75 -and -not $up; $i++) { Start-Sleep -Milliseconds 200; $up = [bool](@([ParityNative]::VisibleWindows()) -match "\|pid $($back.Id)\|Notifs parity backdrop\|") }

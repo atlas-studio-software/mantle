@@ -84,6 +84,9 @@ function Short([string]$s) { ($s -replace [regex]::Escape($repo), '<repo>') }
 # Run a command, its output to <logs>/<name>.log. On failure, print the error lines and the tail.
 function Run([string]$name, [string]$file, [string[]]$argv) {
   $log = Join-Path $logs "$name.log"
+  # a script path written from $PSScriptRoot with '..' (bench, sidecar: outside tools\) is shown and passed in full,
+  # as the old Join-Path $native form gave it (no argument held '\..\' before, so nothing else changes)
+  $argv = @($argv | ForEach-Object { if ("$_" -like '*\..\*' -and [System.IO.Path]::IsPathRooted("$_")) { [System.IO.Path]::GetFullPath("$_") } else { $_ } })
   Say ("  > $file " + (Short ($argv -join ' ')))
   Push-Location $native   # native/global.json pins the SDK line
   try { & $file @argv *>> $log; $code = $LASTEXITCODE } finally { Pop-Location }
@@ -136,7 +139,7 @@ function Stage-unit {
   if (Test-Path $golden) {
     $gLog = Join-Path $logs 'unit-golden.log'
     Push-Location $repo
-    try { & node $golden --check *> $gLog; $gCode = $LASTEXITCODE } catch { $gCode = -1; "node did not run: $($_.Exception.Message)" | Out-File -Append $gLog } finally { Pop-Location }
+    try { & node (Join-Path $PSScriptRoot 'parity\launcher\make-golden.cjs') --check *> $gLog; $gCode = $LASTEXITCODE } catch { $gCode = -1; "node did not run: $($_.Exception.Message)" | Out-File -Append $gLog } finally { Pop-Location }
     $gLine = @(Get-Content $gLog -ErrorAction SilentlyContinue | Where-Object { $_ -like 'GOLDEN*' })
     Get-Content $gLog -ErrorAction SilentlyContinue | Where-Object { $_ -like 'GOLDEN DRIFT*' } | Select-Object -First 6 | ForEach-Object { Say ('    ' + (Short $_)) }
     $gold = if ($gLine.Count) { "launcher " + (Short $gLine[-1]) } else { "launcher GOLDEN: no line (node exit $gCode)" }
@@ -150,64 +153,8 @@ function Stage-unit {
 }
 
 # ---------------------------------------------------------------------------------------------- smoke
-$probe = @'
-param([string]$Mode, [int]$TargetPid, [string]$Rect, [string]$Png, [string]$A, [string]$B, [int]$Row = -1)
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-Add-Type -Namespace Probe -Name U32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr h, int x, int y, int w, int hh, bool r);'
-if ($Mode -eq 'place') {
-  $p = Get-Process -Id $TargetPid; $h = $p.MainWindowHandle
-  for ($i = 0; $i -lt 40 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $h = $p.MainWindowHandle }
-  if ($h -ne [IntPtr]::Zero) { [Probe.U32]::MoveWindow($h, 20, 20, 420, 300, $true) | Out-Null; 'placed' } else { 'no window' }
-  exit
-}
-if ($Mode -eq 'grab') {
-  $r = $Rect -split ',' | ForEach-Object { [int]$_ }
-  $bmp = New-Object System.Drawing.Bitmap $r[2], $r[3]
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($r[0], $r[1], 0, 0, (New-Object System.Drawing.Size $r[2], $r[3]))
-  $g.Dispose(); $bmp.Save($Png, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); 'ok'
-  exit
-}
-if ($Mode -eq 'diff') {
-  # mean |a-b| over RGB: of one row (Row >= 0) or of every 3rd pixel of the whole picture
-  # (not $a / $b: PowerShell names are case-blind, and the [string] params $A / $B would turn a bitmap into text)
-  $ia = New-Object System.Drawing.Bitmap $A; $ib = New-Object System.Drawing.Bitmap $B
-  $sum = 0.0; $n = 0
-  $ys = if ($Row -ge 0) { @($Row) } else { 0..($ia.Height - 1) | Where-Object { $_ % 3 -eq 0 } }
-  $step = if ($Row -ge 0) { 1 } else { 3 }
-  foreach ($y in $ys) { for ($x = 0; $x -lt $ia.Width; $x += $step) {
-    $p = $ia.GetPixel($x, $y); $q = $ib.GetPixel($x, $y)
-    $sum += ([math]::Abs([int]$p.R - $q.R) + [math]::Abs([int]$p.G - $q.G) + [math]::Abs([int]$p.B - $q.B)) / 3.0; $n++ } }
-  $ia.Dispose(); $ib.Dispose()
-  [math]::Round($sum / [math]::Max($n, 1), 2)
-  exit
-}
-if ($Mode -eq 'uia') {
-  $AE = [System.Windows.Automation.AutomationElement]
-  $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $TargetPid)
-  $win = $null
-  # the bar's own window by name: the top bar (lane native-r7-topbar) is another top-level window of the same process
-  $named = New-Object System.Windows.Automation.AndCondition($cond, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'Mantle bar')))
-  for ($i = 0; $i -lt 20 -and $null -eq $win; $i++) { $win = $AE::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $named); if ($null -eq $win) { Start-Sleep -Milliseconds 250 } }
-  if ($null -eq $win) { $win = $AE::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond) }
-  if ($null -eq $win) { '{"error":"no top-level UI Automation element for the process"}'; exit }
-  $items = @()
-  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-    $id = $e.Current.AutomationId
-    if ($id -like 'bar.*') {
-      $r = $e.Current.BoundingRectangle
-      $items += [pscustomobject]@{ id = $id; name = $e.Current.Name; help = $e.Current.HelpText; type = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
-        x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height }
-    }
-  }
-  [pscustomobject]@{ title = $win.Current.Name; items = $items } | ConvertTo-Json -Depth 4 -Compress
-  exit
-}
-'unknown mode'
-'@
+# the probe (place a window, grab a band, diff two pictures, read the UI Automation tree) is the checked-in
+# tools/probe.ps1, run by Windows PowerShell 5.1 by its literal path (Stage-smoke, function P)
 
 function Wait-For([scriptblock]$cond, [int]$seconds) {
   $until = (Get-Date).AddSeconds($seconds)
@@ -221,9 +168,8 @@ function Stage-smoke {
   $dir = Join-Path $Out 'smoke'
   if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $probeFile = Join-Path $dir 'probe.ps1'
-  Set-Content -Path $probeFile -Value $probe -Encoding utf8
-  function P([string[]]$a) { (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $probeFile @a) -join "`n" }
+  Copy-Item -Path (Join-Path $PSScriptRoot 'probe.ps1') -Destination (Join-Path $dir 'probe.ps1')   # kept with the smoke files, as before (a copy; it is not the one run)
+  function P([string[]]$a) { (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'probe.ps1') @a) -join "`n" }
 
   $fails = New-Object System.Collections.Generic.List[string]
   $notes = New-Object System.Collections.Generic.List[string]
@@ -404,10 +350,23 @@ function Stage-ui {
   return "ok ($($t.Passed) of $($t.Total) passed)"
 }
 
-function Stage-script([string]$name, [string]$script, [string[]]$argv) {
+# bench and parity: each stage calls its script by a literal path (Helm's guard reads what a run runs); Stage-tail
+# is the old Stage-script's ending, unchanged
+function Stage-bench {
+  $script = Join-Path $native 'bench\run-bench.ps1'
   if (-not (Test-Path $script)) { return "skipped (no $(Short $script))" }
   $env:MANTLE_NATIVE_EXE = $exe
-  $code = Run $name 'pwsh' (@('-NoProfile', '-File', $script) + $argv)
+  $code = Run 'bench' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot '..\bench\run-bench.ps1'), '-Mode', 'smoke', '-Out', (Join-Path $Out 'bench'))
+  return (Stage-tail 'bench' $code)
+}
+function Stage-parity {
+  $script = Join-Path $native 'tools\parity\run-parity.ps1'
+  if (-not (Test-Path $script)) { return "skipped (no $(Short $script))" }
+  $env:MANTLE_NATIVE_EXE = $exe
+  $code = Run 'parity' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\run-parity.ps1'), '-Out', (Join-Path $Out 'parity'))
+  return (Stage-tail 'parity' $code)
+}
+function Stage-tail([string]$name, $code) {
   $last = Get-Content (Join-Path $logs "$name.log") -Tail 1
   # parity's per-theme score and known-gap lines, so a known gap is named in the CI log, not only in parity.log
   Select-String -Path (Join-Path $logs "$name.log") -Pattern '^PARITY (bar|known-gap) ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -442,19 +401,22 @@ function Scores([string]$log, [string]$pattern) {
   })
 }
 
-function Lane-Script([string]$name, [string]$rel, [string[]]$argv) {
+# Lane-Ready is the old Lane-Script's checks: $null (no such script: the stage is skipped), a FAILED string (no exe),
+# or $true (go: MANTLE_NATIVE_EXE is set). The stage itself then runs its script by a literal path (Helm's guard reads
+# what a run runs), with Run exactly as Lane-Script called it.
+function Lane-Ready([string]$rel) {
   $script = Join-Path $native $rel
   if (-not (Test-Path $script)) { return $null }
   if (-not (Test-Path $exe)) { return 'FAILED (the published exe is missing; the build stage makes it)' }
   $env:MANTLE_NATIVE_EXE = $exe
-  $code = Run $name 'pwsh' (@('-NoProfile', '-File', $script) + $argv)
-  return $code
+  return $true
 }
 
 function Stage-launcher {
-  $code = Lane-Script 'launcher' 'tools\parity\launcher\run-launcher.ps1' @('-Exe', $exe)
-  if ($null -eq $code) { return 'skipped (no tools/parity/launcher/run-launcher.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\launcher\run-launcher.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/launcher/run-launcher.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'launcher' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\launcher\run-launcher.ps1'), '-Exe', $exe)
   $log = Join-Path $logs 'launcher.log'
   $rows = Scores $log '^LAUNCHER-PARITY (\w+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^LAUNCHER-(PARITY|LATENCY) |^LAUNCHER: |launcher PROBLEM: ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -481,9 +443,10 @@ function Stage-launcher {
 
 function Stage-osd {
   $out = Join-Path $Out 'parity\osd'
-  $code = Lane-Script 'osd' 'tools\parity\osd-toasts\run-osd-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/osd-toasts/run-osd-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\osd-toasts\run-osd-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/osd-toasts/run-osd-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'osd' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\osd-toasts\run-osd-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'osd.log'
   $rows = Scores $log '^OSD-PARITY (\S+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^OSD-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -502,9 +465,10 @@ function Stage-osd {
 
 function Stage-strip {
   $out = Join-Path $Out 'parity\bar-tasks'
-  $code = Lane-Script 'strip' 'tools\parity\bar-tasks\run-strip-parity.ps1' @('-Theme', 'both', '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/bar-tasks/run-strip-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\bar-tasks\run-strip-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/bar-tasks/run-strip-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'strip' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\bar-tasks\run-strip-parity.ps1'), '-Theme', 'both', '-Out', $out)
   $log = Join-Path $logs 'strip.log'
   $rows = Scores $log '^STRIP-PARITY (\S+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^STRIP-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -522,9 +486,10 @@ function Stage-strip {
 
 function Stage-qs {
   $out = Join-Path $Out 'parity\qs'
-  $code = Lane-Script 'qs' 'tools\parity\quick-settings\run-qs-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/quick-settings/run-qs-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\quick-settings\run-qs-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/quick-settings/run-qs-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'qs' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\quick-settings\run-qs-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'qs.log'
   $rows = Scores $log '^QS-PARITY qs-(\w+) \(\w+\): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^QS-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -554,9 +519,10 @@ function Stage-qs {
 
 function Stage-previews {
   $out = Join-Path $Out 'parity\previews'
-  $code = Lane-Script 'previews' 'tools\parity\bar-tasks\run-preview-parity.ps1' @('-Exe', $exe, '-Theme', 'both', '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/bar-tasks/run-preview-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\bar-tasks\run-preview-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/bar-tasks/run-preview-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'previews' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\bar-tasks\run-preview-parity.ps1'), '-Exe', $exe, '-Theme', 'both', '-Out', $out)
   $log = Join-Path $logs 'previews.log'
   $rows = Scores $log '^PREVIEW-PARITY (\w+): ssim ([\d.]+)'
   Select-String -Path $log -Pattern '^PREVIEW-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -577,9 +543,10 @@ function Stage-previews {
 # ---- stage notifs (lane native-r7-notif): the notification centre and the tray strip, light and dark
 function Stage-notifs {
   $out = Join-Path $Out 'parity\notifs'
-  $code = Lane-Script 'notifs' 'tools\parity\notifications\run-notifs-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/notifications/run-notifs-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\notifications\run-notifs-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/notifications/run-notifs-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'notifs' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\notifications\run-notifs-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'notifs.log'
   $rows = Scores $log '^NOTIFS-PARITY (\w+-\w+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^NOTIFS-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -609,7 +576,7 @@ function Stage-sidecar {
   # ending with one SIDECAR-LINK line (output in <Out>/sidecar). Plain build if the script is gone.
   $check = Join-Path $native 'src\Mantle.Sidecar\check.ps1'
   if (Test-Path $check) {
-    $code = Run 'sidecar' 'pwsh' @('-NoProfile', '-File', $check)
+    $code = Run 'sidecar' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot '..\src\Mantle.Sidecar\check.ps1'))
     $last = Get-Content (Join-Path $logs 'sidecar.log') -Tail 1
     if ($code -ne 0) { return "FAILED (exit $code; $(Short $last))" }
     return "ok ($(Short $last))"
@@ -625,9 +592,10 @@ function Stage-sidecar {
 $CalFloors = @{ 'light' = 0.57; 'dark' = 0.55 }   # 0.5947 / 0.5793 (run 43001365502); the gap: the native pop-up is 4 px wider and 12-13 px taller (268x520 vs 264x507), so the bottom-aligned crops drift (docs/lanes/calendar.md)
 function Stage-cal {
   $out = Join-Path $Out 'parity\cal'
-  $code = Lane-Script 'cal' 'tools\parity\calendar\run-cal-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/calendar/run-cal-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\calendar\run-cal-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/calendar/run-cal-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'cal' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\calendar\run-cal-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'cal.log'
   $rows = Scores $log '^CAL-PARITY cal-(\w+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^CAL-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -655,9 +623,10 @@ $Floors['gamemode light'] = 0.68   # lane native-r7-media3: the quick-settings G
 $Floors['gamemode dark']  = 0.62   # 0.6493 (same run)
 function Stage-media {
   $out = Join-Path $Out 'parity\media'
-  $code = Lane-Script 'media' 'tools\parity\media\run-media-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/media/run-media-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\media\run-media-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/media/run-media-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'media' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\media\run-media-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'media.log'
   $rows = Scores $log '^MEDIA-PARITY media-(\w+): ssim=([\d.]+)'
   $gmRows = Scores $log '^MEDIA-PARITY gamemode-(\w+): ssim=([\d.]+)'
@@ -684,9 +653,10 @@ $Floors['topbar light'] = 0.59   # run 43030945612 (5ef12f86): light 0.6139 at 1
 $Floors['topbar dark']  = 0.67   # run 43030945612 (5ef12f86): dark 0.7344 at 100 %, 0.6989 at 150 %
 function Stage-topbar {
   $out = Join-Path $Out 'parity\topbar'
-  $code = Lane-Script 'topbar' 'tools\parity\topbar\run-topbar-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/topbar/run-topbar-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\topbar\run-topbar-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/topbar/run-topbar-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'topbar' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\topbar\run-topbar-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'topbar.log'
   $rows = Scores $log '^TOPBAR-PARITY (\w+)-\d+: ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^TOPBAR-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -713,9 +683,10 @@ function Stage-topbar {
 $DeskFloors = @{ 'light-stats' = 0.83; 'light-strip' = 0.60; 'light-menu' = 0.93; 'dark-stats' = 0.81; 'dark-strip' = 0.65; 'dark-menu' = 0.92 }   # 0.8572 / 0.6240 / 0.9526 / 0.8346 / 0.6796 / 0.9496 (run 43042794903, lane native-r7-desktop-3: pane heights as Electron's, the menu's Bahnschrift, padding and shadow); was 0.7171 / 0.5438 / 0.7285 / 0.7136 / 0.4635 / 0.7055 (run 43025045944)
 function Stage-desktop {
   $out = Join-Path $Out 'parity\desk'
-  $code = Lane-Script 'desktop' 'tools\parity\desktop\run-desk-parity.ps1' @('-Exe', $exe, '-Out', $out)
-  if ($null -eq $code) { return 'skipped (no tools/parity/desktop/run-desk-parity.ps1)' }
-  if ($code -is [string]) { return $code }
+  $go = Lane-Ready 'tools\parity\desktop\run-desk-parity.ps1'
+  if ($null -eq $go) { return 'skipped (no tools/parity/desktop/run-desk-parity.ps1)' }
+  if ($go -is [string]) { return $go }
+  $code = Run 'desktop' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\desktop\run-desk-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'desktop.log'
   $rows = Scores $log '^DESK-PARITY desk-([\w-]+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^DESK-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
@@ -744,11 +715,10 @@ function Stage-desktop {
 function Stage-switch {
   if (-not $onRunner) { return 'skipped (runner only: it changes logon tasks and starts native --live)' }
   if (-not (Test-Path $exe)) { return 'FAILED (the published exe is missing; the build stage makes it)' }
-  $script = Join-Path $PSScriptRoot 'trial\prove-switch.ps1'
   $log = Join-Path $logs 'switch.log'
   $zipFile = Join-Path $Out 'bin\MantleNative-win-x64.zip'
   $zipArg = @(); if (Test-Path $zipFile) { $zipArg = @('-Zip', $zipFile) }   # built with -Zip: prove the unpacked zip
-  & pwsh -NoProfile -File $script -Exe $exe -Repo $repo -Out (Join-Path $Out 'switch') @zipArg *> $log
+  & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'trial\prove-switch.ps1') -Exe $exe -Repo $repo -Out (Join-Path $Out 'switch') @zipArg *> $log
   $code = $LASTEXITCODE
   Get-Content $log | Where-Object { $_ -match '^(SWITCH:|  (ok|FAIL|note) )' } | ForEach-Object { Say ('  ' + (Short $_)) }
   $line = (Get-Content $log | Where-Object { $_ -like 'SWITCH: *' } | Select-Object -Last 1)
@@ -767,7 +737,7 @@ $watchLog = Join-Path $Out 'desk-watch.log'
 $watcher = $null
 function Desk-Reset([string]$tag) {
   if (-not $onRunner -or -not (Test-Path $deskPs)) { return }
-  $lines = @(& pwsh -NoProfile -File $deskPs -Reset -Tag $tag 2>&1 | ForEach-Object { "$_" })
+  $lines = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'desk\desk.ps1') -Reset -Tag $tag 2>&1 | ForEach-Object { "$_" })
   $lines | ForEach-Object { Say ('  ' + (Short $_)) }
 }
 function Desk-During([string]$tag, [int]$from) {
@@ -786,7 +756,7 @@ function Desk-During([string]$tag, [int]$from) {
 Say "native-ci: stages $($Stages -join ', '); build mode $BuildMode; out $(Short $Out)"
 if ($onRunner -and (Test-Path $deskPs) -and @($Stages | Where-Object { $guiStages -contains $_ }).Count) {
   Remove-Item -Force -ErrorAction SilentlyContinue $watchLog
-  $watcher = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $deskPs, '-Watch', '-Log', $watchLog -PassThru -WindowStyle Hidden
+  $watcher = Start-Process pwsh -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'desk\desk.ps1'), '-Watch', '-Log', $watchLog -PassThru -WindowStyle Hidden
 }
 $dotnetVer = (& dotnet --version 2>$null)
 Say "native-ci: dotnet SDK (from native/) $(Push-Location $native; & dotnet --version 2>$null; Pop-Location) ; default $dotnetVer"
@@ -802,8 +772,8 @@ foreach ($s in $Stages) {
       'unit'    { Stage-unit }
       'smoke'   { Stage-smoke }
       'ui'      { Stage-ui }
-      'bench'   { Stage-script 'bench' (Join-Path $native 'bench\run-bench.ps1') @('-Mode', 'smoke', '-Out', (Join-Path $Out 'bench')) }
-      'parity'  { Stage-script 'parity' (Join-Path $native 'tools\parity\run-parity.ps1') @('-Out', (Join-Path $Out 'parity')) }
+      'bench'   { Stage-bench }
+      'parity'  { Stage-parity }
       'launcher' { Stage-launcher }
       'osd'     { Stage-osd }
       'strip'   { Stage-strip }

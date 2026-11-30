@@ -63,7 +63,7 @@ if ($golden -and (Test-Path $reviewFile)) {
 Say ("reference {0}{1}" -f $reference, $(if ($golden) { "; goldens/strip reviewed: $reviewed" } else { '' }))
 
 if ($Build) {
-  & (Join-Path $root 'native/tools/ci.ps1') -Stages build
+  & (Join-Path $PSScriptRoot '..\..\ci.ps1') -Stages build
   if (-not (Test-Path (Join-Path $root 'native/out/bin/MantleNative/MantleNative.exe'))) { Write-Host 'STRIP-PARITY: FAILED (the build stage made no MantleNative.exe)'; exit 1 }
 }
 
@@ -101,7 +101,7 @@ try {
   # running-only apps (and which window is in front) are the same for both captures
   $desk = Join-Path $root 'native\tools\desk\desk.ps1'
   if (Test-Path $desk) { & $desk -Reset -Tag strip-parity }
-  & (Join-Path $root 'native\tools\parity\run-parity.ps1') -Theme $Theme -Scales $Scales -Out $Out -MaskApps $false
+  & (Join-Path $PSScriptRoot '..\run-parity.ps1') -Theme $Theme -Scales $Scales -Out $Out -MaskApps $false
   $code = $LASTEXITCODE
 } finally {
   $env:APPDATA = $oldAppData

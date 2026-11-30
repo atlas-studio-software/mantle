@@ -31,7 +31,7 @@ if (-not $env:CI -and -not $env:GITHUB_ACTIONS -and $env:MANTLE_PARITY_LOCAL -ne
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 if (-not $Out) { $Out = Join-Path $root 'native/out/parity/qs' }
 New-Item -ItemType Directory -Force $Out | Out-Null
-if ($Build) { & (Join-Path $root 'native/tools/ci.ps1') -Stages build; if ($LASTEXITCODE) { throw "the build stage failed ($LASTEXITCODE)" } }
+if ($Build) { & (Join-Path $PSScriptRoot '..\..\ci.ps1') -Stages build; if ($LASTEXITCODE) { throw "the build stage failed ($LASTEXITCODE)" } }
 if (-not $Exe) { $Exe = if ($env:MANTLE_NATIVE_EXE) { $env:MANTLE_NATIVE_EXE } else { Join-Path $root 'native/out/bin/MantleNative/MantleNative.exe' } }
 if (-not (Test-Path $Exe)) { throw "no native app at $Exe (run with -Build)" }
 
@@ -75,11 +75,8 @@ $state = (Get-Content $stateFile -Raw).Trim()
 
 # ---- the backdrop: one solid colour behind the native windows (another process, not topmost)
 $c = [System.Drawing.ColorTranslator]::FromHtml($Bg)
-$ps = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = 'QS parity backdrop'; " +
-      "`$f.FormBorderStyle = 'None'; `$f.StartPosition = 'Manual'; `$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; " +
-      "`$f.Location = New-Object System.Drawing.Point(`$b.X, `$b.Y); `$f.Size = New-Object System.Drawing.Size(`$b.Width, `$b.Height); " +
-      "`$f.BackColor = [System.Drawing.Color]::FromArgb($($c.R), $($c.G), $($c.B)); [System.Windows.Forms.Application]::Run(`$f)"
-$back = Start-Process powershell.exe -PassThru -ArgumentList @('-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ps)))
+# the backdrop is the checked-in tools/parity/backdrop.ps1 (-Lane qs: its title), run by its literal path
+$back = Start-Process powershell.exe -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot '..\backdrop.ps1'), '-Kind', 'backdrop', '-Lane', 'qs', '-Red', $c.R, '-Green', $c.G, '-Blue', $c.B)
 Start-Sleep -Milliseconds 2500
 [ParityNative]::ParkCursor(5, 5)
 

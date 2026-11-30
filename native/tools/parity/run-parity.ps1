@@ -110,10 +110,8 @@ function Set-WinTheme([string]$t) {
 [ParityNative]::ParkCursor([int]($W / 2), [int]($H / 3))
 
 # The same running app for both bars: a plain window, top left, away from the bar.
-$fixtureCmd = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = 'Parity fixture'; " +
-  "`$f.StartPosition = 'Manual'; `$f.Location = New-Object System.Drawing.Point(40, 40); `$f.Size = New-Object System.Drawing.Size(420, 300); " +
-  "[System.Windows.Forms.Application]::Run(`$f)"
-$fixture = Start-Process powershell.exe -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fixtureCmd))) -PassThru
+# (the checked-in tools/parity/backdrop.ps1 -Kind fixture, run by its literal path: the window code that was built here as a string)
+$fixture = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Kind', 'fixture' -PassThru
 Start-Sleep -Seconds 3
 [ParityNative]::ParkCursor([int]($W / 2), [int]($H / 3))
 
@@ -127,7 +125,7 @@ if (-not $Exe -or -not (Test-Path $Exe)) {
     $pub = Join-Path $root 'native\tools\publish.ps1'
     $plog = Join-Path $Out 'publish.log'
     Say "publishing the native app to $bin"
-    if (Test-Path $pub) { & pwsh -NoProfile -File $pub -Mode aot -Out $bin *> $plog }
+    if (Test-Path $pub) { & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\publish.ps1') -Mode aot -Out $bin *> $plog }
     else { & dotnet publish (Join-Path $root 'native\src\Mantle.App\Mantle.App.csproj') -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o $bin *> $plog }
     Say "publish exit $LASTEXITCODE"
     $found = Find-NativeExe

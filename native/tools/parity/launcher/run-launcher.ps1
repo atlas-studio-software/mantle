@@ -59,7 +59,7 @@ $bin = Join-Path $root 'native\out\bin\MantleNative'
 if (-not $Exe) { $Exe = $env:MANTLE_NATIVE_EXE }
 if (-not $Exe -or -not (Test-Path $Exe)) {
   $found = Get-ChildItem -Path $bin -Filter MantleNative.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $found) { Say 'building the native app (ci.ps1 -Stages build)'; & pwsh -NoProfile -File (Join-Path $root 'native\tools\ci.ps1') -Stages build | Select-Object -Last 3 | ForEach-Object { Say $_ }
+  if (-not $found) { Say 'building the native app (ci.ps1 -Stages build)'; & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\..\ci.ps1') -Stages build | Select-Object -Last 3 | ForEach-Object { Say $_ }
     $found = Get-ChildItem -Path $bin -Filter MantleNative.exe -ErrorAction SilentlyContinue | Select-Object -First 1 }
   if (-not $found) { Write-Host 'LAUNCHER: FAILED (no native exe)'; exit 1 }
   $Exe = $found.FullName
@@ -70,7 +70,7 @@ $env:MANTLE_NATIVE_EXE = $Exe
 # ------------------------------------------------------------------ 3. the UI tests (optional)
 if ($Ui) {
   $uiLog = Join-Path $Out 'ui-launcher.log'
-  & pwsh -NoProfile -File (Join-Path $root 'native\tests\Mantle.UiTests\run-ui.ps1') -Exe $Exe -Filter 'FullyQualifiedName~Mantle.UiTests.Launcher|FullyQualifiedName~Mantle.UiTests.Surfaces' *> $uiLog
+  & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\..\..\tests\Mantle.UiTests\run-ui.ps1') -Exe $Exe -Filter 'FullyQualifiedName~Mantle.UiTests.Launcher|FullyQualifiedName~Mantle.UiTests.Surfaces' *> $uiLog
   $sum = Get-Content $uiLog | Where-Object { $_ -match 'Passed!|Failed!|Total tests|Passed:|Failed:|UITEST:' } | Select-Object -Last 2
   Say ("UI tests: " + ($sum -join ' | '))
   Get-Content $uiLog | Where-Object { $_ -match '^\s+(Failed|Passed) ' } | ForEach-Object { Say $_.Trim() }
@@ -104,7 +104,7 @@ $wallpaper = Join-Path $root 'assets\backgrounds\snow-peak.jpg'
 # the runner's desktop put back first (tools/desk/desk.ps1 -Reset, as ci.ps1 does before every GUI stage): a stray window
 # (run 42769793275: the runner's own console stood over both launchers) would be scored as a launcher difference
 $deskPs = Join-Path $root 'native\tools\desk\desk.ps1'
-function Desk-Reset([string]$tag) { if (Test-Path $deskPs) { & pwsh -NoProfile -File $deskPs -Reset -Tag $tag 2>&1 | Select-Object -Last 2 | ForEach-Object { Say "desk: $_" } } }
+function Desk-Reset([string]$tag) { if (Test-Path $deskPs) { & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\..\desk\desk.ps1') -Reset -Tag $tag 2>&1 | Select-Object -Last 2 | ForEach-Object { Say "desk: $_" } } }
 function Set-Desk([string]$t) {
   Desk-Reset "launcher-$t"
   [ParityNative]::ParkCursor(4, 4)
@@ -137,21 +137,8 @@ function Log-Text([string]$ud) { try { $fs = [IO.FileStream]::new((Join-Path $ud
 function Until([scriptblock]$f, [int]$ms) { $end = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $end) { if (& $f) { return $true }; Start-Sleep -Milliseconds 100 }; return $false }
 
 # UI Automation from Windows PowerShell 5.1 (UIAutomationClient is always there): set #q's value, one text per step
-$uiaSet = @'
-param([int]$ProcId, [string]$Texts, [int]$GapMs)
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$A = [System.Windows.Automation.AutomationElement]
-$c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcId)), (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Mantle launcher')))
-$win = $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
-if (-not $win) { Write-Output 'UIA: no launcher window'; exit 3 }
-$q = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'q')))
-if (-not $q) { Write-Output 'UIA: no q'; exit 3 }
-$vp = $q.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-foreach ($t in $Texts.Split('|')) { $vp.SetValue($t); Start-Sleep -Milliseconds $GapMs }
-Write-Output ('UIA: set ' + $Texts)
-'@
-$uiaFile = Join-Path $Out 'uia-set.ps1'
-Set-Content -Path $uiaFile -Value $uiaSet -Encoding utf8
+# (the checked-in tools/parity/launcher/uia-set.ps1, run by its literal path below; a copy stays in <Out> as before)
+Copy-Item -Path (Join-Path $PSScriptRoot 'uia-set.ps1') -Destination (Join-Path $Out 'uia-set.ps1')
 $prefixes = (1..$Query.Length | ForEach-Object { $Query.Substring(0, $_) }) -join '|'
 
 $results = @{}
@@ -228,7 +215,7 @@ foreach ($t in $Themes) {
       if ($i -lt $Opens) { & $Exe @common '--test-surface=hide:launcher' | Out-Null; Start-Sleep -Milliseconds 600 }
     }
     $opensN = @([regex]::Matches((Log-Text $ud), 'first frame with rows ([\d.]+) ms') | ForEach-Object { [double]$_.Groups[1].Value })
-    $uia = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uiaFile -ProcId $np.Id -Texts $prefixes -GapMs 350 2>&1
+    $uia = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uia-set.ps1') -ProcId $np.Id -Texts $prefixes -GapMs 350 2>&1
     Say "native ${t}: $uia"
     [void](Until { (Log-Text $ud) -match ('typed "' + [regex]::Escape($Query) + '"') } 5000)
     Start-Sleep -Milliseconds 800

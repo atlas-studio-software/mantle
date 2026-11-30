@@ -81,7 +81,8 @@ if ($Zip) {
   }
   Copy-Item -LiteralPath $sidecar -Destination (Join-Path $Out 'Mantle.Sidecar.exe') -Force
   $head = ''
-  try { $head = (& git -C $native rev-parse HEAD 2>$null) } catch { }
+  Push-Location $PSScriptRoot   # git with literal words only (Helm's guard): same tree, so the same HEAD as git -C $native
+  try { $head = (& git rev-parse HEAD 2>$null) } catch { } finally { Pop-Location }
   $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
   Set-Content -LiteralPath (Join-Path $Out 'BUILD.txt') -Encoding utf8 -Value @("MantleNative win-x64 ($Mode), published $stamp", "git HEAD of the publishing tree: $head (a cloudtest run's snapshot commit; its run.json names the base)")
   $zipFile = $Out.TrimEnd('\', '/') + '-win-x64.zip'

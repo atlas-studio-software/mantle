@@ -21,7 +21,7 @@ if (-not $Exe -or -not (Test-Path $Exe)) {
   if (-not $found) {
     $pub = Join-Path $root 'native\tools\publish.ps1'; $plog = Join-Path $Out 'publish.log'
     Say "publishing the native app to $bin"
-    if (Test-Path $pub) { & pwsh -NoProfile -File $pub -Mode sc -Out $bin *> $plog }
+    if (Test-Path $pub) { & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\..\tools\publish.ps1') -Mode sc -Out $bin *> $plog }
     else { & dotnet publish (Join-Path $root 'native\src\Mantle.App\Mantle.App.csproj') -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o $bin *> $plog }
     Say "publish exit $LASTEXITCODE"
     $found = & $pick

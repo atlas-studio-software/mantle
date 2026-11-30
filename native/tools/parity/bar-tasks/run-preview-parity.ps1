@@ -50,7 +50,7 @@ if (-not $Out) { $Out = Join-Path $root 'native\out\parity\bar-tasks\preview' }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 if ($Build) {
-  & (Join-Path $root 'native/tools/ci.ps1') -Stages build
+  & (Join-Path $PSScriptRoot '..\..\ci.ps1') -Stages build
 }
 $exe = if ($Exe) { $Exe } elseif ($env:MANTLE_NATIVE_EXE) { $env:MANTLE_NATIVE_EXE } else { Join-Path $root 'native/out/bin/MantleNative/MantleNative.exe' }
 if (-not (Test-Path $exe)) { Write-Host "PREVIEW-PARITY: FAILED (no native app at ${exe}: run with -Build)"; exit 1 }
@@ -84,18 +84,16 @@ $park = { [ParityNative]::ParkCursor([int]($W / 2), [int]($H / 3)) }
 & $park
 
 # the two fixture windows, one process (one app in both bars)
-$fx = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; `$fs = @(); " +
-  "foreach (`$i in 0, 1) { `$f = New-Object System.Windows.Forms.Form; `$f.Text = ""Preview fixture `$i""; `$f.StartPosition = 'Manual'; " +
-  "`$f.Location = New-Object System.Drawing.Point((40 + 60 * `$i), (40 + 40 * `$i)); `$f.Size = New-Object System.Drawing.Size(420, 280); " +
-  "`$f.BackColor = [System.Drawing.Color]::FromName(@('Red', 'Blue')[`$i]); `$fs += `$f }; foreach (`$x in `$fs) { `$x.Show() }; [System.Windows.Forms.Application]::Run(`$fs[0])"
+# (the checked-in tools/parity/backdrop.ps1 -Kind preview, run by its literal path: the window code that was built here as a string)
 # Started WITHOUT a console (CreateNoWindow): Start-Process gave powershell.exe a new console, and on the runner a new
 # console is a Windows Terminal window (1113x626, cascaded) that came up seconds later, took the foreground and sat
 # over the bottom of the screen. Electron's bar window is under it in the z-order, so the Electron reference had a
 # black band over the flyout titles (runs 43017337735 light 0.7116 / dark 0.8538, 43002600779 light 0.8196) or no
 # bar at all once the terminal took the foreground (run 43014608940 light: "no live previews"). Native's flyout sat
 # above it, so only the Electron half was ever wrong.
-$fsi = [System.Diagnostics.ProcessStartInfo]::new('powershell.exe', "-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fx)))")
+$fsi = [System.Diagnostics.ProcessStartInfo]::new('powershell.exe')
 $fsi.UseShellExecute = $false; $fsi.CreateNoWindow = $true
+foreach ($fixArg in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot '..\backdrop.ps1'), '-Kind', 'preview')) { $fsi.ArgumentList.Add($fixArg) }
 $fixture = [System.Diagnostics.Process]::Start($fsi)
 Start-Sleep -Seconds 3
 

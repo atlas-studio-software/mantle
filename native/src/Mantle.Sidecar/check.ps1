@@ -129,7 +129,7 @@ function Invoke-Pass([string]$tag, [string]$out, [string[]]$props) {
       dotnet build $proj -c Release -nologo --no-incremental '-p:SidecarVariant=winmd' '-p:SidecarExe=true' "-p:OutDir=$exeDir" @props '-clp:ErrorsOnly;NoSummary' | Select-Object -Last 8 | Where-Object { $_ -match 'error' } | ForEach-Object { Say ('  exe: ' + (Cut $_ 240)) }
       if ($LASTEXITCODE -eq 0) { $env:MANTLE_SIDECAR_NET_EXE = Join-Path $exeDir 'Mantle.Sidecar.exe'; Say 'net exe: built (winmd variant)' } else { Say 'net exe: build FAILED' }
       $cscOut = Join-Path $binTag 'csc\Mantle.Sidecar.exe'
-      $cscLog = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sidecarDir 'build.ps1') -NoUnion -Out $cscOut 2>&1
+      $cscLog = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\..\..\sidecar\build.ps1') -NoUnion -Out $cscOut 2>&1
       if ($LASTEXITCODE -eq 0 -and (Test-Path $cscOut)) { $env:MANTLE_SIDECAR_CSC_EXE = $cscOut; Say ('csc exe: built with -NoUnion (MANTLE_WINMD, the shipped variant): ' + (Cut ((@($cscLog) | Select-Object -Last 1) -replace [regex]::Escape($root), '.') 200)) }
       else { Say 'csc exe: build FAILED'; @($cscLog) | Select-Object -Last 10 | ForEach-Object { Say ('  csc: ' + $_) } }
     }
@@ -227,7 +227,7 @@ if ($ProveEdits) {
   # Both csc routes still compile the edited files (union = MANTLE_WINRT where the SDK is present; -NoUnion = MANTLE_WINMD).
   foreach ($route in @(@{ N = 'csc -NoUnion'; A = @('-NoUnion') }, @{ N = 'csc union'; A = @() })) {
     $o = Join-Path $bin ('edited-csc-' + ($route.N -replace '[^a-z]', '') + '\Mantle.Sidecar.exe')
-    $cl = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sidecarDir 'build.ps1') @($route.A) -Out $o 2>&1
+    $cl = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\..\..\sidecar\build.ps1') @($route.A) -Out $o 2>&1
     Proof ('{0} build of the edited sidecar: {1}' -f $route.N, $(if ($LASTEXITCODE -eq 0) { 'ok, ' + (Cut ((@($cl) | Where-Object { $_ -match 'note:' } | Select-Object -First 1) -replace [regex]::Escape($root), '.') 140) } else { 'FAILED: ' + ((@($cl) | Select-Object -Last 3) -join ' / ') }))
     if ($LASTEXITCODE -ne 0) { $editOk = $false }
   }
@@ -236,8 +236,13 @@ if ($ProveEdits) {
   $v = Invoke-Pass 'edited' $edOut @('-p:SidecarEdited=true')
   if (-not $editOk) { $v.Ok = $false; $v.Text += '; EDIT PROOF FAILED (see proof.txt)' } else { $v.Text += '; edit proof ok (' + $spec.Edits.Count + ' edits, csc view identical, both csc routes built)' }
   $verdicts += $v
-  git -C $root checkout -- sidecar 2>&1 | Out-Null
-  $left = @(git -C $root status --porcelain -- sidecar)
+  # git with literal words only (Helm's guard): from this script's folder, ':/sidecar' is <repo>\sidecar, as -C $root ... sidecar
+  # was; porcelain paths are always from the repository root
+  Push-Location $PSScriptRoot
+  try {
+    git checkout -- ':/sidecar' 2>&1 | Out-Null
+    $left = @(git status --porcelain -- ':/sidecar')
+  } finally { Pop-Location }
   Say $(if ($left.Count -eq 0) { 'sidecar/ restored to the committed text' } else { 'sidecar/ NOT fully restored: ' + ($left -join ', ') })
 }
 
