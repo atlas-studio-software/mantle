@@ -301,8 +301,7 @@ new at its press (checked: the 11 calls at :155-192), so this is stricter and ch
 ### 10. The right side keeps its buttons (the CEO t_f742ea via the EM t_e3d0ea)
 
 RenderRight cleared both panels and made every stat cell, the timer and the notes button again on each redraw, so a
-press on the old instance was lost (run 20261130-013304-4447c2: UIA 0x8000000B on the timer; a real click presses one
-Button and releases on its replacement). Now each of them is made once per key (Core KeptPool), its Click and drag
+UIA element found before a redraw went stale (run 20261130-013304-4447c2: UIA 0x8000000B on the timer's Invoke). Now each of them is made once per key (Core KeptPool), its Click and drag
 wired once (MakeCell, MakeTool), and restyled in place (StyleCell, StyleTools: face/words, tooltip, automation name,
 fill, inks, sizes). The panels change only through Core TopBarRight.Steps, which inserts or removes what comes or goes
 (the strip note, "stats paused", a stat that appears or goes) and never takes out a kept child while the kept order
@@ -310,6 +309,14 @@ holds, so a kept button stays in the tree, keeping its pointer capture. The clos
 Render -> RenderRight) goes through the same path. Kept: topbar.stat.<key> (cpu, mem, gpu, net, ping), topbar.tool.timer,
 topbar.tool.notes. Not buttons, still made again: the strip note row (topbar.note) and "stats paused" (TextBlock).
 Not covered (left side, not RenderRight): the titles (Render) and "»" (Fit). Not compiled.
+
+Risk, corrected (the CEO t_1c7be8 via the EM t_361c2f; replaces this section's first claim and the release-mode
+reading in the EM t_9c78e7 analysis): a real mouse click is close to never lost to a redraw. Every strip button is made
+with ClickMode='Press' (TopBarSurface.cs:204 in MakeButton; the same at the owner's c0000dcc, TopBarSurface.cs:203), so
+Click fires on pointer-down, and a remake runs synchronously on the UI thread, so it cannot land between the press and
+its Click. What a remake did cost: a UIA element found before it goes stale (the test flake above, 0x8000000B), and the
+keyboard focus is lost when the focused button is thrown away. The keep fix stays, because a kept button cures both: its
+UIA element stays valid and it keeps the focus.
 
 | Reference | Declared at |
 |---|---|
@@ -417,6 +424,18 @@ it: "the label at pointer-down" is the label the button wears when its click fir
 
 Follow-up, not in this commit (the EM's call): with no room (Fit's avail <= 0 return) "»" comes out but _fitShown
 keeps its last value, which BarCount and KeyOf (Menus.cs:76, :92) read. Not compiled, not run.
+
+Risk, corrected (the CEO t_1c7be8 via the EM t_361c2f): as in section 10, a real click on a title or on "»" is close to
+never lost to a Render, because the buttons are ClickMode='Press' (TopBarSurface.cs:204) and Click fires on
+pointer-down, before any remake can run. What remains is the UIA stale-element flake and keyboard focus lost when a
+focused title is remade; this fix stays because it cures both. Not in the switch rebuild: the CEO put the ONE rebuild on
+d47df403 (ink + the right side's keep), and this goes in the next round.
+
+Open item before this fix's round: the possible false red on "»" in TopBarKeepTests. "»" is the same instance but is
+taken out and put back (not left in place) when a Fit moves it: after a dark-theme Render (dark's larger type can change
+how many titles fit) or a resize and its put-back, and whenever a theme Render runs with a menu open. Whether WinUI keeps
+its UIA RuntimeId through that is not verified; sort that out (or compare "»" only where it was not moved) before the
+round runs.
 
 | Reference | Declared at |
 |---|---|
