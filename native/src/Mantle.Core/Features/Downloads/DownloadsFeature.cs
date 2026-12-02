@@ -45,9 +45,12 @@ public sealed class DownloadsFeature : IFeature
     const string Gone = "that row is out of date (the list changed); it has been refreshed";
     const string NoLonger = "it is no longer in Downloads (moved or deleted); the list has been refreshed";
 
-    /// <summary>What the feature is given (tests: a temp folder, a fake watch, a manual clock).</summary>
+    /// <summary>What the feature is given (tests: a temp folder, a fake watch, a manual clock). AfterList is a test-only
+    /// seam (lane downloads-read-inline): awaited after the folder is listed and before the result is taken, so a test can
+    /// keep one read in flight while a watch event arrives. Null (every real run) = nothing is awaited.</summary>
     public sealed record Host(Func<string?>? Folder = null, HostClock? Clock = null, Watcher? Watch = null,
-        Func<string, string?>? Open = null, Func<string, string?>? Reveal = null, int? RetryMs = null, Func<long>? Now = null);
+        Func<string, string?>? Open = null, Func<string, string?>? Reveal = null, int? RetryMs = null, Func<long>? Now = null,
+        Func<Task>? AfterList = null);
     /// <summary>Starts a watch on a folder: (folder, onEvent(name, isChange), onError) -> the handle (dispose = stop).</summary>
     public delegate IDisposable Watcher(string folder, Action<string?, bool> onEvent, Action<Exception> onError);
 
@@ -191,6 +194,7 @@ public sealed class DownloadsFeature : IFeature
         if (folder == null) return new(false, "unresolved", "Windows did not say where your Downloads folder is", null, 0, Array.Empty<ShelfItem>(), 0, 0, null, null, now);
         // off the host thread: a folder on a share that went away can block a read for many seconds
         var r = await Task.Run(() => DownloadsList.ListFolder(folder, FetchMax, attributes: true)).ConfigureAwait(true);
+        if (_h.AfterList != null) await _h.AfterList().ConfigureAwait(true);
         if (!r.Ok) return new(false, r.Why?.State ?? "error", Clean(r.Why?.Reason ?? "the Downloads folder could not be read and no reason was given"), folder, 0,
             Array.Empty<ShelfItem>(), 0, 0, null, r.Why?.Code, now);
         long seen = _seenAt;

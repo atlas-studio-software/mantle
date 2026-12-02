@@ -25,6 +25,7 @@ public class DownloadsFeatureTests
         public Rig R = null!; public string Dir = "";
         public Action<string?, bool>? Fire; public Action<Exception>? Fail; public int Watches, Closed;
         public string? Folder;
+        public Func<Task>? AfterList;   // the test-only seam (Host.AfterList); null = nothing awaited
         public List<string> Opened = new();
         public async Task<CommandResultish> Call(string verb, JsonObject? a = null) { var r = await R.Bus.CallAsync("downloads." + verb, a ?? new JsonObject()); return new(r.Ok, r.Ok ? r.Result : default, r.Error); }
         public JsonElement State => (JsonElement)R.Events.Published.Last(p => p.Name == DownloadsFeature.StateEvent).Payload!;
@@ -54,7 +55,8 @@ public class DownloadsFeatureTests
             before?.Invoke(w);
             var h = new DownloadsFeature.Host(Folder: () => w.Folder, Clock: new HostClock(time),
                 Watch: (dir, ev, err) => { w.Watches++; w.Fire = ev; w.Fail = err; return new Handle(() => w.Closed++); },
-                Open: p => { w.Opened.Add("open " + p); return null; }, Reveal: p => { w.Opened.Add("reveal " + p); return null; });
+                Open: p => { w.Opened.Add("open " + p); return null; }, Reveal: p => { w.Opened.Add("reveal " + p); return null; },
+                AfterList: () => w.AfterList?.Invoke() ?? Task.CompletedTask);
             var a = typeof(DownloadsFeature).GetCustomAttribute<FeatureAttribute>()!;
             w.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new DownloadsFeature(h)) });
             await w.R.Host.Installed;
@@ -257,4 +259,45 @@ public class DownloadsFeatureTests
         s.SetAsync("seenAt", JsonValue.Create(1e15)).AsTask().Wait();
         s.FailWrites = "disk full";
     });
+
+    /// Lane downloads-read-inline (EM t_a29f2a; CI run 20261202-112233-66fa8a): a read that finishes inline (here the
+    /// start read: no folder yet, so ReadOnce returns before its first await) must not stay marked as running. Before the
+    /// fix, Read() stored the finished task after Loop() had already cleared _reading, so every later read was folded into
+    /// it and never ran: the panel kept the first answer forever.
+    [Fact]
+    public void A_read_that_finishes_inline_does_not_block_every_later_read() => T(false, async w =>
+    {
+        Assert.Contains(w.R.Lines, l => l.EndsWith("[start]", StringComparison.Ordinal));   // the inline start read ran
+        w.Folder = w.Dir;
+        w.Put("report.pdf", 60000);
+        var v = await w.Call("list");
+        Assert.True(v.Ok, v.Error);
+        var items = v.Result.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("name").GetString()).ToList();
+        Assert.True(items.SequenceEqual(new[] { "report.pdf" }), $"the panel read did not run: items [{string.Join(", ", items)}], state {v.Result.GetProperty("state")}");
+    }, before: w => w.Folder = null);
+
+    /// Lane downloads-read-inline: a watch read asked while another read is in flight is folded into it (one read at a
+    /// time) and runs right after; its line must say [watch], not the reason of the read it was folded into. The panel
+    /// read is held after its listing (Host.AfterList) while a file arrives and the quiet timer fires.
+    [Fact]
+    public void A_watch_read_folded_into_a_running_read_says_watch() => T(true, async w =>
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int lists = 0;
+        // the first read after this point is held; every other read still awaits something, so none finishes inline
+        w.AfterList = () => ++lists == 1 ? gate.Task : Task.Delay(1);
+        var panel = w.Call("list");
+        Assert.True(await Until(() => lists == 1), "the panel read did not reach its listing");
+        w.R.Time.AdvanceMs(5000);
+        w.Put("report.pdf", 0);
+        w.Fire!("report.pdf", false);
+        w.R.Time.AdvanceMs(DownloadsFeature.DebounceMs);
+        await Settle(w);
+        Assert.Contains(w.R.Lines, l => l.Contains("watch: the folder is quiet; reading it now (after the read already running)", StringComparison.Ordinal));
+        gate.SetResult();
+        Assert.True((await panel).Ok);
+        await Settle(w);
+        var last = w.R.Lines.LastOrDefault(l => l.Contains("1 items, 1 new", StringComparison.Ordinal)) ?? "(none)";
+        Assert.True(last.EndsWith("[watch]", StringComparison.Ordinal), "the folded-in watch read's line: " + last);
+    }, before: w => w.AfterList = () => Task.Delay(1));   // the start read too never finishes inline (that is test A's case)
 }
