@@ -92,6 +92,58 @@ public sealed class TaskMgrFeatureTests : IDisposable
         Assert.Equal(TaskMgrFeature.NoAnswerWords, none.Error);
     });
 
+    // ---- lane taskmgr-fallback (t_768282 item c): the chord never leaves the user with nothing. These use only what
+    // edef990b already has (the chord, taskmgr.shown, the fake platform's calls), so they compile there and fail there.
+    static int WindowsTaskMgrLaunches(K k) => k.R.Platform.Calls.Count(c => c.Verb == "launch" && c.ArgsJson.Contains("Taskmgr.exe", StringComparison.Ordinal));
+
+    [Fact]
+    public void The_chord_with_no_word_from_the_window_in_1_5_s_opens_Windows_Task_Manager_through_the_sidecar_once() => T(async k =>
+    {
+        Assert.True(Hook(k).Delivered);
+        k.R.Time.AdvanceMs(1499);
+        await Task.Yield();
+        Assert.Equal(0, WindowsTaskMgrLaunches(k));
+        k.R.Time.AdvanceMs(1);
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));                // a stuck window or UI thread: Windows' Task Manager instead
+        Assert.Contains(@"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\Taskmgr.exe", k.R.Platform.Calls.Last(c => c.Verb == "launch").ArgsJson);
+        k.R.Time.AdvanceMs(10000);
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));                // once per chord
+    });
+
+    [Fact]
+    public void The_chord_whose_window_says_shown_in_time_opens_nothing_else() => T(async k =>
+    {
+        Hook(k);
+        k.R.Time.AdvanceMs(800);
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = true });
+        k.R.Time.AdvanceMs(5000);
+        await Task.Yield();
+        Assert.Equal(0, WindowsTaskMgrLaunches(k));
+    });
+
+    [Fact]
+    public void The_chord_whose_window_did_not_open_opens_Windows_Task_Manager_at_once() => T(async k =>
+    {
+        Hook(k);
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = false, ["error"] = "at Make: COMException 0x80004005" });
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));
+        k.R.Time.AdvanceMs(5000);
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));
+    });
+
+    [Fact]
+    public void An_open_from_the_launcher_row_never_opens_Windows_Task_Manager() => T(async k =>
+    {
+        await k.R.Bus.CallAsync("taskmgr.open", new JsonObject { ["via"] = "the launcher" });
+        k.R.Time.AdvanceMs(5000);
+        await Task.Yield();
+        Assert.Equal(0, WindowsTaskMgrLaunches(k));
+    });
+
     [Fact]
     public void During_a_game_the_chord_goes_back_to_Windows_Task_Manager_and_the_window_closes() => T(async k =>
     {

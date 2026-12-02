@@ -41,6 +41,19 @@ public sealed class TaskMgrFeature : IFeature
     /// after <see cref="ShownWaitMs"/>: a caller that says "opened" must not say it before the window did.</summary>
     public const string NoAnswerWords = "the window did not say whether it opened";
     public const int ShownWaitMs = 5000;
+
+    /// <summary>
+    /// Lane taskmgr-fallback (the Engineering Manager's t_768282 item c): Ctrl+Shift+Esc must never leave the user with
+    /// nothing. Mantle takes the chord from Windows, so when its own window has not said "shown" (taskmgr.shown ok) within
+    /// <see cref="FallbackMs"/> of the chord, or says it did not open, Windows' Task Manager is opened instead. The wait and
+    /// the open run on the host thread and the open itself is the sidecar's (its "launch" verb, ShellExecuteEx in its own
+    /// process), so a stuck UI thread cannot stop it. Only the chord does this: the launcher row and the top bar have their
+    /// own words for a window that did not open.
+    /// </summary>
+    public const int FallbackMs = 1500;
+    /// Windows' Task Manager in the shell's Apps folder: FOLDERID_System + its exe (the sidecar opens shell:AppsFolder\ + this).
+    public const string WindowsTaskMgrApp = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\Taskmgr.exe";
+    public static readonly TimeSpan FallbackLaunchTimeout = TimeSpan.FromSeconds(8);
     public const int FocusedMs = 1500, BehindMs = 3000, IconsPerTick = 6;
     public static readonly TimeSpan SnapshotTimeout = TimeSpan.FromSeconds(5);
 
@@ -74,6 +87,9 @@ public sealed class TaskMgrFeature : IFeature
     readonly Queue<(string Identity, string Path)> _iconQueue = new();
     TaskCompletionSource<CommandResult>? _outcome;   // a waiting taskmgr.open's answer (taskmgr.shown or the wait running out)
     IDisposable? _outcomeTimer;
+    IDisposable? _fallbackTimer;   // a chord's open waiting for the window's word (FallbackMs)
+    int _fallbackSeq;
+    bool _fallbackPending;
 
     public bool IsOpen => _open;
     /// Tests: is a sample timer armed?
@@ -116,7 +132,7 @@ public sealed class TaskMgrFeature : IFeature
             }
             return CommandResult.Success(ctx.Settings.TryGet("place", out var p) ? p : default);
         });
-        ctx.OnChord(Chord, _ => Open("chord"));
+        ctx.OnChord(Chord, _ => OpenByChord());
         ctx.OnEnabled(on => { if (!on && _open) CloseWindow("switched off"); });
         if (_h.Window) ctx.Health(true, Healthy); else ctx.Health(false, NoWindow);
         return ValueTask.CompletedTask;
@@ -129,6 +145,7 @@ public sealed class TaskMgrFeature : IFeature
         _stopped = true;
         _timer?.Dispose(); _timer = null;
         _outcomeTimer?.Dispose(); _outcomeTimer = null;
+        _fallbackTimer?.Dispose(); _fallbackTimer = null; _fallbackPending = false;
         _outcome?.TrySetResult(CommandResult.Fail(StoppedWords));
         if (Current == this) Current = null;
         return ValueTask.CompletedTask;
@@ -167,10 +184,55 @@ public sealed class TaskMgrFeature : IFeature
         return answer;
     }
 
+    /// <summary>Ctrl+Shift+Esc (lane taskmgr-fallback): the open, then a watch for the window's word. Refused, a "did not
+    /// open", or no word within <see cref="FallbackMs"/> = Windows' Task Manager instead.</summary>
+    CommandResult OpenByChord()
+    {
+        var r = Open("chord");
+        if (!r.Ok) { Fallback($"Mantle's task manager would not open ({r.Error})"); return r; }
+        _fallbackTimer?.Dispose();
+        int seq = ++_fallbackSeq;
+        _fallbackPending = true;
+        _fallbackTimer = _clock.Later(TimeSpan.FromMilliseconds(FallbackMs), () =>
+        {
+            _fallbackTimer = null;
+            if (seq == _fallbackSeq && _fallbackPending) Fallback($"Mantle's task manager did not say it was shown within {FallbackMs} ms (its window or its UI thread is stuck)");
+        });
+        return r;
+    }
+
+    void Fallback(string why)
+    {
+        _fallbackPending = false;
+        _fallbackTimer?.Dispose(); _fallbackTimer = null;
+        _ctx.Log($"Ctrl+Shift+Esc: {why}; opening Windows' Task Manager instead");
+        _ = OpenWindowsTaskMgrAsync();
+    }
+
+    async Task OpenWindowsTaskMgrAsync()
+    {
+        try
+        {
+            var r = await _ctx.Platform.CallAsync("launch", new JsonObject { ["aumid"] = WindowsTaskMgrApp }, FallbackLaunchTimeout).ConfigureAwait(true);
+            string? no = !r.Ok ? r.Error ?? "the sidecar did not say why"
+                : r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
+                    ? (r.Result.TryGetProperty("reason", out var why) && why.ValueKind == JsonValueKind.String ? why.GetString() : null) ?? "the sidecar did not say why"
+                    : null;
+            _ctx.Log(no == null ? "Windows' Task Manager was opened (Ctrl+Shift+Esc fallback)" : $"Windows' Task Manager did not open either: {no}");
+        }
+        catch (Exception e) { _ctx.Log($"Windows' Task Manager did not open either: {e.GetType().Name}"); }
+    }
+
     /// <summary>taskmgr.shown {ok, error}: the window's own outcome, from its UI thread. A failed window is not open.</summary>
     void Shown(bool ok, string? error)
     {
         string why = string.IsNullOrWhiteSpace(error) ? "it did not say why" : error!;
+        if (_fallbackPending)
+        {
+            _fallbackPending = false;
+            _fallbackTimer?.Dispose(); _fallbackTimer = null;
+            if (!ok) Fallback("Mantle's task manager did not open: " + why);
+        }
         if (!ok) { _open = false; _ctx.Log($"the window did not open: {why}"); }
         _outcome?.TrySetResult(ok
             ? CommandResult.Success(El(new JsonObject { ["ok"] = true, ["shown"] = true }))
