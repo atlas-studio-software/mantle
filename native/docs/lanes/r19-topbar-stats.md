@@ -46,7 +46,7 @@ Mantle Engineer makes this Mantle.App change, which is normally the Windows Desk
 
 ## Geometry: Electron Mantle's top bar (2026-11-28, the CEO for the owner via the EM t_c3f11b / t_8d3d81)
 
-Owen: "don't have it there like the old mantle". The prototype's numbers are retired. Every number below is from
+The owner: "don't have it there like the old mantle". The prototype's numbers are retired. Every number below is from
 ~/mantle origin/master **6f5735bb** (`ui/topbar/topbar.css`, `ui/shared/glass-light.css`), read only, and lives in
 `Surfaces/TopBar/TopBarIslands.cs`. Electron's page zoom is the monitor's scale, so a CSS px of its bar is a DIP here.
 Electron's band is 28 (`topbar.css:14 --tb-h`), the same as native's `TopBarRules.BarDip`. So no number had to change

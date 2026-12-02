@@ -250,7 +250,7 @@ static class MaxFoldTestWin {
       switch (a[0]) {
         case "max": case "restore": case "min": case "unmin": {
           // NEVER ShowWindow(SW_MAXIMIZE/SW_RESTORE): they ACTIVATE, and once the foreground lock has run out
-          // (no input for a while: Owen watching a video) even this disabled no-activate window takes the
+          // (no input for a while: the user watching a video) even this disabled no-activate window takes the
           // foreground (measured 2026-10-23: 5 times in one run). So maximize/restore are made the way the
           // sidecar sees them, without activation: the WS_MAXIMIZE style + one SetWindowPos(NOACTIVATE) to the
           // rect Windows would use (the work area grown by the resize border), and back.

@@ -9,7 +9,7 @@
 //     parent is already in the set, is in that same read, and was created no later than the child
 //     (Windows never clears a dead parent's pid, so a new process that got an old number is not the
 //     parent of anything older than itself). More than 80 members: refused.
-//   - An explicit user End task, like Windows' (lane tm-data 10-28, Owen: "exactly the same as default
+//   - An explicit user End task, like Windows' (lane tm-data 10-28, the owner: "exactly the same as default
 //     windows task manager"): any process may be ended, but if ANY member is a critical Windows, Windows
 //     or Mantle process (TaskMgr.SensitiveKind) the request needs confirmed:true; without it the WHOLE
 //     request answers needsConfirm + Windows' warning text (TaskMgr.ConfirmText) and touches nothing.

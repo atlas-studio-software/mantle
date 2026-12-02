@@ -12,7 +12,7 @@
 // description and svchost group (the token after "-k" in the image path; the path itself never leaves
 // this file and is never logged) are static: read once per service name with SERVICE_QUERY_CONFIG and
 // cached (pruned to the names the last list saw). The START TYPE is never trusted past a page open
-// (lane tm-users, Owen 10-28): {fresh:true} re-reads every service's start type (the registry's Start +
+// (lane tm-users, the owner 10-28): {fresh:true} re-reads every service's start type (the registry's Start +
 // DelayedAutostart, SCM fallback; see RegStartType for the measured cost) and lib sends it every time the Services page
 // opens and after every op; every service op's answer carries that service's fresh startType too.
 // A service Windows will not open for that gets nulls; it never fails the list.
@@ -315,7 +315,7 @@ namespace Mantle {
 
     const uint FRESH_BUF = 8192;   // QueryServiceConfigW refuses a buffer over 8 KB (ERROR_INVALID_PARAMETER)
 
-    // FRESH START TYPE (measured 10-28 on Owen's PC, 290 services): the registry's Start + DelayedAutostart
+    // FRESH START TYPE (measured 10-28 on the owner's PC, 290 services): the registry's Start + DelayedAutostart
     // under HKLM\SYSTEM\CurrentControlSet\Services ~4 ms for all of them, vs ~42 ms for one OpenService +
     // QueryServiceConfigW (+ the delayed flag) each. The SCM writes those values whenever the start type is
     // changed (ChangeServiceConfig: Services, sc config, Settings). They agreed on every service except a

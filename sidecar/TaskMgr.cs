@@ -346,7 +346,7 @@ namespace Mantle {
 
     // ------------------------------------------------------------------ the three guard policies (lane tm-data, 10-28)
     //
-    // Owen: Mantle's task manager works EXACTLY like Windows'. So:
+    // the owner: Mantle's task manager works EXACTLY like Windows'. So:
     //   GUARD_STRICT  automated and bulk paths (Get ready to game, auto-free at a game start, Trim, the
     //                 Processes close): the Refuse list above, unchanged.
     //   GUARD_USER    an explicit user write on ONE process (End task / End process tree / priority /

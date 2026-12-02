@@ -562,7 +562,7 @@ async function main() {
     await vis(page, 'hidden');
     await page.close();
 
-    /* NO SEAMS (lane unfold-seams, 2026-10-24: Owen saw steps and bands in the blur; the frames had vertical
+    /* NO SEAMS (lane unfold-seams, 2026-10-24: the owner saw steps and bands in the blur; the frames had vertical
        seams). Frozen at half its time (seamsOf above). The old tent strips let up to 25 % of the SHARP pane
        through between their centres and seamed; stacked layers blur one image: no sharp edge shows through.
        The free edge must be no paler than the leaf before it (the clip's bleed used to leave it undimmed). */

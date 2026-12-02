@@ -20,7 +20,7 @@
  * Every animated op ends on a timer too (its duration + 400 ms), so a page that gets no frames (hidden
  * window, GPU stall) can never leave the screen covered: the end pose is set by hand.
  *
- * THE LOOK (Owen, 2026-10-23: LITERALLY the iPhone Duo, premium; after seeing it live: "way too blue",
+ * THE LOOK (the owner, 2026-10-23: LITERALLY the iPhone Duo, premium; after seeing it live: "way too blue",
  * "the blur showed steps", "more transparent so you can see the outline of the background"; the shared
  * description is in ui/shared/unfold.css; the numbers come from Apple's own clips, measured in
  * the wave's duo-ref notes, SPEC.md). A vertical hinge in the centre. The RIGHT half is the
@@ -276,7 +276,7 @@
     // the leaf's dimming by distance from the hinge, fitted to Apple's clip at the landing (gain 0.92
     // 0.86 0.85 0.83 0.81 0.75 0.58 0.38 at d 0.07 .. 0.97): a light shading off the hinge that levels
     // out, then the outer quarter falling away to the free edge (e = 1 there, so --unfold-dark is the
-    // edge's dimming); a shade lighter than Apple's throughout, as Owen asked
+    // edge's dimming); a shade lighter than Apple's throughout, as the owner asked
     '      float q = 1.0 - d;',
     '      float d6 = d * d * d; d6 *= d6;',
     '      float e = 0.203 * (1.0 - q * q * q * q * q) + 0.797 * d6 * sqrt(d);',

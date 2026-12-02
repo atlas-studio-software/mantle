@@ -204,7 +204,7 @@ async function main() {
     check('typing: every key typed during the unfold is in the filter', q.q === 'code' && q.tiles > 0 && q.tiles < 9, JSON.stringify(q));
     await page.context().close();
 
-    /* 5b. NO SEAMS (lane unfold-seams, 2026-10-24: Owen saw steps and bands in the blur; the frames had vertical
+    /* 5b. NO SEAMS (lane unfold-seams, 2026-10-24: the owner saw steps and bands in the blur; the frames had vertical
        seams). Frozen at half its time (seamsOf above). The old tent strips let up to 25 % of the SHARP page
        through between their centres and seamed; stacked layers blur one image: no sharp edge shows through. */
     page = await open('?n=7', HOLD_TIMER);

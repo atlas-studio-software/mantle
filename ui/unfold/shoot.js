@@ -31,7 +31,7 @@ const PAGE = pathToFileURL(path.join(__dirname, 'index.html')).href + '?display=
 const LAUNCHER = pathToFileURL(path.join(__dirname, '..', 'launcher', 'index.html')).href;
 const MOCK = path.join(__dirname, 'mock-mantle.js');
 const OUT = process.env.MANTLE_SHOOT_OUT || path.join(require('os').tmpdir(), 'mantle-shots', 'unfold');
-const VIEW = { width: 1536, height: 864 }, DPR = 1.25;     // 1920 x 1080 pixels, as on Owen's screen
+const VIEW = { width: 1536, height: 864 }, DPR = 1.25;     // 1920 x 1080 pixels, as on the owner's screen
 const PLAY_AT = [0, 0.1, 0.25, 0.5, 0.62, 0.75, 0.9, 1.0];   // 0.62: the leaf lands (blur and dimming still on); 0.75: releasing
 const LAUNCHER_RECT = { x: 620, y: 310, w: 680, h: 460 };  // where mock-mantle.js (launcher) puts the panel over a 1920x1080 scene
 

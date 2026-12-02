@@ -27,7 +27,7 @@
  * no clip or filter left: zero cost at rest. Prefers-reduced-motion: opacity only, 120 ms linear. A pane
  * whose data-unfold is "folded" is invisible (unfold-live.css).
  *
- * THE BLUR LAYERS, and why they are stacked (lane unfold-seams, 2026-10-24: Owen saw steps and bands; the
+ * THE BLUR LAYERS, and why they are stacked (lane unfold-seams, 2026-10-24: the owner saw steps and bands; the
  * frames showed vertical seams). Two facts of backdrop-filter decide the shape:
  *   1. a layer is drawn OVER what is under it (mask = its alpha): out = m * blur(under) + (1 - m) * under.
  *      Crossfading levels with tents (each full at its centre, nothing at its neighbours') therefore does

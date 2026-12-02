@@ -5,7 +5,7 @@
  * --unfold-* tokens below, and MantleUnfold in unfold.js. Lane unfold-unlock owns the VALUES and the
  * implementation; the names stay, so every other surface keeps working unchanged.
  *
- * THE EFFECT (Owen, 2026-10-23: "literally like the iPhone Duo", premium; measured on Apple's own
+ * THE EFFECT (the owner, 2026-10-23: "literally like the iPhone Duo", premium; measured on Apple's own
  * clips (the wave's duo-ref notes, SPEC.md). ONE version: it is the content itself, not a
  * glass panel, so no light/dark variant, and no tint: the real Duo's dimming is neutral):
  *   - a vertical hinge in the centre. The RIGHT half (the cover side) is already in place; the LEFT
@@ -29,7 +29,7 @@
  *   data-unfold-size="quick"  maximize / restore            (seen many times a day: short)
  *
  * Curves come from glass-light.css (--m-spring in, --m-accel out), so this motion is one family
- * with the bar's spring Owen approved. Windows "Animation effects" off (prefers-reduced-motion) = a
+ * with the bar's spring the owner approved. Windows "Animation effects" off (prefers-reduced-motion) = a
  * short cross-fade, nothing moves. */
 
 :root {
@@ -62,7 +62,7 @@
 
   /* the colour. Measured on Apple's clips the dimming is a NEUTRAL black multiply with no hue (the
      per-channel ratios equal within 0.03), so the shade is black and nothing is tinted ("literally
-     like the Duo"; Owen had already found the indigo "way too blue"). --unfold-tint keeps Mantle
+     like the Duo"; the owner had already found the indigo "way too blue"). --unfold-tint keeps Mantle
      indigo for the name only; the look does not use it. Lighter than the first version throughout:
      the free edge never goes black and outlines read through the blur. */
   --unfold-tint:  #4436E8;

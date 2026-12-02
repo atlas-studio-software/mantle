@@ -171,7 +171,7 @@ const f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
     numbers.maxTaps = taps.join(' '); numbers.renderMaxMs = rms.map(f2).join(' ');
     const lk = locked ? '' : ' [LOCK NOT HELD]';
     numbers.cutByInput = cut.join(' ') || 'none';
-    // Owen is at the PC: a real key press mid-play cancels it BY DESIGN; only that reason is excused.
+    // the user is at the PC: a real key press mid-play cancels it BY DESIGN; only that reason is excused.
     t.check(`timed plays: none cancelled except by real input (${numbers.cutByInput})`, cut.every((x) => /:input$/.test(x)) && frames.length >= 8);
     t.check(`frames: every play >= 10 frames over ~0.24 s (${frames.join(',')})`, frames.every((n) => n >= 10));
     t.check(`frame pacing: worst gap per play <= 34 ms, no DWM missed frames (gaps ${numbers.gapMax}; missed ${numbers.missed})${lk}`,
@@ -277,7 +277,7 @@ const f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
 
     // ---- nothing took the focus, and nothing activated a test window
     const fgEnd = await w.cmd('fg');
-    t.check('the foreground is never one of the test windows (Owen may change it himself)', !wins.some((x) => fgEnd === 'FG ' + x.hwnd), `${fg0} -> ${fgEnd}`);
+    t.check('the foreground is never one of the test windows (the user may change it themselves)', !wins.some((x) => fgEnd === 'FG ' + x.hwnd), `${fg0} -> ${fgEnd}`);
     st = await s.call('maxfold.state', {});
     t.check('no test window ever became the foreground', st.fgHarness === 0, String(st.fgHarness));
 

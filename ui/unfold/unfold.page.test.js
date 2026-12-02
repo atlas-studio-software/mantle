@@ -347,7 +347,7 @@ async function main() {
       check('look 25 %: sharp at the hinge on the moving half too', R.nearHinge && R.nearHinge.c > 120, JSON.stringify(R.nearHinge));
       check('look 25 %: the blur grows from the hinge toward the moving free edge', R.d1 && R.d2 && R.d9 && R.nearHinge.c > R.d1.c && R.d1.c > R.d2.c && R.d2.c + NOISE >= R.d9.c && R.d9.c < 25,
         JSON.stringify([R.nearHinge && R.nearHinge.c, R.d1 && R.d1.c, R.d2 && R.d2.c, R.d9 && R.d9.c]));
-      // Owen 2026-10-23, live: "way too blue", "more transparent so you can see the outline of the
+      // the owner 2026-10-23, live: "way too blue", "more transparent so you can see the outline of the
       // background"; Apple's clips: the dimming is a neutral black multiply and the free edge never black
       check('look 25 %: the free edge dims, but never to black (the blurred stripes stay well above it)', R.d9 && R.d9.mean[1] > 45 && R.d9.mean[1] < 110, JSON.stringify(R.d9 && R.d9.mean));
       check('look 25 %: no tint anywhere (the free edge, the hinge and the fixed half are neutral)', neutral(R.d9 && R.d9.mean) && neutral(R.nearHinge && R.nearHinge.mean) && neutral(R.fixed && R.fixed.mean),
@@ -383,7 +383,7 @@ async function main() {
       check('covered: lightly dimmed (the same lighter look: well above half brightness) and neutral everywhere', eHinge && eEdge && eHinge.mean[1] > 80 && eHinge.mean[1] < 122 && eEdge.mean[1] > 80 && [eHinge.mean, eEdge.mean].every((m) => Math.abs(m[2] - m[0]) <= 3 && Math.abs(m[1] - m[0]) <= 3), JSON.stringify([eHinge && eHinge.mean, eEdge && eEdge.mean]));
       a = await op(page, { op: 'reveal' });
       check('look: the cover reveals', a.msg && a.msg.event === 'revealed' && (await state(page)).stage === 0, JSON.stringify(a.msg));
-      // ONE smooth gradient (Owen, live: the blur showed steps where its levels change): a light top
+      // ONE smooth gradient (the owner, live: the blur showed steps where its levels change): a light top
       // half over a dark bottom half, rows just above and below the edge, across the moving half at
       // 15/25/35 %. As the blur grows toward the free edge the luminance along a row changes smoothly:
       // the slope over the next 5 px never turns from the slope over the last 5 px by more than KINK

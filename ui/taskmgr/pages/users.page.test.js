@@ -1,6 +1,6 @@
 /* pages/users.page.test.js - Windows' Users page, clicked through on the MOCK (ui/taskmgr/testkit.js: headless
  * Chromium over file://, never Electron; every user, process and number is made up).
- * SAFETY: Sign off and Disconnect on the real machine would end or lock Owen's session. Every action here is a
+ * SAFETY: Sign off and Disconnect on the real machine would end or lock the user's session. Every action here is a
  * dry run (test=1); the last check proves EVERY user command the page sent carried dryRun:true.
  *   node ui/taskmgr/pages/users.page.test.js   ->  "TASKMGR USERS PAGE TEST: n passed, m failed"
  */

@@ -159,7 +159,7 @@ const pick = (snap, pid) => snap.procs.find((p) => p.pid === pid);
       t.check('service dry start (stopped, manual): ok, or needs administrator', v1c.state === 'Stopped' && (v1c.ok === true || (v1c.reason === 'needs administrator: open Services' && v1c.needsAdmin === true)), JSON.stringify(v1c));
     }
     t.check('service dry: the answer carries the fresh start type', 'startType' in v1 && ST.includes(v1.startType) && v1.startType === (fr.rows.find((r) => r.name === pickSvc.name) || {}).startType, JSON.stringify(v1.startType));
-    // lane tm-users (Owen 10-28): a critical service is confirm-first, never a hard refusal
+    // lane tm-users (the owner 10-28): a critical service is confirm-first, never a hard refusal
     const CONFIRM_TEXT = 'Windows needs this service running. Stopping it can make Windows or other apps stop working until you restart.';
     const rpc = a.rows.find((r) => r.name === 'RpcSs');
     const v2 = await s.call('taskmgr.service', { name: 'RpcSs', op: 'stop', dryRun: true }, 6000);
