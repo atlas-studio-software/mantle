@@ -98,7 +98,8 @@ public class OlderSurfacesThemeFlipTests
 
             // open the surface the way its own UI tests do; the window and the pixel probe that are its own
             // the theme lines said before it opened describe the surface without its content (the OSD's number is
-            // "dead" text-2 before the made-up reading, OsdSurface.cs:371): step 0 reads only a line said after it opened
+            // "dead" text-2 before the made-up reading, OsdSurface.cs:371; the banners hold no kept brush before the first
+            // card, so their line says "(none)", ToastsSurface.SetTheme): step 0 reads only a line said after it opened
             string logAtOpen = app.Log;
             var (title, probe, said, prefix) = Open(app, surface, bar);
             int saidBeforeOpen = Count(logAtOpen, said("dark"));
@@ -156,7 +157,6 @@ public class OlderSurfacesThemeFlipTests
                 Console.WriteLine($"step {step} ({mode}) {surface}: {line[line.IndexOf(said(mode), StringComparison.Ordinal)..]}");
                 foreach (var (what, want) in Wants(surface, dark))
                 {
-                    if (step == 0 && line.Contains(what + " (no card)", StringComparison.Ordinal)) continue;   // toasts: said before the banner came
                     StringAssert.Contains(line, what + " " + want, $"the {surface}'s {what} does not hold the {mode} value {want}");
                 }
                 step++;
