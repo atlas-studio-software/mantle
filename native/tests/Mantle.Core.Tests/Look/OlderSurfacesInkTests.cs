@@ -86,6 +86,22 @@ public class OlderSurfacesInkTests
         Assert.DoesNotContain("BuildMore(", more);   // the same elements, never a rebuild
     }
 
+    /// The Now playing CHIP on the bar takes a theme flip at once, not at the next track update: MediaTheme (called from
+    /// BarWindow.SetTheme) repaints it when a session is shown (its tile, its play/pause glyph and, with the picture key
+    /// reset first, its note glyph), and PaintMediaChip writes no Resources key on the live window.
+    [Fact]
+    public void The_media_chip_repaints_on_a_bar_theme_flip()
+    {
+        Assert.Contains("MediaTheme();", Body(Src("BarWindow.xaml.cs"), "SetTheme"));
+        string media = Src("Surfaces/Bar/Media/BarWindow.Media.cs");
+        string hook = Body(media, "MediaTheme");
+        int reset = hook.IndexOf("_martSrc = \"\\u0001\";", StringComparison.Ordinal);
+        int paint = hook.IndexOf("PaintMediaChip();", StringComparison.Ordinal);
+        Assert.True(reset >= 0 && paint > reset, "MediaTheme does not repaint the chip (with its picture key reset first): " + hook);
+        Assert.Contains("MediaView.Shown(_mediaP) != null", hook);   // nothing shown: no repaint, no "chip is hidden" line per flip
+        Assert.Empty(ResourceWrite.Matches(Body(media, "PaintMediaChip")));
+    }
+
     /// A bar panel that pins its own root theme (so the pop-up host's re-theme misses it) repaints in place when it is the
     /// open one: BarWindow.SetTheme calls its hook, the hook asks only the open panel, and the panel's Theme (and the
     /// painter it runs) writes no Resources key on the live window.
