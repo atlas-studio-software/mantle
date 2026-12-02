@@ -351,6 +351,9 @@ function Stage-ui {
   $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app'))
   $qeCode = $LASTEXITCODE
   $qe | ForEach-Object { Say ('    ' + (Short $_)) }
+  # lane taskmgr-fallback: does Windows' Task Manager's {FOLDERID_System}\Taskmgr.exe Apps-folder id resolve on this
+  # runner? Parsed, never launched; one log line, never a failure (the probe always exits 0)
+  @(& "$PSScriptRoot\taskmgr-appsfolder-probe.ps1") | ForEach-Object { Say ('    ' + (Short $_)) }
   $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
   if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast)" }
   if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast)" }
