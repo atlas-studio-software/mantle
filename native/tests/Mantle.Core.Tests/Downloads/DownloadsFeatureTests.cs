@@ -102,6 +102,34 @@ public class DownloadsFeatureTests
         Assert.DoesNotContain(w.R.Lines, l => l.Contains("report") || l.Contains(w.Dir, StringComparison.OrdinalIgnoreCase));
     }, before: w => w.Put("old.txt", 60000));
 
+    /// Lane quit-capture (EM t_b63997): CI run 46620182837's DownloadsTests waited 10 s for "[watch]" and the app log said
+    /// nothing at all, so nobody could tell whether the folder event arrived, the quiet timer fired or the read hung. A
+    /// --test run now says the first two steps (no file name, no folder); a normal run says neither.
+    [Fact]
+    public void A_test_run_says_when_a_folder_change_arrives_and_when_the_quiet_read_starts() => T(true, async w =>
+    {
+        w.Put("report.pdf", 0);
+        w.Fire!("report.pdf", false);
+        w.Fire!("report.pdf", true);
+        w.R.Time.AdvanceMs(DownloadsFeature.DebounceMs);
+        await Settle(w);
+        Assert.Single(w.R.Lines, l => l.Contains("watch: a change in the folder; reading in 700 ms unless more come", StringComparison.Ordinal));
+        Assert.Single(w.R.Lines, l => l.Contains("watch: the folder is quiet; reading it now", StringComparison.Ordinal));
+        Assert.Contains(w.R.Lines, l => l.EndsWith("[watch]", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.R.Lines, l => l.Contains("report") || l.Contains(w.Dir, StringComparison.OrdinalIgnoreCase));
+    });
+
+    [Fact]
+    public void A_normal_run_says_nothing_about_the_watch_steps() => T(false, async w =>
+    {
+        w.Put("report.pdf", 0);
+        w.Fire!("report.pdf", false);
+        w.R.Time.AdvanceMs(DownloadsFeature.DebounceMs);
+        await Settle(w);
+        Assert.Contains(w.R.Lines, l => l.EndsWith("[watch]", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.R.Lines, l => l.Contains("watch: a change in the folder", StringComparison.Ordinal) || l.Contains("watch: the folder is quiet", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void A_burst_of_events_reads_once_after_quiet_but_never_waits_past_four_seconds_and_partial_writes_are_ignored() => T(false, async w =>
     {
