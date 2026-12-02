@@ -214,7 +214,7 @@ internal sealed partial class TopBarSurface
                 _ctx.Log.Line($"armed: {it.Label} (\"{it.Confirm}\")");
                 var t = _win.DispatcherQueue.CreateTimer();
                 t.Interval = TimeSpan.FromMilliseconds(TopBarMenu.ArmMs); t.IsRepeating = false;
-                t.Tick += (_, _) => { if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line($"disarmed: {it.Label}"); } };
+                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line($"disarmed: {it.Label}"); } };
                 t.Start();
                 break;
             }
@@ -432,6 +432,7 @@ internal sealed partial class TopBarSurface
     (TopBarMenu O, MenuLevel Lv, int I)? _hoverAt;
     void HoverTick(DispatcherQueueTimer t, object _)
     {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         if (_hoverAt is not { } h || _open != h.O || h.Lv.Sel != h.I) return;
         int level = h.O.Stack.IndexOf(h.Lv);
         if (level >= 0) OpenSub(level, h.I, false);
@@ -477,6 +478,7 @@ internal sealed partial class TopBarSurface
     }
     void WaitedTooLong(DispatcherQueueTimer t, object _)
     {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         if (_open == null || _dds.All(d => d.Bottom <= _height + 0.5)) return;
         double need = _dds.Max(d => d.Bottom);
         _open.GaveUp = true;

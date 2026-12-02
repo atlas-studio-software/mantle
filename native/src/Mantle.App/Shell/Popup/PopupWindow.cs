@@ -220,7 +220,7 @@ internal sealed class PopupWindow
         var q = Win.DispatcherQueue;
         batch.Completed += (_, _) => q.TryEnqueue(() => {
             var t = q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(LeaveTailMs); t.IsRepeating = false;
-            t.Tick += (_, _) => { t.Stop(); if (seq == _motion) done(); };
+            t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (seq == _motion) done(); };
             t.Start();
         });
     }

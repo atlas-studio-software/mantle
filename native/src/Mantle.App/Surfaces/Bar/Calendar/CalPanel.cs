@@ -83,7 +83,7 @@ internal sealed class CalPanel
         _q = DispatcherQueue.GetForCurrentThread();
         _sec = _q.CreateTimer();
         _sec.IsRepeating = false;
-        _sec.Tick += (_, _) => { if (!Open) return; PaintClock(); AimSecond(); };
+        _sec.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!Open) return; PaintClock(); AimSecond(); };
 
         _stack = new StackPanel { Padding = new Thickness(PadX, PadY, PadX, PadY) };
         Root = new Grid { Width = WidthDip - 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Disabled };
@@ -244,7 +244,7 @@ internal sealed class CalPanel
     {
         if (!Open || seq != _openSeq || !Active) return;
         var (ok, words) = _room.TakeKeys();
-        if (!ok && words == "the pop-up is not open" && tries < 20) { var t = _q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(50); t.IsRepeating = false; t.Tick += (_, _) => Keyboard(seq, tries + 1); t.Start(); return; }
+        if (!ok && words == "the pop-up is not open" && tries < 20) { var t = _q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(50); t.IsRepeating = false; t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Keyboard(seq, tries + 1); }; t.Start(); return; }
         _kbd = ok;
         _gridTip = ok ? "" : "Arrow keys do not reach this calendar: " + words.Split(", so ")[0];
         PaintGridTip();

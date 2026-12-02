@@ -298,6 +298,7 @@ internal static class DesktopGlass
             _settle.Interval = TimeSpan.FromMilliseconds(FileSettleMs);
             _settle.IsRepeating = false;
             _settle.Tick += (t, _) => {
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
                 t.Stop();
                 _failed.Clear();   // a file that failed may read now; a good one has a new stamp, so a new key
                 Host.Log.Line("glass: the desktop still's file changed: the windows that are up take it again");

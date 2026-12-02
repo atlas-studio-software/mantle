@@ -149,7 +149,7 @@ public sealed partial class BarWindow
         _dlTick.Tick -= DlTick; _dlTick.Tick += DlTick;
         _dlTick.Start();
     }
-    void DlTick(object? s, object e) { if (Popups?.OpenKey == DlKey) PaintDl(); else _dlTick?.Stop(); }
+    void DlTick(object? s, object e) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (Popups?.OpenKey == DlKey) PaintDl(); else _dlTick?.Stop(); }
 
     /// The bar's theme changed (BarWindow.SetTheme): an open shelf repaints at once in it (its own brushes in place,
     /// DownloadsShelf.Paint); a closed one is painted in the theme when it opens.

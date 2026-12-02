@@ -314,7 +314,7 @@ internal sealed partial class TopBarSurface : ISurface
         _offTipT.Tick -= OffTipTick; _offTipT.Tick += OffTipTick;
         _offTipT.Start();
     }
-    void OffTipTick(DispatcherQueueTimer t, object e) { t.Stop(); HideOffTip(_offTipKey, "4 s"); }
+    void OffTipTick(DispatcherQueueTimer t, object e) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); HideOffTip(_offTipKey, "4 s"); }
     void HideOffTip(string? key, string why)
     {
         if (key == null || key != _offTipKey || !_offTips.TryGetValue(key, out var tip) || !tip.IsOpen) return;
@@ -641,7 +641,7 @@ internal sealed partial class TopBarSurface : ISurface
         string shown = _note;
         _noteT = _ctx.Dispatcher.CreateTimer();
         _noteT.Interval = TimeSpan.FromSeconds(8); _noteT.IsRepeating = false;
-        _noteT.Tick += (t, _) => { t.Stop(); if (_note == shown) { _note = null; RenderRight(); Fit(); _ctx.Log.Line("note cleared after 8 s"); } };
+        _noteT.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_note == shown) { _note = null; RenderRight(); Fit(); _ctx.Log.Line("note cleared after 8 s"); } };
         _noteT.Start();
     }
 

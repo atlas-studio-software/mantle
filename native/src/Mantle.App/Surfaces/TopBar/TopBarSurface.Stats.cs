@@ -60,7 +60,7 @@ internal sealed partial class TopBarSurface
         {
             _renewT = _win.DispatcherQueue.CreateTimer();
             _renewT.IsRepeating = false;
-            _renewT.Tick += (t, _) => { t.Stop(); if (_open is { Stat: not null } cur) AskDetail(cur); };
+            _renewT.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_open is { Stat: not null } cur) AskDetail(cur); };
         }
         _renewT.Interval = TimeSpan.FromMilliseconds(TopBarStatMenu.RenewAfterSampleMs);
         _renewT.Start();

@@ -50,7 +50,7 @@ internal sealed partial class WindowList : IDisposable
         _debounce = queue.CreateTimer();
         _debounce.Interval = TimeSpan.FromMilliseconds(60);
         _debounce.IsRepeating = false;
-        _debounce.Tick += (_, _) => Rebuild(false);
+        _debounce.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Rebuild(false); };
         _proc = OnEvent;
     }
 

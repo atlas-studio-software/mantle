@@ -32,7 +32,7 @@ internal sealed class LiveGlass
         _timer = q.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(1000 / LightFps);
         _timer.IsRepeating = true;
-        _timer.Tick += (_, _) => { Mantle.Core.Lifecycle.IdleTally.Hit("ui timer (live glass)"); Refresh(null); };
+        _timer.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Mantle.Core.Lifecycle.IdleTally.Hit("ui timer (live glass)"); Refresh(null); };
     }
 
     public bool Running => _running;
@@ -72,7 +72,7 @@ internal sealed class LiveGlass
         if (!_running || !_dark) return;
         int gen = _gen;
         var t = _q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(WallpaperWaitMs); t.IsRepeating = false;
-        t.Tick += (_, _) => { t.Stop(); if (gen == _gen) Refresh("the wallpaper changed"); };
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (gen == _gen) Refresh("the wallpaper changed"); };
         t.Start();
     }
 
@@ -84,6 +84,7 @@ internal sealed class LiveGlass
         bool excluded = FrameNative.SetWindowDisplayAffinity(_hwnd, FrameNative.WDA_EXCLUDEFROMCAPTURE);
         var settle = _q.CreateTimer(); settle.Interval = TimeSpan.FromMilliseconds(SettleMs); settle.IsRepeating = false;
         settle.Tick += (_, _) => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             settle.Stop();
             var work = _prepare();
             Task.Run(() => {

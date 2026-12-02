@@ -773,7 +773,7 @@ internal sealed partial class DispatcherQueueTimerHandle : IDisposable
         _t = q.CreateTimer();
         _t.Interval = TimeSpan.FromMilliseconds(Math.Max(0, ms));
         _t.IsRepeating = false;
-        _t.Tick += (_, _) => { if (_t == null) return; Dispose(); action(); };
+        _t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_t == null) return; Dispose(); action(); };
         _t.Start();
     }
     public void Dispose() { _t?.Stop(); _t = null; }

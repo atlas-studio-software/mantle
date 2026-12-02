@@ -289,6 +289,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface
 
     void OnPlaceTick(DispatcherQueueTimer t, object o)
     {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         t.Stop();
         if (_win == null || _ownMax) return;                                // a "maximised" size is not the one to remember
         var a = _win.AppWindow;

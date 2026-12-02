@@ -95,8 +95,13 @@ public sealed partial class BarWindow : Window
         _clock.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Mantle.Core.Lifecycle.IdleTally.Hit("ui timer (bar clock)"); Tick(); };
 
         CompositionTarget.Rendering += OnFirstRender;
-        Closed += (_, _) => { _clock.Stop(); StopTasks(); };
+        Closed += (_, _) => { _clock.Stop(); StopUiTimers(); StopTasks(); };
     }
+
+    /// Lane timer-sweep (EM t_ddb965): a closed bar stops every timer it holds in a field (the frame's burst, the drag's,
+    /// the previews', the Downloads tick), so none is left to fire into it while WinUI drains the queue after Exit; each
+    /// tick also returns at once once the exit began (UiTimerExitTests).
+    void StopUiTimers() { _burst?.Stop(); _dragSettle?.Stop(); _dragBeat?.Stop(); _orderFailClear?.Stop(); _flyDwell?.Stop(); _flyLeave?.Stop(); _flyWatch?.Stop(); _flyRebuild?.Stop(); _flyReady?.Stop(); _dlTick?.Stop(); }
 
     void ConfigureWindow()
     {

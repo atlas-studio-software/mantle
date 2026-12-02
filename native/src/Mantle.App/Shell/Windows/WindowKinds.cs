@@ -52,6 +52,7 @@ internal static class WindowKinds
         int tries = 0;
         t.Tick += (_, _) =>
         {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             string why = Covered(h, over);
             if (why.Length > 0 && tries++ == 0) { Once(h); t.Start(); return; }
             if (why.Length > 0 && s_said.Add(h)) Host.Log.Line($"raise: {name} is shown but NOT on top ({why}), after a second raise");

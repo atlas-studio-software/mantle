@@ -231,6 +231,7 @@ public sealed partial class BarWindow
     {
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Tick += (_, _) => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             var cur = MediaView.Shown(_mediaP);
             if (Popups?.OpenKey != "media" || cur == null || _mcard == null || !_mcard.PaintProgress(cur, _mediaAt)) t.Stop();
         };
