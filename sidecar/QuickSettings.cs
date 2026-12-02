@@ -340,24 +340,34 @@ namespace Mantle {
       }
     }
 
-    /// One fresh read of one part; pushed only if it differs from the last push.
+    /// One fresh read of one part; pushed only if it differs from the last push. A part whose read throws is pushed as
+    /// {ok:false, reason} and logged once per new reason; it never ends the watch, so the other parts stay watched
+    /// (lane qs-watch-nodevice: with no default playback device Volume.Apply throws, and that used to stop the whole
+    /// watch before brightness, Bluetooth and Wi-Fi were read).
     static void Poll(string part) {
       long t0 = Stopwatch.GetTimestamp();
       IDictionary v;
       Cached c = null;
       int gen = 0;
-      switch (part) {
-        case "nightlight": v = Display.NightLight(); break;
-        case "power": v = Power.Read(); break;
-        case "volume": {
-          int lvl; bool muted;
-          Volume.Apply(null, null, out lvl, out muted);
-          v = Json.Obj("ok", true, "level", lvl, "muted", muted);
-          break;
+      string failed = null;
+      try {
+        switch (part) {
+          case "nightlight": v = Display.NightLight(); break;
+          case "power": v = Power.Read(); break;
+          case "volume": {
+            int lvl; bool muted;
+            Volume.Apply(null, null, out lvl, out muted);
+            v = Json.Obj("ok", true, "level", lvl, "muted", muted);
+            break;
+          }
+          case "brightness": c = _brightness; gen = c.Gen(); v = Display.QuickRead(); break;
+          case "bluetooth": c = _bluetooth; gen = c.Gen(); v = Mantle.Bluetooth.Read(); break;
+          default: c = _wifi; gen = c.Gen(); v = Network.Read(); break;
         }
-        case "brightness": c = _brightness; gen = c.Gen(); v = Display.QuickRead(); break;
-        case "bluetooth": c = _bluetooth; gen = c.Gen(); v = Mantle.Bluetooth.Read(); break;
-        default: c = _wifi; gen = c.Gen(); v = Network.Read(); break;
+      } catch (Exception ex) {
+        failed = ex.GetType().Name + ": " + ex.Message;
+        v = Json.Obj("ok", false, "reason", "the " + part + " could not be read (" + failed + ")");
+        c = null;                                 // a failed read is not offered to the part's cache
       }
       long ms = Lanes.MsSince(t0);
       lock (_sig) _readMs[part] = ms;
@@ -371,6 +381,7 @@ namespace Mantle {
         if (_sig.TryGetValue(part, out old) && old == sig) return;
         _sig[part] = sig;
       }
+      if (failed != null) Program.EmitLog("warn", "quick settings: the " + part + " read failed (" + failed + "); the other parts are still watched");
       Interlocked.Increment(ref _watchPushes);
       var state = Json.Obj();
       foreach (DictionaryEntry e in v) state[e.Key] = e.Value;
