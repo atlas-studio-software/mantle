@@ -58,6 +58,51 @@ public class QuickSettingsTests
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
+
+    /// The top-level window under a screen point and its process (0 when none).
+    static (IntPtr Top, uint Pid) Under(System.Drawing.Point at)
+    {
+        IntPtr h = WindowFromPoint(at);
+        IntPtr top = h == IntPtr.Zero ? IntPtr.Zero : GetAncestor(h, 2 /* GA_ROOT */);
+        uint pid = 0;
+        if (top != IntPtr.Zero) GetWindowThreadProcessId(top, out pid);
+        return (top, pid);
+    }
+
+    /// Lane qs-click-guard (EM t_3c8d4f): the intermittent "quick settings did not open" of
+    /// Opens_from_the_speaker_draws_the_readings_and_every_click_is_a_dry_run (runs 20261116-064001 and
+    /// 20261202-094717-2a563d: no press in the app's log) made deterministic. The runner's auto-hidden taskbar holds the
+    /// foreground and so lies over Mantle's bar (QsClick.cs, Win32.TaskbarAutoHide); this class's click must still reach
+    /// the speaker and open the panel. Precondition: the taskbar really is the window under bar.volume; if the runner
+    /// will not put it there, the test is Inconclusive, never a pass. The taskbar is always put back down (finally).
+    [TestMethod]
+    public void A_click_on_the_speaker_while_the_runners_taskbar_holds_the_front_still_opens_quick_settings()
+    {
+        var (app, dir) = Launch("qs-taskbar-front");
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: a --test run with MANTLE_TEST_QS", 15000), "the fixture was not taken. Log:\n" + Tail(dir));
+        var vol = app.Find("bar.volume");
+        var r = vol.BoundingRectangle;
+        var at = new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
+        try
+        {
+            if (tray == IntPtr.Zero) Assert.Inconclusive("this runner has no Windows taskbar (Shell_TrayWnd), so it cannot lie over the bar");
+            bool front = ZOrder.Foreground(tray);
+            bool over = Host.Until(() => Under(at).Top == tray, 2000);
+            Console.WriteLine($"qs taskbar front: the taskbar {(front ? "took" : "did NOT take")} the foreground; under {at}: {(over ? "the taskbar" : "pid " + Under(at).Pid)}");
+            if (!over) Assert.Inconclusive($"the runner would not put its taskbar over bar.volume at {at} (foreground {(front ? "taken" : "refused")}), so this case could not be set up");
+            ClickEl(vol);
+            Panel(app, dir);
+            Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the panel opened from bar.volume", 2000), "no opened line. Log:\n" + Tail(dir));
+        }
+        finally { Win32.TaskbarAutoHide(true); }
+    }
+
     [TestMethod]
     public void Opens_from_the_speaker_draws_the_readings_and_every_click_is_a_dry_run()
     {
