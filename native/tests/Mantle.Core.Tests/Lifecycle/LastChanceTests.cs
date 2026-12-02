@@ -8,6 +8,7 @@ namespace Mantle.Core.Tests.Lifecycle;
 
 /// LastChance (lane quit-capture, EM t_21d774): a process that dies on its way out says its last words in the app log file.
 /// CI run 46609759508's rest log ended at "exit: asked the app loop to end" with nothing after it.
+[Collection("LastChance file")]   // one static log file: never in parallel with ExitTraceTests
 public class LastChanceTests
 {
     static Exception Thrown()

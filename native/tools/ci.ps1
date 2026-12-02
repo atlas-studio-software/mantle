@@ -56,6 +56,7 @@ param(
   [string]$Out = 'native/out',
   [ValidateSet('aot', 'sc', '')] [string]$BuildMode = '',
   [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks (a flake loop: -Stages ui, run again and again)
+  [int]$QuitCycles = 0,     # QuitExitTests' cycles per test (MANTLE_QUIT_CYCLES, 1-60; 0 = the tests' own 3): a crash-rate run
   [switch]$Zip              # the build stage also packs the trial zip (publish.ps1 -Zip); off by default
 )
 $ErrorActionPreference = 'Stop'
@@ -344,14 +345,26 @@ function Wer-Dumps-On([string]$folder) {
     try {
       New-Item -Path $k -Force -ErrorAction Stop | Out-Null
       New-ItemProperty -Path $k -Name DumpFolder -PropertyType ExpandString -Value $folder -Force -ErrorAction Stop | Out-Null
-      New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 1 -Force -ErrorAction Stop | Out-Null
-      New-ItemProperty -Path $k -Name DumpCount -PropertyType DWord -Value 10 -Force -ErrorAction Stop | Out-Null
+      # lane quit-stowed (EM t_65616e): a custom dump that keeps the heap a stowed error's record and stack live in
+      # (DataSegs, HandleData, UnloadedModules, IndirectlyReferencedMemory, ProcessThreadData, PrivateReadWriteMemory,
+      # ThreadInfo = 0x1365); a plain minidump (type 1) has the crash's thread but not the stowed error's own stack
+      New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 0 -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $k -Name CustomDumpFlags -PropertyType DWord -Value 0x1365 -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $k -Name DumpCount -PropertyType DWord -Value 5 -Force -ErrorAction Stop | Out-Null
       $made += $k
     } catch { Say ('    WER: ' + $hive + ' LocalDumps not set (' + $_.Exception.Message + ')') }
   }
   $off = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' -Name Disabled -ErrorAction SilentlyContinue).Disabled
   $svc = (Get-Service -Name WerSvc -ErrorAction SilentlyContinue).StartType
   Say ('    WER: minidumps of MantleNative.exe on for this stage (' + (($made | ForEach-Object { $_.Split(':')[0] }) -join '+') + ') -> ' + (Short $folder) + '; WER Disabled=' + $(if ($null -eq $off) { 'unset' } else { $off }) + '; WerSvc ' + $(if ($svc) { $svc } else { 'absent' }))
+  # lane quit-stowed: run 46723713771's 0xC000027B left no dump; say every switch that can stop WER from writing one
+  $why = @()
+  foreach ($p in @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Microsoft\Windows\Windows Error Reporting')) {
+    $v = Get-ItemProperty -Path $p -ErrorAction SilentlyContinue
+    foreach ($n in @('Disabled', 'DontShowUI', 'LoggingDisabled', 'DisableArchive')) { if ($v -and $null -ne $v.$n) { $why += ($p.Split(':')[0] + ' ' + ($p -replace '^.*\\SOFTWARE\\', '') + ' ' + $n + '=' + $v.$n) } }
+  }
+  $state = (Get-Service -Name WerSvc -ErrorAction SilentlyContinue).Status
+  Say ('    WER: dump type 0 + custom flags 0x1365, at most 5; WerSvc now ' + $(if ($state) { $state } else { 'absent' }) + '; other WER switches: ' + $(if ($why.Count) { $why -join '; ' } else { 'none set' }))
   return $made
 }
 function Wer-Dumps-Off($keys) {
@@ -370,9 +383,14 @@ function Stage-ui {
   # logs\dumps (the artifacts take native/out/logs/**). CI runner only (GITHUB_ACTIONS), for this stage only: the keys
   # are removed again in the finally. Never on a person's PC.
   $werKeys = Wer-Dumps-On (Join-Path $logs 'dumps')
+  $uiStart = Get-Date
+  if ($QuitCycles -gt 0) { $env:MANTLE_QUIT_CYCLES = [string]$QuitCycles; Say ('    QUIT-RATE: QuitExitTests run ' + $QuitCycles + ' cycle(s) per test (MANTLE_QUIT_CYCLES)') }
   try {
     $code = Run 'ui' 'dotnet' (@('test', $proj[0].FullName, '-c', 'Release', '-nologo', '--logger', 'trx;LogFileName=ui.trx', '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
-  } finally { $env:MANTLE_TEST_VISIBLE = $null; Wer-Dumps-Off $werKeys }
+  } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys }
+  # lane quit-stowed (EM t_65616e): what Windows Error Reporting saw of MantleNative.exe during this stage (events 1000
+  # and 1001, dumps, the crash probe's pid) and, when a debugger is on the runner, each dump's stowed error and stack
+  @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -ExeDir (Split-Path -Parent $exe)) | ForEach-Object { Say ('    ' + (Short $_)) }
   $t = Trx (Join-Path $dir 'ui.trx')
   if ($null -eq $t) { return "FAILED (no test results; dotnet test exit $code)" }
   # lane quit-exit: every app run the tests shut down must also have ended its app loop by itself (the tests copied the

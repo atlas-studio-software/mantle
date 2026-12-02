@@ -82,6 +82,7 @@ public partial class MantleApp : Application
             Quit("Mantle stopped with an error", 1, crash: true);
         };
         Host.Marks.Add("app");
+        Mantle.App.Shell.CrashProbe.RunIfAsked();   // lane quit-stowed: --test + MANTLE_TEST_CRASH_PROBE=stowed only
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -809,6 +810,9 @@ public partial class MantleApp : Application
     /// </summary>
     void LeaveLoop(int code, string why)
     {
+        // lane quit-stowed (EM t_65616e): every error thrown from here on is written with its stack (run 46723713771 died
+        // 0xC000027B after "asked the app loop to end" and said nothing)
+        Mantle.Core.Lifecycle.ExitTrace.Arm(why);
         Host.Exit?.Arm(code, why);
         // lane quit-exit (c): nothing from the host or a watcher reaches the UI thread from now on, and the data files are no
         // longer watched (a look.json write after this point used to queue the bar's handler onto the closed bar: 0xC000027B)

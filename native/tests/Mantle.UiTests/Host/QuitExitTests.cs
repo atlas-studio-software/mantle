@@ -26,7 +26,8 @@ public class QuitExitTests
 {
     const string Profile = "uitest-quitexit";
     const int WithinMs = 20000;
-    const int Cycles = 3;
+    /// 3, or MANTLE_QUIT_CYCLES (1-60; ci.ps1 -QuitCycles) to measure how often a quit fails (lane quit-stowed, EM t_65616e)
+    static readonly int Cycles = int.TryParse(Environment.GetEnvironmentVariable("MANTLE_QUIT_CYCLES"), out int n) && n >= 1 && n <= 60 ? n : 3;
 
     static readonly (string Target, string Shown)[] Opens =
     {
@@ -46,6 +47,7 @@ public class QuitExitTests
             string? f = Cycle(c);
             if (f != null) failures.Add(f);
         }
+        Console.WriteLine($"QUIT-RATE: {failures.Count} of {Cycles} cycle(s) with the R3 windows open did not quit cleanly");
         if (failures.Count > 0) Assert.Fail($"{failures.Count} of {Cycles} cycle(s) did not quit cleanly:\n\n" + string.Join("\n\n", failures));
     }
 

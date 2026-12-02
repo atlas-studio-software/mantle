@@ -45,10 +45,16 @@ public static class LastChance
     public static bool Write(string kind, Exception? e)
     {
         lock (Said) if (!Said.Add(kind)) return false;
+        try { return WriteLine(Line(kind, e)); } catch (Exception) { return false; }
+    }
+
+    /// One line straight to the app log file (scrubbed, flushed), any number of times (ExitTrace's lines). False when not
+    /// armed or the file refused; never throws.
+    public static bool WriteLine(string text)
+    {
         string? file = _file;
         if (file == null) return false;
         try {
-            string text = Line(kind, e);
             try { if (_scrub != null) text = _scrub(text); } catch (Exception) { /* the line as it was */ }
             string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " mantle-native: " + text + "\n";
             byte[] b = Encoding.UTF8.GetBytes(line);
