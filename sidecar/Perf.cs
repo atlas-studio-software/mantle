@@ -1,5 +1,5 @@
 // Perf.cs - `taskmgr.perf`: the numbers behind Task Manager's Performance page and the CPU / Memory /
-// Disk / Network totals in every page's header (lane tm-perf, 2026-10-28). Owen: the task manager must
+// Disk / Network totals in every page's header (lane tm-perf, 2026-10-28). The owner: the task manager must
 // work "exactly the same as default windows task manager"; the contract is mantle-wt/TM-SPEC.md
 // (Performance, model.perf). lib/features/_taskmgr-perf.js turns these samples into model.perf.
 //
@@ -26,7 +26,7 @@
 //                         processor group past 64.
 //   mem.compressed        working set of the Memory Compression process (TaskMgr.ReadProcs; matched by
 //                         image name, never logged), refreshed every 5 s in the background. 0 when that
-//                         process does not exist (compression off; the case on Owen's PC 2026-10-28, so
+//                         process does not exist (compression off; the case on the owner's PC 2026-10-28, so
 //                         the non-zero path is unverified here).
 //   disks[]               per PDH \PhysicalDisk instance ("0 C: D:" -> "Disk 0 (C: D:)"): activePct,
 //                         respMs (Avg. Disk sec/Transfer x 1000), readBps, writeBps, plus that disk's

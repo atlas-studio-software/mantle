@@ -1,6 +1,6 @@
 // MaxFold.cs - a QUICK unfold when any app window maximizes or restores (lane unfold-max, 2026-10-23).
 //
-// WHAT THE USER SEES (Owen: "EXACTLY like the iPhone Duo", ONE version; matched to Apple's own footage,
+// WHAT THE USER SEES (the owner: "EXACTLY like the iPhone Duo", ONE version; matched to Apple's own footage,
 // mantle-night/duo-ref/SPEC.md: no tint, a neutral black multiply):
 // for ~0.24 s after a window maximizes or restores, its live content holds still at the NEW rect while the
 // "display opens around it": the cover half (left by default) is in place and sharp, the other half
@@ -11,7 +11,7 @@
 // last 15 %; the last frame is identical to the window, so hiding the overlay is invisible. Click-through, never activates, never delays input.
 // "Animation effects" off (SPI_GETCLIENTAREAANIMATION) = a 120 ms cross-fade only.
 //
-// HOW (phase 1, measured on Owen's i3-1215U, 1920x1080 @125 %; scratch notes in the lane's handoff):
+// HOW (phase 1, measured on the owner's i3-1215U, 1920x1080 @125 %; scratch notes in the lane's handoff):
 // - Detection: a global out-of-context WinEvent hook (EVENT_OBJECT_LOCATIONCHANGE + the IsZoomed
 //   transition) knows 1.1-2.4 ms (median) after ShowWindow; ~4 events/s while working, 0.10 % of a core.
 //   There is no earlier warning out of process (the shell hook sends no GETMINRECT for max/restore).
@@ -111,7 +111,7 @@ namespace Mantle {
     // at full brightness (innerDark 0), the free edge bottoms out near 0.37 (linear darkCap .32 times the d^4
     // shade SHADE_CAP .45), the blur falls off closer to linear than cubic (BLUR_EXP), and blur + dimming
     // LINGER after the panel has landed, fading over the last LINGER of the play. The not-yet-open part
-    // shows the window at BEYOND (Owen 23:10: "see the outline").
+    // shows the window at BEYOND (the owner 23:10: "see the outline").
     const double SHADE_CAP = 0.45, SHADE_MIX = 0.0, BEYOND = 0.24, LINGER = 0.15, BLUR_EXP = 1.35;
     const double BEYOND_TAPS_PER_PX = 1.0; const int BEYOND_MAX_TAPS = 8;
 

@@ -4,7 +4,7 @@
 // single UAC prompt (tools/mantle-elevated-setup.ps1 registers a scheduled task, RunLevel Highest,
 // on-demand, no triggers, interactive token). After that the non-elevated Mantle sidecar reaches
 // admin-only Task Manager work by running that task and talking to THIS process over a named pipe.
-// No more prompts until the helper version changes. Owen was told, and accepted, that any program
+// No more prompts until the helper version changes. The owner was told, and accepted, that any program
 // running as him can also start this helper; the pipe auth, the allowlist and the per-op
 // pid+creation-time checks in the handlers are what cap that (see the security notes below).
 //
@@ -12,7 +12,7 @@
 // the closed allowlist in Host.cs (Task Manager admin ops). "Run new task with administrative
 // privileges" never comes here: that stays on the runas verb (its own UAC prompt).
 //
-// SECURITY MODEL (what a program running as Owen could and could not do):
+// SECURITY MODEL (what a program running as the user could and could not do):
 //   - It can START this helper (run the task) and connect, IF it is a Mantle sidecar/Electron image
 //     under the live or dev tree, in the same session, holding the one-shot handshake token the real
 //     client wrote. The pipe's DACL is this user's SID only; its mandatory label is Medium so the

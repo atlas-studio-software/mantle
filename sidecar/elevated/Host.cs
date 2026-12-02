@@ -1,11 +1,11 @@
 // Host.cs - the registration shim + allowlist for mantle.elevated.exe (lane tm-elevate, 2026-10-28).
 //
-// WHY A SEPARATE EXE: Windows' Task Manager silently runs as administrator. Owen chose "Always
+// WHY A SEPARATE EXE: Windows' Task Manager silently runs as administrator. The owner chose "Always
 // admin, no prompt": a one-time UAC setup installs this helper as a scheduled task (RunLevel
 // Highest), and after that the non-elevated Mantle sidecar reaches admin-only work by asking this
 // helper over a named pipe. The helper is NOT the elevation broker (sidecar/Elevate.cs): that one
 // keeps "one UAC prompt per action" for Settings. This one keeps "one UAC prompt per helper
-// version, then silent", for Task Manager only, exactly as Windows' taskmgr.exe behaves. Owen was
+// version, then silent", for Task Manager only, exactly as Windows' taskmgr.exe behaves. The owner was
 // told and accepted that any program running as him can also start this helper; the pipe's auth,
 // the allowlist and the per-op pid+creation-time checks are what cap that.
 //

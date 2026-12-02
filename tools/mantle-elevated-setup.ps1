@@ -1,12 +1,12 @@
 # mantle-elevated-setup.ps1 - install / uninstall Mantle's Task Manager admin helper (lane tm-elevate).
 #
-# Windows' Task Manager silently runs as administrator. Owen chose "Always admin, no prompt": this
+# Windows' Task Manager silently runs as administrator. The owner chose "Always admin, no prompt": this
 # script, run ONCE elevated, copies mantle.elevated.exe into an admin-only folder and registers a
 # scheduled task (RunLevel Highest, on-demand, no triggers, current user, interactive token). After
 # that the non-elevated Mantle sidecar runs that task and talks to the helper over a named pipe with
 # no further prompt - until the helper version changes, when this is run again.
 #
-# THE SINGLE UAC COMMAND the main session runs WITH Owen (this whole script needs administrator):
+# THE SINGLE UAC COMMAND the main session runs WITH the owner (this whole script needs administrator):
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File <mantle-worktree>\tools\mantle-elevated-setup.ps1 -Mode install
 #
