@@ -54,6 +54,10 @@ public sealed partial class BarWindow
 
     Func<string, Task<string?>>? _calKeys;
 
+    /// The bar's theme changed (BarWindow.SetTheme): an open calendar repaints at once in it (CalPanel.Theme); a closed
+    /// one is painted in the theme when it opens (Prepare).
+    void CalTheme() { if (_cal != null && Popups?.OpenKey == "cal") _cal.Theme(Dark); }
+
     /// Open (or, from the clock again, close) the calendar above the clock.
     internal void OpenCalendar()
     {

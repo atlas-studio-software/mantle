@@ -75,6 +75,17 @@ internal sealed class PopupHost
     PopupWindow? _kbWin;
     IntPtr _kbPrev;
 
+    /// The bar's theme changed: the OPEN pop-up takes it in place (its root's theme, as Open sets it, and a levitated
+    /// one's frost: LevitatePanel.Place with the new theme repaints its dim and film). Before this, an open pop-up kept
+    /// the old theme until it was opened again. A parked or closed one takes the theme when it opens (Open).
+    public void Retheme(bool dark)
+    {
+        if (_st == St.Hidden || _win == null || _kind == null) return;
+        _win.Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        _win.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, dark);
+        Host.Log.Line($"pop-up {_kind.Name}: took the {(dark ? "dark" : "light")} theme in place");
+    }
+
     /// Electron's `bar.popover {height}` re-ask: the open pop-up of <paramref name="key"/> takes a new height, its
     /// bottom kept 7 DIP above the pill (a view that changes, a note that arrives late), and a new width when one is
     /// given (a content-sized pop-up, re-centred on its anchor). False when it is not open.

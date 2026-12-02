@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell;
+using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Features.Notifications;
@@ -72,6 +73,13 @@ internal sealed class ToastsSurface : ISurface
     Grid _root = null!;
     StackPanel _stack = null!;
     Button? _more;
+    // the banners' own brushes (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): one kept brush per token (K), shared by
+    // every card; a button's Resources keys are written ONCE, when it is made (SmallButton, MoreButton, Build's Close),
+    // before it is in the window; a theme change repaints them IN PLACE (SetTheme) and writes no Resources key. The fills
+    // computed from two tokens (Lift, the light face) are owned too: Lifts sets their Color.
+    OwnedInk _ink = null!;
+    readonly Dictionary<string, SolidColorBrush> _kept = new(StringComparer.Ordinal);
+    readonly SolidColorBrush _plainOver = new(), _plainPress = new(), _moreFace = new(), _moreOver = new();
     readonly List<Item> _items = new();   // newest first
     readonly List<IDisposable> _subs = new();
     bool _dark, _hover, _activated, _visible;
@@ -90,7 +98,9 @@ internal sealed class ToastsSurface : ISurface
     public void Create(ISurfaceContext ctx)
     {
         _ctx = ctx;
-        _subs.Add(ctx.On<ThemePayload>("theme", t => { _dark = t.View.Theme == "dark"; foreach (var it in _items) Paint(it); PaintMore(); }));
+        _ink = new OwnedInk(_dark, ctx.Log.Line);   // before any card or window: every kept brush comes from here
+        Lifts();
+        _subs.Add(ctx.On<ThemePayload>("theme", t => SetTheme(t.View.Theme == "dark")));
         _subs.Add(ctx.On<ToastsShow>("toasts.show", s => Add(s.Banners)));
         _subs.Add(ctx.On<ToastsIds>("toasts.ids", s => Keep(s.Ids)));
         _subs.Add(ctx.On<ToastsUpdate>("toasts.update", u => Update(u.Banner)));
@@ -367,6 +377,8 @@ internal sealed class ToastsSurface : ISurface
         it.Face.Tapped += (_, e) => { if (e.OriginalSource is DependencyObject d && Inside(d, it.X)) return; Click(it); };
         it.X = new Button { Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, -4, 0), BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(6), Content = Glyph("M6 6l8 8M14 6l-8 8", "LgInk2"), IsTabStop = false, Opacity = b.Sticky ? 1 : 0 };
+        it.X.Resources["ButtonBackgroundPointerOver"] = K("LgHover");   // once, before the card is in the window
+        it.X.Resources["ButtonBackgroundPressed"] = K("LgPress");
         AutomationProperties.SetAutomationId(it.X, "x-" + b.Id);
         AutomationProperties.SetName(it.X, "Close");
         it.X.Click += (_, _) => Close(it);
@@ -523,7 +535,11 @@ internal sealed class ToastsSurface : ISurface
     Button MoreButton()
     {
         var b = new Button { Height = 26, MinHeight = 0, MinWidth = 0, Padding = new Thickness(11, 0, 11, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(13),
-            BorderThickness = new Thickness(1), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = TextFont, IsTabStop = false };
+            BorderThickness = new Thickness(1), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = TextFont, IsTabStop = false,
+            Background = _moreFace, BorderBrush = K("LgEdgeOut"), Foreground = K("LgInk2") };
+        // its lightweight styling, once, before it is in the window (the face and its hover are computed: Lifts)
+        b.Resources["ButtonBackgroundPointerOver"] = _moreOver;
+        b.Resources["ButtonForegroundPointerOver"] = K("LgInk");
         AutomationProperties.SetAutomationId(b, "more");
         b.Click += async (_, _) => { var r = await _ctx.CallAsync("toasts.more"); _ctx.Log.Line("\"+N more\": " + (r.Ok ? "the list opened" : r.Error)); };
         return b;
@@ -532,7 +548,13 @@ internal sealed class ToastsSurface : ISurface
     Button SmallButton(string label, string id, bool primary)
     {
         var b = new Button { Content = label, Height = 28, MinWidth = 64, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(6),
-            FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = TextFont, BorderThickness = new Thickness(primary ? 0 : 1), IsTabStop = false, Tag = primary ? "primary" : "plain" };
+            FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = TextFont, BorderThickness = new Thickness(primary ? 0 : 1), IsTabStop = false, Tag = primary ? "primary" : "plain",
+            Background = primary ? K("LgAcc") : K("LgSunk"), Foreground = primary ? K("LgAccOn") : K("LgInk"), BorderBrush = K("LgEdgeOut") };
+        // its lightweight styling, once, before it is in the card (toasts.css .btn / .btn.primary: hover and press)
+        b.Resources["ButtonBackgroundPointerOver"] = primary ? K("LgAccStrong") : _plainOver;
+        b.Resources["ButtonBackgroundPressed"] = primary ? K("LgAcc") : _plainPress;
+        b.Resources["ButtonForegroundPointerOver"] = b.Foreground;
+        b.Resources["ButtonForegroundPressed"] = b.Foreground;
         AutomationProperties.SetAutomationId(b, id);
         return b;
     }
@@ -586,8 +608,6 @@ internal sealed class ToastsSurface : ISurface
         it.Lip.CornerRadius = new CornerRadius(r);
         it.Lip.BorderBrush = _dark ? B("LgLip") : Clear();
         it.X.Background = Clear();
-        it.X.Resources["ButtonBackgroundPointerOver"] = B("LgHover");
-        it.X.Resources["ButtonBackgroundPressed"] = B("LgPress");
         PaintTree(it.Face);
         Shade(it);
     }
@@ -595,45 +615,67 @@ internal sealed class ToastsSurface : ISurface
     void PaintTree(DependencyObject d)
     {
         int n = VisualTreeHelper.GetChildrenCount(d);
-        if (d is TextBlock t && t.Tag is string ink && ink.StartsWith("Lg", StringComparison.Ordinal)) t.Foreground = B(ink);
+        if (d is TextBlock t && t.Tag is string ink && ink.StartsWith("Lg", StringComparison.Ordinal)) t.Foreground = K(ink);
         if (d is Border bd)
         {
             switch (bd.Tag as string)
             {
-                case "tile": bd.Background = B("LgTile"); break;
-                case "sunk": bd.Background = B("LgSunk"); break;
-                case "sunk-edge": bd.Background = B("LgSunk"); bd.BorderBrush = B("LgEdgeOut"); break;
-                case "ink3": bd.Background = B("LgInk3"); break;
-                case "danger": bd.Background = B("LgDanger"); break;
+                case "tile": bd.Background = K("LgTile"); break;
+                case "sunk": bd.Background = K("LgSunk"); break;
+                case "sunk-edge": bd.Background = K("LgSunk"); bd.BorderBrush = K("LgEdgeOut"); break;
+                case "ink3": bd.Background = K("LgInk3"); break;
+                case "danger": bd.Background = K("LgDanger"); break;
             }
             if (bd.Child != null) PaintTree(bd.Child);
         }
-        if (d is Grid g && g.Tag as string == "sunk") g.Background = B("LgSunk");
-        if (d is Button b && b.Tag is string kind && kind != "")
-        {
-            bool p = kind == "primary";
-            b.Background = p ? B("LgAcc") : B("LgSunk");
-            b.Foreground = p ? B("LgAccOn") : B("LgInk");
-            b.BorderBrush = B("LgEdgeOut");
-            b.Resources["ButtonBackgroundPointerOver"] = p ? B("LgAccStrong") : Lift(B("LgSunk"), "LgHover");
-            b.Resources["ButtonBackgroundPressed"] = p ? B("LgAcc") : Lift(B("LgSunk"), "LgPress");
-            b.Resources["ButtonForegroundPointerOver"] = b.Resources["ButtonForegroundPressed"] = b.Foreground;
-        }
+        if (d is Grid g && g.Tag as string == "sunk") g.Background = K("LgSunk");
+        // a card's buttons (Tag primary / plain) were dressed once in SmallButton with the kept brushes: nothing is written here
         if (d is Panel pn) foreach (var c in pn.Children) PaintTree(c);
         else if (d is ScrollViewer sv && sv.Content is DependencyObject sc) PaintTree(sc);
         else if (d is Border) { }
         else for (int i = 0; i < n; i++) PaintTree(VisualTreeHelper.GetChild(d, i));
     }
 
-    void PaintMore()
+    /// "+N more": dressed once in MoreButton with the kept brushes; its face and hover are computed (Lifts).
+    void PaintMore() => Lifts();
+
+    /// The fills computed from two tokens (the light face is --lg-fill-strong three times over; Lift lays a token over
+    /// another): the banners' own brushes, so a theme change sets their Color and every button holding them shows it.
+    void Lifts()
     {
-        if (_more == null) return;
-        _more.Background = Face();
-        _more.BorderBrush = B("LgEdgeOut");
-        _more.Foreground = B("LgInk2");
-        _more.Resources["ButtonBackgroundPointerOver"] = Lift(Face(), "LgHover");
-        _more.Resources["ButtonForegroundPointerOver"] = B("LgInk");
+        _plainOver.Color = Col(Lift(B("LgSunk"), "LgHover"));
+        _plainPress.Color = Col(Lift(B("LgSunk"), "LgPress"));
+        _moreFace.Color = Col(Face());
+        _moreOver.Color = Col(Lift(Face(), "LgHover"));
     }
+
+    /// The theme in effect: the kept brushes take its colours IN PLACE (OwnedInk.Theme), the computed fills too (Lifts),
+    /// then each card's own parts (Paint: no Resources key is written). --test says the colours they draw with now.
+    void SetTheme(bool dark)
+    {
+        _dark = dark;
+        _ink.Theme(dark);
+        Lifts();
+        foreach (var it in _items) Paint(it);
+        if (_ctx.Test)
+        {
+            var x = _items.FirstOrDefault()?.X;
+            _ctx.Log.Line("theme " + (dark ? "dark" : "light") + ": text ink " + Hex(_ink.Now("LgInk")) + ", text-2 ink " + Hex(_ink.Now("LgInk2"))
+                + ", Close hover " + (x == null ? "(no card)" : Ink(x.Resources.TryGetValue("ButtonBackgroundPointerOver", out var xh) ? xh : null))
+                + " (" + _ink.Count + " brushes repainted in place)");
+        }
+    }
+
+    /// The kept brush of a token: made once, the first time it is asked for, then repainted in place by OwnedInk.Theme.
+    SolidColorBrush K(string key)
+    {
+        if (!_kept.TryGetValue(key, out var b)) _kept[key] = b = _ink.Of(key);
+        return b;
+    }
+
+    static global::Windows.UI.Color Col(Brush b) => b is SolidColorBrush s ? s.Color : default;
+    static string Hex(global::Windows.UI.Color? c) => c is { } v ? OwnedInk.Hex(v) : "(none)";
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     /// The light drop shadow of one card (--lg-shadow by CssShadow, moving with the card); dark has none (toasts.css).
     void Shade(Item it)
@@ -698,7 +740,7 @@ internal sealed class ToastsSurface : ISurface
         if (steps == null || _steps >= steps.Count) { _ctx.Log.Line($"show ({why}): no MANTLE_TEST_TOASTS step {_steps + 1} to run"); return; }
         var step = steps[_steps++] as JsonObject ?? new JsonObject();
         if (step["at"] is JsonArray at && at.Count == 2) { try { _at = ((int)at[0]!.GetValue<double>(), (int)at[1]!.GetValue<double>()); } catch (Exception) { } }
-        if (step["theme"] is JsonValue tv && tv.TryGetValue<string>(out var th)) { _dark = th == "dark"; foreach (var it in _items) Paint(it); }
+        if (step["theme"] is JsonValue tv && tv.TryGetValue<string>(out var th)) SetTheme(th == "dark");
         string cmd = step["cmd"]?.GetValue<string>() ?? "testShow";
         var args = (JsonObject)step.DeepClone();
         args.Remove("cmd"); args.Remove("at"); args.Remove("theme");

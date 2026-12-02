@@ -33,15 +33,32 @@ namespace Mantle.App;
 public sealed partial class BarWindow
 {
     LevitatePanel? _lvLeft, _lvDock, _lvRight;
-    readonly SolidColorBrush _isHover = new(), _isPress = new(), _isAccent = new();
-    // the dock cells' islands inks (IslandCell), shared by every cell and re-coloured by PaintIslandInks
-    readonly SolidColorBrush _isHair = new(), _isRun = new(), _isTile = new(), _isTileInk = new();
+    // the islands' own inks (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): every one made once (IslandsInkUp, from
+    // SetUpIslands in the constructor), put in Root's resources and the cells once, and repainted IN PLACE on a theme
+    // change (PaintIslandInks: OwnedInk.Theme). No Resources key is written after the constructor.
+    OwnedInk _ink = null!;
+    SolidColorBrush _isHover = null!, _isPress = null!, _isAccent = null!;
+    // the dock cells' islands inks (IslandCell), shared by every cell
+    SolidColorBrush _isHair = null!, _isRun = null!, _isTile = null!, _isTileInk = null!;
+    // the clock's two inks and "+N" (its ink and fill)
+    SolidColorBrush _isText = null!, _isText2 = null!, _isSunk = null!;
     string _islandShadowKey = "", _islandsSaid = "";
     Image? _islandShadow;   // the float shadow bitmap's one Image in ShadowHost (IslandShadow)
+
+    /// The islands' kept brushes, made once (Theme/Levitate.xaml's LvBar* and the islands accent); PaintIslandInks puts
+    /// them in the bar's theme.
+    void IslandsInkUp()
+    {
+        _ink = new OwnedInk(_dark, Host.Log.Line);
+        _isHover = _ink.Of("LvBarFillHover"); _isPress = _ink.Of("LvBarFillPressed"); _isAccent = _ink.Of(OwnedInk.AccentKey);
+        _isHair = _ink.Of("LvBarHair"); _isRun = _ink.Of("LvBarRun"); _isTile = _ink.Of("LvBarTile"); _isTileInk = _ink.Of("LvBarTileInk");
+        _isText = _ink.Of("LvBarInk"); _isText2 = _ink.Of("LvBarInk2"); _isSunk = _ink.Of("LvBarSunk");
+    }
 
     /// The islands' sizes and layers, once, from the constructor (before the first layout).
     void SetUpIslands()
     {
+        IslandsInkUp();   // made in every run (the fields are never null), used only in the islands look
         if (!BarGeometry.Islands) return;
         foreach (var layer in new UIElement[] { Glass, Tint, Lip, Edge }) layer.Visibility = Visibility.Collapsed;
         // the pill's 0 8 padding is the electron face's: the band itself is 12 DIP from the screen's edges, so the left and
@@ -231,24 +248,17 @@ public sealed partial class BarWindow
     /// light from apps-r3/LIGHT.md section 4).
     void PaintIslandInks()
     {
-        // look.css .btn:hover / :active: fill-1 / fill-press (dark white .07 / .05, light black .05 / .04)
-        _isHover.Color = IslandsInk.Color(_dark, "LvBarFillHover", Host.Log.Line);
-        _isPress.Color = IslandsInk.Color(_dark, "LvBarFillPressed", Host.Log.Line);
-        // the clock's time is the text ink, its date text-2 (look.css .clock .t / .d)
-        ClockT.Foreground = IslandsInk.Token(_dark, "LvBarInk", Host.Log.Line);
-        ClockD.Foreground = IslandsInk.Token(_dark, "LvBarInk2", Host.Log.Line);
-        // the separators: hair (look.css .b-sep / .dock-sep), the dock's through _isHair (IslandCell)
-        RightSep.Fill = IslandsInk.Token(_dark, "LvBarHair", Host.Log.Line);
-        _isHair.Color = IslandsInk.Color(_dark, "LvBarHair", Host.Log.Line);
-        // the dock's running dot (look.css .cell .run: text-3), a letter tile and its letter (.app-ic: fill-2, text)
-        _isRun.Color = IslandsInk.Color(_dark, "LvBarRun", Host.Log.Line);
-        _isTile.Color = IslandsInk.Color(_dark, "LvBarTile", Host.Log.Line);
-        _isTileInk.Color = IslandsInk.Color(_dark, "LvBarTileInk", Host.Log.Line);
-        DockMore.Foreground = IslandsInk.Token(_dark, "LvBarInk", Host.Log.Line);
-        DockMore.Background = IslandsInk.Token(_dark, "LvBarSunk", Host.Log.Line);
-        // the dock's focus underline (look.css .dock-hl .u: var(--accent)), shared by every cell (IslandCell): the islands
-        // accent, Core's "islands" profile in both themes
-        _isAccent.Color = IslandsInk.Accent(_dark, Host.Log.Line).Acc;
+        // every kept brush takes the theme's colour IN PLACE: look.css .btn:hover / :active fill-1 / fill-press (dark white
+        // .07 / .05, light black .05 / .04), the hair (.b-sep / .dock-sep), the dock's running dot (.cell .run: text-3), a
+        // letter tile and its letter (.app-ic: fill-2, text), the clock's text / text-2, "+N", and the dock's focus underline
+        // (.dock-hl .u: var(--accent), Core's "islands" profile in both themes)
+        _ink.Theme(_dark);
+        // the same live brushes on the parts the XAML made (setting them again is a no-op after the first time)
+        ClockT.Foreground = _isText;    // look.css .clock .t
+        ClockD.Foreground = _isText2;   // .clock .d
+        RightSep.Fill = _isHair;
+        DockMore.Foreground = _isText;
+        DockMore.Background = _isSunk;
         // the pip's ink follows the theme too (IslandPipInk, from RenderPip)
         if (MorePip.Visibility == Visibility.Visible) MorePipDot.Fill = IslandPipInk(_pipNow.Item2);
         // said once per theme (UI tests read it: IslandsInkTests)

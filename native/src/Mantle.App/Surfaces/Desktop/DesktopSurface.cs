@@ -533,7 +533,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     internal void OpenMenu(int x, int y, int seq, string why)
     {
         if (_menu != null) CloseMenu("another right-click on the desktop");
-        _menu = new DeskMenuWindow(_ctx, B, _dark, _widgetsOn, PickAsync, () => CloseMenu("a click outside it"), () => CloseMenu("Esc"));
+        _menu = new DeskMenuWindow(_ctx, _dark, _widgetsOn, PickAsync, () => CloseMenu("a click outside it"), () => CloseMenu("Esc"));
         var r = _menu.Open(x, y);
         _ctx.Log.Line($"menu opened at {r.X},{r.Y} {r.Width}x{r.Height} px for the point {x},{y} ({why})");
         // MENU KEYS (DESK-118..120): live always; a --test run only with MANTLE_TEST_DESKMENU_KEYS=1 (DeskMenuKeys)
