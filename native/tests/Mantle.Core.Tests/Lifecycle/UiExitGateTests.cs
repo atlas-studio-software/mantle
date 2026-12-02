@@ -98,4 +98,30 @@ public class UiExitGateTests
         Assert.Contains("UiExitGate.App.Pass(\"a glass look change\")", glass);
         Assert.Contains("UiExitGate.App.Pass(\"a glass still change\")", glass);
     }
+
+    /// Lane quit-exit (c2), t_4fd8e8: CI run 46602007376 (uitest-surfaces) logged "bar tasks: fit: all 1 on the strip" 5 ms
+    /// AFTER "exit: asked the app loop to end", then the process died: the closing bar's size changes re-judged the strip.
+    /// A source pin (the crash is 1 in 10, not reproducible on demand): every bar road the layout/size changes or the strip's
+    /// lists reach must stop once the gate is closed.
+    [Fact]
+    public void The_bar_strip_and_islands_do_no_layout_work_and_take_no_new_list_once_the_gate_is_closed()
+    {
+        string bar = Path.Combine(NativeDir(), "src", "Mantle.App", "Surfaces", "Bar");
+        static string Body(string src, string head, int len = 400)
+        {
+            int at = src.IndexOf(head, StringComparison.Ordinal);
+            Assert.True(at >= 0, head + " is gone");
+            return src.Substring(at, Math.Min(len, src.Length - at));
+        }
+        string ovf = Read(bar, "Tasks", "BarWindow.Overflow.cs");
+        Assert.Contains("UiExitGate.App.Closed) return;", Body(ovf, "void Judge()"));
+        Assert.Contains("Dock.LayoutUpdated += (_, _) => { if (_ovfDirty && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) ApplyOverflow(); };", ovf);
+        Assert.Contains("UiExitGate.App.Closed) return;", Body(Read(bar, "Frame", "BarWindow.Islands.cs"), "void LayoutIslands(string why)"));
+        string tasks = Read(bar, "Tasks", "BarWindow.Tasks.cs");
+        Assert.Contains("UiExitGate.App.Closed) return;", Body(tasks, "void SyncCells()", 200));
+        Assert.Contains("!Mantle.Core.Lifecycle.UiExitGate.App.Closed) WriteCells();", tasks);
+        string host = Read(bar, "Tasks", "BarTasksHost.cs");
+        foreach (var what in new[] { "the strip's new list", "the strip's new marks", "the strip's windows problem" })
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, System.Text.RegularExpressions.Regex.Escape($"UiExitGate.App.Pass(\"{what}\")")).Count);
+    }
 }

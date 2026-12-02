@@ -42,7 +42,7 @@ public sealed partial class BarWindow
         StartBtn.SizeChanged += (_, _) => Judge();
         // a container made after the judgement (an app just added) takes its place on the next layout pass; only while
         // one is owed, so nothing runs at rest
-        Dock.LayoutUpdated += (_, _) => { if (_ovfDirty) ApplyOverflow(); };
+        Dock.LayoutUpdated += (_, _) => { if (_ovfDirty && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) ApplyOverflow(); };
         DockMore.Click += (_, _) => OpenOverflow();
     }
 
@@ -52,6 +52,9 @@ public sealed partial class BarWindow
     /// bar.js layoutDock + decide: placed in the room the bar has now, and the tail behind "+N" when it cannot fit.
     void Judge()
     {
+        // lane quit-exit (c2): the closing bar's own size changes never re-judge the strip once the app leaves its loop
+        // (CI run 46602007376: "bar tasks: fit" 5 ms after "exit: asked the app loop to end", then the process died)
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         double barW = Pill.ActualWidth;
         if (barW <= 0 || StartBtn.ActualWidth <= 0) return;
         double leftEnd = StartBtn.TransformToVisual(Pill).TransformPoint(new Point(StartBtn.ActualWidth, 0)).X;

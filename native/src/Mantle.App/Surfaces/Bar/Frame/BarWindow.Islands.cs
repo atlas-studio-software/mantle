@@ -187,6 +187,7 @@ public sealed partial class BarWindow
     /// lined up and the shadow drawn. From the geometry (ApplyGeometry) and every size change; cheap when nothing moved.
     void LayoutIslands(string why)
     {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;   // lane quit-exit (c2): not on the closing bar
         if (!BarGeometry.Islands || _lvLeft == null || _lvDock == null || _lvRight == null) return;
         double s = _scale > 0 ? _scale : 1;
         double screenW = (_monitor.Right - _monitor.Left) / s, screenH = (_monitor.Bottom - _monitor.Top) / s;

@@ -84,9 +84,10 @@ internal sealed partial class BarTasksHost : IDisposable
             Platform = platform, Host = host, PinsDir = dir, PinsNote = note, ReadFavorites = fav, UserData = Host.Paths.DataRoot,
             Overlay = overlay, Test = Host.Args.Test, OrderFailForTest = orderFail,
             Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log),
-            Publish = list => _ui.TryEnqueue(() => Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); })),
-            Marks = list => _ui.TryEnqueue(() => Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); })),
-            WindowsProblem = p => _ui.TryEnqueue(() => { if (WindowsProblem == p) return; WindowsProblem = p; Changed?.Invoke(); }),
+            // lane quit-exit (c2): no new list reaches the strip once the app leaves its loop (UiExitGate)
+            Publish = list => { if (UiExitGate.App.Pass("the strip's new list")) _ui.TryEnqueue(() => { if (UiExitGate.App.Pass("the strip's new list")) Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); }); }); },
+            Marks = list => { if (UiExitGate.App.Pass("the strip's new marks")) _ui.TryEnqueue(() => { if (UiExitGate.App.Pass("the strip's new marks")) Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); }); }); },
+            WindowsProblem = p => { if (UiExitGate.App.Pass("the strip's windows problem")) _ui.TryEnqueue(() => { if (!UiExitGate.App.Pass("the strip's windows problem") || WindowsProblem == p) return; WindowsProblem = p; Changed?.Invoke(); }); },
         });
         // the right-click menu (lib/features/jumplist.js): its pin rows write the same store as the dragged order
         string? jlFixture = Host.Args.Test ? Host.Env("MANTLE_TEST_JUMPLIST") : null;
