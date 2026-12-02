@@ -60,6 +60,12 @@ public class OlderSurfacesInkTests
         string setTheme = Body(Src("BarWindow.xaml.cs"), "SetTheme");
         Assert.Contains("Popups?.Retheme(dark);", setTheme);
         Assert.Contains("DlTheme();", setTheme);
+        Assert.Contains("CalTheme();", setTheme);
+        string cal = Body(Src("Surfaces/Bar/Calendar/BarWindow.Calendar.cs"), "CalTheme");
+        Assert.Contains("Popups?.OpenKey == \"cal\") _cal.Theme(Dark);", cal);
+        string calTheme = Body(Src("Surfaces/Bar/Calendar/CalPanel.cs"), "Theme");
+        Assert.Contains("Root.RequestedTheme = dark", calTheme);
+        Assert.DoesNotMatch(ResourceWrite, calTheme);
         string dl = Body(Src("Surfaces/Bar/Downloads/BarWindow.Downloads.cs"), "DlTheme");
         Assert.Contains("Popups?.OpenKey == DlKey) PaintDl();", dl);
         string retheme = Body(Src("Shell/Popup/PopupHost.cs"), "Retheme");

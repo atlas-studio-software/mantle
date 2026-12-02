@@ -177,6 +177,21 @@ internal sealed class CalPanel
         return _fitted = Need();
     }
 
+    /// The bar's theme changed while the calendar is OPEN (BarWindow.CalTheme): repainted in it at once, the month and
+    /// the selected day kept (Prepare, on the next open, starts on today again). The panel pins its own root theme, so the
+    /// pop-up host's re-theme alone does not reach it. --test says the inks the time and the date draw with now.
+    public void Theme(bool dark)
+    {
+        _dark = dark;
+        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        PaintClock(); PaintChrome(); PaintGrid(); PaintAgenda();
+        Refit();
+        if (_test)
+            _log("cal: theme " + (dark ? "dark" : "light") + ": time ink " + Hex(_big.Foreground) + ", date ink " + Hex(_sub.Foreground));
+    }
+
+    static string Hex(Brush b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
+
     /// A Windows time-zone change since the last push re-buckets the same push (no network) on the next open.
     void Rezone()
     {

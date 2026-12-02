@@ -10,7 +10,8 @@ namespace Mantle.UiTests.Theme;
 
 /// <summary>
 /// The older Mantle.App surfaces through a LIVE theme flip, one case each: the volume pop-up (OSD), a banner (Toasts), the
-/// desktop right-click menu, the Downloads shelf and the bar's three islands. Each now draws with brushes it OWNS
+/// desktop right-click menu, the Downloads shelf and the bar's three islands, plus the calendar (a bar pop-up other than
+/// Downloads: the pop-up host's in-place re-theme and the panel's own repaint, CalPanel.Theme). Each now draws with brushes it OWNS
 /// (Shell/Levitate/OwnedInk.cs, the rule the R3 windows took in ThemeFlipTests): written into a button's Resources once,
 /// when the button is made, and repainted IN PLACE on a theme change. Each case starts pinned dark (--theme=dark and
 /// theme.json, as ThemeFlipTests since edef990b), opens its surface the way the other UI tests do, then goes dark -> light
@@ -57,6 +58,7 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("toasts")]
     [DataRow("deskmenu")]
     [DataRow("downloads")]
+    [DataRow("calendar")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -78,6 +80,10 @@ public class OlderSurfacesThemeFlipTests
                 dlDir = Path.Combine(Path.GetTempPath(), "mantle-dl-inkflip-" + Guid.NewGuid().ToString("N")[..8]);   // empty: never the real Downloads
                 Directory.CreateDirectory(dlDir);
                 env["MANTLE_DOWNLOADS_DIR"] = dlDir;
+                break;
+            case "calendar":   // CalendarTests' frozen clock and made-up events (nothing from Google)
+                env["MANTLE_TEST_CAL_NOW"] = Mantle.UiTests.Calendar.CalendarTests.Now.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                env["MANTLE_TEST_GCAL"] = Mantle.UiTests.Calendar.CalendarTests.Fixture;
                 break;
         }
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
@@ -190,6 +196,17 @@ public class OlderSurfacesThemeFlipTests
                 ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("downloads: the shelf opened"), 5000), "the shelf did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Downloads", e => Id(e) == "dl.empty.big", m => "downloads: theme " + m + ":", "downloads: ");
+            case "calendar":
+                // a bar pop-up other than Downloads: the pop-up host's re-theme plus the panel's own repaint (CalPanel.Theme)
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: gcal.events arrived ("), 15000), "the host never attached the calendar:\n" + Tail(app.Log));
+                var clock = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.clock")), 8000);
+                Assert.IsNotNull(clock, "the bar has no bar.clock");
+                var cr = clock!.BoundingRectangle;
+                ZOrder.Click(cr.Left + cr.Width / 2, cr.Top + cr.Height / 2);
+                // CalendarTests' fallback: a click the start's busy UI thread missed is pressed through UIA once
+                if (!Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 2500) && clock.Patterns.Invoke.IsSupported) clock.Patterns.Invoke.Pattern.Invoke();
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 5000), "the calendar did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: Calendar", e => Id(e) == "cal.time", m => "cal: theme " + m + ":", "cal: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -203,6 +220,8 @@ public class OlderSurfacesThemeFlipTests
         "toasts" => new[] { ("text ink", V("LgInk", dark) + ","), ("text-2 ink", V("LgInk2", dark)), ("Close hover", V("LgHover", dark)) },
         "deskmenu" => new[] { ("row ink", V("LgInk", dark) + ","), ("glyph ink", V("LgInk2", dark)), ("row hover", V("LgHover", dark)) },
         "downloads" => new[] { ("text ink", V("LvBarInk", dark) + ","), ("text-2 ink", V("LvBarInk2", dark)), ("hover", V("LvBarFillHover", dark)) },
+        // the big time is --lg-ink, the long date --lg-ink-2 (CalPanel.PaintClock)
+        "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 
