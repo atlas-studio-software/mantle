@@ -278,6 +278,77 @@ public class NotificationsTests
         Assert.IsFalse(app.Proc.HasExited, "the test copy quit");
     }
 
+    // ---- the More menu's "Mantle Settings" (lane native/bar-menu-mantle-settings) ----
+    // It sits right after Windows' "Settings" and opens Mantle's own Settings island through the settings.open command
+    // (SettingsFeature.Open), via "the bar's More menu". In a --test run the island is never activated (WS_EX_NOACTIVATE),
+    // so these tests see only the host log, the window count (UI Automation and Win32) and the window handle. They can't
+    // see foreground, focus or z-order, so whether a second open brings the window to the front is not checked here.
+
+    const string MantleSettingsTitle = "Mantle Settings";
+    const string OpenedFromMore = "settings: opened (the bar's More menu)";
+
+    /// Top-level "Mantle Settings" windows of this app, counted by UI Automation (the desktop's children).
+    static int SettingsWindowsByUia(BarApp app) =>
+        Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByName(MantleSettingsTitle)).Count(e => e.Properties.ProcessId.ValueOrDefault == app.Proc.Id);
+
+    /// Opens the More list and presses "Mantle Settings"; the list closes after the pick.
+    static void PressMantleSettings(BarApp app, string dir)
+    {
+        ClickEl(app.Find("bar.more"));
+        var m = Pop(app, dir, "More", "more.panel");
+        var item = El(m, "more.mantle-settings");
+        Assert.AreEqual("Mantle Settings", item.Name);
+        Press(item);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: More")), 3000), "the More list stayed open after Mantle Settings was chosen");
+    }
+
+    [TestMethod]
+    public void More_menu_Mantle_Settings_opens_Mantle_Settings_through_settings_open()
+    {
+        var (app, dir) = Launch("more-mset-1", notifs: false);
+        using var _ = app;
+        app.Find("bar.more");
+        PressMantleSettings(app, dir);
+        Host.LogContains(Log(dir), OpenedFromMore, "settings.open was not called from the More menu", 5000);
+        Host.LogContains(Log(dir), "settings: shown", "the Settings island did not show", 5000);
+        IntPtr h = IntPtr.Zero;
+        Assert.IsTrue(Host.Until(() => (h = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).FirstOrDefault()) != IntPtr.Zero, 5000), "no visible 'Mantle Settings' window");
+        string log = FrameProbe.Log(dir);
+        Assert.AreEqual(1, Count(log, OpenedFromMore), "opened lines");
+        Assert.AreEqual(1, Count(log, "settings: made the island's window"), "made-window lines");
+        Assert.AreEqual(1, Count(log, "settings: shown"), "shown lines");
+        Assert.AreEqual(1, Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).Count, "Mantle Settings windows (Win32)");
+        Assert.AreEqual(1, SettingsWindowsByUia(app), "Mantle Settings windows (UI Automation)");
+        Assert.IsFalse(app.Proc.HasExited, "the test copy quit");
+    }
+
+    [TestMethod]
+    public void More_menu_Mantle_Settings_twice_reuses_the_one_Settings_window()
+    {
+        var (app, dir) = Launch("more-mset-2", notifs: false);
+        using var _ = app;
+        app.Find("bar.more");
+        PressMantleSettings(app, dir);
+        Host.LogContains(Log(dir), "settings: shown", "the Settings island did not show", 5000);
+        IntPtr first = IntPtr.Zero;
+        Assert.IsTrue(Host.Until(() => (first = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).FirstOrDefault()) != IntPtr.Zero, 5000), "no visible 'Mantle Settings' window");
+
+        // again while it is up: SettingsFeature.Open logs "opened" on every successful open (the reuse path too), but
+        // the island neither makes a second window nor shows again (SettingsSurface.Open does nothing visible when shown)
+        PressMantleSettings(app, dir);
+        Assert.IsTrue(Host.Until(() => Count(FrameProbe.Log(dir), OpenedFromMore) == 2, 5000), "the second press did not reach settings.open:\n" + Tail(dir));
+        Thread.Sleep(1000);   // time for a wrong second window or a second "shown" to appear
+        string log = FrameProbe.Log(dir);
+        Assert.AreEqual(2, Count(log, OpenedFromMore), "opened lines");
+        Assert.AreEqual(1, Count(log, "settings: made the island's window"), "made-window lines (a second window was made)");
+        Assert.AreEqual(1, Count(log, "settings: shown"), "shown lines (the island was shown again)");
+        var now = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle);
+        Assert.AreEqual(1, now.Count, "Mantle Settings windows (Win32)");
+        Assert.AreEqual(first, now[0], "the Settings window is not the same window");
+        Assert.AreEqual(1, SettingsWindowsByUia(app), "Mantle Settings windows (UI Automation)");
+        Assert.IsFalse(app.Proc.HasExited, "the test copy quit");
+    }
+
     [TestMethod]
     public void Tray_tones_hold_in_dark_and_follow_a_theme_switch()
     {
