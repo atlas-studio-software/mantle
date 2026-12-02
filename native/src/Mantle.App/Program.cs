@@ -87,9 +87,10 @@ internal static class Program
             if (electrons) logNote = $"--log={wanted} names Electron Mantle's own log, so native logs to {logFile} instead";
             else logFile = full;
         }
+        var scrubber = LogScrubber.ForThisMachine();
         var log = new MantleLog(logFile, new LogOptions {
             Echo = args.LogPath != null ? (line => Say(Console.Out, line)) : null,
-            Scrub = LogScrubber.ForThisMachine(),
+            Scrub = scrubber,
             MirrorFile = args.BenchOut != null ? Path.Combine(args.BenchOut, "native-log.txt") : null,
         });
         log.Start($"===== mantle-native start {DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture)} pid {Environment.ProcessId}: {string.Join(' ', args.Raw)}");
@@ -99,7 +100,18 @@ internal static class Program
         foreach (var u in args.Unknown) log.Line("argument not understood (ignored): " + u);
         if (logNote != null) log.Line(logNote);
         var rejections = new Mantle.Core.Lifecycle.RejectionLog(log.Line);
-        TaskScheduler.UnobservedTaskException += (_, e) => { rejections.Note(e.Exception.GetBaseException()); e.SetObserved(); };
+        // lane quit-capture (EM t_21d774): last-chance lines straight to the log FILE, for a process that dies on its way out
+        // (CI run 46609759508: the log ends at "exit: asked the app loop to end" and nothing says why)
+        Mantle.Core.Lifecycle.LastChance.Arm(logFile, scrubber.Scrub);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Mantle.Core.Lifecycle.LastChance.Write(e.IsTerminating ? "unhandled exception (AppDomain, terminating)" : "unhandled exception (AppDomain)", e.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            Mantle.Core.Lifecycle.LastChance.Write($"process exit (Program.ExitCode {ExitCode}, Environment.ExitCode {Environment.ExitCode})", null);
+        TaskScheduler.UnobservedTaskException += (_, e) => {
+            rejections.Note(e.Exception.GetBaseException());
+            Mantle.Core.Lifecycle.LastChance.Write("unobserved task exception" + (Mantle.Core.Lifecycle.UiExitGate.App.Closed ? " (after the exit began)" : ""), e.Exception.GetBaseException());
+            e.SetObserved();
+        };
 
         string key = InstanceKey.For(paths.DataRoot);
         var claim = SingleInstance.TryClaim(key, out string claimWhy);

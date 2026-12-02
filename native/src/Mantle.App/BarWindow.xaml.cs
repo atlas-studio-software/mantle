@@ -155,7 +155,7 @@ public sealed partial class BarWindow : Window
         {
             var n = Surfaces.Bar.Frame.Chips.NotificationAccess();   // a WinRT call: off the UI thread
             // once the notification centre has a list, its health() owns the "notifs" chip (lane native-r7-notif)
-            DispatcherQueue.TryEnqueue(() => { if (n != null && _notifs?.Data == null) _chips.Fail(n.Key, n.Label, n.Reason, n.Tone); RenderPip(); });
+            DispatcherQueue.PostUi("bar work", () => { if (n != null && _notifs?.Data == null) _chips.Fail(n.Key, n.Label, n.Reason, n.Tone); RenderPip(); });
         });
         Tick();
         StartFrame();

@@ -64,6 +64,8 @@ public partial class MantleApp : Application
         }
         InitializeComponent();
         UnhandledException += (_, e) => {
+            // lane quit-capture (EM t_21d774): an error after the exit began also gets its last-chance line (straight to the file)
+            if (UiExitGate.App.Closed) Mantle.Core.Lifecycle.LastChance.Write("WinUI unhandled exception after the exit began (" + e.Message + ")", e.Exception);
             Host.Log.Line("UNHANDLED: " + e.Exception);
             if (_supervisor?.On == true) {
                 // lane r12-crash-restart: ONE rule, ONE counter. The supervisor (sidecar/CrashLoop.cs) writes this crash into
@@ -109,7 +111,7 @@ public partial class MantleApp : Application
         Host.Data.Changed += c => {
             string what = "a data change (" + c.File + ")";
             if (!UiExitGate.App.Pass(what)) return;
-            _queue.TryEnqueue(() => { if (UiExitGate.App.Pass(what)) Mantle.Core.Logging.UiSlice.Run("a data file changed", c.File.ToString(), () => UiTimed("data changed: the bar's handler", () => _window?.OnDataChanged(c))); });
+            _queue.PostUi("app work", () => { if (UiExitGate.App.Pass(what)) Mantle.Core.Logging.UiSlice.Run("a data file changed", c.File.ToString(), () => UiTimed("data changed: the bar's handler", () => _window?.OnDataChanged(c))); });
             // the host's theme follows theme.json too (Electron's Settings writes it), so every surface hears "theme"
             if (c.File == DataFile.Theme) _hostLoop?.Post(() => _look?.ThemeFileChanged());
         };
@@ -208,7 +210,7 @@ public partial class MantleApp : Application
         var platform = _platform;
         // the host holds the lease on the app bar, so "put Windows back" gives it back first, while the sidecar can still be asked
         var appBar = _appBar = new AppBarLease(new Mantle.App.Surfaces.Bar.Frame.PlatformBarShell(platform, loop), platform);
-        _queue?.TryEnqueue(() => {
+        _queue?.PostUi("app work", () => {
             if (_window == null) return;
             _window.UseShell(appBar);
             Host.Log.Line($"bar: the platform is wired to the bar's dock ({(Host.Args.Has("dock") ? "--dock: it asks for its app bar now" : "not docked: hover or up, nothing to reserve")}{(live ? "" : "; this run's sidecar is passive and reserves nothing")})");
@@ -346,7 +348,7 @@ public partial class MantleApp : Application
         _look.Shown += p => {
             ThemeNow = p;
             if (!UiExitGate.App.Pass("a theme change")) return;   // lane quit-exit (c): not onto windows that are closing
-            _queue?.TryEnqueue(() => { if (UiExitGate.App.Pass("a theme change")) Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p))); });
+            _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("a theme change")) Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p))); });
         };
         ThemeNow = _look.Payload();
         _look.Start();
@@ -397,7 +399,7 @@ public partial class MantleApp : Application
         Mantle.Core.Features.Corners.CornersFeature.ToggleQs = dry => {
             if (_window is not { } bar) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
             var done = new System.Threading.Tasks.TaskCompletionSource<Mantle.Core.Features.Corners.CornerFx>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!bar.DispatcherQueue.TryEnqueue(() => {
+            if (!bar.DispatcherQueue.PostUi("app work", () => {
                 try { var r = bar.ToggleQuickSettingsFromCorner(dry); done.TrySetResult(new(r.Ok, r.Why, DryRun: dry && r.Ok, Closed: r.Closed)); }
                 catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + e.Message, dry)); }
             })) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
@@ -701,7 +703,7 @@ public partial class MantleApp : Application
             case SecondAsk.Key: Host.Log.Line($"mantle: {value} from a second instance: {_features?.FireKey(value!, "the command line")}"); break;
             case SecondAsk.Crash:
                 Host.Log.Line("mantle: test-crash: throwing an uncaught exception on the next tick (test mode)");
-                _queue?.TryEnqueue(() => throw new InvalidOperationException("test crash asked for by a second instance"));
+                _queue?.PostUi("app work", () => throw new InvalidOperationException("test crash asked for by a second instance"));
                 break;
             case SecondAsk.Memory:
                 Host.Log.Line($"mantle: memory ({value}): {Environment.WorkingSet / 1048576.0:0.0} MB working set");
@@ -749,7 +751,7 @@ public partial class MantleApp : Application
     {
         Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a);
         if (!UiExitGate.App.Pass("bar link work")) return false;
-        return _queue?.TryEnqueue(() => { if (UiExitGate.App.Pass("bar link work")) a(); }) ?? false;
+        return _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("bar link work")) a(); }) ?? false;
     }
 
     /// Log-only (look.md, the look.json timing): a UI-thread job of the look path long enough to be felt is named.

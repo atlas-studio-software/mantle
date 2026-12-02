@@ -74,7 +74,7 @@ internal sealed partial class QsPanel
     void TilesOpened()
     {
         int gen = ++_xGen;
-        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (gen == _xGen && Open) _ = TilesRefresh(); });
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.PostUi("bar quicksettings work", Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (gen == _xGen && Open) _ = TilesRefresh(); });
         _ = FocusTicks(gen);
     }
 
@@ -144,7 +144,7 @@ internal sealed partial class QsPanel
         bool show = _xNotes.Children.Count > 0;
         if (show != (_xNotes.Visibility == Visibility.Visible)) {
             _xNotes.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (Open && _view == null) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => Fit());   // a note is not cut off
+            if (Open && _view == null) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.PostUi("bar quicksettings work", () => Fit());   // a note is not cut off
         }
     }
 

@@ -221,7 +221,7 @@ internal sealed class CalPanel
         AimSecond();
         _log($"cal: the calendar opened ({WidthDip}x{_fitted} DIP), {GcalDays.Words.MonthYear(_shown)}, {(Linked ? "Google Calendar on" : Active ? "Google Calendar not connected" : "no Google Calendar")}");
         // after the first frame, never before it: the refresh-if-stale ask and the keyboard (gcal.js mount)
-        _q.TryEnqueue(DispatcherQueuePriority.Low, () => {
+        _q.PostUi("bar calendar work", DispatcherQueuePriority.Low, () => {
             if (!Open || seq != _openSeq) return;
             if (Linked && _link != null) { _ = _link.CallAsync("gcal.opened"); _log("cal: gcal.opened sent after the first frame"); }
             else _log("cal: no gcal call on open (" + (Active ? "not signed in" : "Google Calendar is off") + ")");
@@ -551,7 +551,7 @@ internal sealed class CalPanel
         if (_idx.Covers(y, m) || _asked.ContainsKey(key)) return;
         _asked[key] = "asking";
         int seq = _openSeq;
-        _q.TryEnqueue(DispatcherQueuePriority.Low, async () => {
+        _q.PostUi("bar calendar work", DispatcherQueuePriority.Low, async () => {
             if (!Open || seq != _openSeq) return;
             _log($"cal: asked gcal.want for {y}-{m + 1:00}");
             var r = await _link.CallAsync("gcal.want", new JsonObject { ["year"] = y, ["month"] = m });

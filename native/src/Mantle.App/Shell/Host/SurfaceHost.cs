@@ -34,12 +34,17 @@ internal sealed class SurfaceHost
 
     /// Run on the shell UI thread; false when its queue is gone (Mantle is closing). Any thread. After every job the
     /// list of the surfaces made now (<see cref="Made"/>) is taken again, so the host thread reads it without a hop.
-    public bool PostUi(Action work)
+    public bool PostUi(Action work) => PostUi(work, null);
+
+    /// <param name="dropped">Lane quit-capture: run when the job was queued but the exit gate closed before it ran (a
+    /// waiting caller answers instead of waiting for ever).</param>
+    bool PostUi(Action work, Action? dropped)
     {
         Mantle.Core.Lifecycle.IdleTally.Hit("ui post (surfaces)", work);   // test runs only (the idle probe)
-        // lane quit-exit (c): the surfaces are destroyed by then (the road's "destroy the surfaces"); nothing more goes to them
+        // lane quit-exit (c): the surfaces are destroyed by then (the road's "destroy the surfaces"); nothing more goes to them.
+        // Lane quit-capture: through the ONE gated road (UiPost.PostUi asks the gate before queuing and again when it runs).
         if (!UiExitGate.App.Pass("a surface host job")) return false;
-        try { return _q.TryEnqueue(() => { if (!UiExitGate.App.Pass("a surface host job")) return; try { UiSlice.Run("a surface host job", null, work); } finally { Snap(); } }); } catch (Exception) { return false; }
+        try { return _q.PostUi("a surface host job", () => { try { UiSlice.Run("a surface host job", null, work); } finally { Snap(); } }, () => dropped?.Invoke()); } catch (Exception) { return false; }
     }
 
     volatile string[] _made = Array.Empty<string>();
@@ -80,7 +85,7 @@ internal sealed class SurfaceHost
         if (!PostUi(() => {
             try { tcs.TrySetResult(Set is { } s ? work(s) : "the surfaces were never set up"); }
             catch (Exception e) { tcs.TrySetResult("it threw: " + e.Message); }
-        })) tcs.TrySetResult("the UI thread is gone");
+        }, () => tcs.TrySetResult("Mantle is leaving"))) tcs.TrySetResult("the UI thread is gone");
         return tcs.Task;
     }
 

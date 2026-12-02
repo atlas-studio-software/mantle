@@ -124,4 +124,32 @@ public class UiExitGateTests
         foreach (var what in new[] { "the strip's new list", "the strip's new marks", "the strip's windows problem" })
             Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, System.Text.RegularExpressions.Regex.Escape($"UiExitGate.App.Pass(\"{what}\")")).Count);
     }
+
+    /// Lane quit-capture (EM t_21d774): ONE gated road onto the UI thread. In the app, the surface host and the bar every post
+    /// goes through UiPost.PostUi (the gate asked before queuing and when it runs); the only raw TryEnqueue left is
+    /// App.LeaveLoop's own exit, which must run after the gate is closed. Fails on 174114f1 (40 raw posts there).
+    [Fact]
+    public void No_raw_TryEnqueue_is_left_in_the_app_the_surface_host_or_the_bar()
+    {
+        string src = Path.Combine(NativeDir(), "src", "Mantle.App");
+        var files = new List<string> {
+            Path.Combine(src, "App.xaml.cs"),
+            Path.Combine(src, "BarWindow.xaml.cs"),
+            Path.Combine(src, "Shell", "Host", "SurfaceHost.cs"),
+        };
+        files.AddRange(Directory.GetFiles(Path.Combine(src, "Surfaces", "Bar"), "*.cs", SearchOption.AllDirectories));
+        var raw = new List<string>();
+        foreach (var f in files) {
+            var lines = File.ReadAllLines(f);
+            for (int i = 0; i < lines.Length; i++)
+                if (lines[i].Contains(".TryEnqueue(", StringComparison.Ordinal) && !lines[i].Contains("_queue?.TryEnqueue(() => ExitOnUi(code))", StringComparison.Ordinal))
+                    raw.Add($"{Path.GetRelativePath(src, f)}:{i + 1}");
+        }
+        Assert.True(raw.Count == 0, "raw TryEnqueue (use PostUi): " + string.Join(", ", raw));
+        Assert.Single(File.ReadAllLines(Path.Combine(src, "App.xaml.cs")), l => l.Contains(".TryEnqueue(", StringComparison.Ordinal));
+        string post = Read(src, "Shell", "UiPost.cs");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(post, System.Text.RegularExpressions.Regex.Escape("UiExitGate.App.Pass(what)")).Count);
+        int first = post.IndexOf("UiExitGate.App.Pass(what)", StringComparison.Ordinal);
+        Assert.True(first > 0 && first < post.IndexOf("q.TryEnqueue(priority,", StringComparison.Ordinal), "UiPost must ask the gate before it queues");
+    }
 }

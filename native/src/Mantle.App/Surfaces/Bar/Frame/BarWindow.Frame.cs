@@ -177,7 +177,7 @@ public sealed partial class BarWindow
                 if (!_revealed && !inBand) continue;
                 if (Interlocked.Exchange(ref _tickPending, 1) == 1) continue;   // one tick queued at a time
                 Mantle.Core.Lifecycle.IdleTally.Hit("ui post (hover poll)");
-                DispatcherQueue.TryEnqueue(() => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, inBand); });
+                DispatcherQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, inBand); });
             }
         }) { IsBackground = true, Name = "bar hover poll" }.Start();
     }
@@ -294,7 +294,7 @@ public sealed partial class BarWindow
             v.StartAnimation("Opacity", op);
         }
         batch.End();
-        batch.Completed += (_, _) => DispatcherQueue.TryEnqueue(() => { if (seq == _animSeq && !up && _hiding) HideDone(); });
+        batch.Completed += (_, _) => DispatcherQueue.PostUi("bar frame work", () => { if (seq == _animSeq && !up && _hiding) HideDone(); });
     }
 
     /// The down pose, set before the first frame (hover mode only).
@@ -401,16 +401,16 @@ public sealed partial class BarWindow
             case 0x02E0: {   // WM_DPICHANGED: WinUI's own handler first (its rasterization scale), then our geometry
                 IntPtr res = FrameNative.DefSubclassProc(h, msg, wp, lp);
                 long dpi = wp.ToInt64() & 0xFFFF;
-                DispatcherQueue.TryEnqueue(() => DisplayChanged($"WM_DPICHANGED {dpi}"));
+                DispatcherQueue.PostUi("bar frame work", () => DisplayChanged($"WM_DPICHANGED {dpi}"));
                 return res;
             }
             case 0x007E: {   // WM_DISPLAYCHANGE: resolution, a monitor added or removed, the primary switched
                 long v = lp.ToInt64();
-                DispatcherQueue.TryEnqueue(() => DisplayChanged($"WM_DISPLAYCHANGE {v & 0xFFFF}x{(v >> 16) & 0xFFFF}"));
+                DispatcherQueue.PostUi("bar frame work", () => DisplayChanged($"WM_DISPLAYCHANGE {v & 0xFFFF}x{(v >> 16) & 0xFFFF}"));
                 break;
             }
             case 0x001A:     // WM_SETTINGCHANGE SPI_SETDESKWALLPAPER: the dark still is cut again
-                if (wp.ToInt64() == 0x0014) DispatcherQueue.TryEnqueue(() => _live?.WallpaperChanged());
+                if (wp.ToInt64() == 0x0014) DispatcherQueue.PostUi("bar frame work", () => _live?.WallpaperChanged());
                 if (wp.ToInt64() == 0x0014) Mantle.App.Shell.Glass.DesktopPublish.WallpaperChanged();   // lane r10-look: the desktop record follows
                 break;
         }
@@ -506,6 +506,6 @@ public sealed partial class BarWindow
         bool trayHook = hook == _hookTray;
         if (!trayHook && Win32.GetAncestor(hwnd, 2) != hwnd) return;
         string src = trayHook ? "the Windows taskbar showed or moved" : ev == 3 ? "a window came to the front" : "a window was shown";
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => CheckOnTop("watch: " + src));
+        DispatcherQueue.PostUi("bar frame work", DispatcherQueuePriority.Low, () => CheckOnTop("watch: " + src));
     }
 }
