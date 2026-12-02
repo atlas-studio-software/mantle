@@ -24,15 +24,23 @@ public sealed class TaskMgrFeatureTests : IDisposable
         "{\"pid\":20,\"ppid\":10,\"created\":\"5\",\"file\":\"chrome.exe\",\"path\":\"C:\\\\Apps\\\\chrome.exe\",\"desc\":\"Google Chrome\",\"session\":1,\"pws\":314572800,\"cpu\":0,\"windows\":1,\"hung\":0}," +
         "{\"pid\":100,\"ppid\":10,\"created\":\"3\",\"file\":\"MantleNative.exe\",\"path\":\"C:\\\\Apps\\\\MantleNative.exe\",\"session\":1,\"pws\":83886080,\"cpu\":0,\"windows\":1,\"hung\":0}]}";
 
-    sealed class K { public Rig R = null!; public TaskMgrFeature F => TaskMgrFeature.Current!; public int Snaps => R.Platform.Calls.Count(c => c.Verb == "taskmgr.snapshot"); }
-
-    static void T(Func<K, Task> body, bool window = true) => HostLoop.Run(async (_, time) =>
+    sealed class K
     {
-        var k = new K { R = new Rig(time, test: false) };
+        public Rig R = null!;
+        public TaskMgrFeature F => TaskMgrFeature.Current!;
+        public int Snaps => R.Platform.Calls.Count(c => c.Verb == "taskmgr.snapshot");
+        public readonly System.Collections.Generic.List<string> Spawned = new();   // the exes the fake shell was asked to start
+        public string? SpawnFails;                                                 // non-null: the fake shell refuses with this
+    }
+
+    static void T(Func<K, Task> body, bool window = true, bool test = false) => HostLoop.Run(async (_, time) =>
+    {
+        var k = new K { R = new Rig(time, test: test) };
         k.R.HookTakesAll();
         k.R.Platform.Answer("taskmgr.snapshot", SnapJson);
         k.R.Platform.Start();
-        var h = new TaskMgrFeature.Host(Window: window, Clock: new HostClock(time), Icon: p => new ValueTask<string?>("data:image/png;base64,AA"), MantlePid: 100);
+        var h = new TaskMgrFeature.Host(Window: window, Clock: new HostClock(time), Icon: p => new ValueTask<string?>("data:image/png;base64,AA"), MantlePid: 100,
+            Spawn: exe => { k.Spawned.Add(exe); return k.SpawnFails; });
         var a = typeof(TaskMgrFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new TaskMgrFeature(h)) });
         await k.R.Host.Installed;
@@ -92,12 +100,13 @@ public sealed class TaskMgrFeatureTests : IDisposable
         Assert.Equal(TaskMgrFeature.NoAnswerWords, none.Error);
     });
 
-    // ---- lane taskmgr-fallback (t_768282 item c): the chord never leaves the user with nothing. These use only what
-    // edef990b already has (the chord, taskmgr.shown, the fake platform's calls), so they compile there and fail there.
-    static int WindowsTaskMgrLaunches(K k) => k.R.Platform.Calls.Count(c => c.Verb == "launch" && c.ArgsJson.Contains("Taskmgr.exe", StringComparison.Ordinal));
+    // ---- lane taskmgr-fallback (t_768282 item c): the chord never leaves the user with nothing. Windows' Task Manager is
+    // its exe through the shell (Host.Spawn), never the shell's Apps folder: "{FOLDERID_System}\Taskmgr.exe" is not an
+    // Apps-folder id on Windows 11 build 26300 (0x80070002), so the first version (6f678a84, sidecar "launch") opened nothing.
+    static int WindowsTaskMgrLaunches(K k) => k.Spawned.Count(e => e.EndsWith(@"\System32\Taskmgr.exe", StringComparison.OrdinalIgnoreCase));
 
     [Fact]
-    public void The_chord_with_no_word_from_the_window_in_1_5_s_opens_Windows_Task_Manager_through_the_sidecar_once() => T(async k =>
+    public void The_chord_with_no_word_from_the_window_in_1_5_s_opens_Windows_Task_Manager_by_its_exe_once() => T(async k =>
     {
         Assert.True(Hook(k).Delivered);
         k.R.Time.AdvanceMs(1499);
@@ -106,11 +115,36 @@ public sealed class TaskMgrFeatureTests : IDisposable
         k.R.Time.AdvanceMs(1);
         await Task.Yield();
         Assert.Equal(1, WindowsTaskMgrLaunches(k));                // a stuck window or UI thread: Windows' Task Manager instead
-        Assert.Contains(@"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\Taskmgr.exe", k.R.Platform.Calls.Last(c => c.Verb == "launch").ArgsJson);
+        Assert.Equal(TaskMgrFeature.WindowsTaskMgrExe, k.Spawned.Single());
+        Assert.DoesNotContain(k.R.Platform.Calls, c => c.Verb == "launch");   // not the Apps folder (no such id there)
         k.R.Time.AdvanceMs(10000);
         await Task.Yield();
         Assert.Equal(1, WindowsTaskMgrLaunches(k));                // once per chord
     });
+
+    [Fact]
+    public void A_fallback_whose_exe_will_not_start_is_tried_once_and_nothing_throws() => T(async k =>
+    {
+        k.SpawnFails = "The system cannot find the file specified.";
+        Hook(k);
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = false, ["error"] = "at Make: COMException 0x80004005" });
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));
+        k.R.Time.AdvanceMs(5000);
+        await Task.Yield();
+        Assert.Equal(1, WindowsTaskMgrLaunches(k));
+        Assert.False(k.F.IsOpen);
+    });
+
+    [Fact]
+    public void In_test_mode_the_fallback_is_a_dry_run_and_starts_nothing() => T(async k =>
+    {
+        Assert.True(k.R.Host.FireChord("Ctrl+Shift+Esc", "a test").Delivered);   // --test: the chord as --test-chord sends it
+        k.R.Time.AdvanceMs(TaskMgrFeature.FallbackMs + 10);
+        await Task.Yield();
+        Assert.Empty(k.Spawned);
+        Assert.DoesNotContain(k.R.Platform.Calls, c => c.Verb == "launch");
+    }, test: true);
 
     [Fact]
     public void The_chord_whose_window_says_shown_in_time_opens_nothing_else() => T(async k =>
