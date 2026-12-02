@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell;
+using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
 using Mantle.Core.Features.Osd;
 using Mantle.Core.Features.Toasts;
@@ -54,6 +55,13 @@ internal sealed class OsdSurface : ISurface
     Mantle.App.Shell.Glass.GlassLayer? _glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
     bool _glassUp;                               // the picture is painted, so the pane's own face is off
     Button _glyph = null!, _more = null!;
+    // the pop-up's own brushes (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): made once in Build, before the window
+    // has its content; a theme change repaints them IN PLACE, and no Resources key is written after Build. The text inks
+    // are kept by _ink (one key each); the buttons' state fills change with the state too, so Paint sets their Color.
+    OwnedInk _ink = null!;
+    SolidColorBrush _inkT = null!, _inkT2 = null!, _inkWarn = null!, _fill0 = null!;
+    readonly SolidColorBrush _glyphFill = new(), _glyphOver = new(), _glyphPress = new(), _glyphEdge = new();
+    readonly SolidColorBrush _moreOver = new(), _morePress = new();
     Ellipse _knob = null!;
     StackPanel _stack = null!, _panel = null!, _apps = null!;
     Grid _why = null!;   // glyph | words: a Grid, so the words get the pane's width and wrap (a horizontal StackPanel measures them unbounded: one line, clipped)
@@ -117,6 +125,8 @@ internal sealed class OsdSurface : ISurface
 
     void Build()
     {
+        _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
+        _inkT = _ink.Of("LgInk"); _inkT2 = _ink.Of("LgInk2"); _inkWarn = _ink.Of("LgWarn"); _fill0 = _ink.Of("LgFill0");
         _root = new Grid { Background = B("LgFill0") };
         _shadowHost = new Grid { IsHitTestVisible = false };
         _root.Children.Add(_shadowHost);
@@ -125,7 +135,7 @@ internal sealed class OsdSurface : ISurface
         _pill = new Grid { Height = RowH, Padding = new Thickness(8, 0, 9, 0), ColumnSpacing = 8 };
         foreach (var w in new[] { 28.0, -1, 30, 26 }) _pill.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
         _glyphBox = new Viewbox { Width = 16, Height = 16 };
-        _glyph = Btn(_glyphBox, 28, "glyph", () => OnGlyph(), on => { _glyphHover = on; Paint(); });
+        _glyph = Btn(_glyphBox, 28, "glyph", () => OnGlyph(), on => { _glyphHover = on; Paint(); }, _glyphFill, _glyphOver, _glyphPress, _glyphEdge);
         _pill.Children.Add(_glyph);
 
         _level = new Grid { Height = 14, VerticalAlignment = VerticalAlignment.Center, Background = B("LgFill0") };
@@ -146,7 +156,7 @@ internal sealed class OsdSurface : ISurface
         Grid.SetColumn(_num, 2); _pill.Children.Add(_num);
 
         _chev = new Viewbox { Width = 14, Height = 14, RenderTransformOrigin = new global::Windows.Foundation.Point(.5, .5), RenderTransform = new RotateTransform() };
-        _more = Btn(_chev, 26, "more", () => { SetOpen(!_open); _fader.Poke(); }, on => { _moreHover = on; Paint(); });
+        _more = Btn(_chev, 26, "more", () => { SetOpen(!_open); _fader.Poke(); }, on => { _moreHover = on; Paint(); }, _fill0, _moreOver, _morePress, _fill0);
         Grid.SetColumn(_more, 3); _pill.Children.Add(_more);
         _pillLine = new Border { Child = _pill };
 
@@ -183,11 +193,18 @@ internal sealed class OsdSurface : ISurface
 
     /// A flat icon button (osd.css .glyph/.more): 28 tall, --lg-r-ctl, transparent; hover/press/on painted in Paint().
     /// A real Button (UIA Invoke, keyboard, EarlyClicks-compatible) drawn flat: its own template's states get the
-    /// osd.css colours through the Button* resources set in Paint (hover, press); Background carries "on".
-    Button Btn(UIElement content, double w, string id, Action click, Action<bool> hover)
+    /// osd.css colours through the Button* resources, written ONCE here (the button is not in a window yet) with the
+    /// pop-up's own brushes, whose Color Paint sets (hover, press, "on"); Background is <paramref name="fill"/>.
+    Button Btn(UIElement content, double w, string id, Action click, Action<bool> hover, SolidColorBrush fill, SolidColorBrush over, SolidColorBrush press, SolidColorBrush edge)
     {
         var b = new Button { Width = w, Height = 28, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Content = content,
-            Background = B("LgFill0"), BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, IsTabStop = false };
+            Background = fill, BorderBrush = edge, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, IsTabStop = false };
+        var r = b.Resources;
+        r["ButtonBackgroundPointerOver"] = over;
+        r["ButtonBackgroundPressed"] = press;
+        r["ButtonBackgroundDisabled"] = _fill0;
+        r["ButtonBorderBrushPointerOver"] = edge;
+        r["ButtonBorderBrushPressed"] = edge;
         AutomationProperties.SetAutomationId(b, id);
         b.PointerEntered += (_, _) => hover(true);
         b.PointerExited += (_, _) => hover(false);
@@ -236,14 +253,27 @@ internal sealed class OsdSurface : ISurface
 
     // ------------------------------------------------------------------ theme and brushes
 
+    /// The theme in effect: the pop-up's own brushes take its colours IN PLACE (OwnedInk.Theme; Paint sets the state
+    /// fills' Color); no Resources key is written. --test says the colours the number and the glyph's hover draw with now.
     void SetTheme(bool dark)
     {
         _dark = dark;
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        _ink.Theme(dark);
         Paint();
         Shadow();
         _glass?.Theme(dark);
+        if (_ctx.Test)
+            _ctx.Log.Line("theme " + (dark ? "dark" : "light") + ": number ink " + Ink(_num.Foreground) + ", glyph hover "
+                + Ink(_glyph.Resources.TryGetValue("ButtonBackgroundPointerOver", out var gh) ? gh : null) + ", device ink " + Ink(_dev.Foreground)
+                + " (" + _ink.Count + " brushes repainted in place)");
     }
+
+    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
+
+    /// The token's colour in the theme in effect (a clear colour when it is not a solid brush), for an owned brush's Color.
+    global::Windows.UI.Color C(string key) => B(key) is SolidColorBrush s ? s.Color : default;
 
     /// The --lg-* token of the current theme (Theme/Tokens.xaml), read in code so every paint follows a theme change.
     object Tok(string key)
@@ -305,9 +335,14 @@ internal sealed class OsdSurface : ISurface
         string ink = _dark ? (on || _glyphHover ? "LgInk" : "LgInk2") : on ? "LgAccOn" : "LgInk";
         if (!vol && _dark) ink = "LgInk2";
         _glyphBox.Child = GlyphCanvas(vol ? OsdModel.VolumeGlyph(d.Dead ? null : d.Fill, muted) : OsdModel.SunGlyph(d.Dead ? null : d.Fill), ink);
-        _glyph.Background = on ? (_dark ? B("LgPress") : B("LgAcc")) : B("LgFill0");
+        // the state fills: the pop-up's own brushes (Btn wrote them into the Resources once); only their Color changes here
+        _glyphFill.Color = C(on ? (_dark ? "LgPress" : "LgAcc") : "LgFill0");
+        _glyphOver.Color = on ? _glyphFill.Color : C(_dark ? "LgPress" : "LgHover");
+        _glyphPress.Color = on ? _glyphFill.Color : C(_dark ? "LgCard" : "LgPress");
+        _glyphEdge.Color = C(on && _dark ? "LgEdgeOut" : "LgFill0");
+        _moreOver.Color = C(_dark ? "LgPress" : "LgHover");
+        _morePress.Color = C(_dark ? "LgCard" : "LgPress");
         _glyph.IsEnabled = vol && !d.Dead;
-        _glyph.BorderBrush = on && _dark ? B("LgEdgeOut") : null;
         _glyph.BorderThickness = new Thickness(on && _dark ? 1 : 0);
         _glyph.Opacity = _mutePending ? .6 : 1;
         AutomationProperties.SetName(_glyph, d.Dead ? d.Aria : !vol ? d.Aria : muted ? "Unmute (mute key)" : "Mute (mute key)");
@@ -323,14 +358,6 @@ internal sealed class OsdSurface : ISurface
         cc.Children.Add(PathOf("M4.5 9.8L8 6.3l3.5 3.5", false, 1.4, _dark && _moreHover ? "LgInk" : "LgInk2"));
         _chev.Child = cc;
         ((RotateTransform)_chev.RenderTransform).Angle = _open ^ _below ? 180 : 0;
-        _more.Background = B("LgFill0");
-        foreach (var btn in new[] { _glyph, _more })
-        {
-            btn.Resources["ButtonBackgroundPointerOver"] = btn == _glyph && on ? btn.Background : _dark ? B("LgPress") : B("LgHover");
-            btn.Resources["ButtonBackgroundPressed"] = btn == _glyph && on ? btn.Background : _dark ? B("LgCard") : B("LgPress");
-            btn.Resources["ButtonBackgroundDisabled"] = B("LgFill0");
-            btn.Resources["ButtonBorderBrushPointerOver"] = btn.Resources["ButtonBorderBrushPressed"] = btn.BorderBrush ?? B("LgFill0");
-        }
         AutomationProperties.SetName(_more, _open ? "Hide the apps" : "Show every app’s volume");
 
         // the level, the number
@@ -341,7 +368,7 @@ internal sealed class OsdSurface : ISurface
         _level.Opacity = d.Dead ? .5 : 1;
         if (!_dragging) { LevelValue = d.Fill; _num.Text = d.Value; }
         PaintLevel(LevelValue);
-        _num.Foreground = d.Dead ? B("LgInk2") : B("LgInk");
+        _num.Foreground = d.Dead ? _inkT2 : _inkT;
         _num.FontWeight = d.Dead ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
         AutomationProperties.SetName(_num, _num.Text);
         AutomationProperties.SetHelpText(_pane, d.Aria);
@@ -350,9 +377,9 @@ internal sealed class OsdSurface : ISurface
         string line = d.Dead ? Sentence(Label + " is unavailable: " + OsdModel.Plain(s.Reason)) : _why_ != null ? Sentence(_why_) : "";
         _whyText.Text = line;
         _why.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _whyText.Foreground = B("LgWarn");
-        _dev.Foreground = B("LgInk2");
-        foreach (var t in Texts()) if (t.Tag as string == "ink") t.Foreground = B("LgInk");
+        _whyText.Foreground = _inkWarn;
+        _dev.Foreground = _inkT2;
+        foreach (var t in Texts()) if (t.Tag as string == "ink") t.Foreground = _inkT;
         PaintApps();
     }
 
