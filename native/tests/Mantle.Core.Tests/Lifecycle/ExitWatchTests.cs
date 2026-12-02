@@ -27,11 +27,18 @@ public class ExitWatchTests
             return g.Task;
         }
         /// The next wait the watch asked for (up to 5 s for it to ask), opened.
-        public void OpenNext()
+        public void OpenNext() => Next().SetResult();
+
+        /// The next wait the watch asked for (up to 5 s for it to ask), NOT opened yet: the test can change what the watch
+        /// will see before it looks again (lane quit-capture, EM t_b63997).
+        public TaskCompletionSource Next()
         {
             Assert.True(_asked.TryTake(out var g, 5000), "the watch never asked for its next wait");
-            g!.SetResult();
+            return g!;
         }
+
+        /// How many waits the watch has asked for so far.
+        public int Asked { get { lock (Waits) return Waits.Count; } }
     }
 
     static (ExitWatch W, Gates G, List<string> Lines, List<int> Ends) Make()
@@ -83,6 +90,11 @@ public class ExitWatchTests
         Assert.StartsWith(ExitWatch.MainLine + " 3 s after the app loop ended (Mantle stopped with an error)", Assert.Single(lines));
     }
 
+    /// Lane quit-capture (EM t_b63997): CI run 46620182837 failed this with "the watch never asked for its next wait". The old
+    /// test opened the first wait and called MainDone at once; the gate runs the watch's continuation asynchronously, so when
+    /// MainDone landed BEFORE the watch looked (ExitWatch.cs:64) the watch rightly asked for no second wait and OpenNext
+    /// waited 5 s for nothing. A test-ordering race, not the product. Now the test waits on the CONDITION (the watch has
+    /// asked for its second wait) before Main finishes, so "during the second wait" is what it tests.
     [Fact]
     public async Task A_Main_that_finishes_during_the_second_wait_ends_nothing()
     {
@@ -90,9 +102,28 @@ public class ExitWatchTests
         var t = w.Arm(0, "x");
         w.LoopEnded();
         g.OpenNext();
+        var second = g.Next();   // the watch is IN its second wait now
         w.MainDone();
-        g.OpenNext();
+        second.SetResult();
         await t.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { ExitWatch.Grace, ExitWatch.Grace }, g.Waits);
+        Assert.Empty(ends);
+        Assert.Empty(lines);
+    }
+
+    /// The other order of the same race, pinned: Main finishes after the loop ended but before the watch looks again, so
+    /// the watch ends quietly after ONE wait and never asks for a second (ExitWatch.cs:64).
+    [Fact]
+    public async Task A_Main_that_finishes_before_the_watch_looks_again_needs_no_second_wait()
+    {
+        var (w, g, lines, ends) = Make();
+        var t = w.Arm(0, "x");
+        var first = g.Next();
+        w.LoopEnded();
+        w.MainDone();
+        first.SetResult();
+        await t.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, g.Asked);
         Assert.Empty(ends);
         Assert.Empty(lines);
     }
