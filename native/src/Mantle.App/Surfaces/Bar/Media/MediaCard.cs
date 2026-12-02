@@ -45,7 +45,12 @@ internal sealed class MediaCard
 
     readonly Action<string> _log;
     readonly Func<double> _now0;
+    readonly bool _test;
     bool _dark;
+    // what the last Paint drew from (the payload, the session shown, when the payload arrived): Theme repaints from these,
+    // so a theme flip never re-reads the session
+    JsonObject? _p, _s;
+    double _readAt;
 
     /// What the card asks of the bar: send a control, pick a source, re-ask for room.
     public Action<string>? Control;
@@ -56,9 +61,9 @@ internal sealed class MediaCard
     public string Busy { get; set; } = "";
     public bool Open { get; set; }
 
-    public MediaCard(Action<string> log, Func<double> nowMs)
+    public MediaCard(Action<string> log, Func<double> nowMs, bool test = false)
     {
-        _log = log; _now0 = nowMs;
+        _log = log; _now0 = nowMs; _test = test;
         Uia(Root, "media.card", "Now playing");
         Root.Padding = new Thickness(PadX, PadY, PadX, PadY);
         Root.Children.Add(_stack);
@@ -127,6 +132,7 @@ internal sealed class MediaCard
     /// Repaint from the payload and the session shown (<paramref name="readAt"/>: when the payload arrived).
     public void Paint(JsonObject? p, JsonObject s, double readAt, bool dark)
     {
+        _p = p; _s = s; _readAt = readAt;
         _dark = dark;
         Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         string app = MediaView.App(s);
@@ -191,6 +197,31 @@ internal sealed class MediaCard
         _foot.Visibility = _foot.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var tb in new[] { _title, _artist, _appTxt, _progWhy, _lockHead, _srcWhy }) AutomationProperties.SetName(tb, tb.Text);
     }
+
+    /// The bar's theme changed while the card is OPEN (BarWindow.MediaTheme): repainted in it at once from the payload
+    /// and session it already shows. No media.get, no new picture load for the artwork or the app icon, and no tick
+    /// restarted; the position is the same local-clock read the 1 s tick makes, and the note and a press in flight stay.
+    /// The card pins its own root theme, so the pop-up host's re-theme alone does not reach it. Only element brushes are
+    /// set here: no Resources key is written. --test says the inks the title and the artist draw with now.
+    public void Theme(bool dark)
+    {
+        if (_s != null) Paint(_p, _s, _readAt, dark);
+        else { _dark = dark; Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light; }
+        PaintPics();
+        if (_test)
+            _log("media: theme " + (dark ? "dark" : "light") + ": title ink " + Hex(_title.Foreground) + ", artist ink " + Hex(_artist.Foreground));
+    }
+
+    /// The pictures' own inks, which Paint leaves as they were when the picture's source did not change: the art's note
+    /// glyph (SetPic's fallback, drawn again in the same size and token) and the app icon's letter and tile (SetIcon's).
+    void PaintPics()
+    {
+        if (_art.Child is Viewbox) _art.Child = MediaPics.Glyph("note", 26, B("LgInk2"));
+        if (_appIco.Child is TextBlock letter) letter.Foreground = B("LgInk");
+        if (_appIco.Background != null) _appIco.Background = B("LgTile");
+    }
+
+    static string Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
 
     /// The progress hairline from the local clock; true when it should tick again in 1 s.
     public bool PaintProgress(JsonObject s, double readAt)

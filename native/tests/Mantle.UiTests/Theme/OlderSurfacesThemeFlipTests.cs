@@ -59,6 +59,7 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("deskmenu")]
     [DataRow("downloads")]
     [DataRow("calendar")]
+    [DataRow("media")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -84,6 +85,9 @@ public class OlderSurfacesThemeFlipTests
             case "calendar":   // CalendarTests' frozen clock and made-up events (nothing from Google)
                 env["MANTLE_TEST_CAL_NOW"] = Mantle.UiTests.Calendar.CalendarTests.Now.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 env["MANTLE_TEST_GCAL"] = Mantle.UiTests.Calendar.CalendarTests.Fixture;
+                break;
+            case "media":   // MediaTests' made-up sessions (nothing from Windows' media sessions or Spotify)
+                env["MANTLE_TEST_MEDIA"] = Mantle.UiTests.Media.MediaTests.Fixture;
                 break;
         }
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
@@ -207,6 +211,14 @@ public class OlderSurfacesThemeFlipTests
                 if (!Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 2500) && clock.Patterns.Invoke.IsSupported) clock.Patterns.Invoke.Pattern.Invoke();
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 5000), "the calendar did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Calendar", e => Id(e) == "cal.time", m => "cal: theme " + m + ":", "cal: ");
+            case "media":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the chip shows Spotify (playing)"), 15000), "the made-up session never reached the chip:\n" + Tail(app.Log));
+                var chip = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.media.chip")), 8000);
+                Assert.IsNotNull(chip, "the bar has no bar.media.chip");
+                var mr = chip!.BoundingRectangle;
+                ZOrder.Click(mr.Left + mr.Width / 2, mr.Top + mr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the card opened"), 5000), "the media card did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: Now playing", e => Id(e) == "media.card.title", m => "media: theme " + m + ":", "media: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -222,6 +234,8 @@ public class OlderSurfacesThemeFlipTests
         "downloads" => new[] { ("text ink", V("LvBarInk", dark) + ","), ("text-2 ink", V("LvBarInk2", dark)), ("hover", V("LvBarFillHover", dark)) },
         // the big time is --lg-ink, the long date --lg-ink-2 (CalPanel.PaintClock)
         "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
+        // the track title is --lg-ink, the artist --lg-ink-2 (the fixture has an artist and album)
+        "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 

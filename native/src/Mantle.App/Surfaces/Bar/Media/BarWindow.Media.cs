@@ -48,7 +48,7 @@ public sealed partial class BarWindow
         AutomationProperties.SetAutomationId(_mtog, "bar.media.toggle");
         _media.Children.Add(_mchip); _media.Children.Add(_mtog);
         right.Children.Insert(0, _media);
-        _mcard = new MediaCard(Host.Log.Line, () => Environment.TickCount64);
+        _mcard = new MediaCard(Host.Log.Line, () => Environment.TickCount64, Host.Args.Test);
         _mcard.Control = a => MediaDo(a, "card");
         _mcard.Pick = (aumid, label) => _ = MediaPick(aumid, label);
         _mchip.Click += (_, _) => OpenMedia();
@@ -180,6 +180,10 @@ public sealed partial class BarWindow
         if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject); }
         else MediaSay(aumid != null ? $"could not switch to {label}: {r.Error}" : $"could not go back to automatic: {r.Error}", "card");
     }
+
+    /// The bar's theme changed (BarWindow.SetTheme): an open card repaints at once in it (MediaCard.Theme), from the payload
+    /// it already shows; a closed one is painted in the theme when it opens (OpenMedia).
+    void MediaTheme() { if (_mcard != null && Popups?.OpenKey == "media") _mcard.Theme(Dark); }
 
     /// openMedia(): toggle the card above the chip; opening re-reads media.get so the position and buttons are fresh.
     void OpenMedia()

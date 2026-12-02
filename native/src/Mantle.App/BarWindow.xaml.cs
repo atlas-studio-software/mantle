@@ -318,6 +318,7 @@ public sealed partial class BarWindow : Window
         Popups?.Retheme(dark);   // an open pop-up takes the theme now, not on its next open
         DlTheme();               // and an open Downloads shelf repaints its own inks (not on its next 30 s tick)
         CalTheme();              // and an open calendar (its panel pins its own root theme, so Retheme alone misses it)
+        MediaTheme();            // and an open media card (the same: it pins its own root theme)
         RenderPip(force: true);
         Host.Log.Line($"look: {why ?? "theme.json says " + ThemeSettings.Word(Host.Data.Theme.Value.Mode)}; the bar now shows {(dark ? "dark" : "light")}");
     }
