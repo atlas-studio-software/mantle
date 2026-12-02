@@ -97,7 +97,11 @@ public class OlderSurfacesThemeFlipTests
             IntPtr bar = Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle).First();
 
             // open the surface the way its own UI tests do; the window and the pixel probe that are its own
+            // the theme lines said before it opened describe the surface without its content (the OSD's number is
+            // "dead" text-2 before the made-up reading, OsdSurface.cs:371): step 0 reads only a line said after it opened
+            string logAtOpen = app.Log;
             var (title, probe, said, prefix) = Open(app, surface, bar);
+            int saidBeforeOpen = Count(logAtOpen, said("dark"));
             IntPtr h = IntPtr.Zero;
             Assert.IsTrue(Host.Until(() => (h = Win32.WindowsOf(app.Proc.Id, title).FirstOrDefault()) != IntPtr.Zero && Win32.IsWindowVisible(h), 8000), $"no visible '{title}' window:\n" + Tail(app.Log));
             var wa = Screen(h);
@@ -142,9 +146,9 @@ public class OlderSurfacesThemeFlipTests
                 // subscribe to anything: it is checked when it is there; each flip's fresh line is required)
                 if (step > 0)
                     Assert.IsTrue(Host.Until(() => Count(app.Log, said(mode)) > before, 5000), $"the {surface} never said it took the {mode} theme (no fresh \"{said(mode)}\" line):\n" + Tail(app.Log));
-                else if (!Host.Until(() => Count(app.Log, said(mode)) > 0, 3000))
+                else if (!Host.Until(() => Count(app.Log, said(mode)) > saidBeforeOpen, 3000))
                 {
-                    Console.WriteLine($"step 0 ({mode}) {surface}: no first-theme line (not required; the flips' lines are)");
+                    Console.WriteLine($"step 0 ({mode}) {surface}: no first-theme line since it opened ({saidBeforeOpen} said before; not required; the flips' lines are)");
                     step++;
                     continue;
                 }
