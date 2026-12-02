@@ -183,7 +183,13 @@ public sealed partial class BarWindow
 
     /// The bar's theme changed (BarWindow.SetTheme): an open card repaints at once in it (MediaCard.Theme), from the payload
     /// it already shows; a closed one is painted in the theme when it opens (OpenMedia).
-    void MediaTheme() { if (_mcard != null && Popups?.OpenKey == "media") _mcard.Theme(Dark); }
+    void MediaTheme()
+    {
+        // the chip, whenever a session is shown: its tile, play/pause glyph and (picture key reset) note glyph take the new
+        // theme now, not at the next track update (PaintMediaChip also repaints an open card in place)
+        if (_media != null && MediaView.Shown(_mediaP) != null) { _martSrc = "\u0001"; PaintMediaChip(); }
+        if (_mcard != null && Popups?.OpenKey == "media") _mcard.Theme(Dark);
+    }
 
     /// openMedia(): toggle the card above the chip; opening re-reads media.get so the position and buttons are fresh.
     void OpenMedia()
