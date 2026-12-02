@@ -62,6 +62,7 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("calendar")]
     [DataRow("media")]
     [DataRow("notifs")]
+    [DataRow("qs")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -93,6 +94,9 @@ public class OlderSurfacesThemeFlipTests
                 break;
             case "notifs":   // NotificationsTests' made-up list (nothing from Windows' notifications)
                 env["MANTLE_TEST_NOTIFS"] = Mantle.UiTests.Notifications.NotificationsTests.Toasts();
+                break;
+            case "qs":   // QuickSettingsTests' made-up readings (nothing read from Windows)
+                env["MANTLE_TEST_QS"] = Mantle.UiTests.QuickSettings.QuickSettingsTests.Fixture;
                 break;
         }
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
@@ -233,6 +237,14 @@ public class OlderSurfacesThemeFlipTests
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: the panel opened ("), 5000), "the notification centre did not open:\n" + Tail(app.Log));
                 // the probe: the Spark card (no unread dot, its title in --lg-ink); the head is --lg-ink-3, too faint to read
                 return ("Mantle pop-up: Notifications", e => Id(e) == "notifs.card.101", m => "notifs: theme " + m + ":", "notifs: ");
+            case "qs":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: a --test run with MANTLE_TEST_QS"), 15000), "the made-up readings were not taken:\n" + Tail(app.Log));
+                var vol = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.volume")), 8000);
+                Assert.IsNotNull(vol, "the bar has no bar.volume");
+                var vr = vol!.BoundingRectangle;
+                ZOrder.Click(vr.Left + vr.Width / 2, vr.Top + vr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: the panel opened from bar.volume"), 5000), "quick settings did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: Quick settings", e => Id(e) == "qs.power", m => "qs: theme " + m + ":", "qs: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -252,6 +264,8 @@ public class OlderSurfacesThemeFlipTests
         "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
         // the head is --lg-ink-3, a card's body --lg-ink-2 (NotifPanel)
         "notifs" => new[] { ("head ink", V("LgInk3", dark) + ","), ("body ink", V("LgInk2", dark)) },
+        // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
+        "qs" => new[] { ("footer ink", V("LvBarInk2", dark) + ","), ("volume label ink", V("LvBarInk", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 

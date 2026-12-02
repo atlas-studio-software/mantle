@@ -66,12 +66,14 @@ internal sealed partial class QsPanel
     string _aDevSig = "", _aKeys = "";
     int _aTick;
     StackPanel _aDevs = null!, _aMix = null!;
+    TextBlock? _aSection;   // the sound view's "Volume mixer" head
     readonly Dictionary<string, AppRow> _aRows = new(StringComparer.Ordinal);
 
     sealed class AppRow
     {
         public string Key = ""; public JsonObject S = null!;
         public Slider Range = null!; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
+        public UIElement? Ico;   // the bell or the app's letter, re-inked on a theme change (ThemeView)
         public bool Drag, InFlight, Painting; public double? Waiting; public long DragUntil; public string? Error;
     }
 
@@ -226,6 +228,40 @@ internal sealed partial class QsPanel
         return h < 120 ? 460 : Math.Min(h, 640);
     }
 
+    /// The theme changed while a view one level down is open (QsPanel.Theme, after Paint, which drew the frame): its
+    /// rows are drawn again from the reads it already holds, in the panel's theme now. Nothing is read, the view's loop
+    /// and its open row, busy row and failures stay, and its scroll is put back. The Wi-Fi list is NOT redrawn while the
+    /// password field is open (a redraw would empty the field): its rows take the theme when the field closes, as every
+    /// way out of it redraws the list. The sound view's app rows are re-inked in place, never remade, so a slider being
+    /// dragged stays under the pointer. "more": its rows are the main view's own, painted by Paint.
+    void ThemeView()
+    {
+        if (_view is null or "more") return;
+        PaintNotesV();
+        double y = _vScroll.VerticalOffset;
+        if (_view == "wifi") {
+            if (_wPwFor != null) { if (_test) _log("qs: theme: the Wi-Fi list keeps its ink while the password field is open; it is redrawn when the field closes"); }
+            else if (_wifiData != null) RenderWifi(true);
+            else { _vList.Children.Clear(); StateBlock(_vList, "Looking for networks…", null, null, null, false); }
+        } else if (_view == "bt") {
+            if (_btData != null) RenderBt(true);
+            else { _vList.Children.Clear(); StateBlock(_vList, "Looking for devices…", null, null, null, false); }
+        } else if (_view == "sound") {
+            if (_aSection != null) _aSection.Foreground = B("LgInk2");
+            if (_devData != null) RenderDevices(true);
+            else { _aDevs.Children.Clear(); StateBlock(_aDevs, "Reading playback devices…", null, null, null, false); }
+            if (_aRows.Count == 0) RenderMixer(true);   // a state block or nothing yet: no slider is remade
+            else foreach (var row in _aRows.Values) {
+                PaintApp(row, row.S);
+                row.Val.Foreground = B("LgInk3");
+                row.Err.Foreground = B("LgWarn");
+                if (row.Ico is Canvas bell) Fill(bell, BellPaths, "LgInk2");
+                else if (row.Ico is TextBlock letter) letter.Foreground = B("LgInk");
+            }
+        }
+        if (y > 0) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => { if (_view != null) _vScroll.ChangeView(null, y, null, true); });
+    }
+
     bool Alive(int g, string view) => Open && g == _gen && _view == view;
 
     /// One chain per open view: the next step only after the last one answered.
@@ -250,6 +286,12 @@ internal sealed partial class QsPanel
     void Note(string key, string? text)
     {
         if (string.IsNullOrEmpty(text)) _vNote.Remove(key); else _vNote[key] = text!;
+        PaintNotesV();
+    }
+
+    /// The view's notes drawn from _vNote (Note, and a theme change: ThemeView).
+    void PaintNotesV()
+    {
         _vNotes.Children.Clear();
         int i = 0;
         foreach (var t in _vNote.Values) {
@@ -741,7 +783,7 @@ internal sealed partial class QsPanel
     {
         _aDevs = new StackPanel { Spacing = 2 };
         AutomationProperties.SetAutomationId(_aDevs, "qs.sound.devices");
-        var section = Text("Volume mixer", 12.5); section.Foreground = B("LgInk2"); section.Margin = new Thickness(4, 10, 0, 4);
+        var section = Text("Volume mixer", 12.5); _aSection = section; section.Foreground = B("LgInk2"); section.Margin = new Thickness(4, 10, 0, 4);
         _aMix = new StackPanel { Spacing = 6 };
         AutomationProperties.SetAutomationId(_aMix, "qs.sound.mixer");
         _vList.Children.Add(_aDevs); _vList.Children.Add(section); _vList.Children.Add(_aMix);
@@ -867,6 +909,7 @@ internal sealed partial class QsPanel
             ToolTipService.SetToolTip(l, QsParts.Str(s["iconReason"]) ?? "no icon was given");
             ico = l;
         }
+        row.Ico = ico;
         row.Name = Text("", 12.5); row.Name.TextTrimming = TextTrimming.CharacterEllipsis;
         row.Val = Text("", 12.5); row.Val.Foreground = B("LgInk3");
         AutomationProperties.SetAutomationId(row.Val, "qs.app." + i + ".value");

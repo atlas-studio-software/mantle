@@ -65,6 +65,10 @@ public sealed partial class BarWindow
         return (true, wasOpen, null);
     }
 
+    /// The bar's theme changed (BarWindow.SetTheme): an open panel repaints at once in it, in place (QsPanel.Theme); a
+    /// closed one is painted in the theme when it opens (Prepare).
+    void QsTheme() { if (_qs != null && Popups?.OpenKey == "qs") _qs.Theme(Dark); }
+
     /// Open (or, from its own button, close) the panel above <paramref name="anchor"/>.
     internal void OpenQuickSettings(FrameworkElement anchor)
     {

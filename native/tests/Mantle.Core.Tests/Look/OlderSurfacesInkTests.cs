@@ -81,6 +81,8 @@ public class OlderSurfacesInkTests
         "Surfaces/Bar/Media/MediaCard.cs", "Paint(_p, _s, _readAt, dark)", "Paint")]
     [InlineData("NotifTheme", "Surfaces/Bar/Notifications/BarWindow.Notifications.cs", "Popups?.OpenKey == \"notifs\") _notifs.Theme(Dark);",
         "Surfaces/Bar/Notifications/NotifPanel.cs", "Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", "Paint")]
+    [InlineData("QsTheme", "Surfaces/Bar/QuickSettings/BarWindow.QuickSettings.cs", "if (_qs != null && Popups?.OpenKey == \"qs\") _qs.Theme(Dark);",
+        "Surfaces/Bar/QuickSettings/QsPanel.cs", "ThemeView();", "Paint")]
     public void An_open_bar_panel_that_pins_its_theme_repaints_in_place_on_a_bar_theme_flip(string hook, string hookFile, string hookMust,
         string panelFile, string themeMust, string painter)
     {

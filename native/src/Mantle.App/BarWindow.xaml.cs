@@ -320,6 +320,7 @@ public sealed partial class BarWindow : Window
         CalTheme();              // and an open calendar (its panel pins its own root theme, so Retheme alone misses it)
         MediaTheme();            // and an open media card (the same: it pins its own root theme)
         NotifTheme();            // and an open notification centre (the same)
+        QsTheme();               // and open quick settings (the same)
         RenderPip(force: true);
         Host.Log.Line($"look: {why ?? "theme.json says " + ThemeSettings.Word(Host.Data.Theme.Value.Mode)}; the bar now shows {(dark ? "dark" : "light")}");
     }
