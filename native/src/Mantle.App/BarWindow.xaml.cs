@@ -315,6 +315,8 @@ public sealed partial class BarWindow : Window
         RenderGlass();
         if (FrameMode == "hover" && !IsUp) ClearPicture();   // a hidden bar keeps no picture (BAR-035)
         _live?.Retheme(dark);
+        Popups?.Retheme(dark);   // an open pop-up takes the theme now, not on its next open
+        DlTheme();               // and an open Downloads shelf repaints its own inks (not on its next 30 s tick)
         RenderPip(force: true);
         Host.Log.Line($"look: {why ?? "theme.json says " + ThemeSettings.Word(Host.Data.Theme.Value.Mode)}; the bar now shows {(dark ? "dark" : "light")}");
     }

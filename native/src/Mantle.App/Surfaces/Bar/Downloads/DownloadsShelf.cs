@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mantle.App.Shell.Levitate;
 using Mantle.Core.Features.Downloads;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Text;
@@ -51,6 +52,11 @@ internal sealed class DownloadsShelf
     readonly List<RowParts> _parts = new();
     readonly Action<string> _log;
     bool _dark;
+    // the shelf's own inks (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): one kept brush per islands token (K),
+    // repainted IN PLACE when the theme changes (Paint); no Resources key is written after Fills (the buttons' making)
+    readonly OwnedInk _ink;
+    readonly Dictionary<string, SolidColorBrush> _kept = new(StringComparer.Ordinal);
+    bool? _saidDark;   // the theme the --test line last said
 
     public JsonElement View;                         // the last downloads.list answer (Undefined: none yet)
     public JsonElement State;                        // the last downloads.state push
@@ -65,6 +71,7 @@ internal sealed class DownloadsShelf
     public DownloadsShelf(Action<string> log)
     {
         _log = log;
+        _ink = new OwnedInk(_dark, log);   // Paint puts it in the shelf's theme before the first brush is made
         Uia(Root, "dl.panel", "Downloads");
         // the levitated list panel (lane r12-levitate-host; bar prototype apps-r3/mantle-bar panels/downloads.css): one island,
         // 360 wide, padding 8 round the list; the head and the foot are 40 DIP rows from the island's edge. The pop-up host
@@ -116,6 +123,7 @@ internal sealed class DownloadsShelf
     public void Paint(bool dark, long nowMs)
     {
         _dark = dark;
+        if (_ink.Dark != dark) _ink.Theme(dark);   // the shelf's kept inks take the theme IN PLACE before anything is painted with them
         // fill-1 (hover), fill-2 (the reveal's hover), fill-press (Ink: the islands look's LvBar* set in both themes)
         _fill1.Color = Color(Ink("LvCtlFillHover", "LgHover"));
         _fill2.Color = Color(Ink("LvCtlFillOn", "LgHover"));
@@ -200,6 +208,22 @@ internal sealed class DownloadsShelf
         AutomationProperties.SetName(_detail, _detail.Text);
         _foot.BorderBrush = Ink("LvHair", "LgDivider");
         Root.Background = null;
+        if (_saidDark != dark && Mantle.App.Host.Args.Test)
+        {
+            _saidDark = dark;
+            _log("downloads: theme " + (dark ? "dark" : "light") + ": text ink " + Hex(_ink.Now("LvBarInk")) + ", text-2 ink " + Hex(_ink.Now("LvBarInk2"))
+                + ", hover " + OwnedInk.Hex(_fill1.Color) + " (" + _ink.Count + " brushes repainted in place)");
+        }
+    }
+
+    static string Hex(global::Windows.UI.Color? c) => c is { } v ? OwnedInk.Hex(v) : "(none)";
+
+    /// The kept brush of an islands token (made once, the first time it is asked for, repainted in place by
+    /// OwnedInk.Theme): every part of the shelf that wears it holds the same live brush.
+    SolidColorBrush K(string key)
+    {
+        if (!_kept.TryGetValue(key, out var b)) _kept[key] = b = _ink.Of(key);
+        return b;
     }
 
     StackPanel Empty(string big, string? sub, string status)
@@ -380,7 +404,7 @@ internal sealed class DownloadsShelf
     Brush Ink(string lv, string lg)
     {
         if (Mantle.App.Surfaces.Bar.Frame.BarGeometry.Islands && BarTwin.TryGetValue(lv, out var twin)) {
-            if (Mantle.App.Shell.Levitate.IslandsInk.Find(_dark, twin) is Brush t) return t;
+            if (Mantle.App.Shell.Levitate.IslandsInk.Find(_dark, twin) is Brush) return K(twin);   // the shelf's own brush of it
             if (_missing.Add(twin)) _log($"downloads: the islands token {twin} is missing from Theme/Levitate.xaml, so {(_dark ? lv : lg)} is used");
         }
         if (!_dark) return B(lg);
@@ -399,7 +423,7 @@ internal sealed class DownloadsShelf
     /// The "could not read" line's warn: the islands look's light warn (#4C3300, LIGHT.md 4.1) in light; --lg-warn otherwise
     /// (dark as before).
     Brush Warn() => Mantle.App.Surfaces.Bar.Frame.BarGeometry.Islands && !_dark
-        ? Mantle.App.Shell.Levitate.IslandsInk.Token(false, "LvBarWarn", _log)
+        ? K("LvBarWarn")   // the shelf's own brush (light here: Paint has put _ink in the shelf's theme)
         : B("LgWarn");
 
     /// A new row's dot (look.css .dot: the accent): the islands accent in the islands look (Shell/Levitate/IslandsInk:
