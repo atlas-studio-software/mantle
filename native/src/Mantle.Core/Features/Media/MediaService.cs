@@ -233,6 +233,7 @@ public sealed class MediaService
                 else shown["app"] = own;
             }
             shown["controls"] = prot != null && GuardOn() ? Controls(prot) : new JsonObject { ["ok"] = true, ["reason"] = null, ["how"] = null };
+            ArtNote(shown);
         }
         return new JsonObject {
             ["ok"] = true, ["present"] = Bool(snap["present"]),
@@ -241,6 +242,21 @@ public sealed class MediaService
             ["pick"] = shown != null ? PickNote(new JsonObject { ["aumid"] = Str(shown["aumid"]), ["by"] = choice.By }) : null,
             ["events"] = events, ["eventsReason"] = snap["eventsReason"]?.DeepClone(),
         };
+    }
+
+    /// The track (the sidecar's artKey) whose missing picture was last logged.
+    string? _artNoted;
+
+    /// Why the shown session has no picture, logged ONCE per track: the sidecar's artworkReason (else only a tooltip on
+    /// the card's art) with the app id only: no title, no artist, no path. The sidecar's own art retries (up to 4 more
+    /// reads of an artless track) log nothing more; a track that later gets its picture logs nothing.
+    void ArtNote(JsonObject s)
+    {
+        if (Str(s["artwork"]) != null || Str(s["artworkReason"]) is not { Length: > 0 } why) return;
+        string key = Str(s["artKey"]) ?? (Str(s["aumid"]) ?? "") + "|" + (Str(s["title"]) ?? "");
+        if (key == _artNoted) return;
+        _artNoted = key;
+        _o.Log($"media: no artwork from {Str(s["aumid"]) ?? "an app"}: {why}");
     }
 
     /// mediaPickArm(): a held pick is re-read 250 ms after its grace runs out, so "waiting" never sticks.

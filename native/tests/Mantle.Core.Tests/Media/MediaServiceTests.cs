@@ -86,6 +86,32 @@ public class MediaServiceTests
         Assert.True(k.E.HasReplay("media"));
     });
 
+    /// The sidecar's artworkReason is logged once per track (its artKey), with the app id and the reason only.
+    [Fact]
+    public void A_missing_picture_is_logged_once_per_track_with_the_app_id_and_the_reason_only() => T(async k => {
+        string Artless(string title) => "{\"aumid\":\"Spotify.exe\",\"app\":{\"name\":\"Spotify\",\"icon\":null},\"title\":\"" + title + "\",\"artist\":\"Band\"," +
+            "\"artKey\":\"Spotify.exe|" + title + "|Band|\",\"status\":\"playing\",\"playing\":true,\"current\":true,\"artwork\":null,\"artworkReason\":\"the app did not publish artwork\"}";
+        k.Sessions = new[] { Artless("Secret Song") }; k.Current = k.Sessions[0];
+        k.Sidecar().Make();
+        await Task.Yield();
+        k.P.Raise("media", "{\"rev\":9001,\"reasons\":[\"art\"]}");   // the sidecar's art retry reads the same track again
+        await Task.Yield();
+        k.P.Raise("media", "{\"rev\":9002,\"reasons\":[\"art\"]}");
+        await Task.Yield();
+        var art = k.Lines.Where(l => l.StartsWith("media: no artwork", StringComparison.Ordinal)).ToList();
+        Assert.Equal(new[] { "media: no artwork from Spotify.exe: the app did not publish artwork" }, art);
+        // a new track logs again; a track that has its picture logs nothing
+        k.Sessions = new[] { Artless("Other Song") }; k.Current = k.Sessions[0];
+        k.P.Raise("media", "{\"rev\":9003,\"reasons\":[\"current\"]}");
+        await Task.Yield();
+        k.Sessions = new[] { Spot.Replace("\"current\":true", "\"current\":true,\"artKey\":\"Spotify.exe|Song|Band|\",\"artwork\":\"data:image/jpeg;base64,QUJD\"") }; k.Current = k.Sessions[0];
+        k.P.Raise("media", "{\"rev\":9004,\"reasons\":[\"current\"]}");
+        await Task.Yield();
+        art = k.Lines.Where(l => l.StartsWith("media: no artwork", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, art.Count);
+        Assert.DoesNotContain(k.Lines, l => l.Contains("Secret Song") || l.Contains("Other Song") || l.Contains("Band"));
+    });
+
     [Fact]
     public void The_same_rev_is_ignored_and_timeline_only_changes_are_read_only_while_the_card_is_open() => T(async k => {
         k.Sidecar().Make();
