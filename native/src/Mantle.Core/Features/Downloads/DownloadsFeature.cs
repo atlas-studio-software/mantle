@@ -74,6 +74,7 @@ public sealed class DownloadsFeature : IFeature
     long _watchCalmUntil, _firstEventAt;
     Task<ReadResult?>? _reading;
     bool _again;
+    string? _againWhy;   // the reason of the last ask folded into the running read (its pass logs it)
     ReadResult? _last;
     int _rev;
     string _lastSig = "", _lastPushed = "", _lastLogged = "";
@@ -208,24 +209,32 @@ public sealed class DownloadsFeature : IFeature
     }
     static string Sentenceish(string s) => DownloadsList.Sentence(s);
 
-    /// One read at a time; an ask during a read runs one more read after it. Never throws.
+    /// One read at a time; an ask during a read runs one more read after it, logged with that ask's reason. Never throws.
+    /// Lane downloads-read-inline: a read that finished inline (ReadOnce returned before its first await, or its listing
+    /// was already done) has cleared _reading inside Loop() before this method could store it; storing the finished task
+    /// then left every later read folded into it for good (CI run 20261202-112233-66fa8a). Only a read still running is kept.
     Task<ReadResult?> Read(string why)
     {
         if (_stopped) return Task.FromResult(_last);
-        if (_reading != null) { _again = true; return _reading; }
-        _reading = Loop();
-        return _reading;
+        if (_reading != null) { _again = true; _againWhy = why; return _reading; }
+        var t = Loop();
+        if (!t.IsCompleted) _reading = t;
+        return t;
 
         async Task<ReadResult?> Loop()
         {
+            string reason = why;
             do {
                 _again = false;
                 ReadResult r;
                 try { r = await ReadOnce().ConfigureAwait(true); }
                 catch (Exception ex) { r = new(false, "error", "reading the Downloads folder failed inside Mantle: " + Clean(ex.Message), null, 0, Array.Empty<ShelfItem>(), 0, 0, null, null, Now()); }
                 if (_stopped) break;
-                Took(r, why);
+                Took(r, reason);
+                reason = _againWhy ?? reason;
+                _againWhy = null;
             } while (_again && !_stopped);
+            _againWhy = null;
             _reading = null;
             return _last;
         }
