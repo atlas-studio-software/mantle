@@ -137,7 +137,7 @@ public sealed partial class BarWindow
         _tasks.Changed += SyncCells;
         // cells.json once the strip is laid out: a cell inserted or moved has no container until the next layout
         // pass, and an icon lands after its sync (it decodes asynchronously)
-        Dock.LayoutUpdated += (_, _) => { if (_cellsDirty && _benchOut != null) WriteCells(); };
+        Dock.LayoutUpdated += (_, _) => { if (_cellsDirty && _benchOut != null && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) WriteCells(); };
         HookDrag();   // drag to reorder (BarWindow.Drag.cs)
         HookOverflow();   // the fit and "+N" (BarWindow.Overflow.cs)
         if (Host.Args.Test) {
@@ -199,7 +199,7 @@ public sealed partial class BarWindow
     // ------------------------------------------------------------------ the strip (bar.js renderDock)
     void SyncCells()
     {
-        if (_tasks == null) return;
+        if (_tasks == null || Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;   // lane quit-exit (c2): not on the closing bar
         // a push mid-drag waits for the drop (bar.js dragPending); a just-dropped order outranks older lists (orderKept)
         if (DragBusy) { _dragPending = true; return; }
         _dragPending = false;
