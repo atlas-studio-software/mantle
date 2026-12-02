@@ -18,6 +18,9 @@
              data files read from the synthetic profile tests/Mantle.Core.Tests/Fixtures/profile.
              Needs an interactive desktop.
     ui       if tests/Mantle.UiTests/*.csproj exists: dotnet test it (MANTLE_NATIVE_EXE, MANTLE_TEST_VISIBLE=1)
+             -RequireDump (off by default; lane crash-capture): the stage also FAILS unless every crash probe that
+             ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED" line). Without the switch
+             that line is never printed and the stage's result does not depend on dumps.
     bench    if bench/run-bench.ps1 exists: -Mode smoke -Out <Out>/bench
     parity   if tools/parity/run-parity.ps1 exists: -Out <Out>/parity
     launcher tools/parity/launcher/run-launcher.ps1 (Electron's launcher vs native, light and dark), gated on its floors
@@ -57,6 +60,7 @@ param(
   [ValidateSet('aot', 'sc', '')] [string]$BuildMode = '',
   [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks (a flake loop: -Stages ui, run again and again)
   [int]$QuitCycles = 0,     # QuitExitTests' cycles per test (MANTLE_QUIT_CYCLES, 1-60; 0 = the tests' own 3): a crash-rate run
+  [switch]$RequireDump,     # the ui stage fails unless every crash probe that ran left a WER dump (off by default)
   [switch]$Zip              # the build stage also packs the trial zip (publish.ps1 -Zip); off by default
 )
 $ErrorActionPreference = 'Stop'
@@ -359,12 +363,29 @@ function Wer-Dumps-On([string]$folder) {
   Say ('    WER: minidumps of MantleNative.exe on for this stage (' + (($made | ForEach-Object { $_.Split(':')[0] }) -join '+') + ') -> ' + (Short $folder) + '; WER Disabled=' + $(if ($null -eq $off) { 'unset' } else { $off }) + '; WerSvc ' + $(if ($svc) { $svc } else { 'absent' }))
   # lane quit-stowed: run 46723713771's 0xC000027B left no dump; say every switch that can stop WER from writing one
   $why = @()
-  foreach ($p in @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Microsoft\Windows\Windows Error Reporting')) {
+  # lane crash-capture (EM t_750085): HKLM's own (non-policy) key and ForceQueue too; run g_1ade1a read neither
+  foreach ($p in @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting', 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting', 'HKCU:\SOFTWARE\Microsoft\Windows\Windows Error Reporting')) {
     $v = Get-ItemProperty -Path $p -ErrorAction SilentlyContinue
-    foreach ($n in @('Disabled', 'DontShowUI', 'LoggingDisabled', 'DisableArchive')) { if ($v -and $null -ne $v.$n) { $why += ($p.Split(':')[0] + ' ' + ($p -replace '^.*\\SOFTWARE\\', '') + ' ' + $n + '=' + $v.$n) } }
+    foreach ($n in @('Disabled', 'DontShowUI', 'LoggingDisabled', 'DisableArchive', 'ForceQueue')) { if ($v -and $null -ne $v.$n) { $why += ($p.Split(':')[0] + ' ' + ($p -replace '^.*\\SOFTWARE\\', '') + ' ' + $n + '=' + $v.$n) } }
   }
   $state = (Get-Service -Name WerSvc -ErrorAction SilentlyContinue).Status
   Say ('    WER: dump type 0 + custom flags 0x1365, at most 5; WerSvc now ' + $(if ($state) { $state } else { 'absent' }) + '; other WER switches: ' + $(if ($why.Count) { $why -join '; ' } else { 'none set' }))
+  # lane crash-capture: the global LocalDumps key (the defaults every app's own key falls back to); names only, no paths
+  $glob = @()
+  foreach ($hive in @('HKLM:', 'HKCU:')) {
+    $g = Get-ItemProperty -Path ($hive + '\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps') -ErrorAction SilentlyContinue
+    if ($null -eq $g) { $glob += ($hive.TrimEnd(':') + ' none'); continue }
+    $vals = @(foreach ($n in @('DumpFolder', 'DumpType', 'DumpCount', 'CustomDumpFlags')) { if ($null -ne $g.$n) { $n + '=' + $(if ($n -eq 'DumpFolder') { 'set' } else { $g.$n }) } })
+    $glob += ($hive.TrimEnd(':') + ' ' + $(if ($vals.Count) { $vals -join ',' } else { 'key, no values' }))
+  }
+  Say ('    WER: global LocalDumps key: ' + ($glob -join '; '))
+  # lane crash-capture: this pwsh's own error mode (SEM_NOGPFAULTERRORBOX is inherited by every process it starts unless
+  # CREATE_DEFAULT_ERROR_MODE); the test host's and each probe's are printed after the stage (crash-events.ps1)
+  try {
+    if (-not ('MantleCi.ErrMode' -as [type])) { Add-Type -Namespace MantleCi -Name ErrMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint GetErrorMode();' }
+    $m = [MantleCi.ErrMode]::GetErrorMode()
+    Say ('    WER: ci.ps1 (pwsh pid ' + $PID + ') error mode 0x' + $m.ToString('X4') + ' (NOGPFAULTERRORBOX ' + $(if ($m -band 2) { 'set' } else { 'clear' }) + ')')
+  } catch { Say ('    WER: ci.ps1 error mode unreadable (' + $_.Exception.Message + ')') }
   return $made
 }
 function Wer-Dumps-Off($keys) {
@@ -390,7 +411,11 @@ function Stage-ui {
   } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys }
   # lane quit-stowed (EM t_65616e): what Windows Error Reporting saw of MantleNative.exe during this stage (events 1000
   # and 1001, dumps, the crash probe's pid) and, when a debugger is on the runner, each dump's stowed error and stack
-  @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -ExeDir (Split-Path -Parent $exe)) | ForEach-Object { Say ('    ' + (Short $_)) }
+  # lane crash-capture (EM t_750085): plus the av probe's pid, the error modes down the chain, and with -RequireDump one
+  # "CRASH-CAPTURE: ok|FAILED" line that this stage turns into its result
+  $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump)
+  $ce | ForEach-Object { Say ('    ' + (Short $_)) }
+  $capture = @($ce | Where-Object { ([string]$_).StartsWith('CRASH-CAPTURE: ') }) | Select-Object -Last 1
   $t = Trx (Join-Path $dir 'ui.trx')
   if ($null -eq $t) { return "FAILED (no test results; dotnet test exit $code)" }
   # lane quit-exit: every app run the tests shut down must also have ended its app loop by itself (the tests copied the
@@ -404,6 +429,11 @@ function Stage-ui {
   $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
   if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast)" }
   if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast)" }
+  if ($RequireDump) {
+    if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
+    if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $capture; $qeLast)" }
+    return "ok ($($t.Passed) of $($t.Total) passed; $capture; $qeLast)"
+  }
   return "ok ($($t.Passed) of $($t.Total) passed; $qeLast)"
 }
 
