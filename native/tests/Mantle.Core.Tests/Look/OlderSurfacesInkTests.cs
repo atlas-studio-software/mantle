@@ -1,0 +1,69 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace Mantle.Core.Tests.Look;
+
+/// <summary>
+/// The older Mantle.App surfaces take the R3 windows' theme rule (ThemeInPlaceTests; Shell/Levitate/OwnedInk.cs), pinned
+/// on the source: the volume pop-up, the banners, the desktop menu, the Downloads shelf and the bar's islands draw with
+/// brushes they OWN, write a button's Resources keys only when the button is made, and on a theme change repaint those
+/// brushes IN PLACE (OwnedInk.Theme): their theme pass writes no Resources key (the r3-all task manager's COMException
+/// 0x800F0902 came from that). And an open Downloads shelf (and any open bar pop-up) takes a bar theme change at once,
+/// not on its next open or 30 s tick. The live behaviour is UiTests' OlderSurfacesThemeFlipTests (dark -> light -> dark,
+/// each surface open: alive, its ink on screen, its live brushes).
+/// </summary>
+public class OlderSurfacesInkTests
+{
+    static string Here([CallerFilePath] string here = "") => Path.GetDirectoryName(here)!;
+    static string AppDir => Path.GetFullPath(Path.Combine(Here(), "..", "..", "..", "src", "Mantle.App"));
+    static string Src(string rel) => File.ReadAllText(Path.Combine(new[] { AppDir }.Concat(rel.Split('/')).ToArray()));
+
+    /// A resource key WRITTEN (an assignment, not a read or a TryGetValue).
+    static readonly Regex ResourceWrite = new(@"Resources\[[^\]]*\]\s*=(?!=)");
+
+    /// The body of the method <paramref name="name"/> (its first declaration with a block body), braces balanced.
+    static string Body(string code, string name)
+    {
+        var m = Regex.Match(code, @"\bvoid\s+" + Regex.Escape(name) + @"\s*\([^)]*\)\s*\{");
+        Assert.True(m.Success, "no method " + name);
+        int depth = 1, i = m.Index + m.Length;
+        for (; i < code.Length && depth > 0; i++) { if (code[i] == '{') depth++; else if (code[i] == '}') depth--; }
+        return code.Substring(m.Index, i - m.Index);
+    }
+
+    [Theory]
+    [InlineData("Surfaces/Osd/OsdSurface.cs", "SetTheme", "_ink.Theme(dark)", "Paint")]
+    [InlineData("Surfaces/Toasts/ToastsSurface.cs", "SetTheme", "_ink.Theme(dark)", "Paint,PaintTree")]
+    [InlineData("Surfaces/Desktop/DeskMenuWindow.cs", "Paint", "_ink.Theme(dark)", "")]
+    [InlineData("Surfaces/Bar/Downloads/DownloadsShelf.cs", "Paint", "_ink.Theme(dark)", "")]
+    [InlineData("Surfaces/Bar/Frame/BarWindow.Islands.cs", "PaintIslandInks", "_ink.Theme(_dark)", "")]
+    public void A_theme_pass_repaints_the_surface_s_own_brushes_in_place_and_writes_no_resource_key(string file, string theme, string repaint, string alsoCalled)
+    {
+        string code = Src(file);
+        Assert.Contains("new OwnedInk(", code);
+        string body = Body(code, theme);
+        Assert.Contains(repaint, body);
+        foreach (var m in new[] { theme }.Concat(alsoCalled.Split(',', StringSplitOptions.RemoveEmptyEntries)))
+        {
+            var writes = ResourceWrite.Matches(Body(code, m)).Select(x => x.Value).ToArray();
+            Assert.True(writes.Length == 0, $"{file} {m} (run on every theme change) writes Resources keys: {string.Join(", ", writes)}");
+        }
+    }
+
+    [Fact]
+    public void An_open_downloads_shelf_and_an_open_bar_pop_up_take_a_bar_theme_change_at_once()
+    {
+        string setTheme = Body(Src("BarWindow.xaml.cs"), "SetTheme");
+        Assert.Contains("Popups?.Retheme(dark);", setTheme);
+        Assert.Contains("DlTheme();", setTheme);
+        string dl = Body(Src("Surfaces/Bar/Downloads/BarWindow.Downloads.cs"), "DlTheme");
+        Assert.Contains("Popups?.OpenKey == DlKey) PaintDl();", dl);
+        string retheme = Body(Src("Shell/Popup/PopupHost.cs"), "Retheme");
+        Assert.Contains("_win.Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", retheme);
+        Assert.Contains("_win.Lift(", retheme);
+    }
+}
