@@ -99,10 +99,11 @@ public class OlderSurfacesThemeFlipTests
             // open the surface the way its own UI tests do; the window and the pixel probe that are its own
             // the theme lines said before it opened describe the surface without its content (the OSD's number is
             // "dead" text-2 before the made-up reading, OsdSurface.cs:371; the banners hold no kept brush before the first
-            // card, so their line says "(none)", ToastsSurface.SetTheme): step 0 reads only a line said after it opened
-            string logAtOpen = app.Log;
+            // card, so their line says "(none)", ToastsSurface.SetTheme): step 0 reads only a line said after it opened.
+            // Counted once Open has seen the surface's own open line (the start's theme lines come ~70 ms after
+            // "theme: Mantle is dark", so a count taken before Open missed them: night-1201 run 46602007376)
             var (title, probe, said, prefix) = Open(app, surface, bar);
-            int saidBeforeOpen = Count(logAtOpen, said("dark"));
+            int saidBeforeOpen = Count(app.Log, said("dark"));
             IntPtr h = IntPtr.Zero;
             Assert.IsTrue(Host.Until(() => (h = Win32.WindowsOf(app.Proc.Id, title).FirstOrDefault()) != IntPtr.Zero && Win32.IsWindowVisible(h), 8000), $"no visible '{title}' window:\n" + Tail(app.Log));
             var wa = Screen(h);
