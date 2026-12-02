@@ -85,6 +85,11 @@ public partial class MantleApp : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         _queue = DispatcherQueue.GetForCurrentThread();
+        // lane quit-exit: the app loop ends ONLY when the ONE shutdown asks (ExitOnUi), never because WinUI counted the
+        // last XAML window closed. Every quit road already goes through Quit (the bar's Closed handler below included),
+        // and with the default (OnLastWindowClose) closing the bar could start the loop's own teardown while Exit was
+        // still to run (CI run 46540066986, uitest-surfaces: "shut down" and no "the app loop ended").
+        DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         // the surface host (Shell/Host): every [Surface] of the catalog; made once the host's pieces exist (HostStart)
         _surfaces = new SurfaceHost(_queue, Host.Args.Test, SurfaceSet.TestSurfacesWanted(Host.Args.Test, Host.Env), Host.Log);
         Host.Log.Line($"launched; theme {ThemeSettings.Word(StartMode())}{(Host.Args.Theme != null ? " (pinned by --theme)" : " (from " + Host.Data.Theme.Name + ")")}; app theme {RequestedTheme}");
@@ -745,7 +750,7 @@ public partial class MantleApp : Application
     void Quit(string why, int code, bool crash = false)
     {
         var loop = _hostLoop;
-        if (loop == null) { Program.ExitCode = code; _queue?.TryEnqueue(Exit); return; }
+        if (loop == null) { Program.ExitCode = code; LeaveLoop(code, why); return; }
         loop.Post(() => {
             if (_shutdown.Started) { _ = _shutdown.RunAsync(why, code, Array.Empty<Shutdown.Step>()); return; }
             var steps = new List<Shutdown.Step>();
@@ -771,10 +776,42 @@ public partial class MantleApp : Application
                 int exit = t.IsCompletedSuccessfully ? t.Result : code;
                 Program.ExitCode = exit;
                 _quitDone.TrySetResult(exit);
-                _queue?.TryEnqueue(() => { SessionWindow.Destroy(_session); _window?.Close(); Exit(); });
+                LeaveLoop(exit, why);
             }, TaskScheduler.Default);
         });
     }
+
+    /// <summary>
+    /// After the road (lane quit-exit): arm the exit guard, then ask the UI thread to close the bar and end the app loop.
+    /// Before this lane the hand-off was one unlogged lambda (Close, then Exit): two live quits (11-26 pid 17288, 11-30
+    /// pid 18472) logged "shut down" and never ended, and nothing said where it stopped. Now each step is logged, a
+    /// step that throws is said and passed, and the guard ends the process if the loop still has not ended.
+    /// </summary>
+    void LeaveLoop(int code, string why)
+    {
+        Host.Exit?.Arm(code, why);
+        bool queued = _queue?.TryEnqueue(() => ExitOnUi(code)) == true;
+        if (!queued) Host.Log.Line($"exit: the UI thread's queue did not take the exit ({(_queue == null ? "there is none" : "it is shutting down")}); the exit guard ends the process if the app loop does not end");
+    }
+
+    void ExitOnUi(int code)
+    {
+        Host.Log.Line($"exit: on the UI thread: closing the bar and ending the app loop (exit code {code})");
+        ExitStep("the session window", () => SessionWindow.Destroy(_session));
+        ExitStep("the bar window", () => _window?.Close());
+        bool asked = ExitStep("Application.Exit", Exit);
+        // Application.Exit ends the loop by posting WM_QUIT (DispatcherShutdownMode docs); if it threw, post it ourselves
+        if (!asked) ExitStep("PostQuitMessage", () => PostQuitMessage(code));
+        Host.Log.Line("exit: asked the app loop to end");
+    }
+
+    static bool ExitStep(string what, Action step)
+    {
+        try { step(); return true; }
+        catch (Exception e) { Host.Log.Line($"exit: {what} failed ({e.GetType().Name}: {e.Message}); going on"); return false; }
+    }
+
+    [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
 
     /// A hidden top-level window: the only kind Windows asks WM_QUERYENDSESSION / WM_ENDSESSION.
     static class SessionWindow

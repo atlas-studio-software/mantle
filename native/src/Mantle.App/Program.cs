@@ -29,6 +29,9 @@ internal static class Host
     /// The live-shell lock (Safety/LiveLock, Local\Mantle.LiveShell), held by a --live run for the life of the process; Main's
     /// thread took it and Main's finally lets it go (a named mutex has thread affinity). Null in every other run.
     public static IDisposable? LiveLock;
+    /// The last guard of the ONE shutdown (Core Lifecycle/ExitWatch, lane quit-exit): armed when the road has finished;
+    /// it ends the process if the app loop or Main does not finish after it. Made in Main before the app loop starts.
+    public static Mantle.Core.Lifecycle.ExitWatch? Exit;
     public static string StateFile => Path.Combine(Paths.DataRoot, "shell-state.json");
     public static string RestoreScript => Path.Combine(AppContext.BaseDirectory, "tools", "restore-windows.ps1");
     public static string RecoveryCommand => "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + RestoreScript + "\" -StateFile \"" + StateFile + "\"";
@@ -42,6 +45,14 @@ internal static class Program
 
     [DllImport("Microsoft.ui.xaml.dll")]
     static extern void XamlCheckProcessRequirements();
+
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+
+    /// The exit guard's end (lane quit-exit): only after the road has put Windows back, so nothing is left undone that
+    /// the process could still do; the log is written and flushed line by line, the single-instance claim and the live
+    /// lock are named mutexes that Windows hands on as abandoned (SingleInstance.TryClaim and LiveLock.TryTake take those).
+    static void EndNow(int code) => TerminateProcess(GetCurrentProcess(), unchecked((uint)code));
 
     /// A line for whoever started us (a console, a redirected pipe); a WinExe with neither just drops it.
     static void Say(TextWriter w, string line) { try { w.WriteLine(line); w.Flush(); } catch (IOException) { } catch (ObjectDisposedException) { } }
@@ -168,6 +179,7 @@ internal static class Program
         marks.Add("data-read");
 
         int code = 0;
+        var exit = Host.Exit = new Mantle.Core.Lifecycle.ExitWatch(log.Line, EndNow);
         try {
             XamlCheckProcessRequirements();
             WinRT.ComWrappersSupport.InitializeComWrappers();
@@ -176,15 +188,18 @@ internal static class Program
                 SynchronizationContext.SetSynchronizationContext(ctx);
                 _ = new MantleApp();
             });
+            exit.LoopEnded();
             log.Line("exit: the app loop ended");
             code = ExitCode;
         } catch (Exception e) {
+            exit.LoopEnded();
             log.Line("exit: FAILED: " + e);
             code = 1;
         } finally {
             data.Dispose();
             Host.LiveLock?.Dispose();   // the thread that took it (Main's), before the claim
             claim.Dispose();
+            exit.MainDone();
             log.Dispose();
         }
         return code;

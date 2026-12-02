@@ -346,8 +346,15 @@ function Stage-ui {
   } finally { $env:MANTLE_TEST_VISIBLE = $null }
   $t = Trx (Join-Path $dir 'ui.trx')
   if ($null -eq $t) { return "FAILED (no test results; dotnet test exit $code)" }
-  if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '))" }
-  return "ok ($($t.Passed) of $($t.Total) passed)"
+  # lane quit-exit: every app run the tests shut down must also have ended its app loop by itself (the tests copied the
+  # app logs to logs\ui-app at their assembly cleanup); a literal script path, as every script this file runs
+  $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app'))
+  $qeCode = $LASTEXITCODE
+  $qe | ForEach-Object { Say ('    ' + (Short $_)) }
+  $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
+  if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast)" }
+  if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast)" }
+  return "ok ($($t.Passed) of $($t.Total) passed; $qeLast)"
 }
 
 # bench and parity: each stage calls its script by a literal path (Helm's guard reads what a run runs); Stage-tail
