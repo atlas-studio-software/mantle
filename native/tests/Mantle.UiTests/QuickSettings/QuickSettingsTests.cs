@@ -26,7 +26,20 @@ public class QuickSettingsTests
         "\"airplane\":{\"ok\":true,\"on\":false,\"canSet\":true,\"reason\":null},\"focus\":null,\"timer\":{\"ok\":true,\"reason\":null}}," +
         "\"project\":{\"on\":true,\"read\":{\"current\":\"extend\",\"available\":[\"internal\",\"clone\",\"extend\",\"external\"],\"unavailable\":{},\"connected\":2}}}";
 
-    static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(350); }
+    /// Lane qs-click-guard (EM t_3c8d4f): QsClick's guarded real click (as QuickSettingsTilesTests and CornersRowTests):
+    /// the point must be the app's own window before the click, else the runner's taskbar is taken off the bar first.
+    /// Never a retry (QsClick.Click, not QsClick.Until); the click and its 350 ms settle are as before.
+    static void ClickEl(AutomationElement e) => QsClick.Click(e);
+
+    public TestContext TestContext { get; set; } = null!;
+
+    /// A failed test leaves its screen behind (as BarTests' cleanup), so the next miss comes with a picture.
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (TestContext.CurrentTestOutcome != UnitTestOutcome.Passed && Host.Allowed) Host.Screenshot(TestContext.TestName ?? "test");
+        Host.KillAll();
+    }
     static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 30))); }
 
     static (BarApp App, string Dir) Launch(string profile, string theme = "light", string? fixture = Fixture)
