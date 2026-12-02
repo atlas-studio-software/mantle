@@ -147,6 +147,32 @@ internal sealed class NotifPanel
         return Need();
     }
 
+    /// The bar's theme changed while the centre is OPEN (BarWindow.NotifTheme): repainted in it at once, in place. The panel
+    /// pins its own root theme, so the pop-up host's re-theme alone does not reach it. Nothing is read, reset or reopened:
+    /// the list, the note, what is busy and the unread dots are the ones it holds; Paint keeps the keyboard's card, and the
+    /// list's scroll offset is put back (clamped to the new height). No Resources key is written: Paint only sets brushes on
+    /// properties and makes the cards anew. --test says the inks the head and the first card's body draw with now.
+    public void Theme(bool dark)
+    {
+        double off = _scroll.VerticalOffset;
+        _dark = dark;
+        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        Paint();
+        Fit();
+        if (off > 0) {
+            _scroll.UpdateLayout();
+            double to = Math.Min(off, _scroll.ScrollableHeight);
+            if (Math.Abs(_scroll.VerticalOffset - to) > 0.5) _scroll.ChangeView(null, to, null, true);
+        }
+        if (TestLog)
+            _log("notifs: theme " + (dark ? "dark" : "light") + ": head ink " + Hex(_h.Foreground) + ", body ink " + Hex(_firstBody?.Foreground));
+    }
+
+    static string Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
+
+    /// The first card's body text as painted now (null: no card has a body), for the --test theme line.
+    TextBlock? _firstBody;
+
     public void Opened()
     {
         Open = true;
@@ -233,7 +259,7 @@ internal sealed class NotifPanel
         string? keep = fe?.Tag as string; var keepHow = fe?.FocusState ?? FocusState.Unfocused;
         bool inList = false;
         for (DependencyObject? d = fe; d != null && !inList; d = VisualTreeHelper.GetParent(d)) inList = d == _list;
-        _list.Children.Clear(); _cards.Clear();
+        _list.Children.Clear(); _cards.Clear(); _firstBody = null;
 
         if (_data == null) _list.Children.Add(Empty(null, "Reading your notifications…", null, false));
         else if (bad && ts.Count == 0) _list.Children.Add(Empty(null, "Notifications unavailable", NotificationCentre.Str(_data["reason"]) ?? "the list could not be read and no reason was given", true));
@@ -371,6 +397,7 @@ internal sealed class NotifPanel
             var b = new TextBlock { Text = body, FontFamily = Font, Foreground = T("LgInk2"), TextWrapping = TextWrapping.Wrap, MaxLines = 4, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) };
             Line(b, Fs, 1.4);
             text.Children.Add(b);
+            _firstBody ??= b;
         }
         string meta = NotificationWords.Meta(t, DateTimeOffset.Now);
         if (meta.Length > 0) {

@@ -263,6 +263,27 @@ internal sealed partial class QsPanel
         return _fitted = Need();
     }
 
+    /// The bar's theme changed while the panel is OPEN (BarWindow.QsTheme): repainted in it at once, in place. The
+    /// panel pins its own root theme, so the pop-up host's re-theme alone does not reach it. Nothing is read again,
+    /// reset or reopened: the tiles, the sliders (one being dragged keeps the pointer's value), the view one level down,
+    /// its open row, its scroll and a password being typed all stay. Only brushes are set (Paint and the views' own
+    /// paint); no Resources key is written. --test says the inks the footer and the volume label draw with now.
+    public void Theme(bool dark)
+    {
+        _dark = dark;
+        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        _gm.Theme(dark);
+        _tb.Theme(dark);
+        _corners.Theme(dark);
+        Paint();
+        ThemeView();   // the open view one level down (QsPanel.More.cs)
+        Fit();
+        if (_test)
+            _log("qs: theme " + (dark ? "dark" : "light") + ": footer ink " + Hex(_power.Foreground) + ", volume label ink " + Hex(_vol.Name.Foreground));
+    }
+
+    static string Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
+
     public void Opened()
     {
         Open = true;

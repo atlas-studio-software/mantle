@@ -72,4 +72,42 @@ public class OlderSurfacesInkTests
         Assert.Contains("_win.Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", retheme);
         Assert.Contains("_win.Lift(", retheme);
     }
+
+    /// The More list (built in BarWindow.More.cs, no panel class) repaints its open elements in place on a flip: SetTheme
+    /// calls MoreTheme, which acts only on the open list, sets its root theme and writes no Resources key.
+    [Fact]
+    public void An_open_more_list_repaints_in_place_on_a_bar_theme_flip()
+    {
+        Assert.Contains("MoreTheme();", Body(Src("BarWindow.xaml.cs"), "SetTheme"));
+        string more = Body(Src("Surfaces/Bar/Chips/BarWindow.More.cs"), "MoreTheme");
+        Assert.Contains("Popups?.OpenKey != \"more\") return;", more);
+        Assert.Contains("_more.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", more);
+        Assert.DoesNotMatch(ResourceWrite, more);
+        Assert.DoesNotContain("BuildMore(", more);   // the same elements, never a rebuild
+    }
+
+    /// A bar panel that pins its own root theme (so the pop-up host's re-theme misses it) repaints in place when it is the
+    /// open one: BarWindow.SetTheme calls its hook, the hook asks only the open panel, and the panel's Theme (and the
+    /// painter it runs) writes no Resources key on the live window.
+    [Theory]
+    [InlineData("MediaTheme", "Surfaces/Bar/Media/BarWindow.Media.cs", "Popups?.OpenKey == \"media\") _mcard.Theme(Dark)",
+        "Surfaces/Bar/Media/MediaCard.cs", "Paint(_p, _s, _readAt, dark)", "Paint")]
+    [InlineData("NotifTheme", "Surfaces/Bar/Notifications/BarWindow.Notifications.cs", "Popups?.OpenKey == \"notifs\") _notifs.Theme(Dark);",
+        "Surfaces/Bar/Notifications/NotifPanel.cs", "Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", "Paint")]
+    [InlineData("QsTheme", "Surfaces/Bar/QuickSettings/BarWindow.QuickSettings.cs", "if (_qs != null && Popups?.OpenKey == \"qs\") _qs.Theme(Dark);",
+        "Surfaces/Bar/QuickSettings/QsPanel.cs", "ThemeView();", "Paint")]
+    public void An_open_bar_panel_that_pins_its_theme_repaints_in_place_on_a_bar_theme_flip(string hook, string hookFile, string hookMust,
+        string panelFile, string themeMust, string painter)
+    {
+        Assert.Contains(hook + "();", Body(Src("BarWindow.xaml.cs"), "SetTheme"));
+        Assert.Contains(hookMust, Body(Src(hookFile), hook));
+        string panel = Src(panelFile);
+        string theme = Body(panel, "Theme");
+        Assert.Contains(themeMust, theme);
+        foreach (var m in new[] { "Theme", painter })
+        {
+            var writes = ResourceWrite.Matches(Body(panel, m)).Select(x => x.Value).ToArray();
+            Assert.True(writes.Length == 0, $"{panelFile} {m} (run on a theme flip) writes Resources keys: {string.Join(", ", writes)}");
+        }
+    }
 }

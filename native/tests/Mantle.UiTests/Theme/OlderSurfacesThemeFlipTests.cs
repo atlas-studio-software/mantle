@@ -36,6 +36,7 @@ public class OlderSurfacesThemeFlipTests
     {
         ["LgInk"] = ("#FFECECEA", "#FF0B0E1A"),
         ["LgInk2"] = ("#FFA9AAA7", "#FF333A4E"),
+        ["LgInk3"] = ("#FF75767A", "#FF5B6478"),
         ["LgHover"] = ("#9E28292B", "#0F0B0E1A"),
         ["LgPress"] = ("#9E3E3F42", "#1A0B0E1A"),
         ["LvBarInk"] = ("#FFEEF6F7", "#FF0F1E21"),
@@ -59,6 +60,10 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("deskmenu")]
     [DataRow("downloads")]
     [DataRow("calendar")]
+    [DataRow("media")]
+    [DataRow("notifs")]
+    [DataRow("qs")]
+    [DataRow("more")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -84,6 +89,15 @@ public class OlderSurfacesThemeFlipTests
             case "calendar":   // CalendarTests' frozen clock and made-up events (nothing from Google)
                 env["MANTLE_TEST_CAL_NOW"] = Mantle.UiTests.Calendar.CalendarTests.Now.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 env["MANTLE_TEST_GCAL"] = Mantle.UiTests.Calendar.CalendarTests.Fixture;
+                break;
+            case "media":   // MediaTests' made-up sessions (nothing from Windows' media sessions or Spotify)
+                env["MANTLE_TEST_MEDIA"] = Mantle.UiTests.Media.MediaTests.Fixture;
+                break;
+            case "notifs":   // NotificationsTests' made-up list (nothing from Windows' notifications)
+                env["MANTLE_TEST_NOTIFS"] = Mantle.UiTests.Notifications.NotificationsTests.Toasts();
+                break;
+            case "qs":   // QuickSettingsTests' made-up readings (nothing read from Windows)
+                env["MANTLE_TEST_QS"] = Mantle.UiTests.QuickSettings.QuickSettingsTests.Fixture;
                 break;
         }
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
@@ -212,6 +226,39 @@ public class OlderSurfacesThemeFlipTests
                 if (!Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 2500) && clock.Patterns.Invoke.IsSupported) clock.Patterns.Invoke.Pattern.Invoke();
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 5000), "the calendar did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Calendar", e => Id(e) == "cal.time", m => "cal: theme " + m + ":", "cal: ");
+            case "media":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the chip shows Spotify (playing)"), 15000), "the made-up session never reached the chip:\n" + Tail(app.Log));
+                var chip = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.media.chip")), 8000);
+                Assert.IsNotNull(chip, "the bar has no bar.media.chip");
+                var mr = chip!.BoundingRectangle;
+                ZOrder.Click(mr.Left + mr.Width / 2, mr.Top + mr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the card opened"), 5000), "the media card did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: Now playing", e => Id(e) == "media.card.title", m => "media: theme " + m + ":", "media: ");
+            case "notifs":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: a --test run with MANTLE_TEST_NOTIFS: 4 made-up notifications"), 15000), "the made-up list was not taken:\n" + Tail(app.Log));
+                var bell = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.notifications")), 8000);
+                Assert.IsNotNull(bell, "the bar has no bar.notifications");
+                var nr = bell!.BoundingRectangle;
+                ZOrder.Click(nr.Left + nr.Width / 2, nr.Top + nr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: the panel opened ("), 5000), "the notification centre did not open:\n" + Tail(app.Log));
+                // the probe: the Spark card (no unread dot, its title in --lg-ink); the head is --lg-ink-3, too faint to read
+                return ("Mantle pop-up: Notifications", e => Id(e) == "notifs.card.101", m => "notifs: theme " + m + ":", "notifs: ");
+            case "qs":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: a --test run with MANTLE_TEST_QS"), 15000), "the made-up readings were not taken:\n" + Tail(app.Log));
+                var vol = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.volume")), 8000);
+                Assert.IsNotNull(vol, "the bar has no bar.volume");
+                var vr = vol!.BoundingRectangle;
+                ZOrder.Click(vr.Left + vr.Width / 2, vr.Top + vr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: the panel opened from bar.volume"), 5000), "quick settings did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: Quick settings", e => Id(e) == "qs.power", m => "qs: theme " + m + ":", "qs: ");
+            case "more":
+                // the real menu (MANTLE_TEST_POPUPS unset); its rows are the run's own, read from nothing outside it
+                var more = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.more")), 15000);
+                Assert.IsNotNull(more, "the bar has no bar.more");
+                var mo = more!.BoundingRectangle;
+                ZOrder.Click(mo.Left + mo.Width / 2, mo.Top + mo.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("more: the menu opened ("), 5000), "the More list did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: More", e => Id(e) == "more.who", m => "more: theme " + m + ":", "more: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -227,6 +274,14 @@ public class OlderSurfacesThemeFlipTests
         "downloads" => new[] { ("text ink", V("LvBarInk", dark) + ","), ("text-2 ink", V("LvBarInk2", dark)), ("hover", V("LvBarFillHover", dark)) },
         // the big time is --lg-ink, the long date --lg-ink-2 (CalPanel.PaintClock)
         "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
+        // the track title is --lg-ink, the artist --lg-ink-2 (the fixture has an artist and album)
+        "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
+        // the head is --lg-ink-3, a card's body --lg-ink-2 (NotifPanel)
+        "notifs" => new[] { ("head ink", V("LgInk3", dark) + ","), ("body ink", V("LgInk2", dark)) },
+        // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
+        "qs" => new[] { ("footer ink", V("LvBarInk2", dark) + ","), ("volume label ink", V("LvBarInk", dark)) },
+        // the test-copy line is --lg-ink-3, the Settings item's label --lg-ink-2 (BarWindow.More.cs)
+        "more" => new[] { ("text ink", V("LgInk3", dark) + ","), ("item ink", V("LgInk2", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 
