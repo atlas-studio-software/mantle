@@ -382,7 +382,7 @@ function Wer-Dumps-On([string]$folder) {
   # lane crash-capture: this pwsh's own error mode (SEM_NOGPFAULTERRORBOX is inherited by every process it starts unless
   # CREATE_DEFAULT_ERROR_MODE); the test host's and each probe's are printed after the stage (crash-events.ps1)
   try {
-    if (-not ('MantleCi.ErrMode' -as [type])) { Add-Type -Namespace MantleCi -Name ErrMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint GetErrorMode();' }
+    ErrMode-Type
     $m = [MantleCi.ErrMode]::GetErrorMode()
     Say ('    WER: ci.ps1 (pwsh pid ' + $PID + ') error mode 0x' + $m.ToString('X4') + ' (NOGPFAULTERRORBOX ' + $(if ($m -band 2) { 'set' } else { 'clear' }) + ')')
   } catch { Say ('    WER: ci.ps1 error mode unreadable (' + $_.Exception.Message + ')') }
@@ -390,6 +390,34 @@ function Wer-Dumps-On([string]$folder) {
 }
 function Wer-Dumps-Off($keys) {
   foreach ($k in @($keys)) { if ($k) { Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+function ErrMode-Type {
+  if (-not ('MantleCi.ErrMode' -as [type])) {
+    Add-Type -Namespace MantleCi -Name ErrMode -MemberDefinition ('[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint GetErrorMode();' +
+      '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);')
+  }
+}
+# lane crash-capture (EM t_2b1ccc): run g_3c2378 read error mode 0x0003 in this pwsh, the test host and both probes:
+# SEM_NOGPFAULTERRORBOX (0x0002) comes from above ci.ps1 and makes Windows skip WER for every process the stage starts,
+# so no crash left a dump or an event 1000. On a CI runner only (as Wer-Dumps-On), clear just that bit for the ui
+# stage (every process it starts inherits the mode; the other bits are kept) and put the old mode back in its finally.
+# Returns the old mode, or $null when nothing was changed. DontShowUI=1 is set in both hives there, so no dialog waits.
+function Wer-ErrorMode-On {
+  if ($env:GITHUB_ACTIONS -ne 'true') { return $null }
+  try {
+    ErrMode-Type
+    $old = [MantleCi.ErrMode]::GetErrorMode()
+    if (-not ($old -band 2)) { Say ('    WER: error mode 0x' + $old.ToString('X4') + ' (NOGPFAULTERRORBOX already clear) for this stage'); return $null }
+    [void][MantleCi.ErrMode]::SetErrorMode([uint32]($old - 2))
+    $now = [MantleCi.ErrMode]::GetErrorMode()
+    Say ('    WER: error mode 0x' + $old.ToString('X4') + ' -> 0x' + $now.ToString('X4') + ' for this stage')
+    return $old
+  } catch { Say ('    WER: error mode not changed (' + $_.Exception.Message + ')'); return $null }
+}
+function Wer-ErrorMode-Off($old) {
+  if ($null -eq $old) { return }
+  try { [void][MantleCi.ErrMode]::SetErrorMode([uint32]$old); Say ('    WER: error mode back to 0x' + ([MantleCi.ErrMode]::GetErrorMode()).ToString('X4')) }
+  catch { Say ('    WER: error mode not put back (' + $_.Exception.Message + ')') }
 }
 
 # ---------------------------------------------------------------------------------------------- the optional stages
@@ -404,11 +432,12 @@ function Stage-ui {
   # logs\dumps (the artifacts take native/out/logs/**). CI runner only (GITHUB_ACTIONS), for this stage only: the keys
   # are removed again in the finally. Never on a person's PC.
   $werKeys = Wer-Dumps-On (Join-Path $logs 'dumps')
+  $oldErrMode = Wer-ErrorMode-On
   $uiStart = Get-Date
   if ($QuitCycles -gt 0) { $env:MANTLE_QUIT_CYCLES = [string]$QuitCycles; Say ('    QUIT-RATE: QuitExitTests run ' + $QuitCycles + ' cycle(s) per test (MANTLE_QUIT_CYCLES)') }
   try {
     $code = Run 'ui' 'dotnet' (@('test', $proj[0].FullName, '-c', 'Release', '-nologo', '--logger', 'trx;LogFileName=ui.trx', '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
-  } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys }
+  } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys; Wer-ErrorMode-Off $oldErrMode }
   # lane quit-stowed (EM t_65616e): what Windows Error Reporting saw of MantleNative.exe during this stage (events 1000
   # and 1001, dumps, the crash probe's pid) and, when a debugger is on the runner, each dump's stowed error and stack
   # lane crash-capture (EM t_750085): plus the av probe's pid, the error modes down the chain, and with -RequireDump one
