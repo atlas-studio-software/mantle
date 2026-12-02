@@ -36,6 +36,7 @@ public class OlderSurfacesThemeFlipTests
     {
         ["LgInk"] = ("#FFECECEA", "#FF0B0E1A"),
         ["LgInk2"] = ("#FFA9AAA7", "#FF333A4E"),
+        ["LgInk3"] = ("#FF75767A", "#FF5B6478"),
         ["LgHover"] = ("#9E28292B", "#0F0B0E1A"),
         ["LgPress"] = ("#9E3E3F42", "#1A0B0E1A"),
         ["LvBarInk"] = ("#FFEEF6F7", "#FF0F1E21"),
@@ -60,6 +61,7 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("downloads")]
     [DataRow("calendar")]
     [DataRow("media")]
+    [DataRow("notifs")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -88,6 +90,9 @@ public class OlderSurfacesThemeFlipTests
                 break;
             case "media":   // MediaTests' made-up sessions (nothing from Windows' media sessions or Spotify)
                 env["MANTLE_TEST_MEDIA"] = Mantle.UiTests.Media.MediaTests.Fixture;
+                break;
+            case "notifs":   // NotificationsTests' made-up list (nothing from Windows' notifications)
+                env["MANTLE_TEST_NOTIFS"] = Mantle.UiTests.Notifications.NotificationsTests.Toasts();
                 break;
         }
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
@@ -219,6 +224,15 @@ public class OlderSurfacesThemeFlipTests
                 ZOrder.Click(mr.Left + mr.Width / 2, mr.Top + mr.Height / 2);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the card opened"), 5000), "the media card did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Now playing", e => Id(e) == "media.card.title", m => "media: theme " + m + ":", "media: ");
+            case "notifs":
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: a --test run with MANTLE_TEST_NOTIFS: 4 made-up notifications"), 15000), "the made-up list was not taken:\n" + Tail(app.Log));
+                var bell = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.notifications")), 8000);
+                Assert.IsNotNull(bell, "the bar has no bar.notifications");
+                var nr = bell!.BoundingRectangle;
+                ZOrder.Click(nr.Left + nr.Width / 2, nr.Top + nr.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: the panel opened ("), 5000), "the notification centre did not open:\n" + Tail(app.Log));
+                // the probe: the Spark card (no unread dot, its title in --lg-ink); the head is --lg-ink-3, too faint to read
+                return ("Mantle pop-up: Notifications", e => Id(e) == "notifs.card.101", m => "notifs: theme " + m + ":", "notifs: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -236,6 +250,8 @@ public class OlderSurfacesThemeFlipTests
         "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
         // the track title is --lg-ink, the artist --lg-ink-2 (the fixture has an artist and album)
         "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
+        // the head is --lg-ink-3, a card's body --lg-ink-2 (NotifPanel)
+        "notifs" => new[] { ("head ink", V("LgInk3", dark) + ","), ("body ink", V("LgInk2", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 

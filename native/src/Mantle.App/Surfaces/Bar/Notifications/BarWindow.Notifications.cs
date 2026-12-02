@@ -72,6 +72,10 @@ public sealed partial class BarWindow
         StartMore();
     }
 
+    /// The bar's theme changed (BarWindow.SetTheme): an open notification centre repaints at once in it (NotifPanel.Theme);
+    /// a closed one is painted in the theme when it opens (Prepare).
+    void NotifTheme() { if (_notifs != null && Popups?.OpenKey == "notifs") _notifs.Theme(Dark); }
+
     /// Open the notification centre (the bell; the calendar's footer link, BAR-855, calls it without toggle).
     internal void OpenNotifications(bool toggle = false)
     {

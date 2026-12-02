@@ -19,7 +19,7 @@ public class NotificationsTests
     static long Ago(int min) => DateTimeOffset.Now.ToUnixTimeMilliseconds() - min * 60000L;
 
     /// Three apps, four toasts, two unread (the newest two), one that cannot be opened.
-    static string Toasts() =>
+    internal static string Toasts() =>   // also OlderSurfacesThemeFlipTests' notifs case
         "[{\"id\":104,\"aumid\":\"com.squirrel.Discord.Discord\",\"app\":\"Discord\",\"timeMs\":" + Ago(2) + ",\"title\":\"Alex\",\"body\":\"are you still coming to dinner tonight?\",\"attribution\":\"#general\",\"opens\":\"app\",\"unread\":true}," +
         "{\"id\":103,\"aumid\":\"com.squirrel.Discord.Discord\",\"app\":\"Discord\",\"timeMs\":" + Ago(26) + ",\"title\":\"Jordan\",\"body\":\"sent a picture\",\"opens\":\"app\",\"unread\":true}," +
         "{\"id\":101,\"aumid\":\"com.readdle.SparkDesktop\",\"app\":\"Spark\",\"timeMs\":" + Ago(180) + ",\"title\":\"Calendar update\",\"body\":\"Your Saturday meeting has moved.\",\"opens\":\"app\",\"unread\":false}," +
