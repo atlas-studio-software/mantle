@@ -234,4 +234,41 @@ public sealed class PingTestPanelTests
         Assert.Equal("cancelled", (string?)x["down"]!["state"]);
         Assert.False(f.Running);
     }
+
+    /// The Save row (pt-commit, a click or a drag pick) sends the name the box last reported through Typed, not the empty
+    /// name the box opened with; before anything is typed it sends "" and the history's refusal keeps the box open.
+    [Fact]
+    public async Task Commit_by_the_Save_row_sends_the_typed_name()
+    {
+        var m = new Main(); var f = new PingTestFake();
+        var h = new PingTestHistory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mantle-pt-none-" + Guid.NewGuid().ToString("N")), new Mantle.Core.Data.SafeFile(Mantle.Core.Data.WriteGate.Never("memory only in this test")));
+        m.Answer = (v, a) =>
+        {
+            if (v == "topbar.pingTest") return f.State();
+            var r = (string)a["action"]! == "save" ? h.Save((string)a["id"]!, a["name"]) : new JsonObject { ["ok"] = true };
+            r["history"] = h.View();
+            return r;
+        };
+        var run = DoneRun(f, 1_760_000_000_000); h.Add(run);
+        m.Panel.OnHistory(h.View());
+        string id = PingTestHistory.Id(run["startedAt"], run["run"]);
+        await m.Panel.Act("pt-tab:history");
+        await m.Panel.Act("pt-open:" + id);
+        await m.Panel.Act("pt-save:" + id);
+
+        // nothing typed yet: "" goes out, the history refuses it, the box stays open
+        await m.Panel.Act("pt-commit");
+        Assert.Equal("save", (string?)m.Calls.Last().Args["action"]);
+        Assert.Equal("", (string?)m.Calls.Last().Args["name"]);
+        Assert.NotNull(m.Panel.Edit);
+        Assert.Equal("That did not happen: a name needs 1 to 60 characters", m.Panel.Msg);
+
+        // typed, then the Save row: the typed name goes out and is kept
+        m.Panel.Typed("upstairs", 8, 8);
+        await m.Panel.Act("pt-commit");
+        Assert.Equal(id, (string?)m.Calls.Last().Args["id"]);
+        Assert.Equal("upstairs", (string?)m.Calls.Last().Args["name"]);
+        Assert.Null(m.Panel.Edit);
+        Assert.Equal("upstairs", (string?)h.View()["tests"]![0]!["name"]);
+    }
 }
