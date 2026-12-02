@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Mantle.Core.Lifecycle;
+using Xunit;
+
+namespace Mantle.Core.Tests.Lifecycle;
+
+/// UiExitGate (lane quit-exit (c), t_449fe5): once the app leaves its loop, no host or watcher work reaches the UI thread.
+/// CI run 46596771043: look.json changed 22 ms after "exit: asked the app loop to end", the bar's data handler was queued
+/// onto the closed bar, and the process died 0xC000027B. The UI-level reproduction is QuitExitTests' look.json storm.
+public class UiExitGateTests
+{
+    static (UiExitGate Gate, List<string> Lines) Make()
+    {
+        var lines = new List<string>();
+        var g = new UiExitGate();
+        g.Log = s => { lock (lines) lines.Add(s); };
+        return (g, lines);
+    }
+
+    [Fact]
+    public void An_open_gate_passes_everything_and_says_nothing()
+    {
+        var (g, lines) = Make();
+        Assert.False(g.Closed);
+        Assert.True(g.Pass("a data change (LocalLook)"));
+        Assert.True(g.Pass("a theme change"));
+        Assert.Empty(lines);
+    }
+
+    [Fact]
+    public void Closed_once_it_passes_nothing_says_the_close_once_and_each_dropped_kind_once()
+    {
+        var (g, lines) = Make();
+        Assert.True(g.Close("Mantle was asked to quit (--quit)"));
+        Assert.False(g.Close("again"));
+        Assert.True(g.Closed);
+        for (int i = 0; i < 5; i++) Assert.False(g.Pass("a data change (SharedLook)"));
+        Assert.False(g.Pass("a theme change"));
+        Assert.Single(lines, l => l.StartsWith("exit: the UI gate is closed (Mantle was asked to quit (--quit))", StringComparison.Ordinal));
+        Assert.Single(lines, l => l == "exit: dropped a data change (SharedLook) (the app is leaving)");
+        Assert.Single(lines, l => l == "exit: dropped a theme change (the app is leaving)");
+        Assert.Equal(3, lines.Count);
+    }
+
+    [Fact]
+    public void Work_queued_before_the_close_that_runs_after_it_is_dropped()
+    {
+        var (g, _) = Make();
+        int ran = 0;
+        Action before = g.Wrap("a data change (SharedLook)", () => ran++);   // queued while the gate was open
+        before();
+        Assert.Equal(1, ran);
+        Action queued = g.Wrap("a data change (SharedLook)", () => ran++);
+        g.Close("--quit");
+        queued();                                                            // the UI thread runs it after the close
+        Assert.Equal(1, ran);
+    }
+
+    [Fact]
+    public void Watchers_asking_from_many_threads_while_it_closes_never_throw_and_see_it_closed_after()
+    {
+        var (g, lines) = Make();
+        var t = Enumerable.Range(0, 8).Select(i => Task.Run(() => { for (int k = 0; k < 2000; k++) g.Pass("kind " + (k % 3)); })).ToArray();
+        g.Close("--quit");
+        Task.WaitAll(t);
+        Assert.False(g.Pass("kind 0"));
+        Assert.True(lines.Count <= 4);   // the close + at most one line per kind
+    }
+
+    // ------------------------------------------------------------------ the app's side, pinned from the sources
+    static string NativeDir([CallerFilePath] string here = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", ".."));
+    static string Read(params string[] parts) => File.ReadAllText(Path.Combine(parts));
+
+    [Fact]
+    public void The_app_closes_the_gate_and_stops_the_data_watcher_before_it_queues_the_exit_and_its_ui_roads_ask_the_gate()
+    {
+        string app = Read(NativeDir(), "src", "Mantle.App", "App.xaml.cs");
+        int leave = app.IndexOf("void LeaveLoop(", StringComparison.Ordinal);
+        Assert.True(leave > 0, "App.LeaveLoop is gone");
+        string body = app[leave..app.IndexOf("void ExitOnUi(", leave, StringComparison.Ordinal)];
+        int close = body.IndexOf("UiExitGate.App.Close(", StringComparison.Ordinal);
+        int stop = body.IndexOf("Host.Data.Dispose()", StringComparison.Ordinal);
+        int exit = body.IndexOf("TryEnqueue(() => ExitOnUi(", StringComparison.Ordinal);
+        Assert.True(close > 0 && stop > close && exit > stop, "LeaveLoop must close the gate, then stop the data watcher, then queue the exit");
+        int data = app.IndexOf("Host.Data.Changed +=", StringComparison.Ordinal);
+        Assert.True(data > 0 && app.IndexOf("UiExitGate.App.Pass(what)", data, StringComparison.Ordinal) is var p && p > data && p < data + 900,
+            "the data change handler must ask the gate before and when its UI work runs");
+        Assert.Contains("UiExitGate.App.Pass(\"a theme change\")", app);
+        Assert.Contains("Func<Action, bool> postUi = PostBarLink;", app);
+        Assert.DoesNotContain("return _queue?.TryEnqueue(() => a()) ?? false;", app);
+        Assert.Contains("UiExitGate.App.Pass(\"a surface host job\")", Read(NativeDir(), "src", "Mantle.App", "Shell", "Host", "SurfaceHost.cs"));
+        string glass = Read(NativeDir(), "src", "Mantle.App", "Shell", "Glass", "DesktopGlass.cs");
+        Assert.Contains("UiExitGate.App.Pass(\"a glass look change\")", glass);
+        Assert.Contains("UiExitGate.App.Pass(\"a glass still change\")", glass);
+    }
+}

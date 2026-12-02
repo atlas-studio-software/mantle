@@ -87,9 +87,11 @@ internal static class DesktopGlass
         int pending = 0;
         void Post(string why)
         {
+            if (!Mantle.Core.Lifecycle.UiExitGate.App.Pass("a glass look change")) return;   // lane quit-exit (c)
             if (System.Threading.Interlocked.Exchange(ref pending, 1) == 1) return;
             ui.TryEnqueue(() => {
                 System.Threading.Interlocked.Exchange(ref pending, 0);
+                if (!Mantle.Core.Lifecycle.UiExitGate.App.Pass("a glass look change")) return;
                 long t0 = Stopwatch.GetTimestamp();
                 GlassLook g;
                 try {
@@ -270,13 +272,21 @@ internal static class DesktopGlass
             string? dir = Path.GetDirectoryName(path);
             if (dir == null || !Directory.Exists(dir)) { Host.Log.Line("glass: the still's folder is missing, so a change of the picture is heard only through look.json: " + path); return; }
             var w = new FileSystemWatcher(dir, Path.GetFileName(path)) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
-            FileSystemEventHandler on = (_, _) => _ui?.TryEnqueue(FileMoved);
+            // lane quit-exit (c): a still that changes while the app leaves its loop is not read onto closing windows
+            FileSystemEventHandler on = (_, _) => StillMoved();
             w.Changed += on; w.Created += on; w.Deleted += on;
-            w.Renamed += (_, _) => _ui?.TryEnqueue(FileMoved);
+            w.Renamed += (_, _) => StillMoved();
             w.Error += (_, e) => _ui?.TryEnqueue(() => Host.Log.Line("glass: the still's file watch failed (" + e.GetException().Message + "); a change is heard only through look.json"));
             w.EnableRaisingEvents = true;
             _watch = w;
         } catch (Exception e) { Host.Log.Line("glass: the still's file could not be watched (" + e.Message + "); a change is heard only through look.json"); }
+    }
+
+    /// The still's watcher thread: hand the event to the UI thread, unless the app is leaving its loop (lane quit-exit (c)).
+    static void StillMoved()
+    {
+        if (!Mantle.Core.Lifecycle.UiExitGate.App.Pass("a glass still change")) return;
+        _ui?.TryEnqueue(() => { if (Mantle.Core.Lifecycle.UiExitGate.App.Pass("a glass still change")) FileMoved(); });
     }
 
     /// A write event on the still: one look after the writes settle (a one-shot, never a poll).

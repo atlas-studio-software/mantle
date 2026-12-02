@@ -37,7 +37,9 @@ internal sealed class SurfaceHost
     public bool PostUi(Action work)
     {
         Mantle.Core.Lifecycle.IdleTally.Hit("ui post (surfaces)", work);   // test runs only (the idle probe)
-        try { return _q.TryEnqueue(() => { try { UiSlice.Run("a surface host job", null, work); } finally { Snap(); } }); } catch (Exception) { return false; }
+        // lane quit-exit (c): the surfaces are destroyed by then (the road's "destroy the surfaces"); nothing more goes to them
+        if (!UiExitGate.App.Pass("a surface host job")) return false;
+        try { return _q.TryEnqueue(() => { if (!UiExitGate.App.Pass("a surface host job")) return; try { UiSlice.Run("a surface host job", null, work); } finally { Snap(); } }); } catch (Exception) { return false; }
     }
 
     volatile string[] _made = Array.Empty<string>();
