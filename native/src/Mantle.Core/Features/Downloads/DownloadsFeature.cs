@@ -296,9 +296,19 @@ public sealed class DownloadsFeature : IFeature
         // a browser writing its partial file cannot change the shelf; its creation and rename to the real name do
         if (change && name != null && DownloadsList.SkipReason(Path.GetFileName(name)) == "partial") return;
         long t = Now();
-        if (_debounce != null) _debounce.Dispose(); else _firstEventAt = t;
+        if (_debounce != null) _debounce.Dispose();
+        else {
+            _firstEventAt = t;
+            // test runs only (lane quit-capture, EM t_b63997): CI run 46620182837's DownloadsTests waited 10 s for a [watch]
+            // read that never came and the log said nothing; these two lines say how far a burst got (no names, no folder)
+            if (_test) _ctx.Log($"watch: a change in the folder; reading in {DebounceMs} ms unless more come");
+        }
         long wait = Math.Max(0, Math.Min(DebounceMs, _firstEventAt + MaxWaitMs - t));
-        _debounce = _clock.Later(TimeSpan.FromMilliseconds(wait), () => { _debounce = null; _ = Read("watch"); });
+        _debounce = _clock.Later(TimeSpan.FromMilliseconds(wait), () => {
+            _debounce = null;
+            if (_test) _ctx.Log("watch: the folder is quiet; reading it now" + (_reading != null ? " (after the read already running)" : ""));
+            _ = Read("watch");
+        });
     }
 
     static IDisposable DefaultWatch(string dir, Action<string?, bool> onEvent, Action<Exception> onError)
