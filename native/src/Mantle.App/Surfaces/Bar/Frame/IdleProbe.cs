@@ -41,7 +41,7 @@ internal static unsafe class IdleProbe
         var t = _timer = q.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms);
         t.IsRepeating = false;
-        t.Tick += (s, _) => { s.Stop(); a(); };
+        t.Tick += (s, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; s.Stop(); a(); };
         t.Start();
     }
 

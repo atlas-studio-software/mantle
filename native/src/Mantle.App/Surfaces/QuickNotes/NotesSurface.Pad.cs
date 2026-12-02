@@ -373,6 +373,7 @@ internal sealed partial class NotesSurface
 
     void OnLoadingTick(DispatcherQueueTimer t, object o)
     {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         t.Stop();
         if (!_shown) return;
         _loadingShown = true;
@@ -395,7 +396,7 @@ internal sealed partial class NotesSurface
         _slowT.Start();
     }
 
-    void OnSlowTick(DispatcherQueueTimer t, object o) { t.Stop(); Foot(); }
+    void OnSlowTick(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); Foot(); }
 
     void StopTimers() { _slowT?.Stop(); _loadingT?.Stop(); _undoT?.Stop(); _undoShown = false; }
 
@@ -584,7 +585,7 @@ internal sealed partial class NotesSurface
         _undoT.Start();
     }
 
-    void OnUndoTick(DispatcherQueueTimer t, object o) { t.Stop(); _undoShown = false; Foot(); }
+    void OnUndoTick(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); _undoShown = false; Foot(); }
 
     void UndoDelete()
     {

@@ -387,7 +387,7 @@ public sealed partial class BarWindow
             // BAR-108: Explorer can stack a new app bar over a stale slot from a previous run; ask again once settled
             foreach (int ms in new[] { 300, 1500, 6000 }) {
                 var t = DispatcherQueue.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(ms); t.IsRepeating = false;
-                t.Tick += (_, _) => { t.Stop(); _ = DockBar($"{ms} ms after start"); };
+                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); _ = DockBar($"{ms} ms after start"); };
                 t.Start();
             }
         }
@@ -425,7 +425,7 @@ public sealed partial class BarWindow
         if (_burst == null) {
             _burst = DispatcherQueue.CreateTimer();
             _burst.Interval = TimeSpan.FromMilliseconds(DisplayQuietMs); _burst.IsRepeating = false;
-            _burst.Tick += (_, _) => { if (_burstPending) { _burstPending = false; Replace(_burstWhy + " (end of a burst)"); } };
+            _burst.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_burstPending) { _burstPending = false; Replace(_burstWhy + " (end of a burst)"); } };
         }
         _burst.Start();
     }

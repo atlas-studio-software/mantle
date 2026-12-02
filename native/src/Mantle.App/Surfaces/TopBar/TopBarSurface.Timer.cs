@@ -86,7 +86,7 @@ internal sealed partial class TopBarSurface
         {
             _timerTick = _win.DispatcherQueue.CreateTimer();
             _timerTick.IsRepeating = false;
-            _timerTick.Tick += (t, _) => { t.Stop(); TickCell(); Retick(); };
+            _timerTick.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); TickCell(); Retick(); };
         }
         _timerTick.Interval = TimeSpan.FromMilliseconds(ms);
         _timerTick.Start();

@@ -254,6 +254,7 @@ internal sealed class DeskPanes
         var ft = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
         ft.Interval = TimeSpan.FromMilliseconds(WidgetCover.FadeOutMs); ft.IsRepeating = false;
         ft.Tick += (_, _) => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             ft.Stop();
             if (!_fadeT.TryGetValue(key, out var cur) || cur != ft) return;   // uncovered (or covered again) since
             _fadeT.Remove(key);

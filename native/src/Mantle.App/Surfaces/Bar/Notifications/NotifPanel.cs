@@ -495,7 +495,7 @@ internal sealed class DispatcherTimerLite
         _t = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
         _t.Interval = TimeSpan.FromMilliseconds(ms);
         _t.IsRepeating = true;
-        _t.Tick += (_, _) => tick();
+        _t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; tick(); };
     }
     public void Start() => _t.Start();
     public void Stop() => _t.Stop();

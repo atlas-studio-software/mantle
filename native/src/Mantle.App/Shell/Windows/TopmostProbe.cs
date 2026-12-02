@@ -43,7 +43,7 @@ internal static class TopmostProbe
         File.WriteAllText(Path.Combine(dir, "ready.txt"), $"parked {Hwnd(_parked)} topmost {WindowKinds.IsTopmost(Hwnd(_parked))} fg {Win32.GetForegroundWindow()}");
         _poll = q.CreateTimer();
         _poll.Interval = TimeSpan.FromMilliseconds(100);
-        _poll.Tick += (_, _) => { string go = Path.Combine(_dir!, "go.txt"); if (File.Exists(go)) { _poll!.Stop(); Run(File.ReadAllText(go)); } };
+        _poll.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; string go = Path.Combine(_dir!, "go.txt"); if (File.Exists(go)) { _poll!.Stop(); Run(File.ReadAllText(go)); } };
         _poll.Start();
     }
 

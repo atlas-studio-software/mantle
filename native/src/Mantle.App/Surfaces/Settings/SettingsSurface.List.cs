@@ -419,7 +419,7 @@ internal sealed partial class SettingsSurface
     {
         var t = _ctx.Dispatcher.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms); t.IsRepeating = false;
-        t.Tick += (_, _) => { t.Stop(); tick(); };
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); tick(); };
         return t;
     }
 }

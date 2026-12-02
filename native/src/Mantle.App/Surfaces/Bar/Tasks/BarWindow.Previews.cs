@@ -74,7 +74,7 @@ public sealed partial class BarWindow
         var me = DispatcherQueue.CreateTimer();
         me.Interval = TimeSpan.FromMilliseconds(ms);
         me.IsRepeating = false;
-        me.Tick += (s, _) => { s.Stop(); tick(); };
+        me.Tick += (s, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; s.Stop(); tick(); };
         t = me;
         me.Start();
     }
@@ -457,7 +457,7 @@ public sealed partial class BarWindow
                 // a "save changes?" prompt keeps it open: said up front after 4 s, and its live picture shows the prompt
                 var t = DispatcherQueue.CreateTimer();
                 t.Interval = TimeSpan.FromMilliseconds(Previews.StillOpenMs); t.IsRepeating = false;
-                t.Tick += (_, _) => { t.Stop(); if (_fly != f || c.Gone) return; c.Closing = false; c.StillOpen = true; c.X.IsEnabled = true; PaintCard(c); };
+                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_fly != f || c.Gone) return; c.Closing = false; c.StillOpen = true; c.X.IsEnabled = true; PaintCard(c); };
                 t.Start();
                 return;
             }
@@ -530,6 +530,7 @@ public sealed partial class BarWindow
         var t = DispatcherQueue.CreateTimer();
         t.Interval = TimeSpan.FromSeconds(2); t.IsRepeating = false;
         t.Tick += (_, _) => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             t.Stop();
             int i = _cells.IndexOf(vm);
             if (i < 0 || Dock.ContainerFromIndex(i) is not FrameworkElement fe || FindButton(fe) is not FrameworkElement b) {

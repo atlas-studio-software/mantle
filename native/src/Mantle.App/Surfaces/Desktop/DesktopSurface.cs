@@ -374,7 +374,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     {
         var t = _ctx.Dispatcher.CreateTimer();
         t.Interval = due; t.IsRepeating = repeat;
-        t.Tick += (_, _) => tick();
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; tick(); };
         return t;
     }
 

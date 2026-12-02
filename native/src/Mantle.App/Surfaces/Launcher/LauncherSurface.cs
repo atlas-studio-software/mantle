@@ -885,7 +885,7 @@ internal sealed class DispatcherQueueTimerLike
         var t = q.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms);
         t.IsRepeating = false;
-        t.Tick += (_, _) => run();
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; run(); };
         t.Start();
         return new DispatcherQueueTimerLike(t);
     }

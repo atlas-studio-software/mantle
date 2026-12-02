@@ -83,7 +83,7 @@ internal sealed partial class TopBarSurface
     {
         var t = _ctx.Dispatcher.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms); t.IsRepeating = false;
-        t.Tick += (s, _) => { s.Stop(); if (!_driftGone) fn(); };
+        t.Tick += (s, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; s.Stop(); if (!_driftGone) fn(); };
         t.Start();
         return t;
     }

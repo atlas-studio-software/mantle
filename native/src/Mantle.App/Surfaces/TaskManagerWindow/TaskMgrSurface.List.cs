@@ -309,7 +309,7 @@ internal sealed partial class TaskMgrSurface
         _loadingT.Start();
     }
 
-    void OnLoadingTick(DispatcherQueueTimer t, object o) { t.Stop(); if (!_gotModel && _win != null) { _loadingShown = true; Render(); } }
+    void OnLoadingTick(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (!_gotModel && _win != null) { _loadingShown = true; Render(); } }
 
     void StopTimers() { _loadingT?.Stop(); }
 
