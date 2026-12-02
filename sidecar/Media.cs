@@ -69,6 +69,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using SD = System.Drawing;
 #if MANTLE_WINMD
@@ -1093,6 +1095,89 @@ namespace Mantle {
     /// "appicon" test op runs exactly this, so the test sees what a get would send).
     static void Fill(IDictionary d) {
       FillApp(d, true);
+      FillExeIcon(d);
+    }
+
+    // EXE ICON (lane exe-icon, 2026-12-01). A Win32 player reports a bare exe name as its app id
+    // ("Spotify.exe"), which the shell's app list does not know, so AppFor names it from the running
+    // process and had no icon: the media card then drew the note glyph. Its icon now comes from that
+    // running process's own exe file (the path read with PROCESS_QUERY_LIMITED_INFORMATION, the
+    // picture made by the same shell image factory as a Store app's, Apps.ImageForPath; NOT
+    // Icons.ForPath, which logs the path on a failure). The path is never kept, logged or sent: only
+    // the PNG data URL leaves here. Cached per app id; an app whose icon could not be read is tried
+    // again after 10 minutes (it may have been starting), never on every read. Nothing is logged.
+    static class IconNative {
+      [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+      [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+      [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, uint flags, StringBuilder sb, ref uint size);
+    }
+    const uint ProcessQueryLimited = 0x1000;
+    const int AppIconPx = 64;
+    static readonly long IconRetryTicks = 600L * Stopwatch.Frequency;
+    static readonly Dictionary<string, string> _exeIcon = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // under _apps
+    static readonly Dictionary<string, long> _iconMiss = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);     // under _apps
+
+    /// The caller's STA lane: give a bare-exe app its icon. The cached `app` object is never changed
+    /// in place (an answer being sent may hold it): the session gets a copy with the icon.
+    static void FillExeIcon(IDictionary d) {
+      if (d == null) return;
+      var a = d["app"] as IDictionary;
+      string aumid = d["aumid"] as string;
+      if (a == null || a["icon"] != null || aumid == null || !aumid.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+      string png;
+      bool have;
+      long now = Stopwatch.GetTimestamp();
+      lock (_apps) {
+        have = _exeIcon.TryGetValue(aumid, out png);
+        long at;
+        if (!have && _iconMiss.TryGetValue(aumid, out at) && now - at < IconRetryTicks) return;
+      }
+      if (!have) {
+        string path = ExePathOf(aumid);
+        png = path == null ? null : Apps.ImageForPath(path, AppIconPx);
+        lock (_apps) {
+          if (png == null) {
+            if (_iconMiss.Count >= 32) _iconMiss.Clear();
+            _iconMiss[aumid] = now;
+          } else {
+            if (_exeIcon.Count >= 32) _exeIcon.Clear();
+            _exeIcon[aumid] = png;
+            _iconMiss.Remove(aumid);
+          }
+        }
+        if (png == null) return;
+      }
+      d["app"] = Json.Obj("aumid", a["aumid"], "name", a["name"], "icon", png, "nameVia", a["nameVia"]);
+    }
+
+    /// The full path of a running process whose exe is `aumid` ("Spotify.exe"), or null. Several
+    /// processes may share it (Spotify's helpers run the same exe): the first readable one wins.
+    static string ExePathOf(string aumid) {
+      string stem;
+      try { stem = Path.GetFileNameWithoutExtension(aumid); } catch (ArgumentException) { return null; }
+      if (string.IsNullOrEmpty(stem)) return null;
+      Process[] ps = null;
+      try {
+        ps = Process.GetProcessesByName(stem);
+        foreach (var p in ps) {
+          IntPtr h = IntPtr.Zero;
+          try {
+            h = IconNative.OpenProcess(ProcessQueryLimited, false, (uint)p.Id);
+            if (h == IntPtr.Zero) continue;
+            var sb = new StringBuilder(1024);
+            uint size = (uint)sb.Capacity;
+            if (IconNative.QueryFullProcessImageNameW(h, 0, sb, ref size) && size > 0) return sb.ToString(0, (int)size);
+          } catch (Exception) {
+            // gone, or another user's: try the next one
+          } finally {
+            if (h != IntPtr.Zero) IconNative.CloseHandle(h);
+          }
+        }
+      } catch (Exception) {
+      } finally {
+        if (ps != null) foreach (var p in ps) p.Dispose();
+      }
+      return null;
     }
 
     /// --passive "appicon" {exe:"name.exe"}: the `app` a get would send for a session whose app id is
@@ -1105,7 +1190,7 @@ namespace Mantle {
       string exe = (string)ev;
       if (!System.Text.RegularExpressions.Regex.IsMatch(exe, "^[A-Za-z0-9._ -]{1,60}\\.exe$"))
         return "media: appicon needs a bare exe name like \"name.exe\" (got '" + Clip(exe) + "')";
-      lock (_apps) _apps.Remove(exe);
+      lock (_apps) { _apps.Remove(exe); _exeIcon.Remove(exe); _iconMiss.Remove(exe); }
       var d = Json.Obj("aumid", exe, "app", AppFor(exe, false));
       Fill(d);
       var a = d["app"] as IDictionary;
