@@ -49,14 +49,62 @@ public class QuitExitTests
         if (failures.Count > 0) Assert.Fail($"{failures.Count} of {Cycles} cycle(s) did not quit cleanly:\n\n" + string.Join("\n\n", failures));
     }
 
-    /// One start, three windows, one --quit. Null when it ended cleanly, else what went wrong.
-    static string? Cycle(int n)
+    /// <summary>
+    /// Lane quit-exit (c), t_449fe5: CI run 46596771043's cycle 2 died 0xC000027B 560 ms after --quit because look.json was
+    /// written 22 ms after "exit: asked the app loop to end" and the data watcher queued the bar's handler onto the closed bar.
+    /// Here the cycle runs against a scratch look-sync folder (LOOK_SYNC_DIR) and another app's writes (temp file + rename,
+    /// the way look-sync writes) keep coming every <see cref="StormEveryMs"/> ms from just before --quit until the process
+    /// is gone, so changes land before, during and after the app leaves its loop. The same clean-quit checks hold.
+    /// </summary>
+    [TestMethod]
+    public void Quit_ends_the_process_by_itself_while_look_json_keeps_changing_through_the_exit()
     {
-        var ud = Path.Combine(Path.GetTempPath(), $"mantle-native-uitest-{Profile}{n}-" + Guid.NewGuid().ToString("N")[..6]);
+        Host.Guard();
+        if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
+        var failures = new List<string>();
+        for (int c = 1; c <= Cycles; c++)
+        {
+            string? f = Cycle(c, storm: true);
+            if (f != null) failures.Add(f);
+        }
+        if (failures.Count > 0) Assert.Fail($"{failures.Count} of {Cycles} look.json-storm cycle(s) did not quit cleanly:\n\n" + string.Join("\n\n", failures));
+    }
+
+    const int StormEveryMs = 15;
+
+    /// look.json as another app writes it; the light Dim alternates so every write is a real change of the look.
+    static void WriteLook(string lookDir, int rev)
+    {
+        string dim = rev % 2 == 0 ? "0.2" : "0.3";
+        string doc = "{\"schema\":1,\"rev\":" + rev + ",\"writer\":{\"app\":\"quartz\",\"pid\":1,\"at\":\"2026-11-15T00:00:00.000Z\"},\"look\":{" +
+            "\"theme\":{\"v\":\"dark\",\"rev\":" + rev + ",\"by\":\"quartz\"}," +
+            "\"glass\":{\"v\":{\"dark\":{\"blurPx\":0,\"dim\":0.2,\"panel\":0},\"light\":{\"blurPx\":0,\"dim\":" + dim + ",\"panel\":0},\"render\":\"picture\"},\"rev\":" + rev + ",\"by\":\"quartz\"}}}";
+        string tmp = Path.Combine(lookDir, "look.json." + rev + ".tmp");
+        try { File.WriteAllText(tmp, doc); File.Move(tmp, Path.Combine(lookDir, "look.json"), overwrite: true); }
+        catch (IOException) { try { File.Delete(tmp); } catch (IOException) { } }   // the app was reading it: the next write lands
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// One start, three windows, one --quit. Null when it ended cleanly, else what went wrong. storm: look.json keeps
+    /// changing from just before the --quit until the process is gone.
+    static string? Cycle(int n, bool storm = false)
+    {
+        var ud = Path.Combine(Path.GetTempPath(), $"mantle-native-uitest-{Profile}{(storm ? "storm" : "")}{n}-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(ud);
+        string? lookDir = null;
+        if (storm)
+        {
+            lookDir = Path.Combine(ud, "look-sync-scratch");
+            Directory.CreateDirectory(lookDir);
+            WriteLook(lookDir, 1);   // there before the start, so the data files watch this folder from the first second
+        }
+        _lookDir = lookDir;
         var psi = Start(ud);
         var proc = Host.Track(Process.Start(psi)!);
         string Log() => ReadLog(ud);
+        int writes = 0, afterQuit = 0;
+        var stop = new ManualResetEventSlim(false);
+        Thread? writer = null;
         try
         {
             if (!Host.Until(() => proc.HasExited || Win32.WindowsOf(proc.Id, BarApp.WindowTitle).Count > 0, 30000) || proc.HasExited)
@@ -70,11 +118,40 @@ public class QuitExitTests
             Thread.Sleep(500);
 
             var sw = Stopwatch.StartNew();
+            if (lookDir != null)
+            {
+                // past the data files' first look at the folder (2 s after start), then the writes start just before --quit
+                Thread.Sleep(2500);
+                var quitAt = new long[] { long.MaxValue };
+                string dir = lookDir;
+                writer = new Thread(() =>
+                {
+                    int rev = 2;
+                    while (!stop.Wait(StormEveryMs) && rev < 2000)
+                    {
+                        WriteLook(dir, rev++);
+                        Interlocked.Increment(ref writes);
+                        if (Stopwatch.GetTimestamp() > Interlocked.Read(ref quitAt[0])) Interlocked.Increment(ref afterQuit);
+                    }
+                }) { IsBackground = true, Name = "look.json storm" };
+                writer.Start();
+                Thread.Sleep(200);
+                Interlocked.Exchange(ref quitAt[0], Stopwatch.GetTimestamp());
+                sw.Restart();
+            }
             var q = Second(ud, "--quit");
             if (q != null) return $"cycle {n}: {q}";
             bool gone = proc.WaitForExit(WithinMs);
             long ms = sw.ElapsedMilliseconds;
+            stop.Set();
+            writer?.Join(5000);
             string log = Log();
+            if (lookDir != null)
+            {
+                Console.WriteLine($"cycle {n} (look.json storm): {writes} write(s), {afterQuit} after --quit; gate closed: {log.Contains("exit: the UI gate is closed (", StringComparison.Ordinal)}; " +
+                    $"dropped a data change: {log.Contains("exit: dropped a data change (", StringComparison.Ordinal)}; data changes logged after \"asked the app loop to end\": {ChangesAfterExit(log)}");
+                if (afterQuit == 0) return $"cycle {n}: the look.json storm wrote nothing after --quit, so it proved nothing\nlog tail:\n" + Tail(log);
+            }
             if (!gone)
             {
                 string left = Windows(proc.Id);
@@ -96,9 +173,22 @@ public class QuitExitTests
         }
         finally
         {
+            stop.Set();
+            writer?.Join(5000);
             Host.Kill(proc);
+            _lookDir = null;
         }
     }
+
+    /// How many "data changed:" / "data: look-sync" lines the app logged after it asked its loop to end (the crash's window).
+    static int ChangesAfterExit(string log)
+    {
+        int asked = log.LastIndexOf("exit: asked the app loop to end", StringComparison.Ordinal);
+        if (asked < 0) return 0;
+        return log[asked..].Split('\n').Count(l => l.Contains("data changed:", StringComparison.Ordinal) || l.Contains("data: look-sync", StringComparison.Ordinal));
+    }
+
+    [ThreadStatic] static string? _lookDir;   // the storm cycle's scratch look-sync folder (LOOK_SYNC_DIR), for every start of it
 
     static ProcessStartInfo Start(string ud, string? extra = null)
     {
@@ -106,6 +196,7 @@ public class QuitExitTests
         foreach (var a in new[] { "--test", $"--profile-name={Profile}", $"--user-data={ud}", "--theme=dark" }) psi.ArgumentList.Add(a);
         if (extra != null) psi.ArgumentList.Add(extra);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        if (_lookDir != null) psi.Environment["LOOK_SYNC_DIR"] = _lookDir;
         return psi;
     }
 

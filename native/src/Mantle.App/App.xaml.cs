@@ -85,6 +85,7 @@ public partial class MantleApp : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         _queue = DispatcherQueue.GetForCurrentThread();
+        UiExitGate.App.Log = Host.Log.Line;   // lane quit-exit (c): the gate's close and its drops are said in the log
         // lane quit-exit: the app loop ends ONLY when the ONE shutdown asks (ExitOnUi), never because WinUI counted the
         // last XAML window closed. Every quit road already goes through Quit (the bar's Closed handler below included),
         // and with the default (OnLastWindowClose) closing the bar could start the loop's own teardown while Exit was
@@ -103,8 +104,12 @@ public partial class MantleApp : Application
         Host.Marks.Add("window");
         _window.ShowBar();
 
+        // lane quit-exit (c): a data file that changes while the app leaves its loop never reaches the bar (UiExitGate: CI run
+        // 46596771043 died 0xC000027B when look.json's change was queued onto the closed bar); LeaveLoop also stops the watcher
         Host.Data.Changed += c => {
-            _queue.TryEnqueue(() => Mantle.Core.Logging.UiSlice.Run("a data file changed", c.File.ToString(), () => UiTimed("data changed: the bar's handler", () => _window?.OnDataChanged(c))));
+            string what = "a data change (" + c.File + ")";
+            if (!UiExitGate.App.Pass(what)) return;
+            _queue.TryEnqueue(() => { if (UiExitGate.App.Pass(what)) Mantle.Core.Logging.UiSlice.Run("a data file changed", c.File.ToString(), () => UiTimed("data changed: the bar's handler", () => _window?.OnDataChanged(c))); });
             // the host's theme follows theme.json too (Electron's Settings writes it), so every surface hears "theme"
             if (c.File == DataFile.Theme) _hostLoop?.Post(() => _look?.ThemeFileChanged());
         };
@@ -338,7 +343,11 @@ public partial class MantleApp : Application
             Post = loop.Post, Events = _events, Log = Host.Log, PinnedTheme = Host.Args.Theme,
         });
         _offs.Add(Catalogs.Register(_bus, _look));
-        _look.Shown += p => { ThemeNow = p; _queue?.TryEnqueue(() => Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p)))); };
+        _look.Shown += p => {
+            ThemeNow = p;
+            if (!UiExitGate.App.Pass("a theme change")) return;   // lane quit-exit (c): not onto windows that are closing
+            _queue?.TryEnqueue(() => { if (UiExitGate.App.Pass("a theme change")) Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p))); });
+        };
         ThemeNow = _look.Payload();
         _look.Start();
         if (_queue != null) Mantle.App.Shell.Glass.DesktopGlass.Feed(_look.Look, _queue);   // the see-through look's still and tint (look.md)
@@ -411,7 +420,7 @@ public partial class MantleApp : Application
         });
         _offs.Add(Mantle.Core.Features.QuickSettings.QsCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.QsCommands(qs)));
         {
-            Func<Action, bool> postUi = a => { Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a); return _queue?.TryEnqueue(() => a()) ?? false; };
+            Func<Action, bool> postUi = PostBarLink;
             var qsLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
             if (!postUi(() => _window?.AttachQuickSettings(qsLink))) log("qs: the UI thread is gone, so the bar's panel was not attached");
         }
@@ -420,7 +429,7 @@ public partial class MantleApp : Application
         // gcal.* through its own SurfaceLink (caller "bar"); "Notifications" presses win+n through the sidecar until Mantle's
         // own centre is native (a --test run logs a dry run and presses nothing).
         {
-            Func<Action, bool> postUi = a => { Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a); return _queue?.TryEnqueue(() => a()) ?? false; };
+            Func<Action, bool> postUi = PostBarLink;
             var calLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
             var calPlatform = _platform!;
             // asked from the UI thread, run on the host thread (the platform's own), answered back
@@ -465,7 +474,7 @@ public partial class MantleApp : Application
             _offs.Add(notifs); _offs.Add(area);
             notifs.Start(); area.Start();
             // the bar's bell, centre, tray strip, chips and More menu reach them through their own link (caller "bar")
-            Func<Action, bool> postUi = a => { Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a); return _queue?.TryEnqueue(() => a()) ?? false; };
+            Func<Action, bool> postUi = PostBarLink;
             // its own state feed (the surfaces' one is made later, in StartSurfaces): the chips follow every state change
             var r7Feed = new StateFeed(_hub!.Current, postUi, log);
             _offs.Add(_hub.OnChange(r7Feed.Push));
@@ -487,7 +496,7 @@ public partial class MantleApp : Application
         Mantle.Core.Features.AutoPause.AutoPauseFeature.ConfigureMedia(new(() => media.Last, fn => media.OnMedia(fn)));
         // end lane r10-autopause
         {
-            Func<Action, bool> postUi = a => { Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a); return _queue?.TryEnqueue(() => a()) ?? false; };
+            Func<Action, bool> postUi = PostBarLink;
             var mediaLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
             if (!postUi(() => _window?.AttachMedia(mediaLink))) log("media: the UI thread is gone, so the bar's chip was not attached");
             // lane native-r7-media4: the Downloads shelf ([Feature("downloads")]) on the same link
@@ -734,6 +743,15 @@ public partial class MantleApp : Application
         if (_hookHealth != null && Host.Args.Kind == RunKind.Live && !_shutdown.Started) _ = _hookHealth.RearmAsync(why);
     }
 
+    /// The bar's links (quick settings, calendar, notifications, media): host-thread work handed to the UI thread. Lane
+    /// quit-exit (c): false once the app is leaving (UiExitGate), and work queued before that is dropped if it runs after.
+    bool PostBarLink(Action a)
+    {
+        Mantle.Core.Lifecycle.IdleTally.Hit("ui post (bar link)", a);
+        if (!UiExitGate.App.Pass("bar link work")) return false;
+        return _queue?.TryEnqueue(() => { if (UiExitGate.App.Pass("bar link work")) a(); }) ?? false;
+    }
+
     /// Log-only (look.md, the look.json timing): a UI-thread job of the look path long enough to be felt is named.
     static void UiTimed(string what, Action job)
     {
@@ -790,6 +808,10 @@ public partial class MantleApp : Application
     void LeaveLoop(int code, string why)
     {
         Host.Exit?.Arm(code, why);
+        // lane quit-exit (c): nothing from the host or a watcher reaches the UI thread from now on, and the data files are no
+        // longer watched (a look.json write after this point used to queue the bar's handler onto the closed bar: 0xC000027B)
+        UiExitGate.App.Close(why);
+        ExitStep("stopping the data watcher", () => { Host.Data.Dispose(); Host.Log.Line("exit: the data files are no longer watched"); });
         bool queued = _queue?.TryEnqueue(() => ExitOnUi(code)) == true;
         if (!queued) Host.Log.Line($"exit: the UI thread's queue did not take the exit ({(_queue == null ? "there is none" : "it is shutting down")}); the exit guard ends the process if the app loop does not end");
     }
