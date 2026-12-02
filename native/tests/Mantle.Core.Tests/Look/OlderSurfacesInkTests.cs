@@ -73,6 +73,19 @@ public class OlderSurfacesInkTests
         Assert.Contains("_win.Lift(", retheme);
     }
 
+    /// The More list (built in BarWindow.More.cs, no panel class) repaints its open elements in place on a flip: SetTheme
+    /// calls MoreTheme, which acts only on the open list, sets its root theme and writes no Resources key.
+    [Fact]
+    public void An_open_more_list_repaints_in_place_on_a_bar_theme_flip()
+    {
+        Assert.Contains("MoreTheme();", Body(Src("BarWindow.xaml.cs"), "SetTheme"));
+        string more = Body(Src("Surfaces/Bar/Chips/BarWindow.More.cs"), "MoreTheme");
+        Assert.Contains("Popups?.OpenKey != \"more\") return;", more);
+        Assert.Contains("_more.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;", more);
+        Assert.DoesNotMatch(ResourceWrite, more);
+        Assert.DoesNotContain("BuildMore(", more);   // the same elements, never a rebuild
+    }
+
     /// A bar panel that pins its own root theme (so the pop-up host's re-theme misses it) repaints in place when it is the
     /// open one: BarWindow.SetTheme calls its hook, the hook asks only the open panel, and the panel's Theme (and the
     /// painter it runs) writes no Resources key on the live window.

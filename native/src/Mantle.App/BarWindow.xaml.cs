@@ -321,6 +321,7 @@ public sealed partial class BarWindow : Window
         MediaTheme();            // and an open media card (the same: it pins its own root theme)
         NotifTheme();            // and an open notification centre (the same)
         QsTheme();               // and open quick settings (the same)
+        MoreTheme();             // and an open More list (the same)
         RenderPip(force: true);
         Host.Log.Line($"look: {why ?? "theme.json says " + ThemeSettings.Word(Host.Data.Theme.Value.Mode)}; the bar now shows {(dark ? "dark" : "light")}");
     }

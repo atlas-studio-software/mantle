@@ -16,14 +16,24 @@ namespace Mantle.App;
 /// "Tray icons not shown" line when the tray cannot be read, the icons Windows keeps in its hidden flyout (dimmed,
 /// never clicked, the reason said under them) with the taskbar settings link, then Settings (Win+I), Restore Windows
 /// taskbar, Restart Mantle and Quit Mantle (behind a second click that lapses after 4 s). Built afresh on every open.
+/// A theme change while it is open repaints the SAME elements in place (MoreTheme): nothing is rebuilt or asked again.
 /// In --test every item is a dry run (logged, nothing opened, restored or quit). It replaces the MANTLE_TEST_POPUPS
-/// stand-in only when that variable is unset. Ids: more.panel, more.who, more.prob.&lt;key&gt;, more.hidden,
+/// stand-in only when that variable is unset. Ids: more.panel, more.head, more.who, more.prob.&lt;key&gt;, more.hidden,
 /// more.hidwhy, more.taskbar, more.settings, more.restore, more.restart, more.quit.
 public sealed partial class BarWindow
 {
     const double MoreMin = 210, MoreMax = 340;
     Grid? _more;
     DispatcherTimerLite? _quitArm;
+
+    /// A text of the open More list and how it is painted: its token (the hidden row's "why" turns LgWarn after a click),
+    /// its size in dark and in light, and its line height (0: none). MoreTheme repaints these in place.
+    sealed class MoreInk { public TextBlock T = null!; public string Key = ""; public double Dark, Light, Lh; }
+    /// One .item row of the open More list: its label, its kbd (or none), and the padding it was given (null: the theme's).
+    sealed class MoreRow { public Button B = null!; public TextBlock Text = null!; public TextBlock? Kbd; public Thickness? Pad; }
+    readonly System.Collections.Generic.List<MoreInk> _moreInks = new();
+    readonly System.Collections.Generic.List<MoreRow> _moreRows = new();
+    StackPanel? _moreHidden;
 
     void StartMore()
     {
@@ -59,24 +69,28 @@ public sealed partial class BarWindow
     void BuildMore()
     {
         bool dark = _dark, test = Host.Args.Test;
-        Brush T(string k) => BarLook.B(dark, k, Host.Log.Line);
         double fs = dark ? 13 : 12.5;
+        _moreInks.Clear(); _moreRows.Clear(); _moreHidden = null;   // what this open paints, for MoreTheme
         var root = new Grid { RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light, MaxWidth = MoreMax - 2 };
         BarLook.Uia(root, "more.panel", "More");
         var s = new StackPanel { Padding = new Thickness(12, 11, 12, 11) };
         root.Children.Add(s);
-        TextBlock Txt(string t, string ink, double size, string? id = null, bool wrap = true)
+        // a text in its token, its size per theme (dark, light) and its line height (0: none), kept for MoreTheme
+        MoreInk Txt(string t, string ink, double sizeDark, double sizeLight, double lh, string? id = null)
         {
-            var x = new TextBlock { Text = t, FontFamily = BarLook.Font, FontSize = size, Foreground = T(ink), TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, MaxWidth = MoreMax - 2 - 24 };
+            var x = new TextBlock { Text = t, FontFamily = BarLook.Font, TextWrapping = TextWrapping.Wrap, MaxWidth = MoreMax - 2 - 24 };
+            var i = new MoreInk { T = x, Key = ink, Dark = sizeDark, Light = sizeLight, Lh = lh };
+            PaintMoreInk(i, dark);
+            _moreInks.Add(i);
             if (id != null) BarLook.Uia(x, id, t);
-            return x;
+            return i;
         }
-        var h3 = Txt("MANTLE", "LgInk3", dark ? 11 : 12.5, "more.head");
+        var h3 = Txt("MANTLE", "LgInk3", 11, 12.5, 0, "more.head").T;
         h3.FontWeight = FontWeights.SemiBold; h3.CharacterSpacing = 40; h3.Margin = new Thickness(0, 0, 0, 8);
         s.Children.Add(h3);
         if (test) {
-            var who = Txt("Test copy: it changes nothing on this PC", "LgInk3", fs, "more.who");
-            BarLook.Line(who, fs, 1.45); who.Margin = new Thickness(0, -4, 0, 8);
+            var who = Txt("Test copy: it changes nothing on this PC", "LgInk3", 13, 12.5, 1.45, "more.who").T;
+            who.Margin = new Thickness(0, -4, 0, 8);
             s.Children.Add(who);
         }
         // problems first: each chip as a warn glyph and its label, the reason under it in quiet ink
@@ -91,8 +105,8 @@ public sealed partial class BarWindow
                 Child = BarLook.Glyph(new[] { "M8 2.4 14 13H2z", "M8 6.4v3.1", "M8 11.3h.01" }, 16, 1.3, warn ? "LgWarn" : "LgInk3") };
             line.Children.Add(ico);
             var tx = new StackPanel();
-            var lb = Txt(c.Label, warn ? "LgWarn" : "LgInk", fs); BarLook.Line(lb, fs, 1.35);
-            var rs = Txt(c.Reason, "LgInk3", fs); BarLook.Line(rs, fs, 1.4); rs.Margin = new Thickness(0, 1, 0, 0);
+            var lb = Txt(c.Label, warn ? "LgWarn" : "LgInk", 13, 12.5, 1.35).T;
+            var rs = Txt(c.Reason, "LgInk3", 13, 12.5, 1.4).T; rs.Margin = new Thickness(0, 1, 0, 0);
             tx.Children.Add(lb); tx.Children.Add(rs);
             Grid.SetColumn(tx, 1); line.Children.Add(tx);
             BarLook.Uia(line, "more.prob." + c.Key, c.Label);
@@ -101,17 +115,19 @@ public sealed partial class BarWindow
         }
         // the icons Windows keeps in its hidden flyout: listed dimmed, never clicked; a click says why under the row
         if (_trayHidden.Count > 0) {
-            var hh = Txt("Hidden tray icons", "LgInk2", fs); hh.Margin = new Thickness(0, 2, 0, 3);
+            var hh = Txt("Hidden tray icons", "LgInk2", 13, 12.5, 0).T; hh.Margin = new Thickness(0, 2, 0, 3);
             s.Children.Add(hh);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(-4, 0, -4, 3) };
             BarLook.Uia(row, "more.hidden", "Hidden tray icons");
-            var why = Txt("Windows hides these, so Mantle can't click them. Turn one on in taskbar settings to use it here.", "LgInk3", fs, "more.hidwhy");
-            BarLook.Line(why, fs, 1.45); why.Margin = new Thickness(0, 0, 0, 9);
+            var whyInk = Txt("Windows hides these, so Mantle can't click them. Turn one on in taskbar settings to use it here.", "LgInk3", 13, 12.5, 1.45, "more.hidwhy");
+            var why = whyInk.T; why.Margin = new Thickness(0, 0, 0, 9);
+            // a click says why under the row, in warn ink; the key is kept so a theme change keeps it warn
             foreach (var it in _trayHidden.ToList())
-                row.Children.Add(TrayButton(it, reason => { why.Text = reason; why.Foreground = T("LgWarn"); AutomationProperties.SetName(why, reason); ResizeMore(); }));
+                row.Children.Add(TrayButton(it, reason => { why.Text = reason; whyInk.Key = "LgWarn"; PaintMoreInk(whyInk, _dark); AutomationProperties.SetName(why, reason); ResizeMore(); }));
             s.Children.Add(row); s.Children.Add(why);
-            var tbs = MoreItem("more.taskbar", "Open taskbar settings", null, false, fs);
-            tbs.HorizontalAlignment = HorizontalAlignment.Left; tbs.Padding = new Thickness(7, 5, 7, 5); tbs.Margin = new Thickness(0, -4, 0, 8);
+            _moreHidden = row;
+            var tbs = MoreItem("more.taskbar", "Open taskbar settings", null, false, fs, new Thickness(7, 5, 7, 5));
+            tbs.HorizontalAlignment = HorizontalAlignment.Left; tbs.Margin = new Thickness(0, -4, 0, 8);
             ToolTipService.SetToolTip(tbs, "Settings › Personalization › Taskbar › Other system tray icons");
             tbs.Click += (_, _) => { Popups?.Close("taskbar settings was chosen"); OpenUri("ms-settings:taskbar", "taskbar settings"); };
             s.Children.Add(tbs);
@@ -159,22 +175,79 @@ public sealed partial class BarWindow
     }
 
     /// .pop .item (and .mitem with its kbd): a full-width row, ink-2, padding 7 8 (dark 5 10, at least 30 tall).
-    Button MoreItem(string id, string text, string? kbd, bool danger, double fs)
+    /// <paramref name="pad"/>: a padding of its own (the taskbar settings link), else the theme's. Kept for MoreTheme.
+    Button MoreItem(string id, string text, string? kbd, bool danger, double fs, Thickness? pad = null)
     {
         bool dark = _dark;
         var g = new Grid { ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.Children.Add(new TextBlock { Text = text, FontFamily = BarLook.Font, FontSize = fs, Foreground = BarLook.B(dark, "LgInk2", Host.Log.Line), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap });
+        var t = new TextBlock { Text = text, FontFamily = BarLook.Font, FontSize = fs, Foreground = BarLook.B(dark, "LgInk2", Host.Log.Line), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        g.Children.Add(t);
+        TextBlock? k = null;
         if (kbd != null) {
-            var k = new TextBlock { Text = kbd, FontFamily = BarLook.Font, FontSize = dark ? 12 : 11.5, Foreground = BarLook.B(dark, "LgInk3", Host.Log.Line), VerticalAlignment = VerticalAlignment.Center };
+            k = new TextBlock { Text = kbd, FontFamily = BarLook.Font, FontSize = dark ? 12 : 11.5, Foreground = BarLook.B(dark, "LgInk3", Host.Log.Line), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(k, 1); g.Children.Add(k);
         }
         var b = new Button { Style = BarLook.Flat(), Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = dark ? new Thickness(10, 5, 10, 5) : new Thickness(8, 7, 8, 7), MinHeight = dark ? 30 : 0, Tag = danger ? "danger" : null };
+            Padding = pad ?? (dark ? new Thickness(10, 5, 10, 5) : new Thickness(8, 7, 8, 7)), MinHeight = dark ? 30 : 0, Tag = danger ? "danger" : null };
         BarLook.Uia(b, id, text);
+        _moreRows.Add(new MoreRow { B = b, Text = t, Kbd = k, Pad = pad });
         return b;
     }
+
+    /// The bar's theme changed while the More list is OPEN (called from BarWindow.SetTheme): the SAME elements are repainted
+    /// in the new theme at once, the way a fresh open in it would draw them. The list keeps its rows and their order, the
+    /// hidden row's "why" (and its warn ink after a click) and an armed item; nothing is rebuilt and nothing is asked again
+    /// (the chips, the tray list and the link are not read). The panel pins its own root theme, so the pop-up host's
+    /// re-theme (PopupHost.Retheme) alone does not reach it. No Resources key is written: only the root's RequestedTheme
+    /// (the glyphs' and the item faces' ThemeResource follow it) and each text's Foreground / size. --test says two inks.
+    void MoreTheme()
+    {
+        if (_more == null || Popups?.OpenKey != "more") return;
+        bool dark = _dark;
+        _more.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        foreach (var i in _moreInks) PaintMoreInk(i, dark);
+        foreach (var r in _moreRows) PaintMoreRow(r, dark);
+        if (_moreHidden != null)
+            foreach (var b in _moreHidden.Children.OfType<Button>()) {
+                // TrayButton's tile (BarWindow.Tray.cs): a letter on LgTile, or a picture with the plate its tone needs (Plate)
+                if (b.Content is not Border tile) continue;
+                if (tile.Child is TextBlock letter) { tile.Background = BarLook.B(dark, "LgTile", Host.Log.Line); letter.Foreground = BarLook.B(dark, "LgInk", Host.Log.Line); }
+                else if (tile.Child is Image) {
+                    string st = AutomationProperties.GetItemStatus(b) ?? "";   // "<tone>" or "<tone> off" (TrayButton's Status)
+                    Plate(tile, st.Split(' ')[0], st.EndsWith(" off", StringComparison.Ordinal));
+                }
+            }
+        _more.ClearValue(FrameworkElement.WidthProperty);   // measured afresh, as an open in this theme is (MeasureMore)
+        ResizeMore();
+        if (Host.Args.Test) {
+            var text = _moreInks.FirstOrDefault(i => AutomationProperties.GetAutomationId(i.T) == "more.who") ?? _moreInks.FirstOrDefault();
+            var item = _moreRows.FirstOrDefault(r => AutomationProperties.GetAutomationId(r.B) == "more.settings");
+            Host.Log.Line("more: theme " + (dark ? "dark" : "light") + ": text ink " + MoreHex(text?.T.Foreground) + ", item ink " + MoreHex(item?.Text.Foreground));
+        }
+    }
+
+    void PaintMoreInk(MoreInk i, bool dark)
+    {
+        i.T.Foreground = BarLook.B(dark, i.Key, Host.Log.Line);
+        double fs = dark ? i.Dark : i.Light;
+        if (i.Lh > 0) BarLook.Line(i.T, fs, i.Lh); else i.T.FontSize = fs;
+    }
+
+    /// An item in the theme: as MoreItem draws it, and as Arm does while it is armed (warn ink on the warn-soft ground).
+    void PaintMoreRow(MoreRow r, bool dark)
+    {
+        bool armed = AutomationProperties.GetItemStatus(r.B) == "armed";
+        r.Text.FontSize = dark ? 13 : 12.5;
+        r.Text.Foreground = BarLook.B(dark, armed ? "LgWarn" : "LgInk2", Host.Log.Line);
+        if (r.Kbd != null) { r.Kbd.FontSize = dark ? 12 : 11.5; r.Kbd.Foreground = BarLook.B(dark, "LgInk3", Host.Log.Line); }
+        r.B.Background = armed ? BarLook.B(dark, "LgWarnSoft", Host.Log.Line) : null;
+        r.B.Padding = r.Pad ?? (dark ? new Thickness(10, 5, 10, 5) : new Thickness(8, 7, 8, 7));
+        r.B.MinHeight = dark ? 30 : 0;
+    }
+
+    static string MoreHex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
 
     /// .item.armed: warn ink on the warn-soft ground, with its new words (null: back to rest with <paramref name="rest"/>).
     void Arm(Button b, string? words, string? rest = null)

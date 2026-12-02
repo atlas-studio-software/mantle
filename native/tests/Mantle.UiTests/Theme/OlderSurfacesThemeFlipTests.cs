@@ -63,6 +63,7 @@ public class OlderSurfacesThemeFlipTests
     [DataRow("media")]
     [DataRow("notifs")]
     [DataRow("qs")]
+    [DataRow("more")]
     [DataRow("bar")]
     public void An_older_surface_stays_open_and_repaints_its_own_ink_through_a_live_theme_flip(string surface)
     {
@@ -245,6 +246,14 @@ public class OlderSurfacesThemeFlipTests
                 ZOrder.Click(vr.Left + vr.Width / 2, vr.Top + vr.Height / 2);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: the panel opened from bar.volume"), 5000), "quick settings did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Quick settings", e => Id(e) == "qs.power", m => "qs: theme " + m + ":", "qs: ");
+            case "more":
+                // the real menu (MANTLE_TEST_POPUPS unset); its rows are the run's own, read from nothing outside it
+                var more = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.more")), 15000);
+                Assert.IsNotNull(more, "the bar has no bar.more");
+                var mo = more!.BoundingRectangle;
+                ZOrder.Click(mo.Left + mo.Width / 2, mo.Top + mo.Height / 2);
+                Assert.IsTrue(Host.Until(() => app.Log.Contains("more: the menu opened ("), 5000), "the More list did not open:\n" + Tail(app.Log));
+                return ("Mantle pop-up: More", e => Id(e) == "more.who", m => "more: theme " + m + ":", "more: ");
             default:   // the bar: its islands are up from the start
                 return (BarApp.WindowTitle, null, m => "bar islands inks (" + m + "):", "bar islands");
         }
@@ -266,6 +275,8 @@ public class OlderSurfacesThemeFlipTests
         "notifs" => new[] { ("head ink", V("LgInk3", dark) + ","), ("body ink", V("LgInk2", dark)) },
         // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
         "qs" => new[] { ("footer ink", V("LvBarInk2", dark) + ","), ("volume label ink", V("LvBarInk", dark)) },
+        // the test-copy line is --lg-ink-3, the Settings item's label --lg-ink-2 (BarWindow.More.cs)
+        "more" => new[] { ("text ink", V("LgInk3", dark) + ","), ("item ink", V("LgInk2", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 
