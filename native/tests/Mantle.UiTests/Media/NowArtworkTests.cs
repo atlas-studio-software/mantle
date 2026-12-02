@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text.Json.Nodes;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Media;
+
+/// <summary>
+/// GET /now end to end with a REAL Windows media session: a fake player (Windows PowerShell 5.1 + WinRT's MediaPlayer
+/// SMTC, started by this test, no network, no real app) publishes a track with a known 64x48 thumbnail. The app reads it
+/// through the real sidecar and serves it on the test port (MANTLE_AUTOPAUSE_PORT), so /now must carry art, artMime and
+/// artHash. The sidecar re-encodes every picture (Media.cs Encode: opaque -> JPEG q90, at most 192 px), so the bytes are
+/// NOT the PNG's: the check is the decoded size (64x48, under 192 px so never scaled) and the mime. Then the player drops
+/// its thumbnail, and the app log must say why once: "media: no artwork from &lt;app id&gt;: the app did not publish artwork".
+/// </summary>
+[TestClass]
+public class NowArtworkTests
+{
+    const string Player = """
+        param([string]$Png, [string]$Next, [string]$Status)
+        $ErrorActionPreference = 'Stop'
+        function Say([string]$t) { Set-Content -LiteralPath $Status -Value $t -Encoding UTF8 }
+        try {
+            Add-Type -AssemblyName System.Runtime.WindowsRuntime
+            $null = [Windows.Media.Playback.MediaPlayer, Windows.Media.Playback, ContentType = WindowsRuntime]
+            $null = [Windows.Media.MediaPlaybackStatus, Windows.Media, ContentType = WindowsRuntime]
+            $null = [Windows.Media.MediaPlaybackType, Windows.Media, ContentType = WindowsRuntime]
+            $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+            $null = [Windows.Storage.Streams.RandomAccessStreamReference, Windows.Storage.Streams, ContentType = WindowsRuntime]
+            $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+            $op = [Windows.Storage.StorageFile]::GetFileFromPathAsync($Png)
+            $task = $asTask.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null, @($op))
+            if (-not $task.Wait(10000)) { throw 'opening the thumbnail file took over 10 s' }
+            $file = $task.Result
+            $player = New-Object Windows.Media.Playback.MediaPlayer
+            $player.CommandManager.IsEnabled = $false
+            $smtc = $player.SystemMediaTransportControls
+            $smtc.IsEnabled = $true
+            $smtc.IsPlayEnabled = $true
+            $smtc.IsPauseEnabled = $true
+            $smtc.PlaybackStatus = [Windows.Media.MediaPlaybackStatus]::Playing
+            $du = $smtc.DisplayUpdater
+            $du.Type = [Windows.Media.MediaPlaybackType]::Music
+            $du.MusicProperties.Title = 'Fixture Track'
+            $du.MusicProperties.Artist = 'The Testers'
+            $du.Thumbnail = [Windows.Storage.Streams.RandomAccessStreamReference]::CreateFromFile($file)
+            $du.Update()
+            Say 'ready'
+            $switched = $false
+            while ($true) {
+                Start-Sleep -Milliseconds 200
+                if (-not $switched -and (Test-Path -LiteralPath $Next)) {
+                    $du.MusicProperties.Title = 'Fixture Track Two'
+                    $du.Thumbnail = $null
+                    $du.Update()
+                    $switched = $true
+                    Say 'no-thumbnail'
+                }
+            }
+        } catch {
+            Say ('error: ' + $_.Exception.GetType().Name + ': ' + $_.Exception.Message)
+        }
+        """;
+
+    static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+    static string Read(string path) { try { return File.ReadAllText(path).Trim(); } catch (IOException) { return ""; } }
+    static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 40))); }
+
+    static JsonObject? Now(HttpClient http, int port)
+    {
+        try { return JsonNode.Parse(http.GetStringAsync($"http://127.0.0.1:{port}/now").GetAwaiter().GetResult()) as JsonObject; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return null; }
+    }
+    static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
+    static string Shown(JsonObject? n)
+    {
+        if (n == null) return "(no answer)";
+        var c = (JsonObject)n.DeepClone();
+        if (S(c["art"]).Length > 0) c["art"] = $"({S(c["art"]).Length} base64 chars)";
+        return c.ToJsonString();
+    }
+
+    [TestMethod]
+    public void Now_carries_the_art_of_a_real_media_session_and_a_missing_picture_is_logged_once()
+    {
+        string dir = FrameProbe.NewDir("now-art");
+        string png = Path.Combine(dir, "fixture-thumb.png"), script = Path.Combine(dir, "fake-player.ps1");
+        string next = Path.Combine(dir, "fake-next"), status = Path.Combine(dir, "fake-status.txt");
+        using (var bmp = new Bitmap(64, 48, PixelFormat.Format32bppArgb)) {
+            using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.FromArgb(255, 20, 120, 200)); g.FillRectangle(Brushes.White, 24, 16, 16, 16); }
+            bmp.Save(png, ImageFormat.Png);
+        }
+        long pngBytes = new FileInfo(png).Length;
+        File.WriteAllText(script, Player);
+        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Png", png, "-Next", next, "-Status", status }) psi.ArgumentList.Add(a);
+        var player = Host.Track(Process.Start(psi)!);
+        try {
+            Assert.IsTrue(Host.Until(() => Read(status).Length > 0, 20000), "the fake player said nothing in 20 s");
+            if (Read(status).StartsWith("error", StringComparison.Ordinal))
+                Assert.Inconclusive("this runner cannot publish a media session from Windows PowerShell: " + Read(status));
+            Assert.AreEqual("ready", Read(status));
+
+            int port = FreePort();
+            var app = BarApp.Launch("now-art", env: new Dictionary<string, string> { ["MANTLE_AUTOPAUSE_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                extra: new[] { "--bench-out=" + dir });
+            using var _ = app;
+            Assert.IsTrue(FrameProbe.LogHas(dir, $"serving the bridge-compatible API on 127.0.0.1:{port}", 20000), "the app did not serve /now on the test port. Log:\n" + Tail(dir));
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            JsonObject? n = null;
+            bool got = Host.Until(() => { n = Now(http, port); return S(n?["source"]).Length > 0 && S(n?["art"]).Length > 0; }, 20000, 500);
+            Assert.IsTrue(got, "/now never carried the fake player's art. Last /now: " + Shown(n) + "\nLog:\n" + Tail(dir));
+            var first = n!;
+            string source = S(first["source"]), mime = S(first["artMime"]), hash = S(first["artHash"]);
+            byte[] art = Convert.FromBase64String(S(first["art"]));
+            int w, h;
+            using (var ms = new MemoryStream(art)) using (var img = Image.FromStream(ms)) { w = img.Width; h = img.Height; }
+            Console.WriteLine($"NOW-ART: source {source}, artMime {mime}, {art.Length} bytes (the {pngBytes}-byte PNG as the sidecar re-encoded it), {w}x{h}, artHash {hash}");
+            Assert.AreEqual("image/jpeg", mime, "an opaque picture is sent as JPEG");
+            Assert.AreNotEqual("", hash, "artHash");
+            Assert.IsTrue(art.Length > 0, "art bytes");
+            Assert.AreEqual((64, 48), (w, h), "the picture's size (under 192 px, so never scaled)");
+            Assert.AreEqual("Fixture Track", S(first["title"]));
+
+            // the player drops its picture: /now sends none, and the log says why, once, with the app id only
+            int mark = FrameProbe.Log(dir).Length;   // lines from the first track (a read before its picture landed) are not counted
+            File.WriteAllText(next, "go");
+            Assert.IsTrue(Host.Until(() => Read(status) == "no-thumbnail", 10000), "the fake player did not drop its thumbnail: " + Read(status));
+            string line = $"media: no artwork from {source}: the app did not publish artwork";
+            Assert.IsTrue(Host.Until(() => { var l = FrameProbe.Log(dir); return l[Math.Min(mark, l.Length)..].Contains(line, StringComparison.Ordinal); }, 20000),
+                $"no \"{line}\" line after the drop. Log:\n" + Tail(dir));
+            got = Host.Until(() => { n = Now(http, port); return S(n?["title"]) == "Fixture Track Two" && n?["art"] == null && S(n?["artMime"]) == ""; }, 15000, 500);
+            Assert.IsTrue(got, "/now still sent a picture for the artless track. Last /now: " + Shown(n));
+            Console.WriteLine("NOW-ART: after the drop: " + line);
+            Thread.Sleep(2500);   // the sidecar's art retry (1 s) reads the same track again: still one line
+            string after = FrameProbe.Log(dir);
+            int lines = after[Math.Min(mark, after.Length)..].Split('\n').Count(l => l.Contains(line, StringComparison.Ordinal));
+            Assert.AreEqual(1, lines, "the missing picture is logged once per track. Log:\n" + Tail(dir));        } finally {
+            try { if (!player.HasExited) player.Kill(true); } catch (InvalidOperationException) { }
+        }
+    }
+}
