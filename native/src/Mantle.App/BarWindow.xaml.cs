@@ -89,10 +89,13 @@ public sealed partial class BarWindow : Window
 
         _clock = DispatcherQueue.CreateTimer();
         _clock.IsRepeating = false;
-        _clock.Tick += (_, _) => { Mantle.Core.Lifecycle.IdleTally.Hit("ui timer (bar clock)"); Tick(); };
+        // lane quit-stowed (EM t_65616e, run 46781817900: 11 of 60 quits): WinUI's ShutdownQueue still fires this timer after
+        // the bar has closed; Tick read the closed ClockT (0x8000FFFF), and WinUI fail-fasted that as 0xC000027B. Once the
+        // exit has begun the clock never paints or re-arms, and a closed bar stops it.
+        _clock.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Mantle.Core.Lifecycle.IdleTally.Hit("ui timer (bar clock)"); Tick(); };
 
         CompositionTarget.Rendering += OnFirstRender;
-        Closed += (_, _) => StopTasks();
+        Closed += (_, _) => { _clock.Stop(); StopTasks(); };
     }
 
     void ConfigureWindow()
