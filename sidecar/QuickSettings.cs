@@ -340,9 +340,10 @@ namespace Mantle {
       }
     }
 
-    /// One fresh read of one part; pushed only if it differs from the last push. A part whose read throws is pushed as
-    /// {ok:false, reason} and logged once per new reason; it never ends the watch, so the other parts stay watched
-    /// (lane qs-watch-nodevice: with no default playback device Volume.Apply throws, and that used to stop the whole
+    /// One fresh read of one part; pushed only if its Signature differs from the last push. A part whose read throws is
+    /// pushed as {ok:false, reason} and logged once per new reason (every part's Signature keys "reason", so a changed
+    /// reason is a new push and a new log line; the same reason again is neither); it never ends the watch, so the
+    /// other parts stay watched (lane qs-watch-nodevice: with no default playback device Volume.Apply throws, and that used to stop the whole
     /// watch before brightness, Bluetooth and Wi-Fi were read).
     static void Poll(string part) {
       long t0 = Stopwatch.GetTimestamp();
@@ -398,7 +399,7 @@ namespace Mantle {
         case "wifi": keys = new[] { "ok", "present", "on", "connected", "ssid", "band", "reason" }; break;
         case "brightness": keys = new[] { "ok", "present", "level", "reason" }; break;
         case "power": keys = new[] { "ok", "present", "saver", "percent", "ac", "charging", "reason" }; break;
-        case "volume": keys = new[] { "ok", "level", "muted" }; break;
+        case "volume": keys = new[] { "ok", "level", "muted", "reason" }; break;
         // off -> disabled keeps on:false: the radio's own state and airplane mode push too
         case "bluetooth": keys = new[] { "ok", "present", "on", "radio", "canSwitch", "airplane", "reason" }; break;
         default: keys = new[] { "ok", "present", "on", "reason" }; break;   // nightlight
