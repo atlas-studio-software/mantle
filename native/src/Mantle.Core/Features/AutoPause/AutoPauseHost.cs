@@ -315,7 +315,9 @@ public sealed class AutoPauseHost
             ["canNext"] = Bool(can["next"]), ["canPrev"] = Bool(can["previous"]), ["canPlayPause"] = Bool(can["toggle"]) || Bool(can["play"]) || Bool(can["pause"]),
             ["held"] = snap.WePaused && snap.Holds.Count > 0, ["art"] = null, ["artMime"] = "", ["artHash"] = "",
         };
-        var url = s["art"] is JsonValue sv && sv.TryGetValue(out string? u1) ? u1 ?? "" : s["art"] is JsonObject ao && ao["url"] is JsonValue uv && uv.TryGetValue(out string? u2) ? u2 ?? "" : "";
+        // The sidecar's session names its picture "artwork" (sidecar/Media.cs Describe: d["artwork"] = url), and the shown
+        // session reaches here unchanged; "art" (a string or {url}) is only the older fixture shape, read as a fallback.
+        var url = ArtUrl(s["artwork"]); if (url.Length == 0) url = ArtUrl(s["art"]);
         var mm = Regex.Match(url, "^data:(image/[a-z]+);base64,(.+)$", RegexOptions.IgnoreCase);
         if (mm.Success)
         {
@@ -331,6 +333,8 @@ public sealed class AutoPauseHost
     }
 
     static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
+    /// A picture field: a data URL string, or {url: ...}; "" for anything else.
+    static string ArtUrl(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? u1) ? u1 ?? "" : n is JsonObject o && o["url"] is JsonValue uv && uv.TryGetValue(out string? u2) ? u2 ?? "" : "";
     static bool Bool(JsonNode? n) => n is JsonValue v && v.TryGetValue(out bool b) && b;
     // Any number: a value built in code holds an int or a long (TryGetValue<double> refuses those), a parsed one a JsonElement.
     static double Num(JsonNode? n) => Mantle.Core.Look.LookSyncCore.TryNum(n, out double d) && double.IsFinite(d) ? d : 0;

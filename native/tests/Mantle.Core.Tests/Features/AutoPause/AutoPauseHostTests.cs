@@ -155,6 +155,30 @@ public class AutoPauseHostTests
         Assert.Equal((string)n1["artHash"]!, (string)n2["artHash"]!);
     });
 
+    /// The REAL shape: MediaService's payload carries the sidecar's shown session unchanged, and the sidecar names its
+    /// picture "artwork" (sidecar/Media.cs Describe), never "art". /now read only "art", so it never sent a picture.
+    [Fact]
+    public void Now_sends_the_sidecar_artwork_field_of_the_shown_session() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time); r.Host.Start();
+        r.Media = JsonNode.Parse("{\"ok\":true,\"present\":true,\"sessions\":[{\"aumid\":\"Spotify.exe\",\"title\":\"Song\",\"status\":\"playing\",\"playing\":true,\"current\":true}]," +
+            "\"shown\":{\"aumid\":\"Spotify.exe\",\"app\":{\"aumid\":\"Spotify.exe\",\"name\":\"Spotify\",\"icon\":null,\"nameVia\":\"process\"}," +
+            "\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Album\",\"hasArt\":true,\"artKey\":\"Spotify.exe|Song|Artist|Album\"," +
+            "\"status\":\"playing\",\"playing\":true,\"can\":{\"play\":false,\"pause\":true,\"toggle\":true,\"next\":true,\"previous\":true}," +
+            "\"timeline\":{\"available\":true,\"durationMs\":200000,\"positionMs\":61000,\"positionNowMs\":61000}," +
+            "\"artwork\":\"data:image/jpeg;base64,QUJD\"}}")!.AsObject();
+        var n = (await r.Call("/now")).Json!;
+        Assert.Equal(("Spotify.exe", "QUJD", "image/jpeg"), ((string)n["source"]!, (string?)n["art"], (string)n["artMime"]!));
+        Assert.NotEqual("", (string)n["artHash"]!);
+        var again = (await r.Call("/now?artHash=" + (string)n["artHash"]!)).Json!;
+        Assert.Null(again["art"]);
+        // a session with no picture (artwork null, a reason) still sends none
+        r.Media!["shown"]!["artwork"] = null; r.Media!["shown"]!["artworkReason"] = "the app did not publish artwork";
+        var none = (await r.Call("/now")).Json!;
+        Assert.Null(none["art"]);
+        Assert.Equal(("", ""), ((string)none["artMime"]!, (string)none["artHash"]!));
+    });
+
     [Fact]
     public void Control_maps_prev_to_previous_refuses_junk_and_config_refuses_in_words() => HostLoop.Run(async (loop, time) =>
     {
