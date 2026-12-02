@@ -37,6 +37,7 @@ public class DockFallbackTileTests
             "icon.Width = BarIslands.CellIcon;",
             "icon.Height = BarIslands.CellIcon;",
             "icon.CornerRadius = new CornerRadius(DockTileRadius);",
+            "tile.CornerRadius = new CornerRadius(DockTileRadius);",
             "letter.FontSize = DockLetterSize;",
             "letter.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;",
             "letter.CharacterSpacing = 0;",
