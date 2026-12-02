@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Mantle.App.Native;
+using Mantle.App.Shell.Levitate;
 using Mantle.Core.Features.Desktop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -35,7 +36,11 @@ internal sealed class DeskMenuWindow
     };
 
     readonly Mantle.App.Shell.ISurfaceContext _ctx;
-    readonly Func<string, Brush> _b;
+    // the menu's own brushes (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): made in the constructor, each row's
+    // Resources keys written once there (Dress) before the window shows; a theme change repaints them IN PLACE (Paint)
+    // and writes no Resources key
+    readonly OwnedInk _ink;
+    readonly SolidColorBrush _face, _edge, _inkT, _inkT2, _warn, _hl, _busy;
     readonly Func<DeskMenuRow, Task<string?>> _pick;
     readonly Mantle.App.Shell.Popups.PopupWatch? _watch;
     readonly Window _win;
@@ -52,20 +57,26 @@ internal sealed class DeskMenuWindow
     int _sel = -1;
     PxRect _at;
 
-    public DeskMenuWindow(Mantle.App.Shell.ISurfaceContext ctx, Func<string, Brush> brush, bool dark, bool widgetsOn,
+    public DeskMenuWindow(Mantle.App.Shell.ISurfaceContext ctx, bool dark, bool widgetsOn,
         Func<DeskMenuRow, Task<string?>> pick, Action outside, Action esc)
     {
-        _ctx = ctx; _b = brush; _dark = dark; _pick = pick;
+        _ctx = ctx; _dark = dark; _pick = pick;
+        _ink = new OwnedInk(dark, ctx.Log.Line);   // every kept brush is made here, before the window has its content
+        _face = _ink.Of("LgFillPop"); _edge = _ink.Of("LgEdgeOut"); _inkT = _ink.Of("LgInk"); _inkT2 = _ink.Of("LgInk2");
+        _warn = _ink.Of("LgWarn"); _hl = _ink.Of("LgHover"); _busy = _ink.Of("LgPress");
+        _note.Foreground = _warn;
         foreach (var r in DeskMenu.Rows(widgetsOn)) {
-            if (r.Sep) { var s = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) }; _seps.Add(s); _list.Children.Add(s); continue; }
-            var glyph = new TextBlock { Text = r.Glyph, FontFamily = Icons, FontSize = IconSize, Width = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var label = new TextBlock { Text = r.Label, FontFamily = TextFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+            if (r.Sep) { var s = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = _edge }; _seps.Add(s); _list.Children.Add(s); continue; }
+            var glyph = new TextBlock { Text = r.Glyph, FontFamily = Icons, FontSize = IconSize, Width = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = _inkT2 };
+            var label = new TextBlock { Text = r.Label, FontFamily = TextFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = _inkT };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             row.Children.Add(glyph); row.Children.Add(label);
             var b = new Button {
                 Content = row, Height = DeskMenu.RowHeight, Padding = new Thickness(10, 0, 10, 0), HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, BorderThickness = new Thickness(0), IsTabStop = false,
+                HorizontalContentAlignment = HorizontalAlignment.Left, BorderThickness = new Thickness(0), IsTabStop = false, CornerRadius = new CornerRadius(6),
             };
+            // its lightweight styling, once, before the window has its content: clear at rest, hover / pressed fills, the ink
+            _ink.Dress(b, "", "LgInk", keep: true, hover: "LgHover", pressed: "LgPress");
             AutomationProperties.SetAutomationId(b, "deskmenu." + r.Id);
             AutomationProperties.SetName(b, r.Label);
             var item = (r, b);
@@ -184,7 +195,7 @@ internal sealed class DeskMenuWindow
     {
         if (it.B.Tag is "busy") return;
         it.B.Tag = "busy";
-        it.B.Background = _b("LgPress");
+        it.B.Background = _busy;
         string? why;
         try { why = await _pick(it.Row); } catch (Exception e) { why = e.Message; }
         it.B.Tag = null;
@@ -218,7 +229,7 @@ internal sealed class DeskMenuWindow
         for (int k = 0; k < _items.Count; k++) {
             var b = _items[k].B;
             if (b.Tag is "busy") continue;
-            b.Background = k == i ? _b("LgHover") : new SolidColorBrush();
+            b.Background = k == i ? _hl : new SolidColorBrush();
             AutomationProperties.SetItemStatus(b, k == i ? "selected" : "");
         }
         // announced to assistive tech (Electron: aria-activedescendant): the highlighted row's name, as a notification
@@ -231,27 +242,22 @@ internal sealed class DeskMenuWindow
     {
         _dark = dark;
         if (_win.Content is FrameworkElement fe) fe.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        _panel.Background = _b("LgFillPop");
-        _panel.BorderBrush = _b("LgEdgeOut");
+        _ink.Theme(dark);   // every row, separator, ink and fill the menu owns takes the theme's colour IN PLACE
+        _panel.Background = _face;   // the owned face again: GlassBox.Sync below takes it under the picture
+        _panel.BorderBrush = _edge;
         _panel.CornerRadius = new CornerRadius(dark ? 10 : 8);   // --lg-r per theme (Tokens.xaml LgR)
         _note.FontFamily = TextFont;
         Shadow();
-        foreach (var s in _seps) s.Background = _b("LgEdgeOut");
-        _note.Foreground = _b("LgWarn");
         _glass?.Sync(); _glass?.Layer.Theme(dark);   // the fill and hairline just set: kept under the picture
-        foreach (var (_, b) in _items) {
-            b.Resources["ButtonBackgroundPointerOver"] = _b("LgHover");
-            b.Resources["ButtonBackgroundPressed"] = _b("LgPress");
-            b.Resources["ButtonForegroundPointerOver"] = _b("LgInk");
-            b.Resources["ButtonForegroundPressed"] = _b("LgInk");
-            b.Background = new SolidColorBrush();
-            b.CornerRadius = new CornerRadius(6);
-            if (b.Content is StackPanel sp) {
-                if (sp.Children[0] is TextBlock g) g.Foreground = _b("LgInk2");
-                if (sp.Children[1] is TextBlock t) t.Foreground = _b("LgInk");
-            }
-        }
+        if (_ctx.Test && _items.Count > 0 && _items[0].B.Content is StackPanel sp && sp.Children.Count > 1
+            && sp.Children[0] is TextBlock g0 && sp.Children[1] is TextBlock t0)
+            _ctx.Log.Line("menu theme " + (dark ? "dark" : "light") + ": row ink " + Ink(t0.Foreground) + ", glyph ink " + Ink(g0.Foreground)
+                + ", row hover " + Ink(_items[0].B.Resources.TryGetValue("ButtonBackgroundPointerOver", out var rh) ? rh : null)
+                + " (" + _ink.Count + " brushes repainted in place)");
     }
+
+    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
+    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     public void Close()
     {
