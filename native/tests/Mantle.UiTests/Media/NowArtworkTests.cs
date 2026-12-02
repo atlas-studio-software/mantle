@@ -140,7 +140,30 @@ public class NowArtworkTests
             Thread.Sleep(2500);   // the sidecar's art retry (1 s) reads the same track again: still one line
             string after = FrameProbe.Log(dir);
             int lines = after[Math.Min(mark, after.Length)..].Split('\n').Count(l => l.Contains(line, StringComparison.Ordinal));
-            Assert.AreEqual(1, lines, "the missing picture is logged once per track. Log:\n" + Tail(dir));        } finally {
+            Assert.AreEqual(1, lines, "the missing picture is logged once per track. Log:\n" + Tail(dir));
+
+            // lane exe-icon: with no artwork the card falls back to the APP's icon. A Win32 player reports a bare exe
+            // name as its app id (Spotify.exe; this console player too), and the sidecar now reads that icon from the
+            // running process's own exe, so the card's picture is "app", not the note glyph ("none").
+            var chip = app.Find("bar.media.chip");
+            var r = chip.BoundingRectangle;
+            ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2);
+            IntPtr hc = IntPtr.Zero;
+            Assert.IsTrue(Host.Until(() => FrameProbe.Showing(hc = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), 5000), "the media card did not open. Log:\n" + Tail(dir));
+            var card = Host.Uia.FromHandle(hc);
+            var pic = Host.Until(() => card.FindFirstDescendant(cf => cf.ByAutomationId("media.card.art")), 5000);
+            Assert.IsNotNull(pic, "no media.card.art");
+            string kind = "";
+            bool isApp = Host.Until(() => (kind = pic!.Properties.HelpText.ValueOrDefault ?? "") == "app", 8000);
+            Console.WriteLine($"NOW-ART: card picture after the drop: {kind} (source {source})");
+            if (source.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                Assert.IsTrue(isApp, $"the card's picture for {source} with no artwork is \"{kind}\", not \"app\" (its exe icon). Log:\n" + Tail(dir));
+            // no file path reaches the log from the media / icon side
+            var pathLines = FrameProbe.Log(dir).Split('\n').Where(l => l.Contains("\\Users\\", StringComparison.OrdinalIgnoreCase)).ToList();
+            Console.WriteLine($"NOW-ART: {pathLines.Count} log line(s) name a \\Users\\ path in all");
+            var leaks = pathLines.Where(l => l.Contains("media", StringComparison.OrdinalIgnoreCase) || l.Contains("icon", StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.AreEqual(0, leaks.Count, "a media or icon log line names a \\Users\\ path:\n" + string.Join("\n", leaks.Take(5)));
+        } finally {
             try { if (!player.HasExited) player.Kill(true); } catch (InvalidOperationException) { }
         }
     }

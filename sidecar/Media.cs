@@ -90,7 +90,7 @@ namespace Mantle {
       if (Json.TryGet(req, "op", out opv) && !(opv is string)) return "media: op must be a string (get, control or watch)";
       string op = Json.GetString(req, "op");
       if (string.IsNullOrEmpty(op)) op = "get";
-      bool testOp = op == "arttest" || op == "stalltest" || op == "changetest";
+      bool testOp = op == "arttest" || op == "stalltest" || op == "changetest" || op == "appicon";
       if (op != "get" && op != "control" && op != "watch" && !testOp)
         return "media: unknown op '" + Clip(op) + "' (use get, control or watch)";
       // Test ops never touch a media session; they exist so the art encoder and
@@ -153,6 +153,9 @@ namespace Mantle {
         if (terr != null) return terr;
       } else if (op == "stalltest") {
         result = StallTest(req);
+      } else if (op == "appicon") {
+        string ierr = AppIconTest(req, ref result);
+        if (ierr != null) return ierr;
       } else {
         result = ChangeTest(req);
       }
@@ -430,10 +433,10 @@ namespace Mantle {
       // App names come from the shell (Apps.Info), whose objects are
       // apartment-threaded, so they are filled in HERE on the caller's STA lane
       // rather than on the MTA media thread.
-      FillApp(snap["current"] as IDictionary, true);
-      FillApp(snap["session"] as IDictionary, true);
+      Fill(snap["current"] as IDictionary);
+      Fill(snap["session"] as IDictionary);
       var list = snap["sessions"] as IList;
-      if (list != null) foreach (var s in list) FillApp(s as IDictionary, true);
+      if (list != null) foreach (var s in list) Fill(s as IDictionary);
       return snap;
     }
 
@@ -1084,6 +1087,31 @@ namespace Mantle {
       if (via != "aumid") lock (_apps) _apps[aumid] = d;
       else lock (_apps) { if (!_apps.ContainsKey(aumid)) _apps[aumid] = d; }
       return d;
+    }
+
+    /// The caller's STA lane: everything a get adds to a session's `app` there (the passive
+    /// "appicon" test op runs exactly this, so the test sees what a get would send).
+    static void Fill(IDictionary d) {
+      FillApp(d, true);
+    }
+
+    /// --passive "appicon" {exe:"name.exe"}: the `app` a get would send for a session whose app id is
+    /// that bare exe name (as Win32 players report it, "Spotify.exe"), filled on this STA lane by Fill.
+    /// The cache entry for that id is dropped first, so each call reads afresh. Answers {ok, aumid,
+    /// name, nameVia, icon}; the icon is a data URL or null.
+    static string AppIconTest(Dictionary<string, object> req, ref object result) {
+      object ev;
+      if (!Json.TryGet(req, "exe", out ev) || !(ev is string)) return "media: appicon needs exe, a string like \"name.exe\"";
+      string exe = (string)ev;
+      if (!System.Text.RegularExpressions.Regex.IsMatch(exe, "^[A-Za-z0-9._ -]{1,60}\\.exe$"))
+        return "media: appicon needs a bare exe name like \"name.exe\" (got '" + Clip(exe) + "')";
+      lock (_apps) _apps.Remove(exe);
+      var d = Json.Obj("aumid", exe, "app", AppFor(exe, false));
+      Fill(d);
+      var a = d["app"] as IDictionary;
+      result = Json.Obj("ok", true, "aumid", exe, "name", a == null ? null : a["name"],
+                        "nameVia", a == null ? null : a["nameVia"], "icon", a == null ? null : a["icon"]);
+      return null;
     }
 
     /// The caller's STA lane: upgrade an AUMID-guessed name to the shell's.
