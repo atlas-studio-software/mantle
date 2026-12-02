@@ -106,7 +106,7 @@ internal sealed partial class TopBarSurface
             + "<ContentPresenter Content='{TemplateBinding Content}' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Center' HorizontalAlignment='Stretch'/></Border></ControlTemplate></Button.Template></Button>");
         if (height > 0) b.Height = height;
         b.Padding = pad; b.CornerRadius = radius; b.Background = ClearBrush(); b.Foreground = Br("LgInk");
-        b.Click += (_, _) => { _ctx.Log.Line($"ping test row: {act}"); _ = _pt!.Act(act); };
+        b.Click += (_, _) => { _ctx.Log.Line($"ping test row: {act}"); if (act == "pt-commit" && _ptBox != null) _pt!.Typed(_ptBox.Text, _ptBox.SelectionStart, _ptBox.SelectionStart + _ptBox.SelectionLength); _ = _pt!.Act(act); };
         DragPick(b, () => { _ctx.Log.Line($"ping test row: {act}"); _ = _pt!.Act(act); });
         return b;
     }
