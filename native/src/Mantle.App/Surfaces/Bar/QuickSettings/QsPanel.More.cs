@@ -259,7 +259,7 @@ internal sealed partial class QsPanel
                 else if (row.Ico is TextBlock letter) letter.Foreground = B("LgInk");
             }
         }
-        if (y > 0) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => { if (_view != null) _vScroll.ChangeView(null, y, null, true); });
+        if (y > 0) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.PostUi("bar quicksettings work", () => { if (_view != null) _vScroll.ChangeView(null, y, null, true); });
     }
 
     bool Alive(int g, string view) => Open && g == _gen && _view == view;
