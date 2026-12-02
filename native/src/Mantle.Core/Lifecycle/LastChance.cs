@@ -22,6 +22,7 @@ public static class LastChance
     static string? _file;
     static Func<string, string>? _scrub;
     static readonly HashSet<string> Said = new(StringComparer.Ordinal);
+    static readonly object WriteGate = new();
 
     /// The app log file and its scrubber (Program.Main, once the log exists).
     public static void Arm(string file, Func<string, string>? scrub) { _scrub = scrub; _file = file; }
@@ -58,9 +59,13 @@ public static class LastChance
             try { if (_scrub != null) text = _scrub(text); } catch (Exception) { /* the line as it was */ }
             string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " mantle-native: " + text + "\n";
             byte[] b = Encoding.UTF8.GetBytes(line);
-            using var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough);
-            fs.Write(b, 0, b.Length);
-            fs.Flush(true);
+            // One writer at a time: Append seeks to the end once, at open, so two threads here at once could land on the
+            // same offset and one line would be lost (ExitTrace writes from whichever thread threw).
+            lock (WriteGate) {
+                using var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough);
+                fs.Write(b, 0, b.Length);
+                fs.Flush(true);
+            }
             return true;
         } catch (Exception) { return false; }
     }
