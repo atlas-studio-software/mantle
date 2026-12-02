@@ -68,7 +68,7 @@ public sealed partial class BarWindow
     {
         if (_morePaintOwed) return;
         _morePaintOwed = true;
-        DispatcherQueue.TryEnqueue(() => { _morePaintOwed = false; PaintMore(); });
+        DispatcherQueue.PostUi("bar tasks work", () => { _morePaintOwed = false; PaintMore(); });
     }
 
     /// paintMore: the sum, the warn, the tooltip line and the name; then the open panel's tiles.

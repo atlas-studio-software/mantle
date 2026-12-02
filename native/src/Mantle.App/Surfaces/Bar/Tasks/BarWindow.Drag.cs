@@ -75,7 +75,7 @@ public sealed partial class BarWindow
             if (_drag is not { Lifted: true, Ended: false } d || e.Pointer.PointerId != d.PointerId) return;
             // a release takes the capture away first (the Button's own handling runs before the strip hears the
             // button-up): decide once this input has been handled, so only a capture lost WITHOUT a release cancels
-            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => {
+            DispatcherQueue.PostUi("bar tasks work", DispatcherQueuePriority.Low, () => {
                 if (_drag == d && !d.Ended) DragDrop("the pointer capture was lost");
             });
         }), true);

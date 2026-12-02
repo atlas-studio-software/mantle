@@ -135,7 +135,7 @@ public sealed partial class BarWindow
             // ToolTipService.ToolTip (Tip -> null) and builds a window while XAML is still routing the enter to the
             // cell's own tooltip handling, and that crashed the app with an E_UNEXPECTED from inside XAML, no managed
             // frame (UI test run 42773426213: "UNHANDLED: COMException (0x8000FFFF)" 2 ms after "opened by hover")
-            if (running) DispatcherQueue.TryEnqueue(() => {
+            if (running) DispatcherQueue.PostUi("bar tasks work", () => {
                 if (_flyHover == vm && FlyUp && _fly!.AppId != vm.Item.Id && vm.Item.Windows.Count > 0 && _cells.Contains(vm)) OpenFly(vm, b, "hover");
             });
             else FlyScheduleLeave();

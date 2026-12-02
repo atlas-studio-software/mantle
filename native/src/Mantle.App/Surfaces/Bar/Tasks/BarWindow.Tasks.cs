@@ -180,7 +180,7 @@ public sealed partial class BarWindow
                 return;
             }
             System.Threading.Interlocked.Exchange(ref _beatQueued, now);
-            q.TryEnqueue(() => {
+            q.PostUi("bar tasks work", () => {
                 long queued = System.Threading.Interlocked.Exchange(ref _beatQueued, 0);
                 if (queued == 0) return;
                 long late = Environment.TickCount64 - queued;
@@ -238,7 +238,7 @@ public sealed partial class BarWindow
         FlyRefresh(list);   // the open flyout follows the push (bar.js flyRefresh)
         _syncs++;
         _cellsDirty = true;
-        if (_benchOut != null) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, WriteCells);
+        if (_benchOut != null) DispatcherQueue.PostUi("bar tasks work", Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, WriteCells);
     }
 
     /// bar.js renderDock: partial is not off (render what arrived, say what is missing); nothing at all is a warn chip.

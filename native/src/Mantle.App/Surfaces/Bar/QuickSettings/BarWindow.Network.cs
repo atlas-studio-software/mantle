@@ -42,7 +42,7 @@ public sealed partial class BarWindow
         _netForcedOff = Host.Args.Test && string.Equals(Host.Env(NetTestEnv), "off", StringComparison.OrdinalIgnoreCase);
         if (_netForcedOff) Host.Log.Line($"network: {NetTestEnv}=off: this test run draws the offline network button");
         _netAny = NetworkUp();
-        _netHandler = (_, e) => DispatcherQueue.TryEnqueue(() => {
+        _netHandler = (_, e) => DispatcherQueue.PostUi("bar quicksettings work", () => {
             _netAny = e.IsAvailable;
             _qs?.Refresh();   // the Wi-Fi part, read again for the words
             PaintNetwork(e.IsAvailable ? "the system has a network again" : "the system has no network");

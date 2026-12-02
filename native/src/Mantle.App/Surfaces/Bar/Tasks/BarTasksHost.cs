@@ -85,9 +85,9 @@ internal sealed partial class BarTasksHost : IDisposable
             Overlay = overlay, Test = Host.Args.Test, OrderFailForTest = orderFail,
             Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log),
             // lane quit-exit (c2): no new list reaches the strip once the app leaves its loop (UiExitGate)
-            Publish = list => { if (UiExitGate.App.Pass("the strip's new list")) _ui.TryEnqueue(() => { if (UiExitGate.App.Pass("the strip's new list")) Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); }); }); },
-            Marks = list => { if (UiExitGate.App.Pass("the strip's new marks")) _ui.TryEnqueue(() => { if (UiExitGate.App.Pass("the strip's new marks")) Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); }); }); },
-            WindowsProblem = p => { if (UiExitGate.App.Pass("the strip's windows problem")) _ui.TryEnqueue(() => { if (!UiExitGate.App.Pass("the strip's windows problem") || WindowsProblem == p) return; WindowsProblem = p; Changed?.Invoke(); }); },
+            Publish = list => { if (UiExitGate.App.Pass("the strip's new list")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new list")) Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); }); }); },
+            Marks = list => { if (UiExitGate.App.Pass("the strip's new marks")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new marks")) Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); }); }); },
+            WindowsProblem = p => { if (UiExitGate.App.Pass("the strip's windows problem")) _ui.PostUi("bar tasks work", () => { if (!UiExitGate.App.Pass("the strip's windows problem") || WindowsProblem == p) return; WindowsProblem = p; Changed?.Invoke(); }); },
         });
         // the right-click menu (lib/features/jumplist.js): its pin rows write the same store as the dragged order
         string? jlFixture = Host.Args.Test ? Host.Env("MANTLE_TEST_JUMPLIST") : null;
@@ -107,7 +107,7 @@ internal sealed partial class BarTasksHost : IDisposable
             TaskOpenResult r;
             try { r = await svc.OpenAsync(id, fresh).ConfigureAwait(true); }
             catch (Exception e) { r = new TaskOpenResult(false, "the click failed: " + e.Message); }
-            _ui.TryEnqueue(() => done(r));
+            _ui.PostUi("bar tasks work", () => done(r));
         });
     }
 
@@ -120,7 +120,7 @@ internal sealed partial class BarTasksHost : IDisposable
             TaskOpenResult r;
             try { r = await svc.WindowAsync(hwnd, action).ConfigureAwait(true); }
             catch (Exception e) { r = new TaskOpenResult(false, "the window action failed: " + e.Message); }
-            _ui.TryEnqueue(() => done(r));
+            _ui.PostUi("bar tasks work", () => done(r));
         });
     }
 
@@ -134,7 +134,7 @@ internal sealed partial class BarTasksHost : IDisposable
             OrderSaved r;
             try { r = await svc.OrderAsync(group, copy, from, to).ConfigureAwait(true); }
             catch (Exception e) { r = new OrderSaved(false, "the new order was not saved: " + e.Message); }
-            _ui.TryEnqueue(() => done(r));
+            _ui.PostUi("bar tasks work", () => done(r));
         });
     }
 
@@ -147,7 +147,7 @@ internal sealed partial class BarTasksHost : IDisposable
             T r;
             try { r = await work().ConfigureAwait(true); }
             catch (Exception e) { r = fail(e.Message); }
-            _ui.TryEnqueue(() => done(r));
+            _ui.PostUi("bar tasks work", () => done(r));
         });
     }
 
@@ -180,7 +180,7 @@ internal sealed partial class BarTasksHost : IDisposable
     void OnTopCant(string why)
     {
         _log("bar tasks: keep on top: " + why + ", so every app's tooltip and the menu say the bar can't show which windows are kept on top");
-        _ui.TryEnqueue(() => { OnTopProblem = Mantle.Core.Features.OnTop.OnTopWords.Cant; OnTopChanged?.Invoke(); });
+        _ui.PostUi("bar tasks work", () => { OnTopProblem = Mantle.Core.Features.OnTop.OnTopWords.Cant; OnTopChanged?.Invoke(); });
     }
     public event Action? OnTopChanged;
     public event Action<string>? OnTopToast;
@@ -196,7 +196,7 @@ internal sealed partial class BarTasksHost : IDisposable
             _toastSub = events.Subscribe<System.Text.Json.JsonElement>(Mantle.Core.Features.OnTop.OnTopFeature.ToastEvent, t => {
                 string text = t.TryGetProperty("text", out var x) ? x.ToString() : "";
                 string why = t.TryGetProperty("reason", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.String ? " - " + r.GetString() : "";
-                _ui.TryEnqueue(() => OnTopToast?.Invoke(text + why));
+                _ui.PostUi("bar tasks work", () => OnTopToast?.Invoke(text + why));
             });
         } catch (Exception e) { OnTopCant("could not subscribe to the pin state (" + e.Message + ")"); }
     }
@@ -209,7 +209,7 @@ internal sealed partial class BarTasksHost : IDisposable
         if (s.ValueKind == System.Text.Json.JsonValueKind.Object && s.TryGetProperty("pinned", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array)
             foreach (var p in arr.EnumerateArray())
                 if (p.TryGetProperty("hwnd", out var h)) d[h.ToString()] = p.TryGetProperty("name", out var n) ? n.ToString() : "";
-        _ui.TryEnqueue(() => {
+        _ui.PostUi("bar tasks work", () => {
             if (!_onTopKnown || OnTopProblem != null) _log($"bar tasks: keep on top: the pin state is known ({d.Count} window(s) kept on top)");
             _onTopKnown = true;
             OnTopPinned = d; OnTopProblem = null; OnTopChanged?.Invoke();
@@ -248,7 +248,7 @@ internal sealed partial class BarTasksHost : IDisposable
                     r = new JumpAct(ok, ok ? text : (why != null ? $"{text}: {why}" : text), DryRun: did == "dry", Did: did);
                 }
             } catch (Exception e) { r = new JumpAct(false, e.Message); }
-            _ui.TryEnqueue(() => done(r));
+            _ui.PostUi("bar tasks work", () => done(r));
         });
     }
 
@@ -284,8 +284,9 @@ internal sealed class BarTaskActions : ITaskActions
     Task<string?> OnUi(Func<string?> work)
     {
         var tcs = new TaskCompletionSource<string?>();
-        if (!_ui.TryEnqueue(() => { try { tcs.SetResult(work()); } catch (Exception e) { tcs.SetResult(e.Message); } }))
-            tcs.SetResult("the bar's window thread is gone");
+        // lane quit-capture: dropped by the exit gate after it was queued = answered, never awaited for ever
+        if (!_ui.PostUi("bar tasks work", () => { try { tcs.TrySetResult(work()); } catch (Exception e) { tcs.TrySetResult(e.Message); } }, () => tcs.TrySetResult("Mantle is leaving")))
+            tcs.TrySetResult("the bar's window thread is gone");
         return tcs.Task;
     }
 

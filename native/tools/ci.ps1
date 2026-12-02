@@ -333,6 +333,31 @@ function Stage-smoke {
   return "ok ($BuildMode exe: ready, log, data files, UI Automation ids, z-order, live theme, hand-off, --quit, quiet window)"
 }
 
+# lane quit-capture: WER LocalDumps (a minidump) for MantleNative.exe, on a CI runner only. HKCU always, HKLM too when
+# this job may write it (the runner's job is elevated). Returns the keys it made, for Wer-Dumps-Off.
+function Wer-Dumps-On([string]$folder) {
+  if ($env:GITHUB_ACTIONS -ne 'true') { Say '    WER: dumps not turned on (not a CI runner)'; return @() }
+  New-Item -ItemType Directory -Force -Path $folder | Out-Null
+  $made = @()
+  foreach ($hive in @('HKCU:', 'HKLM:')) {
+    $k = $hive + '\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\MantleNative.exe'
+    try {
+      New-Item -Path $k -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $k -Name DumpFolder -PropertyType ExpandString -Value $folder -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 1 -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $k -Name DumpCount -PropertyType DWord -Value 10 -Force -ErrorAction Stop | Out-Null
+      $made += $k
+    } catch { Say ('    WER: ' + $hive + ' LocalDumps not set (' + $_.Exception.Message + ')') }
+  }
+  $off = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' -Name Disabled -ErrorAction SilentlyContinue).Disabled
+  $svc = (Get-Service -Name WerSvc -ErrorAction SilentlyContinue).StartType
+  Say ('    WER: minidumps of MantleNative.exe on for this stage (' + (($made | ForEach-Object { $_.Split(':')[0] }) -join '+') + ') -> ' + (Short $folder) + '; WER Disabled=' + $(if ($null -eq $off) { 'unset' } else { $off }) + '; WerSvc ' + $(if ($svc) { $svc } else { 'absent' }))
+  return $made
+}
+function Wer-Dumps-Off($keys) {
+  foreach ($k in @($keys)) { if ($k) { Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+
 # ---------------------------------------------------------------------------------------------- the optional stages
 function Stage-ui {
   $proj = @(Get-ChildItem -Path (Join-Path $native 'tests\Mantle.UiTests') -Filter *.csproj -ErrorAction SilentlyContinue)
@@ -341,14 +366,18 @@ function Stage-ui {
   $dir = Join-Path $Out 'ui'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $env:MANTLE_NATIVE_EXE = $exe; $env:MANTLE_TEST_VISIBLE = '1'
+  # lane quit-capture (EM t_21d774): a MantleNative.exe that dies during the ui stage leaves a WER minidump in
+  # logs\dumps (the artifacts take native/out/logs/**). CI runner only (GITHUB_ACTIONS), for this stage only: the keys
+  # are removed again in the finally. Never on a person's PC.
+  $werKeys = Wer-Dumps-On (Join-Path $logs 'dumps')
   try {
     $code = Run 'ui' 'dotnet' (@('test', $proj[0].FullName, '-c', 'Release', '-nologo', '--logger', 'trx;LogFileName=ui.trx', '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
-  } finally { $env:MANTLE_TEST_VISIBLE = $null }
+  } finally { $env:MANTLE_TEST_VISIBLE = $null; Wer-Dumps-Off $werKeys }
   $t = Trx (Join-Path $dir 'ui.trx')
   if ($null -eq $t) { return "FAILED (no test results; dotnet test exit $code)" }
   # lane quit-exit: every app run the tests shut down must also have ended its app loop by itself (the tests copied the
   # app logs to logs\ui-app at their assembly cleanup); a literal script path, as every script this file runs
-  $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app'))
+  $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app') -Dumps (Join-Path $logs 'dumps'))
   $qeCode = $LASTEXITCODE
   $qe | ForEach-Object { Say ('    ' + (Short $_)) }
   # lane taskmgr-fallback: does Windows' Task Manager's {FOLDERID_System}\Taskmgr.exe Apps-folder id resolve on this

@@ -26,7 +26,7 @@ public sealed partial class BarWindow
     bool HeardShellBack(uint msg)
     {
         if (msg != TaskbarCreatedMsg || TaskbarCreatedMsg == 0) return false;
-        DispatcherQueue.TryEnqueue(() => ShellBack("TaskbarCreated"));
+        DispatcherQueue.PostUi("bar tasks work", () => ShellBack("TaskbarCreated"));
         return true;
     }
 

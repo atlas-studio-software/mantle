@@ -14,11 +14,21 @@
 #   QUIT-EXIT: FAILED (<k> of <n> quit(s) did not end the app loop by itself; first: <file>)
 #   QUIT-EXIT: skipped (<why>)
 # and exits 1 only on FAILED.
-param([Parameter(Mandatory = $true)][string]$Logs)
+#
+# Lane quit-capture (EM t_21d774): for each run that did not end cleanly it also prints the process's exit code (from
+# <Logs>\exit-codes.csv, written by the UI tests' Host.CopyAppLogs, matched by the pid in the run's start header), the
+# WER minidump of that pid in -Dumps if one exists (name and size), every "exit: last-chance" line of the run, and the
+# run's real last lines. Usage with dumps: quit-exit-check.ps1 -Logs <folder> -Dumps <folder>
+param([Parameter(Mandatory = $true)][string]$Logs, [string]$Dumps)
 
 if (-not (Test-Path -LiteralPath $Logs -PathType Container)) { 'QUIT-EXIT: skipped (no app logs at ' + $Logs + ')'; exit 0 }
 $files = @(Get-ChildItem -LiteralPath $Logs -File | Where-Object { $_.Name -like '*.log' -or $_.Name -like '*.txt' } | Sort-Object Name)
 if ($files.Count -eq 0) { 'QUIT-EXIT: skipped (no app logs in ' + $Logs + ')'; exit 0 }
+$codes = @{}
+$codesFile = Join-Path $Logs 'exit-codes.csv'
+if (Test-Path -LiteralPath $codesFile) { foreach ($row in @(Import-Csv -LiteralPath $codesFile)) { $codes[[string]$row.pid] = [string]$row.exit } }
+$dumpFiles = @()
+if ($Dumps -and (Test-Path -LiteralPath $Dumps -PathType Container)) { $dumpFiles = @(Get-ChildItem -LiteralPath $Dumps -File -Filter '*.dmp') }
 
 $quits = 0; $bad = 0; $first = $null; $withQuit = 0
 foreach ($f in $files) {
@@ -51,10 +61,23 @@ foreach ($f in $files) {
     $after = @($r | Select-Object -Skip ($sd + 1) | Where-Object { $_.Trim() } | Select-Object -First 3)
     'QUIT-EXIT: ' + $f.Name + ': ' + $r[$sd].Trim() + ' -> ' + $why
     foreach ($a in $after) { 'QUIT-EXIT:   | ' + $a.Trim() }
+    # lane quit-capture: the run's real end, its exit code, its dump and its last-chance lines
+    $tail = @($r | Select-Object -Skip ($sd + 1 + $after.Count) | Where-Object { $_.Trim() } | Select-Object -Last 3)
+    if ($tail.Count) { 'QUIT-EXIT:   | ...'; foreach ($a in $tail) { 'QUIT-EXIT:   | ' + $a.Trim() } }
+    $procId = $null
+    foreach ($l in $r) { if ($l -match '===== mantle-native start \S+ pid (\d+)') { $procId = $Matches[1]; break } }
+    $exitWord = if (-not $procId) { 'unknown (no pid in the run header)' } elseif ($codes.ContainsKey($procId)) { $codes[$procId] } elseif (Test-Path -LiteralPath $codesFile) { 'not recorded for pid ' + $procId } else { 'unknown (no exit-codes.csv)' }
+    'QUIT-EXIT:   exit code: ' + $exitWord + $(if ($procId) { ' (pid ' + $procId + ')' } else { '' })
+    $dmp = @(if ($procId) { $dumpFiles | Where-Object { $_.Name -like ('*.' + $procId + '.dmp') } })
+    if ($dmp.Count) { foreach ($d in $dmp) { 'QUIT-EXIT:   dump: ' + $d.Name + ' (' + [Math]::Round($d.Length / 1KB) + ' KB)' } }
+    else { 'QUIT-EXIT:   dump: none' + $(if (-not $Dumps) { ' (no -Dumps folder given)' } elseif ($dumpFiles.Count) { ' for this pid (' + $dumpFiles.Count + ' other dump(s) in the folder)' } else { '' }) }
+    $lc = @($r | Where-Object { $_ -like '*exit: last-chance*' })
+    if ($lc.Count) { foreach ($a in $lc) { 'QUIT-EXIT:   last-chance: ' + $a.Trim() } } else { 'QUIT-EXIT:   last-chance: none' }
   }
   if ($fileHad) { $withQuit++ }
 }
 
+if ($dumpFiles.Count) { 'QUIT-EXIT: dumps: ' + $dumpFiles.Count + ' in the dumps folder: ' + (($dumpFiles | Select-Object -First 6 | ForEach-Object { $_.Name + ' (' + [Math]::Round($_.Length / 1KB) + ' KB)' }) -join ', ') }
 if ($quits -eq 0) { 'QUIT-EXIT: skipped (none of the ' + $files.Count + ' app log(s) shut down)'; exit 0 }
 if ($bad -gt 0) { 'QUIT-EXIT: FAILED (' + $bad + ' of ' + $quits + ' quit(s) did not end the app loop by itself; first: ' + $first + ')'; exit 1 }
 'QUIT-EXIT: ok (' + $quits + ' quit(s) in ' + $withQuit + ' app log(s); each ended its app loop by itself)'

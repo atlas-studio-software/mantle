@@ -561,7 +561,7 @@ internal sealed partial class QsPanel
         _notes.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // .pmrow's 2 px top margin collapses into the volume row's 9 when no note is between them
         _pmRow.Margin = new Thickness(0, lines.Count > 0 ? 2 : 0, 0, 9);
-        if (lines.Count != _notesShown) { _notesShown = lines.Count; if (Open && _view == null) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => Fit()); }   // a late note is not cut off
+        if (lines.Count != _notesShown) { _notesShown = lines.Count; if (Open && _view == null) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.PostUi("bar quicksettings work", () => Fit()); }   // a late note is not cut off
     }
     int _notesShown;
 

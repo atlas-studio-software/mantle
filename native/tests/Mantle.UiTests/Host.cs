@@ -50,12 +50,22 @@ internal static class Host
     public static readonly UIA3Automation Uia = new();
 
     static readonly List<Process> Started = new();
-    public static Process Track(Process p) { lock (Started) Started.Add(p); return p; }
+    // lane quit-capture (EM t_21d774): every process ever started and the ones a test killed, so CopyAppLogs can write each
+    // app run's exit code next to the app logs (exit-codes.csv) and the QUIT-EXIT scan can name it per pid
+    static readonly List<(Process P, string Exe)> Ever = new();
+    static readonly HashSet<int> KilledByTest = new();
+    public static Process Track(Process p)
+    {
+        string exe = "";
+        try { exe = Path.GetFileName(p.StartInfo.FileName); } catch { /* no start info */ }
+        lock (Started) { Started.Add(p); Ever.Add((p, exe)); }
+        return p;
+    }
 
     public static void Kill(Process? p)
     {
         if (p == null) return;
-        try { if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); } } catch { /* already gone */ }
+        try { if (!p.HasExited) { lock (Started) KilledByTest.Add(p.Id); p.Kill(); p.WaitForExit(5000); } } catch { /* already gone */ }
     }
 
     public static void KillAll()
@@ -83,8 +93,35 @@ internal static class Host
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"app log not copied: {f}: {e.Message}"); }
                 }
             Console.WriteLine($"app logs: {n} copied to {to}");
+            WriteExitCodes(Path.Combine(to, "exit-codes.csv"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"app logs not copied: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// Lane quit-capture: one line per process the tests started, "pid,exe,exit" where exit is the code in hex (0xC000027B is
+    /// a stowed WinRT exception), "killed-by-test" or "running". The QUIT-EXIT scan (native/tools/quit-exit-check.ps1) reads
+    /// it by the pid in each app log's "===== mantle-native start ... pid N" header.
+    /// </summary>
+    static void WriteExitCodes(string file)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder("pid,exe,exit\n");
+            lock (Started)
+                foreach (var (p, exe) in Ever)
+                {
+                    string exit;
+                    int id = -1;
+                    try { id = p.Id; } catch { /* never started */ }
+                    try { exit = KilledByTest.Contains(id) ? "killed-by-test" : p.HasExited ? "0x" + p.ExitCode.ToString("X8") : "running"; }
+                    catch { exit = "unknown"; }
+                    sb.Append(id).Append(',').Append(exe).Append(',').Append(exit).Append('\n');
+                }
+            File.WriteAllText(file, sb.ToString());
+            Console.WriteLine($"exit codes: {Ever.Count} process(es) in {file}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"exit codes not written: {e.Message}"); }
     }
 
     /// <summary>Polls until the function returns a non-null value or the time runs out (then null).</summary>
