@@ -276,7 +276,10 @@ public sealed partial class BarWindow
     static string Hex(Brush b) => b is SolidColorBrush s ? Hex(s.Color) : b.GetType().Name;
 
     /// A dock cell in the islands look (from Cell_Loaded): 40 x 36 at radius 8, a 20 icon, the run dot 4 x 3 two up,
-    /// the separator 1 x 20 with margin 0 4 (plus the 2 gap after it), the dock's gap 2.
+    /// the separator 1 x 20 with margin 0 4 (plus the 2 gap after it), the dock's gap 2. The letter tile of an app with no
+    /// icon is 20 x 20 at radius 5 with a 10 / 600 letter and no extra spacing (the Product Designer's option B); the cell
+    /// template's own 24 / r6 / 12.5 tile stays for the classic strip.
+    const double DockTileRadius = 5, DockLetterSize = 10;
     void IslandCell(Button b)
     {
         if (!BarGeometry.Islands) return;
@@ -295,10 +298,15 @@ public sealed partial class BarWindow
             if (stack.Children.Count > 0 && stack.Children[0] is Grid icon) {
                 icon.Width = BarIslands.CellIcon;
                 icon.Height = BarIslands.CellIcon;
+                icon.CornerRadius = new CornerRadius(DockTileRadius);
                 foreach (var c in icon.Children) {
                     if (c is Image im) { im.Width = BarIslands.CellIcon; im.Height = BarIslands.CellIcon; }
-                    // the letter tile of an app with no icon and its letter (PaintIslandInks)
-                    if (c is Border tile) { tile.Background = _isTile; if (tile.Child is TextBlock letter) letter.Foreground = _isTileInk; }
+                    // the letter tile of an app with no icon and its letter (PaintIslandInks): 20 / r5 / 10-600 (option B)
+                    if (c is Border tile) {
+                        tile.Background = _isTile;
+                        tile.CornerRadius = new CornerRadius(DockTileRadius);   // its own rounding: a Grid's radius does not clip children
+                        if (tile.Child is TextBlock letter) { letter.Foreground = _isTileInk; letter.FontSize = DockLetterSize; letter.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; letter.CharacterSpacing = 0; }
+                    }
                 }
             }
             if (stack.Children.Count > 1 && stack.Children[1] is Grid ind && ind.Children.Count > 0 && ind.Children[0] is Border run) {
