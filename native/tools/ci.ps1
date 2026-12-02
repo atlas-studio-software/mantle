@@ -18,9 +18,9 @@
              data files read from the synthetic profile tests/Mantle.Core.Tests/Fixtures/profile.
              Needs an interactive desktop.
     ui       if tests/Mantle.UiTests/*.csproj exists: dotnet test it (MANTLE_NATIVE_EXE, MANTLE_TEST_VISIBLE=1)
-             -RequireDump (off by default; lane crash-capture): the stage also FAILS unless every crash probe that
-             ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED" line). Without the switch
-             that line is never printed and the stage's result does not depend on dumps.
+             -RequireDump (ON by default since gate g_667a40; lane crash-capture): the stage also FAILS unless every
+             crash probe that ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED" line).
+             -RequireDump:$false turns it off: that line is not printed and the result does not depend on dumps.
     bench    if bench/run-bench.ps1 exists: -Mode smoke -Out <Out>/bench
     parity   if tools/parity/run-parity.ps1 exists: -Out <Out>/parity
     launcher tools/parity/launcher/run-launcher.ps1 (Electron's launcher vs native, light and dark), gated on its floors
@@ -60,7 +60,7 @@ param(
   [ValidateSet('aot', 'sc', '')] [string]$BuildMode = '',
   [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks (a flake loop: -Stages ui, run again and again)
   [int]$QuitCycles = 0,     # QuitExitTests' cycles per test (MANTLE_QUIT_CYCLES, 1-60; 0 = the tests' own 3): a crash-rate run
-  [switch]$RequireDump,     # the ui stage fails unless every crash probe that ran left a WER dump (off by default)
+  [switch]$RequireDump = $true,   # the ui stage fails unless every crash probe that ran left a WER dump (on by default; -RequireDump:$false)
   [switch]$Zip              # the build stage also packs the trial zip (publish.ps1 -Zip); off by default
 )
 $ErrorActionPreference = 'Stop'
