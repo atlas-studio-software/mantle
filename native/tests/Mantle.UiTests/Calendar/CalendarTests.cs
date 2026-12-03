@@ -2,6 +2,7 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Mantle.UiTests.QuickSettings;
 
 namespace Mantle.UiTests.Calendar;
 
@@ -57,9 +58,11 @@ public class CalendarTests
         IntPtr h = IntPtr.Zero;
         bool shown() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Calendar"));
         int before = Opens(dir);
-        ClickEl(app.Find("bar.clock"));
-        // a click can land on Windows' own auto-hide taskbar when it is up in front of the bar: then press it through UI Automation
-        if (!Host.Until(() => shown(), 2500) && Opens(dir) == before) Press(app.Find("bar.clock"));
+        // the shared guarded click (QsClick, lane runner-guards): the point must be Mantle's before the click, and a click
+        // that is not heard is retried at most once, only when another window took it. The old unguarded click with a UI
+        // Automation press behind it passed while its stray click opened Windows' own Quick settings on the runner's
+        // taskbar, which then stayed over the bar and failed the strip tests after it (run 47014222279, 02:03:56).
+        QsClick.Until(app.Find("bar.clock"), () => shown() || Opens(dir) > before, 2500, "bar.clock");
         Assert.IsTrue(Host.Until(() => shown(), 4000), "the calendar did not open from the clock. Log:\n" + Tail(dir));
         Has(dir, "cal: the calendar opened (", "no opened line");
         var w = Host.Uia.FromHandle(h);
