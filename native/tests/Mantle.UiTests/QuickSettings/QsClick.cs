@@ -85,6 +85,11 @@ internal static class QsClick
         return (new Point(r.Left + r.Width / 2, r.Top + r.Height / 2), pid, name);
     }
 
+    /// The guard alone, at a screen point (lane now-live, for clicks that are not an element's centre: the strip tests'
+    /// right and middle clicks, a drag's press): the point must be the app's (<paramref name="pid"/>) window; if the
+    /// runner's shell covers it, the shell is let go and the taskbar taken off the bar; still covered = a FAIL, by name.
+    public static void Clear(Point at, int pid, string name) => Uncover(at, pid, name);
+
     /// GlassTests.ClickEl's guard: the click must land on the app's window, never the runner's taskbar over it.
     static void Uncover(Point at, int pid, string name)
     {
@@ -104,18 +109,44 @@ internal static class QsClick
     /// When the shell (the taskbar's process) holds the foreground: Esc closes its flyout, then the desktop (Progman) is
     /// given the foreground. The desktop is given it through ZOrder.Foreground, not a click on the screen: in a --test run
     /// Mantle's desktop layer is an ordinary window, so a click "on the desktop" could land on the app.
+    /// EM t_123888 (the WDE's run 47014222279): the shell is more than explorer. Windows' own Quick settings
+    /// ('Quick settings' [ControlCenterWindow]) runs in ShellHost, Search in SearchHost; with either in front the taskbar
+    /// stayed up and the panel lay over the bar. The shell's windows are known by process name or by window class.
+    /// Nothing is ever closed or ended here: only Esc to the shell's own window in front, then the desktop's foreground.
     static void LetGo(string name)
     {
         IntPtr fg = GetForegroundWindow();
-        IntPtr tray = FindWindowW("Shell_TrayWnd", null), desk = FindWindowW("Progman", null);
-        if (fg == IntPtr.Zero || tray == IntPtr.Zero) return;
-        GetWindowThreadProcessId(tray, out uint shell);
+        IntPtr desk = FindWindowW("Progman", null);
+        if (fg == IntPtr.Zero || GetAncestor(fg, 2) == desk || !IsShell(fg)) return;   // not the shell's, or already the desktop
         var f = Owner(fg);
-        if (f.Pid != shell || GetAncestor(fg, 2) == desk) return;   // not the shell's, or already the desktop
-        Console.WriteLine($"qs click guard: {name}: the shell holds the foreground ({f.Say}): Esc, then the desktop");
+        Console.WriteLine($"qs click guard: {name}: the shell holds the foreground ({f.Say} {ProcName(f.Pid)}): Esc, then the desktop");
         FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
         Thread.Sleep(150);
         if (desk != IntPtr.Zero) ZOrder.Foreground(desk);
+    }
+
+    /// The Windows shell's processes (explorer: the taskbar and its flyouts; ShellHost: Quick settings on Windows 11 24H2;
+    /// SearchHost: Search; StartMenuExperienceHost: Start; ShellExperienceHost: the notification centre and, before 24H2,
+    /// Quick settings) and its window classes (the taskbars, Quick settings, the hidden-icons flyout on 11 and 10).
+    static readonly string[] ShellProcs = { "explorer", "ShellHost", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost" };
+    static readonly string[] ShellClasses = { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "ControlCenterWindow", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow" };
+
+    static bool IsShell(IntPtr h)
+    {
+        IntPtr top = GetAncestor(h, 2);
+        if (top == IntPtr.Zero) return false;
+        var cls = new StringBuilder(128);
+        GetClassNameW(top, cls, cls.Capacity);
+        if (ShellClasses.Contains(cls.ToString())) return true;
+        GetWindowThreadProcessId(top, out uint pid);
+        return ShellProcs.Contains(ProcName(pid), StringComparer.OrdinalIgnoreCase);
+    }
+
+    static string ProcName(uint pid)
+    {
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName; }
+        catch (ArgumentException) { return "?"; }
+        catch (InvalidOperationException) { return "?"; }
     }
 
     /// The top-level window of <paramref name="h"/>: its process, and words for the log (title, class, pid).
