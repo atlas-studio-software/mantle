@@ -116,6 +116,75 @@ public class QuickSettingsTests
         finally { Win32.TaskbarAutoHide(true); }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
+    static string TrayRect(IntPtr h) => GetWindowRect(h, out var r) ? $"{r.Left},{r.Top},{r.Right},{r.Bottom}" : "no rect";
+
+    /// The taskbar's "Show hidden icons" flyout when it is open (Windows 11's XAML island, else Windows 10's window).
+    static IntPtr Flyout()
+    {
+        foreach (var cls in new[] { "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow" })
+        {
+            IntPtr h = FindWindowW(cls, null);
+            if (h != IntPtr.Zero && Win32.IsWindowVisible(h)) return h;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// Lane now-live (EM t_804367), from run g_e5f4c2 (20261203-004848-7e62ae): the guard of the test above failed with
+    /// "bar.volume ... is covered by '' [Shell_TrayWnd]" while the taskbar's "Show hidden icons" flyout was open (the failure's
+    /// picture; its arrow sits at about bar.volume's point, so an unguarded click there opens it). In the WDE's run
+    /// 20261202-212017-c7e9cf the same guard took a taskbar that only held the foreground off the bar. Auto-hide alone does
+    /// not drop a taskbar whose flyout is open, so the guard must let the shell go first. Set-up: auto-hide off (the taskbar
+    /// on the bottom edge, over the bar), the flyout opened through UI Automation, auto-hide back on WITHOUT handing the
+    /// foreground away (as it was on the runner). Precondition: the flyout is open and the taskbar is the window under
+    /// bar.volume, else Inconclusive, never a pass. The class's guarded click must still open quick settings.
+    [TestMethod]
+    public void A_click_on_the_speaker_while_the_taskbars_hidden_icons_flyout_is_open_still_opens_quick_settings()
+    {
+        var (app, dir) = Launch("qs-taskbar-flyout");
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: a --test run with MANTLE_TEST_QS", 15000), "the fixture was not taken. Log:\n" + Tail(dir));
+        var vol = app.Find("bar.volume");
+        System.Drawing.Point Centre()
+        {
+            var r = vol.BoundingRectangle;
+            return new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+        }
+        var at = Centre();
+        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
+        try
+        {
+            if (tray == IntPtr.Zero) Assert.Inconclusive("this runner has no Windows taskbar (Shell_TrayWnd)");
+            string hidden = TrayRect(tray);
+            Win32.TaskbarAutoHide(false);
+            bool front = ZOrder.Foreground(tray);
+            // the arrow: a button of the taskbar named "Show hidden icons" (Windows' own words, any case)
+            var arrow = Host.Until(() => Host.Uia.FromHandle(tray).FindAllDescendants()
+                .FirstOrDefault(e => (e.Properties.Name.ValueOrDefault ?? "").Contains("hidden icons", StringComparison.OrdinalIgnoreCase)), 3000);
+            if (arrow == null) Assert.Inconclusive("this runner's taskbar has no \"Show hidden icons\" arrow, so the flyout case cannot be set up");
+            if (arrow!.Patterns.Invoke.IsSupported) arrow.Patterns.Invoke.Pattern.Invoke();
+            else { var ar = arrow.BoundingRectangle; ZOrder.Click(ar.Left + ar.Width / 2, ar.Top + ar.Height / 2); }
+            IntPtr fly = IntPtr.Zero;
+            bool open = Host.Until(() => (fly = Flyout()) != IntPtr.Zero, 3000);
+            if (!open) Assert.Inconclusive("the \"Show hidden icons\" flyout did not open on this runner");
+            Win32.TaskbarAutoHide(true, handOff: false);
+            // the bar may move when the taskbar's work area changes: aim at where bar.volume is now
+            bool over = Host.Until(() => { at = Centre(); return Under(at).Top == tray && Flyout() != IntPtr.Zero; }, 3000);
+            IntPtr fg = Win32.GetForegroundWindow();
+            GetWindowThreadProcessId(fg, out uint fgPid);
+            Console.WriteLine($"qs taskbar flyout: auto-hide off then on (taskbar {hidden} -> {TrayRect(tray)}); the taskbar {(front ? "took" : "did NOT take")} the foreground; flyout open {Flyout() != IntPtr.Zero}; in front: '{Win32.Title(fg)}' (pid {fgPid}){(fg == tray ? " = the taskbar" : fg == fly ? " = the flyout" : "")}; under {at}: {(Under(at).Top == tray ? "the taskbar" : "pid " + Under(at).Pid)}");
+            if (!over) Assert.Inconclusive($"the runner would not keep its taskbar over bar.volume at {at} with the flyout open, so this case could not be set up");
+            ClickEl(vol);
+            Panel(app, dir);
+            Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the panel opened from bar.volume", 2000), "no opened line. Log:\n" + Tail(dir));
+        }
+        finally
+        {
+            if (Flyout() != IntPtr.Zero) FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+            Win32.TaskbarAutoHide(true);
+        }
+    }
+
     [TestMethod]
     public void Opens_from_the_speaker_draws_the_readings_and_every_click_is_a_dry_run()
     {

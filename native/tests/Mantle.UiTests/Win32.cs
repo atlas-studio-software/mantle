@@ -97,14 +97,15 @@ internal static class Win32
     }
 
     /// <summary>OS-managed auto-hide for the runner's own taskbar, so it never covers the bar the tests click.</summary>
-    public static void TaskbarAutoHide(bool on)
+    /// <paramref name="handOff"/> false: only the setting, nothing else (a test that sets up a taskbar kept up on purpose).
+    public static void TaskbarAutoHide(bool on, bool handOff = true)
     {
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = FindWindowW("Shell_TrayWnd", null), lParam = new IntPtr(on ? 1 : 2) };
         SHAppBarMessage(0x0000000A, ref d);
         // an auto-hidden taskbar still stays up while it holds the foreground (it gets it when the window in front goes
         // away) or the pointer rests on it (a click on the bar leaves it there): hand the foreground to the runner's
         // desktop and move the pointer off, so it drops off the bar (docs/lanes/flakes.md)
-        if (!on || d.hWnd == IntPtr.Zero) return;
+        if (!on || !handOff || d.hWnd == IntPtr.Zero) return;
         if (GetForegroundWindow() == d.hWnd) ZOrder.Foreground(FindWindowW("Progman", null));
         if (GetWindowRect(d.hWnd, out var r) && GetCursorPos(out var p) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom)
             SetCursorPos((r.Left + r.Right) / 2, r.Top / 2);
