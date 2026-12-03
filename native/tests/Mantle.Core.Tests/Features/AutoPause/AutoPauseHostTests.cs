@@ -27,13 +27,15 @@ public class AutoPauseHostTests
         public readonly HostClock Clock;
         public JsonObject? Media;
 
-        public Rig(HostLoop loop, ManualTime time)
+        /// <param name="decides">The host's Decides (null = always): false = read-only (auto-pause off in Mantle).</param>
+        public Rig(HostLoop loop, ManualTime time, Func<bool>? decides = null)
         {
             Clock = Ap.Clock(loop, time);
             var c = Clock;
             Engine = new AutoPauseEngine(Sp.For("mantle", () => true), () => c.NowMs, Logs.Add);
             Host = new AutoPauseHost(new AutoPauseHost.Deps(Engine, () => (Sp.Found, Sp.State, "Spotify.exe"), () => Media,
-                cmd => { Controls.Add(cmd); return Task.FromResult(SpotifyResult.Done); }, Logs.Add, () => c.NowMs, c, Net.BindFor("mantle"), P, "mantle"));
+                cmd => { Controls.Add(cmd); return Task.FromResult(SpotifyResult.Done); }, Logs.Add, () => c.NowMs, c, Net.BindFor("mantle"), P, "mantle",
+                Decides: decides));
         }
 
         public async Task<AutoPauseAnswer> Call(string target, string method = "GET", string? origin = null, string? site = null, string? host = null, string body = "", bool tooBig = false)
@@ -397,6 +399,34 @@ public class AutoPauseHostTests
         await NowPos(r, Session("playing", 48000, null));
         Assert.Equal(2, Said());
         Assert.DoesNotContain(r.Logs, l => l.Contains("Song", StringComparison.Ordinal) || l.Contains("Artist", StringComparison.Ordinal));   // no track details
+    });
+
+    // lane now-control (EM t_61f216, the owner's report: Previous/Pause/Next in Quartz's Home island did nothing): the read-only
+    // host (auto-pause off in Mantle) passes the island's transport presses to Spotify. It still makes no auto-pause decision:
+    // a hold (/pause) is refused and /resume is ignored, so nothing is held and "held" never blocks a play.
+    [Fact]
+    public void Read_only_host_passes_transport_to_Spotify_but_still_refuses_holds() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time, decides: () => false);
+        r.Host.Start();
+        Assert.True((bool)(await r.Call("/ping")).Json!["readOnly"]!);
+        var map = new[] { ("next", "next"), ("prev", "previous"), ("toggle", "toggle"), ("play", "play"), ("pause", "pause") };
+        foreach (var (cmd, action) in map)
+        {
+            var a = (await r.Call("/control?cmd=" + cmd)).Json!;
+            Assert.True((bool)a["ok"]!, $"/control?cmd={cmd} was refused: {a.ToJsonString()}");
+            Assert.Equal((cmd, "mantle"), ((string)a["cmd"]!, (string)a["source"]!));
+            Assert.Equal(action, r.Controls.Last());
+        }
+        var posted = (await r.Call("/control", "POST", body: "{\"cmd\":\"next\"}")).Json!;
+        Assert.True((bool)posted["ok"]!);
+        Assert.Equal(6, r.Controls.Count);
+        var hold = (await r.Call("/pause?src=browser")).Json!;                    // no auto-pause decision: a hold is refused
+        Assert.Equal((false, AutoPauseHost.OffReason), ((bool)hold["ok"]!, (string)hold["reason"]!));
+        var resume = (await r.Call("/resume?src=browser")).Json!;                 // and /resume is ignored
+        Assert.Equal((true, "none"), ((bool)resume["ok"]!, (string)resume["action"]!));
+        Assert.Equal(0, r.Engine.Snapshot(r.Clock.NowMs).Holds.Count);
+        Assert.Equal(6, r.Controls.Count);                                        // the hold and the resume sent nothing
     });
 
     // the same rule, exact, on the pure NowJson with an injected wall clock (Deps.WallMs feeds it in the host)

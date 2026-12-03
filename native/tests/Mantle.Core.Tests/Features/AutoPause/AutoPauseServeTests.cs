@@ -16,8 +16,9 @@ namespace Mantle.Core.Tests.Features.AutoPause;
 /// lib/features/autopause.js:151/:169). Quartz's Home music island said "The Spotify bridge is not running" on the
 /// owner's PC: native auto-pause was switched off, so the link never started and nothing served /now. Now, with the
 /// switch off (and the standalone helper not in charge), Mantle still joins the election and serves /ping and /now as
-/// a host Quartz can find, and never pauses or plays: a hold is refused (a can=host client gets the port), /control is
-/// refused, /resume is ignored. Switching on or off keeps the port.
+/// a host Quartz can find, and makes no auto-pause decision: a hold is refused (a can=host client gets the port), /resume
+/// is ignored. /control (the Home island's Previous/Pause/Next) is passed to Spotify (lane now-control, EM t_61f216; it
+/// was refused before). Switching on or off keeps the port.
 /// Over the feature rig with ONE made-up test port (PortsFor(true, "48787"), what MANTLE_AUTOPAUSE_PORT gives in --test)
 /// and a socket-free bind, and over the socket-free FakeNet for the step-down: no real port, no Spotify (--test dry runs).
 /// </summary>
@@ -123,25 +124,27 @@ public class AutoPauseServeTests
         Assert.Equal(0, k.Transport);
     });
 
-    // (b) FAILS on d47df403 (nothing served): with the switch off no transport command is ever sent
+    // (b) with the switch off a hold is refused and /resume ignored (no auto-pause decision), but the island's transport
+    // presses reach Spotify (lane now-control, EM t_61f216: Quartz's Previous/Pause/Next did nothing on the owner's PC)
     [Fact]
-    public void Switch_off_a_hold_and_every_transport_route_are_refused_and_nothing_reaches_Spotify() => T(false, async k =>
+    public void Switch_off_a_hold_is_refused_and_resume_ignored_but_transport_reaches_Spotify() => T(false, async k =>
     {
         k.Ms(2000);
         Serving(k);
         var hold = await Get(k, "/pause?src=browser");                         // a client that cannot host
         Assert.Equal((false, AutoPauseHost.OffReason, false), ((bool)hold["ok"]!, (string)hold["reason"]!, (bool)hold["stepDown"]!));
+        Assert.Equal(0, k.Transport);                                          // the refused hold paused nothing
         foreach (var cmd in new[] { "play", "pause", "toggle", "next", "prev" })
         {
             var c = await Get(k, "/control?cmd=" + cmd);
-            Assert.Equal((false, cmd, AutoPauseHost.OffReason), ((bool)c["ok"]!, (string)c["cmd"]!, (string)c["reason"]!));
+            Assert.Equal((true, cmd), ((bool)c["ok"]!, (string)c["cmd"]!));
         }
         var posted = await Get(k, "/control", "POST", "{\"cmd\":\"play\"}");
-        Assert.Equal((false, AutoPauseHost.OffReason), ((bool)posted["ok"]!, (string)posted["reason"]!));
+        Assert.True((bool)posted["ok"]!);
         var resume = await Get(k, "/resume?src=browser");                      // nothing is held here: ignored, in words
         Assert.Equal((true, "none", AutoPauseHost.OffWords), ((bool)resume["ok"]!, (string)resume["action"]!, (string)resume["reason"]!));
         k.Ms(3000);
-        Assert.Equal(0, k.Transport);
+        Assert.Equal(6, k.Transport);                                          // the 6 presses, each a --test dry run; nothing else
         Assert.Equal(0, (await Get(k, "/ping"))["holds"]!.AsArray().Count);
         Assert.Equal(0, k.Closed);                                             // no can=host client: the port stays
     });
@@ -190,7 +193,7 @@ public class AutoPauseServeTests
         Assert.False((await Switch(k, false)).GetProperty("on").GetBoolean());
         k.Ms(2000);
         Assert.True((bool)(await Get(k, "/ping"))["readOnly"]!);
-        Assert.False((bool)(await Get(k, "/control?cmd=next"))["ok"]!);
+        Assert.True((bool)(await Get(k, "/control?cmd=next"))["ok"]!);         // read-only still passes transport (lane now-control)
         Assert.Equal(new[] { Port }, k.Binds);                                 // one bind,
         Assert.Equal(0, k.Closed);                                             // never closed
         Assert.False(k.Logged("bridge-compatible API closed"));
