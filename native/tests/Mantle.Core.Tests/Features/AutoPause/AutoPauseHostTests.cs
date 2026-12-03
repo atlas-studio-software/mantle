@@ -380,6 +380,25 @@ public class AutoPauseHostTests
         Assert.Equal(45637, await NowPos(r, Session("playing", 45637, WallMs() + 60000, nowMs: 45637)));
     });
 
+    // EM t_e3b269: a playing session with no positionAtMs still freezes; say so once per session, by app id only
+    [Fact]
+    public void Now_says_once_when_a_playing_session_has_no_report_time() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        const string Line = "/now: the playing session (SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify) has no report time (positionAtMs), so its position stays as last read";
+        int Said() => r.Logs.Count(l => l == Line);
+        await NowPos(r, Session("playing", 45637, null));
+        await NowPos(r, Session("playing", 46637, null));
+        Assert.Equal(1, Said());                                                     // once, not on every read
+        await NowPos(r, Session("paused", 46637, null));                             // paused: nothing to say
+        Assert.Equal(1, Said());
+        await NowPos(r, Session("playing", 47000, WallMs()));                        // a report time again clears it
+        await NowPos(r, Session("playing", 48000, null));
+        Assert.Equal(2, Said());
+        Assert.DoesNotContain(r.Logs, l => l.Contains("Song", StringComparison.Ordinal) || l.Contains("Artist", StringComparison.Ordinal));   // no track details
+    });
+
     // the same rule, exact, on the pure NowJson with an injected wall clock (Deps.WallMs feeds it in the host)
     [Fact]
     public void NowJson_with_a_given_wall_clock_is_exact()

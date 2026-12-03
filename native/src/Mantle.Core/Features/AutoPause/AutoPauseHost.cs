@@ -263,7 +263,13 @@ public sealed class AutoPauseHost
             Notify();
             return (200, StatusJson(r.Action, r.Reason));
         }
-        if (p == "/now") { if (_d.Refresh != null) await _d.Refresh().ConfigureAwait(true); return (200, NowJson(_d.Media(), q, _d.Engine.Snapshot(_d.Now()), Wall())); }
+        if (p == "/now")
+        {
+            if (_d.Refresh != null) await _d.Refresh().ConfigureAwait(true);
+            var media = _d.Media();
+            NoteReportTime(media);
+            return (200, NowJson(media, q, _d.Engine.Snapshot(_d.Now()), Wall()));
+        }
         if (p == "/sessions")
         {
             var snap = _d.Engine.Snapshot(_d.Now());
@@ -294,6 +300,29 @@ public sealed class AutoPauseHost
         return (404, Fail("not found"));
     }
 
+    /// The session /now describes: the shown one, else a playing one, else the first (null when there is none).
+    static JsonObject? Shown(JsonObject? m)
+    {
+        if (m?["shown"] is JsonObject shown) return shown;
+        var list = m?["sessions"] as JsonArray;
+        return list == null ? null : list.OfType<JsonObject>().FirstOrDefault(x => Bool(x["playing"])) ?? list.OfType<JsonObject>().FirstOrDefault();
+    }
+
+    string? _noReportTime;   // the app whose playing /now had no positionAtMs, already logged (null = none)
+
+    /// Lane now-live (EM t_e3b269): a PLAYING session with no positionAtMs cannot be moved on, so /now still freezes for it.
+    /// Logged once per session (its app id only, nothing about the track); a playing read with a report time clears it.
+    void NoteReportTime(JsonObject? m)
+    {
+        var s = Shown(m);
+        if (s == null || Str(s["status"]) != "playing") return;
+        var app = Str(s["aumid"]);
+        if (s["timeline"] is JsonObject tl && Num(tl["positionAtMs"]) > 0) { if (_noReportTime == app) _noReportTime = null; return; }
+        if (_noReportTime == app) return;
+        _noReportTime = app;
+        _d.Log($"/now: the playing session ({(app.Length > 0 ? app : "no app id")}) has no report time (positionAtMs), so its position stays as last read");
+    }
+
     /// The wall clock (Unix ms) for /now's position: the media read's positionAtMs is a wall-clock time, and Now is monotonic.
     long Wall() { try { return _d.WallMs?.Invoke() ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } catch { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } }
 
@@ -305,9 +334,7 @@ public sealed class AutoPauseHost
     /// until the next media push. Paused, or no positionAtMs: positionNowMs (else positionMs), as before.</summary>
     public static JsonObject NowJson(JsonObject? m, AutoPauseQuery q, EngineSnapshot snap, long? wallMs = null)
     {
-        var list = m?["sessions"] as JsonArray;
-        JsonObject? s = m?["shown"] as JsonObject;
-        if (s == null && list != null) s = list.OfType<JsonObject>().FirstOrDefault(x => Bool(x["playing"])) ?? list.OfType<JsonObject>().FirstOrDefault();
+        var s = Shown(m);
         if (s == null)
             return new JsonObject { ["ok"] = true, ["source"] = "", ["title"] = "", ["artist"] = "", ["album"] = "", ["status"] = "none", ["positionMs"] = 0, ["durationMs"] = 0,
                 ["canNext"] = false, ["canPrev"] = false, ["canPlayPause"] = false, ["held"] = false, ["art"] = null, ["artHash"] = "" };
