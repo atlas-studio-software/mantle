@@ -380,6 +380,21 @@ public class AutoPauseHostTests
         Assert.Equal(45637, await NowPos(r, Session("playing", 45637, WallMs() + 60000, nowMs: 45637)));
     });
 
+    // the same rule, exact, on the pure NowJson with an injected wall clock (Deps.WallMs feeds it in the host)
+    [Fact]
+    public void NowJson_with_a_given_wall_clock_is_exact()
+    {
+        var snap = new EngineSnapshot(Array.Empty<HoldView>(), false, 0, false, 0, "", "", Array.Empty<TrackView>());
+        var q = new AutoPauseQuery("?art=0");
+        long Pos(JsonObject m, long? wall) => (long)AutoPauseHost.NowJson(m, q, snap, wall)["positionMs"]!;
+        Assert.Equal(49637, Pos(Session("playing", 45637, 1_000_000, nowMs: 45637), 1_004_000));
+        Assert.Equal(53637, Pos(Session("playing", 45637, 1_000_000, nowMs: 45637, rate: 2.0), 1_004_000));
+        Assert.Equal(200000, Pos(Session("playing", 199000, 1_000_000, nowMs: 199000), 1_004_000));
+        Assert.Equal(45637, Pos(Session("playing", 45637, 1_004_000, nowMs: 45637), 1_000_000));   // stamped in the future
+        Assert.Equal(45637, Pos(Session("paused", 45637, 1_000_000, nowMs: 45637), 1_004_000));
+        Assert.Equal(46000, Pos(Session("playing", 45637, 1_000_000, nowMs: 46000), null));       // no wall clock: as before
+    }
+
     [Fact]
     public void Http_head_parse_and_answer_bytes()
     {

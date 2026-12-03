@@ -44,7 +44,7 @@ public sealed class AutoPauseHost
     public sealed record Deps(AutoPauseEngine Engine, Func<(bool Found, string State, string? Aumid)> Spotify, Func<JsonObject?> Media,
         Func<string, Task<SpotifyResult>> Control, Action<string> Log, Func<long> Now, HostClock Clock, AutoPauseBind Bind,
         IReadOnlyList<int> Ports, string Name = "mantle", Action? Changed = null, Func<Task>? Refresh = null,
-        Func<bool>? Decides = null, Action<string>? StepDown = null);
+        Func<bool>? Decides = null, Action<string>? StepDown = null, Func<long>? WallMs = null);
 
     /// The read-only host's refusal reason (a /pause or a /control while auto-pause is off).
     public const string OffReason = "off";
@@ -263,7 +263,7 @@ public sealed class AutoPauseHost
             Notify();
             return (200, StatusJson(r.Action, r.Reason));
         }
-        if (p == "/now") { if (_d.Refresh != null) await _d.Refresh().ConfigureAwait(true); return (200, NowJson(_d.Media(), q, _d.Engine.Snapshot(_d.Now()))); }
+        if (p == "/now") { if (_d.Refresh != null) await _d.Refresh().ConfigureAwait(true); return (200, NowJson(_d.Media(), q, _d.Engine.Snapshot(_d.Now()), Wall())); }
         if (p == "/sessions")
         {
             var snap = _d.Engine.Snapshot(_d.Now());
@@ -294,9 +294,16 @@ public sealed class AutoPauseHost
         return (404, Fail("not found"));
     }
 
+    /// The wall clock (Unix ms) for /now's position: the media read's positionAtMs is a wall-clock time, and Now is monotonic.
+    long Wall() { try { return _d.WallMs?.Invoke() ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } catch { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } }
+
     /// <summary>GET /now, PURE: the now-playing read of the shown session (else a playing one, else the first), art only when its
-    /// hash differs from ?artHash= and never with ?art=0.</summary>
-    public static JsonObject NowJson(JsonObject? m, AutoPauseQuery q, EngineSnapshot snap)
+    /// hash differs from ?artHash= and never with ?art=0. With <paramref name="wallMs"/> (the wall clock, Unix ms) a PLAYING
+    /// session's position is moved on from the app's own report (lane now-live): positionMs at positionAtMs, plus the time since
+    /// then times the rate (missing or not above 0 = 1), never back (a report stamped in the future counts as now), clamped to
+    /// 0..durationMs. The cached positionNowMs was worked out when the sidecar read it, so on its own it froze the progress bar
+    /// until the next media push. Paused, or no positionAtMs: positionNowMs (else positionMs), as before.</summary>
+    public static JsonObject NowJson(JsonObject? m, AutoPauseQuery q, EngineSnapshot snap, long? wallMs = null)
     {
         var list = m?["sessions"] as JsonArray;
         JsonObject? s = m?["shown"] as JsonObject;
@@ -308,6 +315,15 @@ public sealed class AutoPauseHost
         var can = s["can"] as JsonObject ?? new JsonObject();
         var pos = Num(tl["positionNowMs"]); if (pos == 0) pos = Num(tl["positionMs"]);
         var status = Str(s["status"]); if (status.Length == 0) status = "none";
+        var at = Num(tl["positionAtMs"]);
+        if (wallMs is long wall && status == "playing" && at > 0)
+        {
+            var rate = Num(s["rate"]); if (!(rate > 0)) rate = 1;
+            var dur = Num(tl["durationMs"]);
+            pos = Num(tl["positionMs"]) + Math.Max(0, wall - at) * rate;
+            if (pos < 0) pos = 0;
+            if (dur > 0 && pos > dur) pos = dur;
+        }
         var outJ = new JsonObject
         {
             ["ok"] = true, ["source"] = Str(s["aumid"]), ["title"] = Str(s["title"]), ["artist"] = Str(s["artist"]), ["album"] = Str(s["album"]),
