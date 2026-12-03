@@ -185,6 +185,57 @@ public class QuickSettingsTests
         }
     }
 
+    /// Windows' own Quick settings panel when it is open (its window class on Windows 11).
+    static IntPtr WindowsQuickSettings()
+    {
+        IntPtr h = FindWindowW("ControlCenterWindow", null);
+        return h != IntPtr.Zero && Win32.IsWindowVisible(h) ? h : IntPtr.Zero;
+    }
+
+    /// Lane now-live (EM t_123888, the WDE's run 47014222279): an unguarded click on the bar while the runner's taskbar
+    /// was in front opened WINDOWS' Quick settings ('Quick settings' [ControlCenterWindow], a ShellHost process, not
+    /// explorer), and later Search covered the bar. QsClick's let-go acted only when explorer itself held the foreground,
+    /// so a shell panel in another process kept the taskbar up. Set-up: Win+A (injected here, in the test only) opens
+    /// Windows' Quick settings; precondition: it opened and bar.volume is not the app's window, else Inconclusive, never
+    /// a pass. The class's guarded click must still open Mantle's quick settings.
+    [TestMethod]
+    public void A_click_on_the_speaker_while_Windows_own_quick_settings_is_open_still_opens_quick_settings()
+    {
+        var (app, dir) = Launch("qs-windows-panel");
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: a --test run with MANTLE_TEST_QS", 15000), "the fixture was not taken. Log:\n" + Tail(dir));
+        var vol = app.Find("bar.volume");
+        System.Drawing.Point Centre()
+        {
+            var r = vol.BoundingRectangle;
+            return new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+        }
+        var at = Centre();
+        try
+        {
+            FlaUI.Core.Input.Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.LWIN, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
+            IntPtr panel = IntPtr.Zero;
+            if (!Host.Until(() => (panel = WindowsQuickSettings()) != IntPtr.Zero, 3000))
+                Assert.Inconclusive("Win+A did not open Windows' Quick settings (no visible ControlCenterWindow) on this runner");
+            bool covered = Host.Until(() => { at = Centre(); return Under(at).Pid != (uint)app.Proc.Id; }, 3000);
+            IntPtr fg = Win32.GetForegroundWindow();
+            GetWindowThreadProcessId(fg, out uint fgPid);
+            GetWindowThreadProcessId(panel, out uint panelPid);
+            string who(uint p) { try { return System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch { return "?"; } }
+            Console.WriteLine($"qs windows panel: Quick settings open (pid {panelPid} {who(panelPid)}); in front: '{Win32.Title(fg)}' (pid {fgPid} {who(fgPid)}); under {at}: {(covered ? "pid " + Under(at).Pid + " " + who(Under(at).Pid) : "the app")}");
+            if (!covered) Assert.Inconclusive($"with Windows' Quick settings open, bar.volume at {at} was still the app's window, so this case could not be set up");
+            ClickEl(vol);
+            Panel(app, dir);
+            Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the panel opened from bar.volume", 2000), "no opened line. Log:\n" + Tail(dir));
+        }
+        finally
+        {
+            if (WindowsQuickSettings() != IntPtr.Zero && Win32.GetForegroundWindow() == WindowsQuickSettings())
+                FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+            Win32.TaskbarAutoHide(true);
+        }
+    }
+
     [TestMethod]
     public void Opens_from_the_speaker_draws_the_readings_and_every_click_is_a_dry_run()
     {
