@@ -298,6 +298,88 @@ public class AutoPauseHostTests
         Assert.Contains("bridge-compatible API closed (off)", r.Logs);
     });
 
+    // ---- lane now-live (EM t_61f216 / t_43cad1, the owner's bug report): Quartz's Home "Now playing" bar froze. The media
+    // read the host serves is the app's cached copy, and its positionNowMs was worked out only when the sidecar read it
+    // (sidecar/Media.cs Timeline), so /now replayed one position until the next media push (three reads over ~4 s while
+    // playing all said 45637). /now must move the position on from the app's own report: positionMs at positionAtMs (the
+    // wall-clock ms of the app's last update), plus the time since then times the rate, clamped to 0..durationMs; only while
+    // playing and with a positionAtMs; else positionNowMs as before. These read the real wall clock (the cached read carries
+    // a wall-clock time, and Now is monotonic), so the expectations allow a little scheduling slack.
+
+    static long WallMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// One playing (or not) session as the sidecar describes it: the app said <paramref name="posMs"/> at
+    /// <paramref name="atMs"/>; the cached positionNowMs is what the sidecar worked out when it read it.
+    static JsonObject Session(string status, long posMs, long? atMs, long durMs = 200000, long? nowMs = null, double? rate = null)
+    {
+        var tl = new JsonObject { ["available"] = true, ["positionMs"] = posMs, ["durationMs"] = durMs, ["positionNowMs"] = nowMs ?? posMs };
+        if (atMs is long at) tl["positionAtMs"] = at;
+        var s = new JsonObject
+        {
+            ["aumid"] = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", ["status"] = status, ["playing"] = status == "playing",
+            ["title"] = "Song", ["artist"] = "Artist", ["album"] = "Album", ["timeline"] = tl,
+            ["can"] = new JsonObject { ["next"] = true, ["previous"] = true, ["toggle"] = true },
+        };
+        if (rate is double r) s["rate"] = r;
+        return new JsonObject { ["ok"] = true, ["sessions"] = new JsonArray(s) };
+    }
+
+    static async Task<long> NowPos(Rig r, JsonObject media)
+    {
+        r.Media = media;
+        var a = await r.Call("/now?art=0");
+        Assert.Equal(200, a.Code);
+        return (long)a.Json!["positionMs"]!;
+    }
+
+    [Fact]
+    public void Now_while_playing_moves_the_position_on_from_the_apps_report() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        long at = WallMs() - 5000;
+        long pos = await NowPos(r, Session("playing", 45637, at, nowMs: 45637));    // the cache says what it said 5 s ago
+        Assert.InRange(pos, 50637, 52637);                                           // 45637 + ~5000 (+ up to 2 s slack)
+    });
+
+    [Fact]
+    public void Now_while_playing_follows_the_rate() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        long pos = await NowPos(r, Session("playing", 10000, WallMs() - 4000, rate: 2.0));
+        Assert.InRange(pos, 18000, 22000);                                           // 10000 + 2 x ~4000
+        long one = await NowPos(r, Session("playing", 10000, WallMs() - 4000, rate: 0));   // 0 (or none) counts as 1
+        Assert.InRange(one, 14000, 16000);
+    });
+
+    [Fact]
+    public void Now_while_playing_stops_at_the_end_of_the_track() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        long pos = await NowPos(r, Session("playing", 190000, WallMs() - 60000, durMs: 200000, nowMs: 190000));
+        Assert.Equal(200000, pos);
+    });
+
+    [Fact]
+    public void Now_while_paused_or_without_a_report_time_is_unchanged() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        Assert.Equal(45637, await NowPos(r, Session("paused", 45637, WallMs() - 5000, nowMs: 45637)));
+        Assert.Equal(47000, await NowPos(r, Session("playing", 45637, null, nowMs: 47000)));   // no positionAtMs: positionNowMs, as before
+    });
+
+    [Fact]
+    public void Now_with_a_report_time_in_the_future_never_moves_the_position_back() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        r.Host.Start();
+        // clock skew: the app's report is stamped 60 s ahead of this PC's clock; elapsed is never negative: positionMs as is
+        Assert.Equal(45637, await NowPos(r, Session("playing", 45637, WallMs() + 60000, nowMs: 45637)));
+    });
+
     [Fact]
     public void Http_head_parse_and_answer_bytes()
     {
