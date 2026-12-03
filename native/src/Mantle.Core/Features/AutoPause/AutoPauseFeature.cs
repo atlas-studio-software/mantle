@@ -28,7 +28,8 @@ namespace Mantle.Core.Features.AutoPause;
 /// lib/features/autopause.js:151/:169 tie the link to the switch): with the switch off and the helper not in charge,
 /// Mantle still takes part in the election and, when nobody hosts, binds 8787-8790 as a host Quartz can find, so its
 /// Home music island reads /now. It decides nothing: AutoPauseHost.Decides is the switch, so a hold is refused (a
-/// can=host client gets the port: StepDown), /control is refused, nothing ticks, nothing is inherited. Turning the
+/// can=host client gets the port: StepDown), nothing ticks, nothing is inherited; /control (a person's press in the
+/// island) still reaches Spotify (lane now-control, EM t_61f216; it was refused before). Turning the
 /// switch on or off keeps the port (the host only changes mode); only a can=host client watching at switch-off gets
 /// the port, as before (the hand-off).
 /// </summary>

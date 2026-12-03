@@ -38,8 +38,9 @@ public sealed class AutoPauseHost
     /// <summary>What the host is given. <c>Spotify</c>: found, state (playing/paused/stopped/none), aumid. <c>Media</c>: the NOW
     /// PLAYING read ({sessions, shown}) or null. <c>Control</c>: a transport command on Spotify's session.
     /// <c>Decides</c> (null = always): false = READ-ONLY (native Mantle with auto-pause off, EM t_255e02): /ping, /status,
-    /// /now, /sessions, /config and /watch are served; a hold (/pause) is refused, /resume is ignored, /control is refused,
-    /// so nothing here ever pauses or plays Spotify. <c>StepDown(why)</c>: asked once when a client that can decide
+    /// /now, /sessions, /config and /watch are served; a hold (/pause) is refused and /resume is ignored, so no auto-pause
+    /// decision is ever made here. /control (a person's Previous/Pause/Next, e.g. Quartz's Home island) is still passed to
+    /// Spotify (lane now-control, EM t_61f216; it was refused before). <c>StepDown(why)</c>: asked once when a client that can decide
     /// (/pause with can=host) wants to hold, so it can become the host.</summary>
     public sealed record Deps(AutoPauseEngine Engine, Func<(bool Found, string State, string? Aumid)> Spotify, Func<JsonObject?> Media,
         Func<string, Task<SpotifyResult>> Control, Action<string> Log, Func<long> Now, HostClock Clock, AutoPauseBind Bind,
@@ -96,7 +97,7 @@ public sealed class AutoPauseHost
             ["browserHoldTtlMs"] = _d.Engine.Config.HttpHoldTtlMs, ["adDuck"] = null,
         };
         if (action != null) { j["action"] = action; j["reason"] = reason ?? ""; }
-        if (!Decides()) j["readOnly"] = true;   // additive: auto-pause is off here, holds and transport are refused
+        if (!Decides()) j["readOnly"] = true;   // additive: auto-pause is off here, holds are refused (transport still works)
         j["sig"] = Sig(sp.Found ? sp.State : "none", snap.WePaused, holds, snap.Suppressed);
         return j;
     }
@@ -285,7 +286,7 @@ public sealed class AutoPauseHost
                 catch (JsonException) { cmd = ""; }
             }
             if (!Commands.TryGetValue(cmd, out var action)) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd.Length > 16 ? cmd.Substring(0, 16) : cmd, ["reason"] = "bad cmd" });
-            if (!Decides()) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd, ["reason"] = OffReason, ["words"] = OffWords });
+            // read-only (auto-pause off) passes it too: a press is the person's own, not an auto-pause decision (lane now-control)
             var snap = _d.Engine.Snapshot(_d.Now());
             if ((cmd == "play" || cmd == "toggle") && snap.WePaused && snap.Holds.Count > 0) return (200, new JsonObject { ["ok"] = false, ["cmd"] = cmd, ["reason"] = "held", ["holds"] = snap.Holds.Count });
             var r = await _d.Control(action).ConfigureAwait(true);

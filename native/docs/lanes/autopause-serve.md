@@ -18,9 +18,10 @@ ctx.enabled()`, :169 `const want = !stopped && !standby && ctx.enabled();`. Elec
 
 - Switch OFF, helper not in charge: Mantle joins the election (CanServe) and, when nobody hosts, binds 8787-8790 as a
   host Quartz can find. /ping, /status, /now, /sessions, /config and /watch are served; /ping says `"readOnly": true`.
-- It never pauses or plays: `/pause` is refused (`{"ok":false,"reason":"off","words":...,"stepDown":bool}`), `/resume`
-  is ignored (ok, action `none`), `/control` (play, pause, toggle, next, prev) is refused (`{"ok":false,"cmd",
-  "reason":"off"}`). Nothing ticks (Wanted is false while off) and a pause is never inherited (OnHost).
+- It makes no auto-pause decision: `/pause` is refused (`{"ok":false,"reason":"off","words":...,"stepDown":bool}`),
+  `/resume` is ignored (ok, action `none`). Nothing ticks (Wanted is false while off) and a pause is never inherited
+  (OnHost). `/control` (play, pause, toggle, next, prev) is passed to Spotify as when on (lane now-control, EM
+  t_61f216: Quartz's Home island Previous/Pause/Next did nothing while it was refused with `"reason":"off"`).
 - A `/pause` with `can=host` (Quartz with auto-pause on): refused, and Mantle steps down 50 ms later. Quartz's link
   sees a non-host answer and elects again 150 ms later (lib/features/_autopause-link.js:162-163, shared byte-identical:
   "the host did not take our hold; looking again"), and its /watch closes too (:189-190), so it binds the free port and
