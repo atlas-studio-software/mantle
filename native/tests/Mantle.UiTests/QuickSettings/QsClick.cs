@@ -26,10 +26,17 @@ internal static class QsClick
     /// A guarded real click on the element's centre (no outcome to wait for: the caller checks it).
     public static void Click(AutomationElement e, string? what = null)
     {
+        Press(e, what);
+        Thread.Sleep(350);
+    }
+
+    /// The same guarded real click with no settle after it, for callers that keep their own timing
+    /// (OlderSurfacesThemeFlipTests' bar clicks, lane now-live).
+    public static void Press(AutomationElement e, string? what = null)
+    {
         var (at, pid, name) = Aim(e, what);
         Uncover(at, pid, name);
         ZOrder.Click(at.X, at.Y);
-        Thread.Sleep(350);
     }
 
     /// <summary>A guarded real click that must make <paramref name="heard"/> true within <paramref name="ms"/>: true once
@@ -84,10 +91,31 @@ internal static class QsClick
         var o = Owner(WindowFromPoint(at));
         if (o.Pid == (uint)pid) return;
         Console.WriteLine($"qs click guard: {name}: {at} is under {o.Say} before the click; taking the runner's taskbar off the bar");
+        LetGo(name);
         Win32.TaskbarAutoHide(true);
         if (!Host.Until(() => Owner(WindowFromPoint(at)).Pid == (uint)pid, 3000, 100))
-            Assert.Fail($"{name} at {at} is covered by {Owner(WindowFromPoint(at)).Say}: the click would not reach the app");
+            Assert.Fail($"{name} at {at} is covered by {Owner(WindowFromPoint(at)).Say} (in front: {Owner(GetForegroundWindow()).Say}): the click would not reach the app");
         Console.WriteLine($"qs click guard: {name}: {at} is the app's now");
+    }
+
+    /// Lane now-live (run g_e5f4c2): an auto-hidden taskbar stays up while the shell holds the foreground, and that
+    /// includes its own flyouts ("Show hidden icons" was open in that run's picture). Win32.TaskbarAutoHide hands the
+    /// foreground to the desktop only when the taskbar window itself holds it, so with a flyout in front it did nothing.
+    /// When the shell (the taskbar's process) holds the foreground: Esc closes its flyout, then the desktop (Progman) is
+    /// given the foreground. The desktop is given it through ZOrder.Foreground, not a click on the screen: in a --test run
+    /// Mantle's desktop layer is an ordinary window, so a click "on the desktop" could land on the app.
+    static void LetGo(string name)
+    {
+        IntPtr fg = GetForegroundWindow();
+        IntPtr tray = FindWindowW("Shell_TrayWnd", null), desk = FindWindowW("Progman", null);
+        if (fg == IntPtr.Zero || tray == IntPtr.Zero) return;
+        GetWindowThreadProcessId(tray, out uint shell);
+        var f = Owner(fg);
+        if (f.Pid != shell || GetAncestor(fg, 2) == desk) return;   // not the shell's, or already the desktop
+        Console.WriteLine($"qs click guard: {name}: the shell holds the foreground ({f.Say}): Esc, then the desktop");
+        FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        Thread.Sleep(150);
+        if (desk != IntPtr.Zero) ZOrder.Foreground(desk);
     }
 
     /// The top-level window of <paramref name="h"/>: its process, and words for the log (title, class, pid).
@@ -106,4 +134,5 @@ internal static class QsClick
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder name, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
 }

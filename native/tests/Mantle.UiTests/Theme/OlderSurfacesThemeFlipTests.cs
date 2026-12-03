@@ -211,8 +211,7 @@ public class OlderSurfacesThemeFlipTests
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("downloads: 0 items, 0 new [start]"), 15000), "the first read did not happen:\n" + Tail(app.Log));
                 var btn = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.downloads")), 8000);
                 Assert.IsNotNull(btn, "the bar has no bar.downloads");
-                var r = btn!.BoundingRectangle;
-                ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(btn!);   // the shared guard (lane now-live): never the runner's taskbar over the bar
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("downloads: the shelf opened"), 5000), "the shelf did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Downloads", e => Id(e) == "dl.empty.big", m => "downloads: theme " + m + ":", "downloads: ");
             case "calendar":
@@ -220,8 +219,7 @@ public class OlderSurfacesThemeFlipTests
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: gcal.events arrived ("), 15000), "the host never attached the calendar:\n" + Tail(app.Log));
                 var clock = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.clock")), 8000);
                 Assert.IsNotNull(clock, "the bar has no bar.clock");
-                var cr = clock!.BoundingRectangle;
-                ZOrder.Click(cr.Left + cr.Width / 2, cr.Top + cr.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(clock!);
                 // CalendarTests' fallback: a click the start's busy UI thread missed is pressed through UIA once
                 if (!Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 2500) && clock.Patterns.Invoke.IsSupported) clock.Patterns.Invoke.Pattern.Invoke();
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("cal: the calendar opened ("), 5000), "the calendar did not open:\n" + Tail(app.Log));
@@ -230,16 +228,14 @@ public class OlderSurfacesThemeFlipTests
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the chip shows Spotify (playing)"), 15000), "the made-up session never reached the chip:\n" + Tail(app.Log));
                 var chip = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.media.chip")), 8000);
                 Assert.IsNotNull(chip, "the bar has no bar.media.chip");
-                var mr = chip!.BoundingRectangle;
-                ZOrder.Click(mr.Left + mr.Width / 2, mr.Top + mr.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(chip!);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("media: the card opened"), 5000), "the media card did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Now playing", e => Id(e) == "media.card.title", m => "media: theme " + m + ":", "media: ");
             case "notifs":
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: a --test run with MANTLE_TEST_NOTIFS: 4 made-up notifications"), 15000), "the made-up list was not taken:\n" + Tail(app.Log));
                 var bell = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.notifications")), 8000);
                 Assert.IsNotNull(bell, "the bar has no bar.notifications");
-                var nr = bell!.BoundingRectangle;
-                ZOrder.Click(nr.Left + nr.Width / 2, nr.Top + nr.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(bell!);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("notifs: the panel opened ("), 5000), "the notification centre did not open:\n" + Tail(app.Log));
                 // the probe: the Spark card (no unread dot, its title in --lg-ink); the head is --lg-ink-3, too faint to read
                 return ("Mantle pop-up: Notifications", e => Id(e) == "notifs.card.101", m => "notifs: theme " + m + ":", "notifs: ");
@@ -247,16 +243,14 @@ public class OlderSurfacesThemeFlipTests
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: a --test run with MANTLE_TEST_QS"), 15000), "the made-up readings were not taken:\n" + Tail(app.Log));
                 var vol = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.volume")), 8000);
                 Assert.IsNotNull(vol, "the bar has no bar.volume");
-                var vr = vol!.BoundingRectangle;
-                ZOrder.Click(vr.Left + vr.Width / 2, vr.Top + vr.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(vol!);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("qs: the panel opened from bar.volume"), 5000), "quick settings did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: Quick settings", e => Id(e) == "qs.power", m => "qs: theme " + m + ":", "qs: ");
             case "more":
                 // the real menu (MANTLE_TEST_POPUPS unset); its rows are the run's own, read from nothing outside it
                 var more = Host.Until(() => Host.Uia.FromHandle(bar).FindFirstDescendant(cf => cf.ByAutomationId("bar.more")), 15000);
                 Assert.IsNotNull(more, "the bar has no bar.more");
-                var mo = more!.BoundingRectangle;
-                ZOrder.Click(mo.Left + mo.Width / 2, mo.Top + mo.Height / 2);
+                Mantle.UiTests.QuickSettings.QsClick.Press(more!);
                 Assert.IsTrue(Host.Until(() => app.Log.Contains("more: the menu opened ("), 5000), "the More list did not open:\n" + Tail(app.Log));
                 return ("Mantle pop-up: More", e => Id(e) == "more.who", m => "more: theme " + m + ":", "more: ");
             default:   // the bar: its islands are up from the start
