@@ -2,6 +2,7 @@ using System.Drawing;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Mantle.UiTests.QuickSettings;
 
 namespace Mantle.UiTests.BarTasks;
 
@@ -38,11 +39,8 @@ public partial class StripTests
     {
         var wait = TimeSpan.FromMilliseconds(700) - (DateTime.UtcNow - _lastClick);
         if (wait > TimeSpan.Zero) Thread.Sleep(wait);
-        if (!Host.Until(() => PidAt(from) == (uint)app.Proc.Id, 3000, 100)) {
-            Win32.TaskbarAutoHide(true);
-            if (!Host.Until(() => PidAt(from) == (uint)app.Proc.Id, 3000, 100))
-                Assert.Fail($"the cell at {from} is covered by another window ({Win32.Title(GetAncestor(WindowFromPoint(from), 2))}): the drag would not reach the bar");
-        }
+        // the shared guard (QsClick.Clear, lane runner-guards): the press point must be the bar's, else a FAIL by name
+        QsClick.Clear(from, app.Proc.Id, $"the drag's press at {from}");
         MoveTo(from);
         Mouse.Down(MouseButton.Left);
         Thread.Sleep(60);

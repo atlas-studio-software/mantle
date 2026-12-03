@@ -4,6 +4,7 @@ using System.Text;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Mantle.UiTests.QuickSettings;
 
 namespace Mantle.UiTests.BarTasks;
 
@@ -91,6 +92,10 @@ public partial class StripTests
     /// </summary>
     static int LinePixels(Cell c)
     {
+        // run 47014222279: the runner's taskbar lay over the bar, so these pixels were the taskbar's (0 px). The shared guard
+        // first (QsClick.Clear, lane runner-guards): the line's point must be the bar's, else a FAIL by name
+        QsClick.Clear(new Point(c.Rect.X + c.Rect.Width / 2, c.Rect.Y + c.Rect.Height / 2 + (int)Math.Round(13 * c.Rect.Width / 40.0)),
+            c.E.Properties.ProcessId.ValueOrDefault, $"the running line under '{c.Name}'");
         double s = c.Rect.Width / 40.0;   // the cell is 40 DIP wide (lane r13-bar-islands: apps-r3/mantle-bar look.css .cell 40 x 36)
         int cx = c.Rect.X + c.Rect.Width / 2, cy = c.Rect.Y + c.Rect.Height / 2;
         int x = cx - (int)Math.Round(10 * s), y = cy + (int)Math.Round(10 * s), w = (int)Math.Round(20 * s), h = (int)Math.Round(8 * s);
@@ -128,11 +133,9 @@ public partial class StripTests
         var wait = TimeSpan.FromMilliseconds(700) - (DateTime.UtcNow - _lastClick);
         if (wait > TimeSpan.Zero) Thread.Sleep(wait);
         var at = new Point(c.Rect.X + c.Rect.Width / 2, c.Rect.Y + c.Rect.Height / 2);
-        if (app != null && !Host.Until(() => PidAt(at) == (uint)app.Proc.Id, 3000, 100)) {
-            Win32.TaskbarAutoHide(true);
-            if (!Host.Until(() => PidAt(at) == (uint)app.Proc.Id, 3000, 100))
-                Assert.Fail($"the cell at {at} is covered by another window ({Win32.Title(GetAncestor(WindowFromPoint(at), 2))}): the click would not reach the bar");
-        }
+        // the shared guard (QsClick.Clear, lane runner-guards): the point must be the bar's; the runner's shell (its taskbar,
+        // Quick settings, Search) is let go and the taskbar taken off the bar; still covered = a FAIL, by name
+        if (app != null) QsClick.Clear(at, app.Proc.Id, $"the strip cell '{c.Name}' ({button} click)");
         Mouse.Click(at, button);
         _lastClick = DateTime.UtcNow;
         _lastAt = at;
