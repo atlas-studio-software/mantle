@@ -91,6 +91,37 @@ public class SafetyTests
         Assert.Contains(lines, l => l.Contains("the restore did not finish in 0s, leaving anyway. If Windows looks wrong, run: powershell -File restore-windows.ps1"));
     }
 
+    /// The hard stop leaves while the abandoned step is still in its loop (Shutdown.cs:57-61); that loop then writes its own
+    /// "shutdown step … timed out … going on with the next" line (:86) from the thread that fired the hard stop's token. In
+    /// the app every one of those continuations runs on the host loop and MantleLog.Write locks, but a test's sink sees the
+    /// late line on another thread while it reads (run g_3caba1, Actions 47020218548: "Collection was modified" at the
+    /// Assert.Contains above). Here the late line is held by events until the test is reading the lines, so the overlap
+    /// happens every time, not one run in many. Task.Run: no test synchronization context, as on the CI runner.
+    [Fact]
+    public async Task CORE026_the_abandoned_steps_late_line_may_land_while_the_lines_are_read()
+    {
+        var lines = new List<string>();
+        using var reading = new System.Threading.ManualResetEventSlim();
+        using var lateIn = new System.Threading.ManualResetEventSlim();
+        void Sink(string l)
+        {
+            if (l.Contains("shutdown step \"restore the shell\"")) { reading.Wait(5000); lines.Add(l); lateIn.Set(); }
+            else lines.Add(l);
+        }
+        var sd = new Shutdown(Sink, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300));
+        var hang = new TaskCompletionSource();
+        int code = await Task.Run(() => sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => hang.Task) }));
+        Assert.Equal(0, code);
+        var seen = new List<string>();
+        foreach (var l in lines)
+        {
+            seen.Add(l);
+            reading.Set();   // let the late line in while this read is still going
+            Assert.True(lateIn.Wait(5000), "the abandoned step never wrote its late line");
+        }
+        Assert.Contains(seen, l => l.Contains("leaving anyway"));
+    }
+
     [Fact]
     public void SAFE038_native_refuses_live_while_electron_mantle_runs_live()
     {
