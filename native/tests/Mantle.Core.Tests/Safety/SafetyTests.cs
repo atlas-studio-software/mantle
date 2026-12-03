@@ -83,12 +83,30 @@ public class SafetyTests
     [Fact]
     public async Task CORE026_a_road_that_does_not_finish_in_the_hard_stop_leaves_anyway_with_the_recovery_command()
     {
-        var lines = new List<string>();
-        var sd = new Shutdown(lines.Add, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300));
+        // a locked sink, read through a snapshot: the abandoned step writes its late line from another thread (see below)
+        var lines = new LockedLines();
+        using var lateIn = new System.Threading.ManualResetEventSlim();
+        var sd = new Shutdown(l => { lines.Add(l); if (l.Contains(LateLine)) lateIn.Set(); }, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300));
         var hang = new TaskCompletionSource();
         int code = await sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => hang.Task) });
         Assert.Equal(0, code);
-        Assert.Contains(lines, l => l.Contains("the restore did not finish in 0s, leaving anyway. If Windows looks wrong, run: powershell -File restore-windows.ps1"));
+        Assert.Contains(lines.Snapshot(), l => l.Contains("the restore did not finish in 0s, leaving anyway. If Windows looks wrong, run: powershell -File restore-windows.ps1"));
+        // the abandoned step still says it timed out (waited for, bounded: it may come just before the leave or after it)
+        Assert.True(lateIn.Wait(5000), "the abandoned step never wrote its late line");
+        Assert.Contains(lines.Snapshot(), l => l.Contains(LateLine));
+    }
+
+    /// The abandoned step's own line (Shutdown.cs:86).
+    const string LateLine = "shutdown step \"restore the shell\" timed out after 30 s; going on with the next";
+
+    /// A test's log sink that another thread may write while the test reads: every Add and every read under one lock, and
+    /// reads get a copy (lane core026-sink, run g_3caba1).
+    sealed class LockedLines
+    {
+        readonly object _gate = new();
+        readonly List<string> _lines = new();
+        public void Add(string line) { lock (_gate) _lines.Add(line); }
+        public string[] Snapshot() { lock (_gate) return _lines.ToArray(); }
     }
 
     /// The hard stop leaves while the abandoned step is still in its loop (Shutdown.cs:57-61); that loop then writes its own
@@ -100,12 +118,12 @@ public class SafetyTests
     [Fact]
     public async Task CORE026_the_abandoned_steps_late_line_may_land_while_the_lines_are_read()
     {
-        var lines = new List<string>();
+        var lines = new LockedLines();
         using var reading = new System.Threading.ManualResetEventSlim();
         using var lateIn = new System.Threading.ManualResetEventSlim();
         void Sink(string l)
         {
-            if (l.Contains("shutdown step \"restore the shell\"")) { reading.Wait(5000); lines.Add(l); lateIn.Set(); }
+            if (l.Contains(LateLine)) { reading.Wait(5000); lines.Add(l); lateIn.Set(); }
             else lines.Add(l);
         }
         var sd = new Shutdown(Sink, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300));
@@ -113,13 +131,19 @@ public class SafetyTests
         int code = await Task.Run(() => sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => hang.Task) }));
         Assert.Equal(0, code);
         var seen = new List<string>();
-        foreach (var l in lines)
+        foreach (var l in lines.Snapshot())
         {
             seen.Add(l);
             reading.Set();   // let the late line in while this read is still going
             Assert.True(lateIn.Wait(5000), "the abandoned step never wrote its late line");
         }
         Assert.Contains(seen, l => l.Contains("leaving anyway"));
+        Assert.DoesNotContain(seen, l => l.Contains(LateLine));   // the read was a copy taken before the late line
+        // held until the leave was said, the late line comes after it: the road leaves without waiting for the step
+        var all = lines.Snapshot();
+        int leave = Array.FindIndex(all, l => l.Contains("leaving anyway"));
+        int late = Array.FindIndex(all, l => l.Contains(LateLine));
+        Assert.True(leave >= 0 && late > leave, $"the leave is line {leave} and the late step line is line {late}: " + string.Join(" / ", all));
     }
 
     [Fact]
