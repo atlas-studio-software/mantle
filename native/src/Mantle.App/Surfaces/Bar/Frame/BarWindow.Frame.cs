@@ -130,9 +130,11 @@ public sealed partial class BarWindow
             CompositionTarget.Rendering += HideAfterFirstFrame;
             StartPoll();
             Host.Log.Line("bar keep zone: " + BarIntent.Describe(_g));
+            SayWatch(true, WatchHover);   // r19 item 5: each reveal's ArmWatch then says the real hook result
         } else {
             _revealed = true;
             if (FrameMode == "dock") { _ = DockBar("start"); _live?.Reveal(_dark); }
+            SayWatch(false, WatchStaysUp);   // r19 item 5: up and dock never arm the watch (only a reveal does)
         }
     }
 
@@ -507,6 +509,8 @@ public sealed partial class BarWindow
     }
 
     const string WatchOk = "the bar is kept above the Windows taskbar";
+    const string WatchHover = "the bar is hidden at rest; it watches the Windows taskbar each time it shows";
+    internal const string WatchStaysUp = "the bar stays up in this mode and does not watch the Windows taskbar (it is not raised again when something covers it)";
     Action<string, bool, string>? _stateReport;
     (bool Ok, string Why)? _watchSaid;
 

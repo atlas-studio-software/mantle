@@ -12,7 +12,8 @@ namespace Mantle.UiTests.Desktop;
 /// <list type="bullet">
 /// <item>Notification area: the App hands the hub to the area (State = _hub); with a MANTLE_TEST_TRAY list it reads fine,
 /// so no row.</item>
-/// <item>Taskbar watch: the bar is up in a test run, so its watch is armed on the runner's taskbar: healthy, no row.</item>
+/// <item>Taskbar watch: a test run's bar is in "up" mode, which never arms the watch (only a hover reveal does), so the row
+/// says exactly that. A hover bar (MANTLE_TEST_HOVER=1) hidden at rest is healthy: no row.</item>
 /// <item>Window glass: a test run shares no desktop wallpaper, so the bar's islands lie on the flat fallback. The row may
 /// stay, but with that real reason, never "not started yet".</item>
 /// </list>
@@ -38,7 +39,10 @@ public class StatePiecesTests
         public void Dispose() { Host.Kill(Proc); }
     }
 
-    static App Launch(string profile)
+    /// BarWindow.Frame.cs WatchStaysUp, word for word: a test run's default frame ("up", PickMode) never arms the watch.
+    const string StaysUp = "the bar stays up in this mode and does not watch the Windows taskbar (it is not raised again when something covers it)";
+
+    static App Launch(string profile, bool hover = false)
     {
         Host.Guard();
         if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
@@ -49,6 +53,7 @@ public class StatePiecesTests
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         psi.Environment["MANTLE_TEST_DESKTOP"] = Desk;
         psi.Environment["MANTLE_TEST_TRAY"] = TrayList;
+        if (hover) psi.Environment["MANTLE_TEST_HOVER"] = "1";   // the live frame: hidden at rest, revealed at the bottom edge
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud };
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, Title) is { Count: > 0 } w ? w[0] : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its desktop layer appeared" : "no desktop layer window in 30 s");
@@ -74,15 +79,27 @@ public class StatePiecesTests
     static string Tail(string log) { var l = log.Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 30))); }
 
     [TestMethod]
-    public void The_strip_does_not_say_the_tray_or_the_taskbar_watch_need_attention_once_the_App_reports_them()
+    public void In_up_mode_the_strip_says_the_bar_does_not_watch_the_taskbar_and_has_no_tray_row()
     {
         using var app = Launch("state-pieces-tray-watch");
-        // the strip settles: the bar's watch is armed at its first show and the tray list is read at start
+        // the strip settles: the frame says its watch answer at start and the tray list is read at start
         List<string> rows = new();
-        bool settled = Host.Until(() => { rows = Rows(app); return rows.Count > 0 && Row(rows, "Notification area") == null && Row(rows, "Taskbar watch") == null; }, 15000, 500);
+        bool settled = Host.Until(() => { rows = Rows(app); return Row(rows, "Notification area") == null && Row(rows, "Taskbar watch") == "Taskbar watch — " + StaysUp; }, 15000, 500);
         string said = "rows: [" + string.Join(" | ", rows) + "]\n" + Tail(app.Log);
         Assert.IsNull(Row(rows, "Notification area"), "the tray read fine (MANTLE_TEST_TRAY) but the strip still says: " + said);
-        Assert.IsNull(Row(rows, "Taskbar watch"), "the bar is up and watching the runner's taskbar but the strip still says: " + said);
+        Assert.AreEqual("Taskbar watch — " + StaysUp, Row(rows, "Taskbar watch"), "the up-mode watch row: " + said);
+        Assert.IsTrue(settled, said);
+    }
+
+    /// The live frame (MANTLE_TEST_HOVER=1): hidden at rest, no watch armed yet, and that is healthy: no row at start.
+    [TestMethod]
+    public void In_hover_mode_the_strip_has_no_taskbar_watch_row_at_start()
+    {
+        using var app = Launch("state-pieces-hover", hover: true);
+        List<string> rows = new();
+        bool settled = Host.Until(() => { rows = Rows(app); return rows.Count > 0 && Row(rows, "Taskbar watch") == null && Row(rows, "Notification area") == null; }, 15000, 500);
+        string said = "rows: [" + string.Join(" | ", rows) + "]\n" + Tail(app.Log);
+        Assert.IsNull(Row(rows, "Taskbar watch"), "a hover bar hidden at rest is watching as it should, but the strip says: " + said);
         Assert.IsTrue(settled, "the strip showed no rows at all (a test run always has some): " + said);
     }
 
