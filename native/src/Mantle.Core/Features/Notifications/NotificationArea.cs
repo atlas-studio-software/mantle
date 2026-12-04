@@ -34,6 +34,8 @@ public sealed class NotificationAreaOptions
     public string? Fixture { get; init; }
     /// This process's exe: its own tray icon is left out (main.js isMantleTrayIcon).
     public string? OwnExe { get; init; }
+    /// r19 item 5: where the "tray" piece is reported (StatePieces.Tray; main.js state.set('tray', { status, reason })).
+    public Mantle.Core.State.IShellStateHub? State { get; init; }
 }
 
 public sealed class NotificationArea : IDisposable

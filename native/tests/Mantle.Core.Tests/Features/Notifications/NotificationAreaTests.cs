@@ -78,6 +78,30 @@ public class NotificationAreaTests
         b.Dispose();
     }
 
+    /// r19 item 5: every read of the notification area says how it went in ShellState's "tray" piece, so the strip's
+    /// "tray: not started yet" row goes once the first read works, and a read that fails is listed with its words.
+    [Fact]
+    public void Each_read_reports_the_tray_piece_healthy_or_with_its_failure()
+    {
+        var hub = new Mantle.Core.State.ShellStateHub(Mantle.Core.State.ShellState.Initial(Mantle.Core.State.ShellMode.Live, Mantle.Core.State.BarEdge.Bottom));
+        var p = new FakePlatform();
+        p.Answer("tray", Tray);
+        p.SetStatus(PlatformState.Ok, "up");
+        var a = new NotificationArea(new NotificationAreaOptions { Platform = p, Events = new EventHub(_ => { }), Clock = HostClock.Inline(), OwnExe = @"C:\apps\MantleNative.exe", State = hub });
+        a.Start();
+        Assert.Equal(new Mantle.Core.State.TrayPiece(true, "3 notification-area items", false, Mantle.Core.State.ShellState.NotStartedYet), hub.Current.Tray);
+        Assert.DoesNotContain(Mantle.Core.State.ShellStateHub.Problems(hub.Current), x => x.Piece == "tray");
+        a.Dispose();
+
+        var bad = new FakePlatform();
+        bad.Handle("tray", _ => PlatformReply.Fail(PlatformOutcome.Failed, "UI Automation could not find the notification area"));
+        bad.SetStatus(PlatformState.Ok, "up");
+        var b = new NotificationArea(new NotificationAreaOptions { Platform = bad, Events = new EventHub(_ => { }), Clock = HostClock.Inline(), State = hub });
+        b.Start();
+        Assert.Contains(new Mantle.Core.State.Problem("tray", "UI Automation could not find the notification area; retrying once a minute"), Mantle.Core.State.ShellStateHub.Problems(hub.Current));
+        b.Dispose();
+    }
+
     [Fact]
     public async Task Sys_keys_presses_only_three_combos_and_never_in_a_test_run()
     {
