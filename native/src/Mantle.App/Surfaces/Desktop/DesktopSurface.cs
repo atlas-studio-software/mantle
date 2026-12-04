@@ -434,7 +434,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     {
         if (!_awake || _statsParked) return;
         var s = _stats;
-        _ = Task.Run(() => s.Read()).ContinueWith(t => _ctx.Dispatcher.TryEnqueue(() => { _lastStats = t.Result; if (_awake) _panes?.SetStats(t.Result); }), TaskScheduler.Default);
+        _ = Task.Run(() => s.Read()).ContinueWith(t => _ctx.Dispatcher.PostUi("the desktop stats", () => { _lastStats = t.Result; if (_awake) _panes?.SetStats(t.Result); }), TaskScheduler.Default);
     }
 
     void StartMc(string why)

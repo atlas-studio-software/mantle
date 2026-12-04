@@ -407,7 +407,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         {
             var px = new byte[Math.Max(1, wp) * Math.Max(1, hp) * 4];
             CssShadow.Into(px, wp, hp, s, boxes, LevitateShadow.Float);
-            dq?.TryEnqueue(() =>
+            dq?.PostUi("the settings shadow", () =>
             {
                 if (key != _shadowKey) return;
                 _shadow.Source = CssShadow.FromPixels(px, wp, hp);

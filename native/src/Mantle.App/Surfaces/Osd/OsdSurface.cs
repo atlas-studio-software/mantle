@@ -707,7 +707,7 @@ internal sealed class OsdSurface : ISurface
         int bytes = Math.Max(1, w) * Math.Max(1, h) * 4;
         if (_shadowPx.Length < bytes) _shadowPx = new byte[bytes];
         var px = _shadowPx; var q = _ctx!.Dispatcher;
-        System.Threading.Tasks.Task.Run(() => CssShadow.Into(px, w, h, scale, new[] { box }, CssShadow.LightLg)).ContinueWith(t => q.TryEnqueue(() => {
+        System.Threading.Tasks.Task.Run(() => CssShadow.Into(px, w, h, scale, new[] { box }, CssShadow.LightLg)).ContinueWith(t => q.PostUi("the OSD's light shadow", () => {
             _shadowBusy = false;
             if (_shadowGone) return;
             if (t.IsFaulted) { _ctx?.Log.Line("the light shadow could not be drawn: " + t.Exception?.GetBaseException().Message); _shadowKey = ""; return; }

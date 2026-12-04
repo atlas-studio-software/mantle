@@ -89,8 +89,8 @@ internal sealed class LauncherLook
         {
             byte[] px;
             try { px = Backdrop.Blurred(shot, pane, sigma, LightSaturate); }
-            catch (Exception e) { _q.TryEnqueue(() => { if (seq == _shotSeq) SetNoPicture("the picture behind could not be blurred (" + e.Message + ")"); }); return; }
-            _q.TryEnqueue(() => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
+            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the picture behind could not be blurred (" + e.Message + ")"); }); return; }
+            _q.PostUi("the launcher picture", () => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
         });
     }
 
@@ -120,7 +120,7 @@ internal sealed class LauncherLook
         {
             if (_stillKey != key) { _stillKey = key; _still = null; _stillTask = LoadStill(path, screen); }
             var t = _stillTask!;
-            _ = t.ContinueWith(_ => _q.TryEnqueue(() => { if (seq == _shotSeq && _still != null) CutDark(pane, scale, seq); }), TaskScheduler.Default);
+            _ = t.ContinueWith(_ => _q.PostUi("the launcher picture", () => { if (seq == _shotSeq && _still != null) CutDark(pane, scale, seq); }), TaskScheduler.Default);
             return;
         }
         CutDark(pane, scale, seq);
@@ -138,8 +138,8 @@ internal sealed class LauncherLook
                 px = Backdrop.Blurred(still, pane, sigma, 1);
                 for (int i = 0; i < px.Length; i += 4) { px[i] = (byte)(px[i] * DarkDim); px[i + 1] = (byte)(px[i + 1] * DarkDim); px[i + 2] = (byte)(px[i + 2] * DarkDim); }
             }
-            catch (Exception e) { _q.TryEnqueue(() => { if (seq == _shotSeq) SetNoPicture("the wallpaper could not be blurred (" + e.Message + ")"); }); return; }
-            _q.TryEnqueue(() => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
+            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the wallpaper could not be blurred (" + e.Message + ")"); }); return; }
+            _q.PostUi("the launcher picture", () => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
         });
     }
 
@@ -168,7 +168,7 @@ internal sealed class LauncherLook
         }
         catch (Exception e)
         {
-            _q.TryEnqueue(() => SetNoPicture("the wallpaper could not be decoded (" + e.Message + ")"));
+            _q.PostUi("the launcher picture", () => SetNoPicture("the wallpaper could not be decoded (" + e.Message + ")"));
         }
     }
 
@@ -198,7 +198,7 @@ internal sealed class LauncherLook
         _ = Task.Run(() =>
         {
             byte[] px = ShadowPixels(winW, winH, scale, inset, radius);
-            _q.TryEnqueue(() =>
+            _q.PostUi("the launcher's light shadow", () =>
             {
                 if (key != _shadowKey) return;
                 try { _shadow.Source = Backdrop.ToBitmap(px, winW, winH); }

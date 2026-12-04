@@ -118,7 +118,7 @@ internal sealed partial class LauncherSurface
         {
             var px = new byte[Math.Max(1, wp) * Math.Max(1, hp) * 4];
             CssShadow.Into(px, wp, hp, s, boxes, LevitateShadow.FloatHi);
-            dq?.TryEnqueue(() =>
+            dq?.PostUi("the launcher's shadow", () =>
             {
                 if (key != _lvShadowKey) return;   // a newer size asked for its own
                 _shadow.Source = CssShadow.FromPixels(px, wp, hp);

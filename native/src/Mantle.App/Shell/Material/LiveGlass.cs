@@ -93,7 +93,7 @@ internal sealed class LiveGlass
                 try { px = work(); if (px == null) err = "the screen behind the bar could not be read"; }
                 catch (Exception e) { err = "the picture failed: " + e.Message; }
                 long took = Stopwatch.GetTimestamp() - t0;
-                _q.TryEnqueue(() => {
+                _q.PostUi("the bar's live glass", () => {
                     if (excluded) FrameNative.SetWindowDisplayAffinity(_hwnd, FrameNative.WDA_NONE);
                     _busy = false;
                     if (gen != _gen || !_running) return;   // hidden meanwhile: BAR-038, the hide owns the picture now

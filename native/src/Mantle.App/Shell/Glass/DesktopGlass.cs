@@ -217,6 +217,7 @@ internal static class DesktopGlass
             Host.Log.Line("glass: " + why);
             return null;
         }
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return null;   // lane shadow-exit-gate: resumed on the UI thread after the exit began: no XAML
         // back on the UI thread (the caller's await): the one copy into the shared bitmap
         long c0 = Stopwatch.GetTimestamp();
         var bmp = new WriteableBitmap(w, h);
