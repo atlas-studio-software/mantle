@@ -34,6 +34,8 @@ public sealed class NotificationAreaOptions
     public string? Fixture { get; init; }
     /// This process's exe: its own tray icon is left out (main.js isMantleTrayIcon).
     public string? OwnExe { get; init; }
+    /// r19 item 5: where the "tray" piece is reported (StatePieces.Tray; main.js state.set('tray', { status, reason })).
+    public Mantle.Core.State.IShellStateHub? State { get; init; }
 }
 
 public sealed class NotificationArea : IDisposable
@@ -123,6 +125,9 @@ public sealed class NotificationArea : IDisposable
         _now = o;
         if (sig == _sig) return;   // the bar redraws only what moved; nothing is pushed while nothing changes
         _sig = sig;
+        // r19 item 5: the ShellState "tray" piece says how this read went (it only publishes when it moved)
+        if (_o.State != null) Mantle.Core.State.StatePieces.Report(_o.State, Mantle.Core.State.StatePieces.Tray,
+            NotificationCentre.Str(o["status"]) == "ok", NotificationCentre.Str(o["reason"]));
         _o.Events.Publish<TrayPayload?>(Event, new TrayPayload(NotificationCentre.El(o)));
     }
 
