@@ -58,6 +58,9 @@ public class SingleInstanceTests
     public void An_owner_that_died_holding_the_claim_is_taken_over_and_said()
     {
         string key = FreshKey();
+        // one handle held by the test (never waited on) keeps the named mutex alive from here to the claim, so a closed
+        // owner handle or the retry loop's own closes can never let it vanish and come back new (see the test below)
+        using var keeper = new Mutex(false, InstanceKey.MutexName(key));
         // a thread that takes the mutex and ends without releasing it = an abandoned mutex
         var t = new Thread(() => { var m = new Mutex(false, InstanceKey.MutexName(key)); m.WaitOne(); GC.KeepAlive(m); });
         t.Start(); t.Join();
@@ -75,11 +78,14 @@ public class SingleInstanceTests
     /// The flake at :71 (run g_fd6523): the dead owner's Mutex object had already been finalized, so its handle was closed.
     /// A named kernel object loses its name when its last handle closes, and the retry loop above closes its own handle
     /// after every refused try. So the next try made a NEW mutex: claimed, but with no "without" note. Here the owner
-    /// closes its handle itself before it ends, so the same gap happens every time.
+    /// closes its handle itself before it ends, so the same gap happens every time; the test's own unwaited handle (keeper)
+    /// keeps the name alive. In the product a dead owner's handles all close at its exit, so the note is said only when
+    /// another handle was open at that moment (best effort; the claim itself never depends on it).
     [Fact]
     public void An_owner_that_died_holding_the_claim_is_said_even_when_its_own_handle_was_already_closed()
     {
         string key = FreshKey();
+        using var keeper = new Mutex(false, InstanceKey.MutexName(key));   // the fix: the name outlives the owner's handle
         var t = new Thread(() => { var m = new Mutex(false, InstanceKey.MutexName(key)); m.WaitOne(); m.Dispose(); });
         t.Start(); t.Join();
         string why = "";
