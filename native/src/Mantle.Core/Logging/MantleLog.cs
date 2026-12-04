@@ -155,9 +155,14 @@ public sealed class MantleLog : ILogSink, IDisposable
         if (_fs == null) return;
         byte[] b = Encoding.UTF8.GetBytes(s);
         try {
+            // lane lastchance-end (option A): LastChance and ExitTrace append to this same file with a handle of their own,
+            // and this stream writes at the position IT last tracked, so its next line landed on top of theirs (run
+            // g_3caba1: 0 of 11 app logs kept ExitTrace's arm line). Write at the file's true end; the size is the file's
+            // length, their bytes included, so rotation still happens at the real 5 MB.
+            _fs.Seek(0, SeekOrigin.End);
             _fs.Write(b, 0, b.Length);
             _fs.Flush();
-            _size += b.Length;
+            _size = _fs.Position;
         } catch (Exception e) {
             _o.Say($"{Prefix}a log write failed ({e.Message})\n");
         }
