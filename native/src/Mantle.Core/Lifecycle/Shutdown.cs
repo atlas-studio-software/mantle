@@ -18,6 +18,21 @@ public sealed class Shutdown
     /// One step of the road: a name for the log, its own deadline, and the work (never trusted not to throw).
     public sealed record Step(string Name, TimeSpan Deadline, Func<CancellationToken, Task> Run);
 
+    /// <summary>
+    /// The hard-stop leave's last ask (lane leave-restore): when the road runs out of time, the step that stops the
+    /// sidecar may never have run, and the app's kill-on-close job then ends the sidecar before its own restore runs.
+    /// <paramref name="Gone"/>: true when there is nothing to ask (no wait at all). <paramref name="Run"/>: ask it to
+    /// put Windows back and quit; the task ends when it has quit. Both run on the road's thread (the host loop).
+    /// </summary>
+    public sealed record LastAsk(string Who, TimeSpan Deadline, Func<bool> Gone, Func<Task> Run);
+
+    /// <summary>
+    /// The last ask's own deadline: the sidecar's restore-and-exit is capped by its own hard exit, 2 s after the quit
+    /// (sidecar/Program.cs HardExitMs, ArmHardExit in RequestShutdown), plus 0.5 s for the quit line to reach it and
+    /// its exit to be seen here. Past that it is hung, and waiting longer buys nothing.
+    /// </summary>
+    public static readonly TimeSpan LastAskDeadline = TimeSpan.FromMilliseconds(2500);
+
     readonly Action<string> _log;
     readonly string _recovery;
     readonly TimeSpan _hardStop;
@@ -39,8 +54,9 @@ public sealed class Shutdown
     /// <summary>Run the road once. A second call returns the first one's task.</summary>
     /// <param name="steps">in order: stand the supervisor down (unless crash), stop the features, restore the
     /// shell, stop the platform; the caller builds the list so the order is visible in one place</param>
+    /// <param name="last">asked only on the hard-stop leave, under its own deadline (null: nothing is asked)</param>
     /// <returns>the exit code to use</returns>
-    public Task<int> RunAsync(string why, int exitCode, IReadOnlyList<Step> steps)
+    public Task<int> RunAsync(string why, int exitCode, IReadOnlyList<Step> steps, LastAsk? last = null)
     {
         if (_running != null) {
             _log($"mantle-native: already shutting down ({Why}); \"{why}\" changes nothing");

@@ -214,6 +214,15 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
         return new ValueTask(wait.Task);
     }
 
+    /// True while a sidecar process is up: started and not yet seen to exit.
+    public bool Running => _proc is { HasExited: false };
+
+    /// <summary>
+    /// The hard-stop leave's last ask (lane leave-restore, Shutdown.LastAsk): the sidecar is asked to put Windows back
+    /// and quit, and the task ends when it has exited. The caller bounds the wait.
+    /// </summary>
+    public Task LeaveAsync(string why) => StopAsync(why).AsTask();
+
     // ------------------------------------------------------------------ the process's output
 
     public void Exited(ISidecarProcess from, int? code)

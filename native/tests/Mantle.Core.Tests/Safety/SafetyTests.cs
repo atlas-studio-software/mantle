@@ -182,11 +182,104 @@ public class SafetyTests
         Assert.True(leave >= 0 && late > leave, $"the leave is line {leave} and the late step line is line {late}: " + string.Join(" / ", all));
     }
 
+    // ------------------------------------------------------------------ the hard-stop leave's last ask (lane leave-restore)
+    //
+    // On a hard-stop leave the "stop the sidecar" step may never run (the steps' own deadlines add up to more than the
+    // 12 s hard stop), and the app's kill-on-close job then ends the sidecar BEFORE its own restore: auto-hide, banners
+    // and the window animation stay changed and shell-state.json says restored:false. So the leave asks the sidecar to
+    // put Windows back and quit, under the ask's own deadline, and only then leaves. Hand clock: no real sleeps.
+
+    static readonly TimeSpan Hard = TimeSpan.FromMilliseconds(300);
+    static readonly TimeSpan Within = TimeSpan.FromSeconds(5);
+    const string Recovery = "powershell -File restore-windows.ps1";
+
+    static Shutdown.Step[] HungRoad() => new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => new TaskCompletionSource().Task) };
+
+    static bool SpinUntil(Func<bool> done) => global::System.Threading.SpinWait.SpinUntil(done, Within);
+
+    [Fact]
+    public async Task CORE026_the_hard_stop_leave_asks_the_sidecar_to_put_Windows_back_and_waits_for_it_to_quit()
+    {
+        var time = new RaceTime();
+        var lines = new LockedLines();
+        string state = Path.Combine(Path.GetTempPath(), "mantle-leave-" + Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllText(state, "{\"pid\":4242,\"restored\":false}");
+        try
+        {
+            int gone = 0, asked = 0;
+            var quit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var last = new Shutdown.LastAsk("the sidecar", Shutdown.LastAskDeadline,
+                () => { global::System.Threading.Interlocked.Increment(ref gone); return false; },
+                () => { global::System.Threading.Interlocked.Increment(ref asked); return quit.Task; });
+            var sd = new Shutdown(lines.Add, Recovery, Hard, time);
+            var run = Task.Run(() => sd.RunAsync("Windows is ending the session", 0, HungRoad(), last));
+            Assert.True(time.WaitFor(Hard, 2, Within), $"the road never armed its two hard-stop timers ({time.Describe()})");
+            time.FireAll(Hard);
+            Assert.True(SpinUntil(() => global::System.Threading.Volatile.Read(ref asked) == 1), "the hard-stop leave never asked the sidecar to put Windows back and quit: " + string.Join(" / ", lines.Snapshot()));
+            Assert.Equal(1, gone);
+            Assert.False(run.IsCompleted, "the road left before the sidecar had quit");
+            // the sidecar's own restore (SafetyRestore): its state file says restored, then it exits
+            File.WriteAllText(state, "{\"pid\":4242,\"restored\":true}");
+            quit.TrySetResult();
+            Assert.Equal(0, await run.WaitAsync(Within));
+            Assert.True(ShellStateNote.Read(state).Restored);
+            var all = lines.Snapshot();
+            int ask = Array.FindIndex(all, l => l.Contains("asking the sidecar to put Windows back and quit (up to 2.5 s)"));
+            int ok = Array.FindIndex(all, l => l.Contains("the sidecar quit in time"));
+            int leave = Array.FindIndex(all, l => l.Contains("leaving anyway. If Windows looks wrong, run: " + Recovery));
+            Assert.True(ask >= 0 && ok > ask && leave > ok, $"ask {ask}, quit {ok}, leave {leave}: " + string.Join(" / ", all));
+        }
+        finally { File.Delete(state); }
+    }
+
+    [Fact]
+    public async Task CORE026_a_sidecar_that_hangs_past_the_last_asks_deadline_does_not_keep_Mantle_from_leaving()
+    {
+        var time = new RaceTime();
+        var lines = new LockedLines();
+        int asked = 0;
+        var last = new Shutdown.LastAsk("the sidecar", Shutdown.LastAskDeadline, () => false,
+            () => { global::System.Threading.Interlocked.Increment(ref asked); return new TaskCompletionSource().Task; });
+        var sd = new Shutdown(lines.Add, Recovery, Hard, time);
+        var run = Task.Run(() => sd.RunAsync("Windows is ending the session", 0, HungRoad(), last));
+        Assert.True(time.WaitFor(Hard, 2, Within), $"the road never armed its two hard-stop timers ({time.Describe()})");
+        time.FireAll(Hard);
+        Assert.True(time.WaitFor(Shutdown.LastAskDeadline, 1, Within), $"the last ask never armed its own 2.5 s deadline (armed: {time.Describe()})");
+        Assert.Equal(1, global::System.Threading.Volatile.Read(ref asked));
+        Assert.False(run.IsCompleted, "the road left before the last ask's deadline");
+        time.FireAll(Shutdown.LastAskDeadline);   // the sidecar never answers
+        Assert.Equal(0, await run.WaitAsync(Within));
+        var all = lines.Snapshot();
+        Assert.Contains(all, l => l.Contains("the sidecar did not quit in 2.5 s") && l.Contains("If Windows looks wrong, run: " + Recovery));
+        Assert.Contains(all, l => l.Contains("leaving anyway. If Windows looks wrong, run: " + Recovery));
+    }
+
+    [Fact]
+    public async Task CORE026_a_sidecar_that_is_already_gone_is_not_asked_and_not_waited_for()
+    {
+        var time = new RaceTime();
+        var lines = new LockedLines();
+        int gone = 0, asked = 0;
+        var last = new Shutdown.LastAsk("the sidecar", Shutdown.LastAskDeadline,
+            () => { global::System.Threading.Interlocked.Increment(ref gone); return true; },
+            () => { global::System.Threading.Interlocked.Increment(ref asked); return Task.CompletedTask; });
+        var sd = new Shutdown(lines.Add, Recovery, Hard, time);
+        var run = Task.Run(() => sd.RunAsync("Windows is ending the session", 0, HungRoad(), last));
+        Assert.True(time.WaitFor(Hard, 2, Within), $"the road never armed its two hard-stop timers ({time.Describe()})");
+        time.FireAll(Hard);   // only the hard stop is fired: the road must leave with no other timer
+        Assert.Equal(0, await run.WaitAsync(Within));
+        Assert.Equal(1, gone);
+        Assert.Equal(0, asked);
+        Assert.False(time.EverArmed(Shutdown.LastAskDeadline), "a timer was armed for the last ask although the sidecar was already gone");
+        Assert.Contains(lines.Snapshot(), l => l.Contains("the sidecar is already gone, so there is nothing to ask"));
+    }
+
     /// A clock for the hard-stop race: time never moves by itself; a test fires armed timers by their due time, in the
     /// order it chooses. A disposed timer is gone (a disposed CancellationTokenSource disposes its timer).
     sealed class RaceTime : TimeProvider
     {
         readonly List<Armed> _armed = new();
+        readonly List<TimeSpan> _ever = new();
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => 0;
         public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
@@ -194,7 +287,7 @@ public class SafetyTests
         public override global::System.Threading.ITimer CreateTimer(global::System.Threading.TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             var t = new Armed(this, callback, state);
-            lock (_armed) _armed.Add(t);
+            lock (_armed) { _armed.Add(t); _ever.Add(dueTime); }
             t.Change(dueTime, period);
             return t;
         }
@@ -210,6 +303,9 @@ public class SafetyTests
             }
             return false;
         }
+
+        /// True when a timer was ever armed for due (fired or disposed since, or not).
+        public bool EverArmed(TimeSpan due) { lock (_armed) return _ever.Contains(due); }
 
         /// Fires the newest timer armed for due (once).
         public void FireNewest(TimeSpan due)

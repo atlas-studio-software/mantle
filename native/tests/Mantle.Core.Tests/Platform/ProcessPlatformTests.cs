@@ -229,6 +229,42 @@ public class ProcessPlatformTests
         Assert.Single(_launch.Started);   // no restart while stopping
     }
 
+    /// The hard-stop leave's last ask (lane leave-restore, Shutdown.LastAsk): quit and stdin EOF, as the stop sends, but
+    /// never a kill. The sidecar's own restore is capped by its own 2 s hard exit, and a kill would cut it short; the
+    /// caller's deadline bounds the wait instead.
+    [Fact]
+    public async Task SC052_the_leave_ask_sends_quit_ends_stdin_and_never_kills_so_the_sidecars_own_restore_can_finish()
+    {
+        var p = Ready(o => o.HealthMs = 0);
+        var proc = _launch.Last;
+        Assert.True(p.Running);
+        var left = p.LeaveAsync("Mantle is leaving after its hard stop");
+        Assert.Single(proc.Written, l => l.Contains("\"cmd\":\"quit\""));
+        Assert.True(proc.InputEnded);
+        _host.Advance(10000);
+        Assert.False(proc.Killed, "the leave ask killed the sidecar, cutting its own restore short");
+        Assert.False(left.IsCompleted, "the leave ask ended before the sidecar exited");
+        proc.Exit(0);
+        await left;
+        Assert.False(p.Running);
+        Assert.Equal(PlatformState.Down, p.Status.State);
+        Assert.Single(_launch.Started);   // no restart while leaving
+    }
+
+    [Fact]
+    public void SC052_the_leave_ask_after_a_stop_sends_no_second_quit_and_with_no_sidecar_ends_at_once()
+    {
+        var p = Ready(o => o.HealthMs = 0);
+        var proc = _launch.Last;
+        _ = p.StopAsync("Mantle is quitting");
+        var left = p.LeaveAsync("Mantle is leaving after its hard stop");
+        Assert.Single(proc.Written, l => l.Contains("\"cmd\":\"quit\""));
+        proc.Exit(0);
+        Assert.True(left.IsCompleted);
+        Assert.False(p.Running);
+        Assert.True(p.LeaveAsync("again").IsCompleted);   // nothing left to ask
+    }
+
     [Fact]
     public void SC053_protocol_age_refuses_an_exe_whose_ping_has_no_dpiAware()
     {
