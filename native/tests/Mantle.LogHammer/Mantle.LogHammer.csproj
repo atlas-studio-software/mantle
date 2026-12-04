@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A test helper for LogAppendRaceTests (lane log-append): one process that writes the app log the way native Mantle
+    does, through MantleLog AND LastChance at once, so the unit stage can run two of them on one file. Built because
+    Mantle.Core.Tests references it (ReferenceOutputAssembly=false). Never shipped, never in the installer.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(MantleTfm)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mantle.Core\Mantle.Core.csproj" />
+  </ItemGroup>
+</Project>

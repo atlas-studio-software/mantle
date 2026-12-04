@@ -19,6 +19,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Mantle.Core\Mantle.Core.csproj" />
     <ProjectReference Include="..\..\src\Mantle.Generators\Mantle.Generators.csproj" />
+    <!-- lane log-append: the second process of LogAppendRaceTests (built, not loaded) -->
+    <ProjectReference Include="..\Mantle.LogHammer\Mantle.LogHammer.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />

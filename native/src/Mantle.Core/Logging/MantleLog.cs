@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Mantle.Core.Logging;
 
@@ -59,7 +60,7 @@ public sealed class MantleLog : ILogSink, IDisposable
     readonly string _file;
     readonly LogOptions _o;
     readonly object _gate = new();
-    FileStream? _fs;
+    SafeFileHandle? _fs;   // append rights only (AppendFile): every write lands at the file's end
     long _size;
     long _rotateAt;
     string _lastDay = "";
@@ -128,8 +129,8 @@ public sealed class MantleLog : ILogSink, IDisposable
 
     void Open()
     {
-        _fs = new FileStream(_file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.None);
-        _size = _fs.Length;
+        _fs = AppendFile.Open(_file);
+        try { _size = AppendFile.Size(_fs); } catch (Exception) { _fs.Dispose(); _fs = null; throw; }
     }
 
     string Stamp()
@@ -155,14 +156,13 @@ public sealed class MantleLog : ILogSink, IDisposable
         if (_fs == null) return;
         byte[] b = Encoding.UTF8.GetBytes(s);
         try {
-            // lane lastchance-end (option A): LastChance and ExitTrace append to this same file with a handle of their own,
-            // and this stream writes at the position IT last tracked, so its next line landed on top of theirs (run
-            // g_3caba1: 0 of 11 app logs kept ExitTrace's arm line). Write at the file's true end; the size is the file's
-            // length, their bytes included, so rotation still happens at the real 5 MB.
-            _fs.Seek(0, SeekOrigin.End);
-            _fs.Write(b, 0, b.Length);
-            _fs.Flush();
-            _size = _fs.Position;
+            // lane log-append (EM t_891472): ONE WriteFile on an append-only handle, so Windows puts the line at the file's
+            // end at the moment of the write. A Seek(End) then Write (lane lastchance-end) still lost lines: another writer
+            // (LastChance, ExitTrace, a second native process on this data root) could append between the two, and one
+            // line covered the other (run 47277616930). The size is the file's length, every writer's bytes included, so
+            // rotation still happens at the real 5 MB.
+            AppendFile.Write(_fs, b);
+            try { _size = AppendFile.Size(_fs); } catch (IOException) { _size += b.Length; }   // the line is in; count it
         } catch (Exception e) {
             _o.Say($"{Prefix}a log write failed ({e.Message})\n");
         }
