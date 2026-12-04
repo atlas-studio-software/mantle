@@ -198,6 +198,13 @@ public partial class MantleApp : Application
         _bus = new CommandBus(new CallLog(log));
         _events = new EventHub(log);
         _broadcast = new StateBroadcast(_hub, _events, log, () => _tray?.Request());
+        // r19 item 5 (lane state-pieces-app): "taskbar watch" (the bar's watch) and "window glass" (the bar's and the
+        // launcher's levitated look) are seen on the UI thread; each report is posted here, the hub's own thread
+        Action<string, bool, string> statePiece = (piece, ok, why) => loop.Post(() => Mantle.Core.State.StatePieces.Report(_hub!, piece, ok, why));
+        _queue?.PostUi("state pieces", () => {
+            if (_window != null) _window.StateReport = statePiece;
+            Mantle.App.Shell.Glass.GlassHealth.Wire(statePiece);
+        });
         // the surfaces' road from the host thread (surface.show/hide/toggle/list, Alt+Space, --open): posted to the UI thread
         _surfaceControl = new SurfaceControl(() => _surfaces?.Set, work => _surfaces?.PostUi(work) ?? false);
         _offs.Add(Catalogs.Register(_bus, new SurfaceCommands(_surfaceControl)));
@@ -470,7 +477,7 @@ public partial class MantleApp : Application
                 AccessProblem = () => Mantle.App.Surfaces.Bar.Frame.Chips.NotificationAccess()?.Reason,
             });
             var area = new Mantle.Core.Features.Notifications.NotificationArea(new() {
-                Platform = _platform, Events = _events, Clock = clock, Test = test, Log = log,
+                Platform = _platform, Events = _events, Clock = clock, Test = test, Log = log, State = _hub,   // r19 item 5: the "tray" piece
                 Fixture = test ? FixtureOf("MANTLE_TEST_TRAY") : null, OwnExe = Environment.ProcessPath,
             });
             _offs.Add(Mantle.Core.Features.Notifications.NotificationCommands.Register(_bus, new(notifs, area)));

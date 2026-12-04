@@ -130,9 +130,13 @@ public sealed partial class BarWindow
             CompositionTarget.Rendering += HideAfterFirstFrame;
             StartPoll();
             Host.Log.Line("bar keep zone: " + BarIntent.Describe(_g));
+            SayWatch(true, WatchHover);   // r19 item 5: each reveal's ArmWatch then says the real hook result
         } else {
             _revealed = true;
             if (FrameMode == "dock") { _ = DockBar("start"); _live?.Reveal(_dark); }
+            // r19 item 5: up and dock never arm the watch (only a reveal does) and nothing re-raises the bar but an Explorer
+            // restart (ShellBack), so the Windows taskbar can really end up over it: unhealthy, in the words of what is seen
+            SayWatch(false, FrameMode == "dock" ? WatchDock : WatchUp);
         }
     }
 
@@ -471,9 +475,14 @@ public sealed partial class BarWindow
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {
-            if (!_gaveUp) { _gaveUp = true; Host.Log.Line($"bar raise: gave up after 20 raises in 5 s; a {Win32.ClassName(over)} window keeps covering the bar"); }
+            if (!_gaveUp) {
+                _gaveUp = true;
+                Host.Log.Line($"bar raise: gave up after 20 raises in 5 s; a {Win32.ClassName(over)} window keeps covering the bar");
+                SayWatch(false, $"the bar gave up after 20 raises in 5 s: a {Win32.ClassName(over)} window keeps covering it");
+            }
             return;
         }
+        if (_gaveUp && _hookTray != IntPtr.Zero) SayWatch(true, WatchOk);   // a raise works again after a give-up
         _gaveUp = false;
         RaiseBar($"{why}: covered by a {Win32.ClassName(over)} window");
     }
@@ -492,6 +501,40 @@ public sealed partial class BarWindow
             uint tid = Win32.GetWindowThreadProcessId(tray, out uint tpid);
             _hookTray = Win32.SetWinEventHook(0x8002, 0x800B, IntPtr.Zero, _hookProc, tpid, tid, OutOfContextSkipOwn);
         }
+        // r19 item 5: the "taskbar watch" piece (main.js armTrayWatch). Only from here and a give-up, never from DisarmWatch,
+        // which runs on every hover hide (a report there would make the strip flicker)
+        if (tray == IntPtr.Zero) SayWatch(false, "the Windows taskbar window (Shell_TrayWnd) was not found, so the bar cannot follow it");
+        else if (_hookTray == IntPtr.Zero) SayWatch(false, "Windows refused the hook on the taskbar's own thread (SetWinEventHook returned 0)");
+        else if (_hookShow == IntPtr.Zero || _hookFg == IntPtr.Zero)
+            SayWatch(false, $"Windows refused the {(_hookShow == IntPtr.Zero ? "window-shown" : "foreground")} hook (SetWinEventHook returned 0)");
+        else SayWatch(true, WatchOk);
+    }
+
+    const string WatchOk = "the bar is kept above the Windows taskbar";
+    const string WatchHover = "the bar is hidden at rest; it watches the Windows taskbar each time it shows";
+    /// Up (a test or scratch run): the window sits on the monitor's bottom edge (BarGeometry.For, rcMonitor), over the
+    /// Windows taskbar's own strip, which such a run never hides; HWND_TOPMOST is set only when it is placed (Move).
+    internal const string WatchUp = "the bar can end up under the Windows taskbar in this mode: it sits over the taskbar's strip and is not raised again when the taskbar comes to the front";
+    /// Dock: the slot Explorer gives sits above a shown taskbar, but a live run sets the taskbar to auto-hide (it then
+    /// slides up over the same bottom edge), and a refused reservation leaves the bar on the monitor's bottom edge.
+    internal const string WatchDock = "the docked bar can end up under the Windows taskbar: when the taskbar slides up or comes to the front over it, the bar is not raised again";
+    Action<string, bool, string>? _stateReport;
+    (bool Ok, string Why)? _watchSaid;
+
+    /// The App's road to the "taskbar watch" ShellState piece (posted to the host thread there); the answer so far is said
+    /// at once, so an arm before the App wired it is not lost.
+    public Action<string, bool, string>? StateReport
+    {
+        get => _stateReport;
+        set { _stateReport = value; if (_watchSaid is { } w) value?.Invoke(Mantle.Core.State.StatePieces.TaskbarWatch, w.Ok, w.Why); }
+    }
+
+    /// Only a changed answer is reported.
+    void SayWatch(bool ok, string why)
+    {
+        if (_watchSaid is { } w && w.Ok == ok && w.Why == why) return;
+        _watchSaid = (ok, why);
+        _stateReport?.Invoke(Mantle.Core.State.StatePieces.TaskbarWatch, ok, why);
     }
 
     void DisarmWatch()
