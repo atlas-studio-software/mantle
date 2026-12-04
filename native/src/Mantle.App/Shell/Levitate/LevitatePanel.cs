@@ -69,6 +69,15 @@ internal sealed class LevitatePanel
     public double SepAlpha { get; private set; }
     public (byte R, byte G, byte B) SepRgb { get; private set; }
 
+    /// A new state is told to GlassHealth (r19 item 5, lane state-pieces-app: the bar's islands and the launcher are the
+    /// "window glass" ShellState piece); the same state again tells nothing.
+    void SetState(string state)
+    {
+        if (State == state) return;
+        State = state;
+        Mantle.App.Shell.Glass.GlassHealth.Saw(_name, state);
+    }
+
     public LevitatePanel(string name, CornerRadius radius)
     {
         _name = name;
@@ -201,7 +210,7 @@ internal sealed class LevitatePanel
         Lay(dim, lift);
         string state = "frost " + (big ? "soft" : "light");
         bool said = State == state && Math.Abs(FilmAlpha - film) < 1e-9 && Math.Abs(SepAlpha - lift.Sep) < 1e-9 && _saidDark == _dark;
-        State = state;
+        SetState(state);
         FilmAlpha = film;
         SepAlpha = lift.Sep; SepRgb = lift.SepRgb;
         _said = null;
@@ -252,7 +261,7 @@ internal sealed class LevitatePanel
         }
         FilmAlpha = film;
         SepAlpha = sep;
-        State = "fallback: " + why;
+        SetState("fallback: " + why);
         string said = why + (_dark ? "" : FormattableString.Invariant($" (in light: the {FilmWords(film)}{sepSaid} over it)"));
         if (said != _said) { _said = said; Host.Log.Line($"levitate {_name}: the flat fallback colour: {said}"); }
     }

@@ -471,9 +471,14 @@ public sealed partial class BarWindow
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {
-            if (!_gaveUp) { _gaveUp = true; Host.Log.Line($"bar raise: gave up after 20 raises in 5 s; a {Win32.ClassName(over)} window keeps covering the bar"); }
+            if (!_gaveUp) {
+                _gaveUp = true;
+                Host.Log.Line($"bar raise: gave up after 20 raises in 5 s; a {Win32.ClassName(over)} window keeps covering the bar");
+                SayWatch(false, $"the bar gave up after 20 raises in 5 s: a {Win32.ClassName(over)} window keeps covering it");
+            }
             return;
         }
+        if (_gaveUp && _hookTray != IntPtr.Zero) SayWatch(true, WatchOk);   // a raise works again after a give-up
         _gaveUp = false;
         RaiseBar($"{why}: covered by a {Win32.ClassName(over)} window");
     }
@@ -492,6 +497,33 @@ public sealed partial class BarWindow
             uint tid = Win32.GetWindowThreadProcessId(tray, out uint tpid);
             _hookTray = Win32.SetWinEventHook(0x8002, 0x800B, IntPtr.Zero, _hookProc, tpid, tid, OutOfContextSkipOwn);
         }
+        // r19 item 5: the "taskbar watch" piece (main.js armTrayWatch). Only from here and a give-up, never from DisarmWatch,
+        // which runs on every hover hide (a report there would make the strip flicker)
+        if (tray == IntPtr.Zero) SayWatch(false, "the Windows taskbar window (Shell_TrayWnd) was not found, so the bar cannot follow it");
+        else if (_hookTray == IntPtr.Zero) SayWatch(false, "Windows refused the hook on the taskbar's own thread (SetWinEventHook returned 0)");
+        else if (_hookShow == IntPtr.Zero || _hookFg == IntPtr.Zero)
+            SayWatch(false, $"Windows refused the {(_hookShow == IntPtr.Zero ? "window-shown" : "foreground")} hook (SetWinEventHook returned 0)");
+        else SayWatch(true, WatchOk);
+    }
+
+    const string WatchOk = "the bar is kept above the Windows taskbar";
+    Action<string, bool, string>? _stateReport;
+    (bool Ok, string Why)? _watchSaid;
+
+    /// The App's road to the "taskbar watch" ShellState piece (posted to the host thread there); the answer so far is said
+    /// at once, so an arm before the App wired it is not lost.
+    public Action<string, bool, string>? StateReport
+    {
+        get => _stateReport;
+        set { _stateReport = value; if (_watchSaid is { } w) value?.Invoke(Mantle.Core.State.StatePieces.TaskbarWatch, w.Ok, w.Why); }
+    }
+
+    /// Only a changed answer is reported.
+    void SayWatch(bool ok, string why)
+    {
+        if (_watchSaid is { } w && w.Ok == ok && w.Why == why) return;
+        _watchSaid = (ok, why);
+        _stateReport?.Invoke(Mantle.Core.State.StatePieces.TaskbarWatch, ok, why);
     }
 
     void DisarmWatch()
