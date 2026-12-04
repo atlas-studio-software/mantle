@@ -14,6 +14,13 @@
   2. switch-to-native.ps1 -Exe <exe> -ElectronClone <repo> -StartNative: exit 0 and its "done" line; "Mantle" is
      disabled, "Mantle Native" is enabled and runs that exe; native comes up live (MantleNative.exe runs and holds
      Local\Mantle.LiveShell) within 60 s
+  2b. while live (r19 items 3, 4, 6), from the native log lines this run added: no "left for it" write refusal;
+     supervisor-main.json in %APPDATA%\mantle names native's pid; "crash recovery on" and no "crash recovery is off";
+     one Mantle.Sidecar.exe --supervise=<native pid>; the taskbar on auto-hide (ABM_GETSTATE) with no uncleared
+     "auto-hide NOT in force" line. notif-banners.json is only noted (it is written only when the takeover has an app)
+     The fixture: the runner's taskbar is made always visible first (put back at the end, whatever happens), and a
+     shell-state.json (restored:false) owned by a running stand-in from native's own folder (a copy of System32's
+     PING.EXE) is planted before the task starts native, so "native did not refuse its live start" is checked too
   3. switch-back.ps1 -Exe <exe> -StartElectron: exit 0, a "| verified:" line from restore-windows.ps1 and its "done"
      line; "Mantle" is enabled again, "Mantle Native" is disabled; no MantleNative.exe from that path runs; the lock
      is gone (or free); Electron's lockfile is not held; no Mantle.Sidecar.exe --supervise is left
@@ -144,9 +151,42 @@ Check ((NativeProcs).Count -eq 0) 'before: no MantleNative.exe runs'
 $l0 = LiveLock
 Check ($l0 -ne 'held') "before: Local\Mantle.LiveShell is not held ($l0)"
 
+# the taskbar's auto-hide flag, as Windows reports and sets it (ABM_GETSTATE 4 / ABM_SETSTATE 10, ABS_AUTOHIDE 1)
+Add-Type -Namespace ProveSwitch -Name AppBar -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct APPBARDATA { public uint cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public int left, top, right, bottom; public IntPtr lParam; }
+[DllImport("shell32.dll")] static extern UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
+public static uint State() { var d = new APPBARDATA(); d.cbSize = (uint)Marshal.SizeOf(typeof(APPBARDATA)); return (uint)SHAppBarMessage(4, ref d); }
+public static void Set(uint state) { var d = new APPBARDATA(); d.cbSize = (uint)Marshal.SizeOf(typeof(APPBARDATA)); d.hWnd = FindWindowW("Shell_TrayWnd", null); d.lParam = (IntPtr)state; SHAppBarMessage(10, ref d); }
+'@
+$abm0 = [ProveSwitch.AppBar]::State()
+$standIn = $null; $standInExe = ''
+try {
+# item 6 must be able to fail: the runner's taskbar starts always visible, so native has to hide it (the runner's own
+# state is put back in the finally below, whatever happens)
+[ProveSwitch.AppBar]::Set(0)
+Start-Sleep -Milliseconds 500
+$abmBefore = [ProveSwitch.AppBar]::State()
+Check (($abmBefore -band 1) -eq 0) "before: the runner's taskbar is always visible, so native has to hide it (ABM_GETSTATE $abmBefore; the runner had $abm0)"
+
 # ---- 2 switch to native
+# the live checks read only what this run adds to the native log
+$nlog = Join-Path (Join-Path $env:APPDATA 'mantle') 'mantle-native.log'
+$nlogFrom = 0L; if (Test-Path -LiteralPath $nlog) { $nlogFrom = (Get-Item -LiteralPath $nlog).Length }
+function NewLogLines() {
+  # the native log lines written since the switch started (the whole file if it was rotated or made since)
+  if (-not (Test-Path -LiteralPath $nlog)) { return @() }
+  $fs = [System.IO.File]::Open($nlog, 'Open', 'Read', 'ReadWrite, Delete')
+  try {
+    $from = $nlogFrom; if ($fs.Length -lt $from) { $from = 0L }
+    $null = $fs.Seek($from, 'Begin')
+    $text = [System.IO.StreamReader]::new($fs, [System.Text.Encoding]::UTF8).ReadToEnd()
+  } finally { $fs.Dispose() }
+  return @($text -split "`r?`n" | Where-Object { $_ })
+}
 Say 'switch-to-native:'
-$r = Run51 $toNative @('-Exe', $Exe, '-ElectronClone', $Repo, '-StartNative') 'to-native'
+# without -StartNative: the shell state below is planted AFTER its restore (which would mark it restored), then the task runs
+$r = Run51 $toNative @('-Exe', $Exe, '-ElectronClone', $Repo) 'to-native'
 Check ($r.Code -eq 0) "switch-to-native.ps1 exit 0 (was $($r.Code))"
 Check (@($r.Lines | Where-Object { $_ -like 'switch-to-native: done:*' }).Count -gt 0) 'switch-to-native printed its done line'
 Check (@($r.Lines | Where-Object { $_ -cmatch '^\s*\| verified:' }).Count -gt 0) "switch-to-native: Electron's restore-windows.ps1 printed verified:"
@@ -154,20 +194,69 @@ $te = Task 'Mantle'; $tn = Task 'Mantle Native'
 Check ($null -ne $te -and -not $te.Enabled) "after switch-to-native: 'Mantle' is disabled"
 Check ($null -ne $tn -and $tn.Enabled) "after switch-to-native: 'Mantle Native' is enabled"
 Check ($null -ne $tn -and $tn.Command -ieq $Exe) "after switch-to-native: 'Mantle Native' runs $Exe (it runs '$(if ($tn) { $tn.Command })')"
+
+# r19 item 3 (TwoShells StatePidOurs): plant the shell state a live native's own helper leaves, a session that has not put
+# Windows back (restored:false) owned by a RUNNING process whose exe sits in native's own folder. The stand-in is a copy
+# of Windows' own PING.EXE (System32), copied only into this runner's unpack folder and pinging 127.0.0.1. Native must
+# take it as its own helper: start live and write the user's files. Without StatePidOurs it refuses its live start.
+$standInExe = Join-Path (Split-Path -Parent $Exe) 'standin-ping.exe'
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $standInExe -Force
+$standIn = Start-Process -FilePath $standInExe -ArgumentList @('-n', '600', '127.0.0.1') -WindowStyle Hidden -PassThru
+$stateFile = Join-Path (Join-Path $env:APPDATA 'mantle') 'shell-state.json'
+Set-Content -LiteralPath $stateFile -Encoding ascii -Value ('{"pid":' + $standIn.Id + ',"restored":false}')
+Say "  planted $stateFile (restored:false, pid $($standIn.Id) = $standInExe, running)"
+$null = & schtasks.exe /Run /TN 'Mantle Native' 2>&1
+Say "  started 'Mantle Native' through the Task Scheduler"
+
+# the planted restored:false also makes native's dirty-start restore run first (up to 30 s), so up to 90 s here
 $up = $false; $lk = 'absent'
-for ($i = 0; $i -lt 120; $i++) {
+for ($i = 0; $i -lt 180; $i++) {
   if ((NativeProcs).Count -gt 0) { $lk = LiveLock; if ($lk -eq 'held') { $up = $true; break } }
   Start-Sleep -Milliseconds 500
 }
 $np = NativeProcs
-Check ($np.Count -gt 0) "native started through the task within 60 s ($($np.Count) process(es)$(if ($np.Count) { ', session ' + $np[0].SessionId }))"
+Check ($np.Count -gt 0) "native started through the task within 90 s ($($np.Count) process(es)$(if ($np.Count) { ', session ' + $np[0].SessionId }))"
 Check $up "native holds Local\Mantle.LiveShell (it is the live shell; the lock reads $lk)"
-$nlog = Join-Path (Join-Path $env:APPDATA 'mantle') 'mantle-native.log'
+# TwoShells.Verdict's refusal (Program.cs): "... so this native Mantle did not start: only one of them may own the taskbar"
+$refused = @(NewLogLines | Where-Object { $_ -match 'did not start: only one of them may own the taskbar' })
+foreach ($l in @($refused | Select-Object -First 2)) { Say "    native-log | $l" }
+Check ($refused.Count -eq 0) "native did not refuse its live start (the planted state is its own helper's; $($refused.Count) refusal line(s))"
 if (Test-Path -LiteralPath $nlog) {
   $tail = @(Get-Content -LiteralPath $nlog -Tail 400)
   foreach ($l in @($tail | Where-Object { $_ -match 'live shell: holding|two shells|mantle: |restore|refus' } | Select-Object -Last 12)) { Say "    native-log | $l" }
 } else { Note "no native log at $nlog yet" }
 Start-Sleep -Seconds 8   # let the live start settle (the taskbar, the app bar, the supervisor)
+
+# ---- 2b while live: native keeps its own data and its crash recovery (r19 items 3, 4 and 6)
+$live = NewLogLines
+$nativePid = $(if ($np.Count) { $np[0].Id } else { -1 })
+# item 3: the write gate lets a live native write the user's files (TwoShells StatePidOurs); a refusal logs "... is left for
+# it (native writes only as the only shell)" (WriteGate.cs Refusal, RefuseFolder)
+$leftFor = @($live | Where-Object { $_ -match 'left for it \(native writes only as the only shell\)' })
+foreach ($l in @($leftFor | Select-Object -First 6)) { Say "    native-log | $l" }
+Check ($leftFor.Count -eq 0) "while live: native refused none of the user's files (no 'left for it' line; $($leftFor.Count) found)"
+# items 3 and 4: the crash-recovery record is written in the user's data folder and names this live process
+$supMain = Join-Path (Join-Path $env:APPDATA 'mantle') 'supervisor-main.json'
+$rec = $null; try { if (Test-Path -LiteralPath $supMain) { $rec = Get-Content -Raw -LiteralPath $supMain | ConvertFrom-Json } } catch { }
+Check ($null -ne $rec -and $rec.native -eq $true -and [int]$rec.pid -eq $nativePid) "while live: $supMain is written by native for pid $nativePid (it reads $(if ($rec) { 'pid ' + $rec.pid + ', native ' + $rec.native } else { 'nothing' }))"
+# item 4: crash recovery is armed while live (Supervisor.Wanted live=on; Start/OnLine log "crash recovery on: ...")
+$crOn = @($live | Where-Object { $_ -match 'crash recovery on: supervisor pid' })
+$crOff = @($live | Where-Object { $_ -match 'crash recovery is off|crash recovery is OFF' })
+foreach ($l in @($crOff | Select-Object -First 3)) { Say "    native-log | $l" }
+Check ($crOn.Count -gt 0 -and $crOff.Count -eq 0) "while live: the native log says crash recovery is on ($($crOn.Count) 'on' line(s), $($crOff.Count) 'off' line(s))"
+$supLive = @(Get-CimInstance Win32_Process -Filter "Name='Mantle.Sidecar.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ('--supervise=' + $nativePid + '(\s|"|$)') })
+Check ($supLive.Count -eq 1) "while live: one Mantle.Sidecar.exe --supervise=$nativePid watches native ($($supLive.Count))"
+# item 6: the taskbar is on auto-hide while live, so the bar's "Windows taskbar showing" pip (TaskbarProblem.Showing) is
+# not up: the flag as Windows reports it, and no "auto-hide NOT in force" line that a later "in force" line did not clear
+# (the runner's taskbar was made always visible before the switch, so this flag is native's doing)
+$abs = [ProveSwitch.AppBar]::State()
+$hide = @($live | Where-Object { $_ -match 'mantle: taskbar auto-hide (NOT in force|in force on attempt)' } | Select-Object -Last 1)
+$hideLast = $(if ($hide.Count) { $hide[0] } else { '' })
+if ($hideLast) { Say "    native-log | $hideLast" }
+Check ((($abs -band 1) -eq 1) -and ($hideLast -notmatch 'NOT in force')) "while live: the Windows taskbar is on auto-hide, so no 'Windows taskbar showing' pip (ABM_GETSTATE $abs)"
+# not a check: the banner record is written only when the takeover finds an app to turn off; a refusal is the check above
+$banners = Join-Path (Join-Path $env:APPDATA 'mantle') 'notif-banners.json'
+Note ("notif-banners.json while live: " + $(if (Test-Path -LiteralPath $banners) { 'written' } else { 'not written (no app to take over, or the takeover is off)' }))
 
 # ---- 3 switch back
 Say 'switch-back:'
@@ -194,6 +283,15 @@ Check ($sup.Count -eq 0) "after switch-back: no Mantle.Sidecar.exe --supervise i
 # ---- clean up (the runner is thrown away; the next stage still gets a plain desktop)
 & schtasks.exe /Delete /TN 'Mantle Native' /F 2>$null | Out-Null
 & schtasks.exe /Delete /TN 'Mantle' /F 2>$null | Out-Null
+} catch {
+  Check $false ("the proof stopped on an error: " + $_.Exception.Message)
+} finally {
+  # whatever happened: the stand-in stops and goes, and the runner's taskbar gets its own auto-hide flag back
+  if ($standIn) { try { if (-not $standIn.HasExited) { $standIn.Kill() } } catch { } }
+  if ($standInExe) { Start-Sleep -Milliseconds 300; Remove-Item -LiteralPath $standInExe -Force -ErrorAction SilentlyContinue }
+  try { [ProveSwitch.AppBar]::Set($abm0) } catch { }
+  Say "  the runner's taskbar flag is back to $abm0 (it reads $([ProveSwitch.AppBar]::State()))"
+}
 
 $n = $fails.Count
 if ($n -gt 0) { Say "SWITCH: FAILED ($n check(s) failed: $($fails -join '; '))"; exit 1 }
