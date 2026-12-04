@@ -59,12 +59,13 @@ public static class LastChance
             try { if (_scrub != null) text = _scrub(text); } catch (Exception) { /* the line as it was */ }
             string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " mantle-native: " + text + "\n";
             byte[] b = Encoding.UTF8.GetBytes(line);
-            // One writer at a time: Append seeks to the end once, at open, so two threads here at once could land on the
-            // same offset and one line would be lost (ExitTrace writes from whichever thread threw).
+            // lane log-append (EM t_891472): an append-only handle and ONE WriteFile, written through to the disk, so the
+            // line lands at the file's end whoever else writes it (MantleLog's own handle, another native process): a
+            // FileStream in Append mode wrote at the length it read at open, and covered or was covered by a line written
+            // in between (run 47277616930). The lock only keeps this process's lines in the order they were asked for.
             lock (WriteGate) {
-                using var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough);
-                fs.Write(b, 0, b.Length);
-                fs.Flush(true);
+                using var h = Mantle.Core.Logging.AppendFile.Open(file, writeThrough: true);
+                Mantle.Core.Logging.AppendFile.Write(h, b);
             }
             return true;
         } catch (Exception) { return false; }
