@@ -54,14 +54,20 @@ public sealed class Shutdown
 
     async Task<int> Road(int exitCode, IReadOnlyList<Step> steps)
     {
-        using var all = new CancellationTokenSource(_hardStop, _time);
+        // not `using`: on the leave road below, `all` must outlive this method. Its own timer is what cancels the
+        // abandoned step; the leave wait is a second timer of the same length, and when that one fired first a disposed
+        // `all` never cancelled, so the step ran on to its own deadline (CORE026 race, runs g_3caba1, g_7e244d, g_d1e682).
+        var all = new CancellationTokenSource(_hardStop, _time);
         var road = Steps(steps, all.Token);
         var first = await Task.WhenAny(road, Task.Delay(_hardStop, _time)).ConfigureAwait(true);
         // the road also ends when the hard stop cancels its last step: that is the hard stop too, not a finish
         if (first != road || !road.Result) {
             _log($"mantle-native: the restore did not finish in {_hardStop.TotalSeconds:0}s, leaving anyway. If Windows looks wrong, run: {_recovery}");
+            // left undisposed: the process is leaving, and its timer still cancels the abandoned step on the timer's
+            // thread, not inline here (all.Cancel() would run the step's late line inside this leave)
             return exitCode;
         }
+        all.Dispose();
         _log($"mantle-native: shut down ({Why}); exit code {exitCode}");
         return exitCode;
     }
