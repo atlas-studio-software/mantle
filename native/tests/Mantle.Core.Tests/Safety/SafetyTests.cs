@@ -88,7 +88,11 @@ public class SafetyTests
         using var lateIn = new System.Threading.ManualResetEventSlim();
         var sd = new Shutdown(l => { lines.Add(l); if (l.Contains(LateLine)) lateIn.Set(); }, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300));
         var hang = new TaskCompletionSource();
-        int code = await sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => hang.Task) });
+        // Task.Run: the road starts with no test synchronization context, as in the test below. Started on xUnit's context
+        // (one thread per core), the road's ConfigureAwait(true) continuations, the late line's included, waited for a
+        // thread of that context while this test blocked one in lateIn.Wait and the unit stage kept the rest busy: run
+        // 47277616930 waited the full 5 s for a late line that never got a thread.
+        int code = await Task.Run(() => sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), _ => hang.Task) }));
         Assert.Equal(0, code);
         Assert.Contains(lines.Snapshot(), l => l.Contains("the restore did not finish in 0s, leaving anyway. If Windows looks wrong, run: powershell -File restore-windows.ps1"));
         // the abandoned step still says it timed out (waited for, bounded: it may come just before the leave or after it)
