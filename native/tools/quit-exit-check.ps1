@@ -19,6 +19,14 @@
 # <Logs>\exit-codes.csv, written by the UI tests' Host.CopyAppLogs, matched by the pid in the run's start header), the
 # WER minidump of that pid in -Dumps if one exists (name and size), every "exit: last-chance" line of the run, and the
 # run's real last lines. Usage with dumps: quit-exit-check.ps1 -Logs <folder> -Dumps <folder>
+#
+# Lane lastchance-end (CEO ruling, option A): every "exit: the UI gate is closed" line must have ExitTrace's arm line
+# "exit: tracing every error thrown from here on" just above it (App.xaml.cs LeaveLoop arms the trace, then closes the
+# gate). LastChance writes that line with its own handle; MantleLog used to write its next line over it (run g_3caba1:
+# 0 of 11 logs kept it). "Just above" = within the 5 non-blank lines above the gate line, "exit: thrown #" lines not
+# counted, so a line another thread logs in between does not fail it. A gate line without it prints
+#   QUIT-EXIT: <file>: "exit: the UI gate is closed" with no "exit: tracing every error thrown from here on" just above it
+# and turns the summary into FAILED.
 param([Parameter(Mandatory = $true)][string]$Logs, [string]$Dumps)
 
 if (-not (Test-Path -LiteralPath $Logs -PathType Container)) { 'QUIT-EXIT: skipped (no app logs at ' + $Logs + ')'; exit 0 }
@@ -30,7 +38,7 @@ if (Test-Path -LiteralPath $codesFile) { foreach ($row in @(Import-Csv -LiteralP
 $dumpFiles = @()
 if ($Dumps -and (Test-Path -LiteralPath $Dumps -PathType Container)) { $dumpFiles = @(Get-ChildItem -LiteralPath $Dumps -File -Filter '*.dmp') }
 
-$quits = 0; $bad = 0; $first = $null; $withQuit = 0
+$quits = 0; $bad = 0; $first = $null; $withQuit = 0; $gates = 0; $noTrace = 0
 foreach ($f in $files) {
   $lines = @(Get-Content -LiteralPath $f.FullName -Encoding UTF8)
   # one file can hold several runs of the same profile: each starts with its "===== mantle-native start" header
@@ -43,6 +51,24 @@ foreach ($f in $files) {
   if ($cur.Count -gt 0) { $runs.Add($cur) }
   $fileHad = $false
   foreach ($r in $runs) {
+    # lane lastchance-end: the exit trace's arm line just above every UI gate closing
+    for ($i = 0; $i -lt $r.Count; $i++) {
+      if ($r[$i] -notlike '*exit: the UI gate is closed*') { continue }
+      $gates++
+      $found = $false; $seen = 0; $above = $null
+      for ($j = $i - 1; $j -ge 0 -and $seen -lt 5; $j--) {
+        if (-not $r[$j].Trim()) { continue }
+        if (-not $above) { $above = $r[$j].Trim() }
+        if ($r[$j] -like '*exit: tracing every error thrown from here on*') { $found = $true; break }
+        if ($r[$j] -like '*exit: thrown #*') { continue }
+        $seen++
+      }
+      if ($found) { continue }
+      $noTrace++
+      if (-not $first) { $first = $f.Name }
+      'QUIT-EXIT: ' + $f.Name + ': "exit: the UI gate is closed" with no "exit: tracing every error thrown from here on" just above it (the exit trace''s arm line was lost)'
+      'QUIT-EXIT:   | above: ' + $(if ($above) { $above } else { '(nothing)' })
+    }
     $sd = -1
     for ($i = 0; $i -lt $r.Count; $i++) {
       if ($r[$i] -like '*mantle-native: shut down (*' -or $r[$i] -like '*the restore did not finish in*leaving anyway*') { $sd = $i }
@@ -78,7 +104,12 @@ foreach ($f in $files) {
 }
 
 if ($dumpFiles.Count) { 'QUIT-EXIT: dumps: ' + $dumpFiles.Count + ' in the dumps folder: ' + (($dumpFiles | Select-Object -First 6 | ForEach-Object { $_.Name + ' (' + [Math]::Round($_.Length / 1KB) + ' KB)' }) -join ', ') }
-if ($quits -eq 0) { 'QUIT-EXIT: skipped (none of the ' + $files.Count + ' app log(s) shut down)'; exit 0 }
-if ($bad -gt 0) { 'QUIT-EXIT: FAILED (' + $bad + ' of ' + $quits + ' quit(s) did not end the app loop by itself; first: ' + $first + ')'; exit 1 }
-'QUIT-EXIT: ok (' + $quits + ' quit(s) in ' + $withQuit + ' app log(s); each ended its app loop by itself)'
+if ($quits -eq 0 -and $noTrace -eq 0) { 'QUIT-EXIT: skipped (none of the ' + $files.Count + ' app log(s) shut down)'; exit 0 }
+if ($bad -gt 0 -or $noTrace -gt 0) {
+  $what = @()
+  if ($bad -gt 0) { $what += ([string]$bad + ' of ' + $quits + ' quit(s) did not end the app loop by itself') }
+  if ($noTrace -gt 0) { $what += ([string]$noTrace + ' of ' + $gates + ' UI gate closing(s) without the exit trace''s arm line just above') }
+  'QUIT-EXIT: FAILED (' + ($what -join '; ') + '; first: ' + $first + ')'; exit 1
+}
+'QUIT-EXIT: ok (' + $quits + ' quit(s) in ' + $withQuit + ' app log(s); each ended its app loop by itself; ' + $gates + ' UI gate closing(s), each with the exit trace''s arm line just above)'
 exit 0
