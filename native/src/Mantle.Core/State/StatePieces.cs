@@ -30,6 +30,13 @@ public static class StatePieces
     public static bool Report(IShellStateHub hub, string piece, bool healthy, string? why)
     {
         ArgumentNullException.ThrowIfNull(hub);
-        return false;
+        string words = string.IsNullOrWhiteSpace(why) ? NoReason : why.Trim();
+        Func<ShellState, ShellState> change = piece switch {
+            Tray => s => s with { Tray = s.Tray with { Ok = healthy, Reason = words } },
+            TaskbarWatch => s => s with { Tray = s.Tray with { Watch = healthy, WatchReason = words } },
+            WindowGlass => s => s with { Glass = new GlassPiece(healthy ? GlassApplied : "none", words) },
+            _ => throw new ArgumentException($"\"{piece}\" is not a piece the App reports (tray, taskbar watch, window glass)", nameof(piece)),
+        };
+        return hub.Set(change);
     }
 }
