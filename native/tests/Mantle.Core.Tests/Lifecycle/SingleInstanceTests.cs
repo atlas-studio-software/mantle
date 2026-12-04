@@ -72,6 +72,25 @@ public class SingleInstanceTests
         Assert.Contains("without", why);
     }
 
+    /// The flake at :71 (run g_fd6523): the dead owner's Mutex object had already been finalized, so its handle was closed.
+    /// A named kernel object loses its name when its last handle closes, and the retry loop above closes its own handle
+    /// after every refused try. So the next try made a NEW mutex: claimed, but with no "without" note. Here the owner
+    /// closes its handle itself before it ends, so the same gap happens every time.
+    [Fact]
+    public void An_owner_that_died_holding_the_claim_is_said_even_when_its_own_handle_was_already_closed()
+    {
+        string key = FreshKey();
+        var t = new Thread(() => { var m = new Mutex(false, InstanceKey.MutexName(key)); m.WaitOne(); m.Dispose(); });
+        t.Start(); t.Join();
+        string why = "";
+        SingleInstance? s = null;
+        for (int i = 0; i < 40 && s == null; i++) { s = SingleInstance.TryClaim(key, out why); if (s == null) Thread.Sleep(50); }
+        using var held = s;
+        Assert.NotNull(s);
+        Assert.True(s!.Note != null, "claimed without the note: " + why);
+        Assert.Contains("without", why);
+    }
+
     [Fact]
     public void A_second_launch_hands_its_args_to_the_owner()
     {
