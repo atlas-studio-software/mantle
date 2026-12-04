@@ -134,7 +134,9 @@ public sealed partial class BarWindow
         } else {
             _revealed = true;
             if (FrameMode == "dock") { _ = DockBar("start"); _live?.Reveal(_dark); }
-            SayWatch(false, WatchStaysUp);   // r19 item 5: up and dock never arm the watch (only a reveal does)
+            // r19 item 5: up and dock never arm the watch (only a reveal does) and nothing re-raises the bar but an Explorer
+            // restart (ShellBack), so the Windows taskbar can really end up over it: unhealthy, in the words of what is seen
+            SayWatch(false, FrameMode == "dock" ? WatchDock : WatchUp);
         }
     }
 
@@ -510,7 +512,12 @@ public sealed partial class BarWindow
 
     const string WatchOk = "the bar is kept above the Windows taskbar";
     const string WatchHover = "the bar is hidden at rest; it watches the Windows taskbar each time it shows";
-    internal const string WatchStaysUp = "the bar stays up in this mode and does not watch the Windows taskbar (it is not raised again when something covers it)";
+    /// Up (a test or scratch run): the window sits on the monitor's bottom edge (BarGeometry.For, rcMonitor), over the
+    /// Windows taskbar's own strip, which such a run never hides; HWND_TOPMOST is set only when it is placed (Move).
+    internal const string WatchUp = "the bar can end up under the Windows taskbar in this mode: it sits over the taskbar's strip and is not raised again when the taskbar comes to the front";
+    /// Dock: the slot Explorer gives sits above a shown taskbar, but a live run sets the taskbar to auto-hide (it then
+    /// slides up over the same bottom edge), and a refused reservation leaves the bar on the monitor's bottom edge.
+    internal const string WatchDock = "the docked bar can end up under the Windows taskbar: when the taskbar slides up or comes to the front over it, the bar is not raised again";
     Action<string, bool, string>? _stateReport;
     (bool Ok, string Why)? _watchSaid;
 
