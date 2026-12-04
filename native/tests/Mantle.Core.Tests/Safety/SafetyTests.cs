@@ -191,7 +191,7 @@ public class SafetyTests
         public override long GetTimestamp() => 0;
         public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
 
-        public override System.Threading.ITimer CreateTimer(System.Threading.TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        public override global::System.Threading.ITimer CreateTimer(global::System.Threading.TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             var t = new Armed(this, callback, state);
             lock (_armed) _armed.Add(t);
@@ -206,7 +206,7 @@ public class SafetyTests
             while (DateTime.UtcNow < end)
             {
                 lock (_armed) if (_armed.Count(t => t.Due == due) >= n) return true;
-                System.Threading.Thread.Sleep(10);
+                global::System.Threading.Thread.Sleep(10);
             }
             return false;
         }
@@ -240,16 +240,16 @@ public class SafetyTests
             }
         }
 
-        sealed class Armed : System.Threading.ITimer
+        sealed class Armed : global::System.Threading.ITimer
         {
             readonly RaceTime _owner;
-            readonly System.Threading.TimerCallback _callback;
+            readonly global::System.Threading.TimerCallback _callback;
             readonly object? _state;
             public TimeSpan? Due;
-            public Armed(RaceTime owner, System.Threading.TimerCallback callback, object? state) { _owner = owner; _callback = callback; _state = state; }
+            public Armed(RaceTime owner, global::System.Threading.TimerCallback callback, object? state) { _owner = owner; _callback = callback; _state = state; }
             public bool Change(TimeSpan dueTime, TimeSpan period)
             {
-                lock (_owner._armed) Due = dueTime == System.Threading.Timeout.InfiniteTimeSpan ? null : dueTime;
+                lock (_owner._armed) Due = dueTime == global::System.Threading.Timeout.InfiniteTimeSpan ? null : dueTime;
                 return true;
             }
             public void Fire()
@@ -258,7 +258,7 @@ public class SafetyTests
                 _callback(_state);
             }
             public void Dispose() { lock (_owner._armed) { Due = null; _owner._armed.Remove(this); } }
-            public System.Threading.Tasks.ValueTask DisposeAsync() { Dispose(); return System.Threading.Tasks.ValueTask.CompletedTask; }
+            public global::System.Threading.Tasks.ValueTask DisposeAsync() { Dispose(); return global::System.Threading.Tasks.ValueTask.CompletedTask; }
         }
     }
 
