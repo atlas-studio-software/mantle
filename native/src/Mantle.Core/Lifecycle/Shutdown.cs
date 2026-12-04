@@ -9,7 +9,8 @@ namespace Mantle.Core.Lifecycle;
 /// Every quit road goes through ONE shutdown (main.js shutdown(why), CORE-025/026/027/028): it is
 /// idempotent, stands the supervisor down first (except after a crash), runs the restore steps in
 /// order, each with its own deadline, stops the platform, and exits with the code. If the whole road
-/// has not finished in 12 s it leaves anyway, saying so with the recovery command. Host thread.
+/// has not finished in 12 s it leaves anyway, saying so with the recovery command, after one last ask to the
+/// sidecar to put Windows back and quit (<see cref="LastAsk"/>, at most <see cref="LastAskDeadline"/>). Host thread.
 /// </summary>
 public sealed class Shutdown
 {
@@ -64,11 +65,11 @@ public sealed class Shutdown
         }
         Why = why;
         _log($"mantle-native: shutting down: {why}");
-        _running = Road(exitCode, steps);
+        _running = Road(exitCode, steps, last);
         return _running;
     }
 
-    async Task<int> Road(int exitCode, IReadOnlyList<Step> steps)
+    async Task<int> Road(int exitCode, IReadOnlyList<Step> steps, LastAsk? last)
     {
         // not `using`: on the leave road below, `all` must outlive this method. Its own timer is what cancels the
         // abandoned step; the leave wait is a second timer of the same length, and when that one fired first a disposed
@@ -78,6 +79,9 @@ public sealed class Shutdown
         var first = await Task.WhenAny(road, Task.Delay(_hardStop, _time)).ConfigureAwait(true);
         // the road also ends when the hard stop cancels its last step: that is the hard stop too, not a finish
         if (first != road || !road.Result) {
+            // lane leave-restore: before leaving, the sidecar is asked to put Windows back itself, or the job kill at the
+            // process end skips its restore (bounded by the ask's own deadline, so the leave is 12 s + 2.5 s at most)
+            if (last != null) await AskAsync(last).ConfigureAwait(true);
             _log($"mantle-native: the restore did not finish in {_hardStop.TotalSeconds:0}s, leaving anyway. If Windows looks wrong, run: {_recovery}");
             // left undisposed: the process is leaving, and its timer still cancels the abandoned step on the timer's
             // thread, not inline here (all.Cancel() would run the step's late line inside this leave)
@@ -86,6 +90,35 @@ public sealed class Shutdown
         all.Dispose();
         _log($"mantle-native: shut down ({Why}); exit code {exitCode}");
         return exitCode;
+    }
+
+    /// <summary>
+    /// The hard-stop leave's last ask: nothing (no wait at all) when it is already gone, else ask it under its own
+    /// deadline. Never throws, never waits past the deadline: the leave comes after it either way.
+    /// </summary>
+    async Task AskAsync(LastAsk last)
+    {
+        string secs = last.Deadline.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        bool gone;
+        try { gone = last.Gone(); }
+        catch (Exception e) { _log($"mantle-native: could not tell whether {last.Who} is still running ({e.GetType().Name}: {e.Message}); asking it anyway"); gone = false; }
+        if (gone) { _log($"mantle-native: {last.Who} is already gone, so there is nothing to ask"); return; }
+        _log($"mantle-native: the restore did not finish in {_hardStop.TotalSeconds:0}s; asking {last.Who} to put Windows back and quit (up to {secs} s)");
+        using var cut = new CancellationTokenSource();
+        try {
+            var work = last.Run();
+            var done = await Task.WhenAny(work, Task.Delay(last.Deadline, _time, cut.Token)).ConfigureAwait(true);
+            if (done == work) {
+                cut.Cancel();
+                await work.ConfigureAwait(true);
+                _log($"mantle-native: {last.Who} quit in time (its own restore runs before it exits)");
+            } else {
+                _log($"mantle-native: {last.Who} did not quit in {secs} s; leaving without it. If Windows looks wrong, run: {_recovery}");
+            }
+        } catch (Exception e) {
+            cut.Cancel();
+            _log($"mantle-native: asking {last.Who} to quit failed ({e.GetType().Name}: {e.Message}). If Windows looks wrong, run: {_recovery}");
+        }
     }
 
     /// True when every step ended before the hard stop.

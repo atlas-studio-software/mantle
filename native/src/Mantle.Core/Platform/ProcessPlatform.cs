@@ -219,9 +219,28 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
 
     /// <summary>
     /// The hard-stop leave's last ask (lane leave-restore, Shutdown.LastAsk): the sidecar is asked to put Windows back
-    /// and quit, and the task ends when it has exited. The caller bounds the wait.
+    /// and quit, and the task ends when it has exited. The caller bounds the wait. Unlike <see cref="StopAsync"/> it
+    /// never kills: the sidecar's restore-and-exit is capped by its own 2 s hard exit, a kill at the stop's 1.5 s grace
+    /// could cut that restore short, and the kill-on-close job ends it with the app anyway. After a stop has already
+    /// sent the quit nothing is sent again; it only waits for the same exit.
     /// </summary>
-    public Task LeaveAsync(string why) => StopAsync(why).AsTask();
+    public Task LeaveAsync(string why)
+    {
+        var p = _proc;
+        if (p == null || p.HasExited || _exitWait == null) return Task.CompletedTask;
+        var wait = _exitWait;
+        if (!_stopping) {
+            _stopping = true;
+            if (!string.IsNullOrWhiteSpace(why)) _stopWhy = why;
+            HealthStop();
+            _restartTimer?.Dispose();
+            long quitId = TakeId();
+            _unawaited.Add(quitId);
+            p.TryWriteLine("{\"id\":" + quitId + ",\"cmd\":\"quit\"}", _ => { }, out _);
+            p.EndInput();
+        }
+        return wait.Task;
+    }
 
     // ------------------------------------------------------------------ the process's output
 

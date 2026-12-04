@@ -735,8 +735,9 @@ public partial class MantleApp : Application
         if (ending) _hostLoop.Post(Mantle.Core.Features.TopBar.TopBarFeature.SessionEnding);   // TOP-258: the strip goes first
         _hostLoop.Post(() => se.End(ending, lp));
         if (ending) {
-            // Windows may end the process once this returns: wait for the restore (the road's own 12 s hard stop)
-            for (int i = 0; i < 130 && !_quitDone.Task.IsCompleted; i++) _quitDone.Task.Wait(100);
+            // Windows may end the process once this returns: wait for the restore (the road's own 12 s hard stop, plus the
+            // hard-stop leave's 2.5 s last ask to the sidecar, lane leave-restore)
+            for (int i = 0; i < 150 && !_quitDone.Task.IsCompleted; i++) _quitDone.Task.Wait(100);
         }
         return IntPtr.Zero;
     }
@@ -800,7 +801,11 @@ public partial class MantleApp : Application
             steps.Add(new("save what is still being saved", TimeSpan.FromSeconds(3), _ => _look?.SavedAsync() ?? Task.CompletedTask));
             steps.Add(new("stop the sidecar", TimeSpan.FromSeconds(4), async _ => { if (_platform != null) await _platform.StopAsync(why).ConfigureAwait(true); }));
             steps.Add(new("destroy the tray", TimeSpan.FromSeconds(1), _ => { _tray?.Dispose(); (_hotkeys as IDisposable)?.Dispose(); _broadcast?.Dispose(); _look?.Dispose(); foreach (var o in _offs) o.Dispose(); _stores?.Dispose(); return Task.CompletedTask; }));
-            _shutdown.RunAsync(why, code, steps).ContinueWith(t => {
+            // lane leave-restore: on the hard-stop leave only, the sidecar is asked to put Windows back and quit under its own
+            // 2.5 s (Shutdown.LastAskDeadline); gone already = no wait. Host thread, like every ProcessPlatform member.
+            var last = new Shutdown.LastAsk("the sidecar", Shutdown.LastAskDeadline,
+                () => _platform is not { Running: true }, () => _platform!.LeaveAsync(why));
+            _shutdown.RunAsync(why, code, steps, last).ContinueWith(t => {
                 int exit = t.IsCompletedSuccessfully ? t.Result : code;
                 Program.ExitCode = exit;
                 _quitDone.TrySetResult(exit);
