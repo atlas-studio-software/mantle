@@ -21,6 +21,7 @@ public sealed class Shutdown
     readonly Action<string> _log;
     readonly string _recovery;
     readonly TimeSpan _hardStop;
+    readonly TimeProvider _time;
     Task<int>? _running;
 
     /// The reason of the first shutdown (later ones are ignored), null until one starts.
@@ -29,9 +30,10 @@ public sealed class Shutdown
     /// The steps that ran, in order, with how they ended ("ok", "timed out", "failed: ...").
     public List<(string Step, string Outcome)> Ran { get; } = new();
 
-    public Shutdown(Action<string> log, string recoveryCommand, TimeSpan? hardStop = null)
+    /// <param name="time">the clock for the hard stop and the step deadlines; tests move it by hand (default: the system's)</param>
+    public Shutdown(Action<string> log, string recoveryCommand, TimeSpan? hardStop = null, TimeProvider? time = null)
     {
-        _log = log; _recovery = recoveryCommand; _hardStop = hardStop ?? HardStop;
+        _log = log; _recovery = recoveryCommand; _hardStop = hardStop ?? HardStop; _time = time ?? TimeProvider.System;
     }
 
     /// <summary>Run the road once. A second call returns the first one's task.</summary>
@@ -52,9 +54,9 @@ public sealed class Shutdown
 
     async Task<int> Road(int exitCode, IReadOnlyList<Step> steps)
     {
-        using var all = new CancellationTokenSource(_hardStop);
+        using var all = new CancellationTokenSource(_hardStop, _time);
         var road = Steps(steps, all.Token);
-        var first = await Task.WhenAny(road, Task.Delay(_hardStop)).ConfigureAwait(true);
+        var first = await Task.WhenAny(road, Task.Delay(_hardStop, _time)).ConfigureAwait(true);
         // the road also ends when the hard stop cancels its last step: that is the hard stop too, not a finish
         if (first != road || !road.Result) {
             _log($"mantle-native: the restore did not finish in {_hardStop.TotalSeconds:0}s, leaving anyway. If Windows looks wrong, run: {_recovery}");
@@ -74,7 +76,7 @@ public sealed class Shutdown
             string outcome;
             try {
                 var work = s.Run(one.Token);
-                var done = await Task.WhenAny(work, Task.Delay(s.Deadline, all)).ConfigureAwait(true);
+                var done = await Task.WhenAny(work, Task.Delay(s.Deadline, _time, all)).ConfigureAwait(true);
                 if (done == work) { await work.ConfigureAwait(true); outcome = "ok"; }
                 else outcome = $"timed out after {s.Deadline.TotalSeconds:0.#} s";
             } catch (OperationCanceledException) {

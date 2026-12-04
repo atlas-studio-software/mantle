@@ -150,6 +150,118 @@ public class SafetyTests
         Assert.True(leave >= 0 && late > leave, $"the leave is line {leave} and the late step line is line {late}: " + string.Join(" / ", all));
     }
 
+    /// The race behind the two CORE026 facts above failing with "the abandoned step never wrote its late line" (runs
+    /// g_3caba1, WDE M2 g_7e244d, g_d1e682 at 8aeba939). The hard stop is two timers of the same length (Shutdown.cs Road):
+    /// the road's CancellationTokenSource, whose cancel stops the abandoned step, and the wait the road leaves on. When the
+    /// wait fired first, the road left and its `using` disposed the source before the source's own timer fired; a disposed
+    /// source never cancels, so the abandoned step was never told to stop and wrote its late line only at its own 30 s
+    /// deadline. A hand clock makes the leave wait fire FIRST here, every run, then fires whatever is still armed.
+    [Fact]
+    public async Task CORE026_the_hard_stop_still_cancels_the_abandoned_step_when_the_leave_wait_fires_first()
+    {
+        var time = new RaceTime();
+        var lines = new LockedLines();
+        using var lateIn = new System.Threading.ManualResetEventSlim();
+        var sd = new Shutdown(l => { lines.Add(l); if (l.Contains(LateLine)) lateIn.Set(); }, "powershell -File restore-windows.ps1", TimeSpan.FromMilliseconds(300), time);
+        var hang = new TaskCompletionSource();
+        var stepToken = new TaskCompletionSource<System.Threading.CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = Task.Run(() => sd.RunAsync("Windows is ending the session", 0, new[] { new Shutdown.Step("restore the shell", TimeSpan.FromSeconds(30), t => { stepToken.TrySetResult(t); return hang.Task; }) }));
+        var hard = TimeSpan.FromMilliseconds(300);
+        // the road's source and its leave wait (300 ms each), and the step's own 30 s wait
+        Assert.True(time.WaitFor(hard, 2, TimeSpan.FromSeconds(5)), $"the road never armed its two hard-stop timers ({time.Describe()})");
+        time.FireNewest(hard);   // the leave wait wins the race
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains(lines.Snapshot(), l => l.Contains("leaving anyway"));
+        time.FireAll(hard);      // the rest of the hard stop, if it is still armed
+        Assert.True(lateIn.Wait(5000), $"the hard stop never cancelled the abandoned step, so its late line waits for its own 30 s deadline (armed: {time.Describe()})");
+        var token = await stepToken.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(token.IsCancellationRequested, "the abandoned step's token was not cancelled at the hard stop");
+        var all = lines.Snapshot();
+        int leave = Array.FindIndex(all, l => l.Contains("leaving anyway"));
+        int late = Array.FindIndex(all, l => l.Contains(LateLine));
+        Assert.True(leave >= 0 && late > leave, $"the leave is line {leave} and the late step line is line {late}: " + string.Join(" / ", all));
+    }
+
+    /// A clock for the hard-stop race: time never moves by itself; a test fires armed timers by their due time, in the
+    /// order it chooses. A disposed timer is gone (a disposed CancellationTokenSource disposes its timer).
+    sealed class RaceTime : TimeProvider
+    {
+        readonly List<Armed> _armed = new();
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => 0;
+        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+
+        public override System.Threading.ITimer CreateTimer(System.Threading.TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var t = new Armed(this, callback, state);
+            lock (_armed) _armed.Add(t);
+            t.Change(dueTime, period);
+            return t;
+        }
+
+        /// Waits (real time) until at least n timers are armed for due.
+        public bool WaitFor(TimeSpan due, int n, TimeSpan within)
+        {
+            var end = DateTime.UtcNow + within;
+            while (DateTime.UtcNow < end)
+            {
+                lock (_armed) if (_armed.Count(t => t.Due == due) >= n) return true;
+                System.Threading.Thread.Sleep(10);
+            }
+            return false;
+        }
+
+        /// Fires the newest timer armed for due (once).
+        public void FireNewest(TimeSpan due)
+        {
+            Armed? t;
+            lock (_armed) t = _armed.LastOrDefault(a => a.Due == due);
+            t?.Fire();
+        }
+
+        /// Fires every timer still armed for due, oldest first.
+        public void FireAll(TimeSpan due)
+        {
+            while (true)
+            {
+                Armed? t;
+                lock (_armed) t = _armed.FirstOrDefault(a => a.Due == due);
+                if (t == null) return;
+                t.Fire();
+            }
+        }
+
+        public string Describe()
+        {
+            lock (_armed)
+            {
+                var due = _armed.Where(a => a.Due != null).Select(a => a.Due!.Value.TotalMilliseconds + " ms").ToArray();
+                return due.Length == 0 ? "none" : string.Join(", ", due);
+            }
+        }
+
+        sealed class Armed : System.Threading.ITimer
+        {
+            readonly RaceTime _owner;
+            readonly System.Threading.TimerCallback _callback;
+            readonly object? _state;
+            public TimeSpan? Due;
+            public Armed(RaceTime owner, System.Threading.TimerCallback callback, object? state) { _owner = owner; _callback = callback; _state = state; }
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (_owner._armed) Due = dueTime == System.Threading.Timeout.InfiniteTimeSpan ? null : dueTime;
+                return true;
+            }
+            public void Fire()
+            {
+                lock (_owner._armed) { if (Due == null) return; Due = null; }
+                _callback(_state);
+            }
+            public void Dispose() { lock (_owner._armed) { Due = null; _owner._armed.Remove(this); } }
+            public System.Threading.Tasks.ValueTask DisposeAsync() { Dispose(); return System.Threading.Tasks.ValueTask.CompletedTask; }
+        }
+    }
+
     [Fact]
     public void SAFE038_native_refuses_live_while_electron_mantle_runs_live()
     {
