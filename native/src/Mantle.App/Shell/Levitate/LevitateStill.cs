@@ -89,7 +89,6 @@ internal static class LevitateStill
             Say("levitate: " + _failedWhy + "; the panels show the flat fallback colour");
             return null;
         }
-        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return null;   // lane shadow-exit-gate: resumed on the UI thread after the exit began: no XAML
         // back on the UI thread (the caller's await): the two small copies into bitmaps
         var lb = Bitmap(light);
         var sb = Bitmap(soft);

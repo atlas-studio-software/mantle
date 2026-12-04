@@ -22,8 +22,9 @@ namespace Mantle.Core.Tests.Lifecycle;
 /// lambda is the first "=>" inside its own parens, and only a block body whose first statement is the gate passes (a
 /// method group or an expression body is flagged). For (b): from the end of the awaited statement (or, when the await sits
 /// in a try block, from the end of that try's catch / finally blocks), at most 600 chars of the same block are read; when
-/// they make XAML (new WriteableBitmap(, new Image, .Source =) the gate must come first. XAML made through a helper
-/// method is not seen.
+/// they make XAML (new WriteableBitmap(, new Image, .Source =) the gate must come first. A call to a method of the same
+/// file whose body makes XAML counts too (one level: that method's own helpers are not followed; a method is a name after
+/// a type, its (...) and a { block); XAML made through another file's method is not seen.
 public class UiPostExitTests
 {
     static string NativeDir([CallerFilePath] string here = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", ".."));
@@ -45,6 +46,12 @@ public class UiPostExitTests
     static readonly Regex GateAny = new(@"UiExitGate\.App\.(?:Closed|Pass\()");
     static readonly Regex Xaml = new(@"\bnew\s+(?:WriteableBitmap\s*\(|Image\b)|\.Source\s*=(?!=)");
     static readonly Regex CatchOrFinally = new(@"\G\s*(?:catch\b\s*(?:\([^()]*\))?\s*(?:when\s*\((?:[^()]|\([^()]*\))*\))?|finally\b)\s*\{");
+    static readonly Regex Decl = new(@"\b[\w<>\[\]?.,\s]+?\s(?<name>[A-Za-z_]\w*)\s*\([^;{}()]*(?:\([^;{}()]*\)[^;{}()]*)*\)\s*\{");
+    static readonly HashSet<string> NotMethods = new(StringComparer.Ordinal)
+    {
+        "if", "for", "foreach", "while", "switch", "catch", "using", "lock", "fixed", "when", "base", "this", "return", "new",
+        "nameof", "typeof", "sizeof", "default", "checked", "unchecked",
+    };
 
     /// The code with every comment and the inside of every string and char literal turned to spaces (newlines kept), so
     /// indexes and line numbers stay and a paren or a brace in a string or a comment counts for nothing.
@@ -163,6 +170,42 @@ public class UiPostExitTests
         return e < 3 || !(char.IsLetterOrDigit(code[e - 3]) || code[e - 3] == '_');
     }
 
+    /// The methods (constructors and local functions too) declared in this blanked file whose { block makes XAML, as a
+    /// regex for a call to any of them (null when none), and where every declared name sits (a declaration is no call).
+    static (Regex? Call, HashSet<int> DeclAt) Makers(string code)
+    {
+        var names = new List<string>();
+        var declAt = new HashSet<int>();
+        foreach (Match dm in Decl.Matches(code))
+        {
+            var nm = dm.Groups["name"];
+            if (NotMethods.Contains(nm.Value)) continue;
+            declAt.Add(nm.Index);
+            int bo = dm.Index + dm.Length - 1;
+            if (!names.Contains(nm.Value) && Xaml.IsMatch(code.Substring(bo, CloseOf(code, bo) - bo + 1))) names.Add(nm.Value);
+        }
+        var call = names.Count == 0 ? null : new Regex(@"\b(?:" + string.Join("|", names.Select(n => Regex.Escape(n))) + @")\s*\(");
+        return (call, declAt);
+    }
+
+    /// The first place in code[start, stop) that makes XAML, itself or through a call to one of this file's makers; -1 if
+    /// none.
+    static int XamlAt(string code, int start, int stop, Regex? call, HashSet<int> declAt)
+    {
+        string window = code.Substring(start, stop - start);
+        var x = Xaml.Match(window);
+        int at = x.Success ? start + x.Index : -1;
+        if (call != null)
+            for (var c = call.Match(window); c.Success; c = c.NextMatch())
+            {
+                int ci = start + c.Index;
+                if (declAt.Contains(ci)) continue;
+                if (at < 0 || ci < at) at = ci;
+                break;
+            }
+        return at;
+    }
+
     /// Every post from a background task that can reach the UI thread after the exit began: "file:line kind".
     public static List<string> Offenders(IEnumerable<(string File, string Code)> sources)
     {
@@ -194,8 +237,12 @@ public class UiPostExitTests
                 if (!ok) bad.Add($"{file}:{Line(code, at)} {inner.Value.Kind}");
             }
 
-            // (b) an awaited Task.Run resumes on the UI thread: the gate before any XAML in the rest of that block
-            foreach (Match m in AwaitRun.Matches(code))
+            // (b) an awaited Task.Run resumes on the UI thread: the gate before any XAML in the rest of that block (made
+            // there, or by a call to a method of this file that makes it)
+            var awaits = AwaitRun.Matches(code);
+            if (awaits.Count == 0) continue;
+            var (call, declAt) = Makers(code);
+            foreach (Match m in awaits)
             {
                 int po = m.Index + m.Length - 1, pc = CloseOf(code, po);
                 int end = code.IndexOf(';', pc) + 1;
@@ -218,11 +265,10 @@ public class UiPostExitTests
                     if (code[w] == '{') d++;
                     else if (code[w] == '}' && --d < 0) break;
                 }
-                string window = code.Substring(end, w - end);
-                var x = Xaml.Match(window);
-                if (!x.Success) continue;
-                var g = GateAny.Match(window);
-                if (g.Success && g.Index < x.Index) continue;
+                int xi = XamlAt(code, end, w, call, declAt);
+                if (xi < 0) continue;
+                var g = GateAny.Match(code.Substring(end, w - end));
+                if (g.Success && end + g.Index < xi) continue;
                 bad.Add($"{file}:{Line(code, m.Index)} after await Task.Run");
             }
         }
@@ -347,12 +393,50 @@ public class UiPostExitTests
                     }
                 }
                 """),
+            ("await-helper.cs", """
+                class I
+                {
+                    static async Task<WriteableBitmap?> Make(string path, int w, int h)
+                    {
+                        byte[] px;
+                        try { px = await Task.Run(() => Decode(path, w, h)); }
+                        catch (Exception e) { Log("the still could not be decoded (" + e.Message + ")"); return null; }
+                        return Bitmap(px, w, h);
+                    }
+                    static WriteableBitmap Bitmap(byte[] px, int w, int h)
+                    {
+                        var b = new WriteableBitmap(w, h);
+                        px.CopyTo(b.PixelBuffer);
+                        return b;
+                    }
+                }
+                """),
+            ("await-helper-gated.cs", """
+                class J
+                {
+                    static async Task<WriteableBitmap?> Make(string path, int w, int h)
+                    {
+                        byte[] px;
+                        try { px = await Task.Run(() => Decode(path, w, h)); }
+                        catch (Exception e) { Log("the still could not be decoded (" + e.Message + ")"); return null; }
+                        if (UiExitGate.App.Closed) return null;
+                        return Bitmap(px, w, h);
+                    }
+                    static WriteableBitmap Bitmap(byte[] px, int w, int h)
+                    {
+                        var b = new WriteableBitmap(w, h);
+                        px.CopyTo(b.PixelBuffer);
+                        return b;
+                    }
+                }
+                """),
         };
         var bad = Offenders(samples);
         Assert.Equal(string.Join("\n", new[] {
             "ungated.cs:8 TryEnqueue after Task.Run",
             "continue.cs:3 TryEnqueue in ContinueWith",
             "await-ungated.cs:6 after await Task.Run",
+            "await-helper.cs:6 after await Task.Run",
         }), string.Join("\n", bad));
     }
 }
