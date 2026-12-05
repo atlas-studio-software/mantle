@@ -253,6 +253,36 @@ public partial class LauncherTests
         Assert.IsTrue(Host.Until(() => app.Log.Contains("launcher: icons for "), 15000), "the index never said how its icons went:\n" + Tail(app.Log));
     }
 
+    /// The prototype (apps-r3/mantle-bar/panels/launcher.js:236-238, launcher.css:26 .lch-none): in apps mode, text that
+    /// matches only the web row is not a dead end: a status line "No apps, settings or commands match ‘&lt;text&gt;’." sits
+    /// above the web row. Gone again once the text matches something.
+    [TestMethod]
+    public void Typing_text_that_matches_nothing_says_so_above_the_web_row()
+    {
+        using var app = Launch("uitest-launcher-nomatch", keys: true);
+        var h = LauncherHwnd(app);
+        Open(app, h);
+        var win = Host.Uia.FromHandle(h);
+        var q = Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("q")), 5000);
+        Assert.IsNotNull(q, "no search line (q)");
+        Mouse.Click(Mid(q!));
+        Thread.Sleep(300);
+
+        Keyboard.Type("qzxv");
+        Assert.IsTrue(Host.Until(() => app.Log.Contains("launcher: typed \"qzxv\": "), 5000), "no keystroke-to-rows line for \"qzxv\":\n" + Tail(app.Log));
+        Assert.IsTrue(Host.Until(() => Rows(win) is { Count: 1 } r && r[0].Name.StartsWith("Search the web for", StringComparison.Ordinal), 5000),
+            "\"qzxv\" should leave only the web row; rows: " + string.Join(", ", Rows(win).Select(r => r.Name)));
+        var none = Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("launcher.none")), 3000);
+        Assert.IsNotNull(none, "no launcher.none line above the web row for ‘qzxv’");
+        Assert.AreEqual("No apps, settings or commands match ‘qzxv’.", none!.Name, "the no-match line's words");
+        Assert.IsTrue(none.BoundingRectangle.Bottom <= Rows(win)[0].BoundingRectangle.Top, $"the no-match line ({none.BoundingRectangle}) is not above the web row ({Rows(win)[0].BoundingRectangle})");
+
+        for (int k = 0; k < 4; k++) Keyboard.Type(VirtualKeyShort.BACK);
+        Keyboard.Type("zephyr");
+        Assert.IsTrue(Host.Until(() => app.Log.Contains("launcher: typed \"zephyr\": 4 row(s) on screen "), 5000), "no keystroke-to-rows line for \"zephyr\":\n" + Tail(app.Log));
+        Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("launcher.none")) == null, 3000), "the no-match line stayed once \"zephyr\" matched 3 apps");
+    }
+
     static System.Drawing.Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.X + r.Width / 2, r.Y + r.Height / 2); }
     static int Count(string s, string what) { int n = 0, i = 0; while ((i = s.IndexOf(what, i, StringComparison.Ordinal)) >= 0) { n++; i += what.Length; } return n; }
     static string Tail(string log) => string.Join("\n", log.Split('\n').TakeLast(30));
