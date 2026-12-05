@@ -62,10 +62,10 @@ public sealed class ShellStateHub : IShellStateHub
     {
         var o = new List<Problem>();
         if (d.Sidecar.Status != PlatformState.Ok) o.Add(new("sidecar", d.Sidecar.Reason));
-        if (!d.Taskbar.Autohide) o.Add(new("taskbar", d.Taskbar.Reason));
+        if (d.Mode != ShellMode.Test && !d.Taskbar.Autohide) o.Add(new("taskbar", d.Taskbar.Reason));
         if (d.Bar.Mode == BarMode.Dock && !d.Workarea.Reserved) o.Add(new("screen space", d.Workarea.Reason));
         if (!d.Desktop.Attached) o.Add(new("desktop layer", d.Desktop.Reason));
-        if (!d.Hotkey.WinTap && !d.Hotkey.Resting) o.Add(new("Win key", d.Hotkey.Reason));
+        if (d.Mode != ShellMode.Test && !d.Hotkey.WinTap && !d.Hotkey.Resting) o.Add(new("Win key", d.Hotkey.Reason));
         if (!d.Tray.Ok) o.Add(new("tray", d.Tray.Reason));
         if (!d.Tray.Watch) o.Add(new("taskbar watch", d.Tray.WatchReason));
         if (d.EdgeClip.On && !d.EdgeClip.Applied) o.Add(new("edge clip", d.EdgeClip.Reason));

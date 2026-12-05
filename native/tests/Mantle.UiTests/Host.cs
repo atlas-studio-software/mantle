@@ -153,29 +153,88 @@ internal static class Host
         throw new AssertFailedException($"{why ?? "the log is missing a line"}: in {ms} ms the log never said \"{needle}\"; its end:\n{tail}");
     }
 
-    /// <summary>A plain window owned by a process the test controls: a stand-in for "a running app".</summary>
+    /// <summary>A plain window owned by a process the test controls: a stand-in for "a running app".
+    /// <para>Contract (lane strip-rows-flake, FixtureContractTests): the fixture writes "HWND &lt;n&gt;" to its standard output
+    /// once its window is shown, and Host.Fixture takes the window from that line. A fixture that exits first fails
+    /// Host.Fixture at once with its exit code and its error output, never a bare timeout (GH 47295553894 said only "did
+    /// not appear in 20 s"). The 20 s wait stays as the backstop, and its message carries whatever the fixture wrote.</para></summary>
     public sealed class Fixture : IDisposable
     {
+        /// <summary>The native fixture (tests/Mantle.UiFixture, built by this project's build) under its two exe names:
+        /// the bar groups windows by app, so they are two apps.</summary>
+        public const string Native = "Mantle.UiFixture.exe", NativeB = "Mantle.UiFixtureB.exe";
         public Process Proc { get; }
         public IntPtr Hwnd { get; }
         public string Title { get; }
-        /// <param name="exe">powershell.exe or pwsh.exe: the bar groups windows by app, so two fixtures that
-        /// must get two buttons need two different exes.</param>
-        public Fixture(string title, int x, int y, string exe = "powershell.exe")
+        /// <param name="exe"><see cref="Native"/> / <see cref="NativeB"/>, or powershell.exe / pwsh.exe (a WinForms window
+        /// from a PowerShell script, for tests that need the powershell.exe app, like the strip's "Alpha Shell" pin). The bar
+        /// groups windows by app, so two fixtures that must get two buttons need two different exes.</param>
+        /// <param name="failWith">the fixture contract's error path (FixtureContractTests): the fixture writes this text
+        /// to its error output and exits 3 before it makes a window. Plain words only (no quotes).</param>
+        public Fixture(string title, int x, int y, string exe = "powershell.exe", string? failWith = null)
         {
             Title = title;
-            string ps = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; " +
+            var psi = exe is Native or NativeB ? NativeStart(exe, title, x, y, failWith) : ScriptStart(exe, title, x, y, failWith);
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            long shown = 0;
+            var err = new System.Text.StringBuilder();
+            var p = new Process { StartInfo = psi };
+            p.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data is { } l && l.StartsWith("HWND ", StringComparison.Ordinal) && long.TryParse(l.AsSpan(5), out long n) && n != 0)
+                    Interlocked.CompareExchange(ref shown, n, 0);
+            };
+            p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (err) err.AppendLine(e.Data); };
+            var sw = Stopwatch.StartNew();
+            p.Start();
+            Proc = Track(p);
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            string Said() { lock (err) return err.Length == 0 ? "(nothing on its error output)" : err.ToString().Trim(); }
+
+            Until(() => Interlocked.Read(ref shown) != 0 || p.HasExited, 20000, 25);
+            long hwnd = Interlocked.Read(ref shown);
+            if (hwnd != 0) { Hwnd = new IntPtr(hwnd); return; }
+            if (p.HasExited)
+            {
+                p.WaitForExit();   // read the redirected output to its end
+                Assert.Fail($"the fixture '{title}' ({exe}) exited with code {p.ExitCode} after {sw.ElapsedMilliseconds} ms, before its window was shown: {Said()}");
+            }
+            Assert.Fail($"the fixture window '{title}' ({exe}) was not shown in 20 s; its error output: {Said()}");
+        }
+
+        static ProcessStartInfo NativeStart(string exe, string title, int x, int y, string? failWith)
+        {
+            var bin = Path.Combine(RepoRoot, "native", "tests", "Mantle.UiFixture", "bin");
+            string path = (Directory.Exists(bin)
+                    ? Directory.GetFiles(bin, exe, SearchOption.AllDirectories).OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault()
+                    : null)
+                ?? throw new AssertFailedException($"no {exe} under native/tests/Mantle.UiFixture/bin (the UI test project references it, so dotnet test builds it)");
+            var psi = new ProcessStartInfo(path);
+            psi.ArgumentList.Add(title);
+            psi.ArgumentList.Add(x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add(y.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (failWith != null) { psi.ArgumentList.Add("-fail"); psi.ArgumentList.Add(failWith); }
+            return psi;
+        }
+
+        static ProcessStartInfo ScriptStart(string exe, string title, int x, int y, string? failWith)
+        {
+            string fail = failWith == null ? "" : $"[Console]::Error.WriteLine('{failWith}'); exit 3; ";
+            string ps = fail + "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; " +
                         $"$f.Text = '{title}'; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point({x}, {y}); " +
-                        "$f.Size = New-Object System.Drawing.Size(420, 280); [System.Windows.Forms.Application]::Run($f)";
-            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+                        "$f.Size = New-Object System.Drawing.Size(420, 280); " +
+                        "$f.Add_Shown({ [Console]::Out.WriteLine('HWND ' + $f.Handle.ToInt64()); [Console]::Out.Flush() }); " +
+                        "[System.Windows.Forms.Application]::Run($f)";
+            var psi = new ProcessStartInfo(exe);
             psi.ArgumentList.Add("-NoProfile");
             psi.ArgumentList.Add("-EncodedCommand");
             psi.ArgumentList.Add(Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(ps)));
-            Proc = Track(Process.Start(psi)!);
-            var h = Until(() => Win32.WindowsOf(Proc.Id, title).Cast<IntPtr?>().FirstOrDefault() is IntPtr w ? (object)w : null, 20000);
-            if (h == null) Assert.Fail($"the fixture window '{title}' did not appear in 20 s");
-            Hwnd = (IntPtr)h!;
+            return psi;
         }
+
         public void Dispose() => Kill(Proc);
     }
 

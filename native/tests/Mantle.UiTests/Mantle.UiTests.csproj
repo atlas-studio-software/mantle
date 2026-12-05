@@ -23,5 +23,7 @@
   <ItemGroup>
     <!-- built first, never referenced as code: the stand-in sidecar Sidecar/SidecarJobUiTests.cs runs from its own bin -->
     <ProjectReference Include="..\Mantle.SidecarStub\Mantle.SidecarStub.csproj" ReferenceOutputAssembly="false" />
+    <!-- built first, never referenced as code: the "running app" Host.Fixture starts (Mantle.UiFixture.exe, Mantle.UiFixtureB.exe) -->
+    <ProjectReference Include="..\Mantle.UiFixture\Mantle.UiFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

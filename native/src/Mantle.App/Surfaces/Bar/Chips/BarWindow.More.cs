@@ -14,12 +14,14 @@ namespace Mantle.App;
 /// The More menu (lane native-r7-notif; bar.js buildMorePop, bar.css .pop .mprob / .hidtray / .item): "MANTLE", the
 /// copy line of a test run, every chip in words (warn glyph, label, reason; the pip on "more" stands for them), the
 /// "Tray icons not shown" line when the tray cannot be read, the icons Windows keeps in its hidden flyout (dimmed,
-/// never clicked, the reason said under them) with the taskbar settings link, then Settings (Win+I), Restore Windows
-/// taskbar, Restart Mantle and Quit Mantle (behind a second click that lapses after 4 s). Built afresh on every open.
-/// A theme change while it is open repaints the SAME elements in place (MoreTheme): nothing is rebuilt or asked again.
-/// In --test every item is a dry run (logged, nothing opened, restored or quit). It replaces the MANTLE_TEST_POPUPS
-/// stand-in only when that variable is unset. Ids: more.panel, more.head, more.who, more.prob.&lt;key&gt;, more.hidden,
-/// more.hidwhy, more.taskbar, more.settings, more.restore, more.restart, more.quit.
+/// never clicked, the reason said under them) with the taskbar settings link, then Settings (Windows'), Mantle Settings
+/// (Win+I), Restore Windows taskbar, Restart Mantle and Quit Mantle (behind a second click that lapses after 4 s). Built
+/// afresh on every open. A theme change while it is open repaints the SAME elements in place (MoreTheme): nothing is
+/// rebuilt or asked again. In --test every item is a dry run (logged, nothing opened, restored or quit) except Mantle
+/// Settings, which opens Mantle's own Settings island (in a test run it is never activated). It replaces the
+/// MANTLE_TEST_POPUPS stand-in only when that variable is unset. Ids: more.panel, more.head, more.who,
+/// more.prob.&lt;key&gt;, more.hidden, more.hidwhy, more.taskbar, more.settings, more.mantle-settings, more.restore,
+/// more.restart, more.quit.
 public sealed partial class BarWindow
 {
     const double MoreMin = 210, MoreMax = 340;
@@ -132,10 +134,24 @@ public sealed partial class BarWindow
             tbs.Click += (_, _) => { Popups?.Close("taskbar settings was chosen"); OpenUri("ms-settings:taskbar", "taskbar settings"); };
             s.Children.Add(tbs);
         }
-        var set = MoreItem("more.settings", "Settings", "Win+I", false, fs);
-        ToolTipService.SetToolTip(set, "Open Mantle Settings");
+        var set = MoreItem("more.settings", "Settings", null, false, fs);
+        ToolTipService.SetToolTip(set, "Open Windows Settings");
         set.Click += (_, _) => { Popups?.Close("Settings was chosen"); OpenUri("ms-settings:", "Settings"); };
         s.Children.Add(set);
+        // Mantle Settings through settings.open (SettingsFeature.Open), the road the desktop menu and the calendar take; a
+        // window that is already up is reused. The Win+I hint sits here because on native Win+I opens Mantle Settings
+        // (SettingsFeature claims it). When the settings feature is off or unhealthy, Win+I goes back to Windows' own
+        // Settings and this static hint is then wrong for that while.
+        var mset = MoreItem("more.mantle-settings", "Mantle Settings", "Win+I", false, fs);
+        ToolTipService.SetToolTip(mset, "Open Mantle Settings");
+        mset.Click += async (_, _) => {
+            Popups?.Close("Mantle Settings was chosen");
+            var r = _r7Link != null
+                ? await _r7Link.CallAsync("settings.open", new JsonObject { ["via"] = "the bar's More menu" })
+                : Core.Commands.CommandResult.Fail("the bar is not connected to Mantle yet");
+            if (!r.Ok) Host.Log.Line("more: Mantle Settings did not open: " + r.Error);
+        };
+        s.Children.Add(mset);
         var restore = MoreItem("more.restore", "Restore Windows taskbar", null, false, fs);
         ToolTipService.SetToolTip(restore, "Bring back Windows' own taskbar in place of this bar");
         restore.Click += async (_, _) => {

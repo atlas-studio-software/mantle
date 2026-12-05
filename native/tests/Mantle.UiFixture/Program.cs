@@ -1,0 +1,43 @@
+// The UI tests' "running app" (see the .csproj): Mantle.UiFixture <title> <x> <y> [-fail <text>].
+// Shows one 420x280 window titled <title> at (x, y), then writes "HWND <n>" to its standard output, which
+// Host.Fixture waits for. Any problem goes to the error output with a non-zero exit, so Host.Fixture can say why.
+using System.Globalization;
+
+static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        int fail = Array.IndexOf(args, "-fail");
+        if (fail >= 0)
+        {
+            Console.Error.WriteLine(fail + 1 < args.Length ? args[fail + 1] : "-fail without a text");
+            Console.Error.Flush();
+            return 3;
+        }
+        if (args.Length != 3
+            || !int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            || !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y))
+        {
+            Console.Error.WriteLine("usage: Mantle.UiFixture <title> <x> <y> [-fail <text>]; got: " + string.Join(" | ", args));
+            Console.Error.Flush();
+            return 2;
+        }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using var form = new Form
+        {
+            Text = args[0],
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(x, y),
+            Size = new Size(420, 280),
+        };
+        form.Shown += (_, _) =>
+        {
+            Console.Out.WriteLine("HWND " + form.Handle.ToInt64().ToString(CultureInfo.InvariantCulture));
+            Console.Out.Flush();
+        };
+        Application.Run(form);
+        return 0;
+    }
+}

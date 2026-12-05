@@ -119,6 +119,34 @@ public class DesktopRulesTests
         Assert.Equal("the picture did not stick", DeskStrip.Rows(Healthy(), localBackdrop: "the picture did not stick").Single().Reason);
     }
 
+    // A run that is not live (--test, or a --user-data bench run: both are ShellMode.Test) never touches the Windows
+    // taskbar or the Win key (App.xaml.cs OnReadyAsync returns before ShellGuard.ApplyLiveAsync and
+    // RestCoordinator.ArmWinTapAsync), so both keep "not started yet" for the whole run. That is on purpose, like
+    // Alt+Tab: no row, whatever the piece says.
+    [Fact]
+    public void Strip_in_a_test_run_has_no_Windows_taskbar_or_Win_key_row_they_are_left_alone_on_purpose()
+    {
+        var start = State(ShellMode.Test);
+        Assert.Equal((ShellState.NotStartedYet, ShellState.NotStartedYet), (start.Taskbar.Reason, start.Hotkey.Reason));
+        var t = Healthy(ShellMode.Test) with { Taskbar = start.Taskbar, Hotkey = start.Hotkey };
+        Assert.Empty(DeskStrip.Rows(t));
+        var titles = DeskStrip.Rows(start).Select(r => r.Title).ToArray();   // the untouched start: other rows, not these two
+        Assert.DoesNotContain("Windows taskbar", titles);
+        Assert.DoesNotContain("Win key", titles);
+        Assert.Contains("Sidecar", titles);
+        // a test run's own quit words (ShellGuard.Restore in test mode) are no row either
+        var quit = Healthy(ShellMode.Test) with { Taskbar = new TaskbarPiece(false, null, "test mode: nothing was changed, so there is nothing to restore") };
+        Assert.Empty(DeskStrip.Rows(quit));
+    }
+
+    [Fact]
+    public void Strip_in_a_live_run_still_says_an_unstarted_Windows_taskbar_and_Win_key()
+    {
+        var start = State();
+        var l = Healthy() with { Taskbar = start.Taskbar, Hotkey = start.Hotkey };
+        Assert.Equal(new[] { new DeskRow("Windows taskbar", ShellState.NotStartedYet), new DeskRow("Win key", ShellState.NotStartedYet) }, DeskStrip.Rows(l).ToArray());
+    }
+
     [Fact]
     public void Menu_rows_keys_and_place()
     {

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The "running app" stand-in for the UI tests (Host.Fixture, lane strip-rows-flake, EM t_b0d88f): one plain
+    window, then "HWND <n>" on its standard output once the window is shown. With "-fail <text>" it writes the
+    text to its error output and exits 3 before it makes a window (FixtureContractTests). The UI test project
+    references it, so dotnet test builds it; it is not in Mantle.Native.sln. Never shipped, never in the installer.
+    The build also copies its exe to Mantle.UiFixtureB.exe: the bar groups windows by app, so a test that needs
+    two app buttons starts one of each.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(MantleTfm)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <Target Name="CopySecondApp" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).exe" DestinationFiles="$(TargetDir)Mantle.UiFixtureB.exe" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
