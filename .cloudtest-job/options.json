@@ -1,0 +1,26 @@
+{
+  "id": "20261205-101130-518140",
+  "base": "1bc40644190e9acacd17a79c1c6142ba53555823",
+  "os": "windows",
+  "shell": "bash",
+  "setup": null,
+  "artifacts": [
+    "native/out/test/**",
+    "native/out/logs/**",
+    "native/out/ui/ui.trx"
+  ],
+  "node": "24",
+  "python": null,
+  "timeoutMinutes": 50,
+  "display": false,
+  "install": true,
+  "include": [],
+  "command": "pwsh -NoProfile -File native/tools/ci.ps1 -Stages build,unit,ui",
+  "recipe": "mantle-native-wt-public",
+  "setupFile": "mantle-public-setup.ps1 -> .cloudtest/setup.ps1",
+  "env": {
+    "LOWCPU": "0",
+    "MANTLE_CLOUD_SETUP": "sidecar",
+    "MANTLE_CLOUD_RES": "1920x1080"
+  }
+}

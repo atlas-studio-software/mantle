@@ -1,0 +1,61 @@
+# Injected by cloudtest into a throwaway snapshot commit only. Never on a real branch.
+name: cloudtest
+on:
+  push:
+    branches: ['cloudtest/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    name: cloudtest 20261205-101130-518140 (windows)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      CLOUDTEST: '1'
+      FORCE_COLOR: '0'
+    steps:
+      - name: Checkout snapshot
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install dependencies
+        shell: bash
+        run: bash .cloudtest-job/install.sh
+      - name: Setup file (mantle-public-setup.ps1)
+        shell: bash
+        env:
+          LOWCPU: '0'
+          MANTLE_CLOUD_SETUP: 'sidecar'
+          MANTLE_CLOUD_RES: '1920x1080'
+        run: pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .cloudtest/setup.ps1
+      - name: Setup command
+        shell: bash
+        env:
+          LOWCPU: '0'
+          MANTLE_CLOUD_SETUP: 'sidecar'
+          MANTLE_CLOUD_RES: '1920x1080'
+        run: bash .cloudtest-job/setup.sh
+      - name: Test command
+        shell: bash
+        env:
+          LOWCPU: '0'
+          MANTLE_CLOUD_SETUP: 'sidecar'
+          MANTLE_CLOUD_RES: '1920x1080'
+        run: bash .cloudtest-job/test.sh
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloudtest-artifacts
+          path: |
+            native/out/test/**
+            native/out/logs/**
+            native/out/ui/ui.trx
+          retention-days: 1
+          if-no-files-found: warn
+          include-hidden-files: true
