@@ -25,6 +25,9 @@
              times in this one stage, each pass with its own trx (logs\ui-passes\ui-pass-NN.trx, so the artifacts'
              native/out/logs/** keep every pass; ui\ui.trx is the last pass's), its own crash check and QUIT-EXIT
              scan; one "UI-PASS k/n:" line per pass and one "UI-REPEAT:" line. The stage passes only if every pass does.
+             Inconclusive tests (lane flake-explain step 2; MSTest writes them as NotExecuted): one "INCONCLUSIVE: <test>:
+             <reason>" line each, and their count APPENDED to the result ("; <n> inconclusive" at its end; a 4th number,
+             total/passed/failed/inconclusive, in UI-PASS). An Inconclusive does not turn the stage red.
     bench    if bench/run-bench.ps1 exists: -Mode smoke -Out <Out>/bench
     parity   if tools/parity/run-parity.ps1 exists: -Out <Out>/parity
     launcher tools/parity/launcher/run-launcher.ps1 (Electron's launcher vs native, light and dark), gated on its floors
@@ -112,7 +115,17 @@ function Trx([string]$path) {
   [xml]$x = Get-Content $path -Raw
   $c = $x.TestRun.ResultSummary.Counters
   $failed = @($x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' } | ForEach-Object { $_.testName })
-  return [pscustomobject]@{ Total = [int]$c.total; Passed = [int]$c.passed; Failed = [int]$c.failed; Names = $failed }
+  # lane flake-explain (step 2): MSTest writes an Assert.Inconclusive as outcome NotExecuted (counters: executed < total,
+  # inconclusive 0), its reason in the result's Message. Kept with the reason, so an Inconclusive is never a silent pass.
+  $inc = @($x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'NotExecuted' -or $_.outcome -eq 'Inconclusive' } | ForEach-Object {
+      [pscustomobject]@{ Name = [string]$_.testName; Why = ([string]$_.Output.ErrorInfo.Message -replace '\s+', ' ').Trim() } })
+  return [pscustomobject]@{ Total = [int]$c.total; Passed = [int]$c.passed; Failed = [int]$c.failed; Names = $failed; Inconclusive = $inc.Count; Inc = $inc }
+}
+
+# lane flake-explain (step 2): one "INCONCLUSIVE: <test>: <reason>" line per Inconclusive test of a trx
+function Say-Inconclusive($t) {
+  if ($null -eq $t) { return }
+  foreach ($i in $t.Inc) { Say ('    INCONCLUSIVE: ' + $i.Name + ': ' + $(if ($i.Why) { $i.Why } else { '(no reason in the trx)' })) }
 }
 
 # ---------------------------------------------------------------------------------------------- build
@@ -462,14 +475,18 @@ function Stage-ui {
   # runner? Parsed, never launched; one log line, never a failure (the probe always exits 0)
   @(& "$PSScriptRoot\taskmgr-appsfolder-probe.ps1") | ForEach-Object { Say ('    ' + (Short $_)) }
   $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
-  if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast)" }
-  if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast)" }
+  # lane flake-explain (step 2): the Inconclusive tests are named with their reasons, and their count is APPENDED at the
+  # end of the result (never inserted); an Inconclusive does not turn the stage red
+  Say-Inconclusive $t
+  $incN = "; $($t.Inconclusive) inconclusive"
+  if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast$incN)" }
+  if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast$incN)" }
   if ($RequireDump) {
     if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
-    if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $capture; $qeLast)" }
-    return "ok ($($t.Passed) of $($t.Total) passed; $capture; $qeLast)"
+    if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $capture; $qeLast$incN)" }
+    return "ok ($($t.Passed) of $($t.Total) passed; $capture; $qeLast$incN)"
   }
-  return "ok ($($t.Passed) of $($t.Total) passed; $qeLast)"
+  return "ok ($($t.Passed) of $($t.Total) passed; $qeLast$incN)"
 }
 
 # lane flake-explain (CEO option (a), EM t_7d3371): -UiRepeat <n>, the ui stage's tests n times in one stage. A pass is
@@ -486,7 +503,7 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
   $werKeys = Wer-Dumps-On (Join-Path $logs 'dumps')
   $oldErrMode = Wer-ErrorMode-On
   if ($QuitCycles -gt 0) { $env:MANTLE_QUIT_CYCLES = [string]$QuitCycles; Say ('    QUIT-RATE: QuitExitTests run ' + $QuitCycles + ' cycle(s) per test (MANTLE_QUIT_CYCLES)') }
-  $good = 0; $badPasses = @(); $counts = @(); $qeWords = @()
+  $good = 0; $badPasses = @(); $counts = @(); $qeWords = @(); $incAll = 0
   try {
     for ($k = 1; $k -le $UiRepeat; $k++) {
       $nn = $k.ToString('00')
@@ -515,23 +532,27 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
         if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
         if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { $why += [string]$capture }
       }
-      $tc = if ($null -eq $t) { 'no trx' } else { "$($t.Total)/$($t.Passed)/$($t.Failed)" }
+      # lane flake-explain (step 2): the 4th count, inconclusive, is APPENDED (total/passed/failed/inconclusive)
+      $tc = if ($null -eq $t) { 'no trx' } else { "$($t.Total)/$($t.Passed)/$($t.Failed)/$($t.Inconclusive)" }
+      if ($null -ne $t) { $incAll += $t.Inconclusive }
       $counts += $tc
+      Say-Inconclusive $t
       if ($why.Count -eq 0) {
         $good++
-        Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed" + $(if ($RequireDump) { '; CRASH-CAPTURE ok' } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')
+        Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed/inconclusive" + $(if ($RequireDump) { '; CRASH-CAPTURE ok' } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')
       } else {
         $badPasses += $k
-        Say ("    UI-PASS $k/${UiRepeat}: FAILED ($tc total/passed/failed; " + ($why -join '; ') + ')')
+        Say ("    UI-PASS $k/${UiRepeat}: FAILED ($tc total/passed/failed/inconclusive; " + ($why -join '; ') + ')')
       }
     }
   } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys; Wer-ErrorMode-Off $oldErrMode }
   @(& "$PSScriptRoot\taskmgr-appsfolder-probe.ps1") | ForEach-Object { Say ('    ' + (Short $_)) }
-  $sum = "$good of $UiRepeat passes ok; per pass total/passed/failed: " + ($counts -join ', ')
-  if ($badPasses.Count -gt 0) { Say ('    UI-REPEAT: FAILED (' + $sum + '; failed: pass ' + ($badPasses -join ', ') + ')'); return "FAILED ($sum; failed: pass $($badPasses -join ', '))" }
-  Say ('    UI-REPEAT: ok (' + $sum + ')')
+  $sum = "$good of $UiRepeat passes ok; per pass total/passed/failed/inconclusive: " + ($counts -join ', ')
+  $incN = "; $incAll inconclusive in all passes"
+  if ($badPasses.Count -gt 0) { Say ('    UI-REPEAT: FAILED (' + $sum + '; failed: pass ' + ($badPasses -join ', ') + $incN + ')'); return "FAILED ($sum; failed: pass $($badPasses -join ', ')$incN)" }
+  Say ('    UI-REPEAT: ok (' + $sum + $incN + ')')
   $qeSum = @($qeWords | Sort-Object -Unique) -join '/'
-  return "ok ($sum" + $(if ($RequireDump) { '; CRASH-CAPTURE ok in every pass' } else { '' }) + '; QUIT-EXIT ' + $qeSum + ' in every pass)'
+  return "ok ($sum" + $(if ($RequireDump) { '; CRASH-CAPTURE ok in every pass' } else { '' }) + '; QUIT-EXIT ' + $qeSum + ' in every pass' + $incN + ')'
 }
 
 # bench and parity: each stage calls its script by a literal path (Helm's guard reads what a run runs); Stage-tail
