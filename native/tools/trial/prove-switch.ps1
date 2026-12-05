@@ -2,6 +2,8 @@
   native/tools/trial/prove-switch.ps1 - the early trial's way in and out (docs/trial-early.md), proven on a CI
   runner. RUNNER ONLY: it refuses unless CI or GITHUB_ACTIONS is set, because it changes logon tasks, starts native
   Mantle with --live and puts the shell back. Never run it on a real desktop.
+  It ends a live main with Stop-Process -Force (phase 2c), so it runs ONLY on the cloud runner through cloudtest,
+  never locally, the same as ci-*.ps1.
 
     pwsh -NoProfile -File native/tools/trial/prove-switch.ps1 -Exe <MantleNative.exe> -Repo <repo root> [-Out <dir>]
 
