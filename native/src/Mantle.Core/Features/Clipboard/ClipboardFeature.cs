@@ -54,8 +54,9 @@ public sealed class ClipboardFeature : IFeature
         PasteTimeout = TimeSpan.FromMilliseconds(4000), StopTimeout = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>What the feature is given: where the pins live (the App passes ClipHost.PinsFor(profile, gate)), a clock
-    /// (tests: the manual one), and whether the start-up warm-up runs.</summary>
-    public sealed record Host(Func<ClipPinsChoice>? Pins = null, HostClock? Clock = null, bool Warm = true);
+    /// (tests: the manual one), whether the start-up warm-up runs, and how environment variables are read (tests hand in
+    /// their own; null = the process's).</summary>
+    public sealed record Host(Func<ClipPinsChoice>? Pins = null, HostClock? Clock = null, bool Warm = true, Func<string, string?>? Env = null);
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
