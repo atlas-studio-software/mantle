@@ -21,6 +21,10 @@
              -RequireDump (ON by default since gate g_667a40; lane crash-capture): the stage also FAILS unless every
              crash probe that ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED" line).
              -RequireDump:$false turns it off: that line is not printed and the result does not depend on dumps.
+             -UiRepeat <n> (1-50, default 1; lane flake-explain): the tests (with -UiFilter, the filtered ones) run n
+             times in this one stage, each pass with its own trx (logs\ui-passes\ui-pass-NN.trx, so the artifacts'
+             native/out/logs/** keep every pass; ui\ui.trx is the last pass's), its own crash check and QUIT-EXIT
+             scan; one "UI-PASS k/n:" line per pass and one "UI-REPEAT:" line. The stage passes only if every pass does.
     bench    if bench/run-bench.ps1 exists: -Mode smoke -Out <Out>/bench
     parity   if tools/parity/run-parity.ps1 exists: -Out <Out>/parity
     launcher tools/parity/launcher/run-launcher.ps1 (Electron's launcher vs native, light and dark), gated on its floors
@@ -61,6 +65,7 @@ param(
   [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks (a flake loop: -Stages ui, run again and again)
   [int]$QuitCycles = 0,     # QuitExitTests' cycles per test (MANTLE_QUIT_CYCLES, 1-60; 0 = the tests' own 3): a crash-rate run
   [switch]$RequireDump = $true,   # the ui stage fails unless every crash probe that ran left a WER dump (on by default; -RequireDump:$false)
+  [ValidateRange(1, 50)][int]$UiRepeat = 1,   # the ui stage's tests run this many times; it passes only if every pass does
   [switch]$Zip              # the build stage also packs the trial zip (publish.ps1 -Zip); off by default
 )
 $ErrorActionPreference = 'Stop'
@@ -428,6 +433,7 @@ function Stage-ui {
   $dir = Join-Path $Out 'ui'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $env:MANTLE_NATIVE_EXE = $exe; $env:MANTLE_TEST_VISIBLE = '1'
+  if ($UiRepeat -gt 1) { return (Stage-ui-repeat $proj[0].FullName $dir) }
   # lane quit-capture (EM t_21d774): a MantleNative.exe that dies during the ui stage leaves a WER minidump in
   # logs\dumps (the artifacts take native/out/logs/**). CI runner only (GITHUB_ACTIONS), for this stage only: the keys
   # are removed again in the finally. Never on a person's PC.
@@ -464,6 +470,68 @@ function Stage-ui {
     return "ok ($($t.Passed) of $($t.Total) passed; $capture; $qeLast)"
   }
   return "ok ($($t.Passed) of $($t.Total) passed; $qeLast)"
+}
+
+# lane flake-explain (CEO option (a), EM t_7d3371): -UiRepeat <n>, the ui stage's tests n times in one stage. A pass is
+# judged as the single run is (no failed test, dotnet test exit 0, QUIT-EXIT ok, and with -RequireDump its own
+# CRASH-CAPTURE ok, checked from the pass's own start), and the stage passes only if every pass does. Each pass keeps
+# its trx (ui\ui-pass-NN.trx, copied to logs\ui-passes\ for the artifacts) and its log (logs\ui-pass-NN.log). The
+# crash check reads dump stacks (cdb) only for a failed pass and the last one, so n passes do not re-read old dumps
+# n times. QUIT-EXIT scans logs\ui-app, which keeps every pass's app logs, so an earlier pass's bad quit fails each
+# later pass too (it was already failed). Same WER and error-mode set-up as the single run, for the whole loop.
+function Stage-ui-repeat([string]$projFile, [string]$dir) {
+  $passDir = Join-Path $logs 'ui-passes'
+  New-Item -ItemType Directory -Force -Path $passDir | Out-Null
+  Say ('    UI-REPEAT: ' + $UiRepeat + ' passes' + $(if ($UiFilter) { ' of the filter ' + $UiFilter } else { ' of every ui test' }))
+  $werKeys = Wer-Dumps-On (Join-Path $logs 'dumps')
+  $oldErrMode = Wer-ErrorMode-On
+  if ($QuitCycles -gt 0) { $env:MANTLE_QUIT_CYCLES = [string]$QuitCycles; Say ('    QUIT-RATE: QuitExitTests run ' + $QuitCycles + ' cycle(s) per test (MANTLE_QUIT_CYCLES)') }
+  $good = 0; $badPasses = @(); $counts = @(); $qeWords = @()
+  try {
+    for ($k = 1; $k -le $UiRepeat; $k++) {
+      $nn = $k.ToString('00')
+      $trxName = 'ui-pass-' + $nn + '.trx'
+      $passStart = Get-Date
+      $code = Run ('ui-pass-' + $nn) 'dotnet' (@('test', $projFile, '-c', 'Release', '-nologo', '--logger', ('trx;LogFileName=' + $trxName), '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
+      $trx = Join-Path $dir $trxName
+      if (Test-Path $trx) { Copy-Item $trx (Join-Path $passDir $trxName) -Force; Copy-Item $trx (Join-Path $dir 'ui.trx') -Force }
+      $t = Trx $trx
+      $testsBad = ($null -eq $t) -or ($t.Failed -gt 0) -or ($code -ne 0)
+      $stacks = if ($testsBad -or $k -eq $UiRepeat) { 3 } else { 0 }
+      $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $passStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump -Stacks $stacks)
+      $ce | ForEach-Object { Say ('    ' + (Short $_)) }
+      $capture = @($ce | Where-Object { ([string]$_).StartsWith('CRASH-CAPTURE: ') }) | Select-Object -Last 1
+      $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app') -Dumps (Join-Path $logs 'dumps'))
+      $qeCode = $LASTEXITCODE
+      $qe | Where-Object { -not ([string]$_).StartsWith('QUIT-EXIT: ok') } | ForEach-Object { Say ('    ' + (Short $_)) }
+      $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
+      $qeWord = (($qeLast -replace '^QUIT-EXIT: ', '') -split '[ (]')[0]   # ok | skipped | FAILED: said as it is, never rounded to ok
+      $qeWords += $qeWord
+      $why = @()
+      if ($null -eq $t) { $why += "no test results; dotnet test exit $code" }
+      elseif ($t.Failed -gt 0 -or $code -ne 0) { $why += "$($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', ')" }
+      if ($qeCode -ne 0) { $why += $qeLast }
+      if ($RequireDump) {
+        if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
+        if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { $why += [string]$capture }
+      }
+      $tc = if ($null -eq $t) { 'no trx' } else { "$($t.Total)/$($t.Passed)/$($t.Failed)" }
+      $counts += $tc
+      if ($why.Count -eq 0) {
+        $good++
+        Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed" + $(if ($RequireDump) { '; CRASH-CAPTURE ok' } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')
+      } else {
+        $badPasses += $k
+        Say ("    UI-PASS $k/${UiRepeat}: FAILED ($tc total/passed/failed; " + ($why -join '; ') + ')')
+      }
+    }
+  } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys; Wer-ErrorMode-Off $oldErrMode }
+  @(& "$PSScriptRoot\taskmgr-appsfolder-probe.ps1") | ForEach-Object { Say ('    ' + (Short $_)) }
+  $sum = "$good of $UiRepeat passes ok; per pass total/passed/failed: " + ($counts -join ', ')
+  if ($badPasses.Count -gt 0) { Say ('    UI-REPEAT: FAILED (' + $sum + '; failed: pass ' + ($badPasses -join ', ') + ')'); return "FAILED ($sum; failed: pass $($badPasses -join ', '))" }
+  Say ('    UI-REPEAT: ok (' + $sum + ')')
+  $qeSum = @($qeWords | Sort-Object -Unique) -join '/'
+  return "ok ($sum" + $(if ($RequireDump) { '; CRASH-CAPTURE ok in every pass' } else { '' }) + '; QUIT-EXIT ' + $qeSum + ' in every pass)'
 }
 
 # bench and parity: each stage calls its script by a literal path (Helm's guard reads what a run runs); Stage-tail
