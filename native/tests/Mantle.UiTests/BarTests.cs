@@ -198,15 +198,17 @@ public class BarTests
     {
         using var app = BarApp.Launch("uitest-apps");
         string tag = Guid.NewGuid().ToString("N")[..6];
-        using var a = new Host.Fixture($"UiFixture A {tag}", 60, 60);
-        using var b = new Host.Fixture($"UiFixture B {tag}", 520, 60, "pwsh.exe");   // another exe: the bar groups by app
+        // The native fixture under its two names (two apps: the bar groups by app). It says when its window is shown, so a
+        // fixture that dies fails here at once with its own error (GH 47295553894: the pwsh.exe one timed out with no reason).
+        using var a = new Host.Fixture($"UiFixture A {tag}", 60, 60, Host.Fixture.Native);
+        using var b = new Host.Fixture($"UiFixture B {tag}", 520, 60, Host.Fixture.NativeB);
         AutomationElement? Btn(Host.Fixture f) => Host.AppButtons(app.Window).FirstOrDefault(x => (x.Name ?? "").Contains(f.Title));
         var btnA = Host.Until(() => Btn(a), 10000);
         var btnB = Host.Until(() => Btn(b), 10000);
         var names = string.Join(" | ", Host.AppButtons(app.Window).Select(x => $"{x.Properties.AutomationId.ValueOrDefault}={x.Name}"));
         Assert.IsNotNull(btnA, $"no bar.app.<n> button named '{a.Title}' in 10 s; app buttons: [{names}]");
         Assert.IsNotNull(btnB, $"no bar.app.<n> button named '{b.Title}' in 10 s; app buttons: [{names}]");
-        Assert.AreEqual("powershell.exe", (btnA!.Properties.HelpText.ValueOrDefault ?? "").ToLowerInvariant(), "HelpText = the exe file name");
+        Assert.AreEqual(Host.Fixture.Native.ToLowerInvariant(), (btnA!.Properties.HelpText.ValueOrDefault ?? "").ToLowerInvariant(), "HelpText = the exe file name");
 
         void Click(AutomationElement e) { Mouse.Click(Centre(Rect(e))); Thread.Sleep(400); }
         // Running-only apps keep their first-seen place (BAR-289, better: than Electron, whose z-order order moves a
