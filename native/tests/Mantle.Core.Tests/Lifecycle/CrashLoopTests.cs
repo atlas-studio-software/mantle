@@ -31,6 +31,8 @@ public class CrashLoopTests
         public string RestoreOut = "  put the taskbar back\r\nverified: Windows is back the way it was\r\n";
         public bool SayYes;
         public readonly List<string> Lines = new();
+        /// "restore" and "start" in the order they were asked for (lane endtask-restore).
+        public readonly List<string> Order = new();
 
         public long Now() => Clock;
         public List<long> History() => new(Stored);
@@ -47,13 +49,13 @@ public class CrashLoopTests
         public string? OtherShell() => OtherShellWords ?? (Starts > 0 ? OtherShellAtStart : null);
         public string? RunRestore(out int exitCode, out string output)
         {
-            Restores++;
+            Restores++; Order.Add("restore");
             exitCode = RestoreExit; output = RestoreOut;
             return RestoreWouldNotRun;
         }
         public int StartAgain(out string? why)
         {
-            Starts++;
+            Starts++; Order.Add("start");
             why = StartWhy ?? OtherShellAtStart;
             return why == null ? NextPid++ : 0;
         }
@@ -332,5 +334,74 @@ public class CrashLoopTests
         Assert.Equal("Object reference not set to an instance of an object.", f.Last!["what"]);
         Assert.Equal(true, f.Last["restarted"]);
         Assert.Contains(f.Lines, l => l.Contains("stopped with an error, so it is starting again"));
+    }
+
+    // ------------------------------------------------------------------ Windows left changed (lane endtask-restore)
+    //
+    // A main ended by Task Manager's End task (TerminateProcess) or a crash takes its sidecar with it (the app's
+    // kill-on-close job), so the sidecar's own restore never runs: shell-state.json still says restored:false, and the
+    // taskbar's auto-hide and a window's animation stay as Mantle set them. Before this lane the supervisor left that to
+    // the restarted main's dirty start (up to ~40 s of waits later, and never if that start fails before it). A quit
+    // past the 12 s hard stop whose last ask to the sidecar did not finish is a stand-down, so nothing restored it until
+    // the next Mantle start. Now the supervisor runs the restore script whenever the state file says Windows was left
+    // changed: before the restart, and on a stand-down.
+
+    [Fact]
+    public void An_End_task_or_crash_that_left_Windows_changed_puts_it_back_before_Mantle_is_started_again()
+    {
+        var f = new Fake();
+        var facts = Crashed(); facts.CodeHex = "0x00000001"; facts.Words = "it was ended from outside (exit code 1)";
+        facts.Unrestored = () => true;
+        var o = CrashLoop.Handle(f, facts);
+        Assert.Equal("restarted", o.Kind);
+        Assert.Equal(new List<string> { "restore", "start" }, f.Order);
+        Assert.True(o.Verified);
+        Assert.Contains(f.Lines, l => l.Contains("left Windows changed") && l.Contains("done and verified") && l.Contains("before it is started again"));
+    }
+
+    [Fact]
+    public void A_crash_that_left_Windows_put_back_starts_Mantle_again_without_the_restore()
+    {
+        var f = new Fake();
+        var facts = Crashed(); facts.Unrestored = () => false;
+        var o = CrashLoop.Handle(f, facts);
+        Assert.Equal("restarted", o.Kind);
+        Assert.Equal(new List<string> { "start" }, f.Order);
+    }
+
+    [Fact]
+    public void A_quit_on_purpose_that_left_Windows_changed_runs_the_restore_and_starts_nothing()
+    {
+        var f = new Fake { Stored = { T0 - Min } };
+        var facts = Crashed(); facts.CodeHex = "0x00000000";
+        facts.StandDownWhy = "Mantle was asked to quit (--quit)";
+        facts.Unrestored = () => true;
+        var o = CrashLoop.Handle(f, facts);
+        Assert.Equal("quit", o.Kind);
+        Assert.False(o.Counted);
+        Assert.Equal((0, 0, 1), (f.Writes, f.Starts, f.Restores));
+        Assert.Equal(new List<long> { T0 - Min }, f.Stored);   // crash.json untouched
+        Assert.True(o.Verified);
+        Assert.Contains(f.Lines, l => l.Contains("quit on purpose") && l.Contains("left Windows changed") && l.Contains("done and verified"));
+    }
+
+    [Fact]
+    public void A_clean_quit_runs_no_restore()
+    {
+        var f = new Fake();
+        var put = Crashed(); put.StandDownWhy = "the tray's Quit Mantle"; put.Unrestored = () => false;
+        Assert.Equal("quit", CrashLoop.Handle(f, put).Kind);
+        var unknown = Crashed(); unknown.StandDownWhy = "the tray's Quit Mantle";   // no state answer: as before
+        Assert.Equal("quit", CrashLoop.Handle(f, unknown).Kind);
+        Assert.Equal(0, f.Restores);
+    }
+
+    [Fact]
+    public void A_quit_that_left_Windows_changed_while_another_shell_is_live_leaves_Windows_to_it()
+    {
+        var f = new Fake { OtherShellWords = "Electron Mantle (pid 77)" };
+        var facts = Crashed(); facts.StandDownWhy = "Mantle was asked to quit (--quit)"; facts.Unrestored = () => true;
+        Assert.Equal("quit", CrashLoop.Handle(f, facts).Kind);
+        Assert.Equal(0, f.Restores);
     }
 }

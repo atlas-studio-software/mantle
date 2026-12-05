@@ -54,6 +54,7 @@ namespace Mantle {
     public bool ShuttingDown;           // SM_SHUTTINGDOWN
     public Func<int> OtherMain;         // another live main for this folder (pid), 0 = none; asked only when needed
     public Func<bool> TreeKill;         // main and its helper ended together with code 1; asked only when needed
+    public Func<bool> Unrestored;       // shell-state.json says restored:false once main's helpers are gone; null = not known
   }
 
   sealed class CrashOutcome {
