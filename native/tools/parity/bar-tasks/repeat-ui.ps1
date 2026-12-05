@@ -35,7 +35,7 @@ $env:MANTLE_NATIVE_EXE = (Resolve-Path $exe).Path
 $env:MANTLE_TEST_VISIBLE = '1'
 $clean = 0; $rows = @()
 for ($i = 1; $i -le $Times; $i++) {
-  if ($onRunner -and (Test-Path $deskPs)) { & pwsh -NoProfile -File $deskPs -Reset -Tag "repeat-$i" 2>&1 | ForEach-Object { "  $_" } | Write-Host }
+  if ($onRunner -and (Test-Path $deskPs)) { & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\..\desk\desk.ps1') -Reset -Tag "repeat-$i" 2>&1 | ForEach-Object { "  $_" } | Write-Host }
   $dir = Join-Path $Out "ui\repeat-$i"
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $t0 = Get-Date

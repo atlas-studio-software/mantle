@@ -100,7 +100,7 @@ try {
   # the desktop as ci.ps1 leaves it before a GUI stage: the runner's own console windows minimised, so the strip's
   # running-only apps (and which window is in front) are the same for both captures
   $desk = Join-Path $root 'native\tools\desk\desk.ps1'
-  if (Test-Path $desk) { & $desk -Reset -Tag strip-parity }
+  if (Test-Path $desk) { & (Join-Path $PSScriptRoot '..\..\desk\desk.ps1') -Reset -Tag strip-parity }
   & (Join-Path $PSScriptRoot '..\run-parity.ps1') -Theme $Theme -Scales $Scales -Out $Out -MaskApps $false
   $code = $LASTEXITCODE
 } finally {
