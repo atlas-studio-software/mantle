@@ -35,12 +35,12 @@ public static class DeskStrip
         bool test = s.Mode == ShellMode.Test;
         static string R(string? r) => string.IsNullOrEmpty(r) ? NoReason : r;
         if (s.Sidecar.Status != PlatformState.Ok) o.Add(new("Sidecar", R(s.Sidecar.Reason)));
-        if (!s.Taskbar.Autohide) o.Add(new("Windows taskbar", R(s.Taskbar.Reason)));
+        if (!test && !s.Taskbar.Autohide) o.Add(new("Windows taskbar", R(s.Taskbar.Reason)));
         if (s.TbHide.On && !s.TbHide.Applied) o.Add(new("Taskbar hiding", R(s.TbHide.Reason)));
         if (s.Bar.Mode == BarMode.Dock && !s.Workarea.Reserved) o.Add(new("Screen space for the bar", R(s.Workarea.Reason)));
         if (s.EdgeClip.On && !s.EdgeClip.Applied) o.Add(new("Edge clip", R(s.EdgeClip.Reason)));
         if (!s.Desktop.Attached) o.Add(new("Desktop layer", R(s.Desktop.Reason)));
-        if (!s.Hotkey.WinTap && !s.Hotkey.Resting) o.Add(new("Win key", R(s.Hotkey.Reason)));
+        if (!test && !s.Hotkey.WinTap && !s.Hotkey.Resting) o.Add(new("Win key", R(s.Hotkey.Reason)));
         if (!s.Tray.Ok) o.Add(new("Notification area", R(s.Tray.Reason)));
         if (!s.Tray.Watch) o.Add(new("Taskbar watch", R(s.Tray.WatchReason)));
         if (s.Wallpaper is { } w) {

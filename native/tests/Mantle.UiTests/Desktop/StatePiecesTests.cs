@@ -89,6 +89,9 @@ public class StatePiecesTests
         string said = "rows: [" + string.Join(" | ", rows) + "]\n" + Tail(app.Log);
         Assert.IsNull(Row(rows, "Notification area"), "the tray read fine (MANTLE_TEST_TRAY) but the strip still says: " + said);
         Assert.AreEqual("Taskbar watch — " + UpWatch, Row(rows, "Taskbar watch"), "the up-mode watch row: " + said);
+        // a test run leaves the Windows taskbar and the Win key alone on purpose (EM t_b0d88f): no row for either
+        Assert.IsNull(Row(rows, "Windows taskbar"), "a test run never touches the Windows taskbar, but the strip says: " + said);
+        Assert.IsNull(Row(rows, "Win key"), "a test run never takes the Win key, but the strip says: " + said);
         Assert.IsTrue(settled, said);
     }
 
