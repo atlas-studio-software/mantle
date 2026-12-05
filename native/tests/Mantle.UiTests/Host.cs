@@ -161,10 +161,13 @@ internal static class Host
         public string Title { get; }
         /// <param name="exe">powershell.exe or pwsh.exe: the bar groups windows by app, so two fixtures that
         /// must get two buttons need two different exes.</param>
-        public Fixture(string title, int x, int y, string exe = "powershell.exe")
+        /// <param name="failWith">the fixture contract's error path (FixtureContractTests): the fixture writes this text
+        /// to its error output and exits 3 before it makes a window. Plain words only (no quotes).</param>
+        public Fixture(string title, int x, int y, string exe = "powershell.exe", string? failWith = null)
         {
             Title = title;
-            string ps = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; " +
+            string fail = failWith == null ? "" : $"[Console]::Error.WriteLine('{failWith}'); exit 3; ";
+            string ps = fail + "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; " +
                         $"$f.Text = '{title}'; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point({x}, {y}); " +
                         "$f.Size = New-Object System.Drawing.Size(420, 280); [System.Windows.Forms.Application]::Run($f)";
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
