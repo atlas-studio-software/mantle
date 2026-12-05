@@ -26,7 +26,9 @@ namespace Mantle.Core.Features.Clipboard;
 /// starts the history as soon as the sidecar is ready, because its feature makes its own window.
 ///
 /// PRIVACY: no log line, health text or event this feature writes carries copied content; the list goes only to the panel.
-/// --test: the sidecar does not listen (StartRequest), the cache is never used, a paste is a dry run.
+/// --test: the sidecar does not listen (StartRequest), the cache is never used, a paste is a dry run. With
+/// MANTLE_TEST_CLIP=&lt;a JSON file&gt; (honoured in --test only) every clip.* call goes to that file instead of the sidecar
+/// (<see cref="FileClipSource"/>: read only, pin/delete/clear refused).
 /// </summary>
 [Feature("clipboard", "Clipboard history (Win+V)", true, Chords = new[] { "Win+V" }, Rest = true)]
 public sealed class ClipboardFeature : IFeature
@@ -66,8 +68,12 @@ public sealed class ClipboardFeature : IFeature
 
     sealed record ListBox(JsonElement List);
 
+    /// A --test run's seeded history: a JSON array of clip.list items (<see cref="FileClipSource"/>).
+    public const string TestClipVar = "MANTLE_TEST_CLIP";
+
     IFeatureContext _ctx = null!;
     Host _h = null!;
+    IClipSource _src = null!;
     HostClock _clock = null!;
     readonly ClipListCache<ListBox> _cache = new();
     ClipPinsChoice _pins;
@@ -92,6 +98,14 @@ public sealed class ClipboardFeature : IFeature
         _h = _given ?? _configured ?? new Host();
         _clock = _h.Clock ?? new HostClock();
         _test = ctx.Flags.Test;
+        // MANTLE_TEST_CLIP: honoured in a --test run only. Outside one the file is never opened; the variable is just named
+        // once in the log, never its value (a path).
+        _src = new PlatformClipSource(ctx.Platform);
+        string? clipFile = _h.Env != null ? _h.Env(TestClipVar) : Environment.GetEnvironmentVariable(TestClipVar);
+        if (!string.IsNullOrEmpty(clipFile)) {
+            if (_test) { _src = new FileClipSource(clipFile); ctx.Log("--test: the clipboard history is the " + TestClipVar + " file (read only; no clip call goes to the sidecar)"); }
+            else ctx.Log(TestClipVar + " is ignored outside --test: the clipboard history is the sidecar's");
+        }
         _pins = _h.Pins?.Invoke() ?? new ClipPinsChoice(null, "pins are kept for this run only: Mantle was not told where its profile folder is");
         ctx.Log(_pins.Why);
 
@@ -127,7 +141,7 @@ public sealed class ClipboardFeature : IFeature
             Hide("off");
             _cache.Invalidate();
             _started = false;
-            _ = _ctx.Platform.CallAsync("clip.stop", new JsonObject(), StopTimeout);
+            _ = _src.CallAsync("clip.stop", new JsonObject(), StopTimeout);
         });
         ctx.OnChord("Win+V", c => _ = ToggleAsync(c));
         Judge();
@@ -176,7 +190,7 @@ public sealed class ClipboardFeature : IFeature
         if (_stopped || !_ctx.Enabled || !_panelUp || _starting) return;
         _starting = true;
         PlatformReply r;
-        try { r = await _ctx.Platform.CallAsync("clip.start", ClipHost.StartRequest(_pins, _test), StartTimeout).ConfigureAwait(true); }
+        try { r = await _src.CallAsync("clip.start", ClipHost.StartRequest(_pins, _test), StartTimeout).ConfigureAwait(true); }
         finally { _starting = false; }
         if (_stopped) return;
         string? mode = r.Ok ? Str(r.Result, "mode") : null;
@@ -194,7 +208,7 @@ public sealed class ClipboardFeature : IFeature
     async Task<(JsonElement? List, string? Error)> ListAsync()
     {
         int v = _cache.BeginRead();
-        PlatformReply r = await _ctx.Platform.CallAsync("clip.list", new JsonObject(), ListTimeout).ConfigureAwait(true);
+        PlatformReply r = await _src.CallAsync("clip.list", new JsonObject(), ListTimeout).ConfigureAwait(true);
         if (!r.Ok) return (null, "the clipboard history could not be read: " + r.Error);
         _cache.EndRead(v, new ListBox(r.Result));
         return (r.Result, null);
@@ -233,7 +247,7 @@ public sealed class ClipboardFeature : IFeature
         _warmDone = true;
         if (_stopped || _open || _opening || _opens > 0) return;
         long t0 = _clock.NowMs;
-        PlatformReply a = await _ctx.Platform.CallAsync("clip.arm", new JsonObject(), ArmTimeout).ConfigureAwait(true);
+        PlatformReply a = await _src.CallAsync("clip.arm", new JsonObject(), ArmTimeout).ConfigureAwait(true);
         var (list, error) = await ListAsync().ConfigureAwait(true);
         if (_stopped || _open || _opening || _opens > 0) { _ctx.Log("warm-up: an open came first"); return; }
         if (list is { } l) Send(WarmEvent, new JsonObject { ["list"] = Node(l) });
@@ -254,7 +268,7 @@ public sealed class ClipboardFeature : IFeature
         try {
             // FIRST, before anything of Mantle's can take the foreground: what Win+V was pressed over. The list goes out
             // right behind it, or not at all when the cached one is current (never in a test).
-            ValueTask<PlatformReply> armCall = _ctx.Platform.CallAsync("clip.arm", new JsonObject(), ArmTimeout);
+            ValueTask<PlatformReply> armCall = _src.CallAsync("clip.arm", new JsonObject(), ArmTimeout);
             ListBox? cached = _cache.Current(_test);
             Task<(JsonElement? List, string? Error)> listCall = cached != null ? Task.FromResult<(JsonElement?, string?)>((cached.List, null)) : ListAsync();
             PlatformReply a = await armCall.ConfigureAwait(true);
@@ -306,7 +320,7 @@ public sealed class ClipboardFeature : IFeature
         string target = _armHwnd ?? "0";
         Hide("paste");          // first: the window the user came from has to be able to come back
         bool dry = _test;       // a test instance NEVER writes the clipboard or types
-        PlatformReply r = await _ctx.Platform.CallAsync("clip.paste", new JsonObject { ["item"] = item, ["hwnd"] = target, ["dryRun"] = dry }, PasteTimeout).ConfigureAwait(true);
+        PlatformReply r = await _src.CallAsync("clip.paste", new JsonObject { ["item"] = item, ["hwnd"] = target, ["dryRun"] = dry }, PasteTimeout).ConfigureAwait(true);
         bool pasted = r.Ok && Bool(r.Result, "pasted");
         if (!r.Ok) {
             _ctx.Log($"paste failed: {r.Error}");
@@ -326,7 +340,7 @@ public sealed class ClipboardFeature : IFeature
     async Task<CommandResult> ThenListAsync(string verb, JsonObject args)
     {
         _cache.Invalidate();   // the cached list is out of date from here
-        PlatformReply r = await _ctx.Platform.CallAsync(verb, args, ActTimeout).ConfigureAwait(true);
+        PlatformReply r = await _src.CallAsync(verb, args, ActTimeout).ConfigureAwait(true);
         if (!r.Ok) return CommandResult.Fail(r.Error!);
         var (list, error) = await ListAsync().ConfigureAwait(true);
         return list is { } l ? CommandResult.Success(l) : CommandResult.Fail(error!);
