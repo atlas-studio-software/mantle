@@ -167,4 +167,111 @@ public class NowArtworkTests
             try { if (!player.HasExited) player.Kill(true); } catch (InvalidOperationException) { }
         }
     }
+
+    /// lane now-art-late (proof, no product change): a player that publishes its title FIRST and its thumbnail later (as
+    /// Spotify does now and then) gets its picture on the OPEN card without a song change. The card shows the app's exe
+    /// icon ("app") while there is no artwork; 2 s after the thumbnail lands it must show the artwork ("art") within 6 s.
+    /// Every precondition is asserted: a bare-exe app id, and "app" seen first.
+    [TestMethod]
+    public void A_thumbnail_published_after_the_title_replaces_the_app_icon_on_the_open_card()
+    {
+        const string LatePlayer = """
+            param([string]$Png, [string]$Next, [string]$Status)
+            $ErrorActionPreference = 'Stop'
+            function Say([string]$t) { Set-Content -LiteralPath $Status -Value $t -Encoding UTF8 }
+            try {
+                Add-Type -AssemblyName System.Runtime.WindowsRuntime
+                $null = [Windows.Media.Playback.MediaPlayer, Windows.Media.Playback, ContentType = WindowsRuntime]
+                $null = [Windows.Media.MediaPlaybackStatus, Windows.Media, ContentType = WindowsRuntime]
+                $null = [Windows.Media.MediaPlaybackType, Windows.Media, ContentType = WindowsRuntime]
+                $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+                $null = [Windows.Storage.Streams.RandomAccessStreamReference, Windows.Storage.Streams, ContentType = WindowsRuntime]
+                $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+                $op = [Windows.Storage.StorageFile]::GetFileFromPathAsync($Png)
+                $task = $asTask.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null, @($op))
+                if (-not $task.Wait(10000)) { throw 'opening the thumbnail file took over 10 s' }
+                $file = $task.Result
+                $player = New-Object Windows.Media.Playback.MediaPlayer
+                $player.CommandManager.IsEnabled = $false
+                $smtc = $player.SystemMediaTransportControls
+                $smtc.IsEnabled = $true
+                $smtc.IsPlayEnabled = $true
+                $smtc.IsPauseEnabled = $true
+                $smtc.PlaybackStatus = [Windows.Media.MediaPlaybackStatus]::Playing
+                $du = $smtc.DisplayUpdater
+                $du.Type = [Windows.Media.MediaPlaybackType]::Music
+                $du.MusicProperties.Title = 'Late Fixture Track'
+                $du.MusicProperties.Artist = 'The Testers'
+                $du.Thumbnail = $null
+                $du.Update()
+                Say 'ready'
+                $added = $false
+                while ($true) {
+                    Start-Sleep -Milliseconds 200
+                    if (-not $added -and (Test-Path -LiteralPath $Next)) {
+                        $du.Thumbnail = [Windows.Storage.Streams.RandomAccessStreamReference]::CreateFromFile($file)
+                        $du.Update()
+                        $added = $true
+                        Say 'thumbnail'
+                    }
+                }
+            } catch {
+                Say ('error: ' + $_.Exception.GetType().Name + ': ' + $_.Exception.Message)
+            }
+            """;
+        string dir = FrameProbe.NewDir("now-art-late");
+        string png = Path.Combine(dir, "fixture-thumb.png"), script = Path.Combine(dir, "late-player.ps1");
+        string next = Path.Combine(dir, "late-next"), status = Path.Combine(dir, "late-status.txt");
+        using (var bmp = new Bitmap(64, 48, PixelFormat.Format32bppArgb)) {
+            using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.FromArgb(255, 200, 90, 30)); g.FillRectangle(Brushes.White, 24, 16, 16, 16); }
+            bmp.Save(png, ImageFormat.Png);
+        }
+        File.WriteAllText(script, LatePlayer);
+        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Png", png, "-Next", next, "-Status", status }) psi.ArgumentList.Add(a);
+        var player = Host.Track(Process.Start(psi)!);
+        try {
+            Assert.IsTrue(Host.Until(() => Read(status).Length > 0, 20000), "PRECONDITION: the late player said nothing in 20 s");
+            Assert.AreEqual("ready", Read(status), "PRECONDITION: the late player could not publish a media session");
+
+            int port = FreePort();
+            var app = BarApp.Launch("now-art-late", env: new Dictionary<string, string> { ["MANTLE_AUTOPAUSE_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                extra: new[] { "--bench-out=" + dir });
+            using var _ = app;
+            Assert.IsTrue(FrameProbe.LogHas(dir, $"serving the bridge-compatible API on 127.0.0.1:{port}", 20000), "PRECONDITION: the app did not serve /now on the test port. Log:\n" + Tail(dir));
+
+            // the session is up, with its title and no picture yet; its app id must be a bare exe (the icon fallback's case)
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            JsonObject? n = null;
+            bool seen = Host.Until(() => { n = Now(http, port); return S(n?["title"]) == "Late Fixture Track"; }, 20000, 500);
+            Assert.IsTrue(seen, "PRECONDITION: /now never showed the late player's track. Last /now: " + Shown(n) + "\nLog:\n" + Tail(dir));
+            string source = S(n!["source"]);
+            Assert.IsTrue(source.EndsWith(".exe", StringComparison.OrdinalIgnoreCase), $"PRECONDITION: the player's app id \"{source}\" is not a bare exe, so the card has no app icon to show first");
+            Assert.IsNull(n!["art"], "PRECONDITION: /now already carried a picture before the thumbnail was published. Last /now: " + Shown(n));
+
+            var chip = app.Find("bar.media.chip");
+            var r = chip.BoundingRectangle;
+            ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2);
+            IntPtr hc = IntPtr.Zero;
+            Assert.IsTrue(Host.Until(() => FrameProbe.Showing(hc = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), 5000), "PRECONDITION: the media card did not open. Log:\n" + Tail(dir));
+            var card = Host.Uia.FromHandle(hc);
+            var pic = Host.Until(() => card.FindFirstDescendant(cf => cf.ByAutomationId("media.card.art")), 5000);
+            Assert.IsNotNull(pic, "PRECONDITION: no media.card.art");
+            string kind = "";
+            bool isApp = Host.Until(() => (kind = pic!.Properties.HelpText.ValueOrDefault ?? "") == "app", 8000);
+            Console.WriteLine($"NOW-ART-LATE: card picture before the thumbnail: {kind} (source {source})");
+            Assert.IsTrue(isApp, $"PRECONDITION: the card's picture before the thumbnail is \"{kind}\", not \"app\". Log:\n" + Tail(dir));
+
+            // 2 s later the player publishes its thumbnail; the open card must swap the icon for the artwork within 6 s
+            Thread.Sleep(2000);
+            File.WriteAllText(next, "go");
+            Assert.IsTrue(Host.Until(() => Read(status) == "thumbnail", 10000), "PRECONDITION: the late player did not publish its thumbnail: " + Read(status));
+            var sw = Stopwatch.StartNew();
+            bool isArt = Host.Until(() => (kind = pic!.Properties.HelpText.ValueOrDefault ?? "") == "art", 6000);
+            Console.WriteLine($"NOW-ART-LATE: card picture after the thumbnail: {kind} after {sw.ElapsedMilliseconds} ms");
+            Assert.IsTrue(isArt, $"the open card still shows \"{kind}\" 6 s after the thumbnail was published, not \"art\". Last /now: " + Shown(Now(http, port)) + "\nLog:\n" + Tail(dir));
+        } finally {
+            try { if (!player.HasExited) player.Kill(true); } catch (InvalidOperationException) { }
+        }
+    }
 }
