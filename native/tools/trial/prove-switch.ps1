@@ -21,6 +21,12 @@
      The fixture: the runner's taskbar is made always visible first (put back at the end, whatever happens), and a
      shell-state.json (restored:false) owned by a running stand-in from native's own folder (a copy of System32's
      PING.EXE) is planted before the task starts native, so "native did not refuse its live start" is checked too
+  2c. End task (lane endtask-restore): the live native main is ended with TerminateProcess (Stop-Process -Force, the
+     way Task Manager's End task ends a process); its sidecar goes with it, so its own restore never runs. From the
+     lines this run adds to supervisor.log: the supervisor ran the restore script BEFORE it started Mantle again
+     ("left Windows changed ... ran before it is started again: done and verified"), and it started Mantle again;
+     then native is live again (a new pid holds Local\Mantle.LiveShell) within 90 s. A quit hung past the 12 s hard
+     stop is NOT proven here: the app has no test-only hook that makes its quit hang
   3. switch-back.ps1 -Exe <exe> -StartElectron: exit 0, a "| verified:" line from restore-windows.ps1 and its "done"
      line; "Mantle" is enabled again, "Mantle Native" is disabled; no MantleNative.exe from that path runs; the lock
      is gone (or free); Electron's lockfile is not held; no Mantle.Sidecar.exe --supervise is left
@@ -257,6 +263,52 @@ Check ((($abs -band 1) -eq 1) -and ($hideLast -notmatch 'NOT in force')) "while 
 # not a check: the banner record is written only when the takeover finds an app to turn off; a refusal is the check above
 $banners = Join-Path (Join-Path $env:APPDATA 'mantle') 'notif-banners.json'
 Note ("notif-banners.json while live: " + $(if (Test-Path -LiteralPath $banners) { 'written' } else { 'not written (no app to take over, or the takeover is off)' }))
+
+# ---- 2c End task (lane endtask-restore, CrashLoop.LeftChanged): a main ended by TerminateProcess takes its sidecar with
+# it (the kill-on-close job), so shell-state.json still says restored:false. The supervisor must run the restore script
+# before it starts Mantle again. Stop-Process -Force ends it with exit code 0xFFFFFFFF, not 1, so the supervisor reads a
+# crash and takes the restart road (exit code 1 with the helper ended too is a tree kill, which already restored).
+Say 'end task:'
+$supLog = Join-Path (Join-Path $env:APPDATA 'mantle') 'supervisor.log'
+$supFrom = 0L; if (Test-Path -LiteralPath $supLog) { $supFrom = (Get-Item -LiteralPath $supLog).Length }
+function SupLines() {
+  # the supervisor.log lines written since the End task (the whole file if it was rotated or made since); no paths in them
+  if (-not (Test-Path -LiteralPath $supLog)) { return @() }
+  $fs = [System.IO.File]::Open($supLog, 'Open', 'Read', 'ReadWrite, Delete')
+  try {
+    $from = $supFrom; if ($fs.Length -lt $from) { $from = 0L }
+    $null = $fs.Seek($from, 'Begin')
+    $text = [System.IO.StreamReader]::new($fs, [System.Text.Encoding]::UTF8).ReadToEnd()
+  } finally { $fs.Dispose() }
+  return @($text -split "`r?`n" | Where-Object { $_ })
+}
+$st = $null; try { if (Test-Path -LiteralPath $stateFile) { $st = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json } } catch { }
+Note ("before the End task, shell-state.json reads " + $(if ($st) { 'pid ' + $st.pid + ', restored ' + $st.restored } else { 'nothing' }))
+$killed = $false
+if ($nativePid -gt 0) {
+  try { Stop-Process -Id $nativePid -Force -ErrorAction Stop; $killed = $true } catch { Say ("    end task | Stop-Process: " + $_.Exception.Message) }
+}
+Check $killed "end task: the live native (pid $nativePid) was ended with TerminateProcess"
+# up to 90 s: the supervisor waits up to 10 s for the dead main's helpers, runs the restore script, then starts it again
+$again = @()
+for ($i = 0; $killed -and $i -lt 180; $i++) {
+  $again = @(SupLines | Where-Object { $_ -match 'supervisor: started Mantle again as pid \d+' })
+  if ($again.Count) { break }
+  Start-Sleep -Milliseconds 500
+}
+$sl = SupLines
+foreach ($l in @($sl | Select-Object -Last 12)) { Say "    supervisor | $l" }
+$leftLine = @($sl | Where-Object { $_ -match ('Mantle ' + $nativePid + ' left Windows changed') } | Select-Object -Last 1)
+Check ($leftLine.Count -gt 0 -and $leftLine[0] -match 'the restore script ran before it is started again: done and verified') "end task: the supervisor ran the restore script before it started Mantle again, done and verified ($(@($sl | Where-Object { $_ -match 'left Windows changed' }).Count) 'left Windows changed' line(s))"
+Check ($again.Count -gt 0) "end task: the supervisor started Mantle again ($($again.Count) 'started Mantle again' line(s))"
+$up2 = $false; $lk2 = 'absent'; $np2 = @()
+for ($i = 0; $again.Count -and $i -lt 180; $i++) {
+  $np2 = @(NativeProcs | Where-Object { $_.Id -ne $nativePid })
+  if ($np2.Count -gt 0) { $lk2 = LiveLock; if ($lk2 -eq 'held') { $up2 = $true; break } }
+  Start-Sleep -Milliseconds 500
+}
+Check $up2 "end task: native is live again within 90 s (a new pid $(if ($np2.Count) { $np2[0].Id } else { 'none' }) holds Local\Mantle.LiveShell; the lock reads $lk2)"
+if ($up2) { Start-Sleep -Seconds 8 }   # let the restarted live start settle before switch-back
 
 # ---- 3 switch back
 Say 'switch-back:'
