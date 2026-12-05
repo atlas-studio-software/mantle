@@ -23,8 +23,8 @@ namespace Mantle.App.Surfaces.Clipboard;
 /// <list type="bullet">
 /// <item>Listens from start (AtStart): clipboard.state is replayed, and while it says panel:false the surface calls
 /// clipboard.ready, so the feature turns healthy and Win+V becomes Mantle's (no panel = Windows' own history).</item>
-/// <item>Opens on clipboard.show {list, arm, error?}; redraws in place on clipboard.changed {list}; draws hidden on
-/// clipboard.warm {list} (noted only, see below); closes on clipboard.hide {why}. Esc calls clipboard.close, and the feature sends the hide.
+/// <item>Opens on clipboard.show {list, arm, error?}; redraws in place on clipboard.changed {list}; only logs
+/// clipboard.warm {list} (no window, see below); closes on clipboard.hide {why}. Esc calls clipboard.close, and the feature sends the hide.
 /// A second Win+V is the feature's toggle (it sends the hide).</item>
 /// <item>The window is made at the FIRST OPEN, then parked hidden (as the notes pad's). The start-up warm-up makes no window:
 /// a window made then cost the process ~0.4-0.7 % of a core for 10 s and more at rest (GlassTests' GLASS-IDLE, runs
