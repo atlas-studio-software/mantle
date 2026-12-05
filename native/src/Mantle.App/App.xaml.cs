@@ -626,6 +626,41 @@ public partial class MantleApp : Application
         Host.Log.Line($"mantle: test-rest {verb}: {(a.Ok ? "ok" : "NOT ok")}: {a.Text ?? a.Reason}");
     }
 
+    /// The longest a --test-chord=Win+V waits for the clipboard panel to be up.
+    const int ChordPanelWaitMs = 10000;
+
+    /// <summary>--test-chord=&lt;chord&gt; from a second start (TEST ONLY: SecondLaunch.Route returns SecondAsk.Chord only when this
+    /// instance runs --test, so a live start never gets here). On the host thread. Win+V first waits, at most
+    /// <see cref="ChordPanelWaitMs"/>, for the clipboard feature to say its panel is up and it is healthy (clipboard.state
+    /// panel:true, ok:true; replayed, so an up panel answers at once): a Win+V that arrives before that is handed to Windows,
+    /// as in a live run. The wait is logged, and a timeout too; the chord then fires either way. Other chords fire at once.</summary>
+    async Task ChordFromSecondAsync(string chord)
+    {
+        if (chord == "Win+V" && _events is { } events && _hostLoop is { } loop)
+        {
+            var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var took = System.Diagnostics.Stopwatch.StartNew();
+            var sub = events.Subscribe<System.Text.Json.JsonElement>(Mantle.Core.Features.Clipboard.ClipboardFeature.StateEvent, st => {
+                if (st.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && st.TryGetProperty("panel", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.True
+                    && st.TryGetProperty("ok", out var o) && o.ValueKind == System.Text.Json.JsonValueKind.True) up.TrySetResult();
+            });
+            using var cut = new System.Threading.CancellationTokenSource();
+            bool ready = up.Task.IsCompleted || await Task.WhenAny(up.Task, Task.Delay(ChordPanelWaitMs, cut.Token)).ConfigureAwait(true) == up.Task;
+            cut.Cancel();
+            long ms = took.ElapsedMilliseconds;
+            loop.Post(() => {
+                sub.Dispose();
+                Host.Log.Line(ready
+                    ? $"mantle: --test-chord={chord}: waited {ms} ms for the clipboard panel to be up"
+                    : $"mantle: --test-chord={chord}: the clipboard panel was not up after {ChordPanelWaitMs} ms (timed out); firing it anyway");
+                Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}");
+            });
+            return;
+        }
+        Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}");
+    }
+
     /// --test-gc from a second start (test only): a full, blocking, compacting collection with the finalizers run, then
     /// another, so whatever WinUI frees on a full GC is gone before the test's next step (the GC-then-theme regression:
     /// SystemBackdrop's base configuration handler threw on a null target after one). Off the UI thread, so a finalizer
@@ -707,7 +742,7 @@ public partial class MantleApp : Application
             case SecondAsk.Report:
                 if (_tray != null) _ = _tray.CopyReportAsync("a second instance (test)").ContinueWith(t => { if (t.IsFaulted) Host.Log.Line("mantle: test-report failed: " + t.Exception?.GetBaseException().Message); }, TaskScheduler.Default);
                 break;
-            case SecondAsk.Chord: Host.Log.Line($"mantle: {value} from a second instance: {_features?.FireChord(value!, "the command line")}"); break;
+            case SecondAsk.Chord: _ = ChordFromSecondAsync(value!); break;
             case SecondAsk.Key: Host.Log.Line($"mantle: {value} from a second instance: {_features?.FireKey(value!, "the command line")}"); break;
             case SecondAsk.Crash:
                 Host.Log.Line("mantle: test-crash: throwing an uncaught exception on the next tick (test mode)");
