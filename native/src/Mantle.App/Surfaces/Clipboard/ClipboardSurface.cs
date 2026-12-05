@@ -24,9 +24,11 @@ namespace Mantle.App.Surfaces.Clipboard;
 /// <item>Listens from start (AtStart): clipboard.state is replayed, and while it says panel:false the surface calls
 /// clipboard.ready, so the feature turns healthy and Win+V becomes Mantle's (no panel = Windows' own history).</item>
 /// <item>Opens on clipboard.show {list, arm, error?}; redraws in place on clipboard.changed {list}; draws hidden on
-/// clipboard.warm {list}; closes on clipboard.hide {why}. Esc calls clipboard.close, and the feature sends the hide.
+/// clipboard.warm {list} (noted only, see below); closes on clipboard.hide {why}. Esc calls clipboard.close, and the feature sends the hide.
 /// A second Win+V is the feature's toggle (it sends the hide).</item>
-/// <item>The window is made at the first warm-up or open, then parked hidden. A window that cannot be made says so through
+/// <item>The window is made at the FIRST OPEN, then parked hidden (as the notes pad's). The start-up warm-up makes no window:
+/// a window made then cost the process ~0.4-0.7 % of a core for 10 s and more at rest (GlassTests' GLASS-IDLE, runs
+/// 579c04 and f7c7fd); Core's warm-up still reads arm and the list ahead, so the first open has them. A window that cannot be made says so through
 /// clipboard.ready {ok:false, why}, so Win+V goes back to Windows.</item>
 /// <item>Placed by <see cref="ClipModel.Place"/> under the caret (arm.caret), else at the pointer, inside that monitor's
 /// work area; the window round the island is the float shadow's room.</item>
@@ -69,7 +71,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         _changedSub = ctx.On<JsonElement>(ClipboardFeature.ChangedEvent, p => { if (_win != null) SetList(p, keepSel: true); });
         _warmSub = ctx.On<JsonElement>(ClipboardFeature.WarmEvent, OnWarm);
         _hideSub = ctx.On<JsonElement>(ClipboardFeature.HideEvent, p => HideNow(Str(p, "why") ?? "the feature closed it"));
-        ctx.Log.Line("listening for Win+V; no window until the warm-up or the first open");
+        ctx.Log.Line("listening for Win+V; no window until the first open");
     }
 
     static string? Str(JsonElement o, string k) =>
@@ -114,15 +116,12 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         }
     }
 
-    /// clipboard.warm {list}: the start-up warm-up; the list is drawn in the hidden window, nothing is shown.
-    void OnWarm(JsonElement p)
-    {
-        if (_shown || !EnsureWindow()) return;
-        SetList(p, keepSel: false);
-        _ctx.Log.Line("warm-up: drawn in the hidden window");
-    }
+    /// clipboard.warm {list}: the start-up warm-up. Noted only: no window is made for it (it would cost CPU at rest); the
+    /// first clipboard.show brings the list and makes the window.
+    void OnWarm(JsonElement p) =>
+        _ctx.Log.Line(_win == null ? "warm-up: noted; the window is made at the first open" : "warm-up: noted; the window is already made");
 
-    // ---- the window, made at the first warm-up or open ----
+    // ---- the window, made at the first open ----
 
     void Make()
     {

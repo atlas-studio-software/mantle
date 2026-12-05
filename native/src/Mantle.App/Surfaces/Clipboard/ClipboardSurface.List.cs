@@ -190,7 +190,7 @@ internal sealed partial class ClipboardSurface
 
     // ---- the list comes in ----
 
-    /// clipboard.show / changed / warm {list: {items: [...]}, error?}: keep the items; the selection follows the same item on
+    /// clipboard.show / changed {list: {items: [...]}, error?}: keep the items; the selection follows the same item on
     /// a redraw in place (<see cref="ClipModel.Reselect"/>), else the top.
     void SetList(JsonElement p, bool keepSel)
     {
