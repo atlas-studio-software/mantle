@@ -260,6 +260,7 @@ namespace Mantle {
             StandDownWhy = standWhy, ShuttingDown = GetSystemMetrics(SM_SHUTTINGDOWN) != 0,
             OtherMain = () => his ? 0 : OtherLiveMain(dead, lastStarted == dead && cleanExit ? 5000 : 0),
             TreeKill = () => codeKnown && deadCode == 1 && TreeKilled(endMs),
+            Unrestored = () => UnrestoredAfter(dead),
           };
           CrashOutcome r = CrashLoop.Handle(new NativeHost(nspec, dead, diedAt), facts);
           CloseTracked();
@@ -399,6 +400,9 @@ namespace Mantle {
       public string RunRestore(out int exitCode, out string output) {
         exitCode = -1; output = "";
         if (_test) return "a test instance never runs it";
+        // never over a helper of the old main that still runs (lane endtask-restore: the restore now also runs before a
+        // restart and after a stand-down); returns at once when none is left
+        WaitForChildren(_dead, 10000);
         return RunRestoreRaw(RestoreCommand(), out exitCode, out output);
       }
       public int StartAgain(out string why) {
@@ -545,6 +549,20 @@ namespace Mantle {
       if (_test) return;
       MessageBoxW(IntPtr.Zero, "Mantle stopped unexpectedly and could not be started again (" + why + ").\n\nThe Windows taskbar is back.",
                   "Mantle stopped", MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+    }
+
+    /// <summary>
+    /// Lane endtask-restore (CrashFacts.Unrestored): true when shell-state.json in the watched folder says
+    /// restored:false once the dead main's helpers are gone. Its sidecar writes restored:true as the last step of its
+    /// own restore (Program.cs SafetyRestore), so false here means that restore never ran: the sidecar was ended with
+    /// main (End task, a crash: the kill-on-close job) or main left past its hard stop first. No file, an unreadable
+    /// one or no "restored" value = false (nothing is known, so nothing is run).
+    /// </summary>
+    static bool UnrestoredAfter(int deadPid) {
+      WaitForChildren(deadPid, 10000);
+      Dictionary<string, object> s = ReadJson(Path.Combine(_dir, "shell-state.json"));
+      object v;
+      return s != null && Json.TryGet(s, "restored", out v) && v is bool && !(bool)v;
     }
 
     static string RestoreCommand() {

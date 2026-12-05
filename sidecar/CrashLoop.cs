@@ -108,6 +108,7 @@ namespace Mantle {
       // 1. deliberate stops: never a crash, crash.json untouched, nothing started
       if (f.StandDownWhy != null) {
         host.Log("supervisor: Mantle " + f.Pid + " quit on purpose (" + f.StandDownWhy + "), exit code " + f.CodeHex + "; it is not started again and it is not counted as a crash");
+        LeftChanged(host, o, f, "after it quit on purpose");
         o.Kind = "quit"; return o;
       }
       if (f.ShuttingDown) {
@@ -169,6 +170,8 @@ namespace Mantle {
         keep = new List<long>();
         last["restarted"] = true; last["why"] = "started again by the user after the crash loop";
         host.WriteCrash(Record(keep, last));
+      } else {
+        LeftChanged(host, o, f, "before it is started again");
       }
 
       string swhy;
@@ -192,6 +195,27 @@ namespace Mantle {
       host.Log("supervisor: started Mantle again as pid " + pid);
       o.Kind = "restarted"; o.NewPid = pid;
       return o;
+    }
+
+    /// <summary>
+    /// Lane endtask-restore: a main ended by End task (TerminateProcess) or a crash takes its sidecar with it (the
+    /// app's kill-on-close job), and a quit past the 12 s hard stop may leave before the sidecar's own restore; either
+    /// way shell-state.json still says restored:false, and the taskbar's auto-hide and a window's animation stay as
+    /// Mantle set them. The restore script runs here then, never while another shell is live. A clean quit (the sidecar
+    /// wrote restored:true) and facts that cannot tell (null) run nothing.
+    /// </summary>
+    static void LeftChanged(ICrashHost host, CrashOutcome o, CrashFacts f, string when) {
+      if (f.Unrestored == null || !f.Unrestored()) return;
+      string shell = host.OtherShell();
+      if (shell != null) {
+        host.Log("supervisor: Mantle " + f.Pid + " left Windows changed, but another Mantle is the live shell now (" + shell + "), so Windows is left to that one");
+        return;
+      }
+      int code; string output;
+      string err = host.RunRestore(out code, out output);
+      o.Verified = err == null && Verified(code, output);
+      o.Restore = err != null ? "the restore script would not run (" + err + ")" : o.Verified ? "done and verified" : "NOT verified (exit " + code + ")";
+      host.Log("supervisor: Mantle " + f.Pid + " left Windows changed (shell-state.json says restored:false), so the restore script ran " + when + ": " + o.Restore);
     }
 
     /// Stay down: Windows back (verified or said), the record kept with the result for the tray and the next start.
