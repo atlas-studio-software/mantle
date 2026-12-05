@@ -78,4 +78,27 @@ public class StatePiecesTests
         Assert.Contains(new Problem(StatePieces.WindowGlass, StatePieces.NoReason), ShellStateHub.Problems(hub.Current));
         Assert.Throws<ArgumentException>(() => StatePieces.Report(hub, "taskbar", true, "not one of the three"));
     }
+
+    /// A run that is not live (--test, or a --user-data bench run: both are ShellMode.Test) never touches the Windows
+    /// taskbar or the Win key (App.xaml.cs OnReadyAsync returns before ShellGuard.ApplyLiveAsync and
+    /// RestCoordinator.ArmWinTapAsync), so both keep "not started yet". Left alone on purpose, like Alt+Tab: no problem.
+    [Fact]
+    public void Hub_problems_in_a_test_run_skip_the_Windows_taskbar_and_the_Win_key()
+    {
+        var test = new ShellStateHub(ShellState.Initial(ShellMode.Test, BarEdge.Bottom));
+        Assert.Equal((ShellState.NotStartedYet, ShellState.NotStartedYet), (test.Current.Taskbar.Reason, test.Current.Hotkey.Reason));
+        var rows = Rows(test);
+        Assert.DoesNotContain("taskbar", rows);
+        Assert.DoesNotContain("Win key", rows);
+        Assert.Contains(StatePieces.Tray, rows);   // only those two are left out: the rest is still said
+
+        // a test run's own quit words (ShellGuard.Restore in test mode) are no problem either
+        test.Set(s => s with { Taskbar = s.Taskbar with { Autohide = false, Reason = "test mode: nothing was changed, so there is nothing to restore" } });
+        Assert.DoesNotContain("taskbar", Rows(test));
+
+        // a live run still lists both while they are unhealthy (also CommandBusTests LOG014)
+        var live = Rows(Live());
+        Assert.Contains("taskbar", live);
+        Assert.Contains("Win key", live);
+    }
 }
