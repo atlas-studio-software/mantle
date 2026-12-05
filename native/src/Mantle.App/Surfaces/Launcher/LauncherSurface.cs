@@ -316,7 +316,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         var t = _tok;
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         // the pooled rows and headings carry this theme's sizes and brushes: made again on the next render
-        _pool.Clear(); _heads.Clear(); _empty = null; _list?.Children.Clear(); _rows.Clear(); _hintKey = "";
+        _pool.Clear(); _heads.Clear(); _empty = null; _none = null; _list?.Children.Clear(); _rows.Clear(); _hintKey = "";
         if (!_shown && _look?.Folding == true) _win?.AppWindow.Hide();        // a fold cut short by the theme still ends hidden
         _look?.Rest();
         _look?.ClearPicture();
@@ -617,6 +617,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         }
         if (_view.Flat.Count == 0)
             _want.Add(EmptyLine(_q.Text.Trim().Length == 0 ? "No apps to show yet. Type to search files, settings and the web." : "Nothing matches ‘" + _q.Text.Trim() + "’"));
+        // no match is not a dead end (prototype panels/launcher.js:236-238, launcher.css:26 .lch-none): in apps mode, a typed
+        // text whose only row is the web row gets a status line above it. Core's LauncherGroups always adds that web row, so
+        // the empty line above can never show once something is typed.
+        string typed = _q.Text.Trim();
+        if (_mode != QuickMode && typed.Length > 0 && _view.Flat.Count > 0 && _view.Flat.All(x => x.Item.Kind == "web"))
+            _want.Insert(0, NoneLine("No apps, settings or commands match ‘" + typed + "’."));
         // keep the common head of the list; swap only the tail that differs
         var ch = _list.Children;
         int k = 0;
@@ -626,6 +632,22 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         Select(_sel, false);
         string counts = _view.Flat.Count == 0 ? "No results" : _view.Flat.Count == 1 ? "1 result" : _view.Flat.Count + " results";
         if (_counts.Text != counts) { AutomationProperties.SetName(_counts, counts); _counts.Text = counts; }
+    }
+
+    TextBlock? _none;
+    /// The no-match line (launcher.none): one element, made once and reused; the islands look's 13 in text-2 (LvLine),
+    /// else the old look's .empty.is-none. Announced politely, like the result count.
+    TextBlock NoneLine(string text)
+    {
+        if (_none == null)
+        {
+            _none = _lv ? LvLine("", warn: false) : new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 10, 12, 2) };
+            AutomationProperties.SetAutomationId(_none, "launcher.none");
+            AutomationProperties.SetLiveSetting(_none, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        }
+        if (!_lv) _none.Foreground = _tok.Brush("LgInk2", _dark);
+        if (_none.Text != text) _none.Text = text;
+        return _none;
     }
 
     TextBlock? _empty;
