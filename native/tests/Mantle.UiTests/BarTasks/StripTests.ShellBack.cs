@@ -61,4 +61,79 @@ public partial class StripTests
         Assert.AreNotEqual(0L, GetWindowLongPtr(app.Hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x8 /* WS_EX_TOPMOST */, "the bar is not topmost after the raise");
         Assert.IsFalse(log().Contains("bar: Explorer is back: ", StringComparison.Ordinal), "a step failed: " + Tail(log()));
     }
+
+    // ---- lane flake-explain (step 3): dock timing ----
+    // The bar's 3 s gate starts when its UI thread TAKES a TaskbarCreated (BarWindow.ShellBack.cs:35, BarShellBack.Take
+    // with Environment.TickCount64), not when a test posts it. The test above times its third post from its own first
+    // post (t0 + 3,100 ms), so a first take that comes late (a busy UI thread) leaves the third post inside the gate.
+
+    // GetWindowThreadProcessId: StripTests.cs:125
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint SuspendThread(IntPtr h);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr h);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    const string FirstTake = "bar: Explorer is back (TaskbarCreated, 1 this run)";
+
+    /// How long to wait before the next TaskbarCreated so that the bar takes it again. RED: the old rule, 3,100 ms after
+    /// the test's own first post (t0), which does not look at when the bar took the first one.
+    static int ShellBackWaitMs(long t0, Func<string> log)
+    {
+        _ = log;
+        return (int)Math.Max(0, 3100 - (Environment.TickCount64 - t0));
+    }
+
+    /// The time of the first log line holding `needle` (the app writes "HH:mm:ss.fff " before each line, local time).
+    static DateTime? LineAt(string log, string needle)
+    {
+        foreach (var l in log.Split('\n'))
+            if (l.Contains(needle, StringComparison.Ordinal) && l.Length > 12 &&
+                TimeSpan.TryParseExact(l[..12], @"hh\:mm\:ss\.fff", System.Globalization.CultureInfo.InvariantCulture, out var t))
+                return DateTime.Today + t;
+        return null;
+    }
+
+    /// The flake made certain: the bar's UI thread is held for 700 ms while the first TaskbarCreated waits in its queue,
+    /// so the bar takes it late (as a busy bar does). The next TaskbarCreated must still be taken, because the test waits
+    /// for 3 s after the bar's OWN take; a test that times it from its own first post sends it inside the gate.
+    [TestMethod]
+    public void Explorer_coming_back_while_the_bar_is_busy_is_taken_again_3_s_after_the_bar_took_it()
+    {
+        const string profile = "uitest-strip-shellback-busy";
+        const int holdMs = 700;
+        _profile = profile;
+        long from = File.Exists(LogPath(profile)) ? new FileInfo(LogPath(profile)).Length : 0;   // this run's lines only
+        using var app = BarApp.Launch(profile, extra: new[] { "--dock" });
+        Func<string> log = () => LogSince(profile, from);
+        Host.LogContains(log, "dock (start):", "the docked bar never placed itself", 15000);
+        uint tbc = RegisterWindowMessageW("TaskbarCreated");
+        Assert.AreNotEqual(0u, tbc);
+        uint tid = GetWindowThreadProcessId(app.Hwnd, out _);
+        IntPtr th = OpenThread(0x0002 /* THREAD_SUSPEND_RESUME */, false, tid);
+        Assert.AreNotEqual(IntPtr.Zero, th, "PRECONDITION: the bar's UI thread could not be opened to hold it (error " + Marshal.GetLastWin32Error() + ")");
+        DateTime posted;
+        long t0;
+        try
+        {
+            Assert.AreNotEqual(uint.MaxValue, SuspendThread(th), "PRECONDITION: the bar's UI thread could not be held");
+            posted = DateTime.Now;
+            t0 = Environment.TickCount64;
+            Win32.PostMessageW(app.Hwnd, tbc, IntPtr.Zero, IntPtr.Zero);
+            Thread.Sleep(holdMs);
+        }
+        finally { ResumeThread(th); CloseHandle(th); }
+        Host.LogContains(log, FirstTake, "the bar did not hear Explorer come back", 5000);
+        var took = LineAt(log(), FirstTake);
+        Assert.IsNotNull(took, "PRECONDITION: the first take's line has no time");
+        double lateMs = (took!.Value - posted).TotalMilliseconds;
+        Console.WriteLine($"SHELLBACK: posted {posted:HH:mm:ss.fff}, the bar took it {took.Value:HH:mm:ss.fff} ({lateMs:0} ms later; held {holdMs} ms)");
+        Assert.IsTrue(lateMs >= holdMs - 100, $"PRECONDITION: the bar took the first TaskbarCreated only {lateMs:0} ms after the post, so the hold did not make it late");
+
+        int wait = ShellBackWaitMs(t0, log);
+        if (wait > 0) Thread.Sleep(wait);
+        Console.WriteLine($"SHELLBACK: the next TaskbarCreated goes {DateTime.Now:HH:mm:ss.fff}, {(DateTime.Now - took.Value).TotalMilliseconds:0} ms after the bar's first take");
+        Win32.PostMessageW(app.Hwnd, tbc, IntPtr.Zero, IntPtr.Zero);
+        Host.LogContains(log, "bar: Explorer is back (TaskbarCreated, 2 this run)", "a TaskbarCreated 3 s after the bar took the first one was not acted on", 5000);
+        Assert.IsFalse(log().Contains("bar: Explorer is back: ", StringComparison.Ordinal), "a step failed: " + Tail(log()));
+    }
 }
