@@ -213,15 +213,33 @@ public class SettingsOptionsTests
         Keyboard.Type(VirtualKeyShort.RIGHT); Thread.Sleep(150);
         Keyboard.Type(VirtualKeyShort.SPACE);
         k.Is(() => k.Saved("screenshot", "mode"), "\"window\"", "Right then Space in Start in");
+        // Enter does what Space does, on a choice and on a switch, once per press
+        Keyboard.Type(VirtualKeyShort.RIGHT); Thread.Sleep(150);
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        k.Is(() => k.Saved("screenshot", "mode"), "\"full\"", "Right then Enter in Start in");
+        Assert.IsTrue(Host.Until(() => k.On("settings.opt.screenshot.mode.full") && !k.On("settings.opt.screenshot.mode.window"), 3000), "Enter took Full screen, but it is not the marked one");
         // Down to the next setting, Space switches it
         Keyboard.Type(VirtualKeyShort.DOWN); Thread.Sleep(150);
         Keyboard.Type(VirtualKeyShort.SPACE);
         k.Is(() => k.Saved("screenshot", "autoSave"), "true", "Down then Space");
+        // held: four key-downs before the key comes up are one press (counted as four, the switch would be on again)
+        for (int i = 0; i < 4; i++) { Keyboard.Press(VirtualKeyShort.ENTER); Thread.Sleep(60); }
+        Keyboard.Release(VirtualKeyShort.ENTER);
+        Thread.Sleep(400);
+        Assert.IsFalse(k.On("settings.row.screenshot.autoSave"), "a held Enter did not switch it off exactly once:\n" + k.Tail());
+        Assert.AreNotEqual("true", k.Saved("screenshot", "autoSave"), "a held Enter: the file still says on");
         // Down again: Change…, Left: Reset, Space: the folder goes back
         Keyboard.Type(VirtualKeyShort.DOWN); Thread.Sleep(150);
         Keyboard.Type(VirtualKeyShort.LEFT); Thread.Sleep(150);
         Host.Screenshot("settings-options-focus-light");
         Keyboard.Type(VirtualKeyShort.SPACE);
         k.Says("settings.row.screenshot.saveDir", "Windows' Screenshots folder");
+
+        // a feature's own switch: a press puts the focus on it, Enter puts it back
+        k.Press("settings.row.run");
+        k.Is(() => k.Switch("run"), "false", "Run off, for Enter");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        k.Is(() => k.Switch("run"), "true", "Enter on Run's switch");
+        foreach (var l in k.Log.Split('\n').Where(l => l.Contains("Enter on settings.", StringComparison.Ordinal))) Console.WriteLine(l.Trim());
     }
 }

@@ -43,7 +43,7 @@ internal sealed partial class SettingsSurface
         if (o.Kind == SettingsPage.OptKind.Switch)
         {
             var r = MakeRow(OptLeft);
-            r.Btn.Click += (_, _) => _ = SetOpt(ui, JsonValue.Create(r.Btn.IsChecked == true));
+            Presses(r.Btn, () => _ = SetOpt(ui, JsonValue.Create(r.Btn.IsChecked == true)));
             ui.Switch = r; ui.Root = r.Btn; ui.Parts.Add(r.Btn);
             Join(ui);
             return ui;
@@ -87,7 +87,7 @@ internal sealed partial class SettingsSurface
             b.Resources["ToggleButtonBackgroundPointerOver"] = hover;
             b.Resources["ToggleButtonBackgroundPressed"] = pressed;
             b.Background = clear;
-            b.Click += (_, _) => _ = SetOpt(ui, JsonValue.Create(value));
+            Presses(b, () => _ = SetOpt(ui, JsonValue.Create(value)));
             AutomationProperties.SetAutomationId(b, "settings.opt." + ui.Data.Id + "." + value);
             AutomationProperties.SetName(b, label);
             ui.Choices.Add((value, b, text));

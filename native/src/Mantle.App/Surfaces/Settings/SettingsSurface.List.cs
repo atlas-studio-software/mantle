@@ -201,9 +201,26 @@ internal sealed partial class SettingsSurface
     RowUi MakeFeature()
     {
         var ui = MakeRow(16);
-        ui.Btn.Click += (_, _) => _ = Flip(ui);
+        Presses(ui.Btn, () => _ = Flip(ui));
         Join(ui);
         return ui;
+    }
+
+    /// What a press on a switch or a choice does: the pointer and Space through WinUI's Click, Enter here. A focused
+    /// ToggleButton leaves Enter alone (a Button takes it), so Enter does what Space does: over it goes, then the same
+    /// action, once per press however long the key is held. Had WinUI taken the key, this handler would not hear it.
+    void Presses(ToggleButton b, Action act)
+    {
+        b.Click += (_, _) => act();
+        b.KeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            if (e.KeyStatus.WasKeyDown) return;
+            b.IsChecked = b.IsChecked != true;
+            if (_ctx.Test) _ctx.Log.Line("Enter on " + AutomationProperties.GetAutomationId(b) + ": WinUI left the key, pressed here");
+            act();
+        };
     }
 
     /// The row's controls into the arrow keys' road: the one that has the focus is the one Tab comes back to.
