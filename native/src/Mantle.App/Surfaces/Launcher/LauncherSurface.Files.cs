@@ -42,13 +42,13 @@ internal sealed partial class LauncherSurface
     {
         _fileTimer = null;
         string q = _q.Text.Trim();
-        if (!_shown || _mode == QuickMode) return;
+        if (!_shown || Special) return;
         if (!LauncherFiles.Wants(q)) { ClearFiles(); Merge(); return; }
         int mine = ++_fileSeq;
         var r = await Call("search.files", new JsonObject { ["q"] = q });
         if (mine != _fileSeq) return;                                        // a newer question is on its way
         _filePending = false;
-        if (r.Ok && Bool(r.Result, "superseded")) { if (_shown) Merge(); return; }
+        if (r.Ok && Bool(r.Result, "superseded")) { if (_shown && !Special) Merge(); return; }
         if (r.Ok && Bool(r.Result, "ok"))
         {
             _files = r.Result.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array
@@ -63,7 +63,7 @@ internal sealed partial class LauncherSurface
             _fileState = new("error", string.IsNullOrEmpty(why) ? "the file search failed and gave no reason" : why);
         }
         if (_ctx.Test) _ctx.Log.Line($"files: {_fileState.Status}, {_files.Count} row(s)");
-        if (_shown && _mode != QuickMode) Merge();
+        if (_shown && !Special) Merge();
     }
 
     IEnumerable<LauncherRow> FilesFor(string typed)
