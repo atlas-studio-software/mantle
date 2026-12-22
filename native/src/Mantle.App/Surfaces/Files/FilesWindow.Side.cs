@@ -80,6 +80,7 @@ internal sealed partial class FilesWindow
         c[2].Width = new GridLength(open ? PaneDip : 0);
         _navScroll.Visibility = _navHair.Visibility = away ? Visibility.Collapsed : Visibility.Visible;
         _pane.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        Narrow(w, _root.ActualHeight);
     }
 
     // ---- opening and closing ----
@@ -388,13 +389,13 @@ internal sealed partial class FilesWindow
         if (rows.Count > 1)
         {
             var (kind, sums) = FilesPane.Several(rows);
-            Head($"{FilesModel.Plural(rows.Count, "item")} selected", kind);
+            PaneHead($"{FilesModel.Plural(rows.Count, "item")} selected", kind);
             Lines(sums);
             return;
         }
         string path = _sideOver != null ? it.P! : Cur.PathOf(it);
         var drive = DriveOf(path);
-        Head(drive?.Name ?? FilesModel.DisplayName(it.N, it.D, _showExt), drive != null ? "Drive" : FilesModel.IsVirtual(path) ? "Place" : FilesModel.TypeOf(it, _types));
+        PaneHead(drive?.Name ?? FilesModel.DisplayName(it.N, it.D, _showExt), drive != null ? "Drive" : FilesModel.IsVirtual(path) ? "Place" : FilesModel.TypeOf(it, _types));
         if (InBin && _sideOver == null) { Lines(FilesPane.Binned(it)); return; }
         if (drive != null) { Lines(FilesPane.Drive(drive.Path, drive.Fs, drive.Free, drive.Total, drive.Ready, drive.Why)); return; }
         if (FilesModel.IsVirtual(path)) { Lines(new() { new("Items", FilesModel.FmtCount(Cur.Arr.Shown.Count)) }); return; }
@@ -423,7 +424,7 @@ internal sealed partial class FilesWindow
         if (Str(_sizeLast, "job") == job) SizeEvent(_sizeLast);             // a small folder is counted before its answer is here
     }
 
-    void Head(string name, string kind)
+    void PaneHead(string name, string kind)
     {
         var n = Words(name, 14, "LvBarInk", "files-pane-name", true); n.TextAlignment = TextAlignment.Center;
         var k = Words(kind, 12, "LvBarInk2", "files-pane-kind"); k.TextAlignment = TextAlignment.Center;

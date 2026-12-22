@@ -119,6 +119,7 @@ internal sealed partial class FilesWindow
         if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        Identity();                                                         // FilesWindow.Drag.cs
         _win.Activated += (_, a) =>
         {
             bool on = a.WindowActivationState != WindowActivationState.Deactivated;

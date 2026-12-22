@@ -79,7 +79,7 @@ internal sealed partial class FilesWindow
         bool bin = InBin, here = CanMakeHere, files = Cur.Kind is "folder" or "home", touch = CanTouch;
         foreach (var b in new[] { _new, _cutBtn, _copyBtn, _pasteBtn, _renameBtn, _deleteBtn }) Show(b, files);
         foreach (var b in new[] { _emptyBtn, _restoreBtn, _restoreAllBtn, _purgeBtn }) Show(b, bin);
-        Show(_sortBtn, files || bin); Show(_viewBtn, files || bin); Show(_filterBtn, files || bin);
+        Show(_sortBtn, (files || bin) && !_slim); Show(_viewBtn, (files || bin) && !_slim); Show(_filterBtn, files || bin);
         _new.IsEnabled = here; _pasteBtn.IsEnabled = here;
         _cutBtn.IsEnabled = _copyBtn.IsEnabled = _renameBtn.IsEnabled = _deleteBtn.IsEnabled = touch;
         _restoreBtn.IsEnabled = _purgeBtn.IsEnabled = Cur.Sel.Count > 0;
@@ -141,6 +141,7 @@ internal sealed partial class FilesWindow
             new("Details", () => SetView("details"), "Ctrl+Shift+6", Checked: t.View == "details"),
             null,
             new("Compact view", () => SetOpt("compact", !_compact), Checked: _compact),
+            new("Item check boxes", () => SetOpt("checkboxes", !_checks), Checked: _checks),
             HiddenItem(), ExtItem(),
         };
     }
@@ -152,7 +153,9 @@ internal sealed partial class FilesWindow
 
     List<FilesMenuItem?> MoreItems()
     {
-        var o = new List<FilesMenuItem?> { UndoItem() };
+        var o = new List<FilesMenuItem?>();
+        if (_slim && Cur.Kind != "place") { o.Add(Into("View", ViewItems)); o.Add(Into("Sort by", SortItems)); o.Add(null); }
+        o.Add(UndoItem());
         AddRedo(o);
         o.Add(null);
         bool any = Cur.Arr.Shown.Count > 0;

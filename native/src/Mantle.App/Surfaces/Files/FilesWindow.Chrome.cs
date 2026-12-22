@@ -111,6 +111,7 @@ internal sealed partial class FilesWindow
         var all = new Grid();
         foreach (var h in new[] { new GridLength(HeaderDip), new GridLength(44), new GridLength(40), new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(StatusDip) })
             all.RowDefinitions.Add(new RowDefinition { Height = h });
+        _rows = all.RowDefinitions;
         all.Children.Add(BuildHeader());
         all.Children.Add(At(BuildNavBar(), 1));
         all.Children.Add(At(BuildCommands(), 2));                           // FilesWindow.Bar.cs
@@ -142,6 +143,7 @@ internal sealed partial class FilesWindow
         _panel = new Border { CornerRadius = r, Child = _panelGrid };
         _root = new Grid { Background = new SolidColorBrush(default) };
         _root.Children.Add(_panel);
+        BuildDrops();                                                       // FilesWindow.Drag.cs
         _root.PreviewKeyDown += WindowKey;
         _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
@@ -198,7 +200,7 @@ internal sealed partial class FilesWindow
         g.Children.Add(_back = At(IconBtn("\uE72B", "Back", "files-back", Back, tip: "Back (Alt+Left)"), 0, 0));
         g.Children.Add(_fwd = At(IconBtn("\uE72A", "Forward", "files-forward", Forward, tip: "Forward (Alt+Right)"), 0, 1));
         g.Children.Add(_up = At(IconBtn("\uE74A", "Up", "files-up", Up, tip: "Up (Alt+Up)"), 0, 2));
-        g.Children.Add(At(IconBtn("\uE72C", "Refresh", "files-refresh", RefreshNow, tip: "Refresh (F5)"), 0, 3));
+        g.Children.Add(_refresh = At(IconBtn("\uE72C", "Refresh", "files-refresh", RefreshNow, tip: "Refresh (F5)"), 0, 3));
 
         _addr = At(new Grid { Height = 32, CornerRadius = new CornerRadius(16), Background = B("LvBarSunk"), Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 0, 6, 0) }, 0, 4);
         _crumbs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -346,7 +348,7 @@ internal sealed partial class FilesWindow
             int at = i;
             var t = _tabs[i];
             bool on = i == _active;
-            var c = new FilesCell(AutomationControlType.TabItem) { Width = each, Height = 32, IsOn = () => _tabs.IndexOf(t) == _active, Act = () => ToTab(_tabs.IndexOf(t)) };
+            var c = new FilesCell(AutomationControlType.TabItem) { Width = each, Height = 32, IsOn = () => _tabs.IndexOf(t) == _active, Act = () => ToTab(_tabs.IndexOf(t)), Tag = t };
             c.Fill(on ? B("LvBarFillOn") : null, B(on ? "LvBarFillOn" : "LvBarFillHover"));
             c.Stop();
             Named(c, t.Title, "files-tab-" + at);
@@ -444,7 +446,7 @@ internal sealed partial class FilesWindow
     void Place(string glyph, string label, string path, string? tip = null, double indent = 0, bool dim = false, Drive? drive = null, bool twist = false)
     {
         bool gauge = drive is { Ready: true, Total: > 0, Free: not null };
-        var c = new FilesCell(AutomationControlType.ListItem) { Height = gauge ? 40 : 30, Act = () => GoTo(path), IsOn = () => FilesModel.SamePath(Cur.Path, path) };
+        var c = new FilesCell(AutomationControlType.ListItem) { Height = gauge ? 40 : 30, Act = () => GoTo(path), IsOn = () => FilesModel.SamePath(Cur.Path, path), Tag = path };
         c.Stop();
         Named(c, label, "files-place-" + (FilesModel.IsVirtual(path) ? label.ToLowerInvariant().Replace(' ', '-') : _places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (tip != null) { ToolTipService.SetToolTip(c, tip); AutomationProperties.SetHelpText(c, tip); }

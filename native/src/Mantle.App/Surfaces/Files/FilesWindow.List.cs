@@ -31,6 +31,8 @@ internal sealed partial class FilesWindow
         public required Image Img;
         /// The picture itself, in large icons only (FilesWindow.Thumbs.cs); what it was asked under.
         public Border? Pic; public string? Key;
+        /// Its check box, only while the option is on.
+        public Border? Check;
         public required TextBlock Glyph, Name;
         public required TextBlock[] Cols;
         public Grid Box = null!;
@@ -81,6 +83,7 @@ internal sealed partial class FilesWindow
         _colHead.Children.Add(_colCanvas);
         _colHead.SizeChanged += (_, e) => _colHead.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
         Named(_colHead, "Columns", "files-columns");
+        _colHead.RightTapped += (_, e) => { e.Handled = true; var p = e.GetPosition(_root); ColsMenu(p.X, p.Y); };
         _main.Children.Add(_colHead);
 
         _canvas = new Canvas { Background = new SolidColorBrush(default), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -179,13 +182,13 @@ internal sealed partial class FilesWindow
         double colsW = 0;
         foreach (var c in t.Cols) colsW += c.Width;
         bool details = t.View == "details";
-        string sig = string.Join('|', t.Id, t.Version, t.View, t.Size, w, _compact, colsW);
+        string sig = string.Join('|', t.Id, t.Version, t.View, t.Size, w, _compact, _checks, colsW);
         bool relaid = sig != _listSig || _forceFill;
         if (relaid)
         {
             _listSig = sig; _forceFill = false;
             _lay = new FilesLayout(t.View, t.Size, w, t.Arr.Shown.Count, t.Arr.Groups, details ? colsW : 0, _compact);
-            string kind = t.View + "|" + t.Size + "|" + _compact + "|" + (details ? string.Join(',', t.Cols.Select(c => c.Id)) : "");
+            string kind = t.View + "|" + t.Size + "|" + _compact + "|" + _checks + "|" + (details ? string.Join(',', t.Cols.Select(c => c.Id)) : "");
             if (kind != _rowKind) { _rowKind = kind; DropRows(); }
             _gen++;
             _canvas.Width = details ? Math.Max(w, _lay.RowW + 2 * FilesLayout.Pad) : w;
@@ -297,7 +300,8 @@ internal sealed partial class FilesWindow
         {
             foreach (FrameworkElement e in new FrameworkElement[] { img, glyph }) { e.Width = 16; e.Height = 16; e.HorizontalAlignment = HorizontalAlignment.Left; e.VerticalAlignment = VerticalAlignment.Center; e.Margin = new Thickness(10, 0, 0, 0); }
             glyph.FontSize = 15; glyph.Height = 18;
-            name.Margin = new Thickness(34, 0, 8, 0);
+            foreach (FrameworkElement e in new FrameworkElement[] { img, glyph }) e.Margin = new Thickness(10 + CheckDip, 0, 0, 0);
+            name.Margin = new Thickness(34 + CheckDip, 0, 8, 0);
             if (details)
             {
                 name.HorizontalAlignment = HorizontalAlignment.Left;
@@ -316,13 +320,15 @@ internal sealed partial class FilesWindow
         box.Children.Add(glyph); box.Children.Add(img); box.Children.Add(name);
         Border? thumb = grid ? MakePic() : null;
         if (thumb != null) box.Children.Add(thumb);
+        var check = _checks ? MakeCheck(grid) : null;
+        if (check != null) box.Children.Add(check);
         var bar = new Border { Width = 3, Height = grid ? 24 : 14, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0), Background = B(OwnedInk.AccentKey), Visibility = Visibility.Collapsed };
         var ring = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), BorderBrush = B(OwnedInk.AccentKey), Visibility = Visibility.Collapsed };
         var plate = new Grid();
         plate.Children.Add(box); plate.Children.Add(bar); plate.Children.Add(ring);
         var cell = new FilesCell(AutomationControlType.ListItem);
         cell.Plate.Child = plate;
-        var r = new Row { Cell = cell, Bar = bar, Ring = ring, Img = img, Glyph = glyph, Name = name, Cols = cols, Box = box, Pic = thumb };
+        var r = new Row { Cell = cell, Bar = bar, Ring = ring, Img = img, Glyph = glyph, Name = name, Cols = cols, Box = box, Pic = thumb, Check = check };
         cell.IsOn = () => Cur.Sel.Has(r.At);
         cell.HasKeys = () => r.At >= 0 && r.At == Cur.Sel.Focus && _list.FocusState != FocusState.Unfocused;
         cell.Act = () => { if (!_held) OpenItem(r.At); };
@@ -357,12 +363,13 @@ internal sealed partial class FilesWindow
             {
                 var c = t.Cols[k];
                 var tb = r.Cols[k];
-                double lead = c.Id == "name" ? 34 : 8;
+                double lead = c.Id == "name" ? 34 + CheckDip : 8;
                 tb.Margin = new Thickness(at + lead, 0, 0, 0);
                 tb.Width = Math.Max(0, c.Width - lead - 8);
                 if (c.Id == "name")
                 {
-                    r.Img.Margin = r.Glyph.Margin = new Thickness(at + 10, 0, 0, 0);
+                    r.Img.Margin = r.Glyph.Margin = new Thickness(at + 10 + CheckDip, 0, 0, 0);
+                    if (r.Check != null) r.Check.Margin = new Thickness(at + 10, 0, 0, 0);
                 }
                 else tb.Text = Value(c.Id, it, t);
                 at += c.Width;
@@ -392,6 +399,7 @@ internal sealed partial class FilesWindow
     {
         bool on = t.Sel.Has(r.At);
         r.Cell.Fill(on ? B("LvBarFillOn") : null, B(on ? "LvBarFillStrong" : "LvBarFillHover"));
+        if (r.Check != null) PaintCheck(r.Check, on);
         r.Bar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         r.Ring.Visibility = _keyFocus && r.At == t.Sel.Focus && _list.FocusState != FocusState.Unfocused ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -514,9 +522,10 @@ internal sealed partial class FilesWindow
         }
         if (!p.IsLeftButtonPressed) return;
         long now = Now();
-        _double = i >= 0 && i == _downOn && now - _downAt <= DoubleMs && Math.Abs(x - _downPt.X) <= DoubleDip && Math.Abs(y - _downPt.Y) <= DoubleDip && !Ctrl && !Shift;
-        _downOn = i; _downAt = _double ? 0 : now; _downPt = at.Position; _pressed = true;
-        if (i >= 0) { if (!_double) sel.Down(i, Ctrl, Shift); }
+        bool box = i >= 0 && OnCheck(i, x, y);
+        _double = !box && i >= 0 && i == _downOn && now - _downAt <= DoubleMs && Math.Abs(x - _downPt.X) <= DoubleDip && Math.Abs(y - _downPt.Y) <= DoubleDip && !Ctrl && !Shift;
+        _downOn = i; _downAt = _double || box ? 0 : now; _downPt = at.Position; _pressed = true;
+        if (i >= 0) { if (!_double) sel.Down(i, Ctrl, Shift, onCheck: box); }
         else if (_lay.HeadAt(y) is >= 0 and var g) { sel.Group(Cur.Arr.Groups![g], Ctrl); _pressed = false; }
         else { sel.BandDown(x, y, Ctrl, Shift); _bandLive = _canvas.CapturePointer(e.Pointer); }
         Picked();
@@ -524,6 +533,15 @@ internal sealed partial class FilesWindow
 
     void Dragged(object sender, PointerRoutedEventArgs e)
     {
+        if (_pressed && !_bandLive && _downOn >= 0 && !_held)
+        {
+            var at = e.GetCurrentPoint(_canvas);
+            if (!at.Properties.IsLeftButtonPressed || Math.Abs(at.Position.X - _downPt.X) <= DragDip && Math.Abs(at.Position.Y - _downPt.Y) <= DragDip) return;
+            _pressed = false; _double = false;
+            Cur.Sel.Up(Ctrl, Shift, dragged: true);
+            DragOut(at);                                                    // FilesWindow.Drag.cs
+            return;
+        }
         if (!_bandLive) return;
         _dragPt = e.GetCurrentPoint(_canvas).Position;
         Band();
