@@ -92,6 +92,8 @@ public sealed class ScreenRecFeature : IFeature
             _engine.CloseCard();
             return RecAnswer.Good();
         }));
+        // switched off while one runs: it is stopped and saved, never lost
+        ctx.OnEnabled(on => { if (!on && !_stopped) _engine.Stop("recording was switched off"); ctx.Broadcast(ViewEvent, El(Whole(_engine.View()))); });
         ctx.Replay(ViewEvent, () => El(Whole(_engine.View())));
 
         bool there = _h.Launcher != null && _h.Exe != null && (_h.ExeThere ?? File.Exists)(_h.Exe);

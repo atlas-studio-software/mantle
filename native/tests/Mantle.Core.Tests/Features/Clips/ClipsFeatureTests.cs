@@ -383,8 +383,8 @@ public sealed class ClipsFeatureTests
         await k.Do("panel");
         await k.Until(() => k.R.Time.PendingTimers > 0, "the second look is due");
         k.Files.Put("Other 2026-11-07 11-59-58.mp4", 900, k.Now + 700, k.Now - 2000);
-        k.R.Time.AdvanceMs(ClipsEngine.GrowLookMs);
-        await k.Until(() => k.E.Recording, "the recording was found");
+        // stepped, not one jump: the second look may be booked just after the timer waited for above
+        await k.Until(() => { if (!k.E.Recording) k.R.Time.AdvanceMs(100); return k.E.Recording; }, "the recording was found");
         Assert.Equal("windows", P(k.Sent("state").Last(s => P(s, "rec.on").GetBoolean()), "rec.by").GetString());
     });
 
@@ -686,7 +686,8 @@ public sealed class ClipsFeatureTests
         await k.Do("open");
         await Record(k);
         k.R.Host.SetEnabled("clips", false, "the test");
-        await k.Until(() => k.Surface.Did.Contains("drop: Clips stopped"), "the panel's window went");
+        // the host applies a switch on its clock, a moment after it is flipped
+        await k.Until(() => { k.R.Time.AdvanceMs(50); return k.Surface.Did.Contains("drop: Clips was switched off"); }, "the panel's window went");
         Assert.Contains("win close", k.Surface.Did);
         Assert.Equal(0, k.Files.Watches);
         await Task.Delay(10);

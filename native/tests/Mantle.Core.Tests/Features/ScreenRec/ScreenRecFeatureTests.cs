@@ -264,7 +264,7 @@ public sealed class ScreenRecFeatureTests
     [Fact]
     public void Stopped_while_still_checking_never_starts_a_recorder() => T(async k => {
         ValueTask<CommandResult> t = default;
-        k.R.Platform.Handle("gamemode.scan", _ => { _ = k.Do("stop"); return PlatformReply.Success(JsonDocument.Parse("{\"procs\":[]}").RootElement.Clone()); });
+        k.R.Platform.Handle("gamemode.scan", args => { _ = k.Do("stop"); return PlatformReply.Success(JsonDocument.Parse("{\"procs\":[]}").RootElement.Clone()); });
         t = k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
         CommandResult a = await t;
         Assert.Equal("it was stopped before it started", a.Error);

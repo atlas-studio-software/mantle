@@ -89,6 +89,7 @@ public sealed class ClipsFeature : IFeature
             ["ok"] = true, ["panel"] = _engine.PanelShown, ["recording"] = _engine.Recording, ["polling"] = _engine.Polling, ["watching"] = _engine.Watching, ["away"] = _engine.AwayWhy,
         })));
 
+        ctx.OnEnabled(on => { if (!_stopped) _engine.Switch(on); });
         ctx.OnChord(Chord, chord => { _ = PressedAsync(); });
         more?.OnRest(s => { if (!_stopped) _engine.OnRest(s.On, s.Why); });
         ctx.OnOption("winG", (v, _) => { if (!_stopped) _engine.SetWinG(v.ValueKind != JsonValueKind.False); });
@@ -128,6 +129,7 @@ public sealed class ClipsFeature : IFeature
     async ValueTask<CommandResult> Run(Func<Task<CommandResult>> f)
     {
         if (_stopped) return CommandResult.Fail("Mantle Clips has stopped");
+        if (!_ctx.Enabled) return CommandResult.Fail("Clips is switched off in the Mantle tray menu");
         try { return await f().ConfigureAwait(true); }
         catch (OperationCanceledException) { return CommandResult.Fail("Mantle Clips has stopped"); }
         catch (Exception e) {

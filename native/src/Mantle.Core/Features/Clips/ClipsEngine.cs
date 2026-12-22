@@ -51,7 +51,8 @@ public sealed partial class ClipsEngine
     public const string Unreadable = "could not read the Captures folder";
 
     readonly ClipsWorld _w;
-    bool _stopped, _winG = true;
+    bool _stopped, _off, _winG = true;
+    bool Gone => _stopped || _off;
     string? _rest;                    // why Mantle rests, or null
 
     string? _folder;                  // from Windows; null = not read yet
@@ -104,7 +105,7 @@ public sealed partial class ClipsEngine
     public async Task OnReadyAsync()
     {
         PlatformReply r = await _w.Platform.CallAsync("gaming.get", new JsonObject(), Ms(6000), _w.Stopping).ConfigureAwait(true);
-        if (_stopped || !r.Ok) return;    // the fallback folder stays, and the mic row says it does not know
+        if (Gone || !r.Ok) return;    // the fallback folder stays, and the mic row says it does not know
         if (Prop(r.Result, "folder") is { } f) {
             string? path = f.ValueKind == JsonValueKind.String ? f.GetString() : Str(f, "path") ?? Str(f, "value");
             if (!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path)) _folder = path;
@@ -116,16 +117,32 @@ public sealed partial class ClipsEngine
     public void Stop()
     {
         if (_stopped) return;
+        LetGo("Clips stopped");
         _stopped = true;
+        _undo.Clear();
+    }
+
+    /// Switched off or on in the tray menu. Off lets everything go at once: no panel, no gallery, no look at Windows' folder.
+    /// (Win+G itself is the host's: it takes a switched-off feature's keys away.) A recording Windows is making goes on.
+    public void Switch(bool on)
+    {
+        if (_stopped || on != _off) return;
+        if (!on) { LetGo("Clips was switched off"); _off = true; return; }
+        _off = false;
+        SchedulePoll();
+    }
+
+    void LetGo(string why)
+    {
         _recTimer?.Dispose(); _idle?.Dispose(); _hold?.Dispose();
+        _recTimer = _idle = _hold = null;
         EndAway();
         StopWatch();
         if (_w.Surface != null) {
-            _w.Surface.DropPanel("Clips stopped");
+            _w.Surface.DropPanel(why);
             if (_galleryOpen) _w.Surface.GalleryWindow("close");
         }
         _shown = _galleryOpen = false;
-        _undo.Clear();
     }
 
     public void OnRest(bool on, string? why)
@@ -180,7 +197,7 @@ public sealed partial class ClipsEngine
 
     void PushState(Action<JsonObject>? more = null)
     {
-        if (_stopped || !_shown && more == null && !_galleryOpen) return;
+        if (Gone || !_shown && more == null && !_galleryOpen) return;
         JsonObject s = State();
         more?.Invoke(s);
         _w.Push("state", s);
@@ -213,7 +230,7 @@ public sealed partial class ClipsEngine
     public async Task<CommandResult> PressAsync(string via)
     {
         ClipsTarget? t = await ReadTargetAsync().ConfigureAwait(true);
-        if (_stopped) return CommandResult.Fail("Mantle Clips has stopped");
+        if (Gone) return CommandResult.Fail("Mantle Clips has stopped");
         _target = t;
         if (t == null) _quns = -1;
         ClipsRoute route = _w.Surface == null ? new("gamebar", NoSurface) : ClipsCore.Route(true, _winG, _quns, ClipsCore.KnownGame(t) ?? _rest);
@@ -245,7 +262,7 @@ public sealed partial class ClipsEngine
         try {
             await LookForRecordingAsync(true).ConfigureAwait(true);
             JsonObject? last = await LastAsync().ConfigureAwait(true);
-            if (!_stopped && _shown && _seq == seq) PushState(s => s["last"] = last);
+            if (!Gone && _shown && _seq == seq) PushState(s => s["last"] = last);
         } catch (OperationCanceledException) { }
         catch (Exception e) { _w.Log($"record panel: its details did not load ({e.GetType().Name})"); }
     }
@@ -291,14 +308,14 @@ public sealed partial class ClipsEngine
 
     async Task CheckAwayAsync(string by)
     {
-        if (_away == null || _stopped) return;
+        if (_away == null || Gone) return;
         if (_awayBusy) { _awayAgain = true; return; }     // the window may have changed after that read
         _awayBusy = true;
         try {
             do {
                 _awayAgain = false;
                 ClipsTarget? t = await ReadTargetAsync().ConfigureAwait(true);
-                if (_stopped || _away is not { } since) return;
+                if (Gone || _away is not { } since) return;
                 if (t != null && _quns != 3) {
                     EndAway();
                     _w.KeysAway(AwayWhy);
@@ -309,7 +326,7 @@ public sealed partial class ClipsEngine
         } catch (OperationCanceledException) { }
         finally {
             _awayBusy = false;
-            if (_away != null && !_stopped && _rest == null) AwayLater();
+            if (_away != null && !Gone && _rest == null) AwayLater();
         }
     }
 
@@ -321,7 +338,7 @@ public sealed partial class ClipsEngine
         _w.Push("hide", new JsonObject { ["why"] = why });
         _w.Surface?.HidePanel(why);
         _idle?.Dispose();
-        _idle = _w.Clock.Later(Ms(PanelIdleMs), () => { _idle = null; if (!_shown && !_stopped) _w.Surface?.DropPanel("unused for 90 s"); });
+        _idle = _w.Clock.Later(Ms(PanelIdleMs), () => { _idle = null; if (!_shown && !Gone) _w.Surface?.DropPanel("unused for 90 s"); });
         if (_rest != null) { _recTimer?.Dispose(); _recTimer = null; }
         return Good(new JsonObject { ["ok"] = true });
     }
@@ -395,7 +412,7 @@ public sealed partial class ClipsEngine
         return Bad(why, s);
     }
 
-    bool NeedsPoll => !_stopped && (_on || _pending != null) && (_rest == null || _shown);
+    bool NeedsPoll => !Gone && (_on || _pending != null) && (_rest == null || _shown);
 
     void SchedulePoll()
     {
@@ -405,7 +422,7 @@ public sealed partial class ClipsEngine
 
     async Task PollAsync()
     {
-        if (_recBusy || _stopped) return;
+        if (_recBusy || Gone) return;
         _recBusy = true;
         bool changed = false;
         try {
@@ -428,7 +445,7 @@ public sealed partial class ClipsEngine
         if (_pending is { } at) {
             ClipsFile? born = (await ListAsync().ConfigureAwait(true))
                 .Where(f => ClipsCore.KindOf(f.Name) == "video" && f.BirthMs >= at - StartSlackMs).OrderByDescending(f => f.BirthMs).FirstOrDefault();
-            if (_pending == null || _stopped) return false;
+            if (_pending == null || Gone) return false;
             if (born != null) {
                 Began(born, "mantle", _pendingApp);
                 _w.Log("record: Windows is recording (started)");
@@ -443,7 +460,7 @@ public sealed partial class ClipsEngine
         if (!_on || _file == null) return false;
         string path = Path.Combine(Folder, _file);
         ClipsFile? st = await Task.Run(() => _w.Files.Stat(path)).ConfigureAwait(true);
-        if (!_on || _stopped) return false;
+        if (!_on || Gone) return false;
         bool cleared = _recWhy != null;
         _recWhy = null;
         if (st != null && Now - st.MtimeMs <= EndQuietMs) return cleared;
@@ -475,10 +492,10 @@ public sealed partial class ClipsEngine
         catch (Exception e) when (IsFile(e)) { return; }            // the gallery says why
         if (a == null || Now - a.MtimeMs > 3000) return;
         await Delay(GrowLookMs).ConfigureAwait(true);
-        if (_stopped || _on || _pending != null) return;
+        if (Gone || _on || _pending != null) return;
         ClipsFile? b;
         try { b = await Task.Run(() => _w.Files.Stat(Path.Combine(Folder, a.Name))).ConfigureAwait(true); } catch (Exception e) when (IsFile(e)) { return; }
-        if (b == null || _stopped || _on || _pending != null || b.Size == a.Size && b.MtimeMs == a.MtimeMs) return;
+        if (b == null || Gone || _on || _pending != null || b.Size == a.Size && b.MtimeMs == a.MtimeMs) return;
         Began(b, "windows", null);
         _w.Log("record: a recording started in Windows is running");
         SchedulePoll();
