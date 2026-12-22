@@ -371,7 +371,8 @@ public sealed class SwitcherFeature : IFeature
         if (_stopped) return;
         _tick?.Dispose();
         double now = Now();
-        double due = _sess.Current is not null ? TickMs : Math.Max(TickMs, _nextPresize - now);
+        // An Alt+Tab waiting for its 100 ms wakes at that moment, not at the next 40 ms step.
+        double due = _sess.Current is { } cur ? (cur.Due ? TickMs : Math.Clamp(cur.DueAt - now, 1, TickMs)) : Math.Max(TickMs, _nextPresize - now);
         _tick = _clock.Later(TimeSpan.FromMilliseconds(due), Tick);
     }
 

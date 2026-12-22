@@ -9,7 +9,10 @@ namespace Mantle.Core.Features.Switcher;
 public sealed record SwitcherItem(string Hwnd, string Title, int Pid, bool Minimized, bool Hung);
 
 /// <summary>What registering the previews gave (lib/thumbs.js sync): how many, or why not.</summary>
-public sealed record ThumbResult(bool Ok, string? Reason, int Count);
+public sealed record ThumbResult(bool Ok, string? Reason, int Count, IReadOnlyList<ThumbState>? Items = null);
+
+/// <summary>One window's live preview: on, or why not (the machinery's words; the page says them plainly).</summary>
+public sealed record ThumbState(string Hwnd, bool Ok, string? Reason);
 
 /// <summary>
 /// The overlay window as the session controller needs it: the seam a surface (Surfaces/Switcher) implements, so
@@ -44,6 +47,12 @@ public interface ISwitcherOverlay
     /// The primary monitor and its work area, physical px.
     PhysRect PrimaryMon { get; }
     PhysRect PrimaryWork { get; }
+
+    /// Shadow drawn outside the W x H Core places, DIP on the widest side: the parked window stays this much further off every display.
+    double Room => 0;
+
+    /// <summary>lib/raise.js judge, read only: does Windows have it on top? Null with the words when that cannot be told.</summary>
+    (bool? OnTop, string? Why) OnTop() => (null, "no check");
 }
 
 /// <summary>The session as main sees it (lib/switcher.js onOpen's sess).</summary>
@@ -81,6 +90,9 @@ public sealed class SwitcherSession
     public double? CommitAt { get; internal set; }
     public string? CommitVia { get; internal set; }
     public bool PaintLateLogged { get; internal set; }
+    /// The page had drawn before this Alt+Tab (the log's cold or warm).
+    public bool Warm { get; internal set; }
+    internal bool TopChecked;
     public ThumbResult? Thumbs { get; internal set; }
     public int Reflows { get; internal set; }
     internal double? AltUpSince;
@@ -97,7 +109,7 @@ public sealed class SwitcherSession
 /// </summary>
 public sealed class SwitcherSessions
 {
-    public const int ShowDelayMs = 100, PaintLateMs = 1500, AltPollMs = 200, AltUpGraceMs = 600, PresizeMs = 500;
+    public const int ShowDelayMs = 100, PaintLateMs = 1500, AltPollMs = 200, AltUpGraceMs = 600, PresizeMs = 500, TopCheckMs = 60;
     public const string WindowTitle = "Mantle switcher";
 
     readonly ISwitcherOverlay _w;
@@ -230,8 +242,9 @@ public sealed class SwitcherSessions
             WinW = lay.W,
             WinH = lay.H,
             Rect = new PhysRect((int)Math.Round(work.X + (work.W - w) / 2.0), (int)Math.Round(work.Y + (work.H - h) / 2.0), w, h),
-            Park = SwitcherWords.ParkSpot(mon, w, h, _w.Displays),
+            Park = ParkSpot(mon, w, h, scale),
             Rehearsal = rehearsal,
+            Warm = PageDrew,
         };
         double since = s.KeyAt > 0 ? now - s.KeyAt : s.KeyMs;
         s.DueAt = now + Math.Max(0, ShowDelayMs - since);
@@ -277,9 +290,17 @@ public sealed class SwitcherSessions
         foreach (var it in s.List) hwnds.Add(it.Hwnd);
         var res = _w.SyncThumbs(SwitcherWords.CleanBoxes(boxes, hwnds), double.IsFinite(dpr) && dpr > 0 && dpr <= 8 ? dpr : s.Scale, origin.X, origin.Y);
         s.Thumbs = res;
-        _w.Send("switcher.thumbs", new SwitcherThumbsMsg(s.Seq, res.Ok, res.Reason, res.Count));
+        _w.Send("switcher.thumbs", new SwitcherThumbsMsg(s.Seq, res.Ok, res.Reason, res.Count, res.Items));
         MaybeReveal(s, now);
         return null;
+    }
+
+    /// Off every display by the usual gap plus the shadow the overlay draws outside w x h.
+    ParkPlace ParkSpot(PhysRect mon, int w, int h, double scale)
+    {
+        double room = _w.Room;
+        int extra = room > 0 && double.IsFinite(room) ? (int)Math.Ceiling(room * scale) : 0;
+        return SwitcherWords.ParkSpot(mon, w, h, _w.Displays, SwitcherWords.ParkGap + extra);
     }
 
     static string Fmt(double v) => v.ToString(CultureInfo.InvariantCulture);
@@ -313,6 +334,7 @@ public sealed class SwitcherSessions
             s.PaintLateLogged = true;
             Log($"#{s.Seq}: the page has not drawn this Alt+Tab after {PaintLateMs} ms; letting go of Alt still switches (the sidecar does it)");
         }
+        if (s.Shown is double up && !s.TopChecked && now - up >= TopCheckMs) { s.TopChecked = true; OpenLine(s); }
         if (s.Shown is null || now < s.NextAltPoll) return;
         s.NextAltPoll = now + AltPollMs;
         bool? down;
@@ -325,6 +347,25 @@ public sealed class SwitcherSessions
             Log($"#{s.Seq}: Alt has been up for {AltUpGraceMs} ms and the sidecar never said this Alt+Tab ended, so Mantle took the overlay down (nothing was switched from here)");
             End(s, "the sidecar went quiet", now);
         }
+    }
+
+    /// <summary>
+    /// openLine (SWI-056): 60 ms after it came on screen, one line, written only from what Windows says about the
+    /// window order. Read only: nothing is raised or focused. An Alt+Tab let go sooner gets no line here; its commit
+    /// line has the timings.
+    /// </summary>
+    void OpenLine(SwitcherSession s)
+    {
+        (bool? OnTop, string? Why) j;
+        try { j = _w.OnTop(); } catch (Exception e) { j = (null, e.Message); }
+        string K(double? t) => s.KeyAt > 0 && t is double v ? Fmt(R1(v - s.KeyAt)) : "-";
+        string heat = s.Warm ? "warm" : "cold";
+        string tail = $"key->main {(s.KeyAt > 0 ? Fmt(R1(s.Recv - s.KeyAt)) : "?")} ms, {s.List.Count} window{(s.List.Count == 1 ? "" : "s")}";
+        if (j.OnTop == true)
+            Log($"opened ({heat}) via Alt+Tab: shown {K(s.Shown)}, painted {K(s.Painted)}, interactive {K(s.Shown)} ms ({tail})");
+        else
+            Log($"open via Alt+Tab NOT verified ({heat}): placed {K(s.Shown)}, painted {K(s.Painted)} ms; " +
+                (j.OnTop == false ? $"not on top: {j.Why}" : $"on top unchecked: {(string.IsNullOrEmpty(j.Why) ? "no check" : j.Why)}") + $" ({tail})");
     }
 
     /// <summary>
@@ -428,7 +469,7 @@ public sealed class SwitcherSessions
             if (s.Shown is not null) how = PlaceTracked(x, y, w, h, true);
             else
             {
-                s.Park = SwitcherWords.ParkSpot(s.Mon, w, h, _w.Displays);
+                s.Park = ParkSpot(s.Mon, w, h, s.Scale);
                 how = SizeParked(s.Mon, s.Park, w, h);
             }
             if (how is not null) Log($"#{s.Seq}: the switcher window could not grow for the longer list ({how}); the new tiles may be cut off");
@@ -463,7 +504,7 @@ public sealed class SwitcherSessions
         var lay = SwitcherLayout.Layout(n, t.Work.W / scale, t.Work.H / scale);
         int w = (int)Math.Round(lay.W * scale), h = (int)Math.Round(lay.H * scale);
         if (Size is { } sz && sz.W == w && sz.H == h) return (false, null);
-        var how = SizeParked(t.Mon, SwitcherWords.ParkSpot(t.Mon, w, h, _w.Displays), w, h);
+        var how = SizeParked(t.Mon, ParkSpot(t.Mon, w, h, scale), w, h);
         if (how is not null && PresizeErr != how) Log($"the switcher window could not be sized ahead of the next Alt+Tab: {how}");
         PresizeErr = how;
         return (true, how);

@@ -34,8 +34,10 @@ public static class SwitcherWords
     /// <summary>
     /// A w x h spot on NO display that Windows still counts as on <paramref name="mon"/> (the nearest monitor
     /// decides a window's DPI): just above it, else below, left, right; boxed in, -32000,-32000.
+    /// <paramref name="gap"/>: how far off, physical px; more than <see cref="ParkGap"/> for a window that draws a shadow
+    /// outside w x h.
     /// </summary>
-    public static ParkPlace ParkSpot(PhysRect mon, int w, int h, IReadOnlyList<PhysRect> displays)
+    public static ParkPlace ParkSpot(PhysRect mon, int w, int h, IReadOnlyList<PhysRect> displays, int gap = ParkGap)
     {
         bool Hit(int x, int y)
         {
@@ -45,10 +47,10 @@ public static class SwitcherWords
         }
         var cands = new[]
         {
-            new ParkPlace(mon.X, mon.Y - h - ParkGap, "above"),
-            new ParkPlace(mon.X, mon.Y + mon.H + ParkGap, "below"),
-            new ParkPlace(mon.X - w - ParkGap, mon.Y, "left of"),
-            new ParkPlace(mon.X + mon.W + ParkGap, mon.Y, "right of"),
+            new ParkPlace(mon.X, mon.Y - h - gap, "above"),
+            new ParkPlace(mon.X, mon.Y + mon.H + gap, "below"),
+            new ParkPlace(mon.X - w - gap, mon.Y, "left of"),
+            new ParkPlace(mon.X + mon.W + gap, mon.Y, "right of"),
         };
         foreach (var c in cands) if (!Hit(c.X, c.Y)) return c;
         return new ParkPlace(-32000, -32000, "far from");

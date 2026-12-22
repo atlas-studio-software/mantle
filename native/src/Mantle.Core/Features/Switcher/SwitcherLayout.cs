@@ -12,10 +12,11 @@ namespace Mantle.Core.Features.Switcher;
 /// Ported with lib/switcher.test.js layout() and liveLayout() (tests/Mantle.Core.Tests/Features/Switcher).
 /// Two guards JS does not have: a count is capped at 1e6 and an infinite work area reads as the default
 /// (JS would loop on Infinity); every finite input gives JS's answer.
+/// The approved floating look changed three numbers of ui/switcher/layout.js: Pad 14 to 12, Inset 6 to 8, CapH 30 to 32.
 /// </summary>
 public static class SwitcherLayout
 {
-    public const int Margin = 18, Pad = 14, Gap = 8, TileMax = 240, TileMin = 136, Step = 4, Inset = 6, CapH = 30;
+    public const int Margin = 18, Pad = 12, Gap = 8, TileMax = 240, TileMin = 136, Step = 4, Inset = 8, CapH = 32;
     public const double Aspect = 0.625, MaxW = 0.92, MaxH = 0.84;
     public const int EmptyW = 380, EmptyH = 116, NoticeW = 460, NoticeH = 104;
 

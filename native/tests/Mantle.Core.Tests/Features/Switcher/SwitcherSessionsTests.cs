@@ -18,6 +18,10 @@ public class SwitcherSessionsTests
         public bool Alive { get; set; } = true;
         public double Scale = 1;
         public string? PlaceFails;
+        public double Room { get; set; }
+        public Func<(bool? OnTop, string? Why)> Top = () => (true, null);
+        public int TopAsked;
+        public (bool? OnTop, string? Why) OnTop() { TopAsked++; return Top(); }
         public readonly List<string> Calls = new();
         public readonly List<(string Name, string Json)> Sent = new();
         public int SyncCount;
@@ -59,6 +63,51 @@ public class SwitcherSessionsTests
     }
 
     static PreviewBox?[] Boxes(int n) => Enumerable.Range(0, n).Select(i => (PreviewBox?)new PreviewBox(Hw(i), 10 + i * 100, 10, 90, 60)).ToArray();
+
+    [Fact]
+    public void The_shadow_an_overlay_draws_outside_its_box_parks_it_that_much_further_off()
+    {
+        var (w, s, _, _) = Make();
+        w.Room = 70;
+        w.Scale = 1.25;
+        var sess = s.Open(OpenMsg(1, 3), 1000, true, null);
+        Assert.Equal(new ParkPlace(0, -sess.Rect.H - SwitcherWords.ParkGap - 88, "above"), sess.Park); // 70 x 1.25 = 87.5
+    }
+
+    [Theory]
+    [InlineData(true, null, "opened (cold) via Alt+Tab: shown 100, painted 30, interactive 100 ms (key->main 10 ms, 3 windows)")]
+    [InlineData(false, "a window is over it", "open via Alt+Tab NOT verified (cold): placed 100, painted 30 ms; not on top: a window is over it (key->main 10 ms, 3 windows)")]
+    [InlineData(null, null, "open via Alt+Tab NOT verified (cold): placed 100, painted 30 ms; on top unchecked: no check (key->main 10 ms, 3 windows)")]
+    public void Sixty_ms_after_it_came_on_screen_one_line_says_whether_Windows_has_it_on_top(bool? top, string? why, string line)
+    {
+        var (w, s, log, _) = Make();
+        w.Top = () => (top, why);
+        var sess = s.Open(OpenMsg(1, 3, keyAt: 1000), 1010, true, null);
+        Assert.Null(s.Painted(1, sess.WinW, sess.WinH, Boxes(3), 1, 1030));
+        s.Tick(1100, () => true);
+        Assert.Equal(1100, sess.Shown);
+        s.Tick(1159, () => true);
+        Assert.Equal(0, w.TopAsked);
+        s.Tick(1160, () => true);
+        s.Tick(1200, () => true);
+        Assert.Equal(1, w.TopAsked);
+        Assert.Equal(line, Assert.Single(log));
+    }
+
+    [Fact]
+    public void An_Alt_Tab_let_go_before_the_on_top_check_gets_no_open_line_and_the_next_one_is_warm()
+    {
+        var (w, s, log, _) = Make();
+        var a = s.Open(OpenMsg(1, 3, keyAt: 1000), 1010, true, null);
+        Assert.Null(s.Painted(1, a.WinW, a.WinH, Boxes(3), 1, 1030));
+        s.Tick(1100, () => true);
+        Assert.True(s.Commit(1, "alt-up", 1130));
+        s.Tick(1200, () => true);
+        Assert.Equal(0, w.TopAsked);
+        Assert.Empty(log);
+        Assert.False(a.Warm);
+        Assert.True(s.Open(OpenMsg(2, 3, keyAt: 2000), 2010, true, null).Warm);
+    }
 
     [Fact]
     public void Open_lays_out_in_DIP_sizes_the_parked_window_in_px_and_hands_page_and_grid_the_session()

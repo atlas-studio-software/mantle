@@ -17,8 +17,9 @@ public sealed record SwitcherMoveMsg(long Seq, int Sel, string? Key);
 public sealed record SwitcherListMsg(long Seq, int Sel, int Current, IReadOnlyList<SwitcherItem> List, SwitcherGeometry Lay,
     double WinW, double WinH, bool Grew, int Added, int Removed);
 
-/// <summary>switcher.thumbs: how the live previews went; <paramref name="Reason"/> is said on the panel's last line.</summary>
-public sealed record SwitcherThumbsMsg(long Seq, bool Ok, string? Reason, int Thumbs);
+/// <summary>switcher.thumbs: how the live previews went; <paramref name="Reason"/> is said on the panel's last line.
+/// <paramref name="Items"/>: each window's own outcome, so its tile can say why it has no picture; null when the overlay did not say.</summary>
+public sealed record SwitcherThumbsMsg(long Seq, bool Ok, string? Reason, int Thumbs, IReadOnlyList<ThumbState>? Items = null);
 
 /// <summary>switcher.end: the panel empties; it is already off screen.</summary>
 public sealed record SwitcherEndMsg(long Seq, string Why);
