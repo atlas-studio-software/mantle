@@ -20,7 +20,10 @@ public sealed class WinKeyTests
             ["MANTLE_TEST_NOTIFS"] = Notifications.NotificationsTests.Toasts(),
             ["MANTLE_TEST_QS"] = QuickSettings.QuickSettingsTests.Fixture,
         };
-        return (BarApp.Launch(tag, "light", env: env, extra: new[] { "--bench-out=" + dir }), dir);
+        var app = BarApp.Launch(tag, "light", env: env, extra: new[] { "--bench-out=" + dir });
+        // the window is up before the host is: a key asked for sooner has nobody to hear it
+        Assert.IsTrue(FrameProbe.LogHas(dir, "notifs: the bar listens for Win+N and Win+A", 15000), "the bar never listened for the two keys. Log:\n" + Tail(dir));
+        return (app, dir);
     }
 
     static void Press(BarApp app, string chord)
@@ -31,6 +34,7 @@ public sealed class WinKeyTests
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         using var p = System.Diagnostics.Process.Start(psi)!;
         Assert.IsTrue(p.WaitForExit(15000), "the second start (" + chord + ") did not exit in 15 s");
+        Assert.AreEqual(0, p.ExitCode, "the second start (" + chord + ") was not handed on to the first");
     }
 
     static bool Up(BarApp app, string popup) => FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: " + popup));

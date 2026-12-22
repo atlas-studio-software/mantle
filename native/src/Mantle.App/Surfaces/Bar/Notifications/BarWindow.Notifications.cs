@@ -133,6 +133,7 @@ public sealed partial class BarWindow
                 case "windows": _ = PressKeys("win+n", "Windows notification centre"); break;
             }
         });
+        if (Host.Args.Test) Host.Log.Line("notifs: the bar listens for Win+N and Win+A");
     }
 
     /// notifications.js renderBell().

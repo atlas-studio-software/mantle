@@ -23,7 +23,7 @@ internal sealed class PopupWindow
 {
     public string Key { get; }
     public string Name { get; }
-    public required string LogName { get; init; }   // the log's word for it: never an app's name (BAR-413)
+    public string LogName { get; }   // the log's word for it: never an app's name (BAR-413)
     public bool Focusable { get; }
     public bool Instant { get; }
     public Window Win { get; }
@@ -34,9 +34,9 @@ internal sealed class PopupWindow
     public bool Painted { get; set; }
     bool _activated;
 
-    public PopupWindow(string key, string name, bool focusable, bool instant, bool dark, UIElement body, bool levitate = false)
+    public PopupWindow(string key, string name, bool focusable, bool instant, bool dark, UIElement body, string logName, bool levitate = false)
     {
-        Key = key; Name = name; Focusable = focusable; Instant = instant; Levitate = levitate;
+        Key = key; Name = name; LogName = logName; Focusable = focusable; Instant = instant; Levitate = levitate;
         Root = new Grid { RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light };
         const string X = "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' ";
         Border face;
@@ -45,7 +45,7 @@ internal sealed class PopupWindow
             // frosted still lined up with the screen, the dim, the dark film and the hover-only sheen under the body, all
             // rounded 14 (pop-overs); no hairline edge, no tint, no sheen at rest. The body paints no background of its own.
             var r = new CornerRadius(PopupLevitate.Radius);
-            var lev = new LevitatePanel("pop-up " + name, r);
+            var lev = new LevitatePanel("pop-up " + logName, r);
             _lev = lev;
             _lift = new PopupLift();
             foreach (var layer in lev.Layers) Root.Children.Add(layer);   // Picture, Dim, Film, Sep, Sheen (LevitateLift.Order)
@@ -86,7 +86,7 @@ internal sealed class PopupWindow
         TransparentBackdrop.MakeSeeThrough(Hwnd);
         if (_glassFill is { } f) {
             // the layers sit at the window's top-left (the pop-up fills its window above the motion slack)
-            Glass = new GlassLayer("pop-up " + name, Hwnd, new CornerRadius(16), _ => (Rect.Left, Rect.Top), plain => f.Visibility = plain ? Visibility.Visible : Visibility.Collapsed);
+            Glass = new GlassLayer("pop-up " + logName, Hwnd, new CornerRadius(16), _ => (Rect.Left, Rect.Top), plain => f.Visibility = plain ? Visibility.Visible : Visibility.Collapsed);
             Root.Children.Insert(0, Glass.Tint);
             Root.Children.Insert(0, Glass.Picture);
             Win.AppWindow.Changed += (_, e) => { if (e.DidPositionChange && Glass != null) { Rect = Now(); Glass.Moved(); } };

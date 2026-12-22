@@ -49,6 +49,25 @@ public sealed partial class BarWindow
             if (Host.Args.Test) Host.Log.Line("cal: the clock's tooltip says: " + says.Replace("\n", " / "));
         };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(ClockBtn, tip);
+        // The bar never takes the keyboard, and WinUI may keep a tooltip shut over a window that is not in front: the same
+        // tooltip is opened from here when the pointer has rested on the clock a moment longer than WinUI's own wait.
+        Microsoft.UI.Dispatching.DispatcherQueueTimer? rest = null;
+        void NoTip() { rest?.Stop(); tip.IsOpen = false; }
+        ClockBtn.PointerEntered += (_, e) => {
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) return;
+            if (rest == null) {
+                rest = DispatcherQueue.CreateTimer(); rest.Interval = TimeSpan.FromMilliseconds(1000); rest.IsRepeating = false;
+                rest.Tick += (_, _) => {
+                    if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                    if (Host.Args.Test) Host.Log.Line("cal: the pointer rested on the clock: its tooltip is " + (tip.IsOpen ? "open already" : "opened here"));
+                    if (!tip.IsOpen && Popups?.OpenKey != "cal") tip.IsOpen = true;
+                };
+            }
+            rest.Stop(); rest.Start();
+        };
+        ClockBtn.PointerExited += (_, _) => NoTip();
+        ClockBtn.PointerCanceled += (_, _) => NoTip();
+        ClockBtn.Click += (_, _) => NoTip();
         ClockBtn.Click += (_, _) => OpenCalendar();
         ClockBtn.RightTapped += (_, e) => { e.Handled = true; OpenCalendar(); };
         popups.Anchor(ClockBtn);

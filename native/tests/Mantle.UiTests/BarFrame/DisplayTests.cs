@@ -44,6 +44,12 @@ public sealed class DisplayTests
             uint dpi = (uint)Math.Round(96 * pct / 100.0);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             string set = FrameProbe.SetScale(pct);
+            if (pct == 150 && set.Contains("outside what Windows allows", StringComparison.Ordinal))
+            {
+                // a small display has no 150 %; 125 % and back to 100 % are always required below
+                Console.WriteLine($"150 % skipped, this display has no such scale: {set}");
+                continue;
+            }
             Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), $"the runner refused {pct} %: {set}");
             Assert.IsTrue(Host.Until(() => Win32.GetDpiForWindow(app.Hwnd) == dpi, 15000),
                 $"{pct} %: the bar window's dpi stayed {Win32.GetDpiForWindow(app.Hwnd)} (want {dpi}). Log:\n" + Tail(dir));

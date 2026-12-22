@@ -359,7 +359,10 @@ internal sealed class SpotifySection
 
         var tick = new Border { Width = 3, Height = 16, CornerRadius = new CornerRadius(1.5), Background = _b("LgAcc"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), IsHitTestVisible = false, Opacity = 0 };
         box.Children.Add(tick);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Opacity = 0, IsHitTestVisible = false };
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Opacity = 0 };
+        // The tools take a press from the start, not only once they show: a move and a press can come in one go, and the
+        // press would fall through to the row and play it. A finger never sees them, so its tap on their place plays the row.
+        bool finger = false;
         foreach (var a in r.Tools)
         {
             var t = Flat("media.spot.row." + a.Id, MediaPics.Glyph(a.Id switch { "up" => "up", "down" => "down", "remove" => "x", _ => a.On ? "check" : "plus" }, 14, _b(Lv && !a.Enabled && !a.On ? "LvBarInk4" : a.On ? "LgAcc" : "LgInk2")));
@@ -368,7 +371,7 @@ internal sealed class SpotifySection
             Name(t, a.Text + ": " + r.Name, a.Tip);
             AutomationProperties.SetItemStatus(t, Status(a));
             var act = a;
-            t.Click += (_, _) => { if (act.Enabled) _card.Tool(r, act.Id); };
+            t.Click += (_, _) => { if (finger) _card.Play(r); else if (act.Enabled) _card.Tool(r, act.Id); };
             tools.Children.Add(t);
         }
         box.Children.Add(tools);
@@ -377,7 +380,7 @@ internal sealed class SpotifySection
         bool over = false;
         // Exits bubble up from the row's own children: only a pointer outside the row has left it, else going from the
         // words to a tool would hide the tools and the press would play the row.
-        box.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => { if (over) return; over = true; Lit(d, true); }), true);
+        box.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => { finger = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch; if (over) return; over = true; Lit(d, true); }), true);
         box.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, e) => {
             var p = e.GetCurrentPoint(box).Position;
             if (p.X >= 0 && p.Y >= 0 && p.X < box.ActualWidth && p.Y < box.ActualHeight) return;
@@ -394,7 +397,7 @@ internal sealed class SpotifySection
     void Lit(Drawn d, bool on)
     {
         d.Box.Background = !on ? _none : Lv && Keyed(d.Main) ? _keyed : _hover;
-        d.Tools.Opacity = on ? 1 : 0; d.Tools.IsHitTestVisible = on;
+        d.Tools.Opacity = on ? 1 : 0;
         d.Words.Margin = new Thickness(0, 0, on ? d.Row.Tools.Count * 28 : 0, 0);
         d.Tick.Opacity = Keyed(d.Main) ? 1 : 0;
     }

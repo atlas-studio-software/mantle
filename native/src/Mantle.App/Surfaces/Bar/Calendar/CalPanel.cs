@@ -516,9 +516,13 @@ internal sealed class CalPanel
         string? key = row >= 0 ? (string?)_rows[row].Tag : null;
         bool onConnect = focused != null && ReferenceEquals(focused, _connect);
         PaintGrid(); PaintAgenda();
-        if (key != null) ((Control?)_rows.FirstOrDefault(r => (string?)r.Tag == key) ?? _rows.FirstOrDefault())?.Focus(FocusState.Keyboard);
-        else if (onConnect) _connect?.Focus(FocusState.Keyboard);
         Refit();
+        Control? to = key != null ? _rows.FirstOrDefault(r => (string?)r.Tag == key) ?? _rows.FirstOrDefault() : onConnect ? _connect : null;
+        if (to == null) return;
+        Root.UpdateLayout();   // a row just made takes no focus before it has been laid out
+        if (to.Focus(FocusState.Keyboard) && ReferenceEquals(FocusManager.GetFocusedElement(Root.XamlRoot), to)) return;
+        // XAML hands the focus of the row it removed on after this: ask once more behind it
+        _q.PostUi("bar calendar work", DispatcherQueuePriority.Low, () => { if (Open && to.XamlRoot != null && !to.Focus(FocusState.Keyboard)) _log("cal: the row drawn again did not take the focus"); });
     }
 
     void PaintAgenda()

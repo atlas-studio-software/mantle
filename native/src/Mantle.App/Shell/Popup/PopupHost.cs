@@ -212,7 +212,7 @@ internal sealed class PopupHost
     public void Open(PopupKind kind, FrameworkElement anchor)
     {
         if (_st != St.Hidden && _kind?.Key == kind.Key) {
-            if (_st == St.Shown && _win != null) WindowKinds.Raise(_win.Hwnd, _q, "pop-up " + kind.Name, _fgAtOpen);   // brought forward
+            if (_st == St.Shown && _win != null) WindowKinds.Raise(_win.Hwnd, _q, "pop-up " + kind.LogName, _fgAtOpen);   // brought forward
             return;   // opening: this open joins the first
         }
         bool inPlace = _st != St.Hidden;   // a levitated pop-up opening in place of another lifts in (PopupLevitate.Enter)
@@ -223,7 +223,7 @@ internal sealed class PopupHost
         _fgAtOpen = Win32.GetForegroundWindow();
         bool reused = _parked.TryGetValue(kind.Key, out var w);
         if (w == null) {
-            w = new PopupWindow(kind.Key, kind.Name, kind.Focusable, kind.Instant, _bar.Dark, kind.Body(), Levitated(kind)) { LogName = kind.LogName };
+            w = new PopupWindow(kind.Key, kind.Name, kind.Focusable, kind.Instant, _bar.Dark, kind.Body(), kind.LogName, Levitated(kind));
             if (kind.Focusable) w.Root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Esc(); } };   // BAR-393
             if (kind.Instant) _parked[kind.Key] = w;
             var made = w;
@@ -250,7 +250,7 @@ internal sealed class PopupHost
         if (seq != _seq || _st != St.Opening || _win == null || _kind == null) return;   // closed or replaced while opening
         _st = St.Shown;
         var w = _win; var k = _kind;
-        WindowKinds.Raise(w.Hwnd, _q, "pop-up " + k.Name, _fgAtOpen);   // WIN-011: on every show
+        WindowKinds.Raise(w.Hwnd, _q, "pop-up " + k.LogName, _fgAtOpen);   // WIN-011: on every show
         if (k.Focusable) {
             string r = Focus.Raise(w.Hwnd);   // WIN-015: ask, retry once through the attach ladder, else say so
             Host.Log.Line(Win32.GetForegroundWindow() == w.Hwnd ? $"pop-up {k.LogName}: has the keyboard ({r})"
@@ -343,7 +343,7 @@ internal sealed class PopupHost
             if (motion && painted && Win32.IsWindowVisible(w.Hwnd)) {
                 int ms = w.Levitate ? (int)Math.Round(Motion.TotalMs(PopupLevitate.Exit(_bar.ReducedMotion), false))
                     : _bar.ReducedMotion ? PopupWindow.ReducedMs : (int)Math.Round(PopupWindow.DurSMs * PopupWindow.LeaveK);
-                w.Leave(_bar.ReducedMotion, () => { if (w.Instant) w.Park(); else w.Close(); Host.Log.Line($"pop-up {k?.Name ?? "?"}: exit done, {fate}"); });
+                w.Leave(_bar.ReducedMotion, () => { if (w.Instant) w.Park(); else w.Close(); Host.Log.Line($"pop-up {k?.LogName ?? "?"}: exit done, {fate}"); });
                 end = w.Levitate ? $"levitated exit {ms} ms, then {fate}" : $"exit {ms} ms + {PopupWindow.LeaveTailMs} ms, then {fate}";
             } else {
                 w.Rest();
@@ -351,7 +351,7 @@ internal sealed class PopupHost
                 end = (w.Instant ? "parked" : "closed") + " at once";
             }
         }
-        Host.Log.Line($"pop-up {k?.Name ?? "?"}: closed ({why}), {end}");
+        Host.Log.Line($"pop-up {k?.LogName ?? "?"}: closed ({why}), {end}");
         if (k != null) Closed?.Invoke(k.Key, why);
     }
 
