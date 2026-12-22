@@ -431,8 +431,12 @@ public partial class MantleApp : Application
         // its own SurfaceLink (caller "bar"), handed to the UI thread. The power mode row is [Feature("powermode")].
         var qs = new Mantle.Core.Features.QuickSettings.QsService(new Mantle.Core.Features.QuickSettings.QsOptions {
             Platform = _platform, Events = _events, Host = loop, Test = test, Log = log, Fixture = test ? Host.Env("MANTLE_TEST_QS") : null,
+            Commands = _bus,   // n-bar-qs: Focus starts and cancels its timer through the bus
         });
         _offs.Add(Mantle.Core.Features.QuickSettings.QsCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.QsCommands(qs)));
+        // ---- quick settings tiles wiring (lane n-bar-qs): the tray switch "qstiles" and Focus's record
+        Mantle.Core.Features.QuickSettings.QsTilesFeature.Attach(qs);
+        // ---- end quick settings tiles wiring
         {
             Func<Action, bool> postUi = PostBarLink;
             var qsLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
