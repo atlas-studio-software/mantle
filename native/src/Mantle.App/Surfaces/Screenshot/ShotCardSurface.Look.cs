@@ -97,7 +97,7 @@ internal sealed partial class ShotCardSurface
         _preview = Text(null, 13, 18, "LvBarInk");
         _preview.MaxLines = 3; _preview.TextTrimming = TextTrimming.CharacterEllipsis; _preview.TextWrapping = TextWrapping.Wrap;
         Named(_preview, "shot.card.preview", null);
-        _status = Text("shot.card.status", 12, 16, "LvBarInk3");
+        _status = Text("shot.card.status", 12, 16, "LvBarInk2");
         _status.TextWrapping = TextWrapping.Wrap; _status.MaxLines = 2; _status.TextTrimming = TextTrimming.CharacterEllipsis;
         _status.Inlines.Add(_statusRun = new Microsoft.UI.Xaml.Documents.Run());
         // on the Run, not the TextBlock: the runner refused the TextBlock (TopBarSurface.Tabular). A refusal costs even figures, never the card
@@ -134,7 +134,7 @@ internal sealed partial class ShotCardSurface
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0),
             Content = new TextBlock { Text = GlyphClose, FontFamily = Icons, FontSize = 10 },
         };
-        _ink.Dress(_close, "", "LvBarInk3", keep: true, hoverInk: "LvBarInk", pressedInk: "LvBarInk");
+        _ink.Dress(_close, "", "LvBarInk2", keep: true, hoverInk: "LvBarInk", pressedInk: "LvBarInk");
         Named(_close, "shot.card.close", "Close");
         ToolTipService.SetToolTip(_close, "Close");
         _close.Click += (_, _) => Leave("closed");
