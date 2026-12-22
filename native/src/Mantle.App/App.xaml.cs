@@ -722,7 +722,9 @@ public partial class MantleApp : Application
         }
         if (!age.Current) { Host.Log.Line("mantle: " + age.Reason); _guard.Unavailable(age.Reason); return; }
         if (Host.Args.Kind != RunKind.Live) return;
-        if (n == 1) await _guard.ApplyLiveAsync().ConfigureAwait(true); else await _guard.ReapplyAfterRestartAsync().ConfigureAwait(true);
+        // ---- bar shell: paused (lane n-bar): after "Put Windows back" a new sidecar takes nothing again (BAR-155)
+        if (!await _guard.SidecarReadyAsync().ConfigureAwait(true)) return;
+        // ---- end bar shell: paused
         if (_features != null) await _features.ApplyLiveAsync("the sidecar is ready").ConfigureAwait(true);
         // KEY-003 / LAU-258 (lane r17-wintap; main.js applyLive step 4): every sidecar start of a live run asks for the
         // solo-Win-tap hook once (a new sidecar holds none); RestCoordinator skips it while resting or blocked
