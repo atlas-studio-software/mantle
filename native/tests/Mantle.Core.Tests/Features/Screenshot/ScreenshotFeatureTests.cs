@@ -11,6 +11,8 @@ using Mantle.Core.Features;
 using Mantle.Core.Features.Ocr;
 using Mantle.Core.Features.Screenshot;
 using Mantle.Core.Platform;
+using Mantle.Core.State;
+using Mantle.Core.Tests.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.Screenshot;
