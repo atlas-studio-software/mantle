@@ -41,12 +41,12 @@ public interface IOcrClipboard
     ValueTask WriteTextAsync(string text);
 }
 
-/// <summary>The clipboard the app hands over while native Mantle has no screenshot overlay (lane r11-app-wiring): it
-/// writes nothing and says why, so a Copy text that somehow comes is a "NOT copied (...)" line and a card error, never a
-/// silent no-op and never the user's clipboard.</summary>
+/// <summary>Stands in when the screenshot feature was handed no clipboard (the unit tests, or a missing wire): it writes
+/// nothing and says why, so a Copy text is a "NOT copied (...)" line and a card error, never a silent no-op and never the
+/// user's clipboard.</summary>
 public sealed class NoOverlayClipboard : IOcrClipboard
 {
-    public const string Words = "native Mantle has no screenshot overlay yet, so Copy text puts nothing on the clipboard";
+    public const string Words = "the screenshot feature was handed no clipboard, so Copy text puts nothing on it";
     public static readonly NoOverlayClipboard Instance = new();
     NoOverlayClipboard() { }
     public ValueTask WriteTextAsync(string text) => throw new InvalidOperationException(Words);
