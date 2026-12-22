@@ -204,16 +204,9 @@ internal sealed partial class FilesWindow
         _addr.Children.Add(_crumbs);
         _addrBox = new TextBox
         {
-            Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), Padding = new Thickness(8, 6, 8, 0), MinHeight = 0, Height = 32, FontSize = 13,
-            IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, PlaceholderText = "Type a folder's path",
+            Visibility = Visibility.Collapsed, Padding = new Thickness(8, 6, 8, 0), PlaceholderText = "Type a folder's path",
         };
-        foreach (string s in new[] { "", "PointerOver", "Focused" })
-        {
-            _addrBox.Resources["TextControlBackground" + s] = B(""); _addrBox.Resources["TextControlBorderBrush" + s] = B("");
-            _addrBox.Resources["TextControlForeground" + s] = B("LvBarInk"); _addrBox.Resources["TextControlPlaceholderForeground" + s] = B("LvBarInk3");
-        }
-        _addrBox.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
-        _addrBox.SelectionHighlightColor = B(OwnedInk.AccentKey, .4);
+        Bare(_addrBox);                                                     // FilesWindow.Find.cs
         Named(_addrBox, "Address", "files-address");
         _addrBox.KeyDown += (_, e) =>
         {
@@ -226,6 +219,10 @@ internal sealed partial class FilesWindow
         _addr.Tapped += (_, e) => { if (_addrBox.Visibility == Visibility.Collapsed) { e.Handled = true; EditAddress(); } };
         _addr.SizeChanged += (_, _) => { if (_tabs.Count > 0) CrumbRender(); };
         g.Children.Add(_addr);
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var find = At(BuildFind(), 0, 5);
+        g.Children.Add(find);
+        g.SizeChanged += (_, e) => find.Width = e.NewSize.Width < 640 ? 132 : e.NewSize.Width < 820 ? 170 : 220;
         return g;
     }
 
@@ -307,6 +304,7 @@ internal sealed partial class FilesWindow
         TabRender();
         CrumbRender();
         MarkPlace();
+        FindRender(t);                                                      // FilesWindow.Find.cs
         BannerRender(t);
         ListRender();                                                       // FilesWindow.List.cs
         RenamePlace();
@@ -370,13 +368,16 @@ internal sealed partial class FilesWindow
         var t = Cur;
         double room = _addr.ActualWidth - 24;
         if (room <= 0) return;
-        string sig = t.Path + "|" + Math.Round(room) + "|" + string.Join('|', t.Crumbs.Select(c => c.Label)) + "|" + _known.Count;
+        string sig = t.Path + "|" + Math.Round(room) + "|" + string.Join('|', t.Crumbs.Select(c => c.Label)) + "|" + _known.Count + (t.Searching ? "?" + t.SearchText : "");
         if (sig == _crumbSig) return;
         _crumbSig = sig;
         _crumbs.Children.Clear();
         var all = t.Crumbs;
         double Wide(string s) { var m = T(s, 13, semi: true); m.Measure(new global::Windows.Foundation.Size(4000, 40)); return m.DesiredSize.Width + 18; }
         var wide = all.Select(c => Wide(c.Label)).ToArray();
+        string? asked = t.Searching ? $"Search results for \"{t.SearchText}\"" : null;
+        double askedW = asked == null ? 0 : Math.Min(Wide(asked), room * .55);
+        if (asked != null) room -= askedW + 14;
         double used = 26;
         int from = all.Count;
         while (from > 0 && (from == all.Count || used + wide[from - 1] + 14 <= room - (from > 1 ? 40 : 0))) { from--; used += wide[from] + 14; }
@@ -384,14 +385,15 @@ internal sealed partial class FilesWindow
         icon.Margin = new Thickness(6, 0, 4, 0);
         _crumbs.Children.Add(icon);
         if (from > 0) Add("\u2026", all[from - 1].Path, false, "files-crumb-more", 34);
-        for (int i = from; i < all.Count; i++) Add(all[i].Label, all[i].Path, i == all.Count - 1, "files-crumb-" + i, Math.Min(wide[i], Math.Max(40, room - 40)));
+        for (int i = from; i < all.Count; i++) Add(all[i].Label, all[i].Path, i == all.Count - 1 && asked == null, "files-crumb-" + i, Math.Min(wide[i], Math.Max(40, room - 40)));
+        if (asked != null) Add(asked, t.Path, true, "files-crumb-search", askedW);
         void Add(string label, string path, bool last, string id, double max)
         {
             if (_crumbs.Children.Count > 1) { var chev = G("\uE76C", 8, "LvBarInk3"); chev.Margin = new Thickness(3, 0, 3, 0); _crumbs.Children.Add(chev); }
             var b = Dress(new Button { Height = 26, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(13), MaxWidth = max + 2, Content = new TextBlock { Text = label, FontSize = 13, FontWeight = last ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis } }, ink: last ? "LvBarInk" : "LvBarInk2");
             Named(b, label == "\u2026" ? "Folders above" : label, id);
             ToolTipService.SetToolTip(b, FilesModel.IsVirtual(path) ? label : path);
-            b.Click += (_, _) => { if (last) EditAddress(); else GoTo(path); };
+            b.Click += (_, _) => { if (last) EditAddress(); else if (t.Searching && FilesModel.SamePath(path, t.Path)) EndFind(true); else GoTo(path); };
             b.Tapped += (_, e) => e.Handled = true;
             _crumbs.Children.Add(b);
         }
@@ -494,13 +496,18 @@ internal sealed partial class FilesWindow
     void BannerRender(FilesTab t)
     {
         string text = "", act = "";
+        bool quiet = false;
         if (t.Error != null && t.Arr.Shown.Count > 0) { text = t.Error; act = "Try again"; }
+        else if (t.Searching) { if (t.SearchError == null || t.Arr.Shown.Count > 0) { text = FindWords(t); quiet = t.SearchError == null; } }
         else if (t.Kind == "home" && !string.IsNullOrEmpty(t.RecentWhy)) text = t.RecentWhy!;
-        string sig = text + "|" + act;
+        string sig = text + "|" + act + quiet;
         if (sig == _bannerSig) return;
         _bannerSig = sig;
         _banner.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _bannerText.Text = text;
+        _bannerFill ??= _banner.Background;
+        _banner.Background = quiet ? null : _bannerFill;                    // a count is not a warning
+        _bannerText.Foreground = B(quiet ? "LvBarInk2" : "LvBarInk");
         _bannerActs.Children.Clear();
         if (act.Length > 0) _bannerActs.Children.Add(PillBtn(act, "files-banner-act", RefreshNow));
     }
@@ -520,12 +527,29 @@ internal sealed partial class FilesWindow
         }
         else if (t.Loading)
         {
-            if (t.ShowReading(Now())) { glyph = "\uE823"; title = $"Reading {t.Title}\u2026"; sub = "Big or network folders can take a moment."; }
+            if (t.Searching) { if (t.ShowReading(Now())) { glyph = "\uE721"; title = $"Searching {t.Title}\u2026"; sub = "Results show here as they are found."; } }
+            else if (t.ShowReading(Now())) { glyph = "\uE823"; title = $"Reading {t.Title}\u2026"; sub = "Big or network folders can take a moment."; }
         }
         else if (t.Filter is { Active: true } f && t.Items.Count > 0)
         {
             glyph = "\uE71C"; title = "Nothing matches the filter"; sub = FilesModel.FilterWords(f);
             acts.Add(("Clear filters", "files-state-clear", () => { t.Filter = null; t.Arrange(Now()); Changed(); }));
+        }
+        else if (t.Searching && t.Items.Count == 0)
+        {
+            glyph = "\uE721";
+            if (t.SearchError != null)
+            {
+                title = "The search did not finish"; sub = t.SearchError;
+                acts.Add(("Try again", "files-state-retry", RefreshNow));
+            }
+            else
+            {
+                title = $"No results for \"{t.SearchText}\"";
+                sub = $"Nothing in {t.Title} or its subfolders has that in its {(t.SearchContents ? "name or text" : "name")}.";
+                if (!t.SearchContents && !Wild(t.SearchText)) acts.Add(("Search file contents too", "files-state-contents", () => _ = SetContents(true)));
+            }
+            acts.Add(("Clear the search", "files-state-end", () => EndFind(true)));
         }
         else if (t.Items.Count > 0)
         {
@@ -577,7 +601,7 @@ internal sealed partial class FilesWindow
             var (count, _, dirs, bytes) = FilesModel.Summarize(t.Sel.Items);
             parts.Add(FilesModel.Plural(count, "item") + " selected" + (dirs == 0 && t.Kind != "place" ? " \u00B7 " + FilesModel.FmtSize(bytes) : ""));
         }
-        if (t.Loading && n == 0) { if (t.ShowReading(Now())) parts.Add("Loading\u2026"); }
+        if (t.Loading && n == 0) { if (t.ShowReading(Now())) parts.Add(t.Searching ? "Searching\u2026" : "Loading\u2026"); }
         else if (t.Error == null || n > 0)
         {
             string s = FilesModel.Plural(n, "item") + (t.Loading && !t.FromCache ? " so far" : "");
@@ -585,6 +609,7 @@ internal sealed partial class FilesWindow
             parts.Add(s);
             if (t.Kind == "recycle" && t.BinBytes is { } bin && bin > 0) parts.Add(FilesModel.FmtSize(bin));
         }
+        if (t.Searching && t.Skipped > 0) parts.Add(FilesModel.Plural((int)t.Skipped, "file") + " not read (binary or over 8 MB)");
         if (t.FromCache && t.Loading) parts.Add(FilesModel.CacheNote(t.CacheAt, Now()));
         if (!string.IsNullOrEmpty(t.WatchWhy)) parts.Add(t.WatchWhy!);
         string line = string.Join("  \u00B7  ", parts);
@@ -606,6 +631,8 @@ internal sealed partial class FilesWindow
             VK.L when c => EditAddress,
             VK.D when a => EditAddress,
             VK.F4 when !a && !c => EditAddress,
+            VK.F or VK.E when c && !s && !a => FocusFind,
+            VK.F3 => FocusFind,
             VK.R when c => RefreshNow,
             VK.F5 => RefreshNow,
             VK.Left when a => Back,
@@ -618,6 +645,7 @@ internal sealed partial class FilesWindow
             VK.Number5 when c && s => () => SetView("list"),
             VK.Number6 when c && s => () => SetView("details"),
             VK.Escape when !box && _toast.Visibility == Visibility.Visible => NoToast,
+            VK.Escape when !box && Cur.Searching => () => EndFind(true),
             _ => null,
         };
         if (act == null)

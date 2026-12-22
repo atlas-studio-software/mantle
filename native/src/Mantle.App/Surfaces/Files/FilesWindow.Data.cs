@@ -157,6 +157,7 @@ internal sealed partial class FilesWindow
     void Pump()
     {
         long now = Now(), due = 0;
+        FindSweep();
         foreach (var t in _tabs.ToArray())
         {
             if (!_asked.TryGetValue(t.Id, out int a) || a != t.Ask) { _asked[t.Id] = t.Ask; _ = AskList(t, t.Ask); }
@@ -199,8 +200,7 @@ internal sealed partial class FilesWindow
                 it.OnItems(job, e.TryGetProperty("items", out var rows) ? rows : default, Flag(e, "done"), Str(e, "error"), Now());
                 break;
             case "found":
-                if (Tab(e) is not { } f) return;
-                f.OnFound(job, e.TryGetProperty("items", out var hits) ? hits : default, Flag(e, "done"), Flag(e, "capped"), Num(e, "denied") ?? 0, Str(e, "error"), Now());
+                if (!Found(e)) return;                                      // FilesWindow.Find.cs
                 break;
             case "changed": FolderChanged(e); return;
             case "nav":
@@ -248,7 +248,7 @@ internal sealed partial class FilesWindow
     void Back() { KeepScroll(); if (Cur.Back(Now())) Moved(); }
     void Forward() { KeepScroll(); if (Cur.Forward(Now())) Moved(); }
     void Up() { KeepScroll(); if (Cur.Up(Now())) Moved(); }
-    void RefreshNow() { Cur.Refresh(Now()); _ = Roots(true); Changed(); }
+    void RefreshNow() { if (Cur.Searching) { _ = Find(Cur, Cur.SearchText); return; } Cur.Refresh(Now()); _ = Roots(true); Changed(); }
 
     void Moved()
     {

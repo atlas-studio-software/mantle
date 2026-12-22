@@ -69,7 +69,10 @@ internal sealed partial class FilesWindow
         bg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bg.Children.Add(_bannerText); bg.Children.Add(_bannerActs);
-        _main.Children.Add(_banner = new Border { Child = bg, Visibility = Visibility.Collapsed, Margin = new Thickness(8, 4, 8, 4), Padding = new Thickness(12, 6, 8, 6), CornerRadius = new CornerRadius(8), Background = B("LvBarFillOn") });
+        _banner = new Border { Child = bg, Visibility = Visibility.Collapsed, Margin = new Thickness(8, 4, 8, 4), Padding = new Thickness(12, 6, 8, 6), CornerRadius = new CornerRadius(8), Background = B("LvBarFillOn") };
+        var over = new StackPanel();
+        over.Children.Add(BuildFindBar()); over.Children.Add(_banner);      // FilesWindow.Find.cs
+        _main.Children.Add(over);
 
         _colCanvas = new Canvas { Height = ColsDip, RenderTransform = _colShift, HorizontalAlignment = HorizontalAlignment.Left };
         _colHead = At(new Grid { Height = ColsDip, BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(0, 0, 0, 1) }, 1);

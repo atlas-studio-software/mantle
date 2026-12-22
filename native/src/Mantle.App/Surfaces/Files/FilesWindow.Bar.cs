@@ -50,6 +50,7 @@ internal sealed partial class FilesWindow
         _cmdLeft.Children.Add(_cmdNote);
         L(_sortBtn = Drops("Sort", "files-sort", SortItems));
         L(_viewBtn = Drops("View", "files-view", ViewItems));
+        L(_filterBtn = Drops("Filter", "files-filter", FilterItems));     // FilesWindow.Find.cs
         L(_moreBtn = IconBtn("\uE712", "More commands", "files-more", () => Under(_moreBtn, "More commands", MoreItems())));
         _cmdRight.Children.Add(_undoBtn = IconBtn("\uE7A7", "Undo", "files-undo", Undo));
         _cmdRight.Children.Add(_redoBtn = IconBtn("\uE7A6", "Redo", "files-redo", Redo));
@@ -78,7 +79,7 @@ internal sealed partial class FilesWindow
         bool bin = InBin, here = CanMakeHere, files = Cur.Kind is "folder" or "home", touch = CanTouch;
         foreach (var b in new[] { _new, _cutBtn, _copyBtn, _pasteBtn, _renameBtn, _deleteBtn }) Show(b, files);
         foreach (var b in new[] { _emptyBtn, _restoreBtn, _restoreAllBtn, _purgeBtn }) Show(b, bin);
-        Show(_sortBtn, files || bin); Show(_viewBtn, files || bin);
+        Show(_sortBtn, files || bin); Show(_viewBtn, files || bin); Show(_filterBtn, files || bin);
         _new.IsEnabled = here; _pasteBtn.IsEnabled = here;
         _cutBtn.IsEnabled = _copyBtn.IsEnabled = _renameBtn.IsEnabled = _deleteBtn.IsEnabled = touch;
         _restoreBtn.IsEnabled = _purgeBtn.IsEnabled = Cur.Sel.Count > 0;
@@ -96,8 +97,8 @@ internal sealed partial class FilesWindow
 
     // ---- what the menus hold ----
 
-    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list in the same place.</summary>
-    sealed record FilesMenuItem(string Words, Action? Act = null, string? Keys = null, bool On = true, bool Checked = false, bool Warn = false, string? Why = null, Func<Task<List<FilesMenuItem?>>>? Sub = null);
+    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list in the same place; <see cref="Stay"/>: this list again, changed.</summary>
+    sealed record FilesMenuItem(string Words, Action? Act = null, string? Keys = null, bool On = true, bool Checked = false, bool Warn = false, string? Why = null, Func<Task<List<FilesMenuItem?>>>? Sub = null, bool Stay = false);
 
     static FilesMenuItem Into(string words, Func<List<FilesMenuItem?>> items, bool on = true, string? why = null) => new(words, On: on, Why: why, Sub: () => Task.FromResult(items()));
 
@@ -312,7 +313,7 @@ internal sealed partial class FilesWindow
         ShowMenu(name, p.X, p.Y, items);
     }
 
-    void ShowMenu(string name, double x, double y, List<FilesMenuItem?> items)
+    void ShowMenu(string name, double x, double y, List<FilesMenuItem?> items, int at = -1)
     {
         CloseMenus();
         EndRename(true, left: true);
@@ -339,8 +340,8 @@ internal sealed partial class FilesWindow
         x = Math.Clamp(x, 8, Math.Max(8, _root.ActualWidth - w - 8));
         y = Math.Clamp(y, 8, Math.Max(8, _root.ActualHeight - h - 8));       // whole, inside the window
         f.Box.Margin = new Thickness(x, y, 0, 0);
-        f.Box.Loaded += (_, _) => rows.Find(r => r.IsEnabled)?.Focus(FocusState.Programmatic);
-        LevitateMotion.PopIn(f.Box);
+        f.Box.Loaded += (_, _) => (at >= 0 && at < rows.Count ? rows[at] : rows.Find(r => r.IsEnabled))?.Focus(FocusState.Programmatic);
+        if (at < 0) LevitateMotion.PopIn(f.Box);
 
         async void Take(FilesMenuItem i)
         {
@@ -348,7 +349,7 @@ internal sealed partial class FilesWindow
             if (i.Sub == null) { CloseMenus(); FocusListSoon(); i.Act?.Invoke(); return; }
             int gen = _menuGen;
             var sub = await i.Sub();
-            if (gen == _menuGen && !_closing) ShowMenu(i.Words, x, y, sub);  // still the same menu up
+            if (gen == _menuGen && !_closing) ShowMenu(i.Stay ? name : i.Words, x, y, sub, i.Stay ? items.IndexOf(i) : -1);  // still the same menu up
         }
     }
 
@@ -362,7 +363,7 @@ internal sealed partial class FilesWindow
         if (!marks) g.ColumnSpacing = 0;
         if (i.Checked) g.Children.Add(G("\uE73E", 12, OwnedInk.AccentKey));
         g.Children.Add(At(T(i.Words, 13, i.Warn ? "LvBarDown" : "LvBarInk"), 0, 1));
-        if (i.Sub != null) g.Children.Add(At(G("\uE76C", 10, "LvBarInk2"), 0, 2));
+        if (i.Sub != null && !i.Stay) g.Children.Add(At(G("\uE76C", 10, "LvBarInk2"), 0, 2));
         else if (i.Keys != null) { var k = At(T(i.Keys, 12, "LvBarInk3"), 0, 2); k.Margin = new Thickness(24, 0, 0, 0); g.Children.Add(k); }
         c.Plate.Child = g;
         c.Fill(null, B("LvBarFillOn"));

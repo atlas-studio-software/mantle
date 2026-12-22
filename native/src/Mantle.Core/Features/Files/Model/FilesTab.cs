@@ -412,6 +412,8 @@ public sealed class FilesTab
     public string SearchText { get; private set; } = "";
     public bool Capped { get; private set; }
     public double Denied { get; private set; }
+    /// <summary>Files a contents search did not read (binary, or too big).</summary>
+    public double Skipped { get; set; }
     public string? SearchError { get; private set; }
     double _folderScroll;
     string? _searchJob;
@@ -424,7 +426,7 @@ public sealed class FilesTab
         if (!Searching) { _folderScroll = Scroll; _folderView = (View, Size, Sort, Desc, Group, Cols); }
         Reask();
         _asking = false;
-        Searching = true; SearchContents = contents; SearchText = text; SearchDone = false; Capped = false; Denied = 0; SearchError = null; _searchJob = null;
+        Searching = true; SearchContents = contents; SearchText = text; SearchDone = false; Capped = false; Denied = 0; Skipped = 0; SearchError = null; _searchJob = null;
         _items = new(); Error = null; Loading = true; LoadingSince = now; _painted = false; FromCache = false; _want = null; _wantIdx = -1;
         Sel.Forget();
         View = "details"; Group = "none";
