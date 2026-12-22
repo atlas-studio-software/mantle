@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -36,6 +37,7 @@ internal sealed partial class RegionView : Grid
 
     readonly ShotIsland _pill;
     readonly TextBlock _size;
+    readonly Run _figures = new();
     readonly Ellipse _dot;
     readonly TranslateTransform _at = new();
     readonly OwnedInk _ink;
@@ -64,7 +66,10 @@ internal sealed partial class RegionView : Grid
 
         _dot = new Ellipse { Width = 7, Height = 7, Fill = ink.Of("LgDanger"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0), Visibility = Visibility.Collapsed };
         _size = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = ink.Of("LvBarInk"), VerticalAlignment = VerticalAlignment.Center };
-        Typography.SetNumeralAlignment(_size, FontNumeralAlignment.Tabular);
+        _size.Inlines.Add(_figures);
+        // tabular figures go on the Run: the runner refused them on a TextBlock (see TopBarSurface.Tabular). A refusal costs a wobble, never the overlay
+        try { Typography.SetNumeralAlignment(_figures, FontNumeralAlignment.Tabular); }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { log($"size readout: tabular figures refused ({e.Message})"); }
         AutomationProperties.SetAutomationId(_size, "shot.size");
         AutomationProperties.SetName(_size, "Size");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Padding = new Thickness(12, 0, 12, 0), Height = 28 };
@@ -174,7 +179,7 @@ internal sealed partial class RegionView : Grid
             return;
         }
         string text = RegionGeometry.SizeText(s.W, s.H);
-        if (text != _said) { _said = text; _size.Text = text; AutomationProperties.SetName(_size, text); }
+        if (text != _said) { _said = text; _figures.Text = text; AutomationProperties.SetName(_size, text); }
         if (!_pillUp) _pill.Visibility = Visibility.Visible;
         _pill.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         double lw = _pill.DesiredSize.Width, lh = Math.Max(28, _pill.DesiredSize.Height);
