@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Commands;
+using Mantle.Core.Features.Clips;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Features.TaskManager;
@@ -62,9 +64,15 @@ public sealed record LaunchSeams
         return r.Ok ? null : string.IsNullOrEmpty(r.Error) ? "Mantle Settings did not open and did not say why" : r.Error;
     }
 
-    /// A lane that builds Files, Player, Clips or the wallpaper library adds its case here.
+    /// A lane that builds Files, Player or the wallpaper library adds its case here.
     static WindowReply MantleWindow(string target, string via)
     {
+        if (target == "clips") {
+            if (ClipsFeature.Current is not { } cl) return new(WindowState.Off);
+            CommandResult c = cl.Open(via);
+            if (c.Ok) return new(WindowState.Opened);
+            return c.Error is ClipsFeature.OffWords or ClipsFeature.StoppedWords ? new(WindowState.Off) : new(WindowState.Failed, c.Error ?? "");
+        }
         if (target != "taskmgr") return new(WindowState.NotBuilt);
         if (TaskMgrFeature.Current is not { } tm) return new(WindowState.Off);
         var r = tm.Open(via);

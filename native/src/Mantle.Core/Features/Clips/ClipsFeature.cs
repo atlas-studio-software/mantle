@@ -40,6 +40,11 @@ public sealed class ClipsFeature : IFeature
     static Host? _configured;
     public static void Configure(Host host) => _configured = host;
 
+    internal const string OffWords = "Clips is switched off in the Mantle tray menu", StoppedWords = "Mantle Clips has stopped";
+
+    /// The live instance (the launcher's row opens the gallery through it, on the host thread).
+    public static ClipsFeature? Current { get; private set; }
+
     readonly Host? _given;
     IFeatureContext _ctx = null!;
     ClipsEngine _engine = null!;
@@ -65,6 +70,8 @@ public sealed class ClipsFeature : IFeature
             (ev, o) => { if (!_stopped) ctx.Broadcast("clips." + ev, ClipsEngine.El(o)); }, ctx.Log, h.Open ?? OpenWithWindows,
             why => more?.KeysAway(why), () => more?.HasCommand("screenrec.start") == true, thumbs, folder, test, h.FakeRecorder, ctx.Stopping,
             test ? h.TestBin : null));
+
+        Current = this;
 
         ctx.Command("state", c => Run(() => _engine.StateAsync()));
         ctx.Command("record", c => Run(() => _engine.RecordAsync()));
@@ -120,6 +127,7 @@ public sealed class ClipsFeature : IFeature
         if (!_stopped) {
             _engine?.Stop();
             _stopped = true;
+            if (Current == this) Current = null;
         }
         return ValueTask.CompletedTask;
     }
@@ -128,12 +136,22 @@ public sealed class ClipsFeature : IFeature
 
     ValueTask<CommandResult> Run(Func<CommandResult> f) => Run(() => Task.FromResult(f()));
 
+    /// <summary>The launcher's row (CLIPS-061): the gallery opens, or comes to the front. The same as clips.open.</summary>
+    public CommandResult Open(string via)
+    {
+        if (_stopped) return CommandResult.Fail(StoppedWords);
+        if (!_ctx.Enabled) return CommandResult.Fail(OffWords);
+        CommandResult r = _engine.OpenGallery(null, false);
+        _ctx.Log(r.Ok ? $"clips: opened ({via})" : $"clips: did not open ({via}): {r.Error}");
+        return r;
+    }
+
     async ValueTask<CommandResult> Run(Func<Task<CommandResult>> f)
     {
-        if (_stopped) return CommandResult.Fail("Mantle Clips has stopped");
-        if (!_ctx.Enabled) return CommandResult.Fail("Clips is switched off in the Mantle tray menu");
+        if (_stopped) return CommandResult.Fail(StoppedWords);
+        if (!_ctx.Enabled) return CommandResult.Fail(OffWords);
         try { return await f().ConfigureAwait(true); }
-        catch (OperationCanceledException) { return CommandResult.Fail("Mantle Clips has stopped"); }
+        catch (OperationCanceledException) { return CommandResult.Fail(StoppedWords); }
         catch (Exception e) {
             _ctx.Log($"clips: a command failed ({e.GetType().Name})");       // never the message: it may hold a clip's name
             return CommandResult.Fail($"that did not work inside Mantle ({e.GetType().Name})");

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Clips;
+using Mantle.Core.Features.Run;
 using Mantle.Core.Platform;
 using Xunit;
 
@@ -529,6 +530,29 @@ public sealed class ClipsFeatureTests
         Assert.False(k.E.PanelShown);
         k.Surface.GalleryFails = "out of memory";
         Assert.Equal("the Clips window could not open (out of memory)", (await k.Do("open")).Error);
+    });
+
+    /// CLIPS-061: the launcher's Clips row and the open:clips command come through here.
+    [Fact]
+    public void The_launcher_opens_the_gallery_or_hears_why_not() => T(async k => {
+        var open = LaunchSeams.Real.OpenWindow;
+        Assert.Equal(WindowState.Opened, open("clips", "the launcher").State);
+        Assert.Equal(1, k.Surface.Did.Count(d => d == "gallery"));
+        k.Surface.GalleryFails = "out of memory";
+        var no = open("clips", "the launcher");
+        Assert.Equal(WindowState.Failed, no.State);
+        Assert.Contains("the Clips window could not open (out of memory)", no.ToString());
+        k.R.Host.SetEnabled("clips", false, "the test");
+        await k.Until(() => { k.R.Time.AdvanceMs(50); return open("clips", "the launcher").State == WindowState.Off; }, "the row says Clips is off");
+    });
+
+    /// CLIPS-010: a rest leaves Clips alive (its row says Rest = false), with the panel opening and Record a hint.
+    [Fact]
+    public void Clips_does_not_rest_and_the_panel_opens_during_one() => T(async k => {
+        Assert.False(typeof(ClipsFeature).GetCustomAttribute<FeatureAttribute>()!.Rest);
+        k.E.OnRest(true, "game.exe runs");
+        Assert.True((await k.Do("panel")).Ok);
+        Assert.Equal(0, k.Files.Watches);
     });
 
     [Fact]
