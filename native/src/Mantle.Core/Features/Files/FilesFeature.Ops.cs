@@ -16,7 +16,7 @@ namespace Mantle.Core.Features.Files;
 
 public sealed partial class FilesFeature
 {
-    const int OpWaitMs = 8000, ThereWaitMs = 5000;
+    const int OpWaitMs = 8000, ThereWaitMs = 5000, RoomWaitMs = 15000;
     /// The helper was asked and did not answer: it may still have started, so this never says "it did not run".
     public const string OpUnknownWords = "Windows did not answer in time, so it was told to stop; look in the folder before you try again";
 
@@ -214,6 +214,11 @@ public sealed partial class FilesFeature
         if (spec.Dest != null) info.Dirs.Add(spec.Dest);
         foreach (var it in spec.Items) { if (FilesPaths.Parent(it.Src) is { } p) info.Dirs.Add(p); if (it.Dest != null) info.Dirs.Add(it.Dest); }
         if (op is "copy" or "move" && spec.Conflict is "ask" or "replace") await SeeWhatIsThereAsync(info, spec).ConfigureAwait(true);
+        if ((info.There is { Count: > 0 } || (info.ThereUnknown && spec.Conflict == "replace")) && await NoRoomAsync(spec).ConfigureAwait(true) is { } full)
+        {
+            _jobs.Remove(j.Id);
+            return No(full);
+        }
         if (_stopped) { _jobs.Remove(j.Id); return No(StoppedWords); }
 
         var args = bin
@@ -251,6 +256,26 @@ public sealed partial class FilesFeature
         if (look.IsCompletedSuccessfully) return look.Result;
         stop.Cancel();
         return null;
+    }
+
+    /// <summary>Why a replace may not be sent: the copy engine takes the older file away before the new one is written, so
+    /// when the drive fills up neither is there (FilesRoom). Nothing is replaced unless all of it is known to fit.</summary>
+    async Task<string?> NoRoomAsync(FilesSpec spec)
+    {
+        var disk = _disk;
+        bool move = spec.Op == "move";
+        var items = new List<(string, string)>();
+        foreach (var it in spec.Items) if (FilesOps.Target(spec, it) is { } to) items.Add((it.Src, to));
+        var stop = new CancellationTokenSource();
+        var look = Task.Run(() => disk.Room(items, move, stop.Token));
+        await Task.WhenAny(look, Task.Delay(TimeSpan.FromMilliseconds(RoomWaitMs), _clock.Time)).ConfigureAwait(true);
+        stop.Cancel();
+        return (look.IsCompletedSuccessfully ? look.Result : FilesRoom.Answer.Unknown) switch
+        {
+            FilesRoom.Answer.Fits => null,
+            FilesRoom.Answer.Short => FilesOps.NoRoom,
+            _ => FilesOps.RoomUnknown,
+        };
     }
 
     static Func<string, bool> WasThere(OpInfo info) => dst =>

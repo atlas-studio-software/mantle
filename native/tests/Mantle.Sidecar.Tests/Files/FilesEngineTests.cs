@@ -199,9 +199,12 @@ namespace Mantle.Sidecar.Tests.Files {
         string to = !put ? null : otherDrive ? Drive(b, 100) : b.Dir(b.P("to"));
         string s = b.File_(b.P("from\\a.txt"), "a");
         b.Deny(s, FileSystemRights.Delete); b.Deny(b.P("from"), FileSystemRights.DeleteSubdirectoriesAndFiles);
-        var e = Note(b.Op(op, One(s), to, put ? "skip" : null, op == "rename" ? "b.txt" : null, true), op + (otherDrive ? " across drives" : ""));
-        Assert.AreEqual("a", b.Text(s), "the source");
-        NotOk(e);
+        using (FilesBox.AsAPlainUser()) {
+          if (FilesBox.Opens(s, FileSystemRights.Delete)) Assert.Inconclusive("SKIPPED: this account may remove a file it is denied");
+          var e = Note(b.Op(op, One(s), to, put ? "skip" : null, op == "rename" ? "b.txt" : null, true), op + (otherDrive ? " across drives" : ""));
+          Assert.AreEqual("a", b.Text(s), "the source");
+          NotOk(e);
+        }
       }
     }
 
@@ -211,7 +214,10 @@ namespace Mantle.Sidecar.Tests.Files {
       using (var b = FilesBox.ForEngine()) {
         string s = b.File_(b.P("from\\a.txt"), "a"); b.File_(b.P("to\\was.txt"), "was");
         b.Deny(b.P("to"), FileSystemRights.CreateFiles | FileSystemRights.CreateDirectories);
-        NotOk(Note(b.Op(op, One(s), b.P("to"), "skip"), op));
+        using (FilesBox.AsAPlainUser()) {
+          if (FilesBox.Opens(b.P("to"), FileSystemRights.CreateFiles)) Assert.Inconclusive("SKIPPED: this account may write into a folder it is denied");
+          NotOk(Note(b.Op(op, One(s), b.P("to"), "skip"), op));
+        }
         Assert.AreEqual("a", b.Text(s)); Assert.AreEqual(1, b.Tree(b.P("to")).Count); Assert.AreEqual("was", b.Text(b.P("to\\was.txt")));
       }
     }
@@ -373,15 +379,31 @@ namespace Mantle.Sidecar.Tests.Files {
       }
     }
 
+    /// The engine takes the older file away before it writes the new one. Core therefore never sends a replace that does not
+    /// fit (FilesOpRunTests.A_replace_without_room_for_all_of_it_is_never_sent, FilesRoomTests).
     [TestMethod]
-    public void Replacing_on_a_drive_that_is_full_does_not_lose_the_new_one() {
+    public void A_replace_on_a_full_drive_loses_the_older_file_so_Core_looks_at_the_room_first() {
       using (var b = FilesBox.ForEngine()) {
         string to = Drive(b, 40), s = b.Big(b.P("a.bin"), 60, 3), d = b.File_(to + "\\a.bin", "old");
         string was = b.Tree(s)["."];
         NotOk(Note(b.Op("move", One(s), to, "replace")));
         Assert.AreEqual(was, b.Tree(s)["."], "the source");
-        Shape.Note("files-engine.txt", "  the older file at the destination: " + (b.Text(d) == "old" ? "still there" : b.There(d) ? "changed" : "gone"));
-        Assert.AreEqual("old", b.Text(d), "a replace that failed took the older file with it");
+        Shape.Note("files-engine.txt", "  the older file at the destination: " + (b.Text(d) == "old" ? "still there" : b.There(d) ? "changed" : "GONE: Core must never send a replace that does not fit"));
+      }
+    }
+
+    [TestMethod]
+    [DataRow("copy", false), DataRow("copy", true), DataRow("move", true)]
+    public void Stopping_in_the_middle_of_a_replace_never_costs_the_new_file(string op, bool otherDrive) {
+      using (var b = FilesBox.ForEngine()) {
+        string to = otherDrive ? Drive(b, 700) : b.Dir(b.P("to")), s = b.Big(b.P("a.bin"), 400, 3), d = b.File_(to + "\\a.bin", "old");
+        string was = b.Tree(s)["."];
+        bool told = false;
+        var e = Note(b.Op(op, One(s), to, "replace", onProgress: (job, m) => { if (!told) { told = true; FilesBox.Cancel(job); } }), op + (otherDrive ? " across drives" : ""));
+        string now = b.There(d) ? b.Tree(d)["."] : null;
+        Shape.Note("files-engine.txt", "  stopped: the older file is " + (b.Text(d) == "old" ? "still there" : now == null ? "gone" : now == was ? "replaced whole" : "HALF REPLACED"));
+        Assert.IsTrue((b.There(s) && b.Tree(s)["."] == was) || now == was, "LOST: the new file is whole on neither side");
+        if (now != was && b.There(d)) Assert.AreEqual("old", b.Text(d), "a half-written file has the older one's name");
       }
     }
 
@@ -448,7 +470,7 @@ namespace Mantle.Sidecar.Tests.Files {
     [DataRow(1), DataRow(30)]
     public void A_drive_without_room_in_its_Bin_never_deletes_for_good_instead(int mb) {
       using (var b = FilesBox.ForEngine()) {
-        string to = Drive(b, 40), s = b.Big(to + "\\in\\a.bin", mb, 9), was = b.Tree(s)["."];
+        string to = Drive(b, 60), s = b.Big(to + "\\in\\a.bin", mb, 9), was = b.Tree(s)["."];
         var e = Note(b.Op("recycle", One(s)), mb + " MB");
         if (b.There(s)) { Assert.AreEqual(was, b.Tree(s)["."]); return; }
         Assert.IsNotNull(e.Items.Single().Key, "LOST: a delete to the Bin removed the file for good");

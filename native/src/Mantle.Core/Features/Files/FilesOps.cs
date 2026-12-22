@@ -38,6 +38,8 @@ public static class FilesOps
     public const string NeedsConfirm = "a permanent delete needs the confirm first";
 
     public const string SameNames = "two of these items have the same name, so one would take the other's place; choose keep both, or do them one at a time";
+    public const string NoRoom = "there is not enough room on that drive for all of it, and what is being replaced would be lost halfway, so nothing was changed; free up some space, or choose keep both";
+    public const string RoomUnknown = "Mantle could not make sure in time that all of it fits there, and what is being replaced could be lost halfway, so nothing was changed; choose keep both, or replace fewer items at a time";
     public const string OwnParent = "an item cannot replace the folder it is in; choose keep both";
     public const string SamePlace = "two of these were deleted from the same folder with the same name, so one would take the other's place; restore them one at a time";
 

@@ -37,6 +37,9 @@ public sealed class FakeDisk : IFilesDisk
         if (Slow is { } s && s.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) s.Gate.Task.Wait(TimeSpan.FromSeconds(10));
         return Things.GetValueOrDefault(path, FilesPaths.Kind.Gone);
     }
+    public FilesRoom.Answer Fits = FilesRoom.Answer.Fits;
+    public int RoomAsked;
+    public FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, System.Threading.CancellationToken stop) { RoomAsked++; return Fits; }
     public IDisposable Watch(string path, Action changed, Action failed)
     {
         if (WatchFails != null) throw new IOException(WatchFails);

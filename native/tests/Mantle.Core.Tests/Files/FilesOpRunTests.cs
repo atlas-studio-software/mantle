@@ -180,6 +180,31 @@ public class FilesOpRunTests
         Assert.Equal(@"D:\Pics\Trip (2)", k.LastSent("files.op").GetProperty("items")[0].GetString());
     });
 
+    /// The copy engine takes the older file away before it writes the new one, so a replace that will not fit is never sent.
+    [Fact]
+    public void A_replace_without_room_for_all_of_it_is_never_sent() => Go(async k =>
+    {
+        string w = await k.Window();
+        k.Disk.File(@"D:\Pics\one.txt");
+        Task<CommandResult> Ask(string op, string conflict, string item) => k.From(w, "op", O($"{{\"op\":\"{op}\",\"conflict\":\"{conflict}\",\"dest\":\"D:\\\\Pics\",\"items\":[\"C:\\\\Work\\\\{item}\"]}}"));
+        foreach (var (fits, words) in new[] { (FilesRoom.Answer.Short, FilesOps.NoRoom), (FilesRoom.Answer.Unknown, FilesOps.RoomUnknown) })
+        {
+            k.Disk.Fits = fits;
+            foreach (string op in new[] { "copy", "move" })
+                foreach (string conflict in new[] { "replace", "ask" })
+                    Assert.Equal(words, (await Ask(op, conflict, "one.txt")).Error);
+        }
+        Assert.Equal(0, k.Sent("files.op"));
+        // nothing is replaced: the engine may try, a full drive then costs nobody a file
+        int asked = k.Disk.RoomAsked;
+        Assert.True((await Ask("copy", "keepboth", "one.txt")).Ok);
+        Assert.True((await Ask("copy", "replace", "new.txt")).Ok);
+        Assert.Equal(asked, k.Disk.RoomAsked);
+        k.Disk.Fits = FilesRoom.Answer.Fits;
+        Assert.True((await Ask("copy", "replace", "one.txt")).Ok);
+        Assert.Equal(3, k.Sent("files.op"));
+    });
+
     /// The copy engine restores over whatever has the name now, without asking. So it is never sent there.
     [Fact]
     public void A_restore_never_lands_on_something_newer() => Go(async k =>

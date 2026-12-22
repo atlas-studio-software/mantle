@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Mantle.Core.Features.Files;
@@ -15,10 +17,15 @@ public interface IFilesDisk
     IDisposable Watch(string path, Action changed, Action failed);
     /// Where the path really is once every link and junction on the way is followed; null when nothing is there.
     string? Resolve(string path) => Kind(path) == FilesPaths.Kind.Gone ? null : path;
+    /// Whether these items have room where they go, replacing what is there. May take long; never throws.
+    FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, CancellationToken stop) => FilesRoom.Answer.Fits;
 }
 
 public sealed class FilesDisk : IFilesDisk
 {
+    public FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, CancellationToken stop) =>
+        FilesRoom.Check(items, move, FilesRoom.Volume, FilesRoom.Free, stop);
+
     public FilesPaths.Kind Kind(string path)
     {
         try { return (File.GetAttributes(path) & FileAttributes.Directory) != 0 ? FilesPaths.Kind.Dir : FilesPaths.Kind.File; }
