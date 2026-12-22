@@ -58,6 +58,19 @@ public sealed class LauncherCalcTests
         Assert.Null(LauncherCalc.Evaluate(null));
     }
 
+    /// The calculator's half of "is this a file name?": sums, failed ones included, never go to the file index; names do.
+    [Theory]
+    [InlineData("2+2", true)]
+    [InlineData("5/0", true)]
+    [InlineData("12 * (3 + 4)", true)]
+    [InlineData("50% of 80", true)]
+    [InlineData("2024", false)]
+    [InlineData("budget 2026", false)]
+    [InlineData("notes.txt", false)]
+    [InlineData("", false)]
+    public void OnlyArithmeticCountsAsACalculation(string typed, bool isCalc)      // LAU-091
+        => Assert.Equal(isCalc, LauncherCalc.Evaluate(typed) != null);
+
     /// It runs on every keystroke: Electron's own bound, 0.2 ms each.
     [Fact] public void FastEnoughForEveryKeystroke()
     {
