@@ -191,6 +191,7 @@ public class FilesDragTests
         r.El("files-job-cancel", 8000);
         r.Until(() => r.Text("files-job-sum").Length > 0, "the card says nothing about how far it is");
         r.Shot2("dark-job");
+        Assert.IsFalse(r.Text("files-job-sum").Contains("KB"), "Windows' steps of work are shown as bytes: " + r.Text("files-job-sum"));
         r.Click("files-job-cancel");
         r.Until(() => r.Try("files-job") == null, "the card stayed after Cancel", 15000);
         r.Until(() => !File.Exists(r.In("Alpha/one.txt")), "a cancelled copy left a part file", 8000);

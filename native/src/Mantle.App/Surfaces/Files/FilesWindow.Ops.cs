@@ -23,7 +23,7 @@ internal sealed partial class FilesWindow
         public string? Id, Item;
         public long Since;
         public double Done, Total, Items, ItemsTotal;
-        public bool Up, Cancelling;
+        public bool Up, Cancelling, Bytes;                                  // Bytes: Done and Total are bytes, not Windows' steps of work
         public Func<JsonElement, string>? Undo;                             // the words of its "undone with one press" toast
         public Action<JsonElement>? After;                                  // it ended (well or not)
         public DispatcherQueueTimer? Show;
@@ -114,6 +114,7 @@ internal sealed partial class FilesWindow
                 {
                     on.Done = Num(e, "done") ?? 0; on.Total = Num(e, "total") ?? 0; on.Items = Num(e, "items") ?? 0; on.ItemsTotal = Num(e, "itemsTotal") ?? 0;
                     on.Item = Str(e, "item") ?? on.Item;
+                    on.Bytes = Str(e, "op") is "zip" or "unzip";
                     CardRender(on);
                 }
                 return;

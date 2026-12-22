@@ -495,8 +495,10 @@ internal sealed partial class FilesWindow
         c.Run.Width = Math.Max(0, c.Track.ActualWidth * Math.Clamp(part, 0, 1));
         var said = new List<string>();
         if (j.ItemsTotal > 0) said.Add($"{FilesModel.FmtCount(j.Items)} of {ItemsOf((int)j.ItemsTotal)}");
-        if (j.Total > 0) said.Add($"{FilesModel.FmtSize(j.Done)} of {FilesModel.FmtSize(j.Total)}");
-        if (part > 0) said.Add(j.Total > 0 && FilesModel.TimeLeft(j.Done, j.Total, Now() - j.Since) is { Length: > 0 } left ? left : Math.Round(part * 100) + "%");
+        // Only the ZIP jobs count bytes. For the rest Windows gives steps of work with no unit: good for the bar, never a size.
+        if (j.Total > 0 && j.Bytes) said.Add($"{FilesModel.FmtSize(j.Done)} of {FilesModel.FmtSize(j.Total)}");
+        string left = j.Total > 0 ? FilesModel.TimeLeft(j.Done, j.Total, Now() - j.Since) : FilesModel.TimeLeft(j.Items, j.ItemsTotal, Now() - j.Since);
+        if (part > 0) said.Add(left.Length > 0 ? left : Math.Round(part * 100) + "%");
         string sum = said.Count == 0 ? (j.Id == null ? "Checking…" : "Starting…") : string.Join(" · ", said);
         if (c.Sum.Text != sum) c.Sum.Text = sum;
         c.Stop.IsEnabled = j.Id != null && !j.Cancelling;
