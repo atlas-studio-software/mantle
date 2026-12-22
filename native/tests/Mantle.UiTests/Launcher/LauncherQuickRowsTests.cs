@@ -69,7 +69,7 @@ public partial class LauncherTests
         r.Is(() => r.Names.SequenceEqual(sub), "Right did not open the submenu");
         Assert.AreEqual("Letter Open  Enter Open  Esc Back", r.Hint.Trim());
         r.Press(VirtualKeyShort.LEFT);
-        r.Is(() => r.Names.Count == 18 && r.Sel == "Shut down or sign out", "Left did not go back to the row it came from, selected: " + r.Sel);
+        r.Is(() => r.Names.Count == 18 && r.Sel == r.Names[0], "Left did not go back to the top of the list, selected: " + r.Sel);   // as Electron's quickBack
         r.Press(VirtualKeyShort.KEY_U);
         r.Is(() => r.Names.SequenceEqual(sub), "U did not open the submenu");
 
