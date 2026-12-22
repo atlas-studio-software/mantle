@@ -470,7 +470,18 @@ public sealed partial class ClipsEngine
         _w.Log($"record: the recording ended ({ClipsCore.Clock(end - (_since ?? end))})");
         _on = false; _since = null; _file = null; _app = null; _by = null;
         if (_galleryOpen) _w.Push("changed", new JsonObject());
+        if (_shown) _ = NewLastAsync(_seq);
         return true;
+    }
+
+    /// The panel stands while its recording ends: what was just recorded is its last clip now, not at the next Win+G.
+    async Task NewLastAsync(int seq)
+    {
+        try {
+            JsonObject? last = await LastAsync().ConfigureAwait(true);
+            if (!Gone && _shown && _seq == seq) PushState(s => s["last"] = last);
+        } catch (OperationCanceledException) { }
+        catch (Exception e) { _w.Log($"record panel: the new clip did not load ({e.GetType().Name})"); }
     }
 
     void Began(ClipsFile f, string by, string? app)

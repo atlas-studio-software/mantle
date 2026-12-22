@@ -48,6 +48,7 @@ internal sealed partial class ClipsGallery
     double _dur, _a, _b, _pos;
     int _playSeq, _viewSeq, _toastSeq, _drag;                   // _drag: 0 none, 1 the play head, 2 / 3 the trim handles
     bool _busy, _opened, _playing, _viewLive;
+    (string Name, int W, int H) _picture;                       // the open screenshot's own size
 
     static string ViewXaml()
     {
@@ -136,6 +137,7 @@ internal sealed partial class ClipsGallery
         if (first) {
             _viewer.Visibility = Visibility.Visible; _viewer.IsHitTestVisible = true;
             _scroll.IsEnabled = false;                          // the viewer is modal: Tab does not wander into the grid under it
+            _scroll.Opacity = 0;                                // the viewer is glass: the cards would show through it
             _viewer.UpdateLayout();
             LevitateMotion.Play(_viewer, new[] { new Track("opacity", 0, 1, LevitateMotion.Reduced() ? 120 : 160, 0, LevitateTokens.Ease) });
             if (box is { } r && !LevitateMotion.Reduced()) LevitateMotion.Morph(_stage, r, _stage.TransformToVisual(_body).TransformBounds(new(0, 0, _stage.ActualWidth, _stage.ActualHeight)));
@@ -154,6 +156,7 @@ internal sealed partial class ClipsGallery
         Clip c = _clips[i];
         bool live = Live(c), was = _viewLive;
         _viewLive = live;
+        if (c.W <= 0 && _picture.Name == c.Name) c = c with { W = _picture.W, H = _picture.H };
         _vTitle.Text = c.Title;
         _vMeta.Text = string.Join(" · ", new[] { Day(c.At) + ", " + Time(c.At), live ? "Recording" : c.Video && c.Ms > 0 ? Clock(c.Ms) : "", c.W > 0 && c.H > 0 ? c.W + "×" + c.H : "", c.Size }.Where(x => x.Length > 0));
         _prev.IsEnabled = i > 0; _next.IsEnabled = i < _clips.Count - 1;
@@ -173,7 +176,7 @@ internal sealed partial class ClipsGallery
         string was = _view;
         StopPlayer();
         _view = ""; _drag = 0;
-        _scroll.IsEnabled = true;
+        _scroll.IsEnabled = true; _scroll.Opacity = 1;
         _viewer.IsHitTestVisible = false;
         int seq = ++_viewSeq;
         Window? win = _win;
@@ -198,7 +201,12 @@ internal sealed partial class ClipsGallery
         int seq = _viewSeq;
         var bmp = new BitmapImage();
         bmp.ImageFailed += (_, e) => { if (seq == _viewSeq) Note($"This screenshot cannot be shown here ({Bare(e.ErrorMessage)}). Show in folder opens it with Windows.", bad: true); };
-        bmp.ImageOpened += (_, _) => { if (seq == _viewSeq) AutomationProperties.SetItemStatus(_vTitle, "picture"); };
+        bmp.ImageOpened += (_, _) => {
+            if (seq != _viewSeq) return;
+            _picture = (c.Name, bmp.PixelWidth, bmp.PixelHeight);   // the list does not open every picture for its size; here it is known
+            DrawViewHead();
+            AutomationProperties.SetItemStatus(_vTitle, "picture");
+        };
         AutomationProperties.SetItemStatus(_vTitle, "");
         bmp.UriSource = new Uri(c.Path);
         _poster.Source = bmp;
@@ -363,12 +371,17 @@ internal sealed partial class ClipsGallery
             if (_drag == 1) Seek(Ms(x)); else (_drag == 2 ? _ha : _hb).Focus(FocusState.Pointer);
             e.Handled = true;
         };
-        _line.PointerMoved += (_, e) => {
-            if (_drag == 0) return;
+        void Moved(PointerRoutedEventArgs e)
+        {
             double ms = Ms(e.GetCurrentPoint(_line).Position.X);
             if (_drag == 1) Seek(ms); else SetTrim(_drag, ms);
+        }
+        _line.PointerMoved += (_, e) => { if (_drag > 0) Moved(e); };
+        _line.PointerReleased += (_, e) => {
+            if (_drag > 0) Moved(e);                            // a quick drag can end where no move was told
+            _drag = 0;
+            _line.ReleasePointerCapture(e.Pointer);
         };
-        _line.PointerReleased += (_, e) => { _drag = 0; _line.ReleasePointerCapture(e.Pointer); };
         _line.PointerCaptureLost += (_, _) => _drag = 0;
     }
 

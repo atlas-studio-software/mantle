@@ -299,6 +299,10 @@ public sealed class ClipsFeatureTests
         JsonElement item = P((await k.Do("list")).Result, "items").EnumerateArray().Single();
         Assert.False(P(item, "growing").GetBoolean());
         Assert.Equal(65_000, P(item, "durationMs").GetInt64());
+        // the panel stood all along: its last clip is the new one, without another Win+G
+        string name = P(item, "name").GetString()!;
+        await k.Until(() => k.Sent("state").Any(s => s.TryGetProperty("last", out JsonElement l) && l.ValueKind == JsonValueKind.Object
+            && l.GetProperty("name").GetString() == name && !P(s, "rec.on").GetBoolean()), "the panel was told its new last clip");
     });
 
     [Fact]

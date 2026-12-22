@@ -27,11 +27,14 @@ public abstract class ClipsKit
     private protected string Folder => Path.Combine(_root, "captures");
     private protected string Bin => Path.Combine(_root, "bin");
 
+    static string _test = "";
+
     [TestInitialize]
     public void Setup()
     {
         Host.Guard();
         Win32.DpiAware();
+        _test = TestContext.TestName ?? "";
         _root = Path.Combine(Path.GetTempPath(), "mantle-clips-uitest", Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(Folder);
     }
@@ -191,6 +194,14 @@ public abstract class ClipsKit
         }, 5000, 150);
     }
 
+    /// A check that takes the picture while the app still stands: the one at cleanup comes after it is gone.
+    static void Must(bool ok, Func<string> why)
+    {
+        if (ok) return;
+        if (Host.Allowed) Host.Screenshot("clips-failed-" + _test + "-then");
+        Assert.Fail(why());
+    }
+
     // ---- finding and pressing ------------------------------------------------------------------------------------------------
 
     private protected static IntPtr Handle(BarApp app, string title) => Win32.WindowsOf(app.Proc.Id, title).Where(Win32.IsWindowVisible).FirstOrDefault();
@@ -234,14 +245,14 @@ public abstract class ClipsKit
     private protected static void Press(BarApp app, string title, string id)
     {
         AutomationElement e = Need(app, title, id);
-        Assert.IsTrue(Host.Until(() => Enabled(app, title, id), 5000), id + " is disabled:\n" + Tail(app));
+        Must(Host.Until(() => Enabled(app, title, id), 5000), () => id + " is disabled:\n" + Tail(app));
         Click(e);
     }
 
     private protected static void NameIs(BarApp app, string title, string id, Func<string, bool> ok, string want, int ms = 8000)
     {
         string last = "";
-        Assert.IsTrue(Host.Until(() => ok(last = Name(app, title, id)), ms), $"{id} should say {want}; it says \"{last}\"\n{Tail(app)}");
+        Must(Host.Until(() => ok(last = Name(app, title, id)), ms), () => $"{id} should say {want}; it says \"{last}\"\n{Tail(app)}");
     }
 
     /// The cards that exist now, by their spoken names.
@@ -261,7 +272,7 @@ public abstract class ClipsKit
     private protected static void TitlesAre(BarApp app, string want, int ms = 10000)
     {
         string last = "";
-        Assert.IsTrue(Host.Until(() => (last = Titles(app)) == want, ms), $"the cards should be [{want}]; they are [{last}]\n{Tail(app)}");
+        Must(Host.Until(() => (last = Titles(app)) == want, ms), () => $"the cards should be [{want}]; they are [{last}]\n{Tail(app)}");
     }
 
     private protected static AutomationElement Card(BarApp app, string title)
@@ -294,7 +305,7 @@ public abstract class ClipsKit
         NameIs(app, GalleryTitle, "clips.gal.toast", s => s.StartsWith(start, StringComparison.Ordinal), $"\"{start}...\"", ms);
 
     private protected static void Gone(BarApp app, string title, string why, int ms = 8000) =>
-        Assert.IsTrue(Host.Until(() => Handle(app, title) == IntPtr.Zero, ms), $"\"{title}\" is still up after {why}\n{Tail(app)}");
+        Must(Host.Until(() => Handle(app, title) == IntPtr.Zero, ms), () => $"\"{title}\" is still up after {why}\n{Tail(app)}");
 
     /// Windows' recorder as Mantle sees it: a new file that keeps growing until it is stopped.
     private protected sealed class Growing : IDisposable

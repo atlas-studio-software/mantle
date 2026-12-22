@@ -33,7 +33,7 @@ public class ClipsViewerTests : ClipsKit
     {
         using BarApp app = Open("clips-view-" + theme, "Harbor", theme);
         Plays(app);
-        StringAssert.StartsWith(G(app, "meta"), "Today, ");
+        StringAssert.StartsWith(G(app, "meta"), DateTime.Now.ToString("MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + ", ");
         StringAssert.Contains(G(app, "meta"), "0:03");
         StringAssert.Contains(G(app, "meta"), "640×360");
         Assert.IsTrue(Shown(app, "bigplay"), "no big play button on a clip at rest");
@@ -90,7 +90,10 @@ public class ClipsViewerTests : ClipsKit
         Assert.IsFalse(Shown(app, "reset"), "Reset is offered with nothing trimmed");
         Rectangle line = At(app, GalleryTitle, "clips.gal.seek"), a = At(app, GalleryTitle, "clips.gal.trimstart");
         var from = new Point(a.X + a.Width / 2, a.Y + a.Height / 2);
-        Mouse.Drag(from, new Point(from.X + line.Width / 3, from.Y));
+        Mouse.MoveTo(from);
+        Mouse.Down(MouseButton.Left);
+        for (int i = 1; i <= 4; i++) { Mouse.MoveTo(new Point(from.X + line.Width * i / 12, from.Y)); Thread.Sleep(40); }
+        Mouse.Up(MouseButton.Left);
         Assert.IsTrue(Host.Until(() => Math.Abs(Value(app, GalleryTitle, "clips.gal.trimstart") - 1000) < 120, 4000), $"the dragged start stands at {S(app, "trimstart")}\n{Tail(app)}");
         Assert.IsTrue(Enabled(app, GalleryTitle, "clips.gal.save"), "Save is off with a trim made");
         double was = Value(app, GalleryTitle, "clips.gal.trimstart");
@@ -126,7 +129,7 @@ public class ClipsViewerTests : ClipsKit
         StringAssert.Contains(G(app, "toast"), "The original is kept.");
         CollectionAssert.AreEqual(before, File.ReadAllBytes(original), "the original changed");
         string made = Directory.GetFiles(Folder, "Harbor*.mp4").Single(f => f != original);
-        StringAssert.EndsWith(made, " (0m1s-0m3s).mp4");
+        StringAssert.EndsWith(made, " (0m01s-0m03s).mp4");
         // the copy is a real movie: the viewer went to it and reads its length (a lossless cut may start at an earlier key frame)
         Assert.IsTrue(Host.Until(() => G(app, "time").StartsWith("0:00 / 0:0", StringComparison.Ordinal) && Enabled(app, GalleryTitle, "clips.gal.play") && !Enabled(app, GalleryTitle, "clips.gal.save"), 15000),
             $"the saved copy is not open and ready: {G(app, "time")}, \"{G(app, "bad")}\"\n{Tail(app)}");

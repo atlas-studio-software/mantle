@@ -27,7 +27,7 @@ public class ClipsPanelTests : ClipsKit
     static void Says(BarApp app, string id, string want, int ms = 8000) => NameIs(app, PanelTitle, "clips.rec." + id, s => s == want, $"\"{want}\"", ms);
 
     [TestMethod]
-    public void Win_G_opens_the_panel_over_the_app_in_front_and_Win_G_closes_it()
+    public void Win_G_opens_the_panel_over_the_app_in_front_and_again_keeps_the_one_panel()
     {
         AddVideo("Meadow", DateTime.Now.AddMinutes(-5));
         using BarApp app = Launch("clips-open");
@@ -55,8 +55,12 @@ public class ClipsPanelTests : ClipsKit
         Assert.IsTrue(card.Left > screen.Left + screen.Width / 2 && card.Top > screen.Top + screen.Height / 3, $"the card {card} is not in the corner of {screen}");
         Host.Screenshot("clips-panel-dark");
 
+        // a second Win+G is not a way out: the same panel stays
         WinG(app);
-        Gone(app, PanelTitle, "a second Win+G");
+        Thread.Sleep(700);
+        Assert.AreEqual(h, Handle(app, PanelTitle), "a second Win+G did not keep the panel");
+        Assert.AreEqual(1, AppLog.Of(app).Split("made the record panel's window").Length - 1, "a second window was made");
+        Assert.AreEqual(1, Win32.WindowsOf(app.Proc.Id, PanelTitle).Count(), "there are two panels");
     }
 
     [TestMethod]

@@ -137,6 +137,15 @@ internal sealed partial class ClipsGallery
         };
         _panel.SizeChanged += (_, _) => { DragRegions(); LevPlace(); };
         _tabs.SizeChanged += (_, _) => DragRegions();           // the counts change their width
+        // the arrows and Delete work from the first moment: left alone, WinUI gives the keys to the first tab, with a ring on it
+        Window mine = _win;
+        bool first = true;
+        _panel.Loaded += (_, _) => FocusList(mine);
+        _win.Activated += (_, a) => {
+            if (!first || a.WindowActivationState == WindowActivationState.Deactivated) return;
+            first = false;
+            _ctx.Dispatcher.PostUi("the gallery has the keys", () => FocusList(mine));
+        };
         Theme(_dark);
         _ctx.Log.Line("made the gallery's window");
     }
@@ -170,7 +179,6 @@ internal sealed partial class ClipsGallery
             _shown = true;
             Play(true, null);
             Tell();
-            _scroll.Focus(FocusState.Programmatic);
             _ = LoadAsync();
             _ctx.Log.Line("the gallery is up");
         }
@@ -180,6 +188,11 @@ internal sealed partial class ClipsGallery
             if (_win is { } w) Gone(w);
             ClipsBridge.It.GalleryFailed(why);
         }
+    }
+
+    void FocusList(Window of)
+    {
+        if (ReferenceEquals(of, _win) && !_closing && _view.Length == 0 && !CardFocused()) _scroll.Focus(FocusState.Programmatic);
     }
 
     void Front()

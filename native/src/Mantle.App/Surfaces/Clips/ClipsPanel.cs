@@ -98,7 +98,7 @@ internal sealed class ClipsPanel
         "<Border Width='52' Height='52' CornerRadius='26' BorderThickness='1' BorderBrush='{ThemeResource LgEdgeOut}' IsHitTestVisible='False'/>" +
         "<StackPanel Grid.Column='1' VerticalAlignment='Center'>" +
         "<TextBlock x:Name='Clock' Text='0:00' FontFamily='{ThemeResource LgFontDisplay}' FontSize='28' LineHeight='32' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{ThemeResource LgInk}'/>" +
-        "<Grid ColumnSpacing='6'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Ellipse x:Name='Dot' Width='7' Height='7' Fill='{ThemeResource LgDanger}' VerticalAlignment='Center'/>" +
+        "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Ellipse x:Name='Dot' Width='7' Height='7' Margin='0,0,6,0' Fill='{ThemeResource LgDanger}' VerticalAlignment='Center'/>" +
         Txt("Status", "12", "LgInk2", "Grid.Column='1' LineHeight='16' TextWrapping='WrapWholeWords' MaxLines='2' TextTrimming='CharacterEllipsis' AutomationProperties.LiveSetting='Polite'") + "</Grid></StackPanel></Grid>" +
         // a game in front: the keys to press
         "<Border x:Name='Hint' Margin='0,-2,0,8' Padding='10,8' CornerRadius='{ThemeResource LgRCorner}' Background='{ThemeResource LgSunk}'><Grid ColumnSpacing='10'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
@@ -157,6 +157,9 @@ internal sealed class ClipsPanel
         _card.PointerExited += (_, _) => _lev?.Hover(false);
         _card.SizeChanged += (_, _) => Sized();
         _card.KeyDown += OnKey;
+        // a click into the card gives it the keys; left alone, WinUI picks the close button and rings it
+        _card.IsTabStop = true; _card.UseSystemFocusVisuals = false;
+        _card.Loaded += (_, _) => _card?.Focus(FocusState.Programmatic);
         // a canvas gives the card all the height it asks for: the window follows it, never the other way round
         _root = new Canvas();
         Canvas.SetLeft(_card, M); Canvas.SetTop(_card, M);

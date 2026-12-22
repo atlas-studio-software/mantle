@@ -128,9 +128,13 @@ internal sealed class RecPickOverlay
         // Windows may move it by a DPI change on the way up: say the place again
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, _x, _y, _w, _h, Win32.SWP_NOACTIVATE);
         WindowKinds.StripFrame(_hwnd);
-        if (!Host.Quiet) Win32.SetForegroundWindow(_hwnd);   // Esc and Enter; the mouse works without it
+        if (!Host.Quiet && Win32.GetForegroundWindow() != _hwnd) {   // Esc and Enter; the mouse works without it
+            string said = Focus.Raise(_hwnd);
+            if (!said.StartsWith("focused", StringComparison.Ordinal)) _ctx.Log.Line("the picker does not have the keyboard: " + said);
+        }
         _root.Loaded += (_, _) => _root?.Focus(FocusState.Programmatic);
         _win.Activated += (_, a) => {
+            if (a.WindowActivationState != WindowActivationState.Deactivated) _root?.Focus(FocusState.Programmatic);
             // something else took the keyboard (Win, Alt+Tab): a dimmed screen nobody is looking at must not stay
             if (a.WindowActivationState == WindowActivationState.Deactivated && _pick is { Result: null } && !Host.Quiet) Cancel("another window took over");
         };

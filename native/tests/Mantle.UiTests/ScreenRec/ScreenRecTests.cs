@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
@@ -81,7 +82,24 @@ public class ScreenRecTests
         var r = new Role("--rec-standin", $"--at=120,160,{W},{H}", "--secs=120");
         var o = r.Event("standin", 15000);
         long hwnd = o.GetProperty("hwnd") is { ValueKind: JsonValueKind.String } s ? long.Parse(s.GetString()!) : o.GetProperty("hwnd").GetInt64();
+        Ordinary(new IntPtr(hwnd));
         return new(r, hwnd, o.GetProperty("pid").GetInt32(), new(o.GetProperty("x").GetInt32(), o.GetProperty("y").GetInt32(), o.GetProperty("w").GetInt32(), o.GetProperty("h").GetInt32()));
+    }
+
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowLongPtrW(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+
+    /// The stand-in is a tool window with a hidden owner, so that it stays out of the taskbar on a desktop in use. Windows Server
+    /// refuses to capture such a window (ArgumentException from CreateForWindow); a window the user records is an ordinary one.
+    static void Ordinary(IntPtr h)
+    {
+        const int EX = -20, OWNER = -8;
+        SetWindowLongPtrW(h, OWNER, IntPtr.Zero);
+        SetWindowLongPtrW(h, EX, new IntPtr((GetWindowLongPtrW(h, EX).ToInt64() & ~0x80L) | 0x40000L));     // not a tool window, an app window
+        SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37);                                                    // the new frame, nothing else
+        Console.WriteLine($"stand-in: style 0x{GetWindowLongPtrW(h, -16).ToInt64():X}, ex 0x{GetWindowLongPtrW(h, EX).ToInt64():X}, owner 0x{GetWindow(h, 4).ToInt64():X}");
     }
 
     static JsonElement Probe(string file, string? points = null)
