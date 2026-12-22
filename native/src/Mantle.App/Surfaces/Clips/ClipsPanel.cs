@@ -8,6 +8,7 @@ using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
+using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.Osd;
 using Mantle.App.Surfaces.ScreenRec;
 using Mantle.Core.Commands;
