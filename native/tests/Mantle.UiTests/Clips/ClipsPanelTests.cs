@@ -229,23 +229,4 @@ public class ClipsPanelTests : ClipsKit
         foreach (string p in clock.Split(':')) s = s * 60 + (int.TryParse(p, out int n) ? n : 0);
         return s;
     }
-
-    /// Windows' recorder as Mantle sees it: a new file that keeps growing until it is stopped.
-    sealed class Growing : IDisposable
-    {
-        readonly CancellationTokenSource _stop = new();
-        readonly Task _task;
-        public Growing(string path)
-        {
-            _task = Task.Run(async () => {
-                await using var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                var some = new byte[4096];
-                while (!_stop.IsCancellationRequested) {
-                    f.Write(some); f.Flush(true);
-                    await Task.Delay(250);
-                }
-            });
-        }
-        public void Dispose() { _stop.Cancel(); _task.Wait(5000); }
-    }
 }

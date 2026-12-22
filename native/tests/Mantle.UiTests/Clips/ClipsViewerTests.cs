@@ -210,4 +210,35 @@ public class ClipsViewerTests : ClipsKit
         Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "the viewer still shows a clip that is gone");
         TitlesAre(app, "Harbor,Meadow,Canyon");
     }
+
+    /// Win+Alt+R pressed in Windows itself: the panel says so, and the clip can be neither played nor deleted until it stops.
+    [TestMethod]
+    public void A_recording_started_in_Windows_is_seen_and_its_clip_is_left_alone()
+    {
+        string file = Path.Combine(Folder, VideoName("Regatta", DateTime.Now));
+        BarApp app;
+        using (new Growing(file)) {
+            app = Launch("clips-winrec");
+            try {
+                OpenPanel(app);
+                NameIs(app, PanelTitle, "clips.rec.status", s => s == "Recording (started in Windows)", "that Windows is recording", 10000);
+                Press(app, PanelTitle, "clips.rec.open");
+                Gone(app, PanelTitle, "Open Clips");
+                Assert.IsTrue(Host.Until(() => Handle(app, GalleryTitle) != IntPtr.Zero, 20000), "the gallery did not open\n" + Tail(app));
+                Assert.IsTrue(ZOrder.Foreground(Handle(app, GalleryTitle)));
+                Assert.IsTrue(Host.Until(() => Cards(app).Any(c => c.Name.StartsWith("Regatta, recording", StringComparison.Ordinal)), 15000), "the card does not say it is recording: " + Titles(app));
+                OpenClip(app, "Regatta");
+                NameIs(app, GalleryTitle, "clips.gal.note", s => s.StartsWith("This clip is still recording.", StringComparison.Ordinal), "that it is still recording");
+                Assert.IsFalse(Enabled(app, GalleryTitle, "clips.gal.delete"), "Delete is on for a clip that is still recording");
+                Key(VirtualKeyShort.DELETE);
+                ToastSays(app, "Not deleted: that clip is still recording.");
+                Assert.IsTrue(File.Exists(file), "the recording's file was moved");
+            }
+            catch { app.Dispose(); throw; }
+        }
+        using (app) {
+            Host.LogContains(() => app.Log, "record: the recording ended", "the recording never ended", 15000);
+            Assert.IsTrue(Host.Until(() => Enabled(app, GalleryTitle, "clips.gal.delete"), 10000), "Delete stays off after the recording ended\n" + Tail(app));
+        }
+    }
 }
