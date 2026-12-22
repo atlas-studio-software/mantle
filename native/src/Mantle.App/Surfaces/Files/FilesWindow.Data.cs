@@ -261,7 +261,7 @@ internal sealed partial class FilesWindow
     void ReportTabs() => Again(_tabsT ??= Once(300, () =>
     {
         var a = new JsonArray();
-        foreach (var t in _tabs) a.Add(new JsonObject { ["tab"] = t.Id, ["path"] = t.Path });
+        foreach (var t in _tabs) a.Add((JsonNode)new JsonObject { ["tab"] = t.Id, ["path"] = t.Path });
         _ = Call("tabs", new JsonObject { ["tabs"] = a, ["active"] = _active });
     }));
 
@@ -398,7 +398,7 @@ internal sealed partial class FilesWindow
         {
             foreach (string k in keys) _icons[px + k] = null;               // asked once; a miss keeps the drawn glyph
             var a = new JsonArray();
-            foreach (string k in keys) a.Add(k);
+            foreach (string k in keys) a.Add((JsonNode?)k);
             var r = await Call("icons", new JsonObject { ["exts"] = a, ["px"] = int.Parse(px, System.Globalization.CultureInfo.InvariantCulture) });
             if (_closing) return;
             string? why = r.Ok ? Str(r.Result, "why") : r.Error;
@@ -428,7 +428,7 @@ internal sealed partial class FilesWindow
         async Task Ask()
         {
             var a = new JsonArray();
-            foreach (string x in ask) a.Add(x);
+            foreach (string x in ask) a.Add((JsonNode?)x);
             var r = await Call("types", new JsonObject { ["exts"] = a });
             if (_closing || !r.Ok || !r.Result.TryGetProperty("types", out var got) || got.ValueKind != JsonValueKind.Object) return;
             foreach (var x in got.EnumerateObject()) if (x.Value.ValueKind == JsonValueKind.String) _types[x.Name] = x.Value.GetString()!;
