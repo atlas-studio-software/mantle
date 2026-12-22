@@ -49,7 +49,9 @@ internal sealed partial class LauncherSurface
     void PutText(string text)
     {
         _queuedQ = text;
-        if (_q.Text != text) _q.Text = text;
+        if (_q.Text == text) return;
+        _q.Text = text;
+        _q.Select(text.Length, 0);                                           // WinUI leaves the caret at the start; a browser's box puts it at the end
     }
 
     /// Opens in a mode, with a query if one came (null = an empty box). The mode is set before the window shows. Over an open launcher it changes over in place.

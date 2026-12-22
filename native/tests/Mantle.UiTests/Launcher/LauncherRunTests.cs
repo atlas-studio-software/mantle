@@ -151,6 +151,8 @@ public partial class LauncherTests
         Thread.Sleep(600);
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note") == "The run request failed: the pipe is closed", "a failed request is not said: " + r.Text("launcher.note"));
+        Keyboard.Type("z");                                                  // the line came back with the caret after it
+        r.Is(() => r.Typed == "synthtoolz", "typing after a failed run did not go on at the end of the line: " + r.Typed);
         r.Type("synthto");
         r.Is(() => r.El("launcher.note") is null, "the reason stayed over a new line");
     }
