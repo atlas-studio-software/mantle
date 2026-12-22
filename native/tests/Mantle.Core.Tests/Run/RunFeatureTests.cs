@@ -31,6 +31,7 @@ public sealed class RunFeatureTests
         public readonly List<string> Settings = new();
         public readonly List<int> Granted = new();
         public string? StartError;
+        public WindowState Files = WindowState.NotBuilt;
         public Func<string, IReadOnlyList<RunEntry>> List = _ => throw new IOException("nothing here");
         public Func<string, bool?> Stat = p => p is @"C:\Users\tester\AppData\Roaming" or @"C:\Users\tester\Documents" ? true : null;
         public MemoryStore Store => R.Stores.Get(@"features\run.json");
@@ -91,7 +92,7 @@ public sealed class RunFeatureTests
                     Browser = () => new UserBrowser(@"C:\b", @"C:\b\Quartz.exe", true),
                     Start = p => { w.Started.Add(p); return (1, w.StartError); },
                     OpenSettings = (to, _) => { w.Settings.Add(to?.Section ?? ""); return null; },
-                    OpenWindow = (_, _) => new(WindowState.NotBuilt),
+                    OpenWindow = (_, _) => new(w.Files),
                 },
             }),
         });
@@ -247,6 +248,41 @@ public sealed class RunFeatureTests
         var r = await w.Exec("%appdata%", admin: true);
         Assert.Equal((true, "folder", "opened File Explorer: Mantle's files window is not in the native build yet"), (Ok(r), How(r), Reason(r)));
         Assert.Equal(@"C:\Users\tester\AppData\Roaming", Assert.Single(w.Started).FileName);
+    });
+
+    [Fact]
+    public void Live_a_folder_opens_in_Mantle_Files_and_as_administrator_is_told_it_is_the_same() => T(false, async w =>
+    {
+        w.Files = WindowState.Opened;
+        var r = await w.Exec("%appdata%", admin: true);
+        Assert.Equal((true, "folder", "A folder opens the same way as administrator or not."), (Ok(r), How(r), Reason(r)));
+        r = await w.Exec("%appdata%");
+        Assert.Equal((true, "folder", true), (Ok(r), How(r), string.IsNullOrEmpty(Reason(r))));
+        Assert.Empty(w.Started);
+        w.Files = WindowState.Off;
+        r = await w.Exec("%appdata%");
+        Assert.Equal((true, "opened File Explorer: Mantle Files is off or resting while a game runs"), (Ok(r), Reason(r)));
+        Assert.Single(w.Started);
+    });
+
+    [Fact]
+    public void A_sleeping_share_is_left_after_its_wait_and_Windows_decides() => T(true, async w =>
+    {
+        using var asleep = new System.Threading.ManualResetEventSlim();
+        try
+        {
+            w.Stat = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return true; };
+            w.List = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return [new RunEntry("films", true)]; };
+            var t = w.Exec(@"\\sleepy\share");
+            for (int i = 0; i < 400 && !t.IsCompleted; i++) { await Task.Delay(5); if (w.Time.PendingTimers > 0) w.Time.AdvanceMs(1500); }
+            Assert.Equal((true, "exec"), (Ok(await t), How(await t)));
+            Assert.Equal(@"\\sleepy\share", w.LastExec().GetProperty("file").GetString());
+
+            var c = w.Call("complete", new JsonObject { ["typed"] = @"\\sleepy\share\f" });
+            for (int i = 0; i < 400 && !c.IsCompleted; i++) { await Task.Delay(5); if (w.Time.PendingTimers > 0) w.Time.AdvanceMs(800); }
+            Assert.Equal(0, (await c).GetProperty("items").GetArrayLength());
+        }
+        finally { asleep.Set(); }
     });
 
     [Fact]
