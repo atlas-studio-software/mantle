@@ -45,6 +45,11 @@ public static class GameModeView
     public static bool SwitchTakes(bool dead, bool pending, bool inflight, long lastClickMs, long nowMs) =>
         !dead && !pending && !inflight && nowMs - lastClickMs >= SwitchGapMs;
 
+    /// <summary>ui/bar/gamemode.js plain(): a failed call's words under the switch; plumbing words never reach the tile (BAR-817).</summary>
+    public static string PlainWords(string? m) =>
+        string.IsNullOrEmpty(m) || System.Text.RegularExpressions.Regex.IsMatch(m, @"sidecar|ipc|undefined|null|timed? ?out|\bE[A-Z]{3,}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            ? "Mantle didn't answer. Try again in a moment" : m;
+
     public static string Mins(double? m) => !(m >= 1) ? "under a minute" : m == 1 ? "1 min" : $"{m} min";
     public static string Cap(string? s) { s ??= ""; return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..]; }
 

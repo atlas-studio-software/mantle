@@ -145,7 +145,7 @@ internal sealed class GameModeRow
             if (GameModeJson.False(st["ok"])) _note = "Game mode didn't switch: " + (GameModeJson.Str(st["reason"]) ?? "no reason was given");
             _log($"qs: game mode row: switched {(want ? "on" : "off")} ({(GameModeJson.False(st["ok"]) ? "refused: " + GameModeJson.Str(st["reason"]) : "on=" + (GameModeJson.True(st["on"]) ? "true" : "false"))})");
         }
-        else { _note = "Game mode didn't switch: " + (r.Error ?? "no answer"); _log($"qs: game mode row: the switch failed: {r.Error}"); }
+        else { _note = "Game mode didn't switch: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: the switch failed: {r.Error}"); }
         Paint(); _refit();
     }
 
@@ -171,7 +171,7 @@ internal sealed class GameModeRow
             var r = await _link.CallAsync(cmd, new JsonObject { ["on"] = want });
             box.IsEnabled = true;
             if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && JsonNode.Parse(r.Result.GetRawText()) is JsonObject st) { _st = st; _log($"qs: game mode row: {key} {(want ? "on" : "off")}"); }
-            else { box.IsChecked = !want; _note = "That setting didn't change: " + (r.Error ?? "no answer"); }
+            else { box.IsChecked = !want; _note = "That setting didn't change: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: {key} did not change: {r.Error}"); }
             Paint();
         };
         _boxes[key] = box;
