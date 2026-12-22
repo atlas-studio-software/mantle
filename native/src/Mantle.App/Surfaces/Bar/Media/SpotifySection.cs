@@ -177,6 +177,7 @@ internal sealed class SpotifySection
 
         _bar.Visibility = _box.Visibility = Vis(v.Connected);
         PaintTab(_tabQueue, v.QueueTab); PaintTab(_tabLib, v.LibTab);
+        _libStop = v.LibTab is { On: true }; TabStop();
         PaintTool(_heart, v.Heart, v.Heart is { On: true } ? "hearted" : "heart", false);
         PaintTool(_shuffle, v.Shuffle, "shuffle", false);
         PaintTool(_repeat, v.Repeat, "repeat", v.RepeatOne);
@@ -282,7 +283,7 @@ internal sealed class SpotifySection
         }
         Rove(_rows.Find(r => r.Row.Key == _rove) ?? _rows.FirstOrDefault());
         // a removed row hands the focus to the one that took its place
-        if (at >= 0 && _rows.Count > 0) (_rows.Find(r => r.Row.Key == key) ?? _rows[Math.Min(at, _rows.Count - 1)]).Main.Focus(FocusState.Programmatic);
+        if (at >= 0 && _rows.Count > 0) Take((_rows.Find(r => r.Row.Key == key) ?? _rows[Math.Min(at, _rows.Count - 1)]).Main, FocusState.Programmatic);
     }
 
     TextBlock Words(string text, double size, string ink, Thickness pad, bool strong)
@@ -456,9 +457,12 @@ internal sealed class SpotifySection
     void GoTo(int i)
     {
         if (i < 0 || i >= _rows.Count) return;
-        _rows[i].Main.Focus(FocusState.Keyboard);
+        Take(_rows[i].Main, FocusState.Keyboard);
         _rows[i].Box.StartBringIntoView();
     }
+    /// WinUI gives no focus to a control that is no Tab stop, so it is made one first; the one left behind stops being one
+    /// when the focus has moved (Rove, TabStop).
+    static void Take(Button b, FocusState how) { b.IsTabStop = true; b.Focus(how); }
     static bool Shift() => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     /// What Esc would undo here: whether the focus is in a search with text, and whether it is inside More.
@@ -604,6 +608,16 @@ internal sealed class SpotifySection
         }
     }
 
+    /// The two tabs are one Tab stop: the chosen one (Up next while a search stands in for both). One that has the focus
+    /// keeps it.
+    bool _libStop;
+    void TabStop()
+    {
+        if (_tabQueue == null || _tabLib == null) return;
+        _tabLib.IsTabStop = _libStop || _tabLib.FocusState != FocusState.Unfocused;
+        _tabQueue.IsTabStop = !_libStop || _tabQueue.FocusState != FocusState.Unfocused;
+    }
+
     Button Tab(string id, string act)
     {
         var b = Flat(id, null, still: true);
@@ -615,8 +629,9 @@ internal sealed class SpotifySection
             e.Handled = true;
             var other = ReferenceEquals(b, _tabQueue) ? _tabLib : _tabQueue;
             _card.Do(ReferenceEquals(other, _tabQueue) ? "tab:queue" : "tab:lib");
-            other!.Focus(FocusState.Keyboard);
+            Take(other!, FocusState.Keyboard);
         };
+        b.LostFocus += (_, _) => TabStop();
         return b;
     }
 

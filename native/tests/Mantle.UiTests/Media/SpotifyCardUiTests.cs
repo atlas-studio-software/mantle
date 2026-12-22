@@ -195,6 +195,56 @@ public class SpotifyCardUiTests
         Note(w, "Added “Four” to the queue");
     }
 
+    /// BAR-979: the list is walked with Down, Up, Home and End; Alt+Up moves the song, Delete removes it, and the focus goes
+    /// to the row that took its place. BAR-1002: the Tab order, with the tabs and the list one stop each.
+    [TestMethod]
+    public void The_list_is_walked_and_changed_with_the_keys_and_Tab_goes_round_in_order()
+    {
+        var (app, dir) = Launch("spot-listkeys", Lists, keys: true);
+        using var _ = app;
+        var w = Opened(app, dir);
+        SongsAre(w, "One,Two,Three", "the queue");
+        string At()
+        {
+            var e = Host.Uia.FocusedElement();
+            if (e == null) return "nothing";
+            string id = e.Properties.AutomationId.ValueOrDefault ?? "", name = e.Properties.Name.ValueOrDefault ?? "";
+            return id == "media.spot.row" ? name["Play ".Length..].Split(" · ")[0] : id;
+        }
+        void Key(VirtualKeyShort k, string want, string why)
+        {
+            Keyboard.Press(k); Keyboard.Release(k); Thread.Sleep(150);
+            Eventually(At, want, why);
+        }
+        ClickEl(El(w, "media.spot.search"));
+        Eventually(At, "media.spot.search", "the search box after a click in it");
+        Key(VirtualKeyShort.DOWN, "One", "Down from the box");
+        Key(VirtualKeyShort.DOWN, "Two", "Down in the list");
+        Key(VirtualKeyShort.END, "Three", "End");
+        Key(VirtualKeyShort.UP, "Two", "Up in the list");
+        Key(VirtualKeyShort.HOME, "One", "Home");
+        Key(VirtualKeyShort.DOWN, "Two", "Down after Home");
+
+        // Tab: out of the list to the box and More, and round from the tabs
+        Key(VirtualKeyShort.TAB, "media.spot.search", "Tab from the list");
+        Key(VirtualKeyShort.TAB, "media.spot.more", "Tab from the box");
+        ClickEl(El(w, "media.spot.tab.queue"));
+        Eventually(At, "media.spot.tab.queue", "the tab after a click on it");
+        Key(VirtualKeyShort.TAB, "media.spot.like", "Tab from the tabs (one stop)");
+        Key(VirtualKeyShort.TAB, "media.spot.shuffle", "Tab from the heart");
+        Key(VirtualKeyShort.TAB, "media.spot.repeat", "Tab from shuffle");
+        Key(VirtualKeyShort.TAB, "Two", "Tab into the list (one stop: the row last walked to)");
+
+        Keyboard.TypeSimultaneously(VirtualKeyShort.ALT, VirtualKeyShort.UP);
+        Note(w, "Moved “Two” up");
+        SongsAre(w, "Two,One,Three", "the queue after Alt+Up");
+        Eventually(At, "Two", "the focus after the move");
+        Keyboard.Press(VirtualKeyShort.DELETE); Keyboard.Release(VirtualKeyShort.DELETE);
+        Note(w, "Removed “Two” from the queue");
+        SongsAre(w, "One,Three", "the queue after Delete");
+        Eventually(At, "One", "the focus after the removal");
+    }
+
     /// BAR-988: one Esc undoes one thing: the search words, then an armed Quit, then More; only then does the card close.
     [TestMethod]
     public void Esc_undoes_one_thing_at_a_time_and_only_then_closes_the_card()
