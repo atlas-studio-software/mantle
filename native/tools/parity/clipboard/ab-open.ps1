@@ -6,6 +6,7 @@
   Each build is published once, then both are started in turn (-Rounds times), with the same made-up history. One number per
   open: from the app's own log line written right before it fires the chord, to the moment this script (a 1 ms watch from
   outside, so it is the same measure for every build) sees the panel's window visible, on the screen and not cloaked.
+  The app's own account of each open (its phases) is printed under each round.
   The panel is closed with a second Win+V. RUNNER ONLY: it shows test windows. Summary line: CLIP-OPEN: ...
 #>
 param([Parameter(Mandatory)][string]$Base, [int]$Rounds = 4, [int]$Opens = 12)
@@ -107,6 +108,7 @@ for ($r = 1; $r -le $Rounds; $r++) {
       Start-Sleep -Milliseconds 400
     }
     Write-Host ("clip-open: {0} round {1}: {2}" -f $k, $r, ($got -join ', '))
+    foreach ($m in [regex]::Matches((Log-Text $ud), '(?m)(up in \d+ ms .*|opened by .*? in \d+ ms.*|\d+ more rows? .*)$')) { Write-Host "clip-open:   $k $($m.Value.Trim())" }   # where the time went
     $first[$k] += $got | Select-Object -First 1
     $warm[$k] += $got | Select-Object -Skip 1
     Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

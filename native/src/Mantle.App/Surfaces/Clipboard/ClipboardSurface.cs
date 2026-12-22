@@ -165,11 +165,22 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
 
     System.Diagnostics.Stopwatch _openWatch = new();
     string? _openLine;                                                     // this open's log line until its verdict is in
+    string _phases = "";                                                   // where this open's time went, for that line
+    double _phaseAt;
+    int _gcs;
+
+    void Phase(string what)
+    {
+        double at = _openWatch.Elapsed.TotalMilliseconds;
+        _phases += FormattableString.Invariant($"{(_phases.Length == 0 ? "" : ", ")}{what} {at - _phaseAt:0.0}");
+        _phaseAt = at;
+    }
 
     /// clipboard.show {list, arm, error?}: draw the list, place the island where arm says, show it, take the keyboard.
     void OnShow(JsonElement p)
     {
         _openWatch = System.Diagnostics.Stopwatch.StartNew();
+        _phases = ""; _phaseAt = 0; _gcs = GC.CollectionCount(0);
         bool cold = _win == null;
         if (!EnsureWindow()) return;
         NoticeOff();
@@ -177,14 +188,18 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         Mantle.App.Surfaces.Bar.Frame.FrameNative.GetCursorPos(out var at);
         _pointer = (at.X, at.Y);
         ClearFilter();
+        Phase(cold ? "window" : "before");
         SetList(p, keepSel: false);
+        Phase("rows");
         try
         {
             Place(p.ValueKind == JsonValueKind.Object && p.TryGetProperty("arm", out var a) ? a : default);
+            Phase("place");
             if (_takeKeys) KeyboardBefore();
             if (!_takeKeys || _refuseKeys) _win!.AppWindow.Show(false);    // TestQuiet: never activated by Mantle
             else if (!_activated) _win!.Activate();
             else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
+            Phase("show");
             _activated = true;
             WindowKinds.StripFrame(_hwnd);
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);   // on top every time: Windows can let one sink
@@ -192,8 +207,10 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
             _shown = true;
             int open = ++_seq;
             _scroll.ChangeView(null, 0, null, true);
+            Phase("top");
             if (!again) Play(true, null);
-            _openLine = $"shown ({Str(p, "from") ?? "clipboard.show"}): {_rows.Count} rows; {(cold ? "cold" : "warm")}, up in {_openWatch.ElapsedMilliseconds} ms";
+            Phase("motion");
+            _openLine = $"shown ({Str(p, "from") ?? "clipboard.show"}): {_rows.Count} rows; {(cold ? "cold" : "warm")}, up in {_openWatch.ElapsedMilliseconds} ms ({_phases}; {GC.CollectionCount(0) - _gcs} GC)";
             if (_takeKeys) { FocusFilter(); KeyboardCheck(open); }
             else Opened("not asked for the keyboard (test)");
         }

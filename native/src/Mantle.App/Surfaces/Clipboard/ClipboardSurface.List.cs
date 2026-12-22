@@ -252,6 +252,7 @@ internal sealed partial class ClipboardSurface
         foreach (var gone in _pics.Keys.Where(k => !ids.Contains(k)).ToList()) { _pics.Remove(gone); _picFailed.Remove(gone); }
         _sel = keepSel ? ClipModel.Reselect(prevId, _sel, ClipModel.Filter(_items, _q.Text).Select(x => x.Id).ToList()) : 0;
         Banner(list);
+        if (!keepSel) Phase("items");
         Render();
     }
 
@@ -298,6 +299,7 @@ internal sealed partial class ClipboardSurface
         Tip(_clearAll, n > pins ? ClipWords.ClearTip : ClipWords.ClearNone);
         Armed();
         _list.Children.Clear(); _rows.Clear();
+        if (!_shown) Phase("old rows out");
         double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         for (int i = 0; i < _visible.Count; i++)
         {
