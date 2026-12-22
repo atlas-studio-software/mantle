@@ -24,7 +24,7 @@ namespace Mantle.App.Surfaces.Files;
 internal sealed partial class FilesWindow
 {
     const double DragDip = 4;                                               // a press that moves this far is a drag, not a click
-    Border _dropMark = null!;
+    FilesCell _dropMark = null!;                                            // a cell, not a bare Border: a screen reader can find it
     /// What this window itself is dragging, so a drop where it came from is nothing at all.
     string[]? _mine;
     bool _dragOutLive, _dragLetGo;
@@ -35,11 +35,14 @@ internal sealed partial class FilesWindow
 
     void BuildDrops()
     {
-        _dropMark = new Border
+        _dropMark = new FilesCell(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Pane)
         {
-            BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, BorderBrush = B(OwnedInk.AccentKey), Background = B(OwnedInk.AccentKey, .10),
+            IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         };
+        _dropMark.Plate.BorderThickness = new Thickness(2); _dropMark.Plate.BorderBrush = B(OwnedInk.AccentKey);
+        var wash = B(OwnedInk.AccentKey, .10);
+        _dropMark.Fill(wash, wash);
+        AutomationProperties.SetName(_dropMark, "Drop here");
         AutomationProperties.SetAutomationId(_dropMark, "files-drop-mark");
         _root.Children.Add(_dropMark);
         _root.AllowDrop = true;
