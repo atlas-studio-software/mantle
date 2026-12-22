@@ -1,0 +1,175 @@
+using System;
+using Mantle.App.Native;
+using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.Core.Features.Launcher;
+using Mantle.Core.Platform;
+
+namespace Mantle.App.Surfaces.Launcher;
+
+/// <summary>
+/// The keyboard around the launcher (main.js showLauncher / hideLauncher and lib/surface-gate.js): who had it before, whether
+/// Windows really gave it, what is said and watched when it did not, and handing it back. Also what the launcher follows
+/// while it is up or parked: the display, Mantle's helper, and the index's background rebuild.
+/// </summary>
+internal sealed partial class LauncherSurface
+{
+    const int KeyboardCheckMs = 80, KeyboardSettleMs = 120, KeyboardWatchMs = 50;
+
+    IntPtr _kbPrev;                                                       // the window in front when it was asked open; zero = none, or Mantle's own
+    DispatcherQueueTimerLike? _kbTimer;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _kbPoll;
+    string? _noKeyboard;                                                  // the note in the footer; null = it has the keyboard
+
+    /// Before the show. True: a test asks for a Windows that refuses the keyboard ("keyboard" in its answers).
+    bool KeyboardBefore()
+    {
+        IntPtr fg = Win32.GetForegroundWindow();
+        uint pid = 0;
+        if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
+        _kbPrev = pid == (uint)Environment.ProcessId ? IntPtr.Zero : fg;
+        return _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
+    }
+
+    /// 80 ms after the show: has it the keyboard? ONE retry if not, 120 ms to settle, then the verdict (LAU-022/268).
+    void KeyboardCheck()
+    {
+        KeyboardDone();
+        long open = _openTs;
+        _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardCheckMs, () =>
+        {
+            _kbTimer = null;
+            if (!_shown || open != _openTs || Win32.GetForegroundWindow() == _hwnd) return;
+            bool refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
+            string how = refused ? "Windows refused the foreground change" : Focus.Raise(_hwnd);
+            _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
+            {
+                _kbTimer = null;
+                if (!_shown || open != _openTs) return;
+                if (Win32.GetForegroundWindow() == _hwnd) { _ctx.Log.Line("got the keyboard on the second ask"); return; }
+                KeyboardRefused(how.StartsWith("Windows", StringComparison.Ordinal) ? how : null);
+            });
+        });
+    }
+
+    void KeyboardRefused(string? why)
+    {
+        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8001) != 0;      // the low bit: a tap that began and ended between two looks
+        var watch = new OutsideWatch(Down(1), Down(2), Down(4), Down(0x1B));
+        _kbPoll = _ctx.Dispatcher.CreateTimer();
+        _kbPoll.Interval = TimeSpan.FromMilliseconds(KeyboardWatchMs);
+        _kbPoll.Tick += (_, _) =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); return; }   // a click can bring it in front with no Activated: it was already its thread's active window
+            FrameNative.GetCursorPos(out var c);
+            FrameNative.GetWindowRect(_hwnd, out var w);
+            bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;
+            if (watch.Tick(Down(1), Down(2), Down(4), Down(0x1B), inside) is { } close) Hide(close);
+        };
+        _kbPoll.Start();
+        _noKeyboard = LauncherWords.NoKeyboard(why, watching: true);
+        _ctx.Log.Line("no keyboard: " + (why ?? "Windows kept it on the app in front") + "; a click outside or Esc closes it");
+        Footer();
+    }
+
+    /// The window was activated (a click in it, or Windows gave it late): the note goes and the watch stops (LAU-024).
+    void KeyboardArrived()
+    {
+        if (_noKeyboard == null) return;
+        KeyboardDone();
+        _ctx.Log.Line("the keyboard arrived");
+        _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        Footer();
+    }
+
+    void KeyboardDone()
+    {
+        _kbTimer?.Stop(); _kbTimer = null;
+        _kbPoll?.Stop(); _kbPoll = null;
+        _noKeyboard = null;
+    }
+
+    /// The close: back to the window that had it, only while this one still holds it; not after a launch (the new app gets
+    /// it) and not for a game (LAU-029/271). Windows' own taskbar is never handed it (it would come up over the bar).
+    void KeyboardBack(string why, bool rest)
+    {
+        KeyboardDone();
+        IntPtr prev = _kbPrev;
+        _kbPrev = IntPtr.Zero;
+        if (rest || why == "launched" || prev == IntPtr.Zero || (_ctx.Test && !_keys)) return;
+        if (Win32.GetForegroundWindow() != _hwnd) return;
+        if (!Win32.IsWindow(prev) || !Win32.IsWindowVisible(prev) || Win32.IsCloaked(prev)) { _ctx.Log.Line("the keyboard was not handed back: the window that had it is gone or hidden"); return; }
+        if (Win32.ClassName(prev) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") { _ctx.Log.Line("the keyboard was not handed back: Windows' taskbar had it"); return; }
+        _ctx.Log.Line(Win32.SetForegroundWindow(prev) ? "gave the keyboard back to the window that had it" : "Windows refused to hand the keyboard back to the window that had it");
+    }
+
+    // ------------------------------------------------------------------ Mantle's helper (LAU-080)
+
+    /// The sidecar's status (set by App's launcher block); the rows' icons come from it.
+    public static Func<PlatformStatus>? Helper { get; set; }
+    static event Action? HelperMoved;
+    public static void HelperChanged() => HelperMoved?.Invoke();
+
+    LauncherLine? HelperLine()
+    {
+        if (_answers != null && Faked("helper") is { } f) return LauncherWords.Helper(Bool(f, "ok"), Bool(f, "starting"), Str(f, "reason"));
+        return Helper?.Invoke() is { } s ? LauncherWords.Helper(s.Ready, s.State == PlatformState.Starting, s.Reason) : null;
+    }
+
+    // ------------------------------------------------------------------ the index's background rebuild (LAU-018)
+
+    readonly IndexFreshen _fresh = new();
+    DispatcherQueueTimerLike? _freshTimer;
+
+    void Freshen()
+    {
+        if (!_fresh.Due(NowMs)) return;
+        _freshTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, IndexFreshen.AfterMs, async () =>
+        {
+            _freshTimer = null;
+            string before = IndexFreshen.Counts(_sources);
+            var r = await Call("apps.index", new System.Text.Json.Nodes.JsonObject { ["refresh"] = true });
+            if (!r.Ok) { _ctx.Log.Line("the index could not be rebuilt in the background: " + r.Error); return; }   // the rows there are still work
+            if (Service is not { } svc || IndexFreshen.Counts(svc.Current.Sources) == before) return;
+            _ctx.Log.Line("the index changed" + (_shown ? "; searched again" : ""));
+            if (_shown) RunSearch(_q.Text, 0);
+        });
+    }
+
+    // ------------------------------------------------------------------ the display (LAU-003/266)
+
+    [System.Runtime.InteropServices.DllImport("comctl32.dll")] static extern bool RemoveWindowSubclass(IntPtr hwnd, FrameNative.SubclassProc proc, UIntPtr id);
+    FrameNative.SubclassProc? _dispProc;                                  // kept: comctl32 holds a bare pointer to it
+    DispatcherQueueTimerLike? _dispTimer;
+
+    void WatchDisplay()
+    {
+        HelperMoved += HelperNow;
+        _dispProc = (h, msg, wp, lp, id, data) =>
+        {
+            if (msg is 0x007E or 0x02E0) _ctx.Dispatcher.TryEnqueue(() => Recentre(msg == 0x007E ? "the display changed" : "the scale changed"));
+            return FrameNative.DefSubclassProc(h, msg, wp, lp);
+        };
+        FrameNative.SetWindowSubclass(_hwnd, _dispProc, new UIntPtr(0x4D4C), IntPtr.Zero);
+    }
+
+    void UnwatchDisplay()
+    {
+        HelperMoved -= HelperNow;
+        _dispTimer?.Stop();
+        if (_dispProc != null) RemoveWindowSubclass(_hwnd, _dispProc, new UIntPtr(0x4D4C));
+    }
+
+    void HelperNow() { if (_shown) Footer(); }
+
+    /// An open launcher goes to the middle of the main display as it is now: at once, and again when a burst has settled.
+    /// A parked one is placed by its next open.
+    void Recentre(string why)
+    {
+        if (!_shown) return;
+        Glass(Place());
+        _ctx.Log.Line("re-centred: " + why);
+        _dispTimer?.Stop();
+        _dispTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, 400, () => { _dispTimer = null; if (_shown) Glass(Place()); });
+    }
+}

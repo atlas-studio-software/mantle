@@ -67,7 +67,7 @@ public partial class LauncherTests
         return psi;
     }
 
-    static App Launch(string profile, bool keys)
+    static App Launch(string profile, bool keys, Dictionary<string, string>? env = null, string theme = "light")
     {
         Host.Guard();
         if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
@@ -75,6 +75,8 @@ public partial class LauncherTests
         Directory.CreateDirectory(ud);
         string fx = WriteFixture();
         var psi = Start(profile, ud, fx, keys);
+        if (theme != "light") psi.ArgumentList[psi.ArgumentList.IndexOf("--theme=light")] = "--theme=" + theme;
+        foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
         psi.RedirectStandardOutput = false; psi.RedirectStandardError = false;
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = profile, Fixture = fx, Keys = keys };
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle) is { Count: > 0 } w ? w[0] : null, 30000);

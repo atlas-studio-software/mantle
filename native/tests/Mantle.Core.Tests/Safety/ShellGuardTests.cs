@@ -350,6 +350,7 @@ public class ShellGuardTests
         Assert.Equal((SecondAsk.Open, "wallpapers"), SecondLaunch.Route(new[] { "--open=wallpapers" }, false));
         Assert.Equal(SecondAsk.Plain, SecondLaunch.Route(new[] { "--test-tray" }, false).Ask);
         Assert.Equal(SecondAsk.Tray, SecondLaunch.Route(new[] { "--test-tray" }, true).Ask);
+        Assert.Equal((SecondAsk.Tray, "launcher"), SecondLaunch.Route(new[] { "--test-tray=launcher" }, true));
         Assert.Equal(SecondAsk.Report, SecondLaunch.Route(new[] { "--test-report" }, true).Ask);
         Assert.Equal((SecondAsk.Chord, "Win+V"), SecondLaunch.Route(new[] { "--test-chord=Win+V" }, true));
         Assert.Equal((SecondAsk.Key, "VolumeUp"), SecondLaunch.Route(new[] { "--test-key=VolumeUp" }, true));

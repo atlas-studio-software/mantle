@@ -88,13 +88,15 @@ public partial class TopBarSurfaceTests
 
         // Tab from the keyboard: the focus ring on a strip button (TOP-028)
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
+        using var guard = new ForegroundGuard("topbar-pointer", app.Proc.Id);
         if (Win32.GetForegroundWindow() != bar)
         {
-            Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so it cannot get keys");
-            Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
+            guard.Front(bar, "the bar never took the foreground, so it cannot get keys");
+            guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
         }
         FrameProbe.Tap(0x09);
-        Host.LogContains(() => app.Log, "topbar: focus ring: topbar.", "Tab did not put the focus ring on a strip button", 4000);
+        guard.Require(Host.Until(() => app.Log.Contains("topbar: focus ring: topbar.", StringComparison.Ordinal), 4000), "Tab did not put the focus ring on a strip button");
         Assert.IsFalse(app.Proc.HasExited, "the app exited while its menus were used");
     }
 }

@@ -76,6 +76,7 @@ public static class SecondLaunch
         if (With("--test-memory=") is { } mem) return (SecondAsk.Memory, mem.Length > 0 ? mem : "asked");
         if (Has("--test-report")) return (SecondAsk.Report, null);
         if (Has("--test-tray")) return (SecondAsk.Tray, null);
+        if (With("--test-tray=") is { } row) return (SecondAsk.Tray, row);   // choose that row of the stand-in tray
         if (Has("--test-crash")) return (SecondAsk.Crash, null);
         if (Has("--test-unload")) return (SecondAsk.Unload, null);
         if (With("--test-surface=") is { } surface) return (SecondAsk.Surface, surface);

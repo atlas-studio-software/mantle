@@ -321,6 +321,30 @@ public partial class MantleApp : Application
             () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
         Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
             Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        // ---- screen recording wiring (lane rec-1221)
+        // One recorder process per recording, and NOT in the kill-on-close job: when Mantle dies its stdin closes and it finishes
+        // the file itself. In a --test run it records only the stand-in window the test names.
+        Mantle.Core.Features.ScreenRec.ScreenRecFeature.Configure(new(
+            Launcher: new ProcessSidecarLauncher(loop, null, "a recorder outlives Mantle just long enough to finish its file"),
+            Exe: sidecarExe, Clock: clock, Picker: true, Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
+            StandIn: test ? Host.Env("MANTLE_REC_TEST_STANDIN") : null));
+        // ---- end screen recording wiring
+        // ---- clips wiring (lane rec-1221)
+        // A --test run lists only the folder its test names (else an empty one under %TEMP%), never sends a key, and puts deleted
+        // clips in the folder its test names, never in the Recycle Bin.
+        Mantle.Core.Features.Clips.ClipsFeature.Configure(new(Surface: Mantle.App.Surfaces.Clips.ClipsBridge.It.On(loop.Post),
+            DataRoot: Host.Paths.DataRoot, Clock: clock, Folder: test ? Host.Env("MANTLE_CLIPS_TEST_FOLDER") : null,
+            FakeRecorder: test && Host.Env("MANTLE_CLIPS_TEST_FAKEREC") == "1", TestBin: test ? Host.Env("MANTLE_CLIPS_TEST_BIN") : null));
+        // ---- end clips wiring
+        // ---- screenshot wiring (lane n-shot-overlay): what [Feature("screenshot")] cannot do itself: plain text on the clipboard
+        // (Copy text, Copy path) on the UI thread, Windows' own snip when Mantle's overlay fails, the saved picture and its folder.
+        // A --test run is a dry run in the feature: nothing is written or opened. No recorder: native Mantle has none yet.
+        Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
+            Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
+            OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
+            ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
+            Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)));   // a stand-in, only when a UI test asks for one
+        // ---- end screenshot wiring ----
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
@@ -342,6 +366,7 @@ public partial class MantleApp : Application
             Problems = () => ShellStateHub.Problems(_hub.Current).Select(p => new TrayProblem(p.Piece, p.Reason)).ToArray(),
             SidecarStatus = () => _platform.Status.Reason, SidecarGaveUp = () => _platform.GaveUp, Recovery = () => recovery,
             StandDown = why => _supervisor?.StandDown(why), Restore = RestoreAsync, Quit = why => Quit(why, 0),
+            ShowLauncher = LauncherFromTray,   // launcher wiring (lane native-launcher): LAU-006
             Report = via => new ValueTask<string>(Report(via, recovery)),
             WriteTestReport = text => Host.Files.WriteAtomic(System.IO.Path.Combine(Host.Paths.DataRoot, "diagnostic-report.txt"),
                 System.Text.Encoding.UTF8.GetBytes(text), System.IO.Path.Combine(Host.Paths.DataRoot, "diagnostic-report.txt.tmp")),
@@ -391,13 +416,12 @@ public partial class MantleApp : Application
         launcher.OpenSettings = via => Mantle.Core.Features.Settings.SettingsFeature.Current is { } st
             ? (st.Open(default, via) is { Ok: false } no ? no.Error ?? "it did not open" : null)
             : "Mantle Settings is not running";
-        // round 3c: the "Mantle Task Manager" row opens Mantle's window (on the host thread, where Launch runs)
-        launcher.OpenTaskMgr = via =>
-        {
-            if (Mantle.Core.Features.TaskManager.TaskMgrFeature.Current is not { } tm) return "Mantle's task manager is not running";
-            var r = tm.Open(via);
-            return r.Ok ? null : r.Error ?? "it did not say why";
-        };
+        // Lock, Sleep and the window actions go to the sidecar through the platform (LauncherPower), on the host thread
+        launcher.Platform = launcherPlatform;
+        // LAU-080: the launcher says when the helper (its icons) is not answering, and stops saying it when it is back
+        Mantle.App.Surfaces.Launcher.LauncherSurface.Helper = () => launcherPlatform.Status;
+        _offs.Add(launcherPlatform.OnStatus(_ => _queue?.PostUi("app work", Mantle.App.Surfaces.Launcher.LauncherSurface.HelperChanged)));
+        // LAU-004 / LAU-260: the bar's Start button toggles the launcher by itself (Surfaces/Bar/Frame/BarWindow.Start.cs)
         // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
         Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
         _ = launcher.IndexAsync();
@@ -622,6 +646,23 @@ public partial class MantleApp : Application
         Host.Log.Line(a.Ok ? req.Line : $"mantle: a second start asked for {req.Label} (--open={req.Target}), but it did not open: {a.Said}");
     }
 
+    // ---- launcher wiring (lane native-launcher)
+    /// The tray's "Open launcher" (LAU-006). Null = it was asked; an answer that is not ok comes back as the tray's own notice.
+    string? LauncherFromTray(string via)
+    {
+        if (_surfaceControl is not { } sc) return "Mantle is still starting";
+        _ = Ask();
+        return null;
+        async Task Ask()
+        {
+            string? no;
+            try { var a = await sc.RunAsync("show", "launcher", via).ConfigureAwait(true); no = a.Ok ? null : a.Said; }
+            catch (Exception e) { no = e.Message; }
+            if (no != null) _tray?.Notice("The launcher did not open", no);
+        }
+    }
+    // ---- end launcher wiring
+
     /// --test-surface=&lt;show|hide|toggle&gt;:&lt;name&gt; from a second start (test only): through the surface.* commands.
     async Task SurfaceFromSecondAsync(string spec)
     {
@@ -693,8 +734,33 @@ public partial class MantleApp : Application
             return;
         }
         // ---- end Win+N / Win+A in a test
+        // ---- screenshot wiring (lane n-shot-overlay) ----
+        if (chord is "Win+Shift+S" or "PrintScreen" && _events is { } evs && _hostLoop is { } host)
+        {
+            await ScreenshotUpAsync(chord, evs).ConfigureAwait(true);
+            host.Post(() => Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}"));
+            return;
+        }
+        // ---- end screenshot wiring ----
         Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}");
     }
+
+    // ---- screenshot wiring (lane n-shot-overlay) ----
+    /// The same wait for a screenshot chord: at most <see cref="ChordPanelWaitMs"/> for the capture overlay to have made its
+    /// windows (screenshot.state surface:true, replayed). Before that the chord is Windows' own, as in a live run.
+    async Task ScreenshotUpAsync(string chord, EventHub events)
+    {
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        using var sub = events.Subscribe<Mantle.Core.Features.Screenshot.ShotNeedSurface>(Mantle.Core.Features.Screenshot.Shot.StateEvent,
+            st => { if (st.Surface) up.TrySetResult(); });
+        using var cut = new System.Threading.CancellationTokenSource();
+        bool ready = await Task.WhenAny(up.Task, Task.Delay(ChordPanelWaitMs, cut.Token)).ConfigureAwait(true) == up.Task;
+        cut.Cancel();
+        Host.Log.Line(ready ? $"mantle: --test-chord={chord}: waited {took.ElapsedMilliseconds} ms for the capture overlay to be up"
+            : $"mantle: --test-chord={chord}: the capture overlay was not up after {ChordPanelWaitMs} ms (timed out); firing it anyway");
+    }
+    // ---- end screenshot wiring ----
 
     /// --test-gc from a second start (test only): a full, blocking, compacting collection with the finalizers run, then
     /// another, so whatever WinUI frees on a full GC is gone before the test's next step (the GC-then-theme regression:
@@ -775,6 +841,7 @@ public partial class MantleApp : Application
             case SecondAsk.Theme: _ = ThemeFromSecondAsync(value ?? ""); break;
             case SecondAsk.Rest: _ = RestFromSecondAsync(value ?? ""); break;
             case SecondAsk.Gc: _ = GcFromSecondAsync(); break;
+            case SecondAsk.Tray when !string.IsNullOrEmpty(value): Host.Log.Line($"mantle: test-tray: {value}: {((_tray?.Icon as StandInTrayIcon)?.Choose(value!) == true ? "chosen" : "no such row")}"); break;
             case SecondAsk.Tray: Host.Log.Line("mantle: test-tray: " + (_tray?.TestTrayLine() ?? "the tray was never built")); break;
             case SecondAsk.Report:
                 if (_tray != null) _ = _tray.CopyReportAsync("a second instance (test)").ContinueWith(t => { if (t.IsFaulted) Host.Log.Line("mantle: test-report failed: " + t.Exception?.GetBaseException().Message); }, TaskScheduler.Default);

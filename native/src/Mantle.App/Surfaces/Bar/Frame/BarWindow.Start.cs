@@ -2,6 +2,8 @@ using System;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.BarShell;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
 
 namespace Mantle.App;
 
@@ -9,10 +11,22 @@ namespace Mantle.App;
 // bar passes on to Mantle or to Windows says so on the "more" pip when it did not work (bar.js act and keys; BAR-070).
 public sealed partial class BarWindow
 {
+    // The press itself can take the keyboard off an open launcher, which closes it before the click arrives: that click has
+    // done its job and must not open the launcher again (lib/surface-gate.js "the same click closed it"; LAU-260).
+    long _startPressAt = -1;
+
     void StartMark()
     {
+        StartBtn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _startPressAt = Environment.TickCount64), true);
         StartBtn.Click += (_, _) => {
+            long press = _startPressAt;
+            _startPressAt = -1;
             Popups?.Close("the Mantle mark");
+            if (Mantle.Core.Features.Launcher.SameClick.Closed(press, Surfaces.Launcher.LauncherSurface.ClickedAwayAt)) {
+                Surfaces.Launcher.LauncherSurface.ClickedAwayUsed();
+                Host.Log.Line("launcher: the Start button: this click has already closed it");
+                return;
+            }
             _ = Ask("surface.toggle", new JsonObject { ["name"] = "launcher", ["why"] = "the Start button" }, "launcher", "Launcher did not open");
         };
     }

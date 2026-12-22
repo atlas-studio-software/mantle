@@ -72,6 +72,9 @@ ranking or the table fails the native build until the golden is regenerated.
   in `--test`, `typed "q": n row(s) on screen N ms after the keystroke` (TextChanged to the next
   `CompositionTarget.Rendering` after the rows).
 - **UI tests** `tests/Mantle.UiTests/Launcher/LauncherTests.cs` (scratch fixture: 4 bare `.lnk` files in both roots).
+- **Open speed against an older commit:** `tools/parity/launcher/ab-open.ps1 -Base <full sha>` builds both on one runner and
+  starts them in turn; two `launcher` stage runs on two runners differ by more than a change does. Run 50961045469 (1bc40644
+  against 7dfbcac1, 48 opens each): first frame median 9.4 / 9.4 ms, rows ready 7.5 / 7.3, key to rows 7.0 / 6.9.
 - **Parity:** `tools/parity/launcher/run-launcher.ps1` (+ `electron-launcher.mjs`, `uia-set.ps1` written at run time):
   golden `--check`, optional `-Ui` (launcher + surface-host UI tests), then per theme Electron then native with the
   same fixture and query (`steam`), 5 opens each, the query set letter by letter, the page grabbed, SSIM, pair image
@@ -145,3 +148,53 @@ refresh while open; the dark readability guard (LAU-035); click-through during t
 (LAU-026/029). Then: query memory (90 s), search/run/quick modes, power rows with confirm, file rows, calculator,
 keyboard-refused note, blur-closes, profile command launch in Windows Terminal, URL launch through Quartz; UI tests for
 PageUp/PageDown, Tab, a held Enter, scroll-into-view, reduced motion.
+
+## Part 6 (lane n-launcher-surface): what it does, not how it looks
+
+The gaps of part 5 are closed except Run mode. Decisions live in `src/Mantle.Core/Features/Launcher/` (pure, unit tested);
+the surface's partial files only carry them out:
+
+| File | What |
+| --- | --- |
+| `LauncherSurface.Modes.cs` | apps / search / quick mode, the box's words. **Run mode's seam:** `SetMode` and `LauncherMemory`'s mode names; nothing else knows about Run |
+| `.Keys.cs` | the keyboard check, its note, the hand-back, the outside-click watch, the background index rebuild, re-centring |
+| `.Notes.cs` / `.Files.cs` / `.Acts.cs` | the footer and notes; the Files group; launch, copy, open, power rows |
+| `.Clear.cs` | `ClearRoom`: right after every show (and a move while up) the window's own surface is filled with black (alpha 0): white left in it showed as bands in the shadow's room. A fill before the show does nothing, a hidden window has no surface |
+| `BarWindow.Start.cs` | the Start button |
+
+Behaviour worth knowing:
+
+- **The Start button's press closes an open launcher before its click arrives** (the launcher loses the keyboard). `SameClick`
+  keeps that click from opening it again (Electron: `lib/surface-gate.js`).
+- **Without the keyboard** a click outside and Esc are read from the key state every tick, low bit included, or a quick tap
+  between two ticks is missed.
+- **Win+S over an open launcher keeps what is typed** (as Electron does); the 90 s of the query memory is a unit test.
+- **The same action on the same row fires once per 500 ms** (`FireOnce`): a test that presses Enter twice has to wait.
+- **"Nothing matches" cannot be reached on screen:** the web row is always there for typed text.
+- **No screen picture exists in the islands look,** so the rows about taking, hiding from, waiting for and guarding one are n/a.
+
+Test traps: `Mouse.MoveTo` (a cursor jump) reaches WinUI as no pointer event, so tests use the rig's `PointTo`; the box's
+placeholder is read from its help text; without a sidecar the footer always says the helper stopped.
+
+## Part 7 (lane n-launcher-run): the Run line (Win+R)
+
+| File | What |
+| --- | --- |
+| `Mantle.Core/Features/Run/RunLine.cs` | what a typed line means: variables, program and arguments apart, folder / address / Settings page / file; the history merge; completions; Windows' error codes in words. Pure; the disk is handed in |
+| `.../Run/RunExec.cs` | carries a decision out: dry run, `run.resolve` and `run.exec` on the sidecar, the wait for the administrator prompt |
+| `.../Run/RunFeature.cs` | the module `run`: `run.history`, `run.complete {typed}`, `run.exec {line, admin}` (Electron's names and shapes), Win+R, and the probe that gives Win+R back to Windows |
+| `Mantle.Core/Features/Launcher/RunPage.cs` | what the launcher shows in Run mode: rows, footer, notes, a failure that comes back once |
+| `Surfaces/Launcher/LauncherSurface.Run.cs` | draws it |
+
+Behaviour worth knowing:
+
+- **Win+R goes back to Windows' own Run box** when Run is off, when the launcher cannot open, and when the sidecar is too old
+  to know `run.exec`. Passing trouble with the probe (a timeout, a restart) keeps it.
+- **A run closes the launcher at once.** An answer that is a failure opens it again with the line and the reason, once; if the
+  launcher is open in another mode by then, the failure waits for the next Run.
+- **`--test` starts nothing** and never reads Windows' own Run history, so a test's screenshots cannot hold a person's lines.
+- **The log holds the kind of line and the outcome, never the line** (Electron logs more).
+- **A folder opens in File Explorer, with a note,** until Mantle Files is in the native build; then the same code uses that.
+
+Test traps: a name shared with another Core namespace only shows on the runner (`RunKind` was taken by `Mantle.Core.Args`);
+the wait on a sleeping share is a `ManualTime` timer, so a test has to wait until the timer exists before it moves the clock.
