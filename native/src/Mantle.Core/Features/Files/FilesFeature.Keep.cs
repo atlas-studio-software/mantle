@@ -76,11 +76,11 @@ public sealed partial class FilesFeature
         {
             if (FilesPaths.Real(Str(a, "path")) is not { } p) return No("only a folder can be pinned");
             bool on = !IsFalse(a, "on");
-            if (on && KindNow(p) != FilesPaths.Kind.Dir) return No("only a folder can be pinned");
+            if (on && KindNow(p) == FilesPaths.Kind.File) return No("only a folder can be pinned");
             var l = Pins();
-            bool have = l.Any(x => FilesPaths.Same(x, p));
-            if (on && !have) { if (l.Count >= MaxPins) return No("100 folders are pinned already; unpin one first"); l.Add(p); }
-            else if (!on) l.RemoveAll(x => FilesPaths.Same(x, p));
+            l.RemoveAll(x => FilesPaths.Same(x, p));
+            if (on && l.Count >= MaxPins) return No("100 folders are pinned already; unpin one first");
+            if (on) l.Add(p);
             var w = await _ctx.Settings.SetAsync("pins", Words(l)).ConfigureAwait(true);
             if (!w.Ok) return No($"the pin was not saved: {w.Reason}");
             ToAll("files.pins", new JsonObject { ["pins"] = PinRows() });
@@ -89,9 +89,8 @@ public sealed partial class FilesFeature
         Cmd("setview", (a, _) =>
         {
             if (FilesPaths.Norm(Str(a, "path")) is not { } p) return V(No("no folder given"));
-            Get(a, "view", out var view);
-            SaveLater("views", FilesViews.Put(Setting("views"), p, view, Now()));
-            return V(Yes(new JsonObject { ["view"] = FilesViews.Get(Setting("views"), p) }));
+            SaveLater("views", FilesViews.Put(Setting("views"), p, a, Now()));
+            return V(Yes());
         });
         Cmd("setopt", async (a, _) =>
         {
@@ -124,15 +123,14 @@ public sealed partial class FilesFeature
             paths.Add(p);
             if (t.ValueKind == JsonValueKind.Object) { ids = true; keep.Add(TabKey(w.Key, TabId(t))); }
         }
-        if (paths.Count == 0) return No("no tabs given");
+        if (paths.Count == 0) return Yes();
         w.Tabs = paths;
         w.Active = Math.Clamp((int)(Num(a, "active") ?? 0), 0, paths.Count - 1);
         int seq = ++w.TabsSeq;
         if (ids) foreach (string k in _watchers.Keys.Where(k => k.StartsWith(w.Key + "|", StringComparison.Ordinal) && !keep.Contains(k)).ToArray()) Unwatch(k);
         string at = paths[w.Active];
-        var kind = FilesPaths.IsVirtual(at) ? FilesPaths.Kind.Dir : await Task.Run(() => _disk.Kind(at)).ConfigureAwait(true);
+        string? save = await Task.Run(() => FilesPaths.FolderToSave(at, _disk.Kind)).ConfigureAwait(true);
         if (_stopped || !_wins.ContainsKey(w.Key) || w.TabsSeq != seq) return Yes();
-        string? save = FilesPaths.FolderToSave(at, kind);
         if (save != null && !FilesPaths.Same(save, LastSaved())) SaveLater("lastFolder", save);
         if (save != null && !FilesPaths.IsVirtual(save)) CacheLast(save);
         return Yes();

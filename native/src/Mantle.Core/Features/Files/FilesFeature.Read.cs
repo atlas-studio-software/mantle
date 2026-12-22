@@ -173,7 +173,6 @@ public sealed partial class FilesFeature
             var r = await Send("files.cancel", new JsonObject { ["job"] = id }, 3000).ConfigureAwait(true);
             if (!r.Ok) return No($"it could not be cancelled: {r.Error}");
             var o = Node(r.Result) as JsonObject ?? new JsonObject();
-            // A listing or search that is stopped has nothing more to say; an operation still reports what it finished.
             return Yes(o);
         });
         Cmd("size", async (a, w) =>
@@ -201,7 +200,9 @@ public sealed partial class FilesFeature
                 var r = await Send("files.icons", new JsonObject { ["exts"] = Words(need), ["px"] = px }, 8000).ConfigureAwait(true);
                 return (r, "icons");
             }, v => v is JsonValue s && s.TryGetValue(out string? b64) && !string.IsNullOrEmpty(b64) ? "data:image/png;base64," + b64 : null).ConfigureAwait(true);
-            return Yes(new JsonObject { ["icons"] = got, ["reason"] = why == null ? null : $"some icons could not be read: {why}" });
+            var o = new JsonObject { ["icons"] = got };
+            if (why != null) o["why"] = $"some icons could not be read: {why}";
+            return Yes(o);
         });
         Cmd("types", async (a, _) =>
         {
@@ -232,7 +233,7 @@ public sealed partial class FilesFeature
             else why = r.Error ?? "Windows did not say why";
         }
         var o = new JsonObject();
-        foreach (string e in exts) o[e] = kept.TryGetValue(key(e), out var v) ? v?.DeepClone() : null;
+        foreach (string e in exts) if (kept.TryGetValue(key(e), out var v) && v != null) o[e] = v.DeepClone();
         return (o, why);
     }
 
