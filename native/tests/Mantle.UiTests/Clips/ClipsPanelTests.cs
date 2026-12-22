@@ -195,7 +195,7 @@ public class ClipsPanelTests : ClipsKit
         Gone(app, PanelTitle, "Open Clips");
         Assert.IsNotNull(Need(app, GalleryTitle, "clips.gal.close", 20000));
         TitlesAre(app, "Harbor,Lagoon,Meadow,Canyon", 15000);
-        Assert.IsNull(El(app, GalleryTitle, "clips.gal.view"), "Open Clips opened a clip nobody asked for");
+        Assert.IsNull(El(app, GalleryTitle, "clips.gal.back"), "Open Clips opened a clip nobody asked for");
         Press(app, GalleryTitle, "clips.gal.close");
         Gone(app, GalleryTitle, "its close button");
 

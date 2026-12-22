@@ -117,7 +117,7 @@ public class ClipsGalleryTests : ClipsKit
             Keyboard.Type(VirtualKeyShort.ENTER);
             NameIs(app, GalleryTitle, "clips.gal.title", s => s == title, $"\"{title}\"");
             Keyboard.Type(VirtualKeyShort.ESCAPE);
-            Assert.IsTrue(Host.Until(() => !Shown(app, "view"), 5000), "Esc did not close the clip\n" + Tail(app));
+            Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "Esc did not close the clip\n" + Tail(app));
         }
         Keyboard.Type(VirtualKeyShort.END); Opens("Canyon");
         Keyboard.Type(VirtualKeyShort.HOME); Opens("Harbor");

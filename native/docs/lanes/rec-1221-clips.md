@@ -24,10 +24,10 @@ Written without a .NET SDK: until a cloud run is named here, nothing below was c
 - Idle and rest cost nothing: no timer, poll or watch unless a recording runs, the gallery is open or Win+G is lent out.
 - A clip's name is a window title, so it never goes into a log line.
 
-## To wire (App.xaml.cs, not this lane)
+## Wiring
 
-`ClipsFeature.Configure(new(Surface: <the clips surface>, DataRoot: Host.Paths.DataRoot));` before the features load.
-Without a surface, Win+G stays Windows' Game Bar and the feature says so. Without DataRoot, thumbnails go to a temp folder.
+App.xaml.cs, block `clips wiring (lane rec-1221)`: `ClipsFeature.Configure(...)` with the surface bridge, the data root and, in a
+`--test` run only, three seams from the environment. Without a surface, Win+G stays Windows' Game Bar and the feature says so.
 
 ## Commands (`clips.*`)
 
@@ -55,8 +55,49 @@ A failure is `ok:false` with the reason as the error and as `why`.
 Events: `clips.state` (the state; on an open also `open:true` and `seq`), `clips.hide {why}`, `clips.changed`,
 `clips.focus {name}`, `clips.encoding {name,pct}`.
 
+## The two windows
+
+`Mantle.App/Surfaces/Clips/`: `ClipsSurface` (`[Surface("clips")]`) owns `ClipsPanel` (Win+G) and `ClipsGallery` (`.List`: the
+list; `.View`: one open clip). `ClipsBridge` is the engine's `IClipsSurface`, `ClipsRange` a slider UI Automation can read and set,
+`ClipsUi` the shared drawing. Neither window exists while closed; the panel's is kept 90 s, the gallery's is destroyed at once.
+
+Ids: `clips.rec.` card app close rec clock status hint warn mic micnote region last nolast open; `clips.gal` and `clips.gal.` folder
+min max close all video image banner empty grid card.N day.N toast undo back prev next title meta bigplay play time seek trimstart
+trimend triminfo save reset copy share show delete note bad. (`clips.gal.view` is a plain Grid with no automation peer: use `back`.)
+ItemStatus carries a filter's count, a slider's time, and `picture` once a card or a screenshot has one.
+
+There is no drawing for Clips. Choices made from the approved floating look:
+
+- Panel: one card, bottom right, hairline edge; the whole window moves for the lift, so the glass goes with it. The recording dot
+  dims with the clock's tick instead of an animation. The last clip's time turns into its date after a day.
+- Gallery: maximized is the work area less 12, so it still floats. Window buttons are Mantle's 32 x 32, with no red close.
+- Card chips are `LgFillPop` with `LgInk`; the stage is `LgGround`; the recording chip has an `LgDanger` dot; the scrub line and the
+  chosen card's ring are `LgAcc`; a reason something failed is `LgWarn`.
+- Opening a clip puts the focus on Play (Back for a screenshot); closing fades in 120 ms and gives the focus back to its card.
+- Each filter has its own empty words. The player is muted in `--test`.
+
+## Tests
+
+Core: `ClipsFeature` tests, with `Host.TestBin`. UI: `Mantle.UiTests/Clips/` (`ClipsKit` is the shared base; `ClipsPanelTests`,
+`ClipsGalleryTests`, `ClipsViewerTests`). Movies come from the sidecar's `clips.synth`; no encoder or decoder is Inconclusive.
+
+| Variable (`--test` only) | What it does |
+|---|---|
+| `MANTLE_CLIPS_TEST_FOLDER` | the folder listed instead of an empty one under %TEMP% |
+| `MANTLE_CLIPS_TEST_BIN` | where Delete moves a clip and Undo takes it from, instead of the Recycle Bin |
+| `MANTLE_CLIPS_TEST_FAKEREC=1` | Record waits for a file the test grows; no key is ever sent |
+| `MANTLE_REC_TEST_SHOW=1` | the panel is not left out of screen captures |
+
+`--test-chord=Win+G` opens and closes the panel, `--test-surface=show:clips` the gallery. `--test-popwatch` turns on Esc and the
+click outside, `--test-popwatch-away` the other app. Run:
+
+    cloudtest --recipe mantle-native-public --timeout 60 --artifacts "native/out/ui/ui.trx,native/out/ui/clips*.png" -- "pwsh -NoProfile -File native/tools/ci.ps1 -Stages build,ui -UiFilter 'FullyQualifiedName~Mantle.UiTests.Clips'"
+
 ## Left
 
-- The panel and the gallery (every row marked `todo`, and the part named after `left:` in the half rows).
-- `clips.fake` and the `MANTLE_CLIPS_*` variables are not ported; tests use `Host.FakeRecorder`, `Host.Folder` and `Host.Files`.
-- The look-sync still does not use the GIF decoder yet.
+- CLIPS-010: in a game rest every surface is destroyed, so Win+G falls back to Windows' Game Bar. Seam: a keep-on-rest option in
+  `SurfaceSpec`.
+- CLIPS-032: corner banners do not move out of the panel's way.
+- CLIPS-061: the launcher's Clips row (`mantle:clips`) opens nothing; `LauncherService.Launch` knows only settings and taskmgr. Seam:
+  an `OpenClips` func wired to `clips.open`.
+- `GifFirstFrame`: the look-sync does not use it yet.

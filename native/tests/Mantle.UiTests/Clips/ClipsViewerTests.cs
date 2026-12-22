@@ -148,7 +148,7 @@ public class ClipsViewerTests : ClipsKit
         Key(VirtualKeyShort.PRIOR); At("Meadow");
         Press(app, GalleryTitle, "clips.gal.prev"); At("Lagoon");
         Press(app, GalleryTitle, "clips.gal.back");
-        Assert.IsTrue(Host.Until(() => !Shown(app, "view"), 5000), "Back did not close the clip");
+        Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "Back did not close the clip");
     }
 
     [TestMethod]
@@ -186,7 +186,7 @@ public class ClipsViewerTests : ClipsKit
         Press(app, GalleryTitle, "clips.gal.undo");
         Assert.IsTrue(Host.Until(() => File.Exists(file), 5000), "Undo did not bring the file back\n" + Tail(app));
         CollectionAssert.AreEqual(bytes, File.ReadAllBytes(file));
-        if (Shown(app, "view")) Key(VirtualKeyShort.ESCAPE);
+        if (Shown(app, "back")) Key(VirtualKeyShort.ESCAPE);
         TitlesAre(app, "Harbor,Lagoon,Meadow,Canyon");
     }
 
@@ -207,7 +207,7 @@ public class ClipsViewerTests : ClipsKit
         StatusIs(app, "title", "picture");
         File.Delete(Directory.GetFiles(Folder, "Lagoon*").Single());
         ToastSays(app, "That clip is not in the Captures folder any more.", 15000);
-        Assert.IsTrue(Host.Until(() => !Shown(app, "view"), 5000), "the viewer still shows a clip that is gone");
+        Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "the viewer still shows a clip that is gone");
         TitlesAre(app, "Harbor,Meadow,Canyon");
     }
 }
