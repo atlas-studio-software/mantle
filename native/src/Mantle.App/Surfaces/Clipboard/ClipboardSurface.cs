@@ -16,7 +16,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Mantle.App.Surfaces.Clipboard;
 
 /// <summary>
-/// The clipboard panel (Win+V), slice 1: the list, open and close, and the empty state, as ONE island in the floating look
+/// The clipboard panel (Win+V): the history, paste, pin, delete and Clear all, as ONE island in the floating look
 /// (apps-r3/mantle-bar/panels/clipboard.js + clipboard.css: a list panel, 360 x 460). FUNCTION is Core's
 /// <see cref="ClipboardFeature"/> (lib/features/clipboard.js); the words, filter, previews, keys and placement are Core's
 /// <see cref="ClipModel"/> (a port of ui/clipboard/model.js). This surface only draws.
@@ -33,7 +33,7 @@ namespace Mantle.App.Surfaces.Clipboard;
 /// <item>Placed by <see cref="ClipModel.Place"/> under the caret (arm.caret), else at the pointer, inside that monitor's
 /// work area; the window round the island is the float shadow's room.</item>
 /// </list>
-/// NOT in slice 1: paste, pin, delete, Clear all, pictures' thumbnails, the notice card and the "switched off" banner.
+/// The rows and keys are in ClipboardSurface.List.cs, what they do in .Acts.cs, the banner, notices and keyboard in .Notice.cs.
 /// PRIVACY: no log line carries copied text; the rows' text goes only into the window (and its UIA names).
 /// In --test it follows TestQuiet: never activated by Mantle; quiet, it is also alpha 0 and click-through.
 /// </summary>
@@ -45,7 +45,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     static readonly Thickness Room = new(44, 12, 44, 88);               // the float shadow's room (the notes pad's, Settings')
 
     Mantle.App.Shell.ISurfaceContext _ctx = null!;
-    IDisposable? _themeSub, _stateSub, _showSub, _changedSub, _warmSub, _hideSub;
+    IDisposable? _themeSub, _stateSub, _showSub, _changedSub, _warmSub, _hideSub, _noticeSub;
     Window? _win;
     IntPtr _hwnd;
     Image _shadow = null!;
@@ -71,6 +71,10 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         _changedSub = ctx.On<JsonElement>(ClipboardFeature.ChangedEvent, p => { if (_win != null) SetList(p, keepSel: true); });
         _warmSub = ctx.On<JsonElement>(ClipboardFeature.WarmEvent, OnWarm);
         _hideSub = ctx.On<JsonElement>(ClipboardFeature.HideEvent, p => HideNow(Str(p, "why") ?? "the feature closed it"));
+        _noticeSub = ctx.On<JsonElement>(ClipboardFeature.NoticeEvent, OnNotice);
+        string? keys = ctx.Test && !Mantle.App.Host.Quiet ? Environment.GetEnvironmentVariable(KeysEnv) : null;
+        _takeKeys = !ctx.Test || keys is "1" or "refused";
+        _refuseKeys = keys == "refused";
         ctx.Log.Line("listening for Win+V; no window until the first open");
     }
 
@@ -148,7 +152,10 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         _win.Activated += (_, e) =>
         {
             // a click elsewhere closes it (through the feature, which sends the hide); a --test panel is left to the test
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test) _ = _ctx.CallAsync("clipboard.close");
+            // unless the test asked for the keyboard
+            if (!_shown) return;
+            if (e.WindowActivationState != WindowActivationState.Deactivated) KeyboardArrived();
+            else if (_takeKeys) _ = _ctx.CallAsync("clipboard.close");
         };
         ApplyTheme();
         _ctx.Log.Line("made the panel's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: shown inactive") + ")");
@@ -156,26 +163,39 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
 
     // ---- open, place, close ----
 
-    /// clipboard.show {list, arm, error?}: draw the list, place the island where arm says, show it.
+    System.Diagnostics.Stopwatch _openWatch = new();
+    string? _openLine;                                                     // this open's log line until its verdict is in
+
+    /// clipboard.show {list, arm, error?}: draw the list, place the island where arm says, show it, take the keyboard.
     void OnShow(JsonElement p)
     {
+        _openWatch = System.Diagnostics.Stopwatch.StartNew();
+        bool cold = _win == null;
         if (!EnsureWindow()) return;
+        NoticeOff();
+        _forNotice = _pasting = false;
+        Mantle.App.Surfaces.Bar.Frame.FrameNative.GetCursorPos(out var at);
+        _pointer = (at.X, at.Y);
         ClearFilter();
         SetList(p, keepSel: false);
         try
         {
             Place(p.ValueKind == JsonValueKind.Object && p.TryGetProperty("arm", out var a) ? a : default);
-            if (_ctx.Test) _win!.AppWindow.Show(false);                    // TestQuiet: never activated by Mantle
+            if (_takeKeys) KeyboardBefore();
+            if (!_takeKeys || _refuseKeys) _win!.AppWindow.Show(false);    // TestQuiet: never activated by Mantle
             else if (!_activated) _win!.Activate();
             else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
             _activated = true;
             WindowKinds.StripFrame(_hwnd);
+            Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);   // on top every time: Windows can let one sink
             bool again = _shown;
             _shown = true;
-            ++_seq;
+            int open = ++_seq;
+            _scroll.ChangeView(null, 0, null, true);
             if (!again) Play(true, null);
-            if (!_ctx.Test) FocusFilter();
-            _ctx.Log.Line("shown (" + (Str(p, "from") ?? "clipboard.show") + "): " + _rows.Count + " rows");
+            _openLine = $"shown ({Str(p, "from") ?? "clipboard.show"}): {_rows.Count} rows; {(cold ? "cold" : "warm")}, up in {_openWatch.ElapsedMilliseconds} ms";
+            if (_takeKeys) { FocusFilter(); KeyboardCheck(open); }
+            else Opened("not asked for the keyboard (test)");
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
@@ -185,6 +205,13 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         }
     }
 
+    /// One line per open, once it is known whether the panel has the keyboard.
+    void Opened(string verdict)
+    {
+        if (_openLine is not { } line) return;
+        _openLine = null;
+        _ctx.Log.Line(line + "; " + verdict + " at " + _openWatch.ElapsedMilliseconds + " ms");
+    }
 
     static bool Num(JsonElement o, string k, out double v)
     {
@@ -268,7 +295,12 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         if (!_shown) return;
         _shown = false;
         int seq = ++_seq;
+        Opened("closed before the keyboard check");
+        KeyboardBack(why);                                                 // ClipboardSurface.Notice.cs
+        NoticeOff();
+        _forNotice = false;
         _ctx.Log.Line("hidden (" + why + ")");
+        if (why == "paste") { _win?.AppWindow.Hide(); _lev?.Down(); return; }   // at once: the window it came from has to come back
         Play(false, () =>
         {
             if (seq != _seq || _shown) return;                             // opened again meanwhile
@@ -279,6 +311,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
 
     void DropWindow()
     {
+        KeyboardDone(); NoticeOff();
         _lev?.Release(); _lev = null;
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = "";
@@ -287,7 +320,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     public void Destroy(string why)
     {
         _shown = false;
-        _themeSub?.Dispose(); _stateSub?.Dispose(); _showSub?.Dispose(); _changedSub?.Dispose(); _warmSub?.Dispose(); _hideSub?.Dispose();
+        _themeSub?.Dispose(); _stateSub?.Dispose(); _showSub?.Dispose(); _changedSub?.Dispose(); _warmSub?.Dispose(); _hideSub?.Dispose(); _noticeSub?.Dispose();
         DropWindow();
         _ctx?.Log.Line("destroyed (" + why + ")");
     }
