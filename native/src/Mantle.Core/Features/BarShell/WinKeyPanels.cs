@@ -17,7 +17,8 @@ public static class WinKeyPanels
     {
         var o = new JsonObject { ["key"] = key };
         if (onlyOpen) o["only"] = "open";
-        return JsonSerializer.SerializeToElement((JsonNode)o);
+        using var d = JsonDocument.Parse(o.ToJsonString());   // no reflection serialiser in an AOT build (IL2026)
+        return d.RootElement.Clone();
     }
 
     /// <summary>What the event asks; anything that is no key is (null, false), which opens nothing.</summary>

@@ -97,7 +97,7 @@ public sealed partial class BarWindow
         }
         // problems first: each chip as a warn glyph and its label, the reason under it in quiet ink
         var probs = _chips.List(_shellState);
-        if (_chips.TrayUnavailable is { } tu) probs.Add(new Surfaces.Bar.Frame.Chip("tray", "Tray icons not shown", tu, ""));
+        if (_chips.TrayUnavailable is { } tu) probs.Add(new Mantle.Core.Features.BarShell.Chip("tray", "Tray icons not shown", tu, ""));
         foreach (var c in probs) {
             bool warn = c.Tone == "warn";
             var line = new Grid { ColumnSpacing = 7, Margin = new Thickness(0, 0, 0, 9) };
