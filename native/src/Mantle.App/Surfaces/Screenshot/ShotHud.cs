@@ -113,7 +113,7 @@ internal sealed partial class ShotHud : Grid
         _failedText = new TextBlock { FontSize = 13, Foreground = ink.Of("LvBarInk2"), TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetAutomationId(_failedText, "shot.failed.why");
         failed.Children.Add(title); failed.Children.Add(_failedText);
-        failed.Children.Add(new TextBlock { Text = ShotHudWords.FailedEsc, FontSize = 12, Foreground = ink.Of("LvBarInk3") });
+        failed.Children.Add(new TextBlock { Text = ShotHudWords.FailedEsc, FontSize = 12, Foreground = ink.Of("LvBarInk2") });
         _failed = new ShotIsland($"screenshot failed {number}", 14, AutomationControlType.Group, failed, log)
         { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_failed, "shot.failed");

@@ -184,6 +184,9 @@ internal sealed class ShotApp : IDisposable
 
     /// The pointer Windows shows now.
     public static IntPtr Cursor() { var c = new CURSORINFO { Size = Marshal.SizeOf<CURSORINFO>() }; return GetCursorInfo(ref c) ? c.Handle : IntPtr.Zero; }
+    /// Windows' own arrow (a shared handle, the same in every process).
+    public static IntPtr Arrow => LoadCursorW(IntPtr.Zero, 32512);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursorW(IntPtr inst, IntPtr name);
     [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int Size, Flags; public IntPtr Handle; public int X, Y; }
     [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO c);
 
