@@ -317,6 +317,21 @@ public partial class MantleApp : Application
             () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
         Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
             Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        // ---- screen recording wiring (lane rec-1221)
+        // One recorder process per recording, and NOT in the kill-on-close job: when Mantle dies its stdin closes and it finishes
+        // the file itself. In a --test run it records only the stand-in window the test names.
+        Mantle.Core.Features.ScreenRec.ScreenRecFeature.Configure(new(
+            Launcher: new ProcessSidecarLauncher(loop, null, "a recorder outlives Mantle just long enough to finish its file"),
+            Exe: sidecarExe, Clock: clock, Picker: true, Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
+            StandIn: test ? Host.Env("MANTLE_REC_TEST_STANDIN") : null));
+        // ---- end screen recording wiring
+        // ---- clips wiring (lane rec-1221)
+        // A --test run lists only the folder its test names (else an empty one under %TEMP%), never sends a key, and puts deleted
+        // clips in the folder its test names, never in the Recycle Bin.
+        Mantle.Core.Features.Clips.ClipsFeature.Configure(new(Surface: Mantle.App.Surfaces.Clips.ClipsBridge.It.On(loop.Post),
+            DataRoot: Host.Paths.DataRoot, Clock: clock, Folder: test ? Host.Env("MANTLE_CLIPS_TEST_FOLDER") : null,
+            FakeRecorder: test && Host.Env("MANTLE_CLIPS_TEST_FAKEREC") == "1", TestBin: test ? Host.Env("MANTLE_CLIPS_TEST_BIN") : null));
+        // ---- end clips wiring
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
