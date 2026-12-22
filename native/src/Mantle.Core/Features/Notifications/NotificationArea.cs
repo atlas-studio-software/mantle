@@ -164,7 +164,7 @@ public sealed class NotificationArea : IDisposable
         var r = await _o.Platform.CallAsync("keys", new JsonObject { ["combo"] = combo }, TimeSpan.FromSeconds(4)).ConfigureAwait(true);
         if (r.Ok) return new JsonObject { ["ok"] = true, ["reason"] = null, ["combo"] = combo };
         return new JsonObject { ["ok"] = false, ["reason"] = NotificationCentre.IsOldExe(r.Error)
-            ? $"the sidecar exe has no \"keys\" command yet, so {combo} did nothing: run npm run build:sidecar" : $"{combo} was not pressed: {r.Error}" };
+            ? $"the sidecar exe has no \"keys\" command yet, so {combo} did nothing: {Mantle.Core.Platform.PlatformWords.Rebuild}" : $"{combo} was not pressed: {r.Error}" };
     }
 
     public void Dispose()

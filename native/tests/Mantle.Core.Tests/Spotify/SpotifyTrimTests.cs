@@ -71,11 +71,12 @@ public class SpotifyTrimTests
         public Func<SpotifyAudio> Audio = () => new SpotifyAudio(Array.Empty<int>());
         public Func<SpotifyTrimmed> Trim = () => new SpotifyTrimmed(2, 500, 120);
         public double Above = 400;
+        public Task<SpotifyMem>? Hangs;   // the next read's answer, when it is slow; the reads after it answer at once
         public readonly SpotifyTrimWatch Watch;
 
         public Rig(ManualTime time) => Watch = new SpotifyTrimWatch(new SpotifyTrimIo
         {
-            Read = (root, created) => { Calls.Add($"read {root} {created}"); return Task.FromResult(Mem()); },
+            Read = (root, created) => { Calls.Add($"read {root} {created}"); var slow = Hangs; Hangs = null; return slow ?? Task.FromResult(Mem()); },
             Audio = () => { Calls.Add("audio"); return Task.FromResult(Audio()); },
             Trim = (root, created, skip) => { Calls.Add($"trim {root} {created} skip {string.Join(",", skip)}"); return Task.FromResult(Trim()); },
             AboveMb = () => Above,
@@ -101,6 +102,32 @@ public class SpotifyTrimTests
         r.Watch.Stop("test over");
         time.AdvanceMs(120_000);
         Assert.Equal(2, r.Calls.Count);
+        Assert.Equal(0, time.PendingTimers);
+        return Task.CompletedTask;
+    });
+
+    /// Closed and started again while the first watch's read still hangs: the new watch keeps its timer.
+    [Fact]
+    public void A_new_watch_goes_on_when_an_older_read_still_hangs() => HostLoop.Run((_, time) =>
+    {
+        var slow = new TaskCompletionSource<SpotifyMem>();
+        var r = new Rig(time) { Hangs = slow.Task };
+        r.Watch.Start(10);
+        time.AdvanceMs(8000);
+        r.Watch.Stop("Spotify closed");
+        Assert.True(r.Watch.Start(11));
+        time.AdvanceMs(8000);
+        Assert.Equal(new[] { "read 10 " }, r.Calls);   // one read at a time
+        Assert.Equal(1, time.PendingTimers);           // put off, not dropped
+        time.AdvanceMs(30_000);
+        Assert.Equal(1, time.PendingTimers);
+        slow.SetResult(new SpotifyMem(true, Created: "old", Mb: 999));
+        Assert.Null(r.Watch.View.Mb);                  // the old watch's answer is not the new one's
+        time.AdvanceMs(30_000);
+        Assert.Equal(new[] { "read 10 ", "read 11 " }, r.Calls);
+        Assert.Equal("watching", r.Watch.View.State);
+        Assert.Equal(300, r.Watch.View.Mb);
+        r.Watch.Stop();
         Assert.Equal(0, time.PendingTimers);
         return Task.CompletedTask;
     });

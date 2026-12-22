@@ -38,8 +38,8 @@ public sealed class BarReadouts : IDisposable
 {
     public const string VolumeEvent = "volume", NetEvent = "net", BatteryEvent = "battery";
     public const int WatchMs = 4000, NetMs = 4000, BatteryMs = 3000, StartWaitMs = 15000, SettleMs = 2500;
-    public const string OldNet = "the network state cannot be read: the sidecar exe has no \"net\" command yet, so run npm run build:sidecar";
-    public const string OldBattery = "the battery cannot be read: the sidecar exe has no \"battery\" command yet, so run npm run build:sidecar";
+    public const string OldNet = "the network state cannot be read: the sidecar exe has no \"net\" command yet: " + PlatformWords.Rebuild;
+    public const string OldBattery = "the battery cannot be read: the sidecar exe has no \"battery\" command yet: " + PlatformWords.Rebuild;
     static readonly string[] BatteryShown = { "ok", "present", "percent", "ac", "charging", "saver", "minutesLeft", "reason" };
 
     readonly ReadoutOptions _o;
@@ -186,7 +186,7 @@ public sealed class BarReadouts : IDisposable
         var r = await CallAsync("volwatch", new JsonObject { ["on"] = true }, WatchMs).ConfigureAwait(true);
         if (r.Ok) return Node(r.Result) is JsonObject o && QsParts.IsFalse(o["ok"]) ? ArmTry.Refused(QsParts.Str(o["reason"]) ?? "refused without a reason") : ArmTry.Armed;
         if (!ProcessPlatform.IsOldExeError(r.Error)) return ArmTry.Refused(Err(r));
-        _o.Log("mantle: volume watch not armed (the sidecar exe has no volwatch yet, run npm run build:sidecar); the glyph updates when the panel opens");
+        _o.Log("mantle: volume watch not armed (the sidecar exe has no volwatch yet: " + PlatformWords.Rebuild + "); the glyph updates when the panel opens");
         return ArmTry.Never;
     }
 

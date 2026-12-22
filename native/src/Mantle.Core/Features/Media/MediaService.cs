@@ -46,8 +46,8 @@ public sealed class MediaService
     public const string Event = "media";
     public const string MantleAumid = "com.owensilva.mantle";
     public static readonly string[] Actions = { "play", "pause", "toggle", "next", "previous", "seek" };
-    public const string OldExeRead = "this sidecar exe has no \"media\" command yet (run npm run build:sidecar)";
-    public const string OldExeControl = "this sidecar exe has no \"media\" command yet, so nothing can be played or paused (run npm run build:sidecar)";
+    public const string OldExeRead = "this sidecar exe has no \"media\" command yet: " + Mantle.Core.Platform.PlatformWords.Rebuild;
+    public const string OldExeControl = "this sidecar exe has no \"media\" command yet, so nothing can be played or paused: " + Mantle.Core.Platform.PlatformWords.Rebuild;
 
     readonly MediaOptions _o;
     MediaGuardConfig? _guard;

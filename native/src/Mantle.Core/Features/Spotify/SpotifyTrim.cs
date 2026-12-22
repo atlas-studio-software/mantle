@@ -221,7 +221,10 @@ public sealed class SpotifyTrimWatch
 
     async Task Tick(int g)
     {
-        if (_busy || g != _gen) return;
+        if (g != _gen) return;
+        // An older watch's read still hangs (Stop, then Start, within its time-out): this check is put off, never dropped,
+        // else the card says "watching" with no timer left. Electron drops it (_spotify-trim.js#tick).
+        if (_busy) { Schedule(_cfg.TickMs, g); return; }
         _busy = true;
         try
         {

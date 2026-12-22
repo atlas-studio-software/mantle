@@ -235,7 +235,7 @@ public sealed class NotificationCentre : IDisposable
         var r = await _o.Platform.CallAsync("notifications", new JsonObject { ["op"] = "list" }, CallTimeout).ConfigureAwait(true);
         if (!r.Ok) {
             bool old = IsOldExe(r.Error);
-            LogOnce(old ? "this sidecar exe has no \"notifications\" command yet (run npm run build:sidecar)" : $"the list could not be read: {r.Error}");
+            LogOnce(old ? "this sidecar exe has no \"notifications\" command yet: " + Mantle.Core.Platform.PlatformWords.Rebuild : $"the list could not be read: {r.Error}");
             return Shape(null, old ? Say.OldExe : Say.CannotRead);
         }
         if (r.Result.ValueKind != JsonValueKind.Object) { LogOnce("the sidecar answered \"notifications\" with nothing"); return Shape(null, Say.CannotRead); }
