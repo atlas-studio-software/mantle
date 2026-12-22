@@ -52,12 +52,22 @@ public class ShotOverlayTests
         foreach (var r in new[] { new Rectangle(s.X, s.Y + 200, 500, 300), new Rectangle(s.Right - 500, s.Bottom - 300, 500, 300), new Rectangle(s.X, s.Y, 300, 8) })
             Assert.AreEqual(0, ShotApp.Off(r, dim: true, tol: 2), $"pixels of {r} that are not the frozen picture under the dim");
 
+        // The guides cross at the pointer before the mouse has moved over the overlay (SHOT-013, 018).
+        Assert.AreEqual(300, ShotApp.Off(new Rectangle(s.X + 600, s.Y + 250, 1, 300), dim: true, tol: 8), "the upright guide at the pointer");
+        Assert.AreEqual(300, ShotApp.Off(new Rectangle(s.X + 100, s.Y + 700, 300, 1), dim: true, tol: 8), "the level guide at the pointer");
+
         Assert.AreEqual("Mantle Screenshot, screen 1", ShotApp.El(w, "shot.overlay.1").Name);
         Assert.AreEqual("Screenshot mode", Text(w, "shot.bar"));
         foreach (var (id, name) in new[] { ("shot.mode.rect", "Rectangle"), ("shot.mode.window", "Window"), ("shot.mode.full", "Full screen"), ("shot.mode.text", "Copy text"), ("shot.record", "Record"), ("shot.close", "Cancel") })
             StringAssert.StartsWith(Text(w, id), name);
         Assert.IsTrue(Pressed(w, "shot.mode.rect"), "Rectangle is on");
         Assert.AreEqual("Drag to capture an area \u00B7 Esc to cancel", Text(w, "shot.hint"));
+
+        // A cross over the picture in Rectangle, an arrow over the bar and in Window (SHOT-023).
+        IntPtr Over(Point p) { Mouse.Position = new Point(p.X - 3, p.Y); Thread.Sleep(60); Mouse.Position = p; Thread.Sleep(200); return ShotApp.Cursor(); }
+        var cross = Over(new Point(s.X + 600, s.Y + 700));
+        var arrow = Over(Mid(ShotApp.El(w, "shot.mode.rect")));
+        Assert.AreNotEqual(cross, arrow, "the pointer over the picture is not the one over the bar");
 
         app.ClickAway(s.X + 600, s.Y + 700);                       // a click takes nothing in Rectangle (SHOT-026)
         Assert.AreEqual(h, app.Shown(), "a click in Rectangle leaves the overlay up");
@@ -75,16 +85,20 @@ public class ShotOverlayTests
         var s = app.Screen;
         Mouse.Position = new Point(s.X + 700, s.Y + 500);
         var w = app.Open();
-        var hint = ShotApp.El(w, "shot.hint");
+        Rectangle bar = ShotApp.El(w, "shot.bar").BoundingRectangle, hint = ShotApp.El(w, "shot.hint").BoundingRectangle;
         DragTo(new Point(s.X + 300, s.Y + 300), new Point(s.X + 700, s.Y + 500));
         Host.Screenshot("shot-area-drag-dark");
-        var size = Regex.Match(Text(w, "shot.size"), @"^(\d+)\D+(\d+)$");
+        var size = Regex.Match(Text(w, "shot.size"), @"^(\d+) \u00D7 (\d+)$");
         Assert.IsTrue(size.Success, "the size readout: " + Text(w, "shot.size"));
         var want = new Rectangle(s.X + 300, s.Y + 300, int.Parse(size.Groups[1].Value), int.Parse(size.Groups[2].Value));
         Assert.IsTrue(Math.Abs(want.Width - 400) <= 1 && Math.Abs(want.Height - 200) <= 1, $"the pick is {want.Width}x{want.Height}, the drag was 400x200");
         var inside = want; inside.Inflate(-2, -2);
         Assert.AreEqual(0, ShotApp.Off(inside, dim: false, tol: 0), "pixels in the hole that are not the frozen picture, undimmed");
         Assert.AreEqual(0, ShotApp.Off(new Rectangle(want.X - 120, want.Y, 100, 150), dim: true, tol: 2), "pixels beside the pick that are not dimmed");
+        // White right outside the pick, then two pixels of the accent (SHOT-016); the bar and the hint are out of the way (SHOT-022).
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(want.X - 1, want.Y + 20, 1, 100), "the white edge")), "the pick's edge is white");
+        Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(want.X - 3, want.Y + 20, 2, 100), "the accent ring")), "the ring round it is the accent");
+        Assert.AreEqual(0, ShotApp.Off(bar, dim: true, tol: 2) + ShotApp.Off(hint, dim: true, tol: 2), "pixels of the bar and the hint still there in a drag");
 
         Mouse.Up(MouseButton.Left);
         app.Gone("letting go");
@@ -111,9 +125,14 @@ public class ShotOverlayTests
         var inside = f; inside.Inflate(-6, -6);
         Assert.AreEqual(0, ShotApp.Off(inside, dim: false, tol: 0), "pixels of the window under the pointer that are dimmed");
         Assert.AreEqual(0, ShotApp.Off(new Rectangle(f.Right + 40, f.Y, 200, 150), dim: true, tol: 2), "pixels beside it that are not dimmed");
-        Mouse.Click(mid);
+        // The ring stands inside the window's edge: two pixels of the accent, then white (SHOT-017).
+        Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(f.X, f.Y + 40, 2, 100), "the accent ring")), "the outer ring is the accent");
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(f.X + 3, f.Y + 40, 1, 100), "the white ring")), "the inner ring is white");
+        Mouse.DoubleClick(mid);                                    // one picture, however often it is clicked (SHOT-042)
         app.Gone("a click on a window");
         ShotApp.SameAsFrame(app.Saved(), f);
+        Thread.Sleep(600);
+        Assert.AreEqual(1, Directory.GetFiles(app.Out, "*.png").Length, "a double-click takes one picture");
         app.Says("(window, pointer)", "the mode and how");
     }
 
@@ -125,6 +144,8 @@ public class ShotOverlayTests
         Mouse.Position = new Point(s.X + 900, s.Y + 640);
         var w = app.Open();
         app.ClickAway(s.X + 900, s.Y + 640);
+        Keyboard.Type(VirtualKeyShort.KEY_W);
+        Assert.IsTrue(Host.Until(() => Pressed(w, "shot.mode.window"), 2000), "W turns Window on");
         Keyboard.Type(VirtualKeyShort.KEY_F);
         Assert.IsTrue(Host.Until(() => Pressed(w, "shot.mode.full"), 2000), "F turns Full screen on");
         Assert.AreEqual("Click to capture this screen \u00B7 Esc to cancel", Text(w, "shot.hint"));
@@ -139,6 +160,46 @@ public class ShotOverlayTests
         Mouse.Click(Mid(ShotApp.El(w, "shot.close")));
         app.Gone("the X");
         app.Says("cancelled (the close button)", "the feature hears why");
+        app.Open();
+        Mouse.Click(new Point(s.X + 900, s.Y + 640));              // a click anywhere takes the screen (SHOT-029)
+        app.Gone("a click in Full screen");
+        ShotApp.SameAsFrame(app.Saved(2), s);
+        app.Says("(full, pointer)", "the mode and how");
+    }
+
+    [TestMethod]
+    public void Record_has_its_own_words_and_a_red_ring_and_leaves_Copy_text_alone()
+    {
+        using var app = new ShotApp("shot-record", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_RECORDER"] = "1" });
+        var s = app.Screen;
+        Mouse.Position = new Point(s.X + 700, s.Y + 600);
+        var w = app.Open();
+        app.ClickAway(s.X + 700, s.Y + 600);
+        Assert.IsFalse(Pressed(w, "shot.record"), "Record is off at first");
+        void Hint(string start, string why) => Assert.IsTrue(Host.Until(() => Text(w, "shot.hint").StartsWith(start, StringComparison.Ordinal), 2000), $"{why}: {Text(w, "shot.hint")}");
+        Keyboard.Type(VirtualKeyShort.KEY_V);
+        Hint("Drag an area to record \u00B7", "V turns Record on");
+        Assert.IsTrue(Pressed(w, "shot.record"), "Record is on");
+        Keyboard.Type(VirtualKeyShort.KEY_T);
+        Hint("Copy text is for screenshots: turn Record off (V)", "Copy text says why it cannot");
+        Assert.IsTrue(Pressed(w, "shot.mode.rect"), "the mode stays");
+        Keyboard.Type(VirtualKeyShort.KEY_W);
+        Hint("Click a window to record it", "Window with Record on");
+        Keyboard.Type(VirtualKeyShort.KEY_F);
+        Hint("Click to record this screen", "Full screen with Record on");
+        Keyboard.Type(VirtualKeyShort.KEY_V);
+        Hint("Click to capture this screen", "V turns Record off again");
+        Keyboard.Type(VirtualKeyShort.KEY_R);
+        Mouse.Click(Mid(ShotApp.El(w, "shot.record")));
+        Hint("Drag an area to record", "the button turns it on too");
+        DragTo(new Point(s.X + 300, s.Y + 300), new Point(s.X + 700, s.Y + 500));
+        Host.Screenshot("shot-record-on-dark");
+        var ring = ShotApp.One(new Rectangle(s.X + 297, s.Y + 320, 2, 100), "the ring");
+        Assert.IsTrue(ring.R > ring.G + 60 && ring.R > ring.B + 60, $"the ring is red: B{ring.B} G{ring.G} R{ring.R}");
+        Mouse.Up(MouseButton.Left);
+        app.Gone("letting go with Record on");
+        app.Says("to the screen recorder", "the area is handed over");
+        Assert.AreEqual(0, Directory.GetFiles(app.Out).Length, "a recording saves no picture");
     }
 
     [TestMethod]
@@ -238,7 +299,8 @@ public class ShotOverlayTests
         Mouse.Position = new Point(s.X + 700, s.Y + 700);
         var w = app.Open();
         Assert.AreEqual("Screenshot unavailable", Text(w, "shot.failed"));
-        Assert.AreNotEqual("", Text(w, "shot.failed.why"), "why");
+        StringAssert.StartsWith(Text(w, "shot.failed.why"), "Mantle could not show the picture of this screen.");
+        Assert.IsTrue(w.FindFirstDescendant(cf => cf.ByAutomationId("shot.bar")) == null && w.FindFirstDescendant(cf => cf.ByAutomationId("shot.hint")) == null, "no bar and no hint with nothing to take");
         Thread.Sleep(250);
         Host.Screenshot("shot-failed-dark");
         app.Says("the frozen frame of this screen could not be decoded", "the reason is told");

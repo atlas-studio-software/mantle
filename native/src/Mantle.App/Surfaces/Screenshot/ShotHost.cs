@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Ocr;
+using Mantle.Core.Features.Screenshot;
 using WinClip = global::Windows.ApplicationModel.DataTransfer;   // Mantle.App.Surfaces.Clipboard is a namespace of its own
 
 namespace Mantle.App.Surfaces.Screenshot;
@@ -49,6 +50,21 @@ internal sealed class ShotClipboard(Func<Action, bool> postUi) : IOcrClipboard
         if (!sent) done.TrySetException(new InvalidOperationException("Mantle is closing"));
         return done.Task;
     }
+}
+
+/// <summary>Stands in for the screen recorder in a UI test of the overlay's Record side (MANTLE_SHOT_TEST_RECORDER=1): it can
+/// always start, and records nothing. Goes when native Mantle has its recorder.</summary>
+internal sealed class ShotTestRecorder : IRegionRecorder
+{
+    public static IRegionRecorder? For(bool test) =>
+        test && Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_RECORDER") == "1" ? new ShotTestRecorder() : null;
+
+    public bool Available => true;
+    public string? Why => null;
+    public bool Active => false;
+    public event Action? Changed { add { } remove { } }
+    public ValueTask<string?> StartAsync(PickResult region) => new((string?)null);
+    public ValueTask StopAsync(string why) => default;
 }
 
 /// <summary>Null = opened; else why not. Off the caller's thread: ShellExecute can take its time.</summary>

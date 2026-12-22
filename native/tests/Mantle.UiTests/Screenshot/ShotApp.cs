@@ -146,6 +146,26 @@ internal sealed class ShotApp : IDisposable
         double Dim(byte c, int ink) => dim ? c * .58 + ink * .42 : c;
     }
 
+    /// The colour on the screen at one pixel.
+    public static (byte B, byte G, byte R) Px(int x, int y) { var p = Win32.Grab(x, y, 1, 1); return (p[0], p[1], p[2]); }
+
+    /// A straight line of the ring: every pixel of the rect has one colour. Which one?
+    public static (byte B, byte G, byte R) One(Rectangle r, string what)
+    {
+        var px = Win32.Grab(r.X, r.Y, r.Width, r.Height);
+        for (int i = 4; i < px.Length; i += 4)
+            if (Math.Abs(px[i] - px[0]) > 3 || Math.Abs(px[i + 1] - px[1]) > 3 || Math.Abs(px[i + 2] - px[2]) > 3)
+                Assert.Fail($"{what}: pixel {i / 4 % r.Width},{i / 4 / r.Width} of {r} is B{px[i]} G{px[i + 1]} R{px[i + 2]}, the first is B{px[0]} G{px[1]} R{px[2]}");
+        return (px[0], px[1], px[2]);
+    }
+
+    public static bool White((byte B, byte G, byte R) c) => Math.Min(c.B, Math.Min(c.G, c.R)) >= 200;
+
+    /// The pointer Windows shows now.
+    public static IntPtr Cursor() { var c = new CURSORINFO { Size = Marshal.SizeOf<CURSORINFO>() }; return GetCursorInfo(ref c) ? c.Handle : IntPtr.Zero; }
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int Size, Flags; public IntPtr Handle; public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO c);
+
     /// DWM's visible frame of a window (what a person sees as the window).
     public static Rectangle FrameOf(IntPtr h)
     {
