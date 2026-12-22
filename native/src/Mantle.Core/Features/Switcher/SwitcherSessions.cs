@@ -329,7 +329,7 @@ public sealed class SwitcherSessions
         if (Current is not { } s) return;
         if (!s.Due && now >= s.DueAt) { s.Due = true; MaybeReveal(s, now); }
         if (Current != s) return;
-        if (!s.PaintLateLogged && s.Painted is null && now - s.Recv >= PaintLateMs)
+        if (!s.PaintLateLogged && s.Rehearsal is null && s.Painted is null && now - s.Recv >= PaintLateMs)
         {
             s.PaintLateLogged = true;
             Log($"#{s.Seq}: the page has not drawn this Alt+Tab after {PaintLateMs} ms; letting go of Alt still switches (the sidecar does it)");
