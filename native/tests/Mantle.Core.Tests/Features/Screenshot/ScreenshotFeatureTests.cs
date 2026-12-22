@@ -422,7 +422,7 @@ public class ScreenshotFeatureTests
         await k.TwoFallbacks();
         k.Time.AdvanceMs(30_000);
         await k.Up();
-        Assert.Equal((true, (string?)null), (k.Piece.Ok, string.IsNullOrEmpty(k.Piece.Reason) ? null : k.Piece.Reason));
+        Assert.Equal((true, "working"), (k.Piece.Ok, k.Piece.Reason));
         Assert.True(k.R.Logged("are Mantle's again for good"));
         await k.Ok("cancel", new() { ["seq"] = k.Seq, ["why"] = "Esc" });
         k.Press(); await k.Ready(); await k.Shown(false, "x");
@@ -702,7 +702,8 @@ public class ScreenshotFeatureTests
         await k.R.Host.StopAllAsync("Mantle is quitting");
         Assert.Single(k.Sent<ShotEnd>(Shot.EndEvent));
         Assert.Single(k.Verb("shot.release"));
-        Assert.False(k.R.Bus.Has("screenshot.start"));
+        Assert.Contains("is stopped", await k.No("start"));
+        Assert.Single(k.Verb("shot.grab"));
     });
 
     [Fact]
