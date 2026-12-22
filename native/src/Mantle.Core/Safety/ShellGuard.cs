@@ -212,10 +212,9 @@ public sealed class ShellGuard
         return $"; trying again in {Math.Round(ms / 1000.0).ToString(CultureInfo.InvariantCulture)} s (attempt {_tbTries + 1})";
     }
 
-    /// <summary>A fresh sidecar restarts the ladder (SAFE-004); the host calls this on every ready after the first.</summary>
     /// <summary>BAR-155 (main.js applyLive's first test): the sidecar is ready. False once Windows was put back or a quit
     /// began: nothing of the shell is taken again, by the guard or by whoever asks next (the features, the Win key), and
-    /// the log says so. Only a restart of Mantle takes the shell again.</summary>
+    /// the log says so. Only a restart of Mantle takes the shell again. A fresh sidecar restarts the ladders (SAFE-004).</summary>
     public async Task<bool> SidecarReadyAsync()
     {
         if (_quitting) { _o.Log("mantle: the link to Windows is up, but Mantle is paused (Windows was put back), so nothing of Windows' was changed"); return false; }
