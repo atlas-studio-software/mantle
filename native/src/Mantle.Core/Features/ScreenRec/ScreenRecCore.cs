@@ -43,6 +43,7 @@ public sealed record RecStatus(string Phase = "idle")
     public string? Path { get; init; }
     public string? Name { get; init; }
     public string? Note { get; init; }            // why it stopped, in words; null when the user stopped it
+    public string? SoundNote { get; init; }       // sound that was asked for and is not in the video, or not all of it, and why
     public string? Error { get; init; }
     public bool Refused { get; init; }            // it never started
     public bool Ended => Phase is "done" or "failed";
@@ -157,7 +158,9 @@ public static class ScreenRecCore
                 string? why = Str(e, "why");
                 if (string.IsNullOrEmpty(why) || why == "stop") why = stopWhy;
                 string? path = Str(e, "path");
+                string? sys = LostWhy(e, "system sound"), mic = LostWhy(e, "microphone");
                 return s with {
+                    SoundNote = Lines(SoundWords("PC", s.System, sys), SoundWords("microphone", s.Mic, mic)), System = sys ?? s.System, Mic = mic ?? s.Mic,
                     Phase = "done", Path = path, Name = Str(e, "name") ?? (path == null ? null : GameModePlan.BaseName(path)), Secs = Num(e, "secs"),
                     Bytes = (long)Num(e, "bytes"), Frames = (long)Num(e, "frames"), Late = (long)Num(e, "late"), Note = StopWords(why),
                 };
@@ -166,6 +169,28 @@ public static class ScreenRecCore
             default:
                 return s;
         }
+    }
+
+    /// <summary>What the recorder says at the end about one source of sound: why it gave none, or stopped giving it; null when it was fine.</summary>
+    static string? LostWhy(JsonElement e, string source)
+    {
+        if (Obj(e, "audio") is not { ValueKind: JsonValueKind.Array } all) return null;
+        foreach (JsonElement x in all.EnumerateArray())
+            if (Str(x, "name") == source) return Str(x, "why") is { Length: > 0 } w ? w : null;
+        return null;
+    }
+
+    /// <summary>Sound that was wanted and is missing, in words. <paramref name="began"/> is on, off or the reason at the start.</summary>
+    static string? SoundWords(string what, string? began, string? lost)
+    {
+        if (began is { Length: > 0 } and not "on" and not "off") return $"No {what} sound in the video: {began}";
+        return began == "on" && lost != null ? $"The {what} sound stopped early: {lost}" : null;
+    }
+
+    static string? Lines(params string?[] parts)
+    {
+        string t = string.Join('\n', parts.Where(p => !string.IsNullOrEmpty(p)));
+        return t.Length == 0 ? null : t;
     }
 
     public static string ExitWords(int? code) => $"the recorder stopped unexpectedly (exit {(code?.ToString(Inv) ?? "unknown")})";
@@ -177,7 +202,7 @@ public static class ScreenRecCore
         var parts = new List<string> { Clock(s.Secs) };
         if (s.W > 0 && s.H > 0) parts.Add($"{s.W} × {s.H}");
         if (s.Bytes > 0) parts.Add(Size(s.Bytes));
-        return new("Recording saved", string.Join(" · ", parts), false, s.Note, s.Name);
+        return new("Recording saved", string.Join(" · ", parts), false, Lines(s.Note, s.SoundNote), s.Name);
     }
 
     // ---- a test run's stand-in ------------------------------------------------------------------------------------------------------

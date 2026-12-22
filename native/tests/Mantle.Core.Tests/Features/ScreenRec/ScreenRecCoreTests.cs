@@ -85,6 +85,23 @@ public sealed class ScreenRecCoreTests
     }
 
     [Fact]
+    public void Sound_that_is_not_in_the_video_is_said_on_the_card()
+    {
+        static RecStatus Ready(string system, string mic) => ScreenRecCore.Reduce(new RecStatus("starting"),
+            J("{\"ev\":\"ready\",\"w\":640,\"h\":480,\"audio\":{\"system\":\"" + system + "\",\"mic\":\"" + mic + "\"}}"));
+        static string? Note(RecStatus s, string audio, string why = "stop") => ScreenRecCore.Card(ScreenRecCore.Reduce(s,
+            J("{\"ev\":\"done\",\"why\":\"" + why + "\",\"path\":\"a.mp4\",\"secs\":2,\"audio\":[" + audio + "]}"), why == "stop" ? "stop" : null)).Note;
+        const string Fine = "{\"name\":\"system sound\",\"why\":null}", None = "{\"name\":\"system sound\",\"why\":\"there is no sound output device\"}";
+        Assert.Null(Note(Ready("on", "off"), Fine));
+        Assert.Null(Note(Ready("off", "off"), ""));                  // switched off is not a fault
+        Assert.Equal("No PC sound in the video: there is no sound output device", Note(Ready("there is no sound output device", "off"), None));
+        Assert.Equal("The PC sound stopped early: the device went away mid-recording",
+            Note(Ready("on", "off"), "{\"name\":\"system sound\",\"why\":\"the device went away mid-recording\"}"));
+        Assert.Equal("Stopped because the window closed\nNo microphone sound in the video: there is no microphone",
+            Note(Ready("on", "there is no microphone"), Fine + ",{\"name\":\"microphone\",\"why\":\"there is no microphone\"}", "the window closed"));
+    }
+
+    [Fact]
     public void A_test_records_only_its_stand_in()
     {
         Assert.Equal(new RecStandIn("55", 66, 640, 400), ScreenRecCore.ParseStandIn("55:66:640:400"));

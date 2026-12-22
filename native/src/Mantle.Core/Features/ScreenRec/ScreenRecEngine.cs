@@ -372,7 +372,7 @@ public sealed class ScreenRecEngine
         _last = st;
         _lastStartMs = r.StartMs;
         _w.Log(st.Phase == "done"
-            ? $"saved {st.Name}: {ScreenRecCore.Clock(st.Secs)}, {st.Frames} frames ({st.Late} late), {ScreenRecCore.Size(st.Bytes)}" + (st.Note == null ? "" : "; " + st.Note)
+            ? $"saved {st.Name}: {ScreenRecCore.Clock(st.Secs)}, {st.Frames} frames ({st.Late} late), {ScreenRecCore.Size(st.Bytes)}" + (st.Note == null ? "" : "; " + st.Note) + (st.SoundNote == null ? "" : "; " + st.SoundNote.Replace('\n', ';'))
             : "the recording failed: " + st.Error);
         Publish(r.Quiet ? "none" : "card");
         r.Started.TrySetResult(st.Phase == "done" ? RecAnswer.Good() : RecAnswer.No(st.Error ?? "the recorder stopped without finishing the file"));

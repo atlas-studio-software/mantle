@@ -133,7 +133,7 @@ internal sealed class ScreenRecSurface : ISurface
         "<StackPanel x:Name='Acts' Orientation='Horizontal' Spacing='6' Margin='0,10,0,0'>" + Act("Open", "Main", "Open") + Act("Copy", "Act", "Copy") + Act("Folder", "Act", "Show in folder") + "</StackPanel>" +
         Txt("Status", "12", "LgInk2", "LineHeight='16' Margin='0,8,0,0' TextWrapping='WrapWholeWords' MaxWidth='340' HorizontalAlignment='Left' AutomationProperties.LiveSetting='Polite'") +
         "</StackPanel>" +
-        $"<Button x:Name='Close' Grid.Column='1' Style='{{StaticResource {CloseStyle}}}' Width='26' Height='26' Margin='0,-6,-6,0' HorizontalAlignment='Right' VerticalAlignment='Top'><TextBlock {Icons} Text='&#xE8BB;' FontSize='10'/></Button>" +
+        $"<Button x:Name='Close' Grid.Column='1' Style='{{StaticResource {CloseStyle}}}' Width='26' Height='26' Padding='0' Margin='0,-6,-6,0' HorizontalAlignment='Right' VerticalAlignment='Top'><TextBlock {Icons} Text='&#xE8BB;' FontSize='10'/></Button>" +
         "</Grid></Grid></Border></Grid>";
 
     T Get<T>(string name) where T : class => (T)_root!.FindName(name);
