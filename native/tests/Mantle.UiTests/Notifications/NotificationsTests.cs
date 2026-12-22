@@ -469,8 +469,11 @@ public class NotificationsTests
     static void MoreLevitated(BarApp app, string dir, AutomationElement m)
     {
         Assert.IsTrue(Host.Until(() => System.Text.RegularExpressions.Regex.IsMatch(FrameProbe.Log(dir), @"pop-up More: shown at [^\r\n]*, levitated \("), 5000), "the More menu is not a levitated panel:\n" + Tail(dir));
-        var panel = El(m, "more.panel");
-        Assert.IsTrue(Host.Until(() => Math.Abs(Dip(app, panel.BoundingRectangle.Width) - 300) <= 3, 3000), "the More panel is not 300 wide: " + Dip(app, panel.BoundingRectangle.Width));
+        // the panel is the whole window, 300 wide; its element reports what is drawn in it, the 8 of padding a side left out
+        var at = System.Text.RegularExpressions.Regex.Matches(FrameProbe.Log(dir), @"pop-up More: shown at -?\d+,-?\d+ (\d+)x\d+")[^1];
+        double wide = Dip(app, double.Parse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.AreEqual(300, wide, 3, "the More panel's width");
+        Assert.AreEqual(284, Dip(app, El(m, "more.settings").BoundingRectangle.Width), 3, "a row's width inside the panel's padding");
         foreach (var id in new[] { "more.settings", "more.mantle-settings", "more.restore", "more.restart", "more.quit" })
             Assert.AreEqual(36, Dip(app, El(m, id).BoundingRectangle.Height), 2, id + "'s height");
     }

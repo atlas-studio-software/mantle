@@ -48,6 +48,20 @@ internal static class FrameProbe
     /// later turn a negative double into 0 there, so a scroll down sends nothing.
     public static void Wheel(int notches) => mouse_event(0x0800, 0, 0, notches * 120, IntPtr.Zero);
 
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
+    /// A REAL pointer move (absolute, 10 steps): WinUI hears pointer enter and exit only from real input; a SetCursorPos
+    /// jump (FlaUI's Mouse.Position too) reaches the window as no pointer event at all.
+    public static void MoveTo(int x, int y)
+    {
+        GetCursorPos(out var from);
+        int sw = ScreenW, sh = ScreenH;
+        for (int i = 1; i <= 10; i++) {
+            int px = from.X + (x - from.X) * i / 10, py = from.Y + (y - from.Y) * i / 10;
+            mouse_event(0x0001 | 0x8000, px * 65535 / (sw - 1), py * 65535 / (sh - 1), 0, IntPtr.Zero);
+            System.Threading.Thread.Sleep(15);
+        }
+    }
+
     /// A real key tap (down, up) through SendInput: how many of the 2 events Windows took (0 = blocked, e.g. by UIPI).
     public static uint Tap(ushort vk)
     {

@@ -41,9 +41,7 @@ public partial class CalendarTests
         var r = e.BoundingRectangle;
         var at = new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
         QsClick.Clear(at, app.Proc.Id, e.Properties.AutomationId.ValueOrDefault ?? "");
-        Mouse.Position = new System.Drawing.Point(at.X - 3, at.Y);
-        Thread.Sleep(60);
-        Mouse.Position = at;
+        FrameProbe.MoveTo(at.X, at.Y);
         Thread.Sleep(150);
     }
 
@@ -65,7 +63,7 @@ public partial class CalendarTests
         // the bar is still settling at the first tries, and a re-layout drops a tooltip that is about to open
         bool said = false;
         for (int i = 0; i < 4 && !said; i++) {
-            FrameProbe.CursorAway();
+            FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
             Thread.Sleep(400);
             Over(app, app.Find("bar.clock"));
             said = Host.Until(() => FrameProbe.Log(dir).Contains("cal: the clock's tooltip says: "), 3000);
