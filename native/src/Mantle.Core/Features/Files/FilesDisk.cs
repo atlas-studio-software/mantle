@@ -19,12 +19,15 @@ public interface IFilesDisk
     string? Resolve(string path) => Kind(path) == FilesPaths.Kind.Gone ? null : path;
     /// Whether these items have room where they go, replacing what is there. May take long; never throws.
     FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, CancellationToken stop) => FilesRoom.Answer.Fits;
+    /// Whether all of these surely go into their drives' Recycle Bins. May take long; never throws. Not known is a no.
+    FilesBin.Verdict Bin(IReadOnlyList<string> items, CancellationToken stop) => new(FilesBin.Why.Unknown);
 }
 
 public sealed class FilesDisk : IFilesDisk
 {
     public FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, CancellationToken stop) =>
         FilesRoom.Check(items, move, FilesRoom.Volume, FilesRoom.Free, stop);
+    public FilesBin.Verdict Bin(IReadOnlyList<string> items, CancellationToken stop) => FilesBin.Check(items, FilesBin.Of, stop);
 
     public FilesPaths.Kind Kind(string path)
     {

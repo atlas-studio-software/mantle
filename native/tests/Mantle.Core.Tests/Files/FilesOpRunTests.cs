@@ -205,6 +205,73 @@ public class FilesOpRunTests
         Assert.Equal(3, k.Sent("files.op"));
     });
 
+    /// Windows would ask about it in a box of its own and the job would hang on that, so it never gets there.
+    [Fact]
+    public void What_the_Bin_does_not_surely_take_is_never_sent_and_the_window_can_ask_for_a_permanent_delete() => Go(async k =>
+    {
+        string w = await k.Window();
+        const string del = """{"op":"recycle","items":["C:\\Work\\small.txt","C:\\Work\\big.bin"]}""";
+        foreach (var why in Enum.GetValues<FilesBin.Why>().Where(x => x != FilesBin.Why.Fits))
+        {
+            k.Disk.Bin = new(why, @"C:\Work\big.bin");
+            var r = await k.From(w, "op", O(del));
+            Assert.Equal((false, FilesBin.Words(k.Disk.Bin)), (r.Ok, r.Error));
+            Assert.True(r.Result.GetProperty("refused").GetBoolean() && r.Result.GetProperty("needPermanent").GetBoolean());
+    
+            Assert.Equal(new[] { @"C:\Work\small.txt", @"C:\Work\big.bin" }, r.Result.GetProperty("items").EnumerateArray().Select(x => x.GetString()));
+        }
+        Assert.Equal(0, k.Sent("files.op"));
+        Assert.Equal(new[] { @"C:\Work\small.txt", @"C:\Work\big.bin" }, k.Disk.BinAsked[0]);
+        // the permanent road is the person's own choice, with its confirm, and never asks the Bin
+        int asked = k.Disk.BinAsked.Count;
+        Assert.Equal(FilesOps.NeedsConfirm, (await k.From(w, "op", O("""{"op":"delete","items":["C:\\Work\\big.bin"]}"""))).Error);
+        Job(await k.From(w, "op", O("""{"op":"delete","items":["C:\\Work\\big.bin"],"confirmed":true}""")));
+        Assert.Equal(("delete", true, asked), (S(k.LastSent("files.op"), "op"), k.LastSent("files.op").GetProperty("confirmed").GetBoolean(), k.Disk.BinAsked.Count));
+        k.Disk.Bin = new(FilesBin.Why.Fits);
+        Job(await k.From(w, "op", O(del)));
+        Assert.Equal("recycle", S(k.LastSent("files.op"), "op"));
+    });
+
+    [Fact]
+    public void A_look_at_the_Bin_that_takes_too_long_is_a_no() => Go(async k =>
+    {
+        string w = await k.Window();
+        k.Disk.BinGate = new TaskCompletionSource();
+        var going = k.From(w, "op", O("""{"op":"recycle","items":["C:\\Work\\a"]}"""));
+        await Until(() => { lock (k.Disk.BinAsked) return k.Disk.BinAsked.Count == 1; }, "the Bin is looked at");
+        k.Time.AdvanceMs(15000);
+        var r = await going;
+        k.Disk.BinGate.SetResult();
+        Assert.Equal((FilesBin.Words(new(FilesBin.Why.Unknown, @"C:\Work\a")), "unknown", 0), (r.Error, S(r.Result, "why"), k.Sent("files.op")));
+    });
+
+    /// Undo of a copy, a new file and a new folder, and redo of a delete, all go to the Bin.
+    [Fact]
+    public void Undo_and_redo_ask_the_Bin_first_and_stay_there_to_try_again() => Go(async k =>
+    {
+        string w = await k.Window();
+        async Task Stays(string step, string label, string item)
+        {
+            int sent = k.Sent("files.op");
+            k.Disk.Bin = new(FilesBin.Why.TooBig, item);
+            var r = await k.From(w, step);
+            Assert.Equal((false, $"{label} did not work: {FilesBin.Words(k.Disk.Bin)}", sent), (r.Ok, r.Error, k.Sent("files.op")));
+            Assert.True(r.Result.GetProperty("refused").GetBoolean() && r.Result.GetProperty("needPermanent").GetBoolean());
+            Assert.Equal((item, r.Error), (r.Result.GetProperty("items")[0].GetString(), S(r.Result, "reason")));
+            Assert.Equal(label, Text(k.Last("files.undo"), step == "undo" ? "label" : "redo"));
+            k.Disk.Bin = new(FilesBin.Why.Fits);
+        }
+        End(k, Job(await k.From(w, "op", O("""{"op":"copy","items":["C:\\Work\\a"],"dest":"D:\\Pics"}"""))), new[] { @"C:\Work\a>D:\Pics\a" });
+        await Stays("undo", "Undo copy (1 item)", @"D:\Pics\a");
+        End(k, Job(await k.From(w, "op", O("""{"op":"newfile","dest":"C:\\Work","name":"n.txt"}"""))), new[] { @">C:\Work\n.txt" });
+        await Stays("undo", "Undo new file", @"C:\Work\n.txt");
+        End(k, Job(await k.From(w, "op", O("""{"op":"newfolder","dest":"C:\\Work","name":"n"}"""))), new[] { @">C:\Work\n" });
+        await Stays("undo", "Undo new folder", @"C:\Work\n");
+        End(k, Job(await k.From(w, "op", O("""{"op":"recycle","items":["C:\\Work\\a.txt"]}"""))), new[] { @"K9=C:\Work\a.txt" });
+        End(k, Job(await k.From(w, "undo")), new[] { @">C:\Work\a.txt" });
+        await Stays("redo", Text(k.Last("files.undo"), "redo")!, @"C:\Work\a.txt");
+    });
+
     /// The copy engine restores over whatever has the name now, without asking. So it is never sent there.
     [Fact]
     public void A_restore_never_lands_on_something_newer() => Go(async k =>

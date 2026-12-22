@@ -40,6 +40,16 @@ public sealed class FakeDisk : IFilesDisk
     public FilesRoom.Answer Fits = FilesRoom.Answer.Fits;
     public int RoomAsked;
     public FilesRoom.Answer Room(IReadOnlyList<(string Src, string To)> items, bool move, System.Threading.CancellationToken stop) { RoomAsked++; return Fits; }
+    public FilesBin.Verdict Bin = new(FilesBin.Why.Fits);
+    /// What the Bin was asked about; a gate holds the answer (a folder that takes long to look through).
+    public readonly List<string[]> BinAsked = new();
+    public TaskCompletionSource? BinGate;
+    FilesBin.Verdict IFilesDisk.Bin(IReadOnlyList<string> items, System.Threading.CancellationToken stop)
+    {
+        lock (BinAsked) BinAsked.Add(items.ToArray());
+        BinGate?.Task.Wait(TimeSpan.FromSeconds(10));
+        return Bin;
+    }
     public IDisposable Watch(string path, Action changed, Action failed)
     {
         if (WatchFails != null) throw new IOException(WatchFails);

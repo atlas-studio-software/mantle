@@ -219,6 +219,11 @@ public sealed partial class FilesFeature
             _jobs.Remove(j.Id);
             return No(full);
         }
+        if (op == "recycle" && await NotForTheBinAsync(spec).ConfigureAwait(true) is { } stays)
+        {
+            _jobs.Remove(j.Id);
+            return stays;
+        }
         if (_stopped) { _jobs.Remove(j.Id); return No(StoppedWords); }
 
         var args = bin
@@ -256,6 +261,25 @@ public sealed partial class FilesFeature
         if (look.IsCompletedSuccessfully) return look.Result;
         stop.Cancel();
         return null;
+    }
+
+    /// <summary>Why a delete to the Bin may not be sent (FilesBin): Windows would ask about it in a box of its own, and the
+    /// operation would hang on that. Mantle never makes a permanent delete of it by itself: the window asks, then sends "delete".</summary>
+    async Task<CommandResult?> NotForTheBinAsync(FilesSpec spec)
+    {
+        var disk = _disk;
+        var items = spec.Items.Select(i => i.Src).ToArray();
+        var stop = new CancellationTokenSource();
+        var look = Task.Run(() => disk.Bin(items, stop.Token));
+        await Task.WhenAny(look, Task.Delay(TimeSpan.FromMilliseconds(RoomWaitMs), _clock.Time)).ConfigureAwait(true);
+        var v = new FilesBin.Verdict(FilesBin.Why.Unknown, items.Length == 1 ? items[0] : null);
+        if (look.IsCompletedSuccessfully) v = look.Result; else stop.Cancel();
+        if (v.Fits) return null;
+        string why = v.Why.ToString();
+        return No(FilesBin.Words(v)!, new JsonObject
+        {
+            ["refused"] = true, ["needPermanent"] = true, ["why"] = char.ToLowerInvariant(why[0]) + why[1..], ["item"] = v.Item, ["items"] = PathsJson(items),
+        });
     }
 
     /// <summary>Why a replace may not be sent: the copy engine takes the older file away before the new one is written, so
@@ -323,7 +347,8 @@ public sealed partial class FilesFeature
         string? job = Str(r.Result, "job");
         if (job == null) PushStep(stack, top);                      // it did not start: still there to try again
         SendHistory();
-        if (!r.Ok || job == null) return No($"{top.Label} did not work: {r.Error ?? Str(r.Result, "reason")}");
+        if (!r.Ok || job == null)
+            return No($"{top.Label} did not work: {r.Error ?? Str(r.Result, "reason")}", Node(r.Result) as JsonObject ?? new JsonObject());     // what to ask next stays with it
         return Yes(new JsonObject { ["job"] = job, ["label"] = top.Label });
     }
 
