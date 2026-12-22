@@ -236,6 +236,15 @@ public sealed record TaskOpenResult(bool Ok, string? Reason, string? Action = nu
 
 public static class TaskOpen
 {
+    /// A failure in the words of the log: the app, its shortcut and its id are left out (BAR-205); the chip says them.
+    public static string ForLog(string why, TaskItem it)
+    {
+        foreach (var (t, w) in new (string?, string)[] { (it.Pin?.LnkPath, "its shortcut"), (it.Pin?.Target, "its program"), (it.Pin?.Exe, "its program"), (it.Exe, "its program"),
+                     (it.Pin?.Aumid, "its app id"), (it.Aumid, "its app id"), (it.Name, "the app") })
+            if (!string.IsNullOrWhiteSpace(t)) why = why.Replace(t, w, StringComparison.OrdinalIgnoreCase);
+        return why;
+    }
+
     /// main.js 'bar.open': middle-click (fresh) = a new instance; nothing running = launch; one window = the active one
     /// minimises, any other is focused; two or more = no window touched, action 'list' (the bar's own window list).
     public static async ValueTask<TaskOpenResult> OpenAsync(TaskList list, string? id, bool fresh, ITaskActions act, Action<string>? log = null,

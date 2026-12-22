@@ -325,7 +325,7 @@ public sealed partial class BarWindow
         if (_tasks == null) return;
         string id = vm.Item.Id;
         _tasks.Open(id, fresh, r => {
-            Host.Log.Line($"bar tasks: click ({vm.Item.Kind}{(fresh ? ", fresh" : "")}): {(r.Ok ? "ok" : "failed")} {r.Action ?? ""}{(r.Reason != null ? ": " + r.Reason : "")}");
+            Host.Log.Line($"bar tasks: click ({vm.Item.Kind}{(fresh ? ", fresh" : "")}): {(r.Ok ? "ok" : "failed")} {r.Action ?? ""}{(r.Reason != null ? ": " + (Host.Args.Test ? r.Reason : TaskOpen.ForLog(r.Reason, vm.Item)) : "")}");
             // a failed open is a warn chip until the next success (bar.js act, ACT_LABEL; BAR-195)
             bool changed = r.Ok ? _chips.Clear("open") : _chips.Fail("open", "App did not open", r.Reason ?? "Mantle did not say why", "warn");
             if (r.FellBack != null) SayFellBack(r);

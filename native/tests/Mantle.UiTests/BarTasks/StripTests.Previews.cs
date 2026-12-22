@@ -214,7 +214,11 @@ public partial class StripTests
         Assert.IsFalse(FrameProbe.Showing(Pop()), "the previews opened before the dwell");
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), $"resting on a running app did not open its previews in 3 s; log: {Tail(LogSince(profile, 0))}");
         Assert.IsTrue(t0.ElapsedMilliseconds >= 380, $"the previews opened {t0.ElapsedMilliseconds} ms after the pointer arrived, before the 400 ms dwell");
-        Host.LogContains(() => LogSince(profile, 0), "bar previews: Alpha Shell: opened by hover", "the log does not say the hover opened it");
+        Host.LogContains(() => LogSince(profile, 0), "bar previews: opened by hover", "the log does not say the hover opened it");
+        // the log knows the pop-up by its kind, never by the app (BAR-413)
+        Host.LogContains(() => LogSince(profile, 0), "pop-up window previews: shown at", "the pop-up is not logged by its kind");
+        Assert.IsFalse(LogSince(profile, 0).Split('\n').Any(l => (l.Contains("pop-up ", StringComparison.Ordinal) || l.Contains("bar previews: ", StringComparison.Ordinal)) && l.Contains("Alpha Shell", StringComparison.Ordinal)),
+            "a pop-up line of the log names the app");
         Assert.IsTrue(Host.Until(() => StatusOf(ById(Pop(), "bar.preview.0.shot")).StartsWith("live", StringComparison.Ordinal), 4000), $"the hover card has no live picture: [{StatusOf(ById(Pop(), "bar.preview.0.shot"))}]");
 
         // into the flyout: it stays (re-entering cancels the leave, BAR-223)

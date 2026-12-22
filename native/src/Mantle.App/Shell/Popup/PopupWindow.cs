@@ -23,6 +23,7 @@ internal sealed class PopupWindow
 {
     public string Key { get; }
     public string Name { get; }
+    public required string LogName { get; init; }   // the log's word for it: never an app's name (BAR-413)
     public bool Focusable { get; }
     public bool Instant { get; }
     public Window Win { get; }

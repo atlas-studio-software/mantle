@@ -125,6 +125,14 @@ public sealed class PinsServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_launch_is_logged_without_the_app_its_shortcut_or_its_id()
+    {
+        var it = new TaskItem("k", "Secret Diary", "pinned", null, "Diary.App", null, "none", Array.Empty<TaskWindow>()) { Pin = new Pin { Id = "k", LnkPath = @"C:\p\Secret Diary.lnk" } };
+        Assert.Equal("Windows would not start the app from its shortcut: Access is denied", TaskOpen.ForLog(@"Windows would not start Secret Diary from C:\p\Secret Diary.lnk: Access is denied", it));
+        Assert.Equal("Windows would not start the app (its app id): no answer", TaskOpen.ForLog("Windows would not start Secret Diary (Diary.App): no answer", it));
+    }
+
+    [Fact]
     public async Task A_launch_uses_the_shortcut_then_the_app_id_and_says_when_there_is_neither()
     {
         static TaskItem It(Pin? pin, string? aumid = null) => new("k", "App", "pinned", null, aumid, null, "none", Array.Empty<TaskWindow>()) { Pin = pin };

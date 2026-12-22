@@ -176,7 +176,7 @@ public sealed partial class BarWindow
         if (!FlyUp || _fly!.AppId != vm.Item.Id) return false;
         bool hover = _fly.By == "hover";
         // the hover flyout of this icon is up: two or more windows is what the click would open, so it just keeps it
-        if (hover && vm.Item.Windows.Count >= 2) { _fly.By = "click"; Host.Log.Line($"bar previews: {_fly.Name}: kept open by a click"); return true; }
+        if (hover && vm.Item.Windows.Count >= 2) { _fly.By = "click"; Host.Log.Line($"bar previews: kept open by a click"); return true; }
         Popups?.Close(hover ? "its icon was clicked" : "its button was clicked again");
         FlyTeardown(hover ? "its icon was clicked" : "its button was clicked again");
         return !hover;   // a click-opened one: the click only closed it (its own toggle); one window: the click goes on
@@ -209,8 +209,8 @@ public sealed partial class BarWindow
             body = () => FlyHoverRoot(WindowListBody(it, fit.Why!), f);
         }
         _popAnchor = anchor;
-        Popups.Open(new PopupKind(key, name + " windows", w, h, Focusable: false, Instant: false, Away: true, body), anchor);
-        Host.Log.Line($"bar previews: {name}: {(rebuild ? "rebuilt" : "opened")} by {by}, {(fit.Cards ? $"{it.Windows.Count} card{(it.Windows.Count == 1 ? "" : "s")} of {fit.ShotW}x{fit.ShotH}" : "the list: " + fit.Why)}");
+        Popups.Open(new PopupKind(key, name + " windows", w, h, Focusable: false, Instant: false, Away: true, body, LogAs: "window previews"), anchor);
+        Host.Log.Line($"bar previews: {(rebuild ? "rebuilt" : "opened")} by {by}, {(fit.Cards ? $"{it.Windows.Count} card{(it.Windows.Count == 1 ? "" : "s")} of {fit.ShotW}x{fit.ShotH}" : "the list: " + fit.Why)}");
         // every road out (a click outside, Esc, another app in front, the bar going down, another pop-up) closes the
         // pop-up in the host; the pictures come off the moment it is no longer the open one
         Timer(ref _flyWatch, 40, WatchFly);
@@ -441,7 +441,7 @@ public sealed partial class BarWindow
             else SetWhy(c, r.Gone ? "gone" : "fail", r.Reason ?? "no live picture, and Mantle was not told why", warn: !r.Gone);
             said.Add(r.Ok ? $"{r.Hwnd}: live, source {r.SrcW}x{r.SrcH}{(r.Minimized ? ", minimized" : "")}, drawn at {r.Screen.Left},{r.Screen.Top} {r.Screen.Right - r.Screen.Left}x{r.Screen.Bottom - r.Screen.Top}" : $"{r.Hwnd}: {r.Reason}");
         }
-        Host.Log.Line($"bar previews: {f.Name}: " + (said.Count > 0 ? string.Join(" | ", said) : "no card asked for a picture"));
+        Host.Log.Line($"bar previews: " + (said.Count > 0 ? string.Join(" | ", said) : "no card asked for a picture"));
     }
 
     // ------------------------------------------------------------------ the X (bar.js flyClose)
@@ -483,7 +483,7 @@ public sealed partial class BarWindow
         if (gone.Count > 0) {
             _thumbs?.Prune(gone);
             foreach (var c in f.Cards.Where(c => gone.Contains(c.W.Hwnd))) { c.Gone = true; SetWhy(c, "gone", "this window has closed", warn: false); PaintCard(c); }
-            Host.Log.Line($"bar previews: {f.Name}: {string.Join(", ", gone)} has closed: its card says so and its picture is down");
+            Host.Log.Line($"bar previews: {string.Join(", ", gone)} has closed: its card says so and its picture is down");
         }
         var it = list.Items.FirstOrDefault(x => x.Id == f.AppId);
         var cell = _cells.FirstOrDefault(x => x.Item.Id == f.AppId);

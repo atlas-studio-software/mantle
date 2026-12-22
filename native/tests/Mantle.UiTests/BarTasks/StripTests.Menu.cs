@@ -78,6 +78,8 @@ public partial class StripTests
         Click(Named(cs, a.Title)!, MouseButton.Right, app);
         var w = Menu(app, "Alpha Shell", profile);
         Assert.AreEqual("Alpha Shell menu", Jl(w, "bar.jl").Name);
+        Host.LogContains(log, "pop-up right-click menu: shown at", "the menu is not logged by its kind (BAR-413)");
+        Assert.IsFalse(log().Contains("pop-up Alpha Shell", StringComparison.Ordinal), "a pop-up line of the log names the app (BAR-413)");
         Host.LogContains(log, "bar tasks: jump list: get: tasks:1 recent:1 in", "the jump list was not read from the fixture", 5000);
         Assert.AreEqual("TASKS", Jl(w, "bar.jl.h.0").Name);
         Assert.AreEqual("RECENT", Jl(w, "bar.jl.h.1").Name);

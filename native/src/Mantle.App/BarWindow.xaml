@@ -31,6 +31,7 @@
             <ControlTemplate TargetType="Button">
               <Grid x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
                     Padding="{TemplateBinding Padding}">
+                <Grid.BackgroundTransition><BrushTransition Duration="0:0:0.15"/></Grid.BackgroundTransition>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal"/>

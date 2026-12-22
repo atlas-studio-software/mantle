@@ -134,7 +134,7 @@ public sealed partial class BarWindow
         _jl = m;
         BuildJl(m);
         _popAnchor = anchor;
-        Popups.Open(new PopupKind(m.Key, (it.Name.Length > 0 ? it.Name : "App") + " menu", JlWidth, JlHeight(m), Focusable: false, Instant: false, Away: true, () => m.Root), anchor);
+        Popups.Open(new PopupKind(m.Key, (it.Name.Length > 0 ? it.Name : "App") + " menu", JlWidth, JlHeight(m), Focusable: false, Instant: false, Away: true, () => m.Root, LogAs: "right-click menu"), anchor);
         // counts only: never the app's name (the log rule of lib/features/jumplist.js)
         Host.Log.Line($"bar tasks: menu: opened for a {it.Kind} app with {it.Windows.Count} window(s)");
         long t0 = Environment.TickCount64;
