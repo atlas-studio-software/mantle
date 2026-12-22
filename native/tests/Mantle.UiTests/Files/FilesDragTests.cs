@@ -23,9 +23,9 @@ public class FilesDragTests
         r.File("Out/first.txt", "the first"); r.File("Out/second.txt", "the second"); r.File("Out/third.txt", "the third");
     }
     const string All = "Alpha,Out,one.txt,two.txt";
-    static FilesRun Start(string name, string theme = "dark")
+    static FilesRun Start(string name, string theme = "dark", bool plain = false)
     {
-        var r = new FilesRun("drag-" + name, theme, Tree);
+        var r = new FilesRun("drag-" + name, theme, Tree, plain: plain);
         r.Sees(All, "the test's folder");
         return r;
     }
@@ -40,7 +40,7 @@ public class FilesDragTests
     [TestMethod]
     public void Files_dropped_on_the_list_move_here_and_Ctrl_copies_into_the_folder_under_the_pointer()
     {
-        using var r = Start("in");
+        using var r = Start("in", plain: true);
         using (var d = new FilesDragSource(r, "Out/first.txt"))
         {
             d.CarryTo(Empty(r));
@@ -67,7 +67,7 @@ public class FilesDragTests
     [TestMethod]
     public void Home_takes_no_files_and_the_Recycle_Bin_in_the_sidebar_does()
     {
-        using var r = Start("places");
+        using var r = Start("places", plain: true);
         using (var d = new FilesDragSource(r, "Out/first.txt"))
         {
             d.CarryTo(r.Mid(r.El("files-place-home")));
@@ -90,7 +90,7 @@ public class FilesDragTests
     [TestMethod]
     public void Holding_files_over_a_tab_brings_it_forward()
     {
-        using var r = Start("tab", "light");
+        using var r = Start("tab", "light", plain: true);
         r.Key(VirtualKeyShort.KEY_T, Ctrl);
         r.Until(() => r.Try("files-tab-1") != null && r.Crumbs() == "Home", "Ctrl+T did not open a tab at Home");
         using (var d = new FilesDragSource(r, "Out/third.txt"))
@@ -123,6 +123,37 @@ public class FilesDragTests
         Thread.Sleep(700);
         r.ClickRow("two.txt");
         r.Picks("two.txt", "a click on one of several chosen rows");
+    }
+
+    [TestMethod]
+    public void Nine_hundred_files_are_ready_to_drag_and_the_window_answers_meanwhile()
+    {
+        using var r = new FilesRun("drag-many", "dark", x => { for (int i = 0; i < 900; i++) x.File($"many {i:000}.txt"); });
+        r.Until(() => r.Try("files-item-0") != null || r.Rows().Count > 5, "the list");
+        r.ClickRow("many 003.txt");
+        r.Key(VirtualKeyShort.KEY_A, Ctrl);
+        r.Until(() => r.Status().Contains("900 "), "Ctrl+A");
+        var p = r.On("many 003.txt");
+        FilesRun.MoveTo(p); Mouse.Down(MouseButton.Left);
+        long worst = 0;
+        var all = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            Thread.Sleep(80);
+            FilesRun.MoveTo(new Point(p.X + 40, p.Y + 30));
+            for (bool there = false; !there && all.ElapsedMilliseconds < 15000; Thread.Sleep(20))
+            {
+                var one = System.Diagnostics.Stopwatch.StartNew();
+                string t = r.Toast();                                       // answered by the window's own thread
+                worst = Math.Max(worst, one.ElapsedMilliseconds);
+                there = t.StartsWith("test mode: an OS drag would start here");
+            }
+        }
+        finally { Mouse.Up(MouseButton.Left); }
+        string line = r.AppLog().Split('\n').LastOrDefault(l => l.Contains("drag: 900 items ready in")) ?? "";
+        Console.WriteLine($"{line.Trim()}; toast after {all.ElapsedMilliseconds} ms, slowest answer {worst} ms");
+        Assert.IsTrue(line.Length > 0 && all.ElapsedMilliseconds < 15000, "the drag was never ready: " + r.Toast());
+        Assert.IsTrue(worst < 1500, $"the window stood still for {worst} ms while the drag was made ready");
     }
 
     [TestMethod]
@@ -196,6 +227,31 @@ public class FilesDragTests
         r.Until(() => r.Try("files-job") == null, "the card stayed after Cancel", 15000);
         r.Until(() => !File.Exists(r.In("Alpha/one.txt")), "a cancelled copy left a part file", 8000);
         Assert.IsTrue(File.Exists(r.In("one.txt")), "the original must stay");
+    }
+
+    [TestMethod]
+    public void A_copy_that_replaces_cannot_be_cancelled_and_says_so_while_its_card_goes_on()
+    {
+        using var r = Start("replace", "light");
+        const long size = 6L << 30;
+        using (var f = new FileStream(r.In("one.txt"), FileMode.Create)) f.SetLength(size);
+        r.File("Alpha/one.txt", "the old one");
+        r.ClickRow("one.txt");
+        r.Key(VirtualKeyShort.KEY_C, Ctrl);
+        r.Open("Alpha");
+        r.Until(() => r.Crumbs().EndsWith("Alpha"), "opening Alpha");
+        r.Key(VirtualKeyShort.KEY_V, Ctrl);
+        r.El("files-dialog-replace", 8000);
+        r.Click("files-dialog-replace");
+        r.El("files-job-cancel", 20000);
+        r.Until(() => r.El("files-job-cancel").IsEnabled, "Cancel never came alive", 20000);
+        r.Click("files-job-cancel");
+        r.Until(() => r.Toast().StartsWith("It could not be cancelled"), "a refused Cancel must be said", 8000);
+        Assert.IsTrue(r.Text("files-toast-sub").Contains("replacing", StringComparison.OrdinalIgnoreCase), "the reason: " + r.Text("files-toast-sub"));
+        Assert.IsNotNull(r.Try("files-job"), "the card of a copy that goes on must stay");
+        r.Shot2("light-no-stop");
+        r.Until(() => r.Try("files-job") == null, "the copy never ended", 180000);
+        Assert.AreEqual(size, new FileInfo(r.In("Alpha/one.txt")).Length, "the copy did not go on to the end");
     }
 
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);

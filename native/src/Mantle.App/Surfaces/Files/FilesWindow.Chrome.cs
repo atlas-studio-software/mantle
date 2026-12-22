@@ -81,6 +81,7 @@ internal sealed partial class FilesWindow
         var b = Dress(new Button { Width = size, Height = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(size / 2), VerticalAlignment = VerticalAlignment.Center, Content = G(glyph, font) }, hoverInk: hoverInk);
         AutomationProperties.SetName(b, name); AutomationProperties.SetAutomationId(b, id); ToolTipService.SetToolTip(b, tip ?? name);
         b.Click += (_, _) => act();
+        b.Tapped += (_, e) => e.Handled = true;                             // a press on it is not also a press on the row or tab it sits in
         return b;
     }
 
@@ -93,6 +94,7 @@ internal sealed partial class FilesWindow
         }, "LvBarFillOn", "LvBarInk", "LvBarFillStrong");
         AutomationProperties.SetName(b, words); AutomationProperties.SetAutomationId(b, id);
         b.Click += (_, _) => act();
+        b.Tapped += (_, e) => e.Handled = true;
         return b;
     }
 

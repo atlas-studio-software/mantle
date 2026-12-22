@@ -41,6 +41,27 @@ public class FilesBrowseTests
     }
 
     [TestMethod]
+    public void The_twist_beside_This_PC_hides_and_shows_the_drives_and_opens_nothing()
+    {
+        using var r = new FilesRun("twist", make: Tree);
+        r.Sees(All, "the test's folder");
+        int Places() => r.Ids().Count(x => x.StartsWith("files-place-"));
+        r.Until(() => r.Win.FindFirstDescendant(cf => cf.ByName("Reading drives\u2026")) == null, "the drives were never read");
+        int open = Places();
+        string at = r.Crumbs();
+        Assert.AreEqual("Hide drives", r.Text("files-drives-twist"));
+        r.Click("files-drives-twist");
+        r.Until(() => r.Text("files-drives-twist") == "Show drives" && Places() < open, "the drives did not go");
+        Thread.Sleep(700);                                                   // longer than a folder takes to open
+        Assert.AreEqual(at, r.Crumbs(), "a press on the twist opened This PC");
+        r.Click("files-drives-twist");
+        r.Until(() => Places() == open, "the drives did not come back");
+        Thread.Sleep(700);
+        Assert.AreEqual(at, r.Crumbs(), "a press on the twist opened This PC");
+        r.Sees(All, "the folder on show");
+    }
+
+    [TestMethod]
     public void Folders_open_and_back_forward_and_up_return_to_the_same_item()
     {
         using var r = new FilesRun("nav", make: Tree);

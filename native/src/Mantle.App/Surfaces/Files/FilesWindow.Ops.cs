@@ -180,8 +180,8 @@ internal sealed partial class FilesWindow
         j.Cancelling = true;
         CardRender(j);
         var r = await Call("cancel", new JsonObject { ["job"] = j.Id });
-        if (r.Ok || _closing) return;
-        j.Cancelling = false;
+        if (r.Ok || _closing || !_jobs.Contains(j)) return;                 // ended meanwhile: its own end has been said
+        j.Cancelling = false;                                               // it goes on, and so does its card
         CardRender(j);
         Fail("It could not be cancelled", FilesModel.PlainReason(r.Error));
     }
@@ -240,6 +240,8 @@ internal sealed partial class FilesWindow
         if (Cur.Sel.Count == 0) return;
         if (InBin) { _ = Purge(); return; }
         if (!CanTouch) return;
+        // Core first looks whether the Bin takes it all, for up to 15 s: a second press shows that, and does not ask twice.
+        if (_jobs.Find(x => x.Op == "recycle" && x.Id == null) is { } busy) { busy.Up = true; JobsRender(); return; }
         int n = Cur.Sel.Count;
         var t = Cur;
         _ = Run("op", new JsonObject { ["op"] = "recycle", ["items"] = Words(ChosenPaths()) }, new Job

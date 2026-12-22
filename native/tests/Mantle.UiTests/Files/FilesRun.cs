@@ -24,9 +24,14 @@ internal sealed class FilesRun : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _top;
 
+    readonly bool _plain;
+
     /// <param name="open">Open a window with Win+E and go to <see cref="Dir"/>.</param>
-    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true)
+    /// <param name="plain">Start the app as the person's own shell runs, without administrator rights: Windows gives an
+    /// elevated WinUI app no drag and drop, and a build runner is elevated.</param>
+    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true, bool plain = false)
     {
+        _plain = plain;
         Host.Guard();
         _top = Path.Combine(Path.GetTempPath(), "mantle-files-uitest-" + Guid.NewGuid().ToString("N")[..8]);
         Dir = Path.Combine(_top, "sandbox");
@@ -35,7 +40,7 @@ internal sealed class FilesRun : IDisposable
         // the last run's folder is not this run's start
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-files-" + name);
         if (Directory.Exists(ud)) Directory.Delete(ud, true);
-        App = BarApp.Launch("files-" + name, theme, env: new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir });
+        App = plain ? FilesPlainStart.Bar("files-" + name, theme, Dir) : BarApp.Launch("files-" + name, theme, env: new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir });
         if (!open) return;
         try { Open(); Go(Dir); }
         catch { Host.Screenshot("files-" + name + "-did-not-open"); Dispose(); throw; }
@@ -74,7 +79,7 @@ internal sealed class FilesRun : IDisposable
         foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={ud}", arg }) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         psi.Environment["MANTLE_FILES_SANDBOX"] = Dir;
-        using var p = Process.Start(psi)!;
+        using var p = _plain ? FilesPlainStart.Start(psi) : Process.Start(psi)!;
         Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit in 15 s");
     }
 

@@ -208,6 +208,35 @@ public class FilesOpsTests
     }
 
     [TestMethod]
+    public void What_the_Bin_cannot_take_stays_and_a_permanent_delete_is_offered_and_asked_again()
+    {
+        using var r = Start("nobin");
+        // a folder with a path in it that is too long for the Recycle Bin
+        string deep = "Alpha";
+        while (r.In(deep).Length < 262) deep += "/" + new string('d', 40);
+        r.File(deep + "/kept.txt");
+        r.ClickRow("Alpha");
+        r.Key(VirtualKeyShort.DELETE);
+        r.El("files-dialog", 16000);
+        Assert.AreEqual("Nothing was deleted", r.Text("files-dialog-title"));
+        Assert.IsTrue(r.Text("files-dialog-body").Contains("too long for the Recycle Bin"), "the reason: " + r.Text("files-dialog-body"));
+        r.Shot2("dark-bin-cannot");
+        r.Click("files-dialog-cancel");
+        r.Until(() => r.Try("files-dialog") == null, "Cancel did not close the offer");
+        OnDisk(r, "Cancel on the offer", deep + "/kept.txt");
+
+        r.ClickRow("Alpha");
+        r.Key(VirtualKeyShort.DELETE);
+        r.El("files-dialog", 16000);
+        r.Click("files-dialog-yes");
+        r.Until(() => r.Text("files-dialog-title") == "Delete \"Alpha\" permanently?", "the normal question did not follow the offer");
+        OnDisk(r, "the second question is still open", deep + "/kept.txt");
+        r.Click("files-dialog-yes");
+        OffDisk(r, "Delete permanently", "Alpha");
+        r.Sees("Beta,one.txt,three.md,two.txt", "the list after it", 8000);
+    }
+
+    [TestMethod]
     public void The_menu_of_a_file_and_of_the_page_do_what_they_say()
     {
         using var r = Start("menu");

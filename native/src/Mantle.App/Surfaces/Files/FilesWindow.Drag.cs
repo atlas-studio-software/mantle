@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.App.Shell.Levitate;
 using Mantle.Core.Features.Files.Model;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,7 @@ using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.ApplicationModel.DataTransfer.DragDrop;
 using Windows.Storage;
+using FrameNative = Mantle.App.Surfaces.Bar.Frame.FrameNative;
 
 namespace Mantle.App.Surfaces.Files;
 
@@ -25,7 +27,7 @@ internal sealed partial class FilesWindow
     Border _dropMark = null!;
     /// What this window itself is dragging, so a drop where it came from is nothing at all.
     string[]? _mine;
-    bool _dragOutLive;
+    bool _dragOutLive, _dragMouse;
 
     void BuildDrops()
     {
@@ -52,6 +54,7 @@ internal sealed partial class FilesWindow
     {
         if (_dragOutLive || InBin || Cur.Kind == "place" || Cur.Sel.Count == 0) return;
         _dragOutLive = true;
+        _dragMouse = at.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
         try { await _canvas.StartDragAsync(at); }
         catch (OperationCanceledException) { }                              // Carry called it off and has said why; uncaught here it would end all of Mantle
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"the drag did not start ({e.GetType().Name})"); }
@@ -61,23 +64,37 @@ internal sealed partial class FilesWindow
     async void Carry(UIElement sender, DragStartingEventArgs e)
     {
         var wait = e.GetDeferral();
+        long since = Now();
+        DispatcherQueueTimer? slow = null;
         try
         {
             e.AllowedOperations = DataPackageOperation.Copy | DataPackageOperation.Link;   // never "move": an app told so may delete the originals
             var paths = ChosenPaths().ToArray();
+            string n = FilesModel.Plural(paths.Length, "item");
+            slow = Once(500, () => Toast($"Getting {n} ready to drag", "Keep holding."));
+            slow.Start();
             var list = new JsonArray();
             foreach (string p in paths) list.Add((JsonNode?)JsonValue.Create(p));
             var r = await Call("drag", new JsonObject { ["paths"] = list });
             if (_closing) { e.Cancel = true; return; }
-            if (!r.Ok || Flag(r.Result, "dryRun"))
+            if (!r.Ok)
             {
                 e.Cancel = true;
-                if (r.Ok) Toast(Str(r.Result, "reason") ?? "test mode: nothing was dragged"); else Fail("The drag did not start", FilesModel.PlainReason(r.Error));
+                Fail("The drag did not start", FilesModel.PlainReason(r.Error));
                 return;
             }
-            var items = new List<IStorageItem>(paths.Length);
-            foreach (string p in paths) items.Add(await Storage(p));
+            var items = await Task.Run(() => Storage(paths));
+            if (_closing) { e.Cancel = true; return; }
             e.Data.SetStorageItems(items, true);
+            if (paths.Length > 100) Log($"drag: {paths.Length} items ready in {Now() - since} ms");
+            if (Flag(r.Result, "dryRun")) { e.Cancel = true; Toast(Str(r.Result, "reason") ?? "test mode: nothing was dragged"); return; }
+            // Let go before they were ready: a drag begun now would drop them at once, on whatever is under the pointer.
+            if (_dragMouse && !MouseHeld())
+            {
+                e.Cancel = true;
+                if (Now() - since > 500) Toast("Nothing was dragged", $"The button came up before {n} were ready.");
+                return;
+            }
             e.DragUI.SetContentFromDataPackage();
             _mine = paths;
         }
@@ -87,11 +104,24 @@ internal sealed partial class FilesWindow
             Log($"drag: an item could not be handed over ({x.GetType().Name})");
             if (!_closing) Fail("The drag did not start", "Windows could not read one of the items.");
         }
-        finally { wait.Complete(); }
+        finally
+        {
+            if (slow != null) { slow.Stop(); _timers.Remove(slow); }
+            wait.Complete();
+        }
     }
 
-    static async Task<IStorageItem> Storage(string path) =>
-        System.IO.Directory.Exists(path) ? await StorageFolder.GetFolderFromPathAsync(path) : await StorageFile.GetFileFromPathAsync(path);
+    static bool MouseHeld() => FrameNative.GetAsyncKeyState(1) < 0 || FrameNative.GetAsyncKeyState(2) < 0;   // either: the buttons may be swapped
+
+    /// Windows' own objects for the items, in their order. Several at a time and off the window's thread: up to a thousand
+    /// (Core's limit), each a question to the disk.
+    static async Task<IStorageItem[]> Storage(string[] paths)
+    {
+        var items = new IStorageItem[paths.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, paths.Length), new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (i, _) =>
+            items[i] = System.IO.Directory.Exists(paths[i]) ? await StorageFolder.GetFolderFromPathAsync(paths[i]) : await StorageFile.GetFileFromPathAsync(paths[i]));
+        return items;
+    }
 
     // ---- in ----
 
