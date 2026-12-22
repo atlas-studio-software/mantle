@@ -2,6 +2,7 @@ using System.Drawing;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.Screenshot;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.Clips;
@@ -213,20 +214,29 @@ public class ClipsPanelTests : ClipsKit
         NameIs(app, GalleryTitle, "clips.gal.title", s => s == "Harbor", "the last clip, open", 20000);
     }
 
-    /// Mantle's own recorder opens, or the panel comes back and says why it did not: never nothing at all.
+    /// Win+Shift+S's overlay opens with Record on, or the panel comes back and says why it did not: never nothing at all.
     [TestMethod]
-    public void Record_a_region_hands_over_to_Mantles_own_recorder()
+    public void Record_a_region_opens_the_screenshot_overlay_with_Record_on()
     {
         using BarApp app = Launch("clips-region");
+        Host.LogContains(() => AppLog.Of(app), "the capture overlay is up", "the capture overlay was never made", 15000);
         using var front = InFront();
         OpenPanel(app);
         Press(app, PanelTitle, "clips.rec.region");
         Host.LogContains(() => AppLog.Of(app), "record panel hidden (Record a region or window)", "the panel stayed up", 5000);
-        bool picked = false; string why = "";
-        Assert.IsTrue(Host.Until(() => (picked = Handle(app, "Mantle pick what to record") != IntPtr.Zero) || (why = P(app, "warn")).Contains("recorder did not start"), 15000),
-            "neither the recorder nor a reason came up:\n" + Tail(app));
-        Assert.IsTrue(picked, "Mantle's recorder did not open; the panel says why: " + why);
+        IntPtr Overlay() => Win32.WindowsOf(app.Proc.Id, ShotApp.Title).FirstOrDefault(h => !ShotApp.Cloaked(h));   // a parked one is hidden or cloaked
+        string why = "";
+        Assert.IsTrue(Host.Until(() => Overlay() != IntPtr.Zero || (why = P(app, "warn")).Contains("recorder did not start"), 15000),
+            "neither the overlay nor a reason came up:\n" + Tail(app));
+        Assert.AreNotEqual(IntPtr.Zero, Overlay(), "the overlay did not open; the panel says why: " + why);
+        var w = Host.Uia.FromHandle(Overlay());
+        Assert.IsTrue(Host.Until(() => ShotApp.El(w, "shot.hint").Name == "Drag an area to record \u00B7 Esc to cancel", 3000), "the overlay is not on Record: " + ShotApp.El(w, "shot.hint").Name);
+        Assert.AreEqual(IntPtr.Zero, Handle(app, PanelTitle), "the panel is still up beside the overlay");
+        ShotApp.MoveTo(new Point(900, 700));                       // the keyboard, the way a person gives it: a click, which picks nothing
+        Mouse.Click(new Point(900, 700));
+        Thread.Sleep(150);
         Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Assert.IsTrue(Host.Until(() => Overlay() == IntPtr.Zero, 3000), "Esc did not put the overlay away");
     }
 
     static int Secs(string clock)
