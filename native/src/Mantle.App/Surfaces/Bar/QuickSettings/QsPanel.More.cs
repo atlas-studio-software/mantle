@@ -906,10 +906,11 @@ internal sealed partial class QsPanel
         UIElement ico;
         if (QsParts.IsTrue(s["system"])) { var c = new Canvas { Width = 16, Height = 16 }; Fill(c, BellPaths, "LgInk2"); ico = c; ToolTipService.SetToolTip(c, "Windows system sounds"); }
         else {
-            // icons are not read by this build yet (qs.audio.sessions' iconReason): a letter, which says why on hover
+            // the app's letter stands until its icon is drawn; with no icon it stays, and says why on hover
             var l = Text(QsMoreView.AppLetter(s), 12); l.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; l.HorizontalAlignment = HorizontalAlignment.Center;
             ToolTipService.SetToolTip(l, QsParts.Str(s["iconReason"]) ?? "no icon was given");
             ico = l;
+            if (QsParts.Str(s["icon"]) is { Length: > 0 } src) _ = DrawIcon(row, top, l, src, i);
         }
         row.Ico = ico;
         row.Name = Text("", 12.5); row.Name.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -943,6 +944,17 @@ internal sealed partial class QsPanel
         };
         row.Mute.Click += (_, _) => _ = SetApp(row, null, !QsParts.IsTrue(row.S["muted"]));
         return row;
+    }
+
+    async Task DrawIcon(AppRow row, Grid top, TextBlock letter, string src, int i)
+    {
+        ToolTipService.SetToolTip(letter, null);
+        if (await Media.MediaPics.Load(src) is not { } pic) { ToolTipService.SetToolTip(letter, "no icon: the picture could not be read"); return; }
+        var img = new Image { Source = pic, Width = 16, Height = 16 };
+        Uia(img, "qs.app." + i + ".icon", QsMoreView.AppName(row.S));
+        top.Children.Remove(letter);
+        top.Children.Add(img);
+        row.Ico = img;
     }
 
     void PaintApp(AppRow row, JsonObject s)

@@ -24,7 +24,7 @@ public class QuickSettingsViewsTests
             "{\"id\":\"bt-1\",\"name\":\"Mantle buds\",\"kind\":\"headphones\",\"connected\":true,\"battery\":60,\"canConnect\":true}," +
             "{\"id\":\"bt-2\",\"name\":\"Desk mouse\",\"kind\":\"mouse\",\"connected\":false,\"canConnect\":false,\"connectWhy\":\"Windows connects a mouse by itself\"}]}," +
         "\"devices\":[{\"id\":\"dev-1\",\"name\":\"Speakers\",\"isDefault\":true,\"roles\":{\"communications\":true}},{\"id\":\"dev-2\",\"name\":\"Headset\",\"isDefault\":false}]," +
-        "\"sessions\":[{\"key\":\"app-1\",\"name\":\"Music player\",\"level\":40,\"muted\":false,\"active\":true,\"path\":\"C:\\\\Apps\\\\music.exe\"},{\"key\":\"sys\",\"system\":true,\"level\":100,\"muted\":false,\"active\":false}]}";
+        "\"sessions\":[{\"key\":\"app-1\",\"name\":\"Music player\",\"level\":40,\"muted\":false,\"active\":true,\"path\":\"C:\\\\Apps\\\\music.exe\",\"icon\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"},{\"key\":\"sys\",\"system\":true,\"level\":100,\"muted\":false,\"active\":false}]}";
 
     static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(300); }
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
@@ -140,6 +140,7 @@ public class QuickSettingsViewsTests
         Assert.AreEqual("Headset", El(w, "qs.sound.dev.1").Name);
         Assert.AreEqual("40%", El(w, "qs.app.0.value").Name);
         Assert.AreEqual("Volume for Music player", El(w, "qs.app.0.volume").Name);
+        Assert.AreEqual("Music player", El(w, "qs.app.0.icon").Name);   // the app's own icon in place of its letter
         Host.Screenshot("qs-view-sound");
         ClickEl(El(w, "qs.sound.dev.1"));
         Has(dir, "qs: dry run (--test): the output device would ask the sidecar audio default {\"device\":\"<5 chars>\"}; nothing was sent", "no output dry run");

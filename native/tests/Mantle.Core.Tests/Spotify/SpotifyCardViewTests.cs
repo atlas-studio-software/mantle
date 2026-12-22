@@ -90,6 +90,17 @@ public sealed class SpotifyCardViewTests
         Assert.NotEqual("", b.Line);
     }
 
+    [Theory]
+    [InlineData("{\"state\":\"checking\"}")]
+    [InlineData("{}")]
+    public void Before_the_first_answer_it_says_it_is_checking_and_offers_nothing(string app)
+    {
+        var b = SpotifyCardView.App(J(app), false);
+        Assert.Equal(("Checking Spotify…", ""), (b.Head, b.Line));
+        Assert.True(b.Dim);
+        Assert.Null(b.Act);
+    }
+
     [Fact]
     public void An_armed_restart_warns_that_the_music_stops()
     {

@@ -212,10 +212,50 @@ public class QsTests
         Assert.True(QsParts.IsTrue(g["bluetooth"]!["pending"]));   // not in the fixture: not read, and said so
         var s = await k.Svc.AudioSessionsAsync();
         Assert.Equal("Player", QsParts.Str(s["sessions"]![0]!["name"]));
-        Assert.Equal("no icon: this build does not read app icons for this list yet", QsParts.Str(s["sessions"]![0]!["iconReason"]));
+        Assert.Equal("no icon: this made-up app was given none", QsParts.Str(s["sessions"]![0]!["iconReason"]));
         Assert.Empty(k.P.Calls);   // the sidecar was never asked
         var live = new Kit().Make(test: false, fixture: fx);
         Assert.False(live.Svc.UsesFixture);
+    });
+
+    [Fact]
+    public void The_mixer_adds_each_apps_icon_and_asks_once_per_program() => T(async k =>
+    {
+        k.Make(test: false).Sidecar();
+        k.P.Answer("audio", "{\"ok\":true,\"sessions\":[{\"key\":\"a\",\"name\":\"Player\",\"path\":\"Q:\\\\none\\\\player.exe\"},{\"key\":\"b\",\"name\":\"Player\",\"path\":\"Q:\\\\none\\\\PLAYER.exe\"}," +
+            "{\"key\":\"c\",\"name\":\"Nameless\"},{\"key\":\"s\",\"name\":\"System sounds\",\"system\":true}]}");
+        k.P.Answer("icon", "{\"icon\":\"data:image/png;base64,AAAA\"}");
+        for (int read = 0; read < 2; read++) {
+            var rows = (JsonArray)(await k.Svc.AudioSessionsAsync())["sessions"]!;
+            Assert.Equal("data:image/png;base64,AAAA", QsParts.Str(rows[0]!["icon"]));
+            Assert.Null(rows[0]!["iconReason"]);
+            Assert.Equal("data:image/png;base64,AAAA", QsParts.Str(rows[1]!["icon"]));
+            Assert.Null(rows[2]!["icon"]);
+            Assert.Equal("no icon: Windows gave no program path for this app", QsParts.Str(rows[2]!["iconReason"]));
+            Assert.Null(rows[3]!["icon"]);
+            Assert.Null(rows[3]!["iconReason"]);
+        }
+        Assert.Single(k.P.Calls, c => c.Verb == "icon");   // two rows of one program, read twice: one ask
+        Assert.All(k.P.Calls.Where(c => c.Verb == "audio"), c => Assert.Equal(6000, c.Timeout.TotalMilliseconds));
+    });
+
+    [Fact]
+    public void One_apps_volume_needs_its_key_is_sent_as_asked_and_a_refusal_says_why() => T(async k =>
+    {
+        k.Make(test: false).Sidecar();
+        Assert.Equal("qs.audio.session needs key: a row's key from qs.audio.sessions", QsParts.Str((await k.Svc.AudioSessionAsync(J("{\"level\":10}")))["reason"]));
+        Assert.DoesNotContain(k.P.Calls, c => c.Verb == "audio");
+        k.P.Answer("audio", "{\"ok\":true}");
+        Assert.True(QsParts.IsOk(await k.Svc.AudioSessionAsync(J("{\"key\":\"a\",\"level\":10,\"muted\":true}"))));
+        var sent = O(k.P.Calls.Single(c => c.Verb == "audio").ArgsJson);
+        Assert.Equal("session", QsParts.Str(sent["op"]));
+        Assert.Equal("a", QsParts.Str(sent["key"]));
+        Assert.Equal(10, QsParts.Num(sent["level"]));
+        Assert.True(QsParts.IsTrue(sent["muted"]));
+        k.P.Handle("audio", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the app is gone"));
+        var no = await k.Svc.AudioSessionAsync(J("{\"key\":\"a\",\"level\":10}"));
+        Assert.False(QsParts.IsOk(no));
+        Assert.Equal("that app's volume could not be changed: the app is gone", QsParts.Str(no["reason"]));
     });
 
     [Fact]

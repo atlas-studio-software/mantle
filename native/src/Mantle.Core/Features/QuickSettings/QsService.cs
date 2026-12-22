@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Icons;
+using Mantle.Core.Features.Run;
 using Mantle.Core.Lifecycle;
 using Mantle.Core.Platform;
 
@@ -57,6 +60,7 @@ public sealed partial class QsService
     readonly Dictionary<string, double> _at = new(StringComparer.Ordinal);
     readonly SetLog _setLog;
     readonly JsonObject? _fixture;
+    readonly IconResolver _icons;
     IDisposable? _renew, _poll, _flush;
     bool _watching;
     string? _via;
@@ -65,6 +69,8 @@ public sealed partial class QsService
     {
         _o = o;
         _setLog = new SetLog(o.Log, (t, a) => o.Host.Delay(t, a));
+        _icons = new IconResolver(LauncherService.SidecarOf(o.Platform), () => o.Host.NowMs,
+            () => o.Platform.Status.Ready ? null : o.Platform.Status.Reason.Length > 0 ? o.Platform.Status.Reason : "it is not running");
         if (o.Test && !string.IsNullOrWhiteSpace(o.Fixture)) {
             try { _fixture = JsonNode.Parse(o.Fixture!) as JsonObject; } catch (JsonException e) { o.Log($"qs: MANTLE_TEST_QS is not JSON ({e.Message}), so the sidecar is read instead"); }
             if (_fixture != null) {
@@ -258,7 +264,8 @@ public sealed partial class QsService
 
     /// <summary>
     /// qs.audio.sessions: every app playing sound (the sidecar's <c>audio {op:"sessions"}</c>), the sidecar's own
-    /// ok/reason winning. Icons are not read by this build yet: each row says so in <c>iconReason</c>.
+    /// ok/reason winning, with each app's exe icon added (kept per path; none: <c>iconReason</c> says why). A made-up
+    /// reading keeps the icons it was given and asks nothing.
     /// </summary>
     public async ValueTask<JsonObject> AudioSessionsAsync()
     {
@@ -272,14 +279,25 @@ public sealed partial class QsService
             o = new JsonObject { ["ok"] = true, ["reason"] = null };
             if (Node(r.Result) is JsonObject got) foreach (var kv in got) o[kv.Key] = kv.Value?.DeepClone();
         }
-        if (o["sessions"] is JsonArray rows)
-            foreach (var row in rows)
-                if (row is JsonObject s && !s.ContainsKey("icon")) {
-                    bool system = QsParts.IsTrue(s["system"]);
-                    s["icon"] = null;
-                    s["iconReason"] = system ? null : string.IsNullOrEmpty(QsParts.Str(s["path"])) ? "no icon: Windows gave no program path for this app" : "no icon: this build does not read app icons for this list yet";
-                }
+        if (o["sessions"] is JsonArray rows) {
+            var bare = rows.OfType<JsonObject>().Where(s => !s.ContainsKey("icon")).ToList();
+            // side by side, but one ask per program: a second row of the same exe reads what the first one kept
+            var first = bare.DistinctBy(s => QsParts.Str(s["path"]) ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+            await Task.WhenAll(first.Select(IconAsync).ToArray()).ConfigureAwait(true);
+            foreach (var s in bare.Except(first)) await IconAsync(s).ConfigureAwait(true);
+        }
         return o;
+    }
+
+    async Task IconAsync(JsonObject s)
+    {
+        string? path = QsParts.Str(s["path"]);
+        (string? icon, string? reason) = QsParts.IsTrue(s["system"]) ? (null, (string?)null)
+            : string.IsNullOrEmpty(path) ? (null, "no icon: Windows gave no program path for this app")
+            : _fixture != null ? (null, "no icon: this made-up app was given none")
+            : await _icons.ForAsync(new[] { path }).ConfigureAwait(true);
+        s["icon"] = icon;
+        s["iconReason"] = reason;
     }
 
     /// qs.audio.session {key, level?, muted?} (main.js): one app's volume or mute. A --test run logs what it would send
