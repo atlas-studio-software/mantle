@@ -80,7 +80,7 @@ public sealed class ShotCardTests
             }
     }
 
-    /// SHOT-080, SHOT-081, SHOT-093, SHOT-094, SHOT-097, SHOT-101, SHOT-102, SHOT-110, SHOT-407.
+    /// SHOT-080, SHOT-081, SHOT-093, SHOT-094, SHOT-101, SHOT-102, SHOT-110, SHOT-407.
     [TestMethod]
     public void ShotCard_Save_writes_the_file_once_then_offers_the_path_and_the_folder()
     {
@@ -169,11 +169,11 @@ public sealed class ShotCardTests
 
     static void NoJargon(string s) => Assert.IsFalse(Regex.IsMatch(s, @"sidecar|shot\.|Exception|0x[0-9A-Fa-f]|HRESULT|undefined|\bnull\b|NaN|[A-Za-z]:\\"), $"jargon on the card: \"{s}\"");
 
-    /// SHOT-106, SHOT-107, SHOT-108, SHOT-109, SHOT-104.
+    /// SHOT-097, SHOT-104, SHOT-106 to SHOT-109, SHOT-118 (the bar is up in a test run, so every card here stands lifted above it).
     [TestMethod]
     public void ShotCard_goes_by_itself_but_waits_for_the_pointer_and_for_the_keyboard()
     {
-        using var app = new ShotCardApp("shotcard-life", ShotCardApp.Steps(Shot, Shot, Shot), env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_CARD_MS"] = "2500" });
+        using var app = new ShotCardApp("shotcard-life", ShotCardApp.Steps(Shot, Shot, Shot, Shot), env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_CARD_MS"] = "2500" });
         int seq = app.Card();
         app.Gone(seq, "timeout", 4500);
 
@@ -199,6 +199,18 @@ public sealed class ShotCardTests
         Assert.AreNotEqual(IntPtr.Zero, app.Shown(), "the card went with the keyboard on it:\n" + app.Tail());
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         app.Gone(seq, "Esc");
+
+        // the keyboard goes on to another app with a button of the card still marked: that holds nothing
+        using var other = new Host.Fixture("ShotCard Other", 60, 60, Host.Fixture.Native);
+        seq = app.Card();
+        app.GiveKeyboard();
+        Keyboard.Type(VirtualKeyShort.RIGHT);
+        app.Says($"screenshot-card: #{seq}: held by the keyboard, ", "the keyboard on a button does not hold the card");
+        var r = ShotApp.RectOf(other.Hwnd);
+        Mouse.Click(new Point(r.X + r.Width / 2, r.Y + 12));
+        ShotCardApp.Away();
+        app.Says($"screenshot-card: #{seq}: let go, ", "the card is still held after the keyboard went to another app");
+        app.Gone(seq, "timeout", 4500);
         Assert.IsFalse(app.Log.Contains("was refused", StringComparison.Ordinal), "the feature refused a hold or a dismiss:\n" + app.Tail());
     }
 
@@ -254,6 +266,7 @@ public sealed class ShotCardTests
             """{"card":{"kind":"note","title":"Windows' Snipping Tool was opened instead","warn":"Mantle's own capture could not come to the front"}}""",
             """{"card":{"kind":"shot","title":"Screenshot not copied","status":"1280 × 720","warn":"WARN","canSave":true,"saveLabel":"Try again"}}""".Replace("WARN", Long),
             """{"card":{"kind":"shot","title":"Saved to a folder with a name that is much too long for the one line it has here","status":"1920 × 1080 · also copied","saved":true,"fileName":"Screenshot.png"}}""",
+            """{"card":{"kind":"shot","title":"Screenshot saved","status":"Saved to Screenshots · 1280 × 720","warn":"Not copied: another app is holding the clipboard","saved":true,"fileName":"Screenshot.png"}}""",
             Shot));
         ShotCardApp.Away();
         void Is(string what, params string[] parts)
@@ -278,6 +291,8 @@ public sealed class ShotCardTests
         Assert.IsTrue(wide is > 340 and <= 373 && app.Rect("shot.card.warn").Height > 30 * app.Scale, $"a long reason wraps inside the widest card ({wide:0} DIP)");
         Is("a long name", "picture", "title", "status", "folder", "copyPath", "close");
         Assert.IsTrue(app.Rect("shot.card.title").Height <= 21 * app.Scale, "the title is one line");
+        Is("saved, not copied", "picture", "title", "status", "warn", "folder", "copyPath", "close");
+        app.Picture("dark-saved-not-copied");
         // a picture's card after all of these is a whole picture card again
         Is("a capture after text", "picture", "title", "status", "save", "close");
         app.Reads("shot.card.title", "Screenshot copied", "a capture after text");
@@ -336,7 +351,7 @@ public sealed class ShotCardTests
         app.Picture("light-text");
     }
 
-    /// SHOT-116, SHOT-118, SHOT-402, SHOT-403 (SHOT-404 has no native half: the bar hides fully, so the card rests in the corner).
+    /// SHOT-116, SHOT-402, SHOT-403 (SHOT-404 has no native half: the bar hides fully, so the card rests in the corner).
     [TestMethod]
     public void ShotCard_stands_above_the_bar_and_comes_down_when_the_bar_goes()
     {
