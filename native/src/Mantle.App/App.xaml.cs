@@ -658,8 +658,33 @@ public partial class MantleApp : Application
             });
             return;
         }
+        // ---- screenshot wiring (lane n-shot-overlay) ----
+        if (chord is "Win+Shift+S" or "PrintScreen" && _events is { } evs && _hostLoop is { } host)
+        {
+            await ScreenshotUpAsync(chord, evs).ConfigureAwait(true);
+            host.Post(() => Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}"));
+            return;
+        }
+        // ---- end screenshot wiring ----
         Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}");
     }
+
+    // ---- screenshot wiring (lane n-shot-overlay) ----
+    /// The same wait for a screenshot chord: at most <see cref="ChordPanelWaitMs"/> for the capture overlay to have made its
+    /// windows (screenshot.state surface:true, replayed). Before that the chord is Windows' own, as in a live run.
+    async Task ScreenshotUpAsync(string chord, EventHub events)
+    {
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        using var sub = events.Subscribe<Mantle.Core.Features.Screenshot.ShotNeedSurface>(Mantle.Core.Features.Screenshot.Shot.StateEvent,
+            st => { if (st.Surface) up.TrySetResult(); });
+        using var cut = new System.Threading.CancellationTokenSource();
+        bool ready = await Task.WhenAny(up.Task, Task.Delay(ChordPanelWaitMs, cut.Token)).ConfigureAwait(true) == up.Task;
+        cut.Cancel();
+        Host.Log.Line(ready ? $"mantle: --test-chord={chord}: waited {took.ElapsedMilliseconds} ms for the capture overlay to be up"
+            : $"mantle: --test-chord={chord}: the capture overlay was not up after {ChordPanelWaitMs} ms (timed out); firing it anyway");
+    }
+    // ---- end screenshot wiring ----
 
     /// --test-gc from a second start (test only): a full, blocking, compacting collection with the finalizers run, then
     /// another, so whatever WinUI frees on a full GC is gone before the test's next step (the GC-then-theme regression:
