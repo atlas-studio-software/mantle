@@ -158,10 +158,33 @@ internal sealed partial class ShotCardSurface
                 if (_card == null) return;
                 double lift = LiftNow();
                 if (Math.Abs(lift - _liftTo) >= .5) GlideTo(lift);
+                if (lift > 0) OverTheBar();
                 CheckHover();
             };
         }
         _follow.Start();
+    }
+
+    /// The bar puts its own window at the very top when it comes up, and that window reaches 56 DIP above the pill (its
+    /// shadow's room): it would lie over the lower half of the card and take the clicks meant for its buttons. Only the bar:
+    /// a panel or a menu that opens over the card stays over it.
+    void OverTheBar()
+    {
+        double x = _work.Right - (Margin + _cardEl.ActualWidth / 2) * _s, y = _work.Bottom - (Margin + _liftTo + 4) * _s;
+        IntPtr top = RootAt(new Win32.POINT { X = (int)x, Y = (int)y });
+        if (top == _hwnd || top == IntPtr.Zero || Win32.WindowText(top) != "Mantle bar") return;
+        Win32.GetWindowThreadProcessId(top, out uint pid);
+        if (pid != (uint)Environment.ProcessId) return;
+        const uint f = Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE;
+        Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, f);
+        Win32.SetWindowPos(_hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, f);
+        if (_ctx.Test) _ctx.Log.Line("the bar's window lay over the card: the card is on top again");
+    }
+
+    static IntPtr RootAt(Win32.POINT p)
+    {
+        IntPtr h = FrameNative.WindowFromPoint(p);
+        return h == IntPtr.Zero ? h : Win32.GetAncestor(h, 2 /* GA_ROOT */);
     }
 
     void StopFollow()
@@ -258,14 +281,13 @@ internal sealed partial class ShotCardSurface
             }
     }
 
-    /// Only while a card is up: a pointer that is no longer over the card never keeps it (a glide or a new shape can move
-    /// the card out from under a resting pointer, and Windows then sends no leave).
+    /// Only while a card is up: whether the pointer is on the card, looked at and not only heard. A card that comes up, grows
+    /// or glides under a resting pointer (or out from under it) gets no enter and no leave from Windows.
     void CheckHover()
     {
-        if (!_hover || !FrameNative.GetCursorPos(out var p)) return;
+        if (!FrameNative.GetCursorPos(out var p)) return;
         double right = _work.Right / _s - Margin, bottom = _work.Bottom / _s - Margin + _lift.Y - (_flat ? _liftTo : 0);
         double x = p.X / _s, y = p.Y / _s;
-        if (x >= right - _cardEl.ActualWidth && x < right && y >= bottom - _cardEl.ActualHeight && y < bottom) return;
-        SetHover(false);
+        SetHover(x >= right - _cardEl.ActualWidth && x < right && y >= bottom - _cardEl.ActualHeight && y < bottom && RootAt(p) == _hwnd);
     }
 }

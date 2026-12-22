@@ -30,7 +30,7 @@ internal sealed partial class ShotCardSurface
     Storyboard? _timeBoard;
     double _left, _total;
     long _since;
-    bool _held, _hover, _keyFocus, _leaving, _saving, _opening, _copying, _savedHere, _saveByKey, _focusLater;
+    bool _held, _hover, _keyed, _keyFocus, _leaving, _saving, _opening, _copying, _savedHere, _saveByKey, _focusLater;
     long _swappedAt = -SwapMs;
     string? _copySaid;
 
@@ -43,7 +43,7 @@ internal sealed partial class ShotCardSurface
         // the pointer or the keyboard may still be on the card when the next one takes its place
         _held = _leaving = _saving = _opening = _copying = _savedHere = _saveByKey = false;
         _copySaid = null; _warnHere = null;
-        if (!_visible) { _hover = false; _keyFocus = false; }
+        if (!_visible) _hover = _keyed = _keyFocus = false;
     }
 
     double Left => _held || _since == 0 ? _left : Math.Max(0, _left - Stopwatch.GetElapsedTime(_since).TotalMilliseconds);
@@ -121,6 +121,7 @@ internal sealed partial class ShotCardSurface
     {
         if (on == _hover) return;
         _hover = on;
+        _lev?.Hover(on);
         Judge();
     }
 
@@ -128,6 +129,7 @@ internal sealed partial class ShotCardSurface
     {
         if (e.WindowActivationState == WindowActivationState.Deactivated)
         {
+            _keyed = false;
             if (_keyFocus) { _keyFocus = false; Judge(); }   // the keyboard went elsewhere
             return;
         }
@@ -135,9 +137,19 @@ internal sealed partial class ShotCardSurface
         if (_visible && _root.XamlRoot != null && FocusManager.GetFocusedElement(_root.XamlRoot) is null) _cardEl.Focus(FocusState.Programmatic);
     }
 
+    // _keyed: a key was pressed in the card since its window last got the keyboard. WinUI gives a window's first tab stop a
+    // Keyboard focus by itself when the window is first shown, with nobody at the keys; that must not ring a button or hold
+    // the card (it then never left).
+    void Keyed()
+    {
+        if (_keyed) return;
+        _keyed = true;
+        LaterKeyFocus();
+    }
+
     void OnGotFocus(object sender, RoutedEventArgs e)
     {
-        if (ReferenceEquals(e.OriginalSource, _cardEl) && _cardEl.FocusState == FocusState.Keyboard)
+        if (_keyed && ReferenceEquals(e.OriginalSource, _cardEl) && _cardEl.FocusState == FocusState.Keyboard)
         {
             var on = Ring();
             if (on.Count > 0) (Down(VirtualKey.Shift) ? on[^1] : on[0]).Focus(FocusState.Keyboard);
@@ -155,7 +167,7 @@ internal sealed partial class ShotCardSurface
         {
             _focusLater = false;
             if (_win == null || _root.XamlRoot == null) return;
-            bool on = FocusManager.GetFocusedElement(_root.XamlRoot) is Control { FocusState: FocusState.Keyboard };
+            bool on = _keyed && FocusManager.GetFocusedElement(_root.XamlRoot) is Control { FocusState: FocusState.Keyboard };
             if (on == _keyFocus) return;
             _keyFocus = on;
             Judge();
@@ -170,6 +182,7 @@ internal sealed partial class ShotCardSurface
 
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
+        Keyed();
         if (_card == null || _leaving) return;
         switch (e.Key)
         {

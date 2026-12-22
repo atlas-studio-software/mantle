@@ -93,7 +93,7 @@ internal sealed partial class ShotCardSurface
             Background = _ink.Of(OwnedInk.AccentKey), Child = Glyph(GlyphCheck, 8, OwnedInk.AccentOnKey),
         };
         var titleRow = Row(_check, _title);
-        titleRow.Margin = new Thickness(0, 0, 22, 0);   // the close button's room
+        titleRow.Margin = new Thickness(0, 0, 28, 0);   // the close button's room, and 8 of air before it
         _preview = Text(null, 13, 18, "LvBarInk");
         _preview.MaxLines = 3; _preview.TextTrimming = TextTrimming.CharacterEllipsis; _preview.TextWrapping = TextWrapping.Wrap;
         Named(_preview, "shot.card.preview", null);
@@ -157,8 +157,8 @@ internal sealed partial class ShotCardSurface
         _cardEl.Children.Add(_close);
         Named(_cardEl, "shot.card", "Screenshot");
         _cardEl.SizeChanged += (_, _) => { try { Settle(); } catch (Exception e) { _ctx.Log.Line("the card's size could not be followed: " + e.Message); } };
-        _cardEl.PointerEntered += (_, _) => { _lev?.Hover(true); SetHover(true); };
-        _cardEl.PointerExited += (_, _) => { _lev?.Hover(false); SetHover(false); };
+        _cardEl.PointerEntered += (_, _) => SetHover(true);   // CheckHover looks as well
+        _cardEl.PointerExited += (_, _) => SetHover(false);
         _cardEl.GotFocus += OnGotFocus;
         _cardEl.LostFocus += (_, _) => LaterKeyFocus();
 

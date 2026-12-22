@@ -65,8 +65,11 @@ internal sealed class ShotCardApp : IDisposable
     public void Says(string needle, string why, int ms = 4000) => Assert.IsTrue(Host.Until(() => Log.Contains(needle, StringComparison.Ordinal), ms, 50), $"{why}: in {ms} ms the log never said \"{needle}\"; its end:\n{Tail()}");
     public int Count(string pattern) => Regex.Matches(Log, pattern).Count;
 
-    /// The pointer where no card and no bar is.
-    public static void Away() => Mouse.Position = new Point(5, 5);
+    /// The pointer where no card and no bar is, by a real move (a WinUI window hears no other).
+    public static void Away() => ShotApp.MoveTo(new Point(8, 420));
+
+    /// Nobody touched the card yet, so nothing may hold it: WinUI's own first focus did, and such a card never left.
+    public void Untouched(int seq) => Assert.IsFalse(Log.Contains($"screenshot-card: #{seq}: held by ", StringComparison.Ordinal), $"card {seq} is held with nobody at it:\n{Tail()}");
 
     /// The card's window when a person can see it.
     public IntPtr Shown()
@@ -154,7 +157,7 @@ internal sealed class ShotCardApp : IDisposable
     public void Click(string id, bool twice = false)
     {
         var p = Mid(Rect(id));
-        Mouse.Position = p;
+        ShotApp.MoveTo(p);
         Thread.Sleep(150);
         Assert.AreEqual(Shown(), ShotApp.At(p.X, p.Y), $"the pointer over {id} is not over the card's window");
         if (twice) Mouse.DoubleClick(p); else Mouse.Click(p);
@@ -163,7 +166,7 @@ internal sealed class ShotCardApp : IDisposable
     /// The keyboard to the card the way a person gives it: a click on its ground (which presses nothing), then the pointer away.
     public void GiveKeyboard()
     {
-        Mouse.Position = Mid(Rect("shot.card.title"));
+        ShotApp.MoveTo(Mid(Rect("shot.card.title")));
         Thread.Sleep(150);
         Mouse.Click(Mouse.Position);
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == Shown(), 2000), "a click on the card did not give it the keyboard:\n" + Tail());
@@ -214,7 +217,7 @@ internal sealed class ShotCardApp : IDisposable
         // the window's shape lets all of it through: the card is under the pointer along each edge
         var win = Shown();
         foreach (var p in new[] { new Point(r.Left + 3, r.Y + r.Height / 2), new Point(r.Right - 4, r.Y + r.Height / 2), new Point(r.X + r.Width / 2, r.Top + 3), new Point(r.X + r.Width / 2, r.Bottom - 4) })
-            Assert.AreEqual(win, ShotApp.At(p.X, p.Y), $"{what}: the card's edge at {p} is cut from its window (card {r})");
+            Assert.AreEqual(win, ShotApp.At(p.X, p.Y), $"{what}: the card's edge at {p} is not the card's window (card {r}); there: \"{Win32.Title(ShotApp.At(p.X, p.Y))}\"");
         // outside the card and its shadow's 20 the window is not there
         Assert.AreNotEqual(win, ShotApp.At((int)(r.Left - 24 * s), r.Y + r.Height / 2), $"{what}: the window takes the pointer left of the card");
         return r;

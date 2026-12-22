@@ -37,6 +37,7 @@ public sealed class ShotCardTests
         Assert.AreNotEqual(0L, ShotApp.ExStyle(win) & 0x80L, "the card's window is no tool window, so it would be in Alt+Tab");
 
         app.Says($"screenshot-card: #{seq}: card up (shot, can save, 7000 ms)", "a copied card with Save has 7 s");
+        app.Untouched(seq);
         app.Parts("copied, nothing saved", "picture", "title", "status", "save", "close");
         app.Reads("shot.card.title", "Screenshot copied", "copied");
         app.Reads("shot.card.status", ShotCardApp.CutSize, "the size");
@@ -175,7 +176,7 @@ public sealed class ShotCardTests
 
         // the pointer holds it, and it has the time it had left when the pointer goes
         seq = app.Card();
-        Mouse.Position = ShotCardApp.Mid(app.Rect("shot.card.title"));
+        ShotApp.MoveTo(ShotCardApp.Mid(app.Rect("shot.card.title")));
         app.Says($"screenshot-card: #{seq}: held by the pointer, ", "the pointer does not hold the card");
         Thread.Sleep(3500);
         Assert.AreNotEqual(IntPtr.Zero, app.Shown(), "the card went under the pointer:\n" + app.Tail());
@@ -222,9 +223,15 @@ public sealed class ShotCardTests
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         app.Gone(seq, "Esc");
 
-        // Ctrl+S from the card's ground
+        // Tab walks the same ring, and Ctrl+S saves from wherever the keyboard is
         seq = app.Card();
+        app.Untouched(seq);
         app.GiveKeyboard();
+        Keyboard.Type(VirtualKeyShort.TAB); app.Focus("shot.card.save", "Tab from the card's ground");
+        app.Says($"screenshot-card: #{seq}: held by the keyboard, ", "Tab onto a button does not hold the card");
+        Keyboard.Type(VirtualKeyShort.TAB); app.Focus("shot.card.close", "Tab again");
+        Keyboard.Type(VirtualKeyShort.TAB); app.Focus("shot.card.save", "Tab from the last");
+        Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB); app.Focus("shot.card.close", "Shift+Tab from the first");
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
         app.Reads("shot.card.title", "Saved to Screenshots", "Ctrl+S", 8000);
         app.Says($"screenshot-card: #{seq}: cardSave (key) ok", "Ctrl+S is the keyboard's");
@@ -245,9 +252,10 @@ public sealed class ShotCardTests
             """{"card":{"kind":"shot","title":"Screenshot not copied","status":"1280 × 720","warn":"WARN","canSave":true,"saveLabel":"Try again"}}""".Replace("WARN", Long),
             """{"card":{"kind":"shot","title":"Saved to a folder with a name that is much too long for the one line it has here","status":"1920 × 1080 · also copied","saved":true,"fileName":"Screenshot.png"}}""",
             Shot));
+        ShotCardApp.Away();
         void Is(string what, params string[] parts)
         {
-            app.Card();
+            app.Untouched(app.Card());
             app.Parts(what, parts);
             app.Whole(what);
             foreach (var id in parts.Where(i => i is "title" or "status" or "warn" or "preview")) NoJargon(app.Name("shot.card." + id));
@@ -261,8 +269,10 @@ public sealed class ShotCardTests
         app.Picture("dark-note");
         Is("both failed", "title", "status", "warn", "save", "close");
         app.Reads("shot.card.warn", Long, "both reasons");
-        Assert.AreEqual(372, app.Rect().Width / app.Scale, 2, "a long reason wraps inside the widest card");
         app.Picture("dark-both-failed");
+        // as wide as its longest wrapped line, so a little under the most it may be
+        double wide = app.Rect().Width / app.Scale;
+        Assert.IsTrue(wide is > 340 and <= 373 && app.Rect("shot.card.warn").Height > 30 * app.Scale, $"a long reason wraps inside the widest card ({wide:0} DIP)");
         Is("a long name", "picture", "title", "status", "folder", "copyPath", "close");
         Assert.IsTrue(app.Rect("shot.card.title").Height <= 21 * app.Scale, "the title is one line");
         // a picture's card after all of these is a whole picture card again
@@ -280,16 +290,21 @@ public sealed class ShotCardTests
             """{"theme":"light"}""",
             """{"theme":"dark"}""",
             """{"theme":"light","card":{"kind":"text","title":"Copied 3 lines","preview":"Meeting moved to Thursday, room 204, bring…","status":"Plain text on the clipboard"}}"""));
+        ShotCardApp.Away();
         int seq = app.Card();
+        app.Untouched(seq);
         app.Picture("dark-copied");
-        Assert.IsTrue(app.Ground() < 90, $"the dark card's ground is {app.Ground():0} of 255");
-        Mouse.Position = ShotCardApp.Mid(app.Rect("shot.card.status"));   // held from here on
+        double dark = app.Ground();
+        Assert.IsTrue(dark < 90, $"the dark card's ground is {dark:0} of 255");
+        ShotApp.MoveTo(ShotCardApp.Mid(app.Rect("shot.card.status")));   // held from here on
 
         app.Step();
         app.Says("screenshot-card: theme light", "the theme did not change");
-        Assert.IsTrue(Host.Until(() => app.Ground() > 200, 3000), $"the light card's ground is {app.Ground():0} of 255");
-        app.Whole("light");
+        Thread.Sleep(600);
         app.Picture("light-copied");
+        // no desktop picture in a test: the flat colour under the light lift, about 170 (Shell/Levitate Fallback)
+        Assert.IsTrue(app.Ground() > dark + 60, $"the light card's ground is {app.Ground():0} of 255, the dark one was {dark:0}");
+        app.Whole("light");
         Assert.AreEqual(1, app.Count(@"screenshot-card: #\d+: card up"), "a theme change made a new card");
 
         app.Click("shot.card.save");
@@ -299,13 +314,13 @@ public sealed class ShotCardTests
         app.Whole("light, saved");
         app.Picture("light-saved");
         var p = app.Rect("shot.card.picture");
-        Mouse.Position = ShotCardApp.Mid(p);
+        ShotApp.MoveTo(ShotCardApp.Mid(p));
         Thread.Sleep(300);
         app.Picture("light-saved-hover");
 
         app.Step();
         Assert.IsTrue(Host.Until(() => app.Ground() < 90, 3000), $"back in dark the ground is {app.Ground():0} of 255");
-        Mouse.Position = ShotCardApp.Mid(app.Rect("shot.card.status"));
+        ShotApp.MoveTo(ShotCardApp.Mid(app.Rect("shot.card.status")));
         Thread.Sleep(300);
         app.Picture("dark-saved");
         ShotCardApp.Away();
