@@ -27,7 +27,11 @@ internal sealed partial class FilesWindow
     Border _dropMark = null!;
     /// What this window itself is dragging, so a drop where it came from is nothing at all.
     string[]? _mine;
-    bool _dragOutLive, _dragMouse;
+    bool _dragOutLive, _dragLetGo;
+    /// The newest word of the pointer that is dragging, and what it will carry (<c>Dry</c>: a test run's reason to stop there).
+    Microsoft.UI.Input.PointerPoint? _dragAt;
+    sealed record Ready(string[] Paths, IStorageItem[] Items, string? Dry);
+    Ready? _ready;
 
     void BuildDrops()
     {
@@ -49,26 +53,20 @@ internal sealed partial class FilesWindow
 
     // ---- out ----
 
-    /// The press became a drag: the whole selection goes with it.
+    /// <summary>
+    /// The press became a drag: the whole selection goes with it. Everything slow happens here, before Windows is asked for a
+    /// drag: once it has been, its own loop holds this thread, and waiting inside <c>DragStarting</c> would stand all of
+    /// Mantle still for as long as the button is down.
+    /// </summary>
     async void DragOut(Microsoft.UI.Input.PointerPoint at)
     {
         if (_dragOutLive || InBin || Cur.Kind == "place" || Cur.Sel.Count == 0) return;
-        _dragOutLive = true;
-        _dragMouse = at.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
-        try { await _canvas.StartDragAsync(at); }
-        catch (OperationCanceledException) { }                              // Carry called it off and has said why; uncaught here it would end all of Mantle
-        catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"the drag did not start ({e.GetType().Name})"); }
-        finally { _dragOutLive = false; _mine = null; }
-    }
-
-    async void Carry(UIElement sender, DragStartingEventArgs e)
-    {
-        var wait = e.GetDeferral();
+        _dragOutLive = true; _dragLetGo = false; _dragAt = at;
+        bool mouse = at.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
         long since = Now();
         DispatcherQueueTimer? slow = null;
         try
         {
-            e.AllowedOperations = DataPackageOperation.Copy | DataPackageOperation.Link;   // never "move": an app told so may delete the originals
             var paths = ChosenPaths().ToArray();
             string n = FilesModel.Plural(paths.Length, "item");
             slow = Once(500, () => Toast($"Getting {n} ready to drag", "Keep holding."));
@@ -76,39 +74,43 @@ internal sealed partial class FilesWindow
             var list = new JsonArray();
             foreach (string p in paths) list.Add((JsonNode?)JsonValue.Create(p));
             var r = await Call("drag", new JsonObject { ["paths"] = list });
-            if (_closing) { e.Cancel = true; return; }
-            if (!r.Ok)
-            {
-                e.Cancel = true;
-                Fail("The drag did not start", FilesModel.PlainReason(r.Error));
-                return;
-            }
+            if (_closing) return;
+            if (!r.Ok) { Fail("The drag did not start", FilesModel.PlainReason(r.Error)); return; }
             var items = await Task.Run(() => Storage(paths));
-            if (_closing) { e.Cancel = true; return; }
-            e.Data.SetStorageItems(items, true);
+            if (_closing) return;
+            slow.Stop();
             if (paths.Length > 100) Log($"drag: {paths.Length} items ready in {Now() - since} ms");
-            if (Flag(r.Result, "dryRun")) { e.Cancel = true; Toast(Str(r.Result, "reason") ?? "test mode: nothing was dragged"); return; }
             // Let go before they were ready: a drag begun now would drop them at once, on whatever is under the pointer.
-            if (_dragMouse && !MouseHeld())
+            if (_dragLetGo || mouse && !MouseHeld())
             {
-                e.Cancel = true;
                 if (Now() - since > 500) Toast("Nothing was dragged", $"The button came up before {n} were ready.");
                 return;
             }
-            e.DragUI.SetContentFromDataPackage();
-            _mine = paths;
+            _ready = new(paths, items, Flag(r.Result, "dryRun") ? Str(r.Result, "reason") ?? "test mode: nothing was dragged" : null);
+            await _canvas.StartDragAsync(_dragAt);
         }
-        catch (Exception x)                                                 // any storage failure: no drag, and why
+        catch (OperationCanceledException) { }                              // Carry called it off and has said why; uncaught here it would end all of Mantle
+        catch (Exception x)                                                 // a storage failure, or Windows would not begin: no drag, and why
         {
-            e.Cancel = true;
-            Log($"drag: an item could not be handed over ({x.GetType().Name})");
-            if (!_closing) Fail("The drag did not start", "Windows could not read one of the items.");
+            Log($"drag: it did not start ({x.GetType().Name} 0x{x.HResult:X8}, {(_ready == null ? "getting ready" : "beginning")})");
+            if (!_closing) Fail("The drag did not start", _ready == null ? "Windows could not read one of the items." : "Windows did not take it. Try again.");
         }
         finally
         {
             if (slow != null) { slow.Stop(); _timers.Remove(slow); }
-            wait.Complete();
+            _dragOutLive = false; _mine = null; _ready = null; _dragAt = null;
         }
+    }
+
+    /// Windows asks what is carried. All of it is ready, so nothing is waited for.
+    void Carry(UIElement sender, DragStartingEventArgs e)
+    {
+        if (_ready is not { } go) { e.Cancel = true; return; }
+        e.AllowedOperations = DataPackageOperation.Copy | DataPackageOperation.Link;   // never "move": an app told so may delete the originals
+        e.Data.SetStorageItems(go.Items, true);
+        if (go.Dry != null) { e.Cancel = true; Toast(go.Dry); return; }
+        e.DragUI.SetContentFromDataPackage();
+        _mine = go.Paths;
     }
 
     static bool MouseHeld() => FrameNative.GetAsyncKeyState(1) < 0 || FrameNative.GetAsyncKeyState(2) < 0;   // either: the buttons may be swapped

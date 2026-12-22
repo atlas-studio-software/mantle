@@ -507,6 +507,7 @@ internal sealed partial class FilesWindow
 
     void Pressed(object sender, PointerRoutedEventArgs e)
     {
+        _dragLetGo = true;                                                  // a new press: the one that was starting a drag has ended
         HeldWith(e);
         var at = e.GetCurrentPoint(_canvas);
         var p = at.Properties;
@@ -544,6 +545,7 @@ internal sealed partial class FilesWindow
     void Dragged(object sender, PointerRoutedEventArgs e)
     {
         HeldWith(e);
+        if (_dragOutLive) { _dragAt = e.GetCurrentPoint(_canvas); return; }   // still getting ready: FilesWindow.Drag.cs
         if (_pressed && !_bandLive && _downOn >= 0 && !_held)
         {
             var at = e.GetCurrentPoint(_canvas);
@@ -597,6 +599,7 @@ internal sealed partial class FilesWindow
 
     void Released(object sender, PointerRoutedEventArgs e)
     {
+        _dragLetGo = true;
         HeldWith(e);
         if (_bandLive)
         {
