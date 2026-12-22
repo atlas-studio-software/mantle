@@ -538,8 +538,12 @@ internal sealed class ClipsPanel
         if (!r.Ok && _shown) Draw();
     }
 
+    static bool Held(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
+        // a held key acts once, and a chord belongs to somebody else
+        if (e.KeyStatus.WasKeyDown || Held(VirtualKey.Control) || Held(VirtualKey.Menu) || Held(VirtualKey.LeftWindows) || Held(VirtualKey.RightWindows)) return;
         switch (e.Key) {
             case VirtualKey.Escape: _ = CloseAsync("Esc"); break;
             case VirtualKey.R: _ = RecordAsync(); break;
