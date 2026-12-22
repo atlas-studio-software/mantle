@@ -354,6 +354,22 @@ public class NotificationsTests
         Press(El(m, "more.settings"));
         Host.LogContains(Log(dir), "more: dry run (--test): would open Settings (ms-settings:); nothing was opened");
         Assert.IsFalse(app.Proc.HasExited, "the test copy quit");
+
+        // each of these closes the menu and does its one thing (BAR-578, 580, 581); a test copy only says what
+        foreach (var (id, name, says) in new[] {
+            ("more.taskbar", "Open taskbar settings", "more: dry run (--test): would open taskbar settings (ms-settings:taskbar); nothing was opened"),
+            ("more.restore", "Restore Windows taskbar", "more: dry run (--test): would restore Windows' taskbar; nothing was changed"),
+            ("more.restart", "Restart Mantle", "more: dry run (--test): would restart Mantle; nothing was closed"),
+        }) {
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: More")), 3000), "the menu did not close before " + name);
+            ClickEl(app.Find("bar.more"));
+            m = Pop(app, dir, "More", "more.panel");
+            var item = El(m, id);
+            Assert.AreEqual(name, item.Name);
+            Press(item);
+            Host.LogContains(Log(dir), says);
+        }
+        Assert.IsFalse(app.Proc.HasExited, "the test copy closed itself");
     }
 
     // ---- the More menu's "Mantle Settings" (lane native/bar-menu-mantle-settings) ----

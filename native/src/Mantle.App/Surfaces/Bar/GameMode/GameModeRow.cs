@@ -218,7 +218,7 @@ internal sealed class GameModeRow
         _listBox.Visibility = _opts.Visibility = _open ? Visibility.Visible : Visibility.Collapsed;
         _listBox.Background = _dark ? _b("LgCard") : _b("LgTile");
         foreach (var (k, box) in _boxes) box.IsChecked = k switch { "auto" => v.Auto, "liftSaver" => v.LiftSaver, _ => v.Boost };
-        foreach (var (_, box) in _boxes) if (box.Content is TextBlock t) t.Foreground = _b("LgInk");
+        foreach (var (_, box) in _boxes) { if (box.Content is TextBlock t) t.Foreground = _b("LgInk"); QuickSettings.QsLook.Tick(box, _b); }
         _list.Children.Clear();
         if (!_open) return;
         var rows = v.Rows.Count > 0 ? v.Rows : v.Plan ?? new List<GameModeRowView>();

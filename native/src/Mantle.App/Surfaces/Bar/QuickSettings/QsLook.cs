@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace Mantle.App.Surfaces.Bar.QuickSettings;
@@ -66,6 +67,25 @@ internal static class QsLook
         ["LgWarn"] = "LvBarWarn",
         // LgAcc / LgAccLine / LgAccOn / LgAccSoft have no twin: the islands accent is not a token (Ink below, lane r16-qs-accent)
     };
+
+    /// A tick box in Mantle's accent, its words level with the box (WinUI's own is Windows' blue, and top-aligned). The
+    /// brushes are the box's own resources and are recoloured in place, so a theme change shows on the open panel.
+    public static void Tick(CheckBox box, Func<string, Brush> ink)
+    {
+        box.VerticalContentAlignment = VerticalAlignment.Center;
+        box.VerticalAlignment = VerticalAlignment.Center;
+        foreach (string state in new[] { "", "PointerOver", "Pressed" }) {
+            Set("CheckBoxCheckBackgroundFillChecked" + state, "LgAcc");
+            Set("CheckBoxCheckBackgroundStrokeChecked" + state, "LgAcc");
+            Set("CheckBoxCheckGlyphForegroundChecked" + state, "LgAccOn");
+        }
+        void Set(string key, string token)
+        {
+            var c = ink(token) is SolidColorBrush b ? b.Color : default;
+            if (box.Resources.TryGetValue(key, out var had) && had is SolidColorBrush own) own.Color = c;
+            else box.Resources[key] = new SolidColorBrush(c);
+        }
+    }
 
     /// The islands brush for an Lg* name, or null when the name has no twin (the caller keeps its Lg* token). The accent
     /// names are IslandsInk.Accent (Mantle.Core Accent's "islands" profile, both themes, as the bar's islands use it); a

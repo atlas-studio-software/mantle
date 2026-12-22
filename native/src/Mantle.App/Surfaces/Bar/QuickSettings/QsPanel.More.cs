@@ -513,6 +513,7 @@ internal sealed partial class QsPanel
             if (act == "open") body.Children.Add(Hint("An open network: other people nearby might be able to see what you send over it."));
             if (act != "connect") {
                 var box = new CheckBox { Content = new TextBlock { Text = "Connect automatically", FontSize = 12.5 }, IsChecked = !_wAuto.TryGetValue(key, out var au) || au, MinHeight = 28 };
+                QsLook.Tick(box, B);
                 Uia(box, "qs.wifi.auto", "Connect automatically");
                 box.Checked += (_, _) => _wAuto[key] = true;
                 box.Unchecked += (_, _) => _wAuto[key] = false;

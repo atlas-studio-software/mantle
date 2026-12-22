@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Mantle.Core.Features.BarShell;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Notifications;
 using Microsoft.UI.Text;
@@ -154,16 +155,22 @@ public sealed partial class BarWindow
         restore.Click += async (_, _) => {
             if (test) { Host.Log.Line("more: dry run (--test): would restore Windows' taskbar; nothing was changed"); Popups?.Close("Restore was chosen"); return; }
             restore.IsEnabled = false;
-            var r = _r7Link != null ? await _r7Link.CallAsync("shell.restore") : Core.Commands.CommandResult.Fail("the bar is not connected to Mantle yet");
-            if (r.Ok) { Popups?.Close("Restore was chosen"); return; }
-            restore.IsEnabled = true; Arm(restore, "Could not restore: " + r.Error);
+            string? why = _r7Link == null ? BarAnswer.NoRoad : BarAnswer.Failure(await _r7Link.CallAsync("shell.restore"));
+            if (why == null) { Popups?.Close("Restore was chosen"); return; }
+            restore.IsEnabled = true; Arm(restore, "Could not restore: " + why);
         };
         s.Children.Add(restore);
         var restart = MoreItem("more.restart", "Restart Mantle", null, false, fs);
-        restart.Click += (_, _) => {
-            // shell.restart is not native yet (docs/lanes/notifications.md, Deviations): said, never silent
-            Host.Log.Line("more: Restart Mantle: restarting is not part of this build yet");
-            Arm(restart, "Could not restart: restarting is not part of this build yet");
+        restart.Click += async (_, _) => {
+            // The same clean quit as Quit, then Mantle comes back by itself; no second click, since it leaves nobody without
+            // a bar. When the way back cannot be arranged, Mantle keeps running and the item says why (BAR-581).
+            if (test) { Host.Log.Line("more: dry run (--test): would restart Mantle; nothing was closed"); Popups?.Close("Restart was chosen"); return; }
+            restart.IsEnabled = false; Arm(restart, null, "Restarting…");
+            string? why = _r7Link == null ? BarAnswer.NoRoad : BarAnswer.Failure(await _r7Link.CallAsync("shell.restart"));
+            if (why == null) { Host.Log.Line("more: Mantle is restarting"); return; }
+            Host.Log.Line("more: Mantle did not restart: " + why);
+            if (why.StartsWith("unknown command", StringComparison.Ordinal)) why = "restarting is not part of this build yet";   // shell.restart is the core's to add (CORE-030)
+            restart.IsEnabled = true; Arm(restart, "Could not restart: " + PlainWords.Plain(why));
         };
         s.Children.Add(restart);
         var quit = MoreItem("more.quit", "Quit Mantle", null, true, fs);
