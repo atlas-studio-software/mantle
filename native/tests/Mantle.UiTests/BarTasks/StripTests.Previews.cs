@@ -123,7 +123,12 @@ public partial class StripTests
         bool live = Host.Until(() => { st[0] = StatusOf(Shot(0)); st[1] = StatusOf(Shot(1)); return st.All(s => s.StartsWith("live", StringComparison.Ordinal)); }, 5000, 150);
         Assert.IsTrue(live, $"the boxes have no live picture after 5 s: [{st[0]}] [{st[1]}]; words: [{Shot(0)?.Name}] [{Shot(1)?.Name}]");
         Thread.Sleep(300);   // DWM's next frame
+        Levitated(profile, "window previews");
         Host.Screenshot("preview-open");
+        // a theme change while they are open: the cards take it where they stand and keep their live pictures
+        FlipTheme(app, "dark", "bar previews: the cards took the dark theme", "preview-open-dark");
+        FlipTheme(app, "light", "bar previews: the cards took the light theme", null);
+        Assert.IsTrue(Host.Until(() => Enumerable.Range(0, 2).All(i => StatusOf(Shot(i)) == st[i]), 3000), $"the theme changes touched the live pictures: [{StatusOf(Shot(0))}] [{StatusOf(Shot(1))}], were [{st[0]}] [{st[1]}]");
         for (int i = 0; i < 2; i++) {
             var r = LiveRect(st[i]);
             var src = st[i].Split("; ")[1]["source ".Length..].Split('x').Select(int.Parse).ToArray();
@@ -316,7 +321,10 @@ public partial class StripTests
         string reason = n + " windows are too many to preview side by side in this bar, so this is the list";
         var said = Host.Uia.FromHandle(Pop()).FindAllDescendants().Select(e => { try { return e.Name ?? ""; } catch (Exception) { return ""; } }).ToList();
         Assert.IsTrue(said.Contains(reason), $"the list does not say why it is a list (\"{reason}\"); it has: [{string.Join(" | ", said.Take(8))}]");
+        Levitated(profile, "window previews");
         Host.Screenshot("preview-too-many");
+        FlipTheme(app, "dark", "bar previews: the list took the dark theme", "preview-too-many-dark");
+        Assert.IsNotNull(ById(Pop(), "bar.winlist." + (n - 1)), "the list lost its rows when the theme changed");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 }

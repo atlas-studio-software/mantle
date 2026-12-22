@@ -7,7 +7,8 @@ namespace Mantle.UiTests.BarTasks;
 /// <summary>
 /// BAR-329 (ui/bar/jumplist.css; lane native-r7-strip-3): in the dark theme the app menu is Helm's menu, rows min 30
 /// DIP at 5 / 10 with a 10 DIP gap, so a row's words start 37 DIP in (10 padding + 1 ring + 16 icon + 10 gap; light: 8 +
-/// 1.5 + 16 + 9). A --test run with --theme=dark (its own profile), made-up jump lists, nothing in Windows changed.
+/// 1.5 + 16 + 9). That is the Electron look (MANTLE_TEST_GLASS=electron); the islands menu is in StripTests.IslandsLook.cs.
+/// A --test run with --theme=dark (its own profile), made-up jump lists, nothing in Windows changed.
 /// </summary>
 public partial class StripTests
 {
@@ -20,7 +21,7 @@ public partial class StripTests
         var pins = PinFolder("menulook-" + tag, ("Beta Map", CharmapExe));
         string fx = Path.Combine(Path.GetTempPath(), "mantle-jl-fixture-look-" + tag + ".json");
         File.WriteAllText(fx, MenuFixture);
-        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins, ["MANTLE_TEST_JUMPLIST"] = fx },
+        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins, ["MANTLE_TEST_JUMPLIST"] = fx, ["MANTLE_TEST_GLASS"] = "electron" },
             extra: new[] { "--theme=dark" });
         Func<string> log = () => LogSince(profile, 0);
         var cs = new List<Cell>();
