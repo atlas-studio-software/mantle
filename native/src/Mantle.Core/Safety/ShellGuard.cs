@@ -81,7 +81,7 @@ public sealed class ShellGuard
         _p.OnStatus(st => { if (st.State == PlatformState.Down) Unavailable(st.Reason); });
     }
 
-    /// A restore or quit has begun: nothing takes the shell (or the Win key) again (ReapplyAfterRestartAsync's own rule).
+    /// A restore or quit has begun: nothing takes the shell (or the Win key) again (SidecarReadyAsync's own rule).
     public bool Quitting => _quitting;
     public int TbHideTries => _tbTries;
     public bool TbHideRetrying => _tbRetry != null;
@@ -213,7 +213,15 @@ public sealed class ShellGuard
     }
 
     /// <summary>A fresh sidecar restarts the ladder (SAFE-004); the host calls this on every ready after the first.</summary>
-    public Task ReapplyAfterRestartAsync() => _quitting ? Task.CompletedTask : ApplyLiveAsync();
+    /// <summary>BAR-155 (main.js applyLive's first test): the sidecar is ready. False once Windows was put back or a quit
+    /// began: nothing of the shell is taken again, by the guard or by whoever asks next (the features, the Win key), and
+    /// the log says so. Only a restart of Mantle takes the shell again.</summary>
+    public async Task<bool> SidecarReadyAsync()
+    {
+        if (_quitting) { _o.Log("mantle: the link to Windows is up, but Mantle is paused (Windows was put back), so nothing of Windows' was changed"); return false; }
+        await ApplyLiveAsync().ConfigureAwait(true);
+        return !_quitting;   // put back while the asking was under way
+    }
 
     // ------------------------------------------------------------------ the sidecar's own words (SAFE-006, 014, 015)
 

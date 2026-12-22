@@ -145,6 +145,22 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public async Task BAR155_a_new_sidecar_takes_the_shell_again_but_never_after_Windows_was_put_back()
+    {
+        var r = new Rig();
+        r.P.Answer("taskbar", "{\"autohide\":true,\"wasAutohide\":false}").Answer("edgeclip", "{\"applied\":true}").Answer("tbhide", "{\"applied\":true}");
+        Assert.True(await r.G.SidecarReadyAsync());
+        int once = r.P.Calls.Count;
+        Assert.True(await r.G.SidecarReadyAsync());   // it crashed and came back: everything is asked for again
+        Assert.Equal(once * 2, r.P.Calls.Count);
+        await r.G.RestoreAsync("the tray menu asked for it");
+        int after = r.P.Calls.Count;
+        Assert.False(await r.G.SidecarReadyAsync());  // false: the features and the Win key are not armed either
+        Assert.Equal(after, r.P.Calls.Count);
+        Assert.Contains(r.Log, l => l.Contains("Mantle is paused (Windows was put back), so nothing of Windows' was changed"));
+    }
+
+    [Fact]
     public async Task SAFE005_SAFE010_SAFE013_restore_releases_in_order_verifies_and_marks_every_piece()
     {
         var r = new Rig();
