@@ -165,7 +165,7 @@ internal sealed partial class SwitcherSurface
     sealed partial class Tile : Grid
     {
         readonly SwitcherSurface _s;
-        readonly SolidColorBrush _hover, _press, _ink, _ink2, _none = new(Microsoft.UI.Colors.Transparent);
+        readonly SolidColorBrush _hover, _press, _ink, _ink2, _none;
         readonly Border _box, _chip, _letterBox;
         readonly TextBlock _why, _title, _chipText, _letter;
         readonly Image _pic;
@@ -179,6 +179,9 @@ internal sealed partial class SwitcherSurface
             _s = s;
             var ink = s._ink;
             (_hover, _press, _ink, _ink2) = (ink.Of("LvBarFillHover"), ink.Of("LvBarFillPressed"), ink.Of("LvBarInk"), ink.Of("LvBarInk2"));
+            var clear = _hover.Color;                                         // nothing on show, but the pointer still finds the tile
+            clear.A = 0;
+            _none = new SolidColorBrush(clear);
             CornerRadius = new CornerRadius(8);
             BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(FadeMs) };
             Padding = new Thickness(SwitcherLayout.Inset, SwitcherLayout.Inset, SwitcherLayout.Inset, 0);
