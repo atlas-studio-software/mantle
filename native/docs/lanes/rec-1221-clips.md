@@ -1,7 +1,7 @@
 # Lane rec-1221, clips part: Clips core and the GIF first frame
 
 Branch `native/rec-1221`. Rows CLIPS-001..114 and SHOT-419..432 in docs/parity/apps.md.
-Written without a .NET SDK: until a cloud run is named here, nothing below was compiled or run, and no row is `tested`.
+Written without a .NET SDK; built and tested in cloud run `20261222-043332-d8229d` at 32299411 (build ok, unit 2391 of 2391, ui 42 of 43 passed, 1 inconclusive: no sound device there). A row is `tested` only when passed tests cover all of it; the others say which part no test covers.
 
 ## What is built
 
