@@ -147,7 +147,7 @@ public partial class LauncherTests
         r.Is(() => !r.Up_, "Esc did not close it");
         Thread.Sleep(300);
         double none = Host.Luminance(at);
-        Second(r.App, "--test-surface=show:launcher", wait: false);
+        using var second = System.Diagnostics.Process.Start(Start(r.App.Profile, r.App.Ud, r.App.Fixture, r.App.Keys, "--test-surface=show:launcher"))!;   // not waited for: the way in is what is looked at
         var seen = new List<double>();
         Assert.IsTrue(Host.Until(() => r.Up_, 8000, 1), "it did not open");
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -239,7 +239,7 @@ public partial class LauncherTests
         r.Is(() => r.Up_, "Win+X did not open it");
         r.Is(() => r.Names.Count == 18, "not Windows' 18 rows");
         r.Said("ms after the open (quick links; 18 row(s))");                 // its first frame is already Quick links, never the search first
-        Assert.AreEqual("Quick links: press a letter", Placeholder(r));
+        r.Is(() => Placeholder(r) == "Quick links: press a letter", "the box says: " + Placeholder(r));
         var row = Rows(r.Win).First(e => e.Name.StartsWith("Device Manager", StringComparison.Ordinal));
         Assert.AreEqual("M", row.Properties.AccessKey.ValueOrDefault, "the row does not say its access letter");
         var name = row.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).First(t => t.Name == "Device Manager");

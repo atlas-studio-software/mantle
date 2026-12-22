@@ -93,9 +93,9 @@ public partial class LauncherTests
         Assert.AreEqual("Enter Open  Ctrl+Enter Show in folder  Tab Next group  Esc Close", r.Hint);
 
         // the full path is the row's tooltip
-        Mouse.MoveTo(Mid(Rows(r.Win)[1]));
+        PointTo(Mid(Rows(r.Win)[1]));
         Thread.Sleep(100);
-        Mouse.MoveTo(Mid(Rows(r.Win)[0]));
+        PointTo(Mid(Rows(r.Win)[0]));
         r.Is(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(r.App.Proc.Id)).SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(ControlType.ToolTip))).Concat(
             r.Win.FindAllDescendants(cf => cf.ByControlType(ControlType.ToolTip))).Any(t => t.Name.Contains(@"Papers\Reports 2.txt") || t.FindAllDescendants().Any(c => c.Name.Contains(@"Papers\Reports 2.txt"))), "no tooltip with the file's whole path", 6000);
 
@@ -243,9 +243,11 @@ public partial class LauncherTests
         r.Set("search.web", new { ok = true, result = new { ok = false } });
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note") == "The search did not open, and no reason came back", "a silent failure is not said: " + r.Text("launcher.note"));
+        Thread.Sleep(550);                                                   // the same Enter again within half a second is one decision (LAU-095)
         r.Set("search.web", new { ok = false, thrown = true, error = "the pipe is closed" });
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note") == "The web search request failed: the pipe is closed", "a failed request is not said: " + r.Text("launcher.note"));
+        Thread.Sleep(550);
         r.Set("search.web", new { ok = true, result = new { ok = true } });
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => !r.Up_, "it stayed after the search opened");

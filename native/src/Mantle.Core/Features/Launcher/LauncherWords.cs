@@ -21,7 +21,7 @@ public static partial class LauncherWords
         const string flat = "fallback: ";
         if (panelState == null || !panelState.StartsWith(flat, System.StringComparison.Ordinal)) return null;
         string why = panelState[flat.Length..];
-        return why == "the look has not been read yet" || why == "no desktop still" || why.Contains("plain colour", System.StringComparison.Ordinal) ? null : why;
+        return why.EndsWith(" yet", System.StringComparison.Ordinal) || why == "no desktop still" || why.Contains("plain colour", System.StringComparison.Ordinal) ? null : why;
     }
 
     public const string NoPicture = "The see-through effect is off: Mantle could not picture the screen behind this window.";

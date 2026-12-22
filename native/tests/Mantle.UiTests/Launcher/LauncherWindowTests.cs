@@ -15,7 +15,7 @@ public partial class LauncherTests
         r.OpenIt();
         long style = GetWindowLongPtrW(r.H, -16).ToInt64(), ex = GetWindowLongPtrW(r.H, -20).ToInt64();
         Assert.IsTrue(ZOrder.IsTopmost(r.H), "not topmost");
-        Assert.AreEqual(0, style & 0x00C00000, "it has a title bar");
+        Assert.AreNotEqual(0x00C00000, style & 0x00C00000, "it has a title bar");   // both bits are a caption; the presenter keeps WS_DLGFRAME, which draws nothing here
         Assert.AreEqual(0, style & 0x00040000, "it can be resized");
         Assert.AreNotEqual(0, ex & 0x80, "it is not a tool window, so it would be on the taskbar and in Alt+Tab");
         var mon = Win32.MonitorRect(r.H);
@@ -160,7 +160,7 @@ public partial class LauncherTests
     public void Win_S_opens_search_mode_and_over_an_open_launcher_keeps_what_was_typed()
     {
         using var r = Rig.Up("uitest-launcher-wins");
-        Assert.AreEqual("Apps, files, settings, commands, or a URL", Placeholder(r));
+        r.Is(() => Placeholder(r) == "Apps, files, settings, commands, or a URL", "the box says: " + Placeholder(r));
         r.Type("zephyr");
         Second(r.App, "--test-chord=Win+S");
         r.Said("launcher: search mode over the open launcher");
@@ -176,7 +176,7 @@ public partial class LauncherTests
         Thread.Sleep(600);
         // the next plain open is the apps mode again; Win+S from closed is search mode at once
         r.OpenIt();
-        Assert.AreEqual("Apps, files, settings, commands, or a URL", Placeholder(r));
+        r.Is(() => Placeholder(r) == "Apps, files, settings, commands, or a URL", "the box says: " + Placeholder(r));
         r.Press(VirtualKeyShort.ESCAPE);
         r.Is(() => !r.Up_, "Esc did not close it");
         Second(r.App, "--test-chord=Win+S");

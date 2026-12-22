@@ -22,6 +22,14 @@ public sealed class OutsideWatch(bool left, bool right, bool middle, bool esc)
     }
 }
 
+/// <summary>The Start button's press can close an open launcher (it loses the keyboard) before the click arrives: that click opens
+/// nothing (lib/surface-gate.js). Both times are of one clock; the press and the close come in either order.</summary>
+public static class SameClick
+{
+    public const int SlackMs = 250;
+    public static bool Closed(long pressAt, long clickedAwayAt) => pressAt >= 0 && clickedAwayAt >= 0 && clickedAwayAt >= pressAt - SlackMs;
+}
+
 /// <summary>The background rebuild of the index (LAU-018): at most every 30 s, and a new search only when a source's count changed.</summary>
 public sealed class IndexFreshen
 {

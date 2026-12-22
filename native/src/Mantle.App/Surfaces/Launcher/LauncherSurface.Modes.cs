@@ -33,8 +33,15 @@ internal sealed partial class LauncherSurface
     void SetMode(string mode)
     {
         _mode = mode;
-        var words = LauncherWords.Placeholder(mode);
-        if (_q.PlaceholderText != words) _q.PlaceholderText = words;
+        Placeholder(LauncherWords.Placeholder(mode));
+    }
+
+    /// The empty box's words, which a screen reader hears as the box's help text (the mode is said there too).
+    void Placeholder(string words)
+    {
+        if (_q.PlaceholderText == words) return;
+        _q.PlaceholderText = words;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_q, words);
     }
 
     /// The box's text without the search its change would start (the caller searches).

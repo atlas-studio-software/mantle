@@ -59,4 +59,13 @@ public class LauncherKeyboardTests
         Assert.Equal(IndexFreshen.Counts(a), IndexFreshen.Counts([new("apps", 3, "error", "x"), new("settings", 2, "ok", "")]));
         Assert.NotEqual(IndexFreshen.Counts(a), IndexFreshen.Counts([new("apps", 4, "ok", ""), new("settings", 2, "ok", "")]));
     }
+
+    [Theory]      // LAU-260
+    [InlineData(1000, 1005, true)]        // the press closed it
+    [InlineData(1000, 990, true)]         // its close was written down first
+    [InlineData(1000, 1900, true)]        // a long press
+    [InlineData(1000, 700, false)]        // closed by an earlier click: this one opens
+    [InlineData(1000, -1, false)]
+    [InlineData(-1, 1000, false)]         // Start by keyboard or a screen reader: a plain toggle
+    public void A_click_that_closed_the_launcher_does_not_open_it_again(long press, long away, bool same) => Assert.Equal(same, SameClick.Closed(press, away));
 }

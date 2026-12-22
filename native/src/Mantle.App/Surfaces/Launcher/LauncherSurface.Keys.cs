@@ -53,7 +53,7 @@ internal sealed partial class LauncherSurface
 
     void KeyboardRefused(string? why)
     {
-        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8000) != 0;
+        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8001) != 0;      // the low bit: a tap that began and ended between two looks
         var watch = new OutsideWatch(Down(1), Down(2), Down(4), Down(0x1B));
         _kbPoll = _ctx.Dispatcher.CreateTimer();
         _kbPoll.Interval = TimeSpan.FromMilliseconds(KeyboardWatchMs);

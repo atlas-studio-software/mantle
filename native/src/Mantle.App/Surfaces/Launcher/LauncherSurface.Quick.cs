@@ -58,7 +58,7 @@ internal sealed partial class LauncherSurface
         Disarm(); _note = null; _userMoved = false;
         ClearFiles();
         _q.IsReadOnly = true;                                              // Quick links takes letters as keys, not text
-        _q.PlaceholderText = QuickMenu.Placeholder;
+        Placeholder(QuickMenu.Placeholder);
         if (_q.Text.Length > 0) _q.Text = "";
         _quick.Reset();
     }
@@ -85,7 +85,7 @@ internal sealed partial class LauncherSurface
         _mode = LauncherMemory.Apps;
         _quick.Reset();
         _q.IsReadOnly = false;
-        _q.PlaceholderText = LauncherWords.Placeholder(_mode);
+        Placeholder(LauncherWords.Placeholder(_mode));
     }
 
     void QuickRedraw()

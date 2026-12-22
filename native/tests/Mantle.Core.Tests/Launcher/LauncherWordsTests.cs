@@ -96,6 +96,7 @@ public sealed class LauncherWordsTests
         Assert.Null(LauncherWords.FrostFailed("frost soft"));
         Assert.Null(LauncherWords.FrostFailed(null));
         Assert.Null(LauncherWords.FrostFailed("fallback: the look has not been read yet"));
+        Assert.Null(LauncherWords.FrostFailed("fallback: Mantle hasn't shared a desktop wallpaper yet"));
         Assert.Null(LauncherWords.FrostFailed("fallback: Windows shows a plain colour, not a picture, so there is no wallpaper picture to share"));
     }
 }

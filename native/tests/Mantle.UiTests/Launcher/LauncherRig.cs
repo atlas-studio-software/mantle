@@ -87,6 +87,24 @@ public partial class LauncherTests
 
     static readonly Dictionary<string, object> Restart = Item("power:restart", "power", "Restart", "Close everything and start again", confirm: "Restart now?", path: "restart");
 
+    [StructLayout(LayoutKind.Sequential)] struct MouseIn { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)] struct InputIn { public uint Type; public MouseIn Mi; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, InputIn[] inputs, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+
+    /// A real pointer move in small steps: WinUI hears no pointer at all from a SetCursorPos jump (FlaUI's Mouse.MoveTo).
+    static void PointTo(System.Drawing.Point p)
+    {
+        var from = Mouse.Position;
+        int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
+        for (int i = 1; i <= 10; i++)
+        {
+            int x = from.X + (p.X - from.X) * i / 10, y = from.Y + (p.Y - from.Y) * i / 10;
+            SendInput(1, [new InputIn { Mi = new MouseIn { Dx = (x * 65535 + sw / 2) / (sw - 1), Dy = (y * 65535 + sh / 2) / (sh - 1), Flags = 0x8001 } }], Marshal.SizeOf<InputIn>());
+            Thread.Sleep(15);
+        }
+    }
+
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint action, uint param, IntPtr pv, uint ini);

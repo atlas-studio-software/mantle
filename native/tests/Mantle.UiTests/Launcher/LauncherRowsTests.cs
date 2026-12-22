@@ -161,7 +161,7 @@ public partial class LauncherTests
         });
         r.Is(() => r.Names.Count == 3, "not the three rows");
         var third = Mid(Rows(r.Win)[2]);
-        Mouse.MoveTo(third);
+        PointTo(third);
         r.Is(() => r.Sel == "Zephyr Three", "the pointer over a row did not select it");
         r.Press(VirtualKeyShort.HOME);
         r.Is(() => r.Sel == "Zephyr One", "Home did not move the selection off the row under the pointer");
@@ -199,7 +199,7 @@ public partial class LauncherTests
         foreach (var row in Rows(r.Win)) Assert.AreEqual(36 * s, row.BoundingRectangle.Height, 1.5, "row \"" + row.Name + "\" is not 36 DIP tall");
         var longText = Named(longName).BoundingRectangle;
         Assert.IsTrue(longText.Right <= r.El("panel")!.BoundingRectangle.Right, "a long name runs out of the panel");
-        Mouse.MoveTo(Mid(Named(longName)));
+        PointTo(Mid(Named(longName)));
         r.Is(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(r.App.Proc.Id)).SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(ControlType.ToolTip))).Concat(
             r.Win.FindAllDescendants(cf => cf.ByControlType(ControlType.ToolTip))).Any(t => t.Name.Contains("extraordinarily") || t.FindAllDescendants().Any(c => c.Name.Contains("extraordinarily"))), "no tooltip for a name that is cut off", 6000);
         Host.Screenshot("launcher-kinds");
@@ -269,7 +269,7 @@ public partial class LauncherTests
     {
         using var r = Rig.Up("uitest-launcher-" + theme, new() { ["apps.search"] = Found(Item("app:one", "app", "Zephyr One", "App"), Item("app:two", "app", "Zephyr Two", "App"), Item("setting:s", "setting", "Display", "Settings"), Restart) }, theme);
         r.Is(() => r.Names.Count == 4, "not the four rows");
-        Mouse.MoveTo(new System.Drawing.Point(4, 4));
+        PointTo(new System.Drawing.Point(4, 4));
         Thread.Sleep(500);
         Host.Screenshot("launcher-theme-" + theme);
         double lum = Host.Luminance(r.El("panel")!.BoundingRectangle);

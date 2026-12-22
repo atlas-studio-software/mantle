@@ -142,6 +142,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         Win32.SetLayeredWindowAttributes(_hwnd, 0, (byte)(Mantle.App.Host.Quiet ? 0 : 255), Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        PaintNothing(_hwnd);
         // the islands look: one levitated island (it replaces the see-through GlassLayer, which ran exactly when this does)
         if (_lv) LvCreate();
 
@@ -208,8 +209,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         {
             VerticalAlignment = VerticalAlignment.Center, FontSize = 15, BorderThickness = new Thickness(0), Padding = new Thickness(0),
             MinHeight = 0, Background = new SolidColorBrush(LauncherTokens.None), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
-            PlaceholderText = LauncherWords.Placeholder(LauncherMemory.Apps),
         };
+        Placeholder(LauncherWords.Placeholder(LauncherMemory.Apps));
         // lightweight styling: the TextBox template's own states (hover, focus) keep the line plain, as #q (border 0, transparent)
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
                      "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
@@ -443,6 +444,10 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         if (want != ex) Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(want));
     }
 
+    /// When a click elsewhere last closed the launcher (the Start button's own press is one): SameClick reads it on the bar's thread.
+    static long s_awayAt = -1;
+    internal static long ClickedAwayAt { get => System.Threading.Volatile.Read(ref s_awayAt); private set => System.Threading.Volatile.Write(ref s_awayAt, value); }
+
     public void Hide(string why)
     {
         bool rest = why.Contains("rests", StringComparison.Ordinal);        // a game: gone at once, no fold, no hand-back (LAU-272)
@@ -453,6 +458,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         }
         FlushSearch();
         _shown = false;
+        if (why is "blur" or "a click outside") ClickedAwayAt = Environment.TickCount64;
         KeyboardBack(why, rest);                                            // first, before the way out is drawn (LAU-271)
         string mode = _mode;
         QuickHidden();
@@ -713,6 +719,11 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     TextBlock EmptyLine(string text)
     {
         _empty ??= _lv ? LvLine("", warn: false) : new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 10, 12, 2) };   // .empty.is-none
+        if (AutomationProperties.GetAutomationId(_empty).Length == 0)
+        {
+            AutomationProperties.SetAutomationId(_empty, "launcher.none");
+            AutomationProperties.SetLiveSetting(_empty, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        }
         if (!_lv) _empty.Foreground = _tok.Brush("LgInk2", _dark);
         if (_empty.Text != text) _empty.Text = text;
         return _empty;
