@@ -28,7 +28,7 @@ namespace Mantle.Core.Features.Clipboard;
 /// PRIVACY: no log line, health text or event this feature writes carries copied content; the list goes only to the panel.
 /// --test: the sidecar does not listen (StartRequest), the cache is never used, a paste is a dry run. With
 /// MANTLE_TEST_CLIP=&lt;a JSON file&gt; (honoured in --test only) every clip.* call goes to that file instead of the sidecar
-/// (<see cref="FileClipSource"/>: read only, pin/delete/clear refused).
+/// (<see cref="FileClipSource"/>: the file is never written).
 /// </summary>
 [Feature("clipboard", "Clipboard history (Win+V)", true, Chords = new[] { "Win+V" }, Rest = true)]
 public sealed class ClipboardFeature : IFeature
@@ -298,7 +298,9 @@ public sealed class ClipboardFeature : IFeature
     {
         _seq++;
         _opening = false;
-        if (!_open) return;
+        bool notice = _noticeTimer != null;   // the panel is up for a notice only: Esc, a click away or a rest takes that down too
+        _noticeTimer?.Dispose(); _noticeTimer = null;
+        if (!_open && !notice) return;
         _open = false;
         Send(HideEvent, new JsonObject { ["why"] = why });
     }

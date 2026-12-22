@@ -20,6 +20,8 @@ public sealed record ClipItem
     public bool Pinned { get; init; }
     public int W { get; init; }
     public int H { get; init; }
+    /// A picture's preview as a data URI (sidecar/ClipHistory.cs: at most 480 by 180).
+    public string? Thumb { get; init; }
     public int FileCount { get; init; }
     public IReadOnlyList<ClipFile> Files { get; init; } = Array.Empty<ClipFile>();
     /// Unix ms of the copy.

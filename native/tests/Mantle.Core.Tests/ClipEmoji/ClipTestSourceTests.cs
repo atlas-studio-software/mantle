@@ -186,4 +186,81 @@ public class ClipTestSourceTests
         Assert.Equal(0, ClipCalls(r));
         Assert.DoesNotContain(r.Lines, l => l.Contains(f.Path, StringComparison.OrdinalIgnoreCase));
     });
+
+    // lane n-launcher-clip: an object file lets a UI test press every control, on this run's memory only
+    [Fact]
+    public void An_object_file_takes_pin_delete_and_clear_in_memory_and_is_never_written() => T(async r =>
+    {
+        using var f = new TempClip("{\"items\":" + Three + "}");
+        byte[] before = File.ReadAllBytes(f.Path);
+        await Up(r, f.Path);
+        Assert.True(Piece(r, p => p.Ok), Why(r));
+
+        var pin = await r.Bus.CallAsync("clipboard.pin", new JsonObject { ["item"] = "c1", ["pinned"] = true });
+        Assert.True(pin.Ok, pin.Error);
+        Assert.Equal(2, pin.Result.GetProperty("pinned").GetInt32());
+        var delete = await r.Bus.CallAsync("clipboard.delete", new JsonObject { ["item"] = "c3" });
+        Assert.True(delete.Ok, delete.Error);
+        Assert.Equal(2, delete.Result.GetProperty("count").GetInt32());
+        var again = await r.Bus.CallAsync("clipboard.delete", new JsonObject { ["item"] = "c3" });
+        Assert.Equal("that item is no longer in the clipboard history", again.Error);
+        var clear = await r.Bus.CallAsync("clipboard.clear");
+        Assert.True(clear.Ok, clear.Error);
+        Assert.Equal(new[] { "c1" }, clear.Result.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).ToArray());
+
+        Assert.Equal(0, ClipCalls(r));
+        Assert.Equal(before, File.ReadAllBytes(f.Path));
+    });
+
+    [Fact]
+    public void An_object_file_can_say_the_status_the_arm_and_a_refusal() => T(async r =>
+    {
+        using var f = new TempClip("{\"items\":[],\"status\":{\"pinsError\":\"made up\"},\"arm\":{\"elevated\":true},\"fail\":{\"clip.clear\":\"made-up refusal\"}}");
+        await Up(r, f.Path);
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        var show = LastOf(r, ClipboardFeature.ShowEvent);
+        Assert.Equal("made up", show.GetProperty("list").GetProperty("pinsError").GetString());
+        Assert.True(show.GetProperty("arm").GetProperty("elevated").GetBoolean());
+        Assert.Equal("0", show.GetProperty("arm").GetProperty("hwnd").GetString());
+        Assert.Equal("made-up refusal", (await r.Bus.CallAsync("clipboard.clear")).Error);
+    });
+
+    // THE PRIVACY RULE: whatever is copied, and whatever is done with it, the words never reach the log or a notice
+    [Fact]
+    public void Copied_words_never_reach_the_log_a_notice_or_an_error() => T(async r =>
+    {
+        using var f = new TempClip("{\"items\":" + Three + ",\"fail\":{\"clip.paste\":\"made-up refusal\"}}");
+        await Up(r, f.Path);
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        Assert.Contains(Seeded, LastOf(r, ClipboardFeature.ShowEvent).GetRawText(), StringComparison.Ordinal);   // the marker is really there
+        var paste = await r.Bus.CallAsync("clipboard.paste", new JsonObject { ["item"] = "c3" });
+        Assert.Equal("made-up refusal", paste.Error);
+        await r.Bus.CallAsync("clipboard.pin", new JsonObject { ["item"] = "c3", ["pinned"] = false });
+        await r.Bus.CallAsync("clipboard.delete", new JsonObject { ["item"] = "c3" });
+        var gone = await r.Bus.CallAsync("clipboard.pin", new JsonObject { ["item"] = "c3", ["pinned"] = true });
+        Assert.False(gone.Ok);
+        await r.Bus.CallAsync("clipboard.clear");
+
+        Assert.NotEmpty(r.Lines);
+        Assert.DoesNotContain(r.Lines, l => l.Contains(Seeded, StringComparison.Ordinal) || l.Contains("notes.txt", StringComparison.Ordinal));
+        Assert.DoesNotContain(Seeded, LastOf(r, ClipboardFeature.NoticeEvent).GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Seeded, paste.Error + gone.Error, StringComparison.Ordinal);
+    });
+
+    // Esc or a click away takes a notice down; its own timer then has nothing left to do
+    [Fact]
+    public void Closing_takes_a_notice_down_at_once_and_only_once() => T(async r =>
+    {
+        using var f = new TempClip("{\"items\":" + Three + ",\"fail\":{\"clip.paste\":\"made-up refusal\"}}");
+        await Up(r, f.Path);
+        await r.Bus.CallAsync("clipboard.paste", new JsonObject { ["item"] = "c3" });
+        Assert.Equal(1, Sent(r, ClipboardFeature.NoticeEvent));
+        int hides = Sent(r, ClipboardFeature.HideEvent);
+        await r.Bus.CallAsync("clipboard.close");
+        Assert.Equal(hides + 1, Sent(r, ClipboardFeature.HideEvent));
+        r.Time.AdvanceMs(7000);
+        Assert.Equal(hides + 1, Sent(r, ClipboardFeature.HideEvent));
+    });
 }
