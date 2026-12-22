@@ -100,7 +100,7 @@ public static class GameModeJson
     {
         var s = (raw ?? "").Trim();
         if (s.Length == 0) return "no reason was given";
-        s = System.Text.RegularExpressions.Regex.Replace(s, @"\b[A-Z][A-Za-z]+Exception:?\s*", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\b[A-Z][A-Za-z0-9]+Exception:?\s*", "");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*\(0x[0-9A-Fa-f]{8}\)", "");
         s = s.Trim();
         return s.Length == 0 ? "Windows refused without a reason" : s;
