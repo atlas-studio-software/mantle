@@ -30,13 +30,14 @@ public class QuickSettingsViewsTests
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
 
-    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys)
+    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys, Action? beforeOpen = null)
     {
         string dir = FrameProbe.NewDir(profile);
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = Fixture };
         if (keys) env["MANTLE_TEST_QS_KEYS"] = "1";
         var app = BarApp.Launch(profile, "light", env: env, extra: new[] { "--bench-out=" + dir });
         Host.LogContains(() => FrameProbe.Log(dir), "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken", 15000);
+        beforeOpen?.Invoke();
         ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
@@ -226,5 +227,32 @@ public class QuickSettingsViewsTests
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Has(dir, "pop-up Quick settings: gave the keyboard back (the password field closed)", "Esc did not give the keyboard back");
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("qs.wifi.password")) == null, 3000), "the password field stayed after Esc");
+    }
+
+    /// BAR-621, BAR-697, BAR-178 and quick settings' half of BAR-401: the app that was in front takes the keyboard back
+    /// while the password box is open. The panel stays (that app was already there), the box goes, its row says why, and
+    /// Mantle leaves the keyboard where the user took it.
+    [TestMethod]
+    public void Another_window_taking_the_keyboard_closes_the_password_box_and_the_row_says_so()
+    {
+        using var front = new Host.Fixture("Mantle keyboard fixture", 200, 200);
+        var (app, dir, w) = Open("qs-kblost", keys: true,
+            beforeOpen: () => Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the fixture could not take the foreground before quick settings opened"));
+        using var _ = app;
+        Press(w, "qs.more.wifi");
+        ClickEl(El(w, "qs.wifi.net.1"));
+        ClickEl(El(w, "qs.wifi.connect"));
+        Has(dir, "pop-up Quick settings: took the keyboard on its own ask", "the pop-up did not take the keyboard");
+        El(w, "qs.wifi.password");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the fixture could not take the keyboard back");
+        Has(dir, "pop-up Quick settings: another window took the keyboard; it is not dragged back", "the pop-up did not notice that it lost the keyboard");
+        Has(dir, "qs: the password box closed: the keyboard went to another window", "the password box was not closed");
+        Assert.IsTrue(Host.Until(() => El(w, "qs.wifi.error").Name.StartsWith("The keyboard went to another window, so the password box closed.", StringComparison.Ordinal), 3000),
+            $"the row says \"{El(w, "qs.wifi.error").Name}\"");
+        Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("qs.wifi.password")), "a dead password box stayed on screen");
+        Assert.IsTrue(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), "quick settings closed");
+        Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "the keyboard was dragged back");
+        Host.Screenshot("qs-wifi-keyboard-lost");
     }
 }
