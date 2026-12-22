@@ -105,6 +105,10 @@ public partial class LauncherTests
         }
     }
 
+    /// Wheel notches where the pointer is. FlaUI's Mouse.Scroll sends 0 for a turn down: a negative double cast to uint is 0 since .NET 9.
+    static void Wheel(int notches) =>
+        SendInput(1, [new InputIn { Mi = new MouseIn { Data = unchecked((uint)(notches * 120)), Flags = 0x0800 } }], Marshal.SizeOf<InputIn>());
+
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint action, uint param, IntPtr pv, uint ini);

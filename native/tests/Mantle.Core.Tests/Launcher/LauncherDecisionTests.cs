@@ -55,6 +55,8 @@ public sealed class LauncherDecisionTests
         Assert.Equal(new LauncherMemory.Start("apps", "", false), m.Open(10));
         m.Closed("search", "zeph", 20);
         Assert.Equal(new LauncherMemory.Start("search", "zeph", true), m.Open(30));
+        m.Closed("search", "", 40);
+        Assert.Equal(new LauncherMemory.Start("apps", "", false), m.Open(50));   // nothing typed: no mode to keep either
     }
 
     [Fact]

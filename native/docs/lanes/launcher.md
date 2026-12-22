@@ -156,7 +156,7 @@ the surface's partial files only carry them out:
 | `LauncherSurface.Modes.cs` | apps / search / quick mode, the box's words. **Run mode's seam:** `SetMode` and `LauncherMemory`'s mode names; nothing else knows about Run |
 | `.Keys.cs` | the keyboard check, its note, the hand-back, the outside-click watch, the background index rebuild, re-centring |
 | `.Notes.cs` / `.Files.cs` / `.Acts.cs` | the footer and notes; the Files group; launch, copy, open, power rows |
-| `.Clear.cs` | `PutWindow`: a new place or size fills the window with black (alpha 0) once: what a move uncovers showed as white bands in the shadow's room |
+| `.Clear.cs` | `ClearRoom`: right after every show (and a move while up) the window's own surface is filled with black (alpha 0): white left in it showed as bands in the shadow's room. A fill before the show does nothing, a hidden window has no surface |
 | `BarWindow.Start.cs` | the Start button |
 
 Behaviour worth knowing:

@@ -413,6 +413,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         else { Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */); Win32.SetForegroundWindow(_hwnd); }
         _activated = true;
         WindowKinds.StripFrame(_hwnd);
+        ClearRoom();                                                       // LauncherSurface.Clear.cs
         _shown = true;
         if (takeKeys) _q.Focus(FocusState.Programmatic);                   // LAU-046
         _q.SelectAll();

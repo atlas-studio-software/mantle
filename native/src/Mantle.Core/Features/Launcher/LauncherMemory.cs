@@ -34,9 +34,9 @@ public sealed class LauncherMemory
         var p = _pending is { } q && now - q.At <= PendingMs ? _pending : null;
         _pending = null;
         bool own = _closedMode is Apps or Search;                           // Run and Quick links keep nothing (LAU-059)
-        bool keep = _closedAt is { } at && now - at < KeepMs && !_clearNext && own;
+        bool keep = _closedAt is { } at && now - at < KeepMs && !_clearNext && own && _closedQuery.Length > 0;   // no text, no mode to keep either
         _clearNext = false;
         if (p is { } o) return new(o.Mode, o.Query ?? "", false);
-        return keep ? new(_closedMode, _closedQuery, _closedQuery.Length > 0) : new(Apps, "", false);
+        return keep ? new(_closedMode, _closedQuery, true) : new(Apps, "", false);
     }
 }

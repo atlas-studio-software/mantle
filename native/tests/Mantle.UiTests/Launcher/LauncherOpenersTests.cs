@@ -206,7 +206,7 @@ public partial class LauncherTests
 
         int top = first.BoundingRectangle.Top;
         PointTo(new(Mid(first).X + 8, Mid(first).Y + 4));                     // a real move: the wheel goes to what WinUI heard the pointer on
-        Mouse.Scroll(-5);
+        Wheel(-5);
         r.Is(() => Rows(r.Win)[0].BoundingRectangle.Top < top || Rows(r.Win)[0].IsOffscreen, "the wheel did not scroll the list");
         Assert.IsTrue(r.Up_ && r.Typed == "zepyr", "the wheel did more than scroll");
         Assert.IsNotNull(list);

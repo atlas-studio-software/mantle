@@ -5,9 +5,9 @@ using Mantle.App.Native;
 namespace Mantle.App.Surfaces.Launcher;
 
 /// <summary>
-/// The room round the island stays see-through. When the window gets another place or size, what it uncovers is new surface
-/// that nothing paints (all the launcher draws is composition), and it showed as white bands in the shadow's room. So the
-/// window is filled with black (alpha 0) once its new rectangle is settled. An open at the same place fills nothing.
+/// The room round the island stays see-through. All the launcher draws is composition, so what the window's own surface
+/// holds shows through wherever that is clear, and a window that was just shown could hold white there (bands in the
+/// shadow's room). It is filled with black (alpha 0) right after the show: a hidden window has nothing to draw on.
 /// </summary>
 internal sealed partial class LauncherSurface
 {
@@ -20,14 +20,17 @@ internal sealed partial class LauncherSurface
 
     void PutWindow(int x, int y, int w, int h)
     {
-        Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var was);
-        bool same = was.Left == x && was.Top == y && was.Right == x + w && was.Bottom == y + h;
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
-        if (same) return;
+        if (_shown) ClearRoom();
+    }
+
+    void ClearRoom()
+    {
         RedrawWindow(_hwnd, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100);   // invalidate, erase, children too, now: nothing is painted after the fill
         var dc = GetDCEx(_hwnd, IntPtr.Zero, 0x2 /* DCX_CACHE: not clipped to the children */);
         if (dc == IntPtr.Zero) { _ctx.Log.Line("the room round the launcher could not be cleared"); return; }
-        var all = new Win32.RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+        Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(_hwnd, out var r);
+        var all = new Win32.RECT { Left = 0, Top = 0, Right = r.Right - r.Left, Bottom = r.Bottom - r.Top };
         FillRect(dc, ref all, GetStockObject(4 /* BLACK_BRUSH */));
         ReleaseDC(_hwnd, dc);
     }
