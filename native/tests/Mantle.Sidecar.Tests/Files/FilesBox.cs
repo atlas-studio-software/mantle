@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -125,6 +126,39 @@ namespace Mantle.Sidecar.Tests.Files {
       if (!IsLink(at)) throw new InvalidOperationException("the junction was not made");
       return at;
     }
+
+    // ---- a person's own rights: the runner is an administrator whose rights pass every "denied", which is not what is being tested
+
+    /// Until disposed, this process may not pass a "denied" as a backup program may.
+    public static IDisposable AsAPlainUser() { return new Plain(); }
+    /// Whether this process can open the path for this, now.
+    public static bool Opens(string path, System.Security.AccessControl.FileSystemRights rights) {
+      using (var h = CreateFileW(path, (uint)rights, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) return !h.IsInvalid;
+    }
+
+    sealed class Plain : IDisposable {
+      static readonly string[] Names = { "SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege", "SeSecurityPrivilege", "SeDebugPrivilege" };
+      readonly List<string> _on = new List<string>();
+      public Plain() { foreach (string n in Names) if (Set(n, false)) _on.Add(n); }
+      public void Dispose() { foreach (string n in _on) Set(n, true); }
+      /// True when that changed anything.
+      static bool Set(string name, bool on) {
+        IntPtr token;
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) return false;
+        try {
+          Priv p = new Priv { Count = 1, Attr = on ? 2u : 0u }, was; int n;
+          return LookupPrivilegeValueW(null, name, out p.Luid) && AdjustTokenPrivileges(token, false, ref p, Marshal.SizeOf<Priv>(), out was, out n) && was.Count == 1;
+        } finally { CloseHandle(token); }
+      }
+    }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Priv { public int Count; public long Luid; public uint Attr; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LookupPrivilegeValueW(string system, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref Priv now, int size, out Priv was, out int n);
 
     static readonly SecurityIdentifier Everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
     /// Refuse everyone these rights on a file or folder; taken away again at the end.

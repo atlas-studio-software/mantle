@@ -88,6 +88,7 @@ public class FilesGrepTests
         b.File_(b.P(@"in\shut\s.txt"), "needle");
         b.Junction(b.P(@"in\way"), b.P("secret"));
         b.Deny(shut, FileSystemRights.ListDirectory);
+        using (FilesBox.AsAPlainUser())                          // the runner is an administrator who may list what is denied
         using (b.Hold(b.P(@"in\held.txt"), FileShare.None))
         {
             var (hits, end) = Find(b, "needle");
