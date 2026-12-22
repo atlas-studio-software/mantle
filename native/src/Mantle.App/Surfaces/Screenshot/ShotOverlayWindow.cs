@@ -191,9 +191,10 @@ internal sealed class ShotOverlayWindow
         return at;
     }
 
-    public void TakeKeyboard()
+    /// The keyboard to this page; raise: and the foreground, which a --test run never takes.
+    public void TakeKeyboard(bool raise)
     {
-        if (!Mantle.App.Host.Quiet) _ = Focus.Raise(Hwnd);
+        if (raise) _ = Focus.Raise(Hwnd);
         _page.Focus(FocusState.Programmatic);
     }
 

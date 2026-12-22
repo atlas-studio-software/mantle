@@ -1,0 +1,520 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Mantle.App.Shell;
+using Mantle.App.Surfaces.Desktop;
+using Mantle.Core.Commands;
+using Mantle.Core.Features.Ocr;
+using Mantle.Core.Features.Screenshot;
+using Mantle.Core.Look;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
+
+namespace Mantle.App.Surfaces.Screenshot;
+
+// The frozen capture overlay (Win+Shift+S, PrintScreen): one window per monitor showing that monitor's frozen picture, on which
+// the person picks an area, a window or a screen. Core's ScreenshotFeature owns the capture; this surface draws it, says when it
+// is painted, proves it is in front, and hands a finished pick back. It never touches a file but to read a frame, and it never
+// logs more than sizes, times and window classes (SHOT-414).
+//
+// At rest there is nothing: no timer, no hook, no picture. How the windows wait is Park below (measured).
+[Mantle.App.Shell.Surface("screenshot", AtStart = true)]
+internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IShotOverlayHost
+{
+    /// How the windows wait between two captures. Hidden: made at start, hidden with SW_HIDE. Cloaked: made at start, shown but
+    /// cloaked. Fresh: made for each capture, closed after it.
+    enum Parking { Hidden, Cloaked, Fresh }
+
+    const int VerifyMs = 800, VerifyShellMs = 1000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500, RebuildMs = 600;
+
+    readonly List<IDisposable> _subs = [];
+    readonly List<ShotOverlayWindow> _wins = [];
+    ISurfaceContext _ctx = null!;
+    Parking _park = Parking.Hidden;
+    ShellWatch? _watch;
+    DispatcherQueueTimer? _rebuild;
+    bool _dark = true, _gone, _asked, _telling, _tellAgain;
+    string? _broken;
+
+    // ---- one capture ----
+    ShotFrame? _f;
+    string _mode = Shot.Rect;
+    string? _warning;
+    ShotRecordState _record = new(false, false, null);
+    OcrForPage? _ocr;
+    bool _verified, _hadKeys, _retaken, _cancelled, _picked;
+    int _turn;
+    long _shownAt;
+
+    public bool Shown => _wins.Exists(w => w.Up);
+
+    public void Create(ISurfaceContext ctx)
+    {
+        _ctx = ctx;
+        if (ctx.Test) _park = Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_PARK") switch { "fresh" => Parking.Fresh, "cloaked" => Parking.Cloaked, _ => _park };
+        _subs.Add(ctx.On<ThemePayload>("theme", t => {
+            if (_dark == (t.View.Theme == "dark")) return;
+            _dark = !_dark;
+            foreach (var w in _wins) w.Theme(_dark);
+        }));
+        _subs.Add(ctx.On<ShotRecordState>(Shot.RecordEvent, Recorder));
+        _subs.Add(ctx.On<OcrForPage>(Shot.OcrEvent, Ocr));
+        _subs.Add(ctx.On<ShotFrame>(Shot.FrameEvent, Frame));
+        _subs.Add(ctx.On<ShotReveal>(Shot.RevealEvent, r => { if (Current(r.Seq)) _ = RevealAsync(_f!, r.Why); }));
+        _subs.Add(ctx.On<ShotEnd>(Shot.EndEvent, e => { if (Current(e.Seq)) Down(e.Why, e.GiveBack); }));
+        ShotCardWindow.Changed += CardChanged;
+        if (_park == Parking.Fresh) Listen();
+        else ctx.Dispatcher.PostUi("the capture overlay's windows", DispatcherQueuePriority.Low, () => {
+            // After everything a person can see at start: nobody presses the chord in the first second.
+            if (_gone) return;
+            Reconcile(ShotNative.Monitors());
+            Watch();
+            Listen();
+        });
+    }
+
+    void Listen() => _subs.Add(_ctx.On<ShotNeedSurface>(Shot.StateEvent, s => { if (!s.Surface) { _asked = true; _ = TellAsync(); } }));
+
+    bool Current(int seq) => _f?.Seq == seq;
+    bool Is(ShotFrame f) => !_gone && ReferenceEquals(_f, f);
+
+    // ---- the windows ----
+
+    /// One window per rect, in order. False: Windows would not give them, and _broken says why.
+    bool Reconcile(IReadOnlyList<PxRect> rects)
+    {
+        bool changed = false;
+        try
+        {
+            while (_wins.Count > rects.Count) { _wins[^1].Close(); _wins.RemoveAt(_wins.Count - 1); changed = true; }
+            while (_wins.Count < rects.Count)
+            {
+                var w = new ShotOverlayWindow(this, _wins.Count + 1, _dark, _ctx.Log.Line);
+                _wins.Add(w);
+                changed = true;
+                if (_f != null || _park == Parking.Fresh) continue;
+                w.ShowCloaked(rects[_wins.Count - 1]);          // laid out and composed once now, so the first capture is as fast as the next
+                if (_park == Parking.Hidden) w.Park(false);
+            }
+            _broken = null;
+        }
+        catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
+        {
+            _broken = $"the capture overlay could not make its window ({e.GetType().Name} 0x{e.HResult:X8})";
+            _ctx.Log.Line(_broken);
+            CloseAll();
+            changed = true;
+        }
+        if (changed && _asked && _park != Parking.Fresh) _ = TellAsync();
+        return _broken == null;
+    }
+
+    void CloseAll() { foreach (var w in _wins) w.Close(); _wins.Clear(); }
+
+    /// The feature leaves these windows out of the ones a person can pick.
+    async Task TellAsync()
+    {
+        if (_telling) { _tellAgain = true; return; }
+        _telling = true;
+        do
+        {
+            _tellAgain = false;
+            var windows = new JsonArray();
+            foreach (var w in _wins) windows.Add(w.Hwnd.ToInt64().ToString());
+            if (ShotCardWindow.Hwnd != IntPtr.Zero) windows.Add(ShotCardWindow.Hwnd.ToInt64().ToString());
+            var args = new JsonObject { ["ok"] = _broken == null, ["windows"] = windows };
+            if (_broken != null) args["why"] = _broken;
+            await CallAsync(Shot.SurfaceCmd, args);
+        } while (_tellAgain && !_gone);
+        _telling = false;
+    }
+
+    void CardChanged() => _ctx.Dispatcher.PostUi("the screenshot card's window changed", () => { if (!_gone && _asked) _ = TellAsync(); });
+
+    void Watch()
+    {
+        var q = _ctx.Dispatcher;
+        _watch = new ShellWatch(why => q.TryEnqueue(() => DisplayChanged(why)), _ => { }, _ctx.Log.Line);
+        if (_watch.Start() is { } err) _ctx.Log.Line($"display changes go unheard ({err}): the overlay's windows are fitted at the next capture instead");
+    }
+
+    /// A screen came, went or changed size. Never under an open capture: its frame is of the old screens, and the next frame
+    /// fits the windows anyway.
+    void DisplayChanged(string why)
+    {
+        if (_gone) return;
+        if (_rebuild == null)
+        {
+            _rebuild = _ctx.Dispatcher.CreateTimer();
+            _rebuild.Interval = TimeSpan.FromMilliseconds(RebuildMs);
+            _rebuild.IsRepeating = false;
+            _rebuild.Tick += (_, _) => { if (!_gone && _f == null) Refit(); };
+        }
+        _rebuild.Stop(); _rebuild.Start();
+        _ctx.Log.Line($"the screens changed ({why})" + (_f == null ? "" : ": the open capture keeps its own, the windows follow after it"));
+    }
+
+    void Refit()
+    {
+        var now = ShotNative.Monitors();
+        int before = _wins.Count;
+        if (!Reconcile(now)) return;
+        for (int i = 0; i < Math.Min(before, now.Count); i++)
+        {
+            if (_wins[i].Rect == now[i]) continue;
+            _wins[i].ShowCloaked(now[i]);
+            _wins[i].Park(_park == Parking.Cloaked);
+        }
+        _ctx.Log.Line($"the capture overlay is ready for {now.Count} screen(s): {string.Join(", ", now.Select(r => $"{r.W}x{r.H}"))}");
+    }
+
+    // ---- a capture ----
+
+    void Frame(ShotFrame f)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        if (_f != null) Down("a newer capture started", 0);
+        // The pictures first: they are read off this thread, all at once, while the windows are placed.
+        var reads = f.Monitors.Select(m => m is { Problem: null, Path: { } p } ? ShotPicture.ReadAsync(p, m.Offset, m.Rect.W, m.Rect.H) : null).ToArray();
+        _f = f; _mode = f.Mode; _warning = null; _record = f.Record; _ocr = f.Ocr;
+        _verified = _hadKeys = _retaken = _cancelled = _picked = false;
+        if (_mode == Shot.Text && !f.Ocr.Available) { _mode = Shot.Rect; _warning = ShotHudWords.NoText(f.Ocr.Why); }
+
+        try
+        {
+            if (!Reconcile(f.Monitors.Select(m => m.Rect).ToArray())) throw new InvalidOperationException(_broken);
+            var hud = Hud();
+            var cur = Holder(f.Monitors, f.CursorX, f.CursorY);
+            for (int i = 0; i < f.Monitors.Count; i++) _wins[i].Begin(f, f.Monitors[i], hud, i == cur);
+        }
+        catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
+        {
+            foreach (var r in reads) if (r != null) _ = DropAsync(r);
+            _broken ??= $"the capture overlay could not be placed ({e.GetType().Name} 0x{e.HResult:X8})";
+            _ctx.Log.Line($"#{f.Seq}: {_broken}");
+            _ = TellAsync();                                    // ends the capture, and the feature opens Windows' own tool next time
+            Down("it could not be drawn", 0);
+            CloseAll();
+            return;
+        }
+        double placed = Since(t0);
+        for (int i = 0; i < f.Monitors.Count; i++) _ = PaintAsync(f, f.Monitors[i], _wins[i], reads[i], t0, placed);
+    }
+
+    static async Task DropAsync(Task<ShotPicture> read) { try { (await read).Dispose(); } catch (Exception) { } }   // nobody will look at it
+
+    static double Since(long t0) => Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+
+    static int Holder(IReadOnlyList<ShotMonitor> all, int x, int y)
+    {
+        for (int i = 0; i < all.Count; i++) if (all[i].Rect.Holds(x, y)) return i;
+        return -1;
+    }
+
+    /// Reads, paints, and only when it is painted says so: the feature never shows an empty overlay.
+    async Task PaintAsync(ShotFrame f, ShotMonitor m, ShotOverlayWindow w, Task<ShotPicture>? read, long t0, double placed)
+    {
+        string? problem = null;
+        double readMs = 0;
+        if (read == null) { problem = m.Problem ?? "Mantle has no picture of this screen"; w.Fail(problem); }
+        else
+        {
+            try
+            {
+                using var pic = await read;
+                if (!Is(f)) return;
+                readMs = pic.ReadMs;
+                w.Paint(pic);
+            }
+            catch (Exception e)
+            {
+                if (!Is(f)) return;
+                // Never the message of a file error: it carries the path.
+                problem = $"the frozen frame of this screen could not be decoded ({e.GetType().Name} 0x{e.HResult:X8})";
+                w.Fail(ShotHudWords.NotShown);
+            }
+        }
+        double painted = Since(t0);
+        await DrawnAsync();
+        if (!Is(f)) return;
+        w.Ready = true;
+        double ms = Since(t0);
+        _ctx.Log.Line($"#{f.Seq}: screen {w.Number} {m.Rect.W}x{m.Rect.H} at {w.Scale * 100:0} %: placed {placed:0} ms, read {readMs:0} ms, painted {painted:0} ms, drawn {ms:0} ms after the frame"
+            + (problem == null ? "" : "; no picture: " + (m.Problem == null ? problem : "the capture has none")));
+        var args = new JsonObject { ["seq"] = f.Seq, ["monitor"] = m.Index, ["ms"] = problem == null ? Math.Round(ms) : 0 };
+        if (problem != null) args["problem"] = problem;
+        await CallAsync(Shot.ReadyCmd, args);
+    }
+
+    /// Two frames of the UI thread: the one that lays out and draws the picture, and the one after it, by when it is with DWM.
+    async Task DrawnAsync()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int n = 0;
+        void Tick(object? s, object e) { if (++n >= 2) done.TrySetResult(); }
+        CompositionTarget.Rendering += Tick;
+        try { await Task.WhenAny(done.Task, Task.Delay(DrawnMs)); }
+        finally { CompositionTarget.Rendering -= Tick; }
+    }
+
+    // ---- in front ----
+
+    async Task RevealAsync(ShotFrame f, string why)
+    {
+        int turn = ++_turn;
+        long t0 = Stopwatch.GetTimestamp();
+        var up = _wins.Where(w => w is { Ready: true, Monitor: not null }).ToList();
+        var cur = ShotNative.Cursor();
+        var main = up.Find(w => cur is { } c && w.Rect.Holds(c.X, c.Y)) ?? up.FirstOrDefault();
+        if (main == null) { await ShownAsync(f, false, t0, "no screen had its picture ready", IntPtr.Zero); return; }
+
+        foreach (var w in up) w.Raise();
+        Keys(main);
+        bool again = false;
+        string? bad;
+        IntPtr front;
+        while (true)
+        {
+            await Task.Run(ShotNative.Flush);
+            if (!Is(f) || turn != _turn) return;
+            (bad, front) = Check(up);
+            double ms = Since(t0);
+            if (bad == null) break;
+            bool shell = front != IntPtr.Zero && ShotWords.ShellHost(ShotNative.ExeOf(front), ShotNative.ClassOf(front)) is { Snip: false };
+            if (ms > (shell ? VerifyShellMs : VerifyMs)) break;
+            if (!again && ms > AgainMs) { again = true; foreach (var w in up) w.Raise(); Keys(main); }
+            await Task.Delay(StepMs);
+            if (!Is(f) || turn != _turn) return;
+        }
+        if (bad == null) { _verified = true; _shownAt = Stopwatch.GetTimestamp(); }
+        await ShownAsync(f, bad == null, t0, bad, front);
+    }
+
+    /// Gives the keyboard to one overlay, unless one of them has it already.
+    void Keys(ShotOverlayWindow main)
+    {
+        if (!_ctx.Test && Mine(Native.Win32.GetForegroundWindow())) return;
+        main.TakeKeyboard(raise: !_ctx.Test);
+    }
+
+    bool Mine(IntPtr h) => _wins.Exists(w => w.Hwnd == h);
+
+    /// Is it really there, to a person's eye? Null, or what is wrong and the window that is in the way.
+    (string? Why, IntPtr Front) Check(List<ShotOverlayWindow> up)
+    {
+        foreach (var w in up)
+        {
+            var want = w.Monitor!.Rect;
+            string s = up.Count > 1 ? $"the overlay on screen {w.Number}" : "the overlay";
+            if (ShotNative.RectOf(w.Hwnd) is not { } r) return ($"{s} has no window any more", IntPtr.Zero);
+            if (r != want) return ($"{s} is {r.W}x{r.H} at {r.X},{r.Y}, not {want.W}x{want.H} at {want.X},{want.Y}", IntPtr.Zero);
+            if (!Native.Win32.IsWindowVisible(w.Hwnd) || Shell.Windowing.WindowKinds.IsCloaked(w.Hwnd)) return ($"{s} is not visible", IntPtr.Zero);
+            if (!ShotNative.Topmost(w.Hwnd)) return ($"{s} is not on top of the other windows", IntPtr.Zero);
+            if (Host.Quiet) continue;                           // a --test window lets every point through
+            var at = ShotNative.At(want.X + want.W / 2, want.Y + want.H / 2);
+            if (at != w.Hwnd) return ($"another window is over the middle of {s} ({ShotNative.Name(at)})", at);
+        }
+        if (_ctx.Test) return (null, IntPtr.Zero);
+        var fg = Native.Win32.GetForegroundWindow();
+        return Mine(fg) ? (null, IntPtr.Zero) : ($"the keyboard is still with another window ({ShotNative.Name(fg)})", fg);
+    }
+
+    async Task ShownAsync(ShotFrame f, bool ok, long t0, string? why, IntPtr front)
+    {
+        var args = new JsonObject { ["seq"] = f.Seq, ["ok"] = ok, ["ms"] = Math.Round(Since(t0)) };
+        if (!ok) { args["why"] = why; Who(args, front); }
+        await CallAsync(Shot.ShownCmd, args);
+    }
+
+    static void Who(JsonObject args, IntPtr h)
+    {
+        if (h == IntPtr.Zero) return;
+        if (ShotNative.ExeOf(h) is { } exe) args["exe"] = exe;
+        args["cls"] = ShotNative.ClassOf(h);
+    }
+
+    public void Focused(ShotOverlayWindow w, bool on)
+    {
+        if (_f is not { } f) return;
+        if (on) _hadKeys = true;
+        else if (_hadKeys && _verified && !_ctx.Test) _ = LostAsync(f);
+    }
+
+    /// The keyboard left. Within the first moments that is usually a late window of someone else's: take it back once. After
+    /// that the person moved on, and an overlay nobody can type to must not stay over their screens.
+    async Task LostAsync(ShotFrame f)
+    {
+        await Task.Delay(60);                                   // from one overlay to the other there is a moment with neither
+        if (!Is(f) || !_verified || _cancelled) return;
+        var fg = Native.Win32.GetForegroundWindow();
+        if (Mine(fg)) return;
+        string cls = ShotNative.ClassOf(fg);
+        string? exe = ShotNative.ExeOf(fg);
+        if (!_retaken && Since(_shownAt) < ShotWords.EarlyBlurMs && ShotWords.ShellHost(exe, cls) == null)
+        {
+            _retaken = true;
+            _ctx.Log.Line($"#{f.Seq}: another window ({ShotNative.Name(fg)}) took the keyboard {Since(_shownAt):0} ms after the overlay came up: taking it back once");
+            (_wins.Find(x => x.Up && ShotNative.Cursor() is { } c && x.Rect.Holds(c.X, c.Y)) ?? _wins.Find(x => x.Up))?.TakeKeyboard(raise: true);
+            await Task.Delay(60);
+            if (!Is(f) || Mine(Native.Win32.GetForegroundWindow())) return;
+        }
+        var args = new JsonObject { ["seq"] = f.Seq, ["why"] = $"the overlay lost the keyboard to another window ({ShotNative.Name(fg)})", ["lost"] = true };
+        Who(args, fg);
+        await CancelAsync(f, args);
+    }
+
+    // ---- the end ----
+
+    void Down(string why, long giveBack)
+    {
+        var fg = Native.Win32.GetForegroundWindow();
+        // While the overlay is still the foreground window Mantle may hand the keyboard on; once it is hidden Windows picks.
+        if (giveBack != 0 && !_ctx.Test && Mine(fg)) Native.Win32.SetForegroundWindow(new IntPtr(giveBack));
+        int seq = _f?.Seq ?? 0;
+        _f = null; _turn++; _verified = false; _warning = null;
+        foreach (var w in _wins) if (w.Monitor != null) w.Park(_park == Parking.Cloaked);
+        if (_park == Parking.Fresh) CloseAll();
+        _ctx.Log.Line($"#{seq}: put away ({(why.Length > 80 ? why[..80] : why)})");
+    }
+
+    public void Cancelled(string why)
+    {
+        if (_f is { } f) _ = CancelAsync(f, new JsonObject { ["seq"] = f.Seq, ["why"] = why });
+    }
+
+    async Task CancelAsync(ShotFrame f, JsonObject args)
+    {
+        if (_cancelled) return;
+        _cancelled = true;
+        await StuckAsync(f, CallAsync(Shot.CancelCmd, args), "cancelled");
+    }
+
+    /// The feature ends a capture (EndEvent). If it does not, the overlay still goes: nothing may stay over a person's screens.
+    async Task StuckAsync(ShotFrame f, Task call, string what)
+    {
+        await Task.WhenAny(call, Task.Delay(StuckMs));
+        for (int i = 0; i < 5 && Is(f); i++) await Task.Delay(StuckMs / 5);
+        if (Is(f)) Down($"{what}, and the screenshot feature did not end it within {StuckMs} ms: ended here", 0);
+    }
+
+    public void Picked(ShotOverlayWindow w, PickResult r) => _ = PickedAsync(w, r);
+
+    async Task PickedAsync(ShotOverlayWindow w, PickResult r)
+    {
+        if (_f is not { } f || w.Monitor is not { } m || _picked || _cancelled) return;
+        _picked = true;
+        bool record = Recording && _mode != Shot.Text;
+        var args = new JsonObject {
+            ["seq"] = f.Seq, ["grab"] = f.Grab, ["monitor"] = m.Index, ["mode"] = _mode, ["via"] = r.Via, ["kind"] = r.Kind,
+            ["x"] = r.Rect.X, ["y"] = r.Rect.Y, ["w"] = r.Rect.W, ["h"] = r.Rect.H,
+        };
+        if (record) { args["record"] = true; if (r.Hwnd != 0) args["hwnd"] = r.Hwnd; }
+        var res = await _ctx.CallAsync(Name(Shot.CommitCmd), args);
+        if (!Is(f) || _cancelled) return;                       // it was taken: the end came with it
+        if (res.Ok) { await StuckAsync(f, Task.CompletedTask, "taken"); return; }
+        _ctx.Log.Line($"#{f.Seq}: the pick was refused, a new one can be made");
+        _picked = false;
+        foreach (var x in _wins) x.Again(f, Shot.Pick(_mode));
+        Warn("That could not be captured: " + (res.Error ?? "no reason was given"));
+    }
+
+    // ---- the mode, Record and the hint: one state for every screen ----
+
+    bool Recording => _record is { On: true, Available: true };
+
+    ShotHudState Hud() => new(_mode, Recording, _record.Available, _record.Why, _ocr?.Available == true, _ocr == null ? ShotHudWords.OcrUnknown : _ocr.Why, _warning);
+
+    void ShowHud() { if (_f == null) return; var s = Hud(); foreach (var w in _wins) if (w.Monitor != null) w.Hud(s); }
+
+    void Warn(string? why) { _warning = why; ShowHud(); }
+
+    void SetMode(string mode)
+    {
+        _mode = mode;
+        foreach (var w in _wins) w.SetMode(Shot.Pick(mode));
+    }
+
+    public void Pressed(ShotOverlayWindow w, string mode)
+    {
+        if (_f == null || _picked || _cancelled) return;
+        if (mode == Shot.Text)
+        {
+            if (Recording) { Warn(ShotHudWords.TextNoRecord); return; }
+            if (_ocr?.Available != true) { Warn(ShotHudWords.NoText(_ocr == null ? ShotHudWords.OcrUnknown : _ocr.Why)); return; }
+        }
+        bool changed = mode != _mode;
+        SetMode(mode);
+        Warn(null);
+        if (changed) _ = CallAsync(Shot.ModeCmd, new JsonObject { ["mode"] = mode });
+    }
+
+    public void PressedRecord() => _ = RecordAsync();
+
+    async Task RecordAsync()
+    {
+        if (_f is not { } f || _picked || _cancelled) return;
+        if (!_record.Available) { Warn(ShotHudWords.NoRecord(_record.Why)); return; }
+        bool on = !_record.On;
+        _warning = null;
+        Recorder(_record with { On = on });
+        if (on && _mode != f.Mode) _ = CallAsync(Shot.ModeCmd, new JsonObject { ["mode"] = _mode });
+        var r = await _ctx.CallAsync(Name(Shot.RecordCmd), new JsonObject { ["on"] = on });
+        if (r.Ok || !Is(f)) return;
+        Recorder(_record with { On = !on });
+        Warn(ShotHudWords.NoRecord(r.Error));
+    }
+
+    void Recorder(ShotRecordState r)
+    {
+        _record = r;
+        if (Recording && _mode == Shot.Text) SetMode(Shot.Rect);     // Copy text is for screenshots
+        ShowHud();
+    }
+
+    void Ocr(OcrForPage o)
+    {
+        bool was = _ocr?.Available == true;
+        string? no = was ? null : ShotHudWords.NoText(_ocr == null ? ShotHudWords.OcrUnknown : _ocr.Why);
+        _ocr = o;
+        if (_f == null) return;
+        if (o.Available) { if (_warning != null && _warning == no) _warning = null; }
+        else if (_mode == Shot.Text) { SetMode(Shot.Rect); _warning = ShotHudWords.NoText(o.Why); }
+        ShowHud();
+    }
+
+    public void PointerCame(ShotOverlayWindow w) { foreach (var x in _wins) if (x != w) x.Leave(); }
+
+    // ---- the host's side ----
+
+    static string Name(string cmd) => Shot.Feature + "." + cmd;
+
+    async Task CallAsync(string cmd, JsonObject args)
+    {
+        var r = await _ctx.CallAsync(Name(cmd), args);
+        // "Not open" after an end is a race, not a fault; anything else is said.
+        if (!r.Ok && !_gone && r.Error != ShotWords.NotOpen) _ctx.Log.Line($"{Name(cmd)}: {OcrWords.NoPaths(r.Error ?? "no reason was given")}");
+    }
+
+    /// Open a capture (nothing to show before there is a frozen picture).
+    public void Show(string why) => _ = CallAsync(Shot.StartCmd, []);
+
+    public void Hide(string why) => Cancelled(why);
+
+    public void Destroy(string why)
+    {
+        if (_gone) return;
+        if (_f != null) Down(why, 0);
+        _gone = true;
+        ShotCardWindow.Changed -= CardChanged;
+        foreach (var s in _subs) s.Dispose();
+        _subs.Clear();
+        _rebuild?.Stop();
+        _watch?.Dispose(); _watch = null;
+        CloseAll();
+        _ctx.Log.Line($"closed ({why})");
+    }
+}
