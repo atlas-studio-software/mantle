@@ -274,8 +274,8 @@ public class OlderSurfacesThemeFlipTests
         "notifs" => new[] { ("head ink", V("LvBarInk", dark) + ","), ("body ink", V("LvBarInk2", dark)) },
         // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
         "qs" => new[] { ("footer ink", V("LvBarInk2", dark) + ","), ("volume label ink", V("LvBarInk", dark)) },
-        // the test-copy line is --lg-ink-3, the Settings item's label --lg-ink-2 (BarWindow.More.cs)
-        "more" => new[] { ("text ink", V("LgInk3", dark) + ","), ("item ink", V("LgInk2", dark)) },
+        // levitated: the test-copy line is text-2, the Settings item's label text (BarWindow.More.cs)
+        "more" => new[] { ("text ink", V("LvBarInk2", dark) + ","), ("item ink", V("LvBarInk", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 

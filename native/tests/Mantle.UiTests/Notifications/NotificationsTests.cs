@@ -343,6 +343,7 @@ public class NotificationsTests
         StringAssert.StartsWith(Help(El(m, "more.prob.trayclick")), "warn: Windows did not say");
         var hidden = El(m, "bar.tray.n:3");
         Assert.IsTrue(Host.Until(() => Status(hidden) == "normal off", 2000), "the hidden icon is not dimmed: " + Status(hidden));
+        MoreLevitated(app, dir, m);
         Host.Screenshot("more-menu-light");
         Press(hidden);
         // the click says, under the row, the same reason its tooltip gives (the sidecar's words, or Mantle's plain fallback)
@@ -454,5 +455,23 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => Status(app.Find("bar.tray.n:1")) == "light", 3000), "the white icon is not light in dark");
         Assert.IsTrue(Host.Until(() => Status(app.Find("bar.tray.n:5")) == "dark", 3000), "the black icon is not dark in dark");
         Host.Screenshot("tray-strip-dark");
+
+        // the More menu in dark, with an armed row
+        ClickEl(app.Find("bar.more"));
+        var m = Pop(app, dir, "More", "more.panel");
+        MoreLevitated(app, dir, m);
+        Press(El(m, "more.quit"));
+        Assert.IsTrue(Host.Until(() => Status(El(m, "more.quit")) == "armed", 2000), "Quit did not arm");
+        Host.Screenshot("more-menu-dark");
+    }
+
+    /// The More menu in the islands look: a levitated panel 300 wide, its rows 36 tall inside it.
+    static void MoreLevitated(BarApp app, string dir, AutomationElement m)
+    {
+        Assert.IsTrue(Host.Until(() => System.Text.RegularExpressions.Regex.IsMatch(FrameProbe.Log(dir), @"pop-up More: shown at [^\r\n]*, levitated \("), 5000), "the More menu is not a levitated panel:\n" + Tail(dir));
+        var panel = El(m, "more.panel");
+        Assert.IsTrue(Host.Until(() => Math.Abs(Dip(app, panel.BoundingRectangle.Width) - 300) <= 3, 3000), "the More panel is not 300 wide: " + Dip(app, panel.BoundingRectangle.Width));
+        foreach (var id in new[] { "more.settings", "more.mantle-settings", "more.restore", "more.restart", "more.quit" })
+            Assert.AreEqual(36, Dip(app, El(m, id).BoundingRectangle.Height), 2, id + "'s height");
     }
 }

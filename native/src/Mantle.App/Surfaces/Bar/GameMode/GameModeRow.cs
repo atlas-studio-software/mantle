@@ -258,7 +258,7 @@ internal sealed class GameModeRow
     /// .gmswitch / .gmmore: a flat face in the element's own Background, the hover and press tokens over it.
     static Button MakeButton(string id, string name, UIElement face)
     {
-        _style ??= (Style)XamlReader.Load(
+        _style ??= (Style)XamlReader.Load(Frame.PanelInk.Xaml(true,   // the islands twins follow the panel's theme by themselves
             "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
             "<Setter Property='BorderThickness' Value='0'/><Setter Property='CornerRadius' Value='6'/><Setter Property='UseSystemFocusVisuals' Value='False'/>" +
             "<Setter Property='VerticalContentAlignment' Value='Center'/>" +
@@ -270,7 +270,7 @@ internal sealed class GameModeRow
             "<VisualState x:Name='PointerOver'><VisualState.Setters><Setter Target='Over.Background' Value='{ThemeResource LgHover}'/></VisualState.Setters></VisualState>" +
             "<VisualState x:Name='Pressed'><VisualState.Setters><Setter Target='Over.Background' Value='{ThemeResource LgPress}'/></VisualState.Setters></VisualState>" +
             "<VisualState x:Name='Disabled'/></VisualStateGroup></VisualStateManager.VisualStateGroups>" +
-            "</Grid></ControlTemplate></Setter.Value></Setter></Style>");
+            "</Grid></ControlTemplate></Setter.Value></Setter></Style>", null));
         var b = new Button { Style = _style, Content = face };
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, name);

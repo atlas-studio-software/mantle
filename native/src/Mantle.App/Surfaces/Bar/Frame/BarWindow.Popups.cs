@@ -46,7 +46,7 @@ public sealed partial class BarWindow
     /// A stand-in body: the kind's name, findable as popup.&lt;key&gt; (AUTOMATION.md).
     static UIElement Stand(string key, string name)
     {
-        var t = (TextBlock)XamlReader.Load("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Margin='14' FontSize='13' Foreground='{ThemeResource LgInk2}'/>");
+        var t = (TextBlock)XamlReader.Load(Surfaces.Bar.Frame.PanelInk.Xaml(true, "<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Margin='14' FontSize='13' Foreground='{ThemeResource LgInk2}'/>", null));
         t.Text = name + " (test stand-in)";
         AutomationProperties.SetAutomationId(t, "popup." + key);
         AutomationProperties.SetName(t, name);

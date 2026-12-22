@@ -74,6 +74,10 @@ public sealed partial class BarWindow
             : $"tray: the strip shows {_tray.Children.Count} icon{(_tray.Children.Count == 1 ? "" : "s")}, {_trayHidden.Count} hidden in Windows' flyout");
     }
 
+    /// The ground and ink of an icon drawn as a letter; islands: the app tile's (look.css .app-ic). MoreTheme repaints them.
+    static string TrayTile => Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile";
+    static string TrayTileInk => Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTileInk" : "LgInk";
+
     /// bar.js trayButton(): one icon as a button, on the strip or in the More menu's hidden row; onRefuse(reason) is how
     /// the caller says "this one cannot be clicked" out loud.
     internal Button TrayButton(JsonObject it, Action<string> onRefuse)
@@ -89,8 +93,8 @@ public sealed partial class BarWindow
         void Status() { AutomationProperties.SetItemStatus(b, tone + (can ? "" : " off")); AutomationProperties.SetHelpText(b, tip); ToolTipService.SetToolTip(b, tip); }
         void Letter()
         {
-            tile.Background = BarLook.B(_dark, "LgTile", Host.Log.Line);
-            tile.Child = new TextBlock { Text = NotificationWords.Letter(name), FontFamily = BarLook.Font, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BarLook.B(_dark, "LgInk", Host.Log.Line), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            tile.Background = BarLook.B(_dark, TrayTile, Host.Log.Line);
+            tile.Child = new TextBlock { Text = NotificationWords.Letter(name), FontFamily = BarLook.Font, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BarLook.B(_dark, TrayTileInk, Host.Log.Line), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         }
         Status();
         string? icon = face.Icon;
