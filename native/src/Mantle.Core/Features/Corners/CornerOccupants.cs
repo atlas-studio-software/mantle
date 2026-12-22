@@ -11,7 +11,7 @@ public sealed record CornerOccupant(string Key, int X, int Y, int Width, int Hei
 /// <summary>
 /// lib/corner.js: the shared registry of what occupies the bottom-right corner (the screenshot card, the clips record
 /// panel), so the notification banners stack above whatever is there. NOT hot corners (same word only).
-/// Thread: the host thread (every caller is), like Electron's module.
+/// Thread: the UI thread (every caller is a surface: the screenshot card, the record panel, the banners).
 /// </summary>
 public sealed class CornerOccupants
 {

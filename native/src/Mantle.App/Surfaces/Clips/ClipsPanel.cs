@@ -13,6 +13,7 @@ using Mantle.App.Surfaces.Osd;
 using Mantle.App.Surfaces.ScreenRec;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.Clips;
+using Mantle.Core.Features.Corners;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -283,6 +284,7 @@ internal sealed class ClipsPanel
         CompositionTarget.Rendering -= Glide;
         CompositionTarget.Rendering -= OnFrame;
         _glideAt = -1; _paintSeq = -1;
+        CornerOccupants.Live.Set(CornerKey, null);
     }
 
     /// The window is let go (unused, broken, or Mantle is closing); the next Win+G makes it again.
@@ -307,7 +309,10 @@ internal sealed class ClipsPanel
 
     // ---- where it stands ------------------------------------------------------------------------------------------------------
 
-    (ClipsRect Low, int H, int Reach, double Scale, DisplayArea Area) Where()
+    /// The panel's name in the shared corner: the notification banners stand above it while it is up.
+    const string CornerKey = "the record panel";
+
+    (ClipsRect Low, int H, int Reach, double Scale, DisplayArea Area, int Rest) Where()
     {
         DisplayArea area = DisplayArea.Primary;
         var wa = area.WorkArea;
@@ -316,7 +321,7 @@ internal sealed class ClipsPanel
         int D(double px) => (int)Math.Floor(px / s + 0.5);
         ClipsRect? bar = OsdSurface.BarPill() is { } b ? new ClipsRect(D(b.X), D(b.Y), D(b.Width), D(b.Height)) : null;
         ClipsSpot spot = ClipsCore.PanelSpot(new ClipsRect(D(wa.X), D(wa.Y), D(wa.Width), D(wa.Height)), bar, null, ClipsCore.PanelWidth + 2 * M, _h);
-        return (spot.Low, spot.Height, spot.Reach, s, area);
+        return (spot.Low, spot.Height, spot.Reach, s, area, spot.Rest);
     }
 
     (int Reach, double Scale) Spot() { var w = Where(); return (w.Reach, w.Scale); }
@@ -324,7 +329,7 @@ internal sealed class ClipsPanel
     void Place()
     {
         if (_win == null || _card == null) return;
-        var (low, h, _, s, area) = Where();
+        var (low, h, reach, s, area, rest) = Where();
         double y = low.Y - _lift;
         int w = (int)Math.Round(low.Width * s), hp = (int)Math.Round(h * s);
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(low.X * s), (int)Math.Round(y * s), w, hp, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
@@ -337,6 +342,10 @@ internal sealed class ClipsPanel
         }
         var o = area.OuterBounds;
         _lev?.Place(o.Width / s, o.Height / s, low.X + M - o.X / s, y + M - o.Y / s, ClipsCore.PanelWidth, ch, _dark);
+        if (!_shown) return;
+        // where it is going, not where the glide has it: the banners move once
+        ClipsRect card = ClipsCore.PanelCard(new ClipsRect(low.X, low.Y, low.Width, h), h, 0);
+        CornerOccupants.Live.Set(CornerKey, (card.X, card.Y, card.Width, card.Height), reach, rest);
     }
 
     /// The card's height changed (a warning came, a row went): the window follows, its bottom stays, and the engine is told.
@@ -367,7 +376,7 @@ internal sealed class ClipsPanel
     /// Inside the card where it is now, lifted or not.
     bool OnCard(Win32.POINT p)
     {
-        var (low, h, _, s, _) = Where();
+        var (low, h, _, s, _, _) = Where();
         ClipsRect c = ClipsCore.PanelCard(new ClipsRect(low.X, (int)Math.Round(low.Y - _lift), low.Width, h), h, 0);
         double x = p.X / s, y = p.Y / s;
         return x >= c.X && x < c.Right && y >= c.Y && y < c.Bottom;

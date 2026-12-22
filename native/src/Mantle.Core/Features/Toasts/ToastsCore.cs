@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mantle.Core.Features.Corners;
 
 namespace Mantle.Core.Features.Toasts;
 
@@ -111,6 +112,10 @@ public static class ToastsCore
 
     /// JS Math.round (halves go up).
     public static int Round(double v) => (int)Math.Floor(v + 0.5);
+
+    /// What else stands in the corner, where it is NOW: an occupant gives its place with the bar away and how far it has risen.
+    public static IReadOnlyList<SpotRect> Others(IEnumerable<CornerOccupant> corner) =>
+        corner.Select(o => new SpotRect(o.X, o.Y - o.Lift, o.Width, o.Height, o.Key)).ToList();
 
     /// The banner column at the right of the work area, down to whatever in the lower half reaches under it.
     public static BannerSpot Spot(SpotRect work, int w, double top, SpotRect? bar, IReadOnlyList<SpotRect>? others)

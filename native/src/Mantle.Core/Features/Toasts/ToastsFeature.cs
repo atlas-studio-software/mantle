@@ -36,7 +36,7 @@ namespace Mantle.Core.Features.Toasts;
 //
 // Not ported (said in docs/lanes/osd-toasts.md): the early "toast coming" pre-warm (the native window costs ~nothing
 // to make), a click that brings the app's own window forward or opens the bell's list (no native owner yet: a click
-// asks the sidecar to do what clicking it in Windows would do), the screenshot card / bar pop-up corner occupants.
+// asks the sidecar to do what clicking it in Windows would do), a bar pop-up open over the corner.
 
 /// <summary>One card as the surface draws it: an app's toast or Mantle's own banner.</summary>
 public sealed record ToastCard(long Id, string? Aumid, string App, string? Icon, string? Logo, bool LogoCircle, string? Title, string? Body,

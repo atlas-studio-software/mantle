@@ -8,6 +8,7 @@ using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Osd;
+using Mantle.Core.Features.Corners;
 using Mantle.Core.Features.Notifications;
 using Mantle.Core.Features.Toasts;
 using Mantle.Core.Look;
@@ -41,7 +42,8 @@ namespace Mantle.App.Surfaces.Toasts;
 // notifications. A surface.hide takes every card down.
 //
 // Not ported (docs/lanes/osd-toasts.md): the glide with the bar (no bar motion source yet: the stack stands above the
-// pill when the bar is up), the FLIP slide of the cards below a leaving one, the screenshot card as a corner occupant.
+// pill when the bar is up), the FLIP slide of the cards below a leaving one. What else stands in the
+// corner (CornerOccupants: the screenshot card, Clips' record panel) has the banners above it, at once, not gliding.
 [Surface("toasts", AtStart = true)]
 internal sealed class ToastsSurface : ISurface
 {
@@ -86,7 +88,8 @@ internal sealed class ToastsSurface : ISurface
     int _steps;
     (int X, int Y)? _at;
     DispatcherQueueTimerHandle? _idle;
-    string _lastLayout = "";
+    string _lastLayout = "", _stands = "";
+    string? _heldWhy;                 // there is no room above the corner: the banners are off the screen until there is
     readonly double _t0 = Environment.TickCount64;
 
     public bool Shown => _visible;
@@ -105,6 +108,7 @@ internal sealed class ToastsSurface : ISurface
         _subs.Add(ctx.On<ToastsIds>("toasts.ids", s => Keep(s.Ids)));
         _subs.Add(ctx.On<ToastsUpdate>("toasts.update", u => Update(u.Banner)));
         _subs.Add(ctx.On<ToastsDrop>("toasts.drop", d => { var it = _items.FirstOrDefault(i => i.B.Id == d.Id); if (it != null) Leave(it, "its poster dropped it"); }));
+        _subs.Add(CornerOccupants.Live.OnChange(Corner));
         ctx.Log.Line("listening; the window is made on the first banner (" + (Host.Quiet ? "test: quiet" : ctx.Test ? "test: visible" : "live") + ")");
         _ = ctx.CallAsync("toasts.ready");
     }
@@ -148,7 +152,7 @@ internal sealed class ToastsSurface : ISurface
         if (_win == null) return;
         foreach (var it in _items) { it.Timer?.Dispose(); it.SayT?.Dispose(); it.Glass?.Release(); }
         _items.Clear();
-        var w = _win; _win = null; _more = null; _visible = false; _lastLayout = "";
+        var w = _win; _win = null; _more = null; _visible = false; _heldWhy = null; _lastLayout = "";
         try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + e.Message + ")"); }
         _ctx.Log.Line("window closed (" + why + ")");
     }
@@ -191,7 +195,7 @@ internal sealed class ToastsSurface : ISurface
             _stack.Children.Add(it.El);
             if (!it.Shown && !it.Leaving) { it.Shown = true; Enter(it); Arm(it); }
         }
-        if (raise && on.Count > 0) Reveal();
+        if (raise && on.Count > 0 && _heldWhy == null) Reveal();   // held back: Place brings them when there is room
         Layout();
         foreach (var it in _items) if (it.Shown && !it.Leaving && _visible) it.Glass?.Up(_dark);   // lined up where the stack put it
     }
@@ -281,7 +285,7 @@ internal sealed class ToastsSurface : ISurface
         if (count == 0 && !_items.Any(i => i.Leaving))
         {
             Win32.ShowWindow(_hwnd, 0); foreach (var gi in _items) gi.Glass?.Down();
-            _visible = false;
+            _visible = false; _heldWhy = null;
             Report(0, 0);
             _idle ??= new DispatcherQueueTimerHandle(_ctx.Dispatcher, IdleCloseMs, () => { _idle = null; if (Live().Count == 0) CloseWindow($"no banner for {IdleCloseMs / 1000} s"); });
             return;
@@ -302,6 +306,15 @@ internal sealed class ToastsSurface : ISurface
 
     // ------------------------------------------------------------------ the window's place
 
+    /// The screenshot card or the record panel came, moved, changed its size or went: the banners that are up follow.
+    void Corner(string why)
+    {
+        if (_win == null || !(_visible || _heldWhy != null)) return;
+        string was = _stands;
+        Layout();
+        if (_visible && was != _stands) _ctx.Log.Line($"banners moved: {why} (now above {_stands})");
+    }
+
     void Place(double hDip)
     {
         double scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
@@ -318,19 +331,27 @@ internal sealed class ToastsSurface : ISurface
                 var wa = area.WorkArea;
                 var pill = OsdSurface.BarPill();
                 var spot = ToastsCore.Spot(new SpotRect(wa.X / scale, wa.Y / scale, wa.Width / scale, wa.Height / scale), (int)WinW, RoomTop,
-                    pill is { } pr ? new SpotRect(pr.X / scale, pr.Y / scale, pr.Width / scale, pr.Height / scale) : null, null);
+                    pill is { } pr ? new SpotRect(pr.X / scale, pr.Y / scale, pr.Width / scale, pr.Height / scale) : null,
+                    ToastsCore.Others(CornerOccupants.Live.List()));
                 if (spot.Hide)
                 {
-                    _ctx.Log.Line("banners held back: " + spot.Why);
+                    if (_heldWhy != spot.Why) _ctx.Log.Line("banners held back: " + spot.Why + "; they come back when there is room");
+                    _heldWhy = spot.Why;
                     Win32.ShowWindow(_hwnd, 0); _visible = false; foreach (var gi in _items) gi.Glass?.Down();
                     return;
                 }
+                _stands = FormattableString.Invariant($"{(spot.Under.Count > 0 ? string.Join(" and ", spot.Under) : "nothing")}, bottom at {spot.Y + spot.Height} DIP");
                 x = (int)Math.Round(spot.X * scale);
                 bottom = (int)Math.Round((spot.Y + spot.Height) * scale);
                 h = Math.Min(h, (int)Math.Round(spot.Height * scale) + (int)Math.Ceiling(RoomTop * scale));
             }
         }
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, bottom - h, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
+        if (_heldWhy == null) return;
+        _heldWhy = null;
+        _ctx.Log.Line("banners back: there is room above the corner again");
+        Reveal();
+        foreach (var it in _items) if (it.Shown && !it.Leaving) it.Glass?.Up(_dark);
     }
 
     void Reveal()

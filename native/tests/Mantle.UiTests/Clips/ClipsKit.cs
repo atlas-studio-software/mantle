@@ -136,12 +136,13 @@ public abstract class ClipsKit
 
     // ---- the app -------------------------------------------------------------------------------------------------------------
 
-    private protected BarApp Launch(string profile, string theme = "dark", bool fakeRecorder = false, bool watch = false, bool away = false)
+    private protected BarApp Launch(string profile, string theme = "dark", bool fakeRecorder = false, bool watch = false, bool away = false, string? toasts = null)
     {
         var env = new Dictionary<string, string> {
             ["MANTLE_SIDECAR_EXE"] = Sidecar, ["MANTLE_CLIPS_TEST_FOLDER"] = Folder, ["MANTLE_CLIPS_TEST_BIN"] = Bin, ["MANTLE_REC_TEST_SHOW"] = "1",
         };
         if (fakeRecorder) env["MANTLE_CLIPS_TEST_FAKEREC"] = "1";
+        if (toasts != null) env["MANTLE_TEST_TOASTS"] = toasts;
         var extra = new List<string>();
         if (watch) extra.Add("--test-popwatch");
         if (away) extra.Add("--test-popwatch-away");

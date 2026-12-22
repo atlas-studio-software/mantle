@@ -97,7 +97,6 @@ click outside, `--test-popwatch-away` the other app. Run:
 
 - CLIPS-010: in a game rest every surface is destroyed, so Win+G falls back to Windows' Game Bar. Seam: a keep-on-rest option in
   `SurfaceSpec`.
-- CLIPS-032: corner banners do not move out of the panel's way.
 - CLIPS-061: the launcher's Clips row (`mantle:clips`) opens nothing; `LauncherService.Launch` knows only settings and taskmgr. Seam:
   an `OpenClips` func wired to `clips.open`.
 - `GifFirstFrame`: the look-sync does not use it yet.

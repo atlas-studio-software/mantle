@@ -1,4 +1,5 @@
 using System.Linq;
+using Mantle.Core.Features.Corners;
 using Mantle.Core.Features.Toasts;
 using Xunit;
 
@@ -95,5 +96,21 @@ public class ToastsCoreTests
         Assert.Equal(864, s7.Y + s7.Height); Assert.False(s7.Hide);                  // a top-edge bar is not under the corner
         var s8 = ToastsCore.Spot(Work, 392, 8, null, new[] { new SpotRect(0, 700, 300, 164, "left") });
         Assert.Equal(864, s8.Y + s8.Height);                                         // another column does not move them
+    }
+
+    [Fact]
+    public void The_column_stands_above_whatever_the_shared_corner_holds_where_it_is_now()
+    {
+        var corner = new CornerOccupants();
+        int Bottom(SpotRect? bar) { var s = ToastsCore.Spot(Work, 392, 8, bar, ToastsCore.Others(corner.List())); return s.Y + s.Height; }
+        Assert.Equal(864, Bottom(null));
+        corner.Set("the screenshot card", (1536 - 312, 864 - 12 - 110, 300, 110), 0, 0);
+        Assert.Equal(742, Bottom(null));                                             // the bar away: above the card at the bottom
+        corner.Set("the screenshot card", (1536 - 312, 864 - 12 - 110, 300, 110), 62, 0);
+        Assert.Equal(680, Bottom(Pill));                                             // the bar up: above the card it has lifted
+        corner.Set("the record panel", (1536 - 332, 480, 320, 180), 0, 0);
+        Assert.Equal(480, Bottom(Pill));                                             // both there: above the higher one
+        corner.Set("the screenshot card", null); corner.Set("the record panel", null);
+        Assert.Equal(864, Bottom(null));
     }
 }
