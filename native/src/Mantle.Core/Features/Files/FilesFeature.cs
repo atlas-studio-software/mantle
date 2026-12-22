@@ -138,9 +138,9 @@ public sealed partial class FilesFeature : IFeature
         ctx.OnOption("*", (_, _) => ToAll("files.opts", new JsonObject { ["options"] = OptionsJson() }));
         ctx.OnChord(Chord, _ => { var r = Open(null, null, "Win+E", chord: true); if (!r.Ok) ctx.Log($"Win+E: {r.Error}"); });
         ctx.OnEnabled(on => { if (!on) foreach (string k in _wins.Keys.ToArray()) CloseWindow(k, "switched off in the tray"); });
+        if (_h.Window) ctx.Health(true, Healthy); else ctx.Health(false, NoWindow);      // first: a helper that is up already answers the probe at once, and its word is the last one
         HelperEvents();
         LoadLast();
-        if (_h.Window) ctx.Health(true, Healthy); else ctx.Health(false, NoWindow);
         return ValueTask.CompletedTask;
     }
 
