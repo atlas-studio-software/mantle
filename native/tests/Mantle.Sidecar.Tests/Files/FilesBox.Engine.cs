@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
@@ -80,6 +81,55 @@ namespace Mantle.Sidecar.Tests.Files {
         return e;
       }
     }
+    // ---- a question Windows asks
+    delegate bool EachWindow(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    static List<KeyValuePair<IntPtr, string>> Shown() {
+      var all = new List<KeyValuePair<IntPtr, string>>();
+      uint me = (uint)Process.GetCurrentProcess().Id;
+      EnumWindows((h, l) => {
+        uint pid; GetWindowThreadProcessId(h, out pid);
+        if (pid != me || !IsWindowVisible(h)) return true;
+        var c = new StringBuilder(200); var t = new StringBuilder(200);
+        GetClassNameW(h, c, 200); GetWindowTextW(h, t, 200);
+        all.Add(new KeyValuePair<IntPtr, string>(h, c + " '" + t + "'"));
+        return true;
+      }, IntPtr.Zero);
+      return all;
+    }
+
+    /// Run `work`, and answer every dialog this process shows meanwhile with no: closed first, then Cancel, then No. Never yes.
+    /// `asked` runs once per dialog, before it is answered.
+    public static End SayingNo(Func<End> work, Action<string> asked) {
+      var before = new HashSet<IntPtr>(Shown().Select(w => w.Key));
+      var tries = new Dictionary<IntPtr, int>();
+      Exception fault = null;
+      using (var stop = new ManualResetEventSlim()) {
+        var t = new Thread(() => {
+          try {
+            while (!stop.Wait(500))
+              foreach (var w in Shown().Where(w => !before.Contains(w.Key))) {
+                int n; tries.TryGetValue(w.Key, out n); tries[w.Key] = n + 1;
+                if (n == 0) Shape.Note("files-engine.txt", "  a window came up: " + w.Value);
+                if (!w.Value.StartsWith("#32770 ", StringComparison.Ordinal)) continue;
+                if (n == 0) { asked(w.Value); PostMessageW(w.Key, 0x10, IntPtr.Zero, IntPtr.Zero); }        // WM_CLOSE
+                else if (n % 4 == 2) PostMessageW(w.Key, 0x111, (IntPtr)2, IntPtr.Zero);                    // WM_COMMAND, IDCANCEL
+                else if (n % 4 == 0) PostMessageW(w.Key, 0x111, (IntPtr)7, IntPtr.Zero);                    // WM_COMMAND, IDNO
+              }
+          } catch (Exception e) { fault = e; }
+        }) { IsBackground = true };
+        t.Start();
+        try { return work(); }
+        finally { stop.Set(); t.Join(5000); if (fault != null) Shape.Note("files-engine.txt", "  the watch for dialogs failed: " + fault.Message); }
+      }
+    }
+
     public static void Cancel(string job) { object _; InProcess.Run("files.cancel", new Dictionary<string, object> { { "job", job } }, out _); }
 
     public End Op(string op, string[] items, string dest = null, string conflict = null, string name = null, bool confirmed = false, Action<string, IDictionary> onProgress = null) {

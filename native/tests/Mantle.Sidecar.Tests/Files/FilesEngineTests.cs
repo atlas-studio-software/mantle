@@ -467,14 +467,27 @@ namespace Mantle.Sidecar.Tests.Files {
     }
 
     [TestMethod]
-    [DataRow(1), DataRow(30)]
-    public void A_drive_without_room_in_its_Bin_never_deletes_for_good_instead(int mb) {
+    public void A_drive_with_a_small_Bin_gives_a_file_back() {
       using (var b = FilesBox.ForEngine()) {
-        string to = Drive(b, 60), s = b.Big(to + "\\in\\a.bin", mb, 9), was = b.Tree(s)["."];
-        var e = Note(b.Op("recycle", One(s)), mb + " MB");
-        if (b.There(s)) { Assert.AreEqual(was, b.Tree(s)["."]); return; }
+        string to = Drive(b, 60), s = b.Big(to + "\\in\\a.bin", 1, 9), was = b.Tree(s)["."];
+        var e = Note(b.Op("recycle", One(s)));
+        Assert.IsTrue(e.Ok, e.ToString()); Assert.IsFalse(b.There(s));
         Assert.IsNotNull(e.Items.Single().Key, "LOST: a delete to the Bin removed the file for good");
         Assert.IsTrue(Note(b.Bin("restore", e.Items.Single().Key), "back").Ok); Assert.AreEqual(was, b.Tree(s)["."]);
+      }
+    }
+
+    /// Windows asks before it destroys what the Bin cannot hold, and the job waits for the answer (files.cancel cannot stop it meanwhile).
+    [TestMethod]
+    public void What_the_Bin_cannot_hold_is_asked_about_first_and_a_no_keeps_it() {
+      using (var b = FilesBox.ForEngine()) {
+        string to = Drive(b, 60), s = b.Big(to + "\\in\\a.bin", 30, 9), was = b.Tree(s)["."];
+        int asked = 0, there = 0;
+        var e = Note(FilesBox.SayingNo(() => b.Op("recycle", One(s)), w => { asked++; if (b.There(s)) there++; }));
+        Assert.IsTrue(b.There(s), "LOST: the file is gone though nobody said yes");
+        Assert.AreEqual(was, b.Tree(s)["."]);
+        Assert.IsTrue(asked > 0, "Windows never asked"); Assert.AreEqual(asked, there, "the file was gone before the question");
+        Assert.IsFalse(e.Ok, "a delete that did not happen was told as done: " + e);
       }
     }
 
