@@ -340,6 +340,40 @@ public class FilesOpRunTests
     });
 
     [Fact]
+    public void Too_many_items_are_refused_at_once_and_reach_nobody() => Go(async k =>
+    {
+        string w = await k.Window();
+        JsonObject Many(string key, int n, string more)
+        {
+            var l = new JsonArray();
+            for (int i = 0; i < n; i++) l.Add((JsonNode?)JsonValue.Create(@"C:\Work\a"));
+            var o = O(more); o[key] = l; return o;
+        }
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (verb, key, more) in new[] { ("op", "items", """{"op":"copy","dest":"C:\\T"}"""), ("drop", "paths", """{"dest":"C:\\T"}"""), ("zip", "items", "{}"), ("clip", "paths", """{"op":"copy"}""") })
+            Assert.Equal(FilesOps.TooMany, (await k.From(w, verb, Many(key, 100001, more))).Error);
+        foreach (string verb in new[] { "verbs", "drag" })
+            Assert.StartsWith("that is too many items at once (1", (await k.From(w, verb, Many("paths", 1001, "{}"))).Error);
+        Assert.True(t.ElapsedMilliseconds < 10000, $"{t.ElapsedMilliseconds} ms");
+        Assert.Equal(0, k.Sent("files.op") + k.Sent("files.clip.set") + k.Sent("files.verbs"));
+    });
+
+    [Fact]
+    public void The_log_never_names_a_file_a_folder_or_what_was_searched() => Go(async k =>
+    {
+        const string Secret = "Tax letter";
+        k.Disk.Dir($@"C:\Work\{Secret}").File($@"C:\Work\{Secret}\{Secret}.txt");
+        string w = await k.Window($@"C:\Work\{Secret}");
+        await k.From(w, "list", O($$"""{"path":"C:\\Work\\{{Secret}}","tab":"1"}"""));
+        await k.From(w, "search", O($$"""{"path":"C:\\Work\\{{Secret}}","tab":"1","q":"{{Secret}}"}"""));
+        End(k, Job(await k.From(w, "op", O($$"""{"op":"copy","items":["C:\\Work\\{{Secret}}\\{{Secret}}.txt"],"dest":"C:\\Work"}"""))), new[] { $@"C:\Work\{Secret}\{Secret}.txt!access is denied to {Secret}" }, "\"ok\":false,\"reason\":\"" + Secret + " failed\"");
+        k.R.Platform.Handle("files.op", _ => PlatformReply.Fail(PlatformOutcome.Failed, $@"C:\Work\{Secret} could not be opened"));
+        Assert.False((await k.From(w, "op", O($$"""{"op":"recycle","items":["C:\\Work\\{{Secret}}"]}"""))).Ok);
+        Assert.Contains(k.R.Lines, l => l.Contains("copy: 0 ok, 1 failed"));
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains("tax", StringComparison.OrdinalIgnoreCase) || l.Contains("Work", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void In_a_test_run_nothing_outside_the_sandbox_is_written() => Play(async k =>
     {
         string w = await k.Window();
