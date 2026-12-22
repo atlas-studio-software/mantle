@@ -222,6 +222,16 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
       Assert.IsTrue(((string)items[0]["text"]).StartsWith("budget5-", StringComparison.Ordinal), "the newest stays");
     }
 
+    // CLIP-020: Mantle records by itself; Windows' own history switch is only read, and told as on or off
+    [TestMethod]
+    public void Copies_are_recorded_whatever_the_Windows_history_switch_says_and_the_switch_is_reported() {
+      Copy(Req("name", "CF_UNICODETEXT", "text", "own history"));
+      Assert.AreEqual(1, Items().Count);
+      var sw = Ok("clip.status", Req())["windowsHistory"] as IDictionary;
+      Assert.IsNotNull(sw, "the Windows switch is not reported");
+      Assert.IsInstanceOfType(sw["enabled"], typeof(bool));
+    }
+
     // CLIP-035: the page gets the first 2,000 characters; the item keeps its true length
     [TestMethod]
     public void A_long_text_lists_with_its_text_trimmed_to_2000_characters() {
