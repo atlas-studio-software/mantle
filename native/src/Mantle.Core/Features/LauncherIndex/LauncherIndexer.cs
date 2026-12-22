@@ -103,10 +103,12 @@ public sealed class LauncherIndexer
     string _storeReason = "";
     DateTimeOffset _storeAt;
     Task? _storePending;
+    int _builds;
 
     public LauncherIndexer(IndexInputs inputs) { _in = inputs; }
 
-    /// A build that missed the Store list, with the list merged in once it landed.
+    /// A build that missed the Store list: the same build with the list merged in once it landed, or with the reason
+    /// it will not come. Not raised once a newer build has started (that one reports for itself).
     public event Action<IndexSnapshot>? LateMerged;
 
     DateTimeOffset Now => _in.Clock.GetUtcNow();
@@ -151,6 +153,7 @@ public sealed class LauncherIndexer
 
     public async Task<IndexSnapshot> BuildAsync(CancellationToken ct = default)
     {
+        int build = ++_builds;
         var lnk = StartMenuApps.Build(_in.Roots);
         var commands = ProfileCommands.Build(_in.ProfileFiles);
         var settings = SettingsTable.Build();
@@ -159,9 +162,10 @@ public sealed class LauncherIndexer
         var pending = _storePending;
         if (_storeList == null && pending is { IsCompleted: false })
             await Task.WhenAny(pending, Task.Delay(IconCap, _in.Clock)).ConfigureAwait(true);
+        // before the Store list is read: one that lands during this wait belongs to this build
+        var power = PowerRows.Build(await powerTask.ConfigureAwait(true));
         var lnkNames = new HashSet<string>(lnk.Items.Select(i => Js.Lower(i.Name)), StringComparer.Ordinal);
         var storeList = StoreApps.Items(_storeList, lnkNames);
-        var power = PowerRows.Build(await powerTask.ConfigureAwait(true));
 
         var appItems = Js.StableSort(lnk.Items.Concat(storeList), (a, b) => Js.LocaleCompare(a.Name, b.Name));
         string appsStatus = lnk.Status == "ok" || storeList.Count > 0 ? "ok" : lnk.Status;
@@ -175,12 +179,14 @@ public sealed class LauncherIndexer
             var landing = _storePending;
             _ = landing.ContinueWith(_ =>
             {
-                if (_storeList == null) return;
+                if (build != _builds) return;
+                // it landed (merge it) or it failed (the footer stops saying "still loading" and says why)
                 var late = StoreApps.Items(_storeList, lnkNames);
-                if (late.Count == 0) return;
-                var merged = Js.StableSort(appItems.Concat(late), (a, b) => Js.LocaleCompare(a.Name, b.Name));
-                string baseReason = lnk.Status == "ok" ? lnk.Reason : "";
-                LateMerged?.Invoke(Assemble(merged, "ok", baseReason, iconsPart, commands, settings, power, true));
+                var merged = late.Count == 0 ? appItems : Js.StableSort(appItems.Concat(late), (a, b) => Js.LocaleCompare(a.Name, b.Name));
+                bool ok = lnk.Status == "ok" || late.Count > 0;
+                var again = Assemble(merged, ok ? "ok" : lnk.Status, lnk.Status == "ok" || !ok ? lnk.Reason : "",
+                    ok ? "icons unavailable: " + NoIconResolver : "", commands, settings, power, _storeList != null);
+                LateMerged?.Invoke(again with { BuiltAt = snap.BuiltAt });
             }, CancellationToken.None, TaskContinuationOptions.None, TaskSchedulerExt.FromCurrentSynchronizationContextOrDefault());
         }
         return snap;
@@ -249,10 +255,14 @@ public static class WindowsReaders
         return PowerRows.ParseSleepStates(r.Out);
     }
 
+    /// The one PowerShell the Store list needs (readStartAppsPs): hidden, no profile, never a prompt.
+    internal static readonly string[] StoreArgs = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", StoreApps.Script];
+    internal static readonly TimeSpan StoreTimeout = TimeSpan.FromSeconds(20);
+
     public static async Task<StoreRead> ReadStartApps(CancellationToken ct)
     {
         var r = await Run(Path.Combine(Sys32, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", StoreApps.Script], TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+            StoreArgs, StoreTimeout, ct).ConfigureAwait(false);
         if (r.Out.Trim().Length == 0 && (!r.Ok || r.TimedOut))
             return new StoreRead(false, [], "Windows did not list its Store apps" + (r.TimedOut ? " in time" : ""));
         return new StoreRead(true, StoreApps.Parse(r.Out), "");

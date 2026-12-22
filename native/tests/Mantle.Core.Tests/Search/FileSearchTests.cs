@@ -244,7 +244,7 @@ public sealed class FileSearchTests
     [Theory]
     [InlineData(PlatformOutcome.Failed, "unknown command: search.files", "old-sidecar", SearchWords.Old)]
     [InlineData(PlatformOutcome.Failed, "expired after 6000 ms", "expired", SearchWords.Slow)]
-    [InlineData(PlatformOutcome.Expired, "", "expired", SearchWords.Slow)]
+    [InlineData(PlatformOutcome.Expired, "it was not needed any more", "expired", SearchWords.Slow)]
     [InlineData(PlatformOutcome.TimedOut, "no answer", "timeout", SearchWords.Slow)]
     [InlineData(PlatformOutcome.Failed, "the sidecar is not running", "sidecar-down", SearchWords.Starting)]
     [InlineData(PlatformOutcome.Refused, "cannot run it", "sidecar-down", SearchWords.Starting)]
