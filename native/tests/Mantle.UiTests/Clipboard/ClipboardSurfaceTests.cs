@@ -37,7 +37,7 @@ public class ClipboardSurfaceTests
         BarApp.Launch(profile, "dark", env: new Dictionary<string, string> { ["MANTLE_TEST_CLIP"] = fixture });
 
     /// A second start of the same profile (the host's test hooks), waited for.
-    static void Second(BarApp app, string arg)
+    internal static void Second(BarApp app, string arg)
     {
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + app.Profile);

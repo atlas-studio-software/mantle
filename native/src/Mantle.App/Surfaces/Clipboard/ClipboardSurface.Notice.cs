@@ -25,6 +25,9 @@ internal sealed partial class ClipboardSurface
     const int OwnNoticeMs = 5000, HostNoticeMs = 6000, KeyboardNoticeMs = 600_000, KeyboardCheckMs = 80, KeyboardSettleMs = 120, KeyboardWatchMs = 50;
     /// In a visible --test only: "1" = the panel takes the keyboard as in a live run; "refused" = as if Windows refused it.
     public const string KeysEnv = "MANTLE_TEST_CLIP_KEYS";
+    /// --test only: "1" leaves the rows below the edge undrawn until something needs them (a key or a wheel that came early).
+    public const string HoldEnv = "MANTLE_TEST_CLIP_HOLD";
+    bool _holdRest;
 
     Border _banner = null!, _note = null!;
     TextBlock _bannerIcon = null!, _bannerText = null!, _noteT = null!, _noteX = null!;
@@ -120,6 +123,7 @@ internal sealed partial class ClipboardSurface
         _shown = _forNotice = true;
         _pasting = false;                                                  // it was not pasted: a row can be chosen again
         ++_seq;
+        RestNow("a notice");                                               // the open it comes back from may have been closed before its last rows
         Play(true, null);
         _ctx.Log.Line("shown for a notice");
     }

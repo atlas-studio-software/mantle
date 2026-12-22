@@ -30,7 +30,7 @@ namespace Mantle.App.Surfaces.Clipboard;
 internal sealed partial class ClipboardSurface
 {
     const string Icons = "Segoe Fluent Icons, Segoe MDL2 Assets";
-    const double RowRadius = 6, HeadDip = 40, FootDip = 40;
+    const double SliceMs = 4, RowRadius = 6, HeadDip = 40, FilterDip = 40, FootDip = 40;
 
     Grid _root = null!;
     Border _panel = null!, _qLine = null!;
@@ -92,7 +92,7 @@ internal sealed partial class ClipboardSurface
         AutomationProperties.SetName(_q, ClipWords.FilterName);
         AutomationProperties.SetAutomationId(_q, "clip.q");
         Brushes(_q);
-        _q.TextChanged += (_, _) => { _sel = 0; if (_q.Text.Length == 0) _armed = false; Render(); };
+        _q.TextChanged += (_, _) => { if (_q.Text == _query && !_armed) return; _sel = 0; if (_q.Text.Length == 0) _armed = false; Render(); };
         _q.TextCompositionStarted += (_, _) => _composing = true;          // an input method is writing: its keys are its own
         _q.TextCompositionEnded += (_, _) => _composing = false;
         _q.BeforeTextChanging += (_, e) =>
@@ -105,7 +105,7 @@ internal sealed partial class ClipboardSurface
         };
         _q.GotFocus += (_, _) => _qLine.Opacity = 1;
         _q.LostFocus += (_, _) => _qLine.Opacity = 0;
-        var filter = new Grid { Height = 40, Padding = new Thickness(16, 0, 16, 0), ColumnSpacing = 12 };
+        var filter = new Grid { Height = FilterDip, Padding = new Thickness(16, 0, 16, 0), ColumnSpacing = 12 };
         filter.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         filter.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(_q, 1);
@@ -115,9 +115,10 @@ internal sealed partial class ClipboardSurface
         filter.Children.Add(_glass); filter.Children.Add(_q); filter.Children.Add(hair); filter.Children.Add(_qLine);
 
         // ---- the list (its padding 8 lives on the scroller's content, so the scrollbar keeps to the island's edge)
-        _list = new LauncherStack(AutomationControlType.List) { Spacing = 4, Padding = new Thickness(8) };
+        _list = new LauncherStack(AutomationControlType.List) { Spacing = ClipModel.RowGap, Padding = new Thickness(ClipModel.ListPad), Background = _clear };   // a fill, so a wheel between two rows is heard too
         AutomationProperties.SetName(_list, ClipWords.ListName);
         AutomationProperties.SetAutomationId(_list, "clip.list");
+        _list.PointerWheelChanged += (_, _) => { if (RestNow("the wheel")) _list.UpdateLayout(); };   // heard here first: the scroller then has the whole list to scroll
         _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsTabStop = false };
         AutomationProperties.GetControlledPeers(_q).Add(_list);            // the box drives the list (role=combobox)
 
@@ -291,22 +292,18 @@ internal sealed partial class ClipboardSurface
     /// The rows in the history's order (newest first, as the sidecar keeps it), filtered by the box; or the empty state.
     void Render()
     {
-        string query = _q.Text;
+        string query = _query = _q.Text;
         _visible = ClipModel.Filter(_items, query);
         int n = _items.Count, pins = _items.Count(x => x.Pinned);
         _count.Text = ClipWords.Count(n, pins);
         _clearAll.On = n > pins;
         Tip(_clearAll, n > pins ? ClipWords.ClearTip : ClipWords.ClearNone);
         Armed();
+        RestOff();
         _list.Children.Clear(); _rows.Clear();
-        if (!_shown) Phase("old rows out");
-        double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (int i = 0; i < _visible.Count; i++)
-        {
-            var row = Row(_visible[i], i, now);
-            _rows.Add(row);
-            _list.Children.Add(row);
-        }
+        if (_opening) Phase("old rows out");
+        _drawnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        More(_opening ? ClipModel.RowsToFill(_visible, ClipModel.PanelH - HeadDip - FilterDip - FootDip) : _visible.Count);
         bool none = _visible.Count == 0;
         _scroll.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
         _empty.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
@@ -316,6 +313,74 @@ internal sealed partial class ClipboardSurface
         }
         _sel = none ? 0 : Math.Max(0, Math.Min(_sel, _visible.Count - 1));
         Mark(scroll: true);
+    }
+
+    // ---- the rows below the edge. An open draws what the panel can show, comes up, and draws the rest after its first
+    // frame, a few at a time and after any waiting input. Whatever needs a row that is not there yet draws them all first.
+
+    string _query = "";                                                    // the filter the rows were drawn for: the box tells of a change late, and an open has drawn it by then
+    double _drawnAt;                                                       // "4 min ago" is told from here, on every row of one drawing
+    bool _restQueued;                                                      // waiting for the first frame
+    int _restSeq;                                                          // a newer drawing, or a close, ends the older one's rest
+
+    /// The next rows of the drawing, up to <paramref name="upTo"/> of them all, or until <paramref name="ms"/> is used up.
+    void More(int upTo, double ms = double.PositiveInfinity)
+    {
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        while (_rows.Count < upTo && _rows.Count < _visible.Count && t.Elapsed.TotalMilliseconds < ms)
+        {
+            int i = _rows.Count;
+            var row = Row(_visible[i], i, _drawnAt);
+            _rows.Add(row);
+            _list.Children.Add(row);
+            if (_visible[i].Pinned) Paint(row, i);
+        }
+    }
+
+    void RestOff()
+    {
+        ++_restSeq;
+        if (!_restQueued) return;
+        _restQueued = false;
+        CompositionTarget.Rendering -= FirstFrame;
+    }
+
+    void RestSoon()
+    {
+        if (_rows.Count >= _visible.Count || _restQueued || _holdRest) return;
+        _restQueued = true;
+        CompositionTarget.Rendering += FirstFrame;
+    }
+
+    void FirstFrame(object? sender, object e)
+    {
+        RestOff();
+        RestSlice(_restSeq, _visible.Count - _rows.Count, 0);
+    }
+
+    /// Low: input, layout and the drawing of a frame all go before the next few rows.
+    void RestSlice(int seq, int rows, double used)
+    {
+        _ctx.Dispatcher.PostUi("the clipboard's last rows", Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (seq != _restSeq) return;
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            More(_visible.Count, SliceMs);
+            used += t.Elapsed.TotalMilliseconds;
+            if (_rows.Count < _visible.Count) RestSlice(seq, rows, used);
+            else _ctx.Log.Line(FormattableString.Invariant($"{rows} more rows after the first frame in {used:0.0} ms, all there at {_openWatch.ElapsedMilliseconds} ms"));
+        });
+    }
+
+    /// All of them now, because <paramref name="why"/> cannot wait. True when some were missing.
+    bool RestNow(string why)
+    {
+        RestOff();
+        int rows = _visible.Count - _rows.Count;
+        if (rows <= 0) return false;
+        More(_visible.Count);
+        _ctx.Log.Line($"{rows} more rows at once for {why}");
+        return true;
     }
 
     /// The filter's own state: the line under it (accent with the keyboard, 2 px and the glass in accent while "/" armed it) and the pin key's name.
@@ -481,6 +546,7 @@ internal sealed partial class ClipboardSurface
 
     void Choose(int i, bool scroll = true)
     {
+        if (i >= _rows.Count && i < _visible.Count) RestNow("a key");
         if (i < 0 || i >= _rows.Count) return;
         _sel = i;
         Mark(scroll);

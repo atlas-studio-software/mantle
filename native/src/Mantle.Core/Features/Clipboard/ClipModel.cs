@@ -57,6 +57,8 @@ public static class ClipModel
     public const double PanelW = 360, PanelH = 460, Margin = 18;
     const double Gap = 6, Edge = 8;
     public const double GlassSlowMs = 150;
+    /// The list's own padding and the space between two rows.
+    public const double ListPad = 8, RowGap = 4;
 
     static readonly Regex Ws = new(@"\s+", RegexOptions.CultureInvariant);
 
@@ -97,6 +99,29 @@ public static class ClipModel
         }
         bool rest = lines.Skip(i).Any(l => l.Trim().Length > 0);
         return new ClipPreview(output, rest, output.All(l => l.Trim().Length == 0));
+    }
+
+    /// <summary>The least height (DIP) a row of the panel can have: its padding, what it shows and the quiet line. Long
+    /// lines wrap and make it taller, never shorter.</summary>
+    public static double LeastRow(ClipItem it)
+    {
+        const double Pad = 16, Gap = 4, Quiet = 14, TextLine = 19, FileLine = 17, Thumb = 72;
+        double shown = it.Kind switch {
+            "image" => Thumb,
+            "files" => Math.Max(0, Math.Min(ClipWords.FilesShown, it.Files.Count) * (FileLine + Gap) - Gap),
+            _ => Math.Max(1, PreviewLines(it.Text).Lines.Count) * TextLine,
+        };
+        return Pad + shown + Gap + Quiet;
+    }
+
+    /// <summary>How many rows from the top it takes to fill <paramref name="height"/> DIP of the list, the one its edge cuts
+    /// included: what an open has to draw before the panel shows. At least one, when there is one.</summary>
+    public static int RowsToFill(IReadOnlyList<ClipItem> items, double height)
+    {
+        double y = ListPad;
+        int n = 0;
+        while (n < items.Count && (n == 0 || y < height)) y += LeastRow(items[n++]) + RowGap;
+        return n;
     }
 
     /// <summary>"just now", "4 min ago", "2 h ago", "Yesterday", "3 days ago", then a short date.</summary>

@@ -75,6 +75,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         string? keys = ctx.Test && !Mantle.App.Host.Quiet ? Environment.GetEnvironmentVariable(KeysEnv) : null;
         _takeKeys = !ctx.Test || keys is "1" or "refused";
         _refuseKeys = keys == "refused";
+        _holdRest = ctx.Test && Environment.GetEnvironmentVariable(HoldEnv) == "1";
         ctx.Log.Line("listening for Win+V; no window until the first open");
     }
 
@@ -165,6 +166,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
 
     System.Diagnostics.Stopwatch _openWatch = new();
     string? _openLine;                                                     // this open's log line until its verdict is in
+    bool _opening;                                                         // OnShow is drawing: only what the panel can show
     string _phases = "";                                                   // where this open's time went, for that line
     double _phaseAt;
     int _gcs;
@@ -189,7 +191,8 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         _pointer = (at.X, at.Y);
         ClearFilter();
         Phase(cold ? "window" : "before");
-        SetList(p, keepSel: false);
+        _opening = true;
+        try { SetList(p, keepSel: false); } finally { _opening = false; }
         Phase("rows");
         try
         {
@@ -209,8 +212,9 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
             _scroll.ChangeView(null, 0, null, true);
             Phase("top");
             if (!again) Play(true, null);
+            RestSoon();                                                    // ClipboardSurface.List.cs
             Phase("motion");
-            _openLine = $"shown ({Str(p, "from") ?? "clipboard.show"}): {_rows.Count} rows; {(cold ? "cold" : "warm")}, up in {_openWatch.ElapsedMilliseconds} ms ({_phases}; {GC.CollectionCount(0) - _gcs} GC)";
+            _openLine = $"shown ({Str(p, "from") ?? "clipboard.show"}): {_visible.Count} rows; {(cold ? "cold" : "warm")}, up in {_openWatch.ElapsedMilliseconds} ms ({_phases}; {GC.CollectionCount(0) - _gcs} GC)";
             if (_takeKeys) { FocusFilter(); KeyboardCheck(open); }
             else Opened("not asked for the keyboard (test)");
         }
@@ -312,6 +316,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         if (!_shown) return;
         _shown = false;
         int seq = ++_seq;
+        RestOff();                                                         // ClipboardSurface.List.cs
         Opened("closed before the keyboard check");
         KeyboardBack(why);                                                 // ClipboardSurface.Notice.cs
         NoticeOff();
@@ -328,7 +333,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
 
     void DropWindow()
     {
-        KeyboardDone(); NoticeOff();
+        KeyboardDone(); NoticeOff(); RestOff();
         _lev?.Release(); _lev = null;
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = "";
