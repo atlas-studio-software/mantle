@@ -338,7 +338,7 @@ public sealed class RunFeatureTests
     }
 
     [Fact]
-    public void Win_R_opens_the_launcher_in_Run_mode_and_a_launcher_that_cannot_open_gives_the_chord_back() => T(true, w =>
+    public void Win_R_opens_the_launcher_in_Run_mode_and_a_launcher_that_cannot_open_gives_the_chord_back() => T(false, async w =>
     {
         var was = RunFeature.OpenLauncher;
         try
@@ -346,25 +346,30 @@ public sealed class RunFeatureTests
             string? no = null; var asked = new List<string>();
             RunFeature.OpenLauncher = (mode, why) => { asked.Add(mode + " " + why); return no; };
             Assert.Equal((true, RunFeature.Ready), (w.R.Hub.Piece("run").Ok, w.R.Hub.Piece("run").Reason));
+            await w.R.Host.ApplyLiveAsync();                                 // live: only then is the hook told anything (a --test host never asks it)
             Assert.Contains("Win+R", w.R.LastHotkeyJson);
-            w.R.Host.FireChord("Win+R");
+            w.R.Platform.Raise("chord", "{\"chord\":\"Win+R\"}");
             Assert.Equal(["run Win+R"], asked);
             Assert.True(w.R.Hub.Piece("run").Ok);
             no = "its window could not be made";
-            w.R.Host.FireChord("Win+R");
+            w.R.Platform.Raise("chord", "{\"chord\":\"Win+R\"}");
             Assert.Equal((false, "Win+R cannot open the launcher: its window could not be made"), (w.R.Hub.Piece("run").Ok, w.R.Hub.Piece("run").Reason));
+            int calls = w.R.HotkeyCalls;
+            w.Time.AdvanceMs(31);
+            Assert.Equal(calls + 1, w.R.HotkeyCalls);                        // the hook is told again, now without Win+R: Windows' own Run box opens
             Assert.DoesNotContain("Win+R", w.R.LastHotkeyJson);
         }
         finally { RunFeature.OpenLauncher = was; }
-        return Task.CompletedTask;
     });
 
     [Fact]
-    public void An_old_helper_hands_Win_R_back_to_Windows_and_says_why() => T(true, w =>
+    public void An_old_helper_hands_Win_R_back_to_Windows_and_says_why() => T(false, async w =>
     {
         Assert.Equal((false, RunExec.HelperOld), (w.R.Hub.Piece("run").Ok, w.R.Hub.Piece("run").Reason));
-        Assert.DoesNotContain("Win+R", w.R.LastHotkeyJson);
-        return Task.CompletedTask;
+        await w.R.Host.ApplyLiveAsync();
+        w.Time.AdvanceMs(31);
+        Assert.Equal(0, w.R.HotkeyCalls);                                    // nothing is left to take: the hook is never told of Win+R
+        Assert.Equal("Win+R: Windows' own until it is healthy again", w.R.Hub.Piece("run").KeysReason);
     }, w => w.R.Platform.Handle("run.resolve", _ => PlatformReply.Fail(PlatformOutcome.Failed, "unknown command: run.resolve")));
 
     [Fact]
