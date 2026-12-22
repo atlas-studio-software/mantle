@@ -25,7 +25,8 @@ public sealed class MediaOptions
     public bool FlagGuard { get; init; }
     public bool FlagControls { get; init; }
     /// MANTLE_TEST_MEDIA (test runs only): made-up sessions read in place of the sidecar's, so every runner draws the
-    /// same chip and card. JSON {sessions:[...], events?, eventsReason?, fail?}. Ignored outside --test.
+    /// same chip and card. JSON {sessions:[...], events?, eventsReason?, fail?, refuse?, endOn?}: refuse is why every press
+    /// is turned down, endOn the action that closes every session. Ignored outside --test.
     public string? Fixture { get; init; }
     /// The poll and retry paces (main.js MEDIA_POLL_MS / MEDIA_RETRY_MS); a unit test shortens nothing.
     public TimeSpan PollEvery { get; init; } = TimeSpan.FromMilliseconds(10000);
@@ -350,6 +351,7 @@ public sealed class MediaService
         if (action == "seek") args["positionMs"] = positionMs is double pm && double.IsFinite(pm) ? pm : null;   // JS Number(undefined) = NaN -> null
         if (_o.Test) {
             _o.Log($"media: dry run (--test): {action} for {aumid} would ask the sidecar media {args.ToJsonString()}; nothing was sent");
+            if (Str(_fixture?["refuse"]) is { } no) return new JsonObject { ["ok"] = false, ["action"] = action, ["aumid"] = aumid, ["reason"] = no };
             if (_fixture != null) FixtureControl(action, aumid);
             _ = Push($"media {action} was sent (dry run)");
             return new JsonObject { ["ok"] = true, ["dryRun"] = true, ["action"] = action, ["aumid"] = aumid, ["reason"] = null };
@@ -364,7 +366,8 @@ public sealed class MediaService
     /// A dry-run toggle in a fixture run moves the made-up session, so a test sees the chip follow (as qs.set's dry run does).
     void FixtureControl(string action, string aumid)
     {
-        var s = (_fixture!["sessions"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => MediaPick.SameAumid(Str(x["aumid"]), aumid));
+        if (Str(_fixture!["endOn"]) == action) { _fixture["sessions"] = new JsonArray(); _fixtureRev++; return; }
+        var s = (_fixture["sessions"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => MediaPick.SameAumid(Str(x["aumid"]), aumid));
         if (s == null || action is not ("toggle" or "play" or "pause")) return;
         bool play = action == "play" || (action == "toggle" && !Bool(s["playing"]));
         s["playing"] = play;

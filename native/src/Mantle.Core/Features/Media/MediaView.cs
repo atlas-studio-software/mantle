@@ -43,6 +43,13 @@ public static class MediaView
         return yes ? (true, null) : (false, $"{App(s)} does not accept {Verb[action]} right now");
     }
 
+    /// mediaDo(): what a press does. Send it, say why it cannot be sent, or (while an earlier press is still in flight) nothing.
+    public static (bool Send, string? Say) Press(JsonObject? s, string action, string busy)
+    {
+        var can = Can(s, action);
+        return can.Ok ? (busy.Length == 0, null) : (false, can.Why);
+    }
+
     /// The chip's tooltip: "title · artist / app · Status / [guard reason] / Click for the media card".
     public static string ChipTip(JsonObject s) =>
         Line(s) + "\n" + App(s) + " · " + Status(s) + (Guarded(s) ? "\n" + S(s["controls"]?["reason"]) : "") + "\nClick for the media card";
@@ -133,7 +140,42 @@ public static class MediaView
     public static string Foot(JsonObject? p) => p?["events"] is JsonValue v && v.TryGetValue<bool>(out var e) && !e
         ? "Updates every 10 s instead of live: " + (S(p["eventsReason"]) ?? "the change events could not be hooked") : "";
 
+    // ---- what the chip and card say when something went wrong (mediaDo / srcPick / openMedia / mediaPaint)
+    public static string DidNotHappen(string action, string? why) => $"{(Verb.TryGetValue(action, out var v) ? v : action)} did not happen: {Why(why)}";
+    public static string NotSwitched(string? aumid, string label, string? why) =>
+        aumid != null ? $"could not switch to {label}: {Why(why)}" : "could not go back to automatic: " + Why(why);
+    public static string NotRefreshed(string? why) => "could not refresh: " + Why(why);
+    public static string CutOff(string? why) => "Part of this card may be cut off: " + Why(why);
+    public static string NotTaken(string label) => $"That click on {label} was not taken: the source list had just moved under the pointer. Click again if you meant it.";
+    static string Why(string? why) => string.IsNullOrWhiteSpace(why) ? "no reason was given" : why;
+
+    /// The picture's tooltip: why there is no artwork, or null when there is some (or no reason came).
+    public static string? ArtTip(JsonObject s) =>
+        S(s["artwork"]) is not { Length: > 0 } && S(s["artworkReason"]) is { Length: > 0 } r ? "no artwork: " + r : null;
+
     /// The lock box's "how" split at its --flags, so a flag is never broken at its hyphens: (text, isFlag) parts.
     public static IEnumerable<(string Text, bool Flag)> HowParts(string? how) =>
         System.Text.RegularExpressions.Regex.Split(how ?? "", "(--[a-z][a-z-]*)").Select((part, i) => (part, i % 2 == 1)).Where(x => x.part.Length > 0);
+}
+
+/// <summary>
+/// srcMoved(): when the source list last moved on screen. A click within <see cref="SettleMs"/> of a move is not taken: the
+/// row under the pointer is not the one that was aimed at. The first place seen is not a move.
+/// </summary>
+public sealed class SourceSettle
+{
+    public const double SettleMs = 400;
+    double _at = double.NaN, _movedAt = double.NegativeInfinity;
+
+    /// The list's top and bottom now; a change from the last place stamps the time.
+    public void Place(double top, double bottom, double now)
+    {
+        double at = Math.Round(top) * 10000 + Math.Round(bottom);
+        if (!double.IsNaN(_at) && at != _at) _movedAt = now;
+        _at = at;
+    }
+    /// The rows themselves changed (an app came or went).
+    public void Rebuilt(double now) => _movedAt = now;
+    public double SinceMoveMs(double now) => now - _movedAt;
+    public bool Takes(double now) => SinceMoveMs(now) >= SettleMs;
 }

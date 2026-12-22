@@ -21,7 +21,7 @@ namespace Mantle.App.Surfaces.Bar.Media;
 /// </summary>
 internal sealed class MediaCard
 {
-    public const double WidthDip = 300, PadX = 12, PadY = 11, SettleMs = 400;
+    public const double WidthDip = 300, PadX = 12, PadY = 11;
 
     public readonly Grid Root = new();
     readonly StackPanel _stack = new() { Width = WidthDip - 2 * PadX };
@@ -40,7 +40,8 @@ internal sealed class MediaCard
     readonly Dictionary<string, Button> _srcBtns = new(StringComparer.Ordinal);
     Button? _srcAuto;
     string? _srcKeys;
-    double _srcMovedAt, _srcAt = double.NaN;
+    readonly SourceSettle _settle = new();
+    bool _artBroken;
     string? _artSrc = "\u0001", _icoSrc = "\u0001";
 
     readonly Action<string> _log;
@@ -140,10 +141,11 @@ internal sealed class MediaCard
         string? artwork = MediaService.Str(s["artwork"]);
         string? src = artwork ?? MediaService.Str(s["app"]?["icon"]);
         _art.Background = B("LgTile"); _art.BorderBrush = B("LgEdgeOut");
-        string? artWhy = artwork == null ? MediaService.Str(s["artworkReason"]) : null;
-        ToolTipService.SetToolTip(_art, artWhy != null ? "no artwork: " + artWhy : null);
-        AutomationProperties.SetHelpText(_art, artwork != null ? "art" : src != null ? "app" : "none");
-        if (src != _artSrc) { _artSrc = src; SetPic(_art, src, artwork != null ? 72 : 32, 26); }
+        string? artTip = MediaView.ArtTip(s);
+        ToolTipService.SetToolTip(_art, artTip);
+        AutomationProperties.SetItemStatus(_art, artTip ?? "");
+        if (src != _artSrc) { _artSrc = src; _artBroken = false; SetPic(_art, src, artwork != null ? 72 : 32, 26); }
+        AutomationProperties.SetHelpText(_art, _artBroken ? "none" : artwork != null ? "art" : src != null ? "app" : "none");
         _title.Text = MediaService.Str(s["title"]) is { Length: > 0 } t ? t : app;
         ToolTipService.SetToolTip(_title, MediaService.Str(s["title"]));
         var (artistText, why) = MediaView.ArtistLine(s);
@@ -251,7 +253,7 @@ internal sealed class MediaCard
         string keys = string.Join("\u0001", v.Rows.Select(r => r.Aumid.ToLowerInvariant()));
         if (keys != _srcKeys) {
             // rows are rebuilt only when the set of apps changes, and never reorder otherwise
-            if (_srcKeys != null) _srcMovedAt = _now0();
+            if (_srcKeys != null) _settle.Rebuilt(_now0());
             _srcKeys = keys;
             _srcList.Children.Clear();
             _srcBtns.Clear();
@@ -302,18 +304,16 @@ internal sealed class MediaCard
     {
         try {
             var t = _srcList.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-            double at = Math.Round(t.Y) * 10000 + Math.Round(t.Y + _srcList.ActualHeight);
-            if (!double.IsNaN(_srcAt) && at != _srcAt) _srcMovedAt = _now0();
-            _srcAt = at;
+            _settle.Place(t.Y, t.Y + _srcList.ActualHeight, _now0());
         } catch (ArgumentException) { /* not in a tree yet */ }
     }
 
     void Take(string? aumid, string label)
     {
         Moved();   // a move since the last paint counts too: it is under the pointer NOW
-        if (_now0() - _srcMovedAt < SettleMs) {
-            Note = $"That click on {label} was not taken: the source list had just moved under the pointer. Click again if you meant it.";
-            _log($"media: a source click on {label} was not taken (the list moved {Math.Round(_now0() - _srcMovedAt)} ms ago)");
+        if (!_settle.Takes(_now0())) {
+            Note = MediaView.NotTaken(label);
+            _log($"media: a source click on {label} was not taken (the list moved {Math.Round(_settle.SinceMoveMs(_now0()))} ms ago)");
             _note.Text = Note; AutomationProperties.SetName(_note, Note); _note.Visibility = Visibility.Visible;
             return;
         }
@@ -331,6 +331,8 @@ internal sealed class MediaCard
     {
         var img = await MediaPics.Load(src);
         if (src != _artSrc) return;   // a newer source arrived meanwhile
+        _artBroken = img == null && src != null;   // a picture that cannot be drawn: the note glyph, as with none
+        if (_artBroken) AutomationProperties.SetHelpText(_art, "none");
         box.Child = img != null ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 72 ? Stretch.UniformToFill : Stretch.Uniform }
             : MediaPics.Glyph("note", glyph, B("LgInk2"));
     }

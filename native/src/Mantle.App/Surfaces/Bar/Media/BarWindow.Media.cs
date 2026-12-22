@@ -145,9 +145,10 @@ public sealed partial class BarWindow
     void MediaDo(string action, string where)
     {
         var s = MediaView.Shown(_mediaP);
-        var can = MediaView.Can(s, action);
-        if (!can.Ok) { MediaSay(can.Why!, where); return; }
-        if (_mcard == null || _mcard.Busy.Length > 0 || _mediaLink == null) return;
+        if (_mcard == null) return;
+        var (send, say) = MediaView.Press(s, action, _mcard.Busy);
+        if (say != null) { MediaSay(say, where); return; }
+        if (!send || _mediaLink == null) return;
         _mcard.Busy = action;
         if (Popups?.OpenKey == "media") PaintMediaCard();
         _ = MediaSend(action, MediaService.Str(s!["aumid"])!, where);
@@ -159,7 +160,7 @@ public sealed partial class BarWindow
         if (r.Ok) {
             _mcard!.Note = "";
             if (_chips.Clear("mediactl")) RenderPip(force: true);
-        } else MediaSay($"{MediaView.Verb[action]} did not happen: {r.Error}", where);
+        } else MediaSay(MediaView.DidNotHappen(action, r.Error), where);
         _mcard!.Busy = "";
         if (Popups?.OpenKey == "media") PaintMediaCard();
     }
@@ -178,7 +179,7 @@ public sealed partial class BarWindow
         Host.Log.Line($"media: the card picked {label} ({aumid ?? "automatic"})");
         var r = await _mediaLink.CallAsync("media.select", new JsonObject { ["aumid"] = aumid });
         if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject); }
-        else MediaSay(aumid != null ? $"could not switch to {label}: {r.Error}" : $"could not go back to automatic: {r.Error}", "card");
+        else MediaSay(MediaView.NotSwitched(aumid, label, r.Error), "card");
     }
 
     /// The bar's theme changed (BarWindow.SetTheme): an open card repaints at once in it (MediaCard.Theme), from the payload
@@ -212,7 +213,7 @@ public sealed partial class BarWindow
         {
             var r = await link.CallAsync("media.get");
             if (r.Ok) RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject);
-            else MediaSay("could not refresh: " + r.Error, "card");
+            else MediaSay(MediaView.NotRefreshed(r.Error), "card");
         }
     }
 
@@ -225,7 +226,7 @@ public sealed partial class BarWindow
         _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         double h = Math.Min(600, _mcard.Need());
         if (h != _mediaRoom && Popups.OpenKey == "media" && !Popups.Resize("media", h)) {
-            _mcard.Note = "Part of this card may be cut off: the pop-up could not be made taller";
+            _mcard.Note = MediaView.CutOff("the pop-up could not be made taller");
             _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         }
         _mediaRoom = h;
