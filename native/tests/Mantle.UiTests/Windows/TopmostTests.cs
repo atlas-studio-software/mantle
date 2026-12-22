@@ -83,12 +83,16 @@ public sealed class TopmostTests
         BarApp? app = cold ? null : BarApp.Launch("topmost-" + tag, env: env);
         if (!cold) Assert.IsTrue(Host.Until(() => File.Exists(Path.Combine(dir, "ready.txt")), 15000), "the app never started its topmost probe");
         using var fx = new Host.Fixture("Mantle topmost fixture " + tag, 600, 300);
-        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the fixture could not take the foreground, so the probe would prove nothing");
+        // lane flake-explain (step 2): a foreign window in front (run c07f63: the Shell Experience Host) ends the case
+        // Inconclusive, naming it; with only the app and the fixture in front a miss stays a failure
+        using var guard = new ForegroundGuard("topmost-" + tag, fx.Proc.Id);
+        if (app != null) guard.Own(app.Proc.Id);
+        guard.Front(fx.Hwnd, "the fixture could not take the foreground, so the probe would prove nothing");
         // then the user clicks in it (a timer or notification pop-up comes up while they work elsewhere)
         ZOrder.Click(600 + 210, 300 + 160);
         Thread.Sleep(300);
-        Assert.AreEqual(fx.Hwnd, Win32.GetForegroundWindow(), "the click did not leave the fixture in front");
-        if (cold) { File.WriteAllText(Path.Combine(dir, "go.txt"), "600,300"); app = BarApp.Launch("topmost-" + tag, env: env); }
+        guard.Require(Win32.GetForegroundWindow() == fx.Hwnd, "the click did not leave the fixture in front");
+        if (cold) { File.WriteAllText(Path.Combine(dir, "go.txt"), "600,300"); app = BarApp.Launch("topmost-" + tag, env: env); guard.Own(app.Proc.Id); }
         using var _ = app!;
         bool barTop = ZOrder.IsTopmost(app!.Hwnd), barAbove = ZOrder.IsAbove(app.Hwnd, fx.Hwnd);
         if (!cold) File.WriteAllText(Path.Combine(dir, "go.txt"), "600,300");
@@ -115,8 +119,8 @@ public sealed class TopmostTests
         Host.Screenshot("topmost-probe-" + tag);
         File.WriteAllLines(Path.Combine(Host.OutDir, $"topmost-probe-{tag}.txt"), lines);
         foreach (var l in lines) Console.WriteLine(l);
-        Assert.AreEqual(fx.Hwnd.ToInt64(), doc.RootElement.GetProperty("fgAtGo").GetInt64(), "Mantle took the foreground from the app in front before the pop-ups opened" + Environment.NewLine + string.Join(Environment.NewLine, lines));
-        Assert.AreEqual(0, tookFg.Count, "these no-activate pop-ups took the foreground: " + string.Join(", ", tookFg));
+        guard.Require(fx.Hwnd.ToInt64() == doc.RootElement.GetProperty("fgAtGo").GetInt64(), "Mantle took the foreground from the app in front before the pop-ups opened" + Environment.NewLine + string.Join(Environment.NewLine, lines));
+        guard.Require(tookFg.Count == 0, "these no-activate pop-ups took the foreground: " + string.Join(", ", tookFg));
         Assert.IsTrue(verdict.Where(kv => kv.Key != "activate").All(kv => kv.Value), "a no-activate technique came up under the app in front:" + Environment.NewLine + string.Join(Environment.NewLine, lines));
         Assert.IsTrue(ZOrder.IsTopmost(app.Hwnd) && ZOrder.IsAbove(app.Hwnd, fx.Hwnd), "the bar is not above the app in front:" + Environment.NewLine + string.Join(Environment.NewLine, lines));
         Assert.AreEqual("ok", raise[1], "WindowKinds.Raise said the pop-up is covered:" + Environment.NewLine + string.Join(Environment.NewLine, lines));

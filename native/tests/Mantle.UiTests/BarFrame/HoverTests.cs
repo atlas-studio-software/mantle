@@ -76,12 +76,14 @@ public sealed class HoverTests
         using var _ = app;
         using var fx = new Host.Fixture("Mantle fullscreen fixture", 200, 200);
         FrameProbe.MakeFullscreen(fx.Hwnd);
-        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the fullscreen fixture could not take the foreground");
+        // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
+        using var guard = new ForegroundGuard("hover-fullscreen", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the fullscreen fixture could not take the foreground");
         Thread.Sleep(300);
         FrameProbe.CursorToEdge();
         Thread.Sleep(1200);
-        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar revealed over a fullscreen window. Log:\n" + Tail(dir));
-        Assert.IsTrue(FrameProbe.LogHas(dir, "is fullscreen in front, so the bar stays hidden", 1000), "no blocked line. Log:\n" + Tail(dir));
+        guard.Require(!Win32.IsWindowVisible(h), "the bar revealed over a fullscreen window. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.LogHas(dir, "is fullscreen in front, so the bar stays hidden", 1000), "no blocked line. Log:\n" + Tail(dir));
         Host.Screenshot("frame-fullscreen-blocked");
     }
 

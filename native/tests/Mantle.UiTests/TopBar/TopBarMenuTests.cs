@@ -76,17 +76,19 @@ public partial class TopBarSurfaceTests
         var glyph = Find(win, "topbar.title.mantle").BoundingRectangle;
         bool frontBefore = Win32.GetForegroundWindow() == bar;
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
+        using var guard = new ForegroundGuard("topbar-menus", app.Proc.Id);
         ZOrder.Click(glyph.Left + glyph.Width / 2, glyph.Top + glyph.Height / 2);
         Host.LogContains(() => app.Log, "topbar: menu opened: mantle", "a real click on the glyph did not open its menu", 4000);
         if (Win32.GetForegroundWindow() != bar)
         {
             Console.WriteLine("the click did not give the bar the foreground; asking for it");
-            Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so it cannot get keys");
+            guard.Front(bar, "the bar never took the foreground, so it cannot get keys");
         }
         if (frontBefore) Console.WriteLine("keys: the bar was already in front before the click, so no new activation and no fresh 'keys go to' line");
         else
         {
-            Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go (no fresh 'keys go to' line after the click)");
+            guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go (no fresh 'keys go to' line after the click)");
             Console.WriteLine("keys: " + app.Log.Split('\n').Last(l => l.Contains("topbar: window activated; keys go to ", StringComparison.Ordinal)).Trim());
         }
         // diagnosis (r3-all run 46513358930: no key arrived): what SendInput took and which window was in front around the taps;
@@ -97,7 +99,7 @@ public partial class TopBarSurfaceTests
         string keysSaid = $"SendInput took {sent} of 6 key events; in front before: {(fgBefore == bar ? "the top bar" : "'" + Win32.Title(fgBefore) + "'")} 0x{fgBefore.ToInt64():X}, " +
                           $"after: {(fgAfter == bar ? "the top bar" : "'" + Win32.Title(fgAfter) + "'")} 0x{fgAfter.ToInt64():X}";
         Console.WriteLine("keys: " + keysSaid);
-        Host.LogContains(() => app.Log, "topbar: key: ArrowDown", "the bar got no key (" + keysSaid + ")", 4000);
+        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowDown", StringComparison.Ordinal), 4000), "the bar got no key (" + keysSaid + ")");
         FrameProbe.Tap(0x0D);
         Host.LogContains(() => app.Log, "topbar: menu pick: Windows Settings… -> topbar.winSettings: dry run (--test): would have opened Windows Settings (ms-settings:)", "Enter did not run the second row", 4000);
         // Right walks to the next title; Escape closes and hands the keyboard back (TOP-084, TOP-086)

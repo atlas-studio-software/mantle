@@ -3,7 +3,7 @@
 # (STATUS_STOWED_EXCEPTION) with WER LocalDumps on and left no dump; this says what WER did instead, every time.
 #
 # Usage: crash-events.ps1 -Since <DateTime> -Dumps <folder> [-ProbePidFile <file>] [-AvProbePidFile <file>]
-#                         [-ModesFile <file>] [-ExeDir <folder>] [-RequireDump]
+#                         [-ModesFile <file>] [-ExeDir <folder>] [-RequireDump] [-Stacks <n>, default 3]
 # Prints "CRASH: ..." lines only, never a path or a file's full name (module names are leaf names), and always exits 0:
 #   CRASH: event 1000 HH:mm:ss.fff: pid <n>, code 0x..., module <name> <version>, offset 0x...
 #   CRASH: event 1001 HH:mm:ss.fff: <event name>: P1..P8 (the WER bucket's own words)
@@ -23,7 +23,8 @@ param(
   [string]$AvProbePidFile = '',
   [string]$ModesFile = '',
   [switch]$RequireDump,
-  [string]$ExeDir = ''
+  [string]$ExeDir = '',
+  [int]$Stacks = 3   # lane flake-explain: how many of the newest dumps cdb reads (0 = none; ci.ps1 -UiRepeat's passes)
 )
 $ErrorActionPreference = 'Continue'
 function Leaf([string]$p) { if (-not $p) { return '' }; return ($p -split '[\\/]')[-1] }
@@ -77,13 +78,14 @@ $svcNow = (Get-Service -Name WerSvc -ErrorAction SilentlyContinue)
 
 # the stowed error and the stack, from each dump (at most 3), when the runner has the Windows debugger
 $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
-if ($dumpFiles.Count -and -not (Test-Path -LiteralPath $cdb -PathType Leaf)) { 'CRASH: no cdb.exe on this runner, so the dumps are not read here (they are in the artifacts)' }
-if ($dumpFiles.Count -and (Test-Path -LiteralPath $cdb -PathType Leaf)) {
+if ($dumpFiles.Count -and $Stacks -le 0) { 'CRASH: the dumps are not read in this pass (-Stacks 0; they are in the artifacts)' }
+if ($dumpFiles.Count -and $Stacks -gt 0 -and -not (Test-Path -LiteralPath $cdb -PathType Leaf)) { 'CRASH: no cdb.exe on this runner, so the dumps are not read here (they are in the artifacts)' }
+if ($dumpFiles.Count -and $Stacks -gt 0 -and (Test-Path -LiteralPath $cdb -PathType Leaf)) {
   $cache = Join-Path $env:TEMP 'mantle-crash-sym'   # never in the dumps folder: the artifacts would carry the symbols
   New-Item -ItemType Directory -Force -Path $cache | Out-Null
   $symPath = 'srv*' + $cache + '*https://msdl.microsoft.com/download/symbols'
   if ($ExeDir) { $symPath = $ExeDir + ';' + $symPath }
-  foreach ($d in @($dumpFiles | Select-Object -Last 3)) {
+  foreach ($d in @($dumpFiles | Select-Object -Last $Stacks)) {
     $out = Join-Path $Dumps ($d.BaseName + '.analyze.txt')
     $argv = @('-z', ('"' + $d.FullName + '"'), '-y', ('"' + $symPath + '"'), '-logo', ('"' + $out + '"'), '-c', '"!analyze -v; .ecxr; kc 40; q"')
     $p = Start-Process -FilePath $cdb -ArgumentList $argv -PassThru -WindowStyle Hidden

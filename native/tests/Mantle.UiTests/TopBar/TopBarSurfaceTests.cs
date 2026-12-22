@@ -50,6 +50,7 @@ public partial class TopBarSurfaceTests
         psi.RedirectStandardOutput = false; psi.RedirectStandardError = false;
         env?.Invoke(psi);
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = profile };
+        _current = app;
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Bar(app) is var b && b != IntPtr.Zero ? (object)b : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its top bar was made" : "no '" + Title + "' window in 30 s:\n" + Tail(app.Log));
         return app;
@@ -122,11 +123,31 @@ public partial class TopBarSurfaceTests
         return Host.Luminance(new Rectangle(r.Left + w / 4, r.Top + (int)Math.Ceiling(1 * s), w / 2, Math.Max(1, (int)(1.5 * s))));
     }
 
+    /// lane flake-explain (step 1): the app the running test launched last (Launch sets it), so a miss in Find can carry
+    /// that app's log without every caller passing it. MSTest runs this class's tests one at a time.
+    static App? _current;
+
+    /// A control by its AutomationId, waited for up to 4 s. A miss says what WAS there: the AutomationIds on the bar now
+    /// (distinct, in tree order, at most 80) and the current app's last 40 log lines, so a closed dropdown, a missing row
+    /// or the app's own reason is in the trx even when the run's logs are not kept.
     static AutomationElement Find(AutomationElement win, string id)
     {
         var e = Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId(id)), 4000);
-        Assert.IsNotNull(e, "no " + id + " on the top bar");
+        if (e is null) Assert.IsNotNull(e, "no " + id + " on the top bar\n" + BarIds(win) + "\nApp log (last 40 lines):\n" + (_current is { } app ? Tail(app.Log) : "(no app launched)"));
         return e!;
+    }
+
+    const int MaxIds = 80;
+
+    static string BarIds(AutomationElement win)
+    {
+        try
+        {
+            var all = win.FindAllDescendants().Select(x => { try { return x.Properties.AutomationId.ValueOrDefault ?? ""; } catch (Exception) { return ""; } })
+                .Where(s => s.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            return $"AutomationIds on the bar now ({all.Count}{(all.Count > MaxIds ? ", first " + MaxIds + " shown" : "")}): " + string.Join(", ", all.Take(MaxIds));
+        }
+        catch (Exception x) { return "AutomationIds on the bar now: not read (" + x.GetType().Name + ": " + x.Message + ")"; }
     }
 
     /// UIA's answer when the element was thrown away under its own press (E_BOUNDS): the strip's redraw (RenderRight

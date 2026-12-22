@@ -100,13 +100,15 @@ public partial class TopBarSurfaceTests
         var br = box.BoundingRectangle;
         bool wasFront = Win32.GetForegroundWindow() == bar;   // an activated bar takes keys once it says where they go (TopBarStatTests)
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
+        using var guard = new ForegroundGuard("topbar-pingtest", app.Proc.Id);
         ZOrder.Click(br.Right - 6, br.Top + br.Height / 2);
-        if (Win32.GetForegroundWindow() != bar) { wasFront = false; Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so the name box cannot get keys"); }
-        if (!wasFront) Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
+        if (Win32.GetForegroundWindow() != bar) { wasFront = false; guard.Front(bar, "the bar never took the foreground, so the name box cannot get keys"); }
+        if (!wasFront) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
         FrameProbe.Tap(0x23);   // End
         FrameProbe.Tap(0x32);   // "2"
         string typed = "";   // found again each time: a 1 s sample redraws the box with its new text (a new element)
-        Assert.IsTrue(Host.Until(() => (typed = win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.pt.name"))?.AsTextBox().Text ?? "") == "upstairs2", 3000),
+        guard.Require(Host.Until(() => (typed = win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.pt.name"))?.AsTextBox().Text ?? "") == "upstairs2", 3000),
             $"End and 2 typed into the name box left \"{typed}\", not upstairs2");
         FrameProbe.Tap(0x0D);   // Enter
         Host.LogContains(() => app.Log, "topbar: ping test name box: Enter", "Enter in the name box was not the box's", 4000);
