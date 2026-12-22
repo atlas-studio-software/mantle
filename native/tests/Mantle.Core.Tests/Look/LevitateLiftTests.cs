@@ -47,9 +47,10 @@ public class LevitateLiftTests
             .Select(f => Path.GetFileName(f)).OrderBy(f => f, StringComparer.Ordinal).ToArray();
         // the bar's islands, the pop-up host (Downloads, quick settings) and the launcher (the top bar's islands, lane
         // r18-topbar-islands, went in r19-topbar-stats), and round 3's islands: the notes pad, Mantle Settings and the task
-        // manager, the clipboard panel (slice 1), and Clips' record panel and gallery; a new host must be added here
+        // manager, the clipboard panel (slice 1), Clips' record panel and gallery, and the screenshot card and overlay islands; a
+        // new host must be added here
         Assert.Equal(new[] { "BarWindow.Islands.cs", "ClipboardSurface.List.cs", "ClipsGallery.cs", "ClipsPanel.cs", "LauncherSurface.Islands.cs", "NotesSurface.Pad.cs", "PopupWindow.cs",
-            "SettingsSurface.cs", "TaskMgrSurface.List.cs" }, hosts);
+            "SettingsSurface.cs", "ShotCardSurface.Look.cs", "ShotIsland.cs", "TaskMgrSurface.List.cs" }, hosts);
         foreach (var f in Directory.GetFiles(AppDir, "*.cs", SearchOption.AllDirectories).Where(f => hosts.Contains(Path.GetFileName(f)))) {
             string code = File.ReadAllText(f);
             Assert.Contains(".Layers", code);
