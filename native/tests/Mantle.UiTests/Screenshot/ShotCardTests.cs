@@ -306,7 +306,8 @@ public sealed class ShotCardTests
         Thread.Sleep(600);
         app.Picture("light-copied");
         // no desktop picture in a test: the flat colour under the light lift, about 170 (Shell/Levitate Fallback)
-        Assert.IsTrue(app.Ground() > dark + 60, $"the light card's ground is {app.Ground():0} of 255, the dark one was {dark:0}");
+        double light = app.Ground();
+        Assert.IsTrue(light > dark + 60, $"the light card's ground is {light:0} of 255, the dark one was {dark:0}");
         app.Whole("light");
         Assert.AreEqual(1, app.Count(@"screenshot-card: #\d+: card up"), "a theme change made a new card");
 
@@ -320,9 +321,11 @@ public sealed class ShotCardTests
         ShotApp.MoveTo(ShotCardApp.Mid(p));
         Thread.Sleep(300);
         app.Picture("light-saved-hover");
+        Assert.AreEqual(app.Ground(), light, 3, "under the pointer the light card is the same whether the pointer or the theme came last");
 
         app.Step();
-        Assert.IsTrue(Host.Until(() => app.Ground() < 90, 3000), $"back in dark the ground is {app.Ground():0} of 255");
+        // the pointer is on it: dark's own 5 % sheen (about 9 of 255), not light's 12 % (about 21)
+        Assert.IsTrue(Host.Until(() => app.Ground() < dark + 14, 3000), $"back in dark the ground is {app.Ground():0} of 255, it was {dark:0}");
         ShotApp.MoveTo(ShotCardApp.Mid(app.Rect("shot.card.status")));
         Thread.Sleep(300);
         app.Picture("dark-saved");

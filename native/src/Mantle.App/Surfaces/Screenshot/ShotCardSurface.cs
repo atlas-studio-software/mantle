@@ -205,6 +205,7 @@ internal sealed partial class ShotCardSurface : ISurface
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _ink.Theme(dark);
         _lev?.Theme(dark);
+        _lev?.Hover(_hover);   // the panel keeps the old theme's sheen until the next hover (dark 5 %, light 12 %)
         if (_ctx.Test) _ctx.Log.Line("theme " + (dark ? "dark" : "light"));
     }
 
