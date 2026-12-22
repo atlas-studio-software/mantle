@@ -100,7 +100,7 @@ internal sealed class ShotApp : IDisposable
     public static void MoveTo(Point p, int steps = 8)
     {
         var from = Mouse.Position;
-        int sw = BarFrame.FrameProbe.ScreenW, sh = BarFrame.FrameProbe.ScreenH;
+        int sw = FrameProbe.ScreenW, sh = FrameProbe.ScreenH;
         static int Abs(int v, int size) => (int)(((long)v * 65536 + size - 1) / size);     // the smallest value Windows turns back into v
         for (int i = 1; i <= steps; i++)
         {
