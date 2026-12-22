@@ -170,7 +170,7 @@ public sealed class FilesTab
         _wantUntil = now + WantMs;
     }
     /// <summary>The selected rows are about to go: the row that takes their place is selected after the refresh.</summary>
-    public void WantNeighbour() { _wantIdx = Sel.Indexes.Take(1).DefaultIfEmpty(-1).First(); }
+    public void WantNeighbour(long now) { _wantIdx = Sel.Indexes.Take(1).DefaultIfEmpty(-1).First(); _wantUntil = now + WantMs; }
 
     /// <summary>Asks for the folder again; the rows stay until the new ones are complete. False: nothing to ask now.</summary>
     public bool Refresh(long now)
@@ -358,6 +358,7 @@ public sealed class FilesTab
             }
             if (Sel.Count == _want.Count || now > _wantUntil) _want = null;
         }
+        else if (_wantIdx >= 0 && now > _wantUntil) _wantIdx = -1;
         else if (_wantIdx >= 0 && !Loading && Sel.Count == 0 && Arr.Shown.Count > 0) { Sel.Only(Math.Min(_wantIdx, Arr.Shown.Count - 1)); _reveal = Sel.Focus; _wantIdx = -1; }
         // A name typed in another case (or handed over by another app) is still the row Windows means.
         string Same(string id) => Sel.IndexOf(id) >= 0 ? id : Arr.Shown.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase)
