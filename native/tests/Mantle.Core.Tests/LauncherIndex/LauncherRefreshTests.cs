@@ -72,6 +72,8 @@ public sealed class LauncherRefreshTests
         var second = rig.Svc.IndexAsync(refresh: true);            // it waits as long: there is still no list at all
         time.AdvanceMs(4000);
         await second;
+        // the read starts on a pool thread, and this clock does not wait for one
+        await LauncherRig.Until(() => Volatile.Read(ref rig.StoreReads) > 0, "the Store read to start");
         Assert.Equal(1, rig.StoreReads);
     });
 
