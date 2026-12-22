@@ -122,6 +122,10 @@ public class ShotOverlayTests
             if (id == "shot.mode.text" && !Host.Until(() => Pressed(w, id), 2000)) { Console.WriteLine("SHOT-TEXT not here: " + Text(w, "shot.hint")); continue; }
             OnlyOn(w, id, "a click on its button");
             Assert.AreEqual(want, Over(at), "the pointer over the picture in " + id);
+            // the mode that is already on, pressed again: a toggle button flips itself, and must not be left reading "off"
+            Mouse.Click(Mid(ShotApp.El(w, id)));
+            Thread.Sleep(400);
+            OnlyOn(w, id, "a second click on the button that is on");
         }
 
         app.ClickAway(s.X + 600, s.Y + 700);                       // a click takes nothing in Rectangle (SHOT-026)
