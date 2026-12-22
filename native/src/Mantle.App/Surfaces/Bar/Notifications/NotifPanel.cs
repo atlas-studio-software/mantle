@@ -275,10 +275,12 @@ internal sealed class NotifPanel
         string say = NotificationWords.Note(_note, _data);
         _noteEl.Text = say; _noteEl.FontSize = Fs; _noteEl.Foreground = T("LgWarn");
         _noteEl.LineHeight = Math.Round(Fs * 1.45); _noteEl.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        AutomationProperties.SetName(_noteEl, say);   // the words themselves: a screen reader reads why, not "Note"
         _noteBox.BorderBrush = T("LgEdgeOut");
         _noteBox.Visibility = say.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         string? detail = NotificationWords.DetailLine(_data);
         _detail.Text = detail ?? "";
+        AutomationProperties.SetName(_detail, _detail.Text);
         Line(_detail, 11, 1.35); _detail.Foreground = T("LgInk3");
         _detail.Visibility = detail != null ? Visibility.Visible : Visibility.Collapsed;
         _scroll.MaxHeight = NotificationWords.ListMax(say, detail);
