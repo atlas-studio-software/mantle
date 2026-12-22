@@ -17,6 +17,7 @@ internal sealed class FilesDragSource : IDisposable
     readonly ManualResetEventSlim _up = new(), _ended = new();
     IntPtr _hwnd;
     uint _tid;
+    volatile bool _pressed;
 
     /// <summary>What the drop target said it did: 0 nothing, 1 copy, 2 move, 4 link.</summary>
     public uint Effect { get; private set; }
@@ -25,6 +26,8 @@ internal sealed class FilesDragSource : IDisposable
     public FilesDragSource(FilesRun run, params string[] names)
     {
         Host.Guard();
+        run.Note = () => $"drag: pressed {_pressed}, ended {_ended.IsSet}, result 0x{Result:X8}, effect {Effect}, elevated {Environment.IsPrivilegedProcess}, app says: "
+            + string.Join(" / ", run.AppLog().Split('\n').Where(l => l.Contains("drag") && !l.Contains("argument")).TakeLast(3).Select(l => l.Trim()));
         var paths = names.Select(n => run.In(n)).ToArray();
         _thread = new Thread(() => Run(paths)) { IsBackground = true, Name = "drag source" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -41,7 +44,7 @@ internal sealed class FilesDragSource : IDisposable
         _up.Set();
         while (_hwnd != IntPtr.Zero && GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0)
         {
-            if (m.message == 0x0201 && m.hwnd == _hwnd) { Drag(paths); _ended.Set(); continue; }
+            if (m.message == 0x0201 && m.hwnd == _hwnd) { _pressed = true; Drag(paths); _ended.Set(); continue; }
             TranslateMessage(ref m); DispatchMessageW(ref m);
         }
         if (_hwnd != IntPtr.Zero) DestroyWindow(_hwnd);
@@ -68,6 +71,7 @@ internal sealed class FilesDragSource : IDisposable
         Mouse.MoveTo(new Point(At.X + At.Width / 2, At.Y + At.Height / 2));
         Thread.Sleep(80);
         Mouse.Down(MouseButton.Left);
+        Assert.IsTrue(Host.Until(() => _pressed, 4000), "the test's drag source was never pressed");
         Thread.Sleep(250);                                                  // the drag's own loop is up
         Over(p);
     }

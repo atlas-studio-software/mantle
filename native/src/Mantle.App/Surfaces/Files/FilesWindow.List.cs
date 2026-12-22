@@ -116,7 +116,8 @@ internal sealed partial class FilesWindow
         _canvas.PointerCaptureLost += (_, _) => EndBand();
         _canvas.PointerWheelChanged += (_, e) =>
         {
-            if (!Ctrl) return;
+            HeldWith(e);
+            if (!_pCtrl) return;
             e.Handled = true;
             Zoom(e.GetCurrentPoint(_canvas).Properties.MouseWheelDelta > 0 ? 1 : -1);
         };
@@ -495,9 +496,18 @@ internal sealed partial class FilesWindow
     int _downOn = -1;
     bool _double, _bandLive, _pressed, _menuDue;
     global::Windows.Foundation.Point _downPt, _dragPt;
+    /// The keys held when the pointer moved or was pressed, from the event itself: pointer events can arrive after the keys
+    /// around them, so asking the keyboard "now" loses the Ctrl of a quick Ctrl+click.
+    bool _pCtrl, _pShift;
+    void HeldWith(PointerRoutedEventArgs e)
+    {
+        _pCtrl = e.KeyModifiers.HasFlag(global::Windows.System.VirtualKeyModifiers.Control);
+        _pShift = e.KeyModifiers.HasFlag(global::Windows.System.VirtualKeyModifiers.Shift);
+    }
 
     void Pressed(object sender, PointerRoutedEventArgs e)
     {
+        HeldWith(e);
         var at = e.GetCurrentPoint(_canvas);
         var p = at.Properties;
         if (p.IsXButton1Pressed || p.IsXButton2Pressed) return;             // Back and Forward: the root's
@@ -515,7 +525,7 @@ internal sealed partial class FilesWindow
         }
         if (p.IsRightButtonPressed)
         {
-            if (i >= 0) sel.Right(i, Ctrl); else sel.Clear();
+            if (i >= 0) sel.Right(i, _pCtrl); else sel.Clear();
             Picked();
             _menuDue = true;                                                // it opens on release, as everywhere in Windows
             return;
@@ -523,22 +533,23 @@ internal sealed partial class FilesWindow
         if (!p.IsLeftButtonPressed) return;
         long now = Now();
         bool box = i >= 0 && OnCheck(i, x, y);
-        _double = !box && i >= 0 && i == _downOn && now - _downAt <= DoubleMs && Math.Abs(x - _downPt.X) <= DoubleDip && Math.Abs(y - _downPt.Y) <= DoubleDip && !Ctrl && !Shift;
+        _double = !box && i >= 0 && i == _downOn && now - _downAt <= DoubleMs && Math.Abs(x - _downPt.X) <= DoubleDip && Math.Abs(y - _downPt.Y) <= DoubleDip && !_pCtrl && !_pShift;
         _downOn = i; _downAt = _double || box ? 0 : now; _downPt = at.Position; _pressed = true;
-        if (i >= 0) { if (!_double) sel.Down(i, Ctrl, Shift, onCheck: box); }
-        else if (_lay.HeadAt(y) is >= 0 and var g) { sel.Group(Cur.Arr.Groups![g], Ctrl); _pressed = false; }
-        else { sel.BandDown(x, y, Ctrl, Shift); _bandLive = _canvas.CapturePointer(e.Pointer); }
+        if (i >= 0) { if (!_double) sel.Down(i, _pCtrl, _pShift, onCheck: box); }
+        else if (_lay.HeadAt(y) is >= 0 and var g) { sel.Group(Cur.Arr.Groups![g], _pCtrl); _pressed = false; }
+        else { sel.BandDown(x, y, _pCtrl, _pShift); _bandLive = _canvas.CapturePointer(e.Pointer); }
         Picked();
     }
 
     void Dragged(object sender, PointerRoutedEventArgs e)
     {
+        HeldWith(e);
         if (_pressed && !_bandLive && _downOn >= 0 && !_held)
         {
             var at = e.GetCurrentPoint(_canvas);
             if (!at.Properties.IsLeftButtonPressed || Math.Abs(at.Position.X - _downPt.X) <= DragDip && Math.Abs(at.Position.Y - _downPt.Y) <= DragDip) return;
             _pressed = false; _double = false;
-            Cur.Sel.Up(Ctrl, Shift, dragged: true);
+            Cur.Sel.Up(_pCtrl, _pShift, dragged: true);
             DragOut(at);                                                    // FilesWindow.Drag.cs
             return;
         }
@@ -567,7 +578,7 @@ internal sealed partial class FilesWindow
 
     void Band()
     {
-        if (Cur.Sel.BandTo(_dragPt.X, _dragPt.Y, Ctrl, _lay) is not { } b) return;
+        if (Cur.Sel.BandTo(_dragPt.X, _dragPt.Y, _pCtrl, _lay) is not { } b) return;
         double x0 = Math.Max(0, b.X0), y0 = Math.Max(0, b.Y0);
         Canvas.SetLeft(_band, x0); Canvas.SetTop(_band, y0);
         _band.Width = Math.Max(0, Math.Min(b.X1, _canvas.Width) - x0); _band.Height = Math.Max(0, Math.Min(b.Y1, _canvas.Height) - y0);
@@ -586,6 +597,7 @@ internal sealed partial class FilesWindow
 
     void Released(object sender, PointerRoutedEventArgs e)
     {
+        HeldWith(e);
         if (_bandLive) { _canvas.ReleasePointerCapture(e.Pointer); EndBand(); return; }
         if (_menuDue)
         {
@@ -598,7 +610,7 @@ internal sealed partial class FilesWindow
         _pressed = false;
         if (_held) return;
         if (_double) { _double = false; OpenItem(_downOn); return; }
-        Cur.Sel.Up(Ctrl, Shift);
+        Cur.Sel.Up(_pCtrl, _pShift);
         Picked();
     }
 

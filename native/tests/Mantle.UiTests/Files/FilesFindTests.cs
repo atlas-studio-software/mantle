@@ -104,6 +104,7 @@ public class FilesFindTests
         r.Click("files-filter");
         r.Click("files-menu-kind");
         r.Click("files-menu-videos");
+        r.El("files-filter-chip");                                           // the click has landed before Esc is sent
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.State().Length > 0, "a filter nothing passes shows an empty list and no words");
         r.Click("files-state-clear");

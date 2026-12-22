@@ -84,6 +84,7 @@ internal sealed class FilesRun : IDisposable
     {
         var before = Windows();
         object? h = null;
+        Host.Until(() => AppLog().Contains("listening for files.window"), 15000);   // the bar is up a moment before Files is
         // The bar is up a moment before the feature that owns Win+E: asked again only when the app said it was not taken.
         for (int go = 0; go < 8 && h == null; go++)
         {
@@ -163,8 +164,10 @@ internal sealed class FilesRun : IDisposable
     {
         if (Host.Until(f, ms, 50)) return;
         Host.Screenshot(App.Profile + "-failed");
-        throw new AssertFailedException($"{why}; crumbs [{Crumbs()}], list [{Cut(Names())}], picked [{Cut(Picked())}], state \"{State()}\", toast \"{Toast()}\" {Text("files-toast-sub")}, status \"{Status()}\"");
+        throw new AssertFailedException($"{why}; crumbs [{Crumbs()}], list [{Cut(Names())}], picked [{Cut(Picked())}], state \"{State()}\", toast \"{Toast()}\" {Text("files-toast-sub")}, status \"{Status()}\" {Note?.Invoke()}");
     }
+    /// <summary>More to say when a wait fails.</summary>
+    public Func<string>? Note;
     static string Cut(string s) => s.Length > 300 ? s[..300] + "..." : s;
     public void Sees(string names, string why, int ms = 5000) => Until(() => Names() == names, $"{why}: wanted [{names}]", ms);
     public void Picks(string names, string why, int ms = 3000) => Until(() => Picked() == names, $"{why}: wanted [{names}] picked", ms);
@@ -180,7 +183,15 @@ internal sealed class FilesRun : IDisposable
     /// <summary>A point on the row's name, clear of the empty end of the row.</summary>
     public Point On(string name) { var r = Row(name).BoundingRectangle; return new Point(r.X + Math.Min(60, r.Width / 2), r.Y + r.Height / 2); }
     public void Click(string id) { Mouse.Click(Mid(El(id))); }
-    public void ClickRow(string name) => Mouse.Click(On(name));
+    /// <summary>A click on a row, and the wait until the window has it: the pointer's events arrive after keys sent later.</summary>
+    public void ClickRow(string name)
+    {
+        Mouse.Click(On(name));
+        Host.Until(() => IsPicked(Row(name)), 3000, 20);                    // the caller's own check says what is wrong if it never is
+        Settle();
+    }
+    /// <summary>Time for pointer events already sent to reach the window before a key is sent.</summary>
+    public static void Settle() => Thread.Sleep(150);
     public void Open(string name) => Mouse.DoubleClick(On(name));
     public void Key(VirtualKeyShort k, params VirtualKeyShort[] with)
     {

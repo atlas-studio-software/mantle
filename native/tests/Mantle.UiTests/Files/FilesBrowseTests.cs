@@ -192,7 +192,7 @@ public class FilesBrowseTests
         var mid = r.Mid(r.El("files-list"));
         Mouse.MoveTo(mid);
         for (int i = 0; i < 25; i++) { Mouse.Scroll(-6); Thread.Sleep(30); live = Math.Max(live, r.Cells().Live); }
-        Assert.IsFalse(r.Names().StartsWith("row 00000"), "the wheel did not scroll");
+        r.Until(() => !r.Names().StartsWith("row 00000"), "the wheel did not scroll");
         r.Front();
         for (int i = 0; i < 40; i++) { r.Key(VirtualKeyShort.NEXT); live = Math.Max(live, r.Cells().Live); }
         r.Key(VirtualKeyShort.END);

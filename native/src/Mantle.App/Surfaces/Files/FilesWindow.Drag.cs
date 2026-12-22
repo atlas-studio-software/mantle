@@ -37,6 +37,7 @@ internal sealed partial class FilesWindow
         AutomationProperties.SetAutomationId(_dropMark, "files-drop-mark");
         _root.Children.Add(_dropMark);
         _root.AllowDrop = true;
+        _root.DragEnter += (_, e) => Log($"a drag came in ({(e.DataView.Contains(StandardDataFormats.StorageItems) ? "files" : "no files")})");
         _root.DragOver += DropOver;
         _root.DragLeave += (_, _) => Mark(null);
         _root.Drop += Dropped;
