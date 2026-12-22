@@ -17,7 +17,6 @@ namespace Mantle.Core.Features.Files;
 public sealed partial class FilesFeature
 {
     const int OpWaitMs = 8000, ThereWaitMs = 5000;
-    const string NotYet = "this part of Mantle Files is not built yet; use File Explorer for it";
     /// The helper was asked and did not answer: it may still have started, so this never says "it did not run".
     public const string OpUnknownWords = "Windows did not answer in time, so it was told to stop; look in the folder before you try again";
 
@@ -347,7 +346,7 @@ public sealed partial class FilesFeature
         {
             ["job"] = j.Id, ["op"] = info.Op, ["ok"] = ok, ["hr"] = Node(m, "hr"), ["reason"] = ok ? null : Str(m, "reason"),
             ["aborted"] = aborted, ["results"] = Marked(Arr(m, "results"), results), ["undoable"] = undo != null, ["undoLabel"] = undo?.Label,
-            ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo,
+            ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo, ["note"] = Str(m, "note"),
         });
         SendHistory();
         var dirs = new HashSet<string>(info.Dirs, StringComparer.OrdinalIgnoreCase);
