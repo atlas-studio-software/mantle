@@ -1,0 +1,199 @@
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Launcher;
+
+/// The ways in (tray, a request that comes too early or too late, a rest), the display it opens on, the theme that
+/// changes under it, what is typed while it opens, and what a screen reader is told.
+public partial class LauncherTests
+{
+    [TestMethod]   // LAU-006, 262, 263: every way in goes through one gate, and the last request wins
+    public void The_tray_opens_it_and_the_last_of_many_requests_wins()
+    {
+        using var r = Rig.Up("uitest-launcher-tray", open: false);
+        Second(r.App, "--test-tray=launcher");
+        r.Said("mantle: test-tray: launcher: chosen");
+        r.Said("launcher: shown (the tray menu)");
+        r.Is(() => r.Up_, "the tray's row did not open it");
+        // a second request over an open launcher changes nothing
+        Second(r.App, "--test-tray=launcher");
+        Thread.Sleep(300);
+        Assert.AreEqual(1, r.Times(": launcher: shown ("), "an open over an open launcher showed it again");
+        Assert.IsFalse(r.Log.Contains("The launcher did not open"), "an open launcher was called a failure");
+
+        // Start pressed five more times, faster than it opens or folds: closed, open, closed, open, closed
+        var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
+        var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        for (int i = 0; i < 5; i++) { ZOrder.Click(start.X, start.Y); Thread.Sleep(40); }
+        r.Is(() => r.Times(": launcher: shown (") == 3 && r.Times(": launcher: hidden (") == 3, "five quick clicks on Start were not five changes");
+        r.Is(() => !r.Up_, "the last click closed it, and it is still on screen");
+        Thread.Sleep(700);
+        Assert.IsFalse(r.Up_, "it came back after the last request closed it");
+        Assert.AreEqual(1, AllWindows(r.App.Proc.Id, Title).Count, "more than one launcher window");
+    }
+
+    [TestMethod]   // LAU-019, 272
+    public void A_rest_takes_it_away_at_once_and_the_wake_makes_it_ready_again()
+    {
+        using var r = Rig.Up("uitest-launcher-rest");
+        Second(r.App, "--test-rest=on:uitest-game runs");
+        r.Said("mantle: test-rest on: ok: ", 15000);
+        Assert.AreEqual(0, AllWindows(r.App.Proc.Id, Title).Count, "the launcher's window outlived the rest");
+        Assert.IsFalse(r.Log.Contains("gave the keyboard back"), "a rest handed the keyboard to another window:\n" + Tail(r.Log));
+        // a request during the rest is refused in words, from the tray as a notice
+        Second(r.App, "--test-tray=launcher");
+        r.Said("The launcher did not open: Mantle is resting while a game runs (uitest-game runs), so launcher was not shown");
+        Assert.AreEqual(0, AllWindows(r.App.Proc.Id, Title).Count, "a launcher was made during the rest");
+
+        Second(r.App, "--test-rest=off:uitest-game exited");
+        r.Said("mantle: test-rest off: ok: ", 15000);
+        Assert.IsTrue(Host.Until(() => AllWindows(r.App.Proc.Id, Title).Count == 1, 5000), "the launcher was not made again after the rest:\n" + Tail(r.Log));
+        r.H = AllWindows(r.App.Proc.Id, Title)[0];
+        r.Win = Host.Uia.FromHandle(r.H);
+        Assert.IsFalse(r.Up_, "the launcher made again is on screen before it was asked for");
+        r.OpenIt();
+        r.Type("zephyr");
+        r.Is(() => r.Names.Any(n => n.StartsWith("Zephyr", StringComparison.Ordinal)), "the launcher made again finds nothing");
+    }
+
+    [TestMethod]   // LAU-003, 031, 266
+    public void A_display_change_re_centres_an_open_launcher_and_leaves_a_hidden_one_to_its_next_open()
+    {
+        using var r = Rig.Up("uitest-launcher-display");
+        var home = Rect(r.H);
+        // what a new primary display does to it: the window is somewhere else, and WM_DISPLAYCHANGE comes
+        SetWindowPos(r.H, IntPtr.Zero, home.L - 90, home.T - 40, 0, 0, 0x1 | 0x4 | 0x10);
+        Assert.AreEqual(home.L - 90, Rect(r.H).L, "the window did not move for the test");
+        Win32.PostMessageW(r.H, 0x007E, new IntPtr(32), IntPtr.Zero);
+        r.Said("launcher: re-centred: the display changed");
+        r.Is(() => Rect(r.H).L == home.L && Rect(r.H).T == home.T && Rect(r.H).R == home.R && Rect(r.H).B == home.B, "it did not go back to the middle");
+        Assert.IsTrue(r.Up_, "a display change closed it");
+
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        int said = r.Times("re-centred: the display changed");
+        SetWindowPos(r.H, IntPtr.Zero, 5, 5, 0, 0, 0x1 | 0x4 | 0x10);
+        Win32.PostMessageW(r.H, 0x007E, new IntPtr(32), IntPtr.Zero);
+        Thread.Sleep(700);
+        Assert.AreEqual(said, r.Times("re-centred: the display changed"), "a hidden launcher was moved by a display change");
+        Assert.IsFalse(r.Up_, "a display change showed it");
+        r.OpenIt();
+        Assert.AreEqual((home.L, home.T), (Rect(r.H).L, Rect(r.H).T), "the open after a display change is not centred");
+    }
+
+    [TestMethod]   // LAU-036
+    public void A_theme_change_keeps_what_is_typed_and_the_next_open_is_in_the_new_theme()
+    {
+        using var r = Rig.Up("uitest-launcher-retheme", new() { ["apps.search"] = Found(Item("app:one", "app", "Zephyr One", "App"), Item("app:two", "app", "Zephyr Two", "App")) });
+        r.Type("zep");
+        r.Is(() => r.Names.Contains("Zephyr Two"), "no rows");
+        r.Press(VirtualKeyShort.DOWN);
+        string sel = r.Sel;
+        Second(r.App, "--test-theme=dark");
+        r.Said("launcher: theme dark reached it");
+        r.Is(() => Host.Luminance(r.El("panel")!.BoundingRectangle) < 110, "the open launcher did not turn dark");
+        Assert.AreEqual("zep", r.Typed);
+        Assert.AreEqual(sel, r.Sel, "the theme moved the selection");
+        Assert.IsTrue(r.Up_, "the theme closed it");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        Second(r.App, "--test-theme=light");
+        r.Is(() => r.Times("launcher: theme light reached it") >= 2 || r.Log.LastIndexOf("launcher: theme light", StringComparison.Ordinal) > r.Log.LastIndexOf("launcher: theme dark", StringComparison.Ordinal), "the theme did not reach a hidden launcher");
+        r.OpenIt();
+        Thread.Sleep(400);
+        Assert.IsTrue(Host.Luminance(r.El("panel")!.BoundingRectangle) > 150, "the next open is not light");
+    }
+
+    [TestMethod]   // LAU-041
+    public void What_is_typed_while_it_opens_is_all_there_when_it_has_landed()
+    {
+        using var r = Rig.Up("uitest-launcher-early");                        // once with a click, so the next open may take the keyboard
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
+        var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        ZOrder.Click(start.X, start.Y);
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.H, 4000, 2), "Start did not give the launcher the keyboard:\n" + Tail(r.Log));
+        Keyboard.Type("zephyr n");                                            // from its first moment on screen, during the way in
+        r.Is(() => r.Typed == "zephyr n", "typed while it opened: \"" + r.Typed + "\"");
+        r.Is(() => r.Names.Count > 0 && r.Names[0].StartsWith("Zephyr Notes", StringComparison.Ordinal), "the rows are not those of what was typed");
+    }
+
+    [TestMethod]   // LAU-055, 057
+    public void The_other_keys_belong_to_the_text_and_a_right_click_or_the_wheel_opens_nothing()
+    {
+        var many = Enumerable.Range(1, 6).Select(i => Item("app:" + i, "app", "Zephyr app " + i, "App"))
+            .Concat(Enumerable.Range(1, 4).Select(i => Item("cmd:" + i, "command", "Zephyr command " + i, "Command")))
+            .Concat(Enumerable.Range(1, 4).Select(i => Item("set:" + i, "setting", "Zephyr setting " + i, "Setting"))).ToArray();
+        using var r = Rig.Up("uitest-launcher-other", new() { ["apps.search"] = Found(many), ["apps.launch"] = new { ok = true, result = new { ok = true } } });
+        r.Type("zphyr");
+        r.Is(() => r.Names.Count >= 14, "not all rows");
+        string sel = r.Sel;
+        r.Press(VirtualKeyShort.LEFT, 4);
+        Keyboard.Type("e");
+        r.Is(() => r.Typed == "zephyr", "the left arrow did not move the caret: \"" + r.Typed + "\"");
+        r.Press(VirtualKeyShort.RIGHT, 2);
+        r.Press(VirtualKeyShort.BACK);
+        r.Is(() => r.Typed == "zepyr", "the right arrow did not move the caret: \"" + r.Typed + "\"");
+        Assert.AreEqual(sel, r.Sel, "an arrow to the side moved the selection");
+
+        var list = r.El("results")!;
+        var first = Rows(r.Win)[0];
+        int windows = Win32.WindowsOf(r.App.Proc.Id, null).Count;
+        Mouse.RightClick(Mid(first));
+        Thread.Sleep(500);
+        Assert.AreEqual(windows, Win32.WindowsOf(r.App.Proc.Id, null).Count, "a right click on a row opened a window");
+        Assert.AreEqual(0, r.Win.FindAllDescendants(cf => cf.ByControlType(ControlType.Menu)).Length + r.Win.FindAllDescendants(cf => cf.ByControlType(ControlType.MenuItem)).Length, "a right click on a row opened a menu");
+        Assert.IsFalse(r.Log.Contains("Enter on "), "a right click opened a row");
+        Assert.IsTrue(r.Up_, "a right click inside closed it");
+
+        int top = first.BoundingRectangle.Top;
+        Mouse.Scroll(-3);
+        r.Is(() => Rows(r.Win)[0].BoundingRectangle.Top < top || Rows(r.Win)[0].IsOffscreen, "the wheel did not scroll the list");
+        Assert.IsTrue(r.Up_ && r.Typed == "zepyr", "the wheel did more than scroll");
+        Assert.IsNotNull(list);
+    }
+
+    [TestMethod]   // LAU-045
+    public void A_screen_reader_hears_the_search_line_the_list_its_rows_and_the_count()
+    {
+        using var r = Rig.Up("uitest-launcher-uia", new() { ["apps.search"] = Found(Item("app:one", "app", "Zephyr One", "App"), Item("app:two", "app", "Zephyr Two", "App")) });
+        var q = r.El("q")!;
+        Assert.AreEqual("Search apps, files, settings, commands, power actions, or a URL", q.Name);
+        Assert.AreEqual(ControlType.Edit, q.ControlType);
+        var list = r.El("results")!;
+        Assert.AreEqual("Results", list.Name);
+        Assert.AreEqual(ControlType.List, list.ControlType);
+        r.Is(() => r.Names.Count == 2, "no rows");
+        foreach (var row in Rows(r.Win)) Assert.AreEqual(ControlType.ListItem, row.ControlType);
+        CollectionAssert.AreEqual(new[] { "selected", "" }, Rows(r.Win).Select(Status).ToArray(), "which row is selected is not said");
+        var count = r.El("counts")!;
+        Assert.AreEqual("2 results", count.Name);
+        Assert.AreEqual(LiveSetting.Polite, count.Properties.LiveSetting.Value, "the count is not announced");
+        r.Set("apps.search", Found(Item("app:one", "app", "Zephyr One", "App")));
+        r.Type("one");
+        r.Is(() => r.Text("counts") == r.Names.Count + (r.Names.Count == 1 ? " result" : " results"), "the count is \"" + r.Text("counts") + "\"");
+    }
+
+    [TestMethod]   // LAU-066, 008 (Win+X), 264
+    public void Quick_links_come_up_in_their_own_mode_with_each_access_letter_underlined()
+    {
+        using var r = Rig.Up("uitest-launcher-letters", open: false);
+        Second(r.App, "--test-chord=Win+X");
+        r.Is(() => r.Up_, "Win+X did not open it");
+        r.Is(() => r.Names.Count == 18, "not Windows' 18 rows");
+        r.Said("ms after the open (quick links; 18 row(s))");                 // its first frame is already Quick links, never the search first
+        Assert.AreEqual("Quick links: press a letter", Placeholder(r));
+        var row = Rows(r.Win).First(e => e.Name.StartsWith("Device Manager", StringComparison.Ordinal));
+        Assert.AreEqual("M", row.Properties.AccessKey.ValueOrDefault, "the row does not say its access letter");
+        var name = row.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).First(t => t.Name == "Device Manager");
+        var text = name.Patterns.Text.Pattern.DocumentRange;
+        object U(string part) => text.FindText(part, false, false)!.GetAttributeValue(name.Automation.TextAttributeLibrary.UnderlineStyle);
+        Assert.AreEqual(1, Convert.ToInt32(U("M"), System.Globalization.CultureInfo.InvariantCulture), "the access letter is not underlined");
+        Assert.AreEqual(0, Convert.ToInt32(U("Device"), System.Globalization.CultureInfo.InvariantCulture), "more than the access letter is underlined");
+        Assert.AreEqual(1, AllWindows(r.App.Proc.Id, Title).Count, "Win+X made another window");
+    }
+}
