@@ -94,6 +94,7 @@ namespace Mantle.Sidecar.Tests.Files {
       return p;
     }
     public void Remove(string p) { File.Delete(Guarded(p)); }
+    public void RemoveDir(string p) { Directory.Delete(Guarded(p), false); }
     public void ReadOnly(string p) { File.SetAttributes(Guarded(p), FileAttributes.ReadOnly); }
     public FileStream Hold(string p, FileShare share, FileAccess access = FileAccess.Read) { return new FileStream(Guarded(p), FileMode.Open, access, share); }
     public string Text(string p) { string g = Guarded(p); return File.Exists(g) ? File.ReadAllText(g) : null; }
