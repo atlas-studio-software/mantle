@@ -54,6 +54,10 @@ public sealed class FilesRig
     public FakeDisk Disk = new();
     public MemoryStore Store = null!;
     public readonly List<string> Opened = new();
+    /// What would have reached the clipboard and which app would have started where; nothing really does.
+    public readonly List<string> Copied = new();
+    public readonly List<(string Exe, string Args, string Dir)> Started = new();
+    public string? CopyFails, StartFails;
     public string? OpenFails;
     public int Explorers;
     public FilesFeature F => FilesFeature.Current!;
@@ -62,7 +66,8 @@ public sealed class FilesRig
     public const string Home = @"C:\Home";
     public const string Roots = """{"drives":[{"path":"C:\\","label":"Windows","type":"Fixed"},{"path":"D:\\","label":"","type":"Fixed"},{"path":"Z:\\","label":"Share","type":"Network"}],"known":[{"key":"downloads","path":"C:\\Home\\Downloads"}],"network":[]}""";
 
-    public static void Play(Func<FilesRig, Task> body, bool test = false, bool window = true, Action<FilesRig>? before = null, string? data = null, FilesPaths.Sandbox? sandbox = null) => HostLoop.Run(async (_, time) =>
+    public static void Play(Func<FilesRig, Task> body, bool test = false, bool window = true, Action<FilesRig>? before = null, string? data = null, FilesPaths.Sandbox? sandbox = null,
+        IFilesDisk? disk = null) => HostLoop.Run(async (_, time) =>
     {
         FilesFeature.ResetModule();
         var k = new FilesRig { R = new Rig(time, test: test) };
@@ -72,8 +77,9 @@ public sealed class FilesRig
         k.Store = k.R.Stores.Get(@"features\files.json");
         before?.Invoke(k);
         k.R.Platform.Start();
-        var h = new FilesFeature.Host(Window: window, Clock: new HostClock(time), DataRoot: data, Home: Home, Disk: k.Disk, SysDrive: "C:", Sandbox: sandbox,
-            OpenFile: p => { k.Opened.Add(p); return Task.FromResult(k.OpenFails); }, Explorer: () => { k.Explorers++; return null; });
+        var h = new FilesFeature.Host(Window: window, Clock: new HostClock(time), DataRoot: data, Home: Home, Disk: disk ?? k.Disk, SysDrive: "C:", Sandbox: sandbox,
+            OpenFile: p => { k.Opened.Add(p); return Task.FromResult(k.OpenFails); }, Explorer: () => { k.Explorers++; return null; },
+            CopyText: t => { k.Copied.Add(t); return k.CopyFails; }, StartApp: (exe, args, dir) => { k.Started.Add((exe, string.Join(' ', args), dir)); return k.StartFails; });
         var a = typeof(FilesFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new FilesFeature(h)) });
         await k.R.Host.Installed;

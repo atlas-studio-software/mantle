@@ -79,6 +79,9 @@ namespace Mantle.Sidecar.Tests.Files {
       File.WriteAllText(Guarded(p), text);
       return p;
     }
+    /// The bytes as they are; p may end in a stream's name (":Zone.Identifier").
+    public string Bytes(string p, byte[] b) { File.WriteAllBytes(Guarded(p), b); return p; }
+    public byte[] BytesOf(string p) { string g = Guarded(p); return File.Exists(g) ? File.ReadAllBytes(g) : null; }
     public string Big(string p, int mb, int seed) {
       Dir(Path.GetDirectoryName(p));
       var b = new byte[1 << 20];
