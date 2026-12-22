@@ -68,6 +68,9 @@ internal static class QsLook
         // LgAcc / LgAccLine / LgAccOn / LgAccSoft have no twin: the islands accent is not a token (Ink below, lane r16-qs-accent)
     };
 
+    /// The LvBar* name that stands in for an Lg* one (null: none).
+    public static string? TwinOf(string lg) => Twin.TryGetValue(lg, out var lv) ? lv : null;
+
     /// A tick box in Mantle's accent, its words level with the box (WinUI's own is Windows' blue, and top-aligned). The
     /// brushes are the box's own resources and are recoloured in place, so a theme change shows on the open panel.
     public static void Tick(CheckBox box, Func<string, Brush> ink)
