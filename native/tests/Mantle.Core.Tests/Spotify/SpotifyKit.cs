@@ -96,7 +96,9 @@ sealed class FakeSpotify : ISpotifyProc
     public Action OnLaunch { get; set; } = () => { };
     public const int NewPid = 500;
 
-    public bool Exists(string exe) => Installed;
+    /// Something nobody planned for: the service itself breaks.
+    public string? ExistsBreaks { get; set; }
+    public bool Exists(string exe) => ExistsBreaks == null ? Installed : throw new InvalidOperationException(ExistsBreaks);
     public Task<IReadOnlyList<int>> Running() => RunningFails != null
         ? Task.FromException<IReadOnlyList<int>>(new SpotifyException(RunningFails)) : Task.FromResult<IReadOnlyList<int>>(Pids.ToList());
     public Task<IReadOnlyList<SpotifyProc>> List() => ListFails != null

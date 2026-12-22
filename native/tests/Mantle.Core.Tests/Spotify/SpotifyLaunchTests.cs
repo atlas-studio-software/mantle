@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Spotify;
 using Xunit;
@@ -176,7 +175,7 @@ public sealed class SpotifyLaunchTests
 
         gate.SetResult(Array.Empty<int>());
         Assert.Equal("launched", (await first).Action);
-        Assert.Equal(1, _proc.Did.Count(x => x.StartsWith("launch ", StringComparison.Ordinal)));
+        Assert.Single(_proc.Did);
     }
 
     [Fact]
