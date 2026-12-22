@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -51,6 +52,19 @@ public class FilesFindTests
         Finds(r, "a wildcard", "notes.md");
         r.Click("files-search-clear");
         r.Sees(All, "the folder after the clear button", 8000);
+    }
+
+    [TestMethod]
+    public void A_result_that_is_deleted_leaves_the_results()
+    {
+        using var r = Start("gone");
+        Search(r, "lemon");
+        Finds(r, "the search", "lemon.txt", "lemon cake.txt");
+        Mouse.Click(r.Mid(r.Rows().Values.Single(e => FilesRun.NameOf(e).StartsWith("lemon cake.txt"))));
+        r.Until(() => r.Rows().Values.Count(FilesRun.IsPicked) == 1, "the result was not chosen");
+        r.Key(VirtualKeyShort.DELETE);
+        Finds(r, "after deleting one", "lemon.txt");
+        Assert.IsFalse(File.Exists(r.In("Alpha/lemon cake.txt")), "it left the results but not the disk");
     }
 
     [TestMethod]

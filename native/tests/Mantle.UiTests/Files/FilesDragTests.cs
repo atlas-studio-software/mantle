@@ -65,6 +65,29 @@ public class FilesDragTests
     }
 
     [TestMethod]
+    public void Home_takes_no_files_and_the_Recycle_Bin_in_the_sidebar_does()
+    {
+        using var r = Start("places");
+        using (var d = new FilesDragSource(r, "Out/first.txt"))
+        {
+            d.CarryTo(r.Mid(r.El("files-place-home")));
+            d.Drop();
+        }
+        r.Until(() => r.Toast().Contains("Home does not take files"), "a drop on Home must say why nothing happened: " + r.Toast());
+        Assert.IsTrue(File.Exists(r.In("Out/first.txt")), "the file must stay where it was");
+        Assert.AreEqual(All, r.Names(), "a drop on Home must not open it");
+        using (var d = new FilesDragSource(r, "Out/second.txt"))
+        {
+            d.CarryTo(r.Mid(r.El("files-place-recycle-bin")));
+            d.Drop();
+        }
+        r.Until(() => !File.Exists(r.In("Out/second.txt")), "a drop on the Recycle Bin recycles");
+        r.Until(() => r.Toast().Contains("Undo") || r.Try("files-toast-undo") != null, "no way back offered: " + r.Toast());
+        r.Click("files-toast-undo");
+        r.Until(() => File.Exists(r.In("Out/second.txt")), "Undo did not bring it back");
+    }
+
+    [TestMethod]
     public void Holding_files_over_a_tab_brings_it_forward()
     {
         using var r = Start("tab", "light");
