@@ -169,12 +169,30 @@ public partial class LauncherTests
         r.Is(() => !r.Up_, "Esc did not close it");
         var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
         var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        Uncover(r, start);
         ZOrder.Click(start.X, start.Y);
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.H, 4000, 2), "Start did not give the launcher the keyboard:\n" + Tail(r.Log));
         Keyboard.Type("zephyr n");                                            // from its first moment on screen, during the way in
         r.Is(() => r.Typed == "zephyr n", "typed while it opened: \"" + r.Typed + "\"");
         r.Is(() => r.Names.Count > 0 && r.Names[0].StartsWith("Zephyr Notes", StringComparison.Ordinal), "the rows are not those of what was typed");
     }
+
+    /// The runner's own taskbar can hold the foreground after a close and then lies over the bar, so a click on Start reaches it
+    /// and not Mantle (QsClick and NotificationsTests.ClickOnBar have the same guard; theirs wait 350 ms after the click).
+    static void Uncover(Rig r, System.Drawing.Point at)
+    {
+        bool Ours() { GetWindowThreadProcessId(GetAncestor(WindowFromPoint(at), 2), out uint pid); return pid == (uint)r.App.Proc.Id; }
+        if (Host.Until(Ours, 1000, 50)) return;
+        Console.WriteLine($"launcher click guard: {at} is under '{Win32.Title(GetAncestor(WindowFromPoint(at), 2))}': taking the runner's taskbar off the bar");
+        Win32.TaskbarAutoHide(true);
+        SetCursorPos(at.X, at.Y - 400);
+        ZOrder.Foreground(FindWindowW("Progman", null));
+        Assert.IsTrue(Host.Until(Ours, 3000, 100), $"Start at {at} is covered by '{Win32.Title(GetAncestor(WindowFromPoint(at), 2))}': the click would not reach the bar");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
 
     [TestMethod]   // LAU-055, 057
     public void The_other_keys_belong_to_the_text_and_a_right_click_or_the_wheel_opens_nothing()
