@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Settings;
 using Microsoft.UI.Text;
