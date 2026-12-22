@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Mantle.App.Native;
 
-namespace Mantle.App;
+namespace Mantle.App.Surfaces.Launcher;
 
 /// <summary>
 /// The room round the island stays see-through. TransparentBackdrop answers the window's ERASE with black (alpha 0); the

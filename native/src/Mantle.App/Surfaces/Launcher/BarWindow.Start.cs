@@ -22,7 +22,7 @@ public sealed partial class BarWindow
                 long press = _startPressAt;
                 _startPressAt = -1;
                 Popups?.Close("the Start button was pressed");
-                if (Mantle.Core.Features.Launcher.SameClick.Closed(press, LauncherSurface.ClickedAwayAt)) { Host.Log.Line("launcher: the Start button: this click has already closed it"); return; }
+                if (Mantle.Core.Features.Launcher.SameClick.Closed(press, Surfaces.Launcher.LauncherSurface.ClickedAwayAt)) { Host.Log.Line("launcher: the Start button: this click has already closed it"); return; }
                 _startToggle?.Invoke();
             };
         }

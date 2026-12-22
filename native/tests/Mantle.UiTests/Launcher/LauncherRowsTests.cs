@@ -277,6 +277,18 @@ public partial class LauncherTests
         else Assert.IsTrue(lum > 150, "a light launcher of luminance " + lum);
         Assert.AreEqual("4 results", r.Text("counts"));
         CollectionAssert.AreEqual(new[] { "on", "", "", "" }, Ticks(r.Win));
+        // the shadow's room at the window's edges is see-through: the same pixels with the launcher up and gone
+        var w = Rect(r.H);
+        System.Drawing.Rectangle[] room = [new(w.L, w.T, w.R - w.L, 6), new(w.L, w.B - 6, w.R - w.L, 6), new(w.L, w.T, 6, w.B - w.T), new(w.R - 6, w.T, 6, w.B - w.T)];
+        var up = room.Select(Host.Luminance).ToArray();
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        Thread.Sleep(600);
+        for (int i = 0; i < 4; i++)
+        {
+            double gone = Host.Luminance(room[i]);
+            Assert.IsTrue(Math.Abs(up[i] - gone) < 14, $"the window paints its shadow's room (edge {i}): {up[i]:0} with the launcher up, {gone:0} without");
+        }
     }
 
     [TestMethod]   // LAU-046
