@@ -149,6 +149,9 @@ public sealed class ClipboardFeature : IFeature
         return ValueTask.CompletedTask;
     }
 
+    /// A test file can play a run without a pins file (status: {pinsSaved: false}); the sidecar never says this.
+    static bool RunOnly(JsonElement? list) => list is { ValueKind: JsonValueKind.Object } l && l.TryGetProperty("pinsSaved", out var v) && v.ValueKind == JsonValueKind.False;
+
     JsonObject StateOf()
     {
         var (ok, why) = ClipHost.Health(_pageWhy, _sidecarWhy);
@@ -278,7 +281,7 @@ public sealed class ClipboardFeature : IFeature
             JsonNode arm;
             if (a.Ok) { arm = Node(a.Result) ?? new JsonObject(); _armHwnd = Str(a.Result, "hwnd"); }
             else { arm = new JsonObject { ["error"] = string.Format(System.Globalization.CultureInfo.InvariantCulture, ArmWords, a.Error) }; _armHwnd = null; }
-            var payload = new JsonObject { ["list"] = list is { } l ? Node(l) : null, ["arm"] = arm, ["from"] = from };
+            var payload = new JsonObject { ["list"] = list is { } l ? Node(l) : null, ["arm"] = arm, ["from"] = from, ["pinsSaved"] = _pins.PinsFile != null && !RunOnly(list) };
             if (list == null) payload["error"] = error;
             _opening = false;
             _open = true;

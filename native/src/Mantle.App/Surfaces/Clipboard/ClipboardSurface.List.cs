@@ -54,6 +54,7 @@ internal sealed partial class ClipboardSurface
     readonly HashSet<string> _picFailed = new();
     JsonElement? _arm;
     string? _error;
+    bool _pinsSaved;                                                       // from each open; what the panel says about pins
     int _sel;
     bool _armed, _composing;
     (int X, int Y) _pointer;                                               // where the pointer rested: only a move chooses a row
@@ -236,6 +237,7 @@ internal sealed partial class ClipboardSurface
     {
         bool has = p.ValueKind == JsonValueKind.Object;
         if (!keepSel) _arm = has && p.TryGetProperty("arm", out var arm) && arm.ValueKind == JsonValueKind.Object ? arm.Clone() : null;
+        if (!keepSel) _pinsSaved = has && p.TryGetProperty("pinsSaved", out var ps) && ps.ValueKind == JsonValueKind.True;
         JsonElement? list = has && p.TryGetProperty("list", out var l) && l.ValueKind == JsonValueKind.Object ? l : null;
         Apply(list, Str(p, "error"), Current, keepSel);
     }
@@ -308,7 +310,7 @@ internal sealed partial class ClipboardSurface
         _empty.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
         if (none)
         {
-            (_emptyT.Text, _emptyX.Text) = ClipWords.Empty(query, n == 0 ? _error : null);
+            (_emptyT.Text, _emptyX.Text) = ClipWords.Empty(query, n == 0 ? _error : null, _pinsSaved);
         }
         _sel = none ? 0 : Math.Max(0, Math.Min(_sel, _visible.Count - 1));
         Mark(scroll: true);
@@ -494,7 +496,7 @@ internal sealed partial class ClipboardSurface
         if ((near || it.Pinned) && row.Parts.Pin == null)
         {
             row.Parts.Pin = new ClipButton("clip.pin." + i, it.Pinned ? "Unpin" : "Pin", Glyph(it.Pinned ? "\uE840" : "\uE718", 14, it.Pinned ? _accent : _ink2), () => PinAt(i), _clear, _strong, _press) { Width = 28, Height = 28, Pressed = it.Pinned };
-            Tip(row.Parts.Pin, it.Pinned ? ClipWords.UnpinTip : ClipWords.PinTip);
+            Tip(row.Parts.Pin, it.Pinned ? ClipWords.UnpinTip : ClipWords.PinTip(_pinsSaved));
             row.Parts.Acts.Children.Insert(0, row.Parts.Pin);
         }
         if (near && row.Parts.Delete == null)

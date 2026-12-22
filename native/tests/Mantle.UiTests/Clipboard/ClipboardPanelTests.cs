@@ -321,6 +321,20 @@ public partial class ClipboardPanelTests
         r.Save();
         r.Open();
         r.Is(() => r.Name("clip.empty.t") == "Nothing copied yet" && r.Name("clip.count") == "" && !r.Get("clip.clear").IsEnabled, "an empty history says: " + r.Name("clip.empty.t"));
+        Assert.IsTrue(r.Name("clip.empty.x").EndsWith("in memory only; pinned items are saved, encrypted.", StringComparison.Ordinal), r.Name("clip.empty.x"));
+        // a run without a pins file (Electron Mantle is running, say): neither the empty state nor the pin says "saved"
+        foreach (bool some in new[] { false, true })
+        {
+            r.Press(VirtualKeyShort.ESCAPE);
+            r.Closed("esc");
+            r.Held["status"] = new { pinsSaved = false };
+            r.Held["items"] = some ? [Text(1, "Alpha")] : Array.Empty<object>();
+            r.Save();
+            r.Open();
+            if (some) Assert.AreEqual("Pin: keep it after Clear all, until Mantle closes (P)", r.Help("clip.pin.0"));
+            else r.Is(() => r.Name("clip.empty.x").EndsWith("in memory only, and pinned items are kept only until Mantle closes this time.", StringComparison.Ordinal), "without a pins file it says: " + r.Name("clip.empty.x"));
+        }
+        r.Held["items"] = Array.Empty<object>();
         r.Press(VirtualKeyShort.ESCAPE);
         r.Closed("esc");
         r.Held["fail"] = new Dictionary<string, string> { ["clip.list"] = "the sidecar did not answer" };

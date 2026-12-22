@@ -20,7 +20,10 @@ public static class ClipWords
     public const string Blank = "Only spaces or line breaks";
     public const string DidNotWork = "That did not work", NoAnswer = "Mantle did not answer; try again";
     public const string NoThumb = "This picture's preview could not be drawn";
-    public const string PinTip = "Pin: keep it after Clear all and restarts (P)", UnpinTip = "Unpin (P)", DeleteTip = "Delete (Del)";
+    public const string UnpinTip = "Unpin (P)", DeleteTip = "Delete (Del)";
+
+    /// <paramref name="saved"/>: native has a pins file (<see cref="ClipHost.PinsFor"/>); without one a pin lasts for this run.
+    public static string PinTip(bool saved) => saved ? "Pin: keep it after Clear all and restarts (P)" : "Pin: keep it after Clear all, until Mantle closes (P)";
     public const string ClearTip = "Remove every item that is not pinned", ClearNone = "Nothing to clear: pinned items stay";
     public const int FilesShown = 3;
     static readonly Regex Extension = new(@"\.[A-Za-z0-9]{1,6}$", RegexOptions.CultureInvariant);
@@ -66,11 +69,11 @@ public static class ClipWords
     /// How a failed read starts in the log and in a notice; the empty state has it as its title and shows only the reason.
     public const string UnreadPrefix = "the clipboard history could not be read: ";
 
-    /// The list's place when there is nothing in it: a title and a line.
-    public static (string Title, string Line) Empty(string? query, string? loadError) =>
+    /// The list's place when there is nothing in it: a title and a line. <paramref name="saved"/> as in <see cref="PinTip"/>.
+    public static (string Title, string Line) Empty(string? query, string? loadError, bool saved) =>
         !string.IsNullOrEmpty(loadError) ? ("The clipboard history could not be read", Sentence(loadError.StartsWith(UnreadPrefix, StringComparison.Ordinal) ? loadError[UnreadPrefix.Length..] : loadError)) :
         !string.IsNullOrEmpty(query) ? ($"Nothing matches “{query}”", "Backspace edits the filter.") :
-        ("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted.");
+        ("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only" + (saved ? "; pinned items are saved, encrypted." : ", and pinned items are kept only until Mantle closes this time."));
 
     public static bool LooksLikeFolder(ClipFile f) => f.Dir || !Extension.IsMatch(f.Name);
 

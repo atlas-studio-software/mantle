@@ -65,10 +65,19 @@ public class ClipWordsTests
     [Fact]
     public void The_empty_state_tells_no_match_an_unread_history_and_an_empty_one_apart()
     {
-        Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted."), ClipWords.Empty("", null));
-        Assert.Equal(("Nothing matches “zz”", "Backspace edits the filter."), ClipWords.Empty("zz", null));
-        Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("zz", "Mantle's helper did not answer"));
-        Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("", ClipWords.UnreadPrefix + "Mantle's helper did not answer"));   // not said twice
+        Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted."), ClipWords.Empty("", null, true));
+        Assert.Equal(("Nothing matches “zz”", "Backspace edits the filter."), ClipWords.Empty("zz", null, true));
+        Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("zz", "Mantle's helper did not answer", true));
+        Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("", ClipWords.UnreadPrefix + "Mantle's helper did not answer", true));   // not said twice
+    }
+
+    // CLIP-039, 068: without a pins file (native may not write it) nothing in the panel says that pins are saved
+    [Fact]
+    public void Without_a_pins_file_the_empty_state_and_the_pin_tooltip_promise_this_run_only()
+    {
+        Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only, and pinned items are kept only until Mantle closes this time."), ClipWords.Empty("", null, false));
+        Assert.Equal("Pin: keep it after Clear all, until Mantle closes (P)", ClipWords.PinTip(false));
+        Assert.Equal("Pin: keep it after Clear all and restarts (P)", ClipWords.PinTip(true));
     }
 
     // CLIP-065: files on a row
