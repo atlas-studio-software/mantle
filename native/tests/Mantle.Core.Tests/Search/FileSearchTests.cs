@@ -278,18 +278,31 @@ public sealed class FileSearchTests
         foreach (var bad in new[] { "the sidecar said no", "OLE DB error", "HRESULT 0x80040E14", "0x80041820", "System.Exception: x", "Search.cs line 4", "undefined", "null", "NaN", "[object Object]", "at stack", "the provider failed", "dry run", "EPIPE", "", "  " })
             Assert.Equal("fallback", SearchWords.Plain(bad, "fallback"));
         Assert.Equal("Windows Search is turned off.", SearchWords.Plain(" Windows Search is turned off. ", "fallback"));
-        // the index's own answer: its plain reason shows, its detail goes to the log as letters only
-        var w = new W { Reply = Ok(new JsonObject { ["ok"] = false, ["reason"] = "Windows Search is turned off.", ["detail"] = "service stopped!" }) };
+        // the index's own answer: its plain reason shows, its detail reaches the log only as a known error name
+        var w = new W { Reply = Ok(new JsonObject { ["ok"] = false, ["reason"] = "Windows Search is turned off.", ["detail"] = "OleDbException" }) };
         var r = await w.S.FilesAsync("secret plan");
         Assert.False(r.Ok);
         Assert.Equal("Windows Search is turned off.", r.Reason);
         w.Reply = Ok(new JsonObject { ["ok"] = false, ["reason"] = "CollatorDSO 0x80041820" });
         Assert.Equal(SearchWords.Generic, (await w.S.FilesAsync("secret plan")).Reason);
-        Assert.Equal(["file search: the index could not answer (servicestopped)", "file search: the index could not answer (no detail)"], w.Log);
+        Assert.Equal(["file search: the index could not answer (OleDbException)", "file search: the index could not answer (no detail)"], w.Log);
         // rows came but part of the profile is not indexed: said beside them
         w.Reply = Ok(new JsonObject { ["ok"] = true, ["items"] = new JsonArray(), ["reason"] = "Your folder isn't in the Windows Search index." });
         r = await w.S.FilesAsync("plan");
         Assert.True(r.Ok);
         Assert.Equal("Your folder isn't in the Windows Search index.", r.Reason);
+    }
+
+    [Theory]
+    [InlineData("secret plan")]
+    [InlineData("secretplan")]
+    [InlineData(@"C:\Users\tester\secret plan.txt")]
+    [InlineData("SecretplanException")]
+    [InlineData("OleDbException: secret plan")]
+    public async Task AnIndexErrorNeverPutsTheQueryOrAPathInTheLog(string detail)
+    {
+        var w = new W { Reply = Ok(new JsonObject { ["ok"] = false, ["reason"] = "Windows Search is turned off.", ["detail"] = detail }) };
+        await w.S.FilesAsync("secret plan");
+        Assert.Equal(["file search: the index could not answer (an unlisted kind of error)"], w.Log);
     }
 }

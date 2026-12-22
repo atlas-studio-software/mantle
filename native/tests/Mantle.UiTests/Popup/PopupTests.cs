@@ -51,17 +51,20 @@ public sealed class PopupTests
         var env = new Dictionary<string, string> { ["MANTLE_TEST_POPUPS"] = "1" };
         using var app = BarApp.Launch("popups", env: env, extra: new[] { "--bench-out=" + dir, "--test-popwatch-away" });
         using var fx = new Host.Fixture("Mantle pop-up fixture", 300, 150);
-        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the fixture could not take the foreground");
+        // lane flake-explain (step 2): run c07f63's "More did not open" came after the Shell Experience Host took the
+        // front; a foreign window in front ends the case Inconclusive, naming it, and anything else stays a failure
+        using var guard = new ForegroundGuard("popups", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the fixture could not take the foreground");
         int pid = app.Proc.Id;
         IntPtr More() => FrameProbe.Find(pid, "Mantle pop-up: More");
         IntPtr Cal() => FrameProbe.Find(pid, "Mantle pop-up: Calendar");
 
         ClickEl(app, "bar.more");
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(More()), 2000), "More did not open. Log:\n" + Tail(dir));
+        guard.Require(Host.Until(() => FrameProbe.Showing(More()), 2000), "More did not open. Log:\n" + Tail(dir));
         IntPtr more1 = More();
         Assert.IsTrue(FrameProbe.LogHas(dir, "pop-up More: shown at", 2000), "no shown line");
         Assert.IsTrue(ZOrder.IsTopmost(more1) && ZOrder.IsAbove(more1, fx.Hwnd), "the pop-up is not above the app in front (WIN-011)");
-        Assert.AreEqual(fx.Hwnd, Win32.GetForegroundWindow(), "a no-focus pop-up took the foreground");
+        guard.Require(fx.Hwnd == Win32.GetForegroundWindow(), "a no-focus pop-up took the foreground");
         Host.Screenshot("popup-more-open");
 
         // its own button again: closed and parked (cloaked), not destroyed
@@ -96,16 +99,17 @@ public sealed class PopupTests
         // Esc while ANOTHER app has the keyboard
         ClickEl(app, "bar.more");
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(More()), 1500), "More did not open (4)");
-        ZOrder.Foreground(fx.Hwnd);
+        guard.Front(fx.Hwnd, "the fixture could not take the foreground back for the Esc");
         FrameProbe.Tap(0x1B);
-        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(more1), 1500), "Esc did not close the pop-up. Log:\n" + Tail(dir));
+        guard.Require(Host.Until(() => !FrameProbe.Showing(more1), 1500), "Esc did not close the pop-up. Log:\n" + Tail(dir));
 
         // a switch to another app closes it (BAR-396): open, then the app in front changes
         ClickEl(app, "bar.more");
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(More()), 1500), "More did not open (5)");
         using var fx2 = new Host.Fixture("Mantle pop-up fixture 2", 700, 200);
-        ZOrder.Foreground(fx2.Hwnd);
-        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(more1), 2000), "a switch to another app did not close the pop-up. Log:\n" + Tail(dir));
+        guard.Own(fx2.Proc.Id);
+        guard.Front(fx2.Hwnd, "the second fixture could not take the foreground, so there was no app switch");
+        guard.Require(Host.Until(() => !FrameProbe.Showing(more1), 2000), "a switch to another app did not close the pop-up. Log:\n" + Tail(dir));
         StringAssert.Contains(FrameProbe.Log(dir), "pop-up watch: hook");
     }
 

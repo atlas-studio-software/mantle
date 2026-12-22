@@ -109,6 +109,7 @@ internal sealed partial class LauncherSurface
     void Footer()
     {
         var lines = LauncherWords.Footer(_indexError, _sources, (_lv ? LauncherWords.FrostFailed(_lvPanel?.State) : _look?.NoPicture), HelperLine(), _noKeyboard);
+        if (_mode == RunMode && _run.Problem is { } p) lines.Add(LauncherWords.Line(p));   // LAU-107
         if (lines.Count == 0) { if (_noticeRow.Visibility != Visibility.Collapsed) _noticeRow.Visibility = Visibility.Collapsed; return; }
         while (_moreNotices.Count < lines.Count - 1)
         {
@@ -137,7 +138,7 @@ internal sealed partial class LauncherSurface
         _getting = DispatcherQueueTimerLike.After(_ctx.Dispatcher, LauncherWords.GettingAfterMs, () =>
         {
             _getting = null;
-            if (seq != _seq || !_shown || _mode == QuickMode || _view.Flat.Count > 0) return;
+            if (seq != _seq || !_shown || Special || _view.Flat.Count > 0) return;
             _list.Children.Clear(); _rows.Clear();
             _list.Children.Add(EmptyLine(LauncherWords.Getting));
             SayCount(LauncherWords.Counts(false, 0));

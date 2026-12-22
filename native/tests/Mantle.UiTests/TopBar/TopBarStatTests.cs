@@ -80,12 +80,14 @@ public partial class TopBarSurfaceTests
         // after the island has put its own focus back; sending them sooner was the race of runs 43064259180 and others)
         bool wasFront = Win32.GetForegroundWindow() == bar;
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
+        using var guard = new ForegroundGuard("topbar-stat", app.Proc.Id);
         ZOrder.Click(cell.Left + cell.Width / 2, cell.Top + cell.Height / 2);
         Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open;", "a real click on CPU did not open its dropdown", 4000);
-        if (Win32.GetForegroundWindow() != bar) { wasFront = false; Assert.IsTrue(ZOrder.Foreground(bar), "the bar never took the foreground, so it cannot get keys"); }
-        if (!wasFront) Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
+        if (Win32.GetForegroundWindow() != bar) { wasFront = false; guard.Front(bar, "the bar never took the foreground, so it cannot get keys"); }
+        if (!wasFront) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
         FrameProbe.Tap(0x27);
-        Host.LogContains(() => app.Log, "topbar: key: ArrowRight", "ArrowRight never arrived", 4000);
+        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowRight", StringComparison.Ordinal), 4000), "ArrowRight never arrived");
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0"))?.Name == "app", 3000), "ArrowRight from CPU did not walk to the app's menu");
         FrameProbe.Tap(0x1B);
         Host.LogContains(() => app.Log, "topbar: menu closed (Escape; refocus yes)", "Escape did not close the menu", 4000);

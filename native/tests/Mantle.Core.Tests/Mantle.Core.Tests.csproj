@@ -41,5 +41,8 @@
     <!-- lane r18-topbar-islands: the top bar's islands numbers (pure) are linked here so the unit stage pins them against
          the prototype's CSS (TopBarIslandsSpecTests) -->
     <Compile Include="..\..\src\Mantle.App\Surfaces\TopBar\TopBarIslands.cs" Link="Look\TopBarIslands.linked.cs" />
+    <!-- files wiring (lane files-core): the ONE helper that lets a files test touch a disk, shared with Mantle.Sidecar.Tests
+         (FilesZipTests, FilesGrepTests) -->
+    <Compile Include="..\Mantle.Sidecar.Tests\Files\FilesBox.cs" Link="Files\FilesBox.linked.cs" />
   </ItemGroup>
 </Project>
