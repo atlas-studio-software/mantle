@@ -397,12 +397,12 @@ public class FilesOpRunTests
     [Fact]
     public void Undo_remembers_thirty_steps() => Go(async k =>
     {
-        string w = await k.Window();
+        string w = await k.Window(), other = await k.Window();           // one history for every window
         for (int i = 0; i < 35; i++)
             End(k, Job(await k.From(w, "op", O($"{{\"op\":\"newfile\",\"dest\":\"C:\\\\Work\",\"name\":\"n{i}\"}}"))), new[] { $@">C:\Work\n{i}" });
         int n = 0;
         string? last = null;
-        while ((await k.From(w, "undo")) is { Ok: true } u) { n++; last = k.LastSent("files.op").GetProperty("items")[0].GetString(); End(k, S(u.Result, "job"), new[] { "K=" + last }); }
+        while ((await k.From(other, "undo")) is { Ok: true } u) { n++; last = k.LastSent("files.op").GetProperty("items")[0].GetString(); End(k, S(u.Result, "job"), new[] { "K=" + last }); }
         Assert.Equal((30, @"C:\Work\n5"), (n, last));
     });
 
@@ -432,7 +432,10 @@ public class FilesOpRunTests
         k.Disk.Dir($@"C:\Work\{Secret}").File($@"C:\Work\{Secret}\{Secret}.txt");
         string w = await k.Window($@"C:\Work\{Secret}");
         await k.From(w, "list", O($$"""{"path":"C:\\Work\\{{Secret}}","tab":"1"}"""));
-        await k.From(w, "search", O($$"""{"path":"C:\\Work\\{{Secret}}","tab":"1","q":"{{Secret}}"}"""));
+        k.R.Platform.Answer("files.search", "{}");
+        await k.From(w, "search", O($$"""{"path":"C:\\Work\\{{Secret}}","tab":"1","query":"{{Secret}}"}"""));
+        k.R.Platform.Raise("files.found", $"{{\"job\":\"{S(k.LastSent("files.search"), "job")}\",\"items\":[{{\"n\":\"{Secret}.txt\"}}],\"done\":true,\"count\":1}}");
+        Assert.Contains(k.R.Lines, l => l.Contains("search: 1 found"));
         End(k, Job(await k.From(w, "op", O($$"""{"op":"copy","items":["C:\\Work\\{{Secret}}\\{{Secret}}.txt"],"dest":"C:\\Work"}"""))), new[] { $@"C:\Work\{Secret}\{Secret}.txt!access is denied to {Secret}" }, "\"ok\":false,\"reason\":\"" + Secret + " failed\"");
         k.R.Platform.Handle("files.op", _ => PlatformReply.Fail(PlatformOutcome.Failed, $@"C:\Work\{Secret} could not be opened"));
         Assert.False((await k.From(w, "op", O($$"""{"op":"recycle","items":["C:\\Work\\{{Secret}}"]}"""))).Ok);
