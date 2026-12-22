@@ -16,9 +16,10 @@ public sealed class FileItem
     public long M, C;
     /// <summary>Win32 file attributes</summary>
     public int A;
-    public string? P, Key, Orig, Loc, Hit, Snippet;
+    public string? P, Key, BinKey, Orig, Loc, Hit, Snippet;
     public long Del;
-    public bool Cloud;
+    /// <summary>Cloud: inside a cloud folder. Missing: a pinned folder that is gone.</summary>
+    public bool Cloud, Missing;
     public string? Grp;
     public int GrpRank;
     string? _nat;
@@ -31,7 +32,7 @@ public sealed class FileItem
     public static FileItem From(JsonElement e) => new()
     {
         N = Str(e, "n") ?? "", D = Truthy(e, "d"), S = Num(e, "s"), M = Num(e, "m"), C = Num(e, "c"), A = (int)Num(e, "a"),
-        P = Str(e, "p"), Key = Str(e, "key"), Orig = Str(e, "orig"), Del = Num(e, "del"), Hit = Str(e, "hit"), Snippet = Str(e, "snippet"),
+        P = Str(e, "p"), Key = Str(e, "key"), Orig = Str(e, "orig"), Del = Num(e, "del"), Hit = Str(e, "hit"), Snippet = Str(e, "snip"),
     };
 
     static string? Str(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

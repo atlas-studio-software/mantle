@@ -128,4 +128,7 @@ public static partial class FilesModel
         int changed = rows.Count(r => r.To != r.From), wrong = rows.Count(r => r.Why != null);
         return new(rows, changed > 0 && wrong == 0, changed, wrong > 0 ? Plural(wrong, "name") + " cannot be used" : changed > 0 ? null : "nothing would change");
     }
+
+    /// <summary>What a thumbnail is kept under: a changed file (time or size) is a new picture.</summary>
+    public static string ThumbKey(string path, long m, long s, int px) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{path.ToLowerInvariant()}|{m}|{s}|{px}");
 }
