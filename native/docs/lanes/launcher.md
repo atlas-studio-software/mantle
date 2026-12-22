@@ -175,3 +175,26 @@ Behaviour worth knowing:
 
 Test traps: `Mouse.MoveTo` (a cursor jump) reaches WinUI as no pointer event, so tests use the rig's `PointTo`; the box's
 placeholder is read from its help text; without a sidecar the footer always says the helper stopped.
+
+## Part 7 (lane n-launcher-run): the Run line (Win+R)
+
+| File | What |
+| --- | --- |
+| `Mantle.Core/Features/Run/RunLine.cs` | what a typed line means: variables, program and arguments apart, folder / address / Settings page / file; the history merge; completions; Windows' error codes in words. Pure; the disk is handed in |
+| `.../Run/RunExec.cs` | carries a decision out: dry run, `run.resolve` and `run.exec` on the sidecar, the wait for the administrator prompt |
+| `.../Run/RunFeature.cs` | the module `run`: `run.history`, `run.complete {typed}`, `run.exec {line, admin}` (Electron's names and shapes), Win+R, and the probe that gives Win+R back to Windows |
+| `Mantle.Core/Features/Launcher/RunPage.cs` | what the launcher shows in Run mode: rows, footer, notes, a failure that comes back once |
+| `Surfaces/Launcher/LauncherSurface.Run.cs` | draws it |
+
+Behaviour worth knowing:
+
+- **Win+R goes back to Windows' own Run box** when Run is off, when the launcher cannot open, and when the sidecar is too old
+  to know `run.exec`. Passing trouble with the probe (a timeout, a restart) keeps it.
+- **A run closes the launcher at once.** An answer that is a failure opens it again with the line and the reason, once; if the
+  launcher is open in another mode by then, the failure waits for the next Run.
+- **`--test` starts nothing** and never reads Windows' own Run history, so a test's screenshots cannot hold a person's lines.
+- **The log holds the kind of line and the outcome, never the line** (Electron logs more).
+- **A folder opens in File Explorer, with a note,** until Mantle Files is in the native build; then the same code uses that.
+
+Test traps: a name shared with another Core namespace only shows on the runner (`RunKind` was taken by `Mantle.Core.Args`);
+the wait on a sleeping share is a `ManualTime` timer, so a test has to wait until the timer exists before it moves the clock.
