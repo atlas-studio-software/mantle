@@ -389,7 +389,7 @@ public sealed class SpotifyCard
         if (life != _life || run != _searchRun) return;
         _searching = false;
         if (q != _query) return;   // typed on since: that search is on its way
-        (_results, _resultsErr, _resultsFor) = r.Ok ? (r.O, null, q) : (null, r.Reason, q);
+        (_results, _resultsErr, _resultsFor) = (r.Ok ? r.O : null, r.Ok ? null : r.Reason, q);
         _changed();
     }
 
