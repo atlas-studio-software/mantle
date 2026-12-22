@@ -241,6 +241,13 @@ public partial class ClipboardPanelTests
         r.Is(() => r.Names.SequenceEqual(new[] { "Alpha", "Charlie", "Echo" }), "the X did not delete its row");
         Assert.IsTrue(r.Up_, "the X also pasted");
         Assert.AreEqual("3 items", r.Name("clip.count"));
+        // CLIP-047: Clear all by the keyboard alone
+        r.Click("clip.q");
+        r.Press(VirtualKeyShort.TAB);
+        r.Press(VirtualKeyShort.SPACE);
+        r.Is(() => r.Name("clip.empty.t") == "Nothing copied yet", "Tab and Space did not press Clear all: " + r.Name("clip.count"));
+        Assert.AreEqual("", r.Typed, "Space went into the filter");
+        Assert.IsTrue(r.Up_, "Clear all by the keyboard also pasted");
     }
 
     [TestMethod]   // CLIP-072; privacy
