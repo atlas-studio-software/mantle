@@ -6,6 +6,7 @@ using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.Screenshot;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.ScreenRec;
@@ -21,7 +22,7 @@ namespace Mantle.UiTests.ScreenRec;
 [TestClass]
 public class ScreenRecTests
 {
-    const string ControlTitle = "Mantle Recording", PickTitle = "Mantle pick what to record";
+    const string ControlTitle = "Mantle Recording";
     const int W = 640, H = 400;
 
     public TestContext TestContext { get; set; } = null!;
@@ -357,36 +358,59 @@ public class ScreenRecTests
         Console.WriteLine("the card: " + Name(app, "rec.detail"));
     }
 
+    /// Win+Shift+S's overlay when a person can see it (a parked one is hidden or cloaked).
+    static AutomationElement? Overlay(BarApp app)
+    {
+        foreach (var h in Win32.WindowsOf(app.Proc.Id, ShotApp.Title)) if (!ShotApp.Cloaked(h)) return Host.Uia.FromHandle(h);
+        return null;
+    }
+
+    /// The overlay is up with Record on, and has the keyboard the way a person gives it: a click, which picks nothing.
+    static AutomationElement OverlayWithRecord(BarApp app, string when)
+    {
+        Assert.IsTrue(Host.Until(() => Overlay(app) != null, 15000), $"no overlay {when}:\n{Tail(app)}");
+        var w = Overlay(app)!;
+        Assert.IsTrue(Host.Until(() => ShotApp.El(w, "shot.hint").Name == "Drag an area to record \u00B7 Esc to cancel", 3000), $"{when} the overlay says \"{ShotApp.El(w, "shot.hint").Name}\"");
+        ShotApp.MoveTo(new Point(900, 700));
+        Mouse.Click(new Point(900, 700));
+        Thread.Sleep(150);
+        return w;
+    }
+
+    /// Drag a 320 x 240 area over the stand-in and let go; before that the overlay says how big it is.
+    static void DragArea(AutomationElement w, StandIn si, string shot)
+    {
+        var a = new Point(si.At.X + 100, si.At.Y + 60);
+        ShotApp.MoveTo(a);
+        Mouse.Down(MouseButton.Left);
+        ShotApp.MoveTo(new Point(a.X + 320, a.Y + 240));
+        Thread.Sleep(200);
+        string size = ShotApp.El(w, "shot.size").Name;
+        Host.Screenshot(shot);
+        Mouse.Up(MouseButton.Left);
+        StringAssert.Contains(size, "320", "the overlay does not say how big the area is");
+    }
+
+    /// Asked for with nothing picked (the clips panel), recording has no picker of its own: Win+Shift+S's overlay opens with Record on.
     [TestMethod]
-    public void Drag_an_area_in_the_picker_and_that_area_is_what_the_file_holds()
+    public void Asked_for_with_nothing_picked_the_screenshot_overlay_picks_the_area_and_that_is_what_the_file_holds()
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-pick", si, "dark", ("MANTLE_REC_TEST_ASK", "pick"));
         Second(app, "--test-surface=show:screenrec");
-        Assert.IsTrue(Host.Until(() => Win(app, PickTitle) != null, 10000), "no picker:\n" + Tail(app));
-        Assert.IsTrue(Host.Until(() => (El(app, "rec.pick.words", PickTitle)?.Name ?? "").Contains("Esc"), 3000), "the picker says nothing");
+        OverlayWithRecord(app, "the first time");
 
         // Esc: gone, and nothing is recorded
         Keyboard.Type(VirtualKeyShort.ESCAPE);
-        Assert.IsTrue(Host.Until(() => Win(app, PickTitle) == null, 3000), "Esc did not close the picker");
+        Assert.IsTrue(Host.Until(() => Overlay(app) == null, 3000), "Esc did not close the overlay");
         Thread.Sleep(800);
         Assert.IsNull(Win(app, ControlTitle), "a cancelled pick showed something");
 
         Second(app, "--test-surface=show:screenrec");
-        Assert.IsTrue(Host.Until(() => Win(app, PickTitle) != null, 10000), "no picker the second time:\n" + Tail(app));
-        Thread.Sleep(300);
-        var a = new Point(si.At.X + 100, si.At.Y + 60);
-        Mouse.MoveTo(a);
-        Mouse.Down(MouseButton.Left);
-        Mouse.MoveTo(new Point(a.X + 160, a.Y + 100));
-        Mouse.MoveTo(new Point(a.X + 320, a.Y + 240));
-        Thread.Sleep(200);
-        string words = El(app, "rec.pick.words", PickTitle)?.Name ?? "";
-        Host.Screenshot("screenrec-picker-dark");
-        Mouse.Up(MouseButton.Left);
-        StringAssert.Contains(words, "320", "the picker does not say how big the area is");
+        DragArea(OverlayWithRecord(app, "the second time"), si, "screenrec-area-dark");
 
         Running(app);
+        Assert.IsNull(Overlay(app), "the overlay is still up while the recording runs");
         Thread.Sleep(2200);
         Click(El(app, "rec.stop")!);
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), $"\"{Name(app, "rec.title")}: {Name(app, "rec.detail")}\"\n{Tail(app)}");
@@ -394,6 +418,45 @@ public class ScreenRecTests
         var p = Probe(Saved(), "0.1,0.1;0.9,0.1;0.1,0.9;0.9,0.9");
         Plays(p, 1.2, 5, 320, 240, 30);
         Colours(p, Red, Green, Blue, White);
+    }
+
+    /// Win+Shift+S, Record, an area, the pill, Win+Shift+S again, the saved card: one thing from the first press to the file.
+    [TestMethod]
+    public void Win_Shift_S_records_the_dragged_area_once_the_overlay_is_gone_and_stops_it_again()
+    {
+        using var si = Stand();
+        using var shot = new ShotApp("uitest-rec-chord", env: new Dictionary<string, string> { ["MANTLE_SIDECAR_EXE"] = Sidecar, ["MANTLE_REC_TEST_STANDIN"] = si.Env });
+        var app = shot.App;
+        Assert.IsTrue(Host.Until(() => shot.Log.Contains("screenrec: ready"), 15000), "screen recording did not start up:\n" + Tail(app));
+        var w = shot.Open();
+        shot.ClickAway(900, 700);
+        Assert.AreEqual("Record instead of a screenshot (V)", ShotApp.El(w, "shot.record").HelpText, "Record is not on offer");
+        Keyboard.Type(VirtualKeyShort.KEY_V);
+        DragArea(OverlayWithRecord(app, "after V"), si, "screenrec-chord-dark");
+
+        Running(app);
+        shot.Gone("a recording runs");
+        // what a person sees is what is recorded: the first frame is taken after the overlay has left the screen
+        int gone = shot.Log.IndexOf("the overlay was off the screen after", StringComparison.Ordinal), first = shot.Log.IndexOf("ms after the ask", StringComparison.Ordinal);
+        Assert.IsTrue(gone >= 0 && first > gone, $"the overlay left at {gone} and the recording began at {first} in the log:\n{shot.Tail()}");
+        Assert.AreEqual(0, Directory.GetFiles(shot.Out).Length, "Record also saved a screenshot");
+        Thread.Sleep(2200);
+
+        shot.Chord();
+        shot.Says("stopped the screen recording", "the second press");
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), $"\"{Name(app, "rec.title")}: {Name(app, "rec.detail")}\"\n{Tail(app)}");
+        Assert.AreEqual(IntPtr.Zero, shot.Shown(), "the press that stops a recording also opened the overlay");
+        Host.Screenshot("screenrec-chord-saved-dark");
+        var p = Probe(Saved(), "0.1,0.1;0.9,0.1;0.1,0.9;0.9,0.9");
+        Plays(p, 1.2, 8, 320, 240, 30);
+        Colours(p, Red, Green, Blue, White);
+
+        // and the press after that is a screenshot again
+        w = shot.Open();
+        shot.ClickAway(900, 700);
+        Assert.AreEqual(FlaUI.Core.Definitions.ToggleState.Off, ShotApp.El(w, "shot.record").Patterns.Toggle.Pattern.ToggleState.Value, "Record is still on in the next capture");
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        shot.Gone("Esc");
     }
 
     /// The control as a person sees it, in both themes. It is left out of every capture, so this run alone leaves that off.

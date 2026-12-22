@@ -392,7 +392,7 @@ public class ShotOverlayTests
     [TestMethod]
     public void The_bar_is_not_the_picture_Record_and_Copy_text_say_why_they_cannot_and_Tab_walks_the_buttons()
     {
-        using var app = new ShotApp("shot-bar");
+        using var app = new ShotApp("shot-bar", off: "screenrec");     // the tray switch of Screen recording is off
         var s = app.Screen;
         ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
         var w = app.Open();

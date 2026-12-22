@@ -26,7 +26,7 @@ internal sealed class ShotApp : IDisposable
     readonly string _ud;
     int _open;
 
-    public ShotApp(string profile, string theme = "dark", IDictionary<string, string>? env = null, bool save = true)
+    public ShotApp(string profile, string theme = "dark", IDictionary<string, string>? env = null, bool save = true, string? off = null)
     {
         _ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile);
         Out = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile + "-shots");
@@ -34,6 +34,7 @@ internal sealed class ShotApp : IDisposable
         Directory.CreateDirectory(Out);
         Directory.CreateDirectory(Path.Combine(_ud, "features"));
         File.WriteAllText(Path.Combine(_ud, "features", "screenshot.json"), "{\"autoSave\":" + (save ? "true" : "false") + "}");
+        File.WriteAllText(Path.Combine(_ud, "features.json"), off == null ? "{}" : "{\"" + off + "\":false}");     // the features' own on/off switches
         var e = new Dictionary<string, string> { ["MANTLE_SHOT_TEST_DIR"] = Out };
         if (env != null) foreach (var kv in env) e[kv.Key] = kv.Value;
         Mouse.Position = new Point(5, 700);
