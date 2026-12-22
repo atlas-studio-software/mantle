@@ -95,10 +95,11 @@ public class ShotOverlayTests
         var inside = want; inside.Inflate(-2, -2);
         Assert.AreEqual(0, ShotApp.Off(inside, dim: false, tol: 0), "pixels in the hole that are not the frozen picture, undimmed");
         Assert.AreEqual(0, ShotApp.Off(new Rectangle(want.X - 120, want.Y, 100, 150), dim: true, tol: 2), "pixels beside the pick that are not dimmed");
-        // White right outside the pick, then two pixels of the accent (SHOT-016); the bar and the hint are out of the way (SHOT-022).
-        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(want.X - 1, want.Y + 20, 1, 100), "the white edge")), "the pick's edge is white");
-        Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(want.X - 3, want.Y + 20, 2, 100), "the accent ring")), "the ring round it is the accent");
+        // One white pixel right outside the pick, then one of the accent (SHOT-016: a 2 px ring under a 1 px one); the bar and the hint are out of the way (SHOT-022).
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(want.X - 1, want.Y + 20, 1, 100), "the white edge", 8)), "the pick's edge is white");
+        Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(want.X - 2, want.Y + 20, 1, 100), "the accent ring")), "the ring round it is the accent");
         Assert.AreEqual(0, ShotApp.Off(bar, dim: true, tol: 2) + ShotApp.Off(hint, dim: true, tol: 2), "pixels of the bar and the hint still there in a drag");
+        Assert.AreEqual(0, ShotApp.Off(new Rectangle(want.X - 12, want.Y + 20, 10, 100), dim: true, tol: 2), "pixels outside the ring that are not the dimmed picture");
 
         Mouse.Up(MouseButton.Left);
         app.Gone("letting go");
@@ -125,9 +126,9 @@ public class ShotOverlayTests
         var inside = f; inside.Inflate(-6, -6);
         Assert.AreEqual(0, ShotApp.Off(inside, dim: false, tol: 0), "pixels of the window under the pointer that are dimmed");
         Assert.AreEqual(0, ShotApp.Off(new Rectangle(f.Right + 40, f.Y, 200, 150), dim: true, tol: 2), "pixels beside it that are not dimmed");
-        // The ring stands inside the window's edge: two pixels of the accent, then white (SHOT-017).
+        // The ring stands inside the window's edge: two pixels of the accent, then a white one (SHOT-017: a 3 px ring under a 2 px one).
         Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(f.X, f.Y + 40, 2, 100), "the accent ring")), "the outer ring is the accent");
-        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(f.X + 3, f.Y + 40, 1, 100), "the white ring")), "the inner ring is white");
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(f.X + 2, f.Y + 40, 1, 100), "the white ring", 16)), "the inner ring is white");
         Mouse.DoubleClick(mid);                                    // one picture, however often it is clicked (SHOT-042)
         app.Gone("a click on a window");
         ShotApp.SameAsFrame(app.Saved(), f);
@@ -194,7 +195,7 @@ public class ShotOverlayTests
         Hint("Drag an area to record", "the button turns it on too");
         DragTo(new Point(s.X + 300, s.Y + 300), new Point(s.X + 700, s.Y + 500));
         Host.Screenshot("shot-record-on-dark");
-        var ring = ShotApp.One(new Rectangle(s.X + 297, s.Y + 320, 2, 100), "the ring");
+        var ring = ShotApp.One(new Rectangle(s.X + 298, s.Y + 320, 1, 100), "the ring");
         Assert.IsTrue(ring.R > ring.G + 60 && ring.R > ring.B + 60, $"the ring is red: B{ring.B} G{ring.G} R{ring.R}");
         Mouse.Up(MouseButton.Left);
         app.Gone("letting go with Record on");
