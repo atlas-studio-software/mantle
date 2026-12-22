@@ -38,6 +38,7 @@ internal sealed partial class ShotCardSurface
     Border _glyphOpen = null!, _check = null!, _time = null!;
     ScaleTransform _timeScale = null!;
     TextBlock _title = null!, _preview = null!, _status = null!, _warnText = null!;
+    Microsoft.UI.Xaml.Documents.Run _statusRun = null!;
     Grid _warnRow = null!;
     StackPanel _actions = null!;
     Button _pic = null!, _save = null!, _folder = null!, _copy = null!, _close = null!;
@@ -98,7 +99,10 @@ internal sealed partial class ShotCardSurface
         Named(_preview, "shot.card.preview", null);
         _status = Text("shot.card.status", 12, 16, "LvBarInk3");
         _status.TextWrapping = TextWrapping.Wrap; _status.MaxLines = 2; _status.TextTrimming = TextTrimming.CharacterEllipsis;
-        Typography.SetNumeralAlignment(_status, FontNumeralAlignment.Tabular);
+        _status.Inlines.Add(_statusRun = new Microsoft.UI.Xaml.Documents.Run());
+        // on the Run, not the TextBlock: the runner refused the TextBlock (TopBarSurface.Tabular). A refusal costs even figures, never the card
+        try { Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_statusRun, FontNumeralAlignment.Tabular); }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { _ctx.Log.Line($"tabular figures refused ({e.Message})"); }
         _warnText = Text("shot.card.warn", 12, 16, "LvBarWarn");
         _warnText.TextWrapping = TextWrapping.Wrap; _warnText.MaxLines = 6; _warnText.TextTrimming = TextTrimming.CharacterEllipsis;
         var warnGlyph = Glyph(GlyphWarn, 12, "LvBarWarn");
@@ -180,8 +184,8 @@ internal sealed partial class ShotCardSurface
         _check.Visibility = Vis(c.Saved && _savedHere);
         _preview.Text = string.IsNullOrEmpty(c.Preview) ? "" : "“" + c.Preview + "”";
         _preview.Visibility = Vis(_preview.Text.Length > 0);
-        _status.Text = c.Status ?? "";
-        _status.Visibility = Vis(_status.Text.Length > 0);
+        _statusRun.Text = c.Status ?? "";
+        _status.Visibility = Vis(_statusRun.Text.Length > 0);
         string warn = c.Warn ?? _warnHere ?? "";
         _warnText.Text = warn;
         _warnRow.Visibility = Vis(warn.Length > 0);

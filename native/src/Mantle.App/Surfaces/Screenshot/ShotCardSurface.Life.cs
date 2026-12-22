@@ -23,7 +23,7 @@ namespace Mantle.App.Surfaces.Screenshot;
 // feature (screenshot.cardHold), whose backstop would otherwise put the card away.
 internal sealed partial class ShotCardSurface
 {
-    const int AnswerMs = 15000, CopySaidMs = 2000, AfterActMs = 2000, AfterFailMs = 4000, SaveFailMs = 6000;
+    const int AnswerMs = 15000, CopySaidMs = 2000, AfterActMs = 2000, AfterFailMs = 4000, SaveFailMs = 6000, SwapMs = 500;
     const string NoAnswer = "Mantle did not answer: try again", PathCopied = "Path copied";
 
     DispatcherQueueTimerHandle? _lifeT, _leaveT, _copyT;
@@ -31,6 +31,7 @@ internal sealed partial class ShotCardSurface
     double _left, _total;
     long _since;
     bool _held, _hover, _keyFocus, _leaving, _saving, _opening, _copying, _savedHere, _saveByKey, _focusLater;
+    long _swappedAt = -SwapMs;
     string? _copySaid;
 
     void ResetLife()
@@ -209,6 +210,7 @@ internal sealed partial class ShotCardSurface
     /// Saved: the keyboard's user goes on at Show in folder, in the place Save had (SHOT-094).
     void AfterSave()
     {
+        _swappedAt = Environment.TickCount64;
         if (!_saveByKey) return;
         _saveByKey = false;
         _ctx.Dispatcher.PostUi("on to Show in folder", () => { if (_folder.Visibility == Visibility.Visible) _folder.Focus(FocusState.Keyboard); });
@@ -226,6 +228,8 @@ internal sealed partial class ShotCardSurface
     async void Folder(string via)
     {
         if (_card is not { Saved: true } c || _leaving || _opening) return;
+        // a quick save puts this button where Save was: the second half of a double-click on Save is not for it
+        if (via == "button" && Environment.TickCount64 - _swappedAt < SwapMs) return;
         _opening = true;
         AtLeast(AfterActMs); Judge();
         var r = await Ask(Shot.CardFolderCmd, c.Seq, via);
