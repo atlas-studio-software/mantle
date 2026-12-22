@@ -331,6 +331,7 @@ internal sealed partial class FilesWindow
         var r = await Call("open", new JsonObject { ["path"] = path });
         if (!r.Ok && !_closing) Toast($"{name} could not be opened", r.Error);
         else if (r.Ok && Str(r.Result, "path") is { } to && Flag(r.Result, "folder")) GoTo(to);
+        else if (r.Ok && Flag(r.Result, "dryRun") && !_closing) Toast($"{name} was not opened", Str(r.Result, "reason"));
     }
 
     void OpenSelected(bool newTab)

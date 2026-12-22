@@ -102,7 +102,7 @@ internal sealed partial class FilesWindow
 
     void Make()
     {
-        _win = new Window { Title = "Files", Content = _root };
+        _win = new Window { Title = "Mantle Files", Content = _root };
         var p = OverlappedPresenter.Create();
         p.IsResizable = true; p.IsMaximizable = true; p.IsMinimizable = true;
         p.SetBorderAndTitleBar(true, false);
