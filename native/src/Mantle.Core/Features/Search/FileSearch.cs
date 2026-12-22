@@ -49,7 +49,6 @@ public sealed record OpenAnswer(bool Ok, string Reason = "", bool DryRun = false
 public sealed partial class FileSearch
 {
     public const int FileLimit = 8, FileFetch = 24, MinChars = 2, QueryMax = 200, OfferCap = 400, RecentBoost = 60;
-    public const int DebounceMs = 150;
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(6), OfferTtl = TimeSpan.FromMinutes(30);
 
     /// <summary>What it needs from outside. Open / Reveal: null when it opened, else why not (the reason stays off the screen).</summary>
@@ -75,16 +74,6 @@ public sealed partial class FileSearch
     [GeneratedRegex(@"[^\p{L}\p{N}]+", RegexOptions.CultureInvariant)] private static partial Regex NotWord();
     [GeneratedRegex(@"^[A-Za-z]:[\\/]", RegexOptions.CultureInvariant)] private static partial Regex DrivePath();
     [GeneratedRegex(@"[^\w.-]", RegexOptions.ECMAScript)] private static partial Regex NotDetail();
-
-    /// <summary>
-    /// ui/launcher/launcher.js#wantsFiles: is this worth a file query at all? Two letters or more, and not a sum
-    /// (one letter matches half the disk; "12*3" is the calculator's).
-    /// </summary>
-    public static bool Wants(string? typed)
-    {
-        string q = (typed ?? "").Trim();
-        return q.Length >= MinChars && LauncherCalc.Evaluate(q) == null;
-    }
 
     /// <summary>
     /// How well a file's name fits what was typed (both already lower case): exact 1000, starts 900, a word starts 800,
