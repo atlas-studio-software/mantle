@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using Mantle.Core.Features.Media;
+using Mantle.Core.Features.Spotify;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -130,6 +131,18 @@ internal sealed class MediaCard
         _stack.Children.Add(_foot);
     }
 
+    SpotifyCard? _spotify;
+    /// The Spotify section, once <see cref="Host"/> put it in.
+    public SpotifySection? Spot { get; private set; }
+
+    /// Spotify's part goes between the controls and the source list. It draws nothing for another app's session.
+    public void Host(SpotifyCard card)
+    {
+        _spotify = card;
+        Spot = new SpotifySection(card, B);
+        _stack.Children.Insert(_stack.Children.IndexOf(_src), Spot.Root);
+    }
+
     /// Repaint from the payload and the session shown (<paramref name="readAt"/>: when the payload arrived).
     public void Paint(JsonObject? p, JsonObject s, double readAt, bool dark)
     {
@@ -138,17 +151,18 @@ internal sealed class MediaCard
         Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         string app = MediaView.App(s);
         // art: the artwork, else the app's icon small on a tile, else the note glyph
-        string? artwork = MediaService.Str(s["artwork"]);
+        bool idle = SpotifyCardView.IsIdle(s);
+        string? given = MediaService.Str(s["artwork"]), artwork = given ?? _spotify?.Cover(s);   // Windows' own, else Spotify's for the same song
         string? src = artwork ?? MediaService.Str(s["app"]?["icon"]);
         _art.Background = B("LgTile"); _art.BorderBrush = B("LgEdgeOut");
-        string? artTip = MediaView.ArtTip(s);
+        string? artTip = given == artwork ? MediaView.ArtTip(s) : null;
         ToolTipService.SetToolTip(_art, artTip);
         AutomationProperties.SetItemStatus(_art, artTip ?? "");
         if (src != _artSrc) { _artSrc = src; _artBroken = false; SetPic(_art, src, artwork != null ? 72 : 32, 26); }
         AutomationProperties.SetHelpText(_art, _artBroken ? "none" : artwork != null ? "art" : src != null ? "app" : "none");
-        _title.Text = MediaService.Str(s["title"]) is { Length: > 0 } t ? t : app;
+        _title.Text = idle ? SpotifyCardView.IdleTitle : MediaService.Str(s["title"]) is { Length: > 0 } t ? t : app;
         ToolTipService.SetToolTip(_title, MediaService.Str(s["title"]));
-        var (artistText, why) = MediaView.ArtistLine(s);
+        var (artistText, why) = idle ? (SpotifyCardView.IdleArtist, false) : MediaView.ArtistLine(s);
         _artist.Text = artistText; _artist.TextWrapping = why ? TextWrapping.Wrap : TextWrapping.NoWrap;
         _appTxt.Text = app + " · " + MediaView.Status(s);
         string? ico = MediaService.Str(s["app"]?["icon"]);
@@ -190,6 +204,9 @@ internal sealed class MediaCard
                 AutomationProperties.SetItemStatus(b, (can.Ok ? "on" : "off") + (Busy == a ? "; busy" : "") + "; " + g);
             }
         }
+        _app.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        if (idle) _prog.Visibility = _progWhy.Visibility = _ctl.Visibility = _lock.Visibility = Visibility.Collapsed;   // no song: nothing to place or press
+        if (_spotify != null) Spot?.Paint(_spotify.Paint(), dark);
         _note.Text = Note;
         AutomationProperties.SetName(_note, Note);
         _note.Visibility = Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -320,8 +337,13 @@ internal sealed class MediaCard
         Pick?.Invoke(aumid, label);
     }
 
-    /// The height the card needs (DIP), measured at its width.
+    /// The height the card needs (DIP), measured at its width, once the Spotify list has been given its share.
     public double Need()
+    {
+        Spot?.Fit(Measured, _src, WidthDip - 2 * PadX);
+        return Measured();
+    }
+    double Measured()
     {
         Root.Measure(new global::Windows.Foundation.Size(WidthDip, double.PositiveInfinity));
         return Math.Ceiling(Root.DesiredSize.Height);

@@ -77,7 +77,7 @@ public class MediaTests
         Logged(dir, "media: the chip shows Spotify (playing)", "the chip did not paint");
         var chip = app.Find("bar.media.chip");
         Assert.AreEqual("Night Drive · The Testers", chip.Name);
-        Assert.AreEqual("Night Drive · The Testers\nSpotify · Playing\nClick for the media card", Help(chip));
+        Assert.AreEqual("Night Drive · The Testers\nSpotify · Playing\nno artwork: the app did not publish artwork\nClick for the media card", Help(chip));
         var tog = app.Find("bar.media.toggle");
         Assert.AreEqual("Pause Spotify", tog.Name);
         Assert.AreEqual("pause", Status(tog));

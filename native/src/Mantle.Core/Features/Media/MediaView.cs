@@ -51,8 +51,9 @@ public static class MediaView
     }
 
     /// The chip's tooltip: "title · artist / app · Status / [guard reason] / Click for the media card".
+    /// A picture that is missing says why here too, as the card's does (BAR-948).
     public static string ChipTip(JsonObject s) =>
-        Line(s) + "\n" + App(s) + " · " + Status(s) + (Guarded(s) ? "\n" + S(s["controls"]?["reason"]) : "") + "\nClick for the media card";
+        Line(s) + "\n" + App(s) + " · " + Status(s) + (Guarded(s) ? "\n" + S(s["controls"]?["reason"]) : "") + (ArtTip(s) is { } art ? "\n" + art : "") + "\nClick for the media card";
 
     /// The chip's play/pause tooltip: "Pause <app>" / "Play <app>", or why not.
     public static string ToggleTip(JsonObject s) { var c = Can(s, "toggle"); return c.Ok ? (B(s["playing"]) ? "Pause " : "Play ") + App(s) : c.Why!; }

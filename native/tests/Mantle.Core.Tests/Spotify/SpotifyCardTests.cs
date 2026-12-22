@@ -348,4 +348,36 @@ public sealed class SpotifyCardTests
         r.Card.Typing(true, null);
         Assert.Equal("", r.Card.Paint().Typing);
     }
+
+    [Fact]
+    public void BAR_988_esc_undoes_the_nearest_thing_first()
+    {
+        using var r = new Rig();
+        r.Card.Open(Rig.Song());
+        Assert.False(r.Card.Escape(false, false));   // nothing to undo: the card closes
+        r.Card.Do("toggle");
+        r.Card.Do("more");
+        r.Card.Do("quit");
+        r.Card.Search("night");
+        Assert.True(r.Card.Escape(true, true));
+        Assert.Equal("", r.Card.Paint().Typed);
+        Assert.True(r.Card.Paint().Quit is { Armed: true });
+        Assert.True(r.Card.Escape(false, true));
+        Assert.True(r.Card.Paint().Quit is { Armed: false });
+        Assert.False(r.Card.Escape(false, false));   // More stays when the focus is elsewhere
+        Assert.True(r.Card.Escape(false, true));
+        Assert.False(r.Card.Paint().MoreOpen);
+        r.Card.Close();
+        Assert.False(r.Card.Escape(true, true));
+    }
+
+    [Fact]
+    public void Status_pushes_that_cannot_be_heard_are_said()
+    {
+        using var r = new Rig().Opened();
+        r.Card.Unheard("the host is gone");
+        Assert.StartsWith("Live updates from Spotify are off (", r.Card.Paint().Note, StringComparison.Ordinal);
+        Assert.True(r.Card.Paint().NoteBad);
+        Assert.Equal("the host is gone", r.Card.Paint().NoteRaw);
+    }
 }

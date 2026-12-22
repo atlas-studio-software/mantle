@@ -175,6 +175,23 @@ public sealed class SpotifyCard
         _changed();
     }
 
+    /// spotify.status pushes cannot be heard: the list still reads itself, and says so.
+    public void Unheard(string? reason)
+    {
+        Tell("Live updates from Spotify are off (" + SpotifyCardView.Plain(reason) + "), so this list refreshes every 8 s instead", true, reason);
+        _changed();
+    }
+
+    /// Esc undoes the nearest thing first: a typed search, an armed button, an open More. False: nothing is left to undo, so the card may close.
+    public bool Escape(bool inSearch, bool inMore)
+    {
+        if (!_open) return false;
+        if (inSearch && _typed != "") { ClearSearch(); return true; }
+        if (_restartArmed || _quitArmed) { Disarm(); _changed(); return true; }
+        if (MoreOpen && inMore) { MoreOpen = false; _changed(); return true; }
+        return false;
+    }
+
     // ---- time
     /// Ms until <see cref="Tick"/> is wanted, or null.
     public double? Wait()

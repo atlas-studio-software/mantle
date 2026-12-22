@@ -80,7 +80,9 @@ public class MediaRowsTests
         Assert.Equal("Playing", MediaView.Status(Obj(Song)));
         var artless = With(Song, ("artworkReason", "\"the app did not publish artwork\""));
         Assert.Equal("no artwork: the app did not publish artwork", MediaView.ArtTip(artless));
+        Assert.EndsWith("\nno artwork: the app did not publish artwork\nClick for the media card", MediaView.ChipTip(artless), StringComparison.Ordinal);
         artless["artwork"] = "data:image/png;base64,AA==";
+        Assert.DoesNotContain("no artwork", MediaView.ChipTip(artless), StringComparison.Ordinal);
         Assert.Null(MediaView.ArtTip(artless));
     }
 
