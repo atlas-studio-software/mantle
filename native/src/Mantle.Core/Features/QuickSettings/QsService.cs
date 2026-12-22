@@ -72,7 +72,7 @@ public sealed partial class QsService
         if (_fixture == null) {
             // the sidecar's own watch pushes {ev:"qs", part, state}; its CoreAudio listener pushes {ev:"volume", level, muted}
             o.Platform.On("qs", e => OnPush(e.Body));
-            o.Platform.On("volume", e => { if (e.Body.ValueKind == JsonValueKind.Object) Store("volume", QsParts.Normalize(Detach(e.Body, "ev"), "the volume"), _o.Host.NowMs, publish: true); });
+            o.Platform.On("volume", e => OnVolume(e.Body));
             o.Platform.On("btdevices", e => OnBtPush(e.Body));
             // BAR-683: a sidecar that restarted forgot the lease; an open panel takes it again at once
             o.Platform.OnReady(() => { if (_watching) { _o.Log("qs: the sidecar restarted while the panel was open, so the watch is taken again"); _ = LeaseAsync("the sidecar restarted while the panel was open"); } });
@@ -80,6 +80,12 @@ public sealed partial class QsService
     }
 
     public bool UsesFixture => _fixture != null;
+    /// A made-up part of a --test run (MANTLE_TEST_QS), or null; the bar's readouts take theirs from it too.
+    public JsonObject? FixturePart(string key) => _fixture?[key] as JsonObject;
+    /// A part's newer reading was kept, whatever read it (host thread).
+    public event Action<string, JsonObject>? Stored;
+    /// The panel's watch began (true) or ended (false).
+    public event Action<bool>? WatchChanged;
     public bool Watching => _watching;
     public IReadOnlyDictionary<string, JsonObject> Latest => _latest;
 
@@ -182,6 +188,7 @@ public sealed partial class QsService
         string? again = was ? "the quick-settings watch was already running, so nothing was started twice" : null;
         if (_fixture != null) { _watching = true; _via = "fixture"; return WatchReply(!was, again ?? "the parts are MANTLE_TEST_QS's, so there is nothing to watch"); }
         _watching = true;
+        if (!was) WatchChanged?.Invoke(true);
         if (!was) await LeaseAsync(why).ConfigureAwait(true);
         return WatchReply(!was, again);
     }
@@ -238,6 +245,7 @@ public sealed partial class QsService
             _o.Log($"qs: the watch stopped ({why})");
         }
         _via = null;
+        if (was) WatchChanged?.Invoke(false);
         return WatchReply(false, null);
     }
 
@@ -289,6 +297,27 @@ public sealed partial class QsService
 
     // ---- the store (main.js qsStore): a part's newest reading; `at` is when it was ASKED FOR
 
+    /// The CoreAudio listener's push. A push that says the listener failed is not a volume: it is logged, and the volume is
+    /// read the ordinary way (BAR-701).
+    void OnVolume(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object) return;
+        var part = Detach(body, "ev");
+        if (QsParts.IsFalse(part["ok"])) {
+            _o.Log($"mantle: volume watch: {QsParts.Str(part["reason"]) ?? "failed without a reason"}; the glyph updates when the panel opens");
+            _ = ReadVolumeAsync();
+            return;
+        }
+        Store("volume", QsParts.Normalize(part, "the volume"), _o.Host.NowMs, publish: true);
+    }
+
+    /// One ordinary read of the volume part, kept like any other.
+    public async Task ReadVolumeAsync()
+    {
+        double at = _o.Host.NowMs;
+        Store("volume", await ReadPartAsync(QsParts.Find("volume")!).ConfigureAwait(true), at, publish: true);
+    }
+
     void OnPush(JsonElement body)
     {
         if (body.ValueKind != JsonValueKind.Object) return;
@@ -309,6 +338,7 @@ public sealed partial class QsService
         _at[key] = at;
         _latest[key] = state;
         if (publish) PublishSoon();
+        Stored?.Invoke(key, state);
         return true;
     }
 
