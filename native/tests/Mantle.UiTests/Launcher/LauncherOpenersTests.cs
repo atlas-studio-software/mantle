@@ -123,6 +123,43 @@ public partial class LauncherTests
         Assert.IsTrue(Host.Luminance(r.El("panel")!.BoundingRectangle) > 150, "the next open is not light");
     }
 
+    [TestMethod]   // LAU-039
+    public void A_wallpaper_that_cannot_be_pictured_is_said_in_the_footer()
+    {
+        var bad = Path.Combine(Path.GetTempPath(), "mantle-not-a-picture-" + Guid.NewGuid().ToString("N")[..6] + ".png");
+        File.WriteAllText(bad, "this is not a picture");
+        try {
+            using var r = Rig.Up("uitest-launcher-flat", env: new() { ["MANTLE_TEST_WALLPAPER"] = bad });
+            r.Type("zephyr");
+            r.Is(() => r.Text("notice") == "The see-through effect is off: Mantle could not picture the screen behind this window.", "the footer says \"" + r.Text("notice") + "\"");
+            r.Is(() => r.Names.Any(n => n.StartsWith("Zephyr", StringComparison.Ordinal)), "it finds nothing without its picture");
+        } finally { File.Delete(bad); }
+    }
+
+    [TestMethod]   // LAU-040
+    public void It_comes_up_from_nothing_in_steps_and_never_flashes_whole_first()
+    {
+        using var r = Rig.Up("uitest-launcher-in", theme: "dark");
+        double full = Host.Luminance(r.El("panel")!.BoundingRectangle);
+        var at = r.El("panel")!.BoundingRectangle;
+        at.Inflate(-at.Width / 3, -at.Height / 3);
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        Thread.Sleep(300);
+        double none = Host.Luminance(at);
+        Second(r.App, "--test-surface=show:launcher", wait: false);
+        var seen = new List<double>();
+        Assert.IsTrue(Host.Until(() => r.Up_, 8000, 1), "it did not open");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 900) seen.Add(Host.Luminance(at));
+        double end = seen[^1], whole = Math.Abs(end - none);
+        string all = $"behind {none:0}, whole {end:0} (first open {full:0}): " + string.Join(" ", seen.Select(v => v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.IsTrue(whole > 12, "the test cannot tell the launcher from what is behind it: " + all);
+        Assert.IsTrue(seen.Any(v => Math.Abs(v - none) > whole * 0.1 && Math.Abs(v - end) > whole * 0.1), "no step between nothing and the whole launcher was seen: " + all);
+        int landed = seen.FindIndex(v => Math.Abs(v - end) <= whole * 0.05);
+        Assert.IsTrue(seen.Skip(landed).All(v => Math.Abs(v - none) > whole * 0.5), "it was whole, then gone again: " + all);
+    }
+
     [TestMethod]   // LAU-041
     public void What_is_typed_while_it_opens_is_all_there_when_it_has_landed()
     {

@@ -14,6 +14,16 @@ public static partial class LauncherWords
 {
     public const string Getting = "Getting your apps ready…";
     public const string IndexFailed = "Your apps and settings could not be loaded. Files and the web can still be searched; close and reopen the launcher to try again.";
+    /// Why an island wears its flat colour when that is a fault: "fallback: <why>" of its panel, but not the first moments
+    /// before the still is read, and not a desktop that has no picture (Windows shows a plain colour).
+    public static string? FrostFailed(string? panelState)
+    {
+        const string flat = "fallback: ";
+        if (panelState == null || !panelState.StartsWith(flat, System.StringComparison.Ordinal)) return null;
+        string why = panelState[flat.Length..];
+        return why == "the look has not been read yet" || why == "no desktop still" || why.Contains("plain colour", System.StringComparison.Ordinal) ? null : why;
+    }
+
     public const string NoPicture = "The see-through effect is off: Mantle could not picture the screen behind this window.";
     /// How long an unanswered open stays blank before it says so (LAU-072): most answers land well inside it.
     public const int GettingAfterMs = 150;

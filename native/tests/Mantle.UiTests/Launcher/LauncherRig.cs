@@ -27,12 +27,12 @@ public partial class LauncherTests
         public void Set(string cmd, object answer) { Answers[cmd] = answer; Save(); }
         public void Drop(string cmd) { Answers.Remove(cmd); Save(); }
 
-        public static Rig Up(string profile, Dictionary<string, object>? answers = null, string theme = "light", bool open = true)
+        public static Rig Up(string profile, Dictionary<string, object>? answers = null, string theme = "light", bool open = true, Dictionary<string, string>? env = null)
         {
             var r = new Rig();
             if (answers != null) r.Answers = answers;
             r.Save();
-            r.App = Launch(profile, keys: true, new() { ["MANTLE_TEST_LAUNCHER_ANSWERS"] = r._file }, theme);
+            r.App = Launch(profile, keys: true, new(env ?? []) { ["MANTLE_TEST_LAUNCHER_ANSWERS"] = r._file }, theme);
             r.H = LauncherHwnd(r.App);
             r.Win = Host.Uia.FromHandle(r.H);
             if (open) r.OpenIt();
