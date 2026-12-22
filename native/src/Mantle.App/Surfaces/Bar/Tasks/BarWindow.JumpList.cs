@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Mantle.App.Shell.Popups;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.JumpList;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -20,7 +22,7 @@ namespace Mantle.App;
 /// The right-click menu of an app on the bar (ui/bar/jumplist.js, bar.js openJump; BAR-207..220, BAR-315..332): the
 /// app's jump list (Pinned, Recent / Frequent, the app's own categories, Tasks; headings and separators), then the
 /// app itself (a new window), Pin / Unpin from taskbar (Mantle's own list), Keep on top, Close window(s). Drawn inside
-/// the bar's one pop-up, 284 DIP wide, capped at 456 DIP (a long list scrolls). The bottom rows need no read and are
+/// the bar's one pop-up, 284 DIP wide, capped at 456 DIP (islands look: the monitor's height less 80; a long list scrolls). The bottom rows need no read and are
 /// drawn at once; "Reading the jump list…" shows until the list arrives. An action says "&lt;Doing&gt;…" while it runs;
 /// success closes the menu, failure keeps it open with "&lt;Doing&gt; failed: &lt;reason&gt;". An item's right-click (or
 /// Right arrow / Menu key / Shift+F10) opens its own actions: Open, Remove from this list, and why Pin / Unpin to this
@@ -41,8 +43,8 @@ public sealed partial class BarWindow
     // .pop.jl .jl-i: min 28 high, padding 4 8, radius 6, hover / press surfaces, a 1.5 accent ring on keyboard focus
     static readonly string JlRowTemplate = JlRowTemplateOf(Mantle.Core.Features.JumpList.JumpLook.Light);
     static readonly string JlRowTemplateDark = JlRowTemplateOf(Mantle.Core.Features.JumpList.JumpLook.Dark);
-    /// BAR-329: the menu's look follows the bar's theme when the menu is built (each open builds it).
-    Mantle.Core.Features.JumpList.JumpLook JlLook => Mantle.Core.Features.JumpList.JumpLook.For(_dark);
+    /// BAR-329: the menu's look follows the bar's theme when the menu is built (each open builds it; JlTheme while it is open).
+    Mantle.Core.Features.JumpList.JumpLook JlLook => Mantle.Core.Features.JumpList.JumpLook.For(_dark, PanelInk.Islands);
 
     /// BAR-329: the row template in a look (light: the bar's own menu; dark: Helm's).
     static string JlRowTemplateOf(Mantle.Core.Features.JumpList.JumpLook l) =>
@@ -76,6 +78,9 @@ public sealed partial class BarWindow
         public TextBlock Note = null!;
         public Border? Sub;
         public string Tip = "";
+        public JumpListReply? Reply;   // what the list was filled from, and the note: a theme change builds the menu again
+        public string Said = "";
+        public bool SaidQuiet;
     }
 
     JlMenu? _jl;
@@ -129,12 +134,13 @@ public sealed partial class BarWindow
     {
         if (Popups == null || _tasks == null) return;
         HookJlOnce();
+        HookTasksTheme();
         var it = vm.Item;
         var m = new JlMenu { Key = JlKey(vm), Vm = vm, Item = it, App = JumpApp.Of(it) };
         _jl = m;
         BuildJl(m);
         _popAnchor = anchor;
-        Popups.Open(new PopupKind(m.Key, (it.Name.Length > 0 ? it.Name : "App") + " menu", JlWidth, JlHeight(m), Focusable: false, Instant: false, Away: true, () => m.Root, LogAs: "right-click menu"), anchor);
+        Popups.Open(new PopupKind(m.Key, (it.Name.Length > 0 ? it.Name : "App") + " menu", JlWidth, JlHeight(m), Focusable: false, Instant: false, Away: true, () => m.Root, Levitate: true, LogAs: "right-click menu"), anchor);
         // counts only: never the app's name (the log rule of lib/features/jumplist.js)
         Host.Log.Line($"bar tasks: menu: opened for a {it.Kind} app with {it.Windows.Count} window(s)");
         long t0 = Environment.TickCount64;
@@ -148,31 +154,43 @@ public sealed partial class BarWindow
 
     // ------------------------------------------------------------------ building
 
-    static TextBlock JlText(string text, string ink, double size = 13, string? id = null)
+    TextBlock JlText(string text, string ink, double size = 13, string? id = null, double line = 19)
     {
-        var t = (TextBlock)XamlReader.Load("<TextBlock " + JlNs + " FontSize='" + size.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-            "' TextWrapping='WrapWholeWords' LineHeight='19' Foreground='{ThemeResource " + ink + "}' FontFamily='{ThemeResource LgFont}'/>");
+        var t = (TextBlock)XamlReader.Load(InkXaml("<TextBlock " + JlNs + " FontSize='" + size.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+            "' TextWrapping='WrapWholeWords' LineHeight='" + Px(line) + "' Foreground='{ThemeResource " + ink + "}' FontFamily='{ThemeResource LgFont}'/>"));
         t.Text = text;
         if (id != null) { AutomationProperties.SetAutomationId(t, id); AutomationProperties.SetName(t, text); }
         return t;
     }
 
-    Button JlRow(string text, string? glyph, string? iconUrl, string? letter, string id, Action<Button> run, string ink = "LgInk2", bool bold = false)
+    /// A quiet line or the note (.jl-quiet: islands 12 px at line 1.45, padding 8 12).
+    TextBlock JlLine(string text, string ink, string id)
     {
-        var b = (Button)XamlReader.Load(
-            "<Button " + JlNs + " HorizontalAlignment='Stretch' HorizontalContentAlignment='Stretch' Padding='" + Px(JlLook.PadX) + "," + Px(JlLook.PadY) + "," + Px(JlLook.PadX) + "," + Px(JlLook.PadY) + "' MinHeight='" + Px(JlLook.MinH) + "' IsTabStop='True' UseSystemFocusVisuals='False'" +
-            " Foreground='{ThemeResource " + JlLook.RowInk(ink) + "}'><Button.Template>" + (_dark ? JlRowTemplateDark : JlRowTemplate) + "</Button.Template>" +
-            "<Grid ColumnSpacing='" + Px(JlLook.Gap) + "'><Grid.ColumnDefinitions><ColumnDefinition Width='16'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
+        bool isl = PanelInk.Islands;
+        var t = isl ? JlText(text, ink, 12, id, 17.4) : JlText(text, ink, 13, id);
+        t.Margin = isl ? new Thickness(12, 8, 12, 8) : new Thickness(8, 6, 8, 6);
+        return t;
+    }
+
+    Button JlRow(string text, string? glyph, string? iconUrl, string? letter, string id, Action<Button> run, string ink = "LgInk2", bool bold = false, bool sub = false)
+    {
+        bool isl = PanelInk.Islands;
+        double minH = sub ? JlLook.SubMinH : JlLook.MinH;
+        string template = isl ? IslandsRowTemplate(JlLook.Radius, sub ? 9 : 11) : _dark ? JlRowTemplateDark : JlRowTemplate;
+        var b = (Button)XamlReader.Load(InkXaml(
+            "<Button " + JlNs + " HorizontalAlignment='Stretch' HorizontalContentAlignment='Stretch' Padding='" + Px(JlLook.PadX) + "," + Px(JlLook.PadY) + "," + Px(JlLook.PadX) + "," + Px(JlLook.PadY) + "' MinHeight='" + Px(minH) + "' IsTabStop='True' UseSystemFocusVisuals='False'" +
+            " Foreground='{ThemeResource " + JlLook.RowInk(ink) + "}'><Button.Template>" + template + "</Button.Template>" +
+            "<Grid ColumnSpacing='" + Px(JlLook.Gap) + "'><Grid.ColumnDefinitions><ColumnDefinition Width='" + Px(JlLook.IconBox) + "'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
             "<Image Width='16' Height='16' Visibility='Collapsed'/>" +
-            "<TextBlock FontSize='13' HorizontalAlignment='Center' VerticalAlignment='Center' Foreground='{ThemeResource " + JlLook.IconInk + "}'/>" +
+            "<TextBlock FontSize='13' HorizontalAlignment='Center' VerticalAlignment='Center' Foreground='{ThemeResource " + (isl && bold ? ink : JlLook.IconInk) + "}'/>" +
             "<TextBlock Grid.Column='1' FontSize='13' FontFamily='{ThemeResource LgFont}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center'" + (bold ? " FontWeight='SemiBold'" : "") + "/>" +
-            "</Grid></Button>");
+            "</Grid></Button>"));
         var g = (Grid)b.Content;
         var img = (Image)g.Children[0];
         var ico = (TextBlock)g.Children[1];
         ((TextBlock)g.Children[2]).Text = text;
         if (iconUrl != null) _ = JlIcon(img, ico, iconUrl);
-        if (glyph != null) { ico.FontFamily = new FontFamily(GlyphFont); ico.FontSize = 12; ico.Text = glyph; }
+        if (glyph != null) { ico.FontFamily = new FontFamily(GlyphFont); ico.FontSize = JlLook.GlyphSize; ico.Text = glyph; }
         else if (iconUrl == null) { ico.Text = letter ?? ""; ico.FontSize = 10; ico.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; }
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, text);
@@ -183,7 +201,7 @@ public sealed partial class BarWindow
     /// An item's icon from the sidecar's data URL; one that does not decode keeps the task glyph.
     async Task JlIcon(Image img, TextBlock ico, string url)
     {
-        ico.FontFamily = new FontFamily(GlyphFont); ico.FontSize = 12; ico.Text = GTask;
+        ico.FontFamily = new FontFamily(GlyphFont); ico.FontSize = JlLook.GlyphSize; ico.Text = GTask;
         try {
             if (_iconBitmaps.TryGetValue(url, out var known) && known != null) { img.Source = known; }
             else {
@@ -202,23 +220,30 @@ public sealed partial class BarWindow
 
     void BuildJl(JlMenu m)
     {
+        m.Root = new UiaGrid();
+        AutomationProperties.SetAutomationId(m.Root, "bar.jl");
+        AutomationProperties.SetName(m.Root, (m.Item.Name.Length > 0 ? m.Item.Name : "App") + " menu");
+        m.Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => { if (JlKey(m, e.Key)) e.Handled = true; }), true);
+        JlParts(m);
+    }
+
+    /// The menu's parts, into its root (again when the bar's theme changes under an open menu: JlTheme).
+    void JlParts(JlMenu m)
+    {
         var it = m.Item;
         string name = it.Name.Length > 0 ? it.Name : "App";
         m.Body = new StackPanel { Padding = new Thickness(JlLook.BodyPad), Spacing = 0 };
         if (Host.Args.Test) Host.Log.Line("bar tasks: menu: look " + JlLook.Describe(_dark));
-        m.Root = new UiaGrid();
+        m.Root.Children.Clear();
         m.Root.Children.Add(m.Body);
-        AutomationProperties.SetAutomationId(m.Root, "bar.jl");
-        AutomationProperties.SetName(m.Root, name + " menu");
+        m.Sub = null;
         m.List = new StackPanel { Padding = new Thickness(0, 0, 0, 4) };
-        m.List.Children.Add(JlText("Reading the jump list…", "LgInk3", 13, "bar.jl.quiet.0"));
-        ((TextBlock)m.List.Children[0]).Margin = new Thickness(8, 6, 8, 6);
+        m.List.Children.Add(JlLine("Reading the jump list…", "LgInk3", "bar.jl.quiet.0"));
         m.Scroll = new ScrollViewer { Content = m.List, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        m.Note = JlText("", "LgWarn", 13, "bar.jl.note");
-        m.Note.Margin = new Thickness(8, 6, 8, 6);
+        m.Note = JlLine("", "LgWarn", "bar.jl.note");
         m.Note.Visibility = Visibility.Collapsed;
         m.Foot = new StackPanel();
-        var footBox = (Border)XamlReader.Load("<Border " + JlNs + " BorderThickness='0,1,0,0' BorderBrush='{ThemeResource " + JlLook.Divider + "}' Margin='0,2,0,0' Padding='0,4,0,0'/>");
+        var footBox = (Border)XamlReader.Load(InkXaml("<Border " + JlNs + " BorderThickness='0,1,0,0' BorderBrush='{ThemeResource " + JlLook.Divider + "}' Margin='0," + (PanelInk.Islands ? "4" : "2") + ",0,0' Padding='0,4,0,0'/>"));
         footBox.Child = m.Foot;
         m.FootBox = footBox;
         // the app itself: a new window (middle-click does the same; BAR-214, BAR-322)
@@ -252,7 +277,28 @@ public sealed partial class BarWindow
         m.Body.Children.Add(m.Scroll);
         m.Body.Children.Add(m.Note);
         m.Body.Children.Add(footBox);
-        m.Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => { if (JlKey(m, e.Key)) e.Handled = true; }), true);
+    }
+
+    /// The bar's theme changed under the open menu: its parts are built again in the new theme (the islands accent is a
+    /// colour, not a token), with the list, the note, an item's open actions, the scroll and the keyboard's row kept.
+    void JlTheme()
+    {
+        if (_jl is not { } m || Popups?.OpenKey != m.Key) return;
+        var cur = JlRows(m).FirstOrDefault(r => r.FocusState != FocusState.Unfocused);
+        string? curId = cur == null ? null : AutomationProperties.GetAutomationId(cur);
+        var how = cur?.FocusState ?? FocusState.Programmatic;
+        string? subOf = m.Sub?.Tag is Button owner ? AutomationProperties.GetAutomationId(owner) : null;
+        double at = m.Scroll.VerticalOffset;
+        Button? Row(string? id) => id == null ? null : JlRows(m).FirstOrDefault(r => AutomationProperties.GetAutomationId(r) == id);
+        JlParts(m);
+        if (m.Reply != null) JlFill(m, m.Reply);
+        if (Row(subOf) is { } o) JlToggleSub(m, o);
+        if (m.Said.Length > 0) JlSay(m, m.Said, m.SaidQuiet); else JlResize(m);
+        m.Root.UpdateLayout();
+        m.Scroll.ChangeView(null, at, null, true);
+        if (Row(curId) is { } row) row.Focus(how);
+        else if (m.Kbd) { m.Scroll.IsTabStop = true; m.Scroll.UseSystemFocusVisuals = false; m.Scroll.Focus(FocusState.Programmatic); }
+        Host.Log.Line($"bar tasks: menu: built again in the {(_dark ? "dark" : "light")} theme");
     }
 
     /// The window Mantle keeps on top among this app's windows (ui/bar/ontop.js pinnedOf), or null.
@@ -266,14 +312,17 @@ public sealed partial class BarWindow
 
     double JlHeight(JlMenu m)
     {
-        // the list scrolls inside the 456 DIP cap; the note and the foot always show
+        // the list scrolls inside the cap; the note and the foot always show. A levitated menu has no border of its own.
+        bool isl = PanelInk.Islands;
+        double edge = isl ? 0 : 2, pads = isl ? 2 * JlLook.BodyPad : 12, inner = JlWidth - (isl ? 2 * JlLook.BodyPad : 14);
+        double cap = isl ? PopupLevitate.Cap((Geometry.Monitor.Bottom - Geometry.Monitor.Top) / Geometry.Scale) : JlMax;
         m.Scroll.MaxHeight = double.PositiveInfinity;
-        m.Note.Measure(new global::Windows.Foundation.Size(JlWidth - 14, double.PositiveInfinity));
-        m.FootBox.Measure(new global::Windows.Foundation.Size(JlWidth - 14, double.PositiveInfinity));
-        double fixedH = 12 + (m.Note.Visibility == Visibility.Visible ? m.Note.DesiredSize.Height : 0) + m.FootBox.DesiredSize.Height;
-        m.Scroll.MaxHeight = Math.Max(48, JlMax - fixedH - 2);
-        m.Body.Measure(new global::Windows.Foundation.Size(JlWidth - 2, double.PositiveInfinity));
-        return Math.Min(JlMax, Math.Ceiling(m.Body.DesiredSize.Height) + 2);
+        m.Note.Measure(new global::Windows.Foundation.Size(inner, double.PositiveInfinity));
+        m.FootBox.Measure(new global::Windows.Foundation.Size(inner, double.PositiveInfinity));
+        double fixedH = pads + (m.Note.Visibility == Visibility.Visible ? m.Note.DesiredSize.Height : 0) + m.FootBox.DesiredSize.Height;
+        m.Scroll.MaxHeight = Math.Max(48, cap - fixedH - edge);
+        m.Body.Measure(new global::Windows.Foundation.Size(JlWidth - edge, double.PositiveInfinity));
+        return Math.Min(cap, Math.Ceiling(m.Body.DesiredSize.Height) + edge);
     }
 
     void JlResize(JlMenu m) { if (_jl == m) Popups?.Resize(m.Key, JlHeight(m)); }
@@ -281,8 +330,8 @@ public sealed partial class BarWindow
     void JlSay(JlMenu m, string text, bool quiet)
     {
         // a fresh line in the right ink (quiet while it runs, warn when it failed), in the old one's place
-        var t = JlText(text, quiet ? "LgInk3" : "LgWarn", 13, "bar.jl.note");
-        t.Margin = new Thickness(8, 6, 8, 6);
+        m.Said = text; m.SaidQuiet = quiet;
+        var t = JlLine(text, quiet ? "LgInk3" : "LgWarn", "bar.jl.note");
         AutomationProperties.SetItemStatus(t, quiet ? "quiet" : "warn");
         t.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         int at = m.Body.Children.IndexOf(m.Note);
@@ -319,19 +368,25 @@ public sealed partial class BarWindow
 
     void JlFill(JlMenu m, JumpListReply r)
     {
+        m.Reply = r;
+        m.Sub = null;
         m.List.Children.Clear();
+        bool isl = PanelInk.Islands;
         int n = 0, h = 0;
         foreach (var sec in r.Sections) {
             var items = sec.Items.Where(x => x.Sep || x.Title.Length > 0).ToList();
             if (items.Count == 0) continue;
-            var head = JlText(sec.Name.ToUpperInvariant(), "LgInk3", 11.5, "bar.jl.h." + h++);
+            // islands .jl-h: 11 px, as the app wrote it; its accessible name stays the one it had
+            var head = isl ? JlText(sec.Name, "LgInk3", 11, "bar.jl.h." + h++, 15) : JlText(sec.Name.ToUpperInvariant(), "LgInk3", 11.5, "bar.jl.h." + h++);
             head.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            head.CharacterSpacing = 40;
-            head.Margin = new Thickness(8, m.List.Children.Count == 0 ? 2 : 8, 8, 4);
+            if (isl) AutomationProperties.SetName(head, sec.Name.ToUpperInvariant());
+            else head.CharacterSpacing = 40;
+            bool first = m.List.Children.Count == 0;
+            head.Margin = isl ? new Thickness(12, first ? 4 : 8, 12, 4) : new Thickness(8, first ? 2 : 8, 8, 4);
             m.List.Children.Add(head);
             foreach (var x in items) {
                 if (x.Sep) {
-                    m.List.Children.Add((UIElement)XamlReader.Load("<Rectangle " + JlNs + " Height='1' Margin='" + Px(JlLook.SepX) + ",4," + Px(JlLook.SepX) + ",4' Fill='{ThemeResource " + JlLook.Divider + "}'/>"));
+                    m.List.Children.Add((UIElement)XamlReader.Load(InkXaml("<Rectangle " + JlNs + " Height='1' Margin='" + Px(JlLook.SepX) + ",4," + Px(JlLook.SepX) + ",4' Fill='{ThemeResource " + JlLook.Divider + "}'/>")));
                     continue;
                 }
                 m.List.Children.Add(JlItemRow(m, x, sec, n++));
@@ -340,8 +395,7 @@ public sealed partial class BarWindow
         var (lines, warn) = r.Quiet();
         int q = 0;
         foreach (var line in lines) {
-            var t = JlText(line, warn ? "LgWarn" : "LgInk3", 13, "bar.jl.quiet." + q++);
-            t.Margin = new Thickness(8, 6, 8, 6);
+            var t = JlLine(line, warn ? "LgWarn" : "LgInk3", "bar.jl.quiet." + q++);
             AutomationProperties.SetItemStatus(t, warn ? "warn" : "quiet");
             m.List.Children.Add(t);
         }
@@ -370,14 +424,17 @@ public sealed partial class BarWindow
         if (m.Sub != null) { m.List.Children.Remove(m.Sub); m.Sub = null; }
         if (wasOpen) { b.Focus(FocusState.Programmatic); JlResize(m); return; }
         var sub = new StackPanel();
-        sub.Children.Add(JlRow("Open", GTask, null, null, "bar.jl.sub.open", _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, done))));
+        sub.Children.Add(JlRow("Open", GTask, null, null, "bar.jl.sub.open", _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, done)), sub: true));
         if (x.CanRemove)
             sub.Children.Add(JlRow("Remove from this list", GClose, null, null, "bar.jl.sub.remove",
-                _ => JlRun(m, "Removing " + x.Title, done => _tasks!.JumpRemove(m.App, x.Item, x.Title, done))));
-        var why = JlText(JumpRules.SubWhy(sec.Kind, x.Pinned), "LgInk3", 11.5, "bar.jl.sub.why");
-        why.Margin = new Thickness(8, 3, 8, 4);
+                _ => JlRun(m, "Removing " + x.Title, done => _tasks!.JumpRemove(m.App, x.Item, x.Title, done)), sub: true));
+        bool isl = PanelInk.Islands;
+        var why = isl ? JlText(JumpRules.SubWhy(sec.Kind, x.Pinned), "LgInk3", 11, "bar.jl.sub.why", 15.4) : JlText(JumpRules.SubWhy(sec.Kind, x.Pinned), "LgInk3", 11.5, "bar.jl.sub.why");
+        why.Margin = isl ? new Thickness(12, 4, 12, 8) : new Thickness(8, 3, 8, 4);
         sub.Children.Add(why);
-        m.Sub = new Border { Padding = new Thickness(6, 2, 0, 2), Child = sub, Tag = b };
+        m.Sub = isl   // .jl-sub: set in from the row, a hairline down its left
+            ? new Border { Margin = new Thickness(16, 0, 0, 4), Padding = new Thickness(8, 0, 0, 0), BorderThickness = new Thickness(1, 0, 0, 0), BorderBrush = InkBrush("LgDivider"), Child = sub, Tag = b }
+            : new Border { Padding = new Thickness(6, 2, 0, 2), Child = sub, Tag = b };
         m.List.Children.Insert(m.List.Children.IndexOf(b) + 1, m.Sub);
         Host.Log.Line($"bar tasks: menu: an item's own actions opened ({(x.CanRemove ? "removable" : "not removable")}, {sec.Kind})");
         JlResize(m);
