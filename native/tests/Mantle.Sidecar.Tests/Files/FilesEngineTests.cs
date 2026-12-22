@@ -13,15 +13,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Mantle.Sidecar.Tests.Files {
   [TestClass, DoNotParallelize]
   public class FilesEngineTests {
-    static FilesBox.End Note(FilesBox.End e, string what = "", [CallerMemberName] string test = "") { Shape.Note("files-engine.txt", test + " " + what + ": " + e); return e; }
-    static string[] One(string p) { return new[] { p }; }
-    static bool IsFile(string v) { return v.Contains(":"); }
-    static void Same(SortedDictionary<string, string> was, SortedDictionary<string, string> now, string what) {
+    internal static FilesBox.End Note(FilesBox.End e, string what = "", [CallerMemberName] string test = "") { Shape.Note("files-engine.txt", test + " " + what + ": " + e); return e; }
+    internal static string[] One(string p) { return new[] { p }; }
+    internal static bool IsFile(string v) { return v.Contains(":"); }
+    internal static void Same(SortedDictionary<string, string> was, SortedDictionary<string, string> now, string what) {
       CollectionAssert.AreEqual(Lines(was), Lines(now), what + " changed");
     }
     static List<string> Lines(SortedDictionary<string, string> t) { return t.Select(kv => kv.Key + "=" + kv.Value).ToList(); }
     /// Every file that was at the source is whole at the source or whole at the destination, and no half-written one is left under its name.
-    static void NothingLost(SortedDictionary<string, string> was, SortedDictionary<string, string> src, SortedDictionary<string, string> dst, bool halfAllowed = false) {
+    internal static void NothingLost(SortedDictionary<string, string> was, SortedDictionary<string, string> src, SortedDictionary<string, string> dst, bool halfAllowed = false) {
       foreach (var f in was.Where(kv => IsFile(kv.Value))) {
         string s, d;
         src.TryGetValue(f.Key, out s); dst.TryGetValue(f.Key, out d);
@@ -29,16 +29,23 @@ namespace Mantle.Sidecar.Tests.Files {
         if (!halfAllowed) Assert.IsTrue(d == null || d == f.Value, "a half-written " + f.Key + " was left at the destination");
       }
     }
-    static void NotOk(FilesBox.End e) { Assert.IsTrue(e.Refused != null || !e.Ok, "it was reported as done: " + e); }
+    internal static void NotOk(FilesBox.End e) { Assert.IsTrue(e.Refused != null || !e.Ok, "it was reported as done: " + e); }
+    /// The work ends by itself: a question from Windows is answered with no, so that the run goes on, and fails the test.
+    internal static FilesBox.End Quiet(Func<FilesBox.End> work, string what = "", [CallerMemberName] string test = "") {
+      var asked = new List<string>();
+      var e = Note(FilesBox.SayingNo(work, asked.Add), what, test);
+      Assert.AreEqual(0, asked.Count, what + ": Windows asked something (" + string.Join(", ", asked) + "): " + e);
+      return e;
+    }
     /// A second drive the guard lets the engine write on, or the test says SKIPPED.
-    static string Drive(FilesBox b, int mb) {
+    internal static string Drive(FilesBox b, int mb) {
       string v = b.Volume("drive", mb), probe = b.File_(b.P("probe.txt"), "probe");
       var e = b.Op("copy", One(probe), v, "skip");
       if (e.Refused != null) Assert.Inconclusive("SKIPPED: the guard does not let the engine write on the second drive: " + e.Refused);
       Assert.AreEqual("probe", b.Text(v + "\\probe.txt"), "the second drive does not take files: " + e);
       return v;
     }
-    static string Many(FilesBox b, string rel, int files, int mb) {
+    internal static string Many(FilesBox b, string rel, int files, int mb) {
       for (int i = 0; i < files; i++) b.Big(b.P(rel + "\\part" + i.ToString("00") + ".bin"), mb, i + 1);
       return b.P(rel);
     }

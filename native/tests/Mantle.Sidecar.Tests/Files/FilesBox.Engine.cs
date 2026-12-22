@@ -140,7 +140,10 @@ namespace Mantle.Sidecar.Tests.Files {
       if (conflict != null) a["conflict"] = conflict;
       return Run("files.op", a, onProgress);
     }
-    public End Bin(string op, params string[] keys) { return Run("files.recycle." + op, new Dictionary<string, object> { { "keys", keys.Cast<object>().ToArray() } }); }
+    public End Bin(string op, params string[] keys) { return Bin(op, keys, null); }
+    public End Bin(string op, string[] keys, Action<string, IDictionary> onProgress) {
+      return Run("files.recycle." + op, new Dictionary<string, object> { { "keys", keys.Cast<object>().ToArray() }, { "confirmed", op == "purge" } }, onProgress);
+    }
   }
 
   /// The sidecar's event lines, taken while a command runs in this process: they go to Program's own output

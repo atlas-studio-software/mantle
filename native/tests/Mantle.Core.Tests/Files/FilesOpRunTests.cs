@@ -217,7 +217,7 @@ public class FilesOpRunTests
             var r = await k.From(w, "op", O(del));
             Assert.Equal((false, FilesBin.Words(k.Disk.Bin)), (r.Ok, r.Error));
             Assert.True(r.Result.GetProperty("refused").GetBoolean() && r.Result.GetProperty("needPermanent").GetBoolean());
-    
+            Assert.Equal((char.ToLowerInvariant(why.ToString()[0]) + why.ToString()[1..], @"C:\Work\big.bin", r.Error), (S(r.Result, "why"), S(r.Result, "item"), S(r.Result, "reason")));
             Assert.Equal(new[] { @"C:\Work\small.txt", @"C:\Work\big.bin" }, r.Result.GetProperty("items").EnumerateArray().Select(x => x.GetString()));
         }
         Assert.Equal(0, k.Sent("files.op"));
