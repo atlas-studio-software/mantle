@@ -132,8 +132,8 @@ public sealed partial class ScreenshotFeature : IFeature
             EndAndRelease("switched off");
             Park("switched off");
         });
-        ctx.OnChord("Win+Shift+S", _ => _ = StartAsync("Win+Shift+S", false));
-        ctx.OnChord("PrintScreen", _ => _ = StartAsync("PrintScreen", false));
+        ctx.OnChord("Win+Shift+S", chord => _ = StartAsync("Win+Shift+S", false));
+        ctx.OnChord("PrintScreen", chord => _ = StartAsync("PrintScreen", false));
         if (_h.Recorder is { } rec) rec.Changed += RecorderChanged;
         Judge();
         Send(Shot.StateEvent, new ShotNeedSurface(_surfaceUp));
