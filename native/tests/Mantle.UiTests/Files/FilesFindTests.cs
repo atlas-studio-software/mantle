@@ -26,9 +26,9 @@ public class FilesFindTests
     }
     static string Box(FilesRun r) => r.El("files-search").AsTextBox().Text;
     static void Search(FilesRun r, string q) { r.Key(VirtualKeyShort.KEY_F, Ctrl); r.El("files-search").AsTextBox().Text = q; }
-    /// The names found, whatever order the disk gave them in.
+    /// The names found, in any order; a result's name is followed by the folder it is in.
     static void Finds(FilesRun r, string why, params string[] names) =>
-        r.Until(() => r.Names().Split(',', StringSplitOptions.RemoveEmptyEntries).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(names.OrderBy(x => x, StringComparer.Ordinal)),
+        r.Until(() => r.Rows().Values.Select(e => FilesRun.NameOf(e).Split(", ")[0]).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(names.OrderBy(x => x, StringComparer.Ordinal)),
             $"{why}: wanted [{string.Join(",", names)}]", 10000);
 
     [TestMethod]
@@ -41,7 +41,7 @@ public class FilesFindTests
         r.Until(() => r.Text("files-banner").StartsWith("2 results for \"lemon\""), "the strip does not count: " + r.Text("files-banner"));
         r.Shot2("dark-search");
         r.Key(VirtualKeyShort.DOWN);
-        r.Until(() => r.Picked().Length > 0 && !r.Picked().Contains(','), "Down in the box did not choose the first result");
+        r.Until(() => r.Rows().Values.Count(FilesRun.IsPicked) == 1, "Down in the box did not choose the first result");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Sees(All, "the folder after Esc", 8000);
         Assert.AreEqual("", Box(r), "Esc left the words in the box");

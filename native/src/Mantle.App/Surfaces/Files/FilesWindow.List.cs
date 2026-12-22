@@ -29,6 +29,8 @@ internal sealed partial class FilesWindow
         public required FilesCell Cell;
         public required Border Bar, Ring;
         public required Image Img;
+        /// The picture itself, in large icons only (FilesWindow.Thumbs.cs); what it was asked under.
+        public Border? Pic; public string? Key;
         public required TextBlock Glyph, Name;
         public required TextBlock[] Cols;
         public Grid Box = null!;
@@ -135,7 +137,7 @@ internal sealed partial class FilesWindow
     {
         foreach (var r in _live.Values) r.Img.Source = null;
         foreach (var r in _free) r.Img.Source = null;
-        _live.Clear(); _free.Clear(); _headsLive.Clear(); _headsFree.Clear(); _icons.Clear(); _places.Clear(); _cols.Clear();
+        _live.Clear(); _free.Clear(); _headsLive.Clear(); _headsFree.Clear(); _icons.Clear(); _thumbs.Clear(); _thumbWant.Clear(); _places.Clear(); _cols.Clear();
         _tabs.Clear();
     }
 
@@ -303,13 +305,15 @@ internal sealed partial class FilesWindow
             }
         }
         box.Children.Add(glyph); box.Children.Add(img); box.Children.Add(name);
+        Border? thumb = grid ? MakePic() : null;
+        if (thumb != null) box.Children.Add(thumb);
         var bar = new Border { Width = 3, Height = grid ? 24 : 14, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0), Background = B(OwnedInk.AccentKey), Visibility = Visibility.Collapsed };
         var ring = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), BorderBrush = B(OwnedInk.AccentKey), Visibility = Visibility.Collapsed };
         var plate = new Grid();
         plate.Children.Add(box); plate.Children.Add(bar); plate.Children.Add(ring);
         var cell = new FilesCell(AutomationControlType.ListItem);
         cell.Plate.Child = plate;
-        var r = new Row { Cell = cell, Bar = bar, Ring = ring, Img = img, Glyph = glyph, Name = name, Cols = cols, Box = box };
+        var r = new Row { Cell = cell, Bar = bar, Ring = ring, Img = img, Glyph = glyph, Name = name, Cols = cols, Box = box, Pic = thumb };
         cell.IsOn = () => Cur.Sel.Has(r.At);
         cell.HasKeys = () => r.At >= 0 && r.At == Cur.Sel.Focus && _list.FocusState != FocusState.Unfocused;
         cell.Act = () => { if (!_held) OpenItem(r.At); };
@@ -329,10 +333,12 @@ internal sealed partial class FilesWindow
         bool place = t.Kind == "place";
         string shown = place ? it.N : FilesModel.DisplayName(it.N, it.D, _showExt);
         r.Name.Text = shown;
+        if (r.Pic != null) { r.Key = null; r.Pic.Visibility = Visibility.Collapsed; if (_ctx.Test) AutomationProperties.SetItemStatus(r.Cell, ""); }
         double icon = _lay.Mode == "grid" ? FilesLayout.Tile(t.Size).Icon : 16;
-        var pic = place ? null : IconOf(it, IconPx(icon));
+        bool own = !place && !it.D && r.Pic != null && ShowPic(r, it, t, icon);
+        var pic = place || own ? null : IconOf(it, IconPx(icon));
         r.Img.Source = pic;
-        r.Glyph.Visibility = pic == null ? Visibility.Visible : Visibility.Collapsed;
+        r.Glyph.Visibility = pic == null && !own ? Visibility.Visible : Visibility.Collapsed;
         r.Glyph.Text = place ? GlyphOf(t.PathOf(it)) : it.D ? "\uE8B7" : "\uE7C3";
         r.Box.Opacity = it.Hidden || it.Missing || (_cut.Count > 0 && _cut.Contains(t.PathOf(it))) ? .55 : 1;
         if (_lay.Mode == "details")

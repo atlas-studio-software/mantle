@@ -125,7 +125,7 @@ internal sealed class FilesRun : IDisposable
     public AutomationElement Row(string name) =>
         Host.Until(() => Rows().Values.FirstOrDefault(e => Regex.Replace(NameOf(e), ", folder$", "") == name), 4000) ?? throw new AssertFailedException($"no row \"{name}\"; the list shows [{Names()}], state \"{State()}\"");
     public string Picked() => string.Join(",", Rows().Values.Where(IsPicked).Select(e => Regex.Replace(NameOf(e), ", folder$", "")));
-    static bool IsPicked(AutomationElement e) { try { return e.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault ?? false; } catch (Exception) { return false; } }
+    public static bool IsPicked(AutomationElement e) { try { return e.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault ?? false; } catch (Exception) { return false; } }
 
     /// <summary>How many row elements the app made in all, how many are in use, of how many items.</summary>
     public (int Made, int Live, int Count) Cells()
