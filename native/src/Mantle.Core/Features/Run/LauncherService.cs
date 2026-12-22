@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Icons;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Search;
 using Mantle.Core.Logging;
@@ -26,11 +27,17 @@ public sealed class LauncherService
     volatile IndexSnapshot _current = IndexSnapshot.Empty;   // swapped whole; the launcher's UI thread reads it (Search)
     Task<IndexSnapshot>? _building;
     volatile List<SearchHit> _lastHits = [];
-    // lib/launcher-index.js iconCache: path (lower case) -> data:image/png URL, or null for a miss. Written on the host
-    // thread as answers land, read by Search on any thread (a ConcurrentDictionary: no torn reads).
-    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _icons = new(StringComparer.OrdinalIgnoreCase);
+    // lib/launcher-index.js iconCache: path -> its picture (null = a miss) and when it was asked. It outlives every
+    // rebuild. Written as answers land, read by Search on any thread (a ConcurrentDictionary: no torn reads).
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, IconFresh.Entry> _icons = new(StringComparer.OrdinalIgnoreCase);
+    // the paths being asked right now; true = a row that has no picture yet
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _asking = new(StringComparer.OrdinalIgnoreCase);
+    string? _iconFail;             // the first ask that could not be made (G.iconFail)
+    int _slowFills;                // fills past the 4 s cap and still running
+    double? _storeMissAt;          // when the one Store probe came back empty
     Task? _filling;
     string? _iconsSaid;
+    ITimer? _refresh;
 
     /// <summary>
     /// main.js makeIconResolver: a path (a .lnk, or shell:AppsFolder\&lt;aumid&gt;) to a <c>data:image/png</c> URL, or null.
@@ -39,6 +46,11 @@ public sealed class LauncherService
     public Func<string, ValueTask<(string? Icon, string? Reason)>>? IconSource { get; set; }
     /// Icons asked at once (launcher-index.js ICON_BATCH).
     public const int IconBatch = 8;
+    /// Pictures asked again at once, behind the ones already showing (ICON_REFRESH_BATCH).
+    public const int IconRefreshBatch = 2;
+    /// A miss is asked again after this long (ICON_RETRY_MS); a picture is re-checked by a rebuild after as long (ICON_RECHECK_MS).
+    public static readonly TimeSpan IconRetry = TimeSpan.FromMinutes(10);
+    const string AppsFolder = @"shell:AppsFolder\";
     /// Raised (on the host thread) when a fill finished: how many rows have a picture now.
     public event Action<int>? IconsFilled;
 
@@ -46,7 +58,7 @@ public sealed class LauncherService
     {
         _inputs = inputs;
         _indexer = new LauncherIndexer(inputs);
-        _indexer.LateMerged += s => { _current = s = WithIconSource(s); if (IconSource != null) _filling = FillIcons(s); Changed?.Invoke(s); };
+        _indexer.LateMerged += s => { _current = s = WithIconSource(s); StartFill(s, rebuild: false); Changed?.Invoke(s); };
         _clock = inputs.Clock;
         Test = test;
         _log = log ?? NullLog.Instance;
@@ -60,9 +72,8 @@ public sealed class LauncherService
     {
         if (!refresh && _current.Items.Count > 0 && _clock.GetUtcNow() - _current.BuiltAt < LauncherIndexer.Ttl)
         {
-            // an open re-asks the rows still without a picture (the sidecar was starting, or late Store rows); the
-            // resolver answers its own known misses at once, so this costs nothing when there is nothing new
-            if (IconSource != null && _filling is not { IsCompleted: false }) _filling = FillIcons(_current);
+            // an open re-asks only the rows whose picture could not be asked for (the sidecar was starting)
+            if (_filling is not { IsCompleted: false }) StartFill(_current, rebuild: false);
             return Task.FromResult(_current);
         }
         if (_building is { IsCompleted: false }) return _building;
@@ -81,22 +92,59 @@ public sealed class LauncherService
             s = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "build() failed: " + e.Message)], _clock.GetUtcNow());
         }
         _current = s = WithIconSource(s);
-        if (IconSource != null) _filling = FillIcons(s);
+        StartFill(s, rebuild: true);
+        StartRefresh();
         _log.Line("launcher: index " + s.Items.Count + " rows in " + (Environment.TickCount64 - t0) + " ms (" +
             string.Join(", ", s.Sources.Select(x => x.Name + " " + x.Count + (x.Status == "ok" ? "" : " " + x.Status))) + ")");
         Changed?.Invoke(s);
         return s;
     }
 
+    /// lib/apps.js startRefresh: once there is an index, it is rebuilt every 10 minutes, on the thread that built it.
+    void StartRefresh()
+    {
+        if (_refresh != null) return;
+        var host = SynchronizationContext.Current;
+        void Rebuild(object? _) => IndexAsync(refresh: true);
+        _refresh = _clock.CreateTimer(o => { if (host != null) host.Post(Rebuild, o); else Rebuild(o); }, null, LauncherIndexer.Ttl, LauncherIndexer.Ttl);
+    }
+
+    /// The window layouts the launcher lists (LauncherLayouts): the layouts feature fills it, no rebuild empties it.
+    public LauncherLayouts Layouts { get; } = new();
+    /// Tests: the search to use instead of the real one.
+    internal Func<string?, IReadOnlyList<LauncherItem>, IEnumerable<LauncherItem>, List<SearchHit>> Searcher { get; set; } = LauncherSearch.Search;
+    /// Tests: where the layout rows come from.
+    internal Func<IReadOnlyList<LauncherItem>>? LayoutRows { get; set; }
+
+    IReadOnlyList<LauncherItem> LayoutRowsNow()
+    {
+        try { return LayoutRows != null ? LayoutRows() : Layouts.Rows(); }
+        catch (Exception e)
+        {
+            // a broken bridge costs only its own rows
+            _log.Line("launcher: the window layouts could not be listed: " + e.GetType().Name);
+            return [];
+        }
+    }
+
     /// apps.search: at most 12 rows (Electron cuts at 12 again in lib/apps.js), each with its icon when one is known.
     /// Safe on any thread: it reads one snapshot and the icon map, and swaps _lastHits whole.
     public List<SearchHit> Search(string? q)
     {
-        var hits = LauncherSearch.Search(q, _current.Items);
+        List<SearchHit> hits;
+        try { hits = Searcher(q, _current.Items, LayoutRowsNow()); }
+        catch (Exception e)
+        {
+            // no rows, and the reason where the footer reads it; the empty index is rebuilt at the next open (LAU-168)
+            _lastHits = [];
+            _current = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "search() failed: " + e.Message)], _clock.GetUtcNow());
+            _log.Line("launcher: search failed: " + e.GetType().Name);
+            return [];
+        }
         if (hits.Count > LauncherSearch.Limit) hits = hits.Take(LauncherSearch.Limit).ToList();
         if (!_icons.IsEmpty)
             for (int i = 0; i < hits.Count; i++)
-                if (hits[i].Item.Icon == null && hits[i].Item.Kind == "app" && _icons.TryGetValue(hits[i].Item.Path, out var url) && url != null)
+                if (hits[i].Item.Icon == null && hits[i].Item.Kind == "app" && _icons.TryGetValue(hits[i].Item.Path, out var e) && e.Icon is { } url)
                     hits[i] = hits[i] with { Item = hits[i].Item with { Icon = url } };
         _lastHits = hits;
         return hits;
@@ -105,49 +153,141 @@ public sealed class LauncherService
     /// A finished icon fill (tests): the task of the last one started, or a done task.
     public Task IconsSettled => _filling ?? Task.CompletedTask;
 
-    /// <summary>
-    /// fillIcons(): every app row that is not Mantle's own (a .lnk, or a Store app's shell:AppsFolder path) is asked
-    /// once, 8 at a time; a known path is not asked again (the resolver re-checks a stale one itself). Unlike Electron's
-    /// build(), the rows do NOT wait for the icons (Electron waits up to 4 s): a row shows its letter tile until its
-    /// picture is in, and picks it up on the next search. When it is done the apps source's reason says what failed.
-    /// </summary>
-    async Task FillIcons(IndexSnapshot s)
+    void StartFill(IndexSnapshot s, bool rebuild) { if (IconSource != null) _filling = FillIcons(s, rebuild); }
+
+    double NowMs => _clock.GetUtcNow().ToUnixTimeMilliseconds();
+
+    /// iconKnown(): false = ask. A miss is known for 10 minutes. A picture is known until a rebuild finds it 10 minutes old
+    /// or its .lnk changed; an open in between never re-checks one.
+    bool IconKnown(string path, bool rebuild)
     {
-        var src = IconSource!;
-        long t0 = Environment.TickCount64;
-        var todo = s.Items.Where(i => i.Kind == "app" && i.MantleApp == null && i.Icon == null && i.Path.Length > 0 && !_icons.ContainsKey(i.Path) && !i.Path.StartsWith("mantle:", StringComparison.Ordinal))
-            .Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        string? firstFail = null;
-        int cursor = 0;
-        async Task Worker()
+        if (!_icons.TryGetValue(path, out var e)) return false;
+        double now = NowMs;
+        if (e.Icon == null) return now - e.AskedAt < IconRetry.TotalMilliseconds && IconFresh.IsFresh(e, path, now);
+        return !rebuild || IconFresh.IsFresh(e, path, now, IconRetry.TotalMilliseconds);
+    }
+
+    enum Asked { Picture, Miss, Failed }
+
+    async Task<Asked> AskIcon(string path)
+    {
+        string? icon = null, reason; bool failed;
+        try
         {
-            while (true)
+            (icon, reason) = await IconSource!(path).ConfigureAwait(true);
+            failed = icon == null && reason != null && reason.Contains("cannot be asked", StringComparison.Ordinal);
+        }
+        catch (Exception e) { reason = e.Message; failed = true; }
+        string? had = _icons.TryGetValue(path, out var old) ? old.Icon : null;
+        if (failed)
+        {
+            Interlocked.CompareExchange(ref _iconFail, reason, null);
+            // it keeps the picture it had; with none, nothing is noted, so the next open asks again
+            if (had != null) _icons[path] = IconFresh.Stamp(had, reason, path, NowMs);
+        }
+        else _icons[path] = IconFresh.Stamp(icon, reason, path, NowMs);
+        _asking.TryRemove(path, out _);
+        return failed ? Asked.Failed : icon != null ? Asked.Picture : Asked.Miss;
+    }
+
+    /// <summary>
+    /// fillIcons() and fillStoreIcons(): every app row that is not Mantle's own is asked for its picture, 8 at a time,
+    /// unless it is known or being asked already, so a rebuild asks only what is new. Store rows send ONE probe first;
+    /// when that is empty the rest are left alone for 10 minutes. Pictures due a re-check are asked again 2 at a time with
+    /// the old one still showing. Unlike Electron's build(), the rows do not wait (Electron waits up to 4 s): a row shows
+    /// its letter tile until its picture is in. The apps source's reason says what is still loading after 4 s, or what failed.
+    /// </summary>
+    async Task FillIcons(IndexSnapshot s, bool rebuild)
+    {
+        long t0 = _clock.GetTimestamp();
+        var due = s.Items.Where(i => i.Kind == "app" && i.MantleApp == null && i.Icon == null && i.Path.Length > 0 && !i.Path.StartsWith("mantle:", StringComparison.Ordinal))
+            .Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(p => !_asking.ContainsKey(p) && !IconKnown(p, rebuild)).ToList();
+        bool HasPicture(string p) => _icons.TryGetValue(p, out var e) && e.Icon != null;
+        var refresh = due.Where(HasPicture).ToList();
+        var todo = due.Where(p => !HasPicture(p) && !IsStore(p)).ToList();
+        var store = due.Where(p => !HasPicture(p) && IsStore(p)).ToList();
+        bool probe = !_icons.Any(k => IsStore(k.Key) && k.Value.Icon != null);
+        if (probe && _storeMissAt is double miss && NowMs - miss < IconRetry.TotalMilliseconds) store.Clear();
+        if (rebuild || due.Count > 0) _iconFail = null;
+        foreach (var p in refresh) _asking[p] = false;
+        foreach (var p in todo.Concat(store)) _asking[p] = true;
+
+        using var gate = new SemaphoreSlim(IconBatch);
+        int asked = 0;
+        async Task<Asked> Gated(string p)
+        {
+            await gate.WaitAsync().ConfigureAwait(true);
+            try { Interlocked.Increment(ref asked); return await AskIcon(p).ConfigureAwait(true); }
+            finally { gate.Release(); }
+        }
+        async Task Store()
+        {
+            int from = 0;
+            if (probe && store.Count > 0)
             {
-                int at = Interlocked.Increment(ref cursor) - 1;
-                if (at >= todo.Count) return;
-                string p = todo[at];
-                (string? Icon, string? Reason) r;
-                try { r = await src(p).ConfigureAwait(true); }
-                catch (Exception e) { r = (null, e.Message); }
-                if (r.Icon != null) _icons[p] = r.Icon;   // a miss is not kept here: the resolver keeps (and re-checks) its own
-                if (r.Icon == null && r.Reason != null && r.Reason.Contains("cannot be asked", StringComparison.Ordinal)) firstFail ??= r.Reason;
+                from = 1;
+                var first = await Gated(store[0]).ConfigureAwait(true);
+                if (first != Asked.Picture)
+                {
+                    if (first == Asked.Miss) _storeMissAt = NowMs;
+                    foreach (var p in store.Skip(1)) _asking.TryRemove(p, out _);
+                    return;
+                }
+                _storeMissAt = null;
+            }
+            await Task.WhenAll(store.Skip(from).Select(Gated)).ConfigureAwait(true);
+        }
+        int cursor = 0;
+        async Task Refresher()
+        {
+            while (Interlocked.Increment(ref cursor) - 1 is var at && at < refresh.Count) await AskIcon(refresh[at]).ConfigureAwait(true);
+        }
+
+        var again = Task.WhenAll(Enumerable.Range(0, Math.Min(IconRefreshBatch, refresh.Count)).Select(_ => Refresher()));
+        var pool = Task.WhenAll(todo.Select(p => (Task)Gated(p)).Append(Store()));
+        if (!pool.IsCompleted)
+        {
+            using var stop = new CancellationTokenSource();
+            await Task.WhenAny(pool, Task.Delay(LauncherIndexer.IconCap, _clock, stop.Token)).ConfigureAwait(true);
+            stop.Cancel();
+            if (!pool.IsCompleted)
+            {
+                Interlocked.Increment(ref _slowFills);
+                SayIcons();
+                await pool.ConfigureAwait(true);
+                Interlocked.Decrement(ref _slowFills);
             }
         }
-        await Task.WhenAll(Enumerable.Range(0, Math.Min(IconBatch, Math.Max(1, todo.Count))).Select(_ => Worker())).ConfigureAwait(true);
-        int with = s.Items.Count(i => i.Kind == "app" && (i.Icon != null || (_icons.TryGetValue(i.Path, out var u) && u != null)));
-        int apps = s.Items.Count(i => i.Kind == "app");
-        // the apps source: "icons unavailable: <why>" only when the sidecar could not be asked (Electron's G.iconFail)
-        string part = firstFail != null ? "icons unavailable: " + firstFail : "";
-        if (ReferenceEquals(_current, s) || _current.BuiltAt == s.BuiltAt)
+        SayIcons();
+        var items = _current.Items;
+        int apps = items.Count(i => i.Kind == "app"), with = items.Count(i => i.Kind == "app" && (i.Icon != null || HasPicture(i.Path)));
+        string said = with + "/" + apps + "/" + _iconFail;
+        if (said != _iconsSaid)
         {
-            var cur = _current;
-            var sources = cur.Sources.Select(x => x.Name != "apps" ? x : x with { Reason = ReplaceIconsPart(x.Reason, part) }).ToList();
-            _current = cur with { Sources = sources };
+            _iconsSaid = said;
+            _log.Line($"launcher: icons for {with} of {apps} app row(s) ({asked} asked in {(long)_clock.GetElapsedTime(t0).TotalMilliseconds} ms" + (_iconFail != null ? "; " + _iconFail : "") + ")");
         }
-        string said = with + "/" + apps + "/" + firstFail;
-        if (said != _iconsSaid) { _iconsSaid = said; _log.Line($"launcher: icons for {with} of {apps} app row(s) ({todo.Count} asked in {Environment.TickCount64 - t0} ms" + (firstFail != null ? "; " + firstFail : "") + ")"); }
         IconsFilled?.Invoke(with);
+        if (refresh.Count == 0) return;
+        await again.ConfigureAwait(true);
+        SayIcons();
+        IconsFilled?.Invoke(_current.Items.Count(i => i.Kind == "app" && (i.Icon != null || HasPicture(i.Path))));
     }
+
+    static bool IsStore(string path) => path.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// The icons part of the apps source's reason, for the index there is now: what failed, else what is still loading.
+    void SayIcons()
+    {
+        var cur = _current;
+        int pending = _asking.Count(a => a.Value);
+        string part = _iconFail != null ? "icons unavailable: " + _iconFail
+            : _slowFills > 0 && pending > 0 ? pending + StillLoading : "";
+        _current = cur with { Sources = cur.Sources.Select(x => x.Name != "apps" || x.Status != "ok" ? x : x with { Reason = ReplaceIconsPart(x.Reason, part) }).ToList() };
+    }
+
+    const string StillLoading = " icons still loading, they appear next time you open this";
 
     /// The sidecar's calls for an IconResolver (TaskJson.From's shape: a failed call throws, so the resolver records why).
     public static Mantle.Core.Features.WindowList.SidecarCall SidecarOf(Mantle.Core.Platform.IPlatform p) => async (verb, args, timeout) =>
@@ -163,7 +303,7 @@ public sealed class LauncherService
 
     static string ReplaceIconsPart(string reason, string part)
     {
-        var parts = reason.Split("; ").Where(x => x.Length > 0 && !x.StartsWith("icons unavailable: ", StringComparison.Ordinal)).ToList();
+        var parts = reason.Split("; ").Where(x => x.Length > 0 && !x.StartsWith("icons unavailable: ", StringComparison.Ordinal) && !x.EndsWith(StillLoading, StringComparison.Ordinal)).ToList();
         if (part.Length > 0) parts.Add(part);
         return string.Join("; ", parts);
     }
@@ -180,11 +320,21 @@ public sealed class LauncherService
     public Func<string, string?>? OpenTaskMgr { get; set; }
 
     public LauncherItem? Find(string id) =>
-        _current.Items.FirstOrDefault(i => i.Id == id) ?? _lastHits.Select(h => h.Item).FirstOrDefault(i => i.Id == id);
+        _current.Items.FirstOrDefault(i => i.Id == id) ?? _lastHits.Select(h => h.Item).FirstOrDefault(i => i.Id == id)
+        ?? LayoutRowsNow().FirstOrDefault(i => i.Id == id);
 
     /// <summary>Opens Mantle Settings' front page (via) on the host thread; null = it opened, else why not. Unset: through
     /// <see cref="Seams"/> (SettingsFeature.Current).</summary>
     public Func<string, string?>? OpenSettings { get; set; }
+
+    /// <summary>apps.launch {id}: a window layout runs through its own feature, anything else through <see cref="Launch"/>.</summary>
+    public async ValueTask<LaunchResult> LaunchAsync(string id, bool? dryRun = null)
+    {
+        if (Find(id) is not { } row || !LauncherLayouts.IsLayoutPath(row.Path)) return Launch(id, dryRun);
+        var r = await Layouts.RunAsync(row.Path, Test || dryRun == true).ConfigureAwait(true);
+        _log.Line("launcher: launch layout: " + (r.Ok ? "ok" : "FAILED") + (r.DryRun ? " (dry run)" : ""));
+        return r;
+    }
 
     /// apps.launch {id}: the row from the index, else from the last search's hits (a typed URL is only there).
     public LaunchResult Launch(string id, bool? dryRun = null)
@@ -280,13 +430,13 @@ public sealed class LauncherCommands
 
     /// apps.launch {id}: runs it (a dry run in --test) and answers ok + reason.
     [Command("apps.launch")]
-    public ValueTask<CommandResult> LaunchCmd(CommandCall call)
+    public async ValueTask<CommandResult> LaunchCmd(CommandCall call)
     {
         string? id = Str(call.Args, "id");
-        if (string.IsNullOrEmpty(id)) return new(CommandResult.Fail("apps.launch needs an id"));
-        var r = _svc.Launch(id, Flag(call.Args, "dryRun") ? true : null);
+        if (string.IsNullOrEmpty(id)) return CommandResult.Fail("apps.launch needs an id");
+        var r = await _svc.LaunchAsync(id, Flag(call.Args, "dryRun") ? true : null).ConfigureAwait(true);
         var o = new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["dryRun"] = r.DryRun };
-        return new(r.Ok ? CommandResult.Success(LauncherService.El(o)) : CommandResult.Fail(r.Reason));
+        return r.Ok ? CommandResult.Success(LauncherService.El(o)) : CommandResult.Fail(r.Reason);
     }
 
     /// launcher.power {action | id, confirmed}: lock, sleep, hibernate, restart, shutdown or signout (a dry run in --test).
