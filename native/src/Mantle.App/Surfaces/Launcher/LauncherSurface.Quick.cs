@@ -53,7 +53,9 @@ internal sealed partial class LauncherSurface
 
     void EnterQuick()
     {
+        if (_mode == RunMode) RunStop();
         _mode = QuickMode;
+        _seq++;                                                            // a late apps answer is not Quick links'
         FlushSearch();
         Disarm(); _note = null; _userMoved = false;
         ClearFiles();
@@ -187,7 +189,13 @@ internal sealed partial class LauncherSurface
                     RunSearch(_q.Text, 0);
                     _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
                 }
-                else { _quick.SetNote(it.Id, "Run (Win+R) is not in the native build yet, so it cannot open from here.", false); _ctx.Log.Line("quick links: Run is not built natively yet"); QuickRedraw(); }
+                else
+                {
+                    QuickHidden();
+                    _ctx.Log.Line("quick links: Run: the launcher's Run line");
+                    RunOver("");
+                    _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+                }
                 break;
             case "open": Send(it, "quicklinks.open", new JsonObject { ["link"] = step.Arg }, "open"); break;
             case "power": _armTimer?.Stop(); _armTimer = null; Send(it, "quicklinks.power", new JsonObject { ["action"] = step.Arg, ["confirmed"] = step.Confirmed }, "power"); break;

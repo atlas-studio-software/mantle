@@ -56,7 +56,7 @@ internal sealed partial class LauncherSurface
 
     void Activate(bool reveal = false)
     {
-        if (QuickActivate()) return;
+        if (QuickActivate() || RunActivate(admin: false)) return;
         _hideTimer?.Stop(); _hideTimer = null;
         if (_view.Flat.Count <= _sel) return;
         var it = _view.Flat[_sel].Item;
@@ -124,7 +124,7 @@ internal sealed partial class LauncherSurface
         if (string.IsNullOrWhiteSpace(why)) why = null;
         _ctx.Log.Line($"Enter on {Say(it)}: {(ok ? "ok" : "FAILED")}{(_ctx.Test && why != null && (it.Kind != "file" || _answers != null) ? " (" + why + ")" : "")}");
         if (ok) _memory.Acted();
-        if (!_shown || open != _openTs || _mode == QuickMode) return;        // closed, or another open, since: nowhere to say it
+        if (!_shown || open != _openTs || Special) return;        // closed, or another open, since: nowhere to say it
         if (!ok) { SetNote(it.Id, LauncherWords.Failed(it.Kind, it.Name, why, r.RequestFailed), false); return; }
         int leave = 0;
         if (it.Kind == "calc" && !dry) { why = "Copied " + (Str(r.Result, "copied") ?? it.Name); leave = 700; }
