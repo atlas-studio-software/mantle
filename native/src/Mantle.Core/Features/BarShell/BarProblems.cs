@@ -34,8 +34,7 @@ public class ChipList
     /// BAR-189: the bar stands still where it should tuck away, whoever noticed it.
     public const string StuckLabel = "Bar may not hide", StuckReason = "The bar may stay up instead of tucking away. Restarting Mantle usually fixes this";
 
-    /// The tray strip's "unavailable" reason, or null: it suppresses "Tray icons not updating" and is the More menu's
-    /// "Tray icons not shown" line.
+    /// The tray strip's "unavailable" reason, or null: the More menu's "Tray icons not shown" line.
     public string? TrayUnavailable { get; set; }
 
     /// bar.js chipData(): failures first (a dead link to Mantle explains the others, so it reads first), then the shell state.
@@ -56,8 +55,10 @@ public class ChipList
             o.Add(new Chip("hotkey", "Windows key not taken", "Tapping the Windows key opens Windows' Start, not Mantle's launcher. Restarting Mantle usually fixes this", ""));
         if (!string.IsNullOrEmpty(s.Bar.Reason) && !s.Bar.Ok && s.Bar.Reason != ShellState.NotStartedYet && _failures.All(f => f.Key != "bar"))
             o.Add(new Chip("bar", StuckLabel, PlainWords.Said(s.Bar.Reason, StuckReason), ""));
-        if (!s.Tray.Watch && s.Tray.Ok && TrayUnavailable == null)   // one problem, one chip: an unreadable tray says so itself
-            o.Add(new Chip("traywatch", "Tray icons not updating", PlainWords.Said(s.Tray.WatchReason, "New or changed tray icons will not show until Mantle restarts"), ""));
+        // The tray piece's watch is the bar's own raise over the Windows taskbar (StatePieces.TaskbarWatch), not the tray icons:
+        // Electron's chip compared it with false where it is 'on'/'off', so it never showed, and named the wrong thing.
+        if (!s.Tray.Watch && s.Tray.WatchReason != ShellState.NotStartedYet && s.Mode != ShellMode.Test)
+            o.Add(new Chip("taskbarwatch", "Bar may be covered", PlainWords.Said(s.Tray.WatchReason, "The Windows taskbar can come up over the bar. Restarting Mantle usually fixes this"), ""));
         return o;
     }
 

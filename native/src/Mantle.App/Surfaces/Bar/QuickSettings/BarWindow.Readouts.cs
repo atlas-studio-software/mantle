@@ -213,7 +213,8 @@ public sealed partial class BarWindow
     async void FadeOsd()
     {
         if (_roLink == null) return;
-        var r = await _roLink.CallAsync("osd.faded", new JsonObject());   // CallAsync answers, it does not throw
+        // the surface's own hide: "osd.faded" is what the pop-up says after it went, it takes nothing down. CallAsync does not throw
+        var r = await _roLink.CallAsync("surface.hide", new JsonObject { ["name"] = "osd", ["why"] = "a pop-up of the bar opened" });
         if (!r.Ok) Host.Log.Line("bar volume: the volume pop-up was not taken down for the bar's pop-up: " + r.Error);
     }
 

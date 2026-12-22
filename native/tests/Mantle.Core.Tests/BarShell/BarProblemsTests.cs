@@ -106,15 +106,14 @@ public sealed class BarProblemsTests
     }
 
     [Fact]
-    public void Tray_icons_not_updating_is_said_only_when_the_tray_could_be_read()
+    public void The_taskbar_coming_up_over_the_bar_is_said_but_not_before_it_is_known_or_in_a_test()
     {
         var l = new ChipList();
-        var s = Well() with { Tray = new TrayPiece(true, "", false, "Windows stopped telling Mantle") };
-        Assert.Equal(("Tray icons not updating", "Windows stopped telling Mantle"), (l.List(s)[0].Label, l.List(s)[0].Reason));
-        l.TrayUnavailable = "it could not be read";
-        Assert.Empty(l.List(s));
-        l.TrayUnavailable = null;
-        Assert.Empty(l.List(s with { Tray = s.Tray with { Ok = false } }));
+        var s = Well() with { Tray = new TrayPiece(false, "", false, "the bar gave up after 20 raises") };
+        Assert.Equal("Bar may be covered", l.List(s).Single().Label);
+        Assert.Empty(l.List(s with { Mode = ShellMode.Test }));
+        Assert.Empty(l.List(s with { Tray = s.Tray with { WatchReason = ShellState.NotStartedYet } }));
+        Assert.Empty(l.List(s with { Tray = s.Tray with { Watch = true } }));
     }
 
     [Fact]

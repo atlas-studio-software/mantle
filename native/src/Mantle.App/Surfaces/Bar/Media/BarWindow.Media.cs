@@ -88,7 +88,7 @@ public sealed partial class BarWindow
     {
         _mediaP = p;
         _mediaAt = Environment.TickCount64;
-        if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok) {
+        if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok && p["pending"] == null) {
             if (_chips.Fail("media", "Now playing not reading", MediaService.Str(p["reason"]) ?? "what is playing could not be read, and no reason was given", "warn")) RenderPip(force: true);
         } else if (_chips.Clear("media")) RenderPip(force: true);
         PaintMediaChip();

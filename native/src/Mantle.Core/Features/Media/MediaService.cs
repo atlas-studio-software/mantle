@@ -73,7 +73,7 @@ public sealed class MediaService
             try { _fixture = JsonNode.Parse(fx) as JsonObject; } catch (JsonException e) { o.Log($"media: MANTLE_TEST_MEDIA is not JSON ({e.Message}), so the sidecar is read"); }
             if (_fixture != null) o.Log("media: a --test run with MANTLE_TEST_MEDIA: the sessions are its made-up ones, never the sidecar's");
         }
-        o.Events.Replay(Event, () => El(_last ?? Failed("what is playing has not been read yet", true)));
+        o.Events.Replay(Event, () => El(_last ?? Unread()));
         if (_fixture != null) { o.Host.Post(() => _ = Push("the test fixture is loaded")); return; }
         o.Platform.OnReady(() => _ = WatchAsync());
         o.Platform.On("media", e => OnEvent(e.Body));
@@ -138,6 +138,14 @@ public sealed class MediaService
         ["guard"] = MediaGuard.Summary(Guard(), _o.FlagGuard, _o.FlagControls), ["sessions"] = new JsonArray(), ["shown"] = null,
         ["pick"] = null, ["events"] = false, ["eventsReason"] = null,
     };
+
+    /// Before the first reading: not a failure, so the bar says nothing about it.
+    JsonObject Unread()
+    {
+        var o = Failed("what is playing has not been read yet", true);
+        o["pending"] = true;
+        return o;
+    }
 
     async Task<JsonObject> Ask(JsonObject? extra)
     {

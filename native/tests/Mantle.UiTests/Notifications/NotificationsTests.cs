@@ -292,7 +292,9 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => Status(bell) == "off", 3000), "the bell is not off: " + Status(bell));
         var pip = app.TryFind("bar.more.pip", 5000);
         Assert.IsNotNull(pip, "no pip on more");
-        StringAssert.StartsWith(Help(pip!), "warn: notifications off");
+        StringAssert.StartsWith(Help(pip!), "warn: More — ");
+        StringAssert.Contains(Help(pip!), "\nnotifications off: ");
+        Assert.IsFalse(Help(pip!).Contains("Now playing not reading", StringComparison.Ordinal), "a reading that has not come yet is no problem: " + Help(pip!));
         // the bar's first moments may not take a right-click yet: tried until the centre shows (3 tries)
         for (int i = 0; i < 3 && !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")); i++) { RightClickEl(bell); Thread.Sleep(700); }
         var w = Pop(app, dir, "Notifications", "notifs.panel");
