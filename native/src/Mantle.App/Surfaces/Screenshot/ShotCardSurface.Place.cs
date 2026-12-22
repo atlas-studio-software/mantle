@@ -154,7 +154,8 @@ internal sealed partial class ShotCardSurface
             _follow.IsRepeating = true;
             _follow.Tick += (_, _) =>
             {
-                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _card == null) return;
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                if (_card == null) return;
                 double lift = LiftNow();
                 if (Math.Abs(lift - _liftTo) >= .5) GlideTo(lift);
                 CheckHover();

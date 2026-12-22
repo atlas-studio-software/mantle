@@ -14,7 +14,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.System;
-using Windows.UI.Core;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 
 namespace Mantle.App.Surfaces.Screenshot;
 

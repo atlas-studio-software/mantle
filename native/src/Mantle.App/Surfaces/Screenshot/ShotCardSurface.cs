@@ -22,7 +22,7 @@ namespace Mantle.App.Surfaces.Screenshot;
 // and the window's SHAPE (a region) follows the card, so everywhere else clicks reach what is below.
 //
 // .Look = what is drawn; .Life = the time it stays, keys, buttons; .Place = corner, bar, shape, shadow; .Test = --test steps.
-[Surface("screenshotCard", AtStart = true)]
+[Surface("screenshot-card", AtStart = true)]
 internal sealed partial class ShotCardSurface : ISurface
 {
     /// Not the overlay's title: a screen reader (and a test) can tell the two windows apart.
@@ -167,7 +167,7 @@ internal sealed partial class ShotCardSurface : ISurface
         else if (!_visible) Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         WindowKinds.StripFrame(_hwnd);
         _visible = true;
-        WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "screenshotCard", over, (ok, why) =>
+        WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "screenshot-card", over, (ok, why) =>
         {
             if (!ok) _ctx.Log.Line("the card is not on top: " + why);
             else if (_ctx.Test) _ctx.Log.Line("raised: on top of everything");
