@@ -140,11 +140,11 @@ internal sealed class ShotOverlayWindow
     // ---- a capture ----
 
     /// Puts the window, cloaked, on its monitor and starts a pick on it. The picture comes later (Paint).
-    public void Begin(ShotFrame f, ShotMonitor m, ShotHudState hud, bool here)
+    public void Begin(ShotFrame f, ShotMonitor m, ShotHudState hud, (int X, int Y) pointer)
     {
-        Monitor = m; Problem = null; Ready = false; Up = false; _here = here; _rightDown = false;
+        Monitor = m; Problem = null; Ready = false; Up = false; _here = m.Rect.Holds(pointer.X, pointer.Y); _rightDown = false;
         ShowCloaked(m.Rect);
-        Pick = new RegionSelector(m.Rect, View, f.Windows, Shot.Pick(hud.Mode), (f.CursorX, f.CursorY));
+        Pick = new RegionSelector(m.Rect, View, f.Windows, Shot.Pick(hud.Mode), pointer);
         _hud.Fail(null, View.H);
         Fit();
         Hud(hud);
@@ -255,6 +255,16 @@ internal sealed class ShotOverlayWindow
         bool mine = _here || s.ByKeys || s.Selecting || s.Done;
         _region.Draw(mine ? v : null, mine ? v.Selection : null);
         _hud.Quiet(v.Selecting);
+    }
+
+    /// Where the pointer is as the overlay comes up: it went on moving while the picture was taken, and a window that
+    /// comes up under a pointer at rest is told nothing.
+    public void Point(int x, int y)
+    {
+        if (Pick is not { Done: false, Selecting: false, ByKeys: false } s || Monitor is not { } m) return;
+        _here = m.Rect.Holds(x, y);
+        if (_here) { var r = RegionGeometry.ToView(new PxRect(x, y, 0, 0), m.Rect, View); s.Move(new ViewPoint(r.X, r.Y)); }
+        Draw();
     }
 
     /// The pointer is on another screen now.

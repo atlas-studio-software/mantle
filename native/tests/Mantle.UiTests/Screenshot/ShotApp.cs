@@ -89,7 +89,27 @@ internal sealed class ShotApp : IDisposable
     public void Gone(string why, int ms = 3000) => Assert.IsTrue(Host.Until(() => Shown() == IntPtr.Zero, ms), $"{why}: the overlay is still up after {ms} ms; the log's end:\n{Tail()}");
 
     /// The keyboard and the pointer to the overlay the way a person gives it: a click, which in the Area mode takes nothing.
-    public void ClickAway(int x, int y) { Mouse.Position = new Point(x, y); Mouse.Click(new Point(x, y)); Thread.Sleep(120); }
+    public void ClickAway(int x, int y) { MoveTo(new Point(x, y)); Mouse.Click(new Point(x, y)); Thread.Sleep(120); }
+
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public MOUSEINPUT mi; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+    /// A REAL pointer move (SendInput, absolute) in steps. WinUI hears a move, a hover or a drag only from real input: a
+    /// SetCursorPos jump (FlaUI's Mouse.Position) reaches the window as no pointer event at all.
+    public static void MoveTo(Point p, int steps = 8)
+    {
+        var from = Mouse.Position;
+        int sw = BarFrame.FrameProbe.ScreenW, sh = BarFrame.FrameProbe.ScreenH;
+        static int Abs(int v, int size) => (int)(((long)v * 65536 + size - 1) / size);     // the smallest value Windows turns back into v
+        for (int i = 1; i <= steps; i++)
+        {
+            int x = from.X + (p.X - from.X) * i / steps, y = from.Y + (p.Y - from.Y) * i / steps;
+            Assert.AreEqual(1u, SendInput(1, [new INPUT { mi = new MOUSEINPUT { dx = Abs(x, sw), dy = Abs(y, sh), dwFlags = 0x0001 | 0x8000 } }], Marshal.SizeOf<INPUT>()), "Windows took the pointer move");
+            Thread.Sleep(12);
+        }
+        Assert.IsTrue(Host.Until(() => Mouse.Position == p, 1000), $"the pointer is at {Mouse.Position}, not at {p}");
+    }
 
     public static AutomationElement El(AutomationElement w, string id) =>
         Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId(id)), 3000) ?? throw new AssertFailedException($"no {id} in the overlay");

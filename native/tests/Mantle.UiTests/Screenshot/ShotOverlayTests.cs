@@ -24,9 +24,9 @@ public class ShotOverlayTests
 
     static void DragTo(Point a, Point b)
     {
-        Mouse.Position = a; Thread.Sleep(80);
+        ShotApp.MoveTo(a); Thread.Sleep(80);
         Mouse.Down(MouseButton.Left); Thread.Sleep(60);
-        for (int i = 1; i <= 8; i++) { Mouse.Position = new Point(a.X + (b.X - a.X) * i / 8, a.Y + (b.Y - a.Y) * i / 8); Thread.Sleep(16); }
+        ShotApp.MoveTo(b);
         Thread.Sleep(220);
     }
 
@@ -35,7 +35,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-open");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 600, s.Y + 700);
+        ShotApp.MoveTo(new Point(s.X + 600, s.Y + 700));
         var w = app.Open();
         var h = app.Shown();
         Thread.Sleep(300);
@@ -64,7 +64,7 @@ public class ShotOverlayTests
         Assert.AreEqual("Drag to capture an area \u00B7 Esc to cancel", Text(w, "shot.hint"));
 
         // A cross over the picture in Rectangle, an arrow over the bar and in Window (SHOT-023).
-        IntPtr Over(Point p) { Mouse.Position = new Point(p.X - 3, p.Y); Thread.Sleep(60); Mouse.Position = p; Thread.Sleep(200); return ShotApp.Cursor(); }
+        IntPtr Over(Point p) { ShotApp.MoveTo(new Point(p.X - 3, p.Y)); Thread.Sleep(60); ShotApp.MoveTo(p); Thread.Sleep(200); return ShotApp.Cursor(); }
         var cross = Over(new Point(s.X + 600, s.Y + 700));
         var arrow = Over(Mid(ShotApp.El(w, "shot.mode.rect")));
         Assert.AreNotEqual(cross, arrow, "the pointer over the picture is not the one over the bar");
@@ -83,7 +83,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-area");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 700, s.Y + 500);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 500));
         var w = app.Open();
         Rectangle bar = ShotApp.El(w, "shot.bar").BoundingRectangle, hint = ShotApp.El(w, "shot.hint").BoundingRectangle;
         DragTo(new Point(s.X + 300, s.Y + 300), new Point(s.X + 700, s.Y + 500));
@@ -114,13 +114,13 @@ public class ShotOverlayTests
         using var app = new ShotApp("shot-window", "light");
         var s = app.Screen;
         var f = ShotApp.FrameOf(fix.Hwnd);
-        Mouse.Position = new Point(s.X + 1300, s.Y + 800);
+        ShotApp.MoveTo(new Point(s.X + 1300, s.Y + 800));
         var w = app.Open();
         Mouse.Click(Mid(ShotApp.El(w, "shot.mode.window")));
         Assert.IsTrue(Host.Until(() => Text(w, "shot.hint").StartsWith("Click a window to capture it", StringComparison.Ordinal), 2000), "the hint follows the mode: " + Text(w, "shot.hint"));
         Assert.IsTrue(Pressed(w, "shot.mode.window") && !Pressed(w, "shot.mode.rect"), "one mode is on");
         var mid = new Point(f.X + f.Width / 2, f.Y + f.Height / 2);
-        Mouse.Position = new Point(mid.X - 9, mid.Y); Thread.Sleep(50); Mouse.Position = mid; Thread.Sleep(250);
+        ShotApp.MoveTo(new Point(mid.X - 9, mid.Y)); Thread.Sleep(50); ShotApp.MoveTo(mid); Thread.Sleep(250);
         Host.Screenshot("shot-window-light");
         var inside = f; inside.Inflate(-6, -6);
         Assert.AreEqual(0, ShotApp.Off(inside, dim: false, tol: 0), "pixels of the window under the pointer that are dimmed");
@@ -141,7 +141,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-full");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 900, s.Y + 640);
+        ShotApp.MoveTo(new Point(s.X + 900, s.Y + 640));
         var w = app.Open();
         app.ClickAway(s.X + 900, s.Y + 640);
         Keyboard.Type(VirtualKeyShort.KEY_W);
@@ -149,7 +149,7 @@ public class ShotOverlayTests
         Keyboard.Type(VirtualKeyShort.KEY_F);
         Assert.IsTrue(Host.Until(() => Pressed(w, "shot.mode.full"), 2000), "F turns Full screen on");
         Assert.AreEqual("Click to capture this screen \u00B7 Esc to cancel", Text(w, "shot.hint"));
-        Mouse.Position = new Point(s.X + 910, s.Y + 640); Thread.Sleep(250);
+        ShotApp.MoveTo(new Point(s.X + 910, s.Y + 640)); Thread.Sleep(250);
         Host.Screenshot("shot-full-dark");
         Keyboard.Type(VirtualKeyShort.RETURN);
         app.Gone("Enter in Full screen");
@@ -172,7 +172,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-record", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_RECORDER"] = "1" });
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 700, s.Y + 600);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
         var w = app.Open();
         app.ClickAway(s.X + 700, s.Y + 600);
         Assert.IsFalse(Pressed(w, "shot.record"), "Record is off at first");
@@ -207,7 +207,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-keys");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 500, s.Y + 400);
+        ShotApp.MoveTo(new Point(s.X + 500, s.Y + 400));
         var w = app.Open();
         app.ClickAway(s.X + 500, s.Y + 400);
         for (int i = 0; i < 4; i++) Keyboard.Type(VirtualKeyShort.RIGHT);
@@ -235,7 +235,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-right");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 700, s.Y + 500);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 500));
         var w = app.Open();
         DragTo(new Point(s.X + 400, s.Y + 400), new Point(s.X + 640, s.Y + 560));
         Assert.IsTrue(w.FindFirstDescendant(cf => cf.ByAutomationId("shot.size")) != null, "a pick is on");
@@ -257,7 +257,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-bar");
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 700, s.Y + 600);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
         var w = app.Open();
         // A press that starts on the bar and ends over the picture picks nothing (SHOT-041).
         DragTo(Mid(ShotApp.El(w, "shot.mode.rect")), new Point(s.X + 500, s.Y + 500));
@@ -296,7 +296,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-failed", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_NOPICTURE"] = "1" });
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 700, s.Y + 700);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 700));
         var w = app.Open();
         Assert.AreEqual("Screenshot unavailable", Text(w, "shot.failed"));
         StringAssert.StartsWith(Text(w, "shot.failed.why"), "Mantle could not show the picture of this screen.");
@@ -324,7 +324,7 @@ public class ShotOverlayTests
     {
         using var app = new ShotApp("shot-park-" + park, env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_PARK"] = park }, save: false);
         var s = app.Screen;
-        Mouse.Position = new Point(s.X + 900, s.Y + 700);
+        ShotApp.MoveTo(new Point(s.X + 900, s.Y + 700));
         Thread.Sleep(8000);
         var before = FrameProbe.CpuThreads(app.App.Proc, 10000);
         for (int i = 0; i < 5; i++)

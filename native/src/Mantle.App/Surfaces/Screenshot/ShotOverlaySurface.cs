@@ -26,7 +26,9 @@ namespace Mantle.App.Surfaces.Screenshot;
 internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IShotOverlayHost
 {
     /// How the windows wait between two captures. Hidden: made at start, hidden with SW_HIDE. Cloaked: made at start, shown but
-    /// cloaked. Fresh: made for each capture, closed after it.
+    /// cloaked. Fresh: made for each capture, closed after it. Measured on a cloud runner (one 1920x1080 screen, five captures
+    /// each, chord to proven in front): hidden 62-104 ms, cloaked 70-307 ms, fresh 58-100 ms; at rest the whole app used 0.3 %
+    /// of a core with hidden or cloaked windows and 0.8-0.9 % with fresh ones, and 145 / 153 / 152 MB. So: hidden.
     enum Parking { Hidden, Cloaked, Fresh }
 
     const int VerifyMs = 800, VerifyShellMs = 1000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500, RebuildMs = 600;
@@ -189,8 +191,8 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         {
             if (!Reconcile(f.Monitors.Select(m => m.Rect).ToArray())) throw new InvalidOperationException(_broken);
             var hud = Hud();
-            var cur = Holder(f.Monitors, f.CursorX, f.CursorY);
-            for (int i = 0; i < f.Monitors.Count; i++) _wins[i].Begin(f, f.Monitors[i], hud, i == cur);
+            var at = ShotNative.Cursor() ?? (f.CursorX, f.CursorY);
+            for (int i = 0; i < f.Monitors.Count; i++) _wins[i].Begin(f, f.Monitors[i], hud, at);
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
@@ -209,12 +211,6 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     static async Task DropAsync(Task<ShotPicture> read) { try { (await read).Dispose(); } catch (Exception) { } }   // nobody will look at it
 
     static double Since(long t0) => Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-
-    static int Holder(IReadOnlyList<ShotMonitor> all, int x, int y)
-    {
-        for (int i = 0; i < all.Count; i++) if (all[i].Rect.Holds(x, y)) return i;
-        return -1;
-    }
 
     /// Reads, paints, and only when it is painted says so: the feature never shows an empty overlay.
     async Task PaintAsync(ShotFrame f, ShotMonitor m, ShotOverlayWindow w, Task<ShotPicture>? read, long t0, double placed)
@@ -273,6 +269,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         var main = up.Find(w => cur is { } c && w.Rect.Holds(c.X, c.Y)) ?? up.FirstOrDefault();
         if (main == null) { await ShownAsync(f, false, t0, "no screen had its picture ready", IntPtr.Zero); return; }
 
+        if (cur is { } at) foreach (var w in up) w.Point(at.X, at.Y);
         foreach (var w in up) w.Raise();
         Keys(main);
         bool again = false;
