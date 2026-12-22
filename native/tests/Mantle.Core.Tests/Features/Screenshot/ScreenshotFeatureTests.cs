@@ -566,7 +566,7 @@ public class ScreenshotFeatureTests
         Directory.CreateDirectory(k.Tmp);
         var file = Path.Combine(k.Tmp, "a.png");
         File.WriteAllText(file, "x");
-        k.R.Platform.Answer("shot.save", $$"""{"path":{{JsonValue.Create(file)!.ToJsonString()}},"name":"a.png","w":400,"h":300,"bytes":10,"ms":{"encode":1,"total":2}}""");
+        k.R.Platform.Answer("shot.save", $$$"""{"path":{{{JsonValue.Create(file)!.ToJsonString()}}},"name":"a.png","w":400,"h":300,"bytes":10,"ms":{"encode":1,"total":2}}""");
         await k.Up();
         await k.Ok("commit", k.Box());
         foreach (var c in new[] { "cardOpen", "cardFolder", "cardCopyPath" }) Assert.Equal(ShotWords.NothingSaved, await k.No(c, k.S()));

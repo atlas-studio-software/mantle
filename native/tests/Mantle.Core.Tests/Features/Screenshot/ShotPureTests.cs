@@ -79,7 +79,7 @@ public class ShotPureTests
     // ---- replies -----------------------------------------------------------------------------------------------------
 
     static ShotGrab G(string pixels, string file = "\"a.bmp\"") => ShotReplies.Grab(FeatureOptions.Parse(
-        $$"""{"grab":3,"monitors":[{"index":0,"primary":true,"x":-100,"y":0,"w":100,"h":80,"scale":1.5,"file":{{file}},"pixels":{{pixels}},"frame":{"x":-100,"y":0,"w":100,"h":80}}],"windows":[{"hwnd":"123","kind":"window","x":1,"y":2,"w":3,"h":4}],"ms":{"blt":1.5,"write":2,"total":4}}"""));
+        $$$"""{"grab":3,"monitors":[{"index":0,"primary":true,"x":-100,"y":0,"w":100,"h":80,"scale":1.5,"file":{{{file}}},"pixels":{{{pixels}}},"frame":{"x":-100,"y":0,"w":100,"h":80}}],"windows":[{"hwnd":"123","kind":"window","x":1,"y":2,"w":3,"h":4}],"ms":{"blt":1.5,"write":2,"total":4}}"""));
 
     [Fact]
     public void A_grab_is_read_with_its_picture_offset_and_windows()
