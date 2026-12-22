@@ -208,7 +208,7 @@ internal sealed partial class LauncherSurface
     /// dry run, and goes 1.4 s later otherwise); a refusal stays up with its reason; a plain ok hides it.
     async void Send(LauncherItem it, string cmd, JsonObject args, string action)
     {
-        var r = await _ctx.CallAsync(cmd, args);
+        var r = await Call(cmd, args);
         _quick.Done(it.Id, action);
         if (_mode != QuickMode) return;
         bool ok = r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
