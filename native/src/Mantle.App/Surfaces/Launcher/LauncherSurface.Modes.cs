@@ -12,6 +12,10 @@ internal sealed partial class LauncherSurface
 {
     readonly LauncherMemory _memory = new();
 
+    /// Win+S (Core's SearchFeature, on the host thread) opens this window in search mode. Null = it is opening, else why it cannot.
+    void ModesCreate() => Mantle.Core.Features.Search.SearchFeature.OpenLauncher = (mode, why) =>
+        _ctx.Dispatcher.TryEnqueue(() => OpenIn(mode, null, why)) ? null : "the launcher's window is gone";
+
     /// Show(), before anything is drawn. Quick links sets itself up (EnterQuick).
     void StartOpen()
     {
@@ -40,19 +44,19 @@ internal sealed partial class LauncherSurface
         if (_q.Text != text) _q.Text = text;
     }
 
-    /// Opens in a mode, with a query if one came (null = an empty box). Over an open launcher it changes over in place.
+    /// Opens in a mode, with a query if one came (null = an empty box). The mode is set before the window shows. Over an open launcher it changes over in place.
     public void OpenIn(string mode, string? query, string why)
     {
         if (!_shown) { if (_mode == QuickMode) QuickHidden(); _memory.Pend(mode, query, NowMs); Show(why); return; }
         if (_mode == QuickMode) QuickHidden();
         Disarm(); _note = null; _userMoved = false;
         _hideTimer?.Stop(); _hideTimer = null;
-        ClearFiles();
         SetMode(mode);
-        PutText(query ?? "");
+        // no query of its own: what is typed stays, with its rows and files (LAU-009)
+        if (!string.IsNullOrEmpty(query)) { ClearFiles(); PutText(query); }
         _ctx.Log.Line(mode + " mode over the open launcher (" + why + ")");
         RunSearch(_q.Text, 0);
-        if (query != null) { _q.SelectAll(); }
+        if (_q.Text.Length > 0) QueueFiles();
         if (!_ctx.Test || _keys) _q.Focus(FocusState.Programmatic);
     }
 }

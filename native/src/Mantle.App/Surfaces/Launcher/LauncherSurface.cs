@@ -171,6 +171,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         };
         _win.Activated += (_, e) =>
         {
+            if (e.WindowActivationState != WindowActivationState.Deactivated) KeyboardArrived();
             // LAU-025: focus lost to another window closes it (a --test launcher that takes no keyboard is never active)
             if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && (!_ctx.Test || _keys)) Hide("blur");
         };
@@ -182,6 +183,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
             if (ctx.Test) ctx.Log.Line("theme " + t.View.Theme + " reached it");
         });
         QuickCreate();                                                     // Win+X (LauncherSurface.Quick.cs)
+        ModesCreate();                                                     // Win+S (LauncherSurface.Modes.cs)
+        WatchDisplay();                                                    // LauncherSurface.Keys.cs
         ctx.Log.Line("created, hidden and parked (" + (!ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through"
             : _keys ? "test, visible; " + KeysEnv + "=1: it takes the keyboard when shown" : "test, visible: never activated") + ")");
     }
@@ -402,10 +405,10 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         LastOpenMs = -1;
         StartOpen();
         FrameNative.GetCursorPos(out _cursor);
+        bool takeKeys = !_ctx.Test || _keys, refused = takeKeys && KeyboardBefore();
         ClickThrough(false);
         Glass(Place());
-        bool takeKeys = !_ctx.Test || _keys;
-        if (!takeKeys) _win.AppWindow.Show(false);                          // TestQuiet: never activated
+        if (!takeKeys || refused) _win.AppWindow.Show(false);               // TestQuiet: never activated
         else if (!_activated) _win.Activate();
         else { Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */); Win32.SetForegroundWindow(_hwnd); }
         _activated = true;
@@ -416,6 +419,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _ctx.Log.Line("shown (" + why + ")");
         if (_lv) LvIn();                                                   // the islands look: the pop-over in
         else _look?.Unfold(WidthDip - 2 * InsetDip, InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
+        if (takeKeys) KeyboardCheck();                                       // LAU-268: looked at 80 ms from now
         CheckIndex();                                                       // LAU-018: re-checked on every open
         if (!QuickOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
     }
@@ -441,9 +445,15 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
 
     public void Hide(string why)
     {
-        if (!_shown) return;
+        bool rest = why.Contains("rests", StringComparison.Ordinal);        // a game: gone at once, no fold, no hand-back (LAU-272)
+        if (!_shown)
+        {
+            if (rest && _lv) { _lvSeq++; _win.AppWindow.Hide(); _lvPanel?.Down(); }
+            return;
+        }
         FlushSearch();
         _shown = false;
+        KeyboardBack(why, rest);                                            // first, before the way out is drawn (LAU-271)
         string mode = _mode;
         QuickHidden();
         _memory.Closed(mode, _q.Text, NowMs);
@@ -452,6 +462,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         Disarm(); _note = null;                                             // gone from the rows at the next open's render
         ClickThrough(true);
         _ctx.Log.Line("hidden (" + why + ")");
+        if (rest)
+        {
+            if (_lv) { _lvSeq++; _win.AppWindow.Hide(); _lvPanel?.Down(); }
+            else { _win.AppWindow.Hide(); _look?.Rest(); _look?.ClearPicture(); }
+            return;
+        }
         if (_lv)
         {
             // the islands look: the pop-over out, then the window goes (an open first cancels it)
@@ -474,6 +490,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _shown = false;
         _debounce?.Stop(); _fileTimer?.Stop(); _getting?.Stop();
         QuickDestroy();
+        Mantle.Core.Features.Search.SearchFeature.OpenLauncher = null;
+        KeyboardDone(); _freshTimer?.Stop(); UnwatchDisplay();
         _themeSub?.Dispose(); _themeSub = null;
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _ctx?.Log.Line("destroyed (" + why + ")");
@@ -592,6 +610,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
             {
                 LastOpenMs = Ms(_openTs);
                 _ctx.Log.Line($"first frame with rows {LastOpenMs:0.0} ms after the open (rows ready at {rowsMs:0.0} ms; {n} row(s))");
+                Freshen();                                                   // LAU-018: after the first rows, never before them
             });
         }
     }

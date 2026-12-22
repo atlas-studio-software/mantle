@@ -26,7 +26,7 @@ public static partial class LauncherWords
         ["power"] = "Lock, Sleep and the other power options could not be listed.",
     };
 
-    [GeneratedRegex(@"\b(the running sidecar|the sidecar|sidecar)\b", RegexOptions.IgnoreCase)] private static partial Regex Helper();
+    [GeneratedRegex(@"\b(the running sidecar|the sidecar|sidecar)\b", RegexOptions.IgnoreCase)] private static partial Regex HelperName();
     // Case matters: "(Edge)" and "(Edit)" are words, "(ENOENT)" is a code.
     [GeneratedRegex(@"\s*\((?:E[A-Z]{3,}|0x[0-9a-fA-F]{8}|code -?\d+)\)")] private static partial Regex Bracketed();
     [GeneratedRegex(@"\b(?:spawn\s+)?E(?:NOENT|ACCES|PERM|BUSY|EXIST|NOTDIR|ISDIR)\b:?\s*")] private static partial Regex Errno();
@@ -39,7 +39,7 @@ public static partial class LauncherWords
     public static string Plain(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
-        var s = Helper().Replace(text, "Mantle's helper");
+        var s = HelperName().Replace(text, "Mantle's helper");
         s = Bracketed().Replace(s, "");
         s = Errno().Replace(s, "");
         s = Hresult().Replace(s, "");
@@ -51,15 +51,31 @@ public static partial class LauncherWords
     public static LauncherLine Line(string raw) { var p = Plain(raw); return new(p, p == raw ? null : raw); }
 
     /// The footer's problem lines, in order: the index, each bad source, the backdrop (LAU-078/079).
-    public static List<LauncherLine> Footer(string? indexError, IEnumerable<IndexSource> sources, string? noPicture)
+    /// The keyboard line comes first: it is what stops a person from typing.
+    public static List<LauncherLine> Footer(string? indexError, IEnumerable<IndexSource> sources, string? noPicture, LauncherLine? helper = null, string? keyboard = null)
     {
         var lines = new List<LauncherLine>();
+        if (keyboard != null) lines.Add(new(keyboard, null));
         if (!string.IsNullOrEmpty(indexError)) lines.Add(new(IndexFailed, indexError));
         foreach (var s in sources.Where(s => s.Status != "ok"))
             lines.Add(new(Sources.TryGetValue(s.Name, out var w) ? w : "Part of the search is unavailable right now.",
                 (s.Name.Length > 0 ? s.Name : "?") + ": " + (string.IsNullOrEmpty(s.Reason) ? "no reason given" : s.Reason)));
+        if (helper != null) lines.Add(helper);
         if (noPicture != null) lines.Add(new(NoPicture, noPicture));
         return lines;
+    }
+
+    /// Mantle's helper is not answering: the rows still work, with letter tiles (launcher.js applyState, LAU-080). Null when it is fine.
+    public static LauncherLine? Helper(bool ok, bool starting, string? reason) => ok ? null : new(starting
+        ? "Mantle is still starting: app icons appear in a moment."
+        : "App icons are unavailable because Mantle's helper stopped; it restarts by itself. Apps still open.",
+        string.IsNullOrEmpty(reason) ? "no reason given" : reason);
+
+    /// The launcher is up without the keyboard (lib/surface-gate.js noKeyboardWords, LAU-022/023).
+    public static string NoKeyboard(string? reason, bool watching)
+    {
+        string why = (string.IsNullOrWhiteSpace(reason) ? "Windows kept the keyboard on the app in front" : reason).TrimEnd('.', ' ');
+        return "No keyboard: " + why + (watching ? ". Click here to type; click outside or press Esc to close." : ". Click here to type, or click here and press Esc to close.");
     }
 
     /// The line where the rows would be when there are none (LAU-073/074).

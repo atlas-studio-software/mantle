@@ -90,7 +90,7 @@ internal sealed partial class LauncherSurface
 
     void Footer()
     {
-        var lines = LauncherWords.Footer(_indexError, _sources, _look?.NoPicture);
+        var lines = LauncherWords.Footer(_indexError, _sources, _look?.NoPicture, HelperLine(), _noKeyboard);
         if (lines.Count == 0) { if (_noticeRow.Visibility != Visibility.Collapsed) _noticeRow.Visibility = Visibility.Collapsed; return; }
         while (_moreNotices.Count < lines.Count - 1)
         {
