@@ -95,6 +95,19 @@ public class SwitcherFeatureTests
     });
 
     [Fact]
+    public void A_bar_with_panels_takes_Win_N_A_without_a_switcher_and_hears_the_letter() => T(async r =>
+    {
+        var heard = new List<string>();
+        var clock = new HostClock(r.Time);
+        await Up(r, new SwitcherFeature.Host(null, () => 4, null, () => clock.NowMs, clock, OnWinKey: heard.Add));
+        Assert.Equal("{\"altTab\":false,\"winKeys\":true}", Asks(r).Last());   // Alt+Tab stays Windows'
+        r.Platform.Raise("switcher", "{\"op\":\"winkey\",\"key\":\"n\"}");
+        r.Platform.Raise("switcher", "{\"op\":\"winkey\",\"key\":\"a\"}");
+        await Settle(r, () => heard.Count == 2);
+        Assert.Equal(new[] { "n", "a" }, heard);
+    });
+
+    [Fact]
     public void A_ready_page_takes_Alt_Tab_and_turning_the_feature_off_hands_both_keys_back() => T(async r =>
     {
         var o = new Overlay();

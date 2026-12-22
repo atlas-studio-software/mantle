@@ -120,13 +120,15 @@ public sealed partial class BarWindow
         _shellState = link.State;
         link.OnState(s => { _shellState = s; RenderPip(); });
         RenderPip();
-        // bar.js on('bar.winkey'): Win+N toggles the centre (nothing publishes it natively yet: the switcher lane's hook)
-        link.On<JsonElement>("bar.winkey", e => {
-            string? key = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
-            bool only = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("onlyOpen", out var o) && o.ValueKind == JsonValueKind.True;
+        // bar.js on('bar.winkey'): Win+N toggles the centre, Win+A quick settings (the switcher's hook, App.xaml.cs OnWinKey)
+        link.On<JsonElement>(Mantle.Core.Features.BarShell.WinKeyPanels.Event, e => {
+            var (key, only) = Mantle.Core.Features.BarShell.WinKeyPanels.Read(e);
             switch (NotificationWords.WinKey(key, only, Popups?.OpenKey, _notifs != null)) {
                 case "close": Popups?.Close("Win+N"); break;
                 case "open": OpenNotifications(); break;
+                case "qs":
+                    if (ToggleQuickSettingsFromCorner(dry: false) is { Ok: false, Why: var why }) Host.Log.Line($"qs: Win+A: {why}");
+                    break;
                 case "windows": _ = PressKeys("win+n", "Windows notification centre"); break;
             }
         });
