@@ -46,17 +46,7 @@ public abstract class ClipsKit
 
     // ---- files ---------------------------------------------------------------------------------------------------------------
 
-    static string? _sidecar;
-    static string Sidecar => _sidecar ??= FindSidecar();
-    static string FindSidecar()
-    {
-        string beside = Path.Combine(Path.GetDirectoryName(Host.ExePath)!, "Mantle.Sidecar.exe");
-        if (File.Exists(beside)) return beside;
-        string bin = Path.Combine(Host.RepoRoot, "native", "src", "Mantle.Sidecar", "bin");
-        string? built = !Directory.Exists(bin) ? null : Directory.GetFiles(bin, "Mantle.Sidecar.exe", SearchOption.AllDirectories)
-            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "ref" + Path.DirectorySeparatorChar)).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        return built ?? throw new AssertFailedException("no built Mantle.Sidecar.exe beside the app or under " + bin);
-    }
+    static string Sidecar => BuiltSidecar.Path;
 
     static readonly object Making = new();
     static readonly Dictionary<int, string> Made = new();
