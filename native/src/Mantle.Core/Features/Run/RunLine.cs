@@ -9,13 +9,13 @@ using System.Threading.Tasks;
 namespace Mantle.Core.Features.Run;
 
 /// <summary>What a typed line is. <see cref="Empty"/> and <see cref="Bad"/> run nothing.</summary>
-public enum RunKind { Empty, Bad, Folder, Url, Settings, Exec }
+public enum RunLineKind { Empty, Bad, Folder, Url, Settings, Exec }
 
 /// <summary>
 /// One line, read: <paramref name="Target"/> is the folder, address, ms-settings uri or program; <paramref name="Params"/> the
-/// typed arguments, untouched; <paramref name="Reason"/> says why a <see cref="RunKind.Bad"/> line is refused.
+/// typed arguments, untouched; <paramref name="Reason"/> says why a <see cref="RunLineKind.Bad"/> line is refused.
 /// </summary>
-public sealed record RunPlan(RunKind Kind, string Target = "", string Params = "", string Reason = "");
+public sealed record RunPlan(RunLineKind Kind, string Target = "", string Params = "", string Reason = "");
 
 /// <summary>A folder entry the completion may offer.</summary>
 public readonly record struct RunEntry(string Name, bool Dir);
@@ -170,22 +170,22 @@ public static partial class RunLine
         try { return Path.GetFullPath(p, profile); } catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { return null; }
     }
 
-    static RunPlan Folder(string p) => new(RunKind.Folder, p);
-    static RunPlan Exec(string file, string args = "") => new(RunKind.Exec, file, args);
+    static RunPlan Folder(string p) => new(RunLineKind.Folder, p);
+    static RunPlan Exec(string file, string args = "") => new(RunLineKind.Exec, file, args);
 
     /// What to do with this line. Never throws.
     public static async Task<RunPlan> PlanAsync(string? line, Deps d)
     {
-        if (Problem(line) is { } bad) return new(RunKind.Bad, Reason: bad);
+        if (Problem(line) is { } bad) return new(RunLineKind.Bad, Reason: bad);
         string trimmed = line!.Trim();
-        if (trimmed.Length == 0) return new(RunKind.Empty);
+        if (trimmed.Length == 0) return new(RunLineKind.Empty);
         string x = ExpandEnv(trimmed, d.Env);
         if (x.Length == 2 && x[1] == ':' && char.IsAsciiLetter(x[0])) x += "\\";   // "C:" is the drive's root
         string? profile = d.Profile ?? Var(d.Env, "USERPROFILE");
 
-        if (UrlRe().IsMatch(x)) return new(RunKind.Url, x);
-        if (WwwRe().IsMatch(x)) return new(RunKind.Url, "http://" + x);
-        if (x.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) return new(RunKind.Settings, SplitFirst(x).File);
+        if (UrlRe().IsMatch(x)) return new(RunLineKind.Url, x);
+        if (WwwRe().IsMatch(x)) return new(RunLineKind.Url, "http://" + x);
+        if (x.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) return new(RunLineKind.Settings, SplitFirst(x).File);
         if (x.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
             return ShellFolder(x, d.Env, d.Known) is { } f && await d.Is(f).ConfigureAwait(true) == true ? Folder(f) : Exec(x);
         if (SchemeRe().IsMatch(x)) return Exec(x);   // mailto:, steam://
@@ -200,7 +200,7 @@ public static partial class RunLine
         }
 
         var first = SplitFirst(x);
-        if (first.File.Length == 0) return new(RunKind.Bad, Reason: Nothing);
+        if (first.File.Length == 0) return new(RunLineKind.Bad, Reason: Nothing);
         bool path = LooksLikePath(first.File);
         // an unquoted path with spaces: the longest part that exists is the program, the rest its arguments
         if (path && !first.Quoted && x.Any(char.IsWhiteSpace))

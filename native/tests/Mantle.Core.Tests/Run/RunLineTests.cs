@@ -75,7 +75,7 @@ public class RunLineTests
     [InlineData("shell:Downloads", Home + @"\Downloads")]
     [InlineData("shell:personal", Home + @"\OneDrive\Documents")]
     [InlineData(@"shell:appdata\.minecraft", Roam + @"\.minecraft")]
-    public async Task A_folder_is_read_as_a_folder(string line, string path) => Assert.Equal(new RunPlan(RunKind.Folder, path), await Plan(line));
+    public async Task A_folder_is_read_as_a_folder(string line, string path) => Assert.Equal(new RunPlan(RunLineKind.Folder, path), await Plan(line));
 
     [Theory]
     [InlineData("perfmon /report", "perfmon", "/report")]
@@ -98,28 +98,28 @@ public class RunLineTests
     [InlineData("steam://rungameid/10", "steam://rungameid/10", "")]
     [InlineData(@"\\sleepy\share", @"\\sleepy\share", "")]   // a share that gave no answer
     public async Task A_program_or_document_goes_to_Windows_with_its_arguments_apart(string line, string file, string args) =>
-        Assert.Equal(new RunPlan(RunKind.Exec, file, args), await Plan(line));
+        Assert.Equal(new RunPlan(RunLineKind.Exec, file, args), await Plan(line));
 
     [Fact]
     public async Task Addresses_Settings_pages_and_refusals()
     {
-        Assert.Equal(new RunPlan(RunKind.Url, "https://example.com/a?b=c d"), await Plan("https://example.com/a?b=c d"));
-        Assert.Equal(new RunPlan(RunKind.Url, "http://www.example.com"), await Plan("www.example.com"));
-        Assert.Equal(new RunPlan(RunKind.Settings, "ms-settings:display"), await Plan("ms-settings:display"));
-        Assert.Equal(RunKind.Empty, (await Plan("")).Kind);
-        Assert.Equal(RunKind.Empty, (await Plan("   ")).Kind);
+        Assert.Equal(new RunPlan(RunLineKind.Url, "https://example.com/a?b=c d"), await Plan("https://example.com/a?b=c d"));
+        Assert.Equal(new RunPlan(RunLineKind.Url, "http://www.example.com"), await Plan("www.example.com"));
+        Assert.Equal(new RunPlan(RunLineKind.Settings, "ms-settings:display"), await Plan("ms-settings:display"));
+        Assert.Equal(RunLineKind.Empty, (await Plan("")).Kind);
+        Assert.Equal(RunLineKind.Empty, (await Plan("   ")).Kind);
         Assert.Equal(RunLine.LineBreak, (await Plan("calc\nnotepad")).Reason);
         Assert.Equal(RunLine.LineBreak, (await Plan("calc\0")).Reason);
         Assert.Equal(RunLine.TooLong, (await Plan(new string('x', 9000))).Reason);
         Assert.Equal(RunLine.Nothing, (await Plan(null)).Reason);
-        Assert.Equal(RunKind.Bad, (await Plan("\"\"")).Kind);
+        Assert.Equal(RunLineKind.Bad, (await Plan("\"\"")).Kind);
     }
 
     [Fact]
     public async Task A_disk_that_throws_or_is_not_there_leaves_it_to_Windows()
     {
-        Assert.Equal(new RunPlan(RunKind.Exec, @"C:\x\y"), await RunLine.PlanAsync(@"C:\x\y", D with { Stat = _ => throw new IOException("no") }));
-        Assert.Equal(new RunPlan(RunKind.Exec, Roam), await RunLine.PlanAsync("%appdata%", new RunLine.Deps(Env, Home)));
+        Assert.Equal(new RunPlan(RunLineKind.Exec, @"C:\x\y"), await RunLine.PlanAsync(@"C:\x\y", D with { Stat = _ => throw new IOException("no") }));
+        Assert.Equal(new RunPlan(RunLineKind.Exec, Roam), await RunLine.PlanAsync("%appdata%", new RunLine.Deps(Env, Home)));
     }
 
     [Theory]
@@ -133,7 +133,7 @@ public class RunLineTests
     public async Task No_shell_is_ever_added(string line)
     {
         var p = await Plan(line);
-        Assert.Equal(RunKind.Exec, p.Kind);
+        Assert.Equal(RunLineKind.Exec, p.Kind);
         Assert.DoesNotMatch(@"(?i)^(cmd|powershell)(\.exe)?$", p.Target);
         Assert.DoesNotMatch(@"\s", p.Target);
         Assert.True((p.Target + " " + p.Params).Trim().Length <= line.Length);

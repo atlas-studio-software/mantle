@@ -101,14 +101,14 @@ public sealed partial class RunFeature : IFeature
         RunOutcome r;
         switch (plan.Kind)
         {
-            case RunKind.Empty: return Said(new RunOutcome(false, RunLine.Nothing));
-            case RunKind.Bad: return Said(new RunOutcome(false, plan.Reason));
-            case RunKind.Folder:
+            case RunLineKind.Empty: return Said(new RunOutcome(false, RunLine.Nothing));
+            case RunLineKind.Bad: return Said(new RunOutcome(false, plan.Reason));
+            case RunLineKind.Folder:
                 r = Open("setting", "Mantle Files", "mantle:files:" + plan.Target, "files");
                 if (r.Ok && admin && string.IsNullOrEmpty(r.Reason)) r = r with { Reason = FolderAdmin };
                 break;
-            case RunKind.Url: r = Open("url", plan.Target, plan.Target); break;
-            case RunKind.Settings: r = Open("setting", plan.Target, plan.Target); break;
+            case RunLineKind.Url: r = Open("url", plan.Target, plan.Target); break;
+            case RunLineKind.Settings: r = Open("setting", plan.Target, plan.Target); break;
             default: r = await _exec.ExecAsync(plan.Target, plan.Params, admin).ConfigureAwait(true); break;
         }
         string how = plan.Kind.ToString().ToLowerInvariant();
