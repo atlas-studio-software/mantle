@@ -117,11 +117,13 @@ internal sealed partial class FilesWindow
         _body = At(new Grid { Margin = new Thickness(0, 4, 0, 0) }, 3);
         _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SideDip) });
         _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         _nav = new LauncherStack(AutomationControlType.List).In(s => { s.Spacing = 2; s.Padding = new Thickness(8, 4, 8, 12); });
         Named(_nav, "Places", "files-places");
-        _body.Children.Add(new ScrollViewer { Content = _nav, IsTabStop = false, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        _body.Children.Add(At(new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Right, Background = B("LvBarHair") }, 0));
+        _body.Children.Add(_navScroll = new ScrollViewer { Content = _nav, IsTabStop = false, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        _body.Children.Add(_navHair = At(new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Right, Background = B("LvBarHair") }, 0));
         _body.Children.Add(At(BuildMain(), 0, 1));
+        _body.Children.Add(At(BuildPane(), 0, 2));                          // FilesWindow.Side.cs
         all.Children.Add(_body);
         var news = At(new StackPanel(), 4);
         news.Children.Add(BuildJobs()); news.Children.Add(BuildToast());
@@ -284,10 +286,12 @@ internal sealed partial class FilesWindow
     {
         var g = new Grid { Padding = new Thickness(14, 0, 8, 0), BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = B("LvBarHair") };
         _status = T("", 12, "LvBarInk2");
-        _status.Margin = new Thickness(0, 0, 64, 0);
+        _status.Margin = new Thickness(0, 0, 132, 0);
         AutomationProperties.SetAutomationId(_status, "files-status");
         g.Children.Add(_status);
         var v = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        v.Children.Add(_asPreview = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8FF", "Preview", "files-preview", () => TogglePane("preview"), 24, 13, tip: "Preview (Alt+P)") });
+        v.Children.Add(_asProps = new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0), Child = IconBtn("\uE946", "Properties", "files-properties", () => TogglePane("properties"), 24, 13, tip: "Properties (Alt+Enter)") });
         v.Children.Add(_asDetails = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8FD", "Details", "files-view-details", () => SetView("details"), 24, 13, tip: "Details (Ctrl+Shift+6)") });
         v.Children.Add(_asIcons = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8A9", "Icons", "files-view-icons", () => SetView("grid", "medium"), 24, 13, tip: "Icons (Ctrl+Shift+3)") });
         g.Children.Add(v);
@@ -310,6 +314,7 @@ internal sealed partial class FilesWindow
         RenamePlace();
         BarRender();
         StateRender(t);
+        SideSoon();
         StatusRender(t);
         bool grid = t.View == "grid";
         _asDetails.Background = t.View == "details" ? B("LvBarFillOn") : null;
@@ -638,6 +643,8 @@ internal sealed partial class FilesWindow
             VK.Left when a => Back,
             VK.Right when a => Forward,
             VK.Up when a => Up,
+            VK.P when a => () => TogglePane(s ? "properties" : "preview"),
+            VK.Enter when a => () => TogglePane("properties"),
             VK.Back when !box => Back,
             VK.Number2 when c && s => () => SetView("grid", "large"),
             VK.Number3 when c && s => () => SetView("grid", "medium"),
@@ -646,6 +653,7 @@ internal sealed partial class FilesWindow
             VK.Number6 when c && s => () => SetView("details"),
             VK.Escape when !box && _toast.Visibility == Visibility.Visible => NoToast,
             VK.Escape when !box && Cur.Searching => () => EndFind(true),
+            VK.Escape when !box && Cur.Sel.Count == 0 && _side.Length > 0 => ClosePane,
             _ => null,
         };
         if (act == null)

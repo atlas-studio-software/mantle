@@ -129,9 +129,18 @@ internal sealed partial class FilesWindow
         _list.Focus(FocusState.Programmatic);
     });
 
+    /// The window's keys only arrive while something in it has the keyboard; with nothing there, the list takes it.
+    void KeepFocus()
+    {
+        if (_closing || _win == null || _root.XamlRoot == null) return;
+        var at = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(_root.XamlRoot) as DependencyObject;
+        while (at != null && at != _root) at = VisualTreeHelper.GetParent(at);
+        if (at == null) FocusListSoon();
+    }
+
     void KeepScroll() { if (!_held) Cur.Scroll = _y; }
     void Reveal(int i) { _pendReveal = i; ListRender(); }
-    void IconsArrived() { _gen++; if (!_held) FillRows(); }
+    void IconsArrived() { _gen++; if (!_held) FillRows(); PaneIcon(); }
 
     void ForgetRows()
     {
@@ -395,6 +404,7 @@ internal sealed partial class FilesWindow
         PaintRows();
         StatusRender(Cur);
         BarRender();
+        SideSoon();
         if (_keyFocus && _live.TryGetValue(Cur.Sel.Focus, out var r))
             FrameworkElementAutomationPeer.CreatePeerForElement(r.Cell)?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
     }

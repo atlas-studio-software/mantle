@@ -42,7 +42,7 @@ internal sealed partial class FilesWindow
     DispatcherQueueTimer? _dueT, _readT, _tabsT, _changedT;
     readonly HashSet<string> _changedTabs = new(StringComparer.Ordinal);
 
-    sealed record Drive(string Path, string Type, string Label, double? Free, double? Total, bool Ready, string? Why)
+    sealed record Drive(string Path, string Type, string Label, double? Free, double? Total, bool Ready, string? Why, string? Fs)
     {
         public string Name => (Label.Length > 0 ? Label : Type == "removable" ? "USB drive" : Type == "network" ? "Network drive" : Type == "cdrom" ? "Disc drive" : "Local Disk")
             + (Path.Length >= 2 && Path[1] == ':' ? $" ({Path[..2]})" : "");
@@ -104,7 +104,7 @@ internal sealed partial class FilesWindow
         _drives.Clear(); _network.Clear();
         foreach (var d in Each(r.Result, "drives"))
             if (Str(d, "path") is { } p)
-                _drives.Add(new Drive(p, Str(d, "type") ?? "unknown", Str(d, "label") ?? "", Num(d, "free"), Num(d, "total"), Flag(d, "ready"), Str(d, "why")));
+                _drives.Add(new Drive(p, Str(d, "type") ?? "unknown", Str(d, "label") ?? "", Num(d, "free"), Num(d, "total"), Flag(d, "ready"), Str(d, "why"), Str(d, "fs")));
         foreach (var k in Each(r.Result, "known"))
             if (Str(k, "key") is { } key && Str(k, "path") is { } p)
             {
@@ -203,6 +203,7 @@ internal sealed partial class FilesWindow
                 if (!Found(e)) return;                                      // FilesWindow.Find.cs
                 break;
             case "changed": FolderChanged(e); return;
+            case "size": SizeEvent(e); return;                              // FilesWindow.Side.cs
             case "nav":
                 if (Str(e, "path") is { } p) { GoTo(p, Str(e, "select")); Front(); }
                 return;
@@ -320,7 +321,7 @@ internal sealed partial class FilesWindow
         var t = Cur;
         if (i < 0 || i >= t.Arr.Shown.Count) return;
         var it = t.Arr.Shown[i];
-        if (t.Kind == "recycle" && !t.Searching) { Toast("Restore it first", "Something in the Recycle Bin can't be opened from here."); return; }
+        if (t.Kind == "recycle" && !t.Searching) { OpenPane("properties"); return; }     // it can't be opened from the Bin
         string path = t.PathOf(it);
         if (it.D) { if (newTab) NewTab(path, behind: true); else GoTo(path); return; }
         _ = OpenFile(path, it.N);

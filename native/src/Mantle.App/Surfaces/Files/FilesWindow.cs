@@ -122,9 +122,8 @@ internal sealed partial class FilesWindow
         _win.Activated += (_, a) =>
         {
             bool on = a.WindowActivationState != WindowActivationState.Deactivated;
-            if (on == _focused) return;
             _focused = on;
-            if (on && !_closing) FocusListSoon();
+            if (on) KeepFocus();
         };
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) =>
@@ -133,7 +132,9 @@ internal sealed partial class FilesWindow
             a.Cancel = true;
             CloseNow("closed", told: false);
         };
-        _root.SizeChanged += (_, _) => { DragRegions(); LevPlace(); };
+        _root.SizeChanged += (_, _) => { DragRegions(); LevPlace(); SideLayout(); };
+        _root.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => KeepFocus()), true);
+        _list.Loaded += (_, _) => FocusListSoon();
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(_dark);
     }
@@ -293,6 +294,7 @@ internal sealed partial class FilesWindow
         if (_win == null || _closing) return;
         _closing = true;
         StopTimers();
+        StopMedia();
         Log("closing (" + why + ")");
         if (!told) _ = Call("closed");
         _gone(this);
@@ -311,6 +313,7 @@ internal sealed partial class FilesWindow
     void LetGo()
     {
         var win = _win;
+        StopMedia();
         _win = null;
         try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
         _lev?.Release(); _lev = null;

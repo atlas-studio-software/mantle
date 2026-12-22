@@ -54,6 +54,17 @@ internal sealed class FilesRun : IDisposable
     public string Folder(params string[] parts) { string p = In(parts); Directory.CreateDirectory(p); return p; }
     public string File(string name, string text = "synthetic") { string p = In(name); Directory.CreateDirectory(Path.GetDirectoryName(p)!); System.IO.File.WriteAllText(p, text); return p; }
 
+    /// <summary>What the app under test has logged so far.</summary>
+    public string AppLog()
+    {
+        var sb = new System.Text.StringBuilder();
+        string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + App.Profile);
+        foreach (var f in Directory.GetFiles(ud, "*.log").OrderBy(x => x, StringComparer.Ordinal))
+            try { using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); sb.Append(new StreamReader(s).ReadToEnd()); }
+            catch (IOException) { }
+        return sb.ToString();
+    }
+
     /// <summary>A second start of this profile, which hands its argument to the running app.</summary>
     public void Second(string arg)
     {
@@ -72,9 +83,19 @@ internal sealed class FilesRun : IDisposable
     public void Open()
     {
         var before = Windows();
-        Second("--test-chord=Win+E");
-        var h = Host.Until(() => Windows().Except(before).Select(x => (object)x).FirstOrDefault(), 8000);
-        Assert.IsNotNull(h, "no \"" + Title + "\" window in 8 s after Win+E; windows: " + string.Join(" | ", Win32.WindowsOf(App.Proc.Id).Select(Win32.Title)));
+        object? h = null;
+        // The bar is up a moment before the feature that owns Win+E: asked again only when the app said it was not taken.
+        for (int go = 0; go < 8 && h == null; go++)
+        {
+            int at = AppLog().Length;
+            Second("--test-chord=Win+E");
+            bool Refused() { string l = AppLog(); return l.Length > at && (l.IndexOf("Delivered = False", at, StringComparison.Ordinal) >= 0 || l.IndexOf("would open File Explorer", at, StringComparison.Ordinal) >= 0); }
+            Host.Until(() => (h = Windows().Except(before).Select(x => (object)x).FirstOrDefault()) != null || Refused(), 9000);
+            if (h == null && !Refused()) break;
+            if (h == null) Thread.Sleep(500);
+        }
+        Assert.IsNotNull(h, "no \"" + Title + "\" window after Win+E; windows: " + string.Join(" | ", Win32.WindowsOf(App.Proc.Id).Select(Win32.Title))
+            + "; log: " + string.Join(" / ", AppLog().Split('\n').Where(l => l.Contains("Win+E") || l.Contains("files", StringComparison.OrdinalIgnoreCase)).TakeLast(12).Select(l => l.Trim())));
         Hwnd = (IntPtr)h!;
         Win = Host.Uia.FromHandle(Hwnd);
         El("files-panel", 8000);
@@ -178,12 +199,16 @@ internal sealed class FilesRun : IDisposable
         Key(VirtualKeyShort.RETURN);
         if (wait) Until(() => Try("files-address") == null && Crumbs().EndsWith(Path.GetFileName(path)), "the window did not go to the typed folder");
     }
+    bool HasKeys() { try { return Host.Uia.FocusedElement()?.Properties.ProcessId.ValueOrDefault == App.Proc.Id; } catch (Exception) { return false; } }
     public void Front()
     {
-        if (Win32.GetForegroundWindow() == Hwnd) return;
-        var r = El("files-status").BoundingRectangle;
-        Mouse.Click(new Point(r.X + 4, r.Y + r.Height / 2));
-        Host.Until(() => Win32.GetForegroundWindow() == Hwnd, 2000, 50);
+        if (Win32.GetForegroundWindow() != Hwnd)
+        {
+            var r = El("files-status").BoundingRectangle;
+            Mouse.Click(new Point(r.X + 4, r.Y + r.Height / 2));
+        }
+        Until(() => Win32.GetForegroundWindow() == Hwnd, "the Files window did not come to the front");
+        Until(HasKeys, "nothing in the Files window has the keyboard");
     }
 
     public void Shot(string name) { Mouse.MoveTo(new Point(4, 400)); Thread.Sleep(700); Host.Screenshot("files-" + name); }

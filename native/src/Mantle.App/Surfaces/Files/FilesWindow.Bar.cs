@@ -163,6 +163,9 @@ internal sealed partial class FilesWindow
         if (CanTouch) { o.Add(new("Copy path", () => CopyPath(ChosenPaths()), "Ctrl+Shift+C")); o.Add(ZipItem()); }
         if (CanMakeHere) o.Add(TerminalItem(Cur.Path));
         o.Add(new("Refresh", RefreshNow, "F5"));
+        o.Add(null);
+        o.Add(new("Preview pane", () => TogglePane("preview"), "Alt+P", Checked: _side == "preview"));
+        o.Add(new("Properties pane", () => TogglePane("properties"), "Alt+Enter", Checked: _side == "properties"));
         return o;
     }
 
@@ -184,6 +187,8 @@ internal sealed partial class FilesWindow
         {
             o.Add(new("Restore", () => Restore(all: false)));
             o.Add(new("Delete for good", Delete, "Del", Warn: true));
+            o.Add(null);
+            o.Add(PropsItem());
             ShowMenu("Commands", x, y, o);
             return;
         }
@@ -202,6 +207,7 @@ internal sealed partial class FilesWindow
         if (place)
         {
             if (one && !FilesModel.IsVirtual(path)) { o.Add(null); o.Add(PinItem(path)); o.Add(new("Copy path", () => CopyPath(new() { path }))); }
+            if (one && !FilesModel.IsVirtual(path)) o.Add(PropsItem());
             ShowMenu("Commands", x, y, o);
             return;
         }
@@ -217,6 +223,8 @@ internal sealed partial class FilesWindow
         o.Add(ZipItem());
         if (one && FilesModel.ExtOf(it.N, it.D) == ".zip") o.Add(new("Extract all", () => Unzip(path)));
         if (one && it.D) o.Add(PinItem(path));
+        o.Add(null);
+        o.Add(PropsItem());
         ShowMenu("Commands", x, y, o);
     }
 
@@ -242,7 +250,7 @@ internal sealed partial class FilesWindow
             o.Add(UndoItem());
             AddRedo(o);
             o.Add(new("Refresh", RefreshNow, "F5"));
-            if (CanMakeHere) { o.Add(null); o.Add(TerminalItem(t.Path)); o.Add(PinItem(t.Path)); o.Add(new("Copy path", () => CopyPath(new() { t.Path }))); }
+            if (CanMakeHere) { o.Add(null); o.Add(TerminalItem(t.Path)); o.Add(PinItem(t.Path)); o.Add(new("Copy path", () => CopyPath(new() { t.Path }))); o.Add(PropsItem(t.Path)); }
         }
         ShowMenu("Commands", x, y, o);
     }
@@ -258,8 +266,12 @@ internal sealed partial class FilesWindow
             null,
             PinItem(path, real),
             new("Copy path", () => CopyPath(new() { path }), On: real, Why: "It has no path"),
+            new("Properties", () => OpenPane("properties", path), On: real, Why: "It has none"),
         });
     }
+
+    /// Of what is selected, or of `of` (the folder on show).
+    FilesMenuItem PropsItem(string? of = null) => new("Properties", () => OpenPane("properties", of), of == null ? "Alt+Enter" : null);
 
     // ---- what only a menu does ----
 
