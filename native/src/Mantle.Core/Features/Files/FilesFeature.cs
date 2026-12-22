@@ -158,6 +158,7 @@ public sealed partial class FilesFeature : IFeature
             if (j.Own != null) j.Own.Cancel();
             else if (j.Kind != "op") _ = Send("files.cancel", new JsonObject { ["job"] = j.Id }, 3000);
         }
+        StopThumbs();
         if (Current == this) Current = null;
     }
 

@@ -90,6 +90,17 @@ public sealed partial class FilesFeature
     }
     static string Url(string dir, string key, string k) => new Uri(Path.Combine(dir, $"{key}.{k}.png")).AbsoluteUri;
 
+    /// Nothing waits for an answer that will not come: what was still queued ends with the reason.
+    void StopThumbs()
+    {
+        foreach (var j in _thumbQ)
+        {
+            foreach (var x in j.Items) x.Row = ThumbRow(x, null, null, StoppedWords);
+            j.Done.TrySetResult();
+        }
+        _thumbQ.Clear();
+    }
+
     void PumpThumbs()
     {
         while (_thumbRunning < ThumbCalls && _thumbQ.Count > 0 && !_stopped)
