@@ -50,12 +50,15 @@ internal sealed class SurfaceHost
     volatile string[] _made = Array.Empty<string>();
 
     /// The surfaces whose windows exist now (made, shown or parked), as of the last UI job the host posted. Any thread:
-    /// the rest coordinator reads it on the host thread for "closed N windows" and "kept: ...".
+    /// the rest coordinator reads it on the host thread for "closed N windows" and "kept: ...". A KeepOnRest surface is
+    /// left out: a rest never closes it, and it has no window while nobody uses it.
     public IReadOnlyList<string> Made => _made;
+
+    static readonly HashSet<string> Keeps = Mantle.Generated.SurfaceCatalog.All.Where(d => d.KeepOnRest).Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
 
     void Snap()
     {
-        try { _made = Set is { } s ? s.List().Where(i => i.Phase == SurfacePhase.Made).Select(i => i.Name).ToArray() : Array.Empty<string>(); }
+        try { _made = Set is { } s ? s.List().Where(i => i.Phase == SurfacePhase.Made && !Keeps.Contains(i.Name)).Select(i => i.Name).ToArray() : Array.Empty<string>(); }
         catch (Exception) { /* keep the last list */ }
     }
 
@@ -71,7 +74,7 @@ internal sealed class SurfaceHost
     {
         if (Set != null) { _log.Line("surfaces: the host was started twice; the second start is ignored"); return; }
         var specs = Mantle.Generated.SurfaceCatalog.All
-            .Select(d => new SurfaceSpec(d.Name, d.AtStart, () => new Slot(d, wires, _q, _test)))
+            .Select(d => new SurfaceSpec(d.Name, d.AtStart, () => new Slot(d, wires, _q, _test), d.KeepOnRest))
             .ToArray();
         Set = new SurfaceSet(specs, new SurfaceSetOptions { Test = _test, TestSurfaces = _testSurfaces, Log = _log.Line });
         Set.Start(why);

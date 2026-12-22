@@ -8,10 +8,10 @@ namespace Mantle.App.Surfaces.Clips;
 
 // Clips on screen (ui/clips/): the record panel Win+G opens (ClipsPanel) and the gallery window (ClipsGallery). Both are made
 // the first time they are asked for; until then this holds four event subscriptions and nothing else, and while both are closed
-// there is no timer, no player, no picture and no hook.
+// there is no timer, no player, no picture and no hook. That is why it may stay through a rest (Win+G works in a game).
 // Everything goes through the clips.* commands and events (docs/lanes/rec-1221-clips.md); a file name is never logged, because
 // it holds the title of the window that was recorded.
-[Surface("clips", AtStart = true)]
+[Surface("clips", AtStart = true, KeepOnRest = true)]
 internal sealed class ClipsSurface : ISurface
 {
     ISurfaceContext _ctx = null!;

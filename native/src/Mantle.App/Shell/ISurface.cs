@@ -35,11 +35,15 @@ public sealed class SurfaceAttribute : Attribute
     /// Created when Mantle starts (the bar, the desktop layer), not on first use. A surface that must
     /// open instantly (the launcher) is created at start and kept parked, hidden, as Electron does.
     public bool AtStart { get; set; }
+
+    /// A rest while a game runs leaves this surface made and usable; every other one is destroyed. Only for a surface that
+    /// people use in a game and that costs nothing while closed: no window, timer, hook or poll (Clips).
+    public bool KeepOnRest { get; set; }
 }
 
 /// <summary>What the host knows about a surface before it exists.</summary>
 /// <param name="Create">A new instance (called on the UI thread the surface will live on).</param>
-public sealed record SurfaceDescriptor(string Name, bool AtStart, Func<ISurface> Create);
+public sealed record SurfaceDescriptor(string Name, bool AtStart, Func<ISurface> Create, bool KeepOnRest = false);
 
 /// <summary>One surface. Created once, then shown and hidden; destroyed on a rest or at quit.</summary>
 public interface ISurface

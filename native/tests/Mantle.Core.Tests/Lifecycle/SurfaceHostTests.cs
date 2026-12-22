@@ -158,6 +158,25 @@ public class SurfaceHostTests
     }
 
     [Fact]
+    public void A_rest_leaves_a_KeepOnRest_surface_as_it_is_and_quit_still_destroys_it()
+    {
+        var calls = new List<string>();
+        var set = new SurfaceSet(new[] {
+            new SurfaceSpec("launcher", true, () => new Fake("launcher", calls)),
+            new SurfaceSpec("clips", true, () => new Fake("clips", calls), KeepOnRest: true),
+        }, new SurfaceSetOptions());
+        set.Start("start");
+        Assert.Equal(new[] { "launcher" }, set.Rest("game.exe runs"));
+        Assert.True(set.Show("clips", "Win+G").Ok);          // it does not rest
+        Assert.False(set.Show("launcher", "Win tap").Ok);    // the others do
+        Assert.Equal(new[] { "launcher.create", "clips.create", "launcher.destroy(a rest (game.exe runs))", "clips.show(Win+G)" }, calls);
+        Assert.Equal(new[] { "launcher" }, set.Wake("the game ended"));   // nothing to make again for clips
+        Assert.Equal(1, calls.Count(c => c == "clips.create"));
+        Assert.Equal(new[] { "launcher", "clips" }, set.Close("quit"));
+        Assert.False(set.Show("clips", "Win+G").Ok);
+    }
+
+    [Fact]
     public void Quit_destroys_every_surface_and_none_is_made_again()
     {
         var w = new World();

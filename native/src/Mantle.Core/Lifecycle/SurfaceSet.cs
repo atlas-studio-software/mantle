@@ -20,7 +20,8 @@ public interface ISurfaceInstance
 }
 
 /// <summary>A catalog entry without the UI types: the name, made at start or on first use, and how to make one.</summary>
-public sealed record SurfaceSpec(string Name, bool AtStart, Func<ISurfaceInstance> Make);
+/// <param name="KeepOnRest">a rest while a game runs leaves it made and usable (Clips: Win+G works in a game)</param>
+public sealed record SurfaceSpec(string Name, bool AtStart, Func<ISurfaceInstance> Make, bool KeepOnRest = false);
 
 public enum SurfacePhase
 {
@@ -53,8 +54,8 @@ public sealed class SurfaceSetOptions
 
 /// <summary>
 /// Every surface of the build: the AtStart ones made at start, hidden and parked (Electron keeps the launcher
-/// made and hidden so it opens at once); the others made on first use. All destroyed on a rest (made again on
-/// the wake when they are AtStart) and at quit. A name nobody built answers in words, never a silent no-op.
+/// made and hidden so it opens at once); the others made on first use. All but the KeepOnRest ones destroyed on a
+/// rest (made again on the wake when they are AtStart), and all at quit. A name nobody built answers in words, never a silent no-op.
 /// UI thread only.
 /// </summary>
 public sealed class SurfaceSet
@@ -168,7 +169,7 @@ public sealed class SurfaceSet
     public SurfaceAnswer Show(string name, string why)
     {
         if (Refusal(name, "shown", out var s) is { } no) { Log($"surface {name}: not shown ({why}): {no}"); return new(false, name, false, no); }
-        if (_rest != null) {
+        if (_rest != null && !s!.Spec.KeepOnRest) {
             string r = $"Mantle is resting while a game runs ({_rest}), so {name} was not shown";
             Log($"surface {name}: {r}");
             return new(false, name, false, r);
@@ -217,12 +218,13 @@ public sealed class SurfaceSet
         _ => new(false, name, false, $"\"{verb}\" is not something a surface does (show, hide, toggle)"),
     };
 
-    /// A rest while a game runs (main.js restNow): every surface destroyed; the AtStart ones come back on the wake.
+    /// A rest while a game runs (main.js restNow): every surface destroyed but the KeepOnRest ones, which stay as they are
+    /// and can be shown; the AtStart ones come back on the wake.
     /// The names of the surfaces it destroyed.
     public IReadOnlyList<string> Rest(string why)
     {
         _rest = why;
-        return DestroyAll($"a rest ({why})", SurfacePhase.NotMade, "destroyed for a rest: " + why);
+        return DestroyAll($"a rest ({why})", SurfacePhase.NotMade, "destroyed for a rest: " + why, rest: true);
     }
 
     /// The rest is over: the AtStart surfaces are made again (hidden); the others wait for their next use.
@@ -244,11 +246,11 @@ public sealed class SurfaceSet
         return DestroyAll(why, SurfacePhase.Closed, "destroyed at quit: " + why);
     }
 
-    IReadOnlyList<string> DestroyAll(string why, SurfacePhase to, string reason)
+    IReadOnlyList<string> DestroyAll(string why, SurfacePhase to, string reason, bool rest = false)
     {
         var gone = new List<string>();
         foreach (var s in _slots) {
-            if (s.Phase == SurfacePhase.Skipped) continue;
+            if (s.Phase == SurfacePhase.Skipped || (rest && s.Spec.KeepOnRest)) continue;
             var it = s.It;
             s.It = null;
             if (it != null) {

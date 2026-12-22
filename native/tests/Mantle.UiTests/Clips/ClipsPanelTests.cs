@@ -239,6 +239,33 @@ public class ClipsPanelTests : ClipsKit
         Assert.IsTrue(Host.Until(() => Overlay() == IntPtr.Zero, 3000), "Esc did not put the overlay away");
     }
 
+    /// CLIPS-010: while Mantle rests for a game the other surfaces are gone, but Win+G still opens the panel. Record is a hint there:
+    /// Mantle never sends a key to a game.
+    [TestMethod]
+    public void Win_G_opens_the_panel_while_Mantle_rests_for_a_game_and_after_it()
+    {
+        using BarApp app = Launch("clips-rest");
+        using var front = InFront();
+        Second(app, "--test-rest=on:uitest-game runs");
+        Host.LogContains(() => AppLog.Of(app), "mantle: test-rest on: ok: ", "the rest did not answer", 15000);
+        Assert.AreEqual(IntPtr.Zero, Handle(app, PanelTitle));
+        Second(app, "--test-surface=show:launcher");
+        Host.LogContains(() => AppLog.Of(app), "mantle: test-surface show:launcher: NOT ok: Mantle is resting", "the launcher was shown during the rest", 8000);
+
+        OpenPanel(app);
+        Says(app, "status", "A game is in front");
+        Assert.IsFalse(El(app, PanelTitle, "clips.rec.rec")!.IsEnabled, "Record can be pressed while Mantle rests for a game");
+        Press(app, PanelTitle, "clips.rec.close");
+        Gone(app, PanelTitle, "its close button during a rest");
+
+        Second(app, "--test-rest=off:uitest-game exited");
+        Host.LogContains(() => AppLog.Of(app), "mantle: test-rest off: ok: ", "the wake did not answer", 15000);
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
+        OpenPanel(app);
+        Says(app, "status", "Ready to record " + AppName);
+        Assert.AreEqual("", P(app, "warn"));
+    }
+
     static int Secs(string clock)
     {
         int s = 0;

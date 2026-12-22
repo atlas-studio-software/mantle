@@ -94,7 +94,7 @@ native-windows (bar, glass, bar backdrop), and native-feature-host (features, ho
 **Surfaces: `Mantle.App/Shell/ISurface.cs`** (`ISurface`, `[Surface]`, `SurfaceDescriptor`,
 `ISurfaceContext`). One piece of Mantle's own UI (the bar, the top bar, the launcher, the OSD, ...),
 named as in Electron. A surface is created once (hidden, TestQuiet in `--test`), then shown and hidden,
-and destroyed on a rest or at quit. `AtStart` surfaces are created when Mantle starts. A surface only
+and destroyed on a rest or at quit (a `KeepOnRest` surface, Clips, stays usable through a rest). `AtStart` surfaces are created when Mantle starts. A surface only
 renders. Its context gives it the UI-thread dispatcher, the log, the latest `ShellState` and its
 changes, `CallAsync` for host commands, and `On<T>` for host events, all delivered on its UI thread.
 **Implements:** each surface's lane (the bar frame is native-windows' in round 2). Native-core

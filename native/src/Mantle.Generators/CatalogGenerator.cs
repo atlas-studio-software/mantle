@@ -63,6 +63,7 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         public string Owner = "";         // command: the owner's words (a "const string Owner" on the type, else its name)
         public string? When;              // command: a bool member read at registration (registered only when true)
         public bool AtStart;              // surface
+        public bool KeepOnRest;           // surface
         public string? Error;             // plain words when the mark is malformed
         public DiagnosticDescriptor? ErrorKind;
         public Location? Where;
@@ -219,7 +220,10 @@ public sealed class CatalogGenerator : IIncrementalGenerator
             Kind = "surface", Name = StringArg(a, 0) ?? "", TypeName = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             TypeShort = t.Name, Where = c.TargetNode.GetLocation(),
         };
-        foreach (var kv in a.NamedArguments) if (kv.Key == "AtStart" && kv.Value.Value is bool s) f.AtStart = s;
+        foreach (var kv in a.NamedArguments) {
+            if (kv.Key == "AtStart" && kv.Value.Value is bool s) f.AtStart = s;
+            if (kv.Key == "KeepOnRest" && kv.Value.Value is bool k) f.KeepOnRest = k;
+        }
         if (!SurfaceName.IsMatch(f.Name)) { f.ErrorKind = BadName; f.Error = "lower-case letters, digits and dashes, like \"bar\" or \"topbar\""; return f; }
         string? why = CannotMake(t, "Mantle.App.Shell.ISurface");
         if (why != null) { f.ErrorKind = BadClass; f.Error = why; }
@@ -320,7 +324,7 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         s.Append("    internal static partial class SurfaceCatalog\n    {\n");
         s.Append("        public static global::System.Collections.Generic.IReadOnlyList<global::Mantle.App.Shell.SurfaceDescriptor> All { get; } = new global::Mantle.App.Shell.SurfaceDescriptor[] {\n");
         foreach (var f in good)
-            s.Append($"            new global::Mantle.App.Shell.SurfaceDescriptor({Lit(f.Name)}, {(f.AtStart ? "true" : "false")}, static () => new {f.TypeName}()),\n");
+            s.Append($"            new global::Mantle.App.Shell.SurfaceDescriptor({Lit(f.Name)}, {(f.AtStart ? "true" : "false")}, static () => new {f.TypeName}(){(f.KeepOnRest ? ", KeepOnRest: true" : "")}),\n");
         s.Append("        };\n    }\n}\n");
         return s.ToString();
     }
