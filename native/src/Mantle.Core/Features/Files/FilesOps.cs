@@ -39,6 +39,12 @@ public static class FilesOps
 
     public const string SameNames = "two of these items have the same name, so one would take the other's place; choose keep both, or do them one at a time";
     public const string OwnParent = "an item cannot replace the folder it is in; choose keep both";
+    public const string SamePlace = "two of these were deleted from the same folder with the same name, so one would take the other's place; restore them one at a time";
+
+    /// Why a restore did not run: something new has the name in the old place.
+    public static string PlaceTaken(IReadOnlyList<string> names) => names.Count == 1
+        ? $"nothing was restored: something named \"{names[0]}\" is already in the place it came from; rename or move that first"
+        : $"nothing was restored: {names.Count} of these have something with the same name in the place they came from (\"{names[0]}\" is one); rename or move those first";
 
     static readonly string[] Ops = { "copy", "move", "recycle", "delete", "rename", "newfolder", "newfile", "restore", "purge" };
     static readonly string[] Conflicts = { "replace", "keepboth", "skip", "ask" };
@@ -58,7 +64,7 @@ public static class FilesOps
     public static (string? Path, string? Why) OnePath(string? raw, string why = NotPath)
     {
         if (FilesPaths.Real(raw) is not { } p) return (null, why);
-        return FilesPaths.Slips(raw!.Trim().Trim('"')) || FilesPaths.Slips(p) ? (null, SlipWords) : (p, null);
+        return FilesPaths.Slips(raw!.TrimStart().Trim('"')) || FilesPaths.Slips(p) ? (null, SlipWords) : (p, null);
     }
 
     /// <summary>Every entry a real path (else the reason).</summary>
@@ -198,12 +204,15 @@ public static class FilesOps
     /// <summary>One result of a finished operation.</summary>
     public sealed record Result(string? Src, string? Dst, bool Ok, bool Skipped, string? Key);
 
+    /// The helper says a skipped item in words only ("skipped", "skipped: already exists") and calls it not ok.
+    static bool Skipped(JsonElement r) => IsFalse(r, "ok") && Str(r, "why") is { } w && (w == "skipped" || w.StartsWith("skipped:", StringComparison.Ordinal));
+
     public static List<Result> Results(JsonElement m)
     {
         var all = new List<Result>();
         if (Get(m, "results", out var v) && v.ValueKind == JsonValueKind.Array)
             foreach (var r in v.EnumerateArray())
-                if (r.ValueKind == JsonValueKind.Object) all.Add(new Result(Str(r, "src"), Str(r, "dst"), !IsFalse(r, "ok"), Is(r, "skipped"), Str(r, "key")));
+                if (r.ValueKind == JsonValueKind.Object) all.Add(new Result(Str(r, "src"), Str(r, "dst"), !IsFalse(r, "ok"), Is(r, "skipped") || Skipped(r), Str(r, "key")));
         return all;
     }
 

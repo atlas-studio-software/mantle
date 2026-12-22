@@ -199,7 +199,13 @@ public sealed partial class FilesFeature
         if (FilesOps.Check(spec) is { } no) return No(no);
         string op = spec.Op;
         bool bin = op is "restore" or "purge";
-        if ((bin ? await GuardKeysAsync(spec.Keys).ConfigureAwait(true) : Guard(FilesOps.Touched(spec))) is { } refused) return Refused(refused);
+        if (bin)
+        {
+            var (testNo, noRoom) = await CheckKeysAsync(op, spec.Keys).ConfigureAwait(true);
+            if (testNo != null) return Refused(testNo);
+            if (noRoom != null) return No(noRoom);
+        }
+        else if (Guard(FilesOps.Touched(spec)) is { } refused) return Refused(refused);
         spec = FilesOps.WithoutSelves(spec);
         if (!bin && op is "copy" or "move" && spec.Items.Count == 0) return Yes(new JsonObject { ["started"] = false, ["reason"] = FilesOps.AlreadyThere });
 
@@ -223,9 +229,15 @@ public sealed partial class FilesFeature
     /// alone: the copy may have merged into a folder that held the user's own files.</summary>
     async Task SeeWhatIsThereAsync(OpInfo info, FilesSpec spec)
     {
-        var targets = spec.Items.Select(i => FilesOps.Target(spec, i)).Where(t => t != null).Select(t => t!).ToArray();
+        info.There = await LookAsync(spec.Items.Select(i => FilesOps.Target(spec, i)).OfType<string>().ToArray()).ConfigureAwait(true);
+        info.ThereUnknown = info.There == null;
+    }
+
+    /// <summary>What is at these paths now (nothing for a path with nothing there); null when the drive did not say in time.</summary>
+    async Task<Dictionary<string, FilesPaths.Kind>?> LookAsync(string[] targets)
+    {
         var disk = _disk;
-        using var stop = new CancellationTokenSource();
+        var stop = new CancellationTokenSource();
         var look = Task.Run(() =>
         {
             var there = new Dictionary<string, FilesPaths.Kind>(StringComparer.OrdinalIgnoreCase);
@@ -237,8 +249,9 @@ public sealed partial class FilesFeature
             return there;
         });
         await Task.WhenAny(look, Task.Delay(TimeSpan.FromMilliseconds(ThereWaitMs), _clock.Time)).ConfigureAwait(true);
-        if (look.IsCompletedSuccessfully && look.Result != null) info.There = look.Result;
-        else { info.ThereUnknown = true; if (!look.IsCompleted) stop.Cancel(); }
+        if (look.IsCompletedSuccessfully) return look.Result;
+        stop.Cancel();
+        return null;
     }
 
     static Func<string, bool> WasThere(OpInfo info) => dst =>
@@ -250,23 +263,30 @@ public sealed partial class FilesFeature
         return false;
     };
 
-    /// In a test, only Recycle Bin items that came from inside the sandbox may be restored or purged.
-    async Task<string?> GuardKeysAsync(IReadOnlyList<string> keys)
+    /// <summary>Before a restore: the copy engine writes over whatever has the item's name in its old place without asking,
+    /// so nothing is restored while something is there (Explorer asks; this says what to do). In a test, only items that
+    /// came from inside the sandbox may be restored or purged.</summary>
+    async Task<(string? Test, string? NoRoom)> CheckKeysAsync(string op, IReadOnlyList<string> keys)
     {
-        if (!_test) return null;
+        if (!_test && op != "restore") return (null, null);
         var r = await Send("files.recycle.list", new JsonObject(), 10000).ConfigureAwait(true);
-        if (!r.Ok) return $"test mode: the Recycle Bin could not be read to check those items ({r.Error})";
+        if (!r.Ok) return _test ? ($"test mode: the Recycle Bin could not be read to check those items ({r.Error})", null)
+                                : (null, $"the Recycle Bin could not be read, so nothing was restored: {r.Error}");
         var from = new Dictionary<string, string>(StringComparer.Ordinal);
         if (Get(r.Result, "items", out var v) && v.ValueKind == JsonValueKind.Array)
             foreach (var x in v.EnumerateArray())
                 if (Str(x, "key") is { } k) from[k] = (Str(x, "orig") ?? "").TrimEnd('\\') + "\\" + (Str(x, "n") ?? "");
-        var paths = new List<string?>();
+        var paths = new List<string>();
         foreach (string k in keys)
-        {
-            if (!from.TryGetValue(k, out string? p)) return "test mode: an item is not in the Recycle Bin, refused";
-            paths.Add(p);
-        }
-        return Guard(paths);
+            if (from.TryGetValue(k, out string? p)) paths.Add(p);
+            else if (_test) return ("test mode: an item is not in the Recycle Bin, refused", null);
+        if (_test && Guard(paths) is { } no) return (no, null);
+        if (op != "restore" || paths.Count == 0) return (null, null);            // gone from the Bin: the engine says so, item by item
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Count) return (null, FilesOps.SamePlace);
+        var there = await LookAsync(paths.ToArray()).ConfigureAwait(true);
+        if (there == null) return (null, "the place they came from did not answer in time, so nothing was restored");
+        if (there.ContainsValue(FilesPaths.Kind.Unreachable)) return (null, "the place they came from could not be read, so nothing was restored");
+        return there.Count == 0 ? (null, null) : (null, FilesOps.PlaceTaken(paths.Where(there.ContainsKey).Select(FilesPaths.Name).ToArray()));
     }
 
     async ValueTask<CommandResult> StepAsync(Win w, bool undo)
@@ -283,12 +303,20 @@ public sealed partial class FilesFeature
         return Yes(new JsonObject { ["job"] = job, ["label"] = top.Label });
     }
 
+    /// The results as they came, with the skipped ones marked (the window counts by that).
+    static JsonArray Marked(JsonArray raw, List<FilesOps.Result> read)
+    {
+        int i = 0;
+        foreach (var n in raw) if (n is JsonObject o && i < read.Count && read[i++].Skipped) o["skipped"] = true;
+        return raw;
+    }
+
     /// <summary>An operation ended, or was lost with the helper: what worked becomes undoable, and every window is told.</summary>
     void OpDone(Job j, JsonElement m)
     {
         if (!_jobs.Remove(j.Id) || j.Op is not { } info) return;
         var results = FilesOps.Results(m);
-        int done = results.Count(r => r.Ok && !r.Skipped), failed = results.Count(r => !r.Ok);
+        int done = results.Count(r => r.Ok && !r.Skipped), failed = results.Count(r => !r.Ok && !r.Skipped);
         var back = done == 0 ? null : FilesOps.Inverse(info.Op, results, WasThere(info));
         FilesStep? undo = null;
         if (info.From is { } from)
@@ -313,10 +341,12 @@ public sealed partial class FilesFeature
             if (done > 0) _redo.Clear();
         }
         bool aborted = Is(m, "aborted");
+        // an item the user chose to skip is not a failure, though the helper counts one skipped in Windows' own dialog as one
+        bool ok = failed == 0 && !aborted && (!IsFalse(m, "ok") || (results.Any(r => r.Skipped) && (Num(m, "hr") ?? 0) >= 0));
         Push(j.Win, "files.opdone", new JsonObject
         {
-            ["job"] = j.Id, ["op"] = info.Op, ["ok"] = !IsFalse(m, "ok") && failed == 0 && !aborted, ["hr"] = Node(m, "hr"), ["reason"] = Str(m, "reason"),
-            ["aborted"] = aborted, ["results"] = Arr(m, "results"), ["undoable"] = undo != null, ["undoLabel"] = undo?.Label,
+            ["job"] = j.Id, ["op"] = info.Op, ["ok"] = ok, ["hr"] = Node(m, "hr"), ["reason"] = ok ? null : Str(m, "reason"),
+            ["aborted"] = aborted, ["results"] = Marked(Arr(m, "results"), results), ["undoable"] = undo != null, ["undoLabel"] = undo?.Label,
             ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo,
         });
         SendHistory();
