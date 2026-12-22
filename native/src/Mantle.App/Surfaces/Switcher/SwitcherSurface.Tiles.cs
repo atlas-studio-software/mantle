@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -225,6 +224,7 @@ internal sealed partial class SwitcherSurface
             _box.Width = lay.PreviewW; _box.Height = lay.PreviewH;
             string title = it.Title.Trim().Length > 0 ? it.Title : Words.Untitled;
             _title.Text = title;
+            if (_letterBox.Visibility == Visibility.Visible) _letter.Text = LetterOf(it.Title);
             string? chip = it.Hung ? Words.Hung : it.Minimized ? Words.Minimized : null;
             _chip.Visibility = chip == null ? Visibility.Collapsed : Visibility.Visible;
             _chip.MaxWidth = (lay.PreviewW - 8) * 0.6;
@@ -238,6 +238,7 @@ internal sealed partial class SwitcherSurface
             _why.Text = "";
             _pic.Source = null;
             _letterBox.Visibility = Visibility.Collapsed;
+            ToolTipService.SetToolTip(_letterBox, null);
             _over = _down = false;
         }
 
@@ -248,13 +249,21 @@ internal sealed partial class SwitcherSurface
             Paint();
         }
 
-        public void Picture(ImageSource? src)
+        /// The app's picture, or its letter: the letter IS the fallback, and the reason rides along for whoever hovers it.
+        public void Picture(ImageSource? src, string? why = null)
         {
             _pic.Source = src;
             _letterBox.Visibility = src == null ? Visibility.Visible : Visibility.Collapsed;
-            if (src != null) return;
-            string t = _title.Text.Trim();
-            _letter.Text = t.Length > 0 ? StringInfo.GetNextTextElement(t).ToUpperInvariant() : "?";
+            ToolTipService.SetToolTip(_letterBox, src == null ? why : null);
+            _letter.Text = src == null ? LetterOf(Item?.Title) : "";
+        }
+
+        /// The first letter or digit of the title, "?" when it has none.
+        static string LetterOf(string? title)
+        {
+            foreach (var r in (title ?? "").EnumerateRunes())
+                if (System.Text.Rune.IsLetterOrDigit(r)) return System.Text.Rune.ToUpperInvariant(r).ToString();
+            return "?";
         }
 
         public void NoPreview(string? why) => _why.Text = why ?? "";
@@ -347,10 +356,14 @@ internal sealed partial class SwitcherSurface
 
     void Thumbs(SwitcherThumbsMsg m)
     {
-        SetFoot("thumbs", !m.Ok ? Words.NoPreviews : m.Reason != null ? Words.Offset : null);
-        if (m.Items == null) return;
-        foreach (var it in m.Items)
-            if (TileOf(it.Hwnd) is { } t) t.NoPreview(it.Ok || !m.Ok ? null : Words.Thumb(it.Reason));
+        int failed = 0, sent = 0;
+        foreach (var it in m.Items ?? Array.Empty<ThumbState>())
+        {
+            sent++;
+            if (!it.Ok) failed++;
+            TileOf(it.Hwnd)?.NoPreview(it.Ok ? null : Words.Thumb(it.Reason));
+        }
+        SetFoot("thumbs", !m.Ok ? Words.NoPreviews : m.Reason != null ? Words.Offset : failed > 0 && failed == sent ? Words.NoPreviews : null);
     }
 
     Tile? TileOf(string hwnd)
@@ -361,7 +374,7 @@ internal sealed partial class SwitcherSurface
 
     async void Icon(SwitcherOverlay.IconMsg m)
     {
-        if (m.Url == null) { TileOf(m.Hwnd)?.Picture(null); return; }
+        if (m.Url == null) { TileOf(m.Hwnd)?.Picture(null, m.Reason); return; }
         if (!_pictures.TryGetValue(m.Url, out var img))
         {
             try { img = await Decode(m.Url); }
@@ -372,7 +385,7 @@ internal sealed partial class SwitcherSurface
             }
             _pictures[m.Url] = img;
         }
-        if (_win != null && m.Seq == _seq) TileOf(m.Hwnd)?.Picture(img);
+        if (_win != null && m.Seq == _seq) TileOf(m.Hwnd)?.Picture(img, img == null ? "the icon image would not decode" : null);
     }
 
     static async System.Threading.Tasks.Task<ImageSource> Decode(string url)
@@ -440,7 +453,7 @@ internal sealed partial class SwitcherSurface
         if (_lay.Scroll)
         {
             int above = _first * _lay.Cols, below = Math.Max(0, _items.Count - (_first + _lay.VisibleRows) * _lay.Cols);
-            more = above > 0 && below > 0 ? Inv($"{above} more above · {below} more below") : above > 0 ? Inv($"{above} more above") : below > 0 ? Inv($"{below} more below") : null;
+            more = above > 0 && below > 0 ? Inv($"{above} more above, {below} more below") : above > 0 ? Inv($"{above} more above") : below > 0 ? Inv($"{below} more below") : null;
         }
         SetFoot("rows", more);
     }
@@ -564,7 +577,11 @@ internal sealed partial class SwitcherSurface
             });
         }
         var r = await _ctx.CallAsync("switcher.painted", new JsonObject { ["seq"] = seq, ["vw"] = VW, ["vh"] = VH, ["dpr"] = dpr, ["boxes"] = boxes });
-        if (!r.Ok) _ctx.Log.Line("switcher.painted did not go through: " + r.Error);
+        if (!r.Ok)
+        {
+            _ctx.Log.Line("switcher.painted did not go through: " + r.Error);
+            if (seq == _seq && _win != null) SetFoot("thumbs", Words.NoPreviews);
+        }
         else if (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("waiting", out var w)) _ctx.Log.Line("drawn, but Core waits: " + w.ToString());
     }
 
