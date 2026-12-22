@@ -98,7 +98,7 @@ public class OlderSurfacesInkTests
         int reset = hook.IndexOf("_martSrc = \"\\u0001\";", StringComparison.Ordinal);
         int paint = hook.IndexOf("PaintMediaChip();", StringComparison.Ordinal);
         Assert.True(reset >= 0 && paint > reset, "MediaTheme does not repaint the chip (with its picture key reset first): " + hook);
-        Assert.Contains("MediaView.Shown(_mediaP) != null", hook);   // nothing shown: no repaint, no "chip is hidden" line per flip
+        Assert.Contains("MediaShown() != null", hook);   // nothing shown: no repaint, no "chip is hidden" line per flip
         Assert.Empty(ResourceWrite.Matches(Body(media, "PaintMediaChip")));
     }
 

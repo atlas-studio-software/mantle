@@ -480,11 +480,7 @@ public sealed partial class BarWindow
     void ReanchorPopup(string why)
     {
         if (Popups == null) return;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            Popups?.Reanchor(why);
-        });
+        DispatcherQueue.PostUi("bar pop-up re-anchor", DispatcherQueuePriority.Low, () => Popups?.Reanchor(why));
     }
 
     void PictureBeforeShowLater() { if (_live?.Running == true) return; PictureBeforeShow(); }

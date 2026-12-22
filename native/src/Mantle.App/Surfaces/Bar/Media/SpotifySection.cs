@@ -40,7 +40,7 @@ internal sealed class SpotifySection
     readonly SpotifyCard _card;
     readonly Func<string, Brush> _b;
     // the hover and press fills the button template reads: one brush each for the section, recoloured per paint
-    readonly SolidColorBrush _hover = new(Microsoft.UI.Colors.Transparent), _press = new(Microsoft.UI.Colors.Transparent), _none = new(Microsoft.UI.Colors.Transparent);
+    readonly SolidColorBrush _hover = new(), _press = new(), _none = new();
     readonly Dictionary<string, SolidColorBrush> _field = new(StringComparer.Ordinal);
 
     sealed record Drawn(SpotRow Row, Button Main, Grid Box, StackPanel Tools, FrameworkElement Tick, FrameworkElement Words);
@@ -459,7 +459,7 @@ internal sealed class SpotifySection
         };
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused",
                      "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlPlaceholderForeground", "TextControlPlaceholderForegroundPointerOver", "TextControlPlaceholderForegroundFocused" })
-            q.Resources[k] = _field[k] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            q.Resources[k] = _field[k] = new SolidColorBrush();
         q.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         Uia(q, "media.spot.search", SpotifyCardView.SearchName);
         q.TextChanged += (_, _) =>
