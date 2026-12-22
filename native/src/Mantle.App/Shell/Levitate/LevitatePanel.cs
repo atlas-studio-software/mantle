@@ -104,8 +104,10 @@ internal sealed class LevitatePanel
     {
         if (_released) return;
         bool moved = !_up || vw != _vw || vh != _vh || x != _x || y != _y || w != _w || h != _h || dark != _dark;
+        bool other = dark != _dark;
         (_vw, _vh, _x, _y, _w, _h, _dark) = (vw, vh, x, y, w, h, dark);
         _up = true;
+        if (other) SheenColor();
         if (moved) Queue("placed");
     }
 
@@ -130,11 +132,18 @@ internal sealed class LevitatePanel
     /// Levitate.xaml's light LvBarSheen / LvBarSheenBig (Core has no light sheen constants).
     public void Hover(bool on)
     {
+        SheenColor();
+        Sheen.Visibility = on && _up && !_released ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// The sheen's colour for this size and theme. A theme change calls it too: a panel under a resting pointer gets no
+    /// new hover, and would keep the other theme's sheen (dark 5 %, light 12 %).
+    void SheenColor()
+    {
         bool big = Island.IsBig(_w, _h);
         _sheen.Color = _dark
             ? Rgba(255, 255, 255, big ? LevitateTokens.SheenHoverBig : LevitateTokens.SheenHover)
             : IslandsInk.Color(false, big ? "LvBarSheenBig" : "LvBarSheen", Host.Log.Line);
-        Sheen.Visibility = on && _up && !_released ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <see cref="Place(double, double, double, double, double, double, bool)"/> for an element of a window: the monitor the
@@ -153,7 +162,7 @@ internal sealed class LevitatePanel
     }
 
     /// The theme in effect changed (the dim and the film follow it; the copy is the same in both themes).
-    public void Theme(bool dark) { if (dark == _dark) return; _dark = dark; if (_up) Paint("the theme changed"); }
+    public void Theme(bool dark) { if (dark == _dark) return; _dark = dark; SheenColor(); if (_up) Paint("the theme changed"); }
 
     /// The panel went down: nothing more is done until the next Place.
     public void Down() { _up = false; Sheen.Visibility = Visibility.Collapsed; }
