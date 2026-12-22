@@ -107,7 +107,7 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
     // CLIP-027: the change that Mantle's own paste made is not a new copy
     [TestMethod]
     public void Mantles_own_clipboard_write_is_not_a_new_copy() {
-      Type native = History.GetNestedType("Native", Hidden), listener = History.GetNestedType("Listener", Hidden), sim = History.GetNestedType("SimSource", Hidden);
+      Type native = History.GetNestedType("Native", Hidden), listener = History.GetNestedType("Listener", Hidden);
       uint seq = (uint)native.GetMethod("GetClipboardSequenceNumber", Hidden).Invoke(null, null);
       if (seq == 0) Assert.Inconclusive("this session has no clipboard sequence number");
       FieldInfo own = listener.GetField("OwnSeq", Hidden);

@@ -161,7 +161,7 @@ public partial class ClipboardPanelTests
         r.Is(() => !r.Up_, "the panel is still up after a click on a row");
         Thread.Sleep(500);
         Assert.AreEqual(2, r.Times("dry-run paste"), "a double click pasted twice");
-        Assert.AreEqual(2, r.Times("shown (clipboard.show)"), "one line for each open");
+        Assert.AreEqual(2, r.Times(" rows; "), "one line for each open");
         r.NotTold();
         Assert.AreEqual(clipboard, GetClipboardSequenceNumber(), "a test paste touched the clipboard");
     }
@@ -270,7 +270,7 @@ public partial class ClipboardPanelTests
         Assert.IsTrue(px[2] > 180 && px[1] > 150 && px[0] < 90, $"the middle of the picture is {px[2]},{px[1]},{px[0]}, not gold");
     }
 
-    [TestMethod]   // CLIP-068, 069, 070, 071
+    [TestMethod]   // CLIP-042, 055, 068, 069, 070, 071
     public void The_banner_and_the_empty_states_say_what_is_going_on()
     {
         using var r = Rig.Up("uitest-clip-banner", [Text(1, "Alpha")]);
@@ -290,6 +290,7 @@ public partial class ClipboardPanelTests
         }
         Reopen("Clipboard history is switched off in the Mantle tray menu.", new { mode = "off", stopped = true }, null);
         Reopen("Not recording new copies: the listener stopped.", new { mode = "off", error = "the listener stopped" }, null);
+        Reopen("Pinned items: the saved pins could not be opened.", new { pinsError = "the saved pins could not be opened" }, null);
         Reopen("The window you came from runs as administrator. Windows does not let Mantle type into it: choose an item, then press Ctrl+V.", null, new { elevated = true, selfElevated = false });
         Reopen("Your last copy is not here: it is larger than the 4 MB an item can be.", new { stats = new { recent = new[] { new { result = "skipped", reason = "tooLarge" } } } }, null);
 
