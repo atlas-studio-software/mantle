@@ -4,8 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Security;
 using Mantle.App.Shell.Popups;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Bar.Tasks;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -41,7 +43,7 @@ public sealed partial class BarWindow
         public Run Prefix = null!, Text = null!;
         public Rectangle Line = null!;
         public Grid Root = null!;
-        public bool Closing, StillOpen, Held, Gone, Live;
+        public bool Closing, StillOpen, Held, Gone, Live, WhyWarn;
     }
 
     sealed class Fly
@@ -50,7 +52,9 @@ public sealed partial class BarWindow
         public CellVm Cell = null!;
         public FrameworkElement Anchor = null!;
         public int Gen;
-        public bool List, Ready;
+        public bool List, Ready, InPlace;   // InPlace: opened over another pop-up, which plays the longer entrance
+        public string Why = "";             // the list's reason
+        public Grid? ListRoot;
         public FrameworkElement? Body;
         public IntPtr Dest;
         public readonly List<FlyCard> Cards = new();
@@ -89,7 +93,9 @@ public sealed partial class BarWindow
     bool PointerOverFly(Fly f)
     {
         if (!FlyCursor(out var p)) return true;   // no cursor to read: never close on a guess
-        if (f.Dest != IntPtr.Zero && FlyWindowRect(f.Dest, out var r) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom) return true;
+        // a levitated pop-up's slack is the lift's travel (28 DIP) and reaches down over the bar: only the gap counts
+        double over = PanelInk.Islands ? (PopupLevitate.Slack() - PopupLevitate.AboveBar) * Geometry.Scale : 0;
+        if (f.Dest != IntPtr.Zero && FlyWindowRect(f.Dest, out var r) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom - over) return true;
         try {
             var g = Geometry; double sc = g.Scale;
             var a = f.Anchor.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
@@ -196,7 +202,8 @@ public sealed partial class BarWindow
         // a rebuild where it stands takes the other key, so the pop-up host replaces it in place (no exit)
         string key = "app:" + it.Id + (rebuild ? "#" + (++_flyAlt & 1) : "");
         FlyTeardown(rebuild ? "rebuilt" : "another flyout");
-        var f = new Fly { Key = key, AppId = it.Id, Name = name, Sig = Previews.Sig(it.Windows), By = by, Cell = vm, Anchor = anchor, Gen = ++_flyGen, List = !fit.Cards };
+        var f = new Fly { Key = key, AppId = it.Id, Name = name, Sig = Previews.Sig(it.Windows), By = by, Cell = vm, Anchor = anchor, Gen = ++_flyGen, List = !fit.Cards, InPlace = Popups.State != "hidden", Why = fit.Why ?? "" };
+        HookTasksTheme();
         _fly = f;
         vm.Flying = true;   // no tooltip over the previews (bar.js flyBuild)
         double w, h;
@@ -205,11 +212,13 @@ public sealed partial class BarWindow
             (w, h) = Previews.FlyoutSize(it.Windows.Count, fit.ShotW, fit.ShotH);
             body = () => FlyBody(f, vm, fit.ShotW, fit.ShotH);
         } else {
-            w = 300; h = Math.Min(11 + 25 + 58 + it.Windows.Count * 32 + 11, 420);
-            body = () => FlyHoverRoot(WindowListBody(it, fit.Why!), f);
+            (w, h) = PanelInk.Islands
+                ? (WindowListLook.Width, IslandsWindowListHeight(it.Windows.Count, f.Why))
+                : (300, Math.Min(11 + 25 + 58 + it.Windows.Count * 32 + 11, 420));
+            body = () => f.ListRoot = FlyHoverRoot(WindowListBody(it, f.Why), f);
         }
         _popAnchor = anchor;
-        Popups.Open(new PopupKind(key, name + " windows", w, h, Focusable: false, Instant: false, Away: true, body, LogAs: "window previews"), anchor);
+        Popups.Open(new PopupKind(key, name + " windows", w, h, Focusable: false, Instant: false, Away: true, body, Levitate: true, LogAs: "window previews"), anchor);
         Host.Log.Line($"bar previews: {(rebuild ? "rebuilt" : "opened")} by {by}, {(fit.Cards ? $"{it.Windows.Count} card{(it.Windows.Count == 1 ? "" : "s")} of {fit.ShotW}x{fit.ShotH}" : "the list: " + fit.Why)}");
         // every road out (a click outside, Esc, another app in front, the bar going down, another pop-up) closes the
         // pop-up in the host; the pictures come off the moment it is no longer the open one
@@ -238,7 +247,7 @@ public sealed partial class BarWindow
         _fly = null;
     }
 
-    UIElement FlyHoverRoot(UIElement inner, Fly f)
+    Grid FlyHoverRoot(UIElement inner, Fly f)
     {
         var root = (Grid)XamlReader.Load("<Grid " + WlNs + " Background='Transparent'/>");   // hit-testable everywhere
         root.Children.Add(inner);
@@ -266,7 +275,7 @@ public sealed partial class BarWindow
 
     UIElement FlyBody(Fly f, CellVm vm, double sw, double sh)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Previews.CardGap, Padding = new Thickness(7) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Previews.CardGap, Padding = new Thickness(PanelInk.Islands ? 8 : 7) };   // 8 = 7 and the border a levitated pop-up has not
         AutomationProperties.SetAutomationId(row, "bar.preview");
         AutomationProperties.SetName(row, f.Name + " windows");
         int n = 0;
@@ -282,7 +291,7 @@ public sealed partial class BarWindow
         ((FrameworkElement)root).Loaded += (_, _) => {
             if (_fly != f) return;
             if (f.Dest == IntPtr.Zero) f.Dest = FlyHwnd((FrameworkElement)root, f.Name + " windows");
-            int ms = (ReducedMotion ? PopupWindow.ReducedMs : PopupWindow.DurSMs) + 30;
+            int ms = 30 + (PanelInk.Islands ? (int)PopupLevitate.Enter(f.InPlace, ReducedMotion).Max(t => t.DurMs + t.DelayMs) : ReducedMotion ? PopupWindow.ReducedMs : PopupWindow.DurSMs);
             Timer(ref _flyReady, ms, () => { if (_fly == f) { f.Ready = true; FlySync(); } });
         };
         return root;
@@ -311,15 +320,17 @@ public sealed partial class BarWindow
 
     FlyCard FlyCardFor(Fly f, CellVm vm, TaskWindow w, int n, double sw, double sh)
     {
-        string corner = Dark ? "10" : "8";   // --lg-r per theme
+        bool isl = PanelInk.Islands;
+        string corner = Dark && !isl ? "10" : "8";   // --lg-r per theme; islands 8 in both
+        string press = isl ? "LvBarFillPressed" : "LgPress";
         // FGHOVER first: "HOVER" is inside it
-        string tpl = CardTemplate.Replace("FGHOVER", "").Replace("CORNER", corner).Replace("HOVER", "LgHover").Replace("PRESS", "LgPress");
+        string tpl = CardTemplate.Replace("FGHOVER", "").Replace("CORNER", corner).Replace("HOVER", "LgHover").Replace("PRESS", press);
         string xTpl = CardTemplate.Replace("FGHOVER", "<Setter Target='Cp.Foreground' Value='{ThemeResource LgWarn}'/>")
             .Replace("CORNER", "6").Replace("HOVER", "LgWarnSoft").Replace("PRESS", "LgWarnSoft");
         string ico = vm.Icon != null
             ? ""
             : "<Border Width='16' Height='16' CornerRadius='4' Background='{ThemeResource LgTile}'><TextBlock FontSize='10' FontWeight='SemiBold' HorizontalAlignment='Center' VerticalAlignment='Center' Foreground='{ThemeResource LgInk}' Text='" + SecurityElement.Escape(vm.Letter) + "'/></Border>";
-        var root = (Grid)XamlReader.Load(
+        var root = (Grid)XamlReader.Load(InkXaml(
             "<Grid " + WlNs + " xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Width='" + Num(Previews.CardWidth(sw)) + "'>" +
             "<Button Padding='6' HorizontalAlignment='Stretch' VerticalAlignment='Stretch' HorizontalContentAlignment='Stretch' VerticalContentAlignment='Top' IsTabStop='False' UseSystemFocusVisuals='False'>" +
             "<Button.Template>" + tpl + "</Button.Template>" +
@@ -328,14 +339,14 @@ public sealed partial class BarWindow
             "<Grid Width='16' Height='16' VerticalAlignment='Center'>" + ico + "</Grid>" +
             "<TextBlock Grid.Column='1' VerticalAlignment='Center' FontSize='12' FontFamily='{ThemeResource LgFont}' TextTrimming='CharacterEllipsis' TextWrapping='NoWrap' Foreground='{ThemeResource LgInk}'/>" +
             "</Grid>" +
-            "<Border Width='" + Num(sw) + "' Height='" + Num(sh) + "' CornerRadius='{ThemeResource LgRCtlCorner}' Background='{ThemeResource " + (Dark ? "LgCard" : "LgSunk") + "}'>" +
-            "<TextBlock Margin='10,8,10,8' HorizontalAlignment='Center' VerticalAlignment='Center' TextAlignment='Center' TextWrapping='WrapWholeWords' FontSize='" + (Dark ? "12" : "11.5") + "' FontFamily='{ThemeResource LgFont}' Foreground='{ThemeResource LgInk3}'/>" +
+            "<Border Width='" + Num(sw) + "' Height='" + Num(sh) + "' CornerRadius='{ThemeResource LgRCtlCorner}' Background='{ThemeResource " + (Dark && !isl ? "LgCard" : "LgSunk") + "}'>" +
+            "<TextBlock Margin='10,8,10,8' HorizontalAlignment='Center' VerticalAlignment='Center' TextAlignment='Center' TextWrapping='WrapWholeWords' FontSize='" + (Dark || isl ? "12" : "11.5") + "' FontFamily='{ThemeResource LgFont}' Foreground='{ThemeResource LgInk3}'/>" +
             "</Border>" +
             "<Rectangle Width='16' Height='3' RadiusX='2' RadiusY='2' Margin='0,-1,0,0' HorizontalAlignment='Center' Fill='{ThemeResource LgAcc}'/>" +
             "</StackPanel></Button>" +
             "<Button Width='22' Height='22' Padding='0' Margin='0,7,6,0' HorizontalAlignment='Right' VerticalAlignment='Top' HorizontalContentAlignment='Center' VerticalContentAlignment='Center' IsTabStop='False' UseSystemFocusVisuals='False' Foreground='{ThemeResource LgInk3}'>" +
             "<Button.Template>" + xTpl + "</Button.Template><TextBlock FontSize='14' Text='&#x00D7;' HorizontalAlignment='Center' VerticalAlignment='Center'/></Button>" +
-            "</Grid>");
+            "</Grid>"));
         // by position, not FindName (a FindName cast is the suspect in the launcher's AOT "Specified cast" failure)
         var open = (Button)root.Children[0];
         var sp = open.Content as StackPanel ?? throw new InvalidOperationException("the card's content is not its StackPanel");
@@ -389,11 +400,34 @@ public sealed partial class BarWindow
         AutomationProperties.SetItemStatus(c.Open, string.Join("; ", st));
     }
 
-    object Res(string key) => ThemeToken(key);   // the bar's theme, not the app's (BarWindow.xaml.cs)
+    /// The bar's theme, not the app's (BarWindow.xaml.cs), in the look the bar wears.
+    object Res(string key) => (object?)PanelInk.Of(_dark, key, Host.Log.Line) ?? ThemeToken(key);
+
+    /// The bar's theme changed under the open previews: the inks set from code are set again, the live pictures stay.
+    /// The list carries the accent in its rows, so they are built again where they stand.
+    void FlyTheme()
+    {
+        if (_fly is not { } f || !FlyUp) return;
+        if (f.ListRoot is { } root && root.Children.Count > 0) {
+            double at = ListScroll(root)?.VerticalOffset ?? 0;
+            root.Children[0] = WindowListBody(f.Cell.Item, f.Why);
+            root.UpdateLayout();
+            ListScroll(root)?.ChangeView(null, at, null, true);
+        }
+        foreach (var c in f.Cards) {
+            c.Line.Fill = (Brush)Res("LgAcc");
+            c.Why.Foreground = (Brush)Res(c.WhyWarn ? "LgWarn" : "LgInk3");
+            PaintCard(c);
+        }
+        Host.Log.Line($"bar previews: {(f.List ? "the list" : "the cards")} took the {(_dark ? "dark" : "light")} theme");
+    }
+
+    static ScrollViewer? ListScroll(Grid root) => (root.Children[0] as Grid)?.Children.OfType<ScrollViewer>().FirstOrDefault();
 
     void SetWhy(FlyCard c, string status, string words, bool warn)
     {
         c.Why.Text = words;
+        c.WhyWarn = warn;
         c.Why.Foreground = (Brush)Res(warn ? "LgWarn" : "LgInk3");
         // hidden, not collapsed (bar.css .card.live .card-why: visibility hidden): it stays in the UI Automation tree
         c.Why.Opacity = status.StartsWith("live", StringComparison.Ordinal) ? 0 : 1;

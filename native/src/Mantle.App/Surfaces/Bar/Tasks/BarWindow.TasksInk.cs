@@ -33,6 +33,7 @@ public sealed partial class BarWindow
     {
         if (!PanelInk.Islands) return;
         TasksRepaint("the app menu", JlTheme);
+        TasksRepaint("the window previews", FlyTheme);
     }
 
     void TasksRepaint(string what, Action paint)
