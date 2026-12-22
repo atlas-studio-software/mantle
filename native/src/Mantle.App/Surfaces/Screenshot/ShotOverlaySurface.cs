@@ -153,7 +153,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             _rebuild = _ctx.Dispatcher.CreateTimer();
             _rebuild.Interval = TimeSpan.FromMilliseconds(RebuildMs);
             _rebuild.IsRepeating = false;
-            _rebuild.Tick += (_, _) => { if (!_gone && _f == null) Refit(); };
+            _rebuild.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!_gone && _f == null) Refit(); };
         }
         _rebuild.Stop(); _rebuild.Start();
         _ctx.Log.Line($"the screens changed ({why})" + (_f == null ? "" : ": the open capture keeps its own, the windows follow after it"));
