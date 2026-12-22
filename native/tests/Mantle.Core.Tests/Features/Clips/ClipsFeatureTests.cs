@@ -575,6 +575,15 @@ public sealed class ClipsFeatureTests
         Assert.True(t.Ok, t.Error);
         Assert.True(P(t.Result, "lossless").GetBoolean());
         Assert.Equal(2, P((await r.Bus.CallAsync("clips.list")).Result, "counts.video").GetInt32());
+
+        // a trim that died half way does not block the same trim, and what it left is not written over
+        string left = d.File(@"cap\Clip (0m01s-0m04s).mp4.part");
+        File.WriteAllText(left, "half");
+        t = await r.Bus.CallAsync("clips.trim", Part("Clip.mp4", 1000, 4000));
+        Assert.True(t.Ok, t.Error);
+        Assert.Equal("Clip (0m01s-0m04s) 2.mp4", P(t.Result, "name").GetString());
+        Assert.True(File.Exists(d.File(@"cap\Clip (0m01s-0m04s) 2.mp4")));
+        Assert.Equal("half", File.ReadAllText(left));
     });
 
     [Fact]

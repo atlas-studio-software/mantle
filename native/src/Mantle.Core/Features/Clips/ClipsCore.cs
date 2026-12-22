@@ -180,9 +180,11 @@ public static class ClipsCore
     }
 
     /// <summary>The trimmed copy's name: "&lt;stem&gt; (0m05s-0m20s).mp4", then " 2", " 3"... while taken. A trim of a trim
-    /// replaces the range instead of stacking a second one.</summary>
-    public static string TrimName(string name, long startMs, long endMs, Func<string, bool> taken, long now = 0)
+    /// replaces the range instead of stacking a second one. A name whose ".part" exists is taken too: a Mantle that died in the
+    /// middle of a trim leaves one, and both cutters refuse to write over it.</summary>
+    public static string TrimName(string name, long startMs, long endMs, Func<string, bool> exists, long now = 0)
     {
+        bool taken(string n) => exists(n) || exists(n + ".part");
         string ext = ExtOf(name);
         if (ext.Length == 0) ext = ".mp4";
         string stem = RangeRe.Replace(StemOf(name), "");

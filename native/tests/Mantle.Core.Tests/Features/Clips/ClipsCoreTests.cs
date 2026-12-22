@@ -99,6 +99,10 @@ public class ClipsCoreTests
         Assert.Equal("Clip (0m05s-1m20s) 2.mp4", ClipsCore.TrimName("Clip.mp4", 5000, 80900, there.Contains));
         Assert.Equal("Clip (0m01s-0m02s).mp4", ClipsCore.TrimName("Clip (0m05s-1m20s) 2.mp4", 1000, 2000, there.Contains));
         Assert.Equal("Clip (0m01s-0m02s) 77.mp4", ClipsCore.TrimName("Clip.mp4", 1000, 2000, _ => true, 77));
+        // a Mantle that died mid-trim left its half-written file: the same trim still has a name to go to
+        there.Clear();
+        there.Add("Clip (0m05s-1m20s).mp4.part");
+        Assert.Equal("Clip (0m05s-1m20s) 2.mp4", ClipsCore.TrimName("Clip.mp4", 5000, 80900, there.Contains));
     }
 
     [Fact]
