@@ -40,6 +40,18 @@ public class ReadoutTests
         return (app, dir);
     }
 
+    /// A second start of the same profile (a --test surface command), waited for.
+    static void Second(BarApp app, string arg, params (string Key, string Value)[] env)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + app.Profile);
+        foreach (var a in new[] { "--test", $"--profile-name={app.Profile}", $"--user-data={ud}", arg }) psi.ArgumentList.Add(a);
+        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        foreach (var (k, v) in env) psi.Environment[k] = v;
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit in 15 s");
+    }
+
     static AutomationElement Named(BarApp app, string id, string name, string dir, int ms = 8000)
     {
         var e = app.Find(id);
@@ -94,12 +106,12 @@ public class ReadoutTests
         using var _ = app;
         var vol = Named(app, "bar.volume", "Volume 62%", dir);
         Over(app, vol);
-        Mouse.Scroll(1);
+        FrameProbe.Wheel(1);
         Named(app, "bar.volume", "Volume 64%", dir, 3000);
         Assert.IsTrue(FrameProbe.LogHas(dir, "qs: dry run (--test): volume=64 ", 3000), "the notch was not sent. Log:\n" + Tail(dir));
         Thread.Sleep(600);   // past the 400 ms rest: the next notch counts from the level that was read back
         Assert.AreEqual("Volume 64%", vol.Name, "the speaker did not keep what the wheel set");
-        Mouse.Scroll(-1);
+        FrameProbe.Wheel(-1);
         Named(app, "bar.volume", "Volume 62%", dir, 3000);
         Assert.IsTrue(FrameProbe.LogHas(dir, "qs: dry run (--test): volume=62 ", 3000), "the notch down was not sent. Log:\n" + Tail(dir));
     }
@@ -160,6 +172,7 @@ public class ReadoutTests
         var (app, dir) = Launch("ro-osd-down", QuickSettingsTests.Fixture, ("MANTLE_TEST_OSD", "{\"level\":62}"));
         using var _ = app;
         bool Up() => FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle volume"));
+        Second(app, "--test-surface=show:osd", ("MANTLE_TEST_QS", QuickSettingsTests.Fixture), ("MANTLE_TEST_OSD", "{\"level\":62}"));
         Assert.IsTrue(Host.Until(Up, 10000), "the volume pop-up never came up. Log:\n" + Tail(dir));
         QsClick.Click(app.Find("bar.network"));
         Panel(app, dir);

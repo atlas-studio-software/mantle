@@ -50,7 +50,7 @@ public sealed partial class BarWindow
         _dl = new DownloadsShelf(Host.Log.Line);
         _dl.Act = (verb, item, what) => _ = DlAct(verb, item, what);
         _dl.Drag = (item, nm) => _ = DlDrag(item, nm);
-        _dl.Root.KeyDown += DlKey_;
+        _dl.Root.PreviewKeyDown += DlKey_;   // before the list: with more rows than fit, its ScrollViewer keeps the arrows, Home and End for itself
         _dl.Root.PreviewKeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Tab) _dlUser = true; };
         _dl.Root.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _dlUser = true), true);
         if (Host.Args.Test) {

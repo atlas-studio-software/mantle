@@ -185,7 +185,7 @@ public class NotificationsTests
         ClickEl(bell);
         var w = Pop(app, dir, "Notifications", "notifs.panel");
         Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the bell still counts after the open: " + Status(bell));
-        Assert.AreEqual(340, Dip(app, El(w, "notifs.panel").BoundingRectangle.Width), 3, "the panel's width");
+        Assert.AreEqual(340, Dip(app, w.BoundingRectangle.Width), 3, "the pop-up's width");
         Assert.AreEqual(300, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height without a note");
         Assert.AreEqual(132, Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height), 2, "the picture's height");
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.107.pic")) == null, 3000), "a picture that cannot be read still takes room");

@@ -115,7 +115,10 @@ public sealed partial class BarWindow
         slot = t;
         t.IsRepeating = false;
         t.Interval = wait;
-        t.Tick += (_, _) => { if (!_roClosed) a(); };
+        t.Tick += (_, _) => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (!_roClosed) a();
+        };
         t.Start();
     }
 

@@ -43,6 +43,11 @@ internal static class FrameProbe
     public static bool Cloaked(IntPtr h) => DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int c, 4) == 0 && c != 0;
     public static bool Showing(IntPtr h) => h != IntPtr.Zero && Win32.IsWindowVisible(h) && !Cloaked(h);
 
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
+    /// Wheel notches at the pointer, up positive. Not FlaUI's Mouse.Scroll: it casts the amount to uint, and .NET 9 and
+    /// later turn a negative double into 0 there, so a scroll down sends nothing.
+    public static void Wheel(int notches) => mouse_event(0x0800, 0, 0, notches * 120, IntPtr.Zero);
+
     /// A real key tap (down, up) through SendInput: how many of the 2 events Windows took (0 = blocked, e.g. by UIPI).
     public static uint Tap(ushort vk)
     {
