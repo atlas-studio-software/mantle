@@ -20,8 +20,8 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Storage;
-using Windows.System;
 using static Mantle.App.Surfaces.Clips.ClipsUi;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Mantle.App.Surfaces.Clips;
 

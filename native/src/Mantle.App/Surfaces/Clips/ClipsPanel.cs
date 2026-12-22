@@ -25,8 +25,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.System;
 using static Mantle.App.Surfaces.Clips.ClipsUi;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Mantle.App.Surfaces.Clips;
 

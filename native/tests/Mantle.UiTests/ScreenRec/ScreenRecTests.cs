@@ -229,7 +229,7 @@ public class ScreenRecTests
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), $"no saved card; it says \"{Name(app, "rec.title")}: {Name(app, "rec.detail")}\"\n{Tail(app)}");
         string file = Saved();
         Assert.AreEqual(Path.GetFileName(file), Name(app, "rec.name"), "the card names another file");
-        StringAssert.Matches(Path.GetFileName(file), new System.Text.RegularExpressions.Regex(@"^Mantle Recording \d{4}-\d\d-\d\d"), "the file's name");
+        StringAssert.Matches(Path.GetFileName(file), new System.Text.RegularExpressions.Regex(@"^Recording \d{4}-\d\d-\d\d \d{6}\.mp4$"), "the file's name");
         Assert.IsTrue(Host.Until(() => Recorders() == idle, 5000), "the recorder is still running after its file was saved");
 
         var p = Probe(file);

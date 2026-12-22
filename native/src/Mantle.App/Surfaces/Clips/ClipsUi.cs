@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text.Json;
+using Mantle.App.Shell;
 using Mantle.Core.Commands;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;

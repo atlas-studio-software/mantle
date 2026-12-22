@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Mantle.App.Native;
+using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Clips;
@@ -18,8 +19,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
-using Windows.System;
 using static Mantle.App.Surfaces.Clips.ClipsUi;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Mantle.App.Surfaces.Clips;
 
