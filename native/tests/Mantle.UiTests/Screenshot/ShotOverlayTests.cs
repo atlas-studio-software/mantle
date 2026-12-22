@@ -34,6 +34,8 @@ public class ShotOverlayTests
     static void Hint(AutomationElement w, string want, string why) =>
         Assert.IsTrue(Host.Until(() => Text(w, "shot.hint") == want, 2000), $"{why}: the hint is \"{Text(w, "shot.hint")}\", not \"{want}\"");
 
+    static string Tip(AutomationElement w, string id) => ShotApp.El(w, id).HelpText;
+
     static bool Picking(AutomationElement w) => w.FindFirstDescendant(cf => cf.ByAutomationId("shot.size")) is { } e && !e.IsOffscreen;
 
     /// Three places of the frozen picture, away from the bar, the hint and the guides, all under the dim and nothing else.
@@ -246,6 +248,17 @@ public class ShotOverlayTests
         Hint(w, "Click to record this screen \u00B7 Esc to cancel", "Full screen with Record on");
         Keyboard.Type(VirtualKeyShort.KEY_V);
         Hint(w, "Click to capture this screen \u00B7 Esc to cancel", "V turns Record off again");
+        Assert.AreEqual("Record instead of a screenshot (V)", Tip(w, "shot.record"));
+        Keyboard.Type(VirtualKeyShort.KEY_T);                      // Record on while in Copy text goes to Rectangle (SHOT-072)
+        if (Host.Until(() => Pressed(w, "shot.mode.text"), 2000))
+        {
+            Keyboard.Type(VirtualKeyShort.KEY_V);
+            Hint(w, "Drag an area to record \u00B7 Esc to cancel", "V while in Copy text");
+            OnlyOn(w, "shot.mode.rect", "V while in Copy text");
+            Assert.IsTrue(Pressed(w, "shot.record"), "V while in Copy text turns Record on");
+            Keyboard.Type(VirtualKeyShort.KEY_V);
+        }
+        else Console.WriteLine("SHOT-TEXT not here: " + Text(w, "shot.hint"));
         Keyboard.Type(VirtualKeyShort.KEY_R);
         Mouse.Click(Mid(ShotApp.El(w, "shot.record")));
         Hint(w, "Drag an area to record \u00B7 Esc to cancel", "the button turns it on too");
@@ -360,6 +373,15 @@ public class ShotOverlayTests
         var s = app.Screen;
         ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
         var w = app.Open();
+        // Top centre, 16 px down, and every button says what it is and its key (SHOT-038).
+        double k = Win32.GetDpiForWindow(app.Shown()) / 96.0;
+        var bar = ShotApp.El(w, "shot.bar").BoundingRectangle;
+        Assert.IsTrue(Math.Abs(bar.Y - s.Y - 16 * k) <= 1 && Math.Abs(bar.X + bar.Width / 2.0 - s.X - s.Width / 2.0) <= 1.5, $"the bar is at {bar} on {s}");
+        Assert.AreEqual("Screenshot mode", Text(w, "shot.bar"));
+        foreach (var (id, tip) in new[] { ("shot.mode.rect", "Rectangle (R)"), ("shot.mode.window", "Window (W)"), ("shot.mode.full", "Full screen (F)"), ("shot.close", "Cancel (Esc)") })
+            Assert.AreEqual(tip, Tip(w, id));
+        StringAssert.StartsWith(Tip(w, "shot.record"), "Recording is unavailable: ");
+
         // A press that starts on the bar and ends over the picture picks nothing (SHOT-041).
         DragTo(Mid(ShotApp.El(w, "shot.mode.rect")), new Point(s.X + 500, s.Y + 500));
         Mouse.Up(MouseButton.Left);
@@ -404,6 +426,39 @@ public class ShotOverlayTests
         Keyboard.Type(VirtualKeyShort.RETURN);                     // Enter on the focused X is the X's, not a pick
         app.Gone("Enter on the X");
         app.Says("cancelled (the close button)", "the feature hears why");
+    }
+
+    [TestMethod]
+    public void Copy_text_that_is_not_there_says_why_and_the_other_modes_go_on()
+    {
+        const string why = "Copy text is unavailable: Windows has no text reader for this language";
+        using var app = new ShotApp("shot-notext", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_NOTEXT"] = "1" });
+        var s = app.Screen;
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
+        var w = app.Open();
+        app.ClickAway(s.X + 700, s.Y + 600);
+        Assert.AreEqual(why, Tip(w, "shot.mode.text"), "the tooltip says why (SHOT-031)");
+        Keyboard.Type(VirtualKeyShort.KEY_T);
+        Hint(w, why, "T");
+        OnlyOn(w, "shot.mode.rect", "T changes nothing");
+        Keyboard.Type(VirtualKeyShort.KEY_W);
+        Hint(w, "Click a window to capture it \u00B7 Esc to cancel", "another mode takes the reason away");
+        Mouse.Click(Mid(ShotApp.El(w, "shot.mode.text")));
+        Hint(w, why, "a click on Copy text");
+        OnlyOn(w, "shot.mode.window", "the click changes nothing");
+        Thread.Sleep(1200);                                        // the tooltip is up in the picture
+        Host.Screenshot("shot-notext-dark");
+        Keyboard.Type(VirtualKeyShort.KEY_R);
+        ShotApp.El(w, "shot.mode.text").Focus(); Thread.Sleep(120);
+        Assert.AreEqual("shot.mode.text", Host.Uia.FocusedElement()?.Properties.AutomationId.ValueOrDefault, "the button takes the keyboard");
+        Keyboard.Type(VirtualKeyShort.SPACE);
+        Hint(w, why, "Space on it");
+        OnlyOn(w, "shot.mode.rect", "Space changes nothing");
+        DragTo(new Point(s.X + 300, s.Y + 300), new Point(s.X + 500, s.Y + 420));
+        var size = Text(w, "shot.size").Split(" \u00D7 ");
+        Mouse.Up(MouseButton.Left);
+        app.Gone("a drag after it");
+        ShotApp.SameAsFrame(app.Saved(), new Rectangle(s.X + 300, s.Y + 300, int.Parse(size[0]), int.Parse(size[1])));
     }
 
     [TestMethod]

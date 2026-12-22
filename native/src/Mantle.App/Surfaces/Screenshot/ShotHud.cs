@@ -145,7 +145,7 @@ internal sealed partial class ShotHud : Grid
         }
         string words = s.Warning ?? ShotHudWords.Hint(s.Mode, s.Record);
         if (_hintText.Text != words) _hintText.Text = words;
-        _hintText.Foreground = _ink.Of(s.Warning != null ? "LvBarWarn" : "LvBarInk");
+        _hintText.Foreground = _ink.Of(s.Warning != null ? "LvBarWarn" : "LvBarInk2");
         _hintGlyph.Visibility = s.Warning != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -194,7 +194,8 @@ internal sealed partial class ShotHud : Grid
         return i.B;
     }
 
-    static void Tip(DependencyObject b, string words) => ToolTipService.SetToolTip(b, words);
+    /// The tooltip, which a screen reader says too.
+    static void Tip(DependencyObject b, string words) { ToolTipService.SetToolTip(b, words); AutomationProperties.SetHelpText(b, words); }
 
     Item Make(ButtonBase b, string id, string name, string icon, string? label)
     {
