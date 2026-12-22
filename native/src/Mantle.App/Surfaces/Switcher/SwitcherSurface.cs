@@ -86,16 +86,16 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
     {
         if (_destroyed || _win != null) return;
         try { Make(); }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception e)
         {
             Broke($"the switcher's window could not be made ({e.GetType().Name}: {e.Message})");
             return;
         }
         SwitcherOverlay.Instance.Attach(_hwnd, Take);
-        Ready();
+        Go("switcher.ready", Ready);
     }
 
-    async void Ready()
+    async Task Ready()
     {
         var r = await _ctx.CallAsync("switcher.ready");
         _ctx.Log.Line(r.Ok ? "the window is up; the switcher feature was told" : "switcher.ready did not go through: " + r.Error);
@@ -152,6 +152,18 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
     {
         try { work(); }
         catch (Exception e) { Broke($"{what} failed in the switcher's window ({e.GetType().Name}: {e.Message})"); }
+    }
+
+    /// A step that waits for something: what it throws is this window's failure too, never the app's unhandled exception.
+    async void Go(string what, Func<Task> work)
+    {
+        var win = _win;
+        try { await work(); }
+        catch (Exception e)
+        {
+            string why = $"{what} failed in the switcher's window ({e.GetType().Name}: {e.Message})";
+            if (win != null && ReferenceEquals(win, _win)) Broke(why); else _ctx.Log.Line(why);
+        }
     }
 
     /// From the host thread: only posts. A message that cannot be posted means the UI is leaving, and Core is told by Destroy.

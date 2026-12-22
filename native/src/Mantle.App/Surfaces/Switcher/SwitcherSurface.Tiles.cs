@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
@@ -27,8 +28,12 @@ internal sealed partial class SwitcherSurface
 {
     /// The panel inside the real window, DIP: Core's margin, plus the overlay's extra room at the side.
     const double PanelX = SwitcherLayout.Margin + SwitcherOverlay.Side, PanelY = SwitcherLayout.Margin, PanelRadius = 20;
-    const double RingMs = 320;
-    const string GlyphFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
+    const double RingMs = 320, FadeMs = 160;
+    /// Steps closer together than this are a held key (auto-repeat comes about every 33 ms; the event does not say so).
+    const long HeldMs = 80;
+    /// The empty pane's two overlapping squares (switcher.js STACK, 24 x 24).
+    const string Stack = "M8 7.5V5.6A2.1 2.1 0 0 1 10.1 3.5h8.3a2.1 2.1 0 0 1 2.1 2.1v7.3a2.1 2.1 0 0 1-2.1 2.1H17"
+        + "M5.6 8H14.9A2.1 2.1 0 0 1 17 10.1V17.9A2.1 2.1 0 0 1 14.9 20H5.6A2.1 2.1 0 0 1 3.5 17.9V10.1A2.1 2.1 0 0 1 5.6 8z";
 
     /// ui/switcher/switcher.js WORDS and plainThumb: exactly these.
     static class Words
@@ -54,7 +59,7 @@ internal sealed partial class SwitcherSurface
     LauncherGrid _list = null!;
     Canvas _rows = null!;
     Image _shadow = null!;
-    Border _ring = null!;
+    Border _ring = null!, _fill = null!;                                   // the chosen tile: a ring over it, a fill under it
     TextBlock _foot = null!;
     SolidColorBrush _well = null!;
     readonly List<Tile> _tiles = new();
@@ -63,6 +68,7 @@ internal sealed partial class SwitcherSurface
 
     long _seq;
     int _sel = -1, _first;
+    long _movedAt;
     IReadOnlyList<SwitcherItem> _items = Array.Empty<SwitcherItem>();
     SwitcherGeometry _lay = null!;
     double _winW, _winH, _left = SwitcherLayout.Margin;   // _left: the panel's own left edge inside Core's window
@@ -88,9 +94,14 @@ internal sealed partial class SwitcherSurface
 
         _rows = new Canvas { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         _ring = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), BorderBrush = _ink.Of(OwnedInk.AccentKey), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-        ElementCompositionPreview.SetIsTranslationEnabled(_ring, true);
+        _fill = new Border { CornerRadius = new CornerRadius(8), Background = _ink.Of("LvBarFillOn"), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         Canvas.SetZIndex(_ring, 1);
-        _rows.Children.Add(_ring);
+        Canvas.SetZIndex(_fill, -1);
+        foreach (var b in new[] { _fill, _ring })
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(b, true);
+            _rows.Children.Add(b);
+        }
         _view = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(SwitcherLayout.Pad), CornerRadius = new CornerRadius(8) };
         _view.Children.Add(_rows);
         _list = new LauncherGrid(AutomationControlType.List);
@@ -124,7 +135,15 @@ internal sealed partial class SwitcherSurface
         col.Children.Add(new Border
         {
             Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Background = _ink.Of("LvBarFillHover"), HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new FontIcon { Glyph = "\uE737", FontSize = 20, FontFamily = new FontFamily(GlyphFont), Foreground = _ink.Of("LvBarInk") },
+            Child = new Viewbox
+            {
+                Width = 20, Height = 20,
+                Child = new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Data = LauncherGlyphs.PathData(Stack), Width = 24, Height = 24, Stroke = _ink.Of("LvBarInk"), StrokeThickness = 1.5,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                },
+            },
         });
         col.Children.Add(new TextBlock { Text = Words.Empty, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = _ink.Of("LvBarInk"), HorizontalAlignment = HorizontalAlignment.Center });
         pane.Children.Add(col);
@@ -146,7 +165,7 @@ internal sealed partial class SwitcherSurface
     sealed partial class Tile : Grid
     {
         readonly SwitcherSurface _s;
-        readonly SolidColorBrush _on, _hover, _press, _ink, _ink2, _none = new(Microsoft.UI.Colors.Transparent);
+        readonly SolidColorBrush _hover, _press, _ink, _ink2, _none = new(Microsoft.UI.Colors.Transparent);
         readonly Border _box, _chip, _letterBox;
         readonly TextBlock _why, _title, _chipText, _letter;
         readonly Image _pic;
@@ -159,8 +178,9 @@ internal sealed partial class SwitcherSurface
         {
             _s = s;
             var ink = s._ink;
-            (_on, _hover, _press, _ink, _ink2) = (ink.Of("LvBarFillOn"), ink.Of("LvBarFillHover"), ink.Of("LvBarFillPressed"), ink.Of("LvBarInk"), ink.Of("LvBarInk2"));
+            (_hover, _press, _ink, _ink2) = (ink.Of("LvBarFillHover"), ink.Of("LvBarFillPressed"), ink.Of("LvBarInk"), ink.Of("LvBarInk2"));
             CornerRadius = new CornerRadius(8);
+            BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(FadeMs) };
             Padding = new Thickness(SwitcherLayout.Inset, SwitcherLayout.Inset, SwitcherLayout.Inset, 0);
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(SwitcherLayout.CapH) });
@@ -272,7 +292,7 @@ internal sealed partial class SwitcherSurface
 
         public void Paint()
         {
-            Background = _down ? _press : Selected ? _on : _over ? _hover : _none;
+            Background = _down ? _press : _over && !Selected ? _hover : _none;   // the chosen one's fill is _s._fill, under it
             _title.Foreground = Selected ? _ink : _ink2;
             _title.FontWeight = Selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         }
@@ -308,7 +328,7 @@ internal sealed partial class SwitcherSurface
             case SwitcherMoveMsg m when m.Seq == _seq: Move(m.Sel); break;
             case SwitcherListMsg m when m.Seq == _seq: List(m); break;
             case SwitcherThumbsMsg m when m.Seq == _seq: Thumbs(m); break;
-            case SwitcherOverlay.IconMsg m when m.Seq == _seq: Icon(m); break;
+            case SwitcherOverlay.IconMsg m when m.Seq == _seq: Go("an app's picture", () => Icon(m)); break;
             case SwitcherEndMsg m when m.Seq == _seq: End(); break;
         }
     }
@@ -334,10 +354,13 @@ internal sealed partial class SwitcherSurface
     {
         if (sel == _sel) return;
         _sel = sel;
+        long now = Environment.TickCount64;
+        bool held = now - _movedAt < HeldMs;
+        _movedAt = now;
         int first = SwitcherLayout.FirstRow(_lay, _sel, _first);
         bool scrolled = first != _first;
         _first = first;
-        Select(slide: true);
+        Select(slide: !held);                                              // a held key never trails the slide
         if (!scrolled) return;
         Scroll();
         PaintSoon();                                                       // the live pictures move with their tiles
@@ -349,7 +372,7 @@ internal sealed partial class SwitcherSurface
         StopPaint();
         // Titles and pictures do not stay in a parked window.
         foreach (var t in _tiles) { t.Visibility = Visibility.Collapsed; t.Item = null; ToolTipService.SetToolTip(t, null); AutomationProperties.SetName(t, ""); }
-        _ring.Visibility = Visibility.Collapsed;
+        _ring.Visibility = _fill.Visibility = Visibility.Collapsed;
         _items = Array.Empty<SwitcherItem>();
         if (_pictures.Count > 128) _pictures.Clear();
     }
@@ -372,7 +395,7 @@ internal sealed partial class SwitcherSurface
         return null;
     }
 
-    async void Icon(SwitcherOverlay.IconMsg m)
+    async Task Icon(SwitcherOverlay.IconMsg m)
     {
         if (m.Url == null) { TileOf(m.Hwnd)?.Picture(null, m.Reason); return; }
         if (!_pictures.TryGetValue(m.Url, out var img))
@@ -388,7 +411,7 @@ internal sealed partial class SwitcherSurface
         if (_win != null && m.Seq == _seq) TileOf(m.Hwnd)?.Picture(img, img == null ? "the icon image would not decode" : null);
     }
 
-    static async System.Threading.Tasks.Task<ImageSource> Decode(string url)
+    static async Task<ImageSource> Decode(string url)
     {
         int comma = url.IndexOf(',');
         byte[] bytes = Convert.FromBase64String(comma >= 0 ? url[(comma + 1)..] : url);
@@ -423,12 +446,14 @@ internal sealed partial class SwitcherSurface
         _view.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, Math.Max(0, _lay.GridW), Math.Max(0, _lay.GridH)) };
 
         // a tile keeps its window (and with it its picture and its reason) through a list change
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var it in _items) wanted.Add(it.Hwnd);
         for (int i = 0; i < _items.Count; i++)
         {
-            int at = i;
-            while (at < _tiles.Count && _tiles[at].Item?.Hwnd != _items[i].Hwnd) at++;
-            if (at < _tiles.Count && at != i) (_tiles[i], _tiles[at]) = (_tiles[at], _tiles[i]);
-            else if (at >= _tiles.Count && i >= _tiles.Count) { var t = new Tile(this); _tiles.Add(t); _rows.Children.Add(t); }
+            int at = _tiles.FindIndex(i, t => t.Item?.Hwnd == _items[i].Hwnd);
+            if (at < 0) at = _tiles.FindIndex(i, t => t.Item is not { } has || !wanted.Contains(has.Hwnd));   // a free one, never one still wanted
+            if (at < 0) { var t = new Tile(this); at = _tiles.Count; _tiles.Add(t); _rows.Children.Add(t); }
+            if (at != i) (_tiles[i], _tiles[at]) = (_tiles[at], _tiles[i]);
             var tile = _tiles[i];
             tile.Set(i, _items[i], _lay);
             tile.Visibility = Visibility.Visible;
@@ -437,7 +462,7 @@ internal sealed partial class SwitcherSurface
         }
         for (int i = _items.Count; i < _tiles.Count; i++) { _tiles[i].Visibility = Visibility.Collapsed; _tiles[i].Item = null; }
         _first = none ? 0 : SwitcherLayout.FirstRow(_lay, _sel, _first);
-        _ring.Width = _lay.TileW; _ring.Height = _lay.TileH;
+        _ring.Width = _fill.Width = _lay.TileW; _ring.Height = _fill.Height = _lay.TileH;
         Select(slide);
         Scroll();
         if (_spot is { } at0) _lev!.Place(at0.MonW, at0.MonH, at0.X + _left, at0.Y + SwitcherLayout.Margin, _lay.PanelW, _lay.PanelH, _dark);
@@ -469,28 +494,32 @@ internal sealed partial class SwitcherSurface
         _foot.Visibility = all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// The chosen tile and the ring. The ring slides from wherever it is now (a key held down never makes it jump back);
-    /// on opening and on a list change it is simply there.
+    /// The chosen tile: its fill and its ring slide together, from wherever they are now; on opening, on a list change and
+    /// while a key is held they are simply there.
     void Select(bool slide)
     {
         for (int i = 0; i < _tiles.Count; i++) _tiles[i].Select(i == _sel && i < _items.Count);
         bool on = _sel >= 0 && _sel < _items.Count;
-        _ring.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _ring.Visibility = _fill.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) return;
-        float x = (float)(_sel % _lay.Cols * (_lay.TileW + SwitcherLayout.Gap)), y = (float)(_sel / _lay.Cols * (_lay.TileH + SwitcherLayout.Gap));
-        var v = ElementCompositionPreview.GetElementVisual(_ring);
-        if (!slide || LevitateMotion.Reduced())
+        var to = new Vector3((float)(_sel % _lay.Cols * (_lay.TileW + SwitcherLayout.Gap)), (float)(_sel / _lay.Cols * (_lay.TileH + SwitcherLayout.Gap)), 0);
+        bool jump = !slide || LevitateMotion.Reduced();
+        foreach (var b in new[] { _fill, _ring })
         {
-            v.StopAnimation("Translation");
-            v.Properties.InsertVector3("Translation", new Vector3(x, y, 0));
-            return;
+            var v = ElementCompositionPreview.GetElementVisual(b);
+            if (jump)
+            {
+                v.StopAnimation("Translation");
+                v.Properties.InsertVector3("Translation", to);
+                continue;
+            }
+            var c = v.Compositor;
+            var ease = LevitateTokens.EaseLift;
+            var a = c.CreateVector3KeyFrameAnimation();                    // no first frame: it starts from where it is
+            a.InsertKeyFrame(1, to, c.CreateCubicBezierEasingFunction(new Vector2((float)ease.X1, (float)ease.Y1), new Vector2((float)ease.X2, (float)ease.Y2)));
+            a.Duration = TimeSpan.FromMilliseconds(RingMs);
+            v.StartAnimation("Translation", a);
         }
-        var c = v.Compositor;
-        var ease = LevitateTokens.EaseLift;
-        var a = c.CreateVector3KeyFrameAnimation();                        // no first frame: it starts from where the ring is
-        a.InsertKeyFrame(1, new Vector3(x, y, 0), c.CreateCubicBezierEasingFunction(new Vector2((float)ease.X1, (float)ease.Y1), new Vector2((float)ease.X2, (float)ease.Y2)));
-        a.Duration = TimeSpan.FromMilliseconds(RingMs);
-        v.StartAnimation("Translation", a);
     }
 
     /* ---- drawn, and said so ---------------------------------------------------------------------- */
@@ -556,10 +585,10 @@ internal sealed partial class SwitcherSurface
     {
         if (++_frames < 2) return;
         StopPaint();
-        Try("the drawn report", () => Painted(_seq));
+        Go("the drawn report", () => Painted(_seq));
     }
 
-    async void Painted(long seq)
+    async Task Painted(long seq)
     {
         if (seq <= 0) return;
         if (_win == null) return;
@@ -587,14 +616,16 @@ internal sealed partial class SwitcherSurface
 
     /* ---- a click --------------------------------------------------------------------------------- */
 
-    async void Pick(Tile t)
+    void Pick(Tile t) => Go("a click", () => Picked(t));
+
+    async Task Picked(Tile t)
     {
         long seq = _seq;
         if (seq <= 0 || t.Item is not { } it) return;
         var r = await _ctx.CallAsync("switcher.pick", new JsonObject { ["seq"] = seq, ["index"] = t.Index, ["hwnd"] = it.Hwnd });
         bool ok = r.Ok && !(r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False);
         if (ok || seq != _seq || _win == null) return;
-        _ctx.Log.Line("a click did not switch: " + (r.Error ?? (r.Result.TryGetProperty("reason", out var why) ? why.ToString() : "no reason")));
+        _ctx.Log.Line("a click did not switch: " + (r.Error ?? (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var why) ? why.ToString() : "no reason")));
         SetFoot("click", Words.ClickFailed);
     }
 }
