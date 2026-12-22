@@ -17,21 +17,21 @@ public sealed record ClipsWorld(
     HostClock Clock,
     IClipsFiles Files,
     IClipsSurface? Surface,
-    /// Raises one event for the pages: (name without "clips.", payload).
+    // Raises one event for the pages: (name without "clips.", payload).
     Action<string, JsonObject> Push,
     Action<string> Log,
-    /// Opens a folder or an address with Windows: null, or why not.
+    // Opens a folder or an address with Windows: null, or why not.
     Func<string, string?> Open,
-    /// Hands Win+G to Windows (a reason) or takes it back (null).
+    // Hands Win+G to Windows (a reason) or takes it back (null).
     Action<string?> KeysAway,
-    /// Is Mantle's own region recorder there?
+    // Is Mantle's own region recorder there?
     Func<bool> HasScreenRec,
-    /// Where thumbnails and meta.json are kept.
+    // Where thumbnails and meta.json are kept.
     string ThumbDir,
-    /// The folder to use instead of Windows' own (always set in a test Mantle).
+    // The folder to use instead of Windows' own (always set in a test Mantle).
     string? FixedFolder,
     bool Test,
-    /// In a test Mantle: treat the sidecar's dry-run reply as a real press. No key is ever sent from a test Mantle.
+    // In a test Mantle: treat the sidecar's dry-run reply as a real press. No key is ever sent from a test Mantle.
     bool FakeRecorder,
     CancellationToken Stopping);
 
@@ -234,7 +234,7 @@ public sealed partial class ClipsEngine
         int seq = _seq;
         PushState(s => { s["open"] = true; s["seq"] = seq; });
         long ms = _w.Clock.NowMs - _openedAt;
-        _w.Log($"record panel: opened by {via} in {ms} ms{(shown.Cold ? " (made)" : "")}{(_rest != null ? $" (resting: {_rest})" : "")}");
+        _w.Log($"record panel: opened by {via} in {ms} ms{(shown.Cold ? " (made)" : "")}{(_rest != null ? $" ({_rest})" : "")}");
         SchedulePoll();
         _ = FinishOpenAsync(seq);
         return Good(new JsonObject { ["ok"] = true, ["to"] = "panel", ["ms"] = ms, ["cold"] = shown.Cold, ["seq"] = seq });

@@ -19,7 +19,7 @@ namespace Mantle.Core.Features.Clips;
 /// painted {seq, how}, win {op}; and in a test Mantle debug.
 /// EVENTS: clips.state, clips.hide {why}, clips.changed, clips.focus {name}, clips.encoding {name, pct}.
 /// Every failure is the command's Error, with {ok:false, why, ...} as its result. Clip names (window titles) are never logged.</summary>
-[Feature("clips", "Clips and Record (Win+G)", true, Chords = new[] { Chord }, Rest = false)]
+[Feature("clips", "Clips and Record (Win+G)", true, Chords = new[] { "Win+G" }, Rest = false)]
 public sealed class ClipsFeature : IFeature
 {
     public const string Chord = "Win+G";
