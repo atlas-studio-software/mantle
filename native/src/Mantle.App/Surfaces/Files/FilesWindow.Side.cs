@@ -331,7 +331,7 @@ internal sealed partial class FilesWindow
             p.CommandManager.IsEnabled = false;
             var el = new MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = false, Width = PaneInner, Height = kind == "video" ? 200 : 110 };
             el.TransportControls.IsCompact = true;
-            el.TransportControls.IsZoomButtonVisible = el.TransportControls.IsFullWindowButtonVisible = false;
+            el.TransportControls.IsZoomButtonVisible = false;
             Named(el, it.N, "files-pane-player");
             p.MediaFailed += (_, _) => _ctx.Dispatcher.TryEnqueue(() =>
             {
