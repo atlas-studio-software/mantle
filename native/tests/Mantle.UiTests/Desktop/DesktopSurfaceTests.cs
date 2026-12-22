@@ -407,6 +407,8 @@ public class DesktopSurfaceTests
             ShowWindow(cover.Hwnd, 9 /* SW_RESTORE */);
             SetWindowPos(cover.Hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0013 /* SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE */);
             Assert.IsTrue(Host.Until(() => Count(app.Log, $"desktop: covered: clock (by {title})") >= 2, 5000), "restored over the clock: covered again");
+            // it ticks on until its fade-out is done; moved away before that, it never stopped and never "ticks again"
+            Assert.IsTrue(Host.Until(() => Count(app.Log, "desktop: the clock stopped ticking") >= 2, 5000), "covered again, the clock parks again");
             GetWindowRect(layer, out var lr);
             Assert.IsTrue(SetWindowPos(cover.Hwnd, IntPtr.Zero, lr.Right + 40, lr.Top, cw / 2, ch / 2, SWP_NOACTIVATE), "the fixture window moves away");
             Assert.IsTrue(Host.Until(() => Count(app.Log, "desktop: the clock ticks again (uncovered)") >= 2 && ItemType(win, "desktop.pane.clock") == "widget", 5000), "moved away, the clock comes back");
