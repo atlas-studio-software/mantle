@@ -71,6 +71,8 @@ public class FilesBinTests
         Assert.True(Ask(Room(9), b.P("d")).Fits);
         b.File_(deep + "\\" + new string('b', LongestPath - deep.Length), "b");
         Assert.Equal(new Verdict(Why.TooLong, b.P("d")), Ask(Room(9), b.P("d")));
+        string itself = deep + "\\" + new string('b', LongestPath - deep.Length);
+        Assert.Equal(new Verdict(Why.TooLong, itself), Ask(_ => new Bin(Why.Unknown), itself));      // said before the drive is asked for
     }
 
     [Fact]

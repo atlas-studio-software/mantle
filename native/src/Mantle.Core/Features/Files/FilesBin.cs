@@ -45,6 +45,7 @@ public static class FilesBin
                 FileAttributes a;
                 try { a = File.GetAttributes(item); }
                 catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { continue; }     // gone: the engine says so
+                if (item.Length > LongestPath) return new(Why.TooLong, item);       // Windows could not even say which drive
                 var bin = binOf(Path.GetDirectoryName(item) ?? item);
                 if (bin.Why != Why.Fits) return new(bin.Why, item);
                 var (bytes, bad) = Measure(item, a, stop);
@@ -73,13 +74,11 @@ public static class FilesBin
             if ((e.Attributes & OnlineOnly) != 0) return (bytes, Why.Online);
             bytes += 1024;
             bool points = (e.Attributes & FileAttributes.ReparsePoint) != 0;
+            if (points && e is DirectoryInfo && VolumeId(e.FullName) != null) return (bytes, Why.Unknown);       // another drive is mounted here
             if (points && e.LinkTarget != null) continue;
             if (e is FileInfo f) bytes += (f.Length + 4095) / 4096 * 4096;
             else if (e is DirectoryInfo d)
-            {
-                if (points && VolumeId(d.FullName) != null) return (bytes, Why.Unknown);       // another drive is mounted here
                 foreach (var x in d.EnumerateFileSystemInfos()) { stop.ThrowIfCancellationRequested(); todo.Push(x); }
-            }
         }
         return (bytes, Why.Fits);
     }
@@ -93,7 +92,8 @@ public static class FilesBin
             uint kind = GetDriveTypeW(root);
             if (kind is 2 or 4 or 5 or 6) return new(Why.NoBin);                   // removable, network, disc, memory
             if (kind != 3 || VolumeId(root) is not { } id) return new(Why.Unknown);  // a "subst" letter has no volume of its own
-            // a link on the way leads to another drive than the path says: whose Bin would it be?
+            // a link on the way leads to another drive than the path says (Windows then names that drive): whose Bin would it be?
+            if (!(folder.TrimEnd('\\') + "\\").StartsWith(root, StringComparison.OrdinalIgnoreCase)) return new(Why.Unknown);
             if (FinalPath(folder) is not { } real || !real.StartsWith(id, StringComparison.OrdinalIgnoreCase)) return new(Why.Unknown);
             if (!GetDiskFreeSpaceExW(root, out _, out ulong total, out _)) return new(Why.Unknown);
 
