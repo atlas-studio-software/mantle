@@ -1,0 +1,62 @@
+using System;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Mantle.Core.Features.BarShell;
+
+namespace Mantle.App;
+
+// Lane n-bar: the Mantle mark opens and closes the launcher (ui/bar/bar.js el.start; BAR-044, BAR-045), and any click the
+// bar passes on to Mantle or to Windows says so on the "more" pip when it did not work (bar.js act and keys; BAR-070).
+public sealed partial class BarWindow
+{
+    void StartMark()
+    {
+        StartBtn.Click += (_, _) => {
+            Popups?.Close("the Mantle mark");
+            _ = Ask("surface.toggle", new JsonObject { ["name"] = "launcher", ["why"] = "the Start button" }, "launcher", "Launcher did not open");
+        };
+    }
+
+    /// One command for one click; a refusal is a warn chip under <paramref name="key"/> until the next one that works.
+    async Task<bool> Ask(string command, JsonObject? args, string key, string label, Func<string, string>? words = null)
+    {
+        string? why;
+        if (_r7Link == null) why = BarAnswer.NoRoad;
+        else {
+            try { why = BarAnswer.Failure(await _r7Link.CallAsync(command, args)); }
+            catch (Exception e) { why = e.Message; }
+        }
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return why == null;
+        if (why != null) Host.Log.Line($"bar: {command} failed: {why}");
+        if (why == null ? _chips.Clear(key) : _chips.Fail(key, label, words?.Invoke(why) ?? why, "warn")) RenderPip(force: true);
+        return why == null;
+    }
+
+    /// Windows' own panel through its key (sys.keys, a dry run in a test).
+    Task PressKeys(string combo, string what)
+        => Ask("sys.keys", new JsonObject { ["combo"] = combo }, "keys", "Windows panel did not open", why => $"Windows did not open its {(what.StartsWith("Windows ", StringComparison.Ordinal) ? what[8..] : what)} panel: {why}");
+
+    // ------------------------------------------------------------------ sleep and wake (BAR-154, BAR-180)
+    long _sleptAt = -1;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _wake;
+
+    /// WM_POWERBROADCAST, on the UI thread.
+    void PowerSaid(long what)
+    {
+        const long Suspend = 0x04, ResumeAutomatic = 0x12;
+        if (what == Suspend) { _sleptAt = Environment.TickCount64; Host.Log.Line("bar: " + BarWake.Asleep); return; }
+        if (what != ResumeAutomatic) return;
+        Host.Log.Line("bar: " + BarWake.Say(_sleptAt < 0 ? null : Environment.TickCount64 - _sleptAt));
+        _sleptAt = -1;
+        Timer(ref _wake, BarWake.PutBackMs, () => PutBack(BarWake.Why));
+    }
+
+    /// Put the bar where it belongs even when the screen looks unchanged: Windows may have moved it while the PC woke.
+    void PutBack(string why)
+    {
+        Replace(why);
+        if (FrameMode == "dock" || !IsUp) return;   // dock: Replace asked Windows for the edge again; hidden: the next reveal places it
+        Move();
+        RaiseBar(why);
+    }
+}

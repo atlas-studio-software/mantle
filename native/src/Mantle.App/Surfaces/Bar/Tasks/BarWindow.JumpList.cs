@@ -223,6 +223,10 @@ public sealed partial class BarWindow
         m.FootBox = footBox;
         // the app itself: a new window (middle-click does the same; BAR-214, BAR-322)
         m.Foot.Children.Add(JlRow(name, null, it.Icon, CellVm.LetterOf(name), "bar.jl.app", _ => JlFresh(m), "LgInk", bold: true));
+        // Windows' own app behind Mantle's (BAR-215, BAR-323)
+        if (it.Mantle is { } mantle)
+            m.Foot.Children.Add(JlRow(mantle.WindowsName, null, null, null, "bar.jl.windows",
+                _ => JlRun(m, "Opening " + mantle.WindowsName, done => _tasks!.Open(it.Id, false, r => done(new JumpAct(r.Ok, r.Reason, DryRun: r.DryRun)), windows: true))));
         // Mantle's own pin list, never Windows' pins (BAR-216, BAR-324)
         bool pinned = it.Kind == "pinned";
         m.Foot.Children.Add(JlRow(pinned ? "Unpin from taskbar" : "Pin to taskbar", pinned ? GUnpin : GPin, null, null, "bar.jl.pin",
@@ -306,7 +310,7 @@ public sealed partial class BarWindow
     void JlFresh(JlMenu m)
     {
         string name = m.Item.Name.Length > 0 ? m.Item.Name : "the app";
-        if (m.Item.Kind == "pinned") {
+        if (m.Item.Kind == "pinned" || m.Item.Mantle != null) {
             JlRun(m, "Starting " + name, done => _tasks!.Open(m.Item.Id, true, r => done(new JumpAct(r.Ok, r.Reason, DryRun: r.DryRun))));
             return;
         }

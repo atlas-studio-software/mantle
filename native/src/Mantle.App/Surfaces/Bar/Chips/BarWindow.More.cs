@@ -144,12 +144,9 @@ public sealed partial class BarWindow
         // Settings and this static hint is then wrong for that while.
         var mset = MoreItem("more.mantle-settings", "Mantle Settings", "Win+I", false, fs);
         ToolTipService.SetToolTip(mset, "Open Mantle Settings");
-        mset.Click += async (_, _) => {
+        mset.Click += (_, _) => {
             Popups?.Close("Mantle Settings was chosen");
-            var r = _r7Link != null
-                ? await _r7Link.CallAsync("settings.open", new JsonObject { ["via"] = "the bar's More menu" })
-                : Core.Commands.CommandResult.Fail("the bar is not connected to Mantle yet");
-            if (!r.Ok) Host.Log.Line("more: Mantle Settings did not open: " + r.Error);
+            _ = Ask("settings.open", new JsonObject { ["via"] = "the bar's More menu" }, "settings", "Settings did not open");
         };
         s.Children.Add(mset);
         var restore = MoreItem("more.restore", "Restore Windows taskbar", null, false, fs);

@@ -118,7 +118,8 @@ public sealed partial class BarWindow
         AttachTray(link);
         // bar.js applyState -> renderChips: the shell state's own chips join the failures on the "more" pip
         _shellState = link.State;
-        link.OnState(s => { _shellState = s; RenderPip(); });
+        _tasks?.SetFeatures(link.State.Features);
+        link.OnState(s => { _shellState = s; _tasks?.SetFeatures(s.Features); RenderPip(); });
         RenderPip();
         // bar.js on('bar.winkey'): Win+N toggles the centre, Win+A quick settings (the switcher's hook, App.xaml.cs OnWinKey)
         link.On<JsonElement>(Mantle.Core.Features.BarShell.WinKeyPanels.Event, e => {
@@ -132,16 +133,6 @@ public sealed partial class BarWindow
                 case "windows": _ = PressKeys("win+n", "Windows notification centre"); break;
             }
         });
-    }
-
-    /// sys.keys through the host (a dry run in --test); a refusal is said in the log.
-    async System.Threading.Tasks.Task PressKeys(string combo, string what)
-    {
-        if (_r7Link == null) { Host.Log.Line($"notifs: {what} could not open: the bar is not connected to Mantle yet"); return; }
-        var r = await _r7Link.CallAsync("sys.keys", new JsonObject { ["combo"] = combo });
-        string? why = !r.Ok ? r.Error : r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
-            ? (r.Result.TryGetProperty("reason", out var rs) ? rs.GetString() : "no reason was given") : null;
-        if (why != null) Host.Log.Line($"notifs: {what} could not open: {why}");
     }
 
     /// notifications.js renderBell().

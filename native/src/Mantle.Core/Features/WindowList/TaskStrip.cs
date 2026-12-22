@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Icons;
 using Mantle.Core.Features.Pinned;
+using Mantle.Core.State;
 
 namespace Mantle.Core.Features.WindowList;
 
@@ -22,6 +23,13 @@ public sealed record TaskItem(
 {
     /// The pin behind a pinned item (its shortcut, target, args, AUMID): what a click launches from.
     public Pin? Pin { get; init; }
+
+    /// Mantle Settings or Mantle Task Manager: itself, or in place of Windows' own (BAR-291..294).
+    public MantleApp? Mantle { get; init; }
+    /// The pin is Mantle's own pin of it, not Windows' app's.
+    public bool SelfPin { get; init; }
+    /// Why a click would open Windows' own instead right now; null when Mantle's can open.
+    public string? StandInReason { get; init; }
 
     public bool Running => Windows.Count > 0;
     public bool Active => Windows.Any(RunningWindows.IsActive);
@@ -80,7 +88,11 @@ public static class TaskStripBuilder
         public RunningOrder? RunningOrder;
         /// Native, better than Electron (BAR-289): running-only apps keep their first-seen place for the session.
         public FirstSeenOrder? FirstSeen;
+        /// The shell state's features, for whether Mantle's own apps can open; null = not read yet.
+        public IReadOnlyDictionary<string, FeaturePiece>? Features;
     }
+
+    static string PinId(Pin pin, int at) => !string.IsNullOrEmpty(pin.Id) ? pin.Id : pin.LnkPath ?? (pin.Name.Length > 0 ? pin.Name : "pin:" + at);
 
     public static async ValueTask<TaskList> BuildAsync(Input i)
     {
@@ -106,14 +118,29 @@ public static class TaskStripBuilder
         var byExe = new Dictionary<string, RunGroup>(StringComparer.Ordinal);
         foreach (var g in groups) {
             if (g.Aumid != null) byAumid.TryAdd(g.Aumid, g);
-            if (g.Exe != null) byExe.TryAdd(g.Exe, g);
+            if (g.Exe != null && g.App == null) byExe.TryAdd(g.Exe, g);   // every Mantle window has the same exe
         }
         void ClaimA(string? v) { if (v != null) claimed.Add("a:" + v); }
         void ClaimE(string? v) { if (v != null) claimed.Add("e:" + v); }
-        bool IsClaimed(RunGroup g) => (g.Aumid != null && claimed.Contains("a:" + g.Aumid)) || (g.Exe != null && claimed.Contains("e:" + g.Exe));
+        bool IsClaimed(RunGroup g) => (g.Aumid != null && claimed.Contains("a:" + g.Aumid)) || (g.App == null && g.Exe != null && claimed.Contains("e:" + g.Exe));
 
         foreach (var pin in pins) {
             string? pinAumid = TaskJson.Low(pin.Aumid), exe = TaskJson.Low(pin.Exe);
+            var self = StandIns.ForPin(pin);
+            if ((self ?? StandIns.StandInFor(pin)) is { } app) {
+                // Mantle's app at the pin's place, with the running group of Mantle's; Windows' own windows stay an app of their own
+                string aid = app.Aumid.ToLowerInvariant();
+                if (!claimed.Add("a:" + aid)) continue;
+                byAumid.TryGetValue(aid, out var mine);
+                var (pic, whyNot) = StandIns.IconOf(app);
+                pic ??= mine?.Icon;
+                items.Add(new TaskItem(PinId(pin, items.Count), app.Title, "pinned", exe, aid, pic, pic != null ? null : whyNot,
+                    mine != null ? mine.Windows.ToArray() : Array.Empty<TaskWindow>()) {
+                    Pin = pin, Mantle = app, SelfPin = self != null,
+                    StandInReason = StandIns.Unavailable(app, i.Features) is { } off ? off + ", so this opens " + app.WindowsName : null,
+                });
+                continue;
+            }
             // one item per app, first pin wins
             if ((pinAumid != null && claimed.Contains("a:" + pinAumid)) || (exe != null && claimed.Contains("e:" + exe))) continue;
             RunGroup? g = (pinAumid != null && byAumid.TryGetValue(pinAumid, out var ga)) ? ga : (exe != null && byExe.TryGetValue(exe, out var ge)) ? ge : null;
@@ -123,7 +150,7 @@ public static class TaskStripBuilder
             (string? Icon, string? Reason) ico = pin.IconPng != null ? (pin.IconPng, null)
                 : i.Icons != null ? await i.Icons.ForAsync(new[] { pin.IconPath, pin.Target, pin.Exe, g?.ExeRaw, pin.Aumid != null ? IconResolver.AppsFolder + pin.Aumid : null }, pin.IconIndex).ConfigureAwait(true)
                 : (null, "no icon: Mantle's helper is not connected to the bar");
-            string id = !string.IsNullOrEmpty(pin.Id) ? pin.Id : pin.LnkPath ?? (pin.Name.Length > 0 ? pin.Name : "pin:" + items.Count);
+            string id = PinId(pin, items.Count);
             string? pinNote = pin.Reason;
             if (pinNote != null && ico.Icon != null) notes.Add(pin.Name + ": " + pinNote);
             items.Add(new TaskItem(id, pin.Name.Length > 0 ? pin.Name : RunningWindows.NameForExe(pin.Exe, pin.LnkPath), "pinned", exe,
@@ -135,6 +162,12 @@ public static class TaskStripBuilder
         // the z-order); FirstSeen below then holds each one where it first appeared (BAR-289, better: than Electron)
         foreach (var g in groups) {
             if (IsClaimed(g)) continue;
+            if (g.App is { } own) {
+                var (pic, whyNot) = StandIns.IconOf(own);
+                pic = g.Icon ?? pic;
+                items.Add(new TaskItem("running:" + g.Key, own.Title, "running", g.Exe, g.Aumid, pic, pic != null ? null : whyNot, g.Windows.ToArray()) { Mantle = own });
+                continue;
+            }
             (string? Icon, string? Reason) ico = g.Icon != null ? (g.Icon, null)
                 // the sidecar is still reading this app's icon (Windows.cs QueueIcon): none until it arrives, never a guess (BAR-303)
                 : g.IconPending ? (null, "still loading")
@@ -186,20 +219,35 @@ public interface ITaskActions
     ValueTask<string?> CloseAsync(TaskWindow w);
     /// Start the item (a pin's shortcut, else its AUMID); <paramref name="fresh"/> = another copy. Reply as main.js launchItem.
     ValueTask<TaskOpenResult> LaunchAsync(TaskItem item, bool fresh);
+    /// A test or scratch run: nothing is started, only said.
+    bool DryRun => false;
+    /// Open Mantle's own app window through its command; <paramref name="via"/> is where the click was. Null = it opened.
+    ValueTask<string?> OpenMantleAsync(MantleApp app, string via) => ValueTask.FromResult<string?>("the bar cannot open Mantle's own apps yet");
+    /// Hand a shortcut, exe or ms-settings: address to Windows. Null = done.
+    ValueTask<string?> OpenWindowsOwnAsync(string target) => ValueTask.FromResult<string?>("the bar cannot open Windows' own apps yet");
 }
 
 /// The bar.open / bar.window reply: action list | focus | minimize | close | launched | dry-run.
-public sealed record TaskOpenResult(bool Ok, string? Reason, string? Action = null, string? Hwnd = null, IReadOnlyList<TaskWindow>? Windows = null, bool DryRun = false);
+public sealed record TaskOpenResult(bool Ok, string? Reason, string? Action = null, string? Hwnd = null, IReadOnlyList<TaskWindow>? Windows = null, bool DryRun = false)
+{
+    /// Mantle's own app did not open and Windows' own did instead: why (the bar says it for a moment, BAR-294).
+    public string? FellBack { get; init; }
+}
 
 public static class TaskOpen
 {
     /// main.js 'bar.open': middle-click (fresh) = a new instance; nothing running = launch; one window = the active one
     /// minimises, any other is focused; two or more = no window touched, action 'list' (the bar's own window list).
-    public static async ValueTask<TaskOpenResult> OpenAsync(TaskList list, string? id, bool fresh, ITaskActions act, Action<string>? log = null)
+    public static async ValueTask<TaskOpenResult> OpenAsync(TaskList list, string? id, bool fresh, ITaskActions act, Action<string>? log = null,
+        bool windows = false, IReadOnlyDictionary<string, FeaturePiece>? features = null)
     {
         if (string.IsNullOrEmpty(id)) return new TaskOpenResult(false, "bar.open needs the id of an item in the bar");
         var item = list.Items.FirstOrDefault(x => x.Id == id);
         if (item == null) return new TaskOpenResult(false, $"the bar asked to open \"{id}\", which is not in the list Mantle last built");
+        if (windows) {
+            if (item.Mantle == null) return new TaskOpenResult(false, $"{item.Name} is not one of Mantle's apps, so it has no Windows version to open");
+            return await OpenWindowsOwn(item, act).ConfigureAwait(true);
+        }
         var wins = item.Windows;
         // one line per click, never the app name (privacy rule): the kind says enough (BAR-205)
         log?.Invoke($"mantle: bar.open ({item.Kind}): {wins.Count} window(s){(fresh ? ", fresh" : "")}{(wins.Count == 1 ? $", active={(wins[0].Active ? "true" : "false")}, hwnd {wins[0].Hwnd}" : "")}");
@@ -211,7 +259,38 @@ public static class TaskOpen
             if (err == null) return new TaskOpenResult(true, null, action, w.Hwnd);
             return new TaskOpenResult(false, $"{item.Name} is running but Mantle could not {action} it: {err}");
         }
+        if (item.Mantle != null) return await OpenMantle(item, act, log, features).ConfigureAwait(true);
         return await act.LaunchAsync(item, fresh).ConfigureAwait(true);
+    }
+
+    /// Windows' own app behind a stand-in: the pin's own shortcut, else its system address (main.js openWindowsOwn).
+    static string WindowsTarget(TaskItem it) => (it.SelfPin ? null : it.Pin?.LnkPath ?? it.Pin?.Target) is { Length: > 0 } own ? own : it.Mantle!.WindowsTarget;
+
+    static async ValueTask<TaskOpenResult> OpenWindowsOwn(TaskItem it, ITaskActions act)
+    {
+        string target = WindowsTarget(it);
+        if (act.DryRun) return new TaskOpenResult(true, $"dry run: would open {it.Mantle!.WindowsName} ({target})", "dry-run", DryRun: true);
+        string? err = await act.OpenWindowsOwnAsync(target).ConfigureAwait(true);
+        return err == null ? new TaskOpenResult(true, null, "launched") : new TaskOpenResult(false, $"Windows would not open {target}: {err}");
+    }
+
+    /// <summary>main.js openMantleApp (BAR-293, BAR-294): Mantle's own window; when it cannot open, Windows' own, saying why.
+    /// Better than Electron: any failure to open falls back, not only an app that was already known to be off.</summary>
+    static async ValueTask<TaskOpenResult> OpenMantle(TaskItem it, ITaskActions act, Action<string>? log, IReadOnlyDictionary<string, FeaturePiece>? features)
+    {
+        var app = it.Mantle!;
+        string? off = StandIns.Unavailable(app, features);
+        if (act.DryRun) {
+            string would = $"dry run: would open {app.Title}" + (off != null ? $" -- but {off}, so {app.WindowsName} would open" : "");
+            log?.Invoke("mantle: launch dry run (--test): " + would);
+            return new TaskOpenResult(true, would, "dry-run", DryRun: true) { FellBack = off };
+        }
+        string? why = off ?? await act.OpenMantleAsync(app, it.Kind == "pinned" ? "the pinned icon" : "the bar").ConfigureAwait(true);
+        if (why == null) return new TaskOpenResult(true, null, "launched");
+        var r = await OpenWindowsOwn(it, act).ConfigureAwait(true);
+        if (!r.Ok) return new TaskOpenResult(false, $"{why}, and {app.WindowsName} did not open either: {r.Reason}");
+        log?.Invoke($"mantle: {app.Title} could not open ({why}): opened {app.WindowsName}");
+        return new TaskOpenResult(true, $"opened {app.WindowsName}: {why}", "launched") { FellBack = why };
     }
 
     /// main.js 'bar.window' {hwnd, action}: focus, minimize, close or toggle of one window (the list and the flyout).

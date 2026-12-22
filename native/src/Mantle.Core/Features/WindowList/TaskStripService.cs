@@ -13,6 +13,8 @@ public sealed class TaskStripOptions
 {
     public IPlatform Platform = null!;
     public IHostScheduler Host = null!;
+    /// The shell state's features (whether Mantle Settings and Task Manager can open); null = not read yet.
+    public Func<System.Collections.Generic.IReadOnlyDictionary<string, Mantle.Core.State.FeaturePiece>?>? Features;
     /// The TaskBar pins folder to read; null = no pins, with <see cref="PinsNote"/> said instead (a test run with no scratch folder).
     public string? PinsDir;
     public string? PinsNote;
@@ -159,7 +161,7 @@ public sealed class TaskStripService : IDisposable
 
     async Task<TaskList> BuildAsync()
     {
-        var input = new TaskStripBuilder.Input { Icons = _icons, RunningOrder = _runOrder, FirstSeen = _firstSeen, PinsNote = _o.PinsNote };
+        var input = new TaskStripBuilder.Input { Icons = _icons, RunningOrder = _runOrder, FirstSeen = _firstSeen, PinsNote = _o.PinsNote, Features = _o.Features?.Invoke() };
         // 1. the running apps; nothing pushed yet = ask once
         var running = _lastWindows;
         if (running == null) {
@@ -190,11 +192,11 @@ public sealed class TaskStripService : IDisposable
     }
 
     // ---------------------------------------------------------------- clicks (main.js 'bar.open' / 'bar.window')
-    public async ValueTask<TaskOpenResult> OpenAsync(string id, bool fresh)
+    public async ValueTask<TaskOpenResult> OpenAsync(string id, bool fresh, bool windows = false)
     {
         var list = Last.Items.Count > 0 ? Last : await BuildOnceAsync().ConfigureAwait(true);
         if (_o.Actions == null) return new TaskOpenResult(false, "the bar's app actions are not connected");
-        var res = await TaskOpen.OpenAsync(list, id, fresh, _o.Actions, _o.Log).ConfigureAwait(true);
+        var res = await TaskOpen.OpenAsync(list, id, fresh, _o.Actions, _o.Log, windows, _o.Features?.Invoke()).ConfigureAwait(true);
         if (res.Ok && res.Action is "focus" or "minimize") Schedule("a window was " + (res.Action == "focus" ? "focused" : "minimised"));
         return res;
     }

@@ -43,6 +43,21 @@ internal sealed partial class BarTasksHost : IDisposable
     public bool Attached => _svc != null;
     public event Action? Changed;
 
+    IReadOnlyDictionary<string, Mantle.Core.State.FeaturePiece>? _features;
+    string? _standInWords;
+
+    /// The shell state's features, from the UI thread on every state push: the strip is rebuilt only when whether Mantle
+    /// Settings or Mantle Task Manager can open has changed (their tooltip says it, BAR-292).
+    public void SetFeatures(IReadOnlyDictionary<string, Mantle.Core.State.FeaturePiece> f)
+    {
+        System.Threading.Volatile.Write(ref _features, f);
+        string words = string.Join("|", StandIns.All.Select(a => StandIns.Unavailable(a, f) ?? ""));
+        if (words == (_standInWords ?? "|")) { _standInWords = words; return; }
+        _standInWords = words;
+        var svc = _svc;
+        if (svc != null) _host?.Post(() => svc.Schedule("whether Mantle's own apps can open changed"));
+    }
+
     /// Test and scratch runs never read the user's own pins: a scratch TaskBar folder comes from MANTLE_TEST_PINS_DIR
     /// and a scratch Favorites value from MANTLE_TEST_TASKBAND_KEY (a key under HKCU), as MANTLE_TEST_THEME_KEY does.
     internal static (string? Dir, string? Note, Func<byte[]>? Favorites) PinsSource(LaunchArgs args, Func<string, string?> env)
@@ -81,9 +96,9 @@ internal sealed partial class BarTasksHost : IDisposable
         string? orderFail = Host.Args.Test && Host.Env("MANTLE_TEST_ORDER_FAIL") is { Length: > 0 } f ? "a test asked every pin order save to fail (MANTLE_TEST_ORDER_FAIL: " + f + ")" : null;
         if (overlayWhy != null) _log("bar tasks: Mantle's own pin list could not be opened, so a dragged pin order is not saved: " + overlayWhy);
         _svc = new TaskStripService(new TaskStripOptions {
-            Platform = platform, Host = host, PinsDir = dir, PinsNote = note, ReadFavorites = fav, UserData = Host.Paths.DataRoot,
+            Platform = platform, Host = host, Features = () => System.Threading.Volatile.Read(ref _features), PinsDir = dir, PinsNote = note, ReadFavorites = fav, UserData = Host.Paths.DataRoot,
             Overlay = overlay, Test = Host.Args.Test, OrderFailForTest = orderFail,
-            Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log),
+            Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log, bus),
             // lane quit-exit (c2): no new list reaches the strip once the app leaves its loop (UiExitGate)
             Publish = list => { if (UiExitGate.App.Pass("the strip's new list")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new list")) Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); }); }); },
             Marks = list => { if (UiExitGate.App.Pass("the strip's new marks")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new marks")) Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); }); }); },
@@ -99,13 +114,13 @@ internal sealed partial class BarTasksHost : IDisposable
     }
 
     /// A click (bar.open): the answer comes back on the UI thread.
-    public void Open(string id, bool fresh, Action<TaskOpenResult> done)
+    public void Open(string id, bool fresh, Action<TaskOpenResult> done, bool windows = false)
     {
         if (_svc == null || _host == null) { done(new TaskOpenResult(false, "the bar is not connected to Mantle's host yet")); return; }
         var svc = _svc;
         _host.Post(async () => {
             TaskOpenResult r;
-            try { r = await svc.OpenAsync(id, fresh).ConfigureAwait(true); }
+            try { r = await svc.OpenAsync(id, fresh, windows).ConfigureAwait(true); }
             catch (Exception e) { r = new TaskOpenResult(false, "the click failed: " + e.Message); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
@@ -275,7 +290,26 @@ internal sealed class BarTaskActions : ITaskActions
     readonly bool _live;
     readonly Action<string> _log;
 
-    public BarTaskActions(IPlatform p, DispatcherQueue ui, bool live, Action<string> log) { _p = p; _ui = ui; _live = live; _log = log; }
+    readonly ICommandBus? _bus;
+
+    public BarTaskActions(IPlatform p, DispatcherQueue ui, bool live, Action<string> log, ICommandBus? bus = null) { _p = p; _ui = ui; _live = live; _log = log; _bus = bus; }
+
+    public bool DryRun => !_live;
+
+    public async ValueTask<string?> OpenMantleAsync(MantleApp app, string via)
+    {
+        if (_bus == null) return "the bar is not connected to Mantle's commands";
+        Grant();
+        var args = app == StandIns.TaskManager ? new JsonObject { ["view"] = "apps", ["via"] = via, ["wait"] = true } : new JsonObject { ["via"] = via };
+        var r = await _bus.CallAsync(app.Command, args, "bar").ConfigureAwait(true);
+        return Mantle.Core.Features.BarShell.BarAnswer.Failure(r, app.Title + " did not say why it did not open");
+    }
+
+    public ValueTask<string?> OpenWindowsOwnAsync(string target)
+    {
+        try { Grant(); using var p = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return ValueTask.FromResult<string?>(null); }
+        catch (Exception e) { return ValueTask.FromResult<string?>(e.Message); }
+    }
 
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 

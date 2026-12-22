@@ -47,7 +47,7 @@ public sealed partial class BarWindow
     WriteableBitmap? _glassBmp;
     IBarShell? _shell;
     DispatcherQueueTimer? _burst;
-    bool _burstPending; string _burstWhy = "";
+    Mantle.Core.Features.TopBar.TopBarBurst? _placeBurst;
     FrameNative.SubclassProc? _sub;
     Win32.WinEventProc? _hookProc;
     IntPtr _hookShow, _hookFg, _hookTray;
@@ -440,6 +440,11 @@ public sealed partial class BarWindow
                 DispatcherQueue.PostUi("bar frame work", () => DisplayChanged($"WM_DISPLAYCHANGE {v & 0xFFFF}x{(v >> 16) & 0xFFFF}"));
                 break;
             }
+            case 0x0218: {   // WM_POWERBROADCAST: the PC goes to sleep, or woke (Frame/BarWindow.Start.cs)
+                long what = wp.ToInt64();
+                DispatcherQueue.PostUi("bar frame work", () => PowerSaid(what));
+                break;
+            }
             case 0x001A:     // WM_SETTINGCHANGE SPI_SETDESKWALLPAPER: the dark still is cut again
                 if (wp.ToInt64() == 0x0014) DispatcherQueue.PostUi("bar frame work", () => _live?.WallpaperChanged());
                 if (wp.ToInt64() == 0x0014) Mantle.App.Shell.Glass.DesktopPublish.WallpaperChanged();   // lane r10-look: the desktop record follows
@@ -448,18 +453,15 @@ public sealed partial class BarWindow
         return FrameNative.DefSubclassProc(h, msg, wp, lp);
     }
 
-    /// main.js displayBurst: the first change re-places at once, the rest of a burst become one more after 400 ms quiet.
+    /// main.js displayBurst: the first change re-places at once, the rest of a burst become one "N changes: ..." re-place after
+    /// 400 ms quiet (BAR-153).
     void DisplayChanged(string why)
     {
-        if (_burst != null && _burst.IsRunning) { _burstPending = true; _burstWhy = why; _burst.Stop(); _burst.Start(); return; }
-        Replace(why);
-        if (_burst == null) {
-            _burst = DispatcherQueue.CreateTimer();
-            _burst.Interval = TimeSpan.FromMilliseconds(DisplayQuietMs); _burst.IsRepeating = false;
-            _burst.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_burstPending) { _burstPending = false; Replace(_burstWhy + " (end of a burst)"); } };
-        }
-        _burst.Start();
+        _placeBurst ??= new Mantle.Core.Features.TopBar.TopBarBurst(Replace, (ms, settle) => { Timer(ref _burst, ms, settle); return new BurstOff(this); }, DisplayQuietMs);
+        _placeBurst.Fire(why);
     }
+
+    sealed partial class BurstOff(BarWindow bar) : IDisposable { public void Dispose() => bar._burst?.Stop(); }
 
     void Replace(string why)
     {
