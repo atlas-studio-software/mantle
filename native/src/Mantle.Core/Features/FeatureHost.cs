@@ -475,7 +475,7 @@ public sealed partial class FeatureHost
     OptionView ViewOf(F f, FeatureOption opt)
     {
         string? note = null;
-        var dflt = FeatureOptions.ToElement(opt.Default);
+        var dflt = FeatureOptions.DefaultValue(opt);
         var value = dflt;
         var isDefault = true;
         if (Store(f).TryGet(opt.Key, out var saved) && saved.ValueKind != JsonValueKind.Null)

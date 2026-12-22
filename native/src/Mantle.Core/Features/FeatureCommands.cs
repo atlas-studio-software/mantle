@@ -71,7 +71,7 @@ public sealed class FeatureCommands
         };
         var opt = v.Option;
         if (opt.Kind == FeatureOptionKind.Choice)
-            o["choices"] = new JsonArray(opt.Choices.Select(c => (JsonNode?)new JsonObject { ["value"] = c.Value, ["label"] = string.IsNullOrWhiteSpace(c.Label) ? c.Value : c.Label }).ToArray());
+            o["choices"] = new JsonArray(opt.Choices.Select(c => (JsonNode?)new JsonObject { ["value"] = Node(FeatureOptions.ChoiceValue(opt, c)), ["label"] = string.IsNullOrWhiteSpace(c.Label) ? c.Value : c.Label }).ToArray());
         if (opt.Min != null) o["min"] = opt.Min;
         if (opt.Max != null) o["max"] = opt.Max;
         if (opt.Step != null) o["step"] = opt.Step;

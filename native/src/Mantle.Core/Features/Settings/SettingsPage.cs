@@ -7,7 +7,7 @@ namespace Mantle.Core.Features.Settings;
 
 /// <summary>
 /// Round 3a, App half: what the Mantle Settings island draws, as PURE code (the App only lays it out). From the Product
-/// Designer's native spec apps-r3/native/SETTINGS.md (proto/designs b1854f3): the four groups and "Other", each row's name
+/// Designer's native spec apps-r3/native/SETTINGS.md (proto/designs b1854f3): the groups and "Other", each row's name
 /// (the label before any brackets), its one-line status from features.list, the switch's state, the find filter and the
 /// refusal words. Electron's function is lib/features/settings.js (master 6f5735bb), never its look.
 /// </summary>
@@ -17,7 +17,26 @@ public static class SettingsPage
     public enum Tone { Quiet, Warn, Down }
 
     /// One row: the feature, its name and status, the switch (on, and locked = shown off and does not move).
-    public sealed record Row(string Name, string Label, string Group, string Status, Tone Tone, bool On, bool Locked, IReadOnlyList<string> Chords);
+    public sealed record Row(string Name, string Label, string Group, string Status, Tone Tone, bool On, bool Locked, IReadOnlyList<string> Chords)
+    {
+        /// The feature's own settings, drawn under its row (only for the features in <see cref="WithOptions"/>).
+        public IReadOnlyList<Opt> Options { get; init; } = Array.Empty<Opt>();
+    }
+
+    /// How a setting is drawn: a switch, one button per choice, or a folder with Change and Reset.
+    public enum OptKind { Switch, Choice, Folder }
+
+    /// <summary>One setting under its feature's row. <paramref name="Line"/> is the second line: the folder, else the help;
+    /// a saved value that cannot be used says so there. <paramref name="Enabled"/> is false while the feature is off.</summary>
+    public sealed record Opt(string Feature, string Key, string Label, string Help, OptKind Kind, bool On, string Value, string Line, Tone Tone,
+        IReadOnlyList<(string Value, string Label)> Choices, bool CanReset, string ResetTip, bool Enabled)
+    {
+        /// "screenshot.saveDir": the row id a link asks for, as in Electron's page.
+        public string Id => Feature + "." + Key;
+        /// Electron's rule for choices that fit beside their name (ui/settings/settings.js optionCtl): at most 3, 30 letters in
+        /// all. Longer ones get a taller row, so the help has two lines beside them.
+        public bool Tall => Kind == OptKind.Choice && (Choices.Count > 3 || Choices.Sum(c => c.Label.Length) > 30);
+    }
 
     /// One group as drawn: its head and its rows, in the spec's order.
     public sealed record Group(string Name, IReadOnlyList<Row> Rows);
@@ -35,16 +54,23 @@ public static class SettingsPage
     public const string OffWords = "Off";
     public const string OnWords = "On";
     public const string RestingWords = "Paused while a game runs";
+    public const string OptionRefused = "Couldn't change it";
+    public const string ChangeWords = "Change…";
+    public const string ResetWords = "Reset";
     public const string StoppedWords = "Stopped. It comes back when Mantle restarts";
 
     /// The spec's groups (SETTINGS.md "Layout"), in order, with native's feature names in the spec's row order.
     public static readonly IReadOnlyList<(string Group, string[] Features)> Groups = new (string, string[])[]
     {
         ("Bar", new[] { "topbar", "downloads", "helmbadge", "timer", "gcal" }),
-        ("Windows and keys", new[] { "switcher", "taskview", "snap", "ontop", "corners", "quicklinks", "clipboard", "emoji", "notes" }),
+        ("Windows and keys", new[] { "switcher", "taskview", "snap", "ontop", "corners", "quicklinks", "clipboard", "search", "run", "emoji", "notes" }),
+        ("Screenshots and recording", new[] { "screenshot", "screenrec", "clips" }),
         ("Pop-ups and desktop", new[] { "osd", "toasts", "deskmenu", "widgethide" }),
         ("Games and power", new[] { "gamemode", "powermode", "autopause" }),
     };
+
+    /// The features whose own settings are drawn under their row.
+    public static readonly IReadOnlyList<string> WithOptions = new[] { "screenshot", "screenrec", "clips" };
 
     /// <summary>Not listed: Mantle Settings itself (switching it off from inside would close the island, with only the tray
     /// to bring it back; the tray keeps its switch).</summary>
@@ -95,7 +121,8 @@ public static class SettingsPage
         bool enabled = B("enabled", false), loaded = B("loaded", true), stopped = B("stopped", false), ok = B("ok", true), keys = B("keys", true);
         string reason = S("reason"), keysReason = S("keysReason"), resting = S("resting"), broken = S("broken");
         string group = GroupOf(name), shown = NameOf(label);
-        Row R(string status, Tone tone, bool on, bool locked = false) => new(name, shown, group, status, tone, on, locked, chords);
+        var options = OptionsOf(name, f, enabled && loaded && !stopped);
+        Row R(string status, Tone tone, bool on, bool locked = false) => new(name, shown, group, status, tone, on, locked, chords) { Options = options };
         if (!loaded) return R(Why("Didn't load", reason), Tone.Warn, false, locked: true);
         if (stopped) return R(StoppedWords, Tone.Warn, false, locked: true);
         if (broken.Length > 0) return R("Stopped after an error: " + broken, Tone.Down, enabled);
@@ -105,6 +132,49 @@ public static class SettingsPage
         if (!ok) return R(Why("On, but it isn't working", reason), Tone.Warn, true);
         return R(Cap(Brackets(label)) ?? OnWords, Tone.Quiet, true);
     }
+
+    static IReadOnlyList<Opt> OptionsOf(string feature, JsonElement f, bool enabled)
+    {
+        if (!WithOptions.Contains(feature) || !f.TryGetProperty("options", out var os) || os.ValueKind != JsonValueKind.Array) return Array.Empty<Opt>();
+        return os.EnumerateArray().Select(o => OptOf(feature, o, enabled)).OfType<Opt>().ToArray();
+    }
+
+    /// <summary>One option record of features.list (or settings.option's answer) as drawn; null for a kind this page does not draw.</summary>
+    public static Opt? OptOf(string feature, JsonElement o, bool enabled)
+    {
+        if (o.ValueKind != JsonValueKind.Object) return null;
+        string S(string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        JsonElement V(string k) => o.TryGetProperty(k, out var v) ? v : default;
+        string key = S("key"), help = S("help"), note = S("note"), type = S("type"), dl = S("defaultLabel");
+        OptKind kind;
+        switch (type)
+        {
+            case "bool": kind = OptKind.Switch; break;
+            case "choice": kind = OptKind.Choice; break;
+            case "folder": kind = OptKind.Folder; break;
+            default: return null;
+        }
+        var choices = kind == OptKind.Choice && V("choices") is { ValueKind: JsonValueKind.Array } cs
+            ? cs.EnumerateArray().Select(c => (Value: Text(c.GetProperty("value")), Label: Text(c.GetProperty("label")))).ToArray() : Array.Empty<(string Value, string Label)>();
+        string Shown(string v) => kind == OptKind.Choice ? choices.Where(c => c.Value == v).Select(c => c.Label).FirstOrDefault() ?? v : v.Length > 0 ? v : Or(dl, "Not set");
+        string value = Text(V("value"));
+        string line = kind == OptKind.Folder ? Shown(value) : help;
+        if (note.Length > 0) line = kind == OptKind.Folder ? Cap(note) + ": " + Shown(value) : Cap(note)!;
+        bool canReset = kind != OptKind.Switch && V("isDefault").ValueKind == JsonValueKind.False;
+        return new(feature, key, Or(S("label"), key), help, kind, V("value").ValueKind == JsonValueKind.True, value, line, note.Length > 0 ? Tone.Warn : Tone.Quiet,
+            choices, canReset, "Back to " + Or(dl, Shown(Text(V("default")))), enabled);
+    }
+
+    static string Text(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString()!, JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => v.GetRawText(), _ => "",
+    };
+
+    /// The row with one of its options as it is now (settings.option's answer).
+    public static Row With(Row row, Opt opt) => row with { Options = row.Options.Select(o => o.Key == opt.Key ? opt : o).ToArray() };
+
+    /// A refused setting's second line, for 6 s: "Couldn't change it: <words>".
+    public static string OptionRefusedLine(string? reason) => Why(OptionRefused, reason ?? "");
 
     static string Or(string s, string d) => s.Length > 0 ? s : d;
 
@@ -130,17 +200,17 @@ public static class SettingsPage
         return rows;
     }
 
-    /// <summary>Does a row match the find text? Case-insensitive, on the shown name, the feature's key (its name) and its
-    /// chords. Empty text matches everything.</summary>
+    /// <summary>Does a row match the find text? Case-insensitive, on the shown name, the feature's key (its name), its
+    /// chords and the names of its settings. Empty text matches everything.</summary>
     public static bool Matches(Row r, string? text)
     {
         var q = (text ?? "").Trim();
         if (q.Length == 0) return true;
         bool Has(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
-        return Has(r.Label) || Has(r.Name) || r.Chords.Any(Has);
+        return Has(r.Label) || Has(r.Name) || r.Chords.Any(Has) || r.Options.Any(o => Has(o.Label));
     }
 
-    /// <summary>The groups to draw for the find text: the spec's four in order, then Other; an empty group is left out.</summary>
+    /// <summary>The groups to draw for the find text: the groups in order, then Other; an empty group is left out.</summary>
     public static IReadOnlyList<Group> Build(IEnumerable<Row> rows, string? text)
     {
         var shown = rows.Where(r => Matches(r, text)).ToList();

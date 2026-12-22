@@ -69,8 +69,25 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         return s._ctx.Dispatcher.TryEnqueue(() => s.HideNow(why, told: true)) ? null : "the UI thread is gone (Mantle is closing)";
     }
 
+    /// <summary>SettingsFeature's PickFolder (host thread): Windows' folder dialog over the island. The island stays open under
+    /// it (the dialog takes the focus, which would otherwise close it) and gets the focus back after.</summary>
+    public static async System.Threading.Tasks.Task<SettingsFeature.FolderPick> Pick(string title, string? start)
+    {
+        var s = _live;
+        if (s == null || !s._shown) return new(null, SettingsFeature.NotOpen);
+        if (s._picking) return new(null, "one is open already");
+        s._picking = true;
+        try { return await FolderDialog.Pick(s._hwnd, title, start).ConfigureAwait(false); }
+        finally
+        {
+            // the dialog gives the focus back to the island before this runs, so _picking goes last, on the UI thread
+            if (!s._ctx.Dispatcher.TryEnqueue(() => { s._picking = false; if (s._shown && !s._ctx.Test) Win32.SetForegroundWindow(s._hwnd); })) s._picking = false;
+        }
+    }
+
     // ---- state ----
 
+    volatile bool _picking;                                                // the folder dialog is open
     Mantle.App.Shell.ISurfaceContext _ctx = null!;
     IDisposable? _themeSub, _changedSub;
     Window? _win;
@@ -135,7 +152,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         _win.Activated += (_, e) =>
         {
             // focus lost to another window = a click outside (live only; a --test island is never active)
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test) HideNow("a click outside", told: false);
+            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test && !_picking) HideNow("a click outside", told: false);
         };
         ApplyTheme();
         _ctx.Log.Line("made the island's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");

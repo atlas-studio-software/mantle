@@ -554,6 +554,22 @@ public class FeatureHostTests
     // ---- FEAT-005: options ----
 
     [Fact]
+    public void A_choice_of_numbers_is_saved_as_a_number_and_equals_its_default() => T(async r =>
+    {
+        var opts = new[] { new FeatureOption("fps", "Rate", FeatureOptionKind.Choice, "30") { ChoiceNumbers = true, Choices = new[] { new FeatureChoice("30", "30"), new FeatureChoice("60", "60") } } };
+        r.Host.Load(new[] { r.D("aaa", options: opts) });
+        await r.Host.Installed;
+        Assert.True(r.Host.List()[0].Options[0].IsDefault);
+        foreach (var sent in new[] { "\"60\"", "60" })
+        {
+            Assert.True((await r.Host.SetOptionAsync("aaa", "fps", J("30"), "x")).Option!.IsDefault);
+            Assert.True((await r.Host.SetOptionAsync("aaa", "fps", J(sent), "x")).Ok);
+            Assert.True(r.Stores.Get("features\\aaa.json").TryGet("fps", out var v) && v.ValueKind == JsonValueKind.Number && v.GetInt32() == 60);
+        }
+        Assert.False((await r.Host.SetOptionAsync("aaa", "fps", J("45"), "x")).Ok);
+    });
+
+    [Fact]
     public void SetOption_ValidatesSavesInTheFeaturesOwnStore_TellsTheFeature_AndNeverLogsTextOrFolders() => T(async r =>
     {
         var opts = new FeatureOption[]

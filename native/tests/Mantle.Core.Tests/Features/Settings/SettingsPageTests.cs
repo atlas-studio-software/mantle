@@ -21,13 +21,15 @@ public class SettingsPageTests
     static JsonElement List(params JsonElement[] fs) => JsonDocument.Parse("[" + string.Join(",", fs.Select(f => f.GetRawText())) + "]").RootElement.Clone();
 
     [Fact]
-    public void The_spec_places_all_21_of_natives_features_in_four_groups_and_anything_else_under_Other()
+    public void Every_placed_feature_has_one_group_and_anything_else_is_under_Other()
     {
-        Assert.Equal(new[] { "Bar", "Windows and keys", "Pop-ups and desktop", "Games and power" }, SettingsPage.Groups.Select(g => g.Group));
-        Assert.Equal(21, SettingsPage.Groups.Sum(g => g.Features.Length));
-        Assert.Equal(21, SettingsPage.Groups.SelectMany(g => g.Features).Distinct().Count());
+        Assert.Equal(new[] { "Bar", "Windows and keys", "Screenshots and recording", "Pop-ups and desktop", "Games and power" }, SettingsPage.Groups.Select(g => g.Group));
+        Assert.Equal(26, SettingsPage.Groups.Sum(g => g.Features.Length));
+        Assert.Equal(26, SettingsPage.Groups.SelectMany(g => g.Features).Distinct().Count());
         Assert.Equal("Bar", SettingsPage.GroupOf("topbar"));
         Assert.Equal("Games and power", SettingsPage.GroupOf("autopause"));
+        Assert.Equal(new[] { "Windows and keys", "Windows and keys" }, new[] { "run", "search" }.Select(SettingsPage.GroupOf));
+        Assert.All(SettingsPage.WithOptions, n => Assert.Equal("Screenshots and recording", SettingsPage.GroupOf(n)));
         Assert.Equal(SettingsPage.Other, SettingsPage.GroupOf("files"));
         // every name the spec places is a real catalog feature (a new feature lands under Other until the spec places it)
         var catalog = Mantle.Core.Commands.Catalogs.Features.Select(d => d.Name).ToHashSet();
@@ -126,6 +128,48 @@ public class SettingsPageTests
         Assert.Equal(new[] { "gcal" }, SettingsPage.Build(rows, "gcal").SelectMany(g => g.Rows).Select(r => r.Name));        // the key
         Assert.Empty(SettingsPage.Build(rows, "zzz"));
         Assert.Equal("No setting matches “zzz”", SettingsPage.NoMatch(" zzz "));
+    }
+
+    static JsonElement Opts(string feature, bool enabled, string options) => JsonDocument.Parse(
+        $"{{\"name\":\"{feature}\",\"label\":\"X\",\"enabled\":{(enabled ? "true" : "false")},\"ok\":true,\"loaded\":true,\"keys\":true,\"chords\":[],\"options\":[{options}]}}").RootElement;
+
+    const string Fps = "{\"key\":\"fps\",\"label\":\"Frame rate\",\"help\":\"H\",\"type\":\"choice\",\"default\":30,\"value\":60,\"isDefault\":false,\"note\":null,"
+        + "\"choices\":[{\"value\":30,\"label\":\"30 frames a second\"},{\"value\":60,\"label\":\"60 frames a second\"}]}";
+    static string Dir(string value, bool isDefault, string note = "null") =>
+        "{\"key\":\"saveDir\",\"label\":\"Save to\",\"help\":\"H\",\"type\":\"folder\",\"default\":null,\"value\":" + value + ",\"isDefault\":" + (isDefault ? "true" : "false") + ",\"note\":" + note + ",\"defaultLabel\":\"Windows' folder\"}";
+
+    [Fact]
+    public void A_features_settings_are_read_as_switches_choices_and_folders()
+    {
+        var row = SettingsPage.RowOf(Opts("screenrec", true, Fps + ",{\"key\":\"mic\",\"label\":\"Microphone\",\"help\":\"\",\"type\":\"bool\",\"default\":false,\"value\":true,\"isDefault\":false,\"note\":null},"
+            + Dir("\"C:/shots\"", false) + ",{\"key\":\"n\",\"type\":\"number\",\"value\":1}"));
+        Assert.Equal(new[] { "screenrec.fps", "screenrec.mic", "screenrec.saveDir" }, row.Options.Select(o => o.Id));   // a number is not drawn here
+        var fps = row.Options[0];
+        Assert.Equal((SettingsPage.OptKind.Choice, "60", "H", true, true), (fps.Kind, fps.Value, fps.Line, fps.Tall, fps.Enabled));
+        Assert.Equal(new[] { ("30", "30 frames a second"), ("60", "60 frames a second") }, fps.Choices);
+        Assert.True(row.Options[1].On);
+        var dir = row.Options[2];
+        Assert.Equal(("C:/shots", true, "Back to Windows' folder"), (dir.Line, dir.CanReset, dir.ResetTip));
+
+        var home = SettingsPage.RowOf(Opts("screenrec", false, Dir("null", true))).Options[0];
+        Assert.Equal(("Windows' folder", false, false), (home.Line, home.CanReset, home.Enabled));                      // off: greyed
+        var gone = SettingsPage.RowOf(Opts("screenrec", true, Dir("null", true, "\"the saved folder is gone\""))).Options[0];
+        Assert.Equal(("The saved folder is gone: Windows' folder", SettingsPage.Tone.Warn), (gone.Line, gone.Tone));
+        Assert.Empty(SettingsPage.RowOf(Opts("corners", true, Fps)).Options);                                          // not drawn for the others yet
+
+        var now = SettingsPage.With(row, dir with { Line = "D:/x" });
+        Assert.Equal("D:/x", now.Options[2].Line);
+        Assert.Same(fps, now.Options[0]);
+        Assert.Equal("Couldn't change it: no", SettingsPage.OptionRefusedLine("no"));
+    }
+
+    [Fact]
+    public void Find_shows_a_feature_by_its_settings_names_and_a_link_can_name_one_setting()
+    {
+        var rows = SettingsPage.Rows(List(Opts("screenrec", true, Fps), F("corners", "Hot corners")));
+        Assert.Equal(new[] { "screenrec" }, SettingsPage.Build(rows, "frame rate").SelectMany(g => g.Rows).Select(r => r.Name));
+        Assert.Equal("screenrec.fps", SettingsPage.FeatureOfRow("screenrec.fps", new[] { "screenrec", "screenrec.fps" }));
+        Assert.Equal("screenrec", SettingsPage.FeatureOfRow("screenrec.mic", new[] { "screenrec", "screenrec.fps" }));
     }
 
     [Fact]

@@ -58,6 +58,8 @@ public sealed record FeatureOption(string Key, string Label, FeatureOptionKind K
 {
     public string? Help { get; init; }
     public IReadOnlyList<FeatureChoice> Choices { get; init; } = Array.Empty<FeatureChoice>();
+    /// The choices are numbers in the saved file ("fps": 60, not "60"): Electron reads the same file and takes only its own type.
+    public bool ChoiceNumbers { get; init; }
     public double? Min { get; init; }
     public double? Max { get; init; }
     public double? Step { get; init; }

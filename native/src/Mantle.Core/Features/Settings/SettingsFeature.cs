@@ -34,6 +34,8 @@ public sealed class SettingsFeature : IFeature
     public const string OffWords = "Mantle Settings is switched off (the tray menu, or Mantle Settings > Mantle)";
     public const string NoSwitcher = "Mantle's switcher settings are not reachable from here";
     public const string NoKeepReady = "the keep-ready switches are not reachable from here";
+    public const string NoDialogInTest = "a test run never opens a folder dialog";
+    public const string NotOpen = "the Settings window is not open";
     public const string OnMustBeBool = "on must be true or false";
     public const string NoWindowsOpener = "this build cannot open Windows Settings yet";
 
@@ -41,9 +43,14 @@ public sealed class SettingsFeature : IFeature
     /// else why not); <paramref name="Call"/> is the command bus (switcher.settings / switcher.set);
     /// <paramref name="KeepReady"/> the keep-ready switches; <paramref name="OpenWindows"/> opens an ms-settings: page
     /// (null = opened, else why not). <paramref name="Hide"/> closes the island (Win+I while it is up, a rest, the switch
-    /// going off), with why; null = it is closing, else why not.</summary>
+    /// going off), with why; null = it is closing, else why not. <paramref name="PickFolder"/> opens Windows' folder dialog
+    /// over the island (its title, the folder it starts in).</summary>
     public sealed record Host(Func<JsonObject, string?>? Show = null, Func<string, JsonObject?, ValueTask<CommandResult>>? Call = null,
-        KeepReady? KeepReady = null, Func<string, string?>? OpenWindows = null, HostClock? Clock = null, Func<string, string?>? Hide = null);
+        KeepReady? KeepReady = null, Func<string, string?>? OpenWindows = null, HostClock? Clock = null, Func<string, string?>? Hide = null,
+        Func<string, string?, Task<FolderPick>>? PickFolder = null);
+
+    /// What the folder dialog gave: the folder, or why it did not open; neither = cancelled.
+    public readonly record struct FolderPick(string? Path, string? Reason);
 
     /// The descriptor a test loads it with (the same mark the catalog's has).
     public static FeatureDescriptor Descriptor(Host? host = null) =>
@@ -93,6 +100,7 @@ public sealed class SettingsFeature : IFeature
         ctx.Command("mantle", c => Guard(() => MantleAsync()));
         ctx.Command("enable", c => Guard(() => new ValueTask<CommandResult>(Enable(c.Args))));
         ctx.Command("option", c => Guard(() => OptionAsync(c.Args)));
+        ctx.Command("pickFolder", c => Guard(() => PickFolderAsync(c.Args)));
         ctx.Command("switcher", c => Guard(() => SwitcherAsync(c.Args)));
         ctx.Command("keepReady", c => Guard(() => KeepReadyAsync(c.Args)));
         ctx.Command("openWindows", Sync(c => OpenWindows(c.Args)));
@@ -207,6 +215,29 @@ public sealed class SettingsFeature : IFeature
         var r = await f.SetOptionAsync(Str(a, "feature") ?? "", Str(a, "key") ?? "", value).ConfigureAwait(true);
         var o = new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["option"] = r.Option != null ? OptionNode(r.Option) : null };
         return CommandResult.Success(El(o));
+    }
+
+    /// <summary>settings.pickFolder {feature, key} (lib/features/settings.js): Windows' folder dialog, titled with the option's
+    /// name and starting at its folder; the pick is saved through the host like any other option. Cancelled changes nothing.</summary>
+    async ValueTask<CommandResult> PickFolderAsync(JsonElement a)
+    {
+        string feature = Str(a, "feature") ?? "", key = Str(a, "key") ?? "";
+        var features = NeedFeatures();
+        var f = features.List().FirstOrDefault(x => x.Name == feature);
+        var opt = f?.Options.FirstOrDefault(o => o.Key == key && o.Option.Kind == FeatureOptionKind.Folder);
+        CommandResult Say(bool ok, bool cancelled, string? reason, OptionView? o) => CommandResult.Success(El(new JsonObject
+        {
+            ["ok"] = ok, ["cancelled"] = cancelled, ["reason"] = reason, ["option"] = o != null ? OptionNode(o) : null,
+        }));
+        if (opt == null) return Say(false, false, $"{(f != null ? f.Label : $"\"{feature}\"")} has no folder option called \"{key}\"", null);
+        // the app's own host is the configured one; a host given to the constructor is a unit test's, whose dialog is a fake
+        if (_ctx.Flags.Test && _given == null) return Say(false, false, NoDialogInTest, opt);
+        if (_h.PickFolder == null || !_windowUp) return Say(false, false, NotOpen, opt);
+        var pick = await _h.PickFolder(opt.Label, opt.Value.ValueKind == JsonValueKind.String ? opt.Value.GetString() : null).ConfigureAwait(true);
+        if (pick.Reason != null) return Say(false, false, $"the folder dialog did not open ({pick.Reason})", opt);
+        if (pick.Path == null) return Say(true, true, null, opt);
+        var r = await features.SetOptionAsync(feature, key, FeatureOptions.ToElement(pick.Path)).ConfigureAwait(true);
+        return Say(r.Ok, false, r.Reason, r.Option ?? opt);
     }
 
     static JsonNode? OptionNode(OptionView v)

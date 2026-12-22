@@ -23,8 +23,11 @@ public class SettingsFeatureTests
         public readonly List<(string Name, string? Args)> Calls = new();
         public readonly List<string> Opened = new();
         public readonly List<string> Hidden = new();
+        public readonly List<(string Title, string? Start)> Picks = new();
+        public SettingsFeature.FolderPick Pick;
     }
 
+    static readonly FeatureOption Dir = new("dir", "Save to", FeatureOptionKind.Folder, null);
     static readonly FeatureOption Delay = new("delay", "Delay", FeatureOptionKind.Number, 5.0) { Min = 1, Max = 30, Unit = "s" };
 
     /// A host with four stand-ins named as native's real features (autopause, topbar, corners, gamemode), one that does not
@@ -39,12 +42,13 @@ public class SettingsFeatureTests
                 "{\"ok\":true,\"reason\":null,\"altTab\":true,\"winKeys\":false,\"altTabLive\":true,\"winKeysLive\":false,\"altTabReason\":\"\",\"winKeysReason\":\"switched off\"}"))); } : null,
             OpenWindows: uri => { k.Opened.Add(uri); return null; },
             Clock: new HostClock(time),
-            Hide: window ? why => { k.Hidden.Add(why); return null; } : null);
+            Hide: window ? why => { k.Hidden.Add(why); return null; } : null,
+            PickFolder: window ? (title, start) => { k.Picks.Add((title, start)); return Task.FromResult(k.Pick); } : null);
         k.R.Host.Load(new[]
         {
             k.R.D("autopause", label: "Spotify auto-pause", rest: true),
             k.R.D("topbar", label: "Top menu bar", chords: new[] { "Win+Alt+T" }, rest: true),
-            k.R.D("corners", label: "Hot corners", options: new[] { Delay }, rest: true),
+            k.R.D("corners", label: "Hot corners", options: new[] { Delay, Dir }, rest: true),
             k.R.D("gamemode", label: "Game mode (quick settings)"),
             k.R.D("Bad"),
             SettingsFeature.Descriptor(h),
@@ -148,6 +152,36 @@ public class SettingsFeatureTests
 
         var none = await Call(k, "option", new JsonObject { ["feature"] = "corners", ["key"] = "speed", ["value"] = 1 });
         Assert.Equal("Hot corners has no option called \"speed\"", none.GetProperty("reason").GetString());
+    });
+
+    [Fact]
+    public void The_folder_dialog_saves_the_pick_and_says_why_when_it_did_not_open() => T(async k =>
+    {
+        async Task<JsonElement> Pick(string feature = "corners", string key = "dir") => await Call(k, "pickFolder", new JsonObject { ["feature"] = feature, ["key"] = key });
+        static string? Why(JsonElement r) => r.GetProperty("reason").GetString();
+        string to = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetTempPath());
+        Assert.Equal("Hot corners has no folder option called \"delay\"", Why(await Pick(key: "delay")));
+        Assert.Equal("\"nope\" has no folder option called \"dir\"", Why(await Pick("nope")));
+        Assert.Equal(SettingsFeature.NotOpen, Why(await Pick()));
+        Assert.Empty(k.Picks);
+
+        await Call(k, "open");
+        var none = await Pick();                                          // cancelled
+        Assert.True(none.GetProperty("ok").GetBoolean() && none.GetProperty("cancelled").GetBoolean());
+        Assert.False(k.R.Stores.Get("features\\corners.json").TryGet("dir", out _));
+        k.Pick = new(null, "error 5");
+        var no = await Pick();
+        Assert.False(no.GetProperty("ok").GetBoolean());
+        Assert.Equal("the folder dialog did not open (error 5)", Why(no));
+
+        k.Pick = new(to, null);
+        var yes = await Pick();
+        Assert.True(yes.GetProperty("ok").GetBoolean(), Why(yes));
+        Assert.False(yes.GetProperty("cancelled").GetBoolean());
+        Assert.Equal(to, yes.GetProperty("option").GetProperty("value").GetString());
+        Assert.True(k.R.Stores.Get("features\\corners.json").TryGet("dir", out var v) && v.GetString() == to);
+        await Pick();
+        Assert.Equal(("Save to", to), k.Picks[^1]);                        // titled with its name, starting where it is now
     });
 
     [Fact]

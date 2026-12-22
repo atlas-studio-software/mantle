@@ -32,24 +32,38 @@ namespace Mantle.App.Surfaces.SettingsIsland;
 /// </summary>
 internal sealed partial class SettingsSurface
 {
-    const double RowDip = 56, ListTopDip = 8, ListBottomDip = 4, HeadDip = 16 + 16 + 6, TrackW = 40, TrackH = 22, Thumb = 16, ThumbInset = 3, Travel = 18;
+    const double RowDip = 56, TallDip = 72, OptLeft = 32, ListTopDip = 8, ListBottomDip = 4, HeadDip = 16 + 16 + 6, TrackW = 40, TrackH = 22, Thumb = 16, ThumbInset = 3, Travel = 18;
     const double LockedOpacity = 0.45, PressScale = 0.985;             // LvDisabled .45 (the spec), LvPressScaleTile
 
-    sealed class RowUi
+    /// One row of the list: what the arrow keys stop at. A feature's row and a switch have one control in it; a setting with
+    /// choices or a folder has several (SettingsSurface.Options.cs), and Left/Right move between them.
+    abstract class Stop
+    {
+        public string Id = "";
+        public FrameworkElement Root = null!;
+        public readonly List<Control> Parts = new();
+        public int Part;
+        public string? Refusal;
+        public bool Can(int i) => i >= 0 && i < Parts.Count && Parts[i].IsEnabled && Parts[i].Visibility == Visibility.Visible;
+        /// The part the focus goes to: the last one used, else the first that can take it; null = none can.
+        public Control? Target() => Can(Part) ? Parts[Part] : Parts.Where((_, i) => Can(i)).FirstOrDefault();
+    }
+
+    sealed class RowUi : Stop
     {
         public required ToggleButton Btn;
         public required TextBlock Name, Status;
         public required Border Track, Knob;
         public required Grid Switch;
         public SettingsPage.Row Data = null!;
-        public string? Refusal;
     }
 
     ScrollViewer _scroll = null!;
     StackPanel _list = null!;
     readonly Dictionary<string, RowUi> _rows = new(StringComparer.Ordinal);
     readonly Dictionary<string, TextBlock> _heads = new(StringComparer.Ordinal);
-    readonly List<RowUi> _order = new();
+    readonly Dictionary<string, OptUi> _opts = new(StringComparer.Ordinal);
+    readonly List<Stop> _order = new();
     readonly List<UIElement> _want = new();
     List<SettingsPage.Row>? _data;
     string? _listError, _wantRow;
@@ -75,7 +89,7 @@ internal sealed partial class SettingsSurface
     /// A new theme: the pooled rows and heads carry the old one's brushes, so they are made again at the next render.
     void ListTheme()
     {
-        _rows.Clear(); _heads.Clear(); _order.Clear(); _stateBox = null;
+        _rows.Clear(); _opts.Clear(); _heads.Clear(); _order.Clear(); _stateBox = null;
         _list.Children.Clear();
     }
 
@@ -89,7 +103,8 @@ internal sealed partial class SettingsSurface
         if (_data == null) return HeadDip + SettingsPage.Placeholders * RowDip;
         var groups = SettingsPage.Build(_data, null);
         if (groups.Count == 0) return 120;
-        return groups.Count * HeadDip + groups.Sum(g => g.Rows.Count) * RowDip;
+        return groups.Count * HeadDip + groups.Sum(g => g.Rows.Count) * RowDip
+            + groups.Sum(g => g.Rows.Sum(r => r.Options.Sum(OptHeight)));
     }
 
     // ---- features.list ----
@@ -117,9 +132,9 @@ internal sealed partial class SettingsSurface
         if (_wantRow is { } want)
         {
             _wantRow = null;
-            string? name = SettingsPage.FeatureOfRow(want, _order.Select(x => x.Data.Name));
-            int at = name == null ? -1 : _order.FindIndex(x => x.Data.Name == name);
-            if (at >= 0) { FocusRow(at); _order[at].Btn.StartBringIntoView(); }
+            string? name = SettingsPage.FeatureOfRow(want, _order.Select(x => x.Id));
+            int at = name == null ? -1 : _order.FindIndex(x => x.Id == name);
+            if (at >= 0) { var root = _order[at].Root; FocusRow(at, -1); root.StartBringIntoView(); }   // a setting that is off: its feature's row
             else _ctx.Log.Line("a link asked for the row \"" + want + "\", which this list does not have");
         }
         else if (!keepFocus && !_ctx.Test && _q.FocusState == FocusState.Unfocused && _shown) _q.Focus(FocusState.Programmatic);
@@ -146,11 +161,19 @@ internal sealed partial class SettingsSurface
                 _want.Add(Head(g.Name, first: _want.Count == 0));
                 foreach (var d in g.Rows)
                 {
-                    var ui = _rows.TryGetValue(d.Name, out var have) ? have : (_rows[d.Name] = MakeRow());
+                    var ui = _rows.TryGetValue(d.Name, out var have) ? have : (_rows[d.Name] = MakeFeature());
                     ui.Data = d;
                     Fill(ui);
                     _order.Add(ui);
                     _want.Add(ui.Btn);
+                    foreach (var o in d.Options)
+                    {
+                        var ou = _opts.TryGetValue(o.Id, out var had) ? had : (_opts[o.Id] = MakeOpt(o));
+                        ou.Data = o;
+                        FillOpt(ou);
+                        _order.Add(ou);
+                        _want.Add(ou.Root);
+                    }
                 }
             }
         }
@@ -175,7 +198,26 @@ internal sealed partial class SettingsSurface
         return t;
     }
 
-    RowUi MakeRow()
+    RowUi MakeFeature()
+    {
+        var ui = MakeRow(16);
+        ui.Btn.Click += (_, _) => _ = Flip(ui);
+        Join(ui);
+        return ui;
+    }
+
+    /// The row's controls into the arrow keys' road: the one that has the focus is the one Tab comes back to.
+    void Join(Stop s)
+    {
+        for (int i = 0; i < s.Parts.Count; i++)
+        {
+            int part = i;
+            s.Parts[i].GotFocus += (_, _) => { int at = _order.IndexOf(s); if (at >= 0 && (at != _cur || s.Part != part)) { _cur = at; s.Part = part; TabStops(); } };
+        }
+    }
+
+    /// A 56-DIP row that is one switch: its two lines and the switch at right (the caller says what a press does).
+    RowUi MakeRow(double left)
     {
         var name = new TextBlock { FontSize = 13, FontWeight = FontWeights.Medium, Foreground = Lv("LvBarInk"), TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
         var status = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, TextWrapping = TextWrapping.NoWrap };
@@ -203,7 +245,7 @@ internal sealed partial class SettingsSurface
         var btn = new ToggleButton
         {
             Height = RowDip, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(16, 10, 16, 10), CornerRadius = new CornerRadius(8),
+            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(left, 10, 16, 10), CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(0), IsThreeState = false, Content = g, TabIndex = 1,
             UseSystemFocusVisuals = true, FocusVisualPrimaryBrush = IslandsInk.AccentBrush(_dark, _ctx.Log.Line),
             FocusVisualPrimaryThickness = new Thickness(2), FocusVisualSecondaryThickness = new Thickness(0), FocusVisualMargin = new Thickness(-2),
@@ -223,9 +265,8 @@ internal sealed partial class SettingsSurface
                      "ToggleButtonForegroundCheckedPointerOver", "ToggleButtonForegroundCheckedPressed" })
             btn.Resources[k] = ink;
         btn.Background = clear;
-        var ui = new RowUi { Btn = btn, Name = name, Status = status, Track = track, Knob = knob, Switch = sw };
-        btn.Click += (_, _) => _ = Flip(ui);
-        btn.GotFocus += (_, _) => { int at = _order.IndexOf(ui); if (at >= 0 && at != _cur) { _cur = at; TabStops(); } };
+        var ui = new RowUi { Btn = btn, Name = name, Status = status, Track = track, Knob = knob, Switch = sw, Root = btn };
+        ui.Parts.Add(btn);
         // press: scale .985 about the centre (the ToggleButton handles the press itself, so listen to handled ones too)
         btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => LevitateMotion.Press(btn, PressScale)), true);
         btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => LevitateMotion.Release(btn, PressScale)), true);
@@ -237,6 +278,7 @@ internal sealed partial class SettingsSurface
     void Fill(RowUi ui)
     {
         var d = ui.Data;
+        ui.Id = d.Name;
         if (ui.Name.Text != d.Label) ui.Name.Text = d.Label;
         string status = ui.Refusal ?? d.Status;
         if (ui.Status.Text != status) ui.Status.Text = status;
@@ -302,7 +344,13 @@ internal sealed partial class SettingsSurface
             ui.Data = SettingsPage.RowOf(back);                            // the record as it is now (the read-back wins)
         ui.Refusal = SettingsPage.RefusedLine(why);
         Fill(ui);                                                          // the thumb goes back, the words show
-        if (FrameworkElementAutomationPeer.CreatePeerForElement(ui.Status) is { } peer) peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        SayRefusal(ui.Status);
+    }
+
+    /// A refusal's words are on its row: a screen reader says them, and they go after 6 s.
+    void SayRefusal(TextBlock line)
+    {
+        if (FrameworkElementAutomationPeer.CreatePeerForElement(line) is { } peer) peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         _refusedTimer?.Stop();
         _refusedTimer = Timer(SettingsPage.RefusedMs, () => { ClearRefusals(); });
         _refusedTimer.Start();
@@ -313,6 +361,7 @@ internal sealed partial class SettingsSurface
     {
         _refusedTimer?.Stop();
         foreach (var ui in _rows.Values) if (ui.Refusal != null) { ui.Refusal = null; Fill(ui); }
+        foreach (var ui in _opts.Values) if (ui.Refusal != null) { ui.Refusal = null; FillOpt(ui); }
     }
 
     /// One record came back: it replaces its row's.
@@ -322,6 +371,8 @@ internal sealed partial class SettingsSurface
         int i = _data.FindIndex(x => x.Name == row.Name);
         if (i >= 0) _data[i] = row;
         if (_rows.TryGetValue(row.Name, out var ui)) { ui.Data = row; Fill(ui); }
+        foreach (var o in row.Options) if (_opts.TryGetValue(o.Id, out var ou)) { ou.Data = o; FillOpt(ou); }   // off: its settings are greyed
+        TabStops();
     }
 
     // ---- states ----
@@ -383,17 +434,41 @@ internal sealed partial class SettingsSurface
     /// One row is the list's tab stop (Tab goes field, list, Close).
     void TabStops()
     {
-        for (int i = 0; i < _order.Count; i++) _order[i].Btn.IsTabStop = i == _cur;
+        for (int i = 0; i < _order.Count; i++)
+        {
+            var to = i == _cur ? _order[i].Target() : null;
+            foreach (var p in _order[i].Parts) p.IsTabStop = ReferenceEquals(p, to);
+        }
     }
 
-    bool FocusRow(int at)
+    /// The focus to row <paramref name="at"/>, or, when nothing in it can take it (a setting of a feature that is off), to the
+    /// next one that can in the direction <paramref name="dir"/>. False = none.
+    bool FocusRow(int at, int dir = 1)
     {
         if (_order.Count == 0) return false;
-        _cur = Math.Clamp(at, 0, _order.Count - 1);
+        at = Math.Clamp(at, 0, _order.Count - 1);
+        int to = at;
+        while (to >= 0 && to < _order.Count && _order[to].Target() == null) to += dir;
+        if (to < 0 || to >= _order.Count) return false;
+        _cur = to;
         TabStops();
-        var b = _order[_cur].Btn;
-        b.Focus(FocusState.Keyboard);
-        b.StartBringIntoView();
+        var stop = _order[to];
+        stop.Target()!.Focus(FocusState.Keyboard);
+        stop.Root.StartBringIntoView();
+        return true;
+    }
+
+    /// Left/Right inside a row with several controls; false = there is no other one that way.
+    bool FocusPart(int dir)
+    {
+        if (_cur >= _order.Count) return false;
+        var s = _order[_cur];
+        int i = s.Part + dir;
+        while (i >= 0 && i < s.Parts.Count && !s.Can(i)) i += dir;
+        if (!s.Can(i)) return false;
+        s.Part = i;
+        TabStops();
+        s.Parts[i].Focus(FocusState.Keyboard);
         return true;
     }
 
@@ -405,11 +480,13 @@ internal sealed partial class SettingsSurface
         switch (e.Key)
         {
             case VirtualKey.Down: FocusRow(Math.Min(n - 1, _cur + 1)); break;
-            case VirtualKey.Up: if (_cur == 0) _q.Focus(FocusState.Keyboard); else FocusRow(_cur - 1); break;   // Up from the first row: the field
+            case VirtualKey.Up: if (_cur == 0) _q.Focus(FocusState.Keyboard); else FocusRow(_cur - 1, -1); break;   // Up from the first row: the field
             case VirtualKey.Home: FocusRow(0); break;
-            case VirtualKey.End: FocusRow(n - 1); break;
+            case VirtualKey.End: FocusRow(n - 1, -1); break;
             case VirtualKey.PageDown: FocusRow(Math.Min(n - 1, _cur + page)); break;
-            case VirtualKey.PageUp: FocusRow(Math.Max(0, _cur - page)); break;
+            case VirtualKey.PageUp: FocusRow(Math.Max(0, _cur - page), -1); break;
+            case VirtualKey.Left: if (!FocusPart(-1)) return; break;
+            case VirtualKey.Right: if (!FocusPart(1)) return; break;
             default: return;
         }
         e.Handled = true;

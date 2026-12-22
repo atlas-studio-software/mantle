@@ -31,6 +31,7 @@ public sealed class ScreenRecFeature : IFeature
         new FeatureOption("fps", "Frame rate", FeatureOptionKind.Choice, "30") {
             Help = "60 is smoother for fast motion and makes bigger files",
             Choices = new[] { new FeatureChoice("30", "30 frames a second"), new FeatureChoice("60", "60 frames a second") },
+            ChoiceNumbers = true,
         },
         new FeatureOption("audio", "Record the sound playing on this PC", FeatureOptionKind.Bool, true) { Help = "Whatever you hear while recording, in the video" },
         new FeatureOption("mic", "Record the microphone too", FeatureOptionKind.Bool, false) { Help = "Your default microphone, mixed in with the PC's sound" },

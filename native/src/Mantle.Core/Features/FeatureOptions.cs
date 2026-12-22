@@ -51,6 +51,17 @@ public static class FeatureOptions
 
     static string ChoiceValueText(FeatureChoice c) => c.Value;
 
+    /// A choice's value as it is saved: a number for an option whose choices are numbers, else text.
+    public static JsonElement ChoiceValue(FeatureOption opt, FeatureChoice c) =>
+        opt.ChoiceNumbers && double.TryParse(c.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? ToElement(n) : ToElement(c.Value);
+
+    /// The option's default as it would be saved.
+    public static JsonElement DefaultValue(FeatureOption opt)
+    {
+        var d = ToElement(opt.Default);
+        return Check(opt, d) is { Ok: true, Reset: false } c ? c.Value : d;
+    }
+
     /// <summary>Is <paramref name="v"/> a valid value for <paramref name="opt"/>? JSON null = back to the default.</summary>
     public static OptionCheck Check(FeatureOption opt, JsonElement v)
     {
@@ -70,7 +81,7 @@ public static class FeatureOptions
                     _ => null,
                 };
                 var hit = text == null ? null : opt.Choices.FirstOrDefault(c => string.Equals(ChoiceValueText(c), text, StringComparison.Ordinal));
-                return hit != null ? new(v.Clone(), false, null)
+                return hit != null ? new(ChoiceValue(opt, hit), false, null)
                     : Refuse($"{opt.Label}: must be one of {string.Join(", ", opt.Choices.Select(c => c.Label))}");
             }
             case FeatureOptionKind.Number:
