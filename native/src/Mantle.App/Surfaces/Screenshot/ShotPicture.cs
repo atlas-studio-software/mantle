@@ -15,7 +15,7 @@ namespace Mantle.App.Surfaces.Screenshot;
 /// it would stay in the large-object heap until a full collection), turned into B G R A eight or four pixels at a time, both off
 /// the UI thread. The caller hands it to a WriteableBitmap on the UI thread and frees it.
 /// </summary>
-internal sealed unsafe class ShotPicture : IDisposable
+internal sealed unsafe partial class ShotPicture : IDisposable
 {
     byte* _px;
     public int W { get; }
