@@ -27,6 +27,7 @@ internal sealed partial class FilesCell : ContentControl
     {
         _type = type;
         IsTabStop = false; UseSystemFocusVisuals = false;
+        IsDoubleTapEnabled = false;                                         // or the second of two quick clicks is a "double tap" and no click at all
         HorizontalContentAlignment = HorizontalAlignment.Stretch; VerticalContentAlignment = VerticalAlignment.Stretch;
         Padding = new Thickness(0);
         Plate.CornerRadius = new CornerRadius(radius);

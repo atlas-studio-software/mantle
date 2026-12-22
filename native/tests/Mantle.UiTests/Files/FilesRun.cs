@@ -183,7 +183,13 @@ internal sealed class FilesRun : IDisposable
     public Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
     /// <summary>A point on the row's name, clear of the empty end of the row.</summary>
     public Point On(string name) { var r = Row(name).BoundingRectangle; return new Point(r.X + Math.Min(60, r.Width / 2), r.Y + r.Height / 2); }
-    public void Click(string id) { Mouse.Click(Mid(El(id))); }
+    /// <summary>A click on a control once it is standing still: a menu's rows are there for UIA before the menu has finished opening.</summary>
+    public void Click(string id)
+    {
+        var was = Rectangle.Empty;
+        Host.Until(() => { var b = El(id).BoundingRectangle; bool still = b == was && b.Width > 0; was = b; return still; }, 2000, 60);
+        Mouse.Click(Mid(El(id)));
+    }
     /// <summary>A click on a row, and the wait until the window has it: the pointer's events arrive after keys sent later.</summary>
     public void ClickRow(string name)
     {

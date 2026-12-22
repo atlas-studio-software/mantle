@@ -53,6 +53,7 @@ internal sealed partial class FilesWindow
         if (_dragOutLive || InBin || Cur.Kind == "place" || Cur.Sel.Count == 0) return;
         _dragOutLive = true;
         try { await _canvas.StartDragAsync(at); }
+        catch (OperationCanceledException) { }                              // Carry called it off and has said why; uncaught here it would end all of Mantle
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"the drag did not start ({e.GetType().Name})"); }
         finally { _dragOutLive = false; _mine = null; }
     }
@@ -172,15 +173,17 @@ internal sealed partial class FilesWindow
         bool copy = e.Modifiers.HasFlag(DragDropModifiers.Control), move = !copy && e.Modifiers.HasFlag(DragDropModifiers.Shift);
         if (to == null || OwnGround(to) && !copy) return;
         var paths = new List<string>();
+        bool unread = false;
         var wait = e.GetDeferral();
         try
         {
             if (e.DataView.Contains(StandardDataFormats.StorageItems))
                 foreach (var it in await e.DataView.GetStorageItemsAsync()) if (!string.IsNullOrEmpty(it.Path)) paths.Add(it.Path);
         }
-        catch (Exception x) { Log($"drop: the files could not be read ({x.GetType().Name})"); }
+        catch (Exception x) { Log($"drop: the files could not be read ({x.GetType().Name})"); unread = true; }
         finally { wait.Complete(); }
         if (_closing) return;
+        if (unread) { Fail("Nothing was dropped", "Windows could not read the files that were dropped here."); return; }
         if (paths.Count == 0) { Toast("Only files and folders can be dropped here"); return; }
         if (to.Path != FilesModel.Recycle && FilesModel.IsVirtual(to.Path)) { Toast($"{to.Words} does not take files"); return; }
         var list = new JsonArray();
