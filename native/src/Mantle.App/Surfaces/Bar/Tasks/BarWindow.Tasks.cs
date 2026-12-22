@@ -41,6 +41,8 @@ public sealed partial class CellVm : INotifyPropertyChanged
     internal bool Quiet { set { if (_quiet == value) return; _quiet = value; Changed(nameof(Tip)); } }
     string _title = "";
     public string Title => _title;
+    /// What a screen reader says: the title, then the count's line while one shows (helmbadge.js paint: BAR-256, BAR-1028).
+    public string Spoken => _badgeN > 0 ? _title + ", " + BadgeLine.TrimStart('\n') : _title;
     ImageSource? _icon;
     public ImageSource? Icon { get => _icon; set { if (_icon == value) return; _icon = value; Changed(nameof(Icon)); Changed(nameof(IconVisibility)); Changed(nameof(TileVisibility)); } }
     internal string? IconUrl;
@@ -106,7 +108,9 @@ public sealed partial class CellVm : INotifyPropertyChanged
         string tip = TaskTip.For(it);
         bool run = it.Windows.Count > 0, act = run && it.Active;
         string exeName = it.Exe != null ? Path.GetFileName(it.Exe) : "";
+        bool retitled = _title != title;
         Set(ref _title, title, nameof(Title), notify);
+        if (retitled && notify) Changed(nameof(Spoken));
         if (Name != name) { Name = name; Letter = LetterOf(name); if (notify) { Changed(nameof(Name)); Changed(nameof(Letter)); } }
         if (_tip != tip) { _tip = tip; if (notify) Changed(nameof(Tip)); }
         if (ExeName != exeName) { ExeName = exeName; if (notify) Changed(nameof(ExeName)); }

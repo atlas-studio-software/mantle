@@ -34,8 +34,8 @@ public partial class HelmBadgeTests
     }
 
     [DataTestMethod]
-    [DataRow("light", "#4436E8", "#8A4B00")]
-    [DataRow("dark", "#9FB4CC", "#D6B874")]
+    [DataRow("light", "#083F49", "#4C3300")]
+    [DataRow("dark", "#A9E7ED", "#E3C47E")]
     public void The_disc_wears_the_themes_colours_and_the_tooltips_line_is_replaced_never_stacked(string theme, string accent, string warning)
     {
         Color acc = ColorTranslator.FromHtml(accent), warn = ColorTranslator.FromHtml(warning);
@@ -63,6 +63,9 @@ public partial class HelmBadgeTests
 
             Tip("2 need you: 2 waiting", "two waiting");
             var cell = app.Find("bar.app.0");
+            string app0 = cell.Name.Split(", ")[0];
+            void Spoken(string want) => Assert.IsTrue(Host.Until(() => cell.Name == want, 5000), $"a screen reader hears \"{cell.Name}\", not \"{want}\"");
+            Spoken(app0 + ", 2 need you: 2 waiting");
             Assert.IsTrue(Host.Until(() => Ink(cell, acc).Count >= 40, 5000), $"{theme}: the disc is not {accent}: {Ink(cell, acc).Count} px of it");
 
             Write(badge, "{\"v\":1,\"waiting\":1,\"errors\":1}");
@@ -74,10 +77,12 @@ public partial class HelmBadgeTests
             Tip("12 need you: 11 waiting, 1 stopped on an error", "twelve");
             Assert.IsTrue(Host.Until(() => Ink(cell, warn).Width >= narrow + 3, 5000), $"{theme}: \"9+\" has no wide pill: {Ink(cell, warn).Width} px, the one-digit disc is {narrow} px");
             int shown = Ink(cell, warn).Count;
+            Spoken(app0 + ", 12 need you: 11 waiting, 1 stopped on an error");
             Host.Screenshot("helmbadge-9plus-" + theme);
 
             Write(badge, "{not json");
             Tip("Count hidden: its badge file could not be read", "an unreadable file");
+            Spoken(app0);
             Assert.IsTrue(Host.Until(() => Ink(cell, warn).Count < shown / 3, 5000), $"{theme}: the disc is still drawn: {Ink(cell, warn).Count} of {shown} px");
 
             Write(badge, "{\"v\":1,\"waiting\":1}");

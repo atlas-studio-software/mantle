@@ -65,7 +65,7 @@ public class SpotifyCardUiTests
     static void Reach(AutomationElement w, string id, System.Drawing.Point at, int notch)
     {
         Mouse.Position = at;
-        for (int i = 0; i < 12 && El(w, id).IsOffscreen; i++) { Mouse.Scroll(notch); Thread.Sleep(200); }
+        for (int i = 0; i < 12 && El(w, id).IsOffscreen; i++) { FrameProbe.Wheel(notch); Thread.Sleep(200); }
         Assert.IsFalse(El(w, id).IsOffscreen, id + " cannot be scrolled into view");
     }
 
@@ -193,6 +193,44 @@ public class SpotifyCardUiTests
         Thread.Sleep(200);
         Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.ENTER);
         Note(w, "Added “Four” to the queue");
+    }
+
+    /// BAR-988: one Esc undoes one thing: the search words, then an armed Quit, then More; only then does the card close.
+    [TestMethod]
+    public void Esc_undoes_one_thing_at_a_time_and_only_then_closes_the_card()
+    {
+        var (app, dir) = Launch("spot-esc", Lists, keys: true);
+        using var _ = app;
+        var w = Opened(app, dir);
+        SongsAre(w, "One,Two,Three", "the queue");
+        ClickEl(El(w, "media.spot.more"));
+        Is(w, "media.spot.more", "open");
+        ClickEl(El(w, "media.spot.search"));
+        Keyboard.Type("four");
+        SongsAre(w, "Four", "the results of a typed search");
+
+        void Esc() { Keyboard.Press(VirtualKeyShort.ESCAPE); Keyboard.Release(VirtualKeyShort.ESCAPE); Thread.Sleep(500); }
+        Esc();
+        SongsAre(w, "One,Two,Three", "the first Esc clears the search");
+        Is(w, "media.spot.more", "open");
+
+        ClickEl(El(w, "media.spot.more"));   // shut, and open again with the keyboard in it
+        Is(w, "media.spot.more", "shut");
+        ClickEl(El(w, "media.spot.more"));
+        Is(w, "media.spot.more", "open");
+        var r = El(w, "media.spot.window").BoundingRectangle;
+        Reach(w, "media.spot.quit", new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2), -1);
+        ClickEl(El(w, "media.spot.quit"));
+        Eventually(() => El(w, "media.spot.quit").Name, "Click again to quit", "the armed quit");
+        Esc();
+        Eventually(() => El(w, "media.spot.quit").Name, "Quit Spotify", "the quit after Esc");
+        Is(w, "media.spot.more", "open");
+        Esc();
+        Is(w, "media.spot.more", "shut");
+        Assert.IsTrue(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), "the card closed before the last Esc");
+        Esc();
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), 4000), "the last Esc did not close the card. Log:\n" + Tail(dir));
+        Assert.IsFalse(FrameProbe.Log(dir).Contains("made-up Spotify: quit", StringComparison.Ordinal), "Esc quit Spotify");
     }
 
     [TestMethod]

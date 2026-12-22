@@ -136,7 +136,7 @@
                          Visibility="{x:Bind DividerVisibility, Mode=OneWay}"/>
               <Button Style="{StaticResource LgBtn}" Width="36" Click="Cell_Click" Loaded="Cell_Loaded" Tag="{x:Bind}"
                       AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneWay}"
-                      AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
+                      AutomationProperties.Name="{x:Bind Spoken, Mode=OneWay}"
                       AutomationProperties.HelpText="{x:Bind ExeName, Mode=OneWay}"
                       AutomationProperties.ItemStatus="{x:Bind Status, Mode=OneWay}"
                       ToolTipService.ToolTip="{x:Bind Tip, Mode=OneWay}">
