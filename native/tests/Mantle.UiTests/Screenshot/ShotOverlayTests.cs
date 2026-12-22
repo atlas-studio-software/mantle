@@ -36,6 +36,29 @@ public class ShotOverlayTests
 
     static string Tip(AutomationElement w, string id) => ShotApp.El(w, id).HelpText;
 
+    /// The tooltip that comes up when a real pointer rests on this button (WinUI may give it a window of its own).
+    static string Hover(AutomationElement w, string id)
+    {
+        int pid = w.Properties.ProcessId.Value;
+        string said = "";
+        ShotApp.MoveTo(Mid(ShotApp.El(w, id)));
+        Host.Until(() =>
+        {
+            foreach (var root in new[] { w }.Concat(Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(pid))))
+                if (root.FindFirstDescendant(cf => cf.ByControlType(ControlType.ToolTip)) is { } t) { said = t.Properties.Name.ValueOrDefault ?? ""; return true; }
+            return false;
+        }, 4000);
+        return said;
+    }
+
+    /// The bar's pill: its buttons and the 4 px round them (the island's own UIA rectangle takes its soft shadow in).
+    static Rectangle BarOf(AutomationElement w, double k)
+    {
+        var r = Rectangle.Union(ShotApp.El(w, "shot.mode.rect").BoundingRectangle, ShotApp.El(w, "shot.close").BoundingRectangle);
+        r.Inflate((int)Math.Round(4 * k), (int)Math.Round(4 * k));
+        return r;
+    }
+
     static bool Picking(AutomationElement w) => w.FindFirstDescendant(cf => cf.ByAutomationId("shot.size")) is { } e && !e.IsOffscreen;
 
     /// Three places of the frozen picture, away from the bar, the hint and the guides, all under the dim and nothing else.
@@ -147,7 +170,7 @@ public class ShotOverlayTests
         using var app = new ShotApp("shot-window", "light");
         var s = app.Screen;
         var f = ShotApp.FrameOf(fix.Hwnd);
-        ShotApp.MoveTo(new Point(s.X + 1300, s.Y + 800));
+        ShotApp.MoveTo(new Point(s.X + 1300, s.Y + 640));
         var w = app.Open();
         Thread.Sleep(300);
         WholeDimmed(s, "light");                                   // the same dim in both themes (SHOT-015)
@@ -323,7 +346,7 @@ public class ShotOverlayTests
         var w = app.Open();
         DragTo(new Point(s.X + 400, s.Y + 400), new Point(s.X + 640, s.Y + 560));
         Assert.IsTrue(w.FindFirstDescendant(cf => cf.ByAutomationId("shot.size")) != null, "a pick is on");
-        Rectangle bar = ShotApp.El(w, "shot.bar").BoundingRectangle, hint = ShotApp.El(w, "shot.hint").BoundingRectangle;
+        Rectangle bar = BarOf(w, Win32.GetDpiForWindow(app.Shown()) / 96.0), hint = ShotApp.El(w, "shot.hint").BoundingRectangle;
         Mouse.Down(MouseButton.Right);
         Assert.IsTrue(Host.Until(() => !Picking(w), 2000), "the press drops the pick, before the button is let go");
         Mouse.Up(MouseButton.Right);
@@ -375,7 +398,7 @@ public class ShotOverlayTests
         var w = app.Open();
         // Top centre, 16 px down, and every button says what it is and its key (SHOT-038).
         double k = Win32.GetDpiForWindow(app.Shown()) / 96.0;
-        var bar = ShotApp.El(w, "shot.bar").BoundingRectangle;
+        var bar = BarOf(w, k);
         Assert.IsTrue(Math.Abs(bar.Y - s.Y - 16 * k) <= 1 && Math.Abs(bar.X + bar.Width / 2.0 - s.X - s.Width / 2.0) <= 1.5, $"the bar is at {bar} on {s}");
         Assert.AreEqual("Screenshot mode", Text(w, "shot.bar"));
         foreach (var (id, tip) in new[] { ("shot.mode.rect", "Rectangle (R)"), ("shot.mode.window", "Window (W)"), ("shot.mode.full", "Full screen (F)"), ("shot.close", "Cancel (Esc)") })
@@ -437,7 +460,10 @@ public class ShotOverlayTests
         ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
         var w = app.Open();
         app.ClickAway(s.X + 700, s.Y + 600);
-        Assert.AreEqual(why, Tip(w, "shot.mode.text"), "the tooltip says why (SHOT-031)");
+        Assert.AreEqual(why, Tip(w, "shot.mode.text"), "a screen reader is told why");
+        Assert.AreEqual(why, Hover(w, "shot.mode.text"), "the tooltip says why (SHOT-031)");
+        Thread.Sleep(300);
+        Host.Screenshot("shot-tooltip-dark");
         Keyboard.Type(VirtualKeyShort.KEY_T);
         Hint(w, why, "T");
         OnlyOn(w, "shot.mode.rect", "T changes nothing");
@@ -446,7 +472,7 @@ public class ShotOverlayTests
         Mouse.Click(Mid(ShotApp.El(w, "shot.mode.text")));
         Hint(w, why, "a click on Copy text");
         OnlyOn(w, "shot.mode.window", "the click changes nothing");
-        Thread.Sleep(1200);                                        // the tooltip is up in the picture
+        Thread.Sleep(300);
         Host.Screenshot("shot-notext-dark");
         Keyboard.Type(VirtualKeyShort.KEY_R);
         ShotApp.El(w, "shot.mode.text").Focus(); Thread.Sleep(120);

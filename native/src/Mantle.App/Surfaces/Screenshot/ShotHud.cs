@@ -194,6 +194,13 @@ internal sealed partial class ShotHud : Grid
         return i.B;
     }
 
+    /// Enter on a mode button or Record that has the keyboard: WinUI's toggle button leaves Enter alone (a plain button, the X, takes it itself).
+    public void Enter(object? focused)
+    {
+        foreach (var (mode, i) in _items)
+            if (ReferenceEquals(i.B, focused)) { if (mode == "record") RecordPressed?.Invoke(); else ModePressed?.Invoke(mode); return; }
+    }
+
     /// The tooltip, which a screen reader says too.
     static void Tip(DependencyObject b, string words) { ToolTipService.SetToolTip(b, words); AutomationProperties.SetHelpText(b, words); }
 

@@ -364,8 +364,13 @@ internal sealed class ShotOverlayWindow
         if (e.Key == VirtualKey.V) { e.Handled = true; if (!again) _host.PressedRecord(); return; }
         if (e.Key is VirtualKey.Enter or VirtualKey.Space)
         {
-            // On a focused button these are the button's (it has handled them already, or will on the way up).
-            if (again || FocusManager.GetFocusedElement(_page.XamlRoot) is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) return;
+            // On a focused button these are the button's: Space is on its way to it, and Enter the page hands over.
+            if (again) return;
+            if (FocusManager.GetFocusedElement(_page.XamlRoot) is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase b)
+            {
+                if (e.Key == VirtualKey.Enter) { e.Handled = true; _hud.Enter(b); }
+                return;
+            }
             e.Handled = true;
             var r = s.Confirm();
             Draw();
