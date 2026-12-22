@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -41,6 +42,7 @@ internal sealed class SwitcherOverlay : ISwitcherOverlay
     (int W, int H) _asked;
     PhysRect _mon = new(0, 0, 1920, 1080);   // the monitor Core last laid out for
     int _iconRound;
+    readonly HashSet<string> _iconAsked = new(StringComparer.Ordinal);   // windows whose picture was asked for before (host thread)
 
     SwitcherOverlay() { }
 
@@ -195,12 +197,13 @@ internal sealed class SwitcherOverlay : ISwitcherOverlay
     /// One app's picture for one window: a data URL, or why there is none.
     public sealed record IconMsg(long Seq, string Hwnd, string? Url, string? Reason);
 
-    /// After the list, never before it: the tiles are up with their titles and each picture lands when it is read (they are
-    /// kept by the resolver, so only an app never seen before is late).
+    /// After the list, never before it: the tiles are up with their titles (and letters) and each picture lands when it is
+    /// read. The apps asked about before come first, so an app never seen before holds back only itself: the resolver keeps
+    /// the answers, and the sidecar reads new ones one at a time.
     async Task SendIcons(long seq, IReadOnlyList<SwitcherItem> list)
     {
         int round = Interlocked.Increment(ref _iconRound);
-        foreach (var it in list)
+        foreach (var it in list.OrderBy(it => _iconAsked.Contains(it.Hwnd) ? 0 : 1))
         {
             _windows.TryGetValue(it.Hwnd, out var w);
             string? url = w?.Icon, reason = null;
@@ -216,6 +219,8 @@ internal sealed class SwitcherOverlay : ISwitcherOverlay
                     reason = e.Message;
                 }
             }
+            if (_iconAsked.Count > 500) _iconAsked.Clear();             // handles of windows long gone
+            _iconAsked.Add(it.Hwnd);
             if (round != Volatile.Read(ref _iconRound)) return;   // a newer list is being served
             if (_seat is not { } s) return;
             s.Sink("switcher.icon", new IconMsg(seq, it.Hwnd, url, url != null ? null : reason ?? "Windows gave no icon for this app"));

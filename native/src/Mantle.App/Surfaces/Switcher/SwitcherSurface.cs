@@ -193,12 +193,14 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
-        win.Closed += (_, _) =>
+        void Gone(string why)
         {
-            if (!ReferenceEquals(win, _win)) return;                       // our own DropWindow
+            if (!ReferenceEquals(win, _win)) return;                       // our own DropWindow, or already said
             _win = null;
-            Broke("the switcher's window was closed");
-        };
+            Broke(why);
+        }
+        win.Closed += (_, _) => Gone("the switcher's window was closed");
+        win.AppWindow.Destroying += (_, _) => Gone("the switcher's window was destroyed");
         ApplyTheme();
         // off every screen before it is shown; Core gives it its real parking place with the first size
         var far = Far();

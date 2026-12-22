@@ -176,6 +176,7 @@ public sealed class SwitcherFeature : IFeature
             // The page crashed, failed to load or stopped responding: never switch blind (SWI-138, the hand-back half).
             string why = c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String
                 ? r.GetString() ?? "the switcher page went away" : "the switcher page went away";
+            if (_page.Ready || _page.Reason != why) ctx.Log($"Alt+Tab goes back to Windows' own: {why}");
             _made = false;                                // whatever comes next has to say ready again, and draw
             _proof?.Dispose();
             _proof = null;

@@ -333,6 +333,7 @@ public class SwitcherFeatureTests
         await Taken(r, o);
         await Call(r, "down", "{\"reason\":\"the switcher window failed\"}");
         await HandedBack(r, "the switcher window failed");
+        Assert.True(r.Logged("Alt+Tab goes back to Windows' own: the switcher window failed"));
         await Settle(r, () => false, 3000);
         Assert.Single(o.Opens);                                  // nothing is drawn on a window that said it is gone
     });

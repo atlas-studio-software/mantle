@@ -90,6 +90,7 @@ public class SwitcherSurfaceTests
         public void Dispose()
         {
             App.Dispose();
+            try { File.WriteAllText(Path.Combine(Host.OutDir, $"switcher-log-{App.Profile}.txt"), Log()); } catch (IOException) { }
             foreach (var f in new[] { _script, _script + ".out", _script + ".tmp" }) try { File.Delete(f); } catch (IOException) { }
         }
     }
@@ -249,29 +250,30 @@ public class SwitcherSurfaceTests
     }
 
     [TestMethod]
-    public void Twenty_windows_make_rows_and_the_hidden_rows_come_into_view()
+    public void Many_windows_make_rows_and_the_hidden_rows_come_into_view()
     {
         using var a = new Host.Fixture("Window 1", 40, 60, exe: Host.Fixture.Native);
-        using var b = new Host.Fixture("Window 28", 480, 60, exe: Host.Fixture.NativeB);
+        const int n = 70;                                        // more rows than 84 % of a 1080 px screen holds
+        using var b = new Host.Fixture("Window " + n, 480, 60, exe: Host.Fixture.NativeB);
         using var run = new Run("many", "light");
-        JsonArray Many() => List(Enumerable.Range(1, 28).Select(i => i == 1 ? Win(a) : i == 28 ? Win(b) : Win((i + 2).ToString(), "Window " + i)).ToArray());
+        JsonArray Many() => List(Enumerable.Range(1, n).Select(i => i == 1 ? Win(a) : i == n ? Win(b) : Win((i + 2).ToString(), "Window " + i)).ToArray());
         run.Play(Open(1, 1, Many(), tracking: false));
-        var w = run.Up("Alt+Tab with 28 windows");
+        var w = run.Up("Alt+Tab with many windows");
         Thread.Sleep(400);
         Host.Screenshot("switcher-many");
-        Assert.AreEqual(28, Names(w).Count, "a tile for each window");
+        Assert.AreEqual(n, Names(w).Count, "a tile for each window");
         string foot = Foot(w);
         StringAssert.Contains(foot, "Shown in screen order, not most recent first", "the foot");
         StringAssert.Matches(foot, new Regex(@"\d+ more below"), "the foot with rows hidden below: " + foot);
         var win = Rect(run.Shown());
-        run.Play(Move(1, 27, "shift+tab"));
-        WaitChosen(run, w, 27, "the last window");
+        run.Play(Move(1, n - 1, "shift+tab"));
+        WaitChosen(run, w, n - 1, "the last window");
         Thread.Sleep(450);
         Host.Screenshot("switcher-many-end");
         StringAssert.Matches(Foot(w), new Regex(@"\d+ more above"), "the foot with rows hidden above: " + Foot(w));
-        var last = Tile(w, 27)!.BoundingRectangle;
+        var last = Tile(w, n - 1)!.BoundingRectangle;
         Assert.IsTrue(win.Contains(last), $"the chosen tile {last} is not inside the switcher {win}");
-        var (mean, _) = Preview(Tile(w, 27)!);
+        var (mean, _) = Preview(Tile(w, n - 1)!);
         Assert.IsTrue(mean > 150, $"the last window's preview did not come into view with its tile: mean luminance {mean:0.0}");
         run.Play(Release(1));
         run.Gone("letting go");
@@ -328,6 +330,8 @@ public class SwitcherSurfaceTests
             {
                 run.Play(Open(i, 1, List(fx.Select(f => Win(f)).ToArray())));
                 run.Up("round " + i);
+                // Core writes a round's line 60 ms after it came on screen; let go sooner and there is none
+                Assert.IsTrue(Host.Until(() => Regex.Matches(run.Log(), @"opened \([^\n]*via Alt\+Tab").Count >= i, 3000, 30), $"round {i} was not logged as opened\n" + run.Tail());
                 run.Play(Release(i));
                 run.Gone("round " + i);
                 Thread.Sleep(120);

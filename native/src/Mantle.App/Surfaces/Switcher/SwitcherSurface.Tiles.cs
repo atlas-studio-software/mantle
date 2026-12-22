@@ -247,7 +247,6 @@ internal sealed partial class SwitcherSurface
             _box.Width = lay.PreviewW; _box.Height = lay.PreviewH;
             string title = it.Title.Trim().Length > 0 ? it.Title : Words.Untitled;
             _title.Text = title;
-            if (_letterBox.Visibility == Visibility.Visible) _letter.Text = LetterOf(it.Title);
             string? chip = it.Hung ? Words.Hung : it.Minimized ? Words.Minimized : null;
             _chip.Visibility = chip == null ? Visibility.Collapsed : Visibility.Visible;
             _chip.MaxWidth = (lay.PreviewW - 8) * 0.6;
@@ -257,11 +256,13 @@ internal sealed partial class SwitcherSurface
             AutomationProperties.SetName(this, chip == null ? title : title + ", " + chip);
             AutomationProperties.SetPositionInSet(this, index + 1);
             AutomationProperties.SetSizeOfSet(this, lay.N);
-            if (!other) return;
+            if (!other)
+            {
+                if (_pic.Source == null) _letter.Text = LetterOf(it.Title);
+                return;
+            }
             _why.Text = "";
-            _pic.Source = null;
-            _letterBox.Visibility = Visibility.Collapsed;
-            ToolTipService.SetToolTip(_letterBox, null);
+            Picture(null);                                                 // its letter until its picture comes, never an empty place
             _over = _down = false;
         }
 
