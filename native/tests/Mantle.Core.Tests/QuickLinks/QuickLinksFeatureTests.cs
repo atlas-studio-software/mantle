@@ -108,7 +108,7 @@ public class QuickLinksFeatureTests
             (r.GetProperty("link").GetString(), r.GetProperty("ok").GetBoolean(), r.GetProperty("reason").GetString(), r.GetProperty("dryRun").GetBoolean()));
         r = await Call(w, "open", new JsonObject { ["link"] = "apps" });
         Assert.True(r.GetProperty("dryRun").GetBoolean());
-        Assert.StartsWith("dry run: would run ShellExecute(\"ms-settings:appsfeatures\")", r.GetProperty("reason").GetString());
+        Assert.Equal("dry run: would open Mantle Settings at applist/installed (Windows' ms-settings:appsfeatures if Mantle Settings is off)", r.GetProperty("reason").GetString());
         r = await Call(w, "open", new JsonObject { ["link"] = "nope" });
         Assert.Equal(("nope", false, "That quick link isn't one Mantle knows.", false),
             (r.GetProperty("link").GetString(), r.GetProperty("ok").GetBoolean(), r.GetProperty("reason").GetString(), r.TryGetProperty("dryRun", out _)));

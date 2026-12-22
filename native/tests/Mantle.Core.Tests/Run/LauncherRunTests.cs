@@ -26,9 +26,11 @@ public sealed class LauncherRunTests
         var evil = store with { Aumid = "x y\" & calc" };
         Assert.Equal("that Store app has an id Mantle does not trust, so it was not opened", LauncherLaunch.Launch(evil, true).Reason);
         Assert.Equal(@"dry run: would open C:\nope\Gone.lnk (but the file is missing)", LauncherLaunch.Launch(Item("app", "Gone", @"C:\nope\Gone.lnk"), true).Reason);
-        Assert.StartsWith("dry run: would run ShellExecute(\"ms-settings:privacy-webcam\")", LauncherLaunch.Launch(Item("setting", "Camera", "ms-settings:privacy-webcam"), true).Reason);
-        // a page Mantle Settings covers opens Windows' own natively for now, and says why
-        Assert.Equal("dry run: would run ShellExecute(\"ms-settings:display\") — opened Windows Settings: Mantle Settings is not running",
+        Assert.Equal("dry run: would run ShellExecute(\"ms-settings:mobile-devices\")", LauncherLaunch.Launch(Item("setting", "Phone Link", "ms-settings:mobile-devices"), true).Reason);
+        // a page Mantle Settings covers opens there, with Windows' own as the way back
+        Assert.Equal("dry run: would open Mantle Settings at privacy/camera (Windows' ms-settings:privacy-webcam if Mantle Settings is off)",
+            LauncherLaunch.Launch(Item("setting", "Camera", "ms-settings:privacy-webcam"), true).Reason);
+        Assert.Equal("dry run: would open Mantle Settings at system/display (Windows' ms-settings:display if Mantle Settings is off)",
             LauncherLaunch.Launch(Item("setting", "Display", "ms-settings:display"), true).Reason);
         Assert.Equal("dry run: would open Mantle's wallpapers window", LauncherLaunch.Launch(Item("setting", "Wallpapers", "mantle:wallpapers"), true).Reason);
         Assert.Equal("Restart runs through launcher.power (which asks first), not apps.launch", LauncherLaunch.Launch(Item("power", "Restart", "restart"), true).Reason);
