@@ -204,6 +204,19 @@ public sealed class FilesTabTests
     }
 
     [Fact]
+    public void A_deleted_result_leaves_the_list_and_a_renamed_one_stays_chosen()
+    {
+        var t = At(@"C:\a", "a.txt");
+        t.StartSearch("rep", false, 10);
+        t.SearchStarted("s1", null, 11);
+        t.OnFound("s1", J(@"[{'n':'rep1.txt','p':'C:\\a\\x\\rep1.txt'},{'n':'rep2.txt','p':'C:\\a\\x\\rep2.txt'}]"), true, false, 0, null, 400);
+        t.Drop(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"c:\A\x\REP1.txt" }, 410);
+        Assert.Equal("rep2.txt", Shown(t));
+        t.Renamed(@"C:\a\x\rep2.txt", @"C:\a\x\new.txt", 420);
+        Assert.Equal(("new.txt", @"C:\a\x\new.txt", 1), (Shown(t), t.PathOf(t.Arr.Shown[0]), t.Sel.Count));
+    }
+
+    [Fact]
     public void Searching_shows_results_and_up_leads_back_to_the_folder()
     {
         var t = At(@"C:\a", "a.txt");

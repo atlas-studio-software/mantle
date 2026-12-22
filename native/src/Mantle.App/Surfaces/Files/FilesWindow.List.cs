@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using VK = Windows.System.VirtualKey;
@@ -119,7 +120,7 @@ internal sealed partial class FilesWindow
 
     void FocusListSoon() => _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
-        if (_closing || _win == null || _addrBox.Visibility == Visibility.Visible) return;
+        if (_closing || _win == null || _addrBox.Visibility == Visibility.Visible || _ask != null || _menu != null || _nameBox != null) return;
         _list.Focus(FocusState.Programmatic);
     });
 
@@ -330,7 +331,7 @@ internal sealed partial class FilesWindow
         r.Img.Source = pic;
         r.Glyph.Visibility = pic == null ? Visibility.Visible : Visibility.Collapsed;
         r.Glyph.Text = place ? GlyphOf(t.PathOf(it)) : it.D ? "\uE8B7" : "\uE7C3";
-        r.Box.Opacity = it.Hidden || it.Missing ? .55 : 1;
+        r.Box.Opacity = it.Hidden || it.Missing || (_cut.Count > 0 && _cut.Contains(t.PathOf(it))) ? .55 : 1;
         if (_lay.Mode == "details")
         {
             double at = 0;
@@ -384,6 +385,7 @@ internal sealed partial class FilesWindow
         if (reveal >= 0) { _pendReveal = reveal; ListRender(); }
         PaintRows();
         StatusRender(Cur);
+        BarRender();
         if (_keyFocus && _live.TryGetValue(Cur.Sel.Focus, out var r))
             FrameworkElementAutomationPeer.CreatePeerForElement(r.Cell)?.RaiseAutomationEvent(AutomationEvents.AutomationFocusChanged);
     }
@@ -464,7 +466,7 @@ internal sealed partial class FilesWindow
 
     long _downAt;
     int _downOn = -1;
-    bool _double, _bandLive, _pressed;
+    bool _double, _bandLive, _pressed, _menuDue;
     global::Windows.Foundation.Point _downPt, _dragPt;
 
     void Pressed(object sender, PointerRoutedEventArgs e)
@@ -488,6 +490,7 @@ internal sealed partial class FilesWindow
         {
             if (i >= 0) sel.Right(i, Ctrl); else sel.Clear();
             Picked();
+            _menuDue = true;                                                // it opens on release, as everywhere in Windows
             return;
         }
         if (!p.IsLeftButtonPressed) return;
@@ -547,6 +550,13 @@ internal sealed partial class FilesWindow
     void Released(object sender, PointerRoutedEventArgs e)
     {
         if (_bandLive) { _canvas.ReleasePointerCapture(e.Pointer); EndBand(); return; }
+        if (_menuDue)
+        {
+            _menuDue = false;
+            var p = e.GetCurrentPoint(_root).Position;
+            if (Cur.Sel.Count > 0) ItemMenu(p.X, p.Y); else PageMenu(p.X, p.Y);   // FilesWindow.Bar.cs
+            return;
+        }
         if (!_pressed) return;
         _pressed = false;
         if (_held) return;
@@ -567,10 +577,11 @@ internal sealed partial class FilesWindow
 
     void ListKey(object sender, KeyRoutedEventArgs e)
     {
-        if (_held || _closing || e.Handled) return;
+        if (_held || _closing || e.Handled || _nameBox != null) return;
         var t = Cur;
         bool c = Ctrl, s = Shift;
         if (Alt) return;
+        if (e.Key == VK.Application || e.Key == VK.F10 && s) { e.Handled = true; KeyMenu(); return; }   // FilesWindow.Bar.cs
         _spaceAte = false;
         switch (e.Key)
         {
@@ -595,7 +606,7 @@ internal sealed partial class FilesWindow
     void Typed(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         char ch = e.Character;
-        if (_held || _closing || char.IsControl(ch) || Ctrl && !Alt) return;
+        if (_held || _closing || _nameBox != null || char.IsControl(ch) || Ctrl && !Alt) return;
         if (ch == ' ' && _spaceAte) { _spaceAte = false; return; }
         int i = Cur.Sel.Type(ch.ToString(), Now(), it => FilesModel.DisplayName(it.N, it.D, _showExt));
         e.Handled = true;

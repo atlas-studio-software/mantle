@@ -458,6 +458,19 @@ public sealed class FilesTab
         else if (!_painted || now - _arrangedAt >= ArrangeMs) Arrange(now);
         else if (DueAt == 0) DueAt = _arrangedAt + ArrangeMs;
     }
+    /// <summary>These paths are gone (deleted or moved): their rows leave the results.</summary>
+    public void Drop(HashSet<string> gone, long now)
+    {
+        if (Searching && _items.RemoveAll(i => i.P != null && gone.Contains(i.P)) > 0) Arrange(now);
+    }
+    /// <summary>A result got a new name: the row stays, chosen, under its new path.</summary>
+    public void Renamed(string path, string to, long now)
+    {
+        if (!Searching || _items.Find(i => string.Equals(i.P, path, StringComparison.OrdinalIgnoreCase)) is not { } it) return;
+        _items[_items.IndexOf(it)] = new FileItem { N = FilesModel.BaseName(to), D = it.D, S = it.S, M = it.M, C = it.C, A = it.A, P = to, Loc = it.Loc, Hit = it.Hit, Snippet = it.Snippet, Cloud = it.Cloud };
+        Want(new[] { to }, now, to);
+        Arrange(now);
+    }
     void LeaveSearch() { Searching = SearchContents = SearchDone = false; SearchText = ""; SearchError = null; Capped = false; Denied = 0; _searchJob = null; }
     /// <summary>Back to the folder's own rows, view and scroll.</summary>
     public void EndSearch(long now)

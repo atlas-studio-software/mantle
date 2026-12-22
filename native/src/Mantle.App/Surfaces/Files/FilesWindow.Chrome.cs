@@ -109,11 +109,12 @@ internal sealed partial class FilesWindow
     {
         _ink = new OwnedInk(_dark, Log);
         var all = new Grid();
-        foreach (var h in new[] { new GridLength(HeaderDip), new GridLength(44), new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(StatusDip) })
+        foreach (var h in new[] { new GridLength(HeaderDip), new GridLength(44), new GridLength(40), new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(StatusDip) })
             all.RowDefinitions.Add(new RowDefinition { Height = h });
         all.Children.Add(BuildHeader());
         all.Children.Add(At(BuildNavBar(), 1));
-        _body = At(new Grid(), 2);
+        all.Children.Add(At(BuildCommands(), 2));                           // FilesWindow.Bar.cs
+        _body = At(new Grid { Margin = new Thickness(0, 4, 0, 0) }, 3);
         _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SideDip) });
         _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _nav = new LauncherStack(AutomationControlType.List).In(s => { s.Spacing = 2; s.Padding = new Thickness(8, 4, 8, 12); });
@@ -122,14 +123,17 @@ internal sealed partial class FilesWindow
         _body.Children.Add(At(new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Right, Background = B("LvBarHair") }, 0));
         _body.Children.Add(At(BuildMain(), 0, 1));
         all.Children.Add(_body);
-        all.Children.Add(At(BuildToast(), 3));
-        all.Children.Add(At(BuildStatus(), 4));
+        var news = At(new StackPanel(), 4);
+        news.Children.Add(BuildJobs()); news.Children.Add(BuildToast());
+        all.Children.Add(news);
+        all.Children.Add(At(BuildStatus(), 5));
 
         var r = new CornerRadius(Radius);
         _lev = new LevitatePanel("files", r);
         _panelGrid = new LauncherGrid(AutomationControlType.Window) { CornerRadius = r, Background = new SolidColorBrush(default) };
         foreach (var l in _lev.Layers) _panelGrid.Children.Add(l);
         _panelGrid.Children.Add(all);
+        BuildOver(all);                                                     // FilesWindow.Cards.cs
         _panelGrid.PointerEntered += (_, _) => _lev?.Hover(true);
         _panelGrid.PointerExited += (_, _) => _lev?.Hover(false);
         Named(_panelGrid, "Files", "files-panel");
@@ -305,6 +309,8 @@ internal sealed partial class FilesWindow
         MarkPlace();
         BannerRender(t);
         ListRender();                                                       // FilesWindow.List.cs
+        RenamePlace();
+        BarRender();
         StateRender(t);
         StatusRender(t);
         bool grid = t.View == "grid";
@@ -462,6 +468,7 @@ internal sealed partial class FilesWindow
         c.Fill(null, B("LvBarFillHover"));
         c.Tapped += (_, e) => { if (!e.Handled) GoTo(path); };
         c.PointerPressed += (_, e) => { if (e.GetCurrentPoint(c).Properties.IsMiddleButtonPressed) { e.Handled = true; NewTab(path, behind: true); } };
+        c.RightTapped += (_, e) => { e.Handled = true; var p = e.GetPosition(_root); PlaceMenu(p.X, p.Y, path); };
         _nav.Children.Add(c);
         _places.Add((c, bar, path));
     }
@@ -588,7 +595,7 @@ internal sealed partial class FilesWindow
 
     void WindowKey(object sender, KeyRoutedEventArgs e)
     {
-        if (_closing || _tabs.Count == 0) return;
+        if (_closing || _tabs.Count == 0 || OverKey(e)) return;
         bool c = Ctrl, s = Shift, a = Alt, box = e.OriginalSource is TextBox;
         Action? act = e.Key switch
         {
@@ -613,7 +620,11 @@ internal sealed partial class FilesWindow
             VK.Escape when !box && _toast.Visibility == Visibility.Visible => NoToast,
             _ => null,
         };
-        if (act == null) return;
+        if (act == null)
+        {
+            if (!box && !a && OpKey(e.Key, c, s, list: false)) e.Handled = true;
+            return;
+        }
         e.Handled = true;
         act();
     }

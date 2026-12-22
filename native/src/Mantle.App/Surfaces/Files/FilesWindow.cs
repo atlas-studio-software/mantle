@@ -231,7 +231,8 @@ internal sealed partial class FilesWindow
         t.IsRepeating = false;
         t.Tick += (x, _) =>
         {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing) return;
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (_closing) return;
             x.Stop();
             act();
         };
@@ -258,6 +259,7 @@ internal sealed partial class FilesWindow
         var o = (DisplayArea.GetFromWindowId(a.Id, DisplayAreaFallback.Nearest) ?? DisplayArea.Primary).OuterBounds;
         double s = _scale;
         _lev.Place(o.Width / s, o.Height / s, (a.Position.X - o.X) / s, (a.Position.Y - o.Y) / s, _root.ActualWidth, _root.ActualHeight, _dark);
+        LevCards();                                                         // FilesWindow.Cards.cs
     }
 
     /// The title area is the drag area, from the end of the tabs to the window's own buttons, and the strip above the tabs.
@@ -312,6 +314,9 @@ internal sealed partial class FilesWindow
         _win = null;
         try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
         _lev?.Release(); _lev = null;
+        foreach (var f in _floats) f.Lev.Release();
+        _floats.Clear();
+        _ask?.Said.TrySetResult(null); _ask = null;                         // whoever waits for an answer gets Cancel
         _hwnd = IntPtr.Zero;
         ForgetRows();
     }
@@ -324,6 +329,7 @@ internal sealed partial class FilesWindow
         if (_win == null || _closing) return;
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
+        foreach (var f in _floats) f.Lev.Theme(dark);
         _ink.Theme(dark);
     }
 
