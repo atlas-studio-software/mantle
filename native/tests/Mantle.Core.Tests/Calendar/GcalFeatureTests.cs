@@ -138,6 +138,56 @@ public class GcalFeatureTests
         Assert.True(B(Pushed(r, GcalFeature.StatusEvent).Last(), "enabled"));
     });
 
+    // BAR-429
+    [Fact]
+    public void Off_in_a_live_run_sign_in_and_a_month_are_refused_in_words_and_nothing_starts() => T(async (r, _, opened) =>
+    {
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        r.Host.SetEnabled("gcal", false, "test");
+        await Task.Yield();
+        var s = await Call(r, "gcal.signIn");
+        Assert.False(B(s, "ok"));
+        Assert.Equal("Google Calendar is turned off in Mantle's tray menu", S(s, "reason"));
+        var w = await Call(r, "gcal.want", "{\"year\":2026,\"month\":10}");
+        Assert.False(B(w, "covered"));
+        Assert.Equal("Google Calendar is turned off", S(w, "reason"));
+        Assert.False(B(await Call(r, "gcal.opened"), "synced"));
+        Assert.Empty(opened.Urls);
+    }, test: false);
+
+    // BAR-435
+    [Fact]
+    public void A_client_file_that_is_too_big_or_cannot_be_read_is_refused_with_the_reason() => T(async (r, d, _) =>
+    {
+        string? pick = d.Write("big.json", new string(' ', 64 * 1024 + 1));
+        GcalFeature.Configure(new GcalFeature.Host(d.Path, new SafeFile(WriteGate.Scratch(d.Path)), PickFile: (_, _) => Task.FromResult(pick)));
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        Assert.Equal("that file is too big to be a Google client file", S(await Call(r, "gcal.pickClient"), "reason"));
+        pick = d.File("gone.json");
+        Assert.Equal("that file could not be read (ENOENT)", S(await Call(r, "gcal.pickClient"), "reason"));
+        pick = null;
+        var none = await Call(r, "gcal.pickClient");
+        Assert.True(B(none, "cancelled"));
+        Assert.Equal("no file was chosen", S(none, "reason"));
+        Assert.False(B(Pushed(r, GcalFeature.StatusEvent).Last(), "client"));
+    }, test: false);
+
+    // BAR-432
+    [Fact]
+    public void The_self_test_switch_runs_it_in_a_test_run_and_says_one_line() => T(async (r, _, _) =>
+    {
+        Environment.SetEnvironmentVariable(GcalFeature.SelfTestEnv, "1");
+        try {
+            r.Host.Load(new[] { D() });
+            await r.Host.Installed;
+            for (int i = 0; i < 100 && !r.Logged("SELFTEST "); i++) await Task.Delay(100);   // it starts 1.5 s after the install
+        } finally { Environment.SetEnvironmentVariable(GcalFeature.SelfTestEnv, null); }
+        var line = Assert.Single(r.Lines, l => l.Contains("SELFTEST ", StringComparison.Ordinal));
+        Assert.Contains(" passed, 0 failed", line);
+    });
+
     [Fact]
     public void A_live_run_with_no_client_file_says_so_and_the_native_file_dialog_is_not_there_yet() => T(async (r, d, opened) =>
     {

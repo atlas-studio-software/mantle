@@ -111,7 +111,7 @@ sealed class GcalKit : IDisposable
     public readonly GcalStore Store;
     public readonly GcalEngine Engine;
 
-    public GcalKit(IGcalGoogle? google = null, Func<bool>? canEncrypt = null)
+    public GcalKit(IGcalGoogle? google = null, Func<bool>? canEncrypt = null, Func<bool>? isOnline = null)
     {
         Store = new GcalStore(Path.Combine(Dir.Path, "gcal"), new SafeFile(WriteGate.Scratch(Dir.Path)), canEncrypt: canEncrypt);
         var g = google ?? G;
@@ -122,7 +122,7 @@ sealed class GcalKit : IDisposable
             Publish = (s, e) => Pubs.Add(((JsonObject)s.DeepClone(), e?.DeepClone() as JsonObject)),
             Now = () => Now,
             After = (a, ms) => { var t = new KitTimer(a, ms); Timers.Add(t); return t; },
-            Log = Log.Add, Random = () => 0.5, Zone = TimeZoneInfo.Utc,
+            Log = Log.Add, Random = () => 0.5, Zone = TimeZoneInfo.Utc, IsOnline = isOnline,
         });
     }
 
