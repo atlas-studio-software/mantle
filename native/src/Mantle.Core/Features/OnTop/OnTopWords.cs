@@ -23,5 +23,6 @@ public static class OnTopWords
     public static bool PinOnLeft(int count) => count > 0;
 
     /// The pin's offset from the icon's corner (DIP, left, top, right, bottom): mirrored when it moves left.
-    public static (double L, double T, double R, double B) PinMargin(int count) => PinOnLeft(count) ? (-9, -3, 0, 0) : (0, -3, -9, 0);
+    public static (double L, double T, double R, double B) PinMargin(int count, bool islands = false) =>
+        islands ? (PinOnLeft(count) ? (-7, 2, 0, 0) : (0, 2, -7, 0)) : PinOnLeft(count) ? (-9, -3, 0, 0) : (0, -3, -9, 0);
 }

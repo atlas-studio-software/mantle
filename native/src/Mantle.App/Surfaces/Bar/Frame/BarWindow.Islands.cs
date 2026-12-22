@@ -39,7 +39,7 @@ public sealed partial class BarWindow
     OwnedInk _ink = null!;
     SolidColorBrush _isHover = null!, _isPress = null!, _isAccent = null!;
     // the dock cells' islands inks (IslandCell), shared by every cell
-    SolidColorBrush _isHair = null!, _isRun = null!, _isTile = null!, _isTileInk = null!;
+    SolidColorBrush _isHair = null!, _isRun = null!, _isTile = null!, _isTileInk = null!, _isAccentOn = null!, _isWarn = null!;
     // the clock's two inks and "+N" (its ink and fill)
     SolidColorBrush _isText = null!, _isText2 = null!, _isSunk = null!;
     string _islandShadowKey = "", _islandsSaid = "";
@@ -52,6 +52,7 @@ public sealed partial class BarWindow
         _ink = new OwnedInk(_dark, Host.Log.Line);
         _isHover = _ink.Of("LvBarFillHover"); _isPress = _ink.Of("LvBarFillPressed"); _isAccent = _ink.Of(OwnedInk.AccentKey);
         _isHair = _ink.Of("LvBarHair"); _isRun = _ink.Of("LvBarRun"); _isTile = _ink.Of("LvBarTile"); _isTileInk = _ink.Of("LvBarTileInk");
+        _isAccentOn = _ink.Of(OwnedInk.AccentOnKey); _isWarn = _ink.Of("LvBarWarn");
         _isText = _ink.Of("LvBarInk"); _isText2 = _ink.Of("LvBarInk2"); _isSunk = _ink.Of("LvBarSunk");
     }
 
@@ -318,6 +319,19 @@ public sealed partial class BarWindow
             }
             if (stack.Children.Count > 1 && stack.Children[1] is Grid ind2 && ind2.Children.Count > 1 && ind2.Children[1] is Border act)
                 act.Background = _isAccent;   // the focus underline in the islands accent (PaintIslandInks)
+            // the pin and the count discs, in the template's order (BarWindow.xaml): no ring, the count 16 high with 11 px
+            // figures (.cell .badge), its warn ink the token that turns with the theme (as Disc, BarWindow.OverflowBadge.cs)
+            for (int i = 1; i < face.Children.Count; i++) {
+                if (face.Children[i] is not Border { Child: TextBlock t } disc) continue;
+                disc.BorderThickness = new Thickness(0);
+                bool pin = i == 1, warn = i == 3;
+                disc.Background = warn ? _isWarn : _isAccent;
+                if (!warn) t.Foreground = _isAccentOn;
+                if (pin) continue;
+                disc.MinWidth = 16; disc.Height = 16; disc.CornerRadius = new CornerRadius(8);
+                disc.Margin = new Thickness(-12, 2, -7, 0);   // 3 in and 2 down in the 40 x 36 cell; room for "99+" to the left
+                t.FontSize = 11;
+            }
         }
     }
 

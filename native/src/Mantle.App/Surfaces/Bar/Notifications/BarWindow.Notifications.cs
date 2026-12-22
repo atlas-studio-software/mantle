@@ -150,13 +150,13 @@ public sealed partial class BarWindow
         NotifsHost.Children.Add(BarLook.Glyph(new[] { "M8 2.2a3.9 3.9 0 0 0-3.9 3.9v2.6L2.9 11h10.2l-1.2-2.3V6.1A3.9 3.9 0 0 0 8 2.2Z", "M6.4 12.9a1.7 1.7 0 0 0 3.2 0" }, 16, 1.25, BellInk(bad)));
         _badge.Visibility = fresh ? Visibility.Visible : Visibility.Collapsed;
         _badgeText.Text = NotificationWords.Badge(unread);
-        _badgeText.FontSize = _dark ? 11 : 10.5;
         // the count (look.css .nbadge: the accent, the accent ink on it): the islands accent in the islands look
         // (Shell/Levitate/IslandsInk), steel's on the electron face
         bool islands = Surfaces.Bar.Frame.BarGeometry.Islands;
         _badgeText.Foreground = islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentInkBrush(_dark, Host.Log.Line) : BarLook.B(_dark, "LgAccOn", Host.Log.Line);
         _badge.Background = islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentBrush(_dark, Host.Log.Line) : BarLook.B(_dark, "LgAcc", Host.Log.Line);
-        _badge.CornerRadius = new CornerRadius(_dark ? 6 : 8);   // --lg-r-chip (dark) / --lg-r-pill
+        _badge.CornerRadius = new CornerRadius(_dark && !islands ? 6 : 8);   // --lg-r-chip (dark) / --lg-r-pill; islands: a pill
+        _badgeText.FontSize = _dark || islands ? 11 : 10.5;
         if (fresh) { _bell.ClearValue(FrameworkElement.WidthProperty); _bell.Padding = new Thickness(9, 0, 8, 0); }
         else { _bell.Width = 36; _bell.Padding = new Thickness(0); }
         ToolTipService.SetToolTip(_bell, tip);

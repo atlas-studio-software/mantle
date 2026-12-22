@@ -81,6 +81,8 @@ public class OnTopFeatureTests
         Assert.True(OnTopWords.PinOnLeft(12));   // "9+" still shows a disc
         Assert.Equal((0d, -3d, -9d, 0d), OnTopWords.PinMargin(0));
         Assert.Equal((-9d, -3d, 0d, 0d), OnTopWords.PinMargin(3));
+        Assert.Equal((0d, 2d, -7d, 0d), OnTopWords.PinMargin(0, islands: true));   // inside the islands' 40 x 36 cell
+        Assert.Equal((-7d, 2d, 0d, 0d), OnTopWords.PinMargin(3, islands: true));
     }
 
     [Fact]

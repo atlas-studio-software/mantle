@@ -60,7 +60,7 @@ public sealed partial class CellVm : INotifyPropertyChanged
     /// helmbadge.css .cell.hb-on .ontop-badge: the count disc (CellVm.Badge.cs) owns the top-right, so the pin moves
     /// top-left while a count shows. SetBadge calls BadgeMoved.
     public HorizontalAlignment OnTopAlign => Mantle.Core.Features.OnTop.OnTopWords.PinOnLeft(_badgeN) ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-    public Thickness OnTopMargin { get { var (l, t, r, b) = Mantle.Core.Features.OnTop.OnTopWords.PinMargin(_badgeN); return new Thickness(l, t, r, b); } }
+    public Thickness OnTopMargin { get { var (l, t, r, b) = Mantle.Core.Features.OnTop.OnTopWords.PinMargin(_badgeN, Surfaces.Bar.Frame.BarGeometry.Islands); return new Thickness(l, t, r, b); } }
     /// The count as "+N" and its panel read it (BarWindow.OverflowBadge.cs).
     internal int BadgeCount => _badgeN;
     internal bool BadgeWarn => _badgeWarn;
