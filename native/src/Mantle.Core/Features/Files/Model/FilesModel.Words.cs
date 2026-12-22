@@ -24,7 +24,7 @@ public static partial class FilesModel
         double v = b / 1024;
         int i = 0;
         while (v >= 1000 && i < Units.Length - 1) { v /= 1024; i++; }
-        string s = v < 100 ? v.ToString("F1", CultureInfo.InvariantCulture) : Round(v).ToString("F0", CultureInfo.InvariantCulture);
+        string s = v < 100 ? (Round(v * 10) / 10).ToString("F1", CultureInfo.InvariantCulture) : Round(v).ToString("F0", CultureInfo.InvariantCulture);
         return (s.EndsWith(".0", StringComparison.Ordinal) ? s[..^2] : s) + " " + Units[i];
     }
     public static string FmtDate(long ms) => ms <= 0 ? "" : Local(ms).ToString("M/d/yyyy h:mm tt", CultureInfo.InvariantCulture);
@@ -181,6 +181,7 @@ public static partial class FilesModel
     }.Select(r => (r.Item1, new Regex(r.Item2, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))).ToArray();
 
     [GeneratedRegex(@"\(?\b0x([0-9a-f]{8})\b\)?", RegexOptions.IgnoreCase)] private static partial Regex HexRe();
+    [GeneratedRegex(@"\b(?:HRESULT|hr)[ :=]*(-\d+)", RegexOptions.IgnoreCase)] private static partial Regex HrRe();
     [GeneratedRegex(@"\b(EBUSY|EACCES|EPERM|ENOENT|ENOSPC|EEXIST|ENOTEMPTY|EROFS|ENAMETOOLONG)\b")] private static partial Regex ErrnoRe();
     [GeneratedRegex(@"\s*\(?\b(HRESULT|hr|code|errno)[ :=]*-?\d+\)?", RegexOptions.IgnoreCase)] private static partial Regex CodeRe();
     [GeneratedRegex(@"\bWindows error\b[:\s]*|\b\w+(Exception|Error)\b:?\s*|\b(dry ?run|sidecar|job \w+|undefined|null|NaN|\[object Object\])\b", RegexOptions.IgnoreCase)] private static partial Regex JargonRe();
@@ -192,6 +193,7 @@ public static partial class FilesModel
         if (raw.Length == 0) return NoAnswer;
         foreach (Match m in HexRe().Matches(raw))
             if (HrKey(uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)) is { } key) return Sentence[key];
+        if (HrRe().Match(raw) is { Success: true } hr && int.TryParse(hr.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) && HrKey(unchecked((uint)n)) is { } k) return Sentence[k];
         if (ErrnoRe().Match(raw) is { Success: true } en)
             return Sentence[en.Value switch
             {
@@ -199,7 +201,7 @@ public static partial class FilesModel
                 "ENOTEMPTY" => "notEmpty", "EROFS" => "writeProtected", _ => "tooLong",
             }];
         foreach (var (key, re) in Said) if (re.IsMatch(raw)) return key.Length == 0 ? NoAnswer : Sentence[key];
-        bool coded = HexRe().IsMatch(raw);
+        bool coded = HexRe().IsMatch(raw) || JargonRe().IsMatch(raw);
         string s = HexRe().Replace(raw, "(" + Generic + ")");
         s = JargonRe().Replace(CodeRe().Replace(s, ""), "");
         s = Regex.Replace(Regex.Replace(s, @"\s{2,}", " "), @"\s+([.,:;])", "$1").Trim().Trim(':', ',', ';', ' ');

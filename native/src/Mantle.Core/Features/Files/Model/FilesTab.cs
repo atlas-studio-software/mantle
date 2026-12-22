@@ -350,13 +350,14 @@ public sealed class FilesTab
         Version++;
         if (_want != null)
         {
-            int first = Sel.Keys(_want.Select(Same));
+            var there = _want.Select(Same).Where(id => Sel.IndexOf(id) >= 0).Distinct().ToList();
+            int first = there.Count > 0 ? Sel.Keys(there) : -1;            // none of them there yet: the selection stays as it is
             if (first >= 0)
             {
                 if (_scrollTo is null or 0) _reveal = first;
                 if (_wantFocus != null && Sel.IndexOf(_wantFocus) is >= 0 and var f) Sel.FocusOn(f);
             }
-            if (Sel.Count == _want.Count || now > _wantUntil) _want = null;
+            if (there.Count == _want.Count || now > _wantUntil) _want = null;
         }
         else if (_wantIdx >= 0 && now > _wantUntil) _wantIdx = -1;
         else if (_wantIdx >= 0 && !Loading && Sel.Count == 0 && Arr.Shown.Count > 0) { Sel.Only(Math.Min(_wantIdx, Arr.Shown.Count - 1)); _reveal = Sel.Focus; _wantIdx = -1; }
