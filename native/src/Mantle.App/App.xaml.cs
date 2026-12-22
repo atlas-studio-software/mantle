@@ -296,9 +296,12 @@ public partial class MantleApp : Application
         // at each ask, and "unknown" until it exists). No done pop-up or beep is wired yet: a finish is said in words.
         Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock, Resting: Mantle.Core.Features.Timers.TimerFeature.RestingFrom(() => _rest)));
         // switcher: the stop/rest hand-back goes through the UNSCOPED platform (the feature's own refuses calls once its stop
-        // began), so a game rest gives Alt+Tab back to Windows. No overlay and no OnWinKey: Alt+Tab, Win+N and Win+A are
+        // began), so a game rest gives Alt+Tab back to Windows. No overlay: Alt+Tab is
         // asked back for Windows from the start (SwitcherFeature.NoOverlay).
-        Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Clock: clock, HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(_platform)));
+        // ---- Win+N / Win+A wiring (lane n-bar): the bar opens its own notification centre and quick settings for them
+        Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Clock: clock, HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(_platform),
+            OnWinKey: key => _events?.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask(key))));
+        // ---- end Win+N / Win+A wiring
         // Task View: no surface yet, so it reports itself unhealthy and Win+Tab stays Windows' own (TaskViewFeature.NoSurface)
         Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Clock: clock));
         // ---- Mantle Settings wiring (round 3a): [Feature("settings")] opens and closes the island (Surfaces/Settings) on its UI
@@ -675,6 +678,14 @@ public partial class MantleApp : Application
             });
             return;
         }
+        // ---- Win+N / Win+A in a test (lane n-bar): a test run never puts up the hook that hears them
+        if (Mantle.Core.Features.BarShell.WinKeyPanels.Letter(chord) is { } letter && _events is { } ev)
+        {
+            Host.Log.Line($"mantle: {chord} from a second instance: the bar was asked");
+            ev.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask(letter));
+            return;
+        }
+        // ---- end Win+N / Win+A in a test
         Host.Log.Line($"mantle: {chord} from a second instance: {_features?.FireChord(chord, "the command line")}");
     }
 
