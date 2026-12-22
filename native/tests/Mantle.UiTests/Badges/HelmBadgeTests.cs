@@ -11,7 +11,7 @@ namespace Mantle.UiTests.Badges;
 /// its real badge file is involved; the file is written by tmp + rename, as Helm writes it.
 /// </summary>
 [TestClass]
-public class HelmBadgeTests
+public partial class HelmBadgeTests
 {
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static void Has(string dir, string needle, string why, int ms = 8000) => Host.LogContains(() => FrameProbe.Log(dir), needle, why, ms);
