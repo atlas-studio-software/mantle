@@ -138,7 +138,8 @@ internal sealed partial class ShotCardSurface
         PillLift = null;
         if (OsdSurface.BarPill() is not { } pill) return 0;
         double right = _work.Right - Margin * _s, bottom = _work.Bottom - Margin * _s;
-        if (pill.X + pill.Width <= right - MinW * _s || pill.X >= right) return 0;                     // a pill that ends short of the corner
+        double wide = Math.Max(MinW, _cardEl.ActualWidth);                                             // MinW to MaxW; 0 before the first layout
+        if (pill.X + pill.Width <= right - wide * _s || pill.X >= right) return 0;                     // a pill that ends short of the corner
         if (pill.Y + pill.Height / 2 < (_work.Top + _work.Bottom) / 2.0) return 0;                     // a bar at the top
         PillLift = Math.Clamp((bottom - (pill.Y - Margin * _s)) / _s, 0, Reach);
         return PillLift.Value;
