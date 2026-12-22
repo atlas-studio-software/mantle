@@ -170,6 +170,7 @@ public sealed partial class FilesFeature
             if (Str(a, "job") is not { } id || !_jobs.TryGetValue(id, out var j)) return Yes(new JsonObject { ["cancelled"] = false, ["reason"] = "it had already finished" });
             if (j.Win != w.Key) return No("that is running in another Mantle Files window; cancel it there");
             if (j.Own != null) { j.Own.Cancel(); return Yes(new JsonObject { ["cancelled"] = true }); }
+            if (j.Op is { MayReplace: true }) return No(NoStopWords, new JsonObject { ["cancelled"] = false, ["replacing"] = true });
             var r = await Send("files.cancel", new JsonObject { ["job"] = id }, 3000).ConfigureAwait(true);
             if (!r.Ok) return No($"it could not be cancelled: {r.Error}");
             var o = Node(r.Result) as JsonObject ?? new JsonObject();

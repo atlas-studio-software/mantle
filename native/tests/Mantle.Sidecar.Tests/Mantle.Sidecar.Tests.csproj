@@ -31,4 +31,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Mantle.Sidecar\Mantle.Sidecar.csproj" />
   </ItemGroup>
+  <!-- ____ files wiring (lane files-core-2): the engine tests hold the real Bin against the decision Core really makes ____ -->
+  <ItemGroup>
+    <Compile Include="..\..\src\Mantle.Core\Features\Files\FilesBin.cs" Link="Files\FilesBin.cs" />
+  </ItemGroup>
 </Project>

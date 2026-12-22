@@ -27,7 +27,17 @@ public sealed class FilesPathsTests
     [InlineData(@"\\srv", null)]
     [InlineData("mantle:nothing", null)]
     [InlineData("C:\\a\0b", null)]
+    [InlineData(@"\\?\C:\Work\a", @"C:\Work\a")]
+    [InlineData(@"\\?\UNC\srv\share\a", @"\\srv\share\a")]
+    [InlineData(@"\\.\C:\Work", null)]
+    [InlineData(@"\\?\GLOBALROOT\Device\x", null)]
+    [InlineData(@"C:\Work\a.txt:stream", null)]
+    [InlineData(@"C:\Work\*.txt", null)]
+    [InlineData(@"C:\Work\a?.txt", null)]
     public void A_path_is_absolute_and_clean_or_refused(string given, string? want) => Assert.Equal(want, Norm(given));
+
+    [Fact]
+    public void A_path_longer_than_Windows_can_hold_is_refused() => Assert.Null(Norm(@"C:\" + new string('a', PathMax)));
 
     [Fact]
     public void A_name_that_ends_in_a_dot_or_space_is_kept_as_it_is_and_known_to_slip()

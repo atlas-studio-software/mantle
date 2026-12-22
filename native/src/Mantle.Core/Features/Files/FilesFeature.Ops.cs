@@ -19,6 +19,11 @@ public sealed partial class FilesFeature
     const int OpWaitMs = 8000, ThereWaitMs = 5000, RoomWaitMs = 15000;
     /// The helper was asked and did not answer: it may still have started, so this never says "it did not run".
     public const string OpUnknownWords = "Windows did not answer in time, so it was told to stop; look in the folder before you try again";
+    /// The same for one that replaces something: that one is not told to stop (NoStopWords says why).
+    public const string OpUnknownLeftWords = "Windows did not answer in time; it may still be running and was not stopped, because that could cost what is being replaced; look in the folder before you try again";
+    /// Why a running copy or move is not stopped: the copy engine takes the older file away before the new one is written,
+    /// so one stopped in between leaves neither at the destination.
+    public const string NoStopWords = "it is replacing something, and stopping now could lose what is being replaced, so it goes on to the end; undo or delete the result afterwards";
 
     sealed class OpInfo
     {
@@ -28,6 +33,7 @@ public sealed partial class FilesFeature
         public bool Undo;                        // From came from the undo side (else the redo side)
         public Dictionary<string, FilesPaths.Kind>? There;   // what already had an item's name at the destination
         public bool ThereUnknown;                // that could not be checked in time: nothing of it is undoable
+        public bool MayReplace => ThereUnknown || There is { Count: > 0 };     // looked at only for "replace" and "ask"
     }
 
     FilesPaths.Sandbox _sandbox = new(null, "no sandbox was given");
@@ -188,7 +194,9 @@ public sealed partial class FilesFeature
     CommandResult NotStarted(Job j, PlatformReply r, string say)
     {
         if (r.Outcome != PlatformOutcome.TimedOut) { _jobs.Remove(j.Id); return No(say + r.Error); }
-        _ctx.Log($"{j.Op!.Op}: no answer from the helper; told it to stop");
+        bool left = j.Op!.MayReplace;
+        _ctx.Log($"{j.Op.Op}: no answer from the helper; {(left ? "left alone, it may be replacing something" : "told it to stop")}");
+        if (left) return No(say + OpUnknownLeftWords, new JsonObject { ["job"] = j.Id });
         _ = Send("files.cancel", new JsonObject { ["job"] = j.Id }, 3000);
         return No(say + OpUnknownWords, new JsonObject { ["job"] = j.Id });
     }
@@ -218,6 +226,11 @@ public sealed partial class FilesFeature
         {
             _jobs.Remove(j.Id);
             return No(full);
+        }
+        if (op == "recycle" && await NotForTheBinAsync(spec).ConfigureAwait(true) is { } stays)
+        {
+            _jobs.Remove(j.Id);
+            return stays;
         }
         if (_stopped) { _jobs.Remove(j.Id); return No(StoppedWords); }
 
@@ -256,6 +269,25 @@ public sealed partial class FilesFeature
         if (look.IsCompletedSuccessfully) return look.Result;
         stop.Cancel();
         return null;
+    }
+
+    /// <summary>Why a delete to the Bin may not be sent (FilesBin): Windows would ask about it in a box of its own, and the
+    /// operation would hang on that. Mantle never makes a permanent delete of it by itself: the window asks, then sends "delete".</summary>
+    async Task<CommandResult?> NotForTheBinAsync(FilesSpec spec)
+    {
+        var disk = _disk;
+        var items = spec.Items.Select(i => i.Src).ToArray();
+        var stop = new CancellationTokenSource();
+        var look = Task.Run(() => disk.Bin(items, stop.Token));
+        await Task.WhenAny(look, Task.Delay(TimeSpan.FromMilliseconds(RoomWaitMs), _clock.Time)).ConfigureAwait(true);
+        var v = new FilesBin.Verdict(FilesBin.Why.Unknown, items.Length == 1 ? items[0] : null);
+        if (look.IsCompletedSuccessfully) v = look.Result; else stop.Cancel();
+        if (v.Fits) return null;
+        string why = v.Why.ToString();
+        return No(FilesBin.Words(v)!, new JsonObject
+        {
+            ["refused"] = true, ["needPermanent"] = true, ["why"] = char.ToLowerInvariant(why[0]) + why[1..], ["item"] = v.Item, ["items"] = PathsJson(items),
+        });
     }
 
     /// <summary>Why a replace may not be sent: the copy engine takes the older file away before the new one is written, so
@@ -323,7 +355,8 @@ public sealed partial class FilesFeature
         string? job = Str(r.Result, "job");
         if (job == null) PushStep(stack, top);                      // it did not start: still there to try again
         SendHistory();
-        if (!r.Ok || job == null) return No($"{top.Label} did not work: {r.Error ?? Str(r.Result, "reason")}");
+        if (!r.Ok || job == null)
+            return No($"{top.Label} did not work: {r.Error ?? Str(r.Result, "reason")}", Node(r.Result) as JsonObject ?? new JsonObject());     // what to ask next stays with it
         return Yes(new JsonObject { ["job"] = job, ["label"] = top.Label });
     }
 
