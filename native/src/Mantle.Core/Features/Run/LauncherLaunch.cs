@@ -126,7 +126,7 @@ public static class LauncherLaunch
         try { r = s.OpenWindow(target, Via); } catch (Exception e) { r = new(WindowState.Failed, "it threw (" + e.GetType().Name + ")"); }
         if (r.State == WindowState.Opened) return new LaunchResult(true);
         string app = target.StartsWith("files:", StringComparison.Ordinal) ? "files" : target;
-        string off = r.State == WindowState.NotBuilt ? "Mantle's " + target + " window is not in the native build yet" : app switch
+        string off = r.State == WindowState.NotBuilt ? "Mantle's " + app + " window is not in the native build yet" : app switch
         {
             "taskmgr" or "taskmgr:game" => "Mantle's task manager is off or resting while a game runs",
             "files" => "Mantle Files is off or resting while a game runs",

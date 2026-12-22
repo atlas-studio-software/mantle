@@ -184,6 +184,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         });
         QuickCreate();                                                     // Win+X (LauncherSurface.Quick.cs)
         ModesCreate();                                                     // Win+S (LauncherSurface.Modes.cs)
+        RunCreate();                                                       // Win+R (LauncherSurface.Run.cs)
         WatchDisplay();                                                    // LauncherSurface.Keys.cs
         ctx.Log.Line("created, hidden and parked (" + (!ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through"
             : _keys ? "test, visible; " + KeysEnv + "=1: it takes the keyboard when shown" : "test, visible: never activated") + ")");
@@ -422,7 +423,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         else _look?.Unfold(WidthDip - 2 * InsetDip, InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
         if (takeKeys) KeyboardCheck();                                       // LAU-268: looked at 80 ms from now
         CheckIndex();                                                       // LAU-018: re-checked on every open
-        if (!QuickOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
+        if (!QuickOpening() && !RunOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
     }
 
     /// The launcher's own state is asked for on every open, and no open waits for it (LAU-080: a failure is said in the foot).
@@ -464,6 +465,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         KeyboardBack(why, rest);                                            // first, before the way out is drawn (LAU-271)
         string mode = _mode;
         QuickHidden();
+        if (mode == RunMode) RunStop();
         _memory.Closed(mode, _q.Text, NowMs);
         _fileTimer?.Stop(); _fileTimer = null;
         _getting?.Stop(); _getting = null;
@@ -498,6 +500,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _shown = false;
         _debounce?.Stop(); _fileTimer?.Stop(); _getting?.Stop();
         QuickDestroy();
+        RunDestroy();
         Mantle.Core.Features.Search.SearchFeature.OpenLauncher = null;
         KeyboardDone(); _freshTimer?.Stop(); UnwatchDisplay();
         _themeSub?.Dispose(); _themeSub = null;
@@ -518,6 +521,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         // after an arrow key put the selection back on row 1 (the intermittent "Down did not move to row 2")
         if (text == _queuedQ) return;
         _queuedQ = text;
+        if (_mode == RunMode) { RunTyped(text); return; }
         if (_mode != QuickMode) Typed();
         if (_typedTs == 0) _typedTs = typedAt;                               // the first keystroke of a burst the debounce folds
         // A lone key searches at once; a key within 12 ms of the last one (auto-repeat, a paste) is folded into one
@@ -553,7 +557,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
 
     void RunSearch(string q, long typedAt, bool opening = false)
     {
-        if (_mode == QuickMode) return;                                    // Quick links' rows are not a search
+        if (Special) return;                                               // Quick links' and Run's rows are not a search
         int seq = ++_seq;
         if (typedAt != 0) _typedTs = 0;
         _queuedQ = q;
@@ -594,7 +598,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
 
     void Apply(string q, List<SearchHit> hits, IReadOnlyList<IndexSource> sources, long typedAt, bool opening, double searchMs)
     {
-        if (_mode == QuickMode) return;                                    // a late apps answer never replaces Quick links' rows
+        if (Special) return;                                               // a late apps answer never replaces Quick links' or Run's rows
         long t0 = Stopwatch.GetTimestamp();
         _getting?.Stop(); _getting = null;
         _answered = true;
@@ -684,12 +688,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         }
         if (asked != null) ShowArmBar(asked, ArmState.ArmMs - (NowMs - _arm.At)); else DropArmBar();
         if (_view.Flat.Count == 0)
-            _want.Add(EmptyLine(_answered ? LauncherWords.Empty(_q.Text, _mode == LauncherMemory.Search, _filePending) : ""));
+            _want.Add(EmptyLine(_mode == RunMode ? RunPage.Empty : _answered ? LauncherWords.Empty(_q.Text, _mode == LauncherMemory.Search, _filePending) : ""));
         // no match is not a dead end (prototype panels/launcher.js:236-238, launcher.css:26 .lch-none): in apps mode, a typed
         // text whose only row is the web row gets a status line above it. Core's LauncherGroups always adds that web row, so
         // the empty line above can never show once something is typed.
         string typed = _q.Text.Trim();
-        if (_mode != QuickMode && typed.Length > 0 && _view.Flat.Count > 0 && _view.Flat.All(x => x.Item.Kind == "web"))
+        if (!Special && typed.Length > 0 && _view.Flat.Count > 0 && _view.Flat.All(x => x.Item.Kind == "web"))
         {
             _want.Insert(0, NoneLine(LauncherWords.OnlyWeb(typed)));
             if (_lv) _heads[0].Margin = LvHeadMargin(false);                 // the first heading is not first any more: the gap of the others
@@ -701,7 +705,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         while (ch.Count > k) ch.RemoveAt(ch.Count - 1);
         for (int j = k; j < _want.Count; j++) ch.Add(_want[j]);
         Select(_sel, false);
-        SayCount(LauncherWords.Counts(_answered || _mode == QuickMode, _view.Flat.Count));
+        SayCount(LauncherWords.Counts(_answered || Special, _view.Flat.Count));
     }
 
     TextBlock? _none;
@@ -923,6 +927,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         var item = _view.Flat.Count > _sel ? _view.Flat[_sel].Item : null;
         var keys = LauncherWords.Hint(item, item != null && _arm.Is(item.Id), _calcBad && item?.Kind == "calc", _view.Groups.Count(g => g.Rows.Count > 0));
         if (_mode == QuickMode) { keys.Clear(); keys.AddRange(_quick.Hint()); }
+        else if (_mode == RunMode) { keys.Clear(); keys.AddRange(RunPage.Hint(item)); }
         string key = (_dark ? "d|" : "l|") + string.Join("|", keys.Select(k => k.Key + "=" + k.Word));
         if (key == _hintKey) return;
         _hintKey = key;
@@ -961,6 +966,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
         if (QuickKey(e)) return;                                           // Quick links' letters, Esc, Left, Right
+        if (RunKey(e)) return;                                             // Run's Enter, Ctrl+Shift+Enter, Tab
         int n = _rows.Count;
         int page = LauncherKeys.PageSize(_scroll.ViewportHeight, _lv ? (_mode == QuickMode ? _spec.RowHeightBare : _spec.RowHeight) : 45);   // a page = the rows that fit
         // a key that acts on the rows acts on the rows for what is typed: a search the debounce holds runs first

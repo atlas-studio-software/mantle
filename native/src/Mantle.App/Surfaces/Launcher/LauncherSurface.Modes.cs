@@ -5,8 +5,8 @@ namespace Mantle.App.Surfaces.Launcher;
 
 /// <summary>
 /// What an open starts with (launcher.js MantleLauncherOpen / reset): the kept query for 90 s, a clean box after a launch, or
-/// the mode it was asked for. The modes are LauncherMemory's: apps, search (Win+S), quick (Win+X, LauncherSurface.Quick.cs).
-/// Run (Win+R) is not built: a Run lane adds its own mode here, and <see cref="OpenIn"/> is its way in.
+/// the mode it was asked for. The modes are LauncherMemory's: apps, search (Win+S), quick (Win+X, LauncherSurface.Quick.cs)
+/// and run (Win+R, LauncherSurface.Run.cs). <see cref="OpenIn"/> is the way in for a mode.
 /// </summary>
 internal sealed partial class LauncherSurface
 {
@@ -22,12 +22,13 @@ internal sealed partial class LauncherSurface
         if (_mode == QuickMode) { _memory.Open(NowMs); return; }
         var s = _memory.Open(NowMs);
         SetMode(s.Mode);
+        if (s.Mode == RunMode) { RunStart(s.Query); return; }
         if (s.Kept && _q.Text == s.Query) return;                            // the text, its rows and its files stand as they were
         _userMoved = false;
         ClearFiles();
         PutText(s.Query);
-        // Quick links' rows never stand in for a search's while the first answer is on its way
-        if (_view.Flat.Count > 0 && _view.Flat[0].Item.Kind == "quick") { _view = new([], []); _sel = 0; _list.Children.Clear(); _rows.Clear(); }
+        // Quick links' and Run's rows never stand in for a search's while the first answer is on its way
+        if (_view.Flat.Count > 0 && (_view.Flat[0].Item.Kind == "quick" || RunPage.Is(_view.Flat[0].Item.Kind))) { _view = new([], []); _sel = 0; _list.Children.Clear(); _rows.Clear(); }
     }
 
     void SetMode(string mode)
@@ -48,7 +49,9 @@ internal sealed partial class LauncherSurface
     void PutText(string text)
     {
         _queuedQ = text;
-        if (_q.Text != text) _q.Text = text;
+        if (_q.Text == text) return;
+        _q.Text = text;
+        _q.Select(text.Length, 0);                                           // WinUI leaves the caret at the start; a browser's box puts it at the end
     }
 
     /// Opens in a mode, with a query if one came (null = an empty box). The mode is set before the window shows. Over an open launcher it changes over in place.
@@ -58,10 +61,19 @@ internal sealed partial class LauncherSurface
         if (_mode == QuickMode) QuickHidden();
         Disarm(); _note = null; _userMoved = false;
         _hideTimer?.Stop(); _hideTimer = null;
+        _ctx.Log.Line(mode + " mode over the open launcher (" + why + ")");
+        if (mode == RunMode)
+        {
+            _debounce?.Stop(); _debounce = null;
+            if (_mode == RunMode) { _q.SelectAll(); Render(); }              // it is up already
+            else RunOver(string.IsNullOrEmpty(query) ? _q.Text : query);
+            if (!_ctx.Test || _keys) _q.Focus(FocusState.Programmatic);
+            return;
+        }
+        if (_mode == RunMode) RunStop();
         SetMode(mode);
         // no query of its own: what is typed stays, with its rows and files (LAU-009)
         if (!string.IsNullOrEmpty(query)) { ClearFiles(); PutText(query); }
-        _ctx.Log.Line(mode + " mode over the open launcher (" + why + ")");
         RunSearch(_q.Text, 0);
         if (_q.Text.Length > 0) QueueFiles();
         if (!_ctx.Test || _keys) _q.Focus(FocusState.Programmatic);

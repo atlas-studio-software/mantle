@@ -71,6 +71,7 @@ public partial class LauncherTests
         // on its way: the group is there, below the app, and says so; the app does not wait
         r.Type("rep");
         r.Is(() => Status(r.El("launcher.status-files")) == "pending" && r.Text("launcher.status-files").StartsWith("Searching your files"), "nothing says the files are being searched");
+        r.Is(() => r.Names.Contains("Search the web for “rep”"), "the web row is not for what was typed");   // not the row of two letters
         CollectionAssert.AreEqual(new[] { "Repair Shop", "Search the web for “rep”" }, r.Names.ToArray(), "the app waited for the files");
         Host.Screenshot("launcher-files-pending");
         r.Is(() => r.Names.Contains("Report one.txt") && r.Names.Contains("Repeat.md"), "the files never came");
