@@ -160,6 +160,7 @@ public partial class MantleApp : Application
     volatile bool _barOpen;
     readonly Shutdown _shutdown = new(l => Host.Log.Line(l), Host.RecoveryCommand);
     readonly List<IDisposable> _offs = new();
+    Mantle.Core.Features.QuickSettings.BarReadouts? _readouts;   // lane n-bar-qs, host thread
     string? _dirtyNote;
     int _readies;
     object? _session;
@@ -435,6 +436,15 @@ public partial class MantleApp : Application
             if (!postUi(() => _window?.AttachQuickSettings(qsLink))) log("qs: the UI thread is gone, so the bar's panel was not attached");
         }
         // ---- end quick settings wiring
+        // ---- bar readouts wiring (lane n-bar-qs): the speaker, network and battery readings of the bar ("volume", "net" and
+        // "battery", with volume.get / volume.set / net.get / battery.get), on the sidecar's watches; the bar hears them on the
+        // quick settings link above
+        _readouts = new Mantle.Core.Features.QuickSettings.BarReadouts(new Mantle.Core.Features.QuickSettings.ReadoutOptions {
+            Platform = _platform, Events = _events, Host = loop, Qs = qs, Log = log, Quitting = () => _shutdown.Started,
+        });
+        _offs.Add(_readouts);
+        _offs.Add(Mantle.Core.Features.QuickSettings.ReadoutCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.ReadoutCommands(_readouts)));
+        // ---- end bar readouts wiring
         // ---- calendar wiring, part 2 (lane native-r7-calendar): the clock's flyout hears gcal.status / gcal.events and calls
         // gcal.* through its own SurfaceLink (caller "bar"); "Notifications" presses win+n through the sidecar until Mantle's
         // own centre is native (a --test run logs a dry run and presses nothing).
@@ -785,6 +795,7 @@ public partial class MantleApp : Application
         // powerMonitor 'resume' only: timer.wake (TIMER-047: a timeout can be late across a sleep) and gcal.resume (BAR-463),
         // each started at once; a failed one is one log line (lane r11-app-wiring)
         _ = WakeCalls.RunAsync(_bus, why, Host.Log.Line);
+        _hostLoop?.Post(() => _readouts?.Gap(why));   // lane n-bar-qs: a sleep or a lock can drop a watch without a word
         // SC-126 (lane r17-wintap): Windows can drop the low-level hooks across a sleep or a lock without saying so
         if (_hookHealth != null && Host.Args.Kind == RunKind.Live && !_shutdown.Started) _ = _hookHealth.RearmAsync(why);
     }
