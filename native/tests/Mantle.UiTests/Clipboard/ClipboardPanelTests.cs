@@ -26,6 +26,7 @@ public partial class ClipboardPanelTests
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, InputIn[] inputs, int size);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint f);
     struct RC { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] struct MouseIn { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
     [StructLayout(LayoutKind.Sequential)] struct InputIn { public uint Type; public MouseIn Mi; }
@@ -132,6 +133,7 @@ public partial class ClipboardPanelTests
         public List<string> Names => Rows.Select(e => e.Properties.Name.ValueOrDefault ?? "").ToList();
         public int Sel => Rows.FindIndex(x => x.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault);
         public static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.X + r.Width / 2, r.Y + r.Height / 2); }
+        public string Help(string id) => Get(id).Properties.HelpText.ValueOrDefault ?? "";
         public void Click(string id) { var p = Mid(Get(id)); PointTo(p); Thread.Sleep(60); Mouse.Click(p); Thread.Sleep(80); }
         public void Press(VirtualKeyShort k, int times = 1) { for (int i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(60); } }
         public void Chord(params VirtualKeyShort[] k) { Keyboard.TypeSimultaneously(k); Thread.Sleep(80); }
@@ -183,9 +185,12 @@ public partial class ClipboardPanelTests
     {
         using var r = Rig.Up("uitest-clip-pin", [Text(4, "Alpha"), Text(3, "Papa two"), Text(2, "Charlie"), Text(1, "Delta")]);
         Assert.AreEqual("4 items", r.Name("clip.count"));
+        Assert.AreEqual("Pin: keep it after Clear all and restarts (P)", r.Help("clip.pin.0"));
+        Assert.AreEqual("Remove every item that is not pinned", r.Help("clip.clear"));
         r.Click("clip.pin.0");
         r.Is(() => r.Name("clip.count") == "4 items, 1 pinned", "the pin button did not pin: " + r.Name("clip.count"));
         Assert.AreEqual("Unpin", r.Name("clip.pin.0"));
+        Assert.AreEqual("Unpin (P)", r.Help("clip.pin.0"));
         Assert.AreEqual(ToggleState.On, r.Get("clip.pin.0").Patterns.Toggle.Pattern.ToggleState.Value, "a pinned row's button is pressed");
         Assert.IsTrue(r.Up_, "the pin button also pasted");
 
@@ -276,6 +281,7 @@ public partial class ClipboardPanelTests
         foreach (var w in new[] { "Plan.txt", "Photos", "Notes.md", "+ 2 more" }) CollectionAssert.Contains(words, w, string.Join(" / ", words));
         CollectionAssert.DoesNotContain(words, "More.csv");
         Assert.AreEqual("Only spaces or line breaks", r.Names[3]);
+        Assert.IsTrue(r.Get("clip.row.2").FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(t => t.Name == "Plan.txt" && (t.Properties.HelpText.ValueOrDefault ?? "").EndsWith("Plan.txt", StringComparison.Ordinal) && t.Properties.HelpText.Value.Length > 8), "a file's tooltip is not its path");
         // the pixels: gold on blue inside the picture's box
         var b = r.Get("clip.pic.0").BoundingRectangle;
         var px = Win32.Grab(b.X + b.Width / 2, b.Y + b.Height / 2, 2, 2);
@@ -341,6 +347,18 @@ public partial class ClipboardPanelTests
         r.Is(() => r.Names.SequenceEqual(new[] { "papa 7" }), "the filter does not find it");
         Assert.AreEqual("12 items", r.Name("clip.count"), "P pinned while a filter was typed");
         foreach (var (verb, key) in new[] { ("choose", "↑↓"), ("paste", "Enter"), ("delete", "Del"), ("close", "Esc") }) Assert.AreEqual(key, r.Name("clip.foot." + verb));
+        // closing forgets the filter's words, and that "/" armed it; nothing was pasted
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Open();
+        Assert.IsTrue(r.Typed == "" && r.Names.Count == 12, "the filter kept its words");
+        Keyboard.Type("/");
+        r.Is(() => r.Name("clip.foot.pin") == "Ctrl+P", "\"/\" did not arm the filter");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Open();
+        Assert.AreEqual("P", r.Name("clip.foot.pin"), "the filter stayed armed over a close");
+        Assert.AreEqual(0, r.Times("dry-run paste"));
     }
 
     [TestMethod]   // CLIP-013, 014, 016
@@ -351,12 +369,18 @@ public partial class ClipboardPanelTests
         GetWindowRect(other.Hwnd, out var o);
         void Neighbour() { ZOrder.Click(o.L + 60, o.T + 12); r.Is(() => Win32.GetForegroundWindow() == other.Hwnd, "the fixture never got the keyboard"); }
         Neighbour();
-        r.Open();
+        r.Open(click: false);                                              // no click: the open itself gives it the keyboard
+        r.Is(() => Win32.GetForegroundWindow() == r.H, "the panel was not given the keyboard");
+        Keyboard.Type("al");
+        r.Is(() => r.Typed == "al", "typing went somewhere else: \"" + r.Typed + "\"");
         r.Press(VirtualKeyShort.ESCAPE);
         r.Closed("esc");
         r.Said("gave the keyboard back to the window that had it");
         r.Is(() => Win32.GetForegroundWindow() == other.Hwnd, "Esc did not hand the keyboard back");
+        SetWindowPos(r.H, new IntPtr(-2), 0, 0, 0, 0, 0x13);                           // Windows let it sink: not topmost any more
+        Assert.AreEqual(0, GetWindowLongPtrW(r.H, -20).ToInt64() & 0x8, "the test could not sink it");
         r.Open();
+        Assert.AreNotEqual(0, GetWindowLongPtrW(r.H, -20).ToInt64() & 0x8, "a sunk panel was not lifted");
         Neighbour();
         r.Is(() => !r.Up_, "it is still up after a click in another window");
         Assert.AreEqual(1, r.Times("gave the keyboard back"), "it took the keyboard from the window that was just clicked");
@@ -378,6 +402,11 @@ public partial class ClipboardPanelTests
         r.Press(VirtualKeyShort.ESCAPE);                                   // typed into the app in front: only the watch sees it
         r.Said("closing without the keyboard: ");
         r.Is(() => !r.Up_, "Esc did not close a panel without the keyboard");
+        r.Open(click: false);
+        var b = r.Get("clip.panel").BoundingRectangle;
+        var outside = new Point(b.Right + 80, b.Top + 200);
+        PointTo(outside); Thread.Sleep(60); Mouse.Click(outside);
+        r.Is(() => !r.Up_ && r.Times("closing without the keyboard: ") == 2, "a click outside did not close a panel without the keyboard");
     }
 
     [TestMethod]   // CLIP-008, 074

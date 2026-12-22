@@ -323,7 +323,8 @@ internal sealed partial class ClipboardSurface
         _footPin.Text = ClipWords.Foot(_q.Text, _armed).First(f => f.Verb == "Pin").Key;
     }
 
-    static void Tip(DependencyObject o, string words) => ToolTipService.SetToolTip(o, words);
+    /// The tooltip, and the same words for a screen reader.
+    static void Tip(DependencyObject o, string words) { ToolTipService.SetToolTip(o, words); AutomationProperties.SetHelpText(o, words); }
 
     /// One row: the preview (3 lines at most), the files' names or the picture, then the quiet line (what and when); at its
     /// end the pin and the X. A click pastes; a MOVE of the pointer chooses (a resting pointer never takes it from the keys).
@@ -393,7 +394,7 @@ internal sealed partial class ClipboardSurface
             Grid.SetColumn(name, 1);
             line.Children.Add(Glyph(ClipWords.LooksLikeFolder(f) ? "\uE8B7" : "\uE8A5", 14, _ink2));
             line.Children.Add(name);
-            if (!string.IsNullOrEmpty(f.Path)) Tip(line, f.Path);
+            if (!string.IsNullOrEmpty(f.Path)) { Tip(line, f.Path); AutomationProperties.SetHelpText(name, f.Path); }
             body.Children.Add(line);
         }
         if (ClipWords.MoreFiles(it) is { } more) body.Children.Add(new TextBlock { Text = more, FontSize = 12, Margin = new Thickness(22, 0, 0, 0), Foreground = _ink2 });
