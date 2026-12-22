@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Features.Launcher;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.QuickLinks;
 using Microsoft.UI.Xaml.Documents;
@@ -22,8 +23,7 @@ namespace Mantle.App.Surfaces.Launcher;
 internal sealed partial class LauncherSurface
 {
     const string QuickMode = "quick";
-    const string AppsPlaceholder = "Apps, files, settings, commands, or a URL";
-    string _mode = "apps";
+    string _mode = LauncherMemory.Apps;
     readonly QuickMenu _quick = new();
     readonly HashSet<Row> _underlined = [];
     DispatcherQueueTimerLike? _armTimer, _hideTimer;
@@ -55,6 +55,8 @@ internal sealed partial class LauncherSurface
     {
         _mode = QuickMode;
         FlushSearch();
+        Disarm(); _note = null; _userMoved = false;
+        ClearFiles();
         _q.IsReadOnly = true;                                              // Quick links takes letters as keys, not text
         _q.PlaceholderText = QuickMenu.Placeholder;
         if (_q.Text.Length > 0) _q.Text = "";
@@ -80,10 +82,10 @@ internal sealed partial class LauncherSurface
         _armTimer?.Stop(); _armTimer = null;
         _hideTimer?.Stop(); _hideTimer = null;
         if (_mode != QuickMode) return;
-        _mode = "apps";
+        _mode = LauncherMemory.Apps;
         _quick.Reset();
         _q.IsReadOnly = false;
-        _q.PlaceholderText = AppsPlaceholder;
+        _q.PlaceholderText = LauncherWords.Placeholder(_mode);
     }
 
     void QuickRedraw()

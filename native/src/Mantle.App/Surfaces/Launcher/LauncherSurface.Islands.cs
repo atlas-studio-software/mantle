@@ -269,14 +269,16 @@ internal sealed partial class LauncherSurface
         double inset = bare ? s.TickInsetBare : s.TickInset;
         r.Tick.Margin = new Thickness(0, inset, 0, inset);
         r.Tile.Visibility = bare ? Visibility.Collapsed : Visibility.Visible;
-        r.Sub.Margin = new Thickness(it.Subtitle.Length > 0 ? s.RowGap : 0, 0, 0, 0);
+        r.Sub.Margin = new Thickness(r.Sub.Text.Length > 0 ? s.RowGap : 0, 0, 0, 0);
         r.Sub.MaxWidth = LvSubMax();
-        bool armed = _mode == QuickMode && _quick.ArmedId == it.Id;
+        bool armed = _arm.Is(it.Id) || _mode == QuickMode && _quick.ArmedId == it.Id;
+        bool bad = it.Kind == "calc" && _calcBad;
         string subInk = "LvBarInk2";
         if (_mode == QuickMode && _quick.Note is { } n && n.Id == it.Id) subInk = n.Ok ? "LvBarOk" : "LvBarWarn";
         if (armed) subInk = "LvBarWarn";
-        r.Name.Foreground = Lv(armed ? "LvBarWarn" : "LvBarInk");
-        r.Name.FontWeight = armed ? FontWeights.SemiBold : FontWeights.Normal;
+        r.Name.Foreground = Lv(armed || bad ? "LvBarWarn" : "LvBarInk");
+        // an answer stands out (.lch-row.calc 600), a sum with none is quieter (.bad 500)
+        r.Name.FontWeight = bad ? FontWeights.Medium : armed || it.Kind == "calc" ? FontWeights.SemiBold : FontWeights.Normal;
         r.Sub.Foreground = Lv(subInk);
         r.Tick.Background = armed ? Lv("LvBarWarn") : _lvAccent;
     }

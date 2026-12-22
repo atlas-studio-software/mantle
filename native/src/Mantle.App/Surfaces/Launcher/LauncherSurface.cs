@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Windowing;
 using Mantle.Core.Features.LauncherIndex;
+using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.Core.Features.Launcher;
 using Mantle.Core.Features.Search;
 using Mantle.Core.Look;
 using Microsoft.UI;
@@ -52,6 +54,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         public required Image Pic;
         public int Index;
         public string? Id, Tip, GlyphName, IconUrl;
+        public LauncherItem? Item;
     }
 
     /// The host's index, searched on this thread (set by the host's launcher block before the surfaces start). Null: apps.search on the bus.
@@ -71,13 +74,19 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     Grid _panelGrid = null!;
     Grid _hintRow = null!;
     TextBlock _counts = null!, _notice = null!;
-    StackPanel _noticeRow = null!;
+    Grid _noticeRow = null!;
     Grid _noticeGlyph = null!;
     Border _bdrop = null!, _fill = null!, _dim = null!;
     Image _shadow = null!;
     readonly Dictionary<string, SolidColorBrush> _qBrushes = new();
     IDisposable? _themeSub;
     bool _shown, _activated, _dark, _keys, _clearHidden;
+    bool _userMoved;                                                      // the selection is the user's, so it stays on its row as rows come and go
+    bool _answered;                                                       // a search has answered since the start (else "Loading")
+    bool _calcBad;                                                        // the calculator row holds a reason, not an answer
+    List<SearchHit> _hits = [];
+    IReadOnlyList<IndexSource> _sources = [];
+    Win32.POINT _cursor;
     int _seq;
     long _openTs, _typedTs, _lastKeyTs;
     DispatcherQueueTimerLike? _debounce;
@@ -102,6 +111,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     {
         _ctx = ctx;
         _tok = new LauncherTokens(ctx.Log);
+        _answers = ctx.Test ? Environment.GetEnvironmentVariable(AnswersEnv) : null;
         _keys = ctx.Test && !Mantle.App.Host.Quiet && Environment.GetEnvironmentVariable(KeysEnv) == "1";
         // lane r15-quick-launcher: the islands look (LauncherSurface.Islands.cs) whenever the bar wears it; off (MANTLE_TEST_GLASS=electron,
         // the Electron pairs) the old glass look below, unchanged
@@ -126,9 +136,11 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW;
         // LAU-020 / WIN-028 (TestQuiet): a --test launcher is never activated; quiet, it is alpha 0 and click-through
         if (ctx.Test && !_keys) ex |= Win32.WS_EX_NOACTIVATE;
-        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        // layered at full alpha always, so ClickThrough can let the pointer past it while it folds away (LAU-026)
+        ex |= Win32.WS_EX_LAYERED;
+        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
+        Win32.SetLayeredWindowAttributes(_hwnd, 0, (byte)(Mantle.App.Host.Quiet ? 0 : 255), Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         // the islands look: one levitated island (it replaces the see-through GlassLayer, which ran exactly when this does)
         if (_lv) LvCreate();
@@ -140,6 +152,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _q.GotFocus += (_, _) => FocusLine();                             // .slot:focus-within::after
         _q.LostFocus += (_, _) => FocusLine();
         _q.Loaded += (_, _) => HideClearButton();
+        // the query keeps the keyboard while the launcher is up: a press on a row or the list is no reason to lose it (LAU-046)
+        _q.LosingFocus += (_, e) => { if (_shown && e.NewFocusedElement != null) e.TryCancel(); };
         // lane r16-trial-fixes: the window is larger than the pane (the shadow's room round it: ShadowRoom in the islands
         // look, InsetDip in the glass look). A press there landed on this window, so it was no outside click: the window
         // kept the focus (no "blur") and nothing closed it. A window region would let the press through but clips the
@@ -157,8 +171,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         };
         _win.Activated += (_, e) =>
         {
-            // LAU-025: focus lost to another window closes it (live only; a --test launcher is never active)
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test) Hide("blur");
+            // LAU-025: focus lost to another window closes it (a --test launcher that takes no keyboard is never active)
+            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && (!_ctx.Test || _keys)) Hide("blur");
         };
         ApplyTheme(dark: false);
         _themeSub = ctx.On<ThemePayload>("theme", t =>
@@ -191,7 +205,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         {
             VerticalAlignment = VerticalAlignment.Center, FontSize = 15, BorderThickness = new Thickness(0), Padding = new Thickness(0),
             MinHeight = 0, Background = new SolidColorBrush(LauncherTokens.None), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
-            PlaceholderText = "Apps, files, settings, commands, or a URL",
+            PlaceholderText = LauncherWords.Placeholder(LauncherMemory.Apps),
         };
         // lightweight styling: the TextBox template's own states (hover, focus) keep the line plain, as #q (border 0, transparent)
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
@@ -230,9 +244,14 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         // .src-error: the warning triangle (launcher.css ::before mask, 12 px) then the words
         _noticeGlyph = new Grid { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 6, 0) };
         _notice.Margin = new Thickness(0);
-        _noticeRow = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
+        _noticeRow = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
+        _noticeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _noticeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // the words wrap in what is left
+        _noticeLines = new StackPanel();
+        _noticeLines.Children.Add(_notice);
+        Grid.SetColumn(_noticeLines, 1);
         _noticeRow.Children.Add(_noticeGlyph);
-        _noticeRow.Children.Add(_notice);
+        _noticeRow.Children.Add(_noticeLines);
         footStack.Children.Add(_noticeRow);
         footStack.Children.Add(_hintRow);
         _foot = new Border { Padding = new Thickness(14, 7, 14, 8), BorderThickness = new Thickness(0, 1, 0, 0), Child = footStack };
@@ -316,11 +335,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         var t = _tok;
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         // the pooled rows and headings carry this theme's sizes and brushes: made again on the next render
+        NotesTheme();
         _pool.Clear(); _heads.Clear(); _empty = null; _none = null; _list?.Children.Clear(); _rows.Clear(); _hintKey = "";
         if (!_shown && _look?.Folding == true) _win?.AppWindow.Hide();        // a fold cut short by the theme still ends hidden
         _look?.Rest();
         _look?.ClearPicture();
-        if (_lv) { LvTheme(dark); Render(); RenderHint(); return; }      // the islands look (LauncherSurface.Islands.cs)
+        if (_lv) { LvTheme(dark); Render(); RenderHint(); Footer(); return; }      // the islands look (LauncherSurface.Islands.cs)
         double r = dark ? 18 : 20;                                           // --lg-r-xl in dark, --panel-r in light
         _panel.CornerRadius = _edge.CornerRadius = _bdrop.CornerRadius = _fill.CornerRadius = new CornerRadius(r);
         _dim.CornerRadius = new CornerRadius(0, r, r, 0);
@@ -345,6 +365,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         LauncherGlyphs.Warn(_noticeGlyph, t.Brush("LgWarn", dark));
         Render();
         RenderHint();
+        Footer();
     }
 
     /// LAU-002: centred on the primary display as it is NOW, at every open.
@@ -379,6 +400,9 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         if (_shown) return;                                                 // LAU-009/011: an open over an open launcher does nothing
         _openTs = Stopwatch.GetTimestamp();
         LastOpenMs = -1;
+        StartOpen();
+        FrameNative.GetCursorPos(out _cursor);
+        ClickThrough(false);
         Glass(Place());
         bool takeKeys = !_ctx.Test || _keys;
         if (!takeKeys) _win.AppWindow.Show(false);                          // TestQuiet: never activated
@@ -392,16 +416,41 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _ctx.Log.Line("shown (" + why + ")");
         if (_lv) LvIn();                                                   // the islands look: the pop-over in
         else _look?.Unfold(WidthDip - 2 * InsetDip, InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
-        _ = _ctx.CallAsync("apps.index");                                    // LAU-018: re-checked on every open
-        if (!QuickOpening()) RunSearch(_q.Text, 0, opening: true);
+        CheckIndex();                                                       // LAU-018: re-checked on every open
+        if (!QuickOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
+    }
+
+    /// The launcher's own state is asked for on every open, and no open waits for it (LAU-080: a failure is said in the foot).
+    async void CheckIndex()
+    {
+        var r = await Call("apps.index");
+        string? bad = r.Ok ? null : r.Error ?? "no reason came back";
+        if (bad == _indexError) return;
+        _indexError = bad;
+        Footer();
+    }
+
+    /// While it goes, a click lands on what is under it (LAU-026: setIgnoreMouseEvents during the fold).
+    void ClickThrough(bool on)
+    {
+        if (Mantle.App.Host.Quiet) return;                                  // a quiet test window is always click-through
+        long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
+        long want = on ? ex | Win32.WS_EX_TRANSPARENT : ex & ~(long)Win32.WS_EX_TRANSPARENT;
+        if (want != ex) Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(want));
     }
 
     public void Hide(string why)
     {
         if (!_shown) return;
-        _shown = false;
         FlushSearch();
+        _shown = false;
+        string mode = _mode;
         QuickHidden();
+        _memory.Closed(mode, _q.Text, NowMs);
+        _fileTimer?.Stop(); _fileTimer = null;
+        _getting?.Stop(); _getting = null;
+        Disarm(); _note = null;                                             // gone from the rows at the next open's render
+        ClickThrough(true);
         _ctx.Log.Line("hidden (" + why + ")");
         if (_lv)
         {
@@ -423,7 +472,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     public void Destroy(string why)
     {
         _shown = false;
-        _debounce?.Stop();
+        _debounce?.Stop(); _fileTimer?.Stop(); _getting?.Stop();
         QuickDestroy();
         _themeSub?.Dispose(); _themeSub = null;
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
@@ -443,6 +492,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         // after an arrow key put the selection back on row 1 (the intermittent "Down did not move to row 2")
         if (text == _queuedQ) return;
         _queuedQ = text;
+        if (_mode != QuickMode) Typed();
         if (_typedTs == 0) _typedTs = typedAt;                               // the first keystroke of a burst the debounce folds
         // A lone key searches at once; a key within 12 ms of the last one (auto-repeat, a paste) is folded into one
         // search 12 ms later, as Electron's queueSearch does. (Electron waits 12 ms on every key; a WinUI timer rounds
@@ -452,6 +502,19 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _debounce?.Stop(); _debounce = null;
         if (!burst) { RunSearch(text, _typedTs); return; }
         _debounce = DispatcherQueueTimerLike.After(_ctx.Dispatcher, 12, FlushSearch);
+    }
+
+    /// New text: whatever was asked or said about the old rows is over, and the selection starts at the top.
+    void Typed()
+    {
+        _memory.Typed();
+        _userMoved = false;
+        _hideTimer?.Stop(); _hideTimer = null;
+        bool stale = Disarm() || _note != null;
+        _note = null;
+        if (stale) Render();
+        if (_scroll.VerticalOffset > 0) _scroll.ChangeView(null, 0, null, true);
+        QueueFiles();
     }
 
     /// The search the debounce is holding, now (its timer, or a key that must act on the rows for what is typed).
@@ -470,12 +533,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _queuedQ = q;
         // the host's index searched right here (pure, read-only, well under 1 ms for 12 rows): no thread hop per keystroke
         var svc = Service;
-        if (svc != null && svc.Current.Items.Count > 0)
+        if (svc != null && svc.Current.Items.Count > 0 && (_answers == null || Faked("apps.search") == null))
         {
             long t0 = Stopwatch.GetTimestamp();
             List<SearchHit> hits;
             try { hits = svc.Search(q); }
-            catch (Exception e) { ShowProblem("The search failed (" + e.Message + "). Type again to retry; files and the web may still work."); return; }
+            catch (Exception e) { ShowProblem("The search did not answer (" + e.Message + "). Type again to retry; files and the web may still work."); return; }
             Apply(q, hits, svc.Current.Sources, typedAt, opening, Ms(t0));
             return;
         }
@@ -485,11 +548,14 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     async System.Threading.Tasks.Task RunSearchOnBus(string q, long typedAt, bool opening, int seq)
     {
         long t0 = Stopwatch.GetTimestamp();
-        var r = await _ctx.CallAsync("apps.search", new JsonObject { ["q"] = q });
+        if (_view.Flat.Count == 0) WaitForRows(seq);
+        var r = await Call("apps.search", new JsonObject { ["q"] = q });
         if (seq != _seq) return;                                             // a superseded query's answer is dropped (LAU-077)
         if (!r.Ok)
         {
-            ShowProblem("The search did not answer (" + r.Error + "). Type again to retry; files and the web may still work.");
+            _viewQ = q;
+            ShowProblem(r.RequestFailed ? "The search did not run: Mantle did not answer. Type again to retry; if it keeps happening, restart Mantle."
+                : "The search did not answer (" + r.Error + "). Type again to retry; files and the web may still work.");
             return;
         }
         var hits = new List<SearchHit>();
@@ -504,17 +570,13 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     {
         if (_mode == QuickMode) return;                                    // a late apps answer never replaces Quick links' rows
         long t0 = Stopwatch.GetTimestamp();
-        string? keepId = _view.Flat.Count > _sel ? _view.Flat[_sel].Item.Id : null;
-        // the selection stays on its row when the rows answer the same query (an open, an index refresh, a repeat);
-        // a new query starts at the top (launcher.js render: sel = 0)
-        bool keep = typedAt == 0 || q == _viewQ;
-        _view = LauncherGroups.Build(q, hits);
-        _viewQ = q;
-        _sel = 0;
-        if (keepId != null && keep) { int at = _view.Flat.ToList().FindIndex(x => x.Item.Id == keepId); if (at >= 0) _sel = at; }
+        _getting?.Stop(); _getting = null;
+        _answered = true;
+        _hits = hits;
         _sources = sources;
+        _viewQ = q;
+        Merge();
         Footer();
-        Render();
         double renderMs = Ms(t0);
         int n = _view.Flat.Count;
         if (typedAt != 0)
@@ -534,6 +596,21 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         }
     }
 
+    /// The rows for what is known now (launcher.js mergeRows): the index's hits, the files, the sum and the web row. A search
+    /// and a file answer both end here. The selection stays on its row once the user has moved it, else it is the first.
+    void Merge()
+    {
+        string q = _viewQ ?? "";
+        string? keep = (_userMoved || _arm.Id != null) && _view.Flat.Count > _sel ? _view.Flat[_sel].Item.Id : null;
+        var calc = LauncherFiles.CalcRow(q, out _calcBad);
+        _view = LauncherGroups.Build(q, _hits, FilesFor(q), _fileState, _filePending, calc);
+        _sel = LauncherKeys.Keep(keep, _view.Flat);
+        string? on = _view.Flat.Count > _sel ? _view.Flat[_sel].Item.Id : null;
+        if (_arm.Id != null && _arm.Id != on) Disarm();
+        if (_note is { } n && !_view.Flat.Any(r => r.Item.Id == n.Id)) _note = null;
+        Render();
+    }
+
     /// The next frame the UI thread draws (CompositionTarget.Rendering), once.
     static void NextFrame(Action done)
     {
@@ -548,48 +625,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         return new LauncherItem { Id = S("id") ?? "", Kind = S("kind") ?? "", Name = S("name") ?? "", Subtitle = S("subtitle") ?? "", Path = S("path") ?? "", Glyph = S("glyph"), IconKey = S("iconKey"), Icon = S("icon"), Confirm = S("confirm") };
     }
 
-    static readonly Dictionary<string, string> SourceWords = new()
-    {
-        ["apps"] = "Your apps could not be listed, so only settings, files and the web can be searched.",
-        ["commands"] = "Your PowerShell commands could not be read.",
-        ["settings"] = "Settings pages could not be listed.",
-        ["power"] = "Lock, Sleep and the other power options could not be listed.",
-    };
-
-    IReadOnlyList<IndexSource> _sources = [];
-
-    /// launcher.js renderFooter: the first source problem, else the backdrop's ("The see-through effect is off"), else nothing.
-    void Footer()
-    {
-        var bad = _sources.FirstOrDefault(s => s.Status != "ok");
-        string? text = null, tip = null;
-        if (bad != null) { text = SourceWords.TryGetValue(bad.Name, out var w) ? w : "Part of the search is unavailable right now."; tip = bad.Name + ": " + bad.Reason; }
-        else if (_look?.NoPicture is string why) { text = "The see-through effect is off: Mantle could not picture the screen behind this window."; tip = why; }
-        if (text == null) { _noticeRow.Visibility = Visibility.Collapsed; return; }
-        if (_notice.Text != text) _notice.Text = text;
-        ToolTipService.SetToolTip(_notice, tip);
-        _noticeRow.Visibility = Visibility.Visible;
-    }
-
-    void ShowProblem(string text)
-    {
-        _list.Children.Clear(); _rows.Clear();
-        ShowLine(text, warn: true);
-    }
-
     // ------------------------------------------------------------------ rows (LAU-063/067/068/071)
-
-    void ShowLine(string text, bool warn)
-    {
-        if (_lv) { _list.Children.Add(LvLine(text, warn)); return; }
-        var t = new TextBlock
-        {
-            Text = text, FontSize = warn ? 13 : 12.5, TextWrapping = TextWrapping.Wrap,
-            Margin = warn ? new Thickness(12, 16, 12, 16) : new Thickness(16, 10, 12, 2),                  // .empty.is-bad / .empty.is-none
-            Foreground = _tok.Brush(warn ? "LgWarn" : "LgInk2", _dark),
-        };
-        _list.Children.Add(t);
-    }
 
     /// The rows for _view, refilled into the pooled elements in order; only the children that changed are swapped.
     void Render()
@@ -597,6 +633,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         if (_list == null) return;
         _rows.Clear(); _want.Clear();
         int i = 0, gi = 0;
+        Row? asked = null;
         foreach (var g in _view.Groups)
         {
             if (gi == _heads.Count)
@@ -612,17 +649,21 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
                 FillRow(r, row.Item, i);
                 _rows.Add(r);
                 _want.Add(r.Root);
+                if (_arm.Is(row.Item.Id)) asked = r;
+                if (NoteUnder(row.Item.Id) is { } said) _want.Add(said);
                 i++;
             }
+            if (g.Status != null) _want.Add(FilesLine(g.Status));            // the Files group's own line, under its heading or its rows
         }
+        if (asked != null) ShowArmBar(asked, ArmState.ArmMs - (NowMs - _arm.At)); else DropArmBar();
         if (_view.Flat.Count == 0)
-            _want.Add(EmptyLine(_q.Text.Trim().Length == 0 ? "No apps to show yet. Type to search files, settings and the web." : "Nothing matches ‘" + _q.Text.Trim() + "’"));
+            _want.Add(EmptyLine(_answered ? LauncherWords.Empty(_q.Text, _mode == LauncherMemory.Search, _filePending) : ""));
         // no match is not a dead end (prototype panels/launcher.js:236-238, launcher.css:26 .lch-none): in apps mode, a typed
         // text whose only row is the web row gets a status line above it. Core's LauncherGroups always adds that web row, so
         // the empty line above can never show once something is typed.
         string typed = _q.Text.Trim();
         if (_mode != QuickMode && typed.Length > 0 && _view.Flat.Count > 0 && _view.Flat.All(x => x.Item.Kind == "web"))
-            _want.Insert(0, NoneLine("No apps, settings or commands match ‘" + typed + "’."));
+            _want.Insert(0, NoneLine(LauncherWords.OnlyWeb(typed)));
         // keep the common head of the list; swap only the tail that differs
         var ch = _list.Children;
         int k = 0;
@@ -630,8 +671,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         while (ch.Count > k) ch.RemoveAt(ch.Count - 1);
         for (int j = k; j < _want.Count; j++) ch.Add(_want[j]);
         Select(_sel, false);
-        string counts = _view.Flat.Count == 0 ? "No results" : _view.Flat.Count == 1 ? "1 result" : _view.Flat.Count + " results";
-        if (_counts.Text != counts) { AutomationProperties.SetName(_counts, counts); _counts.Text = counts; }
+        SayCount(LauncherWords.Counts(_answered || _mode == QuickMode, _view.Flat.Count));
     }
 
     TextBlock? _none;
@@ -664,8 +704,16 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     {
         var r = _lv ? LvRow() : GlassRow();
         var g = r.Root;
-        g.PointerMoved += (_, _) => { if (_sel != r.Index) Select(r.Index, false); };   // LAU-056: mousemove, not mouseover
-        g.Tapped += (_, _) => { Select(r.Index, false); Activate(); };
+        g.PointerMoved += (_, _) =>
+        {
+            // LAU-056: only a pointer that really moved selects; rows that come under a still one (an open, a scroll) do not
+            if (FrameNative.GetCursorPos(out var at) && at.X == _cursor.X && at.Y == _cursor.Y) return;
+            _cursor = at;
+            if (_sel != r.Index) MoveTo(r.Index, scroll: false);
+        };
+        g.Tapped += (_, _) => { if (_sel != r.Index) MoveTo(r.Index, scroll: false); Activate(reveal: Held(VirtualKey.Control)); };
+        r.Name.IsTextTrimmedChanged += (_, _) => RowTip(r);
+        r.Sub.IsTextTrimmedChanged += (_, _) => RowTip(r);
         _pool.Add(r);
         return r;
     }
@@ -704,19 +752,21 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     {
         r.Index = index;
         r.Root.Margin = index > 0 && !_lv ? new Thickness(0, 1, 0, 0) : new Thickness(0);   // the islands rows touch (launcher.css .lch-row)
-        string name = it.Name.Length > 0 ? it.Name : "(unnamed)";
+        r.Item = it;
+        bool asked = _arm.Is(it.Id);                                        // LAU-097: an armed row says what the next Enter does
+        string name = asked ? it.Confirm! : LauncherWords.RowName(it), sub = asked ? "Esc cancels" : it.Subtitle;
         if (!QuickName(r, it, name) && r.Name.Text != name) r.Name.Text = name;
-        if (r.Sub.Text != it.Subtitle) r.Sub.Text = it.Subtitle;
+        if (r.Sub.Text != sub) r.Sub.Text = sub;
         if (r.Id != it.Id)
         {
             r.Id = it.Id;
             AutomationProperties.SetAutomationId(r.Root, "row-" + it.Id);
         }
-        if (AutomationProperties.GetName(r.Root) != it.Name) AutomationProperties.SetName(r.Root, it.Name);
-        string tip = it.Name + (it.Subtitle.Length > 0 ? " · " + it.Subtitle : "");
-        if (r.Tip != tip) { r.Tip = tip; ToolTipService.SetToolTip(r.Root, tip); }
+        if (AutomationProperties.GetName(r.Root) != name) AutomationProperties.SetName(r.Root, name);
+        RowTip(r);
         Icon(r, it);
         if (_lv) LvFill(r, it);
+        else { r.Name.Foreground = _tok.Brush(asked ? "LgWarn" : "LgInk", _dark); r.Name.FontWeight = asked ? FontWeights.SemiBold : FontWeights.Normal; }
     }
 
     /// launcher.js iconCell: the app's own picture, else the row's glyph, else the letter tile. A picture or a glyph
@@ -779,8 +829,38 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
             string status = on ? "selected" : "";
             if (AutomationProperties.GetItemStatus(_rows[i].Root) != status) AutomationProperties.SetItemStatus(_rows[i].Root, status);
         }
-        if (scroll) _rows[_sel].Root.StartBringIntoView();
+        if (scroll) ScrollTo(_sel);
         RenderHint();
+    }
+
+    /// The user's own move (a key, the pointer): the selection is theirs from here on, and an ask or a note on another row goes.
+    void MoveTo(int index, bool scroll = true)
+    {
+        if (_rows.Count == 0) { RenderHint(); return; }
+        index = Math.Clamp(index, 0, _rows.Count - 1);
+        _userMoved = true;
+        string id = _view.Flat[index].Item.Id;
+        bool stale = _arm.Id != null && _arm.Id != id && Disarm();
+        if (_note is { } n && n.Id != id) { _note = null; stale = true; }
+        if (stale) { _sel = index; Render(); if (scroll) ScrollTo(_sel); }
+        else Select(index, scroll);
+    }
+
+    /// Scrolls no more than it takes to show the whole row, its group's heading when it is the first (LAU-048), and its note.
+    void ScrollTo(int index)
+    {
+        if (index >= _rows.Count) return;
+        _scroll.UpdateLayout();
+        if (_scroll.ScrollableHeight <= 0) return;
+        double Y(FrameworkElement e) => e.TransformToVisual(_list).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+        var row = _rows[index].Root;
+        double top = Y(row), bottom = top + row.ActualHeight, at = _scroll.VerticalOffset, to = at;
+        if (_note is { } n && n.Id == _rows[index].Id && _noteLine is { } line && _list.Children.Contains(line)) bottom = Y(line) + line.ActualHeight + line.Margin.Bottom;
+        if (LauncherKeys.FirstOfGroup(_view.Groups, index, out int g) && g < _heads.Count) top = Y(_heads[g]) - _heads[g].Margin.Top;
+        if (index == 0) to = 0;
+        else if (top < at) to = top;
+        else if (bottom > at + _scroll.ViewportHeight) to = bottom - _scroll.ViewportHeight;
+        if (Math.Abs(to - at) >= .5) _scroll.ChangeView(null, to, null, true);
     }
 
     /// The old glass look's selected row.
@@ -806,15 +886,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     {
         if (_hint == null) return;
         var item = _view.Flat.Count > _sel ? _view.Flat[_sel].Item : null;
-        var keys = new List<(string Key, string Word)>();
-        if (item != null)
-        {
-            if (item.Kind == "power") keys.Add(("Enter", item.Name));
-            else keys.Add(("Enter", EnterVerb(item)));
-            if (item.Kind == "file") keys.Add(("Ctrl+Enter", "Show in folder"));
-        }
-        if (_view.Groups.Count > 1) keys.Add(("Tab", "Next group"));
-        keys.Add(("Esc", "Close"));
+        var keys = LauncherWords.Hint(item, item != null && _arm.Is(item.Id), _calcBad && item?.Kind == "calc", _view.Groups.Count(g => g.Rows.Count > 0));
         if (_mode == QuickMode) { keys.Clear(); keys.AddRange(_quick.Hint()); }
         string key = (_dark ? "d|" : "l|") + string.Join("|", keys.Select(k => k.Key + "=" + k.Word));
         if (key == _hintKey) return;
@@ -847,19 +919,15 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         return s;
     }
 
-    static string EnterVerb(LauncherItem it) => it.Kind switch
-    {
-        "command" => "Run", "web" => "Search the web", "power" => it.Name, _ => "Open",
-    };
-
     // ------------------------------------------------------------------ keys (LAU-048..054)
+
+    static bool Held(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
         if (QuickKey(e)) return;                                           // Quick links' letters, Esc, Left, Right
         int n = _rows.Count;
-        bool shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        int page = Math.Max(1, (int)(_scroll.ViewportHeight / (_lv ? _spec.RowHeight : 45)) - 1);   // a page = the rows that fit
+        int page = LauncherKeys.PageSize(_scroll.ViewportHeight, _lv ? (_mode == QuickMode ? _spec.RowHeightBare : _spec.RowHeight) : 45);   // a page = the rows that fit
         // a key that acts on the rows acts on the rows for what is typed: a search the debounce holds runs first
         if (e.Key is VirtualKey.Down or VirtualKey.Up or VirtualKey.PageDown or VirtualKey.PageUp or VirtualKey.Home or VirtualKey.End or VirtualKey.Tab or VirtualKey.Enter)
         {
@@ -868,33 +936,25 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         }
         switch (e.Key)
         {
-            case VirtualKey.Down: if (n > 0) Select((_sel + 1) % n); break;                       // wraps (LAU-048)
-            case VirtualKey.Up: if (n > 0) Select((_sel - 1 + n) % n); break;
-            case VirtualKey.PageDown: if (n > 0) Select(Math.Min(n - 1, _sel + page)); break;     // clamped, never wraps (LAU-049)
-            case VirtualKey.PageUp: if (n > 0) Select(Math.Max(0, _sel - page)); break;
-            case VirtualKey.Home: if (n > 0) Select(0); break;                                     // LAU-050
-            case VirtualKey.End: if (n > 0) Select(n - 1); break;
-            case VirtualKey.Tab: if (n > 0) Select(LauncherGroups.JumpGroup(_view.Groups, _sel, shift ? -1 : 1)); break;   // LAU-051
-            case VirtualKey.Enter: if (!e.KeyStatus.WasKeyDown) Activate(); break;               // a held Enter is ignored (LAU-052)
-            case VirtualKey.Escape: Hide("Esc"); break;                                          // LAU-054
+            case VirtualKey.Down: if (n > 0) MoveTo(LauncherKeys.Move(_sel, 1, n)); break;          // wraps (LAU-048)
+            case VirtualKey.Up: if (n > 0) MoveTo(LauncherKeys.Move(_sel, -1, n)); break;
+            case VirtualKey.PageDown: if (n > 0) MoveTo(LauncherKeys.Page(_sel, 1, page, n)); break;   // clamped, never wraps (LAU-049)
+            case VirtualKey.PageUp: if (n > 0) MoveTo(LauncherKeys.Page(_sel, -1, page, n)); break;
+            case VirtualKey.Home: if (n > 0) MoveTo(0); break;                                     // LAU-050
+            case VirtualKey.End: if (n > 0) MoveTo(n - 1); break;
+            case VirtualKey.Tab: if (n > 0) MoveTo(LauncherGroups.JumpGroup(_view.Groups, _sel, Held(VirtualKey.Shift) ? -1 : 1)); break;   // LAU-051
+            case VirtualKey.Enter: if (!e.KeyStatus.WasKeyDown) Activate(reveal: Held(VirtualKey.Control)); break;   // a held Enter is ignored (LAU-052)
+            case VirtualKey.Escape:
+                if (Disarm()) { if (_ctx.Test) _ctx.Log.Line("Esc: the ask is taken back"); Render(); break; }   // LAU-099
+                Hide("Esc");                                                                         // LAU-054
+                break;
             default: return;
         }
         if (e.Key is not (VirtualKey.Enter or VirtualKey.Escape) && n > 0 && _ctx.Test)
-            _ctx.Log.Line($"key {e.Key}: row {_sel + 1} of {n} (\"{_view.Flat[_sel].Item.Name}\")");
+            _ctx.Log.Line($"key {e.Key}: row {_sel + 1} of {n} ({Say(_view.Flat[_sel].Item)})");
         e.Handled = true;
     }
 
-    async void Activate()
-    {
-        if (QuickActivate()) return;
-        if (_view.Flat.Count <= _sel) return;
-        var it = _view.Flat[_sel].Item;
-        if (it.Kind == "web") { _ctx.Log.Line("Enter on the web row: web search is not built yet (part 2), so nothing opened"); return; }
-        var r = await _ctx.CallAsync("apps.launch", new JsonObject { ["id"] = it.Id });
-        _ctx.Log.Line("Enter on \"" + it.Name + "\": " + (r.Ok ? "ok" : "FAILED " + r.Error) + (r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var why) ? " (" + why.GetString() + ")" : ""));
-        if (r.Ok) Hide("launched");
-        else ShowProblem("That did not open: " + r.Error);
-    }
 }
 
 /// <summary>A one-shot timer on a DispatcherQueue (the 12 ms search debounce).</summary>
