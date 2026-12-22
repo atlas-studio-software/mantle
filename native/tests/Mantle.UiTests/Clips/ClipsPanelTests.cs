@@ -1,0 +1,250 @@
+using System.Drawing;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Clips;
+
+/// <summary>
+/// The record panel (Win+G) in the real app, over a real window of another app. Record and Stop are pressed for real; the keys they
+/// would send are never sent (the sidecar only says what it would press), and Windows' recorder is a file the test keeps growing.
+/// </summary>
+[TestClass]
+public class ClipsPanelTests : ClipsKit
+{
+    const string AppTitle = "Notes - Harbor", AppName = "Harbor";
+
+    /// An ordinary app in front: the one the panel offers to record.
+    static Host.Fixture InFront()
+    {
+        var f = new Host.Fixture(AppTitle, 120, 120, "pwsh.exe");
+        Assert.IsTrue(ZOrder.Foreground(f.Hwnd), "the test's own app could not be put in front");
+        return f;
+    }
+
+    static string P(BarApp app, string id) => Name(app, PanelTitle, "clips.rec." + id);
+    static void Says(BarApp app, string id, string want, int ms = 8000) => NameIs(app, PanelTitle, "clips.rec." + id, s => s == want, $"\"{want}\"", ms);
+
+    [TestMethod]
+    public void Win_G_opens_the_panel_over_the_app_in_front_and_Win_G_closes_it()
+    {
+        AddVideo("Meadow", DateTime.Now.AddMinutes(-5));
+        using BarApp app = Launch("clips-open");
+        using var front = InFront();
+        Assert.IsFalse(app.Log.Contains("made the record panel's window"), "the panel had a window before the first Win+G");
+        Assert.AreEqual(IntPtr.Zero, Handle(app, PanelTitle));
+
+        OpenPanel(app);
+        Says(app, "app", AppName);
+        Says(app, "status", "Ready to record " + AppName);
+        Says(app, "rec", "Record " + AppName);
+        Assert.AreEqual("0:00", P(app, "clock"));
+        Assert.AreEqual("", P(app, "warn"));
+        Assert.AreEqual("Record (R)", Tip(app, PanelTitle, "clips.rec.rec"));
+        Says(app, "last", "Open Meadow in Clips");
+        IntPtr h = Handle(app, PanelTitle);
+        Assert.IsTrue(ZOrder.IsTopmost(h), "the panel is not above other windows");
+        Assert.IsTrue(ZOrder.IsAbove(h, front.Hwnd), "the panel is under the app in front");
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == front.Hwnd, 3000), "the panel took the front from the app it is to record");
+
+        // bottom right of the screen, wholly on it, and clear of the bar while the bar is up
+        Rectangle card = At(app, PanelTitle, "clips.rec.card"), screen = Win32.MonitorRect(h);
+        Assert.IsTrue(screen.Contains(card), $"the card {card} is not wholly on the screen {screen}");
+        Assert.IsTrue(card.Left > screen.Left + screen.Width / 2 && card.Top > screen.Top + screen.Height / 3, $"the card {card} is not in the corner of {screen}");
+        Host.Screenshot("clips-panel-dark");
+
+        WinG(app);
+        Gone(app, PanelTitle, "a second Win+G");
+    }
+
+    [TestMethod]
+    public void The_light_panel_with_no_clips_says_so()
+    {
+        using BarApp app = Launch("clips-light", "light");
+        using var front = InFront();
+        OpenPanel(app);
+        Says(app, "nolast", "No clips yet");
+        Assert.IsNull(El(app, PanelTitle, "clips.rec.last"), "a last clip is offered with none in the folder");
+        Says(app, "status", "Ready to record " + AppName);
+        Host.Screenshot("clips-panel-light");
+        // a light card is light: its own middle, well inside it
+        Rectangle card = At(app, PanelTitle, "clips.rec.card");
+        double light = Host.Luminance(new Rectangle(card.X + 8, card.Bottom - 24, card.Width - 16, 12));
+        Console.WriteLine("the light card's luminance: " + light);
+    }
+
+    [TestMethod]
+    public void Record_runs_the_clock_and_Stop_ends_it_with_the_new_clip_shown()
+    {
+        using BarApp app = Launch("clips-rec", fakeRecorder: true);
+        using var front = InFront();
+        OpenPanel(app);
+        Says(app, "rec", "Record " + AppName);
+        Press(app, PanelTitle, "clips.rec.rec");
+        NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Starting Windows", StringComparison.Ordinal), "that Windows' recorder is starting");
+        Assert.IsFalse(Enabled(app, PanelTitle, "clips.rec.rec"), "Record can be pressed again while Windows is starting");
+
+        using (var rec = new Growing(Path.Combine(Folder, VideoName("Regatta", DateTime.Now)))) {
+            Says(app, "status", "Recording " + AppName, 10000);
+            Says(app, "rec", "Stop " + AppName);
+            Assert.AreEqual("Stop (R)", Tip(app, PanelTitle, "clips.rec.rec"));
+            string first = P(app, "clock");
+            Assert.IsTrue(Host.Until(() => Secs(P(app, "clock")) >= Secs(first) + 2, 6000), $"the clock stands at {first}\n{Tail(app)}");
+            Host.Screenshot("clips-panel-recording-dark");
+
+            // the microphone: the press reaches Windows' setting (dry in a test), and the panel says when it counts
+            if (Enabled(app, PanelTitle, "clips.rec.mic")) {
+                Press(app, PanelTitle, "clips.rec.mic");
+                Says(app, "micnote", "from the next recording");
+                Assert.AreEqual("", P(app, "warn"));
+            }
+            else Console.WriteLine("NOT PROVEN here: the microphone switch (Windows' setting is unknown on this machine: \"" + P(app, "micnote") + "\")");
+
+            Press(app, PanelTitle, "clips.rec.rec");
+            Host.LogContains(() => app.Log, "record: Stop pressed", "Stop did not reach the recorder", 5000);
+        }
+        Host.LogContains(() => app.Log, "record: the recording ended", "the recording never ended", 15000);
+        Says(app, "status", "Ready to record " + AppName);
+        Says(app, "rec", "Record " + AppName);
+        Says(app, "last", "Open Regatta in Clips");
+        Assert.IsFalse(app.Log.Contains("Regatta"), "a clip's name (a window's title) is in the log");
+    }
+
+    [TestMethod]
+    public void A_recording_that_never_starts_says_why()
+    {
+        using BarApp app = Launch("clips-nostart", fakeRecorder: true);
+        using var front = InFront();
+        OpenPanel(app);
+        Says(app, "rec", "Record " + AppName);
+        Press(app, PanelTitle, "clips.rec.rec");
+        NameIs(app, PanelTitle, "clips.rec.warn", s => s.StartsWith("Windows did not start a recording within 15 s", StringComparison.Ordinal), "that Windows did not start", 25000);
+        Assert.IsTrue(Host.Until(() => Enabled(app, PanelTitle, "clips.rec.rec"), 3000), "Record stays off after the failure");
+        Host.Screenshot("clips-panel-warning-dark");
+    }
+
+    [TestMethod]
+    public void With_Mantles_own_window_in_front_Record_is_off_and_says_why()
+    {
+        using BarApp app = Launch("clips-own");
+        OpenGallery(app);
+        OpenPanel(app);
+        NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Mantle", StringComparison.Ordinal) && s.Contains("click the app to record first"), "to click the app first");
+        Assert.IsFalse(Enabled(app, PanelTitle, "clips.rec.rec"), "Record is on with nothing to record");
+    }
+
+    [TestMethod]
+    public void The_close_button_closes_the_panel_and_the_next_Win_G_brings_it_back()
+    {
+        using BarApp app = Launch("clips-close");
+        using var front = InFront();
+        OpenPanel(app);
+        Press(app, PanelTitle, "clips.rec.close");
+        Gone(app, PanelTitle, "its close button");
+        OpenPanel(app);
+        Says(app, "status", "Ready to record " + AppName);
+        Assert.AreEqual(1, app.Log.Split("made the record panel's window").Length - 1, "the second Win+G made a new window instead of using the kept one");
+    }
+
+    [TestMethod]
+    public void Esc_and_a_click_outside_close_it_and_a_click_on_the_card_does_not()
+    {
+        using BarApp app = Launch("clips-esc", watch: true);
+        using var front = InFront();
+        OpenPanel(app);
+        Rectangle card = At(app, PanelTitle, "clips.rec.card");
+        Rectangle st = At(app, PanelTitle, "clips.rec.status");
+        Mouse.Click(new Point(st.X + 4, st.Y + st.Height / 2));
+        Thread.Sleep(600);
+        Assert.AreNotEqual(IntPtr.Zero, Handle(app, PanelTitle), "a click on the card closed it");
+        Mouse.Click(new Point(card.Left - 160, card.Top - 60));
+        Gone(app, PanelTitle, "a click outside");
+        Host.LogContains(() => app.Log, "record panel hidden (a click outside)");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
+        OpenPanel(app);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Gone(app, PanelTitle, "Esc");
+        Host.LogContains(() => app.Log, "record panel hidden (Esc)");
+    }
+
+    [TestMethod]
+    public void Another_app_coming_to_the_front_closes_it()
+    {
+        using BarApp app = Launch("clips-away", away: true);
+        using var other = new Host.Fixture("Ledger - Orchard", 620, 120, "pwsh.exe");
+        using var front = InFront();
+        OpenPanel(app);
+        Thread.Sleep(800);
+        Assert.AreNotEqual(IntPtr.Zero, Handle(app, PanelTitle), "it closed with nothing new in front");
+        Assert.IsTrue(ZOrder.Foreground(other.Hwnd));
+        Gone(app, PanelTitle, "another app came to the front");
+        Host.LogContains(() => app.Log, "record panel hidden (another app came to the front)");
+    }
+
+    [TestMethod]
+    public void Open_Clips_opens_the_gallery_and_the_last_clip_opens_that_clip()
+    {
+        AddUsual();
+        using BarApp app = Launch("clips-last");
+        using var front = InFront();
+        OpenPanel(app);
+        Press(app, PanelTitle, "clips.rec.open");
+        Gone(app, PanelTitle, "Open Clips");
+        Assert.IsNotNull(Need(app, GalleryTitle, "clips.gal.close", 20000));
+        TitlesAre(app, "Harbor,Lagoon,Meadow,Canyon", 15000);
+        Assert.IsNull(El(app, GalleryTitle, "clips.gal.view"), "Open Clips opened a clip nobody asked for");
+        Press(app, GalleryTitle, "clips.gal.close");
+        Gone(app, GalleryTitle, "its close button");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
+        OpenPanel(app);
+        Says(app, "last", "Open Harbor in Clips");
+        Press(app, PanelTitle, "clips.rec.last");
+        Gone(app, PanelTitle, "a press on the last clip");
+        NameIs(app, GalleryTitle, "clips.gal.title", s => s == "Harbor", "the last clip, open", 20000);
+    }
+
+    /// Mantle's own recorder opens, or the panel comes back and says why it did not: never nothing at all.
+    [TestMethod]
+    public void Record_a_region_hands_over_to_Mantles_own_recorder()
+    {
+        using BarApp app = Launch("clips-region");
+        using var front = InFront();
+        OpenPanel(app);
+        Press(app, PanelTitle, "clips.rec.region");
+        Host.LogContains(() => app.Log, "record panel hidden (Record a region or window)", "the panel stayed up", 5000);
+        bool picked = false; string why = "";
+        Assert.IsTrue(Host.Until(() => (picked = Handle(app, "Mantle pick what to record") != IntPtr.Zero) || (why = P(app, "warn")).Contains("recorder did not start"), 15000),
+            "neither the recorder nor a reason came up:\n" + Tail(app));
+        Assert.IsTrue(picked, "Mantle's recorder did not open; the panel says why: " + why);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+    }
+
+    static int Secs(string clock)
+    {
+        int s = 0;
+        foreach (string p in clock.Split(':')) s = s * 60 + (int.TryParse(p, out int n) ? n : 0);
+        return s;
+    }
+
+    /// Windows' recorder as Mantle sees it: a new file that keeps growing until it is stopped.
+    sealed class Growing : IDisposable
+    {
+        readonly CancellationTokenSource _stop = new();
+        readonly Task _task;
+        public Growing(string path)
+        {
+            _task = Task.Run(async () => {
+                await using var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                var some = new byte[4096];
+                while (!_stop.IsCancellationRequested) {
+                    f.Write(some); f.Flush(true);
+                    await Task.Delay(250);
+                }
+            });
+        }
+        public void Dispose() { _stop.Cancel(); _task.Wait(5000); }
+    }
+}
