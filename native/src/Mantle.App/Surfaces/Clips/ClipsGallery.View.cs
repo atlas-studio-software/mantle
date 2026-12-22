@@ -27,7 +27,7 @@ namespace Mantle.App.Surfaces.Clips;
 
 // The viewer (CLIPS-086..107): one clip over the grid, its play head, the two trim handles, and what can be done with the clip;
 // and the toast. One media player, made when a video opens and let go when the viewer closes, so no file is held open after.
-// UI Automation / tests: clips.gal.view, .back .prev .next .title .meta .stage .bigplay .play .time .seek .trimstart .trimend
+// UI Automation / tests: clips.gal.view, .back .prev .next .title .meta .bigplay .play .time .seek .trimstart .trimend
 // .triminfo .save .reset .copy .share .show .delete .note .bad
 internal sealed partial class ClipsGallery
 {

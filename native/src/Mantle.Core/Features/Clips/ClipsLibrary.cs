@@ -82,7 +82,10 @@ public sealed partial class ClipsEngine
     public CommandResult OpenFolder()
     {
         string dir = Folder;
-        if (_w.Test) return Good(new JsonObject { ["ok"] = true, ["dryRun"] = true, ["why"] = "test mode: would open the Captures folder" });
+        if (_w.Test) {
+            _w.Log("clips: would open the Captures folder (test: not opened)");
+            return Good(new JsonObject { ["ok"] = true, ["dryRun"] = true, ["why"] = "test mode: would open the Captures folder" });
+        }
         if (!Directory.Exists(dir)) return Bad("no Captures folder");
         string? why = _w.Open(dir);
         return why == null ? Good(new JsonObject { ["ok"] = true }) : Bad(why);
@@ -335,7 +338,11 @@ public sealed partial class ClipsEngine
     public async Task<CommandResult> UndoAsync(string? token)
     {
         if (token == null || !_undo.Remove(token, out var was)) return Bad("there is nothing to undo");
-        if (_w.TestBin != null) return await TestMoveAsync(was.Key, Path.Combine(Folder, was.Name), () => new JsonObject { ["ok"] = true, ["name"] = was.Name }).ConfigureAwait(true);
+        if (_w.TestBin != null) {
+            CommandResult back = await TestMoveAsync(was.Key, Path.Combine(Folder, was.Name), () => new JsonObject { ["ok"] = true, ["name"] = was.Name }).ConfigureAwait(true);
+            if (!back.Ok && !_stopped) _undo[token] = was;
+            return back;
+        }
         string job = $"clips-undo-{_run}-{++_jobN}";
         Outcome o = await RunJobAsync("files.recycle.restore", new JsonObject { ["keys"] = new JsonArray((JsonNode?)was.Key), ["job"] = job }, 8000,
             "files.opdone", job, OpDoneMs, "Windows did not say whether it came back").ConfigureAwait(true);
