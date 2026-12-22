@@ -15,7 +15,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Mantle.Sidecar.Tests.ClipEmoji {
   [TestClass]
   [DoNotParallelize]   // ClipHistory is one static history per process
-  public class ClipCaptureTests {
+  public partial class ClipCaptureTests {   // the other half: ClipCaptureTests.Rest.cs
     const string Secret = "a made-up private line 91be";
 
     static IDictionary Ok(string cmd, Dictionary<string, object> req) {
@@ -180,7 +180,7 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
       Assert.AreEqual("skipped", last["result"]);
       Assert.AreEqual("private", last["reason"]);
       Assert.IsNull(last["formats"], "a private copy's format names are not recorded");
-      string all = Mantle.Json.Write(Ok("clip.list", Req()));
+      string all = Mantle.Json.Write(Ok("clip.list", Req())) + Mantle.Json.Write(Ok("clip.status", Req()));
       Assert.IsFalse(all.Contains("91be"), "the private copy's text reached the status");
     }
 
