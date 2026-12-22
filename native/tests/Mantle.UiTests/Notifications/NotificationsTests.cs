@@ -206,6 +206,53 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")), 3000), "the centre stayed open after a card was opened");
     }
 
+    /// better: the button's own tooltip never lies over the pop-up it opened, and is back after the close (PopupHost.HushTip).
+    [TestMethod]
+    public void The_bells_tooltip_steps_aside_while_its_panel_is_open_and_comes_back_after()
+    {
+        var (app, dir) = Launch("ntf-tip");
+        using var _ = app;
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 4 made-up notifications", "the fixture was not taken", 15000);
+        var bell = app.Find("bar.notifications");
+        var r = bell.BoundingRectangle;
+        HashSet<IntPtr> Up() => FrameProbe.All(app.Proc.Id).Where(x => FrameProbe.Showing(x.Hwnd)).Select(x => x.Hwnd).ToHashSet();
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
+        Thread.Sleep(800);
+        var rest = Up();
+        var titles = new HashSet<string>();   // what a tooltip's own window is called
+        // the bar is still settling at the first tries, and a re-layout drops a tooltip that is about to open
+        bool TipShows()
+        {
+            for (int i = 0; i < 4; i++) {
+                FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
+                Thread.Sleep(400);
+                FrameProbe.MoveTo(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                if (!Host.Until(() => Up().Except(rest).Any(), 3000)) continue;
+                var now = Up();
+                foreach (var x in FrameProbe.All(app.Proc.Id).Where(x => now.Contains(x.Hwnd) && !rest.Contains(x.Hwnd))) titles.Add(x.Title);
+                Console.WriteLine("tooltip window: " + string.Join(", ", titles.Select(t => "\"" + t + "\"")));
+                return true;
+            }
+            return false;
+        }
+        Assert.IsTrue(TipShows(), "no tooltip in 4 tries, so the test cannot tell");
+
+        ClickEl(bell);
+        Pop(app, dir, "Notifications", "notifs.panel");
+        IntPtr panel = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications");
+        FrameProbe.MoveTo(r.Left + r.Width / 2 + 3, r.Top + r.Height / 2);   // still on the bell
+        Thread.Sleep(2000);
+        var up = Up();
+        var over = FrameProbe.All(app.Proc.Id).Where(x => up.Contains(x.Hwnd) && !rest.Contains(x.Hwnd) && x.Hwnd != panel).Select(x => x.Title).ToList();
+        Host.Screenshot("notifs-no-tip-over-panel");
+        Console.WriteLine("beside the panel: " + string.Join(", ", over.Select(t => "\"" + t + "\"")));
+        Assert.IsFalse(over.Any(titles.Contains), "a tooltip lies over the panel: " + string.Join(", ", over));
+
+        ClickEl(bell);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(panel), 3000), "its button did not close the panel");
+        Assert.IsTrue(TipShows(), "the tooltip did not come back after the close");
+    }
+
     [TestMethod]
     public void The_centre_takes_the_keyboard_an_early_Enter_presses_nothing_Tab_reaches_a_card_Enter_opens_it_and_Esc_closes()
     {

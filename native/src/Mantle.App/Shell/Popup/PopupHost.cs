@@ -8,6 +8,7 @@ using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using ToolTipService = Microsoft.UI.Xaml.Controls.ToolTipService;
 
 namespace Mantle.App.Shell.Popups;
 
@@ -76,6 +77,34 @@ internal sealed class PopupHost
     public event Action<string>? OnScreen;
 
     FrameworkElement? _anchor;
+
+    /// The open pop-up's button has its tooltip put aside: it would open over the pop-up it belongs to (seen on the
+    /// strip's menu and the bell's panel). What a painter sets meanwhile is kept and shown again after the close.
+    sealed class Hushed { public required FrameworkElement El; public object? Tip; public long Token; public bool Own; }
+    Hushed? _hushed;
+
+    void HushTip(FrameworkElement el)
+    {
+        if (_hushed?.El == el) return;   // closed and opened again before the tip came back
+        UnhushTip();
+        var h = new Hushed { El = el, Tip = ToolTipService.GetToolTip(el) };
+        void Aside() { h.Own = true; ToolTipService.SetToolTip(el, null); h.Own = false; }
+        h.Token = el.RegisterPropertyChangedCallback(ToolTipService.ToolTipProperty, (_, _) => {
+            if (h.Own) return;
+            h.Tip = ToolTipService.GetToolTip(el);
+            if (h.Tip != null) Aside();
+        });
+        _hushed = h;
+        if (h.Tip != null) Aside();
+    }
+
+    void UnhushTip()
+    {
+        if (_hushed is not { } h) return;
+        _hushed = null;
+        h.El.UnregisterPropertyChangedCallback(ToolTipService.ToolTipProperty, h.Token);
+        if (h.Tip != null) ToolTipService.SetToolTip(h.El, h.Tip);
+    }
     PopupWindow? _kbWin;
     IntPtr _kbPrev;
 
@@ -230,6 +259,7 @@ internal sealed class PopupHost
             made.Win.Activated += (_, e) => OnActivated(made, e);
         }
         _anchor = anchor;
+        HushTip(anchor);
         _win = w;
         w.Root.RequestedTheme = _bar.Dark ? ElementTheme.Dark : ElementTheme.Light;
         w.Place(Place(kind, anchor), _bar.Geometry.Scale);
@@ -353,6 +383,8 @@ internal sealed class PopupHost
         }
         Host.Log.Line($"pop-up {k?.LogName ?? "?"}: closed ({why}), {end}");
         if (k != null) Closed?.Invoke(k.Key, why);
+        // posted: a tooltip changed while XAML routes a PointerEntered crashes the app (BarWindow.Previews.cs)
+        _q.PostUi("pop-up tooltip", () => { if (_st == St.Hidden || _hushed?.El != _anchor) UnhushTip(); });
     }
 
     /// The bar's own presses (BAR-392): one inside the bar but outside the pop-up's anchor closes it.

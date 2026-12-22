@@ -79,6 +79,7 @@ public sealed class SpotifyCard
     string? _qErr, _libErr, _resultsErr;
     string _track = "", _infoErr = "", _busy = "", _note = "", _noteRaw = "", _typed = "", _query = "", _resultsFor = "", _typing = "", _autoFail = "";
     bool? _liked;
+    string? _likeFor;   // the song a like on its way was sent for
     readonly HashSet<string> _added = new(StringComparer.Ordinal);
     readonly Dictionary<string, bool> _pending = new(StringComparer.Ordinal);
     double? _refreshAt, _trackAt, _armUntil, _noteUntil, _searchAt;
@@ -304,7 +305,7 @@ public sealed class SpotifyCard
         {
             (_info, _infoErr) = (r.O, "");
             if (r.O!.ContainsKey("window")) _win = r.O["window"];
-            if (_busy != "like") _liked = SpotifyCardView.Flag(r.O, "liked");
+            if (_busy != "like" || Item != _likeFor) _liked = SpotifyCardView.Flag(r.O, "liked");   // a like on its way keeps only its own song's heart
         }
         else _infoErr = r.O == null ? "Spotify’s state could not be read" + (r.Reason != "" ? ": " + r.Reason : "") : r.Reason != "" ? r.Reason : "Spotify’s state could not be read";
         _changed();
@@ -486,6 +487,9 @@ public sealed class SpotifyCard
         });
     }
 
+    /// The playing song's address, as last read ("" for none).
+    string Item => SpotifyCardView.Say(SpotifyRules.At(_info, "player"), "item");
+
     /// Flipped within the click, and put back with the reason if Spotify refuses. The song goes by its address, so a
     /// new song between the read and the click never likes the wrong one.
     async Task Like(JsonNode? player)
@@ -494,13 +498,18 @@ public sealed class SpotifyCard
         var on = !was;
         var args = new JsonObject { ["on"] = on };
         if (SpotifyCardView.Say(player, "item") is { Length: > 0 } item && SpotifyRules.CanAdd(item)) args["uri"] = item;
-        if (_busy == "") _liked = on;
+        if (_busy == "") { _liked = on; _likeFor = Item; }
         await Act("like", "like", args, r =>
         {
-            if (!r.Ok) { _liked = was; Fail(on ? "Not saved to Liked Songs: " : "Not removed from Liked Songs: ", r); return; }
-            if (r.Yes("dryRun")) { _liked = was; Tell("Test instance: " + r.Reason); return; }
-            _liked = SpotifyCardView.Flag(r.O, "liked") ?? on;
-            if (_liked != on) Tell(on ? "Spotify took it, but the song is not in Liked Songs" : "Spotify took it, but the song is still in Liked Songs", true, r.Reason);
+            // The song changed while Spotify was answering: the answer is the old song's, so the heart is read anew.
+            var moved = Item != _likeFor;
+            void Heart(bool? l) { if (!moved) _liked = l; }
+            if (moved && Live && Connected) _ = LoadInfo();
+            if (!r.Ok) { Heart(was); Fail(on ? "Not saved to Liked Songs: " : "Not removed from Liked Songs: ", r); return; }
+            if (r.Yes("dryRun")) { Heart(was); Tell("Test instance: " + r.Reason); return; }
+            var now = SpotifyCardView.Flag(r.O, "liked") ?? on;
+            Heart(now);
+            if (now != on) Tell(on ? "Spotify took it, but the song is not in Liked Songs" : "Spotify took it, but the song is still in Liked Songs", true, r.Reason);
             else Tell(on ? "Saved to Liked Songs" : "Removed from Liked Songs");
         });
     }

@@ -72,7 +72,7 @@ internal sealed partial class QsPanel
     sealed class AppRow
     {
         public string Key = ""; public JsonObject S = null!;
-        public Slider Range = null!; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
+        public Slider Range = null!; public Border? Track; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
         public UIElement? Ico;   // the bell or the app's letter, re-inked on a theme change (ThemeView)
         public bool Drag, InFlight, Painting; public double? Waiting; public long DragUntil; public string? Error;
     }
@@ -923,7 +923,12 @@ internal sealed partial class QsPanel
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.Range = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1, SmallChange = 1, LargeChange = 10, IsThumbToolTipEnabled = false, Height = 28, VerticalAlignment = VerticalAlignment.Center };
         Uia(row.Range, "qs.app." + i + ".volume", "Volume for " + QsMoreView.AppName(s));
-        Accent(row.Range);
+        // the same range as brightness and volume (quick.css .qs-range); without the islands look, the stock one in the accent
+        if (_isl) {
+            row.Track = new Border { Height = L("LvQsTrackH", 4), CornerRadius = new CornerRadius(L("LvQsTrackH", 4) / 2), VerticalAlignment = VerticalAlignment.Center };
+            row.Range.Style = IslRangeStyle();
+            line.Children.Add(row.Track);
+        } else Accent(row.Range);
         row.Mute = Btn("qs.app." + i + ".mute", "Mute", 28, 28);
         row.Glyph = new Canvas { Width = 16, Height = 16 };
         row.Mute.Content = row.Glyph; row.Mute.Margin = new Thickness(8, 0, 0, 0);
@@ -973,6 +978,11 @@ internal sealed partial class QsPanel
         double l = QsParts.Num(s["level"]) ?? 0;
         Fill(row.Glyph, VolumePaths(VolumeView.Waves(l, muted), muted), muted ? "LgAccOn" : "LgInk");
         row.Mute.Background = muted ? B("LgAcc") : B("LgTile");
+        if (row.Track != null) {
+            row.Track.Background = B("LvBarFillStrong");
+            row.Range.Foreground = muted ? B("LvBarInk3") : B("LgAcc");
+            row.Range.Background = B("LgInk");
+        }
         string tip = QsMoreView.MuteTip(s);
         ToolTipService.SetToolTip(row.Mute, tip);
         AutomationProperties.SetName(row.Mute, tip);

@@ -161,6 +161,25 @@ public sealed class SpotifyCardTests
         Assert.True(r.Card.Paint() is { Heart: { On: false }, Note: "Not saved to Liked Songs: It is offline", NoteBad: true });
     }
 
+    [Theory]
+    [InlineData("{\"ok\":true,\"liked\":true}", "Saved to Liked Songs", false)]
+    [InlineData("{\"ok\":false,\"state\":\"error\",\"reason\":\"it is offline\"}", "Not saved to Liked Songs: It is offline", true)]
+    public void A_slow_like_never_paints_the_next_songs_heart(string answer, string note, bool bad)
+    {
+        // the old song: not liked, being liked. The next song: liked in the refusal's case, not liked in the other, so the old song's answer would show.
+        using var r = new Rig().Opened();
+        var hold = r.Held["spotify.like"] = new TaskCompletionSource<SpotAnswer>();
+        r.Card.Do("like");
+        r.Answers["spotify.info"] = r.Answers["spotify.info"].Replace(Track(9), Track(8)).Replace("\"liked\":false", bad ? "\"liked\":true" : "\"liked\":false");
+        r.Card.Shown(Rig.Song("Eight"));
+        r.After(60_000);
+        Assert.Equal(1, r.Count("spotify.info"));
+        Assert.Equal(bad, r.Card.Paint().Heart?.On);   // the new song's own, while the like still hangs
+        hold.SetResult(new SpotAnswer(true, J(answer), null));
+        Assert.Equal(2, r.Count("spotify.info"));
+        Assert.True(r.Card.Paint() is { Heart: { Busy: false } h } p && h.On == bad && p.Note == note && p.NoteBad == bad);
+    }
+
     [Fact]
     public void A_like_that_did_not_stick_is_said()
     {
