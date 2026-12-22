@@ -101,11 +101,13 @@ internal sealed class ScreenRecSurface : ISurface
         "<VisualState x:Name='Disabled'><VisualState.Setters><Setter Target='R.Opacity' Value='0.45'/></VisualState.Setters></VisualState>" +
         "</VisualStateGroup></VisualStateManager.VisualStateGroups></Grid></ControlTemplate></Setter.Value></Setter></Style>";
 
+    const string StopStyle = "Stop", CloseStyle = "X";   // made below, in this window's own resources
+
     static string Act(string id, string style, string words) =>
         $"<Button x:Name='{id}' Style='{{StaticResource {style}}}' Height='28' Padding='12,0' Content='{words}'/>";
 
     static string Xaml() =>
-        $"<Grid {Ns}><Grid.Resources>" + Style("Stop", "LgFill", "LgInk", "15") + Style("Act", "LgFill", "LgInk", "6") + Style("Main", "LgAcc", "LgAccOn", "6") + Style("X", "LgTile", "LgInk2", "6") + "</Grid.Resources>" +
+        $"<Grid {Ns}><Grid.Resources>" + Style(StopStyle, "LgFill", "LgInk", "15") + Style("Act", "LgFill", "LgInk", "6") + Style("Main", "LgAcc", "LgAccOn", "6") + Style(CloseStyle, "LgTile", "LgInk2", "6") + "</Grid.Resources>" +
         $"<Border x:Name='Shape' HorizontalAlignment='Center' VerticalAlignment='Top' Margin='0,{TopPad},0,0' MinWidth='164' MinHeight='40' CornerRadius='20'" +
         " BorderBrush='{ThemeResource LgEdgeOut}' BorderThickness='1'><Grid>" +
         // the volume pop-up's face: three layers of the strong fill in light, the pop fill in dark
@@ -116,7 +118,7 @@ internal sealed class ScreenRecSurface : ISurface
         "<Grid Width='9' Height='9' VerticalAlignment='Center'><Ellipse x:Name='Dot' Fill='{ThemeResource LgDanger}'/><Ellipse x:Name='Ring' Stroke='{ThemeResource LgInk3}' StrokeThickness='1.5'/></Grid>" +
         Txt("Clock", "13", "LgInk", "MinWidth='38' FontWeight='SemiBold' VerticalAlignment='Center' Typography.NumeralAlignment='Tabular'") +
         "<Border Width='1' Height='18' Background='{ThemeResource LgEdgeOut}' VerticalAlignment='Center'/>" +
-        "<Button x:Name='Stop' Style='{StaticResource Stop}' Height='30' Padding='10,0,12,0' VerticalAlignment='Center'><StackPanel Orientation='Horizontal' Spacing='7'>" +
+        $"<Button x:Name='Stop' Style='{{StaticResource {StopStyle}}}' Height='30' Padding='10,0,12,0' VerticalAlignment='Center'><StackPanel Orientation='Horizontal' Spacing='7'>" +
         "<Border Width='11' Height='11' CornerRadius='2.5' Background='{ThemeResource LgDanger}' VerticalAlignment='Center'/><TextBlock Text='Stop' FontSize='12.5' VerticalAlignment='Center'/></StackPanel></Button></StackPanel>" +
         // the card
         "<Grid x:Name='Card' Visibility='Collapsed' MinWidth='300' MaxWidth='420' Padding='14' ColumnSpacing='12'><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
@@ -131,7 +133,7 @@ internal sealed class ScreenRecSurface : ISurface
         "<StackPanel x:Name='Acts' Orientation='Horizontal' Spacing='6' Margin='0,10,0,0'>" + Act("Open", "Main", "Open") + Act("Copy", "Act", "Copy") + Act("Folder", "Act", "Show in folder") + "</StackPanel>" +
         Txt("Status", "12", "LgInk2", "LineHeight='16' Margin='0,8,0,0' TextWrapping='WrapWholeWords' MaxWidth='340' HorizontalAlignment='Left' AutomationProperties.LiveSetting='Polite'") +
         "</StackPanel>" +
-        $"<Button x:Name='Close' Grid.Column='1' Style='{{StaticResource X}}' Width='26' Height='26' Margin='0,-6,-6,0' HorizontalAlignment='Right' VerticalAlignment='Top'><TextBlock {Icons} Text='&#xE8BB;' FontSize='10'/></Button>" +
+        $"<Button x:Name='Close' Grid.Column='1' Style='{{StaticResource {CloseStyle}}}' Width='26' Height='26' Margin='0,-6,-6,0' HorizontalAlignment='Right' VerticalAlignment='Top'><TextBlock {Icons} Text='&#xE8BB;' FontSize='10'/></Button>" +
         "</Grid></Grid></Border></Grid>";
 
     T Get<T>(string name) where T : class => (T)_root!.FindName(name);

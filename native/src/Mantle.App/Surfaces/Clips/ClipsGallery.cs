@@ -56,7 +56,7 @@ internal sealed partial class ClipsGallery
     // ---- drawing --------------------------------------------------------------------------------------------------------------
 
     static string Tab(string name, string word) =>
-        $"<ToggleButton x:Name='{name}' Style='{{StaticResource Tab}}' Height='26'><Grid Height='26'><Border x:Name='{name}On' CornerRadius='{{ThemeResource LgRCtlCorner}}' Background='{{ThemeResource LgFillStrong}}' BorderBrush='{{ThemeResource LgEdgeOut}}' BorderThickness='1' Opacity='0'/>" +
+        $"<ToggleButton x:Name='{name}' Style='" + ClipsUi.Ref("Tab") + $"' Height='26'><Grid Height='26'><Border x:Name='{name}On' CornerRadius='{{ThemeResource LgRCtlCorner}}' Background='{{ThemeResource LgFillStrong}}' BorderBrush='{{ThemeResource LgEdgeOut}}' BorderThickness='1' Opacity='0'/>" +
         $"<StackPanel Orientation='Horizontal' Spacing='6' Margin='10,0' VerticalAlignment='Center'>{Txt("", "12.5", "LgInk", $"Text='{word}'")}{Txt(name + "N", "11.5", "LgInk3", "VerticalAlignment='Center'")}</StackPanel></Grid></ToggleButton>";
 
     static string Xaml() =>
@@ -69,11 +69,11 @@ internal sealed partial class ClipsGallery
         "<TextBlock Text='Clips' FontFamily='{ThemeResource LgFontDisplay}' FontSize='14' FontWeight='SemiBold' Foreground='{ThemeResource LgInk}' VerticalAlignment='Center'/>" +
         "<Border Grid.Column='1' Background='{ThemeResource LgSunk}' CornerRadius='10' Padding='2' VerticalAlignment='Center'><StackPanel x:Name='Tabs' Orientation='Horizontal' Spacing='2'>" +
         Tab("TabAll", "All") + Tab("TabVideo", "Videos") + Tab("TabImage", "Screenshots") + "</StackPanel></Border>" +
-        "<Button x:Name='Folder' Grid.Column='3' Style='{StaticResource Soft}' Height='30' Padding='12,0' Content='Open folder' VerticalAlignment='Center'/>" +
+        "<Button x:Name='Folder' Grid.Column='3' Style='" + ClipsUi.Ref("Soft") + "' Height='30' Padding='12,0' Content='Open folder' VerticalAlignment='Center'/>" +
         "<StackPanel x:Name='WinBtns' Grid.Column='4' Orientation='Horizontal' Spacing='2' VerticalAlignment='Center'>" +
-        "<Button x:Name='Min' Style='{StaticResource Quiet}' Width='32' Height='32'>" + Glyph("E921", "10", "LgInk2") + "</Button>" +
-        "<Button x:Name='Max' Style='{StaticResource Quiet}' Width='32' Height='32'>" + Glyph("E922", "10", "LgInk2", "x:Name='MaxGlyph'") + "</Button>" +
-        "<Button x:Name='X' Style='{StaticResource Quiet}' Width='32' Height='32'>" + Glyph("E8BB", "10", "LgInk2") + "</Button></StackPanel></Grid>" +
+        "<Button x:Name='Min' Style='" + ClipsUi.Ref("Quiet") + "' Width='32' Height='32'>" + Glyph("E921", "10", "LgInk2") + "</Button>" +
+        "<Button x:Name='Max' Style='" + ClipsUi.Ref("Quiet") + "' Width='32' Height='32'>" + Glyph("E922", "10", "LgInk2", "x:Name='MaxGlyph'") + "</Button>" +
+        "<Button x:Name='X' Style='" + ClipsUi.Ref("Quiet") + "' Width='32' Height='32'>" + Glyph("E8BB", "10", "LgInk2") + "</Button></StackPanel></Grid>" +
         // what went wrong, over the grid
         "<Border x:Name='Banner' Grid.Row='1' Margin='16,0,16,8' Padding='12,9' CornerRadius='{ThemeResource LgRCtlCorner}' Background='{ThemeResource LgWarnSoft}' Visibility='Collapsed'>" + Txt("BannerText", "12", "LgWarn", "TextWrapping='Wrap'") + "</Border>" +
         // the clips
@@ -85,7 +85,7 @@ internal sealed partial class ClipsGallery
         // one toast at a time
         "<Border x:Name='Toast' Grid.Row='1' Grid.RowSpan='2' HorizontalAlignment='Center' VerticalAlignment='Bottom' Margin='16,0,16,18' MaxWidth='560' MinHeight='38' Padding='14,4,8,4' CornerRadius='{ThemeResource LgRCorner}' Background='{ThemeResource LgFillPop}' BorderBrush='{ThemeResource LgEdgeOut}' BorderThickness='1' Visibility='Collapsed'>" +
         "<Grid ColumnSpacing='10'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" + Txt("ToastText", "12.5", "LgInk", "TextWrapping='Wrap' VerticalAlignment='Center' Margin='0,5,6,5'") +
-        "<Button x:Name='ToastUndo' Grid.Column='1' Style='{StaticResource Quiet}' Height='28' Padding='10,0' VerticalAlignment='Center'>" + Txt("", "12.5", "LgAcc", "Text='Undo' FontWeight='SemiBold'") + "</Button></Grid></Border></Grid>";
+        "<Button x:Name='ToastUndo' Grid.Column='1' Style='" + ClipsUi.Ref("Quiet") + "' Height='28' Padding='10,0' VerticalAlignment='Center'>" + Txt("", "12.5", "LgAcc", "Text='Undo' FontWeight='SemiBold'") + "</Button></Grid></Border></Grid>";
 
     void Make()
     {

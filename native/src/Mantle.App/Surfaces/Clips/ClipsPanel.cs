@@ -91,10 +91,10 @@ internal sealed class ClipsPanel
         "<Grid Height='24' ColumnSpacing='8'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='24'/></Grid.ColumnDefinitions>" +
         Txt("", "13", "LgInk", "Text='Record' FontWeight='SemiBold' VerticalAlignment='Center'") +
         "<Border x:Name='AppChip' Grid.Column='1' Height='20' MaxWidth='190' Padding='8,0' CornerRadius='10' Background='{ThemeResource LgSunk}' HorizontalAlignment='Left'>" + Txt("App", "11.5", "LgInk2", "TextTrimming='CharacterEllipsis' VerticalAlignment='Center'") + "</Border>" +
-        "<Button x:Name='X' Grid.Column='2' Style='{StaticResource X}' Width='24' Height='24'>" + Glyph("E711", "10", "LgInk3") + "</Button></Grid>" +
+        "<Button x:Name='X' Grid.Column='2' Style='" + ClipsUi.Ref("X") + "' Width='24' Height='24'>" + Glyph("E711", "10", "LgInk3") + "</Button></Grid>" +
         // Record / Stop, the clock and what is going on
         "<Grid Margin='0,12,0,10' ColumnSpacing='14'><Grid.ColumnDefinitions><ColumnDefinition Width='52'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-        "<Button x:Name='Rec' Style='{StaticResource Rec}' Width='52' Height='52'><Border x:Name='Core' Width='20' Height='20' CornerRadius='10' Background='{ThemeResource LgDanger}'/></Button>" +
+        "<Button x:Name='Rec' Style='" + ClipsUi.Ref("Rec") + "' Width='52' Height='52'><Border x:Name='Core' Width='20' Height='20' CornerRadius='10' Background='{ThemeResource LgDanger}'/></Button>" +
         "<Border Width='52' Height='52' CornerRadius='26' BorderThickness='1' BorderBrush='{ThemeResource LgEdgeOut}' IsHitTestVisible='False'/>" +
         "<StackPanel Grid.Column='1' VerticalAlignment='Center'>" +
         "<TextBlock x:Name='Clock' Text='0:00' FontFamily='{ThemeResource LgFontDisplay}' FontSize='28' LineHeight='32' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{ThemeResource LgInk}'/>" +
@@ -114,12 +114,12 @@ internal sealed class ClipsPanel
         // the last clip and the way to all of them
         "<Border Height='1' Margin='-2,8,0,8' Background='{ThemeResource LgDivider}'/>" +
         "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
-        "<Button x:Name='Last' Style='{StaticResource Row}' Height='44' Padding='4,0,8,0' Margin='-4,0,0,0' HorizontalAlignment='Left'><Grid ColumnSpacing='9'><Grid.ColumnDefinitions><ColumnDefinition Width='64'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
+        "<Button x:Name='Last' Style='" + ClipsUi.Ref("Row") + "' Height='44' Padding='4,0,8,0' Margin='-4,0,0,0' HorizontalAlignment='Left'><Grid ColumnSpacing='9'><Grid.ColumnDefinitions><ColumnDefinition Width='64'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
         "<Border Width='64' Height='36' CornerRadius='5' Background='{ThemeResource LgSunk}'><Grid CornerRadius='5'><Image x:Name='Img' Stretch='UniformToFill' HorizontalAlignment='Center' VerticalAlignment='Center'/>" +
         "<Border x:Name='Play' Width='20' Height='20' CornerRadius='10' Background='{ThemeResource LgFillStrong}' HorizontalAlignment='Center' VerticalAlignment='Center'>" + Glyph("E768", "9", "LgInk", "HorizontalAlignment='Center' VerticalAlignment='Center' Margin='1,0,0,0'") + "</Border></Grid></Border>" +
         "<StackPanel Grid.Column='1' VerticalAlignment='Center'>" + Txt("LastTitle", "12.5", "LgInk", "TextTrimming='CharacterEllipsis' LineHeight='16'") + Txt("LastWhen", "11", "LgInk3", "LineHeight='14'") + "</StackPanel></Grid></Button>" +
         Txt("NoLast", "12", "LgInk3", "Text='No clips yet' VerticalAlignment='Center' Margin='0,8'") +
-        "<Button x:Name='Open' Grid.Column='1' Style='{StaticResource Row}' Height='30' Padding='10,0' VerticalAlignment='Center'><StackPanel Orientation='Horizontal' Spacing='6'>" + Txt("", "12.5", "LgInk", "Text='Open Clips' VerticalAlignment='Center'") + Glyph(Chevron, "9", "LgInk3", "VerticalAlignment='Center'") + "</StackPanel></Button></Grid>" +
+        "<Button x:Name='Open' Grid.Column='1' Style='" + ClipsUi.Ref("Row") + "' Height='30' Padding='10,0' VerticalAlignment='Center'><StackPanel Orientation='Horizontal' Spacing='6'>" + Txt("", "12.5", "LgInk", "Text='Open Clips' VerticalAlignment='Center'") + Glyph(Chevron, "9", "LgInk3", "VerticalAlignment='Center'") + "</StackPanel></Button></Grid>" +
         "</StackPanel></Grid>";
 
     void Make()

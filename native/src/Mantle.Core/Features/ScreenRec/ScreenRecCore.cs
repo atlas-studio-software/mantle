@@ -87,6 +87,8 @@ public static class ScreenRecCore
     {
         GameDetect g = GameModePlan.DetectGame(fg, procs);
         if (g.Game) return $"{g.File} is in front, and Mantle never records games. {GameBar}";
+        // the name alone decides, whether the platform said a name or a whole path
+        targetFile = targetFile?[(targetFile.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
         if (target.Mode == "window" && !string.IsNullOrEmpty(targetFile) && GameModePlan.RunExes.Any(k => GameModePlan.SameFile(k, targetFile)))
             return $"that window is {targetFile}, a game, and Mantle never records games. {GameBar}";
         if (test && !(target.Mode == "window" && testPid > 0 && targetPid == testPid)) return TestOnly;

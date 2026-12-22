@@ -384,9 +384,9 @@ public sealed class ClipsFeatureTests
         k.Files.Put("Other 2026-11-07 11-59-58.mp4", 100, k.Now - 500, k.Now - 2000);
         await k.Do("panel");
         await k.Until(() => k.R.Time.PendingTimers > 0, "the second look is due");
-        k.Files.Put("Other 2026-11-07 11-59-58.mp4", 900, k.Now + 700, k.Now - 2000);
-        // stepped, not one jump: the second look may be booked just after the timer waited for above
-        await k.Until(() => { if (!k.E.Recording) k.R.Time.AdvanceMs(100); return k.E.Recording; }, "the recording was found");
+        // a file that is being written grows between any two looks, whenever they come
+        long size = 100, born = k.Now - 2000;
+        await k.Until(() => { if (!k.E.Recording) { k.Files.Put("Other 2026-11-07 11-59-58.mp4", ++size, k.Now, born); k.R.Time.AdvanceMs(100); } return k.E.Recording; }, "the recording was found");
         Assert.Equal("windows", P(k.Sent("state").Last(s => P(s, "rec.on").GetBoolean()), "rec.by").GetString());
     });
 

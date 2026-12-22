@@ -99,8 +99,8 @@ internal sealed class RecPickOverlay
 
     void Make()
     {
-        // the root's near-invisible fill takes the mouse over the bright part too: a fully clear pixel would let the click through
-        _root = (Grid)XamlReader.Load($"<Grid {Ns} Background='#01000000'>" + Dim("T") + Dim("B") + Dim("L") + Dim("R") +
+        // the veil's near-invisible fill takes the mouse over the bright part too: a fully clear pixel would let the click through
+        _root = (Grid)XamlReader.Load($"<Grid {Ns} Background='Transparent'><Border Background='{{ThemeResource LgScrim}}' Opacity='0.02'/>" + Dim("T") + Dim("B") + Dim("L") + Dim("R") +
             "<Border x:Name='Edge' BorderBrush='{ThemeResource LgAcc}' BorderThickness='2' HorizontalAlignment='Left' VerticalAlignment='Top'/>" +
             "<Border x:Name='Tip' HorizontalAlignment='Left' VerticalAlignment='Top' CornerRadius='16' Padding='14,7' BorderThickness='1' BorderBrush='{ThemeResource LgEdgeOut}' Background='{ThemeResource LgFillPop}'>" +
             "<TextBlock x:Name='Words' FontFamily='{ThemeResource LgFont}' FontSize='12.5' Foreground='{ThemeResource LgInk}' Typography.NumeralAlignment='Tabular' AutomationProperties.LiveSetting='Polite'/></Border></Grid>");
@@ -155,7 +155,7 @@ internal sealed class RecPickOverlay
         DispatcherQueueTimer t = _ctx.Dispatcher.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(60);
         t.IsRepeating = false;
-        t.Tick += (_, _) => { t.Stop(); if (!Mantle.Core.Lifecycle.UiExitGate.App.Closed) _ = Tell("screenrec.picked", a); };
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); _ = Tell("screenrec.picked", a); };
         t.Start();
     }
 

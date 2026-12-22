@@ -70,6 +70,9 @@ internal static class ClipsUi
     public static string Glyph(string code, string size, string ink, string more = "") =>
         $"<TextBlock {Icons} Text='&#x{code};' FontSize='{size}' Foreground='{{ThemeResource {ink}}}' {more}/>";
 
+    /// Points at a style this window makes for itself with Style(key, ...) below, not at one from the theme files.
+    public static string Ref(string key) => "{StaticResource " + key + "}";
+
     /// One look for every button: its fill ("" = none), a hover layer over it, a dimmed press and a dimmed "cannot".
     public static string Style(string key, string bg, string ink, string radius, string align = "Center", string type = "Button")
     {
@@ -111,7 +114,7 @@ internal static class ClipsUi
         DispatcherQueueTimer t = ctx.Dispatcher.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms);
         t.IsRepeating = false;
-        t.Tick += (_, _) => { t.Stop(); if (!Mantle.Core.Lifecycle.UiExitGate.App.Closed) tick(); };
+        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); tick(); };
         return t;
     }
 }

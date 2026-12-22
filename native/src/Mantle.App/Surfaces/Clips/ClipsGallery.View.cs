@@ -52,7 +52,7 @@ internal sealed partial class ClipsGallery
     static string ViewXaml()
     {
         string Act(string name, string word, string style = "Soft") => $"<Button x:Name='{name}' Style='{{StaticResource {style}}}' Height='32' Padding='14,0' Content='{word}'/>";
-        string Icon(string name, string code) => $"<Button x:Name='{name}' Style='{{StaticResource Quiet}}' Width='32' Height='32'>{Glyph(code, "12", "LgInk")}</Button>";
+        string Icon(string name, string code) => $"<Button x:Name='{name}' Style='" + ClipsUi.Ref("Quiet") + $"' Width='32' Height='32'>{Glyph(code, "12", "LgInk")}</Button>";
         return "<Grid x:Name='Viewer' Grid.Row='1' Grid.RowSpan='2' Background='{ThemeResource LgFillStrong}' Visibility='Collapsed'>" +
             "<Grid.RowDefinitions><RowDefinition Height='48'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>" +
             // which clip
@@ -61,10 +61,10 @@ internal sealed partial class ClipsGallery
             "<StackPanel Grid.Column='2' Orientation='Horizontal' Spacing='2' VerticalAlignment='Center'>" + Icon("Prev", "E70E") + Icon("Next", "E70D") + "</StackPanel></Grid>" +
             // the picture
             "<Grid x:Name='Stage' Grid.Row='1' Margin='16,0' CornerRadius='{ThemeResource LgRCorner}' Background='{ThemeResource LgGround}'><Image x:Name='Poster' Stretch='Uniform'/>" +
-            "<Button x:Name='BigPlay' Style='{StaticResource Round}' Width='60' Height='60' HorizontalAlignment='Center' VerticalAlignment='Center' IsTabStop='False'>" + Glyph("E768", "22", "LgInk") + "</Button></Grid>" +
+            "<Button x:Name='BigPlay' Style='" + ClipsUi.Ref("Round") + "' Width='60' Height='60' HorizontalAlignment='Center' VerticalAlignment='Center' IsTabStop='False'>" + Glyph("E768", "22", "LgInk") + "</Button></Grid>" +
             // the line, and what can be done
             "<StackPanel Grid.Row='2' Padding='16,10,16,14' Spacing='10'><Grid x:Name='RowTrim' ColumnSpacing='10'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
-            "<Button x:Name='Play' Style='{StaticResource Quiet}' Width='32' Height='32'>" + Glyph("E768", "14", "LgInk", "x:Name='PlayGlyph'") + "</Button>" +
+            "<Button x:Name='Play' Style='" + ClipsUi.Ref("Quiet") + "' Width='32' Height='32'>" + Glyph("E768", "14", "LgInk", "x:Name='PlayGlyph'") + "</Button>" +
             Txt("VTime", "12", "LgInk2", "Grid.Column='1' MinWidth='92' VerticalAlignment='Center'") + "<Grid x:Name='Line' Grid.Column='2' Height='34' Background='Transparent'/>" +
             Txt("VInfo", "12", "LgInk2", "Grid.Column='3' MinWidth='110' TextAlignment='Right' VerticalAlignment='Center'") + "</Grid>" +
             "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
