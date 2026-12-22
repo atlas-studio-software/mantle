@@ -29,7 +29,7 @@ internal sealed partial class QsPanel
     string _pmPlanKey = "";
 
     /// One timer of the 3 s re-read; disposing it stops it.
-    sealed class QueueTimer : IDisposable
+    sealed partial class QueueTimer : IDisposable
     {
         readonly DispatcherQueueTimer? _t;
         public QueueTimer(TimeSpan after, Action work)
@@ -37,7 +37,7 @@ internal sealed partial class QsPanel
             _t = DispatcherQueue.GetForCurrentThread()?.CreateTimer();
             if (_t == null) return;
             _t.Interval = after; _t.IsRepeating = false;
-            _t.Tick += (t, _) => { t.Stop(); work(); };
+            _t.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); work(); };
             _t.Start();
         }
         public void Dispose() => _t?.Stop();
