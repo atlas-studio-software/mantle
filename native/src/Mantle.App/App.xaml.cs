@@ -522,6 +522,9 @@ public partial class MantleApp : Application
         // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
         Mantle.Core.Features.AutoPause.AutoPauseFeature.ConfigureMedia(new(() => media.Last, fn => media.OnMedia(fn)));
         // end lane r10-autopause
+        // ---- Spotify wiring (lane n-bar-media): its feature never closes a Spotify for a game while a song plays in it
+        Mantle.Core.Features.Spotify.SpotifyFeature.ConfigureMedia(() => media.Last);
+        // ---- end Spotify wiring
         {
             Func<Action, bool> postUi = PostBarLink;
             var mediaLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
