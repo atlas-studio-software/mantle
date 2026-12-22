@@ -18,6 +18,7 @@ internal sealed partial class ShotCardSurface
     JsonArray? _steps;
     int _step, _drawn;
     JsonObject? _cut;
+    bool _known;
 
     void TestCreate()
     {
@@ -25,6 +26,7 @@ internal sealed partial class ShotCardSurface
         if (string.IsNullOrWhiteSpace(raw)) return;
         try { _steps = JsonNode.Parse(raw) as JsonArray; } catch (JsonException) { }
         if (_steps == null) { _ctx.Log.Line("MANTLE_TEST_SHOTCARD is not a JSON list"); return; }
+        _knownSub = _ctx.On<ShotNeedSurface>(Shot.StateEvent, s => _known = s.Surface);
         _frameSub = _ctx.On<ShotFrame>(Shot.FrameEvent, async f =>
         {
             if (_cut is not { } cut) return;
@@ -46,6 +48,13 @@ internal sealed partial class ShotCardSurface
         if (step["clear"] != null && _card != null) Gone("a test step cleared it");
         if (step["capture"] is JsonObject cap)
         {
+            // the feature takes no capture until the overlay has told it its windows; without an overlay this step says so for it
+            for (int i = 0; i < 50 && !_known; i++) await System.Threading.Tasks.Task.Delay(100);
+            if (!_known)
+            {
+                _ctx.Log.Line("test step: no overlay said it is there in 5 s, so this step says so for it");
+                await Tell(Shot.SurfaceCmd, new JsonObject { ["ok"] = true });
+            }
             _cut = cap;
             var r = await _ctx.CallAsync("screenshot." + Shot.StartCmd, new JsonObject());
             if (!r.Ok) { _cut = null; _ctx.Log.Line("test step: screenshot.start failed: " + r.Error); }

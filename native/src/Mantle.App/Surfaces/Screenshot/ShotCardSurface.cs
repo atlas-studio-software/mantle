@@ -29,7 +29,7 @@ internal sealed partial class ShotCardSurface : ISurface
     const int IdleCloseMs = 30000;
 
     ISurfaceContext _ctx = null!;
-    IDisposable? _cardSub, _clearSub, _themeSub, _frameSub;
+    IDisposable? _cardSub, _clearSub, _themeSub, _frameSub, _knownSub;
     DispatcherQueueTimerHandle? _idle;
     Window? _win;
     IntPtr _hwnd;
@@ -84,6 +84,7 @@ internal sealed partial class ShotCardSurface : ISurface
         Reveal();
         SlideIn(fresh);
         StartLife(c.LifeMs);
+        WatchLayout(c.Seq);
         _ctx.Log.Line($"#{c.Seq}: card up ({c.Kind}{(c.Saved ? ", saved" : c.CanSave ? ", can save" : "")}{(c.Warn != null ? ", warning" : "")}, {c.LifeMs} ms)");
     }
 
@@ -109,7 +110,7 @@ internal sealed partial class ShotCardSurface : ISurface
         DropPicture();
         StopFollow();
         _lev?.Down();
-        if (_visible) { Win32.ShowWindow(_hwnd, Win32.SW_HIDE); _visible = false; }
+        if (_visible) { Win32.ShowWindow(_hwnd, Bar.Frame.FrameNative.SW_HIDE); _visible = false; }
         if (_win != null)
         {
             _idle?.Dispose();
@@ -220,8 +221,8 @@ internal sealed partial class ShotCardSurface : ISurface
 
     public void Destroy(string why)
     {
-        _cardSub?.Dispose(); _clearSub?.Dispose(); _themeSub?.Dispose(); _frameSub?.Dispose();
-        _cardSub = _clearSub = _themeSub = _frameSub = null;
+        _cardSub?.Dispose(); _clearSub?.Dispose(); _themeSub?.Dispose(); _frameSub?.Dispose(); _knownSub?.Dispose();
+        _cardSub = _clearSub = _themeSub = _frameSub = _knownSub = null;
         CloseWindow(why);
         _ctx?.Log.Line("destroyed (" + why + ")");
     }

@@ -134,7 +134,7 @@ internal sealed partial class ShotCardSurface
         Named(_close, "shot.card.close", "Close");
         ToolTipService.SetToolTip(_close, "Close");
         _close.Click += (_, _) => Leave("closed");
-        Focusable(_close); Presses(_close, LevitateTokens.PressSmall);
+        Focusable(_close); Presses(_close, LevitateTokens.PressScaleSmall);
 
         // the time left: a hairline along the bottom that shrinks to nothing
         _timeScale = new ScaleTransform { ScaleX = 1 };
@@ -327,15 +327,17 @@ internal sealed partial class ShotCardSurface
         };
         if (accent)
         {
-            _ink.Dress(b, OwnedInk.AccentKey, OwnedInk.AccentOnKey, keep: true, hover: OwnedInk.AccentKey, pressed: OwnedInk.AccentKey, disabled: true);
+            _ink.Dress(b, OwnedInk.AccentKey, OwnedInk.AccentOnKey, keep: true, hover: OwnedInk.AccentKey, pressed: OwnedInk.AccentKey);
+            // "Saving…" is grey, not a faded accent. Written here, once: a live control's own resource keys are never written again
             b.Resources["ButtonBackgroundDisabled"] = _ink.Of("LvBarSunk");
             b.Resources["ButtonForegroundDisabled"] = _ink.Of("LvBarInk2");
+            b.Resources["ButtonBorderBrushDisabled"] = _ink.Of("");
             ((SolidColorBrush)b.Resources["ButtonBackgroundPointerOver"]).Opacity = .9;
             ((SolidColorBrush)b.Resources["ButtonBackgroundPressed"]).Opacity = .8;
         }
         else _ink.Dress(b, "LvBarSunk", "LvBarInk", keep: true, disabled: true);
         Named(b, id, text);
-        Focusable(b); Presses(b, LevitateTokens.PressPill);
+        Focusable(b); Presses(b, LevitateTokens.PressScalePill);
         return b;
     }
 

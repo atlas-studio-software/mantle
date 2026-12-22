@@ -24,7 +24,7 @@ namespace Mantle.App.Surfaces.Screenshot;
 internal sealed partial class ShotCardSurface
 {
     const int AnswerMs = 15000, CopySaidMs = 2000, AfterActMs = 2000, AfterFailMs = 4000, SaveFailMs = 6000;
-    const string NoAnswer = "Mantle did not answer: try again";
+    const string NoAnswer = "Mantle did not answer: try again", PathCopied = "Path copied";
 
     DispatcherQueueTimerHandle? _lifeT, _leaveT, _copyT;
     Storyboard? _timeBoard;
@@ -35,8 +35,8 @@ internal sealed partial class ShotCardSurface
 
     void ResetLife()
     {
-        _lifeT?.Dispose(); _leaveT?.Dispose(); _copyT?.Dispose();
-        _lifeT = _leaveT = _copyT = null;
+        _lifeT?.Dispose(); _leaveT?.Dispose(); _copyT?.Dispose(); _unlaid?.Dispose();
+        _lifeT = _leaveT = _copyT = _unlaid = null;
         _timeBoard?.Stop(); _timeBoard = null;
         _left = _total = 0;
         // the pointer or the keyboard may still be on the card when the next one takes its place
@@ -244,13 +244,13 @@ internal sealed partial class ShotCardSurface
 
     async void CopyPath(string via)
     {
-        if (_card is not { Saved: true } c || _leaving || _copying) return;
+        if (_card is not { Saved: true } c || _leaving || _copying || _copySaid == PathCopied) return;   // said already: a second press adds nothing
         _copying = true; Judge();
         var r = await Ask(Shot.CardCopyPathCmd, c.Seq, via);
         if (_card?.Seq != c.Seq) return;
         _copying = false;
         bool ok = r is { Ok: true };
-        _copySaid = ok ? "Path copied" : "Not copied";
+        _copySaid = ok ? PathCopied : "Not copied";
         CopyWords(_copySaid, ok ? "accent" : "LvBarWarn", ok ? "The file's full path is on the clipboard" : "Not copied: " + (r == null ? "Mantle did not answer" : r.Error));
         AtLeast(CopySaidMs); Judge();
         _copyT?.Dispose();

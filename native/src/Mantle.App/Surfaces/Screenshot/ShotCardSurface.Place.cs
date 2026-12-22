@@ -31,7 +31,7 @@ internal sealed partial class ShotCardSurface
     readonly TranslateTransform _lift = new();
     DispatcherQueueTimer? _follow;
     Storyboard? _glideBoard;
-    DispatcherQueueTimerHandle? _glideEnd;
+    DispatcherQueueTimerHandle? _glideEnd, _unlaid;
     double _s = 1, _liftTo, _liftFrom;
     (int X, int Y, int W, int H) _shape;
     bool _flat;
@@ -87,6 +87,19 @@ internal sealed partial class ShotCardSurface
         _lev?.Place((_screen.Right - _screen.Left) / _s, (_screen.Bottom - _screen.Top) / _s, x, y - _liftTo, w, h, _dark);
         CornerOccupants.Live.Set(CornerKey, (x + _screen.Left / _s, y + _screen.Top / _s, w, h), PillLift ?? 0, 0);
         if (_ctx.Test) _ctx.Log.Line(FormattableString.Invariant($"placed: card {w:0}x{h:0} DIP, lift {_liftTo:0}, scale {_s:0.##}"));
+    }
+
+    /// A card WinUI never laid out has no shape, so it would be on screen for nobody: that is said, not left silent.
+    void WatchLayout(int seq)
+    {
+        _unlaid?.Dispose();
+        _unlaid = new DispatcherQueueTimerHandle(_ctx.Dispatcher, 1500, () =>
+        {
+            _unlaid?.Dispose(); _unlaid = null;
+            if (_card?.Seq != seq || _shape.W > 0 || _flat && _cardEl.ActualHeight > 0) return;
+            _ctx.Log.Line(FormattableString.Invariant($"#{seq}: the card is up but was not laid out in 1.5 s (card {_cardEl.ActualWidth:0}x{_cardEl.ActualHeight:0}, window {_root.ActualWidth:0}x{_root.ActualHeight:0}), so nothing of it can be seen"));
+            Settle();
+        });
     }
 
     /// The shape covers the card at every height between the two lifts, with the halo round it.
