@@ -957,7 +957,7 @@ internal sealed partial class QsPanel
         }
         bool muted = QsParts.IsTrue(s["muted"]);
         double l = QsParts.Num(s["level"]) ?? 0;
-        Fill(row.Glyph, VolumePaths(muted || l <= 0.5 ? 0 : l <= 33 ? 1 : l <= 66 ? 2 : 3, muted), muted ? "LgAccOn" : "LgInk");
+        Fill(row.Glyph, VolumePaths(VolumeView.Waves(l, muted), muted), muted ? "LgAccOn" : "LgInk");
         row.Mute.Background = muted ? B("LgAcc") : B("LgTile");
         string tip = QsMoreView.MuteTip(s);
         ToolTipService.SetToolTip(row.Mute, tip);

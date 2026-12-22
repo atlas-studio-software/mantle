@@ -300,6 +300,7 @@ internal sealed partial class QsPanel
     public void Closed()
     {
         Open = false;
+        _note.Remove("mixer");
         TilesClosed();
         _corners.Closed();
         Back("the panel closed", closing: true);
@@ -357,6 +358,15 @@ internal sealed partial class QsPanel
 
     /// Read the parts again (the bar's network button heard that the network changed); nothing without the road.
     public void Refresh() => _ = Snapshot();
+    /// The bar's speaker (BarWindow.Readouts.cs): the level under the hand (0-100), whether the slider or its set has the
+    /// volume, and the moment it lets go.
+    public event Action<double>? VolumeMoved;
+    public event Action? VolumeFree;
+    public bool VolumeHeld => Held("volume");
+
+    /// A line under the tiles from the bar itself (why the app volumes did not open); gone when the panel closes.
+    public void Say(string key, string text) { _note[key] = text; Paint(); }
+
     bool Held(string part) => part == "volume" ? _vol.Dragging || _vol.InFlight : part == "brightness" && (_bright.Dragging || _bright.InFlight);
 
     /// qsSet: the guess drawn at once (pending), the read-back has the last word, a refusal springs back and says why.
@@ -450,7 +460,7 @@ internal sealed partial class QsPanel
             var v = Part("volume");
             bool muted = QsParts.IsTrue(v?["muted"]);
             double lvl = muted ? 0 : QsParts.Num(v?["level"]) ?? 0;
-            int waves = muted ? 0 : lvl <= 0.005 ? 0 : lvl <= 0.33 ? 1 : lvl <= 0.66 ? 2 : 3;   // bar.js volumeSvg (0-100 levels: 3 waves at any level)
+            int waves = VolumeView.Waves(lvl, muted);   // the bar's speaker draws the same
             Fill(_muteGlyph, VolumePaths(waves, muted), muted ? "LgAccOn" : "LgInk");
             _mute.Background = muted ? B("LgAcc") : B("LgTile");
             _mute.Opacity = _busy.ContainsKey("mute") ? .6 : 1;
@@ -631,7 +641,7 @@ internal sealed partial class QsPanel
         s.Wrap.Children.Add(head); s.Wrap.Children.Add(s.Line);
         _stack.Children.Add(s.Wrap);
         s.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => s.Dragging = true), true);
-        void LetGo() { if (!s.Dragging) return; s.Dragging = false; if (!s.InFlight) Paint(); }
+        void LetGo() { if (!s.Dragging) return; s.Dragging = false; if (!s.InFlight) { Paint(); if (s == _vol) VolumeFree?.Invoke(); } }
         s.Range.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.ValueChanged += (_, e) => {
@@ -639,6 +649,7 @@ internal sealed partial class QsPanel
             int v = (int)Math.Round(e.NewValue);
             s.Val.Text = v + "%";
             Push(s, key, v);
+            if (key == "volume") VolumeMoved?.Invoke(v);
         };
         return s;
     }
@@ -660,7 +671,7 @@ internal sealed partial class QsPanel
             next = s.Waiting;
         }
         s.InFlight = false;
-        if (!s.Dragging) Paint();
+        if (!s.Dragging) { Paint(); if (s == _vol) VolumeFree?.Invoke(); }
     }
 
     Button Btn(string id, string name, double w, double h)
@@ -739,10 +750,8 @@ internal sealed partial class QsPanel
     static readonly string[] GearPaths = { "g|M8 5.6A2.4 2.4 0 1 0 8 10.4 2.4 2.4 0 0 0 8 5.6z", "g|M8 1.6l1 1.7 2-.3.5 1.9 1.8.9-.9 1.8.9 1.8-1.8.9-.5 1.9-2-.3-1 1.7-1-1.7-2 .3-.5-1.9-1.8-.9.9-1.8-.9-1.8 1.8-.9.5-1.9 2 .3z" };
     static string[] VolumePaths(int waves, bool muted)
     {
-        var o = new List<string> { "F|M2.2 6.1h2.4L8.1 3.1v9.8L4.6 9.9H2.2z" };
-        var arcs = new[] { "M10 6.2a2.6 2.6 0 0 1 0 3.6", "M11.8 4.9a5 5 0 0 1 0 6.2", "M13.6 3.6a7.4 7.4 0 0 1 0 8.8" };
-        for (int i = 0; i < waves; i++) o.Add("s|" + arcs[i]);
-        if (muted) o.Add("S|M10.2 5.6l4.6 4.8M14.8 5.6l-4.6 4.8");
+        var o = new List<string>();
+        foreach (var p in VolumeView.Parts(waves, muted)) o.Add((p.Fill ? "F|" : p.Stroke > 1.25 ? "S|" : "s|") + p.Path);
         return o.ToArray();
     }
 

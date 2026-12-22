@@ -252,7 +252,7 @@ internal sealed partial class QsPanel
             if (s.Wrap.Opacity < 1) s.Wrap.Opacity = dead;
         }
         double lvl = muted ? 0 : QsParts.Num(vol?["level"]) ?? 0;
-        int waves = muted ? 0 : lvl <= 0.005 ? 0 : lvl <= 0.33 ? 1 : lvl <= 0.66 ? 2 : 3;
+        int waves = VolumeView.Waves(lvl, muted);
         Fill(_muteGlyph, VolumePaths(waves, muted), "LgInk");   // a .btn: its glyph in the text ink, pressed = fill-2
         _mute.Background = muted ? B("LvBarFillOn") : clear;
         _soundMore.Background = clear;
