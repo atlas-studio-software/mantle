@@ -317,6 +317,14 @@ public partial class MantleApp : Application
             () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
         Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
             Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        // ---- screenshot wiring (lane n-shot-overlay): what [Feature("screenshot")] cannot do itself: plain text on the clipboard
+        // (Copy text, Copy path) on the UI thread, Windows' own snip when Mantle's overlay fails, the saved picture and its folder.
+        // A --test run is a dry run in the feature: nothing is written or opened. No recorder: native Mantle has none yet.
+        Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
+            Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
+            OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
+            ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder));
+        // ---- end screenshot wiring ----
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
