@@ -308,7 +308,9 @@ public partial class MantleApp : Application
             Show: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Ask,
             Call: (name, args) => settingsBus.CallAsync(name, args, "settings"),
             Clock: clock,
-            Hide: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Close));
+            Hide: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Close,
+            // ---- settings options wiring (lane n-join): Windows' own folder dialog for a folder setting; never in a --test run
+            PickFolder: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Pick));
         // ---- round 3c: Mantle's task manager. The window is Surfaces/TaskManagerWindow/TaskMgrSurface (so Window is true and
         // Ctrl+Shift+Esc is taken while the feature is on, healthy and no game runs). Its icons come through the shared
         // IconResolver class on the sidecar's "icon" verb (the launcher's and the bar's road), a few per sample, on the host thread.
