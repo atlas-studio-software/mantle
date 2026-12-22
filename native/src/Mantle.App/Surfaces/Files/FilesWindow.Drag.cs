@@ -43,7 +43,7 @@ internal sealed partial class FilesWindow
         AutomationProperties.SetAutomationId(_dropMark, "files-drop-mark");
         _root.Children.Add(_dropMark);
         _root.AllowDrop = true;
-        _root.DragEnter += (_, e) => Log($"a drag came in ({(e.DataView.Contains(StandardDataFormats.StorageItems) ? "files" : "no files")})");
+        _root.DragEnter += (_, e) => Log($"a drag came in ({Kinds(e.DataView)})");
         _root.DragOver += DropOver;
         _root.DragLeave += (_, _) => Mark(null);
         _root.Drop += Dropped;
@@ -126,6 +126,13 @@ internal sealed partial class FilesWindow
     }
 
     // ---- in ----
+
+    /// For the log: whether files are carried, and if not, the kinds of data that are.
+    static string Kinds(DataPackageView v)
+    {
+        try { return v.Contains(StandardDataFormats.StorageItems) ? "files" : "no files; " + string.Join(", ", v.AvailableFormats.Take(8)); }
+        catch (Exception x) { return $"unreadable, {x.GetType().Name}"; }  // the other app went away, or refuses to say
+    }
 
     /// Where a drop at this point would go; <c>Words</c> names it, <c>Tab</c> is a tab to bring forward.
     sealed record DropAt(string Path, string Words, FrameworkElement At, int Tab = -1);

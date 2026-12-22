@@ -68,8 +68,10 @@ public static class DragSource {
   static void Drag(IntPtr h, string[] a) {
     IntPtr[] ids = new IntPtr[a.Length - 2]; uint effect = 0, x; IntPtr data; int r = 0;
     for (int i = 0; i < ids.Length && r >= 0; i++) r = SHParseDisplayName(a[i + 2], IntPtr.Zero, out ids[i], 0, out x);
-    Guid iid = new Guid("0000010e-0000-0000-C000-000000000046");
-    if (r >= 0 && (r = SHCreateDataObject(IntPtr.Zero, (uint)ids.Length, ids, IntPtr.Zero, ref iid, out data)) >= 0) r = SHDoDragDrop(h, data, IntPtr.Zero, 7, out effect);
+    // What File Explorer hands over: SHCreateDataObject alone carries no list of file names.
+    Guid iid = new Guid("0000010e-0000-0000-C000-000000000046"), kind = new Guid("B8C0BD9F-ED24-455C-83E6-D5390C4FE8C4"); IShellItemArray items = null;
+    if (r >= 0) r = SHCreateShellItemArrayFromIDLists((uint)ids.Length, ids, out items);
+    if (r >= 0 && (r = items.BindToHandler(IntPtr.Zero, ref kind, ref iid, out data)) >= 0) r = SHDoDragDrop(h, data, IntPtr.Zero, 7, out effect);
     Say("ended " + r + " " + effect);
   }
   [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w, l; public uint time; public int x, y; public uint priv; }
@@ -79,7 +81,9 @@ public static class DragSource {
   [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG m);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string name, IntPtr bc, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
-  [DllImport("shell32.dll")] static extern int SHCreateDataObject(IntPtr folder, uint n, IntPtr[] ids, IntPtr inner, ref Guid iid, out IntPtr data);
+  [DllImport("shell32.dll")] static extern int SHCreateShellItemArrayFromIDLists(uint n, IntPtr[] ids, out IShellItemArray items);
+  [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItemArray { [PreserveSig] int BindToHandler(IntPtr bc, ref Guid kind, ref Guid iid, out IntPtr data); }
   [DllImport("shell32.dll")] static extern int SHDoDragDrop(IntPtr hwnd, IntPtr data, IntPtr source, uint allowed, out uint effect);
 }
 """;
