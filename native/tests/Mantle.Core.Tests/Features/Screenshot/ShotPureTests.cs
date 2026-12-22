@@ -119,11 +119,11 @@ public class ShotPureTests
     [Fact]
     public void The_text_card_for_text_no_text_and_a_failure()
     {
-        var c = ShotCards.Text(2, new OcrCard(true, null, null, null, 2, 11, "2 lines copied", "hello there"));
+        var c = ShotCards.Text(2, new OcrCard(true, null, null, "", 2, 11, "2 lines copied", "hello there"));
         Assert.Equal(("text", "2 lines copied", "hello there", "Plain text on the clipboard", (string?)null), (c.Kind, c.Title, c.Preview, c.Status, c.Warn));
-        c = ShotCards.Text(2, new OcrCard(false, null, null, null, 0, 0, null, null));
+        c = ShotCards.Text(2, new OcrCard(false, null, null, "", 0, 0, null, null));
         Assert.Equal((OcrText.NoText, "Nothing was copied: try a larger area", (string?)null), (c.Title, c.Status, c.Warn));
-        c = ShotCards.Text(2, new OcrCard(false, "another app was using the clipboard", null, null, 1, 5, null, "hello"));
+        c = ShotCards.Text(2, new OcrCard(false, "another app was using the clipboard", null, "", 1, 5, null, "hello"));
         Assert.Equal(("Text not copied", (string?)null, "Another app was using the clipboard."), (c.Title, c.Preview, c.Warn));
     }
 
