@@ -27,6 +27,9 @@ public class MediaTests
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
 
+    /// The islands look: the card is a levitated panel (PopupKind.Levitate), said by its own shown line.
+    static void Levitated(string dir) => Assert.IsTrue(Host.Until(() => FrameProbe.Log(dir).Split('\n').Any(l => l.Contains("pop-up Now playing: shown at", StringComparison.Ordinal) && l.Contains(", levitated (", StringComparison.Ordinal)), 3000), "the card is not a levitated panel. Log:\n" + Tail(dir));
+
     /// A source row click; a click the card refused because the list had just moved (BAR-930) is made again, as the
     /// card's own words ask ("Click again if you meant it").
     static void PickRow(AutomationElement w, string dir, string id, string label)
@@ -95,6 +98,7 @@ public class MediaTests
         ClickEl(app.Find("bar.media.chip"));
         var w = Card(app, dir);
         Logged(dir, "media: the card opened", "no opened line");
+        Levitated(dir);
         Assert.AreEqual("Night Drive", El(w, "media.card.title").Name);
         Assert.AreEqual("The Testers · Fixtures", El(w, "media.card.artist").Name);
         Assert.AreEqual("Spotify · Playing", El(w, "media.card.app").Name);
@@ -154,6 +158,7 @@ public class MediaTests
         Logged(dir, "media: the chip shows Lessons (playing, controls off)", "the chip did not follow the pick");
         Assert.IsNull(app.TryFind("bar.media.toggle", 800), "the chip has a play/pause for a protected app (it must be absent, not greyed)");
         Host.Screenshot("media-card-guard-dark");
+        Levitated(dir);
         Assert.IsFalse(FrameProbe.Log(dir).Contains("media: dry run"), "a control was sent for a protected app");
     }
 

@@ -110,6 +110,7 @@ public class SpotifyCardUiTests
         Is(w, "media.spot.tab.queue", "on");
         Eventually(() => El(w, "media.spot.head").Name, "Spotify · 2 in queue", "the head's hint");
         Host.Screenshot("spot-queue-light");
+        Logged(dir, ", levitated (", "the card is not a levitated panel");
 
         Tool(w, "Two", "up", "Move up: Two");
         Note(w, "Moved “Two” up");
@@ -144,6 +145,7 @@ public class SpotifyCardUiTests
         Is(w, "media.spot.repeat", "on; one");
         Assert.AreEqual("Repeat: this song (click: off)", Help(El(w, "media.spot.repeat")));
         Host.Screenshot("spot-player-dark");
+        Logged(dir, ", levitated (", "the card is not a levitated panel");
         ClickEl(El(w, "media.spot.like"));
         Note(w, "Removed from Liked Songs");
         Is(w, "media.spot.like", "ready");

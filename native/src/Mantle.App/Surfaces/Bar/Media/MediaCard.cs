@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Media;
 using Mantle.Core.Features.Spotify;
 using Microsoft.UI.Text;
@@ -19,28 +20,39 @@ namespace Mantle.App.Surfaces.Bar.Media;
 /// button the app does not accept is greyed but still clickable and says why), the lock box under the protected media
 /// apps rule, the note, the source list (two or more apps) and the "Updates every 10 s" foot. Code-built; the theme's
 /// tokens are read on every paint. UI thread only. Ids: docs/lanes/media.md.
+/// In the islands look it is a levitated panel (apps-r3/mantle-bar panels/media.css .mc): 320 wide, 16 in from its edge,
+/// round controls, no border of its own.
 /// </summary>
 internal sealed class MediaCard
 {
-    public const double WidthDip = 300, PadX = 12, PadY = 11;
-    /// What the content gets: the pop-up's hairline takes 1 on each side.
-    const double InnerDip = WidthDip - 2 * PadX - 2;
+    /// The islands look: PanelInk.Islands, fixed for the run (the pop-up host levitates the card).
+    static bool Lv => PanelInk.Islands;
+    /// A measure of the Electron look, or the islands look's.
+    static double M(double electron, double islands) => Lv ? islands : electron;
+    public static double WidthDip => M(300, 320);
+    static double PadX => M(12, 16);
+    static double PadY => M(11, 16);
+    /// What the content gets: the Electron look's hairline takes 1 on each side, a levitated pop-up has none.
+    static double InnerDip => WidthDip - 2 * PadX - M(2, 0);
+    static double NoteSize => M(26, 24);
 
     public readonly Grid Root = new();
     readonly StackPanel _stack = new() { Width = InnerDip };
-    readonly Border _art = new() { Width = 72, Height = 72, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) };
-    readonly TextBlock _title = T(14), _artist = T(12.5), _appTxt = T(12.5), _now = T(12.5), _dur = T(12.5), _progWhy = T(12.5),
-        _lockHead = T(12.5), _lockHow = T(11.5), _note = T(12.5), _srcWhy = T(11.5), _foot = T(11.5);
-    readonly Border _appIco = new() { Width = 14, Height = 14, CornerRadius = new CornerRadius(3) };
-    readonly StackPanel _app = new() { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
-    readonly StackPanel _prog = new() { Margin = new Thickness(0, 12, 0, 0) };
-    readonly Border _track = new() { Height = 2, CornerRadius = new CornerRadius(1) }, _fill = new() { HorizontalAlignment = HorizontalAlignment.Left };
-    readonly StackPanel _ctl = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+    readonly Border _art = new() { Width = 72, Height = 72, CornerRadius = new CornerRadius(M(10, 8)), BorderThickness = new Thickness(M(1, 0)) };
+    readonly TextBlock _title = T(M(14, 16)), _artist = T(M(12.5, 12)), _appTxt = T(M(12.5, 11)), _now = T(M(12.5, 11)), _dur = T(M(12.5, 11)), _progWhy = T(M(12.5, 12)),
+        _lockHead = T(M(12.5, 12)), _lockHow = T(M(11.5, 11)), _note = T(M(12.5, 12)), _srcWhy = T(M(11.5, 11)), _foot = T(M(11.5, 11));
+    readonly Border _appIco = new() { Width = M(14, 16), Height = M(14, 16), CornerRadius = new CornerRadius(M(3, 4)) };
+    readonly StackPanel _app = new() { Orientation = Orientation.Horizontal, Spacing = M(6, 8), Margin = new Thickness(0, M(6, 8), 0, 0) };
+    readonly StackPanel _prog = new() { Margin = new Thickness(0, M(12, 16), 0, 0) };
+    readonly Border _track = new() { Height = M(2, 4), CornerRadius = new CornerRadius(M(1, 2)) }, _fill = new() { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(M(0, 2)) };
+    readonly StackPanel _ctl = new() { Orientation = Orientation.Horizontal, Spacing = M(8, 12), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, M(8, 4), 0, 0) };
     readonly Dictionary<string, Button> _btns = new(StringComparer.Ordinal);
-    readonly Border _lock = new() { Padding = new Thickness(10, 9, 10, 9), Margin = new Thickness(0, 12, 0, 0) };
-    readonly Border _src = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 9, 0, 0), Margin = new Thickness(0, 10, 0, 0) };
-    readonly StackPanel _srcList = new() { Spacing = 1 };
+    readonly Border _lock = new() { Padding = new Thickness(M(10, 12), M(9, 12), M(10, 12), M(9, 12)), Margin = new Thickness(0, 12, 0, 0) };
+    readonly Border _src = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, M(9, 12), 0, 0), Margin = new Thickness(0, M(10, 12), 0, 0) };
+    readonly StackPanel _srcList = new() { Spacing = M(1, 4) };
     readonly Dictionary<string, Button> _srcBtns = new(StringComparer.Ordinal);
+    /// The islands look: each button's own hover and press fill, put in its resources when it is built and recoloured per paint.
+    readonly Dictionary<Button, (SolidColorBrush Over, SolidColorBrush Press)> _fills = new();
     Button? _srcAuto;
     string? _srcKeys;
     readonly SourceSettle _settle = new();
@@ -77,10 +89,11 @@ internal sealed class MediaCard
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Uia(_art, "media.card.art", "Artwork");
         head.Children.Add(_art);
-        var meta = new StackPanel { Padding = new Thickness(0, 2, 0, 0) };
+        var meta = new StackPanel { Padding = new Thickness(0, M(2, 0), 0, 0), VerticalAlignment = Lv ? VerticalAlignment.Center : VerticalAlignment.Stretch };
+        if (Lv) { _title.LineHeight = 16 * 1.3; _note.TextAlignment = TextAlignment.Center; }
         Grid.SetColumn(meta, 1);
         _title.FontWeight = FontWeights.SemiBold; _title.MaxLines = 2; _title.TextWrapping = TextWrapping.WrapWholeWords; _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        _artist.Margin = new Thickness(0, 2, 0, 0); _artist.TextTrimming = TextTrimming.CharacterEllipsis;
+        _artist.Margin = new Thickness(0, M(2, 4), 0, 0); _artist.TextTrimming = TextTrimming.CharacterEllipsis;
         Uia(_title, "media.card.title", ""); Uia(_artist, "media.card.artist", ""); Uia(_appTxt, "media.card.app", "");
         _appTxt.TextTrimming = TextTrimming.CharacterEllipsis;
         _app.Children.Add(_appIco); _app.Children.Add(_appTxt);
@@ -89,19 +102,20 @@ internal sealed class MediaCard
         _stack.Children.Add(head);
         // progress (.mc-prog: a hairline, not a slider)
         _track.Child = _fill;
-        var times = new Grid { Margin = new Thickness(0, 5, 0, 0) };
+        var times = new Grid { Margin = new Thickness(0, M(5, 8), 0, 0) };
         _dur.HorizontalAlignment = HorizontalAlignment.Right;
         times.Children.Add(_now); times.Children.Add(_dur);
         Uia(_prog, "media.card.prog", "Progress"); Uia(_now, "media.card.now", ""); Uia(_dur, "media.card.dur", "");
         _prog.Children.Add(_track); _prog.Children.Add(times);
         _stack.Children.Add(_prog);
-        _progWhy.Margin = new Thickness(0, 10, 0, 0); _progWhy.TextWrapping = TextWrapping.Wrap; _progWhy.LineHeight = 12.5 * 1.45;   // bar.css .mc-progwhy: the pop-up's 12.5px, line-height 1.45
+        _progWhy.Margin = new Thickness(0, 10, 0, 0); _progWhy.TextWrapping = TextWrapping.Wrap; _progWhy.LineHeight = M(12.5, 12) * 1.45;   // bar.css .mc-progwhy: the pop-up's 12.5px, line-height 1.45
         Uia(_progWhy, "media.card.progwhy", "");
         _stack.Children.Add(_progWhy);
         // transport
         foreach (var a in new[] { "previous", "toggle", "next" }) {
-            var b = new Button { Width = a == "toggle" ? 44 : 36, Height = a == "toggle" ? 36 : 32, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), IsTabStop = true };
+            var b = new Button { Width = a == "toggle" ? 44 : 36, Height = a == "toggle" ? M(36, 44) : M(32, 36), Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), IsTabStop = true };
             Uia(b, "media.card." + a, a);
+            OwnFills(b);
             var act = a;
             b.Click += (_, _) => Control?.Invoke(act);
             _btns[a] = b;
@@ -115,12 +129,12 @@ internal sealed class MediaCard
         lockStack.Children.Add(_lockHead); lockStack.Children.Add(_lockHow);
         _lock.Child = lockStack;
         _stack.Children.Add(_lock);
-        _note.Margin = new Thickness(0, 10, 0, 0); _note.TextWrapping = TextWrapping.Wrap;
+        _note.Margin = new Thickness(0, M(10, 8), 0, 0); _note.TextWrapping = TextWrapping.Wrap;
         Uia(_note, "media.card.note", "");
         _stack.Children.Add(_note);
         // the source list
         var srcStack = new StackPanel();
-        _srcWhy.Margin = new Thickness(0, 0, 0, 5); _srcWhy.TextWrapping = TextWrapping.Wrap;
+        _srcWhy.Margin = Lv ? new Thickness(8, 0, 8, 4) : new Thickness(0, 0, 0, 5); _srcWhy.TextWrapping = TextWrapping.Wrap;
         Uia(_src, "media.card.src", "Sources"); Uia(_srcWhy, "media.card.srcwhy", "");
         srcStack.Children.Add(_srcWhy); srcStack.Children.Add(_srcList);
         // The list's place is read after each layout pass too, not only at paint (before layout) and at a click: a
@@ -160,7 +174,7 @@ internal sealed class MediaCard
         string? artTip = given == artwork ? MediaView.ArtTip(s) : null;
         ToolTipService.SetToolTip(_art, artTip);
         AutomationProperties.SetItemStatus(_art, artTip ?? "");
-        if (src != _artSrc) { _artSrc = src; _artBroken = false; SetPic(_art, src, artwork != null ? 72 : 32, 26); }
+        if (src != _artSrc) { _artSrc = src; _artBroken = false; SetPic(_art, src, artwork != null ? 72 : 32, NoteSize); }
         AutomationProperties.SetHelpText(_art, _artBroken ? "none" : artwork != null ? "art" : src != null ? "app" : "none");
         _title.Text = idle ? SpotifyCardView.IdleTitle : MediaService.Str(s["title"]) is { Length: > 0 } t ? t : app;
         ToolTipService.SetToolTip(_title, MediaService.Str(s["title"]));
@@ -192,12 +206,14 @@ internal sealed class MediaCard
                 var b = _btns[a];
                 var can = MediaView.Can(s, a);
                 string g = a == "toggle" ? (playing ? "pause" : "play") : a;
-                var ink = B(can.Ok ? "LgInk" : "LgInk3");
+                var ink = B(can.Ok ? "LgInk" : Lv ? "LvBarInk4" : "LgInk3");
                 var glyph = MediaPics.Glyph(g, a == "toggle" ? 16 : 14, ink);
-                if (!can.Ok) glyph.Opacity = .45;
+                if (!can.Ok && !Lv) glyph.Opacity = .45;
                 b.Content = glyph;
-                b.Background = a == "toggle" ? B("LgSunk") : new SolidColorBrush();
-                b.CornerRadius = new CornerRadius(6);
+                b.Background = a == "toggle" ? B(Lv ? "LvBarFillOn" : "LgSunk") : new SolidColorBrush();
+                b.CornerRadius = new CornerRadius(M(6, b.Height / 2));   // .mc-btn: round, the main one 44 on fill-2
+                if (!can.Ok) Fills(b, a == "toggle" ? "LvBarFillOn" : null, a == "toggle" ? "LvBarFillOn" : null);   // it cannot act: no answer to the pointer
+                else Fills(b, a == "toggle" ? "LvBarFillStrong" : "LvBarFillHover", a == "toggle" ? "LvBarFillOn" : "LvBarFillPressed");
                 b.Opacity = Busy == a ? .55 : 1;
                 string label = a == "toggle" ? (playing ? "Pause" : "Play") : a == "next" ? "Next track" : "Previous track";
                 string tip = can.Ok ? label : label + ": " + can.Why;
@@ -237,7 +253,7 @@ internal sealed class MediaCard
     /// glyph (SetPic's fallback, drawn again in the same size and token) and the app icon's letter and tile (SetIcon's).
     void PaintPics()
     {
-        if (_art.Child is Viewbox) _art.Child = MediaPics.Glyph("note", 26, B("LgInk2"));
+        if (_art.Child is Viewbox) _art.Child = MediaPics.Glyph("note", NoteSize, B("LgInk2"));
         if (_appIco.Child is TextBlock letter) letter.Foreground = B("LgInk");
         if (_appIco.Background != null) _appIco.Background = B("LgTile");
     }
@@ -250,7 +266,7 @@ internal sealed class MediaCard
         var pos = MediaView.Pos(s, _now0() - readAt);
         _prog.Visibility = pos != null ? Visibility.Visible : Visibility.Collapsed;
         _progWhy.Visibility = pos != null ? Visibility.Collapsed : Visibility.Visible;
-        _track.Background = B("LgEdgeOut"); _fill.Background = B("LgInk2");
+        _track.Background = B(Lv ? "LvBarFillOn" : "LgEdgeOut"); _fill.Background = B("LgInk2");
         if (pos is { } p) {
             _fill.Width = Math.Max(0, InnerDip * p.Pos / p.Dur);
             _now.Text = MediaView.FmtMs(p.Pos); _dur.Text = MediaView.FmtMs(p.Dur);
@@ -275,6 +291,8 @@ internal sealed class MediaCard
             if (_srcKeys != null) _settle.Rebuilt(_now0());
             _srcKeys = keys;
             _srcList.Children.Clear();
+            foreach (var old in _srcBtns.Values) _fills.Remove(old);
+            if (_srcAuto != null) _fills.Remove(_srcAuto);
             _srcBtns.Clear();
             foreach (var r in v.Rows) {
                 var b = SrcButton("media.card.src." + r.Aumid.ToLowerInvariant());
@@ -303,9 +321,11 @@ internal sealed class MediaCard
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (name != null) { var ico = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4) }; SetIcon(ico, icon, name); row.Children.Add(ico); }
-        row.Children.Add(new TextBlock { Text = text, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = B(on ? "LgAcc" : "LgInk2") });
+        row.Children.Add(new TextBlock { Text = text, FontSize = M(12.5, 12), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = B(!on ? "LgInk2" : Lv ? "LgInk" : "LgAcc") });
+        if (Lv && name == null) row.Padding = new Thickness(24, 0, 0, 0);   // .mc-auto: its words under the apps' names
         b.Content = row;
-        b.Background = on ? B("LgAccSoft") : new SolidColorBrush();
+        b.Background = on ? B(Lv ? "LvBarFillOn" : "LgAccSoft") : new SolidColorBrush();   // .mc-s.on: fill-2, the text ink
+        Fills(b, on ? "LvBarFillOn" : "LvBarFillHover", on ? "LvBarFillOn" : "LvBarFillPressed");
         ToolTipService.SetToolTip(b, tip);
         AutomationProperties.SetName(b, text);
         AutomationProperties.SetHelpText(b, tip);
@@ -313,9 +333,26 @@ internal sealed class MediaCard
 
     Button SrcButton(string id)
     {
-        var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 6, 8, 6), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(6), MinHeight = 0 };
+        var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 6, 8, 6), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(M(6, 8)), MinHeight = 0 };
+        if (Lv) { b.Height = 32; b.Padding = new Thickness(8, 0, 8, 0); }
+        OwnFills(b);
         Uia(b, id, "");
         return b;
+    }
+
+    /// The islands look: a button answers the pointer with the look's own fills, not WinUI's. Called as it is built.
+    void OwnFills(Button b)
+    {
+        if (!Lv) return;
+        SolidColorBrush over = new(), press = new();
+        b.Resources["ButtonBackgroundPointerOver"] = over; b.Resources["ButtonBackgroundPressed"] = press;
+        _fills[b] = (over, press);
+    }
+    void Fills(Button b, string? over, string? press)
+    {
+        if (!_fills.TryGetValue(b, out var f)) return;
+        f.Over.Color = Ink(over); f.Press.Color = Ink(press);
+        global::Windows.UI.Color Ink(string? key) => key != null && B(key) is SolidColorBrush s ? s.Color : default;
     }
 
     /// srcMoved(): the list's place on screen; a change stamps the time a click is not taken for (400 ms).
@@ -379,9 +416,11 @@ internal sealed class MediaCard
     static void Uia(FrameworkElement e, string id, string name) { AutomationProperties.SetAutomationId(e, id); AutomationProperties.SetName(e, name); }
 
     readonly HashSet<string> _missing = new();
-    /// The --lg-* token of the card's theme (Theme/Tokens.xaml), read in code so a repaint follows the bar's theme.
+    /// The --lg-* token of the card's theme (Theme/Tokens.xaml), or its islands ink (Frame/PanelInk), read in code so a
+    /// repaint follows the bar's theme.
     Brush B(string key)
     {
+        if (PanelInk.Of(_dark, key, _log) is { } islands) return islands;
         string theme = _dark ? "Dark" : "Light";
         foreach (var d in Application.Current.Resources.MergedDictionaries)
             if (Find(d, key, theme) is Brush b) return b;

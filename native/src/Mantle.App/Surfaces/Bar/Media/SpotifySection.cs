@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Spotify;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -22,17 +23,21 @@ namespace Mantle.App.Surfaces.Bar.Media;
 internal sealed class SpotifySection
 {
     const double RowH = 40, Art = 32;
+    /// The islands look (panels/media.css .spq): PanelInk.Islands, fixed for the run.
+    static bool Lv => PanelInk.Islands;
+    /// The small lines' size.
+    static double Sm => Lv ? 11 : 11.5;
 
     public readonly StackPanel Root = new() { Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
     readonly Border _rule = new() { Height = 1, Margin = new Thickness(0, 0, 0, 8) };
     readonly Button _head, _idle, _warnBtn, _tabQueue, _tabLib, _heart, _shuffle, _repeat, _clear, _more, _window, _quit;
-    readonly TextBlock _headName = T(13), _hint = T(11.5), _pause = T(11.5), _noteShut = T(11.5), _noteOpen = T(11.5), _warn = T(11.5), _typing = T(11.5), _folded = T(11.5),
-        _line = T(11.5), _problem = T(11.5), _fine = T(11.5), _game = T(11.5), _autoMore = T(11.5), _autoFail = T(11.5);
+    readonly TextBlock _headName = T(13), _hint = T(Sm), _pause = T(Sm), _noteShut = T(Sm), _noteOpen = T(Sm), _warn = T(Sm), _typing = T(Sm), _folded = T(Sm),
+        _line = T(Sm), _problem = T(Sm), _fine = T(Sm), _game = T(Sm), _autoMore = T(Sm), _autoFail = T(Sm);
     readonly Border _headIco = new() { Width = 16, Height = 16 }, _headChev = new() { Width = 12, Height = 12 }, _searchIco = new() { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
-    readonly StackPanel _body = new(), _list = new(), _tools = new() { Orientation = Orientation.Horizontal, Spacing = 2 }, _moreBox = new() { Padding = new Thickness(12, 4, 12, 0) },
+    readonly StackPanel _body = new(), _list = new(), _tools = new() { Orientation = Orientation.Horizontal, Spacing = Lv ? 4 : 2 }, _moreBox = new() { Padding = new Thickness(12, 4, 12, 0) },
         _moreBtns = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 4) };
     readonly Grid _bar = new() { Margin = new Thickness(0, 4, 0, 8), Height = 28 }, _warnRow = new() { Margin = new Thickness(12, 8, 0, 0), ColumnSpacing = 8 },
-        _box = new() { Height = 36, Margin = new Thickness(0, 8, 0, 0), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 0, 4, 0), ColumnSpacing = 8 };
+        _box = new() { Height = 36, Margin = new Thickness(0, 8, 0, 0), CornerRadius = new CornerRadius(8), Padding = Lv ? new Thickness(10, 0, 2, 0) : new Thickness(12, 0, 4, 0), ColumnSpacing = 8 };   // the islands box keeps 2 of it for its focus ring
     readonly ScrollViewer _scroll = Scroller(), _moreScroll = Scroller();
     readonly TextBox _q;
     readonly Switch _gameClose, _gameBack, _auto;
@@ -41,6 +46,8 @@ internal sealed class SpotifySection
     readonly Func<string, Brush> _b;
     // the hover and press fills the button template reads: one brush each for the section, recoloured per paint
     readonly SolidColorBrush _hover = new(), _press = new(), _none = new();
+    // the islands look: the fill of the row the keyboard is on, a pill's fills and an accent pill's
+    readonly SolidColorBrush _keyed = new(), _pillOver = new(), _pillPress = new(), _accOver = new(), _accPress = new();
     readonly Dictionary<string, SolidColorBrush> _field = new(StringComparer.Ordinal);
 
     sealed record Drawn(SpotRow Row, Button Main, Grid Box, StackPanel Tools, FrameworkElement Tick, FrameworkElement Words);
@@ -65,13 +72,13 @@ internal sealed class SpotifySection
         Uia(_hint, "media.spot.hint", "");
         Put(head, 0, _headIco); Put(head, 1, _headName); Put(head, 2, _hint); Put(head, 3, _headChev);
         _head = Flat("media.spot.head", head);
-        _head.Height = 36; _head.Padding = new Thickness(8, 0, 8, 0); _head.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _head.Height = 36; if (Lv) _head.CornerRadius = new CornerRadius(8); _head.Padding = new Thickness(8, 0, 8, 0); _head.HorizontalAlignment = HorizontalAlignment.Stretch;
         _head.Click += (_, _) => _card.Toggle();
         Root.Children.Add(_head);
 
         Line(_pause, "media.spot.pause", new Thickness(8, 0, 8, 2));
         Root.Children.Add(_pause);
-        _idle = Pill("media.spot.liked");
+        _idle = Pill("media.spot.liked", true);
         _idle.Margin = new Thickness(8, 6, 0, 0);
         Root.Children.Add(_idle);
         Line(_noteShut, "media.spot.note", new Thickness(8, 6, 8, 0));
@@ -81,7 +88,7 @@ internal sealed class SpotifySection
         // the bar: two tabs and the player's three tools
         _bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Lv ? 4 : 2 };
         Uia(tabs, "media.spot.tabs", "Spotify lists");
         _tabQueue = Tab("media.spot.tab.queue", "tab:queue"); _tabLib = Tab("media.spot.tab.lib", "tab:lib");
         tabs.Children.Add(_tabQueue); tabs.Children.Add(_tabLib);
@@ -125,6 +132,7 @@ internal sealed class SpotifySection
 
         // More
         _more = Flat("media.spot.more", null);
+        if (Lv) _more.CornerRadius = new CornerRadius(8);
         _more.Height = 28; _more.Padding = new Thickness(12, 0, 8, 0); _more.Margin = new Thickness(0, 4, 0, 0); _more.HorizontalAlignment = HorizontalAlignment.Left;
         _more.Click += (_, _) => _card.Do("more");
         _body.Children.Add(_more);
@@ -147,6 +155,13 @@ internal sealed class SpotifySection
         bool flip = dark != _dark;
         _dark = dark;
         _hover.Color = Ink("LgHover"); _press.Color = Ink("LgPress");
+        if (Lv)
+        {
+            _keyed.Color = _pillOver.Color = Ink("LvBarFillOn"); _pillPress.Color = Ink("LvBarFillHover");
+            var acc = Ink("LgAcc");
+            acc.A = 230; _accOver.Color = acc;
+            acc.A = 204; _accPress.Color = acc;
+        }
         _rule.Background = _b("LgDivider");
         _headName.Foreground = _b("LgInk");
         _headIco.Child = MediaPics.Glyph("queue", 16, _b("LgInk2"));
@@ -178,7 +193,7 @@ internal sealed class SpotifySection
     void PaintMore(SpotView v)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        row.Children.Add(new TextBlock { Text = v.More?.Text ?? "", FontSize = 12, Foreground = _b("LgInk2"), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = v.More?.Text ?? "", FontSize = 12, FontWeight = Lv ? FontWeights.Medium : FontWeights.Normal, Foreground = _b("LgInk2"), VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(MediaPics.Glyph(v.MoreOpen ? "up" : "down", 12, _b("LgInk3")));
         if (v.MoreFlag) row.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = _b("LgWarn"), VerticalAlignment = VerticalAlignment.Center });
         _more.Content = row;
@@ -203,8 +218,8 @@ internal sealed class SpotifySection
     {
         b.Visibility = Vis(a != null);
         if (a == null) return;
-        b.Content = new TextBlock { Text = a.Text, FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = _b(a.On ? "LgInk" : "LgInk2") };
-        b.Background = a.On ? _b("LgTile") : _none;
+        b.Content = new TextBlock { Text = a.Text, FontSize = Lv ? 12 : 12.5, FontWeight = FontWeights.Medium, Foreground = _b(a.On ? "LgInk" : "LgInk2") };
+        b.Background = a.On && !Lv ? _b("LgTile") : _none;   // .spq-tab.on: the text ink is what says it
         Name(b, a.Text, a.Tip);
         AutomationProperties.SetItemStatus(b, a.On ? "on" : "off");
     }
@@ -214,7 +229,7 @@ internal sealed class SpotifySection
     {
         b.Visibility = Vis(a != null);
         if (a == null) return;
-        var g = MediaPics.Glyph(glyph, 16, _b(a.On ? "LgAcc" : "LgInk2"));
+        var g = MediaPics.Glyph(glyph, 16, _b(Lv && !a.Enabled ? "LvBarInk4" : a.On ? "LgAcc" : "LgInk2"));
         if (one)
         {
             var both = new Grid { Width = 16, Height = 16 };
@@ -223,7 +238,7 @@ internal sealed class SpotifySection
             b.Content = both;
         }
         else b.Content = g;
-        b.Opacity = a.Busy ? .55 : a.Enabled ? 1 : .45;
+        b.Opacity = a.Busy ? .55 : a.Enabled || Lv ? 1 : .45;
         Name(b, a.Text, a.Tip);
         AutomationProperties.SetItemStatus(b, Status(a) + (one ? "; one" : ""));
     }
@@ -236,10 +251,10 @@ internal sealed class SpotifySection
         var ink = _b(a.Armed ? "LgDanger" : primary ? "LgAccOn" : "LgInk");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (glyph != "") row.Children.Add(MediaPics.Glyph(glyph, 12, ink));
-        row.Children.Add(new TextBlock { Text = a.Text, FontSize = 12, Foreground = ink });
+        row.Children.Add(new TextBlock { Text = a.Text, FontSize = 12, FontWeight = Lv ? FontWeights.Medium : FontWeights.Normal, Foreground = ink });
         b.Content = row;
         b.Background = primary && !a.Armed ? _b("LgAcc") : _b("LgTile");
-        b.BorderThickness = new Thickness(a.Armed ? 1 : 0);
+        b.BorderThickness = new Thickness(a.Armed && !Lv ? 1 : 0);
         b.BorderBrush = a.Armed ? _b("LgDanger") : _none;
         b.Opacity = a.Busy ? .55 : 1;
         Name(b, a.Text, a.Tip);
@@ -259,8 +274,8 @@ internal sealed class SpotifySection
         _rows.Clear(); _list.Children.Clear();
         foreach (var i in items)
         {
-            if (i.Section != "") _list.Children.Add(Words(i.Section, 11.5, "LgInk2", new Thickness(12, 8, 8, 4), true));
-            else if (i.Fine != "") _list.Children.Add(Words(i.Fine, 11.5, "LgInk3", new Thickness(12, 8, 8, 4), false));
+            if (i.Section != "") _list.Children.Add(Words(i.Section, Sm, "LgInk2", new Thickness(12, 8, 8, 4), true));
+            else if (i.Fine != "") _list.Children.Add(Words(i.Fine, Sm, "LgInk3", new Thickness(12, 8, 8, 4), false));
             else if (i.Block != null) _list.Children.Add(Block(i.Block));
             else if (i.Row != null) _list.Children.Add(Row(i.Row));
             else _list.Children.Add(Waiting());
@@ -290,15 +305,15 @@ internal sealed class SpotifySection
 
     StackPanel Block(SpotBlock k)
     {
-        var s = new StackPanel { Padding = new Thickness(16, 20, 16, 20), HorizontalAlignment = HorizontalAlignment.Center, Spacing = 6 };
+        var s = new StackPanel { Padding = Lv ? new Thickness(16, 32, 16, 32) : new Thickness(16, 20, 16, 20), HorizontalAlignment = HorizontalAlignment.Center, Spacing = Lv ? 4 : 6 };
         Uia(s, "media.spot.state", k.Head);
         if (k.Icon != "")
             s.Children.Add(new Border
             {
-                Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = _b("LgTile"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6),
-                Child = MediaPics.Glyph(k.Icon, 18, _b(k.Bad ? "LgWarn" : "LgInk2")),
+                Width = 40, Height = 40, CornerRadius = new CornerRadius(Lv ? 12 : 10), Background = _b("LgTile"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, Lv ? 8 : 6),
+                Child = MediaPics.Glyph(k.Icon, Lv ? 20 : 18, _b(k.Bad ? "LgWarn" : "LgInk2")),
             });
-        var head = Words(k.Head, 13, k.Dim ? "LgInk2" : "LgInk", default, true); head.TextAlignment = TextAlignment.Center;
+        var head = Words(k.Head, Lv ? 14 : 13, k.Dim ? "LgInk2" : "LgInk", default, true); head.TextAlignment = TextAlignment.Center;
         AutomationProperties.SetAutomationId(head, "media.spot.state.head");
         s.Children.Add(head);
         if (k.Line != "")
@@ -310,7 +325,7 @@ internal sealed class SpotifySection
         }
         if (k.Act is { } a)
         {
-            var b = Pill("media.spot.state.act");
+            var b = Pill("media.spot.state.act", k.Primary && !a.Armed);
             b.HorizontalAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(0, 6, 0, 0);
             PaintPill(b, a, "", k.Primary);
             s.Children.Add(b);
@@ -321,11 +336,11 @@ internal sealed class SpotifySection
     Grid Row(SpotRow r)
     {
         var box = new Grid { Height = RowH, CornerRadius = new CornerRadius(8), Background = _none };
-        var pic = new Border { Width = Art, Height = Art, CornerRadius = new CornerRadius(r.Round ? Art / 2 : 6), Background = _b("LgTile") };
+        var pic = new Border { Width = Art, Height = Art, CornerRadius = new CornerRadius(r.Round ? Art / 2 : 6), Background = _b(Lv && r.Liked ? "LvBarFillOn" : "LgTile") };
         pic.Child = MediaPics.Glyph(r.Liked ? "hearted" : r.Kind is "playlist" or "album" ? "queue" : "note", 16, _b(r.Liked ? "LgAcc" : "LgInk3"));
         if (r.PicTip != "") ToolTipService.SetToolTip(pic, r.PicTip);
         if (r.Image != "") Picture(pic, r);
-        var name = T(12.5); name.Text = r.Name; name.TextTrimming = TextTrimming.CharacterEllipsis; name.Foreground = _b(r.Current ? "LgAcc" : "LgInk");
+        var name = T(Lv ? 13 : 12.5); name.Text = r.Name; name.TextTrimming = TextTrimming.CharacterEllipsis; name.Foreground = _b(r.Current ? "LgAcc" : "LgInk");
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(name);
         if (r.Sub != "") { var sub = T(11); sub.Text = r.Sub; sub.TextTrimming = TextTrimming.CharacterEllipsis; sub.Foreground = _b("LgInk3"); words.Children.Add(sub); }
@@ -347,9 +362,9 @@ internal sealed class SpotifySection
         var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Opacity = 0, IsHitTestVisible = false };
         foreach (var a in r.Tools)
         {
-            var t = Flat("media.spot.row." + a.Id, MediaPics.Glyph(a.Id switch { "up" => "up", "down" => "down", "remove" => "x", _ => a.On ? "check" : "plus" }, 14, _b(a.On ? "LgAcc" : "LgInk2")));
+            var t = Flat("media.spot.row." + a.Id, MediaPics.Glyph(a.Id switch { "up" => "up", "down" => "down", "remove" => "x", _ => a.On ? "check" : "plus" }, 14, _b(Lv && !a.Enabled && !a.On ? "LvBarInk4" : a.On ? "LgAcc" : "LgInk2")));
             t.Width = t.Height = 28; t.IsTabStop = false; t.AllowFocusOnInteraction = false;   // the row's keys do the same (its tooltip says which)
-            t.Opacity = a.Enabled || a.On ? 1 : .35;
+            t.Opacity = a.Enabled || a.On || Lv ? 1 : .35;
             Name(t, a.Text + ": " + r.Name, a.Tip);
             AutomationProperties.SetItemStatus(t, Status(a));
             var act = a;
@@ -378,7 +393,7 @@ internal sealed class SpotifySection
     /// Hover or keyboard focus: the fill and the row's own tools, which take their room from the words only then.
     void Lit(Drawn d, bool on)
     {
-        d.Box.Background = on ? _hover : _none;
+        d.Box.Background = !on ? _none : Lv && Keyed(d.Main) ? _keyed : _hover;
         d.Tools.Opacity = on ? 1 : 0; d.Tools.IsHitTestVisible = on;
         d.Words.Margin = new Thickness(0, 0, on ? d.Row.Tools.Count * 28 : 0, 0);
         d.Tick.Opacity = Keyed(d.Main) ? 1 : 0;
@@ -460,7 +475,7 @@ internal sealed class SpotifySection
     {
         var q = new TextBox
         {
-            VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinHeight = 0, Background = _none,
+            VerticalAlignment = VerticalAlignment.Center, FontSize = Lv ? 13 : 12.5, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinHeight = 0, Background = _none,
             IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, PlaceholderText = SpotifyCardView.SearchHint, MaxLength = SpotifyCard.QueryMax,
         };
         foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused",
@@ -476,7 +491,7 @@ internal sealed class SpotifySection
             _card.Search(_typed);
         };
         q.GotFocus += (_, _) => { _box.BorderBrush = _b("LgAcc"); WantKeys?.Invoke(); };
-        q.LostFocus += (_, _) => _box.BorderBrush = _b("LgEdgeOut");
+        q.LostFocus += (_, _) => _box.BorderBrush = Lv ? _none : _b("LgEdgeOut");
         q.Tapped += (_, _) => WantKeys?.Invoke();
         q.PreviewKeyDown += (_, e) =>
         {
@@ -488,8 +503,8 @@ internal sealed class SpotifySection
 
     void PaintSearch(SpotView v)
     {
-        _box.Background = _b("LgField"); _box.BorderThickness = new Thickness(1);
-        _box.BorderBrush = _b(_q.FocusState != FocusState.Unfocused ? "LgAcc" : "LgEdgeOut");
+        _box.Background = _b("LgField"); _box.BorderThickness = new Thickness(Lv ? 2 : 1);
+        _box.BorderBrush = _q.FocusState != FocusState.Unfocused ? _b("LgAcc") : Lv ? _none : _b("LgEdgeOut");
         _searchIco.Child = MediaPics.Glyph("search", 14, _b("LgInk3"));
         foreach (var (k, brush) in _field)
             if (k.Contains("Foreground", StringComparison.Ordinal)) brush.Color = Ink(k.Contains("Placeholder", StringComparison.Ordinal) ? "LgInk3" : "LgInk");
@@ -555,8 +570,8 @@ internal sealed class SpotifySection
     {
         public readonly Button Root;
         readonly SpotifySection _of;
-        readonly TextBlock _text = T(12.5);
-        readonly Border _track = new() { Width = 32, Height = 18, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1) }, _knob = new() { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Margin = new Thickness(2, 0, 2, 0) };
+        readonly TextBlock _text = T(Lv ? 12 : 12.5);
+        readonly Border _track = new() { Width = 32, Height = 18, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(Lv ? 0 : 1) }, _knob = new() { Width = Lv ? 14 : 12, Height = Lv ? 14 : 12, CornerRadius = new CornerRadius(Lv ? 7 : 6), Margin = new Thickness(2, 0, 2, 0) };
         bool _can;
 
         public Switch(SpotifySection of, string id, string act)
@@ -566,8 +581,8 @@ internal sealed class SpotifySection
             _text.TextTrimming = TextTrimming.CharacterEllipsis;
             _track.Child = _knob;
             Put(g, 0, _text); Put(g, 1, _track);
-            Root = of.Flat(id, g);
-            Root.Height = 32; Root.HorizontalAlignment = HorizontalAlignment.Stretch; Root.Padding = new Thickness(0);
+            Root = of.Flat(id, g, still: true);
+            Root.Height = Lv ? 36 : 32; Root.HorizontalAlignment = HorizontalAlignment.Stretch; Root.Padding = new Thickness(0);
             Root.Click += (_, _) => { if (_can) of._card.Do(act); };
         }
 
@@ -576,8 +591,8 @@ internal sealed class SpotifySection
             Root.Visibility = Vis(a != null);
             if (a == null) return;
             _can = a.Enabled;
-            _text.Text = a.Text; _text.Foreground = _of._b("LgInk");
-            _track.Background = _of._b(a.On ? "LgAcc" : "LgTile"); _track.BorderBrush = a.On ? _of._none : _of._b("LgEdgeOut");
+            _text.Text = a.Text; _text.Foreground = _of._b(Lv ? "LgInk2" : "LgInk");
+            _track.Background = _of._b(a.On ? "LgAcc" : Lv ? "LvBarFillOn" : "LgTile"); _track.BorderBrush = a.On ? _of._none : _of._b("LgEdgeOut");
             _knob.Background = _of._b(a.On ? "LgAccOn" : "LgInk2");
             _knob.HorizontalAlignment = a.On ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             Root.Opacity = a.Enabled ? 1 : .55;
@@ -588,7 +603,7 @@ internal sealed class SpotifySection
 
     Button Tab(string id, string act)
     {
-        var b = Flat(id, null);
+        var b = Flat(id, null, still: true);
         b.Height = 28; b.Padding = new Thickness(12, 0, 12, 0);
         b.Click += (_, _) => _card.Do(act);
         b.PreviewKeyDown += (_, e) =>
@@ -611,22 +626,30 @@ internal sealed class SpotifySection
     }
 
     /// A small filled button. Its action is its Tag, set as it is painted: one that swaps (open / hide the window) needs no second button.
-    Button Pill(string id)
+    /// <paramref name="accent"/>: it is drawn on the accent, so in the islands look its hover is the accent's too.
+    Button Pill(string id, bool accent = false)
     {
         var b = Flat(id, null);
+        if (Lv)
+        {
+            b.CornerRadius = new CornerRadius(14);
+            b.Resources["ButtonBackgroundPointerOver"] = accent ? _accOver : _pillOver; b.Resources["ButtonBackgroundPressed"] = accent ? _accPress : _pillPress;
+        }
         b.Height = 28; b.Padding = new Thickness(12, 0, 12, 0); b.HorizontalAlignment = HorizontalAlignment.Left;
         b.Click += (_, _) => { if (b.Tag is string act) _card.Do(act); };
         return b;
     }
 
-    Button Flat(string id, object? content)
+    /// <paramref name="still"/>: no fill on hover in the islands look (.spq-tab, .spq-apsw).
+    Button Flat(string id, object? content, bool still = false)
     {
         var b = new Button
         {
             Content = content, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0), Background = _none, CornerRadius = new CornerRadius(6), HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
         if (content == null) b.HorizontalContentAlignment = HorizontalAlignment.Center;
-        b.Resources["ButtonBackgroundPointerOver"] = _hover; b.Resources["ButtonBackgroundPressed"] = _press;
+        still &= Lv;
+        b.Resources["ButtonBackgroundPointerOver"] = still ? _none : _hover; b.Resources["ButtonBackgroundPressed"] = still ? _none : _press;
         b.Resources["ButtonBorderBrushPointerOver"] = _none; b.Resources["ButtonBorderBrushPressed"] = _none;
         Uia(b, id, "");
         return b;

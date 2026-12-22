@@ -275,7 +275,7 @@ public sealed partial class BarWindow
         if (!closing && s != null) { _mcard.Note = ""; _mcard.Paint(_mediaP, s, _mediaAt, Dark); }
         double h = closing || s == null ? 200 : Math.Min(600, _mcard.Need());
         var card = _mcard;
-        Popups.Toggle(new PopupKind("media", "Now playing", MediaCard.WidthDip, h, Focusable: false, Instant: true, Away: true, () => card.Root), _mchip);
+        Popups.Toggle(new PopupKind("media", "Now playing", MediaCard.WidthDip, h, Focusable: false, Instant: true, Away: true, () => card.Root, Levitate: true), _mchip);
         if (Popups.OpenKey != "media" || card.Open) return;
         card.Open = true;
         _spot?.Open(s);

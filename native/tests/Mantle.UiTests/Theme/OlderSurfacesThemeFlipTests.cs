@@ -268,8 +268,8 @@ public class OlderSurfacesThemeFlipTests
         "downloads" => new[] { ("text ink", V("LvBarInk", dark) + ","), ("text-2 ink", V("LvBarInk2", dark)), ("hover", V("LvBarFillHover", dark)) },
         // the big time is --lg-ink, the long date --lg-ink-2 (CalPanel.PaintClock)
         "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
-        // the track title is --lg-ink, the artist --lg-ink-2 (the fixture has an artist and album)
-        "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
+        // levitated: the track title is text, the artist text-2 (the fixture has an artist and album)
+        "media" => new[] { ("title ink", V("LvBarInk", dark) + ","), ("artist ink", V("LvBarInk2", dark)) },
         // levitated: the head is text, a card's body text-2 (NotifPanel)
         "notifs" => new[] { ("head ink", V("LvBarInk", dark) + ","), ("body ink", V("LvBarInk2", dark)) },
         // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
