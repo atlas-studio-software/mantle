@@ -217,6 +217,16 @@ public class QuickSettingsTests
         Assert.IsTrue(FrameProbe.LogHas(dir, "qs: dry run (--test): mute=true would ask the sidecar volume {\"muted\":true}", 3000), "no mute dry run. Log:\n" + Tail(dir));
         Assert.IsTrue(Host.Until(() => Status(El(w, "qs.mute")) == "muted", 2000), "mute did not show muted");
 
+        // the energy saver tile and the footer's two links only say what they would open in a test run (BAR-563, 570, 571)
+        foreach (var (id, words) in new[] {
+            ("qs.tile.saver", "would open energy saver settings (ms-settings:batterysaver)"),
+            ("qs.windows", "would open Windows quick settings (ms-actioncenter:controlcenter"),
+            ("qs.gear", "would open settings (ms-settings:)") }) {
+            ClickEl(El(w, id));
+            Assert.IsTrue(FrameProbe.LogHas(dir, "qs: dry run (--test): " + words, 3000), $"no dry-run line after a click on {id}. Log:\n" + Tail(dir));
+            Thread.Sleep(500);   // the note under the tiles moves the footer once
+        }
+
         // power mode: one level down since lane r15-quick-settings (the sparse layout), so More settings first
         ClickEl(El(w, "qs.more.row"));
         Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the More settings view opened", 2000), "More settings did not open. Log:\n" + Tail(dir));

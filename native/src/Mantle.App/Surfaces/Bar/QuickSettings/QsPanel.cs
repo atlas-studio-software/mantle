@@ -426,6 +426,7 @@ internal sealed partial class QsPanel
         try {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
             _log($"qs: opened {what} ({target})");
+            _room.Close($"{what} opened");   // qs.js toSettings: the panel gives way to what was asked for
         } catch (Exception e) {
             _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {e.Message}";
             _log($"qs: {what} did not open ({target}): {e.Message}");

@@ -248,6 +248,48 @@ public partial class StripTests
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 
+    /// The flyout a rest on the icon opened, with two windows in it, is kept by a click (BAR-193): the pointer can leave.
+    /// Clicking again closes it, and the icon under the still pointer opens nothing until the pointer has left it (BAR-194).
+    [TestMethod, TestCategory("Mouse")]
+    public void A_click_keeps_the_previews_a_hover_opened_and_a_clicked_icon_opens_none_until_the_pointer_left_it()
+    {
+        const string profile = "uitest-strip-pinfly";
+        _profile = profile;
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        var pins = PinFolder("pinfly-" + tag, ("Alpha Shell", PowerShellExe));
+        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins });
+        using var forms = new Forms($"Pinfly {tag}", 2, new[] { "Red", "Blue" });
+        var cs = new List<Cell>();
+        Cell? Alpha() { cs = Cells(app); return cs.FirstOrDefault(c => c.Pinned && c.Status.Contains("2 windows", StringComparison.Ordinal)); }
+        Assert.IsTrue(Host.Until(() => Alpha() != null, 20000, 250), $"in 20 s Alpha Shell's pin did not hold both windows: {Describe(cs)}");
+        IntPtr Pop() => Flyout(app, "Alpha Shell");
+        var away = new Point(5, 5);
+        MoveTo(away);
+        Thread.Sleep(600);
+
+        var alpha = Alpha() ?? throw new AssertFailedException($"Alpha's cell is not in the strip: {Describe(cs)}");
+        MoveTo(Centre(alpha.Rect));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), $"resting on the icon did not open its previews; log: {Tail(LogSince(profile, 0))}");
+        long at = LogLength(profile);
+        Click(alpha, app: app);
+        Assert.IsTrue(Host.Until(() => LogSince(profile, at).Contains("bar previews: kept open by a click", StringComparison.Ordinal), 3000, 100), $"the click did not keep the previews: {Tail(LogSince(profile, at))}");
+        MoveTo(away);
+        Thread.Sleep(1200);   // a hover-opened flyout goes 350 ms after the pointer
+        Assert.IsTrue(FrameProbe.Showing(Pop()), "the previews a click kept closed when the pointer left");
+
+        // the click on its icon again closes it; the pointer has not moved, so nothing opens there
+        Click(alpha, app: app);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 2000, 50), "a click on the icon of an open flyout did not close it");
+        Thread.Sleep(1200);   // three dwells
+        Assert.IsFalse(FrameProbe.Showing(Pop()), "the icon just clicked opened its previews again under a still pointer");
+
+        MoveTo(away);
+        Thread.Sleep(500);
+        MoveTo(Centre(alpha.Rect));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), "after leaving the icon, resting on it did not open its previews");
+        MoveTo(away);
+    }
+
     [TestMethod]
     public void Too_many_windows_for_cards_open_the_window_list_with_the_reason()
     {
