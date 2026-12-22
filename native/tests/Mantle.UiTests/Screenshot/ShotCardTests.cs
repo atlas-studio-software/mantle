@@ -62,6 +62,9 @@ public sealed class ShotCardTests
 
         app.Step();
         app.Gone(next, "a test step cleared it");
+        // nothing is kept for a card that may never come again
+        app.Says("screenshot-card: window closed (no card for 30 s)", "the unused window was kept", 36000);
+        Assert.AreEqual(IntPtr.Zero, FrameProbe.Find(app.App.Proc.Id, ShotCardApp.Title), "the unused window is still there");
     }
 
     static void SamePicture(Rectangle r)
@@ -330,7 +333,7 @@ public sealed class ShotCardTests
         app.Picture("light-text");
     }
 
-    /// SHOT-116, SHOT-118, SHOT-402, SHOT-403, SHOT-404.
+    /// SHOT-116, SHOT-118, SHOT-402, SHOT-403 (SHOT-404 has no native half: the bar hides fully, so the card rests in the corner).
     [TestMethod]
     public void ShotCard_stands_above_the_bar_and_comes_down_when_the_bar_goes()
     {
