@@ -109,7 +109,7 @@ public class ClipboardSurfaceTests
 
         var w = Open(app);
         Assert.AreEqual("Nothing copied yet", El(w, "clip.empty.t").Name, "the empty state's title");
-        Assert.AreEqual("Copy text, a picture or files and it shows up here.", El(w, "clip.empty.x").Name, "the empty state's line");
+        Assert.AreEqual("Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted.", El(w, "clip.empty.x").Name, "the empty state's line");
         Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("clip.row.0")), "a row in an empty history");
         try { File.Delete(fx); } catch (IOException) { }
     }

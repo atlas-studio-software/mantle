@@ -138,6 +138,17 @@ public partial class ClipboardPanelTests
         public void Is(Func<bool> f, string what, int ms = 5000) => Assert.IsTrue(Host.Until(f, ms, 40), what + "\n" + (Up_ ? "rows: " + string.Join(" / ", Names) + "; chosen " + Sel : "(closed)") + "\n" + Tail);
         public void Said(string s, int ms = 5000) => Assert.IsTrue(Host.Until(() => Log.Contains(s), ms, 40), $"the log never said \"{s}\":\n" + Tail);
         public void NotTold() => Assert.IsFalse(Log.Contains(Marker), "copied text is in the log");
+        /// No file of the run's own data folder carries the copied text (CLIP-031).
+        public void NothingOnDisk()
+        {
+            foreach (var f in Directory.EnumerateFiles(Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + _profile), "*", SearchOption.AllDirectories))
+            {
+                byte[] all;
+                try { using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var ms = new MemoryStream(); fs.CopyTo(ms); all = ms.ToArray(); }
+                catch (IOException) { continue; }
+                Assert.IsFalse(all.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(Marker)) >= 0 || all.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(Marker)) >= 0, "copied text is on disk in " + Path.GetFileName(f));
+            }
+        }
         public void Dispose() { App.Dispose(); try { File.Delete(_file); } catch (IOException) { } }
     }
 
@@ -163,6 +174,7 @@ public partial class ClipboardPanelTests
         Assert.AreEqual(2, r.Times("dry-run paste"), "a double click pasted twice");
         Assert.AreEqual(2, r.Times(" rows; "), "one line for each open");
         r.NotTold();
+        r.NothingOnDisk();
         Assert.AreEqual(clipboard, GetClipboardSequenceNumber(), "a test paste touched the clipboard");
     }
 
@@ -278,11 +290,12 @@ public partial class ClipboardPanelTests
         Keyboard.Type("zz");
         r.Is(() => r.Name("clip.empty.t") == "Nothing matches “zz”", "no match says: " + r.Name("clip.empty.t"));
         Assert.AreEqual("Backspace edits the filter.", r.Name("clip.empty.x"));
-        void Reopen(string banner, object? status, object? arm)
+        void Reopen(string banner, object? status, object? arm, string? armError = null)
         {
             r.Press(VirtualKeyShort.ESCAPE);
             r.Closed("esc");
             r.Held["status"] = status; r.Held["arm"] = arm;
+            r.Held["fail"] = armError == null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["clip.arm"] = armError };
             r.Save();
             r.Open();
             r.Is(() => r.Name("clip.banner") == banner, $"the banner says \"{r.Name("clip.banner")}\", not \"{banner}\"");
@@ -292,6 +305,8 @@ public partial class ClipboardPanelTests
         Reopen("Not recording new copies: the listener stopped.", new { mode = "off", error = "the listener stopped" }, null);
         Reopen("Pinned items: the saved pins could not be opened.", new { pinsError = "the saved pins could not be opened" }, null);
         Reopen("The window you came from runs as administrator. Windows does not let Mantle type into it: choose an item, then press Ctrl+V.", null, new { elevated = true, selfElevated = false });
+        Reopen("Test mode: new copies are counted, not kept.", new { mode = "observe" }, null);
+        Reopen("Mantle could not tell which window you came from (the sidecar is busy), so choosing an item will copy it but not paste it.", null, null, "the sidecar is busy");
         Reopen("Your last copy is not here: it is larger than the 4 MB an item can be.", new { stats = new { recent = new[] { new { result = "skipped", reason = "tooLarge" } } } }, null);
 
         r.Press(VirtualKeyShort.ESCAPE);
@@ -390,6 +405,27 @@ public partial class ClipboardPanelTests
         r.Is(() => r.Name("clip.count") == "2 items, 2 pinned", "a reader's press does not pin");
         r.Get("clip.row.1").Patterns.Invoke.Pattern.Invoke();
         r.Closed("paste");
+    }
+
+    [TestMethod]   // CLIP-009
+    public void It_opens_under_the_caret_and_without_one_at_the_pointer()
+    {
+        using var r = Rig.Up("uitest-clip-place", [Text(1, "Alpha")], open: false);
+        double s = Win32.GetDpiForWindow(r.App.Hwnd) / 96.0;
+        var mon = Win32.MonitorRect(r.App.Hwnd);
+        void At(double x, double y, string what)
+        {
+            var b = r.Get("clip.panel").BoundingRectangle;
+            Assert.AreEqual(x, b.X, 2, what + ": left"); Assert.AreEqual(y + 6 * s, b.Y, 2, what + ": 6 under it");
+        }
+        r.Open();
+        At(mon.Left + (mon.Right - mon.Left) / 2, mon.Top + 200, "at the pointer");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Held["arm"] = new { caret = new { x = mon.Left + 300, y = mon.Top + 260, h = 18 } };
+        r.Save();
+        r.Open();
+        At(mon.Left + 300, mon.Top + 260, "at the caret");
     }
 
     [TestMethod]   // CLIP-073

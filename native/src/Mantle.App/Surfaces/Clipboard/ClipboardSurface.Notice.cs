@@ -118,6 +118,7 @@ internal sealed partial class ClipboardSurface
         WindowKinds.StripFrame(_hwnd);
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);
         _shown = _forNotice = true;
+        _pasting = false;                                                  // it was not pasted: a row can be chosen again
         ++_seq;
         Play(true, null);
         _ctx.Log.Line("shown for a notice");

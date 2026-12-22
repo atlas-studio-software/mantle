@@ -21,12 +21,12 @@ public static class ClipWords
     public const string DidNotWork = "That did not work", NoAnswer = "Mantle did not answer; try again";
     public const string NoThumb = "This picture's preview could not be drawn";
     public const string PinTip = "Pin: keep it after Clear all and restarts (P)", UnpinTip = "Unpin (P)", DeleteTip = "Delete (Del)";
-    public const string ClearTip = "Delete every item that is not pinned", ClearNone = "Nothing to clear: pinned items stay";
+    public const string ClearTip = "Remove every item that is not pinned", ClearNone = "Nothing to clear: pinned items stay";
     public const int FilesShown = 3;
     static readonly Regex Extension = new(@"\.[A-Za-z0-9]{1,6}$", RegexOptions.CultureInvariant);
 
-    /// "3 items", "1 item, 1 pinned"
-    public static string Count(int items, int pinned) =>
+    /// "3 items", "1 item, 1 pinned"; nothing for an empty history (the panel says that in words)
+    public static string Count(int items, int pinned) => items == 0 ? "" :
         items.ToString(CultureInfo.InvariantCulture) + (items == 1 ? " item" : " items") + (pinned > 0 ? ", " + pinned.ToString(CultureInfo.InvariantCulture) + " pinned" : "");
 
     /// Why the last copy is not in the list; null = a reason this build does not know (say nothing rather than guess).
@@ -67,7 +67,7 @@ public static class ClipWords
     public static (string Title, string Line) Empty(string? query, string? loadError) =>
         !string.IsNullOrEmpty(loadError) ? ("The clipboard history could not be read", Sentence(loadError)) :
         !string.IsNullOrEmpty(query) ? ($"Nothing matches “{query}”", "Backspace edits the filter.") :
-        ("Nothing copied yet", "Copy text, a picture or files and it shows up here.");
+        ("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted.");
 
     public static bool LooksLikeFolder(ClipFile f) => f.Dir || !Extension.IsMatch(f.Name);
 

@@ -13,7 +13,7 @@ public class ClipWordsTests
 
     // CLIP-066
     [Theory]
-    [InlineData(0, 0, "0 items")]
+    [InlineData(0, 0, "")]
     [InlineData(1, 0, "1 item")]
     [InlineData(1, 1, "1 item, 1 pinned")]
     [InlineData(12, 3, "12 items, 3 pinned")]
@@ -65,7 +65,7 @@ public class ClipWordsTests
     [Fact]
     public void The_empty_state_tells_no_match_an_unread_history_and_an_empty_one_apart()
     {
-        Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here."), ClipWords.Empty("", null));
+        Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted."), ClipWords.Empty("", null));
         Assert.Equal(("Nothing matches “zz”", "Backspace edits the filter."), ClipWords.Empty("zz", null));
         Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("zz", "Mantle's helper did not answer"));
     }

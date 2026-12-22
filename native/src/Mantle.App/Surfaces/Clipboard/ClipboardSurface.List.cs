@@ -424,6 +424,7 @@ internal sealed partial class ClipboardSurface
     async void Draw(ClipItem it)
     {
         _pics[it.Id] = null;
+        await System.Threading.Tasks.Task.Yield();                         // the row that asked is not in the list yet, and a bad picture can fail at once
         BitmapImage? img = null;
         string why = "it carries no preview";
         if (ClipWords.Thumb(it.Thumb) is { } bytes)
@@ -437,7 +438,6 @@ internal sealed partial class ClipboardSurface
                 img = b;
             }
             catch (Exception e) { why = e.GetType().Name; }
-        else await System.Threading.Tasks.Task.Yield();                    // never redraw inside the draw that asked
         if (!_pics.ContainsKey(it.Id)) return;                             // the item went meanwhile
         _pics[it.Id] = img;
         if (img == null) { _picFailed.Add(it.Id); _ctx.Log.Line("a picture's preview could not be drawn: " + why); }

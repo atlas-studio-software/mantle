@@ -19,11 +19,11 @@ internal sealed partial class ClipboardSurface
 
     async void PasteAt(int i)
     {
-        if (_pasting || i < 0 || i >= _visible.Count) return;              // a second click while a paste is on its way
+        if (_pasting || i < 0 || i >= _visible.Count) return;              // one paste for each open: a double click is not two
         _pasting = true;
         int before = _hostNotices;
         var r = await _ctx.CallAsync("clipboard.paste", new JsonObject { ["item"] = _visible[i].Id });
-        _pasting = false;
+        if (!r.Ok) _pasting = false;                                       // after one that worked it stays until the panel is up again
         if (!r.Ok && _hostNotices == before) Failed("paste", r.Error);     // refused before the feature could say so
     }
 
