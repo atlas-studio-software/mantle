@@ -37,4 +37,9 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\lib\features\_spotify-app.js" LogicalName="Mantle.Core.Spotify._spotify-app.js" Link="Features\Spotify\_spotify-app.js" />
   </ItemGroup>
+  <!-- lane n-bar: Mantle Settings' and Task Manager's pictures for the bar (Features/WindowList/StandIns.cs), Electron's own files, embedded unchanged -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-settings-64.png" LogicalName="Mantle.Core.AppIcons.mantle-settings-64.png" Link="Features\WindowList\mantle-settings-64.png" />
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-taskmgr-64.png" LogicalName="Mantle.Core.AppIcons.mantle-taskmgr-64.png" Link="Features\WindowList\mantle-taskmgr-64.png" />
+  </ItemGroup>
 </Project>
