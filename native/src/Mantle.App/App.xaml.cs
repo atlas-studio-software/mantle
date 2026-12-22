@@ -387,13 +387,13 @@ public partial class MantleApp : Application
         launcher.OpenSettings = via => Mantle.Core.Features.Settings.SettingsFeature.Current is { } st
             ? (st.Open(default, via) is { Ok: false } no ? no.Error ?? "it did not open" : null)
             : "Mantle Settings is not running";
-        // round 3c: the "Mantle Task Manager" row opens Mantle's window (on the host thread, where Launch runs)
-        launcher.OpenTaskMgr = via =>
-        {
-            if (Mantle.Core.Features.TaskManager.TaskMgrFeature.Current is not { } tm) return "Mantle's task manager is not running";
-            var r = tm.Open(via);
-            return r.Ok ? null : r.Error ?? "it did not say why";
-        };
+        // Lock, Sleep and the window actions go to the sidecar through the platform (LauncherPower), on the host thread
+        launcher.Platform = launcherPlatform;
+        // LAU-080: the launcher says when the helper (its icons) is not answering, and stops saying it when it is back
+        Mantle.App.Surfaces.Launcher.LauncherSurface.Helper = () => launcherPlatform.Status;
+        _offs.Add(launcherPlatform.OnStatus(_ => _queue?.PostUi("app work", Mantle.App.Surfaces.Launcher.LauncherSurface.HelperChanged)));
+        // LAU-004 / LAU-260: the bar's Start button toggles the launcher
+        _queue?.PostUi("app work", () => _window?.WireStart(() => loop.Post(() => _ = SurfaceControl.ToggleFromKey(_surfaceControl!, "launcher", "the Start button", log))));
         // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
         Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
         _ = launcher.IndexAsync();
