@@ -39,7 +39,7 @@ public sealed class RunGroup
     public bool IconPending;
     public string Title = "";
     /// One of Mantle's own app windows (Mantle Settings, Mantle Task Manager; BAR-291), grouped under its own id, never by its exe.
-    public MantleApp? App;
+    public OwnApp? App;
     public readonly List<TaskWindow> Windows = new();
 }
 

@@ -13,7 +13,7 @@ namespace Mantle.Core.Features.WindowList;
 /// <param name="WindowsName">Windows' own app it stands in for, as the menus name it.</param>
 /// <param name="WindowsTarget">How Windows' own is opened when there is no pin to open it from.</param>
 /// <param name="Command">The command that opens Mantle's.</param>
-public sealed record MantleApp(string Key, string Title, string Aumid, string WindowsName, string WindowsTarget, string Command, string Icon);
+public sealed record OwnApp(string Key, string Title, string Aumid, string WindowsName, string WindowsTarget, string Command, string Icon);
 
 /// <summary>
 /// Mantle Settings and Mantle Task Manager as apps on the bar (lib/mantle-apps.js, BAR-291..294): which window is one, which
@@ -23,10 +23,10 @@ public sealed record MantleApp(string Key, string Title, string Aumid, string Wi
 /// </summary>
 public static class StandIns
 {
-    public static readonly MantleApp Settings = new("settings", "Mantle Settings", "Mantle.Settings", "Windows Settings", "ms-settings:", "settings.open", "mantle-settings-64.png");
-    public static readonly MantleApp TaskManager = new("taskmgr", "Mantle Task Manager", "Mantle.TaskManager", "Windows Task Manager",
+    public static readonly OwnApp Settings = new("settings", "Mantle Settings", "Mantle.Settings", "Windows Settings", "ms-settings:", "settings.open", "mantle-settings-64.png");
+    public static readonly OwnApp TaskManager = new("taskmgr", "Mantle Task Manager", "Mantle.TaskManager", "Windows Task Manager",
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Taskmgr.exe"), "taskmgr.open", "mantle-taskmgr-64.png");
-    public static readonly IReadOnlyList<MantleApp> All = new[] { Settings, TaskManager };
+    public static readonly IReadOnlyList<OwnApp> All = new[] { Settings, TaskManager };
 
     const string WinSettingsAumid = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
     public const string IconResource = "Mantle.Core.AppIcons.";
@@ -35,7 +35,7 @@ public static class StandIns
     static string Base(string? p) => string.IsNullOrEmpty(p) ? "" : Path.GetFileName(p.Trim());
 
     /// A running window: by its own id, else by Mantle's exe (or no exe read) and the exact title.
-    public static MantleApp? ForWindow(string? aumid, string? exe, string? title)
+    public static OwnApp? ForWindow(string? aumid, string? exe, string? title)
     {
         foreach (var a in All) if (Same(aumid, a.Aumid)) return a;
         string b = Base(exe);
@@ -45,14 +45,14 @@ public static class StandIns
     }
 
     /// Mantle's own pin of one of its apps: by id alone, since the exe is every Mantle window's.
-    public static MantleApp? ForPin(Pin p)
+    public static OwnApp? ForPin(Pin p)
     {
         foreach (var a in All) if (Same(p.Aumid, a.Aumid)) return a;
         return null;
     }
 
     /// A pin of Windows' own Settings or Task Manager.
-    public static MantleApp? StandInFor(Pin p)
+    public static OwnApp? StandInFor(Pin p)
     {
         if (Same(p.Aumid, WinSettingsAumid) || Same(Base(p.Exe), "systemsettings.exe") || Same(Base(p.Target), "systemsettings.exe")
             || (p.Target?.Trim().StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) ?? false)) return Settings;
@@ -62,7 +62,7 @@ public static class StandIns
 
     /// <summary>Why Mantle's cannot open right now, in words; null when it can, or while no state has been read yet (a click
     /// finds out for itself, and still opens Windows' own when Mantle's does not come).</summary>
-    public static string? Unavailable(MantleApp a, IReadOnlyDictionary<string, FeaturePiece>? features)
+    public static string? Unavailable(OwnApp a, IReadOnlyDictionary<string, FeaturePiece>? features)
     {
         if (features == null || features.Count == 0) return null;
         if (!features.TryGetValue(a.Key, out var f)) return a.Title + " is not loaded";
@@ -75,7 +75,7 @@ public static class StandIns
     static readonly Dictionary<string, (string? Icon, string? Reason)> Icons = new(StringComparer.Ordinal);
 
     /// Mantle's picture of it (assets/icons/png, 64 px as every other app's), or no icon with the reason.
-    public static (string? Icon, string? Reason) IconOf(MantleApp a)
+    public static (string? Icon, string? Reason) IconOf(OwnApp a)
     {
         lock (Icons) {
             if (Icons.TryGetValue(a.Icon, out var hit)) return hit;

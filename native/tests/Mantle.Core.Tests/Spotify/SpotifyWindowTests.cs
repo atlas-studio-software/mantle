@@ -3,9 +3,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Spotify;
 using Xunit;
-using static Mantle.Core.Tests.Spotify.SpotifyRig;
 
 namespace Mantle.Core.Tests.Spotify;
+
+using static SpotifyRig;   // inside: Mantle.Core.Tests.Run is a namespace and would win over the rig's Run
 
 /// <summary>Starting Spotify hidden, keeping it hidden, taking it over, quitting it, and closing it for a game.</summary>
 public class SpotifyWindowTests

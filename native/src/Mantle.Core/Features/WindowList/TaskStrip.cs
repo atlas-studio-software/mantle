@@ -25,7 +25,7 @@ public sealed record TaskItem(
     public Pin? Pin { get; init; }
 
     /// Mantle Settings or Mantle Task Manager: itself, or in place of Windows' own (BAR-291..294).
-    public MantleApp? Mantle { get; init; }
+    public OwnApp? Mantle { get; init; }
     /// The pin is Mantle's own pin of it, not Windows' app's.
     public bool SelfPin { get; init; }
     /// Why a click would open Windows' own instead right now; null when Mantle's can open.
@@ -222,7 +222,7 @@ public interface ITaskActions
     /// A test or scratch run: nothing is started, only said.
     bool DryRun => false;
     /// Open Mantle's own app window through its command; <paramref name="via"/> is where the click was. Null = it opened.
-    ValueTask<string?> OpenMantleAsync(MantleApp app, string via) => ValueTask.FromResult<string?>("the bar cannot open Mantle's own apps yet");
+    ValueTask<string?> OpenMantleAsync(OwnApp app, string via) => ValueTask.FromResult<string?>("the bar cannot open Mantle's own apps yet");
     /// Hand a shortcut, exe or ms-settings: address to Windows. Null = done.
     ValueTask<string?> OpenWindowsOwnAsync(string target) => ValueTask.FromResult<string?>("the bar cannot open Windows' own apps yet");
 }

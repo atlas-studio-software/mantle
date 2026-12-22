@@ -4,9 +4,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Spotify;
 using Xunit;
-using static Mantle.Core.Tests.Spotify.SpotifyRig;
 
 namespace Mantle.Core.Tests.Spotify;
+
+using static SpotifyRig;   // inside: Mantle.Core.Tests.Run is a namespace and would win over the rig's Run
 
 /// <summary>What the card's queue, search and player buttons do and say. The window and the process are in SpotifyWindowTests.</summary>
 public class SpotifyAppTests

@@ -296,7 +296,7 @@ internal sealed class BarTaskActions : ITaskActions
 
     public bool DryRun => !_live;
 
-    public async ValueTask<string?> OpenMantleAsync(MantleApp app, string via)
+    public async ValueTask<string?> OpenMantleAsync(OwnApp app, string via)
     {
         if (_bus == null) return "the bar is not connected to Mantle's commands";
         Grant();

@@ -41,4 +41,4 @@ public class TaskTipTests
     }
 }
 
-static class TaskTipTestExt { public static TaskItem Named(this TaskItem i, MantleApp a) => i with { Mantle = a }; }
+static class TaskTipTestExt { public static TaskItem Named(this TaskItem i, OwnApp a) => i with { Mantle = a }; }

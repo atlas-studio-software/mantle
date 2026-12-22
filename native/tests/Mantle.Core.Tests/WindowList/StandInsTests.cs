@@ -114,7 +114,7 @@ public class StandInsTests
         public bool Dry;
         public string? MantleErr, WindowsErr;
         public bool DryRun => Dry;
-        public ValueTask<string?> OpenMantleAsync(MantleApp app, string via) { Did.Add($"{app.Command} ({via})"); return ValueTask.FromResult(MantleErr); }
+        public ValueTask<string?> OpenMantleAsync(OwnApp app, string via) { Did.Add($"{app.Command} ({via})"); return ValueTask.FromResult(MantleErr); }
         public ValueTask<string?> OpenWindowsOwnAsync(string target) { Did.Add("windows " + target); return ValueTask.FromResult(WindowsErr); }
         public ValueTask<string?> FocusAsync(TaskWindow w) { Did.Add("focus " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
         public ValueTask<string?> MinimizeAsync(TaskWindow w) { Did.Add("minimize " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
