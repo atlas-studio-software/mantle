@@ -169,7 +169,7 @@ public class ClipsViewerTests : ClipsKit
         Press(app, GalleryTitle, "clips.gal.copy"); ToastSays(app, "Not copied: ");
         Press(app, GalleryTitle, "clips.gal.share"); ToastSays(app, "The share sheet did not open: ");
         Press(app, GalleryTitle, "clips.gal.show");
-        Host.LogContains(() => app.Log, "clips: would open the Captures folder (test: not opened)", "Show in folder did nothing", 5000);
+        Host.LogContains(() => AppLog.Of(app), "clips: would open the Captures folder (test: not opened)", "Show in folder did nothing", 5000);
     }
 
     [TestMethod]
@@ -237,7 +237,7 @@ public class ClipsViewerTests : ClipsKit
             catch { app.Dispose(); throw; }
         }
         using (app) {
-            Host.LogContains(() => app.Log, "record: the recording ended", "the recording never ended", 15000);
+            Host.LogContains(() => AppLog.Of(app), "record: the recording ended", "the recording never ended", 15000);
             Assert.IsTrue(Host.Until(() => Enabled(app, GalleryTitle, "clips.gal.delete"), 10000), "Delete stays off after the recording ended\n" + Tail(app));
         }
     }

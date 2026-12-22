@@ -32,7 +32,7 @@ public class ClipsPanelTests : ClipsKit
         AddVideo("Meadow", DateTime.Now.AddMinutes(-5));
         using BarApp app = Launch("clips-open");
         using var front = InFront();
-        Assert.IsFalse(app.Log.Contains("made the record panel's window"), "the panel had a window before the first Win+G");
+        Assert.IsFalse(AppLog.Of(app).Contains("made the record panel's window"), "the panel had a window before the first Win+G");
         Assert.AreEqual(IntPtr.Zero, Handle(app, PanelTitle));
 
         OpenPanel(app);
@@ -103,13 +103,13 @@ public class ClipsPanelTests : ClipsKit
             else Console.WriteLine("NOT PROVEN here: the microphone switch (Windows' setting is unknown on this machine: \"" + P(app, "micnote") + "\")");
 
             Press(app, PanelTitle, "clips.rec.rec");
-            Host.LogContains(() => app.Log, "record: Stop pressed", "Stop did not reach the recorder", 5000);
+            Host.LogContains(() => AppLog.Of(app), "record: Stop pressed", "Stop did not reach the recorder", 5000);
         }
-        Host.LogContains(() => app.Log, "record: the recording ended", "the recording never ended", 15000);
+        Host.LogContains(() => AppLog.Of(app), "record: the recording ended", "the recording never ended", 15000);
         Says(app, "status", "Ready to record " + AppName);
         Says(app, "rec", "Record " + AppName);
         Says(app, "last", "Open Regatta in Clips");
-        Assert.IsFalse(app.Log.Contains("Regatta"), "a clip's name (a window's title) is in the log");
+        Assert.IsFalse(AppLog.Of(app).Contains("Regatta"), "a clip's name (a window's title) is in the log");
     }
 
     [TestMethod]
@@ -145,7 +145,7 @@ public class ClipsPanelTests : ClipsKit
         Gone(app, PanelTitle, "its close button");
         OpenPanel(app);
         Says(app, "status", "Ready to record " + AppName);
-        Assert.AreEqual(1, app.Log.Split("made the record panel's window").Length - 1, "the second Win+G made a new window instead of using the kept one");
+        Assert.AreEqual(1, AppLog.Of(app).Split("made the record panel's window").Length - 1, "the second Win+G made a new window instead of using the kept one");
     }
 
     [TestMethod]
@@ -161,13 +161,13 @@ public class ClipsPanelTests : ClipsKit
         Assert.AreNotEqual(IntPtr.Zero, Handle(app, PanelTitle), "a click on the card closed it");
         Mouse.Click(new Point(card.Left - 160, card.Top - 60));
         Gone(app, PanelTitle, "a click outside");
-        Host.LogContains(() => app.Log, "record panel hidden (a click outside)");
+        Host.LogContains(() => AppLog.Of(app), "record panel hidden (a click outside)");
 
         Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
         OpenPanel(app);
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Gone(app, PanelTitle, "Esc");
-        Host.LogContains(() => app.Log, "record panel hidden (Esc)");
+        Host.LogContains(() => AppLog.Of(app), "record panel hidden (Esc)");
     }
 
     [TestMethod]
@@ -181,7 +181,7 @@ public class ClipsPanelTests : ClipsKit
         Assert.AreNotEqual(IntPtr.Zero, Handle(app, PanelTitle), "it closed with nothing new in front");
         Assert.IsTrue(ZOrder.Foreground(other.Hwnd));
         Gone(app, PanelTitle, "another app came to the front");
-        Host.LogContains(() => app.Log, "record panel hidden (another app came to the front)");
+        Host.LogContains(() => AppLog.Of(app), "record panel hidden (another app came to the front)");
     }
 
     [TestMethod]
@@ -215,7 +215,7 @@ public class ClipsPanelTests : ClipsKit
         using var front = InFront();
         OpenPanel(app);
         Press(app, PanelTitle, "clips.rec.region");
-        Host.LogContains(() => app.Log, "record panel hidden (Record a region or window)", "the panel stayed up", 5000);
+        Host.LogContains(() => AppLog.Of(app), "record panel hidden (Record a region or window)", "the panel stayed up", 5000);
         bool picked = false; string why = "";
         Assert.IsTrue(Host.Until(() => (picked = Handle(app, "Mantle pick what to record") != IntPtr.Zero) || (why = P(app, "warn")).Contains("recorder did not start"), 15000),
             "neither the recorder nor a reason came up:\n" + Tail(app));

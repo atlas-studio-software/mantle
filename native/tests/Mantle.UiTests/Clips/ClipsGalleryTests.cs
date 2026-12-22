@@ -102,7 +102,7 @@ public class ClipsGalleryTests : ClipsKit
         using BarApp app = Launch("clips-folder");
         OpenGallery(app);
         Press(app, GalleryTitle, "clips.gal.folder");
-        Host.LogContains(() => app.Log, "clips: would open the Captures folder (test: not opened)", "the folder button did nothing", 5000);
+        Host.LogContains(() => AppLog.Of(app), "clips: would open the Captures folder (test: not opened)", "the folder button did nothing", 5000);
     }
 
     [TestMethod]
@@ -158,13 +158,13 @@ public class ClipsGalleryTests : ClipsKit
         TitlesAre(app, All, 15000);
         Press(app, GalleryTitle, "clips.gal.close");
         Gone(app, GalleryTitle, "its close button");
-        Host.LogContains(() => app.Log, "clips: the gallery closed (its window and page are gone)", "the engine was not told", 5000);
+        Host.LogContains(() => AppLog.Of(app), "clips: the gallery closed (its window and page are gone)", "the engine was not told", 5000);
         Assert.AreEqual(0, Win32.WindowsOf(app.Proc.Id, GalleryTitle).Count(), "a hidden gallery window is left");
         OpenGallery(app);
         TitlesAre(app, All, 15000);
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
         Gone(app, GalleryTitle, "Ctrl+W");
-        foreach (string t in new[] { "Harbor", "Lagoon", "Meadow", "Canyon" }) Assert.IsFalse(app.Log.Contains(t), "a clip's name is in the log: " + t);
+        foreach (string t in new[] { "Harbor", "Lagoon", "Meadow", "Canyon" }) Assert.IsFalse(AppLog.Of(app).Contains(t), "a clip's name is in the log: " + t);
     }
 
     [TestMethod]

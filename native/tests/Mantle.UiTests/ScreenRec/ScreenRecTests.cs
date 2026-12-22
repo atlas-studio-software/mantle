@@ -110,13 +110,13 @@ public class ScreenRecTests
         var env = new Dictionary<string, string> { ["MANTLE_SIDECAR_EXE"] = Sidecar, ["MANTLE_REC_TEST_STANDIN"] = si.Env };
         foreach (var (k, v) in more) env[k] = v;
         var app = BarApp.Launch(profile, theme, env: env);
-        Assert.IsTrue(Host.Until(() => app.Log.Contains("screenrec: ready"), 15000), "screen recording did not start up:\n" + Tail(app));
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("screenrec: ready"), 15000), "screen recording did not start up:\n" + Tail(app));
         return app;
     }
 
     static string Tail(BarApp app)
     {
-        var l = app.Log.Split('\n').Where(x => x.Contains("rec", StringComparison.OrdinalIgnoreCase) || x.Contains("test-surface")).ToArray();
+        var l = AppLog.Of(app).Split('\n').Where(x => x.Contains("rec", StringComparison.OrdinalIgnoreCase) || x.Contains("test-surface")).ToArray();
         return string.Join("\n", l.TakeLast(30));
     }
 
@@ -217,7 +217,7 @@ public class ScreenRecTests
         var pill = El(app, "rec.stop")!.BoundingRectangle;
         var mon = Win32.MonitorRect(app.Hwnd);
         Assert.IsTrue(pill.Top >= mon.Top && pill.Bottom < mon.Top + (mon.Bottom - mon.Top) / 5 && Math.Abs((pill.Left + pill.Right) / 2 - (mon.Left + mon.Right) / 2) < 140, "the control is not at the top centre: " + pill);
-        Host.LogContains(() => app.Log, "the control is left out of captures");
+        Host.LogContains(() => AppLog.Of(app), "the control is left out of captures");
         string c1 = Name(app, "rec.clock");
         Assert.IsTrue(Host.Until(() => Name(app, "rec.clock") is var c && Counting(c) && c != c1, 3000, 40), "the clock stands still at " + c1);
         Thread.Sleep(Math.Max(0, 3500 - (int)sw.ElapsedMilliseconds));
@@ -240,7 +240,7 @@ public class ScreenRecTests
         Click(El(app, "rec.copy")!);
         Assert.IsTrue(Host.Until(() => Name(app, "rec.status").StartsWith("Copied", StringComparison.Ordinal), 3000), "Copy says: " + Name(app, "rec.status"));
         Click(El(app, "rec.folder")!);
-        Assert.IsTrue(Host.Until(() => app.Log.Contains("TESTREC folder"), 3000), "Show in folder did nothing:\n" + Tail(app));
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("TESTREC folder"), 3000), "Show in folder did nothing:\n" + Tail(app));
         Assert.IsTrue(Host.Until(() => Win(app, ControlTitle) == null, 3000), "the card stayed after Show in folder");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
@@ -257,7 +257,7 @@ public class ScreenRecTests
         Second(app, "--test-surface=hide:screenrec");
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title").Length > 0, 20000), "no card:\n" + Tail(app));
         var p = Probe(Saved());
-        string line = app.Log.Split('\n').LastOrDefault(l => l.Contains("sound", StringComparison.OrdinalIgnoreCase) || l.Contains("audio", StringComparison.OrdinalIgnoreCase)) ?? "";
+        string line = AppLog.Of(app).Split('\n').LastOrDefault(l => l.Contains("sound", StringComparison.OrdinalIgnoreCase) || l.Contains("audio", StringComparison.OrdinalIgnoreCase)) ?? "";
         if (!p.GetProperty("audio").GetBoolean()) {
             Assert.AreNotEqual("", Name(app, "rec.note"), "no sound in the file, and the card does not say so: " + line);
             Assert.Inconclusive($"no sound could be recorded on this machine, so sound in the file is not proven. The card said \"{Name(app, "rec.note")}\"; the log: {line}");
@@ -406,7 +406,7 @@ public class ScreenRecTests
         double s = sw.Elapsed.TotalSeconds, am = (App(app.Proc) - a0) / s, rm = (App(rec) - r0) / s;
         rec.Refresh();
         string line = $"RECCOST {W}x{H} 30 fps: recorder {rm:N0} ms of one core per s, {rec.PrivateMemorySize64 / 1048576} MB private; app {am:N0} ms per s while recording, {idleMs:N0} idle; {Environment.ProcessorCount} cores; "
-            + (app.Log.Split('\n').LastOrDefault(l => l.Contains("encoder", StringComparison.OrdinalIgnoreCase)) ?? "encoder not named").Trim();
+            + (AppLog.Of(app).Split('\n').LastOrDefault(l => l.Contains("encoder", StringComparison.OrdinalIgnoreCase)) ?? "encoder not named").Trim();
         Console.WriteLine(line);
         File.WriteAllText(Path.Combine(Host.OutDir, "screenrec-cost.txt"), line);
         Second(app, "--test-surface=hide:screenrec");

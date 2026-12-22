@@ -153,11 +153,11 @@ public abstract class ClipsKit
         if (watch) extra.Add("--test-popwatch");
         if (away) extra.Add("--test-popwatch-away");
         BarApp app = BarApp.Launch(profile, theme, env: env, extra: extra);
-        Assert.IsTrue(Host.Until(() => app.Log.Contains("listening; no window until Win+G or the gallery"), 20000), "Clips did not start up:\n" + Tail(app));
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("listening; no window until Win+G or the gallery"), 20000), "Clips did not start up:\n" + Tail(app));
         return app;
     }
 
-    private protected static string Tail(BarApp app) => string.Join("\n", app.Log.Split('\n')
+    private protected static string Tail(BarApp app) => string.Join("\n", AppLog.Of(app).Split('\n')
         .Where(x => x.Contains("clip", StringComparison.OrdinalIgnoreCase) || x.Contains("record", StringComparison.OrdinalIgnoreCase) || x.Contains("gallery") || x.Contains("test-")).TakeLast(30));
 
     /// A second start of the same profile: the app's own test hooks.
