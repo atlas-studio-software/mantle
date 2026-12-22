@@ -543,6 +543,13 @@ public partial class MantleApp : Application
             }),
         });
         _rest.TrimSoon("60 s after start");
+        // ---- bar shell wiring (lane n-bar): the bottom edge must not reveal the bar over a game, so the hover poll reads why
+        // Mantle rests and looks again when a rest begins or ends (Surfaces/Bar/Frame/BarWindow.Frame.cs, RevealGate)
+        if (_window is { } restBar) {
+            restBar.RestingWhy = () => _rest?.RestingWhy;
+            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => restBar.RestChanged()));
+        }
+        // ---- end bar shell wiring
         // SC-126 (lane r17-wintap): every wake and unlock asks the sidecar to put its hooks back; a failed re-install is the
         // Win key piece until a later one works
         _hookHealth = new HookHealth(_platform, _hub, l => log("mantle: " + l), () => _platform!.BlockedReason());
