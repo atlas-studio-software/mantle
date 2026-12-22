@@ -94,7 +94,7 @@ public class FilesPaneUiTests
         r.Until(() => r.Text("files-pane-name") == "one.txt", "Properties in the menu");
         r.Front();
         r.Key(VirtualKeyShort.ESCAPE);
-        r.Until(() => !r.IsPicked("one.txt"), "the first Esc clears the selection");
+        r.Until(() => r.Picked() == "", "the first Esc clears the selection");
         Assert.IsNotNull(r.Try("files-pane"), "the first Esc closed the pane too");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("files-pane") == null, "the second Esc did not close the pane");
