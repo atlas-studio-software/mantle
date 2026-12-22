@@ -35,7 +35,7 @@ public sealed class SpotifyFeature : IFeature
 
     /// <summary>What the feature is built on. A test hands in every part, so no test reaches the real Spotify.</summary>
     public sealed record Host(HostClock? Clock = null, ISpotifyWire? Wire = null, ISpotifyProc? Proc = null, string? Exe = null,
-        Func<string, Task<(string Type, byte[] Bytes)?>>? Art = null, SpotifyBus? Bus = null, Func<JsonObject?>? Media = null, SpotifyTimes? Times = null);
+        Func<string, Task<(string Type, byte[] Bytes)?>>? Art = null, SpotifyBus? Bus = null, Func<JsonObject?>? Media = null, SpotifyTimes? Times = null, string? Fixture = null);
 
     static Func<JsonObject?>? _media;
     /// The media service's last reading, so that a song in Spotify is never closed for a game.
@@ -45,6 +45,8 @@ public sealed class SpotifyFeature : IFeature
     IFeatureContext _ctx = null!;
     SpotifyApp _app = null!;
     IDisposable? _bus;
+    /// The made-up Spotify of a --test run. With one, nothing of the machine's Spotify is read, listened to or touched.
+    SpotifyFixture? _fake;
 
     public SpotifyFeature() { _h = new Host(); }
     public SpotifyFeature(Host h) { _h = h; }
@@ -53,6 +55,7 @@ public sealed class SpotifyFeature : IFeature
     {
         _ctx = ctx;
         var test = ctx.Flags.Test;
+        if (test && (_h.Fixture ?? Environment.GetEnvironmentVariable(SpotifyFixture.Env)) is { Length: > 0 } made) return Pretend(made);
         var exe = _h.Exe ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe");
         _app = new SpotifyApp(new SpotifyAppParts
         {
@@ -89,6 +92,20 @@ public sealed class SpotifyFeature : IFeature
         if (ctx.Enabled) _ = Safe("the Spotify takeover", () => _app.TakeOver("Mantle started"));
         return ValueTask.CompletedTask;
     }
+
+    ValueTask Pretend(string made)
+    {
+        _fake = SpotifyFixture.Of(made, _ctx.Log);
+        _ctx.Replay(StatusEvent, () => El(Shown()));
+        Commands();
+        _ctx.OnOption(Revive, (_, _) => Push());
+        _ctx.OnOption(CloseForGames, (_, _) => Push());
+        _ctx.OnEnabled(_ => _ctx.Broadcast(StatusEvent, El(Shown())));
+        _ctx.Health(true);
+        _ctx.Log(SpotifyFixture.Told);
+        return ValueTask.CompletedTask;
+    }
+    void Push() { if (_ctx.Enabled) _ctx.Broadcast(StatusEvent, El(Shown())); }
 
     public ValueTask StopAsync(FeatureStop stop)
     {
@@ -127,7 +144,7 @@ public sealed class SpotifyFeature : IFeature
     void Verb(string verb, Func<JsonElement, Task<JsonObject>> run) => _ctx.Command(verb, async c =>
     {
         if (!_ctx.Enabled) return CommandResult.Success(El(OffAnswer(false)));
-        try { return CommandResult.Success(El(await run(c.Args).ConfigureAwait(true))); }
+        try { return CommandResult.Success(El(_fake is { } f && verb is not ("revive" or "gameclose") ? Made(f, verb, c.Args) : await run(c.Args).ConfigureAwait(true))); }
         catch (Exception e)
         {
             _ctx.Log($"{verb} threw: {e.GetType().Name}: {e.Message}");
@@ -135,13 +152,21 @@ public sealed class SpotifyFeature : IFeature
         }
     });
 
+    JsonObject Made(SpotifyFixture f, string verb, JsonElement a)
+    {
+        if (verb == "status") return Shown();
+        var r = f.Answer(verb, a.ValueKind == JsonValueKind.Object ? JsonNode.Parse(a.GetRawText())!.AsObject() : new JsonObject(), out var changed);
+        if (changed) Push();
+        return r;
+    }
+
     /// The card's own two switches, saved with the feature's settings; the card's words follow at once.
     async Task<JsonObject> Switch(string key, string label, JsonElement a)
     {
         var on = Bool(a, "on") != false;
         var w = await _ctx.Settings.SetAsync(key, JsonValue.Create(on)).ConfigureAwait(true);
         _ctx.Log($"{label}: {(on ? "on" : "off")} (from the card){(w.Ok ? "" : ", but it was not saved: " + w.Reason)}");
-        _app.Toggled();
+        if (_fake == null) _app.Toggled(); else Push();
         return w.Ok ? new JsonObject { ["ok"] = true, ["on"] = on }
             : new JsonObject { ["ok"] = false, ["state"] = "error", ["on"] = On(key), ["reason"] = $"“{label}” could not be saved ({w.Reason})" };
     }
@@ -158,7 +183,7 @@ public sealed class SpotifyFeature : IFeature
         catch (Exception e) { _ctx.Log($"{what} threw: {e.GetType().Name}: {e.Message}"); }
     }
 
-    JsonObject Shown() => _ctx.Enabled ? _app.View() : OffAnswer(true);
+    JsonObject Shown() => _ctx.Enabled ? _fake?.View(On(Revive), On(CloseForGames)) ?? _app.View() : OffAnswer(true);
     static JsonObject OffAnswer(bool ok) => new() { ["ok"] = ok, ["state"] = "off", ["reason"] = Off };
 
     // ---------------------------------------------------------------- settings and arguments
