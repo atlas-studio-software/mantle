@@ -40,10 +40,12 @@ public sealed class ScreenRecCoreTests
         Assert.Equal("no window was picked to record", ScreenRecCore.TargetFrom("window", null, "0", null, null, null, null).Why);
         RecTarget t = ScreenRecCore.TargetFrom("region", null, null, -100, 20, 300, 200).Target!;
         Assert.Equal(("monitor", 50, 120, new RecRect(-100, 20, 300, 200)), (t.Mode, t.X, t.Y, t.Crop!.Value));
-        Assert.Contains("too small to record (63 × 200", ScreenRecCore.TargetFrom("region", null, null, 0, 0, 63, 200).Why);
-        Assert.Contains("too big", ScreenRecCore.TargetFrom("region", null, null, 0, 0, 5000, 200).Why);
+        Assert.Equal("the area is too small to record (63 × 200; pick at least 64 × 64)", ScreenRecCore.TargetFrom("region", null, null, 0, 0, 63, 200).Why);
+        Assert.Equal("the area is too big to record (5000 × 200; at most 4096 on a side)", ScreenRecCore.TargetFrom("region", null, null, 0, 0, 5000, 200).Why);
         Assert.Equal("no area was picked to record", ScreenRecCore.TargetFrom("region", null, null, 0, 0, null, 200).Why);
+        Assert.Equal("no window was picked to record", ScreenRecCore.TargetFrom("window", null, null, null, null, null, null).Why);
         Assert.Equal("say what to record: an area, a window or a screen", ScreenRecCore.TargetFrom("tab", null, null, 0, 0, 100, 200).Why);
+        Assert.Equal("say what to record: an area, a window or a screen", ScreenRecCore.TargetFrom(null, null, null, null, null, null, null).Why);
     }
 
     [Fact]

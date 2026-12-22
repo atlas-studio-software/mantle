@@ -121,6 +121,8 @@ public sealed class ScreenRecFeatureTests
     public void Start_to_saved() => T(async k => {
         CommandResult a = await k.Begin("{\"kind\":\"region\",\"rect\":{\"x\":10,\"y\":20,\"w\":300,\"h\":200}}");
         Assert.True(a.Ok, a.Error);
+        Assert.Equal((640, 480, 30), (a.Result.GetProperty("w").GetInt32(), a.Result.GetProperty("h").GetInt32(), a.Result.GetProperty("fps").GetInt32()));
+        Assert.Equal(0, a.Result.GetProperty("startMs").GetInt64());
         Assert.Equal("--record", k.L.Args.Single());
         JsonNode spec = JsonNode.Parse(k.P.Lines[0])!;
         Assert.Equal(("monitor", 30, true, false), ((string)spec["mode"]!, (int)spec["fps"]!, (bool)spec["audio"]!, (bool)spec["mic"]!));
@@ -130,7 +132,7 @@ public sealed class ScreenRecFeatureTests
         Assert.Equal(300, k.View.GetProperty("rect").GetProperty("w").GetInt32());
         // one recording at a time, and the running one is untouched
         CommandResult two = await k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
-        Assert.Equal((false, ScreenRecEngine.Busy), (two.Ok, two.Error));
+        Assert.Equal((false, "a recording is already running: press Win+Shift+S or Stop to end it"), (two.Ok, two.Error));
         Assert.Equal("pill", k.Show);
 
         k.P.Say("{\"ev\":\"tick\",\"secs\":5,\"fra");
@@ -146,14 +148,34 @@ public sealed class ScreenRecFeatureTests
         Assert.True(k.P.Ended);
         Assert.Equal("0:05 · 640 × 480 · 2.0 MB", k.Words.GetProperty("detail").GetString());
         Assert.True(k.R.Logged("saved Recording A.mp4: 0:05, 150 frames (1 late), 2.0 MB"));
-        Assert.True(k.R.Logged("recording 640 x 480 at 30 fps with Fake H264"));
+        Assert.True(k.R.Logged("recording 640 x 480 at 30 fps with Fake H264; capture border off; sound on, microphone off"));
+        Assert.True(k.R.Logged("recording, 0 ms after the ask"));
         Assert.False(k.View.TryGetProperty("path", out _));
         await k.Do("cardClose");
         Assert.Equal(("idle", "none"), (k.Phase, k.Show));
+
+        // a whole screen, with an encoder that is not in hardware; the command's own stop
+        Assert.False((await k.Do("stop")).Result.GetProperty("stopped").GetBoolean());
+        ValueTask<CommandResult> t = k.Do("start", "{\"kind\":\"screen\",\"rect\":{\"x\":0,\"y\":0,\"w\":1920,\"h\":1080}}");
+        await k.Until(() => k.L.Made.Count == 2 && k.Phase == "starting");
+        k.P.Say(Ready.Replace("\"hardware\":true", "\"hardware\":false") + Started);
+        Assert.True((await t).Ok);
+        spec = JsonNode.Parse(k.P.Lines[0])!;
+        Assert.Equal(("monitor", 960, 540), ((string)spec["mode"]!, (int)spec["x"]!, (int)spec["y"]!));
+        Assert.Null(spec["crop"]);
+        Assert.True(k.R.Logged("with Fake H264 (software); capture border off"));
+        Assert.True((await k.Do("stop")).Result.GetProperty("stopped").GetBoolean());
     });
 
     [Fact]
     public void The_settings_reach_the_recorder() => T(async k => {
+        Assert.Equal(new[] {
+            "fps|Frame rate|30|60 is smoother for fast motion and makes bigger files|",
+            "audio|Record the sound playing on this PC|True|Whatever you hear while recording, in the video|",
+            "mic|Record the microphone too|False|Your default microphone, mixed in with the PC's sound|",
+            "saveDir|Save recordings to||Where every recording is saved as an MP4|Videos\\Captures",
+        }, ScreenRecFeature.Options.Select(o => $"{o.Key}|{o.Label}|{o.Default}|{o.Help}|{o.DefaultLabel}"));
+        Assert.Equal(new[] { "30: 30 frames a second", "60: 60 frames a second" }, ScreenRecFeature.Options[0].Choices!.Select(c => $"{c.Value}: {c.Label}"));
         k.Store.Put("fps", "60"); k.Store.Put("audio", false); k.Store.Put("mic", true); k.Store.Put("saveDir", @"E:\my videos");
         await k.Begin();
         JsonNode s = JsonNode.Parse(k.P.Lines[0])!;
@@ -175,6 +197,7 @@ public sealed class ScreenRecFeatureTests
         Assert.Contains("Recording A.mp4", k.R.Platform.Calls.Single(c => c.Verb == "files.clip.set").ArgsJson);
         k.R.Platform.Handle("files.clip.set", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it is busy"));
         Assert.Equal("Windows did not take it onto the clipboard (it is busy)", (await k.Do("cardCopy")).Error);
+        Assert.Equal("card", k.Show);
         k.ShellFails = "no app opens MP4";
         Assert.Equal("Windows could not open it: no app opens MP4", (await k.Do("cardOpen")).Error);
         k.F.Gone = true;
@@ -189,6 +212,7 @@ public sealed class ScreenRecFeatureTests
         Assert.Equal("card", k.Show);
         Assert.Equal("Not recording", k.Words.GetProperty("title").GetString());
         Assert.Contains(why, k.Words.GetProperty("detail").GetString());
+        Assert.True(k.Words.GetProperty("warn").GetBoolean());
         Assert.False(k.View.GetProperty("active").GetBoolean());
     }
 
@@ -197,9 +221,13 @@ public sealed class ScreenRecFeatureTests
         await Refused(k, "too small to record", "{\"kind\":\"region\",\"rect\":{\"x\":0,\"y\":0,\"w\":20,\"h\":20}}");
         k.R.Platform.Handle("gamemode.scan", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it took too long"));
         await Refused(k, "Mantle could not check for a game in front (it took too long), so it did not record");
+        k.R.Platform.Answer("gamemode.scan", "{\"fg\":{\"exe\":\"VALORANT.exe\"},\"procs\":[]}");
+        await Refused(k, "VALORANT.exe is in front, and Mantle never records games. Game Bar records games: press Win+Alt+R");
         k.R.Platform.Answer("gamemode.scan", "{\"fg\":{\"exe\":\"notepad.exe\"},\"procs\":[]}");
         k.R.Platform.Answer("shot.owner", "{\"owners\":[{\"window\":\"42\",\"exists\":true,\"pid\":9,\"exe\":\"VALORANT.exe\"}]}");
-        await Refused(k, "a game, and Mantle never records games");
+        await Refused(k, "that window is VALORANT.exe, a game, and Mantle never records games. Game Bar records games: press Win+Alt+R");
+        Assert.All(k.R.Platform.Calls.Where(c => c.Verb == "gamemode.scan"), c => Assert.Equal(1500, c.Timeout.TotalMilliseconds));
+        Assert.All(k.R.Platform.Calls.Where(c => c.Verb == "shot.owner"), c => Assert.Equal(1000, c.Timeout.TotalMilliseconds));
         k.R.Platform.Answer("shot.owner", "{\"owners\":[{\"window\":\"42\",\"exists\":false}]}");
         await Refused(k, "that window closed before the recording could start");
         k.R.Platform.Handle("shot.owner", _ => PlatformReply.Fail(PlatformOutcome.Failed, "no answer in time"));
@@ -209,7 +237,7 @@ public sealed class ScreenRecFeatureTests
         await Refused(k, @"the folder D:\v\Captures could not be made (access is denied): pick another in Mantle Settings > Screen recording");
         k.F.DirFails = null;
         k.Videos = "";
-        await Refused(k, ScreenRecEngine.NoVideos);
+        await Refused(k, "Windows did not say where the Videos folder is: pick a folder in Mantle Settings > Screen recording");
         k.Videos = @"D:\v";
         k.L.Fails = "Windows blocked it";
         await Refused(k, "the recorder did not start (Windows blocked it)");
@@ -239,16 +267,19 @@ public sealed class ScreenRecFeatureTests
         t = k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
         await k.Until(() => k.L.Made.Count == 3 && k.Phase == "starting");
         k.R.Time.AdvanceMs(ScreenRecEngine.StartWaitMs);
-        Assert.Contains("never got a first frame", (await t).Error);
+        Assert.Equal("the recorder never got a first frame from Windows, so nothing was saved", (await t).Error);
         Assert.True(k.P.Killed);
         // no end in 15 s
         await k.Begin();
         await k.Do("stop");
         k.R.Time.AdvanceMs(ScreenRecEngine.StopWaitMs);
         Assert.Contains("did not finish the file in time", k.Words.GetProperty("detail").GetString());
+        Assert.Equal("Recording not saved", k.Words.GetProperty("title").GetString());
+        Assert.True(k.P.Killed);
         // garbage is not an event
         await k.Begin();
         k.P.Say("not json\n" + Done);
+        Assert.True(k.R.Logged("the recorder said something that is not an event: not json"));
         Assert.Equal("done", k.Phase);
     });
 
@@ -263,11 +294,12 @@ public sealed class ScreenRecFeatureTests
 
     [Fact]
     public void Stopped_while_still_checking_never_starts_a_recorder() => T(async k => {
-        ValueTask<CommandResult> t = default;
-        k.R.Platform.Handle("gamemode.scan", args => { _ = k.Do("stop"); return PlatformReply.Success(JsonDocument.Parse("{\"procs\":[]}").RootElement.Clone()); });
+        ValueTask<CommandResult> t = default, two = default;
+        k.R.Platform.Handle("gamemode.scan", args => { two = k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}"); _ = k.Do("stop"); return PlatformReply.Success(JsonDocument.Parse("{\"procs\":[]}").RootElement.Clone()); });
         t = k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
         CommandResult a = await t;
         Assert.Equal("it was stopped before it started", a.Error);
+        Assert.Equal(ScreenRecEngine.Busy, (await two).Error);   // the slot was taken before the check
         Assert.Empty(k.L.Made);
         Assert.Equal("none", k.Show);
     });
@@ -304,7 +336,7 @@ public sealed class ScreenRecFeatureTests
 
     [Fact]
     public void A_missing_recorder_is_the_features_state() => T(k => {
-        Assert.Contains(k.R.Lines, l => l.Contains("Mantle.Sidecar.exe is missing"));
+        Assert.Contains(k.R.Lines, l => l.Contains("Mantle.Sidecar.exe is missing, so nothing can be recorded"));
         return Task.CompletedTask;
     }, exe: false);
 
@@ -332,6 +364,7 @@ public sealed class ScreenRecFeatureTests
         k.P.Say(Done);
         await stop;
         Assert.True(k.R.Logged("the recording was finished and saved as Recording A.mp4"));
+        Assert.True(k.R.Logged("; Stopped because Mantle closed"));
         Assert.True(k.P.Ended);
         Assert.False(k.P.Killed);
         Assert.Equal("none", k.Sent("view").GetProperty("show").GetString());
@@ -348,7 +381,7 @@ public sealed class ScreenRecFeatureTests
         Assert.True(k.R.Logged("saved Recording A.mp4"));
         Assert.False(k.View.GetProperty("enabled").GetBoolean());
         CommandResult a = await k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
-        Assert.Equal((false, ScreenRecFeature.Off), (a.Ok, a.Error));
+        Assert.Equal((false, "screen recording is switched off in the tray (Mantle Settings > Mantle)"), (a.Ok, a.Error));
         Assert.Single(k.L.Made);
         k.R.Host.SetEnabled("screenrec", true, "test");
         Assert.True((await k.Begin()).Ok);
@@ -375,6 +408,7 @@ public sealed class ScreenRecFeatureTests
         k.P.Say(Done);
         await rest;
         Assert.True(k.R.Logged("finished and saved as Recording A.mp4"));
+        Assert.True(k.R.Logged("; Stopped because a game started"));
         Assert.DoesNotContain(k.R.Events.Published, e => e.Name == "screenrec.view" && ((JsonElement)e.Payload!).GetProperty("show").GetString() == "card");
     });
 

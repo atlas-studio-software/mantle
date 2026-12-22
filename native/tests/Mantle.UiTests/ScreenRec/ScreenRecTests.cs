@@ -285,7 +285,7 @@ public class ScreenRecTests
         si.Dispose();
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title").Length > 0, 20000), "no card after the window closed:\n" + Tail(app));
         Assert.AreEqual("Recording saved", Name(app, "rec.title"), Name(app, "rec.detail"));
-        StringAssert.Contains(Name(app, "rec.note").ToLowerInvariant(), "window", "the card does not say why it stopped");
+        Assert.AreEqual("Stopped because the window closed", Name(app, "rec.note"), "the card does not say why it stopped");
         var p = Probe(Saved());
         Plays(p, 1.0, 5.5, W, H, 30);
         Colours(p, Red, Green, Blue, White);
