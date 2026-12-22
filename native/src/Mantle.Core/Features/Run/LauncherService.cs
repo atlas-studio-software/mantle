@@ -19,6 +19,7 @@ namespace Mantle.Core.Features.Run;
 /// </summary>
 public sealed class LauncherService
 {
+    readonly IndexInputs _inputs;
     readonly LauncherIndexer _indexer;
     readonly ILogSink _log;
     readonly TimeProvider _clock;
@@ -43,6 +44,7 @@ public sealed class LauncherService
 
     public LauncherService(IndexInputs inputs, bool test, ILogSink? log = null)
     {
+        _inputs = inputs;
         _indexer = new LauncherIndexer(inputs);
         _indexer.LateMerged += s => { _current = s = WithIconSource(s); if (IconSource != null) _filling = FillIcons(s); Changed?.Invoke(s); };
         _clock = inputs.Clock;
@@ -166,15 +168,22 @@ public sealed class LauncherService
         return string.Join("; ", parts);
     }
 
-    /// <summary>Round 3c: opens Mantle Task Manager (via) on the host thread; null = it opened, else why not. Unset: the row
-    /// opens what it did before.</summary>
+    /// <summary>How a launch reaches the disk, the browser, Windows and Mantle's own windows. Tests hand in their own.</summary>
+    public LaunchSeams Seams { get; set; } = LaunchSeams.Real;
+    /// <summary>Puts the PC to sleep (launcher.power). The app sets it; unset, Sleep says the helper is not connected.</summary>
+    public Mantle.Core.Platform.IPlatform? Platform { get; set; }
+    /// <summary>Tests: the power runner to use instead of the real one.</summary>
+    internal LauncherPower? Power { get; set; }
+
+    /// <summary>Not needed since the task manager row goes through <see cref="Seams"/> (TaskMgrFeature.Current); kept until
+    /// App.xaml.cs stops setting it.</summary>
     public Func<string, string?>? OpenTaskMgr { get; set; }
 
     public LauncherItem? Find(string id) =>
         _current.Items.FirstOrDefault(i => i.Id == id) ?? _lastHits.Select(h => h.Item).FirstOrDefault(i => i.Id == id);
 
-    /// <summary>Round 3a: opens Mantle Settings (via) on the host thread; null = it opened, else why not. Unset: the
-    /// "Mantle Settings" row opens Windows' own Settings, as before.</summary>
+    /// <summary>Opens Mantle Settings' front page (via) on the host thread; null = it opened, else why not. Unset: through
+    /// <see cref="Seams"/> (SettingsFeature.Current).</summary>
     public Func<string, string?>? OpenSettings { get; set; }
 
     /// apps.launch {id}: the row from the index, else from the last search's hits (a typed URL is only there).
@@ -187,30 +196,29 @@ public sealed class LauncherService
             return new LaunchResult(false, why != null ? why.Reason : "nothing in the index has the id \"" + id + "\"");
         }
         bool dry = Test || dryRun == true;
-        // round 3a: the "Mantle Settings" row opens Mantle's island when it can (on the host thread, where this runs);
-        // else Windows' own Settings, as before, and the log says why
-        if (item.Path == "mantle:settings" && OpenSettings is { } open)
-        {
-            if (dry) return new LaunchResult(true, "dry run: would open Mantle Settings", true);
-            string? no;
-            try { no = open("the launcher"); } catch (Exception e) { no = "it threw (" + e.GetType().Name + ")"; }
-            if (no == null) { _log.Line("launcher: launch setting \"" + item.Name + "\": ok (opened Mantle Settings)"); return new LaunchResult(true, "opened Mantle Settings"); }
-            _log.Line("launcher: Mantle Settings did not open (" + no + "), so Windows Settings opens");
-        }
-        // round 3c: the "Mantle Task Manager" row opens Mantle's window when it can (on the host thread, where this runs);
-        // else what it opened before (Windows' Task Manager as the stand-in), and the log says why
-        if (item.Path == "mantle:taskmgr" && OpenTaskMgr is { } openTm)
-        {
-            if (dry) return new LaunchResult(true, "dry run: would open Mantle Task Manager", true);
-            string? no;
-            try { no = openTm("the launcher"); } catch (Exception e) { no = "it threw (" + e.GetType().Name + ")"; }
-            if (no == null) { _log.Line("launcher: launch \"" + item.Name + "\": ok (opened Mantle Task Manager)"); return new LaunchResult(true, "opened Mantle Task Manager"); }
-            _log.Line("launcher: Mantle Task Manager did not open (" + no + "), so the row's own target opens");
-        }
-        var r = LauncherLaunch.Launch(item, dry);
-        _log.Line("launcher: launch " + item.Kind + " \"" + item.Name + "\": " + (r.Ok ? "ok" : "FAILED") + (r.Reason.Length > 0 ? " (" + r.Reason + ")" : ""));
+        var r = LauncherLaunch.Launch(item, dry, SeamsNow());
+        // a live log never says what was opened: the kind and how it went
+        _log.Line("launcher: launch " + item.Kind + ": " + (r.Ok ? "ok" : "FAILED") + (r.DryRun ? " (dry run)" : ""));
         return r;
     }
+
+    LaunchSeams SeamsNow() => OpenSettings is not { } st ? Seams : Seams with
+    {
+        // only the front page has this older seam; a page of it still goes through the feature
+        OpenSettings = (to, via) => to == null ? st(via) : Seams.OpenSettings(to, via),
+    };
+
+    /// <summary>launcher.power: a power row by its action, or by its id. Restart, Shut down and Sign out need confirmed.</summary>
+    public async ValueTask<LaunchResult> PowerAsync(string? action, string? id, bool confirmed)
+    {
+        if (string.IsNullOrEmpty(action) && id != null) action = Find(id) is { Kind: "power" } row ? row.Path : null;
+        if (string.IsNullOrEmpty(action)) return new LaunchResult(false, "launcher.power needs an action");
+        var r = await (Power ?? new LauncherPower { DryRun = Test, Log = _log.Line, Platform = Platform, ReadSleep = SleepStatesAsync }).RunAsync(action, confirmed).ConfigureAwait(true);
+        _log.Line("launcher: power: " + (r.Ok ? "ok" : "FAILED") + (r.DryRun ? " (dry run)" : ""));
+        return r;
+    }
+
+    async ValueTask<SleepStates?> SleepStatesAsync() => _indexer.LastSleepStates ?? await _inputs.ReadSleep(default).ConfigureAwait(true);
 
     // ---------------------------------------------------------------- JSON for the command bus
 
@@ -237,7 +245,7 @@ public sealed class LauncherService
     internal static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
 }
 
-/// <summary>The launcher's host commands, with Electron's names (main.js COMMANDS: apps.index, apps.search, apps.launch).</summary>
+/// <summary>The launcher's host commands, with Electron's names (main.js COMMANDS: apps.index, apps.search, apps.launch, launcher.power).</summary>
 public sealed class LauncherCommands
 {
     readonly LauncherService _svc;
@@ -279,5 +287,14 @@ public sealed class LauncherCommands
         var r = _svc.Launch(id, Flag(call.Args, "dryRun") ? true : null);
         var o = new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["dryRun"] = r.DryRun };
         return new(r.Ok ? CommandResult.Success(LauncherService.El(o)) : CommandResult.Fail(r.Reason));
+    }
+
+    /// launcher.power {action | id, confirmed}: lock, sleep, hibernate, restart, shutdown or signout (a dry run in --test).
+    [Command("launcher.power")]
+    public async ValueTask<CommandResult> PowerCmd(CommandCall call)
+    {
+        var r = await _svc.PowerAsync(Str(call.Args, "action"), Str(call.Args, "id"), Flag(call.Args, "confirmed")).ConfigureAwait(true);
+        var o = new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["dryRun"] = r.DryRun };
+        return CommandResult.Success(LauncherService.El(o));
     }
 }
