@@ -279,7 +279,7 @@ internal sealed partial class FilesWindow
     void Say(string text, string? sub, bool stays, params (string Words, Action Act)[] acts)
     {
         if (_closing) return;
-        Log("said: " + text);
+        Log(_ctx.Test ? "said: " + text : stays ? "said that something failed" : "said something");      // the words can hold a file's name
         _toastText.Text = text;
         _toastSub.Text = sub ?? ""; _toastSub.Visibility = string.IsNullOrEmpty(sub) ? Visibility.Collapsed : Visibility.Visible;
         _toastActs.Children.Clear();

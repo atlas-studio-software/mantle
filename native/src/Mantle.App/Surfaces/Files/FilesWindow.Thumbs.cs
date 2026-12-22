@@ -28,8 +28,9 @@ internal sealed partial class FilesWindow
     readonly Queue<string> _thumbOrder = new();
     readonly HashSet<string> _thumbPend = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Path, long M, long S, int Px)> _thumbWant = new(StringComparer.Ordinal);
-    DispatcherQueueTimer? _thumbT;
-    bool _thumbWhySaid;
+    DispatcherQueueTimer? _thumbT, _thumbAgainT;
+    bool _thumbWhySaid, _thumbHold;
+    double _thumbWait;                                                      // ms before asking again after no answer: 5 s, then twice as long, 60 s at most
 
     int ThumbPx(double icon) => (int)Math.Clamp(Math.Round(icon * _scale), 16, 512);
 
@@ -48,7 +49,7 @@ internal sealed partial class FilesWindow
         string key = r.Key = FilesModel.ThumbKey(path, (long)it.M, (long)it.S, px);
         if (!_thumbs.TryGetValue(key, out var got))
         {
-            if (!_thumbPend.Contains(key))
+            if (!_thumbHold && !_thumbPend.Contains(key))
             {
                 _thumbWant[key] = (path, (long)it.M, (long)it.S, px);
                 Again(_thumbT ??= Once(ThumbMs, PumpThumbs));
@@ -77,6 +78,23 @@ internal sealed partial class FilesWindow
             foreach (var some in px.Chunk(ThumbBatch)) _ = AskThumbs(some.Select(w => w.Key).ToArray(), some.Select(w => w.Value).ToArray(), px.Key);
     }
 
+    /// No answer says nothing about the files themselves: their icons stay for now, and what is on screen is asked for again.
+    void ThumbsLater()
+    {
+        if (_thumbHold) return;
+        _thumbHold = true;
+        _thumbWait = _thumbWait <= 0 ? 5000 : Math.Min(60000, _thumbWait * 2);
+        _thumbAgainT ??= Once(_thumbWait, () =>
+        {
+            _thumbHold = false;
+            if (_tabs.Count == 0 || _lay.Mode != "grid") return;
+            foreach (var row in _live.Values) if (row.Key != null && !_thumbs.ContainsKey(row.Key)) row.Gen = -1;
+            if (!_held) FillRows();
+        });
+        _thumbAgainT.Interval = TimeSpan.FromMilliseconds(_thumbWait);
+        Again(_thumbAgainT);
+    }
+
     async Task AskThumbs(string[] keys, (string Path, long M, long S, int Px)[] files, int px)
     {
         foreach (string k in keys) _thumbPend.Add(k);
@@ -88,9 +106,10 @@ internal sealed partial class FilesWindow
         if (!r.Ok || !r.Result.TryGetProperty("results", out var got) || got.ValueKind != JsonValueKind.Array)
         {
             if (!_thumbWhySaid) { _thumbWhySaid = true; Log("thumbnails: icons are drawn instead: " + (r.Error ?? "no answer")); }
-            foreach (string k in keys) Keep(k, new Thumb(null, 0, 0, true));
+            ThumbsLater();
             return;
         }
+        _thumbWait = 0;
         var rows = got.EnumerateArray().ToArray();
         var done = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < keys.Length && i < rows.Length; i++)

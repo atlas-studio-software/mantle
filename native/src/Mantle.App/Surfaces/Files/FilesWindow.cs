@@ -95,7 +95,7 @@ internal sealed partial class FilesWindow
         try { return await _ctx.CallAsync("files." + name, args); }
         catch (Exception x) when (x is InvalidOperationException or ArgumentException or OperationCanceledException or TimeoutException or JsonException)
         {
-            Log($"files.{name} threw {x.GetType().Name}: {x.Message}");
+            Log($"files.{name} threw {x.GetType().Name}" + (_ctx.Test ? ": " + x.Message : ""));
             return CommandResult.Fail("Mantle's Files service did not answer. Try again.");
         }
     }
