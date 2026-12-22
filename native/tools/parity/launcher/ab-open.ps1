@@ -37,7 +37,7 @@ if ($Without) {
 $exe = @{}
 foreach ($k in $trees.Keys) {
   $out = Join-Path $tmp "bin-$k"
-  $line = & pwsh -NoProfile -File (Join-Path $trees[$k] 'native\tools\publish.ps1') -Out $out 2>&1 | Where-Object { $_ -like 'PUBLISH *' } | Select-Object -Last 1
+  $line = & pwsh -NoProfile -File (Join-Path $trees[$k] 'native\tools\publish.ps1') -Mode aot -Out $out 2>&1 | Where-Object { $_ -like 'PUBLISH *' } | Select-Object -Last 1
   Write-Host "ab-open: $k $line"
   $exe[$k] = Join-Path $out 'MantleNative.exe'
   if (-not (Test-Path $exe[$k])) { Write-Host "AB-OPEN: FAILED ($k did not build)"; exit 1 }
