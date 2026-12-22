@@ -85,6 +85,56 @@ public sealed class HoverTests
         Host.Screenshot("frame-fullscreen-blocked");
     }
 
+    /// BAR-091: a borderless window that Windows calls maximised (a borderless game, a browser's F11) still blocks; the same
+    /// window with a frame is an ordinary maximised one, and the edge reveals the bar over it.
+    [TestMethod]
+    public void A_maximised_window_blocks_the_bar_only_when_it_has_no_frame()
+    {
+        var (app, h, dir) = Hover("zoomed");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle zoomed fixture", 200, 200);
+        FrameProbe.Maximise(fx.Hwnd, frame: false);
+        Assert.IsTrue(FrameProbe.IsZoomed(fx.Hwnd), "the fixture is not maximised");
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the maximised fixture could not take the foreground");
+        Thread.Sleep(300);
+        FrameProbe.CursorToEdge();
+        Thread.Sleep(1200);
+        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar revealed over a borderless maximised window. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, "bar reveal check: ", 1000), "nothing says why the bar stayed down. Log:\n" + Tail(dir));
+        FrameProbe.CursorAway();
+        FrameProbe.Maximise(fx.Hwnd, frame: true);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the framed fixture could not take the foreground");
+        Thread.Sleep(700);   // the answer about the window in front is kept for 600 ms
+        FrameProbe.CursorToEdge();
+        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(h), 2000), "an ordinary maximised window kept the bar down. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-092..094: while Mantle rests for a game the edge never shows the bar and the poll stops; it works again at once
+    /// when the game is over.
+    [TestMethod]
+    public void A_rest_for_a_game_stops_the_edge_and_its_end_brings_it_back()
+    {
+        var (app, h, dir) = Hover("rest");
+        using var _ = app;
+        SecondStart("frame-rest", "--test-rest=on:uitest-game runs");
+        Assert.IsTrue(FrameProbe.LogHas(dir, "hover poll: stopped while uitest-game runs (the edge does not reveal the bar over a game)", 10000), "the poll did not stop. Log:\n" + Tail(dir));
+        FrameProbe.CursorToEdge();
+        Thread.Sleep(1200);
+        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar revealed during a rest for a game. Log:\n" + Tail(dir));
+        SecondStart("frame-rest", "--test-rest=off:uitest-game exited");
+        Assert.IsTrue(FrameProbe.LogHas(dir, "hover poll: running again (uitest-game is over)", 3000), "the poll did not start again. Log:\n" + Tail(dir));
+        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(h), 2000), "the edge did not reveal the bar after the game. Log:\n" + Tail(dir));
+    }
+
+    static void SecondStart(string profile, string arg)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        foreach (var a in new[] { "--test", $"--profile-name={profile}", "--user-data=" + Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile), arg }) psi.ArgumentList.Add(a);
+        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit");
+    }
+
     /// BAR-106 in a test run: the bar sits flush on its dock slot, always up; a test reserves nothing in Windows.
     [TestMethod]
     public void Dock_bar_sits_on_its_slot_and_a_test_run_reserves_nothing()

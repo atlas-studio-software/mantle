@@ -63,6 +63,20 @@ internal static class FrameProbe
         SetWindowPos(h, IntPtr.Zero, 0, 0, ScreenW, ScreenH, 0x0020 | 0x0040 /* FRAMECHANGED | SHOWWINDOW */);
     }
 
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+
+    /// Maximised as Windows sees it: with a frame it leaves the taskbar's room and overhangs its monitor; without one it is
+    /// sized to the whole screen, as a borderless game does.
+    public static void Maximise(IntPtr h, bool frame)
+    {
+        ShowWindow(h, 9 /* RESTORE */);
+        SetWindowLongPtr(h, -16, new IntPtr(unchecked((int)(frame ? 0x10CF0000 : 0x90000000))));
+        SetWindowPos(h, IntPtr.Zero, 100, 100, 600, 400, 0x0020 | 0x0040);
+        ShowWindow(h, 3 /* MAXIMIZE */);
+        if (!frame) SetWindowPos(h, IntPtr.Zero, 0, 0, ScreenW, ScreenH, 0x0020 | 0x0040);
+    }
+
     public static string Log(string dir) { try { using var f = new FileStream(Path.Combine(dir, "native-log.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(f).ReadToEnd(); } catch (IOException) { return ""; } }
     public static bool LogHas(string dir, string text, int ms) => Host.Until(() => Log(dir).Contains(text, StringComparison.Ordinal), ms);
     public static int Count(string dir, string text) { string l = Log(dir); int n = 0; for (int i = l.IndexOf(text, StringComparison.Ordinal); i >= 0; i = l.IndexOf(text, i + 1, StringComparison.Ordinal)) n++; return n; }
