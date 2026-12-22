@@ -32,4 +32,9 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\ui\emoji\emoji-data.js" LogicalName="Mantle.Core.Emoji.emoji-data.js" Link="Features\Emoji\emoji-data.js" />
   </ItemGroup>
+  <!-- lane n-bar-media: the one function that runs inside Spotify's page is cut out of Electron's own file
+       (Features/Spotify/SpotifyPage.cs), embedded unchanged; it is never copied into native/. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\lib\features\_spotify-app.js" LogicalName="Mantle.Core.Spotify._spotify-app.js" Link="Features\Spotify\_spotify-app.js" />
+  </ItemGroup>
 </Project>
