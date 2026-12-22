@@ -23,7 +23,6 @@ public static class ShotWords
     public const string FallbackUri = "ms-screenclip:";
     static readonly int[] Retake = [30_000, 120_000, 600_000];
 
-    public const string TakesOver = "Win+Shift+S and PrintScreen";
     public const string NoSurface = "the capture overlay is not up yet, so Win+Shift+S and PrintScreen are Windows' own until it is";
     public const string GrabMissing = "the sidecar has no shot.grab command (an older build): rebuild it with npm run build:sidecar";
     public const string CopyMissing = "the sidecar has no shot.copy command (an older build): rebuild it with npm run build:sidecar";

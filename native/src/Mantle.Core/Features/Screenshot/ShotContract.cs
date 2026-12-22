@@ -24,7 +24,8 @@ public static class Shot
     // feature -> overlay surface
     /// <see cref="ShotFrame"/>: draw these pictures parked, then say ready.
     public const string FrameEvent = "screenshot.frame";
-    /// <see cref="ShotReveal"/>: put them on screen now.
+    /// <see cref="ShotReveal"/>: put them on screen now. Again for the same Seq (a second press, a monitor that was ready
+    /// late): bring it forward again and report shown again.
     public const string RevealEvent = "screenshot.reveal";
     /// <see cref="ShotEnd"/>: park, drop every picture and selection.
     public const string EndEvent = "screenshot.end";
@@ -33,6 +34,7 @@ public static class Shot
     /// <see cref="OcrForPage"/>: can Copy text be used (SHOT-034).
     public const string OcrEvent = "screenshot.ocr";
     /// <see cref="ShotNeedSurface"/> (replayed): the feature does not know the overlay surface yet; it answers screenshot.surface.
+    /// Surface = the feature knows it; false: call screenshot.surface.
     public const string StateEvent = "screenshot.state";
     // feature -> card surface
     /// <see cref="ShotCard"/>: show (or update in place, same Seq) the card.
@@ -41,13 +43,17 @@ public static class Shot
     public const string CardClearEvent = "screenshot.cardClear";
 
     // overlay surface -> feature (command arguments; the host adds the "screenshot." prefix from the feature name)
-    /// {ok, why?}: the surface is up (Win+Shift+S becomes Mantle's), or cannot make its windows.
+    /// {ok, why?, windows?}: the surface is up (Win+Shift+S becomes Mantle's), or cannot make its windows. windows: its own
+    /// overlay and card hwnds as strings, left out of the picked-window list; call it again when they change.
     public const string SurfaceCmd = "surface";
     /// {seq, monitor, ms, problem?}: this monitor's picture is painted (or failed, and the page says so).
+    /// Sent once for every monitor in the frame, one with a Problem too.
     public const string ReadyCmd = "ready";
     /// {seq, ok, ms, why?, exe?, cls?}: verified in front, or what stayed in front of it.
     public const string ShownCmd = "shown";
     /// {seq, why}: Esc / right-click / the close button / the keyboard moved on.
+    /// lost?: true for the keyboard moving on, with exe? and cls? of the window that took it: soon after coming up that is a
+    /// failed open (Windows' own tool opens), later a quiet end that gives no keyboard back.
     public const string CancelCmd = "cancel";
     /// {seq, grab, monitor, mode, via, x, y, w, h, kind, record, hwnd}
     public const string CommitCmd = "commit";
@@ -56,6 +62,8 @@ public static class Shot
     /// {on}: the Record button.
     public const string RecordCmd = "record";
     // card surface -> feature. Every one carries {seq}; one for a card that is not showing is refused.
+    /// cardHold: {seq, held, left}, left = ms of life remaining when released. A card whose life ran out says cardDismiss: its
+    /// frame is held until then.
     public const string CardSaveCmd = "cardSave", CardOpenCmd = "cardOpen", CardFolderCmd = "cardFolder",
         CardCopyPathCmd = "cardCopyPath", CardDismissCmd = "cardDismiss", CardHoldCmd = "cardHold";
     /// {record?}: open the capture (the Win+G panel, a test). Same path as the chord.
