@@ -402,7 +402,7 @@ internal sealed partial class FilesWindow
         r.Cell.Fill(on ? B("LvBarFillOn") : null, B(on ? "LvBarFillStrong" : "LvBarFillHover"));
         if (r.Check != null) PaintCheck(r.Check, on);
         r.Bar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        r.Ring.Visibility = _keyFocus && r.At == t.Sel.Focus && _list.FocusState != FocusState.Unfocused ? Visibility.Visible : Visibility.Collapsed;
+        r.Ring.Visibility = _keyFocus && _focused && r.At == t.Sel.Focus && _list.FocusState != FocusState.Unfocused ? Visibility.Visible : Visibility.Collapsed;
     }
     void PaintRows() { if (_held || _closing || _tabs.Count == 0) return; foreach (var r in _live.Values) Paint(r, Cur); }
 

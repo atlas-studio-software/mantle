@@ -177,7 +177,7 @@ internal sealed partial class FilesWindow
         var t = Cur;
         var r = await Call("setopt", new JsonObject { ["key"] = "searchContents", ["value"] = on });
         if (_closing) return;
-        if (!r.Ok) { Toast("That setting was not changed", r.Error); return; }
+        if (!r.Ok) { Fail("That setting was not changed", r.Error); return; }
         _contents = on;
         if (_tabs.Contains(t) && t.Searching) _ = Find(t, t.SearchText); else Changed();
         FocusListSoon();

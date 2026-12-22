@@ -71,7 +71,7 @@ internal sealed partial class FilesWindow
             if (!r.Ok || Flag(r.Result, "dryRun"))
             {
                 e.Cancel = true;
-                if (r.Ok) Toast(Str(r.Result, "reason") ?? "test mode: nothing was dragged"); else Toast("The drag did not start", FilesModel.PlainReason(r.Error));
+                if (r.Ok) Toast(Str(r.Result, "reason") ?? "test mode: nothing was dragged"); else Fail("The drag did not start", FilesModel.PlainReason(r.Error));
                 return;
             }
             var items = new List<IStorageItem>(paths.Length);
@@ -84,7 +84,7 @@ internal sealed partial class FilesWindow
         {
             e.Cancel = true;
             Log($"drag: an item could not be handed over ({x.GetType().Name})");
-            if (!_closing) Toast("The drag did not start", "Windows could not read one of the items.");
+            if (!_closing) Fail("The drag did not start", "Windows could not read one of the items.");
         }
         finally { wait.Complete(); }
     }

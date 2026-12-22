@@ -125,6 +125,7 @@ internal sealed partial class FilesWindow
             bool on = a.WindowActivationState != WindowActivationState.Deactivated;
             _focused = on;
             if (on) KeepFocus();
+            if (_keyFocus && !_closing && _tabs.Count > 0) ListRender();      // the ring shows only where keys go
         };
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) =>

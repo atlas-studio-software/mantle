@@ -87,7 +87,7 @@ internal sealed partial class FilesWindow
             if (Str(b, "notice") is { Length: > 0 } n) Toast(n);
             if (b.TryGetProperty("cache", out var c) && c.ValueKind == JsonValueKind.Object && _tabs.Count > 0 && Cur.Items.Count == 0) Cur.ShowCache(c, Now());
         }
-        else Toast("Your Files settings could not be read", r.Error);
+        else Fail("Your Files settings could not be read", r.Error);
         await TakeRoots(await roots);
         if (_closing) return;
         Changed();
@@ -100,7 +100,7 @@ internal sealed partial class FilesWindow
     {
         if (_closing) return Task.CompletedTask;
         _rootsWhy = r.Ok ? null : r.Error;
-        if (!r.Ok) { Toast("Drives and folders could not be listed", r.Error); NavRender(); return Task.CompletedTask; }
+        if (!r.Ok) { Fail("Drives and folders could not be listed", r.Error); NavRender(); return Task.CompletedTask; }
         _drives.Clear(); _network.Clear();
         foreach (var d in Each(r.Result, "drives"))
             if (Str(d, "path") is { } p)
@@ -330,7 +330,7 @@ internal sealed partial class FilesWindow
     async Task OpenFile(string path, string name)
     {
         var r = await Call("open", new JsonObject { ["path"] = path });
-        if (!r.Ok && !_closing) Toast($"{name} could not be opened", r.Error);
+        if (!r.Ok && !_closing) Fail($"{name} could not be opened", r.Error);
         else if (r.Ok && Str(r.Result, "path") is { } to && Flag(r.Result, "folder")) GoTo(to);
         else if (r.Ok && Flag(r.Result, "dryRun") && !_closing) Toast($"{name} was not opened", Str(r.Result, "reason"));
     }

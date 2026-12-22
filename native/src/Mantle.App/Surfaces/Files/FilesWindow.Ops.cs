@@ -85,12 +85,12 @@ internal sealed partial class FilesWindow
         {
             string none = cmd == "undo" ? "Nothing to undo" : "Nothing to redo";
             if (why != null && why.StartsWith("nothing to", StringComparison.OrdinalIgnoreCase)) Toast(none);
-            else Toast(cmd == "undo" ? "Not undone" : "Not redone", FilesModel.PlainReason(why));
+            else Fail(cmd == "undo" ? "Not undone" : "Not redone", FilesModel.PlainReason(why));
         }
-        else if (!r.Ok) Toast($"{j.Label} did not start", FilesModel.PlainReason(why));
+        else if (!r.Ok) Fail($"{j.Label} did not start", FilesModel.PlainReason(why));
         else if (Flag(x, "dryRun")) Toast(Str(x, "reason") ?? "test mode: nothing was done");
         else if (cmd == "paste" && why != null && why.Contains("no files", StringComparison.OrdinalIgnoreCase)) Toast("Nothing to paste", "Copy or cut some files first.");
-        else Toast(cmd == "paste" ? "Nothing was pasted" : "Nothing was done", why == null ? null : FilesModel.PlainReason(why));
+        else Fail(cmd == "paste" ? "Nothing was pasted" : "Nothing was done", why == null ? null : FilesModel.PlainReason(why));
         return false;
     }
 
@@ -153,9 +153,9 @@ internal sealed partial class FilesWindow
             if (bad.Count > 0)
             {
                 string lines = string.Join("\n", bad.Take(3).Select(b => $"{b.Name}: {b.Why}")) + (bad.Count > 3 ? $"\nand {bad.Count - 3} more" : "");
-                Toast(res.Count == 1 ? $"{j.Label} failed" : $"{j.Label}: {FilesModel.FmtCount(bad.Count)} of {ItemsOf(res.Count)} failed", lines);
+                Fail(res.Count == 1 ? $"{j.Label} failed" : $"{j.Label}: {FilesModel.FmtCount(bad.Count)} of {ItemsOf(res.Count)} failed", lines);
             }
-            else Toast($"{j.Label} failed", FilesModel.PlainReason(Str(e, "reason") ?? (Num(e, "hr") is { } hr ? "0x" + ((uint)(int)hr).ToString("x") : null)));
+            else Fail($"{j.Label} failed", FilesModel.PlainReason(Str(e, "reason") ?? (Num(e, "hr") is { } hr ? "0x" + ((uint)(int)hr).ToString("x") : null)));
         }
         else if (Flag(e, "wasRedo")) Toast("Redone: " + Bare(j.Label, "Redo "), note);
         else if (Flag(e, "wasUndo")) Toast("Undone: " + Bare(j.Label, "Undo "), note);
@@ -182,7 +182,7 @@ internal sealed partial class FilesWindow
         if (r.Ok || _closing) return;
         j.Cancelling = false;
         CardRender(j);
-        Toast("It could not be cancelled", FilesModel.PlainReason(r.Error));
+        Fail("It could not be cancelled", FilesModel.PlainReason(r.Error));
     }
 
     /// The rows a job put in the folder on screen are the ones chosen next.
@@ -214,7 +214,7 @@ internal sealed partial class FilesWindow
         if (!CanTouch) return;
         var r = await Call("clip", new JsonObject { ["op"] = cut ? "cut" : "copy", ["paths"] = Words(ChosenPaths()) });
         if (_closing) return;
-        if (!r.Ok) Toast(cut ? "Not cut" : "Not copied", FilesModel.PlainReason(r.Error));
+        if (!r.Ok) Fail(cut ? "Not cut" : "Not copied", FilesModel.PlainReason(r.Error));
         else if (Str(r.Result, "note") is { Length: > 0 } n) Toast(Cap(n));
     }
 
@@ -314,7 +314,7 @@ internal sealed partial class FilesWindow
         if (paths.Count == 0) return;
         var r = await Call("copypath", new JsonObject { ["paths"] = Words(paths) });
         if (_closing) return;
-        if (!r.Ok) Toast("The path was not copied", FilesModel.PlainReason(r.Error));
+        if (!r.Ok) Fail("The path was not copied", FilesModel.PlainReason(r.Error));
         else if (Flag(r.Result, "dryRun")) Toast(paths.Count == 1 ? "The path was not copied" : "The paths were not copied", Str(r.Result, "reason"));
         else Toast(paths.Count == 1 ? "Path copied" : FilesModel.Plural(paths.Count, "path") + " copied");
     }
@@ -323,7 +323,7 @@ internal sealed partial class FilesWindow
     {
         var r = await Call("pin", new JsonObject { ["path"] = path, ["on"] = on });
         if (_closing) return;
-        if (!r.Ok) { Toast(on ? "Not pinned" : "Not unpinned", FilesModel.PlainReason(r.Error)); return; }
+        if (!r.Ok) { Fail(on ? "Not pinned" : "Not unpinned", FilesModel.PlainReason(r.Error)); return; }
         TakePins(r.Result);
         NavRender();
         if (Cur.Kind == "home") Cur.Refresh(Now());
@@ -334,7 +334,7 @@ internal sealed partial class FilesWindow
     {
         var r = await Call("setopt", new JsonObject { ["key"] = key, ["value"] = value });
         if (_closing) return;
-        if (!r.Ok) { Toast("That setting was not changed", FilesModel.PlainReason(r.Error)); return; }
+        if (!r.Ok) { Fail("That setting was not changed", FilesModel.PlainReason(r.Error)); return; }
         Options(r.Result);
         Changed();
     }

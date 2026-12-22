@@ -283,7 +283,7 @@ internal sealed partial class FilesWindow
     {
         var r = await Call(cmd, args);
         if (_closing) return;
-        if (!r.Ok) Toast(failed, FilesModel.PlainReason(r.Error));
+        if (!r.Ok) Fail(failed, FilesModel.PlainReason(r.Error));
         else if (Flag(r.Result, "dryRun")) Toast(Str(r.Result, "reason") ?? "test mode: nothing was done");
     }
 

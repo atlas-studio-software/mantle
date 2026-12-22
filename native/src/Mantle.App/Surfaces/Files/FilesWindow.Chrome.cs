@@ -263,12 +263,20 @@ internal sealed partial class FilesWindow
         _toastActs = At(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 }, 0, 1);
         g.Children.Add(words); g.Children.Add(_toastActs);
         g.Children.Add(At(IconBtn("\uE8BB", "Dismiss", "files-toast-close", NoToast, 24, 10), 0, 2));
-        return _toast = new Border { Child = g, Visibility = Visibility.Collapsed, Margin = new Thickness(12, 4, 12, 2), Padding = new Thickness(14, 7, 8, 7), CornerRadius = new CornerRadius(12), Background = B("LvBarFillStrong") };
+        _toast = new Border { Child = g, Visibility = Visibility.Collapsed, Margin = new Thickness(12, 4, 12, 2), Padding = new Thickness(14, 7, 8, 7), CornerRadius = new CornerRadius(12), Background = B("LvBarFillStrong") };
+        _toast.PointerEntered += (_, _) => { _toastOver = true; _toastT?.Stop(); };                         // being read: it waits
+        _toast.PointerExited += (_, _) => { _toastOver = false; if (!_toastStays && _toastT != null && _toast.Visibility == Visibility.Visible) Again(_toastT); };
+        return _toast;
     }
 
     /// <summary>One line of news at the foot of the window (it takes its own strip, so it never covers a file). It leaves
     /// by itself; one with something to press stays longer.</summary>
-    void Toast(string text, string? sub = null, params (string Words, Action Act)[] acts)
+    void Toast(string text, string? sub = null, params (string Words, Action Act)[] acts) => Say(text, sub, false, acts);
+
+    /// <summary>Something went wrong: it stays until it is read and closed, or something newer takes its place.</summary>
+    void Fail(string text, string? sub = null) => Say(text, sub, true);
+
+    void Say(string text, string? sub, bool stays, params (string Words, Action Act)[] acts)
     {
         if (_closing) return;
         Log("said: " + text);
@@ -280,9 +288,11 @@ internal sealed partial class FilesWindow
         FrameworkElementAutomationPeer.CreatePeerForElement(_toastText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         _toastT ??= Once(6000, NoToast);
         _toastT.Interval = TimeSpan.FromMilliseconds(acts.Length > 0 || (sub?.Length ?? 0) > 60 ? 10000 : 6000);
-        Again(_toastT);
+        _toastStays = stays;
+        if (stays || _toastOver) _toastT.Stop(); else Again(_toastT);
     }
-    void NoToast() { _toastT?.Stop(); _toast.Visibility = Visibility.Collapsed; }
+    bool _toastStays, _toastOver;
+    void NoToast() { _toastT?.Stop(); _toastOver = false; _toast.Visibility = Visibility.Collapsed; }
 
     Grid BuildStatus()
     {
@@ -402,6 +412,7 @@ internal sealed partial class FilesWindow
             ToolTipService.SetToolTip(b, FilesModel.IsVirtual(path) ? label : path);
             b.Click += (_, _) => { if (last) EditAddress(); else if (t.Searching && FilesModel.SamePath(path, t.Path)) EndFind(true); else GoTo(path); };
             b.Tapped += (_, e) => e.Handled = true;
+            b.PointerPressed += (_, e) => { if (e.GetCurrentPoint(b).Properties.IsMiddleButtonPressed) { e.Handled = true; NewTab(path, behind: true); } };
             _crumbs.Children.Add(b);
         }
     }
@@ -596,7 +607,7 @@ internal sealed partial class FilesWindow
     async void SetOpt(string key, bool on)
     {
         var r = await Call("setopt", new JsonObject { ["key"] = key, ["value"] = on });
-        if (!r.Ok && !_closing) Toast("That setting was not changed", r.Error);
+        if (!r.Ok && !_closing) Fail("That setting was not changed", r.Error);
     }
 
     void StatusRender(FilesTab t)
