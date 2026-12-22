@@ -72,11 +72,16 @@ namespace Mantle.Sidecar.Tests.Files {
     [DataRow("delete"), DataRow("recycle"), DataRow("move")]
     public void Stopping_inside_a_folder_leaves_what_is_left_whole(string op) {
       using (var b = FilesBox.ForEngine()) {
-        for (int i = 0; i < 8; i++) Small(b, "f\\" + i, 250);
+        for (int i = 0; i < 8; i++) Small(b, "f\\" + i, op == "delete" ? 750 : 250);
         string f = b.P("f"), to = op == "move" ? b.Dir(b.P("to")) : null;
         var was = b.Tree(f);
+        // a delete is stopped only once files are gone: the first report comes while it still counts them
+        Func<bool> begun = () => {
+          if (op != "delete") return true;
+          try { return Directory.GetFiles(f, "*", SearchOption.AllDirectories).Length < 6000; } catch (IOException) { return true; }
+        };
         bool told = false;
-        var e = Quiet(() => Go(b, op, One(f), to, (job, m) => { if (!told) { told = true; FilesBox.Cancel(job); } }), op);
+        var e = Quiet(() => Go(b, op, One(f), to, (job, m) => { if (!told && begun()) { told = true; FilesBox.Cancel(job); } }), op);
         var src = b.Tree(f);
         foreach (var kv in src) Assert.AreEqual(was[kv.Key], kv.Value, "changed: " + kv.Key);
         Say("stopped with " + src.Count + " of " + was.Count + " still there");
@@ -87,6 +92,12 @@ namespace Mantle.Sidecar.Tests.Files {
           Same(was, b.Tree(f), "the folder");
         }
         if (!told || e.Ok) Assert.Inconclusive("SKIPPED: the work was over before it could be stopped; nothing was lost");
+        if (op == "delete") {
+          int files = Directory.GetFiles(f, "*", SearchOption.AllDirectories).Length;
+          Assert.IsTrue(files > 0 && files < 6000, "it was not stopped halfway: " + files);
+          Assert.IsTrue(Quiet(() => b.Op("delete", One(f), confirmed: true), "the rest").Ok, "the rest cannot be deleted");
+          Assert.IsFalse(b.There(f));
+        }
       }
     }
 

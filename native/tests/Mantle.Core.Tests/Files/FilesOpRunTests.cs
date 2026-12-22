@@ -205,6 +205,43 @@ public class FilesOpRunTests
         Assert.Equal(3, k.Sent("files.op"));
     });
 
+    /// Stopped between taking the older file away and writing the new one, the destination has neither (shown by the engine
+    /// test Stopping_a_replace_further_on_never_costs_the_new_file), so a job that may replace something is never stopped.
+    [Fact]
+    public void A_job_that_may_replace_something_is_not_stopped_and_says_why() => Go(async k =>
+    {
+        string w = await k.Window();
+        k.Disk.Dir(@"D:\Pics\Trip").File(@"D:\Pics\one.txt");
+        Task<CommandResult> Ask(string op, string conflict, string item) => k.From(w, "op", O($"{{\"op\":\"{op}\",\"conflict\":\"{conflict}\",\"dest\":\"D:\\\\Pics\",\"items\":[\"C:\\\\Work\\\\{item}\"]}}"));
+        Task<CommandResult> Stop(string job) => k.From(w, "cancel", new JsonObject { ["job"] = job });
+        foreach (string op in new[] { "copy", "move" })
+            foreach (string conflict in new[] { "replace", "ask" })
+                foreach (string item in new[] { "one.txt", "Trip" })
+                {
+                    string job = Job(await Ask(op, conflict, item));
+                    var no = await Stop(job);
+                    Assert.Equal((false, FilesFeature.NoStopWords), (no.Ok, no.Error));
+                    Assert.True(no.Result.GetProperty("replacing").GetBoolean());
+                    Assert.False(no.Result.GetProperty("cancelled").GetBoolean());
+                    Assert.Equal(0, k.Sent("files.cancel"));
+                    End(k, job, new[] { $@"C:\Work\{item}>D:\Pics\{item}" });      // it runs to its end, which is told
+                    Assert.Equal(job, S(k.Last("files.opdone"), "job"));
+                }
+        // one that got no answer is not told to stop either
+        k.R.Platform.Handle("files.op", _ => PlatformReply.Fail(PlatformOutcome.TimedOut, "no answer"));
+        var late = await Ask("copy", "replace", "one.txt");
+        Assert.EndsWith(FilesFeature.OpUnknownLeftWords, late.Error);
+        Assert.Equal(0, k.Sent("files.cancel"));
+        k.R.Platform.Handle("files.op", a => PlatformReply.Success(a));
+        // nothing there to replace, or both are kept: stopped as ever
+        foreach (var (conflict, item) in new[] { ("replace", "new.txt"), ("keepboth", "one.txt"), ("skip", "one.txt") })
+        {
+            string job = Job(await Ask("copy", conflict, item));
+            Assert.True((await Stop(job)).Ok);
+            Assert.Equal(job, S(k.LastSent("files.cancel"), "job"));
+        }
+    });
+
     /// Windows would ask about it in a box of its own and the job would hang on that, so it never gets there.
     [Fact]
     public void What_the_Bin_does_not_surely_take_is_never_sent_and_the_window_can_ask_for_a_permanent_delete() => Go(async k =>
