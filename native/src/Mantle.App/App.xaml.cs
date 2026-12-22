@@ -323,7 +323,8 @@ public partial class MantleApp : Application
         Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
             Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
             OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
-            ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder));
+            ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
+            Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)));   // a stand-in, only when a UI test asks for one
         // ---- end screenshot wiring ----
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
