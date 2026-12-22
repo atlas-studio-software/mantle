@@ -317,6 +317,10 @@ public partial class MantleApp : Application
             () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
         Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
             Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        // ---- files wiring (lane n-files)
+        // Mantle's Files window is Surfaces/Files (so Window is true and Win+E is taken while the feature is on and healthy).
+        Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot));
+        // ---- end files wiring
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
