@@ -33,7 +33,9 @@ public sealed record ClipsWorld(
     bool Test,
     // In a test Mantle: treat the sidecar's dry-run reply as a real press. No key is ever sent from a test Mantle.
     bool FakeRecorder,
-    CancellationToken Stopping);
+    CancellationToken Stopping,
+    // In a test Mantle: delete moves a clip into this folder and undo brings it back, so a test never uses the real Recycle Bin.
+    string? TestBin = null);
 
 /// <summary>lane rec-1221: Clips' behaviour (lib/features/clips.js): where a Win+G goes, starting and stopping Windows' own
 /// recorder, and watching its file. The gallery's half is in ClipsLibrary.cs. Host thread only; file work runs on the pool.

@@ -100,7 +100,8 @@ public sealed class ClipsFeatureTests
         }
     }
 
-    static void T(Func<Kit, Task> body, bool test = true, bool fake = true, bool surface = true, bool folder = true) => HostLoop.Run(async (_, time) => {
+    static void T(Func<Kit, Task> body, bool test = true, bool fake = true, bool surface = true, bool folder = true,
+        Func<ClipsFeature.Host, string, ClipsFeature.Host>? with = null) => HostLoop.Run(async (_, time) => {
         using var data = new TestDir("clips");
         var r = new Rig(time, test).HookTakesAll();
         var k = new Kit { R = r, Files = new FakeFiles(), Surface = new FakeSurface(), Data = data };
@@ -110,6 +111,7 @@ public sealed class ClipsFeatureTests
         r.Platform.Answer("gaming.get", "{\"folder\":{\"path\":\"D:\\\\clips-elsewhere\",\"exists\":true},\"mic\":{\"on\":false}}");
         r.Platform.Answer("gaming.set", "{}");
         var h = new ClipsFeature.Host(HostClock.Inline(time), surface ? k.Surface : null, data.Path, folder ? Dir : null, k.Files, fake, u => { k.Opened.Add(u); return k.OpenFails; });
+        if (with != null) h = with(h, data.Path);
         r.Host.Load(new[] { FeatureDescriptor.Of(typeof(ClipsFeature).GetCustomAttribute<FeatureAttribute>()!, () => k.F = new ClipsFeature(h), ClipsFeature.Options) });
         await r.Host.Installed;
         await body(k);
@@ -652,6 +654,32 @@ public sealed class ClipsFeatureTests
         Assert.Equal("bin-1", P(k.Args("files.recycle.restore"), "keys")[0].GetString());
         Assert.Equal("there is nothing to undo", (await k.Do("undo", token())).Error);
     });
+
+    static ClipsFeature.Host WithBin(ClipsFeature.Host h, string data)
+    {
+        Directory.CreateDirectory(Path.Combine(data, "captures"));
+        File.WriteAllText(Path.Combine(data, "captures", "a.mp4"), "a clip");
+        return h with { Folder = Path.Combine(data, "captures"), TestBin = Path.Combine(data, "bin") };
+    }
+
+    [Fact]
+    public void A_test_run_with_its_own_bin_never_asks_for_the_Recycle_Bin() => T(async k => {
+        string clip = Path.Combine(k.Data.Path, "captures", "a.mp4"), binned = Path.Combine(k.Data.Path, "bin", "a.mp4");
+        CommandResult r = await k.Do("delete", new JsonObject { ["name"] = "a.mp4" });
+        Assert.True(r.Ok, r.Error);
+        Assert.True(File.Exists(binned) && !File.Exists(clip), "the clip is not in the test's bin");
+        Assert.True((await k.Do("undo", new JsonObject { ["token"] = P(r.Result, "undo").GetString() })).Ok);
+        Assert.Equal("a clip", File.ReadAllText(clip));
+        Assert.Equal(0, k.Count("files.op") + k.Count("files.recycle.restore"));
+    }, with: WithBin);
+
+    [Fact]
+    public void A_live_run_ignores_the_test_bin() => T(async k => {
+        Ops(k, "files.op", () => "\"ok\":true,\"results\":[{\"ok\":true,\"key\":\"bin-1\"}]");
+        Assert.True((await k.Do("delete", new JsonObject { ["name"] = "a.mp4" })).Ok);
+        Assert.Equal(1, k.Count("files.op"));
+        Assert.False(Directory.Exists(Path.Combine(k.Data.Path, "bin")));
+    }, test: false, with: WithBin);
 
     [Fact]
     public void A_delete_that_fails_or_is_never_answered_says_so() => T(async k => {

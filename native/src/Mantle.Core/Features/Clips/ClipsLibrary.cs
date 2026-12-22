@@ -304,6 +304,11 @@ public sealed partial class ClipsEngine
     {
         if (Full(name) is not { } p) return Bad(NotHere);
         if (_on && ClipsCore.Same(name, _file)) return Bad(StillRecording);
+        if (_w.TestBin is { } bin) return await TestMoveAsync(p, Path.Combine(bin, name!), () => {
+            string t = $"u{++_undoN}";
+            _undo[t] = (Path.Combine(bin, name!), name!);
+            return new JsonObject { ["ok"] = true, ["undo"] = t };
+        }).ConfigureAwait(true);
         string job = $"clips-{_run}-{++_jobN}";
         Outcome o = await RunJobAsync("files.op", new JsonObject { ["op"] = "recycle", ["items"] = new JsonArray((JsonNode?)p), ["job"] = job, ["conflict"] = "ask" }, 8000,
             "files.opdone", job, OpDoneMs, "Windows did not say whether it went to the Recycle Bin").ConfigureAwait(true);
@@ -318,9 +323,19 @@ public sealed partial class ClipsEngine
         return Good(new JsonObject { ["ok"] = true, ["undo"] = token });
     }
 
+    /// A test Mantle's stand-in for the Recycle Bin: a move between two test folders. It never replaces a file.
+    static async Task<CommandResult> TestMoveAsync(string from, string to, Func<JsonObject> done)
+    {
+        try {
+            await Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Move(from, to); }).ConfigureAwait(true);
+            return Good(done());
+        } catch (Exception e) when (IsFile(e)) { return Bad(ClipsWords.Of(e)); }
+    }
+
     public async Task<CommandResult> UndoAsync(string? token)
     {
         if (token == null || !_undo.Remove(token, out var was)) return Bad("there is nothing to undo");
+        if (_w.TestBin != null) return await TestMoveAsync(was.Key, Path.Combine(Folder, was.Name), () => new JsonObject { ["ok"] = true, ["name"] = was.Name }).ConfigureAwait(true);
         string job = $"clips-undo-{_run}-{++_jobN}";
         Outcome o = await RunJobAsync("files.recycle.restore", new JsonObject { ["keys"] = new JsonArray((JsonNode?)was.Key), ["job"] = job }, 8000,
             "files.opdone", job, OpDoneMs, "Windows did not say whether it came back").ConfigureAwait(true);

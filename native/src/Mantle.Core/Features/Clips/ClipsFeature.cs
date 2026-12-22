@@ -33,8 +33,9 @@ public sealed class ClipsFeature : IFeature
     /// <param name="Folder">the Captures folder to use instead of Windows' own (tests)</param>
     /// <param name="FakeRecorder">in a test Mantle: act as if the dry-run press had been real</param>
     /// <param name="Open">opens a folder or an address with Windows: null, or why not</param>
+    /// <param name="TestBin">in a test Mantle: the folder that stands in for the Recycle Bin (ignored in a live run)</param>
     public sealed record Host(HostClock? Clock = null, IClipsSurface? Surface = null, string? DataRoot = null, string? Folder = null, IClipsFiles? Files = null,
-        bool FakeRecorder = false, Func<string, string?>? Open = null);
+        bool FakeRecorder = false, Func<string, string?>? Open = null, string? TestBin = null);
 
     static Host? _configured;
     public static void Configure(Host host) => _configured = host;
@@ -62,7 +63,8 @@ public sealed class ClipsFeature : IFeature
         string thumbs = Path.Combine(h.DataRoot ?? (test ? temp : Path.Combine(Path.GetTempPath(), "mantle")), "clips-thumbs");
         _engine = new ClipsEngine(new ClipsWorld(ctx.Platform, clock, h.Files ?? new DiskClipsFiles(), h.Surface,
             (ev, o) => { if (!_stopped) ctx.Broadcast("clips." + ev, ClipsEngine.El(o)); }, ctx.Log, h.Open ?? OpenWithWindows,
-            why => more?.KeysAway(why), () => more?.HasCommand("screenrec.start") == true, thumbs, folder, test, h.FakeRecorder, ctx.Stopping));
+            why => more?.KeysAway(why), () => more?.HasCommand("screenrec.start") == true, thumbs, folder, test, h.FakeRecorder, ctx.Stopping,
+            test ? h.TestBin : null));
 
         ctx.Command("state", c => Run(() => _engine.StateAsync()));
         ctx.Command("record", c => Run(() => _engine.RecordAsync()));

@@ -41,7 +41,6 @@ internal sealed partial class ClipsGallery
         public Grid Pic = null!;
         public Image Img = null!;
         public FrameworkElement Ring = null!, Line = null!, Film = null!;
-        public bool Painted;
     }
 
     const double Side = 16, ColGap = 12, RowGap = 14, CardMin = 216, Words = 44, HeadH = 38, Near = 300;
@@ -392,7 +391,7 @@ internal sealed partial class ClipsGallery
         }
         var bmp = new BitmapImage { DecodePixelWidth = (int)(320 * Math.Min(1.5, _scale)) };
         bmp.ImageOpened += (_, _) => {
-            c.Painted = true; c.Img.Opacity = 1; c.Film.Opacity = 0;
+            c.Img.Opacity = 1; c.Film.Opacity = 0;
             AutomationProperties.SetItemStatus(c.At, "picture");
             if (fade) LevitateMotion.Play(c.Img, new[] { new Track("opacity", 0, 1, 180, 0, LevitateTokens.Ease) });
         };

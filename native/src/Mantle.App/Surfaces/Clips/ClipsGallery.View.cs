@@ -28,7 +28,7 @@ namespace Mantle.App.Surfaces.Clips;
 // The viewer (CLIPS-086..107): one clip over the grid, its play head, the two trim handles, and what can be done with the clip;
 // and the toast. One media player, made when a video opens and let go when the viewer closes, so no file is held open after.
 // UI Automation / tests: clips.gal.view, .back .prev .next .title .meta .stage .bigplay .play .time .seek .trimstart .trimend
-// .triminfo .save .reset .copy .share .show .delete .note
+// .triminfo .save .reset .copy .share .show .delete .note .bad
 internal sealed partial class ClipsGallery
 {
     const double Inset = 6, HandleW = 12;                       // the line is inset by half a handle, so neither hangs over an end
@@ -36,10 +36,10 @@ internal sealed partial class ClipsGallery
     Grid _viewer = null!, _stage = null!, _line = null!, _rowTrim = null!;
     Image _poster = null!;
     Button _bigPlay = null!, _play = null!, _prev = null!, _next = null!, _save = null!, _reset = null!, _del = null!, _toastUndo = null!;
-    TextBlock _vTitle = null!, _vMeta = null!, _vTime = null!, _vInfo = null!, _vNote = null!, _playGlyph = null!, _toastText = null!;
+    TextBlock _vTitle = null!, _vMeta = null!, _vTime = null!, _vInfo = null!, _vNote = null!, _vBad = null!, _playGlyph = null!, _toastText = null!;
     Border _toast = null!;
     ClipsRange _seek = null!, _ha = null!, _hb = null!;
-    Border _track = null!, _range = null!;
+    Border _range = null!;
     Rectangle _head = null!;
     MediaPlayer? _mp;
     MediaPlayerElement? _mpEl;
@@ -70,7 +70,7 @@ internal sealed partial class ClipsGallery
             "<Grid ColumnSpacing='8'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
             "<StackPanel Orientation='Horizontal' Spacing='8'>" + Act("Save", "Save trimmed copy", "Main") + Act("Reset", "Reset", "Quiet") + "</StackPanel>" +
             "<StackPanel Grid.Column='2' Orientation='Horizontal' Spacing='8'>" + Act("Copy", "Copy") + Act("Share", "Share") + Act("Show", "Show in folder") + Act("Del", "Delete") + "</StackPanel></Grid>" +
-            Txt("VNote", "12", "LgInk2", "TextWrapping='Wrap' Visibility='Collapsed'") + "</StackPanel></Grid>";
+            Txt("VNote", "12", "LgInk2", "TextWrapping='Wrap' Visibility='Collapsed'") + Txt("VBad", "12", "LgWarn", "TextWrapping='Wrap' Visibility='Collapsed'") + "</StackPanel></Grid>";
     }
 
     void MakeView()
@@ -79,19 +79,19 @@ internal sealed partial class ClipsGallery
         _viewer = _body.Named<Grid>("Viewer"); Id(_viewer, "clips.gal.view", "Clip"); _stage = _body.Named<Grid>("Stage"); _line = _body.Named<Grid>("Line"); _rowTrim = _body.Named<Grid>("RowTrim");
         _poster = _body.Named<Image>("Poster"); _bigPlay = _body.Named<Button>("BigPlay"); _play = _body.Named<Button>("Play"); _playGlyph = _body.Named<TextBlock>("PlayGlyph");
         _prev = _body.Named<Button>("Prev"); _next = _body.Named<Button>("Next"); _save = _body.Named<Button>("Save"); _reset = _body.Named<Button>("Reset"); _del = _body.Named<Button>("Del");
-        _vTitle = _body.Named<TextBlock>("VTitle"); _vMeta = _body.Named<TextBlock>("VMeta"); _vTime = _body.Named<TextBlock>("VTime"); _vInfo = _body.Named<TextBlock>("VInfo"); _vNote = _body.Named<TextBlock>("VNote");
+        _vTitle = _body.Named<TextBlock>("VTitle"); _vMeta = _body.Named<TextBlock>("VMeta"); _vTime = _body.Named<TextBlock>("VTime"); _vInfo = _body.Named<TextBlock>("VInfo"); _vNote = _body.Named<TextBlock>("VNote"); _vBad = _body.Named<TextBlock>("VBad");
         _toast = _body.Named<Border>("Toast"); _toastText = _body.Named<TextBlock>("ToastText"); _toastUndo = _body.Named<Button>("ToastUndo");
         Button back = _body.Named<Button>("Back"), copy = _body.Named<Button>("Copy"), share = _body.Named<Button>("Share"), show = _body.Named<Button>("Show");
 
         Id(back, "clips.gal.back", "Back", "Back (Esc)"); Id(_prev, "clips.gal.prev", "Newer", "Newer (Page Up)"); Id(_next, "clips.gal.next", "Older", "Older (Page Down)");
-        Id(_vTitle, "clips.gal.title"); Id(_vMeta, "clips.gal.meta"); Id(_vTime, "clips.gal.time"); Id(_vInfo, "clips.gal.triminfo"); Id(_vNote, "clips.gal.note");
+        Id(_vTitle, "clips.gal.title"); Id(_vMeta, "clips.gal.meta"); Id(_vTime, "clips.gal.time"); Id(_vInfo, "clips.gal.triminfo"); Id(_vNote, "clips.gal.note"); Id(_vBad, "clips.gal.bad");
         Id(_bigPlay, "clips.gal.bigplay", "Play", "Play (Space)"); Id(_play, "clips.gal.play", "Play", "Play (Space)");
         Id(_save, "clips.gal.save", "Save trimmed copy", "Save the part between the handles as a NEW file (Enter); the original is kept");
         Id(_reset, "clips.gal.reset", "Reset", "Put the handles back at the ends");
         Id(copy, "clips.gal.copy", "Copy", "Copy the file, to paste into Discord or a chat (Ctrl+C)"); Id(share, "clips.gal.share", "Share", "Windows' share sheet");
         Id(show, "clips.gal.show", "Show in folder", "Open the Captures folder"); Id(_del, "clips.gal.delete", "Delete", "Move it to the Recycle Bin, with Undo (Delete)");
         Id(_toastText, "clips.gal.toast"); Id(_toastUndo, "clips.gal.undo", "Undo", "Undo (Ctrl+Z)");
-        AutomationProperties.SetLiveSetting(_vNote, AutomationLiveSetting.Polite); AutomationProperties.SetLiveSetting(_toastText, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_vNote, AutomationLiveSetting.Polite); AutomationProperties.SetLiveSetting(_vBad, AutomationLiveSetting.Assertive); AutomationProperties.SetLiveSetting(_toastText, AutomationLiveSetting.Polite);
 
         back.Click += (_, _) => CloseView(focus: true);
         _prev.Click += (_, _) => Step(-1); _next.Click += (_, _) => Step(1);
@@ -125,7 +125,7 @@ internal sealed partial class ClipsGallery
         _viewSeq++;
         bool first = _view.Length == 0;
         Clip c = _clips[i];
-        _view = name;
+        _view = name; _viewLive = Live(c);
         Select(name, focus: false);
         _dur = c.Ms; _a = 0; _b = c.Ms; _pos = 0;
         _rowTrim.Visibility = _save.Visibility = If(c.Video);
@@ -204,21 +204,11 @@ internal sealed partial class ClipsGallery
         _poster.Source = bmp;
     }
 
+    /// Under the buttons: what is going on, or (in the warning ink) what did not work and why.
     void Note(string text, bool bad = false)
     {
-        _vNote.Text = text;
-        _vNote.Visibility = If(text.Length > 0);
-        AutomationProperties.SetItemStatus(_vNote, bad ? "bad" : "");
-        Themed(_vNote, bad ? "LgWarn" : "LgInk2");
-    }
-
-    /// A text's ink by its token, following the window's own theme (a resource looked up in code would follow the app's).
-    void Themed(TextBlock t, string ink)
-    {
-        var probe = (TextBlock)Microsoft.UI.Xaml.Markup.XamlReader.Load(Txt("", "12", ink, Ns + " Visibility='Collapsed'"));
-        _body.Children.Add(probe);                              // in the tree it takes the window's theme
-        t.Foreground = probe.Foreground;
-        _body.Children.Remove(probe);
+        _vNote.Text = bad ? "" : text; _vBad.Text = bad ? text : "";
+        _vNote.Visibility = If(!bad && text.Length > 0); _vBad.Visibility = If(bad && text.Length > 0);
     }
 
     // ---- playing ---------------------------------------------------------------------------------------------------------------
@@ -236,7 +226,7 @@ internal sealed partial class ClipsGallery
         p = null;
         try {
             was.Pause();
-            var src = was.Source as IDisposable;
+            var src = was.Source as MediaSource;
             was.Source = null;
             src?.Dispose();                                     // the file is free again: it can be deleted
             was.Dispose();
@@ -254,7 +244,7 @@ internal sealed partial class ClipsGallery
             p.MediaOpened += (s, _) => _ctx.Dispatcher.PostUi("a clip opened", () => { if (seq == _playSeq) Opened(s); });
             p.MediaEnded += (_, _) => _ctx.Dispatcher.PostUi("a clip ended", () => { if (seq == _playSeq) { Pause(); _pos = _dur; DrawTime(); } });
             p.MediaFailed += (_, a) => {
-                string why = string.IsNullOrWhiteSpace(a.ErrorMessage) ? $"{a.Error}, 0x{a.ExtendedErrorCode?.HResult ?? 0:X8}" : Bare(a.ErrorMessage);
+                string why = string.IsNullOrWhiteSpace(a.ErrorMessage) ? $"{a.Error}, 0x{(a.ExtendedErrorCode?.HResult ?? 0):X8}" : Bare(a.ErrorMessage);
                 _ctx.Dispatcher.PostUi("a clip did not play", () => { if (seq == _playSeq) Failed(why); });
             };
             _mp = p;
@@ -350,14 +340,14 @@ internal sealed partial class ClipsGallery
 
     // ---- the line and the trim -------------------------------------------------------------------------------------------------
 
-    const string PieceXaml = "<Grid " + ClipsUi.Ns + "><Border x:Name='Track' Height='10' Margin='6,0' VerticalAlignment='Center' CornerRadius='5' Background='{ThemeResource LgSunk}'/>" +
+    const string PieceXaml = "<Grid " + ClipsUi.Ns + "><Border Height='10' Margin='6,0' VerticalAlignment='Center' CornerRadius='5' Background='{ThemeResource LgSunk}'/>" +
         "<Border x:Name='Range' Height='10' HorizontalAlignment='Left' VerticalAlignment='Center' CornerRadius='5' Background='{ThemeResource LgAccSoft}' BorderBrush='{ThemeResource LgAcc}' BorderThickness='1.5'><Border.RenderTransform><TranslateTransform/></Border.RenderTransform></Border>" +
         "<Rectangle x:Name='Head' Width='2' Height='22' HorizontalAlignment='Left' VerticalAlignment='Center' Fill='{ThemeResource LgInk}'><Rectangle.RenderTransform><TranslateTransform/></Rectangle.RenderTransform></Rectangle></Grid>";
 
     void MakeLine()
     {
         var pieces = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load(PieceXaml);
-        _track = pieces.Named<Border>("Track"); _range = pieces.Named<Border>("Range"); _head = pieces.Named<Rectangle>("Head");
+        _range = pieces.Named<Border>("Range"); _head = pieces.Named<Rectangle>("Head");
         _seek = new ClipsRange { Set = Seek };
         _seek.Children.Add(pieces);
         _ha = Handle(v => SetTrim(2, v)); _hb = Handle(v => SetTrim(3, v));
