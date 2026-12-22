@@ -49,7 +49,8 @@ public class ClipsPanelTests : ClipsKit
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == front.Hwnd, 3000), "the panel took the front from the app it is to record");
 
         // bottom right of the screen, wholly on it, and clear of the bar while the bar is up
-        Rectangle card = At(app, PanelTitle, "clips.rec.card"), screen = Win32.MonitorRect(h);
+        Win32.RECT mon = Win32.MonitorRect(h);
+        Rectangle card = At(app, PanelTitle, "clips.rec.card"), screen = Rectangle.FromLTRB(mon.Left, mon.Top, mon.Right, mon.Bottom);
         Assert.IsTrue(screen.Contains(card), $"the card {card} is not wholly on the screen {screen}");
         Assert.IsTrue(card.Left > screen.Left + screen.Width / 2 && card.Top > screen.Top + screen.Height / 3, $"the card {card} is not in the corner of {screen}");
         Host.Screenshot("clips-panel-dark");
@@ -68,10 +69,10 @@ public class ClipsPanelTests : ClipsKit
         Assert.IsNull(El(app, PanelTitle, "clips.rec.last"), "a last clip is offered with none in the folder");
         Says(app, "status", "Ready to record " + AppName);
         Host.Screenshot("clips-panel-light");
-        // a light card is light: its own middle, well inside it
+        // a light card is light: a strip along its own foot, well inside it
         Rectangle card = At(app, PanelTitle, "clips.rec.card");
         double light = Host.Luminance(new Rectangle(card.X + 8, card.Bottom - 24, card.Width - 16, 12));
-        Console.WriteLine("the light card's luminance: " + light);
+        Assert.IsTrue(light > 140, $"the light card is dark (luminance {light:0})");
     }
 
     [TestMethod]
