@@ -59,6 +59,21 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public void CORE018_waiting_for_the_first_ping_says_so_on_the_pieces_and_touches_nothing()
+    {
+        var r = new Rig();
+        r.G.Waiting("asking again in 2 s");
+        Assert.Equal("waiting: asking again in 2 s", r.S.Taskbar.Reason);
+        Assert.Equal("waiting: asking again in 2 s", r.S.Desktop.Reason);
+        Assert.Equal("waiting: asking again in 2 s", r.S.Hotkey.Reason);
+        Assert.False(r.S.Taskbar.Autohide);
+        Assert.Empty(r.P.Calls);
+        var t = new Rig(test: true);
+        t.G.Waiting("asking again in 2 s");
+        Assert.NotEqual("waiting: asking again in 2 s", t.S.Taskbar.Reason);
+    }
+
+    [Fact]
     public async Task R19_item6_a_refused_autohide_is_retried_and_the_taskbar_pip_clears_when_it_works()
     {
         var r = new Rig();

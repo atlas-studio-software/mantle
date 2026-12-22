@@ -300,6 +300,18 @@ public sealed class ShellGuard
         });
     }
 
+    /// <summary>CORE-018: the sidecar has not answered its first ping yet and is asked again: Windows is untouched until it does.</summary>
+    public void Waiting(string reason)
+    {
+        if (_o.Test) return;
+        string fix = "waiting: " + reason;
+        Set(s => s with {
+            Taskbar = new TaskbarPiece(false, null, fix),
+            Desktop = new DesktopPiece(false, null, fix),
+            Hotkey = s.Hotkey with { WinTap = false, Reason = fix },
+        });
+    }
+
     // ------------------------------------------------------------------ the restore (SAFE-005, 010..013)
 
     public void MarkRestored(string why)

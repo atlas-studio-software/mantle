@@ -162,6 +162,7 @@ public partial class MantleApp : Application
     readonly List<IDisposable> _offs = new();
     string? _dirtyNote;
     int _readies;
+    Mantle.Core.Args.FirstPing? _firstPing;   // CORE-018
     object? _session;
 
     /// Test only: the host thread's start is held this many ms (StartHost).
@@ -754,12 +755,10 @@ public partial class MantleApp : Application
     {
         int n = ++_readies;
         if (_shutdown.Started || _platform == null || _guard == null) return;
-        (bool Current, bool? DpiAware, bool Answered, string Reason) age = default;
-        for (int i = 0; i < 3; i++) {   // the first ping can be late on a cold start: 3 tries
-            age = await _platform.ProtocolAgeAsync().ConfigureAwait(true);
-            if (age.Answered) break;
-            Host.Log.Line($"mantle: the sidecar did not answer its first ping (try {i + 1} of 3): {age.Reason}");
-        }
+        if (_tray?.Paused == true) { Host.Log.Line("mantle: the link to Windows is up, but Mantle is paused (Windows was put back from the tray), so nothing of Windows' was changed"); return; }
+        // CORE-018 / LAU-275 (lane n-join): the first ping can be late on a cold start; asked again after 2, 5 and 15 s, Windows untouched meanwhile
+        _firstPing ??= new Mantle.Core.Args.FirstPing(_platform.ProtocolAgeAsync, () => _shutdown.Started || _tray?.Paused == true, Task.Delay, _guard.Waiting, Host.Log.Line);
+        if (await _firstPing.AskAsync().ConfigureAwait(true) is not { } age) return;   // a newer start, a quit or a pause came meanwhile
         if (!age.Current) { Host.Log.Line("mantle: " + age.Reason); _guard.Unavailable(age.Reason); return; }
         if (Host.Args.Kind != RunKind.Live) return;
         if (n == 1) await _guard.ApplyLiveAsync().ConfigureAwait(true); else await _guard.ReapplyAfterRestartAsync().ConfigureAwait(true);
