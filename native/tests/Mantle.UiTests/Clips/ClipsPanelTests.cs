@@ -42,6 +42,7 @@ public class ClipsPanelTests : ClipsKit
         Assert.AreEqual("0:00", P(app, "clock"));
         Assert.AreEqual("", P(app, "warn"));
         Assert.AreEqual("Record (R)", Tip(app, PanelTitle, "clips.rec.rec"));
+        Assert.AreEqual("The window Windows will record", Tip(app, PanelTitle, "clips.rec.app"));
         Says(app, "last", "Open Meadow in Clips");
         IntPtr h = Handle(app, PanelTitle);
         Assert.IsTrue(ZOrder.IsTopmost(h), "the panel is not above other windows");
@@ -124,7 +125,7 @@ public class ClipsPanelTests : ClipsKit
         OpenPanel(app);
         Says(app, "rec", "Record " + AppName);
         Press(app, PanelTitle, "clips.rec.rec");
-        NameIs(app, PanelTitle, "clips.rec.warn", s => s.StartsWith("Windows did not start a recording within 15 s", StringComparison.Ordinal), "that Windows did not start", 25000);
+        NameIs(app, PanelTitle, "clips.rec.warn", s => s == "Windows did not start a recording within 15 s (Game Bar may be off in Settings > Gaming, or this app cannot be recorded).", "that Windows did not start", 25000);
         Assert.IsTrue(Host.Until(() => Enabled(app, PanelTitle, "clips.rec.rec"), 3000), "Record stays off after the failure");
         Host.Screenshot("clips-panel-warning-dark");
     }
@@ -135,7 +136,7 @@ public class ClipsPanelTests : ClipsKit
         using BarApp app = Launch("clips-own");
         OpenGallery(app);
         OpenPanel(app);
-        NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Mantle", StringComparison.Ordinal) && s.Contains("click the app to record first"), "to click the app first");
+        NameIs(app, PanelTitle, "clips.rec.status", s => s == "Mantle's own window is in front: click the app to record first.", "to click the app first");
         Assert.IsFalse(Enabled(app, PanelTitle, "clips.rec.rec"), "Record is on with nothing to record");
     }
 
@@ -145,6 +146,7 @@ public class ClipsPanelTests : ClipsKit
         using BarApp app = Launch("clips-close");
         using var front = InFront();
         OpenPanel(app);
+        Assert.AreEqual("Close (Esc)", Tip(app, PanelTitle, "clips.rec.close"));
         Press(app, PanelTitle, "clips.rec.close");
         Gone(app, PanelTitle, "its close button");
         OpenPanel(app);

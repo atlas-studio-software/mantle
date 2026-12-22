@@ -139,6 +139,7 @@ public sealed class ClipsFeatureTests
         Assert.Equal(new[] { "Win+G" }, a.Chords);
         FeatureOption o = Assert.Single(ClipsFeature.Options);
         Assert.Equal(("winG", true), (o.Key, (bool)o.Default!));
+        Assert.Equal("Win+G opens Mantle's Record panel (Windows' Game Bar otherwise)", o.Label);
     }
 
     [Fact]
@@ -183,8 +184,10 @@ public sealed class ClipsFeatureTests
         k.R.Platform.Answer("record.target", Full);
         CommandResult r = await k.Do("panel");
         Assert.Equal("gamebar", P(r.Result, "to").GetString());
-        Assert.Equal(new[] { ClipsEngine.GameBarUri }, k.Opened);
-        Assert.Equal(ClipsEngine.Exclusive, k.E.AwayWhy);
+        Assert.Equal(new[] { "ms-gamebar://launch/activate" }, k.Opened);
+        Assert.Equal("an exclusive full-screen app is in front", k.E.AwayWhy);
+        Assert.DoesNotContain("Win+G", k.R.Host.Wanted().Chords);
+        Assert.True(k.R.Logged("Win+G: an exclusive full-screen game is in front, where no window can show over it, so Win+G opened Windows' Game Bar"));
         Assert.False(k.E.PanelShown);
         k.R.Platform.Raise("windows");
         await Task.Delay(5);
@@ -192,7 +195,8 @@ public sealed class ClipsFeatureTests
         k.R.Platform.Answer("record.target", App);
         k.R.Platform.Raise("windows");
         await k.Until(() => k.E.AwayWhy == null, "Win+G back at a window change");
-        Assert.True(k.R.Logged("Win+G: Mantle's again"));
+        Assert.True(k.R.Logged("Win+G: Mantle's again (the exclusive full-screen app is gone; seen by a window change after 0 s)"));
+        Assert.Contains("Win+G", k.R.Host.Wanted().Chords);
     }, test: false);
 
     [Fact]
@@ -202,6 +206,8 @@ public sealed class ClipsFeatureTests
         k.R.Platform.Answer("record.target", App);
         k.R.Time.AdvanceMs(ClipsEngine.AwayPollMs);
         await k.Until(() => k.E.AwayWhy == null, "Win+G back by the backstop");
+        Assert.True(k.R.Logged("Win+G: would open ms-gamebar://launch/activate (test: not opened)"));
+        Assert.True(k.R.Logged("seen by the backstop after 5 s"));
         int n = k.Count("record.target");
         k.R.Time.AdvanceMs(60_000);
         await Task.Delay(5);
@@ -235,10 +241,12 @@ public sealed class ClipsFeatureTests
     [Fact]
     public void The_setting_hands_WinG_back_and_takes_it_again() => T(async k => {
         k.E.SetWinG(false);
-        Assert.Equal(ClipsEngine.OffSetting, k.E.AwayWhy);
+        Assert.Equal("the Win+G setting is off", k.E.AwayWhy);
+        Assert.DoesNotContain("Win+G", k.R.Host.Wanted().Chords);
         Assert.Equal("gamebar", P((await k.Do("panel")).Result, "to").GetString());
         k.E.SetWinG(true);
         Assert.Null(k.E.AwayWhy);
+        Assert.Contains("Win+G", k.R.Host.Wanted().Chords);
     });
 
     [Fact]
@@ -319,7 +327,7 @@ public sealed class ClipsFeatureTests
         await k.Do("record");
         for (int i = 0; i < 16; i++) await k.Tick();
         await k.Until(() => !k.E.Polling, "the wait ended");
-        Assert.Equal(ClipsEngine.NoStart, P(k.Sent("state").Last(), "rec.why").GetString());
+        Assert.Equal("Windows did not start a recording within 15 s (Game Bar may be off in Settings > Gaming, or this app cannot be recorded)", P(k.Sent("state").Last(), "rec.why").GetString());
         await k.Do("panel");
         Assert.Equal(JsonValueKind.Null, P(k.Sent("state").Last(), "rec.why").ValueKind);
     });
@@ -333,6 +341,7 @@ public sealed class ClipsFeatureTests
         k.Files.Put("New 2026-11-07 12-00-00.mp4", 5, k.Now);
         k.R.Time.AdvanceMs(1000);
         await k.Until(() => k.E.Recording, "the new one is found");
+        Assert.True(k.R.Logged("record: Windows is recording (started)"));
     });
 
     [Theory]
@@ -568,6 +577,7 @@ public sealed class ClipsFeatureTests
         using var d = new TestDir("clips-real");
         Directory.CreateDirectory(d.File("cap"));
         ClipsMovie.Write(d.File(@"cap\Clip.mp4"), new ClipsMovie.Opts());
+        Directory.CreateDirectory(d.File(@"cap\Folder.mp4"));                    // a folder is no clip, whatever it is called
         var r = new Rig(time).HookTakesAll();
         r.Platform.Start();
         var h = new ClipsFeature.Host(HostClock.Inline(time), new FakeSurface(), d.File("data"), d.File("cap"));
@@ -737,5 +747,6 @@ public sealed class ClipsFeatureTests
         await Task.Delay(10);
         Assert.Equal(n, k.Files.Lists);
         Assert.False((await k.Do("list")).Ok);
+        Assert.DoesNotContain("Win+G", k.R.Host.Wanted().Chords);
     });
 }

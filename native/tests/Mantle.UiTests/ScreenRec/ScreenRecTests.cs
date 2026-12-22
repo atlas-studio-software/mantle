@@ -207,20 +207,49 @@ public class ScreenRecTests
         Assert.AreEqual(secs * fps, frames, Math.Max(3, secs * fps * 0.06), $"{frames} frames in {secs} s at {fps} fps: {p}");
     }
 
-    static int Recorders() => Process.GetProcessesByName("Mantle.Sidecar").Length;
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr process, int what, IntPtr into, int size, out int got);
+
+    /// The recorders THIS app started: its children whose command line asks for --record. Its ordinary sidecar (the same exe, started
+    /// a moment after the app) and other tests' processes are never counted.
+    static List<Process> Recorders(BarApp app)
+    {
+        var l = new List<Process>();
+        var me = (IntPtr)app.Proc.Id;
+        IntPtr m = Marshal.AllocHGlobal(65536);
+        try {
+            foreach (Process p in Process.GetProcessesByName("Mantle.Sidecar")) {
+                try {
+                    if (NtQueryInformationProcess(p.Handle, 0, m, 48, out _) != 0 || Marshal.ReadIntPtr(m, 40) != me) continue;       // its parent
+                    if (NtQueryInformationProcess(p.Handle, 60, m, 65536, out _) != 0) continue;                                                       // its command line
+                    string line = Marshal.PtrToStringUni(Marshal.ReadIntPtr(m, 8), (ushort)Marshal.ReadInt16(m) / 2);
+                    if (line.TrimEnd().EndsWith("--record", StringComparison.Ordinal)) l.Add(p);
+                } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }     // it has just ended
+            }
+        } finally { Marshal.FreeHGlobal(m); }
+        return l;
+    }
+
+    /// The one recorder of this app. Two at once would be a fault of the app, not of the test.
+    static Process Recorder(BarApp app)
+    {
+        List<Process> l = Recorders(app);
+        Assert.AreEqual(1, l.Count, "recorders running for one recording: " + string.Join(", ", l.Select(p => p.Id)) + "\n" + Tail(app));
+        return l[0];
+    }
 
     [TestMethod]
     public void A_recording_starts_counts_stops_and_the_saved_file_plays()
     {
         using var si = Stand();
         using var app = Launch("uitest-rec", si);
-        int idle = Recorders();
+        Assert.AreEqual(0, Recorders(app).Count, "a recorder runs before anything is recorded");
         Assert.IsNull(Win(app, ControlTitle), "the control exists before anything is recorded");
 
         Second(app, "--test-surface=show:screenrec");
         Running(app);
         var sw = Stopwatch.StartNew();
-        Assert.AreEqual(idle + 1, Recorders(), "one recorder process while it records");
+        Recorder(app);
         // top centre of the screen
         var pill = El(app, "rec.stop")!.BoundingRectangle;
         var mon = Win32.MonitorRect(app.Hwnd);
@@ -238,7 +267,7 @@ public class ScreenRecTests
         string file = Saved();
         Assert.AreEqual(Path.GetFileName(file), Name(app, "rec.name"), "the card names another file");
         StringAssert.Matches(Path.GetFileName(file), new System.Text.RegularExpressions.Regex(@"^Recording \d{4}-\d\d-\d\d \d{6}\.mp4$"), "the file's name");
-        Assert.IsTrue(Host.Until(() => Recorders() == idle, 5000), "the recorder is still running after its file was saved");
+        Assert.IsTrue(Host.Until(() => Recorders(app).Count == 0, 5000), "the recorder is still running after its file was saved");
 
         var p = Probe(file);
         Plays(p, ran - 1.0, ran + 1.5, W, H, 30);
@@ -297,14 +326,14 @@ public class ScreenRecTests
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-dies", si);
-        int idle = Recorders();
         Second(app, "--test-surface=show:screenrec");
         Running(app);
+        Recorder(app);
         Thread.Sleep(2500);
         Host.Kill(app.Proc);
         Assert.IsTrue(Host.Until(() => Directory.GetFiles(SaveDir, "*.mp4").Length == 1 && Directory.GetFiles(SaveDir, "*.part").Length == 0, 15000),
             "the recorder did not finish the file: " + string.Join(", ", Directory.GetFiles(SaveDir).Select(Path.GetFileName)));
-        Assert.IsTrue(Host.Until(() => Recorders() < idle + 1, 5000), "the recorder outlived its file");
+        Assert.IsTrue(Host.Until(() => Recorders(app).Count == 0, 5000), "the recorder outlived its file");
         var p = Probe(Saved());
         Plays(p, 1.5, 6.5, W, H, 30);
         Colours(p, Red, Green, Blue, White);
@@ -316,11 +345,9 @@ public class ScreenRecTests
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-crash", si);
-        var before = Process.GetProcessesByName("Mantle.Sidecar").Select(p => p.Id).ToHashSet();
         Second(app, "--test-surface=show:screenrec");
         Running(app);
-        var rec = Process.GetProcessesByName("Mantle.Sidecar").Single(p => !before.Contains(p.Id));
-        rec.Kill();
+        Recorder(app).Kill();
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title").Length > 0, 10000), "no card after the recorder died:\n" + Tail(app));
         Assert.AreEqual("Recording not saved", Name(app, "rec.title"));
         Assert.AreNotEqual("", Name(app, "rec.detail"), "the card gives no reason");
@@ -398,7 +425,6 @@ public class ScreenRecTests
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-cost", si);
-        var before = Process.GetProcessesByName("Mantle.Sidecar").Select(p => p.Id).ToHashSet();
         Thread.Sleep(3000);
         double App(Process p) { p.Refresh(); return p.TotalProcessorTime.TotalMilliseconds; }
         double i0 = App(app.Proc);
@@ -407,7 +433,7 @@ public class ScreenRecTests
         Second(app, "--test-surface=show:screenrec");
         Running(app);
         Thread.Sleep(1500);
-        var rec = Process.GetProcessesByName("Mantle.Sidecar").Single(p => !before.Contains(p.Id));
+        Process rec = Recorder(app);
         double a0 = App(app.Proc), r0 = App(rec);
         var sw = Stopwatch.StartNew();
         Thread.Sleep(6000);

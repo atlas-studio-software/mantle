@@ -34,8 +34,7 @@ public class ClipsViewerTests : ClipsKit
         using BarApp app = Open("clips-view-" + theme, "Harbor", theme);
         Plays(app);
         StringAssert.StartsWith(G(app, "meta"), DateTime.Now.ToString("MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + ", ");
-        StringAssert.Contains(G(app, "meta"), "0:03");
-        StringAssert.Contains(G(app, "meta"), "640×360");
+        StringAssert.Matches(G(app, "meta"), new System.Text.RegularExpressions.Regex(@"^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · 0:03 · 640×360 · \d+(\.\d+)? (B|KB|MB)$"));
         Assert.IsTrue(Shown(app, "bigplay"), "no big play button on a clip at rest");
         Set(app, "trimstart", 1000);
         Host.Screenshot("clips-viewer-" + theme);
@@ -159,7 +158,7 @@ public class ClipsViewerTests : ClipsKit
     {
         using BarApp app = Open("clips-shot", "Lagoon");
         StatusIs(app, "title", "picture");
-        foreach (string id in new[] { "play", "bigplay", "seek", "save", "trimstart" }) Assert.IsFalse(Shown(app, id), id + " is offered on a screenshot");
+        foreach (string id in new[] { "play", "bigplay", "seek", "time", "save", "trimstart", "trimend", "reset" }) Assert.IsFalse(Shown(app, id), id + " is offered on a screenshot");
         StringAssert.Contains(G(app, "meta"), "640×360");
         Assert.AreEqual("", G(app, "bad"));
         Host.Screenshot("clips-viewer-screenshot-dark");

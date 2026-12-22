@@ -156,6 +156,7 @@ public class ClipsGalleryTests : ClipsKit
         using BarApp app = Launch("clips-gone");
         OpenGallery(app);
         TitlesAre(app, All, 15000);
+        Assert.AreEqual("Close (Ctrl+W)", Tip(app, GalleryTitle, "clips.gal.close"));
         Press(app, GalleryTitle, "clips.gal.close");
         Gone(app, GalleryTitle, "its close button");
         Host.LogContains(() => AppLog.Of(app), "clips: the gallery closed (its window and page are gone)", "the engine was not told", 5000);
@@ -164,6 +165,11 @@ public class ClipsGalleryTests : ClipsKit
         TitlesAre(app, All, 15000);
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
         Gone(app, GalleryTitle, "Ctrl+W");
+        OpenGallery(app);
+        TitlesAre(app, All, 15000);
+        OpenClip(app, "Harbor");
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
+        Gone(app, GalleryTitle, "Ctrl+W in an open clip");
         foreach (string t in new[] { "Harbor", "Lagoon", "Meadow", "Canyon" }) Assert.IsFalse(AppLog.Of(app).Contains(t), "a clip's name is in the log: " + t);
     }
 

@@ -31,6 +31,8 @@ public class ClipsCoreTests
     {
         Assert.Equal("video", ClipsCore.KindOf("a.MP4"));
         Assert.Equal("image", ClipsCore.KindOf("a.b.JPEG"));
+        foreach (string x in new[] { ".mp4", ".webm", ".mkv", ".mov" }) Assert.Equal("video", ClipsCore.KindOf("a" + x));
+        foreach (string x in new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" }) Assert.Equal("image", ClipsCore.KindOf("a" + x));
         Assert.Null(ClipsCore.KindOf("desktop.ini"));
         Assert.Null(ClipsCore.KindOf("mp4"));
         Assert.Null(ClipsCore.KindOf(null));
@@ -61,6 +63,8 @@ public class ClipsCoreTests
         Assert.Single(pics.Items);
         Assert.Equal((4, 3, 1), (pics.All, pics.Video, pics.Image));
         Assert.Empty(ClipsCore.Gallery(Array.Empty<ClipsFile>(), null, Now, null, null, Utc).Groups);
+        ClipsFile Same(string n) => new(n, 5, At(2026, 6, 15), At(2026, 6, 15));
+        Assert.Equal(new[] { "a", "b" }, ClipsCore.Gallery(new[] { Same("b.mp4"), Same("a.mp4") }, null, Now, null, null, Utc).Items.Select(i => i.Title));   // one time: by name
     }
 
     [Fact]
@@ -128,18 +132,21 @@ public class ClipsCoreTests
         Assert.Equal("stops Windows' recording", ClipsCore.RecordPlan(Win("notepad.exe"), false, 5, true).Why);
         Assert.Equal("no app is in front to record", ClipsCore.RecordPlan(null, false, 5, false).Why);
         Assert.Equal("none", ClipsCore.RecordPlan(Win("a.exe") with { Hwnd = "0" }, false, 5, false).How);
-        Assert.Contains("desktop", ClipsCore.RecordPlan(Win("explorer.exe", desktop: true), false, 5, false).Why);
-        Assert.Contains("Mantle's own window", ClipsCore.RecordPlan(Win("mantle.exe", mantle: true), false, 5, false).Why);
+        Assert.Equal("Windows cannot record the desktop or File Explorer", ClipsCore.RecordPlan(Win("explorer.exe", desktop: true), false, 5, false).Why);
+        Assert.Equal("Mantle's own window is in front: click the app to record first", ClipsCore.RecordPlan(Win("mantle.exe", mantle: true), false, 5, false).Why);
     }
 
     [Fact]
     public void No_game_ever_gets_a_key_by_any_sign()
     {
         void Hint(ClipsPlan p) { Assert.False(p.Can); Assert.Equal("hint", p.How); Assert.Equal(ClipsCore.GameWhy, p.Why); Assert.NotNull(p.Game); }
-        foreach (string exe in new[] { "VALORANT-Win64-Shipping.exe", "cs2.exe", @"C:\Games\GTA5.exe", "RiotClientServices.exe", "Minecraft.Windows.exe", "RobloxPlayerBeta.exe", "League of Legends.exe" })
+        foreach (string exe in new[] { "VALORANT-Win64-Shipping.exe", "cs2.exe", @"C:\Games\GTA5.exe", "RiotClientServices.exe", "Minecraft.Windows.exe", "RobloxPlayerBeta.exe", "League of Legends.exe",
+            "VALORANT.exe", "FortniteClient-Win64-Shipping.exe", "csgo.exe", "r5apex.exe", "RocketLeague.exe", "Overwatch.exe", "EscapeFromTarkov.exe", "Cyberpunk2077.exe",
+            "MinecraftLauncher.exe", "valorant-other.exe", "LeagueClientUx.exe", "RobloxStudioBeta.exe" })
             Hint(ClipsCore.RecordPlan(Win(exe), false, 5, false));
         foreach (string exe in GameModePlan.KnownGames.Concat(GameModePlan.RunExes)) Hint(ClipsCore.RecordPlan(Win(exe), false, 5, false));
         Hint(ClipsCore.RecordPlan(Win("javaw.exe", "Minecraft 1.21"), false, 5, false));
+        Hint(ClipsCore.RecordPlan(Win("java.exe", "Minecraft 1.21"), false, 5, false));
         Assert.True(ClipsCore.RecordPlan(Win("javaw.exe", "Editor"), false, 5, false).Can);
         Hint(ClipsCore.RecordPlan(Win("unknown.exe", game: "unknown.exe"), false, 5, false));   // the sidecar's word
         Hint(ClipsCore.RecordPlan(Win("notepad.exe"), true, 5, false));                         // resting
@@ -153,6 +160,14 @@ public class ClipsCoreTests
     [InlineData("notes.exe", "file.txt - Notepad", "Notepad")]
     [InlineData("sample.exe", "One window", "Sample")]
     [InlineData(null, null, "this app")]
+    [InlineData("msedge.exe", null, "Edge")]
+    [InlineData("chrome.exe", null, "Chrome")]
+    [InlineData("firefox.exe", null, "Firefox")]
+    [InlineData("quartz.exe", null, "Quartz")]
+    [InlineData("helm.exe", null, "Helm")]
+    [InlineData("Code.exe", null, "VS Code")]
+    [InlineData("Discord.exe", null, "Discord")]
+    [InlineData("javaw.exe", null, "Minecraft")]
     public void The_app_has_a_short_name(string? exe, string? title, string want) => Assert.Equal(want, ClipsCore.AppLabel(Win(exe, title)));
 
     [Fact]
@@ -168,6 +183,7 @@ public class ClipsCoreTests
         Assert.Equal((0, 0), (ClipsCore.PanelSpot(work, null, null, 340, 260).Reach, ClipsCore.PanelSpot(work, null, null, 340, 260).Rest));
         Assert.Equal(0, ClipsCore.PanelSpot(work, new ClipsRect(0, 0, 1536, 48), null, 340, 260).Reach);      // a bar at the top
         Assert.Equal(0, ClipsCore.PanelSpot(work, new ClipsRect(10, 802, 300, 62), null, 340, 260).Reach);    // not under it
+        Assert.Equal(0, ClipsCore.PanelSpot(new ClipsRect(0, 0, 1536, 816), new ClipsRect(208, 816, 1120, 48), null, 340, 260).Reach);   // a bar outside the work area
         ClipsSpot tall = ClipsCore.PanelSpot(work, pill, new ClipsPill(pill), 340, 5000);
         Assert.Equal(864, tall.Height);
         Assert.Equal(0, tall.Reach);                                              // never lifted past the top
