@@ -273,6 +273,8 @@ internal sealed class CalPanel
         int h = d.Hour % 12; if (h == 0) h = 12;
         _big.Text = h.ToString(CultureInfo.InvariantCulture) + ":" + d.ToString("mm:ss", CultureInfo.InvariantCulture) + (d.Hour < 12 ? " AM" : " PM");
         _sub.Text = GcalDays.Words.Long(d);
+        // the time and the date are their own names (a screen reader hears them, not the words "Time" and "Date")
+        AutomationProperties.SetName(_big, _big.Text); AutomationProperties.SetName(_sub, _sub.Text);
         Type(_big, _dark ? 16 : 15, 1.33); Type(_sub, Fs, 1.33);
         _big.Foreground = B("LgInk"); _sub.Foreground = B("LgInk2");
     }

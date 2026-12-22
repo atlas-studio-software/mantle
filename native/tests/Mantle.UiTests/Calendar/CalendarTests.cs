@@ -14,7 +14,7 @@ namespace Mantle.UiTests.Calendar;
 /// is sent to Google and no browser opens. Ids: docs/lanes/calendar.md.
 /// </summary>
 [TestClass]
-public class CalendarTests
+public partial class CalendarTests
 {
     /// 2026-11-11 12:00 UTC: a Wednesday; November 2026 starts on a Sunday.
     public const long Now = 1794398400000;

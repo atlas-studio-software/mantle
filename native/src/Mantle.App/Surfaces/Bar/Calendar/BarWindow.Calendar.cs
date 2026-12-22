@@ -43,7 +43,11 @@ public sealed partial class BarWindow
         if (Host.Args.Test && keys) Host.Log.Line($"cal: {CalKeysEnv}=1: this test calendar may take the keyboard for the arrow keys");
         // BAR-415: the clock's tooltip is the locale long date, then "Click: the calendar" (bar.js tick), read when it opens
         var tip = new Microsoft.UI.Xaml.Controls.ToolTip { Content = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar" };
-        tip.Opened +=(_, _) => tip.Content = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar";
+        tip.Opened += (_, _) => {
+            string says = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar";
+            tip.Content = says;
+            if (Host.Args.Test) Host.Log.Line("cal: the clock's tooltip says: " + says.Replace("\n", " / "));
+        };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(ClockBtn, tip);
         ClockBtn.Click += (_, _) => OpenCalendar();
         ClockBtn.RightTapped += (_, e) => { e.Handled = true; OpenCalendar(); };
