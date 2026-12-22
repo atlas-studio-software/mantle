@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 
 namespace Mantle.App.Surfaces.Bar.QuickSettings;
@@ -64,7 +65,7 @@ internal sealed partial class QsPanel
     readonly Mantle.App.Surfaces.Desktop.CornersRow _corners;   // the Hot corners row (lane native-r8-corners)
     readonly TopBarRow _tb;   // the Top bar row (round 2 C: ui/bar/topbarhide.js)
 
-    sealed class Tile { public Button B = null!; public Button? Chev; public Canvas Ico = null!; public TextBlock Lbl = null!, Sub = null!; public QsTileView? View; }
+    sealed class Tile { public Button B = null!; public Button? Chev; public Canvas Ico = null!; public TextBlock Lbl = null!, Sub = null!; public QsTileView? View; public bool? WasOn; public Storyboard? Lift; }
     sealed class SliderRow
     {
         public StackPanel Wrap = null!; public TextBlock Name = null!, Val = null!; public Slider Range = null!; public Grid Line = null!, Head = null!; public Border Track = null!;
@@ -481,6 +482,7 @@ internal sealed partial class QsPanel
     {
         var t = _tiles[v.Key];
         t.View = v;
+        Moved(t, v);   // QsPanel.Motion.cs
         pending = pending || _busy.ContainsKey(v.Key);
         // dark (bar.css, Helm's look): a dead tile is a card, not the input well
         t.B.Background = v.On ? B("LgAcc") : v.Dead ? (_dark ? B("LgCard") : B("LgSunk")) : B("LgTile");
@@ -667,7 +669,7 @@ internal sealed partial class QsPanel
 
     Button Btn(string id, string name, double w, double h)
     {
-        var b = new Button { Style = _isl ? IslBtnStyle() : BtnStyle(), FontSize = 12.5 };
+        var b = new Button { Style = !_isl ? BtnStyle() : Still ? IslStillStyle() : IslBtnStyle(), FontSize = 12.5 };
         if (!double.IsNaN(w)) b.Width = w;
         if (!double.IsNaN(h)) b.Height = h;
         Uia(b, id, name);

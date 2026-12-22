@@ -373,7 +373,11 @@ internal sealed partial class QsPanel
     static Style? _islBtnStyle;
     /// A control in the islands look: its own Background at rest, the hover overlay that turns fill-1 into fill-2
     /// (LvQsHoverOver), and a press that scales to .985 in 160 ms (transform only); no ring of its own.
-    static Style IslBtnStyle() => _islBtnStyle ??= (Style)XamlReader.Load(
+    static Style IslBtnStyle() => _islBtnStyle ??= (Style)XamlReader.Load(IslBtnXaml("0.985"));
+    static Style? _islStillStyle;
+    /// The same under reduced motion: the press does not move the control.
+    static Style IslStillStyle() => _islStillStyle ??= (Style)XamlReader.Load(IslBtnXaml("1"));
+    static string IslBtnXaml(string press) =>
         $"<Style {Ns} xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Setter Property='BorderThickness' Value='0'/><Setter Property='Padding' Value='0'/>" +
         "<Setter Property='MinWidth' Value='0'/><Setter Property='MinHeight' Value='0'/><Setter Property='CornerRadius' Value='8'/>" +
         "<Setter Property='Background' Value='Transparent'/><Setter Property='Foreground' Value='{ThemeResource LvBarInk}'/>" +
@@ -388,9 +392,9 @@ internal sealed partial class QsPanel
         "<VisualState x:Name='Normal'><Storyboard><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleX' To='1' Duration='0:0:0.16'/><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleY' To='1' Duration='0:0:0.16'/></Storyboard></VisualState>" +
         "<VisualState x:Name='PointerOver'><VisualState.Setters><Setter Target='Over.Background' Value='{ThemeResource LvQsHoverOver}'/></VisualState.Setters>" +
         "<Storyboard><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleX' To='1' Duration='0:0:0.16'/><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleY' To='1' Duration='0:0:0.16'/></Storyboard></VisualState>" +
-        "<VisualState x:Name='Pressed'><Storyboard><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleX' To='0.985' Duration='0:0:0.16'/><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleY' To='0.985' Duration='0:0:0.16'/></Storyboard></VisualState>" +
+        "<VisualState x:Name='Pressed'><Storyboard><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleX' To='" + press + "' Duration='0:0:0.16'/><DoubleAnimation Storyboard.TargetName='Sc' Storyboard.TargetProperty='ScaleY' To='" + press + "' Duration='0:0:0.16'/></Storyboard></VisualState>" +
         "<VisualState x:Name='Disabled'/></VisualStateGroup></VisualStateManager.VisualStateGroups>" +
-        "</Grid></ControlTemplate></Setter.Value></Setter></Style>");
+        "</Grid></ControlTemplate></Setter.Value></Setter></Style>";
 
     static Style? _islRangeStyle;
     /// The range in the islands look (quick.css .qs-range): a 4 px track (SliderRow.Track, fill-3, behind), the part

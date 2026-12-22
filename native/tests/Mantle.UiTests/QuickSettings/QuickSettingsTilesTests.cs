@@ -83,4 +83,59 @@ public class QuickSettingsTilesTests
         string log = FrameProbe.Log(dir);
         Assert.IsFalse(log.Contains("qs: Do not disturb on (") || log.Contains("qs: airplane mode on") || log.Contains("handed to Windows'"), "a switch went live in a test run");
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint ini);
+    /// Windows' "Animation effects" (SPI_GETCLIENTAREAANIMATION); off (the hosted runners have it off) is reduced motion.
+    static bool AnimationsOn() => !SystemParametersInfoW(0x1042, 0, out int on, 0) || on != 0;
+
+    static AutomationElement Open(BarApp app, string dir)
+    {
+        Has(dir, "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken");
+        IntPtr h = IntPtr.Zero;
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
+        return Host.Uia.FromHandle(h);
+    }
+
+    /// A switch that lands lifts its tile and lets it settle; under reduced motion only the colour changes. A plain
+    /// opening of the panel moves no tile.
+    [TestMethod]
+    public void A_switched_tile_lifts_and_settles_or_only_changes_colour_under_reduced_motion()
+    {
+        string dir = FrameProbe.NewDir("qs-tiles-motion");
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture };
+        using var app = BarApp.Launch("qs-tiles-motion", "light", env: env, extra: new[] { "--bench-out=" + dir });
+        var w = Open(app, dir);
+        var night = El(w, "qs.tile.nightlight");
+        Assert.IsTrue(Host.Until(() => Status(night) == "off", 3000), $"the Night light tile is drawn \"{Status(night)}\", not \"off\"");
+        string before = FrameProbe.Log(dir);
+        Assert.IsFalse(before.Contains("tile lifted and settled") || before.Contains("tile changed colour only"), "a tile moved without being switched");
+
+        ClickEl(night);
+        Has(dir, AnimationsOn() ? "qs: the nightlight tile lifted and settled" : "qs: the nightlight tile changed colour only (reduced motion)", "the switched tile did not answer");
+        Assert.IsFalse(FrameProbe.Log(dir).Contains(AnimationsOn() ? "tile changed colour only" : "tile lifted and settled"), "the tile answered the other way too");
+    }
+
+    /// The tray's "Quick settings tiles" switch off (features.json, as the tray saves it): the three tiles say so, and a
+    /// click says where to switch them on again and asks for nothing.
+    [TestMethod]
+    public void Tiles_switched_off_in_the_tray_say_so_and_a_click_only_says_where()
+    {
+        const string profile = "qs-tiles-off";
+        string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile);
+        Directory.CreateDirectory(ud);
+        File.WriteAllText(Path.Combine(ud, "features.json"), "{\"qstiles\":false}");
+        string dir = FrameProbe.NewDir(profile);
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture };
+        using var app = BarApp.Launch(profile, "light", env: env, extra: new[] { "--bench-out=" + dir });
+        var w = Open(app, dir);
+        foreach (string id in new[] { "airplane", "dnd", "focus" }) {
+            var t = El(w, "qs.tile." + id);
+            Assert.IsTrue(Host.Until(() => Help(t) == "Switched off", 3000), $"qs.tile.{id} says \"{Help(t)}\", not \"Switched off\"");
+            Assert.AreEqual("off; dead", Status(t), $"qs.tile.{id} is not drawn dead");
+        }
+        ClickEl(El(w, "qs.tile.dnd"));
+        Assert.IsTrue(Host.Until(() => Noted(w, "Do not disturb: this tile is switched off in Mantle’s tray menu (Quick settings tiles)"), 3000), "the click does not say where the tiles are switched on");
+        Assert.IsFalse(FrameProbe.Log(dir).Contains("would ask the sidecar"), "a switched-off tile asked for Do not disturb");
+        Host.Screenshot("qs-tiles-off-light");
+    }
 }
