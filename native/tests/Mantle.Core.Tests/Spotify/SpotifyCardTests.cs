@@ -252,6 +252,19 @@ public sealed class SpotifyCardTests
     }
 
     [Fact]
+    public void BAR_1009_a_dry_run_says_so_and_never_claims_it_was_done()
+    {
+        using var r = new Rig().Opened();
+        r.Answers["spotify.like"] = r.Answers["spotify.quit"] = "{\"ok\":true,\"dryRun\":true,\"reason\":\"nothing was sent\"}";
+        r.Card.Do("like");
+        Assert.True(r.Card.Paint() is { Heart: { On: false }, Note: "Test instance: nothing was sent", NoteBad: false });
+        r.Card.Do("more");
+        r.Card.Do("quit"); r.Card.Do("quit");
+        Assert.Equal(1, r.Count("spotify.quit"));
+        Assert.Equal("Test instance: nothing was sent", r.Card.Paint().Note);
+    }
+
+    [Fact]
     public void Restart_takes_two_presses_and_says_what_it_is_doing()
     {
         using var r = new Rig("noport").Opened();
