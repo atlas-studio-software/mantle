@@ -62,8 +62,16 @@ public partial class CalendarTests
         Has(dir, "cal: gcal.events arrived (", "the host never attached the calendar", 15000);
 
         string day0 = DateTime.Now.ToString("D", CultureInfo.CurrentCulture);
-        Over(app, app.Find("bar.clock"));
-        Has(dir, "cal: the clock's tooltip says: ", "the clock showed no tooltip", 6000);
+        // the bar is still settling at the first tries, and a re-layout drops a tooltip that is about to open
+        bool said = false;
+        for (int i = 0; i < 4 && !said; i++) {
+            FrameProbe.CursorAway();
+            Thread.Sleep(400);
+            Over(app, app.Find("bar.clock"));
+            said = Host.Until(() => FrameProbe.Log(dir).Contains("cal: the clock's tooltip says: "), 3000);
+            Console.WriteLine($"clock tooltip: try {i + 1}: {(said ? "shown" : "not shown")}");
+        }
+        Assert.IsTrue(said, "the clock showed no tooltip in 4 tries. Log:\n" + Tail(dir));
         string day1 = DateTime.Now.ToString("D", CultureInfo.CurrentCulture);   // midnight may fall in between
         string log = FrameProbe.Log(dir);
         Assert.IsTrue(new[] { day0, day1 }.Any(d => log.Contains("cal: the clock's tooltip says: " + d + " / Click: the calendar")), "the tooltip is not the long date and \"Click: the calendar\". Log:\n" + Tail(dir));
@@ -178,7 +186,8 @@ public partial class CalendarTests
 
         // one width whatever the day holds, under 520 tall, rows of 28 in a box of 140
         double width = w.BoundingRectangle.Width;
-        Assert.IsTrue(w.BoundingRectangle.Height <= 520 * s + 1, $"the calendar is {w.BoundingRectangle.Height / s:0} DIP tall");
+        // the window is 8 taller than the panel: the room it rises in when it opens (PopupWindow.RiseDip)
+        Assert.IsTrue(w.BoundingRectangle.Height <= (520 + 8) * s + 1, $"the calendar is {w.BoundingRectangle.Height / s:0} DIP tall");
         double row0 = El(w, "cal.row.0").BoundingRectangle.Top, row1 = El(w, "cal.row.1").BoundingRectangle.Top;
         Assert.AreEqual(28 * s, row1 - row0, 1.5, "a row is not 28 DIP");
         double head = El(w, "cal.agenda.head").BoundingRectangle.Bottom, foot = El(w, "cal.notifications").BoundingRectangle.Top;

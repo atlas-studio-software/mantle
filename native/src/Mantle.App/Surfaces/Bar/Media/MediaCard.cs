@@ -23,9 +23,11 @@ namespace Mantle.App.Surfaces.Bar.Media;
 internal sealed class MediaCard
 {
     public const double WidthDip = 300, PadX = 12, PadY = 11;
+    /// What the content gets: the pop-up's hairline takes 1 on each side.
+    const double InnerDip = WidthDip - 2 * PadX - 2;
 
     public readonly Grid Root = new();
-    readonly StackPanel _stack = new() { Width = WidthDip - 2 * PadX };
+    readonly StackPanel _stack = new() { Width = InnerDip };
     readonly Border _art = new() { Width = 72, Height = 72, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) };
     readonly TextBlock _title = T(14), _artist = T(12.5), _appTxt = T(12.5), _now = T(12.5), _dur = T(12.5), _progWhy = T(12.5),
         _lockHead = T(12.5), _lockHow = T(11.5), _note = T(12.5), _srcWhy = T(11.5), _foot = T(11.5);
@@ -250,7 +252,7 @@ internal sealed class MediaCard
         _progWhy.Visibility = pos != null ? Visibility.Collapsed : Visibility.Visible;
         _track.Background = B("LgEdgeOut"); _fill.Background = B("LgInk2");
         if (pos is { } p) {
-            _fill.Width = Math.Max(0, (WidthDip - 2 * PadX) * p.Pos / p.Dur);
+            _fill.Width = Math.Max(0, InnerDip * p.Pos / p.Dur);
             _now.Text = MediaView.FmtMs(p.Pos); _dur.Text = MediaView.FmtMs(p.Dur);
             AutomationProperties.SetName(_now, _now.Text); AutomationProperties.SetName(_dur, _dur.Text);
         } else {
@@ -340,7 +342,7 @@ internal sealed class MediaCard
     /// The height the card needs (DIP), measured at its width, once the Spotify list has been given its share.
     public double Need()
     {
-        Spot?.Fit(Measured, _src, WidthDip - 2 * PadX);
+        Spot?.Fit(Measured, _src, InnerDip);
         return Measured();
     }
     double Measured()

@@ -164,7 +164,8 @@ public sealed partial class FeatureHost
 
         public Task<RestAnswer> RestAsync(bool on, string why)
         {
-            if (!Alive) return Task.FromResult(new RestAnswer(false, $"{_f.Label} is stopped, so it cannot rest Mantle"));
+            // The wake is part of the hand-back: a feature that rested Mantle must still be able to wake it from its own StopAsync.
+            if (!Alive && (on || !InOwnStop)) return Task.FromResult(new RestAnswer(false, $"{_f.Label} is stopped, so it cannot {(on ? "rest" : "wake")} Mantle"));
             return _h.RestHost?.RestAsync(on, why) ?? Task.FromResult(new RestAnswer(false, "resting for a game is not part of this build yet"));
         }
 

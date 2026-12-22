@@ -126,7 +126,8 @@ internal sealed class CalPanel
         for (int i = 0; i < 42; i++) { var c = MakeCell(); Grid.SetColumn(c.B, i % 7); Grid.SetRow(c.B, i / 7); _grid.Children.Add(c.B); _cells[i] = c; }
         Uia(_grid, "cal.grid", "Days: arrow keys move, Enter shows the day's events");
         _stack.Children.Add(_grid);
-        foreach (var el in new UIElement[] { nav, _dowRow, _grid }) el.PointerWheelChanged += OnWheel;
+        // a clear brush makes the 1 px gaps between the days, and the row's empty parts, take the wheel too
+        foreach (var el in new Grid[] { nav, _dowRow, _grid }) { el.Background = new SolidColorBrush(); el.PointerWheelChanged += OnWheel; }
 
         // ---- .gcal: the agenda, between the grid and the footer (8 above, a hairline, 8 inside); takes the width, never sets it
         _agenda = new StackPanel();

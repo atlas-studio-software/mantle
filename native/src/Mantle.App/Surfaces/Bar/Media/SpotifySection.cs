@@ -360,8 +360,14 @@ internal sealed class SpotifySection
 
         var d = new Drawn(r, main, box, tools, tick, words);
         bool over = false;
-        box.PointerEntered += (_, _) => { over = true; Lit(d, true); };
-        box.PointerExited += (_, _) => { over = false; Lit(d, Keyed(main)); };
+        // Exits bubble up from the row's own children: only a pointer outside the row has left it, else going from the
+        // words to a tool would hide the tools and the press would play the row.
+        box.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => { if (over) return; over = true; Lit(d, true); }), true);
+        box.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, e) => {
+            var p = e.GetCurrentPoint(box).Position;
+            if (p.X >= 0 && p.Y >= 0 && p.X < box.ActualWidth && p.Y < box.ActualHeight) return;
+            over = false; Lit(d, Keyed(main));
+        }), true);
         main.GotFocus += (_, _) => { Rove(d); Lit(d, over || Keyed(main)); };
         main.LostFocus += (_, _) => { d.Tick.Opacity = 0; Lit(d, over); };
         _rows.Add(d);
