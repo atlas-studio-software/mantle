@@ -1,0 +1,435 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Clipboard;
+
+/// <summary>
+/// The clipboard panel, slice 2: every control pressed for real (paste, pin, delete, Clear all, the filter, the keys), and
+/// every state it can be in (a failed act, a missing picture, the banners, no keyboard). The history is a file this test
+/// writes (MANTLE_TEST_CLIP as an object, ClipSource.cs), read again at each open; a paste is always a dry run, and the
+/// clipboard of the machine is never touched (its sequence number is compared).
+/// </summary>
+[TestClass]
+public partial class ClipboardPanelTests
+{
+    const string Marker = "Zqx-private-7731";                               // stands for copied text: it may never be in a log
+
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, InputIn[] inputs, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    struct RC { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MouseIn { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)] struct InputIn { public uint Type; public MouseIn Mi; }
+
+    /// A real pointer move in small steps: WinUI hears no pointer from a SetCursorPos jump.
+    static void PointTo(Point p)
+    {
+        var from = Mouse.Position;
+        int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
+        for (int i = 1; i <= 10; i++)
+        {
+            int x = from.X + (p.X - from.X) * i / 10, y = from.Y + (p.Y - from.Y) * i / 10;
+            SendInput(1, [new InputIn { Mi = new MouseIn { Dx = (x * 65535 + sw / 2) / (sw - 1), Dy = (y * 65535 + sh / 2) / (sh - 1), Flags = 0x8001 } }], Marshal.SizeOf<InputIn>());
+            Thread.Sleep(15);
+        }
+    }
+
+    static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    static Dictionary<string, object?> Text(int id, string text, bool pinned = false, int minutes = 1) => new()
+    {
+        ["id"] = "c" + id, ["kind"] = "text", ["ts"] = Now - minutes * 60_000L, ["pinned"] = pinned, ["bytes"] = text.Length * 2, ["rich"] = false,
+        ["chars"] = text.Length, ["lines"] = text.Split('\n').Length, ["text"] = text,
+    };
+
+    static Dictionary<string, object?> Image(int id, int w, int h, string? thumb) => new()
+    { ["id"] = "c" + id, ["kind"] = "image", ["ts"] = Now - 120_000L, ["pinned"] = false, ["bytes"] = 48_000, ["w"] = w, ["h"] = h, ["thumb"] = thumb };
+
+    static Dictionary<string, object?> FilesOf(int id, params string[] names) => new()
+    {
+        ["id"] = "c" + id, ["kind"] = "files", ["ts"] = Now - 180_000L, ["pinned"] = false, ["bytes"] = 200, ["count"] = names.Length,
+        ["files"] = names.Select(n => new Dictionary<string, object?> { ["name"] = n, ["path"] = @"X:\sample\" + n }).ToArray(),
+    };
+
+    static string Png(int w, int h)
+    {
+        using var b = new Bitmap(w, h);
+        using (var g = Graphics.FromImage(b)) { g.Clear(Color.SteelBlue); g.FillEllipse(Brushes.Gold, w / 4, h / 4, w / 2, h / 2); }
+        using var ms = new MemoryStream();
+        b.Save(ms, ImageFormat.Png);
+        return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+    }
+
+    sealed class Rig : IDisposable
+    {
+        public BarApp App = null!;
+        public IntPtr H;
+        public AutomationElement Win = null!;
+        public Dictionary<string, object?> Held = [];
+        string _profile = "";
+        readonly string _file = Path.Combine(Path.GetTempPath(), "mantle-clip-panel-" + Guid.NewGuid().ToString("N")[..6] + ".json");
+
+        public void Save() => File.WriteAllText(_file, JsonSerializer.Serialize(Held));
+        public string Log
+        {
+            get
+            {
+                try
+                {
+                    using var fs = new FileStream(Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + _profile, "mantle-native.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    return new StreamReader(fs).ReadToEnd();
+                }
+                catch (IOException) { return ""; }
+            }
+        }
+        string Tail => string.Join("\n", Log.Split('\n').TakeLast(25));
+        public int Times(string s) => Log.Split(s).Length - 1;
+
+        /// keys: MANTLE_TEST_CLIP_KEYS: "1" the panel takes the keyboard as in a live run, "refused" as if Windows refused it.
+        public static Rig Up(string profile, object[] items, string theme = "dark", string keys = "1", bool open = true)
+        {
+            var r = new Rig { _profile = profile };
+            r.Held["items"] = items;
+            r.Save();
+            r.App = BarApp.Launch(profile, theme, env: new Dictionary<string, string> { ["MANTLE_TEST_CLIP"] = r._file, ["MANTLE_TEST_CLIP_KEYS"] = keys });
+            if (open) r.Open();
+            return r;
+        }
+
+        public bool Up_ => ClipboardSurfaceTests.Shown(App) != IntPtr.Zero;
+
+        /// Win+V with the pointer in the clear part of the screen (the panel opens at it), then a click into the filter: the
+        /// runner may refuse the panel the foreground, a real click gives it the keyboard.
+        public void Open(bool click = true)
+        {
+            var mon = Win32.MonitorRect(App.Hwnd);
+            PointTo(new Point(mon.Left + (mon.Right - mon.Left) / 2, mon.Top + 200));
+            Win = ClipboardSurfaceTests.Open(App);
+            H = ClipboardSurfaceTests.Shown(App);
+            Host.Until(() => El("clip.q") != null, 3000);
+            Thread.Sleep(350);                                             // the pop-in, and the keyboard check
+            if (!click) return;
+            Click("clip.q");
+            Is(() => Win32.GetForegroundWindow() == H, "a click on the filter did not give the panel the keyboard");
+        }
+
+        public void Closed(string why) { Is(() => !Up_, "the panel is still up"); Said("hidden (" + why + ")"); Thread.Sleep(300); }
+
+        public AutomationElement? El(string id) => Win.FindFirstDescendant(cf => cf.ByAutomationId(id));
+        public AutomationElement Get(string id) { Is(() => El(id) != null, "no " + id); return El(id)!; }
+        public string Name(string id) => El(id)?.Properties.Name.ValueOrDefault ?? "";
+        public string Typed => El("clip.q")?.AsTextBox().Text ?? "";
+        public List<AutomationElement> Rows => Win.FindAllDescendants(cf => cf.ByClassName("ClipRow")).ToList();
+        public List<string> Names => Rows.Select(e => e.Properties.Name.ValueOrDefault ?? "").ToList();
+        public int Sel => Rows.FindIndex(x => x.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault);
+        public static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.X + r.Width / 2, r.Y + r.Height / 2); }
+        public void Click(string id) { var p = Mid(Get(id)); PointTo(p); Thread.Sleep(60); Mouse.Click(p); Thread.Sleep(80); }
+        public void Press(VirtualKeyShort k, int times = 1) { for (int i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(60); } }
+        public void Chord(params VirtualKeyShort[] k) { Keyboard.TypeSimultaneously(k); Thread.Sleep(80); }
+        public void Is(Func<bool> f, string what, int ms = 5000) => Assert.IsTrue(Host.Until(f, ms, 40), what + "\n" + (Up_ ? "rows: " + string.Join(" / ", Names) + "; chosen " + Sel : "(closed)") + "\n" + Tail);
+        public void Said(string s, int ms = 5000) => Assert.IsTrue(Host.Until(() => Log.Contains(s), ms, 40), $"the log never said \"{s}\":\n" + Tail);
+        public void NotTold() => Assert.IsFalse(Log.Contains(Marker), "copied text is in the log");
+        public void Dispose() { App.Dispose(); try { File.Delete(_file); } catch (IOException) { } }
+    }
+
+    [TestMethod]   // CLIP-013, 014, 017, 049, 052, 076
+    public void Enter_and_a_click_paste_as_a_dry_run_and_the_panel_goes_first()
+    {
+        uint clipboard = GetClipboardSequenceNumber();
+        using var r = Rig.Up("uitest-clip-paste", [Text(3, Marker + " one"), Text(2, "Bravo"), Text(1, "Charlie")]);
+        r.Press(VirtualKeyShort.DOWN);
+        r.Is(() => r.Sel == 1, "Down did not choose the second row");
+        r.Press(VirtualKeyShort.RETURN);
+        r.Closed("paste");
+        r.Said("dry-run paste");
+
+        r.Open();
+        Assert.AreEqual(0, r.Sel, "a new open starts at the top");
+        var p = Rig.Mid(r.Get("clip.row.0"));
+        PointTo(p);
+        Mouse.DoubleClick(p);                                              // two quick clicks are one paste
+        r.Is(() => r.Times("dry-run paste") == 2, "a click on a row did not paste");
+        r.Is(() => !r.Up_, "the panel is still up after a click on a row");
+        Thread.Sleep(500);
+        Assert.AreEqual(2, r.Times("dry-run paste"), "a double click pasted twice");
+        Assert.AreEqual(2, r.Times("shown (clipboard.show)"), "one line for each open");
+        r.NotTold();
+        Assert.AreEqual(clipboard, GetClipboardSequenceNumber(), "a test paste touched the clipboard");
+    }
+
+    [TestMethod]   // CLIP-039, 046, 066, 067
+    public void Pin_by_button_P_and_Ctrl_P_and_Clear_all_leaves_the_pinned()
+    {
+        using var r = Rig.Up("uitest-clip-pin", [Text(4, "Alpha"), Text(3, "Papa two"), Text(2, "Charlie"), Text(1, "Delta")]);
+        Assert.AreEqual("4 items", r.Name("clip.count"));
+        r.Click("clip.pin.0");
+        r.Is(() => r.Name("clip.count") == "4 items, 1 pinned", "the pin button did not pin: " + r.Name("clip.count"));
+        Assert.AreEqual("Unpin", r.Name("clip.pin.0"));
+        Assert.AreEqual(ToggleState.On, r.Get("clip.pin.0").Patterns.Toggle.Pattern.ToggleState.Value, "a pinned row's button is pressed");
+        Assert.IsTrue(r.Up_, "the pin button also pasted");
+
+        r.Click("clip.q");
+        r.Press(VirtualKeyShort.HOME);
+        r.Press(VirtualKeyShort.DOWN);
+        r.Press(VirtualKeyShort.KEY_P);
+        r.Is(() => r.Name("clip.count") == "4 items, 2 pinned", "P did not pin the chosen row: " + r.Name("clip.count"));
+        Assert.AreEqual("", r.Typed, "P went into the filter");
+        // a pinned row keeps its pin; its X only when it is chosen or under the pointer
+        r.Is(() => r.El("clip.pin.0") != null && r.El("clip.del.0") == null, "row 0 is pinned and not chosen: pin yes, X no");
+        r.Is(() => r.El("clip.del.1") != null, "the chosen pinned row has its X");
+
+        Assert.AreEqual("P", r.Name("clip.foot.pin"));
+        Keyboard.Type("pa");                                               // "p" pins while the filter is empty, so start with "/"
+        r.Is(() => r.Name("clip.count") == "4 items, 1 pinned", "P did not unpin");
+        r.Is(() => r.Typed == "a", "the filter has \"" + r.Typed + "\"");
+        r.Is(() => r.Name("clip.foot.pin") == "Ctrl+P", "the footer still says P while filtering");
+        r.Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
+        r.Is(() => r.Name("clip.count") == "4 items", "Ctrl+P did not unpin the first match: " + r.Name("clip.count"));
+        r.Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
+        r.Is(() => r.Name("clip.count") == "4 items, 1 pinned", "Ctrl+P did not pin");
+
+        r.Press(VirtualKeyShort.BACK);
+        r.Is(() => r.Names.Count == 4, "the filter did not clear");
+        r.Click("clip.clear");
+        r.Is(() => r.Names.SequenceEqual(new[] { "Alpha" }), "Clear all did not leave exactly the pinned row");
+        Assert.AreEqual("1 item, 1 pinned", r.Name("clip.count"));
+        Assert.IsFalse(r.Get("clip.clear").IsEnabled, "Clear all is on with nothing to clear");
+        r.Press(VirtualKeyShort.DOWN);                                     // the filter has the keyboard again
+        Assert.IsTrue(r.Up_);
+    }
+
+    [TestMethod]   // CLIP-046, 061
+    public void Delete_by_key_and_by_button_keeps_the_place_and_the_pointer_chooses_by_moving()
+    {
+        using var r = Rig.Up("uitest-clip-delete", [Text(5, "Alpha"), Text(4, "Bravo"), Text(3, "Charlie"), Text(2, "Delta"), Text(1, "Echo")]);
+        r.Press(VirtualKeyShort.DOWN);
+        r.Press(VirtualKeyShort.DELETE);
+        r.Is(() => r.Names.SequenceEqual(new[] { "Alpha", "Charlie", "Delta", "Echo" }), "Del did not delete the chosen row");
+        Assert.AreEqual(1, r.Sel, "the row that took its place is chosen");
+        PointTo(Rig.Mid(r.Get("clip.row.2")));
+        r.Is(() => r.Sel == 2, "moving the pointer onto a row did not choose it");
+        r.Press(VirtualKeyShort.UP);
+        r.Is(() => r.Sel == 1, "a resting pointer took the choice from the keys");
+        PointTo(Rig.Mid(r.Get("clip.row.2")));
+        r.Click("clip.del.2");
+        r.Is(() => r.Names.SequenceEqual(new[] { "Alpha", "Charlie", "Echo" }), "the X did not delete its row");
+        Assert.IsTrue(r.Up_, "the X also pasted");
+        Assert.AreEqual("3 items", r.Name("clip.count"));
+    }
+
+    [TestMethod]   // CLIP-072; privacy
+    public void A_failed_act_says_so_with_its_reason_and_the_log_never_has_the_copied_text()
+    {
+        using var r = Rig.Up("uitest-clip-fail", [Text(2, Marker + " one"), Text(1, Marker + " two")], open: false);
+        r.Held["fail"] = new Dictionary<string, string> { ["clip.pin"] = "the pins file is locked", ["clip.delete"] = "the sidecar is busy", ["clip.clear"] = "the sidecar is busy", ["clip.paste"] = "the window you came from is gone" };
+        r.Save();
+        r.Open();
+        r.Press(VirtualKeyShort.KEY_P);
+        r.Is(() => r.Name("clip.note.t") == "That did not work. The pins file is locked.", "a failed pin says: " + r.Name("clip.note.t"));
+        r.Press(VirtualKeyShort.DOWN);                                     // any key for the list puts it away
+        r.Is(() => r.El("clip.note.t") == null, "the notice stayed after a key");
+        r.Press(VirtualKeyShort.DELETE);
+        r.Is(() => r.Name("clip.note.t") == "That did not work. The sidecar is busy.", "a failed delete says: " + r.Name("clip.note.t"));
+        Assert.AreEqual(2, r.Names.Count, "a refused delete took the row away");
+        r.Click("clip.clear");
+        r.Is(() => r.El("clip.note.t") != null && r.Names.Count == 2, "a failed Clear all says nothing");
+        r.Is(() => r.El("clip.note.t") == null, "the notice did not go by itself", 7000);
+
+        // the panel is gone when a paste fails: it comes back to say so, and goes again
+        r.Press(VirtualKeyShort.RETURN);
+        r.Said("hidden (paste)");
+        r.Is(() => r.Up_ && r.Name("clip.note.t") == "Not pasted. The window you came from is gone.", "a failed paste says: " + r.Name("clip.note.t"));
+        r.Is(() => !r.Up_, "the notice's panel did not go", 9000);
+        r.NotTold();
+    }
+
+    [TestMethod]   // CLIP-064
+    public void Pictures_are_drawn_a_broken_one_says_so_and_files_show_three_names()
+    {
+        using var r = Rig.Up("uitest-clip-kinds", [Image(4, 640, 360, Png(160, 90)), Image(3, 200, 100, "data:image/png;base64,AAAA"), FilesOf(2, "Plan.txt", "Photos", "Notes.md", "More.csv", "Last.log"), Text(1, "  \n ")]);
+        r.Is(() => r.El("clip.pic.0")?.ControlType == ControlType.Image, "the picture is not drawn");
+        Assert.AreEqual("Picture, 640 by 360", r.Name("clip.pic.0"));
+        r.Is(() => r.Name("clip.pic.1") == "This picture's preview could not be drawn", "a broken picture says: " + r.Name("clip.pic.1"));
+        r.Said("a picture's preview could not be drawn");
+        var words = r.Get("clip.row.2").FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Select(t => t.Name).ToList();
+        foreach (var w in new[] { "Plan.txt", "Photos", "Notes.md", "+ 2 more" }) CollectionAssert.Contains(words, w, string.Join(" / ", words));
+        CollectionAssert.DoesNotContain(words, "More.csv");
+        Assert.AreEqual("Only spaces or line breaks", r.Names[3]);
+        // the pixels: gold on blue inside the picture's box
+        var b = r.Get("clip.pic.0").BoundingRectangle;
+        var px = Win32.Grab(b.X + b.Width / 2, b.Y + b.Height / 2, 2, 2);
+        Assert.IsTrue(px[2] > 180 && px[1] > 150 && px[0] < 90, $"the middle of the picture is {px[2]},{px[1]},{px[0]}, not gold");
+    }
+
+    [TestMethod]   // CLIP-068, 069, 070, 071
+    public void The_banner_and_the_empty_states_say_what_is_going_on()
+    {
+        using var r = Rig.Up("uitest-clip-banner", [Text(1, "Alpha")]);
+        Assert.IsNull(r.El("clip.banner"), "a banner with nothing to say");
+        Keyboard.Type("zz");
+        r.Is(() => r.Name("clip.empty.t") == "Nothing matches “zz”", "no match says: " + r.Name("clip.empty.t"));
+        Assert.AreEqual("Backspace edits the filter.", r.Name("clip.empty.x"));
+        void Reopen(string banner, object? status, object? arm)
+        {
+            r.Press(VirtualKeyShort.ESCAPE);
+            r.Closed("esc");
+            r.Held["status"] = status; r.Held["arm"] = arm;
+            r.Save();
+            r.Open();
+            r.Is(() => r.Name("clip.banner") == banner, $"the banner says \"{r.Name("clip.banner")}\", not \"{banner}\"");
+            Assert.AreEqual("", r.Typed, "the filter kept its words from the last open");
+        }
+        Reopen("Clipboard history is switched off in the Mantle tray menu.", new { mode = "off", stopped = true }, null);
+        Reopen("Not recording new copies: the listener stopped.", new { mode = "off", error = "the listener stopped" }, null);
+        Reopen("The window you came from runs as administrator. Windows does not let Mantle type into it: choose an item, then press Ctrl+V.", null, new { elevated = true, selfElevated = false });
+        Reopen("Your last copy is not here: it is larger than the 4 MB an item can be.", new { stats = new { recent = new[] { new { result = "skipped", reason = "tooLarge" } } } }, null);
+
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Held = new() { ["items"] = Array.Empty<object>(), ["fail"] = new { x = "" } };
+        r.Save();
+        r.Open();
+        r.Is(() => r.Name("clip.empty.t") == "Nothing copied yet" && r.Name("clip.count") == "" && !r.Get("clip.clear").IsEnabled, "an empty history says: " + r.Name("clip.empty.t"));
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Held["fail"] = new Dictionary<string, string> { ["clip.list"] = "the sidecar did not answer" };
+        r.Save();
+        r.Open();
+        r.Is(() => r.Name("clip.empty.t") == "The clipboard history could not be read" && r.Name("clip.empty.x") == "The sidecar did not answer.", $"a failed read says: {r.Name("clip.empty.t")} / {r.Name("clip.empty.x")}");
+    }
+
+    [TestMethod]   // CLIP-062, 067
+    public void The_keys_move_and_slash_starts_a_filter_with_p()
+    {
+        using var r = Rig.Up("uitest-clip-keys", Enumerable.Range(1, 12).Select(i => (object)Text(20 - i, (i == 7 ? "papa " : "item ") + i)).ToArray());
+        r.Press(VirtualKeyShort.NEXT);
+        r.Is(() => r.Sel == 4, "PageDown moves by four");
+        r.Press(VirtualKeyShort.END);
+        r.Is(() => r.Sel == 11, "End is the last row");
+        var list = r.Get("clip.list").BoundingRectangle;
+        r.Is(() => r.Get("clip.row.11").BoundingRectangle is var b && b.Bottom <= list.Bottom + 1 && b.Top >= list.Top, "the chosen row is not in view");
+        r.Press(VirtualKeyShort.HOME);
+        r.Is(() => r.Sel == 0, "Home is the first row");
+        Keyboard.Type("/");
+        r.Is(() => r.Name("clip.foot.pin") == "Ctrl+P" && r.Typed == "", "\"/\" did not arm the filter: \"" + r.Typed + "\"");
+        Keyboard.Type("papa");
+        r.Is(() => r.Names.SequenceEqual(new[] { "papa 7" }), "the filter does not find it");
+        Assert.AreEqual("12 items", r.Name("clip.count"), "P pinned while a filter was typed");
+        foreach (var (verb, key) in new[] { ("choose", "↑↓"), ("paste", "Enter"), ("delete", "Del"), ("close", "Esc") }) Assert.AreEqual(key, r.Name("clip.foot." + verb));
+    }
+
+    [TestMethod]   // CLIP-013, 014, 016
+    public void A_click_in_another_window_closes_it_and_Esc_hands_the_keyboard_back()
+    {
+        using var other = new Host.Fixture("Clipboard neighbour", 20, 20, Host.Fixture.Native);
+        using var r = Rig.Up("uitest-clip-blur", [Text(1, "Alpha")], open: false);
+        GetWindowRect(other.Hwnd, out var o);
+        void Neighbour() { ZOrder.Click(o.L + 60, o.T + 12); r.Is(() => Win32.GetForegroundWindow() == other.Hwnd, "the fixture never got the keyboard"); }
+        Neighbour();
+        r.Open();
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Said("gave the keyboard back to the window that had it");
+        r.Is(() => Win32.GetForegroundWindow() == other.Hwnd, "Esc did not hand the keyboard back");
+        r.Open();
+        Neighbour();
+        r.Is(() => !r.Up_, "it is still up after a click in another window");
+        Assert.AreEqual(1, r.Times("gave the keyboard back"), "it took the keyboard from the window that was just clicked");
+    }
+
+    [TestMethod]   // CLIP-014, 015, 072
+    public void Without_the_keyboard_it_says_so_a_click_in_it_ends_that_and_Esc_still_closes_it()
+    {
+        using var r = Rig.Up("uitest-clip-nokeys", [Text(1, "Alpha")], keys: "refused", open: false);
+        r.Open(click: false);
+        r.Is(() => r.Name("clip.note.t").StartsWith("No keyboard. ", StringComparison.Ordinal) && r.Name("clip.note.t").EndsWith("click outside or press Esc to close.", StringComparison.Ordinal), "no keyboard says: " + r.Name("clip.note.t"));
+        r.Click("clip.q");
+        r.Is(() => r.El("clip.note.t") == null, "the notice stayed after a click in the panel");
+        r.Said("the keyboard arrived");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Open(click: false);
+        r.Is(() => r.El("clip.note.t") != null, "the second open says nothing");
+        r.Press(VirtualKeyShort.ESCAPE);                                   // typed into the app in front: only the watch sees it
+        r.Said("closing without the keyboard: ");
+        r.Is(() => !r.Up_, "Esc did not close a panel without the keyboard");
+    }
+
+    [TestMethod]   // CLIP-008, 074
+    public void The_window_is_on_top_without_a_taskbar_button_and_a_reader_is_told_what_is_what()
+    {
+        using var r = Rig.Up("uitest-clip-window", [Text(2, "Alpha", pinned: true), Text(1, "Bravo")]);
+        long ex = GetWindowLongPtrW(r.H, -20).ToInt64(), st = GetWindowLongPtrW(r.H, -16).ToInt64();
+        Assert.IsTrue((ex & 0x8) != 0, "not always on top");
+        Assert.IsTrue((ex & 0x40000) == 0 && ((ex & 0x80) != 0 || (ex & 0x8000000) != 0), $"it can have a taskbar button (0x{ex:x})");
+        Assert.IsTrue((st & 0xC00000) != 0xC00000, "it has a caption");
+        var p = r.Get("clip.panel");
+        double s = Win32.GetDpiForWindow(r.H) / 96.0;
+        Assert.AreEqual(360, p.BoundingRectangle.Width / s, 1.5, "the panel's width");
+        Assert.AreEqual(460, p.BoundingRectangle.Height / s, 1.5, "the panel's height");
+        Assert.AreEqual("Clipboard history", p.Name);
+        Assert.IsTrue(p.Properties.IsDialog.ValueOrDefault, "the panel is not a dialog to a reader");
+        Assert.AreEqual("Filter the clipboard history", r.Name("clip.q"));
+        Assert.AreEqual("Clipboard items", r.Name("clip.list"));
+        Assert.AreEqual(ControlType.ListItem, r.Get("clip.row.0").ControlType);
+        StringAssert.StartsWith(r.Get("clip.row.0").Properties.HelpText.ValueOrDefault, "Pinned, ");
+        Assert.AreEqual(ControlType.Button, r.Get("clip.pin.0").ControlType);
+        r.Get("clip.row.1").Patterns.SelectionItem.Pattern.Select();
+        r.Is(() => r.Sel == 1, "a reader's select does not choose");
+        r.Get("clip.pin.1").Patterns.Invoke.Pattern.Invoke();
+        r.Is(() => r.Name("clip.count") == "2 items, 2 pinned", "a reader's press does not pin");
+        r.Get("clip.row.1").Patterns.Invoke.Pattern.Invoke();
+        r.Closed("paste");
+    }
+
+    [TestMethod]   // CLIP-073
+    [DataRow("dark")]
+    [DataRow("light")]
+    public void Look(string theme)
+    {
+        using var r = Rig.Up("uitest-clip-look-" + theme, [Text(6, "The quick brown fox jumps over the lazy dog, then goes back to see whether it can do it once more from the other side of the garden"),
+            Text(5, "pinned sample", pinned: true, minutes: 50), Image(4, 640, 360, Png(160, 90)), FilesOf(3, "Plan.txt", "Photos", "Notes.md", "More.csv"), Text(2, "last", minutes: 3000)], theme);
+        r.Is(() => r.El("clip.pic.2") != null, "the picture is not drawn");
+        r.Press(VirtualKeyShort.DOWN);
+        PointTo(new Point(Rig.Mid(r.Get("clip.row.2")).X, Rig.Mid(r.Get("clip.row.2")).Y));
+        Shot(r, "clipboard-" + theme);
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Held["status"] = new { mode = "off", stopped = true };
+        r.Held["fail"] = new Dictionary<string, string> { ["clip.pin"] = "the pins file is locked" };
+        r.Save();
+        r.Open();
+        Keyboard.Type("/");
+        r.Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
+        r.Is(() => r.El("clip.note.t") != null, "no notice");
+        Shot(r, "clipboard-notes-" + theme);
+        r.Held["items"] = Array.Empty<object>();
+        r.Held["status"] = null;
+        r.Save();
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Closed("esc");
+        r.Open();
+        Shot(r, "clipboard-empty-" + theme);
+    }
+
+    /// The panel and a little round it, twice its size.
+    static void Shot(Rig r, string name)
+    {
+        Thread.Sleep(400);
+        var b = r.Get("clip.panel").BoundingRectangle;
+        b.Inflate(16, 16);
+        using var img = FlaUI.Core.Capturing.Capture.Rectangle(b);
+        using var big = new Bitmap(b.Width * 2, b.Height * 2);
+        using (var g = Graphics.FromImage(big)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(img.Bitmap, 0, 0, big.Width, big.Height); }
+        big.Save(Path.Combine(Host.OutDir, name + ".png"), ImageFormat.Png);
+    }
+}
