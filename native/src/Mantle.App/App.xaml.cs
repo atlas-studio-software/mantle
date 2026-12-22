@@ -294,10 +294,23 @@ public partial class MantleApp : Application
         // timer: the game state is Mantle's one rest (RestCoordinator, driven by game mode; made further down, so it is read
         // at each ask, and "unknown" until it exists). No done pop-up or beep is wired yet: a finish is said in words.
         Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock, Resting: Mantle.Core.Features.Timers.TimerFeature.RestingFrom(() => _rest)));
-        // switcher: the stop/rest hand-back goes through the UNSCOPED platform (the feature's own refuses calls once its stop
-        // began), so a game rest gives Alt+Tab back to Windows. No overlay and no OnWinKey: Alt+Tab, Win+N and Win+A are
-        // asked back for Windows from the start (SwitcherFeature.NoOverlay).
-        Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Clock: clock, HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(_platform)));
+        // ---- switcher wiring (lane n-switcher)
+        // The stop/rest hand-back goes through the UNSCOPED platform (the feature's own refuses calls once its stop began), so a
+        // game rest gives Alt+Tab back to Windows. Proof: Alt+Tab is asked for only after the window has really drawn once, and
+        // given back when it stops drawing. No OnWinKey yet: Win+N and Win+A stay Windows'. The window's app pictures come over
+        // the same sidecar road as the launcher's. Only a VISIBLE test run may show it, for the events its test writes.
+        var swPlatform = _platform;
+        var swOverlay = Mantle.App.Surfaces.Switcher.SwitcherOverlay.Instance;
+        bool swLab = test && !Host.Quiet;
+        swOverlay.IconSource = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(swPlatform), () => loop.NowMs,
+            () => swPlatform.Status.Ready ? null : (swPlatform.Status.Reason.Length > 0 ? swPlatform.Status.Reason : "it is not running"));
+        _offs.Add(swPlatform.On("windows", ev => swOverlay.Windows(ev.Body)));
+        Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Overlay: swOverlay, Clock: clock,
+            HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(swPlatform), Proof: true, ShowInTest: swLab,
+            AltDown: swLab ? null : Mantle.App.Surfaces.Switcher.SwitcherOverlay.AltDown,
+            AllowForeground: Mantle.App.Surfaces.Switcher.SwitcherOverlay.AllowForeground));
+        if (swLab) Mantle.App.Surfaces.Switcher.SwitcherScript.Watch(Host.Env("MANTLE_TEST_SWITCHER"), clock, _bus!, log);
+        // ---- end switcher wiring
         // Task View: no surface yet, so it reports itself unhealthy and Win+Tab stays Windows' own (TaskViewFeature.NoSurface)
         Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Clock: clock));
         // ---- Mantle Settings wiring (round 3a): [Feature("settings")] opens and closes the island (Surfaces/Settings) on its UI
