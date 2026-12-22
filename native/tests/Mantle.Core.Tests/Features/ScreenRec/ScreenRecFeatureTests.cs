@@ -338,6 +338,36 @@ public sealed class ScreenRecFeatureTests
     });
 
     [Fact]
+    public void Switched_off_it_refuses_and_one_that_runs_is_saved() => T(async k => {
+        await k.Begin();
+        k.R.Host.SetEnabled("screenrec", false, "test");
+        await k.Until(() => k.P.Lines.Count == 2);
+        Assert.Equal("stop", k.P.Lines[1]);
+        k.P.Say(Done);
+        k.P.Exit(0);
+        Assert.True(k.R.Logged("saved Recording A.mp4"));
+        Assert.False(k.View.GetProperty("enabled").GetBoolean());
+        CommandResult a = await k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
+        Assert.Equal((false, ScreenRecFeature.Off), (a.Ok, a.Error));
+        Assert.Single(k.L.Made);
+        k.R.Host.SetEnabled("screenrec", true, "test");
+        Assert.True((await k.Begin()).Ok);
+    });
+
+    [Fact]
+    public void While_a_game_rests_Mantle_every_start_is_refused_before_any_check() => T(async k => {
+        await k.R.Host.RestAllAsync("a game runs");
+        int asked = k.R.Platform.Calls.Count;
+        CommandResult a = await k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
+        Assert.False(a.Ok);
+        Assert.Contains("resting while a game runs", a.Error);
+        Assert.Empty(k.L.Made);
+        Assert.Equal(asked, k.R.Platform.Calls.Count);
+        await k.R.Host.WakeAllAsync("the game exited");
+        Assert.True((await k.Begin()).Ok);
+    });
+
+    [Fact]
     public void A_game_starting_ends_it_with_no_card_over_the_game() => T(async k => {
         await k.Begin();
         Task rest = k.R.Host.RestAllAsync("a game runs");
