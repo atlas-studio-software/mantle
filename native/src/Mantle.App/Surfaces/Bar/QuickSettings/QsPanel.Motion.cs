@@ -21,7 +21,7 @@ internal sealed partial class QsPanel
         bool on = v.On && !v.Dead;
         bool moved = t.WasOn is bool was && was != on;
         // a tile still being read has no state to have moved from: its first reading is drawn, not settled
-        t.WasOn = v.Reading || v.Sub is "Unknown" or "Reading…" ? null : on;
+        t.WasOn = v.Reading || v.Sub is "Unknown" or "Checking…" ? null : on;
         if (moved && Open) Settle(t, v.Key);
     }
 

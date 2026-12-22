@@ -304,5 +304,14 @@ public class QsTests
         Assert.Equal("Night light could not be changed: x", QsView.SetNote("nightlight", "Night light could not be changed: x"));
     }
 
+    [Theory]
+    [InlineData("Windows refused to switch Bluetooth on (DeniedBySystem): the system blocked it", true, "Windows refused to switch Bluetooth on (DeniedBySystem): the system blocked it.")]
+    [InlineData("Bluetooth could not be changed: Windows refused to switch Bluetooth off (DeniedByUser): apps are not allowed", false, "Windows refused to switch Bluetooth off (DeniedByUser): apps are not allowed.")]
+    [InlineData("there is no radio: Windows lists none", true, "Bluetooth did not switch on: There is no radio: Windows lists none.")]
+    [InlineData("Bluetooth could not be changed: the sidecar is down.", false, "Bluetooth did not switch off: The sidecar is down.")]
+    [InlineData(null, true, "Bluetooth did not switch on: Windows refused and gave no reason.")]
+    public void A_refused_bluetooth_switch_names_the_direction_once_and_keeps_windows_reason(string? reason, bool want, string note)
+        => Assert.Equal(note, QsView.BluetoothRefused(reason, want));
+
     static void T(Func<Kit, Task> body) => HostLoop.Run(async (_, _) => await body(new Kit()));
 }

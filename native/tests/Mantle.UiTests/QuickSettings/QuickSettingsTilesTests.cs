@@ -138,4 +138,27 @@ public class QuickSettingsTilesTests
         Assert.IsFalse(FrameProbe.Log(dir).Contains("would ask the sidecar"), "a switched-off tile asked for Do not disturb");
         Host.Screenshot("qs-tiles-off-light");
     }
+
+    /// The Bluetooth tile's three clicks (bt.js): a radio Mantle can switch is asked, one Windows locks opens Windows' own
+    /// page, and one still being read says so and asks nothing.
+    [TestMethod]
+    [DataRow("switch", "\"canSwitch\":true", "Off", "qs: dry run (--test): bluetooth=true would ask the sidecar", null)]
+    [DataRow("locked", "\"canSwitch\":false,\"access\":\"DeniedByUser\"", "Off · locked", "would open radio privacy settings (ms-settings:privacy-radios); nothing was opened", null)]
+    [DataRow("pending", null, "Checking…", null, "Bluetooth is still being read for the first time")]
+    public void A_click_on_the_bluetooth_tile_switches_opens_windows_page_or_says_it_is_being_read(string kind, string? part, string sub, string? logged, string? note)
+    {
+        const string plain = "{\"ok\":true,\"present\":true,\"on\":false,\"radio\":\"off\",\"canSwitch\":true}";
+        StringAssert.Contains(QuickSettingsTests.Fixture, plain, "the shared fixture's Bluetooth part changed");
+        string made = part == null ? "{\"ok\":false,\"pending\":true,\"reason\":\"Bluetooth is still being read for the first time\"}" : plain.Replace("\"canSwitch\":true", part);
+        string dir = FrameProbe.NewDir("qs-bt-" + kind);
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture.Replace(plain, made) };
+        using var app = BarApp.Launch("qs-bt-" + kind, "light", env: env, extra: new[] { "--bench-out=" + dir });
+        var w = Open(app, dir);
+        var t = El(w, "qs.tile.bluetooth");
+        Assert.IsTrue(Host.Until(() => Help(t) == sub, 3000), $"the Bluetooth tile says \"{Help(t)}\", not \"{sub}\"");
+        ClickEl(t);
+        if (logged != null) Has(dir, logged, "the click did not do its own thing");
+        if (note != null) Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByName(note)) != null, 3000), $"the panel does not say \"{note}\"");
+        if (kind != "switch") Assert.IsFalse(FrameProbe.Log(dir).Contains("bluetooth=true"), "a radio that cannot be switched was asked to switch");
+    }
 }

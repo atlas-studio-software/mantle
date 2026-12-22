@@ -648,6 +648,7 @@ internal sealed partial class QsPanel
         Note("radio", "");
         bool ok = await Set(part, JsonValue.Create(true), p => p["on"] = true);
         if (!Alive(g, view)) return;
+        if (!ok && part == "bluetooth" && _note.TryGetValue(part, out var refused)) { Note("radio", refused); return; }   // it already says "did not switch on"
         if (!ok) { Note("radio", (part == "wifi" ? "Wi-Fi" : "Bluetooth") + " could not be turned on: " + (_note.TryGetValue(part, out var w) ? w : "no reason given")); return; }
         await Task.Delay(900);
         if (!Alive(g, view)) return;

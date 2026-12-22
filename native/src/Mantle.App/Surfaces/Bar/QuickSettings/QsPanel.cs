@@ -389,7 +389,7 @@ internal sealed partial class QsPanel
         if (--_busy[part] <= 0) _busy.Remove(part);
         if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("state", out var st) && Obj(st) is JsonObject s) { _parts[key] = s; if (key == "wifi") WifiChanged?.Invoke(); }
         if (!r.Ok) {
-            _note[key] = QsView.SetNote(part, r.Error);
+            _note[key] = part == "bluetooth" ? QsView.BluetoothRefused(r.Error, QsParts.IsTrue(value)) : QsView.SetNote(part, r.Error);
             _ = Snapshot();   // what the system says, again: the guess is undone
         }
         Paint();
