@@ -73,7 +73,10 @@ public sealed partial class FileSearch
     [GeneratedRegex(@"\.[^.\\]{1,8}$", RegexOptions.CultureInvariant)] private static partial Regex Extension();
     [GeneratedRegex(@"[^\p{L}\p{N}]+", RegexOptions.CultureInvariant)] private static partial Regex NotWord();
     [GeneratedRegex(@"^[A-Za-z]:[\\/]", RegexOptions.CultureInvariant)] private static partial Regex DrivePath();
-    [GeneratedRegex(@"[^\w.-]", RegexOptions.ECMAScript)] private static partial Regex NotDetail();
+    static readonly string[] Kinds = ["OleDbException", "COMException", "TimeoutException", "InvalidOperationException", "InvalidCastException", "UnauthorizedAccessException"];
+
+    /// What the log may say of an index error: one of these names or nothing of it, so the text typed or a path never gets there.
+    internal static string Kind(string? detail) => Array.IndexOf(Kinds, detail) is >= 0 and var i ? Kinds[i] : string.IsNullOrEmpty(detail) ? "no detail" : "an unlisted kind of error";
 
     /// <summary>
     /// How well a file's name fits what was typed (both already lower case): exact 1000, starts 900, a word starts 800,
@@ -120,8 +123,7 @@ public sealed partial class FileSearch
         var res = r.Result;
         if (!True(res, "ok"))
         {
-            string detail = NotDetail().Replace(Text(res, "detail") ?? "", "");
-            _d.Log("file search: the index could not answer (" + (detail.Length > 0 ? detail : "no detail") + ")");
+            _d.Log("file search: the index could not answer (" + Kind(Text(res, "detail")) + ")");
             return Nothing(q, SearchWords.Plain(Text(res, "reason"), SearchWords.Generic)!, false);
         }
         string lower = Js.Lower(q);
