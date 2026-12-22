@@ -34,6 +34,9 @@ public static partial class LauncherWords
     [GeneratedRegex(@"\s{2,}")] private static partial Regex Spaces();
     [GeneratedRegex(@"^\S*[.\\/:]\S")] private static partial Regex FileLike();
 
+    /// The dots after "Searching your files", one more at each step and then none again.
+    public static string Dots(int step) => new('.', step % 4);
+
     /// LAU-081: a reason as a person reads it. Mantle's own plumbing words and error codes go; the first letter is a capital
     /// unless the text starts with a file name ("wt.exe not found").
     public static string Plain(string? text)

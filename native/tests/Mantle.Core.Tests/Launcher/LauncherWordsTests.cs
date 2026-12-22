@@ -73,6 +73,9 @@ public sealed class LauncherWordsTests
     }
 
     [Fact]   // LAU-063
+    public void The_dots_of_a_search_that_runs_step_and_start_again() => Assert.Equal(["", ".", "..", "...", "", "."], Enumerable.Range(0, 6).Select(LauncherWords.Dots));
+
+    [Fact]
     public void A_row_without_a_name_says_so() => Assert.Equal("(unnamed)", LauncherWords.RowName(Item("app", "")));
 
     [Theory]   // LAU-085, 090, 092, 094, 100

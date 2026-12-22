@@ -79,12 +79,30 @@ internal sealed partial class LauncherSurface
     {
         _filesLine ??= StatusText("launcher.status-files", new Thickness(_lv ? 8 : 12, 4, 8, 4));
         var line = LauncherWords.Line(s.Text);
-        SetText(_filesLine, line.Text);
+        _filesSaid = line.Text;
+        AutomationProperties.SetName(_filesLine, line.Text);                 // the dots that step are for the eye only
+        if (s.Kind == "pending") Dots(); else { StopDots(); SetText(_filesLine, line.Text); }
         _filesLine.Foreground = s.Kind == "error" ? Ink("LvBarWarn", "LgWarn") : Ink("LvBarInk2", "LgInk2");
         ToolTipService.SetToolTip(_filesLine, line.Detail);
         AutomationProperties.SetItemStatus(_filesLine, s.Kind);
         return _filesLine;
     }
+
+    string _filesSaid = "";
+    int _dot;
+    DispatcherQueueTimerLike? _dotTimer;
+
+    /// "Searching your files" with three dots that step (launcher.css grp-dots: 900 ms, 4 steps), only while the line is up.
+    void Dots()
+    {
+        if (_filesLine == null) return;
+        bool still = LauncherLook.Reduced();
+        SetText(_filesLine, _filesSaid + LauncherWords.Dots(still ? 3 : _dot));
+        if (still || _dotTimer != null) return;
+        _dotTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, 225, () => { _dotTimer = null; if (!_shown || !_filePending) return; _dot++; Dots(); });
+    }
+
+    void StopDots() { _dotTimer?.Stop(); _dotTimer = null; _dot = 0; }
 
     // ------------------------------------------------------------------ the footer's warnings (LAU-078..081)
 
