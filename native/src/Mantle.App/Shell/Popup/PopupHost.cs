@@ -51,7 +51,7 @@ internal sealed class PopupHost
     public PopupHost(BarWindow bar, bool watch, string watchWhy, bool away)
     {
         _bar = bar; _q = bar.DispatcherQueue; _watchWhy = watchWhy; _watchAway = away;
-        _watch = watch ? new PopupWatch(_q, OnClick, () => Close("Esc"), Host.Log.Line) : null;
+        _watch = watch ? new PopupWatch(_q, OnClick, Esc, Host.Log.Line) : null;
         bar.HoldsBar = () => _st != St.Hidden;
         bar.Hiding += why => Close("the bar went down");
         Host.Log.Line("pop-ups: " + (watch ? "the outside watch arms while one is open" : "no outside watch: " + watchWhy));
@@ -220,7 +220,7 @@ internal sealed class PopupHost
         bool reused = _parked.TryGetValue(kind.Key, out var w);
         if (w == null) {
             w = new PopupWindow(kind.Key, kind.Name, kind.Focusable, kind.Instant, _bar.Dark, kind.Body(), Levitated(kind));
-            if (kind.Focusable) w.Root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Close("Esc"); } };   // BAR-393
+            if (kind.Focusable) w.Root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Esc(); } };   // BAR-393
             if (kind.Instant) _parked[kind.Key] = w;
             var made = w;
             made.Win.Activated += (_, e) => OnActivated(made, e);
@@ -295,6 +295,30 @@ internal sealed class PopupHost
         x = Math.Max(g.Window.Left + (int)Math.Round(InsetDip * s), Math.Min(x, g.Window.Right - (int)Math.Round(InsetDip * s) - w));
         int bottom = g.Pill.Top - (int)Math.Round(GapDip * s);
         return new Win32.RECT { Left = x, Top = bottom - h, Right = x + w, Bottom = bottom };
+    }
+
+    /// Asked before Esc closes a pop-up, with its key: true when Esc undid something inside it, so it stays (BAR-988).
+    public Func<string, bool>? EscFirst;
+    long _escKept;
+
+    void Esc()
+    {
+        if (_st == St.Hidden || _kind == null) return;
+        // one press can arrive twice, from the keyboard watch and from the pop-up's own window: the second is the same press
+        if (Environment.TickCount64 - _escKept < 120) return;
+        if (EscFirst?.Invoke(_kind.Key) == true) { _escKept = Environment.TickCount64; return; }
+        Close("Esc");
+    }
+
+    /// The bar moved or its parts did (BAR-233): the open pop-up goes back over its anchor.
+    public void Reanchor(string why)
+    {
+        if (_st == St.Hidden || _win == null || _kind == null || _anchor == null) return;
+        var r = Place(_kind, _anchor); var now = _win.Rect;
+        if (Math.Abs(r.Left - now.Left) <= 1 && Math.Abs(r.Top - now.Top) <= 1 && Math.Abs(r.Right - now.Right) <= 1 && Math.Abs(r.Bottom - now.Bottom) <= 1) return;
+        _win.Place(r, _bar.Geometry.Scale);
+        _win.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, _bar.Dark);
+        Host.Log.Line($"pop-up {_kind.Name}: put back over its button ({why})");
     }
 
     public void Close(string why) { if (_st != St.Hidden) CloseNow(why, motion: true); }

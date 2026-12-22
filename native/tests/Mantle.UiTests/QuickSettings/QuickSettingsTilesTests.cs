@@ -93,6 +93,9 @@ public class QuickSettingsTilesTests
         Has(dir, "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken");
         IntPtr h = IntPtr.Zero;
         Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
+        // a click sent before its first frame lands on whatever is under it
+        Has(dir, "pop-up Quick settings: shown at", "quick settings drew no frame");
+        Thread.Sleep(400);
         return Host.Uia.FromHandle(h);
     }
 

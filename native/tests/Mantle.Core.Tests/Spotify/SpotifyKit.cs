@@ -104,7 +104,7 @@ sealed class FakeSpotify : ISpotifyProc
     public Task<IReadOnlyList<SpotifyProc>> List() => ListFails != null
         ? Task.FromException<IReadOnlyList<SpotifyProc>>(new SpotifyException(ListFails)) : Task.FromResult<IReadOnlyList<SpotifyProc>>(Rows.ToList());
     public Task<SpotifyMem> Mem(int root, string? created) =>
-        Task.FromResult(new SpotifyMem(Pids.Contains(root), Pids.Contains(root) ? null : "it is not running", null, Showing ? 1 : 0, 300));
+        Task.FromResult(new SpotifyMem(Pids.Contains(root), Pids.Contains(root) ? null : $"the Spotify Mantle started (pid {root}) has exited", null, Showing ? 1 : 0, 300));
     public Task<SpotifyTrimmed> TrimTree(int root, string? created, IReadOnlyList<int> skip)
     {
         Did.Add("trim " + root.ToString(CultureInfo.InvariantCulture));

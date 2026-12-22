@@ -144,7 +144,7 @@ public class SpotifyFeatureTests
         Assert.Equal(("off", SpotifyFeature.Off, true), (k.Pushed[^1].S("state"), k.Pushed[^1].S("reason"), k.Pushed[^1].Is("ok")));
         Assert.Equal("off", k.Shown.S("state"));
         k.Fake.Wire.Ops.Clear();
-        var verbs = k.R.Bus.Names.Where(n => n.StartsWith("spotify.", StringComparison.Ordinal)).Select(n => n["spotify.".Length..]).ToList();
+        var verbs = k.R.Bus.Names.Where(n => n.StartsWith("spotify.", StringComparison.Ordinal) && n != SpotifyOpen.Command).Select(n => n["spotify.".Length..]).ToList();
         Assert.Equal(21, verbs.Count);
         foreach (var verb in verbs)
         {
@@ -160,6 +160,24 @@ public class SpotifyFeatureTests
         Assert.True(k.R.Host.TrySetEnabled("spotify", true, "the tray menu").Ok);
         Assert.NotEqual("off", k.Pushed[^1].S("state"));
         Assert.True((await k.Call("queue")).Is("ok"));
+    });
+
+    /// BAR-197, BAR-1006..1008: what the pins and the launcher ask before Windows opens the item.
+    [Fact]
+    public void A_pin_of_Spotify_is_started_by_Mantle_and_everything_else_or_an_off_switch_opens_the_normal_way() => T(async k =>
+    {
+        var log = new List<string>();
+        Task<bool> Try(SpotifyItem item) => k.T.Finish(SpotifyOpen.TryAsync(k.R.Bus, item, "Pin A", "the pinned icon", log.Add).AsTask());
+        Assert.True(await Try(new SpotifyItem(Aumid: "Spotify.exe")));
+        Assert.StartsWith("mantle: launch Pin A: dry run: would start Spotify.exe ", Assert.Single(log), StringComparison.Ordinal);
+        Assert.DoesNotContain(k.Fake.Proc.Did, d => d.StartsWith("launch", StringComparison.Ordinal));   // a --test run starts nothing
+
+        log.Clear();
+        Assert.False(await Try(new SpotifyItem(Aumid: "Other.exe")));
+        Assert.Empty(log);
+        Assert.True(k.R.Host.TrySetEnabled("spotify", false, "the tray menu").Ok);
+        Assert.False(await Try(new SpotifyItem(Aumid: "Spotify.exe")));
+        Assert.False(await SpotifyOpen.TryAsync(null, new SpotifyItem(Aumid: "Spotify.exe"), "Pin A", "the bar", log.Add));
     });
 
     [Fact]

@@ -341,7 +341,8 @@ public sealed partial class BarWindow
     }
 
     /// BAR-417: one chained timer, on each second (+20 ms) while the bar is up, on the minute (+250 ms) while down.
-    TimeSpan ClockInterval(DateTime now) => IsUp
+    /// The islands clock has no seconds, so it keeps to the minute while up too: one wake a minute, not sixty.
+    TimeSpan ClockInterval(DateTime now) => IsUp && !BarGeometry.Islands
         ? TimeSpan.FromMilliseconds(1000 - now.Millisecond + 20)
         : TimeSpan.FromMilliseconds((60 - now.Second) * 1000 - now.Millisecond + 250);
 
@@ -470,7 +471,20 @@ public sealed partial class BarWindow
         if (g.SameAs(_g)) { Host.Log.Line($"bar placed ({why}): unchanged"); return; }
         ApplyGeometry(g, why);
         if (FrameMode == "up" || IsUp) { Move(); if (IsUp && FrameMode == "hover") PictureBeforeShowLater(); }
+        ReanchorPopup(why);
         // hidden: the window is moved on the next reveal, which re-reads the geometry anyway
+    }
+
+    /// An open pop-up follows its button when the bar or a part of it moved (BAR-233): after the layout pass, so the
+    /// button's place is the new one.
+    void ReanchorPopup(string why)
+    {
+        if (Popups == null) return;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            Popups?.Reanchor(why);
+        });
     }
 
     void PictureBeforeShowLater() { if (_live?.Running == true) return; PictureBeforeShow(); }

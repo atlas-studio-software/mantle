@@ -164,7 +164,8 @@ public class StandInsTests
         Assert.True(r.DryRun);
         Assert.Equal("dry run: would open Mantle Settings", r.Reason);
         Assert.Empty(a.Did);
-        Assert.Equal("mantle: launch dry run (--test): dry run: would open Mantle Settings", Assert.Single(log));
+        Assert.Equal("mantle: launch dry run (--test): dry run: would open Mantle Settings", log[^1]);
+        Assert.Equal(2, log.Count);   // the click's own line, then this one
     }
 
     [Fact]

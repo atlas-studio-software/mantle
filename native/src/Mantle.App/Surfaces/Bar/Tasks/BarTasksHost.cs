@@ -357,6 +357,10 @@ internal sealed class BarTaskActions : ITaskActions
         string? lnk = item.Pin?.LnkPath ?? item.Pin?.Target ?? item.Pin?.Exe;
         string? aumid = item.Pin?.Aumid ?? item.Aumid;
         string again = fresh ? " another copy of" : "";
+        // Spotify that is not running: started hidden with Up next, as the card starts it (BAR-1006)
+        if ((lnk ?? aumid) != null && await Mantle.Core.Features.Spotify.SpotifyOpen.TryAsync(_bus, Mantle.Core.Features.Spotify.SpotifyOpen.Of(item.Pin, aumid),
+                item.Name, item.Pin != null ? "the pinned icon" : "the bar", _log).ConfigureAwait(true))
+            return new TaskOpenResult(true, null, "launched");
         if (lnk != null) {
             try {
                 Grant();

@@ -22,7 +22,7 @@ public class BarAnswerTests
     public void A_command_that_fails_or_answers_nothing_is_told_apart()
     {
         Assert.Equal("it threw", BarAnswer.Failure(CommandResult.Fail("it threw")));
-        Assert.Equal("no words", BarAnswer.Failure(CommandResult.Fail(""), "no words"));
+        Assert.Equal("no words", BarAnswer.Failure(new CommandResult(false, default, ""), "no words"));
         Assert.Null(BarAnswer.Failure(new CommandResult(true, default, null)));
     }
 

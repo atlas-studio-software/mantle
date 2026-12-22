@@ -199,26 +199,29 @@ public sealed partial class BarWindow
         _lvLeft.Place(screenW, screenH, bx + l.Left.X, by + l.Left.Y, l.Left.W, l.Left.H, _dark);
         _lvDock.Place(screenW, screenH, bx + l.Dock.X, by + l.Dock.Y, l.Dock.W, l.Dock.H, _dark);
         _lvRight.Place(screenW, screenH, bx + l.Right.X, by + l.Right.Y, l.Right.W, l.Right.H, _dark);
-        IslandShadow(l);
+        // no app to show: no sliver of an empty dock. Kept in the layout, or its next size change would never be told
+        bool empty = DockRow.ActualWidth < 1;
+        DockIsland.Opacity = empty ? 0 : 1;
+        DockIsland.IsHitTestVisible = !empty;
+        IslandShadow(l, empty);
         string said = FormattableString.Invariant($"left {l.Left.X:0.#}+{l.Left.W:0.#}, dock {l.Dock.X:0.#}+{l.Dock.W:0.#}{(l.DockLeft ? " (after the M: centred it would run into the status island)" : " (centred)")}, right {l.Right.X:0.#}+{l.Right.W:0.#} in a {_pillW:0.#} DIP band");
-        if (said != _islandsSaid) { _islandsSaid = said; Host.Log.Line($"bar islands ({why}): {said}"); }
+        if (said != _islandsSaid) { _islandsSaid = said; Host.Log.Line($"bar islands ({why}): {said}"); ReanchorPopup(why); }
     }
 
     /// The float shadow round the three islands, one bitmap the size of the window's content, redrawn only when a box,
     /// the size or the scale changed.
-    void IslandShadow(BarIslandsLayout l)
+    void IslandShadow(BarIslandsLayout l, bool noDock)
     {
         double s = _scale > 0 ? _scale : 1;
         double w = Root.Width, h = Root.Height;
         if (double.IsNaN(w) || double.IsNaN(h) || w <= 0 || h <= 0) return;
         double x0 = BarGeometry.SideNow, y0 = BarGeometry.ShadowTop, r = BarIslands.Radius;
-        var boxes = new[] {
-            new CssShadow.Box(x0 + l.Left.X, y0 + l.Left.Y, l.Left.W, l.Left.H, r),
-            new CssShadow.Box(x0 + l.Dock.X, y0 + l.Dock.Y, l.Dock.W, l.Dock.H, r),
-            new CssShadow.Box(x0 + l.Right.X, y0 + l.Right.Y, l.Right.W, l.Right.H, r),
-        };
+        var left = new CssShadow.Box(x0 + l.Left.X, y0 + l.Left.Y, l.Left.W, l.Left.H, r);
+        var dock = new CssShadow.Box(x0 + l.Dock.X, y0 + l.Dock.Y, l.Dock.W, l.Dock.H, r);
+        var right = new CssShadow.Box(x0 + l.Right.X, y0 + l.Right.Y, l.Right.W, l.Right.H, r);
+        var boxes = noDock ? new[] { left, right } : new[] { left, dock, right };
         int wp = (int)Math.Ceiling(w * s), hp = (int)Math.Ceiling(h * s);
-        string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{boxes[0]}:{boxes[1]}:{boxes[2]}");
+        string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{noDock}:{left}:{dock}:{right}");
         if (key == _islandShadowKey) return;
         _islandShadowKey = key;
         // One Image, made once and given each new bitmap in place. A new Image on every dock-width change (several

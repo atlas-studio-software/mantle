@@ -28,7 +28,9 @@ public sealed partial class BarWindow
         // lib/popwatch.js: a --test run watches nothing real unless asked (--test-popwatch, --test-popwatch-away)
         bool asked = Host.Args.Test && Host.Args.Has("test-popwatch"), askedAway = Host.Args.Test && Host.Args.Has("test-popwatch-away");
         bool watch = live || asked || askedAway, away = live || askedAway;
-        Popups = new PopupHost(this, watch, "a test run watches nothing unless --test-popwatch (or --test-popwatch-away)", away);
+        Popups = new PopupHost(this, watch, "a test run watches nothing unless --test-popwatch (or --test-popwatch-away)", away) {
+            EscFirst = key => key == "media" && MediaEscape(),
+        };
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Popups.BarPressed(e.OriginalSource as DependencyObject, _popAnchor)), true);
         // a click in the bar's first moments, before its island takes the pointer, still reaches its button (Shell/Host/EarlyClicks)
         _early = Mantle.App.Shell.Hosting.EarlyClicks.Watch(_hwnd, Root, "bar", Host.Log.Line, src => Popups.BarPressed(src, _popAnchor));

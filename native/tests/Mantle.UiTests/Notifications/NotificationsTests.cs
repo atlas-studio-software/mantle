@@ -187,6 +187,7 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the bell still counts after the open: " + Status(bell));
         Assert.AreEqual(340, Dip(app, w.BoundingRectangle.Width), 3, "the pop-up's width");
         Assert.AreEqual(300, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height without a note");
+        Host.Until(() => Math.Abs(Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height) - 132) <= 2, 3000);   // read off the disk after the list is drawn
         Assert.AreEqual(132, Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height), 2, "the picture's height");
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.107.pic")) == null, 3000), "a picture that cannot be read still takes room");
         Host.Screenshot("notifs-picture-light");

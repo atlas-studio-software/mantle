@@ -44,6 +44,7 @@ public sealed class SpotifyFeature : IFeature
     readonly Host _h;
     IFeatureContext _ctx = null!;
     SpotifyApp _app = null!;
+    SpotifyLauncher? _open;
     IDisposable? _bus;
     /// The made-up Spotify of a --test run. With one, nothing of the machine's Spotify is read, listened to or touched.
     SpotifyFixture? _fake;
@@ -57,10 +58,12 @@ public sealed class SpotifyFeature : IFeature
         var test = ctx.Flags.Test;
         if (test && (_h.Fixture ?? Environment.GetEnvironmentVariable(SpotifyFixture.Env)) is { Length: > 0 } made) return Pretend(made);
         var exe = _h.Exe ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe");
+        var proc = _h.Proc ?? new SpotifyProcs(ctx.Platform, exe);
+        _open = new SpotifyLauncher(proc, exe, _h.Bus);
         _app = new SpotifyApp(new SpotifyAppParts
         {
             Wire = _h.Wire ?? new SpotifyNet(),
-            Proc = _h.Proc ?? new SpotifyProcs(ctx.Platform, exe),
+            Proc = proc,
             Exe = exe,
             Art = _h.Art ?? SpotifyNet.Art,
             Times = _h.Times ?? new SpotifyTimes(),
@@ -117,6 +120,10 @@ public sealed class SpotifyFeature : IFeature
 
     void Commands()
     {
+        // a pin or a launcher row on its way to Windows (SpotifyOpen): off is an ordinary answer here too
+        _ctx.Command("open", async c => CommandResult.Success(El(SpotifyOpen.Answer(_open == null ? new(false, false)
+            : await _open.Launch(new SpotifyItem(Text(c.Args, "exe"), Text(c.Args, "target"), Text(c.Args, "args"), Text(c.Args, "lnk"),
+                Text(c.Args, "path"), Text(c.Args, "aumid")), _ctx.Enabled, _ctx.Flags.Test, Text(c.Args, "source") ?? "a click").ConfigureAwait(true)))));
         Verb("status", _ => _app.Status());
         Verb("queue", _ => _app.Queue());
         Verb("play", a => _app.Play(Text(a, "uri"), Text(a, "uid")));
