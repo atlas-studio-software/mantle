@@ -60,6 +60,7 @@ internal sealed partial class LauncherSurface
         _kbPoll.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); return; }   // a click can bring it in front with no Activated: it was already its thread's active window
             FrameNative.GetCursorPos(out var c);
             FrameNative.GetWindowRect(_hwnd, out var w);
             bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;

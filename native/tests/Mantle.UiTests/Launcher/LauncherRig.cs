@@ -50,10 +50,10 @@ public partial class LauncherTests
         }
 
         public AutomationElement? El(string id) => Win.FindFirstDescendant(cf => cf.ByAutomationId(id));
-        public string Text(string id) => El(id)?.Name ?? "";
+        public string Text(string id) => El(id)?.Properties.Name.ValueOrDefault ?? "";
         public string Typed => El("q")?.AsTextBox().Text ?? "";
         public string Hint => Text("hint");
-        public List<string> Names => Rows(Win).Select(e => e.Name).ToList();
+        public List<string> Names => Rows(Win).Select(e => e.Properties.Name.ValueOrDefault ?? "").ToList();
         public string Sel => Selected(Win);
         public bool Up_ => Win32.IsWindowVisible(H);
 

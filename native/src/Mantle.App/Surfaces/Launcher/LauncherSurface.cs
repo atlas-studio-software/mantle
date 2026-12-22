@@ -142,7 +142,6 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         Win32.SetLayeredWindowAttributes(_hwnd, 0, (byte)(Mantle.App.Host.Quiet ? 0 : 255), Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
-        PaintNothing(_hwnd);
         // the islands look: one levitated island (it replaces the see-through GlassLayer, which ran exactly when this does)
         if (_lv) LvCreate();
 
@@ -383,7 +382,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         if (area == null || area.WorkArea.Width <= 0) { _ctx.Log.Line("the primary display reports no size; opening where it was"); return null; }
         var o = area.OuterBounds;
         int x = o.X + (o.Width - w) / 2, y = o.Y + (o.Height - h) / 2;
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | 0x0004);
+        PutWindow(x, y, w, h);
         return (new Win32.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h }, new Win32.RECT { Left = o.X, Top = o.Y, Right = o.X + o.Width, Bottom = o.Y + o.Height }, scale);
     }
 
@@ -447,6 +446,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     /// When a click elsewhere last closed the launcher (the Start button's own press is one): SameClick reads it on the bar's thread.
     static long s_awayAt = -1;
     internal static long ClickedAwayAt { get => System.Threading.Volatile.Read(ref s_awayAt); private set => System.Threading.Volatile.Write(ref s_awayAt, value); }
+    /// One close answers for one click: the next press on Start is a new request.
+    internal static void ClickedAwayUsed() => ClickedAwayAt = -1;
 
     public void Hide(string why)
     {

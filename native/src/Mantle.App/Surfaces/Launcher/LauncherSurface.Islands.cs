@@ -85,7 +85,7 @@ internal sealed partial class LauncherSurface
         int pwPx = (int)Math.Round(pw * scale), phPx = (int)Math.Round(ph * scale);
         int w = (int)Math.Round((pw + room.Left + room.Right) * scale), h = (int)Math.Round((ph + room.Top + room.Bottom) * scale);
         int x = o.X + (o.Width - pwPx) / 2 - (int)Math.Round(room.Left * scale), y = o.Y + (o.Height - phPx) / 2 - (int)Math.Round(room.Top * scale);
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | 0x0004);
+        PutWindow(x, y, w, h);
         return (new Win32.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h }, new Win32.RECT { Left = o.X, Top = o.Y, Right = o.X + o.Width, Bottom = o.Y + o.Height }, scale);
     }
 

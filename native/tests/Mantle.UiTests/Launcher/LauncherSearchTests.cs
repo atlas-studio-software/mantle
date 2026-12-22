@@ -111,6 +111,7 @@ public partial class LauncherTests
         r.Is(() => r.Text("launcher.note").Contains("the pipe is closed", StringComparison.OrdinalIgnoreCase), "the request's own failure is not said: " + r.Text("launcher.note"));
         Assert.AreEqual(1, Regex.Matches(r.Log, @"asked search\.openFile .*""reveal"":true").Count, "Ctrl+Enter did not ask for the folder\n" + Tail(r.Log));
         r.Set("search.openFile", new { ok = true, result = new { ok = true, dryRun = true, reason = "would show it in its folder" } });
+        Thread.Sleep(600);                                                    // past the half second in which the same ask again is the same decision (LAU-095)
         Keyboard.Press(VirtualKeyShort.CONTROL);
         try { Mouse.Click(Mid(Rows(r.Win)[0])); Thread.Sleep(80); } finally { Keyboard.Release(VirtualKeyShort.CONTROL); }
         r.Is(() => Regex.Matches(r.Log, @"asked search\.openFile .*""reveal"":true").Count == 2, "Ctrl+click did not ask for the folder");

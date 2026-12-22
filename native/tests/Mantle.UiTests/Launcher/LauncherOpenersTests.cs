@@ -27,6 +27,7 @@ public partial class LauncherTests
         // Start pressed five more times, faster than it opens or folds: closed, open, closed, open, closed
         var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
         var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        PointTo(start);
         for (int i = 0; i < 5; i++) { ZOrder.Click(start.X, start.Y); Thread.Sleep(40); }
         r.Is(() => r.Times(": launcher: shown (") == 3 && r.Times(": launcher: hidden (") == 3, "five quick clicks on Start were not five changes");
         r.Is(() => !r.Up_, "the last click closed it, and it is still on screen");
@@ -204,7 +205,8 @@ public partial class LauncherTests
         Assert.IsTrue(r.Up_, "a right click inside closed it");
 
         int top = first.BoundingRectangle.Top;
-        Mouse.Scroll(-3);
+        PointTo(new(Mid(first).X + 8, Mid(first).Y + 4));                     // a real move: the wheel goes to what WinUI heard the pointer on
+        Mouse.Scroll(-5);
         r.Is(() => Rows(r.Win)[0].BoundingRectangle.Top < top || Rows(r.Win)[0].IsOffscreen, "the wheel did not scroll the list");
         Assert.IsTrue(r.Up_ && r.Typed == "zepyr", "the wheel did more than scroll");
         Assert.IsNotNull(list);
@@ -243,10 +245,31 @@ public partial class LauncherTests
         var row = Rows(r.Win).First(e => e.Name.StartsWith("Device Manager", StringComparison.Ordinal));
         Assert.AreEqual("M", row.Properties.AccessKey.ValueOrDefault, "the row does not say its access letter");
         var name = row.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).First(t => t.Name == "Device Manager");
-        var text = name.Patterns.Text.Pattern.DocumentRange;
-        object U(string part) => text.FindText(part, false, false)!.GetAttributeValue(name.Automation.TextAttributeLibrary.UnderlineStyle);
-        Assert.AreEqual(1, Convert.ToInt32(U("M"), System.Globalization.CultureInfo.InvariantCulture), "the access letter is not underlined");
-        Assert.AreEqual(0, Convert.ToInt32(U("Device"), System.Globalization.CultureInfo.InvariantCulture), "more than the access letter is underlined");
+        Thread.Sleep(500);                                                    // landed
+        Host.Screenshot("launcher-quick-links");
+        var lines = Lines(name.BoundingRectangle);
+        Assert.AreEqual(1, lines.Count, "not one line under one letter: " + string.Join(", ", lines));
+        Assert.IsTrue(lines[0].From is > 34 and < 75 && lines[0].Long < 20, "the line is not under the M of Manager: " + lines[0]);
         Assert.AreEqual(1, AllWindows(r.App.Proc.Id, Title).Count, "Win+X made another window");
+    }
+
+    /// The level strokes of 9 DIP or longer in a line of text (no letter of the text has one that long), from its left edge, in DIP.
+    static List<(double From, double Long)> Lines(System.Drawing.Rectangle at)
+    {
+        var px = Win32.Grab(at.X, at.Y, at.Width, at.Height);
+        double s = at.Height >= 28 ? at.Height / 19.0 : 1;
+        int L(int x, int y) { int i = (y * at.Width + x) * 4; return (px[i] * 11 + px[i + 1] * 59 + px[i + 2] * 30) / 100; }
+        var found = new List<(double, double)>();
+        for (int y = at.Height / 2; y < at.Height; y++)
+        {
+            int ground = L(at.Width - 1, y), from = -1;
+            for (int x = 0; x <= at.Width; x++)
+            {
+                bool ink = x < at.Width && Math.Abs(L(x, y) - ground) > 40;
+                if (ink && from < 0) from = x;
+                if (!ink && from >= 0) { if (x - from >= 9 * s) found.Add((from / s, (x - from) / s)); from = -1; }
+            }
+        }
+        return found.GroupBy(l => Math.Round(l.Item1 / 3)).Select(g => g.First()).ToList();   // a thick line is one line
     }
 }

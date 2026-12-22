@@ -20,8 +20,9 @@ public partial class LauncherTests
         Assert.AreNotEqual(0, ex & 0x80, "it is not a tool window, so it would be on the taskbar and in Alt+Tab");
         var mon = Win32.MonitorRect(r.H);
         var at = Rect(r.H);
-        Assert.IsTrue(Math.Abs(at.Cx - (mon.Left + mon.Right) / 2) <= 2, $"not centred across: {at.Cx}");
-        Assert.IsTrue(Math.Abs(at.Cy - (mon.Top + mon.Bottom) / 2) <= 2, $"not centred down: {at.Cy}");
+        var pane = Mid(r.El("panel")!);                                      // the pane is centred; the window round it has more room below, for the shadow
+        Assert.IsTrue(Math.Abs(pane.X - (mon.Left + mon.Right) / 2) <= 2, $"not centred across: {pane.X}");
+        Assert.IsTrue(Math.Abs(pane.Y - (mon.Top + mon.Bottom) / 2) <= 2, $"not centred down: {pane.Y}");
 
         // the display changes under an open launcher: back to the middle, at once (LAU-266)
         SetWindowPos(r.H, IntPtr.Zero, 5, 5, 0, 0, 0x1 | 0x4 | 0x10);
@@ -97,6 +98,7 @@ public partial class LauncherTests
         var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
         r.OpenIt();
         int hidden = r.Times(": launcher: hidden ("), shown = r.Times(": launcher: shown (");
+        PointTo(start);
         ZOrder.Click(start.X, start.Y);
         Thread.Sleep(30);
         ZOrder.Click(start.X, start.Y);
@@ -169,8 +171,13 @@ public partial class LauncherTests
         r.Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         r.Press(VirtualKeyShort.DELETE);
         r.Is(() => Placeholder(r) == "Search apps, files, settings and the web", "the box does not say it searches: " + Placeholder(r));
+        r.Type("zep");
+        r.Set("apps.search", Found());                                       // an index with nothing for an empty line: the words stand in for the rows
+        r.Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
+        r.Press(VirtualKeyShort.DELETE);
         r.Is(() => r.Text("launcher.none").StartsWith("Type to search apps, files, settings and the web."), "search mode with nothing typed says: " + r.Text("launcher.none"));
         Host.Screenshot("launcher-search-mode");
+        r.Drop("apps.search");
         r.Press(VirtualKeyShort.ESCAPE);
         r.Is(() => !r.Up_, "Esc did not close search mode");
         Thread.Sleep(600);
