@@ -84,6 +84,22 @@ public partial class LauncherTests
         Assert.AreEqual((home.L, home.T), (Rect(r.H).L, Rect(r.H).T), "the open after a display change is not centred");
     }
 
+    [TestMethod]   // LAU-018
+    public void Each_open_checks_the_index_and_builds_it_again_behind_the_rows_at_most_every_30_seconds()
+    {
+        using var r = Rig.Up("uitest-launcher-fresh", new() { ["apps.index"] = new { ok = true, result = new { ok = true } } });
+        r.Is(() => r.Log.Contains("asked apps.index {\"refresh\":true}"), "the first open did not build the index again");
+        int rows = r.Log.IndexOf("launcher: first frame with rows", StringComparison.Ordinal), again = r.Log.IndexOf("asked apps.index {\"refresh\":true}", StringComparison.Ordinal);
+        Assert.IsTrue(rows >= 0 && rows < again, "the index was built again before the first rows were up:\n" + Tail(r.Log));
+        int asked = r.Times("asked apps.index");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "Esc did not close it");
+        r.OpenIt();
+        r.Is(() => r.Times("asked apps.index") == asked + 1, "the second open did not check the index");
+        Thread.Sleep(600);
+        Assert.AreEqual(1, r.Times("asked apps.index {\"refresh\":true}"), "the index was built again twice within 30 seconds");
+    }
+
     [TestMethod]   // LAU-036
     public void A_theme_change_keeps_what_is_typed_and_the_next_open_is_in_the_new_theme()
     {
