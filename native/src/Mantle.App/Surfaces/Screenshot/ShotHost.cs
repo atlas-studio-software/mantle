@@ -53,7 +53,7 @@ internal sealed class ShotClipboard(Func<Action, bool> postUi) : IOcrClipboard
 }
 
 /// <summary>Stands in for the screen recorder in a UI test of the overlay's Record side (MANTLE_SHOT_TEST_RECORDER=1): it can
-/// always start, and records nothing. Goes when native Mantle has its recorder.</summary>
+/// always start, and records nothing.</summary>
 internal sealed class ShotTestRecorder : IRegionRecorder
 {
     public static IRegionRecorder? For(bool test) =>

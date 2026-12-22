@@ -14,18 +14,18 @@ namespace Mantle.Core.Features.ScreenRec;
 /// <summary>Screen recording (port of lib/features/screenrec.js): an area, a window or a screen into an MP4 with the PC's
 /// sound. It owns no chord: Win+Shift+S (Screenshots) and Win+G (Clips) call it.
 ///
-/// COMMANDS (screenrec.*): start {kind:"region"|"window"|"screen", rect:{x,y,w,h} | hwnd} (nothing = the picker), stop, state,
-/// pillStop, cardOpen, cardFolder, cardCopy, cardClose, picked {seq, kind, rect | hwnd}, pickShown {seq}, pickEnd {seq, why}.
-/// EVENTS: screenrec.view (the whole view, replayed to a late surface), screenrec.pick {seq}.
+/// COMMANDS (screenrec.*): start {kind:"region"|"window"|"screen", rect:{x,y,w,h} | hwnd} (nothing = Win+Shift+S's overlay opens with
+/// Record on), stop, state, pillStop, cardOpen, cardFolder, cardCopy, cardClose.
+/// EVENTS: screenrec.view (the whole view, replayed to a late surface; its active / available / why are right even after this
+/// feature stopped).
 ///
-/// FOR SCREENSHOTS (the overlay's Record mode): `screenrec.state` says active / available / why, `screenrec.stop` ends one on a
-/// second Win+Shift+S, and a commit calls `screenrec.start` after the overlay is gone.</summary>
+/// FOR SCREENSHOTS: <see cref="RegionRecorder"/> is the overlay's Record side, over these commands and that event.</summary>
 [Feature("screenrec", "Screen recording (Record in Win+Shift+S)", true, Rest = true)]
 public sealed class ScreenRecFeature : IFeature
 {
-    public const string ViewEvent = "screenrec.view", PickEvent = "screenrec.pick", ToldKey = "toldUnfinished";
+    public const string ViewEvent = "screenrec.view", ToldKey = "toldUnfinished";
+    public const string Stopped = "screen recording is stopped";
     public const string Off = "screen recording is switched off in the tray (Mantle Settings > Mantle)";
-    public const string NoPicker = "this Mantle has no picker window, so say what to record: an area, a window or a screen";
 
     public static IReadOnlyList<FeatureOption> Options { get; } = new[] {
         new FeatureOption("fps", "Frame rate", FeatureOptionKind.Choice, "30") {
@@ -40,10 +40,10 @@ public sealed class ScreenRecFeature : IFeature
     /// <param name="Launcher">starts the recorder. It must NOT be in Mantle's kill-on-close job: when Mantle dies the
     /// recorder's input closes and it finishes the file itself (REC-061)</param>
     /// <param name="Exe">Mantle.Sidecar.exe, or null when it was not found</param>
-    /// <param name="Picker">a surface draws the picker</param>
+    /// <param name="Pick">opens Win+Shift+S's overlay with Record on: null, or why it did not open</param>
     /// <param name="Shell">opens a file (false) or shows it in its folder (true): null, or why not</param>
     /// <param name="StandIn">MANTLE_REC_TEST_STANDIN, for a test run</param>
-    public sealed record Host(ISidecarLauncher? Launcher = null, string? Exe = null, HostClock? Clock = null, IRecFiles? Files = null, bool Picker = false,
+    public sealed record Host(ISidecarLauncher? Launcher = null, string? Exe = null, HostClock? Clock = null, IRecFiles? Files = null, Func<Task<string?>>? Pick = null,
         Func<string, bool, string?>? Shell = null, string? StandIn = null, Func<string>? Videos = null, Func<string, bool>? ExeThere = null);
 
     static Host? _configured;
@@ -55,6 +55,7 @@ public sealed class ScreenRecFeature : IFeature
     Host _h = null!;
     IDisposable? _look;
     bool _stopped;
+    string? _missing;
 
     public ScreenRecFeature() { }
     public ScreenRecFeature(Host host) => _given = host;
@@ -71,16 +72,11 @@ public sealed class ScreenRecFeature : IFeature
         string exe = _h.Exe ?? "Mantle.Sidecar.exe";
         _engine = new ScreenRecEngine(new ScreenRecWorld(clock, _h.Launcher ?? new NoLauncher(), exe, _h.Files ?? new DiskRecFiles(),
             async (verb, args, ms) => await ctx.Platform.CallAsync(verb, args, TimeSpan.FromMilliseconds(ms)).ConfigureAwait(true), Settings,
-            v => ctx.Broadcast(ViewEvent, El(Whole(v))), Pick, ctx.Log, _h.Videos ?? (() => Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)), test, standIn));
+            v => ctx.Broadcast(ViewEvent, El(Whole(v))),
+            _h.Pick ?? (() => Task.FromResult<string?>(RegionRecorder.NoOverlay)), ctx.Log, _h.Videos ?? (() => Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)), test, standIn));
 
         ctx.Command("start", c => Run(() => !ctx.Enabled ? Task.FromResult(RecAnswer.No(Off))
             : _engine.StartAsync(AskOf(c.Args), ScreenRecCore.Str(c.Args, "from") ?? ScreenRecCore.Str(c.Args, "via") ?? "a command")));
-        ctx.Command("picked", c => Run(() => {
-            RecAnswer shown = _engine.PickShown((int)ScreenRecCore.Num(c.Args, "seq"));
-            return !shown.Ok ? Task.FromResult(shown) : !ctx.Enabled ? Task.FromResult(RecAnswer.No(Off)) : _engine.StartAsync(AskOf(c.Args), "the picker");
-        }));
-        ctx.Command("pickShown", c => Run(() => _engine.PickShown((int)ScreenRecCore.Num(c.Args, "seq"))));
-        ctx.Command("pickEnd", c => Run(() => _engine.PickEnded((int)ScreenRecCore.Num(c.Args, "seq"), ScreenRecCore.Str(c.Args, "why"))));
         ctx.Command("stop", c => Run(() => RecAnswer.Good(new JsonObject { ["stopped"] = _engine.Stop("screenrec.stop") })));
         ctx.Command("pillStop", c => Run(() => RecAnswer.Good(new JsonObject { ["stopped"] = _engine.Stop("the pill's Stop") })));
         ctx.Command("state", c => Run(() => RecAnswer.Good(Whole(_engine.View()))));
@@ -97,7 +93,9 @@ public sealed class ScreenRecFeature : IFeature
         ctx.Replay(ViewEvent, () => El(Whole(_engine.View())));
 
         bool there = _h.Launcher != null && _h.Exe != null && (_h.ExeThere ?? File.Exists)(_h.Exe);
-        ctx.Health(there, there ? "Win+Shift+S or Win+G starts one; nothing runs until then" : $"{Path.GetFileName(exe)} is missing, so nothing can be recorded");
+        _missing = there ? null : $"{Path.GetFileName(exe)} is missing, so nothing can be recorded";
+        ctx.Health(there, _missing ?? "Win+Shift+S or Win+G starts one; nothing runs until then");
+        ctx.Broadcast(ViewEvent, El(Whole(_engine.View())));   // for whoever listened before this feature was there
         ctx.Log(test ? (standIn == null ? "ready (test: no stand-in, so every start is refused)" : $"ready (test: stand-in window of pid {standIn.Pid})")
             : "ready: nothing runs until a recording starts");
         // one look, once, for a file an earlier recorder never finished
@@ -123,16 +121,10 @@ public sealed class ScreenRecFeature : IFeature
     {
         v["enabled"] = _ctx.Enabled;
         v["active"] = _engine.Active;
-        v["available"] = _ctx.Enabled && _h.Launcher != null && _h.Exe != null;
-        v["why"] = _ctx.Enabled ? null : Off;
+        string? why = !_ctx.Enabled ? Off : _engine.RestWhy is { } rest ? ScreenRecCore.Resting(rest) : _stopped ? Stopped : _missing;
+        v["available"] = why == null;
+        v["why"] = why;
         return v;
-    }
-
-    string? Pick(int seq)
-    {
-        if (!_h.Picker) return NoPicker;
-        _ctx.Broadcast(PickEvent, El(new JsonObject { ["seq"] = seq }));
-        return null;
     }
 
     RecSettings Settings()
@@ -202,6 +194,8 @@ public sealed class ScreenRecFeature : IFeature
         if (st != null) _ctx.Log(st.Phase == "done" ? $"the recording was finished and saved as {st.Name} ({stop.Reason})" : $"the recording ended without a file ({stop.Reason}): {st.Error}");
         _stopped = true;
         _engine.Close();
+        // the last word: nothing is recording and nothing can, so Win+Shift+S never takes a press for "stop"
+        _ctx.Broadcast(ViewEvent, El(Whole(_engine.View())));
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------------------------
@@ -210,7 +204,7 @@ public sealed class ScreenRecFeature : IFeature
 
     async ValueTask<CommandResult> Run(Func<Task<RecAnswer>> f)
     {
-        if (_stopped) return CommandResult.Fail("screen recording is stopped");
+        if (_stopped) return CommandResult.Fail(Stopped);
         try {
             RecAnswer a = await f().ConfigureAwait(true);
             return a.Ok ? CommandResult.Success(El(a.Body)) : CommandResult.Fail(a.Why ?? "it did not say why");

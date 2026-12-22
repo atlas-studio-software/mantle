@@ -13,7 +13,8 @@ public interface IRegionRecorder
     /// <summary>A recording is running: the screenshot chord stops it instead of starting a capture.</summary>
     bool Active { get; }
     event Action? Changed;
-    /// <summary>Starts recording the picked region. Null = started; else why not, in plain words.</summary>
+    /// <summary>Starts recording the picked region. Null = it started, or the recorder told the user itself why not; else why
+    /// not, in plain words, for the caller to say.</summary>
     ValueTask<string?> StartAsync(PickResult region);
     ValueTask StopAsync(string why);
 }

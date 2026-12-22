@@ -40,8 +40,7 @@ internal sealed class ScreenRecSurface : ISurface
     const int CardMs = 12000, AfterHoverMs = 4000, FadeMs = 220, IdleMs = 30000;
 
     ISurfaceContext _ctx = null!;
-    IDisposable? _viewSub, _pickSub, _themeSub;
-    RecPickOverlay? _picker;
+    IDisposable? _viewSub, _themeSub;
     Window? _win;
     IntPtr _hwnd;
     Grid? _root;
@@ -62,14 +61,11 @@ internal sealed class ScreenRecSurface : ISurface
     public void Create(ISurfaceContext ctx)
     {
         _ctx = ctx;
-        _picker = new RecPickOverlay(ctx);
         _themeSub = ctx.On<ThemePayload>("theme", t => {
             _dark = t.View.Theme == "dark";
             if (_root != null) Theme();
-            _picker?.Theme(_dark);
         });
         _viewSub = ctx.On<JsonElement>(ScreenRecFeature.ViewEvent, OnView);
-        _pickSub = ctx.On<JsonElement>(ScreenRecFeature.PickEvent, p => _picker?.Open((int)ScreenRecCore.Num(p, "seq")));
         ctx.Log.Line("listening for recordings; no window until the first one");
     }
 
@@ -434,8 +430,7 @@ internal sealed class ScreenRecSurface : ISurface
 
     public void Destroy(string why)
     {
-        _viewSub?.Dispose(); _pickSub?.Dispose(); _themeSub?.Dispose();
-        _picker?.Close("the surface went");
+        _viewSub?.Dispose(); _themeSub?.Dispose();
         Drop(why);
     }
 }

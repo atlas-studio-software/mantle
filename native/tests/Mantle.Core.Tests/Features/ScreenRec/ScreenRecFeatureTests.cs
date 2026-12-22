@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
+using Mantle.Core.Features.Screenshot;
 using Mantle.Core.Features.ScreenRec;
 using Mantle.Core.Platform;
 using Xunit;
@@ -69,6 +70,10 @@ public sealed class ScreenRecFeatureTests
         public readonly List<string> Shell = new();
         public string? ShellFails;
         public string Videos = @"D:\v";
+        public int Picks;
+        public string? PickWhy;
+        public RegionRecorder Join = null!;
+        public int News;
         public Proc P => L.Made[^1];
         public MemoryStore Store => R.Stores.Get(@"features\screenrec.json");
         public ValueTask<CommandResult> Do(string cmd, string args = "{}") => R.Bus.CallAsync("screenrec." + cmd, JsonNode.Parse(args)!.AsObject());
@@ -93,15 +98,18 @@ public sealed class ScreenRecFeatureTests
         }
     }
 
-    static void T(Func<Kit, Task> body, bool test = false, bool picker = true, bool exe = true, string? standIn = null) => HostLoop.Run(async (_, time) => {
+    static void T(Func<Kit, Task> body, bool test = false, bool picker = true, bool exe = true, string? standIn = null, Action<Kit>? before = null) => HostLoop.Run(async (_, time) => {
         var r = new Rig(time, test);
         var k = new Kit { R = r };
         r.Platform.Start();
         r.Platform.Answer("gamemode.scan", "{\"fg\":{\"exe\":\"notepad.exe\"},\"procs\":[]}");
         r.Platform.Answer("shot.owner", "{\"ok\":true,\"owners\":[{\"window\":\"42\",\"exists\":true,\"pid\":9,\"exe\":\"notepad.exe\"}]}");
         r.Platform.Answer("files.clip.set", "{}");
-        var h = new ScreenRecFeature.Host(k.L, @"C:\app\Mantle.Sidecar.exe", HostClock.Inline(time), k.F, picker,
+        var h = new ScreenRecFeature.Host(k.L, @"C:\app\Mantle.Sidecar.exe", HostClock.Inline(time), k.F, picker ? () => { k.Picks++; return Task.FromResult(k.PickWhy); } : null,
             (p, folder) => { k.Shell.Add((folder ? "folder " : "open ") + Path.GetFileName(p)); return k.ShellFails; }, standIn, () => k.Videos, _ => exe);
+        k.Join = new RegionRecorder(r.Bus, r.Events, r.Lines.Add);
+        k.Join.Changed += () => k.News++;
+        before?.Invoke(k);
         r.Host.Load(new[] { FeatureDescriptor.Of(typeof(ScreenRecFeature).GetCustomAttribute<FeatureAttribute>()!, () => new ScreenRecFeature(h), ScreenRecFeature.Options) });
         await r.Host.Installed;
         await body(k);
@@ -304,35 +312,113 @@ public sealed class ScreenRecFeatureTests
         Assert.Equal("none", k.Show);
     });
 
+    // ---- what joins it to Win+Shift+S (RegionRecorder) -----------------------------------------------------------------------------
+
     [Fact]
-    public void The_picker_opens_picks_and_cancels() => T(async k => {
-        CommandResult a = await k.Do("start");
+    public void Nothing_picked_opens_the_overlay_with_Record_on_and_records_nothing_yet() => T(async k => {
+        CommandResult a = await k.Do("start", "{\"via\":\"Win+G\"}");
         Assert.True(a.Ok && a.Result.GetProperty("picking").GetBoolean());
-        int seq = k.Sent("pick").GetProperty("seq").GetInt32();
-        Assert.True((await k.Do("pickShown", $"{{\"seq\":{seq}}}")).Ok);
-        k.R.Time.AdvanceMs(60_000);
-        Assert.True(k.View.GetProperty("picking").GetBoolean());
-        await k.Do("pickEnd", $"{{\"seq\":{seq}}}");
-        Assert.Equal((false, "none"), (k.View.GetProperty("picking").GetBoolean(), k.Show));
-        // a late answer from a picker nobody wants is refused
-        Assert.False((await k.Do("picked", $"{{\"seq\":{seq},\"kind\":\"window\",\"hwnd\":\"42\"}}")).Ok);
+        Assert.Equal((1, "idle", "none"), (k.Picks, k.Phase, k.Show));
+        Assert.True(k.R.Logged("Win+G: opened Win+Shift+S with Record on"));
         Assert.Empty(k.L.Made);
-
+        // an overlay that did not open is said on the recorder's own card
+        k.PickWhy = "the screens could not be read";
+        await Refused(k, k.PickWhy, "{}");
+        // one that opens takes that card away
+        k.PickWhy = null;
         await k.Do("start");
-        ValueTask<CommandResult> t = k.Do("picked", $"{{\"seq\":{seq + 1},\"kind\":\"window\",\"hwnd\":\"42\"}}");
-        await k.Until(() => k.Phase == "starting");
-        k.P.Say(Ready + Started);
-        Assert.True((await t).Ok);
-        k.P.Say(Done);
-
-        // a picker that never comes up is said, not waited for
-        await k.Do("start");
-        k.R.Time.AdvanceMs(ScreenRecEngine.PickShowMs);
-        Assert.Equal("the picker did not open", k.Words.GetProperty("detail").GetString());
+        Assert.Equal("none", k.Show);
+        // while one runs, nothing is picked and the running one stays
+        await k.Begin();
+        Assert.Equal(ScreenRecEngine.Busy, (await k.Do("start")).Error);
+        Assert.Equal((3, "pill"), (k.Picks, k.Show));
     });
 
     [Fact]
-    public void Without_a_picker_a_bare_start_says_what_to_do() => T(k => Refused(k, ScreenRecFeature.NoPicker, "{}"), picker: false);
+    public void With_no_overlay_to_pick_in_a_bare_start_says_so() => T(k => Refused(k, RegionRecorder.NoOverlay, "{}"), picker: false);
+
+    [Fact]
+    public void The_overlay_is_asked_over_its_own_command() => T(async k => {
+        Assert.Equal(RegionRecorder.NoOverlay, await RegionRecorder.PickAsync(k.R.Bus));
+        string? asked = null;
+        CommandResult answer = CommandResult.Success();
+        using IDisposable c = k.R.Bus.Register(new CommandRegistration("screenshot.start", "test", call => { asked = call.Args.GetRawText(); return new(answer); }));
+        Assert.Null(await RegionRecorder.PickAsync(k.R.Bus));
+        Assert.Equal("{\"record\":true}", asked);
+        answer = CommandResult.Fail("resting");
+        Assert.Equal("resting", await RegionRecorder.PickAsync(k.R.Bus));
+    });
+
+    [Fact]
+    public void The_overlay_knows_whether_it_can_record() => T(async k => {
+        Assert.Equal((true, (string?)null, false, 1), (k.Join.Available, k.Join.Why, k.Join.Active, k.News));
+        await k.Begin();
+        Assert.True(k.Join.Active);
+        int news = k.News;
+        k.P.Say("{\"ev\":\"tick\",\"secs\":5,\"frames\":150,\"late\":1,\"bytes\":2000}\n");
+        Assert.Equal(news, k.News);   // a tick is no news
+        ValueTask stop = k.Join.StopAsync("Win+Shift+S");
+        Assert.Equal("stop", k.P.Lines[1]);
+        k.P.Say(Done);
+        k.P.Exit(0);
+        await stop;
+        Assert.False(k.Join.Active);
+        k.R.Host.SetEnabled("screenrec", false, "test");
+        Assert.Equal((false, ScreenRecFeature.Off), (k.Join.Available, k.Join.Why));
+        k.R.Host.SetEnabled("screenrec", true, "test");
+        Assert.True(k.Join.Available);
+        await k.R.Host.StopAllAsync("quit");
+        Assert.Equal((false, ScreenRecFeature.Stopped, false), (k.Join.Available, k.Join.Why, k.Join.Active));
+    }, before: k => Assert.Equal((false, RegionRecorder.NotRunning), (k.Join.Available, k.Join.Why)));
+
+    [Fact]
+    public void Without_the_recorders_program_the_overlay_knows_why() => T(k => {
+        Assert.Equal((false, "Mantle.Sidecar.exe is missing, so nothing can be recorded"), (k.Join.Available, k.Join.Why));
+        return Task.CompletedTask;
+    }, exe: false);
+
+    [Theory]
+    [InlineData("area", 0, "region", null)]
+    [InlineData("window", 42, "window", "42")]
+    [InlineData("desktop", 9, "screen", null)]
+    [InlineData("monitor", 9, "screen", null)]
+    public void A_selection_becomes_a_start(string kind, long hwnd, string want, string? handle)
+    {
+        JsonObject o = RegionRecorder.Ask(new PickResult(new PxRect(1, 2, 300, 200), kind, hwnd, "pointer"));
+        Assert.Equal((want, handle, $"Win+Shift+S ({kind})"), ((string)o["kind"]!, (string?)o["hwnd"], (string)o["via"]!));
+        Assert.Equal((1, 2, 300, 200), ((int)o["rect"]!["x"]!, (int)o["rect"]!["y"]!, (int)o["rect"]!["w"]!, (int)o["rect"]!["h"]!));
+    }
+
+    static PickResult Window => new(new PxRect(0, 0, 640, 480), "window", 42, "pointer");
+
+    [Fact]
+    public void A_selection_starts_a_recording_and_each_refusal_is_said_once() => T(async k => {
+        ValueTask<string?> t = k.Join.StartAsync(Window);
+        await k.Until(() => k.L.Made.Count > 0 && k.Phase == "starting");
+        k.P.Say(Ready + Started);
+        Assert.Null(await t);
+        Assert.Equal("pill", k.Show);
+        // another one meanwhile: the recorder shows no card for it, so the overlay has to say it
+        Assert.Equal(ScreenRecEngine.Busy, await k.Join.StartAsync(Window));
+        k.P.Say(Done);
+        k.P.Exit(0);
+        // the recorder's own card says this one
+        k.F.DirFails = "the disk is full";
+        Assert.Null(await k.Join.StartAsync(Window));
+        Assert.Equal(("card", "Not recording"), (k.Show, k.Words.GetProperty("title").GetString()));
+        Assert.True(k.R.Logged("did not start and the recorder said so itself"));
+        // switched off in the meantime: no card of the recorder's own
+        k.R.Host.SetEnabled("screenrec", false, "test");
+        Assert.Equal(ScreenRecFeature.Off, await k.Join.StartAsync(Window));
+    });
+
+    [Fact]
+    public void Stopped_before_it_began_is_no_refusal() => T(async k => {
+        k.R.Platform.Handle("gamemode.scan", args => { _ = k.Do("stop"); return PlatformReply.Success(JsonDocument.Parse("{\"procs\":[]}").RootElement); });
+        Assert.Null(await k.Join.StartAsync(Window));
+        Assert.Empty(k.L.Made);
+        Assert.Equal("none", k.Show);
+    });
 
     [Fact]
     public void A_missing_recorder_is_the_features_state() => T(k => {

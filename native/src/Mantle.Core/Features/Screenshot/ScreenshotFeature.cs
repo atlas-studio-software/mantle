@@ -44,9 +44,9 @@ public sealed partial class ScreenshotFeature : IFeature
     };
 
     public static readonly TimeSpan GrabTimeout = TimeSpan.FromSeconds(5), CopyTimeout = TimeSpan.FromSeconds(5), SaveTimeout = TimeSpan.FromSeconds(10),
-        ReleaseTimeout = TimeSpan.FromSeconds(3), ForegroundTimeout = TimeSpan.FromSeconds(1), FolderTimeout = TimeSpan.FromSeconds(4), TestFolderTimeout = TimeSpan.FromSeconds(15);
+        ReleaseTimeout = TimeSpan.FromSeconds(3), GoneTimeout = TimeSpan.FromSeconds(1), ForegroundTimeout = TimeSpan.FromSeconds(1), FolderTimeout = TimeSpan.FromSeconds(4), TestFolderTimeout = TimeSpan.FromSeconds(15);
 
-    public const string NoRecorder = "native Mantle has no screen recorder yet";
+    public const string NoRecorder = "this Mantle was started without a screen recorder";
     public const string TestDirVar = "MANTLE_SHOT_TEST_DIR", TestTimeoutVar = "MANTLE_SHOT_TEST_TIMEOUT_MS", TestCardVar = "MANTLE_SHOT_TEST_CARD_MS",
         TestRetakeVar = "MANTLE_SHOT_TEST_RETAKE_MS", TestExpectVar = "MANTLE_SHOT_TEST_EXPECT";
 
@@ -96,6 +96,7 @@ public sealed partial class ScreenshotFeature : IFeature
     bool _folderKnown;
     int _seq;
     Session? _s;
+    (int Seq, TaskCompletionSource<bool> Gone)? _leaving;
     (string Words, long At)? _late;
 
     double Since(long t0) => _clock.Time.GetElapsedTime(t0).TotalMilliseconds;
@@ -436,6 +437,10 @@ public sealed partial class ScreenshotFeature : IFeature
             _ctx.Log($"#{s.Seq}: cancelled ({OcrWords.NoPaths(why)})");
             EndAndRelease($"cancelled ({why})");
             return Ok(true, "");
+        });
+        _ctx.Command(Shot.GoneCmd, c => {
+            if (_leaving is { } l && l.Seq == ShotReplies.Int(c.Args, "seq")) l.Gone.TrySetResult(true);
+            return Ok(true, "");   // later than it was waited for is no fault
         });
         _ctx.Command(Shot.ModeCmd, c => Ok(ShotWords.IsMode(ShotReplies.Str(c.Args, "mode")), "that is not a screenshot mode"));
         _ctx.Command(Shot.RecordCmd, c => {

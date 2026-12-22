@@ -69,7 +69,10 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         _subs.Add(ctx.On<OcrForPage>(Shot.OcrEvent, Ocr));
         _subs.Add(ctx.On<ShotFrame>(Shot.FrameEvent, Frame));
         _subs.Add(ctx.On<ShotReveal>(Shot.RevealEvent, r => { if (Current(r.Seq)) _ = RevealAsync(_f!, r.Why); }));
-        _subs.Add(ctx.On<ShotEnd>(Shot.EndEvent, e => { if (Current(e.Seq)) Down(e.Why, e.GiveBack); }));
+        _subs.Add(ctx.On<ShotEnd>(Shot.EndEvent, e => {
+            if (Current(e.Seq)) Down(e.Why, e.GiveBack);
+            if (e.Why == Shot.Recording) _ = SayGoneAsync(e.Seq);
+        }));
         ShotCardWindow.Changed += CardChanged;
         if (_park == Parking.Fresh) Listen();
         else ctx.Dispatcher.PostUi("the capture overlay's windows", DispatcherQueuePriority.Low, () => {
@@ -379,6 +382,13 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         foreach (var w in _wins) if (w.Monitor != null) w.Park(_park == Parking.Cloaked);
         if (_park == Parking.Fresh) CloseAll();
         _ctx.Log.Line($"#{seq}: put away ({(why.Length > 80 ? why[..80] : why)})");
+    }
+
+    /// The recording starts on this word: hidden, and one screen drawn without it.
+    async Task SayGoneAsync(int seq)
+    {
+        await Task.Run(ShotNative.Flush);
+        await CallAsync(Shot.GoneCmd, new JsonObject { ["seq"] = seq });
     }
 
     public void Cancelled(string why)

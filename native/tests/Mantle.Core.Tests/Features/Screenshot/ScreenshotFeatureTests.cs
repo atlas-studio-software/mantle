@@ -61,6 +61,8 @@ public class ScreenshotFeatureTests
         public string? OpenFails;
         public readonly Dictionary<string, string> Env = new();
         public int Grabs = 6;
+        /// The surface says its overlay is off the screen as soon as it is told to go.
+        public bool SaysGone = true;
 
         ValueTask<string?> Open(string kind, string what) { Opened.Add($"{kind} {what}"); return new(OpenFails); }
         public ScreenshotFeature.Host Host() => new(new HostClock(Time), Clip, Rec, u => Open("uri", u), f => Open("file", f), f => Open("folder", f), Tmp, n => Env.GetValueOrDefault(n));
@@ -113,6 +115,7 @@ public class ScreenshotFeatureTests
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new ScreenshotFeature(h), ScreenshotFeature.Options) });
         await k.R.Host.Installed;
         if (!test) await k.R.Host.ApplyLiveAsync();
+        k.R.Events.Subscribe<ShotEnd>(Shot.EndEvent, e => { if (k.SaysGone && e.Why == Shot.Recording) _ = k.Call(Shot.GoneCmd, new() { ["seq"] = e.Seq }); });
         if (surface) await k.Ok("surface", new() { ["ok"] = true, ["windows"] = new JsonArray("41", "42") });
         await body(k);
         await k.R.Host.StopAllAsync("the test ended");
@@ -669,6 +672,54 @@ public class ScreenshotFeatureTests
         k.Press("PrintScreen");
         Assert.Equal(new[] { "PrintScreen" }, k.Rec.Stopped);
         Assert.Single(k.Verb("shot.grab"));
+    }, before: k => k.Rec = new Recorder());
+
+    [Fact]
+    public void Nothing_is_recorded_until_the_overlay_is_off_the_screen() => T(async k =>
+    {
+        k.SaysGone = false;
+        await k.Up();
+        await k.Ok("record", new() { ["on"] = true });
+        int seq = k.Seq;
+        var commit = k.Call("commit", k.Box(record: true));
+        await Task.Delay(5);
+        Assert.Equal("recording", k.End.Why);
+        await k.Call(Shot.GoneCmd, new() { ["seq"] = seq + 5 });   // another overlay's word
+        await Task.Delay(5);
+        Assert.Empty(k.Rec!.Started);
+        await k.Ok(Shot.GoneCmd, new() { ["seq"] = seq });
+        Assert.True((await commit).Ok);
+        Assert.Single(k.Rec.Started);
+        Assert.True(k.R.Logged("the overlay was off the screen after"));
+
+        // an overlay that never says so is not waited for longer than a second
+        await k.Rec.StopAsync("test");
+        await k.Up();
+        await k.Ok("record", new() { ["on"] = true });
+        commit = k.Call("commit", k.Box(record: true));
+        k.Time.AdvanceMs(900);
+        await Task.Delay(5);
+        Assert.Single(k.Rec.Started);
+        k.Time.AdvanceMs(200);
+        Assert.True((await commit).Ok);
+        Assert.Equal(2, k.Rec.Started.Count);
+        Assert.True(k.R.Logged("the overlay did not say it was gone within 1 s"));
+    }, before: k => k.Rec = new Recorder());
+
+    [Fact]
+    public void A_new_capture_opened_while_the_overlay_leaves_is_not_recorded_over() => T(async k =>
+    {
+        k.SaysGone = false;
+        await k.Up();
+        await k.Ok("record", new() { ["on"] = true });
+        int seq = k.Seq;
+        var commit = k.Call("commit", k.Box(record: true));
+        await Task.Delay(5);
+        k.Press();
+        await k.Ok(Shot.GoneCmd, new() { ["seq"] = seq });
+        Assert.Equal("a new capture was opened first", (await commit).Error);
+        Assert.Empty(k.Rec!.Started);
+        Assert.True(k.Seq > seq);
     }, before: k => k.Rec = new Recorder());
 
     [Fact]

@@ -11,7 +11,7 @@ using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.ScreenRec;
 
-/// <summary>What screenrec.start was asked for; all empty = nothing picked yet, so the picker opens.</summary>
+/// <summary>What screenrec.start was asked for; all empty = nothing picked yet, so the screenshot overlay opens with Record on.</summary>
 public sealed record RecAsk(string? Kind = null, string? Mode = null, string? Hwnd = null, double? X = null, double? Y = null, double? W = null, double? H = null)
 {
     public bool Empty => string.IsNullOrEmpty(Kind) && string.IsNullOrEmpty(Mode);
@@ -62,9 +62,9 @@ public sealed class DiskRecFiles : IRecFiles
 /// <summary>Everything the engine touches outside itself.</summary>
 /// <param name="Ask">a sidecar verb: (verb, args, ms) to its reply</param>
 /// <param name="Changed">the view changed: publish it (screenrec.view)</param>
-/// <param name="Pick">ask the surface to show the picker with this number: null, or why there is none</param>
+/// <param name="Pick">open the overlay that picks what to record: null, or why it did not open</param>
 public sealed record ScreenRecWorld(HostClock Clock, ISidecarLauncher Launcher, string Exe, IRecFiles Files,
-    Func<string, JsonObject, int, Task<PlatformReply>> Ask, Func<RecSettings> Settings, Action<JsonObject> Changed, Func<int, string?> Pick,
+    Func<string, JsonObject, int, Task<PlatformReply>> Ask, Func<RecSettings> Settings, Action<JsonObject> Changed, Func<Task<string?>> Pick,
     Action<string> Log, Func<string> Videos, bool Test = false, RecStandIn? StandIn = null, int TestSecs = 0);
 
 /// <summary>One recording at a time (port of createEngine in lib/features/screenrec.js). A recording is one child process,
@@ -72,8 +72,9 @@ public sealed record ScreenRecWorld(HostClock Clock, ISidecarLauncher Launcher, 
 /// no window and no timer. Everything here runs on the host thread.</summary>
 public sealed class ScreenRecEngine
 {
-    public const int ScanMs = 1500, OwnerMs = 1000, StartWaitMs = 12_000, StopWaitMs = 15_000, RestWaitMs = 8_000, CardBackstopMs = 300_000, PickShowMs = 4_000;
+    public const int ScanMs = 1500, OwnerMs = 1000, StartWaitMs = 12_000, StopWaitMs = 15_000, RestWaitMs = 8_000, CardBackstopMs = 300_000;
     public const string Busy = "a recording is already running: press Win+Shift+S or Stop to end it";
+    public const string StoppedEarly = "it was stopped before it started";
     public const string NoVideos = "Windows did not say where the Videos folder is: pick a folder in Mantle Settings > Screen recording";
 
     sealed class Rec : ISidecarSink
@@ -104,14 +105,13 @@ public sealed class ScreenRecEngine
     string? _rest;
     string _show = "none";
     RecRect? _where;
-    IDisposable? _backstop, _pickTimer;
-    int _starts, _refused, _seq, _pickSeq;
-    bool _picking, _closed;
+    IDisposable? _backstop;
+    int _starts, _refused, _seq;
+    bool _closed;
 
     public ScreenRecEngine(ScreenRecWorld w) => _w = w;
 
     public bool Active => _rec != null;
-    public bool Picking => _picking;
     public RecStatus? Last => _last;
     public string? RestWhy => _rest;
 
@@ -128,7 +128,7 @@ public sealed class ScreenRecEngine
             ["audio"] = st.System == null && st.Mic == null ? null : new JsonObject { ["system"] = st.System, ["mic"] = st.Mic },
             ["late"] = st.Late, ["frames"] = st.Frames, ["bytes"] = st.Bytes, ["startMs"] = startMs >= 0 ? startMs : null,
             ["startedAt"] = _rec?.StartedAt?.ToUnixTimeMilliseconds(), ["name"] = st.Name, ["error"] = st.Error, ["note"] = st.Note,
-            ["clock"] = ScreenRecCore.Clock(st.Secs), ["picking"] = _picking, ["starts"] = _starts, ["refused"] = _refused, ["test"] = _w.Test,
+            ["clock"] = ScreenRecCore.Clock(st.Secs), ["starts"] = _starts, ["refused"] = _refused, ["test"] = _w.Test,
         };
         if (st.Ended) {
             RecCard c = ScreenRecCore.Card(st);
@@ -166,13 +166,12 @@ public sealed class ScreenRecEngine
         return RecAnswer.No(why);
     }
 
-    /// <summary>Start recording what was asked for; with nothing picked, open the picker. Answers once the first frame is in the file.</summary>
+    /// <summary>Start recording what was asked for; with nothing picked, open the overlay to pick it in. Answers once the first frame is in the file.</summary>
     public async Task<RecAnswer> StartAsync(RecAsk a, string via)
     {
         if (_rec != null) return RecAnswer.No(Busy);
         if (_rest != null) return Refuse(ScreenRecCore.Resting(_rest), via);
-        if (a.Empty) return OpenPicker(via);
-        ClosePicker();
+        if (a.Empty) return await PickAsync(via).ConfigureAwait(true);
         (RecTarget? target, string? why) = ScreenRecCore.TargetFrom(a.Kind, a.Mode, a.Hwnd, a.X, a.Y, a.W, a.H);
         if (target == null) return Refuse(why!, via);
         RecRect? where = target.Crop;
@@ -194,11 +193,10 @@ public sealed class ScreenRecEngine
             if (_rec == rec) _rec = null;
             rec.Over = true;
             if (rec.StopWhy == null) { RecAnswer no = Refuse(reason, via); rec.Ended.TrySetResult(_last!); return no; }
-            const string early = "it was stopped before it started";
-            rec.Ended.TrySetResult(new RecStatus("failed") { Error = early, Refused = true });
-            _w.Log($"not recording ({via}): {early}");
+            rec.Ended.TrySetResult(new RecStatus("failed") { Error = StoppedEarly, Refused = true });
+            _w.Log($"not recording ({via}): {StoppedEarly}");
             Publish("none");
-            return RecAnswer.No(early);
+            return RecAnswer.No(StoppedEarly);
         }
 
         PlatformReply scan = await _w.Ask("gamemode.scan", new JsonObject { ["procs"] = true }, ScanMs).ConfigureAwait(true);
@@ -267,41 +265,16 @@ public sealed class ScreenRecEngine
         return string.IsNullOrEmpty(v) ? (null, NoVideos) : (Path.Combine(v, "Captures"), null);
     }
 
-    // ---- the picker ----------------------------------------------------------------------------------------------------------------
+    // ---- picking what to record ----------------------------------------------------------------------------------------------------
 
-    RecAnswer OpenPicker(string via)
+    /// <summary>Win+Shift+S's overlay picks it, with Record on; its selection comes back as a start of its own.</summary>
+    async Task<RecAnswer> PickAsync(string via)
     {
         if (_show == "card") CloseCard();
-        int n = ++_pickSeq;
-        if (_w.Pick(n) is { } why) return Refuse(why, via);
-        _picking = true;
-        _pickTimer?.Dispose();
-        _pickTimer = _w.Clock.Later(TimeSpan.FromMilliseconds(PickShowMs), () => { if (_picking && n == _pickSeq) { _picking = false; Refuse("the picker did not open", via); } });
+        string? why = await _w.Pick().ConfigureAwait(true);
+        if (why != null) return _rec != null ? RecAnswer.No(why) : Refuse(why, via);
+        _w.Log($"{via}: opened Win+Shift+S with Record on, to pick what to record");
         return RecAnswer.Good(new JsonObject { ["picking"] = true });
-    }
-
-    /// <summary>The surface says the picker is on the screen.</summary>
-    public RecAnswer PickShown(int seq)
-    {
-        if (!_picking || seq != _pickSeq) return RecAnswer.No("that picker is not wanted any more");
-        _pickTimer?.Dispose();
-        _pickTimer = null;
-        return RecAnswer.Good();
-    }
-
-    /// <summary>The picker went away with nothing picked: cancelled (no words), or it failed (why).</summary>
-    public RecAnswer PickEnded(int seq, string? why)
-    {
-        if (!_picking || seq != _pickSeq) return RecAnswer.Good();
-        ClosePicker();
-        return why == null ? RecAnswer.Good() : Refuse(why, "the picker");
-    }
-
-    void ClosePicker()
-    {
-        _picking = false;
-        _pickTimer?.Dispose();
-        _pickTimer = null;
     }
 
     // ---- the recorder's side -------------------------------------------------------------------------------------------------------
@@ -443,7 +416,6 @@ public sealed class ScreenRecEngine
     /// <summary>The feature is going: no more timers and no more words from here.</summary>
     public void Close()
     {
-        ClosePicker();
         if (_show != "none") { _last = null; Publish("none"); }
         _closed = true;
         _backstop?.Dispose();

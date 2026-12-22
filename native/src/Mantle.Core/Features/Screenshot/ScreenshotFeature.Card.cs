@@ -100,8 +100,14 @@ public sealed partial class ScreenshotFeature
     async Task<CommandResult> RecordAsync(Session s, ShotGrab g, PxRect box, JsonElement a, string via)
     {
         // The overlay goes first: the recording must not start with it in the picture.
-        End("recording");
+        await GoneAsync(s).ConfigureAwait(true);
         await ReleaseAsync(s.Seq, g.Id).ConfigureAwait(true);
+        if (_stopped || _s != null)
+        {
+            const string over = "a new capture was opened first";
+            _ctx.Log($"#{s.Seq}: not recorded: {(_stopped ? "Screenshots stopped" : over)}");
+            return Fail(over);
+        }
         var why = RecordState() is { Available: false } r ? r.Why : null;
         if (why == null)
         {
@@ -113,6 +119,22 @@ public sealed partial class ScreenshotFeature
         _ctx.Log($"#{s.Seq}: the recording did not start ({OcrWords.NoPaths(why)})");
         if (!_stopped && _s == null) ShowNote(s.Seq, "Recording not started", ShotWords.Cap(why));
         return Fail(why);
+    }
+
+    /// <summary>Ends the capture and waits until the overlay says it is off the screen. An overlay that does not say so in time is
+    /// not waited for: a recording that starts with a moment of the overlay in it is better than none.</summary>
+    async Task GoneAsync(Session s)
+    {
+        var gone = new TaskCompletionSource<bool>();
+        _leaving = (s.Seq, gone);
+        long t0 = _clock.Time.GetTimestamp();
+        using (_clock.Later(GoneTimeout, () => gone.TrySetResult(false)))
+        {
+            End(Shot.Recording);
+            if (await gone.Task.ConfigureAwait(true)) _ctx.Log($"#{s.Seq}: the overlay was off the screen after {Since(t0):0} ms");
+            else _ctx.Log($"#{s.Seq}: the overlay did not say it was gone within {GoneTimeout.TotalSeconds:0} s; recording without its word");
+        }
+        if (_leaving is { } l && l.Seq == s.Seq) _leaving = null;
     }
 
     // ---- the card ----------------------------------------------------------------------------------------------------

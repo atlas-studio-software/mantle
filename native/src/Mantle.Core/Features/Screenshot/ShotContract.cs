@@ -29,6 +29,8 @@ public static class Shot
     public const string RevealEvent = "screenshot.reveal";
     /// <see cref="ShotEnd"/>: park, drop every picture and selection.
     public const string EndEvent = "screenshot.end";
+    /// <see cref="ShotEnd.Why"/> of a selection that is to be recorded: the surface answers with <see cref="GoneCmd"/>.
+    public const string Recording = "recording";
     /// <see cref="ShotRecordState"/>: is Record on, and can it be used.
     public const string RecordEvent = "screenshot.record";
     /// <see cref="OcrForPage"/>: can Copy text be used (SHOT-034).
@@ -57,6 +59,9 @@ public static class Shot
     public const string CancelCmd = "cancel";
     /// {seq, grab, monitor, mode, via, x, y, w, h, kind, record, hwnd}
     public const string CommitCmd = "commit";
+    /// {seq}: after an <see cref="EndEvent"/> with Why = <see cref="Recording"/>: the overlay is off the screen, and Windows has drawn
+    /// the screen without it. Only then does the recording start.
+    public const string GoneCmd = "gone";
     /// {mode}: the user picked another mode (remembered at the commit, Copy text never).
     public const string ModeCmd = "mode";
     /// {on}: the Record button.

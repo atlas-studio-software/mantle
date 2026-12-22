@@ -12,7 +12,7 @@ using Microsoft.UI.Xaml;
 
 namespace Mantle.App.Surfaces.ScreenRec;
 
-/// <summary>What recording's two windows (the control and the picker) share: a bare see-through topmost window, and opening the
+/// <summary>What recording's window (the control) is made of: a bare see-through topmost window, and opening the
 /// saved file.</summary>
 internal static class RecWindow
 {
