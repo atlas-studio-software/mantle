@@ -111,11 +111,11 @@ public class FilesDragTests
         Keyboard.Press(Ctrl); try { r.ClickRow("two.txt"); } finally { Keyboard.Release(Ctrl); }
         r.Picks("one.txt,two.txt", "Ctrl+click");
         var p = r.On("one.txt");
-        Mouse.MoveTo(p); Mouse.Down(MouseButton.Left);
+        FilesRun.MoveTo(p); Mouse.Down(MouseButton.Left);
         try
         {
             Thread.Sleep(80);
-            Mouse.MoveTo(new Point(p.X + 40, p.Y + 30));
+            FilesRun.MoveTo(new Point(p.X + 40, p.Y + 30));
             r.Until(() => r.Toast().StartsWith("test mode: an OS drag would start here"), "no drag began");
         }
         finally { Mouse.Up(MouseButton.Left); }

@@ -134,6 +134,9 @@ internal sealed partial class FilesWindow
         string? Label(string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var u) && u.ValueKind == JsonValueKind.Object ? Str(u, "label") : null;
     }
 
+    /// "Undo delete (1 item)" is what the job was called; the toast has already said "Undone".
+    static string Bare(string label, string verb) => label.StartsWith(verb, StringComparison.Ordinal) && label.Length > verb.Length ? char.ToUpperInvariant(label[verb.Length]) + label[(verb.Length + 1)..] : label;
+
     void Ended(Job j, JsonElement e)
     {
         Gone(j);
@@ -154,8 +157,8 @@ internal sealed partial class FilesWindow
             }
             else Toast($"{j.Label} failed", FilesModel.PlainReason(Str(e, "reason") ?? (Num(e, "hr") is { } hr ? "0x" + ((uint)(int)hr).ToString("x") : null)));
         }
-        else if (Flag(e, "wasRedo")) Toast("Redone: " + j.Label, note);
-        else if (Flag(e, "wasUndo")) Toast("Undone: " + j.Label, note);
+        else if (Flag(e, "wasRedo")) Toast("Redone: " + Bare(j.Label, "Redo "), note);
+        else if (Flag(e, "wasUndo")) Toast("Undone: " + Bare(j.Label, "Undo "), note);
         else if (j.Undo != null && Flag(e, "undoable")) Toast(j.Undo(e), note, ("Undo", Undo));
         else if (note != null) Toast(j.Label, note);
         if (!Flag(e, "wasUndo") && !Flag(e, "wasRedo") && Str(e, "op") is "recycle" or "delete" or "move")

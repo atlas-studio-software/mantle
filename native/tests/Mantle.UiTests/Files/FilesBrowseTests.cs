@@ -143,8 +143,8 @@ public class FilesBrowseTests
         // a drag over empty space draws a box and takes what it touches
         var last = r.Row("notes.md").BoundingRectangle; var first = r.Row("item 2.txt").BoundingRectangle;
         var from = new Point(last.X + last.Width / 2, last.Bottom + 60);
-        Mouse.MoveTo(from); Mouse.Down(MouseButton.Left);
-        try { Mouse.MoveTo(new Point(from.X - 40, from.Y - 30)); Mouse.MoveTo(new Point(first.X + 20, first.Y + first.Height / 2)); Thread.Sleep(150); r.Shot2("dark-band"); }
+        FilesRun.MoveTo(from); Mouse.Down(MouseButton.Left);
+        try { FilesRun.MoveTo(new Point(first.X + 20, first.Y + first.Height / 2)); Thread.Sleep(150); r.Shot2("dark-band"); }
         finally { Mouse.Up(MouseButton.Left); }
         r.Picks("item 2.txt,item 10.txt,notes.md", "the box");
     }
@@ -190,8 +190,8 @@ public class FilesBrowseTests
         r.Until(() => r.Names().StartsWith("row 00000.dat,row 00001.dat"), "the first rows");
         int most = r.Cells().Made, live = r.Cells().Live;
         var mid = r.Mid(r.El("files-list"));
-        Mouse.MoveTo(mid);
-        for (int i = 0; i < 25; i++) { Mouse.Scroll(-6); Thread.Sleep(30); live = Math.Max(live, r.Cells().Live); }
+        FilesRun.MoveTo(mid);
+        for (int i = 0; i < 25; i++) { FilesRun.Wheel(-6); Thread.Sleep(30); live = Math.Max(live, r.Cells().Live); }
         r.Until(() => !r.Names().StartsWith("row 00000"), "the wheel did not scroll");
         r.Front();
         for (int i = 0; i < 40; i++) { r.Key(VirtualKeyShort.NEXT); live = Math.Max(live, r.Cells().Live); }

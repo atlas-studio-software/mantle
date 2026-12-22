@@ -48,6 +48,15 @@ public static partial class FilesModel
         "home" => (new[] { "name", "location", "date" }, new[] { "name", "location", "date" }),
         _ => (new[] { "name", "date", "type", "size", "created", "status" }, new[] { "name", "date", "type", "size" }),
     };
+    /// <summary>Where a search result is, told from the folder that was searched ("Work\2026"): the full path's start is the
+    /// same for every result, and it is the end that a narrow column cuts off.</summary>
+    public static string PlaceIn(string root, string title, string? loc)
+    {
+        if (string.IsNullOrEmpty(loc)) return "";
+        string r = root.TrimEnd('\\');
+        if (r.Length == 0 || !loc.StartsWith(r, StringComparison.OrdinalIgnoreCase) || loc.Length > r.Length && loc[r.Length] != '\\') return loc;
+        return title.TrimEnd('\\') + loc[r.Length..].TrimEnd('\\');
+    }
     public static string ColLabel(string id, string kind) => id == "location" && kind == "recycle" ? "Original location" : Cols.TryGetValue(id, out var c) ? c.Label : id;
     /// <summary>["name:280", "date"] to widths; unknown and repeated ids dropped, Name always first.</summary>
     public static List<FileCol> ParseCols(IEnumerable<string>? cols, string kind)

@@ -390,7 +390,7 @@ internal sealed partial class FilesWindow
         "deleted" => FilesModel.FmtDate(it.Del),
         "type" => FilesModel.TypeOf(it, _types),
         "size" => it.D ? "" : FilesModel.FmtSize(it.S),
-        "location" => it.Loc ?? "",
+        "location" => t.Searching ? FilesModel.PlaceIn(t.Path, t.Title, it.Loc) : it.Loc ?? "",
         "status" => FilesModel.Sync(it)?.Label ?? "",
         "match" => it.Hit == "content" ? it.Snippet ?? "in the text" : it.Hit != null ? "Name" : "",
         _ => "",
@@ -598,7 +598,12 @@ internal sealed partial class FilesWindow
     void Released(object sender, PointerRoutedEventArgs e)
     {
         HeldWith(e);
-        if (_bandLive) { _canvas.ReleasePointerCapture(e.Pointer); EndBand(); return; }
+        if (_bandLive)
+        {
+            _dragPt = e.GetCurrentPoint(_canvas).Position;                  // moves can be merged: the box ends where the button came up
+            if (Math.Abs(_dragPt.X - _downPt.X) > 2 || Math.Abs(_dragPt.Y - _downPt.Y) > 2) Band();
+            _canvas.ReleasePointerCapture(e.Pointer); EndBand(); return;
+        }
         if (_menuDue)
         {
             _menuDue = false;

@@ -187,7 +187,7 @@ internal sealed partial class FilesWindow
                 new Choice("Cancel", "cancel", Tip: "Stop: nothing is copied or moved (Esc)"),
                 new Choice("Skip", "skip", Tip: "Leave the one already there alone; do not " + (op == "move" ? "move" : "copy") + " this one"),
                 new Choice("Replace", "replace", "danger", "Overwrite the one already there"),
-                new Choice("Keep both", "keepboth", "main", "The new one gets \" (2)\" added to its name"),
+                new Choice("Keep both", "keepboth", "main", "Windows gives the new one a name of its own, like \"name (2)\""),
             }, "keepboth", 460);
             if (say == null) return null;
             for (int k = i; k < (rest ? clash.Count : i + 1); k++) if (Str(clash[k], "src") is { } src) each[src] = say;
@@ -287,6 +287,7 @@ internal sealed partial class FilesWindow
         };
         DressBox(box, "LvBarFillOn");
         Named(box, $"New name for {shown}", "files-rename");
+        NoClear(box);
         _nameBack = new Border { CornerRadius = new CornerRadius(6), Background = B("LvFallback"), Child = box };   // the old name never shows through
         Canvas.SetZIndex(_nameBack, 20);
         box.KeyDown += (_, e) =>

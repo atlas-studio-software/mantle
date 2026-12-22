@@ -36,6 +36,15 @@ public sealed class FilesModelTests
     [InlineData("mantle:thispc", null)]
     public void The_folder_above(string of, string? is_) => Assert.Equal(is_, M.ParentOf(of));
 
+    [Theory]
+    [InlineData(@"C:\A\Work", "Work", @"C:\A\Work", "Work")]
+    [InlineData(@"C:\A\Work", "Work", @"C:\a\work\2026\May", @"Work\2026\May")]
+    [InlineData(@"C:\A\Work", "Work", @"C:\A\Workshop", @"C:\A\Workshop")]
+    [InlineData(@"D:\", @"Data (D:)", @"D:\Old", @"Data (D:)\Old")]
+    [InlineData(@"D:\", @"Data (D:)", @"D:\", @"Data (D:)")]
+    [InlineData(@"C:\A", "A", null, "")]
+    public void A_results_place_is_told_from_the_folder_searched(string root, string title, string? loc, string says) => Assert.Equal(says, M.PlaceIn(root, title, loc));
+
     [Fact]
     public void Joining_and_the_last_part()
     {

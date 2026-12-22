@@ -48,6 +48,31 @@ internal sealed partial class FilesWindow
         }
         t.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         t.SelectionHighlightColor = B(OwnedInk.AccentKey, .4);
+        NoClear(t);
+    }
+
+    /// The box template's own clear (x): these boxes have their own way out (Esc, or our x), and two of them read as a mistake.
+    static void NoClear(TextBox t)
+    {
+        bool done = false;
+        t.Loaded += (_, _) => Hide();
+        t.GotFocus += (_, _) => Hide();                                     // a box built collapsed has no template until it shows
+        void Hide()
+        {
+            if (done || Part(t) is not { } b) return;
+            b.Width = 0; b.MinWidth = 0; b.Margin = new Thickness(0); b.Opacity = 0; b.IsHitTestVisible = false; b.IsTabStop = false;
+            done = true;
+        }
+        static Control? Part(DependencyObject d)
+        {
+            for (int i = 0, n = VisualTreeHelper.GetChildrenCount(d); i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                if (c is Control { Name: "DeleteButton" } b) return b;
+                if (Part(c) is { } f) return f;
+            }
+            return null;
+        }
     }
 
     Grid BuildFind()

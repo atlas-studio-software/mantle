@@ -294,8 +294,8 @@ internal sealed partial class FilesWindow
         var v = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         v.Children.Add(_asPreview = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8FF", "Preview", "files-preview", () => TogglePane("preview"), 24, 13, tip: "Preview (Alt+P)") });
         v.Children.Add(_asProps = new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0), Child = IconBtn("\uE946", "Properties", "files-properties", () => TogglePane("properties"), 24, 13, tip: "Properties (Alt+Enter)") });
-        v.Children.Add(_asDetails = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8FD", "Details", "files-view-details", () => SetView("details"), 24, 13, tip: "Details (Ctrl+Shift+6)") });
-        v.Children.Add(_asIcons = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8A9", "Icons", "files-view-icons", () => SetView("grid", "medium"), 24, 13, tip: "Icons (Ctrl+Shift+3)") });
+        v.Children.Add(_asDetails = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8FD", "Details", "files-view-details", () => { SetView("details"); FocusListSoon(); }, 24, 13, tip: "Details (Ctrl+Shift+6)") });
+        v.Children.Add(_asIcons = new Border { CornerRadius = new CornerRadius(12), Child = IconBtn("\uE8A9", "Icons", "files-view-icons", () => { SetView("grid", "medium"); FocusListSoon(); }, 24, 13, tip: "Icons (Ctrl+Shift+3)") });
         g.Children.Add(v);
         return g;
     }
@@ -618,7 +618,7 @@ internal sealed partial class FilesWindow
         }
         if (t.Searching && t.Skipped > 0) parts.Add(FilesModel.Plural((int)t.Skipped, "file") + " not read (binary or over 8 MB)");
         if (t.FromCache && t.Loading) parts.Add(FilesModel.CacheNote(t.CacheAt, Now()));
-        if (!string.IsNullOrEmpty(t.WatchWhy)) parts.Add(t.WatchWhy!);
+        if (t.Error == null && !string.IsNullOrEmpty(t.WatchWhy)) parts.Add(t.WatchWhy!);
         string line = string.Join("  \u00B7  ", parts);
         if (_status.Text != line) { _status.Text = line; ToolTipService.SetToolTip(_status, line.Length > 60 ? line : null); }
     }

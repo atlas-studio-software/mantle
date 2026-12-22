@@ -169,7 +169,8 @@ public class FilesOpsTests
         Again();
         r.Click("files-clash-rest");
         r.Click("files-dialog-keepboth");
-        OnDisk(r, "Keep both for the rest", "one (2).txt", "two (2).txt");
+        // Windows itself picks the second name (FOF_RENAMEONCOLLISION): " (2)" on some builds, " - Copy" on others
+        r.Until(() => new[] { "one", "two" }.All(n => File.Exists(r.In(n + " (2).txt")) || File.Exists(r.In(n + " - Copy.txt"))), "Keep both for the rest: " + string.Join(", ", Directory.GetFiles(r.Dir).Select(Path.GetFileName)), 20000);
         Assert.AreEqual("two from the top", File.ReadAllText(r.In("two.txt")), "Keep both changed the file that was there");
     }
 

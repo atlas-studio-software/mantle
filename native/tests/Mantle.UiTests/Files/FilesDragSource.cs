@@ -27,7 +27,7 @@ internal sealed class FilesDragSource : IDisposable
     {
         Host.Guard();
         run.Note = () => $"drag: pressed {_pressed}, ended {_ended.IsSet}, result 0x{Result:X8}, effect {Effect}, elevated {Environment.IsPrivilegedProcess}, app says: "
-            + string.Join(" / ", run.AppLog().Split('\n').Where(l => l.Contains("drag") && !l.Contains("argument")).TakeLast(3).Select(l => l.Trim()));
+            + string.Join(" / ", run.AppLog().Split('\n').Where(l => l.Contains(" drag ")).TakeLast(3).Select(l => l.Trim()));
         var paths = names.Select(n => run.In(n)).ToArray();
         _thread = new Thread(() => Run(paths)) { IsBackground = true, Name = "drag source" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -68,7 +68,7 @@ internal sealed class FilesDragSource : IDisposable
     /// <summary>Press on the source and carry the items to a point, still holding.</summary>
     public void CarryTo(Point p)
     {
-        Mouse.MoveTo(new Point(At.X + At.Width / 2, At.Y + At.Height / 2));
+        FilesRun.MoveTo(new Point(At.X + At.Width / 2, At.Y + At.Height / 2));
         Thread.Sleep(80);
         Mouse.Down(MouseButton.Left);
         Assert.IsTrue(Host.Until(() => _pressed, 4000), "the test's drag source was never pressed");
@@ -79,8 +79,8 @@ internal sealed class FilesDragSource : IDisposable
     /// <summary>On to another point, then a small stir, as a hand does: Windows tells the target where the drag is.</summary>
     public void Over(Point p)
     {
-        Mouse.MoveTo(p);
-        for (int i = 0; i < 4; i++) { Mouse.Position = new Point(p.X + i % 2, p.Y); Thread.Sleep(60); }
+        FilesRun.MoveTo(p, 20);
+        for (int i = 0; i < 4; i++) { FilesRun.MoveTo(new Point(p.X + i % 2 * 2, p.Y), 1); Thread.Sleep(60); }
     }
 
     public void Drop()

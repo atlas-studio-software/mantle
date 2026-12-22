@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
@@ -221,6 +222,31 @@ internal sealed class FilesRun : IDisposable
         Until(() => Win32.GetForegroundWindow() == Hwnd, "the Files window did not come to the front");
         Until(HasKeys, "nothing in the Files window has the keyboard");
     }
+
+    // ---- the hand: real pointer input ----
+    // WinUI hears a pointer move only from real input; FlaUI's Mouse.MoveTo jumps the cursor (SetCursorPos), which reaches
+    // the window as nothing at all. Its Mouse.Scroll sends 0 for a turn down (a negative double cast to uint).
+
+    [StructLayout(LayoutKind.Sequential)] struct MouseIn { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct InputIn { public uint type; public MouseIn mi; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, InputIn[] inputs, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    static void Send(MouseIn m) => SendInput(1, [new InputIn { mi = m }], Marshal.SizeOf<InputIn>());
+
+    /// <summary>A real move to a point, in steps a hand would make.</summary>
+    public static void MoveTo(Point p, int steps = 12)
+    {
+        var from = Mouse.Position;
+        int w = GetSystemMetrics(0) - 1, h = GetSystemMetrics(1) - 1;
+        for (int i = 1; i <= steps; i++)
+        {
+            int x = from.X + (p.X - from.X) * i / steps, y = from.Y + (p.Y - from.Y) * i / steps;
+            Send(new MouseIn { dx = (x * 65536 + w) / (w + 1), dy = (y * 65536 + h) / (h + 1), flags = 0x8001 });
+            Thread.Sleep(15);
+        }
+    }
+    /// <summary>Wheel notches where the pointer is; below 0 is down.</summary>
+    public static void Wheel(int notches) => Send(new MouseIn { data = unchecked((uint)(notches * 120)), flags = 0x0800 });
 
     public void Shot(string name) { Mouse.MoveTo(new Point(4, 400)); Thread.Sleep(700); Host.Screenshot("files-" + name); }
 
