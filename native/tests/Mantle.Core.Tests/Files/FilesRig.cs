@@ -62,7 +62,7 @@ public sealed class FilesRig
     public const string Home = @"C:\Home";
     public const string Roots = """{"drives":[{"path":"C:\\","label":"Windows","type":"Fixed"},{"path":"D:\\","label":"","type":"Fixed"},{"path":"Z:\\","label":"Share","type":"Network"}],"known":[{"key":"downloads","path":"C:\\Home\\Downloads"}],"network":[]}""";
 
-    public static void Run(Func<FilesRig, Task> body, bool test = false, bool window = true, Action<FilesRig>? before = null, string? data = null, FilesPaths.Sandbox? sandbox = null) => HostLoop.Run(async (_, time) =>
+    public static void Play(Func<FilesRig, Task> body, bool test = false, bool window = true, Action<FilesRig>? before = null, string? data = null, FilesPaths.Sandbox? sandbox = null) => HostLoop.Run(async (_, time) =>
     {
         FilesFeature.ResetModule();
         var k = new FilesRig { R = new Rig(time, test: test) };

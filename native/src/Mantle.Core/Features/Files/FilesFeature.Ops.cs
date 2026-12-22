@@ -1,20 +1,333 @@
+// FilesFeature.Ops.cs - file operations: they start here, run in the Windows helper (sidecar/FilesOps.cs, Windows' own
+// copy engine), and end here, where what can be undone is remembered. Port of files.js startOp, opDone, step, transfer,
+// clip and recycle. The rules themselves are FilesOps; this file only runs what they allow.
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Mantle.Core.Commands;
+using Mantle.Core.Platform;
+using static Mantle.Core.Features.Files.FilesArgs;
 
 namespace Mantle.Core.Features.Files;
 
 public sealed partial class FilesFeature
 {
-    sealed class OpInfo { public required string Op; public List<string> Dirs = new(); }
-    FilesPaths.Sandbox _sandbox = new(null, "no sandbox was given");
-    string? UndoLabel => null;
-    string? RedoLabel => null;
+    const int OpWaitMs = 8000, ThereWaitMs = 5000;
     const string NotYet = "this part of Mantle Files is not built yet; use File Explorer for it";
+    /// The helper was asked and did not answer: it may still have started, so this never says "it did not run".
+    public const string OpUnknownWords = "Windows did not answer in time, so it was told to stop; look in the folder before you try again";
+
+    sealed class OpInfo
+    {
+        public required string Op;
+        public List<string> Dirs = new();
+        public FilesStep? From;                  // the undo or redo step this job is running
+        public bool Undo;                        // From came from the undo side (else the redo side)
+        public Dictionary<string, FilesPaths.Kind>? There;   // what already had an item's name at the destination
+        public bool ThereUnknown;                // that could not be checked in time: nothing of it is undoable
+    }
+
+    FilesPaths.Sandbox _sandbox = new(null, "no sandbox was given");
+    readonly List<FilesStep> _undo = new(), _redo = new();
+    List<string> _clip = new();
+    bool _clipCut, _clipOut;                     // _clipOut: Windows' clipboard holds what _clip holds
+
+    string? UndoLabel => _undo.Count == 0 ? null : _undo[^1].Label;
+    string? RedoLabel => _redo.Count == 0 ? null : _redo[^1].Label;
+
+    static void PushStep(List<FilesStep> stack, FilesStep s) { stack.Add(s); if (stack.Count > FilesOps.UndoMax) stack.RemoveAt(0); }
+    void SendHistory() => ToAll("files.undo", new JsonObject { ["label"] = UndoLabel, ["redo"] = RedoLabel });
+
+    string? Guard(IEnumerable<string?> paths) => FilesPaths.GuardWrite(_test, _sandbox, paths, _disk.Resolve);
+    static CommandResult Refused(string why) => No(why, new JsonObject { ["refused"] = true });
 
     void OpCommands()
     {
         _sandbox = _h.Sandbox ?? _sandbox;
-        foreach (string v in new[] { "op", "conflicts", "undo", "redo", "clip", "clipinfo", "paste", "drop", "recycle" }) Cmd(v, (_, _) => V(No(NotYet)));
+        Cmd("op", async (a, w) =>
+        {
+            var (spec, why) = FilesOps.Clean(a);
+            return spec == null ? No(why!) : await StartOpAsync(w, spec).ConfigureAwait(true);
+        });
+        Cmd("conflicts", async (a, _) =>
+        {
+            var (dest, bad) = FilesOps.OnePath(Str(a, "dest"), FilesOps.BadDest);
+            if (dest == null) return No(bad!);
+            var (items, why) = FilesOps.PathList(a, "items");
+            if (items == null) return No(why!);
+            var r = await ConflictsAsync(items, dest).ConfigureAwait(true);
+            return r.Ok ? Yes(Node(r.Result) as JsonObject) : No($"the destination could not be checked: {r.Error}");
+        });
+        Cmd("undo", (_, w) => StepAsync(w, undo: true));
+        Cmd("redo", (_, w) => StepAsync(w, undo: false));
+        Cmd("clip", async (a, _) =>
+        {
+            var (paths, why) = FilesOps.PathList(a, "paths");
+            if (paths == null) return No(why!);
+            bool cut = Str(a, "op") == "cut";
+            _clip = paths; _clipCut = cut; _clipOut = false;
+            ClipEvent(paths, cut);
+            var o = new JsonObject { ["count"] = paths.Count, ["cut"] = cut };
+            if (_test) { o["internal"] = true; return Yes(o); }
+            var r = await Send("files.clip.set", new JsonObject { ["paths"] = PathsJson(paths), ["cut"] = cut }, 4000).ConfigureAwait(true);
+            if (r.Ok) { if (ReferenceEquals(_clip, paths)) _clipOut = true; return Yes(o); }
+            o["internal"] = true;
+            o["note"] = $"Windows' clipboard was not written ({r.Error}); paste works inside Mantle Files only";
+            return Yes(o);
+        });
+        Cmd("clipinfo", async (_, _) =>
+        {
+            var c = await ClipAsync().ConfigureAwait(true);
+            return Yes(new JsonObject { ["count"] = c.Paths.Count, ["cut"] = c.Cut, ["from"] = c.From });
+        });
+        Cmd("paste", async (a, w) =>
+        {
+            var c = await ClipAsync().ConfigureAwait(true);
+            if (c.Paths.Count == 0) return No("the clipboard has no files");
+            var r = await TransferAsync(w, c.Paths, a, c.Cut ? "move" : "copy").ConfigureAwait(true);
+            if (r.Ok && c.Cut && Str(r.Result, "job") != null) { _clip = new(); _clipCut = false; _clipOut = false; ClipEvent(_clip, false); }
+            return r;
+        });
+        Cmd("drop", async (a, w) =>
+        {
+            if (!Get(a, "paths", out var v) || v.ValueKind != JsonValueKind.Array || v.GetArrayLength() == 0) return No("only files and folders can be dropped here");
+            if (v.GetArrayLength() > FilesOps.MaxItems) return No(FilesOps.TooMany);
+            var paths = v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+            string? op = Str(a, "effect");
+            if (op is not ("copy" or "move"))
+            {
+                var real = paths.Select(FilesPaths.Real).Where(p => p != null).ToList();
+                op = FilesPaths.Real(Str(a, "dest")) is { } d && real.Count > 0 && real.All(p => FilesOps.Volume(p!) == FilesOps.Volume(d)) ? "move" : "copy";
+            }
+            return await TransferAsync(w, paths, a, op).ConfigureAwait(true);
+        });
+        Cmd("recycle", async (a, w) =>
+        {
+            string? op = Str(a, "op");
+            if (op is "restore" or "purge")
+            {
+                var (spec, why) = FilesOps.Clean(a);
+                return spec == null ? No(why!) : await StartOpAsync(w, spec).ConfigureAwait(true);
+            }
+            if (op != "empty") return No("unknown Recycle Bin action");
+            if (_test) return Refused("test mode: emptying the Recycle Bin is never allowed");
+            if (!Is(a, "confirmed")) return No("emptying the Recycle Bin needs the confirm first");
+            var j = NewOp(w, "empty");
+            j.Op!.Dirs.Add(FilesPaths.Recycle);
+            var r = await Send("files.recycle.empty", new JsonObject { ["owner"] = w.Hwnd, ["confirmed"] = true, ["job"] = j.Id }, OpWaitMs).ConfigureAwait(true);
+            if (r.Ok) return Yes(new JsonObject { ["job"] = j.Id });
+            return NotStarted(j, r, "the Recycle Bin was not emptied: ");
+        });
     }
-    void OpDone(Job j, JsonElement m) => _jobs.Remove(j.Id);
+
+    static JsonArray PathsJson(IEnumerable<string> paths) { var a = new JsonArray(); foreach (string p in paths) a.Add((JsonNode?)JsonValue.Create(p)); return a; }
+    void ClipEvent(List<string> paths, bool cut) => ToAll("files.clip", new JsonObject { ["count"] = paths.Count, ["cut"] = cut, ["paths"] = PathsJson(paths) });
+    ValueTask<PlatformReply> ConflictsAsync(IEnumerable<string> items, string dest) => Send("files.conflicts", new JsonObject { ["items"] = PathsJson(items), ["dest"] = dest }, 6000);
+
+    /// <summary>Windows' clipboard first. Mantle's own list only stands in when Windows' could not be written or read, never
+    /// when the user has copied something else since (a cut from before would then move files nobody asked to move).</summary>
+    async Task<(List<string> Paths, bool Cut, string From)> ClipAsync()
+    {
+        if (!_test)
+        {
+            var r = await Send("files.clip.get", new JsonObject(), 4000).ConfigureAwait(true);
+            if (r.Ok)
+            {
+                var paths = Get(r.Result, "paths", out var v) && v.ValueKind == JsonValueKind.Array
+                    ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
+                if (paths.Count > 0 || _clipOut) return (paths, Is(r.Result, "cut"), "windows");
+            }
+        }
+        return (_clip.ToList(), _clipCut, "mantle");
+    }
+
+    /// <summary>Paste and drop: a name clash is asked of the window first (its own dialog), then the operation runs.</summary>
+    async Task<CommandResult> TransferAsync(Win w, List<string> given, JsonElement a, string op)
+    {
+        var (dest, bad) = FilesOps.OnePath(Str(a, "dest"), "files can only go into a real folder");
+        if (dest == null) return No(bad!);
+        if (given.Count > FilesOps.MaxItems) return No(FilesOps.TooMany);
+        var items = new List<string>();
+        foreach (string g in given)
+        {
+            var (p, why) = FilesOps.OnePath(g);
+            if (p != null) items.Add(p);
+            else if (why == FilesOps.SlipWords) return No(why);     // another app may offer a path Mantle cannot use (left out); this one is a real file
+        }
+        if (items.Count == 0) return No("nothing to paste");
+        if (items.Any(p => FilesPaths.IsInside(p, dest))) return No(FilesOps.IntoItself);
+        bool same = items.All(p => FilesPaths.Same(FilesPaths.Parent(p), dest));
+        if (same && op == "move") return Yes(new JsonObject { ["started"] = false, ["reason"] = FilesOps.AlreadyThere });
+        var ask = new JsonObject { ["op"] = op, ["items"] = PathsJson(items), ["dest"] = dest, ["conflict"] = Str(a, "conflict") ?? (same ? "keepboth" : null) };
+        if (ask["conflict"] == null)
+        {
+            var r = await ConflictsAsync(items, dest).ConfigureAwait(true);
+            if (r.Ok && Arr(r.Result, "conflicts") is { Count: > 0 } clashes)
+            {
+                ask.Remove("conflict");
+                ask["started"] = false; ask["needConflict"] = true; ask["conflicts"] = clashes;
+                return Yes(ask);
+            }
+            ask["conflict"] = "ask";
+        }
+        var (spec, no) = FilesOps.Clean(El(ask));
+        if (spec == null) return No(no!);
+        var s = await StartOpAsync(w, spec).ConfigureAwait(true);
+        if (!s.Ok || Str(s.Result, "job") == null) return s;
+        var o = (JsonObject)Node(s.Result)!;
+        o["count"] = items.Count;
+        return Yes(o);
+    }
+
+    Job NewOp(Win w, string op) { var j = new Job { Id = NewJob("op"), Kind = "op", Win = w.Key, At = Now(), Op = new OpInfo { Op = op } }; _jobs[j.Id] = j; return j; }
+
+    /// The helper's answer was not a yes. "No answer" is not "it did not run": the job stays, and is told to stop.
+    CommandResult NotStarted(Job j, PlatformReply r, string say)
+    {
+        if (r.Outcome != PlatformOutcome.TimedOut) { _jobs.Remove(j.Id); return No(say + r.Error); }
+        _ctx.Log($"{j.Op!.Op}: no answer from the helper; told it to stop");
+        _ = Send("files.cancel", new JsonObject { ["job"] = j.Id }, 3000);
+        return No(say + OpUnknownWords, new JsonObject { ["job"] = j.Id });
+    }
+
+    async Task<CommandResult> StartOpAsync(Win w, FilesSpec spec, FilesStep? from = null, bool undo = false)
+    {
+        if (FilesOps.Check(spec) is { } no) return No(no);
+        string op = spec.Op;
+        bool bin = op is "restore" or "purge";
+        if ((bin ? await GuardKeysAsync(spec.Keys).ConfigureAwait(true) : Guard(FilesOps.Touched(spec))) is { } refused) return Refused(refused);
+        spec = FilesOps.WithoutSelves(spec);
+        if (!bin && op is "copy" or "move" && spec.Items.Count == 0) return Yes(new JsonObject { ["started"] = false, ["reason"] = FilesOps.AlreadyThere });
+
+        var j = NewOp(w, op);
+        var info = j.Op!;
+        info.From = from; info.Undo = undo;
+        if (spec.Dest != null) info.Dirs.Add(spec.Dest);
+        foreach (var it in spec.Items) { if (FilesPaths.Parent(it.Src) is { } p) info.Dirs.Add(p); if (it.Dest != null) info.Dirs.Add(it.Dest); }
+        if (op is "copy" or "move" && spec.Conflict is "ask" or "replace") await SeeWhatIsThereAsync(info, spec).ConfigureAwait(true);
+        if (_stopped) { _jobs.Remove(j.Id); return No(StoppedWords); }
+
+        var args = bin
+            ? new JsonObject { ["keys"] = PathsJson(spec.Keys) }
+            : new JsonObject { ["op"] = op, ["items"] = FilesOps.ItemsJson(spec), ["dest"] = spec.Dest, ["name"] = spec.Name, ["conflict"] = spec.Conflict };
+        args["owner"] = w.Hwnd; args["job"] = j.Id; args["confirmed"] = spec.Confirmed;
+        var r = await Send(bin ? "files.recycle." + op : "files.op", args, OpWaitMs).ConfigureAwait(true);
+        return r.Ok ? Yes(new JsonObject { ["job"] = j.Id, ["op"] = op }) : NotStarted(j, r, $"the {FilesOps.Label(op)} did not start: ");
+    }
+
+    /// <summary>What already has an item's name at the destination, seen before anything changes. An undo leaves those
+    /// alone: the copy may have merged into a folder that held the user's own files.</summary>
+    async Task SeeWhatIsThereAsync(OpInfo info, FilesSpec spec)
+    {
+        var targets = spec.Items.Select(i => FilesOps.Target(spec, i)).Where(t => t != null).Select(t => t!).ToArray();
+        var disk = _disk;
+        using var stop = new CancellationTokenSource();
+        var look = Task.Run(() =>
+        {
+            var there = new Dictionary<string, FilesPaths.Kind>(StringComparer.OrdinalIgnoreCase);
+            foreach (string t in targets)
+            {
+                if (stop.IsCancellationRequested) return null;
+                if (disk.Kind(t) is var k && k != FilesPaths.Kind.Gone) there[t] = k;
+            }
+            return there;
+        });
+        await Task.WhenAny(look, Task.Delay(TimeSpan.FromMilliseconds(ThereWaitMs), _clock.Time)).ConfigureAwait(true);
+        if (look.IsCompletedSuccessfully && look.Result != null) info.There = look.Result;
+        else { info.ThereUnknown = true; if (!look.IsCompleted) stop.Cancel(); }
+    }
+
+    static Func<string, bool> WasThere(OpInfo info) => dst =>
+    {
+        if (info.ThereUnknown) return true;
+        if (info.There == null || info.There.Count == 0) return false;
+        for (string? p = FilesPaths.Norm(dst); p != null; p = FilesPaths.Parent(p))
+            if (info.There.TryGetValue(p, out var k)) return info.Op != "move" || k != FilesPaths.Kind.File;    // a moved FILE is wholly the one moved
+        return false;
+    };
+
+    /// In a test, only Recycle Bin items that came from inside the sandbox may be restored or purged.
+    async Task<string?> GuardKeysAsync(IReadOnlyList<string> keys)
+    {
+        if (!_test) return null;
+        var r = await Send("files.recycle.list", new JsonObject(), 10000).ConfigureAwait(true);
+        if (!r.Ok) return $"test mode: the Recycle Bin could not be read to check those items ({r.Error})";
+        var from = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (Get(r.Result, "items", out var v) && v.ValueKind == JsonValueKind.Array)
+            foreach (var x in v.EnumerateArray())
+                if (Str(x, "key") is { } k) from[k] = (Str(x, "orig") ?? "").TrimEnd('\\') + "\\" + (Str(x, "n") ?? "");
+        var paths = new List<string?>();
+        foreach (string k in keys)
+        {
+            if (!from.TryGetValue(k, out string? p)) return "test mode: an item is not in the Recycle Bin, refused";
+            paths.Add(p);
+        }
+        return Guard(paths);
+    }
+
+    async ValueTask<CommandResult> StepAsync(Win w, bool undo)
+    {
+        var stack = undo ? _undo : _redo;
+        if (stack.Count == 0) return No(undo ? "nothing to undo" : "nothing to redo");
+        var top = stack[^1];
+        stack.RemoveAt(stack.Count - 1);
+        var r = await StartOpAsync(w, top.Spec, top, undo).ConfigureAwait(true);
+        string? job = Str(r.Result, "job");
+        if (job == null) PushStep(stack, top);                      // it did not start: still there to try again
+        SendHistory();
+        if (!r.Ok || job == null) return No($"{top.Label} did not work: {r.Error ?? Str(r.Result, "reason")}");
+        return Yes(new JsonObject { ["job"] = job, ["label"] = top.Label });
+    }
+
+    /// <summary>An operation ended, or was lost with the helper: what worked becomes undoable, and every window is told.</summary>
+    void OpDone(Job j, JsonElement m)
+    {
+        if (!_jobs.Remove(j.Id) || j.Op is not { } info) return;
+        var results = FilesOps.Results(m);
+        int done = results.Count(r => r.Ok && !r.Skipped), failed = results.Count(r => !r.Ok);
+        var back = done == 0 ? null : FilesOps.Inverse(info.Op, results, WasThere(info));
+        FilesStep? undo = null;
+        if (info.From is { } from)
+        {
+            // An undo that did something can be redone (and a redo undone again); one that did nothing is still there to try.
+            var other = info.Undo ? _redo : _undo;
+            if (back is { } b)
+            {
+                var step = new FilesStep(b.Spec, from.What, b.Count, FilesOps.History(info.Undo ? "Redo" : "Undo", from.What, b.Count));
+                PushStep(other, step);
+                if (!info.Undo) undo = step;
+            }
+            else if (done == 0) PushStep(info.Undo ? _undo : _redo, from);
+        }
+        else
+        {
+            if (back is { } b)
+            {
+                string what = FilesOps.Label(info.Op);
+                PushStep(_undo, undo = new FilesStep(b.Spec, what, b.Count, FilesOps.History("Undo", what, b.Count)));
+            }
+            if (done > 0) _redo.Clear();
+        }
+        bool aborted = Is(m, "aborted");
+        Push(j.Win, "files.opdone", new JsonObject
+        {
+            ["job"] = j.Id, ["op"] = info.Op, ["ok"] = !IsFalse(m, "ok") && failed == 0 && !aborted, ["hr"] = Node(m, "hr"), ["reason"] = Str(m, "reason"),
+            ["aborted"] = aborted, ["results"] = Arr(m, "results"), ["undoable"] = undo != null, ["undoLabel"] = undo?.Label,
+            ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo,
+        });
+        SendHistory();
+        var dirs = new HashSet<string>(info.Dirs, StringComparer.OrdinalIgnoreCase);
+        foreach (var r in results)
+        {
+            if (FilesPaths.Parent(FilesPaths.Real(r.Src)) is { } s) dirs.Add(s);
+            if (FilesPaths.Parent(FilesPaths.Real(r.Dst)) is { } d) dirs.Add(d);
+        }
+        if (info.Op is "recycle" or "restore" or "purge" or "delete" or "empty") dirs.Add(FilesPaths.Recycle);
+        ToAll("files.changed", new JsonObject { ["dirs"] = PathsJson(dirs) });
+        _ctx.Log($"{(info.From == null ? "" : info.Undo ? "undo " : "redo ")}{info.Op}: {done} ok, {failed} failed{(aborted ? ", cancelled" : "")} in {Now() - j.At} ms{(undo != null ? "; undoable" : "")}");
+    }
 }

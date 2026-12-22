@@ -400,7 +400,7 @@ public sealed partial class FilesFeature : IFeature
         if (_test) return DryRun("test mode: would open it in its app");
         string? err = await (_h.OpenFile ?? ShellOpen)(p).ConfigureAwait(true);
         if (err != null) return No($"Windows could not open it ({err})");
-        var recent = new JsonArray { new JsonObject { ["path"] = p, ["n"] = FilesPaths.Name(p), ["d"] = 0, ["m"] = Now() } };
+        var recent = new JsonArray((JsonNode?)new JsonObject { ["path"] = p, ["n"] = FilesPaths.Name(p), ["d"] = 0, ["m"] = Now() });
         var old = Setting("recent");
         if (old.ValueKind == JsonValueKind.Array)
             foreach (var x in old.EnumerateArray().Where(x => Str(x, "path") is { } q && !FilesPaths.Same(q, p)).Take(49)) recent.Add(Node(x));

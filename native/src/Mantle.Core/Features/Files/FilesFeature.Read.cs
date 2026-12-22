@@ -333,7 +333,7 @@ public sealed partial class FilesFeature
             wt.Timer?.Dispose();
             wt.Timer = _clock.Later(TimeSpan.FromMilliseconds(WatchMs), () =>
             {
-                if (!wt.Dead) Push(win, "files.changed", new JsonObject { ["dirs"] = new JsonArray { path }, ["tab"] = tabId?.DeepClone(), ["live"] = true });
+                if (!wt.Dead) Push(win, "files.changed", new JsonObject { ["dirs"] = new JsonArray((JsonNode?)JsonValue.Create(path)), ["tab"] = tabId?.DeepClone(), ["live"] = true });
             });
         });
         void Failed() => _clock.Post(() =>

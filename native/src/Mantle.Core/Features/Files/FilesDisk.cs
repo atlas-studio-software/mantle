@@ -13,6 +13,8 @@ public interface IFilesDisk
     /// Watch one folder (not its subfolders). <paramref name="changed"/> and <paramref name="failed"/> may arrive on any thread.
     /// Throws when the folder cannot be watched.
     IDisposable Watch(string path, Action changed, Action failed);
+    /// Where the path really is once every link and junction on the way is followed; null when nothing is there.
+    string? Resolve(string path) => Kind(path) == FilesPaths.Kind.Gone ? null : path;
 }
 
 public sealed class FilesDisk : IFilesDisk
@@ -22,6 +24,29 @@ public sealed class FilesDisk : IFilesDisk
         try { return (File.GetAttributes(path) & FileAttributes.Directory) != 0 ? FilesPaths.Kind.Dir : FilesPaths.Kind.File; }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return FilesPaths.Kind.Gone; }
         catch (Exception) { return FilesPaths.Kind.Unreachable; }
+    }
+
+    public string? Resolve(string path)
+    {
+        if (Kind(path) == FilesPaths.Kind.Gone) return null;
+        string at = path;
+        // each link found is replaced by where it points, and the walk starts over; a loop of links ends at 64
+        for (int hops = 0; hops < 64; hops++)
+        {
+            string? next = null;
+            for (string? p = at; p != null && next == null; p = Path.GetDirectoryName(p))
+            {
+                FileAttributes a;
+                try { a = File.GetAttributes(p); } catch (Exception) { return @"\\?\unknown"; }
+                if ((a & FileAttributes.ReparsePoint) == 0) continue;
+                string? to;
+                try { to = Directory.ResolveLinkTarget(p, false)?.FullName; } catch (Exception) { return @"\\?\unknown"; }
+                if (to != null) next = at.Length > p.Length ? Path.Combine(to, at[p.Length..].TrimStart('\\')) : to;
+            }
+            if (next == null) return at;
+            at = next;
+        }
+        return @"\\?\unknown";     // inside no folder: a guard refuses it
     }
 
     public IDisposable Watch(string path, Action changed, Action failed)
