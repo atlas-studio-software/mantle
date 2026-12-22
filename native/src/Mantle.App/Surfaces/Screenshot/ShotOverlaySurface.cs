@@ -37,7 +37,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     Parking _park = Parking.Hidden;
     ShellWatch? _watch;
     DispatcherQueueTimer? _rebuild;
-    bool _dark = true, _gone, _asked, _telling, _tellAgain;
+    bool _dark = true, _noPicture, _gone, _asked, _telling, _tellAgain;
     string? _broken;
 
     // ---- one capture ----
@@ -56,6 +56,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     {
         _ctx = ctx;
         if (ctx.Test) _park = Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_PARK") switch { "fresh" => Parking.Fresh, "cloaked" => Parking.Cloaked, _ => _park };
+        _noPicture = ctx.Test && Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_NOPICTURE") == "1";
         _subs.Add(ctx.On<ThemePayload>("theme", t => {
             if (_dark == (t.View.Theme == "dark")) return;
             _dark = !_dark;
@@ -179,7 +180,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         long t0 = Stopwatch.GetTimestamp();
         if (_f != null) Down("a newer capture started", 0);
         // The pictures first: they are read off this thread, all at once, while the windows are placed.
-        var reads = f.Monitors.Select(m => m is { Problem: null, Path: { } p } ? ShotPicture.ReadAsync(p, m.Offset, m.Rect.W, m.Rect.H) : null).ToArray();
+        var reads = f.Monitors.Select(m => m is { Problem: null, Path: { } p } ? ShotPicture.ReadAsync(_noPicture ? p + ".gone" : p, m.Offset, m.Rect.W, m.Rect.H) : null).ToArray();
         _f = f; _mode = f.Mode; _warning = null; _record = f.Record; _ocr = f.Ocr;
         _verified = _hadKeys = _retaken = _cancelled = _picked = false;
         if (_mode == Shot.Text && !f.Ocr.Available) { _mode = Shot.Rect; _warning = ShotHudWords.NoText(f.Ocr.Why); }
