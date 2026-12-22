@@ -233,7 +233,7 @@ public sealed class RunFeatureTests
     {
         w.R.Platform.Answer("run.exec", "{\"pending\":true,\"ticket\":\"r5\"}");
         var t = w.Exec("git", admin);
-        for (int i = 0; i < 100 && w.Time.PendingTimers == 0; i++) await Task.Delay(5);
+        for (int i = 0; i < 400 && (w.Execs == 0 || w.Time.PendingTimers == 0); i++) await Task.Delay(5);   // the path check has a timer of its own, before run.exec
         w.Time.AdvanceMs(seconds * 1000 - 100);
         await Task.Delay(20);
         Assert.False(t.IsCompleted);
