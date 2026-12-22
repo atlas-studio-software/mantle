@@ -142,10 +142,13 @@ public partial class LauncherTests
         Assert.IsTrue(r.Up_, "a line that did not run closed the launcher");
         Host.Screenshot("launcher-run-failed");
 
+        // the same line runs once per 500 ms (FireOnce), so each Enter waits that out
         r.Set("run.exec", Ran(false));
+        Thread.Sleep(600);
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note") == "It didn't run, and no reason came back.", "a silent failure is not said: " + r.Text("launcher.note"));
         r.Set("run.exec", new { ok = false, error = "the pipe is closed" });
+        Thread.Sleep(600);
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note") == "The run request failed: the pipe is closed", "a failed request is not said: " + r.Text("launcher.note"));
         r.Type("synthto");
