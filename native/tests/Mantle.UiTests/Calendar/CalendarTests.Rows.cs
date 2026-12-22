@@ -184,10 +184,10 @@ public partial class CalendarTests
         double s = Win32.GetDpiForWindow(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Calendar")) / 96.0;
         Assert.IsTrue(Host.Until(() => Rows(w).Length == 7, 3000), "today's list is not 7 rows: " + string.Join(" | ", Rows(w)));
 
-        // one width whatever the day holds, under 520 tall, rows of 28 in a box of 140
+        // one width whatever the day holds, under 640 tall, rows of 28 in a box of 140
         double width = w.BoundingRectangle.Width;
-        // the window is 8 taller than the panel: the room it rises in when it opens (PopupWindow.RiseDip)
-        Assert.IsTrue(w.BoundingRectangle.Height <= (520 + 8) * s + 1, $"the calendar is {w.BoundingRectangle.Height / s:0} DIP tall");
+        // the window is taller than the panel by the room a levitated pop-up lifts in (PopupLevitate.Slack, 28)
+        Assert.IsTrue(w.BoundingRectangle.Height <= (640 + 28) * s + 1, $"the calendar is {w.BoundingRectangle.Height / s:0} DIP tall");
         double row0 = El(w, "cal.row.0").BoundingRectangle.Top, row1 = El(w, "cal.row.1").BoundingRectangle.Top;
         Assert.AreEqual(28 * s, row1 - row0, 1.5, "a row is not 28 DIP");
         double head = El(w, "cal.agenda.head").BoundingRectangle.Bottom, foot = El(w, "cal.notifications").BoundingRectangle.Top;

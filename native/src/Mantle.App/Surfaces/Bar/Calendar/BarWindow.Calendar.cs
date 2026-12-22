@@ -70,7 +70,7 @@ public sealed partial class BarWindow
         bool closing = Popups.OpenKey == "cal";
         double h = closing ? 0 : _cal.Prepare(Dark);
         var cal = _cal;
-        Popups.Toggle(new PopupKind("cal", "Calendar", CalPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => cal.Root), ClockBtn);
+        Popups.Toggle(new PopupKind("cal", "Calendar", CalPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => cal.Root, Levitate: true), ClockBtn);
         if (Popups.OpenKey == "cal" && !cal.Open) cal.Opened();
     }
 

@@ -5,8 +5,10 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Calendar;
 using Mantle.Core.Lifecycle;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -29,7 +31,20 @@ namespace Mantle.App.Surfaces.Bar.Calendar;
 /// </summary>
 internal sealed class CalPanel
 {
-    public const double WidthDip = 268, PadX = 12, PadY = 11, CellH = 28, RowH = 28, ListMax = 140;
+    // The islands look (apps-r3/mantle-bar notifs.css .cal-*): a levitated panel. The host paints the frost, the film and
+    // the edge (no 1 px border, so the panel takes the whole width); the panel is 320 wide with 16 inside. The Electron
+    // look keeps bar.css .cal*: 268 wide.
+    static bool Lv => PanelInk.Islands;
+    static double M(double electron, double islands) => Lv ? islands : electron;
+    const double RowH = 28, ListMax = 140, DayRing = 32;
+    public static double WidthDip => M(268, 320);
+    static double PadX => M(12, LevitateTokens.CardPadding);
+    static double PadY => M(11, LevitateTokens.CardPadding);
+    static double CellH => M(28, LevitateTokens.RowMenu);
+    static double InnerDip => WidthDip - M(2, 0);   // the old face's 1 px border on both sides
+    static double AgendaPad => M(6, 8);
+    /// The tallest the panel gets: a full list of the day under the grid still fits (610 in the islands look).
+    static double MaxDip => M(520, 640);
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
 
     /// What the panel may ask of the bar: a new height, the keyboard (Q-W6) and its return, the close, a key press, and
@@ -86,24 +101,27 @@ internal sealed class CalPanel
         _sec.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!Open) return; PaintClock(); AimSecond(); };
 
         _stack = new StackPanel { Padding = new Thickness(PadX, PadY, PadX, PadY) };
-        Root = new Grid { Width = WidthDip - 2, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Disabled };
+        Root = new Grid { Width = InnerDip, XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Disabled };
         Root.Children.Add(_stack);
         Uia(Root, "cal.panel", "Calendar");
 
         // ---- .calhead: the big time (15, tabular) and the long date (ink-2), 8 below
-        var head = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        _big = Text("", 15); Uia(_big, "cal.time", "Time");
-        _sub = Text("", 12.5); _sub.Margin = new Thickness(0, 2, 0, 0); Uia(_sub, "cal.date", "Date");
+        var head = new StackPanel { Margin = Lv ? new Thickness(4, 0, 4, 12) : new Thickness(0, 0, 0, 8) };
+        _big = Text("", 15); if (Lv) _big.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI Variable, Segoe UI"); Uia(_big, "cal.time", "Time");
+        _sub = Text("", 12.5); _sub.Margin = new Thickness(0, M(2, 0), 0, 0); Uia(_sub, "cal.date", "Date");
         head.Children.Add(_big); head.Children.Add(_sub);
         _stack.Children.Add(head);
 
         // ---- .calnav: the title, Today, previous, next (gap 2, 6 below)
-        var nav = new Grid { ColumnSpacing = 2, Margin = new Thickness(0, 0, 0, 6) };
+        var nav = new Grid { ColumnSpacing = M(2, 4), Margin = new Thickness(0, 0, 0, M(6, 4)) };
+        if (Lv) nav.Height = 32;
         foreach (var w in new[] { new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto }) nav.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         _title = Text("", 12.5); _title.VerticalAlignment = VerticalAlignment.Center; _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        if (Lv) { _title.Margin = new Thickness(4, 0, 0, 0); _title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; }
         Uia(_title, "cal.title", "Month");
         AutomationProperties.SetLiveSetting(_title, AutomationLiveSetting.Polite);
-        _today = NavBtn("cal.today", "Back to this month", null); _today.Content = Text("Today", 12.5); _today.Padding = new Thickness(7, 0, 7, 0);
+        _today = NavBtn("cal.today", "Back to this month", null); _today.Content = Text("Today", 12.5); _today.Padding = new Thickness(M(7, 12), 0, M(7, 12), 0);
+        if (Lv) { _today.CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlL); ((TextBlock)_today.Content).FontWeight = Microsoft.UI.Text.FontWeights.Medium; }
         _prev = NavBtn("cal.prev", "Previous month", "M9.8 3.8L5.6 8l4.2 4.2");
         _next = NavBtn("cal.next", "Next month", "M6.2 3.8L10.4 8l-4.2 4.2");
         _today.Click += (_, _) => { var t = _now(); _shown = new DateTime(t.Year, t.Month, 1); PaintGrid(); };
@@ -114,14 +132,16 @@ internal sealed class CalPanel
         _stack.Children.Add(nav);
 
         // ---- the weekday row (Sunday first, the locale's two letters, ink-3, 2 below) and the 42-day grid (gap 1, 28 tall)
-        _dowRow = Columns(); _dowRow.Margin = new Thickness(0, 0, 0, 2);
+        _dowRow = Columns(); _dowRow.Margin = new Thickness(0, 0, 0, M(2, 0));
+        if (Lv) _dowRow.Height = 24;
         for (int i = 0; i < 7; i++) {
-            var t = Text(GcalDays.Words.Dow((DayOfWeek)i), 12.5); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 2, 0, 2);
+            var t = Text(GcalDays.Words.Dow((DayOfWeek)i), 12.5); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, M(2, 0), 0, M(2, 0));
+            if (Lv) t.VerticalAlignment = VerticalAlignment.Center;
             Uia(t, "cal.dow." + i, t.Text);
             Grid.SetColumn(t, i); _dowRow.Children.Add(t);
         }
         _stack.Children.Add(_dowRow);
-        _grid = Columns(); _grid.RowSpacing = 1;
+        _grid = Columns(); _grid.RowSpacing = M(1, 0);
         for (int r = 0; r < 6; r++) _grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(CellH) });
         for (int i = 0; i < 42; i++) { var c = MakeCell(); Grid.SetColumn(c.B, i % 7); Grid.SetRow(c.B, i / 7); _grid.Children.Add(c.B); _cells[i] = c; }
         Uia(_grid, "cal.grid", "Days: arrow keys move, Enter shows the day's events");
@@ -137,10 +157,22 @@ internal sealed class CalPanel
 
         // ---- .calfoot: "Notifications", right-aligned, a hairline 9 above it
         _notifs = new Button { Style = BtnStyle(), Content = Text("Notifications", 12.5), Padding = new Thickness(7, 5, 7, 5), HorizontalAlignment = HorizontalAlignment.Right };
+        if (Lv) {
+            _notifs.Height = LevitateTokens.RoundControlSmall; _notifs.Padding = new Thickness(12, 0, 12, 0); _notifs.VerticalAlignment = VerticalAlignment.Center;
+            _notifs.CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlL); ((TextBlock)_notifs.Content).FontWeight = Microsoft.UI.Text.FontWeights.Medium;
+        }
         ToolTipService.SetToolTip(_notifs, "Open Mantle's notification centre (the bell beside the clock)");
         Uia(_notifs, "cal.notifications", "Notifications");
         _notifs.Click += (_, _) => _ = Notifications();
         _foot = new Border { Child = _notifs, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(0, 9, 0, 0) };
+        if (Lv) {   // .pfoot: 40 tall, edge to edge
+            _foot.Height = PopupLevitate.FootHeight; _foot.Margin = new Thickness(-PadX, 8, -PadX, -PadY);
+            _foot.BorderThickness = new Thickness(0, PopupLevitate.FootLine, 0, 0); _foot.Padding = new Thickness(PopupLevitate.FootPadLeft, 0, PopupLevitate.FootPadRight, 0);
+            foreach (var b in new[] { _today, _prev, _next, _notifs }) {
+                b.PointerEntered += (_, _) => { _hot = b; Tint(b); };
+                b.PointerExited += (_, _) => { if (ReferenceEquals(_hot, b)) _hot = null; Tint(b); };
+            }
+        }
         _stack.Children.Add(_foot);
 
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
@@ -202,8 +234,8 @@ internal sealed class CalPanel
 
     double Need()
     {
-        Root.Measure(new Windows.Foundation.Size(WidthDip - 2, double.PositiveInfinity));
-        return Math.Min(Math.Ceiling(Root.DesiredSize.Height) + 2, 520);
+        Root.Measure(new Windows.Foundation.Size(InnerDip, double.PositiveInfinity));
+        return Math.Min(Math.Ceiling(Root.DesiredSize.Height) + M(2, 0), MaxDip);
     }
 
     void Refit()
@@ -235,7 +267,7 @@ internal sealed class CalPanel
         Open = false; _openSeq++;
         _sec.Stop();
         if (_kbd) { _kbd = false; _room.GiveKeys("the calendar closed"); }
-        _openNote = "";
+        _openNote = ""; _hot = null;
         _log($"cal: the calendar closed ({why})");
     }
 
@@ -276,19 +308,34 @@ internal sealed class CalPanel
         _sub.Text = GcalDays.Words.Long(d);
         // the time and the date are their own names (a screen reader hears them, not the words "Time" and "Date")
         AutomationProperties.SetName(_big, _big.Text); AutomationProperties.SetName(_sub, _sub.Text);
-        Type(_big, _dark ? 16 : 15, 1.33); Type(_sub, Fs, 1.33);
+        Type(_big, Lv ? 20 : _dark ? 16 : 15, Lv ? 1.4 : 1.33); Type(_sub, Small, 1.33);
         _big.Foreground = B("LgInk"); _sub.Foreground = B("LgInk2");
     }
 
-    double Fs => _dark ? 13 : 12.5;
+    double Fs => Lv || _dark ? 13 : 12.5;
+    double Small => Lv ? 12 : Fs;   // the islands look's date, links and connect row
 
     /// The parts that only change with the theme: the footer link (.qslink, ink-2) and the two hairlines (--lg-edge-out).
     void PaintChrome()
     {
         var t = (TextBlock)_notifs.Content;
-        t.Foreground = B("LgInk2"); Type(t, Fs, 1.33);
+        t.Foreground = B("LgInk2"); Type(t, Small, 1.33);
+        if (Lv) {
+            // the focus ring carries the accent of the theme, so the buttons that live on take the theme's own style
+            var style = BtnStyle();
+            foreach (var b in new[] { _today, _prev, _next, _notifs }) { if (!ReferenceEquals(b.Style, style)) b.Style = style; Tint(b); }
+        }
         _foot.BorderBrush = B("LgEdgeOut");
         _agendaBox.BorderBrush = B("LgEdgeOut");
+    }
+
+    Button? _hot;
+    /// The islands look (.link, .btn): the words or the chevron are text-2, text under the pointer, text-4 when disabled.
+    void Tint(Button b)
+    {
+        var ink = B(!b.IsEnabled ? "LvBarInk4" : ReferenceEquals(_hot, b) ? "LvBarInk" : "LvBarInk2");
+        if (b.Content is TextBlock t) t.Foreground = ink;
+        else if (b.Content is Viewbox { Child: Canvas c } && c.Children.Count > 0 && c.Children[0] is Path p) p.Stroke = ink;
     }
 
     void Step(int n)
@@ -307,8 +354,9 @@ internal sealed class CalPanel
         _today.IsEnabled = !onThis;
         ((TextBlock)_today.Content).Foreground = B(onThis ? "LgInk3" : "LgInk2");
         _today.Opacity = onThis ? (_dark ? 0.45 : 0.6) : 1;
-        Type((TextBlock)_today.Content, Fs, 1.33);
-        foreach (var tb in _dowRow.Children.OfType<TextBlock>()) { Type(tb, _dark ? 12 : 12.5, 1.33); tb.Foreground = B("LgInk3"); }
+        if (Lv) { _today.Opacity = 1; Tint(_today); }
+        Type((TextBlock)_today.Content, Small, 1.33);
+        foreach (var tb in _dowRow.Children.OfType<TextBlock>()) { Type(tb, Lv ? 11 : _dark ? 12 : 12.5, 1.33); tb.Foreground = B("LgInk3"); }
         var start = _shown.AddDays(-(int)_shown.DayOfWeek);   // back to the Sunday on or before the 1st
         bool linked = Linked && _idx != null;
         bool selHere = false;
@@ -351,6 +399,16 @@ internal sealed class CalPanel
     void PaintCell(Cell c)
     {
         bool on = Active;
+        if (Lv) {
+            // .cal-d: the month's days are text, the others text-2; today is the accent in a ring; the selected day is filled
+            c.Num.Foreground = B(c.Today ? "LgAcc" : c.Other ? "LvBarInk2" : "LvBarInk");
+            c.Num.FontWeight = c.Today ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            Type(c.Num, Fs, 1.2);
+            c.Bg.Fill = on && c.Sel ? B("LvBarFillOn") : on && c.Hover ? B("LvBarFillHover") : null;
+            c.Ring.Stroke = c.Today ? B("LgAcc") : null;
+            c.Focus.Stroke = c.B.FocusState == FocusState.Keyboard ? B("LgAcc") : null;
+            return;
+        }
         c.Num.Foreground = B(c.Today ? "LgAcc" : (on && (c.Sel || c.Hover)) ? "LgInk" : c.Other ? "LgInk3" : "LgInk2");
         c.Num.Opacity = c.Other ? 0.7 : 1;
         Type(c.Num, Fs, 1.2);
@@ -364,9 +422,15 @@ internal sealed class CalPanel
         var c = new Cell();
         var g = new Grid { Height = CellH };
         c.Bg = new Ellipse(); c.Ring = new Ellipse { StrokeThickness = 1 }; c.Focus = new Ellipse { StrokeThickness = 2 };
+        if (Lv) {
+            // a 32 circle in the 36 row, today's ring 2 thick inside it; the keyboard's ring goes round the outside
+            foreach (var e in new[] { c.Bg, c.Ring }) { e.Width = DayRing; e.Height = DayRing; }
+            c.Ring.StrokeThickness = 2;
+            c.Focus.Width = CellH; c.Focus.Height = CellH;
+        }
         c.Num = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontFamily = Font() };
         // gcal.css .gcal-dot: 4 px, centred, 2 above the cell's bottom
-        c.Dot = new Ellipse { Width = 4, Height = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        c.Dot = new Ellipse { Width = 4, Height = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, M(2, 5)), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         g.Children.Add(c.Bg); g.Children.Add(c.Ring); g.Children.Add(c.Num); g.Children.Add(c.Dot); g.Children.Add(c.Focus);
         c.B = new Button { Style = CellStyle(), Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         c.B.Click += (_, _) => Select(c.Key, false);
@@ -464,10 +528,16 @@ internal sealed class CalPanel
         if (!Active) { _agendaBox.Visibility = Visibility.Collapsed; return; }
         _agendaBox.Visibility = Visibility.Visible;
         var s = _status!;
-        if (!GcalCore.Bool(s["signedIn"])) {
+        bool signedIn = GcalCore.Bool(s["signedIn"]);
+        if (Lv) {   // the connect row stands on its own; a day's list has the line above it
+            _agendaBox.BorderThickness = new Thickness(0, signedIn ? 1 : 0, 0, 0);
+            _agendaBox.Padding = new Thickness(0, signedIn ? 8 : 0, 0, 0);
+        }
+        if (!signedIn) {
             // not connected: ONE quiet row; Settings says the rest (the client file, the sign-in)
-            _connect = new Button { Style = BtnStyle(), Content = Text("Connect Google Calendar", Fs), Padding = new Thickness(7, 5, 7, 5), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            _connect = new Button { Style = BtnStyle(), Content = Text("Connect Google Calendar", Small), Padding = Lv ? new Thickness(8, 0, 8, 0) : new Thickness(7, 5, 7, 5), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             ((TextBlock)_connect.Content).Foreground = B("LgInk2");
+            if (Lv) { _connect.Height = LevitateTokens.RowList; _connect.CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlL); }
             ToolTipService.SetToolTip(_connect, "Open Mantle Settings to sign in with Google (read-only)");
             Uia(_connect, "cal.connect", "Connect Google Calendar");
             _connect.IsTabStop = true;
@@ -477,7 +547,7 @@ internal sealed class CalPanel
             return;
         }
         var head = Text(GcalDays.DayTitle(_sel, _now().Date), _dark ? 12 : 12);
-        head.Foreground = B("LgInk2"); head.Margin = new Thickness(6, 0, 6, 3); Type(head, 12, 1.33);
+        head.Foreground = B("LgInk2"); head.Margin = new Thickness(AgendaPad, 0, AgendaPad, 3); Type(head, 12, 1.33);
         Uia(head, "cal.agenda.head", head.Text);
         _agenda.Children.Add(head);
         var list = new StackPanel();
@@ -486,7 +556,7 @@ internal sealed class CalPanel
         if (evs.Count == 0) {
             bool cov = _idx == null || _idx.CoversDay(_sel);
             var empty = Text(cov ? "No events" : "Not loaded yet", Fs);
-            empty.Foreground = B("LgInk3"); empty.Margin = new Thickness(6, 6, 6, 6); Type(empty, Fs, 1.2);
+            empty.Foreground = B("LgInk3"); empty.Margin = new Thickness(AgendaPad, 6, AgendaPad, 6); Type(empty, Fs, 1.2);
             Uia(empty, "cal.agenda.empty", empty.Text);
             list.Children.Add(empty);
         }
@@ -505,7 +575,7 @@ internal sealed class CalPanel
 
     Button MakeRow(GcalDays.Row ev, int n)
     {
-        var g = new Grid { Height = RowH, ColumnSpacing = 8, Padding = new Thickness(6, 0, 6, 0) };
+        var g = new Grid { Height = RowH, ColumnSpacing = 8, Padding = new Thickness(AgendaPad, 0, AgendaPad, 0) };
         foreach (var w in new[] { new GridLength(3), GridLength.Auto, new GridLength(1, GridUnitType.Star) }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         var inks = _idx!.Colors;   // the calendars' own colours (data from Google, not theme colours)
         string? hex = inks.GetValueOrDefault(ev.Cal);
@@ -517,6 +587,7 @@ internal sealed class CalPanel
         Grid.SetColumn(time, 1); Grid.SetColumn(title, 2);
         g.Children.Add(bar); g.Children.Add(time); g.Children.Add(title);
         var b = new Button { Style = BtnStyle(), Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = ev.K, IsTabStop = true };
+        if (Lv) b.CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlL);
         string tip = ev.Title + "\n" + _idx.RangeOf(ev) + (_idx.Names.GetValueOrDefault(ev.Cal) is { Length: > 0 } nm ? "\n" + nm : "") + "\nClick: open in your browser";
         ToolTipService.SetToolTip(b, tip);
         Uia(b, "cal.row." + n, ev.Title);
@@ -538,8 +609,8 @@ internal sealed class CalPanel
 
     TextBlock Note(string text)
     {
-        var t = Text(text, _dark ? 12 : 11.5);
-        t.Foreground = B("LgInk2"); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(6, 6, 6, 0); Type(t, _dark ? 12 : 11.5, 1.35);
+        var t = Text(text, Lv || _dark ? 12 : 11.5);
+        t.Foreground = B("LgInk2"); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(AgendaPad, 6, AgendaPad, 0); Type(t, Lv || _dark ? 12 : 11.5, 1.35);
         Uia(t, "cal.agenda.note", text);
         return t;
     }
@@ -605,28 +676,37 @@ internal sealed class CalPanel
 
     Grid Columns()
     {
-        var g = new Grid { ColumnSpacing = 1 };
+        var g = new Grid { ColumnSpacing = M(1, 0) };
         for (int i = 0; i < 7; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         return g;
     }
 
     Button NavBtn(string id, string tip, string? chevron)
     {
-        var b = new Button { Style = BtnStyle(), MinWidth = 26, Height = 26 };
+        var b = new Button { Style = BtnStyle(), MinWidth = M(26, 28), Height = M(26, 28) };
+        if (Lv) b.CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlM);
         if (chevron != null) {
             var c = new Canvas { Width = 16, Height = 16 };
-            c.Children.Add((UIElement)XamlReader.Load($"<Path {Ns} Data='{chevron.Replace("L", " L ").Replace("l", " l ").Replace("M", "M ")}' Stroke='{{ThemeResource LgInk2}}' StrokeThickness='1.35' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>"));
+            c.Children.Add((UIElement)XamlReader.Load(PanelInk.Xaml(_dark, $"<Path {Ns} Data='{chevron.Replace("L", " L ").Replace("l", " l ").Replace("M", "M ")}' Stroke='{{ThemeResource LgInk2}}' StrokeThickness='1.35' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>", _log)));
             b.Content = new Viewbox { Width = 14, Height = 14, Child = c };
-            b.Width = 26;
+            b.Width = M(26, 28);
         }
         ToolTipService.SetToolTip(b, tip);
         Uia(b, id, tip);
         return b;
     }
 
-    static Style? _btnStyle, _cellStyle;
-    /// .calbtn / .qslink / .gcal-row: a flat face, the hover and press tokens over it, the focus ring inside.
-    static Style BtnStyle() => _btnStyle ??= (Style)XamlReader.Load(
+    static readonly Dictionary<string, Style> _btnStyles = new(StringComparer.Ordinal);
+    static Style? _cellStyle;
+    /// .calbtn / .qslink / .gcal-row: a flat face, the hover and press tokens over it, the focus ring inside. In the islands look its
+    /// inks are the twins and the ring's accent is the theme's (PanelInk.Xaml), so there is one style per theme and accent.
+    Style BtnStyle()
+    {
+        string xaml = PanelInk.Xaml(_dark, Lv ? BtnXaml.Replace("LgPress", "LvBarFillPressed") : BtnXaml, _log);
+        if (_btnStyles.TryGetValue(xaml, out var s)) return s;
+        return _btnStyles[xaml] = (Style)XamlReader.Load(xaml);
+    }
+    static readonly string BtnXaml =
         $"<Style {Ns} TargetType='Button'><Setter Property='BorderThickness' Value='0'/><Setter Property='Padding' Value='0'/>" +
         "<Setter Property='MinWidth' Value='0'/><Setter Property='MinHeight' Value='0'/><Setter Property='CornerRadius' Value='{ThemeResource LgRCtlCorner}'/>" +
         "<Setter Property='Background' Value='Transparent'/><Setter Property='Foreground' Value='{ThemeResource LgInk}'/>" +
@@ -643,7 +723,7 @@ internal sealed class CalPanel
         "<VisualState x:Name='Disabled'/></VisualStateGroup>" +
         "<VisualStateGroup x:Name='FocusStates'><VisualState x:Name='Unfocused'/><VisualState x:Name='PointerFocused'/>" +
         "<VisualState x:Name='Focused'><VisualState.Setters><Setter Target='Ring.BorderBrush' Value='{ThemeResource LgAcc}'/></VisualState.Setters></VisualState></VisualStateGroup>" +
-        "</VisualStateManager.VisualStateGroups></Grid></ControlTemplate></Setter.Value></Setter></Style>");
+        "</VisualStateManager.VisualStateGroups></Grid></ControlTemplate></Setter.Value></Setter></Style>";
 
     /// A day cell: the content draws everything itself (an ellipse, as border-radius 50% on a 34 x 28 box is).
     static Style CellStyle() => _cellStyle ??= (Style)XamlReader.Load(
@@ -680,6 +760,7 @@ internal sealed class CalPanel
     /// The --lg-* token of the panel's theme (Theme/Tokens.xaml), read in code so a repaint follows the bar's theme.
     Brush B(string key)
     {
+        if (PanelInk.Of(_dark, key, _log) is { } islands) return islands;   // the islands look: the token's twin
         string theme = _dark ? "Dark" : "Light";
         foreach (var d in Application.Current.Resources.MergedDictionaries)
             if (Find(d, key, theme) is Brush b) return b;

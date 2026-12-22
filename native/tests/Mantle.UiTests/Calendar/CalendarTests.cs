@@ -47,6 +47,11 @@ public partial class CalendarTests
 
     static void Has(string dir, string needle, string why, int ms = 5000) => Host.LogContains(() => FrameProbe.Log(dir), needle, why, ms);
 
+    /// The islands look: the pop-up host gave the calendar the levitated look (its frost, film, edge and motion).
+    static void Levitated(string dir) => Assert.IsTrue(Host.Until(() =>
+        System.Text.RegularExpressions.Regex.IsMatch(FrameProbe.Log(dir), @"pop-up Calendar: shown at [^\r\n]*, levitated \("), 5000),
+        "the calendar is not a levitated panel:\n" + Tail(dir));
+
     static int Opens(string dir) => FrameProbe.Log(dir).Split("cal: the calendar opened (").Length - 1;
     static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 30))); }
 
@@ -109,6 +114,7 @@ public partial class CalendarTests
         Assert.AreEqual("Today", El(w, "cal.agenda.head").Name);
         Assert.IsTrue(Host.Until(() => Rows(w).Length == 2, 3000), "today's list is not 2 rows: " + string.Join(" | ", Rows(w)));
         CollectionAssert.AreEquivalent(new[] { "Away weekend", "Morning run" }, Rows(w));
+        Levitated(dir);
         Host.Screenshot("cal-open-light");
 
         // another day: its list
@@ -141,6 +147,7 @@ public partial class CalendarTests
         Has(dir, "cal: MANTLE_TEST_CAL_KEYS=1", "the keys switch was not taken", 15000);
         Has(dir, "cal: gcal.events arrived (ver 1,", "the bar never got the events");
         var w = Open(app, dir);
+        Levitated(dir);
         Host.Screenshot("cal-open-dark");
         Assert.AreEqual("November 2026", El(w, "cal.title").Name);
         Assert.AreEqual(42, Ids(w, "cal.day.").Distinct().Count());
