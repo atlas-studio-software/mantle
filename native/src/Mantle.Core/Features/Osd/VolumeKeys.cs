@@ -52,6 +52,9 @@ public sealed class VolumeKeys
     IDisposable? _reprobe, _settleT;
     string _lastSkip = "";
     bool _stopped;
+    // ---- a held made-up reading (lane n-bar): --test only; the machine's own volume does not draw over it
+    public Func<bool>? Held { get; set; }
+    // ---- end
 
     public VolumeKeys(IPlatform platform, IOsdView view, Action<bool, string?> health, Func<bool> enabled, bool test, IToastClock clock, Action<string>? log = null)
     {
@@ -192,7 +195,7 @@ public sealed class VolumeKeys
     void DrawWatch(VolumeState s)
     {
         _vol = s;
-        if (!_stopped && _view.Shown && !(_test && _dryVol != null)) _view.PushLevel(s);
+        if (!_stopped && _view.Shown && !(_test && (_dryVol != null || Held?.Invoke() == true))) _view.PushLevel(s);
     }
 
     void SettleLater()

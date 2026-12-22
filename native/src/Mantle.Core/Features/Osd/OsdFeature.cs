@@ -55,7 +55,7 @@ public sealed class OsdFeature : IFeature, IOsdView
     {
         _ctx = ctx;
         _clock ??= new HostToastClock(new HostClock(null, SynchronizationContext.Current));
-        _keys = new VolumeKeys(ctx.Platform, this, (ok, why) => ctx.Health(ok, why), () => ctx.Enabled, ctx.Flags.Test, _clock, ctx.Log);
+        _keys = new VolumeKeys(ctx.Platform, this, (ok, why) => ctx.Health(ok, why), () => ctx.Enabled, ctx.Flags.Test, _clock, ctx.Log) { Held = () => _testT != null };
         foreach (var k in new[] { "VolumeUp", "VolumeDown", "VolumeMute" })
             ctx.OnChord(k, key => _ = _keys.OnKeyAsync(key));
         ctx.Platform.On("volume", e => _keys.OnWatch(e.Body));
