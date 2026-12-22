@@ -57,6 +57,8 @@ public sealed class SwitcherSession
     public double Recv { get; internal set; }
     public IReadOnlyList<SwitcherItem> List { get; internal set; } = Array.Empty<SwitcherItem>();
     public int Sel { get; internal set; }
+    /// The row of the window Alt+Tab was pressed on (aria-current); -1 when the sidecar did not say.
+    public int Current { get; internal set; } = -1;
     public SwitcherGeometry Lay { get; internal set; } = SwitcherGeometry.Empty;
     public double Scale { get; internal set; }
     public PhysRect Mon { get; internal set; }
@@ -243,11 +245,8 @@ public sealed class SwitcherSessions
         var how = SizeParked(mon, s.Park, w, h);
         if (how is not null) s.Undrawn = $"the switcher window could not be sized ({how})";
         Target = (mon, work);
-        _w.Send("switcher.session", new
-        {
-            seq = s.Seq, sel = s.Sel, current = Int(m, "current") ?? -1, backwards = Bool(m, "backwards"),
-            tracking = s.Tracking, list, lay, win = new { w = s.WinW, h = s.WinH },
-        });
+        s.Current = Int(m, "current") ?? -1;
+        _w.Send("switcher.session", new SwitcherOpenMsg(s.Seq, s.Sel, s.Current, Bool(m, "backwards"), s.Tracking, list, lay, s.WinW, s.WinH));
         if (lay.Cols > 0 && rehearsal is null) _grid(s.Seq, lay.Cols);
         return s;
     }
@@ -257,7 +256,7 @@ public sealed class SwitcherSessions
     {
         if (Current is not { } s || s.Seq != seq) return false;
         s.Sel = sel;
-        _w.Send("switcher.move", new { seq, sel, key });
+        _w.Send("switcher.move", new SwitcherMoveMsg(seq, sel, key));
         return true;
     }
 
@@ -278,7 +277,7 @@ public sealed class SwitcherSessions
         foreach (var it in s.List) hwnds.Add(it.Hwnd);
         var res = _w.SyncThumbs(SwitcherWords.CleanBoxes(boxes, hwnds), double.IsFinite(dpr) && dpr > 0 && dpr <= 8 ? dpr : s.Scale, origin.X, origin.Y);
         s.Thumbs = res;
-        _w.Send("switcher.thumbs", new { seq = s.Seq, ok = res.Ok, reason = res.Reason, thumbs = res.Count });
+        _w.Send("switcher.thumbs", new SwitcherThumbsMsg(s.Seq, res.Ok, res.Reason, res.Count));
         MaybeReveal(s, now);
         return null;
     }
@@ -345,7 +344,7 @@ public sealed class SwitcherSessions
                 var how = PlaceTracked(s.Park.X, s.Park.Y, 0, 0, false);
                 if (how is not null) Log($"#{s.Seq}: the switcher window could not be parked ({why}): {how}");
             }
-            _w.Send("switcher.end", new { seq = s.Seq, why });
+            _w.Send("switcher.end", new SwitcherEndMsg(s.Seq, why));
         }
         s.Ended = now;
         return true;
@@ -438,11 +437,8 @@ public sealed class SwitcherSessions
         s.Lay = lay;
         s.Sel = Int(m, "sel") ?? -1;
         s.Reflows++;
-        _w.Send("switcher.windows", new
-        {
-            seq = s.Seq, sel = s.Sel, current = Int(m, "current") ?? -1, list, lay, win = new { w = s.WinW, h = s.WinH },
-            grew, added, removed,
-        });
+        s.Current = Int(m, "current") ?? -1;
+        _w.Send("switcher.windows", new SwitcherListMsg(s.Seq, s.Sel, s.Current, list, lay, s.WinW, s.WinH, grew, added, removed));
         if (lay.Cols > 0 && lay.Cols != prevCols && s.Rehearsal is null) _grid(s.Seq, lay.Cols);
         if (added > 0 || removed > 0)
             Log($"#{s.Seq}: the list changed while it was up: {added} opened, {removed} closed, {list.Count} now{(grew ? "; the window grew to fit" : "")}");
