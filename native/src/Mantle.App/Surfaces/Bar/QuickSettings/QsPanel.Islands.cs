@@ -258,7 +258,7 @@ internal sealed partial class QsPanel
         _soundMore.Background = clear;
 
         // power mode: the seg fill-1, the chosen one fill-2 in the text ink, the others text-2
-        var pv = PowerModeView.View(_pm, _pmPending, _pmErr);
+        var pv = _pmc.View();
         Line(_pmHead, headFs, 18); Line(_pmSub, valFs, 18);
         _pmHead.Foreground = B("LgInk"); _pmSub.Foreground = B("LgInk2");
         _pmHeadRow.Margin = new Thickness(0, 0, 0, L("LvQsRowGap", 4));

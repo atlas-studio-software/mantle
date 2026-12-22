@@ -43,8 +43,6 @@ internal sealed partial class QsPanel
     readonly Dictionary<string, JsonObject> _parts = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> _busy = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _note = new(StringComparer.Ordinal);
-    JsonObject? _pm;
-    string? _pmPending, _pmErr;
     bool _dark, _painting;
     readonly HashSet<string> _missing = new();
 
@@ -182,18 +180,33 @@ internal sealed partial class QsPanel
             b.Content = new TextBlock { Text = label, FontSize = 12, FontFamily = Font(), TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetColumn(b, c++);
             string m = mode;
-            b.Click += (_, _) => _ = PowerMode(m);
+            b.Click += (_, _) => _ = _pmc.SetAsync(m);
+            PowerSegKeys(b, c - 1);
             _pmBtns[mode] = b;
             _pmSeg.Children.Add(b);
         }
         Uia(_pmSeg, "qs.powermode", "Power mode");
         _pmRow.Children.Add(_pmSeg);
+        _pmc = NewPowerRow();
+        Uia(_pmPlans, "qs.powermode.plans", "Power plan");
+        _pmRow.Children.Add(_pmPlans);
         _pmWhy = Text("", 12.5); _pmWhy.Margin = new Thickness(0, 5, 0, 0); _pmWhy.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(_pmWhy, "qs.powermode.why");
         _pmRow.Children.Add(_pmWhy);
+        _pmToggle = Btn("qs.powermode.plan-toggle", "Plan", double.NaN, double.NaN);
+        _pmToggle.HorizontalAlignment = HorizontalAlignment.Left;
+        _pmToggle.Margin = new Thickness(0, 5, 0, 0);
+        _pmToggle.IsTabStop = true;
+        _pmToggle.Content = Text("", 12);
+        Stops(_pmToggle);
+        _pmToggle.Click += (_, _) => _pmc.TogglePlans();
+        _pmRow.Children.Add(_pmToggle);
         _pmNote = Text("", 12.5); _pmNote.Margin = new Thickness(0, 5, 0, 0); _pmNote.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(_pmNote, "qs.powermode.note");
         _pmRow.Children.Add(_pmNote);
+        _pmPlanNote = Text("", 12.5); _pmPlanNote.Margin = new Thickness(0, 5, 0, 0); _pmPlanNote.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetAutomationId(_pmPlanNote, "qs.powermode.plan-note");
+        _pmRow.Children.Add(_pmPlanNote);
         _stack.Children.Add(_pmRow);
 
         // ---- footer (.qsfoot): the battery line, "Windows quick settings", the gear
@@ -227,7 +240,7 @@ internal sealed partial class QsPanel
     {
         _link = link;
         _subs.Add(link.On<QsSnapshot>(QsService.Event, s => { Take(s.Body); if (Open) Paint(); }));
-        _subs.Add(link.On<JsonElement>("powermode.state", e => { _pm = Obj(e); if (Open) Paint(); }));
+        _subs.Add(link.On<JsonElement>("powermode.state", e => _pmc.Take(Obj(e))));
         _subs.Add(link.On<JsonElement>(QsService.BtEvent, OnBtPush));
         _subs.Add(link.On<JsonElement>(QsService.TilesEvent, e => { if (Obj(e) is JsonObject s) { _xState = s; if (Open) Paint(); } }));
         _gm.Attach(link);
@@ -235,7 +248,7 @@ internal sealed partial class QsPanel
         _corners.Attach(link);
         _ = TilesRefresh();  // warmed at start (lib/features/qstiles.js reads 3 s after the helper is up)
         _ = Snapshot();      // warmed at start, so the first open draws real values in its first frame
-        _ = ReadPowerMode();
+        if (Open) _pmc.Open(); else _ = _pmc.ReadAsync();
         // lane native-r8-startup: the bar is up and clickable before the host thread hands over this road, so a click in
         // Mantle's first moments can open the panel with no road yet. Its open-time reads and its watch could not be made
         // then; they are made now, so the open panel fills in instead of keeping "no road" until it is opened again.
@@ -289,7 +302,7 @@ internal sealed partial class QsPanel
         Open = true;
         Paint();
         _ = Snapshot();
-        _ = ReadPowerMode();
+        if (_link != null) _pmc.Open();
         TilesOpened();
         _ = _gm.Opened(_dark);
         _ = _tb.Opened(_dark);
@@ -302,6 +315,7 @@ internal sealed partial class QsPanel
         Open = false;
         _note.Remove("mixer");
         TilesClosed();
+        _pmc.Close();
         _corners.Closed();
         Back("the panel closed", closing: true);
         if (_link != null) _ = _link.CallAsync("qs.watch", new JsonObject { ["on"] = false });
@@ -315,14 +329,6 @@ internal sealed partial class QsPanel
         var r = await _link.CallAsync("qs.get");
         if (r.Ok) Take(r.Result);
         else _note["qs"] = "Quick Settings not reading: the settings could not be read, so the panel may show old values: " + r.Error;
-        if (Open) Paint();
-    }
-
-    async System.Threading.Tasks.Task ReadPowerMode()
-    {
-        if (_link == null) return;
-        var r = await _link.CallAsync("powermode.get");
-        _pm = r.Ok ? Obj(r.Result) : new JsonObject { ["ok"] = false, ["reason"] = r.Error };
         if (Open) Paint();
     }
 
@@ -405,22 +411,6 @@ internal sealed partial class QsPanel
         if (!t.Live && t.Opens != null) { OpenSettings(t.Opens, t.OpensWhat ?? "Bluetooth settings"); return; }
         if (p != null && !t.Live && !_busy.ContainsKey("bluetooth")) { _note["bluetooth"] = t.Tip.Split('\n')[0]; Paint(); return; }
         Toggle("bluetooth");
-    }
-
-    async System.Threading.Tasks.Task PowerMode(string mode)
-    {
-        if (_link == null || _pmPending != null) return;
-        var pm = _pm;
-        // powermode.js: no click while unread, unavailable or locked (settable false; absent is settable)
-        if (pm == null || !QsParts.IsOk(pm) || QsParts.IsFalse(pm["available"]) || QsParts.IsFalse(pm["settable"]) || QsParts.Str(pm["mode"]) == mode) return;
-        _pmPending = mode; _pmErr = null; Paint();
-        var r = await _link.CallAsync("powermode.set", new JsonObject { ["mode"] = mode });
-        _pmPending = null;
-        var res = r.Ok ? Obj(r.Result) : null;
-        if (res?["state"] is JsonObject st) _pm = st;
-        if (res == null || !QsParts.IsOk(res))
-            _pmErr = QsParts.Str(res?["reason"]) ?? r.Error ?? "";
-        Paint();
     }
 
     /// The panel's ways out to Windows' own pages. A --test run opens nothing on the runner: it says what it would open.
@@ -539,7 +529,7 @@ internal sealed partial class QsPanel
     /// (a --lg-field recess with a hairline, 12/500 ink-2 segments, the current one --lg-press with a hairline).
     void PaintPower()
     {
-        var v = PowerModeView.View(_pm, _pmPending, _pmErr);
+        var v = _pmc.View();
         Type(_pmHead, Fs, 1); Type(_pmSub, Fs, 1);
         _pmHeadRow.Margin = new Thickness(0, 0, 0, HeadGap(2));
         _pmHead.Foreground = B("LgInk2"); _pmSub.Foreground = B("LgInk3");
@@ -576,6 +566,7 @@ internal sealed partial class QsPanel
         _pmNote.Foreground = B("LgWarn");
         Type(_pmNote, Fs, 1.4);
         _pmNote.Visibility = v.Note != null ? Visibility.Visible : Visibility.Collapsed;
+        PaintPlans(v);   // the plan list, its toggle and its refusal (QsPanel.Power.cs)
     }
 
     void PaintNotes(List<string> lines)
@@ -805,6 +796,8 @@ internal sealed partial class QsPanel
         need = Math.Max(need, 3 * seg + 2 * 2 + 2 * 2);
         if (_pmWhy.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmWhy.Text, Fs));
         if (_pmNote.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmNote.Text, Fs));
+        if (_pmPlanNote.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmPlanNote.Text, Fs));
+        if (_pmPlans.Visibility == Visibility.Visible) foreach (var b in _pmPlanBtns) need = Math.Max(need, TextW(((TextBlock)b.Content).Text, _dark ? 13 : 12) + 18 + 4);
         double foot = TextW(_power.Text, Fs) + 8 + TextW("Windows quick settings", Fs) + 14 + 4 + 26;
         need = Math.Max(need, foot);
         if (!(foot > 40)) { _log("qs: the panel's text could not be measured, so it keeps the fixed width"); return WidthDip; }
