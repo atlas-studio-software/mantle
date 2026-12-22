@@ -68,6 +68,7 @@ public class ClipWordsTests
         Assert.Equal(("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted."), ClipWords.Empty("", null));
         Assert.Equal(("Nothing matches “zz”", "Backspace edits the filter."), ClipWords.Empty("zz", null));
         Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("zz", "Mantle's helper did not answer"));
+        Assert.Equal(("The clipboard history could not be read", "Mantle's helper did not answer."), ClipWords.Empty("", ClipWords.UnreadPrefix + "Mantle's helper did not answer"));   // not said twice
     }
 
     // CLIP-065: files on a row

@@ -63,9 +63,12 @@ public static class ClipWords
         return Str(last, "result") == "skipped" ? Str(last, "reason") : null;
     }
 
+    /// How a failed read starts in the log and in a notice; the empty state has it as its title and shows only the reason.
+    public const string UnreadPrefix = "the clipboard history could not be read: ";
+
     /// The list's place when there is nothing in it: a title and a line.
     public static (string Title, string Line) Empty(string? query, string? loadError) =>
-        !string.IsNullOrEmpty(loadError) ? ("The clipboard history could not be read", Sentence(loadError)) :
+        !string.IsNullOrEmpty(loadError) ? ("The clipboard history could not be read", Sentence(loadError.StartsWith(UnreadPrefix, StringComparison.Ordinal) ? loadError[UnreadPrefix.Length..] : loadError)) :
         !string.IsNullOrEmpty(query) ? ($"Nothing matches “{query}”", "Backspace edits the filter.") :
         ("Nothing copied yet", "Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted.");
 

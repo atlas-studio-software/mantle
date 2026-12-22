@@ -209,7 +209,7 @@ public sealed class ClipboardFeature : IFeature
     {
         int v = _cache.BeginRead();
         PlatformReply r = await _src.CallAsync("clip.list", new JsonObject(), ListTimeout).ConfigureAwait(true);
-        if (!r.Ok) return (null, "the clipboard history could not be read: " + r.Error);
+        if (!r.Ok) return (null, ClipWords.UnreadPrefix + r.Error);
         _cache.EndRead(v, new ListBox(r.Result));
         return (r.Result, null);
     }
