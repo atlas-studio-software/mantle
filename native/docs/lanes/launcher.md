@@ -145,3 +145,30 @@ refresh while open; the dark readability guard (LAU-035); click-through during t
 (LAU-026/029). Then: query memory (90 s), search/run/quick modes, power rows with confirm, file rows, calculator,
 keyboard-refused note, blur-closes, profile command launch in Windows Terminal, URL launch through Quartz; UI tests for
 PageUp/PageDown, Tab, a held Enter, scroll-into-view, reduced motion.
+
+## Part 6 (lane n-launcher-surface): what it does, not how it looks
+
+The gaps of part 5 are closed except Run mode. Decisions live in `src/Mantle.Core/Features/Launcher/` (pure, unit tested);
+the surface's partial files only carry them out:
+
+| File | What |
+| --- | --- |
+| `LauncherSurface.Modes.cs` | apps / search / quick mode, the box's words. **Run mode's seam:** `SetMode` and `LauncherMemory`'s mode names; nothing else knows about Run |
+| `.Keys.cs` | the keyboard check, its note, the hand-back, the outside-click watch, the background index rebuild, re-centring |
+| `.Notes.cs` / `.Files.cs` / `.Acts.cs` | the footer and notes; the Files group; launch, copy, open, power rows |
+| `.Clear.cs` | `ClearRoom`: right after every show (and a move while up) the window's own surface is filled with black (alpha 0): white left in it showed as bands in the shadow's room. A fill before the show does nothing, a hidden window has no surface |
+| `BarWindow.Start.cs` | the Start button |
+
+Behaviour worth knowing:
+
+- **The Start button's press closes an open launcher before its click arrives** (the launcher loses the keyboard). `SameClick`
+  keeps that click from opening it again (Electron: `lib/surface-gate.js`).
+- **Without the keyboard** a click outside and Esc are read from the key state every tick, low bit included, or a quick tap
+  between two ticks is missed.
+- **Win+S over an open launcher keeps what is typed** (as Electron does); the 90 s of the query memory is a unit test.
+- **The same action on the same row fires once per 500 ms** (`FireOnce`): a test that presses Enter twice has to wait.
+- **"Nothing matches" cannot be reached on screen:** the web row is always there for typed text.
+- **No screen picture exists in the islands look,** so the rows about taking, hiding from, waiting for and guarding one are n/a.
+
+Test traps: `Mouse.MoveTo` (a cursor jump) reaches WinUI as no pointer event, so tests use the rig's `PointTo`; the box's
+placeholder is read from its help text; without a sidecar the footer always says the helper stopped.

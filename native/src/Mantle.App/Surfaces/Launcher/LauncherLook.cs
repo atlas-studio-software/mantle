@@ -58,7 +58,7 @@ internal sealed class LauncherLook
         _bdrop.Opacity = 0;
     }
 
-    static bool Reduced()
+    internal static bool Reduced()
     {
         try { return !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; }
         catch (Exception) { return false; }
