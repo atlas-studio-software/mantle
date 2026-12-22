@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Mantle.App.Shell.Popups;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.WindowList;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -135,7 +136,7 @@ public sealed partial class BarWindow
             FillOverflow(root);
             _ovfRoot = root;
             return root;
-        }), DockMore);
+        }, Levitate: true), DockMore);
         if (Popups.OpenKey == OvfKey) Host.Log.Line($"bar tasks: overflow: the panel opened with {hidden} app(s)");
     }
 
@@ -163,18 +164,20 @@ public sealed partial class BarWindow
     /// bar.js ovfTile: the icon (or its letter tile), the name, the running line; it acts like the icon on the strip.
     Button OvfTile(CellVm vm)
     {
-        var b = (Button)XamlReader.Load(
-            "<Button " + JlNs + " HorizontalAlignment='Stretch' VerticalAlignment='Stretch' HorizontalContentAlignment='Center' Padding='4,8,4,5' IsTabStop='True' UseSystemFocusVisuals='False'" +
-            " Foreground='{ThemeResource LgInk2}'><Button.Template>" + JlRowTemplate + "</Button.Template>" +
+        bool isl = PanelInk.Islands;   // look.css .cell: radius 8, the 4x3 running dot, the 16x3 accent underline, 12 px names
+        string pad = isl ? "4,6,4,6" : "4,8,4,5", name = isl ? "12" : "11.5", run = isl ? "4" : "6", runInk = isl ? "LvBarRun" : "LgInk2";
+        var b = (Button)XamlReader.Load(InkXaml(
+            "<Button " + JlNs + " HorizontalAlignment='Stretch' VerticalAlignment='Stretch' HorizontalContentAlignment='Center' Padding='" + pad + "' IsTabStop='True' UseSystemFocusVisuals='False'" +
+            " Foreground='{ThemeResource LgInk2}'><Button.Template>" + (isl ? IslandsRowTemplate(8, null) : JlRowTemplate) + "</Button.Template>" +
             "<StackPanel Spacing='4' HorizontalAlignment='Center'>" +
             "<Grid HorizontalAlignment='Center'><Grid Width='24' Height='24' CornerRadius='6'>" +
             "<Border Background='{ThemeResource LgTile}'><TextBlock FontSize='12.5' FontWeight='SemiBold' Foreground='{ThemeResource LgInk}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
-            "<Image Width='24' Height='24'/></Grid>" + TileDisc("LgAcc") + TileDisc("LgWarn") + "</Grid>" +
-            "<TextBlock FontSize='11.5' MaxWidth='68' TextTrimming='CharacterEllipsis' HorizontalAlignment='Center' FontFamily='{ThemeResource LgFont}'/>" +
+            "<Image Width='24' Height='24'/></Grid>") + TileDisc("LgAcc") + TileDisc("LgWarn") + InkXaml("</Grid>" +
+            "<TextBlock FontSize='" + name + "' MaxWidth='68' TextTrimming='CharacterEllipsis' HorizontalAlignment='Center' FontFamily='{ThemeResource LgFont}'/>" +
             "<Grid Height='3' Width='16'>" +
-            "<Border Width='6' Height='3' CornerRadius='1.5' Background='{ThemeResource LgInk2}' HorizontalAlignment='Center'/>" +
+            "<Border Width='" + run + "' Height='3' CornerRadius='1.5' Background='{ThemeResource " + runInk + "}' HorizontalAlignment='Center'/>" +
             "<Border Width='16' Height='3' CornerRadius='1.5' Background='{ThemeResource LgAcc}' HorizontalAlignment='Center'/></Grid>" +
-            "</StackPanel></Button>");
+            "</StackPanel></Button>"));
         var sp = (StackPanel)b.Content;
         var wrap = (Grid)sp.Children[0];   // the icon and its count disc (helmbadge.js paintTile's .hb-wrap)
         var icoBox = (Grid)wrap.Children[0];

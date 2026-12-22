@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -216,7 +218,7 @@ public sealed partial class BarWindow
             d.WasBackground = b.Background;
             if (TryToken("LgHover") is Brush hover) b.Background = hover;
             if (VisualTreeHelper.GetChildrenCount(b) > 0 && VisualTreeHelper.GetChild(b, 0) is Grid face) {
-                d.Hairline = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, BorderBrush = TryToken("LgEdgeOut") as Brush };
+                d.Hairline = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(PanelInk.Islands ? BarIslands.CellRadius : 6), IsHitTestVisible = false, BorderBrush = TryToken("LgEdgeOut") as Brush };
                 face.Children.Add(d.Hairline);
             }
             if (b.Content is FrameworkElement glyph) {
