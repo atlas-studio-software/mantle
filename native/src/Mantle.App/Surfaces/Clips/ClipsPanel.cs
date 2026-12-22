@@ -354,7 +354,7 @@ internal sealed class ClipsPanel
     {
         // a --test run watches nothing of the user's unless the test asks (--test-popwatch, --test-popwatch-away)
         if (!_ctx.Test || Host.Args.Has("test-popwatch")) {
-            _pop ??= new PopupWatch(_ctx.Dispatcher, (_, at) => { if (_shown && !OnCard(at)) _ = CloseAsync("a click outside"); }, () => _ = CloseAsync("Esc"), _ctx.Log.Line);
+            _pop ??= new PopupWatch(_ctx.Dispatcher, (why, at) => { if (_shown && !OnCard(at)) _ = CloseAsync("a click outside"); }, () => _ = CloseAsync("Esc"), _ctx.Log.Line);
             _pop.Arm();
         }
         _watch ??= ClipsUi.Timer(_ctx, WatchMs, Peek);
