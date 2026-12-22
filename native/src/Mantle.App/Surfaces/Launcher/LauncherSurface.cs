@@ -690,7 +690,10 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         // the empty line above can never show once something is typed.
         string typed = _q.Text.Trim();
         if (_mode != QuickMode && typed.Length > 0 && _view.Flat.Count > 0 && _view.Flat.All(x => x.Item.Kind == "web"))
+        {
             _want.Insert(0, NoneLine(LauncherWords.OnlyWeb(typed)));
+            if (_lv) _heads[0].Margin = LvHeadMargin(false);                 // the first heading is not first any more: the gap of the others
+        }
         // keep the common head of the list; swap only the tail that differs
         var ch = _list.Children;
         int k = 0;
