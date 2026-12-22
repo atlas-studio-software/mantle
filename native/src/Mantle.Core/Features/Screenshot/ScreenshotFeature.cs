@@ -400,6 +400,7 @@ public sealed partial class ScreenshotFeature : IFeature
         _ctx.Command(Shot.SurfaceCmd, c => {
             bool ok = ShotReplies.Bool(c.Args, "ok");
             _surfaceUp = true;
+            if (ok && _surfaceWhy != null) _ctx.Log("the capture overlay is up");
             _surfaceWhy = ok ? null : ShotReplies.Str(c.Args, "why") ?? "the capture overlay could not make its windows";
             _surfaceWindows = c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("windows", out var w) && w.ValueKind == JsonValueKind.Array
                 ? w.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String && long.TryParse(e.GetString(), out var h) ? h

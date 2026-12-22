@@ -397,6 +397,7 @@ public class ScreenRecTests
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-pick", si, "dark", ("MANTLE_REC_TEST_ASK", "pick"));
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("the capture overlay is up"), 15000), "the capture overlay was never made:\n" + Tail(app));
         Second(app, "--test-surface=show:screenrec");
         OverlayWithRecord(app, "the first time");
 

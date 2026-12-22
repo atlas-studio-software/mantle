@@ -64,6 +64,9 @@ public class ShotOverlayTests
     /// Three places of the frozen picture, away from the bar, the hint and the guides, all under the dim and nothing else.
     static void WholeDimmed(Rectangle s, string why)
     {
+        // only the runner's own taskbar is waited for (it takes the foreground whenever a window goes away)
+        Win32.TaskbarAutoHide(true);
+        Assert.IsTrue(Host.Until(() => !Win32.TaskbarUp(), 5000), $"{why}: the runner's own taskbar stays up over the overlay");
         foreach (var r in new[] { new Rectangle(s.X, s.Y + 200, 500, 300), new Rectangle(s.Right - 500, s.Bottom - 300, 500, 300), new Rectangle(s.X, s.Y, 300, 8) })
             Assert.AreEqual(0, ShotApp.Off(r, dim: true, tol: 2), $"{why}: pixels of {r} that are not the frozen picture under the dim");
     }

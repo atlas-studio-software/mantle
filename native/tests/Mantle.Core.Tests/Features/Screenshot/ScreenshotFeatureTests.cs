@@ -96,7 +96,7 @@ public class ScreenshotFeatureTests
         public void Dispose() { try { Directory.Delete(Tmp, true); } catch (IOException) { } }
     }
 
-    static void T(Func<K, Task> body, Action<K>? before = null, bool surface = true, bool test = false) => HostLoop.Run(async (_, time) =>
+    static void T(Func<K, Task> body, Action<K>? before = null, bool surface = true, bool test = false) => HostLoop.Run(async (loop, time) =>
     {
         using var k = new K { Time = time, R = new Rig(time, test) };
         var p = k.R.Platform;

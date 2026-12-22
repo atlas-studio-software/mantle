@@ -110,6 +110,12 @@ internal static class Win32
         if (GetWindowRect(d.hWnd, out var r) && GetCursorPos(out var p) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom)
             SetCursorPos((r.Left + r.Right) / 2, r.Top / 2);
     }
+    /// The runner's own taskbar is up: more than the strip of 2 px an auto-hidden one leaves is on the screen.
+    public static bool TaskbarUp()
+    {
+        var h = FindWindowW("Shell_TrayWnd", null);
+        return h != IntPtr.Zero && GetWindowRect(h, out var r) && MonitorRect(h).Bottom - r.Top > 4;
+    }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);

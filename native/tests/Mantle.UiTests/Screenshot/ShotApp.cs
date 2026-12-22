@@ -73,6 +73,8 @@ internal sealed class ShotApp : IDisposable
     public AutomationElement Open(string chord = "Win+Shift+S")
     {
         _open++;
+        // the runner's own taskbar slides up over the overlay while it holds the foreground, which a --test overlay never takes
+        Win32.TaskbarAutoHide(true);
         Chord(chord);
         var h = Host.Until(() => Shown() is var x && x != IntPtr.Zero ? (object)x : null, 15000);
         if (h == null) Assert.Fail($"no capture overlay in 15 s after {chord}; the log's end:\n{Tail()}");
