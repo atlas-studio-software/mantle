@@ -67,4 +67,8 @@
     <MantleRestoreScript Include="..\..\..\tools\restore-windows.ps1;..\..\..\tools\restore-windows.cmd;..\..\..\tools\restore-banners.ps1;..\..\..\tools\restore-osd.ps1;..\..\..\tools\ramreclaim-undo.ps1" />
     <None Include="@(MantleRestoreScript)" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+  <!-- files wiring (lane n-files): the Files window's own icon, icons\ next to the exe. -->
+  <ItemGroup>
+    <None Include="..\..\..\assets\icons\mantle-files.ico" Link="icons\mantle-files.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>
