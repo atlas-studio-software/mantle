@@ -180,7 +180,7 @@ public class QsTilesTests
         Assert.Equal("alarms only", QsParts.Str(st["dnd"]!["rule"]));
         Assert.Equal("Off", QsTiles.Airplane(st).Sub);
         Assert.Equal("PC screen only", QsTiles.Project(st).Sub);
-        // no timer in the native app: Focus is dead with that reason, and a click is refused before anything is touched
+        // no timer to run on: Focus is dead with that reason, and a click is refused before anything is touched
         Assert.True(QsTiles.Focus(st, 0).Dead);
         var f = await k.Svc.TilesSetAsync("focus", true);
         Assert.False(QsParts.IsOk(f));

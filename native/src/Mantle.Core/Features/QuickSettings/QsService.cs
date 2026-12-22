@@ -30,6 +30,10 @@ public sealed class QsOptions
     /// A --test run: every qs.set is a dry run (logged, never sent to Windows).
     public required bool Test { get; init; }
     public required Action<string> Log { get; init; }
+    /// Mantle's own commands (the timer Focus runs on); null = Focus has no timer and says so.
+    public ICommandBus? Commands { get; init; }
+    /// The wall clock in Unix milliseconds (Focus's end time outlives a restart, so it is not the host's monotonic clock).
+    public Func<long> WallMs { get; init; } = static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     /// A --test run's made-up readings (MANTLE_TEST_QS, JSON: any of the six parts, plus <c>sessions</c>): read in
     /// place of the sidecar, so a UI test or a screenshot pair sees the same panel on every runner. Ignored outside --test.
     public string? Fixture { get; init; }
@@ -69,6 +73,8 @@ public sealed partial class QsService
                 o.Log("qs: a --test run with MANTLE_TEST_QS: the panel reads the made-up parts (" + string.Join(", ", _latest.Keys) + "), never the sidecar");
             }
         }
+        // a panel that starts listening has the last picture at once; a part never read is left out, so it still says it is reading
+        o.Events.Replay(Event, () => new QsSnapshot(El(Known())));
         if (_fixture == null) {
             // the sidecar's own watch pushes {ev:"qs", part, state}; its CoreAudio listener pushes {ev:"volume", level, muted}
             o.Platform.On("qs", e => OnPush(e.Body));
@@ -117,7 +123,8 @@ public sealed partial class QsService
     public async ValueTask<JsonObject> ReadPartAsync(QsPart p, JsonObject? args = null)
     {
         var r = await _o.Platform.CallAsync(p.Verb, args ?? new JsonObject(), TimeSpan.FromMilliseconds(PartMs)).ConfigureAwait(true);
-        if (!r.Ok) return QsParts.Fail($"{p.Label} cannot be read: {r.Error ?? r.Outcome.ToString()}");
+        if (!r.Ok) return QsParts.Fail($"{p.Label} cannot be read: " + (ProcessPlatform.IsOldExeError(r.Error)
+            ? $"the sidecar exe has no \"{p.Verb}\" command yet: {PlatformWords.Rebuild}" : r.Error ?? r.Outcome.ToString()));
         return QsParts.Normalize(Node(r.Result), p.Label);
     }
 
@@ -323,8 +330,12 @@ public sealed partial class QsService
         if (body.ValueKind != JsonValueKind.Object) return;
         string? key = body.TryGetProperty("part", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
         if (key == null) {
-            string why = body.TryGetProperty("reason", out var rr) && rr.ValueKind == JsonValueKind.String ? rr.GetString()! : "no reason given";
-            _o.Log("qs: the sidecar's watch said: " + why);
+            // the watch stopped in the sidecar: the panel reads for itself until a renewed lease pushes again
+            string why = body.TryGetProperty("reason", out var rr) && rr.ValueKind == JsonValueKind.String ? rr.GetString()! : "the sidecar's watch stopped without a reason";
+            _o.Log($"qs: {why}" + (_watching ? $"; the panel re-reads every {PollMs / 1000} s instead" : ""));
+            if (!_watching) return;
+            _via = "poll";
+            if (_poll == null) Poll();
             return;
         }
         var p = QsParts.Find(key);
@@ -347,6 +358,13 @@ public sealed partial class QsService
     {
         if (_flush != null) return;
         _flush = _o.Host.Delay(TimeSpan.FromMilliseconds(8), () => { _flush = null; Publish(); });
+    }
+
+    JsonObject Known()
+    {
+        var c = QsParts.Compose(_latest);
+        foreach (var p in QsParts.All) if (!_latest.ContainsKey(p.Key)) c.Remove(p.Key);
+        return c;
     }
 
     void Publish() => _o.Events.Publish(Event, new QsSnapshot(El(QsParts.Compose(_latest))));

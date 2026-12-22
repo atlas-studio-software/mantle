@@ -16,14 +16,13 @@ namespace Mantle.Core.Features.QuickSettings;
 /// is ok:true + dryRun with Electron's "test run: would ..." words (the tile's note), and the state is not changed.
 /// MANTLE_TEST_QS may carry <c>qstiles</c> ({dnd, airplane, focus, timer}) and <c>project</c> ({on, read}), read in
 /// place of the sidecar so every runner draws the same row.
-/// Focus runs on Mantle's timer, which the native app does not have yet: outside a fixture the tile is dead with that
-/// reason (Electron's words when its timer feature is off), so a live Focus never starts.
+/// Focus (QsService.Focus.cs) runs on Mantle's own timer: with that feature off or not up yet the tile is dead and says so.
 /// </summary>
 public sealed partial class QsService
 {
     public const string TilesEvent = "qs.tiles";
     public const int DndGetMs = 4000, DndSetMs = 6000, AirGetMs = 8000, AirSetMs = 8000, QuietMs = 2000, ProjectMs = 4000, KeysMs = 3000;
-    public const string NoTimer = "Mantle’s timer is not in the native app yet, so Focus has nothing to run on";
+    public const string NoTimer = "Mantle’s timer is not running (switched off in the tray, or still starting)";
     public const string HelperDown = "Mantle's helper did not answer. Try again in a moment";
 
     JsonObject? _tDnd, _tAir, _tFocus, _tTimer, _tRead;
@@ -56,9 +55,9 @@ public sealed partial class QsService
         var busy = new JsonArray();
         foreach (var b in _tBusy) busy.Add((JsonNode?)JsonValue.Create(b));   // Add(JsonNode): Add<T> is not trim-safe (IL2026/IL3050)
         return new JsonObject {
-            ["on"] = true,
+            ["on"] = _tEnabled?.Invoke() ?? true,
             ["dnd"] = _tDnd?.DeepClone(), ["airplane"] = _tAir?.DeepClone(), ["focus"] = _tFocus?.DeepClone(),
-            ["timer"] = _tTimer?.DeepClone() ?? new JsonObject { ["ok"] = false, ["reason"] = NoTimer },
+            ["timer"] = TimerNow().DeepClone(),
             ["project"] = new JsonObject { ["on"] = true, ["read"] = _tRead?.DeepClone(), ["readError"] = _tProjError },
             ["readAt"] = _tReadAt, ["readError"] = _tReadError, ["busy"] = busy, ["test"] = _o.Test,
         };
@@ -129,6 +128,7 @@ public sealed partial class QsService
     public async ValueTask<JsonObject> TilesSetAsync(string tile, bool on)
     {
         TilesInit();
+        if (_tEnabled?.Invoke() == false) return TileReply(tile, false, SwitchedOff);
         if (tile is not ("dnd" or "airplane" or "focus")) return TileReply(tile, false, $"There is no \"{tile}\" tile");
         if (_tBusy.Contains(tile)) return TileReply(tile, false, "Still switching: wait a moment");
         _tBusy.Add(tile);
@@ -136,9 +136,9 @@ public sealed partial class QsService
         JsonObject r;
         try {
             r = tile switch {
-                "dnd" => await SetDndAsync(on, "its tile").ConfigureAwait(true),
+                "dnd" => await DndByHandAsync(on).ConfigureAwait(true),
                 "airplane" => await SetAirplaneAsync(on).ConfigureAwait(true),
-                _ => on ? StartFocus() : EndFocus("its tile"),
+                _ => on ? await StartFocusAsync().ConfigureAwait(true) : await EndFocusAsync("its tile", cancelTimer: true).ConfigureAwait(true),
             };
         } catch (Exception e) { r = TileReply(tile, false, Plain(e.Message)); }
         _tBusy.Remove(tile);
@@ -163,8 +163,6 @@ public sealed partial class QsService
         d["on"] = got != null && got["on"] != null ? QsParts.IsTrue(got["on"]) : on;
         d["rule"] = null;
         _tDnd = d;
-        // turning it off by hand while Focus holds it: Focus keeps its timer but no longer owns Do not disturb
-        if (!on && _tFocus != null && QsParts.IsTrue(_tFocus["dndByFocus"])) _tFocus["dndByFocus"] = false;
         _o.Log($"qs: Do not disturb {(on ? "on" : "off")} ({why})");
         return TileReply("dnd", true, null);
     }
@@ -188,39 +186,6 @@ public sealed partial class QsService
         _tAir = a;
         _o.Log($"qs: airplane mode {(now2 ? "on" : "off")}");
         return TileReply("airplane", now2 == on, now2 == on ? null : "Windows still reports airplane mode " + (now2 ? "on" : "off"));
-    }
-
-    JsonObject TimerNow() => _tTimer ?? new JsonObject { ["ok"] = false, ["reason"] = NoTimer };
-
-    /// startFocus(): in a --test run only what it would do. Live it is refused before anything is touched, since the
-    /// timer it runs on is not in the native app yet (TimerNow).
-    JsonObject StartFocus()
-    {
-        var t = TimerNow();
-        if (QsParts.IsFalse(t["ok"])) return TileReply("focus", false, "Focus did not start: " + (QsParts.Str(t["reason"]) ?? NoTimer));
-        bool dndWasOn = QsParts.IsTrue(_tDnd?["on"]);
-        bool canQuiet = _tDnd != null && !QsParts.IsFalse(_tDnd["ok"]) && !QsParts.IsFalse(_tDnd["writable"]);
-        bool quiet = !dndWasOn && canQuiet;
-        if (_o.Test) {
-            _o.Log($"qs: dry run (--test): Focus would start a {QsTiles.FocusMin} min timer labelled \"Focus\"" +
-                   (quiet ? " and ask the sidecar sysnotify.dnd {\"on\":true}" : "") + "; nothing was started, Windows was not changed");
-            return TileReply("focus", true, $"test run: would start a {QsTiles.FocusMin} min Focus timer" + (quiet ? " and turn Do not disturb on" : ""), dry: true);
-        }
-        return TileReply("focus", false, "Focus did not start: " + NoTimer);
-    }
-
-    JsonObject EndFocus(string why)
-    {
-        var f = _tFocus;
-        if (f == null || !QsParts.IsTrue(f["on"])) return TileReply("focus", true, null);
-        bool byFocus = QsParts.IsTrue(f["dndByFocus"]);
-        if (_o.Test) {
-            _o.Log($"qs: dry run (--test): Focus would end ({why})" + (byFocus ? " and ask the sidecar sysnotify.dnd {\"on\":false}" : "") +
-                   "; nothing was stopped, Windows was not changed");
-            return TileReply("focus", true, "test run: would end Focus" + (byFocus ? " and turn Do not disturb back off" : ""), dry: true);
-        }
-        _tFocus = null;
-        return TileReply("focus", true, null);
     }
 
     /// project.open / project.cast {tile}: Windows' own Project choices (Win+P) or Cast panel (Win+K) through the
