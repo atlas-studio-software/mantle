@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Mantle.Core.Tests.Features.ScreenRec;
 
-// lane rec-1221: the feature through its real commands, with a recorder that is a script. The real recorder is in Mantle.Sidecar.Tests.
+// lane rec-1221: the feature through its real commands, with a recorder that is a script. The real recorder runs in Mantle.UiTests/ScreenRec.
 public sealed class ScreenRecFeatureTests
 {
     const string Ready = "{\"ev\":\"ready\",\"w\":640,\"h\":480,\"fps\":30,\"encoder\":{\"name\":\"Fake H264\",\"hardware\":true},\"border\":\"off\",\"audio\":{\"system\":\"on\",\"mic\":\"off\"}}\n";
@@ -162,7 +162,7 @@ public sealed class ScreenRecFeatureTests
         Assert.True((await t).Ok);
         spec = JsonNode.Parse(k.P.Lines[0])!;
         Assert.Equal(("monitor", 960, 540), ((string)spec["mode"]!, (int)spec["x"]!, (int)spec["y"]!));
-        Assert.Null(spec["crop"]);
+        Assert.Equal((0, 0, 1920, 1080), ((int)spec["crop"]!["x"]!, (int)spec["crop"]!["y"]!, (int)spec["crop"]!["w"]!, (int)spec["crop"]!["h"]!));
         Assert.True(k.R.Logged("with Fake H264 (software); capture border off"));
         Assert.True((await k.Do("stop")).Result.GetProperty("stopped").GetBoolean());
     });
@@ -221,8 +221,8 @@ public sealed class ScreenRecFeatureTests
         await Refused(k, "too small to record", "{\"kind\":\"region\",\"rect\":{\"x\":0,\"y\":0,\"w\":20,\"h\":20}}");
         k.R.Platform.Handle("gamemode.scan", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it took too long"));
         await Refused(k, "Mantle could not check for a game in front (it took too long), so it did not record");
-        k.R.Platform.Answer("gamemode.scan", "{\"fg\":{\"exe\":\"VALORANT.exe\"},\"procs\":[]}");
-        await Refused(k, "VALORANT.exe is in front, and Mantle never records games. Game Bar records games: press Win+Alt+R");
+        k.R.Platform.Answer("gamemode.scan", "{\"fg\":{\"pid\":5,\"exe\":\"VALORANT-Win64-Shipping.exe\"},\"procs\":[]}");
+        await Refused(k, "VALORANT-Win64-Shipping.exe is in front, and Mantle never records games. Game Bar records games: press Win+Alt+R");
         k.R.Platform.Answer("gamemode.scan", "{\"fg\":{\"exe\":\"notepad.exe\"},\"procs\":[]}");
         k.R.Platform.Answer("shot.owner", "{\"owners\":[{\"window\":\"42\",\"exists\":true,\"pid\":9,\"exe\":\"VALORANT.exe\"}]}");
         await Refused(k, "that window is VALORANT.exe, a game, and Mantle never records games. Game Bar records games: press Win+Alt+R");
