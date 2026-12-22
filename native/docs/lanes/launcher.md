@@ -72,6 +72,9 @@ ranking or the table fails the native build until the golden is regenerated.
   in `--test`, `typed "q": n row(s) on screen N ms after the keystroke` (TextChanged to the next
   `CompositionTarget.Rendering` after the rows).
 - **UI tests** `tests/Mantle.UiTests/Launcher/LauncherTests.cs` (scratch fixture: 4 bare `.lnk` files in both roots).
+- **Open speed against an older commit:** `tools/parity/launcher/ab-open.ps1 -Base <full sha>` builds both on one runner and
+  starts them in turn; two `launcher` stage runs on two runners differ by more than a change does. Run 50961045469 (1bc40644
+  against 7dfbcac1, 48 opens each): first frame median 9.4 / 9.4 ms, rows ready 7.5 / 7.3, key to rows 7.0 / 6.9.
 - **Parity:** `tools/parity/launcher/run-launcher.ps1` (+ `electron-launcher.mjs`, `uia-set.ps1` written at run time):
   golden `--check`, optional `-Ui` (launcher + surface-host UI tests), then per theme Electron then native with the
   same fixture and query (`steam`), 5 opens each, the query set letter by letter, the page grabbed, SSIM, pair image
