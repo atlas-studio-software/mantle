@@ -97,6 +97,7 @@ internal sealed class NotifPanel
         _list = new StackPanel { Spacing = 8 };
         Uia(_list, "notifs.list", "Notifications list");
         _scroll = new ScrollViewer { Content = _list, MaxHeight = 300, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Uia(_scroll, "notifs.scroll", "Notifications list");
         _stack.Children.Add(_scroll);
 
         // ---- the note (.pop .note: 9 above, an 8 padded hairline, warn ink)
@@ -125,7 +126,7 @@ internal sealed class NotifPanel
         link.On<NotificationsPayload>(NotificationCentre.Event, p => {
             if (p == null) return;
             Update(JsonNode.Parse(p.Body.GetRawText()) as JsonObject);
-        });
+        }, why => Update(NotificationWords.Deaf(why)));
     }
 
     /// notifications.js update(): the bell repaints; an open panel marks what arrived as seen and repaints.
@@ -197,7 +198,7 @@ internal sealed class NotifPanel
     {
         var r = await _link!.CallAsync("notifs.get");
         if (r.Ok) Update(JsonNode.Parse(r.Result.GetRawText()) as JsonObject);
-        else { _note = "could not read the notifications: " + r.Error; if (Open) { Paint(); Fit(); } }
+        else { _note = NotificationWords.GetNote(r.Error); if (Open) { Paint(); Fit(); } }
     }
 
     async void SeeAll()
@@ -206,7 +207,8 @@ internal sealed class NotifPanel
             .Select(NotificationCentre.Id).Where(i => i != null).Select(i => (JsonNode)JsonValue.Create(i!.Value)).ToArray();
         if (ids.Length == 0 || _link == null) return;
         var r = await _link.CallAsync("notifs.seen", new JsonObject { ["ids"] = new JsonArray(ids) });
-        if (!r.Ok) { _note = "could not mark these as seen, so the bell may keep counting them: " + r.Error; if (Open) { Paint(); Fit(); } }
+        string why = NotificationWords.SeenNote(r.Ok ? null : r.Error ?? "no reason was given", r.Ok ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null);
+        if (why.Length > 0) { _note = why; if (Open) { Paint(); Fit(); } }
     }
 
     /// notifications.js act(): busy while it runs; a refusal or a partial failure becomes the note.
@@ -217,12 +219,9 @@ internal sealed class NotifPanel
         Paint();
         var r = await _link.CallAsync(command, args);
         _busy.Remove(key);
-        JsonObject? o = null;
-        if (!r.Ok) _note = what + " failed: " + r.Error;
-        else {
-            o = JsonNode.Parse(r.Result.GetRawText()) as JsonObject;
-            if (o?["failed"] is JsonArray f && f.Count > 0) _note = what + ": " + (NotificationCentre.Str(o["reason"]) ?? "Windows kept some of them");
-        }
+        var o = r.Ok ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null;
+        string said = NotificationWords.ActNote(what, command, r.Ok ? null : r.Error ?? "no reason was given", o);
+        if (said.Length > 0) _note = said;
         if (Open) { Paint(); Fit(); }
         return o;
     }
@@ -278,11 +277,11 @@ internal sealed class NotifPanel
         _noteEl.LineHeight = Math.Round(Fs * 1.45); _noteEl.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         _noteBox.BorderBrush = T("LgEdgeOut");
         _noteBox.Visibility = say.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        string? detail = NotificationCentre.Str(_data?["detail"]);
-        _detail.Text = detail != null ? "Plainer than it could be: " + detail : "";
+        string? detail = NotificationWords.DetailLine(_data);
+        _detail.Text = detail ?? "";
         Line(_detail, 11, 1.35); _detail.Foreground = T("LgInk3");
         _detail.Visibility = detail != null ? Visibility.Visible : Visibility.Collapsed;
-        _scroll.MaxHeight = say.Length > 0 || detail != null ? 240 : 300;
+        _scroll.MaxHeight = NotificationWords.ListMax(say, detail);
         _foot.BorderBrush = T(_dark ? "LgDivider" : "LgEdgeOut");
     }
 
@@ -413,6 +412,7 @@ internal sealed class NotifPanel
         col.Children.Add(row);
         if ((NotificationCentre.Str(t["hero"]) ?? NotificationCentre.Str(t["image"])) is { } pic) {
             var img = new Image { Stretch = Stretch.UniformToFill, Height = 132 };   // object-fit: cover, centred
+            Uia(img, "notifs.card." + id + ".pic", "Picture");
             var frame = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 7, 0, 0), Child = img, MaxHeight = 132 };
             _ = Fill(img, pic, () => frame.Visibility = Visibility.Collapsed);
             col.Children.Add(frame);

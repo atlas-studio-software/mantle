@@ -27,7 +27,8 @@ namespace Mantle.Core.Features.Notifications;
 // the payload's seenNote, never swallowed.
 //
 // --test: Windows' notifications are never read or changed. MANTLE_TEST_NOTIFS (a JSON list of toasts, or a payload
-// {toasts, ok, reason, detail, via, fail:{seen, remove, open}}) is the list instead, so every runner draws the same panel;
+// {toasts, ok, reason, detail, via, later, fail:{seen, remove, open}}) is the list instead, so every runner draws the same
+// panel ("later": toasts that arrive once, 1 s after the first dry-run dismissal);
 // without it the list is empty (or, when Windows would not let Mantle read notifications, the same failure the bar's chip
 // says). Dismiss, clear and open are DRY RUNS: logged "notifs: dry run (--test): ...", the fixture list loses those ids (as
 // Windows' would), nothing is sent.
@@ -97,6 +98,7 @@ public sealed class NotificationCentre : IDisposable
     readonly bool _fixture;
     readonly JsonObject? _fail;
     readonly string? _fixReadFail;
+    JsonArray? _later;
     JsonObject? _raw, _last;
     string? _seenNote, _lastLog, _detailLogged, _watchReason;
     bool _watching, _again, _gone, _started;
@@ -114,6 +116,8 @@ public sealed class NotificationCentre : IDisposable
                 if (n is JsonObject) obj = (JsonObject)obj.DeepClone();
                 _fail = obj["fail"] as JsonObject;
                 obj.Remove("fail");
+                _later = obj["later"] as JsonArray;
+                obj.Remove("later");
                 if (IsFalse(obj["ok"])) _fixReadFail = Str(obj["reason"]) ?? Say.CannotRead;
                 obj["ok"] = true; obj["available"] = true;
                 obj["via"] ??= "test fixture";
@@ -376,6 +380,7 @@ public sealed class NotificationCentre : IDisposable
             Log($"dry run (--test): {what}: would dismiss {ids.Count} notification{(ids.Count == 1 ? "" : "s")} ({string.Join(", ", ids)}) in Windows; nothing was sent, Windows was not changed");
             Drop(ids);
             await Push(what).ConfigureAwait(true);
+            ArriveLater();
             return new JsonObject { ["ok"] = true, ["reason"] = null, ["removed"] = Arr(ids), ["missing"] = new JsonArray(), ["failed"] = new JsonArray(), ["dryRun"] = true };
         }
         var r = await _o.Platform.CallAsync("notifications", new JsonObject { ["op"] = "remove", ["ids"] = Arr(ids) }, CallTimeout).ConfigureAwait(true);
@@ -392,6 +397,22 @@ public sealed class NotificationCentre : IDisposable
             ["reason"] = Str(x["reason"]) is { } why ? PlainOr(why, $"Windows kept {(failed.Count > 0 ? failed.Count.ToString() : "some")} of them.") : null,
             ["removed"] = (x["removed"] as JsonArray)?.DeepClone() ?? new JsonArray(), ["missing"] = (x["missing"] as JsonArray)?.DeepClone() ?? new JsonArray(), ["failed"] = failed,
         };
+    }
+
+    /// The fixture's "later" toasts: they arrive once, 1 s after the first dry-run dismissal (a toast that lands while the
+    /// panel is open).
+    void ArriveLater()
+    {
+        if (_later is not { } late || _raw == null) return;
+        _later = null;
+        _o.Clock.Later(TimeSpan.FromSeconds(1), () => {
+            if (_gone || _raw?["toasts"] is not JsonArray a) return;
+            int at = 0;
+            foreach (var t in late.OfType<JsonObject>()) a.Insert(at++, t.DeepClone());
+            _raw["rev"] = (Int(_raw["rev"]) ?? 0) + 1;
+            Log($"the test list's {at} later notification{(at == 1 ? "" : "s")} arrived");
+            _ = Push("the test list changed");
+        });
     }
 
     void Drop(List<long> ids)

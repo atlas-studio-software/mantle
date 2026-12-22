@@ -128,6 +128,81 @@ public class NotificationsTests
         Assert.IsFalse(FrameProbe.Log(dir).Contains("notifs: the panel could not be resized"), "a resize failed:\n" + Tail(dir));
     }
 
+    /// Eight toasts of four apps, the newest first (ids 108..101); `extra` is put into the newest one.
+    static string Eight(string extra = "", string extra2 = "") =>
+        "[" + string.Join(",", Enumerable.Range(0, 8).Select(i => "{\"id\":" + (108 - i) + ",\"aumid\":\"app." + i / 2 + "\",\"app\":\"App " + i / 2 + "\",\"timeMs\":" +
+            (DateTimeOffset.Now.ToUnixTimeMilliseconds() - 65_000 - i * 3_600_000L) + ",\"title\":\"Toast " + (108 - i) + "\",\"body\":\"Made up for a test.\",\"opens\":\"app\",\"unread\":" + (i < 2 ? "true" : "false") +
+            (i == 0 ? extra : i == 1 ? extra2 : "") + "}")) + "]";
+
+    static double Dip(BarApp app, double px) => px * 96.0 / Win32.GetDpiForWindow(app.Hwnd);
+
+    [TestMethod]
+    public void The_centre_says_why_when_seen_dismiss_clear_or_open_fails_names_a_plainer_source_and_ages_its_cards_by_itself()
+    {
+        // BAR-828, 836 (the 30 s re-render), 845, 852, 857 (240 with a note), in dark
+        string dir = FrameProbe.NewDir("ntf-fails");
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_NOTIFS"] = "{\"toasts\":" + Eight() + ",\"detail\":\"no database\",\"fail\":{\"seen\":\"the disk is full\",\"remove\":\"Windows said no.\",\"open\":\"The app is gone.\"}}" };
+        using var app = BarApp.Launch("ntf-fails", "dark", env: env, extra: new[] { "--bench-out=" + dir });
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 8 made-up notifications", "the fixture was not taken", 15000);
+        ClickEl(app.Find("bar.notifications"));
+        var w = Pop(app, dir, "Notifications", "notifs.panel");
+        void Note(string want) => Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.note"))?.Name == want, 3000),
+            "the note is not \"" + want + "\" but \"" + w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.note"))?.Name + "\"");
+
+        Note("could not mark these as seen, so the bell may keep counting them: the disk is full");
+        Assert.AreEqual("Plainer than it could be: Showing text only: pictures and links are not available on this PC right now.", El(w, "notifs.detail").Name);
+        Assert.AreEqual(240, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height with a note");
+        Host.Screenshot("notifs-note-dark");
+
+        Press(El(w, "notifs.card.108.x"));
+        Note("Could not dismiss it failed: Windows said no.");
+        Press(El(w, "notifs.clear"));
+        Note("Could not clear them all failed: Windows said no.");
+        ClickEl(El(w, "notifs.card.108"));
+        Note("Could not open App 0 failed: The app is gone.");
+        Assert.AreEqual("Notifications · 8", El(w, "notifs.head").Name, "a failure took something out of the list");
+        Assert.IsTrue(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")), "the centre closed on an open that failed");
+
+        // nothing is pressed from here on: only the panel's own 30 s ticker can move the age
+        string age = El(w, "notifs.card.108.meta").Name;
+        StringAssert.EndsWith(age, " min ago");
+        Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.108.meta"))?.Name is { } now && now != age && now.EndsWith(" min ago", StringComparison.Ordinal), 100_000),
+            "the card still says \"" + age + "\" after 100 s");
+    }
+
+    [TestMethod]
+    public void The_open_centre_takes_a_new_one_as_seen_shows_pictures_and_a_mouse_click_opens_a_card()
+    {
+        // BAR-827, 837 (the picture; a broken one takes no room), 841 (the mouse), 857 (340 wide, a 300 list), in light
+        string dir = FrameProbe.NewDir("ntf-later");
+        string pic = Png(Color.FromArgb(255, 47, 111, 224));
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_NOTIFS"] = "{\"toasts\":" + Eight(",\"image\":\"" + pic + "\"", ",\"image\":\"data:image/png;base64,AAAA\"") +
+            ",\"later\":[{\"id\":200,\"aumid\":\"app.late\",\"app\":\"Late\",\"timeMs\":" + Ago(0) + ",\"title\":\"Just in\",\"opens\":\"app\"}]}" };
+        using var app = BarApp.Launch("ntf-later", "light", env: env, extra: new[] { "--bench-out=" + dir });
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 8 made-up notifications", "the fixture was not taken", 15000);
+        var bell = app.Find("bar.notifications");
+        Assert.IsTrue(Host.Until(() => Status(bell) == "new 2", 5000), "the bell does not count 2 new: " + Status(bell));
+        ClickEl(bell);
+        var w = Pop(app, dir, "Notifications", "notifs.panel");
+        Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the bell still counts after the open: " + Status(bell));
+        Assert.AreEqual(340, Dip(app, El(w, "notifs.panel").BoundingRectangle.Width), 3, "the panel's width");
+        Assert.AreEqual(300, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height without a note");
+        Assert.AreEqual(132, Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height), 2, "the picture's height");
+        Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.107.pic")) == null, 3000), "a picture that cannot be read still takes room");
+        Host.Screenshot("notifs-picture-light");
+
+        Press(El(w, "notifs.card.107.x"));
+        Host.LogContains(Log(dir), "notifs: the test list's 1 later notification arrived", "the later one did not arrive", 5000);
+        Assert.AreEqual("Just in", El(w, "notifs.card.200").Name);
+        Assert.AreEqual("Late", El(w, "notifs.group.0").Name, "the newest app is not first");
+        Assert.AreEqual("Notifications · 8", El(w, "notifs.head").Name);
+        Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the open centre did not mark the new one as seen: " + Status(bell));
+
+        ClickEl(El(w, "notifs.card.200"));
+        Host.LogContains(Log(dir), "notifs: dry run (--test): would open notification 200 (its app) and dismiss it; nothing was opened or sent");
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")), 3000), "the centre stayed open after a card was opened");
+    }
+
     [TestMethod]
     public void The_centre_takes_the_keyboard_an_early_Enter_presses_nothing_Tab_reaches_a_card_Enter_opens_it_and_Esc_closes()
     {

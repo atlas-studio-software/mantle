@@ -16,7 +16,8 @@ IPC" (863, 864), "Notification area" (368, 369), "Tray" (352..362), "Tray tone" 
 
 ### A --test run never changes the runner
 
-- `MANTLE_TEST_NOTIFS`: a JSON list of toasts or a payload `{toasts, ok, reason, detail, via, fail:{seen, remove, open}}`;
+- `MANTLE_TEST_NOTIFS`: a JSON list of toasts or a payload `{toasts, ok, reason, detail, via, fail:{seen, remove, open}, later:[toasts that
+  arrive once, 1 s after the first dry-run dismissal]}`;
   the toasts' own `unread` flags seed the seen set. Without it the list is empty, or the access check's failure (the same
   words as the bar's "notifications off" chip). Windows' list is never read.
 - `MANTLE_TEST_TRAY`: a JSON list of icons or `{status, reason, items}`. Without it the strip is empty and the log says why.
