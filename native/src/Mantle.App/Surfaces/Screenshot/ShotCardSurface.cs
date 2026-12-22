@@ -25,7 +25,8 @@ namespace Mantle.App.Surfaces.Screenshot;
 [Surface("screenshotCard", AtStart = true)]
 internal sealed partial class ShotCardSurface : ISurface
 {
-    internal const string Title = "Mantle Screenshot";
+    /// Not the overlay's title: a screen reader (and a test) can tell the two windows apart.
+    internal const string Title = "Mantle Screenshot card";
     const int IdleCloseMs = 30000;
 
     ISurfaceContext _ctx = null!;
