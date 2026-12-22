@@ -273,8 +273,8 @@ public partial class LauncherTests
         Thread.Sleep(500);
         Host.Screenshot("launcher-theme-" + theme);
         double lum = Host.Luminance(r.El("panel")!.BoundingRectangle);
-        if (theme == "dark") Assert.IsTrue(lum < 0.45, "a dark launcher of luminance " + lum);
-        else Assert.IsTrue(lum > 0.55, "a light launcher of luminance " + lum);
+        if (theme == "dark") Assert.IsTrue(lum < 110, "a dark launcher of luminance " + lum);
+        else Assert.IsTrue(lum > 150, "a light launcher of luminance " + lum);
         Assert.AreEqual("4 results", r.Text("counts"));
         CollectionAssert.AreEqual(new[] { "on", "", "", "" }, Ticks(r.Win));
     }
