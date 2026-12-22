@@ -1,7 +1,7 @@
 <#
   Launcher open speed, this tree against an older commit, on ONE runner (two runs on two runners differ more than a change does).
 
-    cloudtest --recipe mantle-native-public -- "pwsh -NoProfile -File native/tools/parity/launcher/ab-open.ps1 -Base <sha>"
+    cloudtest --recipe mantle-native-public -- "pwsh -NoProfile -File native/tools/parity/launcher/ab-open.ps1 -Base <full sha, pushed>"
 
   Each build is published once, then both are started in turn (-Rounds times): -Opens plain opens and the query typed letter by
   letter. The numbers are the app's own log lines (first frame with rows, rows ready, typed ... on screen).
@@ -22,6 +22,7 @@ function Med($v) { $s = @($v | Sort-Object); if (-not $s.Count) { return -1 }; i
 # ------------------------------------------------------------------ the builds
 & git -C $root fetch --quiet --depth 1 origin $Base
 & git -C $root worktree add --detach (Join-Path $tmp 'base') $Base 2>&1 | Out-Null
+if (-not (Test-Path (Join-Path $tmp 'base\native'))) { Write-Host "AB-OPEN: FAILED (no tree for ${Base}: give the full sha of a pushed commit)"; exit 1 }
 $trees = [ordered]@{ base = (Join-Path $tmp 'base'); head = $root }
 if ($Without) {
   $w = Join-Path $tmp 'without'
