@@ -1,0 +1,69 @@
+using System.IO;
+using System.Text.Json;
+using Mantle.Core.Features.Downloads;
+using Xunit;
+
+namespace Mantle.Core.Tests.Downloads;
+
+/// <summary>The Downloads button and the shelf's headings (ui/bar/downloads.js renderBtn and paint).</summary>
+public class DownloadsWordsTests
+{
+    static JsonElement J(string s) => JsonDocument.Parse(s).RootElement.Clone();
+
+    [Fact]
+    public void BAR_866_the_button_is_hidden_only_while_the_feature_is_off()
+    {
+        Assert.False(DownloadsWords.ButtonOf(J("{\"on\":false,\"ok\":true,\"newCount\":3}")).Shown);
+        Assert.True(DownloadsWords.ButtonOf(J("{\"on\":true,\"ok\":true}")).Shown);
+        Assert.True(DownloadsWords.ButtonOf(J("{\"ok\":false,\"state\":\"missing\"}")).Shown);
+        Assert.True(DownloadsWords.ButtonOf(default).Shown);
+    }
+
+    [Theory]
+    [InlineData("null", "Downloads — reading…", "reading", 0)]
+    [InlineData("{\"ok\":true,\"state\":\"ok\",\"newCount\":0}", "Downloads", "ok", 0)]
+    [InlineData("{\"ok\":true,\"state\":\"ok\",\"newCount\":4}", "Downloads — 4 new", "new", 4)]
+    [InlineData("{\"ok\":false,\"state\":\"missing\",\"reason\":\"it is gone\",\"newCount\":4}", "Downloads unavailable — it is gone", "off", 0)]
+    [InlineData("{\"ok\":false}", "Downloads unavailable — no reason was given", "off", 0)]
+    [InlineData("{\"ok\":true,\"state\":\"unreadable\",\"reason\":\"no right\"}", "Downloads unavailable — no right", "off", 0)]
+    [InlineData("{\"ok\":true,\"state\":\"resting\",\"reason\":\"a game is running\",\"newCount\":2}", "Downloads — a game is running", "resting", 0)]
+    [InlineData("{\"ok\":true,\"state\":\"stopped\"}", "Downloads — stopped", "resting", 0)]
+    public void BAR_868_the_tooltip_says_reading_new_unavailable_or_resting(string state, string tip, string status, int fresh)
+    {
+        var b = DownloadsWords.ButtonOf(J(state));
+        Assert.Equal(tip, b.Tip);
+        Assert.Equal(status, b.Status);
+        Assert.Equal(fresh, b.Fresh);
+        Assert.Equal(status == "off", b.Bad);
+        Assert.Equal(status == "resting", b.Resting);
+    }
+
+    [Theory]
+    [InlineData("missing", "Your Downloads folder is missing")]
+    [InlineData("unreadable", "Mantle cannot read your Downloads folder")]
+    [InlineData("unresolved", "Downloads folder not found")]
+    [InlineData("reading", "Not read yet")]
+    [InlineData("resting", "Paused while you play")]
+    [InlineData("error", "Downloads unavailable")]
+    [InlineData("", "Downloads unavailable")]
+    public void BAR_895_every_state_without_a_list_has_its_heading(string state, string heading) => Assert.Equal(heading, DownloadsWords.Heading(state));
+
+    [Fact]
+    public void BAR_894_905_the_reading_words_the_cut_off_note_and_the_shorter_list()
+    {
+        Assert.Equal("Reading your Downloads folder…", DownloadsWords.Reading);
+        Assert.StartsWith("This panel may be cut off at the screen edge: ", DownloadsWords.CutOff);
+        Assert.Equal(366, DownloadsWords.ListMax("", null));
+        Assert.Equal(300, DownloadsWords.ListMax("a note", null));
+        Assert.Equal(300, DownloadsWords.ListMax(null, "a detail"));
+    }
+
+    /// The path only: nothing in the folder is listed or opened.
+    [Fact]
+    public void BAR_873_Windows_names_the_known_Downloads_folder()
+    {
+        var p = DownloadsFeature.KnownDownloads();
+        Assert.False(string.IsNullOrEmpty(p), "Windows gave no Downloads folder");
+        Assert.True(Path.IsPathFullyQualified(p!), "not a full path");
+    }
+}

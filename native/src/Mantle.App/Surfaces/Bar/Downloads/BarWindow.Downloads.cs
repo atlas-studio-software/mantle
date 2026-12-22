@@ -102,29 +102,20 @@ public sealed partial class BarWindow
         }
     }
 
-    static bool DlBad(JsonElement s) => s.ValueKind == JsonValueKind.Object && ((s.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False)
-        || Str(s, "state") is "missing" or "unreadable" or "unresolved" or "error");
-
     /// renderBtn() and health(): hidden while off, muted while bad or resting, the dot while something is new.
     void RenderDlBtn()
     {
         if (_dlBtn == null || _dlDot == null) return;
         var s = _dlState;
-        bool has = s.ValueKind == JsonValueKind.Object;
-        _dlBtn.Visibility = has && s.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.False ? Visibility.Collapsed : Visibility.Visible;
-        bool bad = DlBad(s), resting = Str(s, "state") is "resting" or "stopped";
-        int fresh = !bad && !resting && has && s.TryGetProperty("newCount", out var nc) && nc.TryGetInt32(out var n) ? n : 0;
+        var (shown, bad, resting, fresh, tip, status) = DownloadsWords.ButtonOf(s);
+        _dlBtn.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         _dlDot.Visibility = fresh > 0 ? Visibility.Visible : Visibility.Collapsed;
         // the dot (look.css .dot: the accent): the islands accent in the islands look (Shell/Levitate/IslandsInk), else steel
         _dlDot.Fill = Surfaces.Bar.Frame.BarGeometry.Islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentBrush(_dark, Host.Log.Line) : MTok("LgAcc");
         DownloadsHost.Opacity = bad || resting ? .5 : 1;
-        string tip = !has ? "Downloads — reading…"
-            : bad ? "Downloads unavailable — " + (Str(s, "reason") ?? "no reason was given")
-            : resting ? "Downloads — " + (Str(s, "reason") ?? Str(s, "state"))
-            : fresh > 0 ? $"Downloads — {fresh} new" : "Downloads";
         ToolTipService.SetToolTip(_dlBtn, tip);
         AutomationProperties.SetName(_dlBtn, tip);
-        AutomationProperties.SetItemStatus(_dlBtn, !has ? "reading" : bad ? "off" : resting ? "resting" : fresh > 0 ? "new" : "ok");
+        AutomationProperties.SetItemStatus(_dlBtn, status);
         // health(): a folder that cannot be read is a chip in the strip, not only a muted button
         bool changed = bad ? _chips.Fail("downloads", "downloads off", Str(s, "reason") ?? "the Downloads folder could not be read and no reason was given", "warn")
             : _chips.Clear("downloads");
@@ -161,7 +152,7 @@ public sealed partial class BarWindow
         _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         if (measureOnly || Popups?.OpenKey != DlKey) return;
         double h = Math.Min(560, _dl.Need());
-        if (!Popups.Resize(DlKey, h)) { _dl.Note = "This panel may be cut off at the screen edge: Mantle could not make it taller"; _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
+        if (!Popups.Resize(DlKey, h)) { _dl.Note = DownloadsWords.CutOff; _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
         DlSeatFocus();
     }
 
