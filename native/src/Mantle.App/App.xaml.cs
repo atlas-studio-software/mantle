@@ -322,7 +322,8 @@ public partial class MantleApp : Application
         // the file itself. In a --test run it records only the stand-in window the test names.
         Mantle.Core.Features.ScreenRec.ScreenRecFeature.Configure(new(
             Launcher: new ProcessSidecarLauncher(loop, null, "a recorder outlives Mantle just long enough to finish its file"),
-            Exe: sidecarExe, Clock: clock, Picker: true, Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
+            Exe: sidecarExe, Clock: clock,
+            Pick: () => Mantle.Core.Features.ScreenRec.RegionRecorder.PickAsync(_bus!), Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
             StandIn: test ? Host.Env("MANTLE_REC_TEST_STANDIN") : null));
         // ---- end screen recording wiring
         // ---- clips wiring (lane rec-1221)
@@ -334,12 +335,14 @@ public partial class MantleApp : Application
         // ---- end clips wiring
         // ---- screenshot wiring (lane n-shot-overlay): what [Feature("screenshot")] cannot do itself: plain text on the clipboard
         // (Copy text, Copy path) on the UI thread, Windows' own snip when Mantle's overlay fails, the saved picture and its folder.
-        // A --test run is a dry run in the feature: nothing is written or opened. No recorder: native Mantle has none yet.
+        // A --test run is a dry run in the feature: nothing is written or opened.
+        // Record in the overlay is the screen recorder above, over its own commands (a UI test may ask for one that records nothing).
         Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
             Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
             OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
             ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
-            Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)));   // a stand-in, only when a UI test asks for one
+            Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)
+                ?? new Mantle.Core.Features.ScreenRec.RegionRecorder(_bus, _events, m => log("[screenrec] " + m))));
         // ---- end screenshot wiring ----
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
