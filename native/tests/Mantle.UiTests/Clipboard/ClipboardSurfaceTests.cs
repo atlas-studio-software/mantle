@@ -48,7 +48,7 @@ public class ClipboardSurfaceTests
     }
 
     /// The clipboard window when it is up: visible and on the bar's monitor (a parked window is off it).
-    static IntPtr Shown(BarApp app)
+    internal static IntPtr Shown(BarApp app)
     {
         var mon = Win32.MonitorRect(app.Hwnd);
         foreach (var h in Win32.WindowsOf(app.Proc.Id, Title))
@@ -59,7 +59,7 @@ public class ClipboardSurfaceTests
         return IntPtr.Zero;
     }
 
-    static AutomationElement Open(BarApp app)
+    internal static AutomationElement Open(BarApp app)
     {
         Second(app, "--test-chord=Win+V");
         var h = Host.Until(() => Shown(app) is var x && x != IntPtr.Zero ? (object)x : null, 5000);
@@ -109,7 +109,7 @@ public class ClipboardSurfaceTests
 
         var w = Open(app);
         Assert.AreEqual("Nothing copied yet", El(w, "clip.empty.t").Name, "the empty state's title");
-        Assert.AreEqual("Copy text, a picture or files and it shows up here.", El(w, "clip.empty.x").Name, "the empty state's line");
+        Assert.AreEqual("Copy text, a picture or files and it shows up here. Mantle keeps this history in memory only; pinned items are saved, encrypted.", El(w, "clip.empty.x").Name, "the empty state's line");
         Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("clip.row.0")), "a row in an empty history");
         try { File.Delete(fx); } catch (IOException) { }
     }

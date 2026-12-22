@@ -165,5 +165,53 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
         Assert.IsNull(Ok("clip.status", Req())["pinsError"]);
       } finally { Directory.Delete(profile, true); }
     }
+
+    // CLIP-040: pins come back newest first, and the .tmp an interrupted save left is taken as the pins
+    [TestMethod]
+    public void Pins_come_back_newest_first_and_a_leftover_tmp_is_adopted() {
+      string profile = NewProfile();
+      try {
+        string file = PinsFile(profile);
+        Ok("clip.start", Req("pinsFile", file, "listen", false));
+        Ok("clip.seed", Req("items", new List<object> {
+          Req("kind", "text", "text", "middle", "agoMs", 60000.0), Req("kind", "text", "text", "newest", "agoMs", 1000.0),
+          Req("kind", "text", "text", "oldest", "agoMs", 90000.0) }, "reset", true));
+        foreach (string t in new[] { "newest", "oldest", "middle" }) Ok("clip.pin", Req("item", IdOf(t), "pinned", true));
+
+        Ok("clip.start", Req("pinsFile", NoPins(), "listen", false));
+        File.Move(file, file + ".tmp");
+        IDictionary st = Ok("clip.start", Req("pinsFile", file, "listen", false));
+        Assert.IsNull(st["pinsError"]);
+        CollectionAssert.AreEqual(new[] { "newest", "middle", "oldest" }, Items().Select(i => (string)i["text"]).ToArray());
+        CollectionAssert.AreEqual(new[] { "clipboard-pins.dat" }, Names(Path.GetDirectoryName(file)), "the .tmp became the pins file");
+      } finally { Directory.Delete(profile, true); }
+    }
+
+    // CLIP-042: a save that fails says so; the item stays pinned in memory
+    [TestMethod]
+    public void A_save_that_fails_says_the_pins_could_not_be_saved() {
+      string profile = NewProfile();
+      try {
+        File.WriteAllText(Path.Combine(profile, "features"), "a file where the folder should be");
+        Start(profile, "keep me");
+        IDictionary st = Ok("clip.pin", Req("item", IdOf("keep me"), "pinned", true));
+        Assert.AreEqual("the pinned items could not be saved to disk", st["pinsError"]);
+        Assert.IsTrue((bool)Items().Single()["pinned"]);
+      } finally { Directory.Delete(profile, true); }
+    }
+
+    // CLIP-044: deleting a pinned item takes it out of the pins file too
+    [TestMethod]
+    public void A_deleted_pin_does_not_come_back_after_a_restart() {
+      string profile = NewProfile();
+      try {
+        Start(profile, "stays", "goes");
+        foreach (string t in new[] { "stays", "goes" }) Ok("clip.pin", Req("item", IdOf(t), "pinned", true));
+        Ok("clip.delete", Req("item", IdOf("goes")));
+        Ok("clip.start", Req("pinsFile", NoPins(), "listen", false));
+        Ok("clip.start", Req("pinsFile", PinsFile(profile), "listen", false));
+        Assert.AreEqual("stays", (string)Items().Single()["text"]);
+      } finally { Directory.Delete(profile, true); }
+    }
   }
 }

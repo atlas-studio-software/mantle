@@ -28,7 +28,7 @@ namespace Mantle.Core.Features.Clipboard;
 /// PRIVACY: no log line, health text or event this feature writes carries copied content; the list goes only to the panel.
 /// --test: the sidecar does not listen (StartRequest), the cache is never used, a paste is a dry run. With
 /// MANTLE_TEST_CLIP=&lt;a JSON file&gt; (honoured in --test only) every clip.* call goes to that file instead of the sidecar
-/// (<see cref="FileClipSource"/>: read only, pin/delete/clear refused).
+/// (<see cref="FileClipSource"/>: the file is never written).
 /// </summary>
 [Feature("clipboard", "Clipboard history (Win+V)", true, Chords = new[] { "Win+V" }, Rest = true)]
 public sealed class ClipboardFeature : IFeature
@@ -149,6 +149,9 @@ public sealed class ClipboardFeature : IFeature
         return ValueTask.CompletedTask;
     }
 
+    /// A test file can play a run without a pins file (status: {pinsSaved: false}); the sidecar never says this.
+    static bool RunOnly(JsonElement? list) => list is { ValueKind: JsonValueKind.Object } l && l.TryGetProperty("pinsSaved", out var v) && v.ValueKind == JsonValueKind.False;
+
     JsonObject StateOf()
     {
         var (ok, why) = ClipHost.Health(_pageWhy, _sidecarWhy);
@@ -209,7 +212,7 @@ public sealed class ClipboardFeature : IFeature
     {
         int v = _cache.BeginRead();
         PlatformReply r = await _src.CallAsync("clip.list", new JsonObject(), ListTimeout).ConfigureAwait(true);
-        if (!r.Ok) return (null, "the clipboard history could not be read: " + r.Error);
+        if (!r.Ok) return (null, ClipWords.UnreadPrefix + r.Error);
         _cache.EndRead(v, new ListBox(r.Result));
         return (r.Result, null);
     }
@@ -278,7 +281,7 @@ public sealed class ClipboardFeature : IFeature
             JsonNode arm;
             if (a.Ok) { arm = Node(a.Result) ?? new JsonObject(); _armHwnd = Str(a.Result, "hwnd"); }
             else { arm = new JsonObject { ["error"] = string.Format(System.Globalization.CultureInfo.InvariantCulture, ArmWords, a.Error) }; _armHwnd = null; }
-            var payload = new JsonObject { ["list"] = list is { } l ? Node(l) : null, ["arm"] = arm, ["from"] = from };
+            var payload = new JsonObject { ["list"] = list is { } l ? Node(l) : null, ["arm"] = arm, ["from"] = from, ["pinsSaved"] = _pins.PinsFile != null && !RunOnly(list) };
             if (list == null) payload["error"] = error;
             _opening = false;
             _open = true;
@@ -298,7 +301,9 @@ public sealed class ClipboardFeature : IFeature
     {
         _seq++;
         _opening = false;
-        if (!_open) return;
+        bool notice = _noticeTimer != null;   // the panel is up for a notice only: Esc, a click away or a rest takes that down too
+        _noticeTimer?.Dispose(); _noticeTimer = null;
+        if (!_open && !notice) return;
         _open = false;
         Send(HideEvent, new JsonObject { ["why"] = why });
     }

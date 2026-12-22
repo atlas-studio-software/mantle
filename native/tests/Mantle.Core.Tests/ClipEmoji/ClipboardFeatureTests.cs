@@ -39,7 +39,7 @@ public class ClipboardFeatureTests
     static bool Piece(Rig r, Func<Mantle.Core.State.FeaturePiece, bool> test) => r.Hub.Current.Features.TryGetValue("clipboard", out var p) && test(p);
 
     /// Started, with the panel up: the sidecar answers start, arm and list.
-    static async Task Up(Rig r, bool warm = false, string mode = "history")
+    static async Task Up(Rig r, bool warm = false, string mode = "history", string? pinsFile = null)
     {
         r.Platform.Start();
         r.Platform.Answer("hotkey", "{\"ok\":true}");
@@ -47,7 +47,7 @@ public class ClipboardFeatureTests
         r.Platform.Answer("clip.arm", Arm);
         r.Platform.Answer("clip.list", List);
         r.Platform.Answer("clip.stop", "{\"ok\":true,\"mode\":\"off\"}");
-        r.Host.Load(new[] { D(r, warm) });
+        r.Host.Load(new[] { D(r, warm, pinsFile) });
         await r.Host.Installed;
         var ready = await r.Bus.CallAsync("clipboard.ready");
         Assert.True(ready.Ok, ready.Error);
@@ -145,6 +145,18 @@ public class ClipboardFeatureTests
         await Settle(r, () => Sent(r, ClipboardFeature.HideEvent) == 1);
         Assert.Equal("toggle", LastOf(r, ClipboardFeature.HideEvent).GetProperty("why").GetString());
         Assert.Equal(1, Sent(r, ClipboardFeature.ShowEvent));
+    });
+
+    // CLIP-039, 068: the panel is told whether pins are saved, so it never promises it in a run without a pins file
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(@"T:\scratch\features\clipboard-pins.dat", true)]
+    public void The_panel_is_told_whether_pins_are_saved(string? file, bool saved) => T(async r =>
+    {
+        await Up(r, pinsFile: file);
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        Assert.Equal(saved, LastOf(r, ClipboardFeature.ShowEvent).GetProperty("pinsSaved").GetBoolean());
     });
 
     // CLIP-002: a second Win+V while the first open still waits on the sidecar cancels it; nothing is shown

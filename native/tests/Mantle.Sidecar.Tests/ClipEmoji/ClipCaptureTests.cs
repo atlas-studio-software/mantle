@@ -15,7 +15,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Mantle.Sidecar.Tests.ClipEmoji {
   [TestClass]
   [DoNotParallelize]   // ClipHistory is one static history per process
-  public class ClipCaptureTests {
+  public partial class ClipCaptureTests {   // the other half: ClipCaptureTests.Rest.cs
     const string Secret = "a made-up private line 91be";
 
     static IDictionary Ok(string cmd, Dictionary<string, object> req) {
@@ -180,7 +180,7 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
       Assert.AreEqual("skipped", last["result"]);
       Assert.AreEqual("private", last["reason"]);
       Assert.IsNull(last["formats"], "a private copy's format names are not recorded");
-      string all = Mantle.Json.Write(Ok("clip.list", Req()));
+      string all = Mantle.Json.Write(Ok("clip.list", Req())) + Mantle.Json.Write(Ok("clip.status", Req()));
       Assert.IsFalse(all.Contains("91be"), "the private copy's text reached the status");
     }
 
@@ -220,6 +220,16 @@ namespace Mantle.Sidecar.Tests.ClipEmoji {
       Assert.IsTrue(N(Ok("clip.status", Req()), "bytes") <= 1000, "the history is over its budget");
       Assert.AreEqual(2, items.Count);
       Assert.IsTrue(((string)items[0]["text"]).StartsWith("budget5-", StringComparison.Ordinal), "the newest stays");
+    }
+
+    // CLIP-020: Mantle records by itself; Windows' own history switch is only read, and told as on or off
+    [TestMethod]
+    public void Copies_are_recorded_whatever_the_Windows_history_switch_says_and_the_switch_is_reported() {
+      Copy(Req("name", "CF_UNICODETEXT", "text", "own history"));
+      Assert.AreEqual(1, Items().Count);
+      var sw = Ok("clip.status", Req())["windowsHistory"] as IDictionary;
+      Assert.IsNotNull(sw, "the Windows switch is not reported");
+      Assert.IsInstanceOfType(sw["enabled"], typeof(bool));
     }
 
     // CLIP-035: the page gets the first 2,000 characters; the item keeps its true length
