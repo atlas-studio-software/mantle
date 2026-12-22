@@ -73,7 +73,7 @@ public static class FilesOps
     public static (List<string>? Paths, string? Why) PathList(JsonElement a, string key, int max = MaxItems)
     {
         if (!Get(a, key, out var v) || v.ValueKind != JsonValueKind.Array || v.GetArrayLength() == 0) return (null, "nothing selected");
-        if (v.GetArrayLength() > max) return (null, max == MaxItems ? TooMany : $"that is too many items at once ({max:N0} at most); select fewer and try again");
+        if (v.GetArrayLength() > max) return (null, max == MaxItems ? TooMany : $"that is too many items at once ({max.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} at most); select fewer and try again");
         var all = new List<string>(v.GetArrayLength());
         foreach (var x in v.EnumerateArray())
         {
