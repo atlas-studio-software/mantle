@@ -85,7 +85,7 @@ public sealed partial class BarWindow
         _popAnchor = _bell;
         var panel = _notifs;
         double h = closing ? 0 : panel.Prepare(Dark);
-        Popups.Toggle(new PopupKind("notifs", "Notifications", NotifPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => panel.Root), _bell);
+        Popups.Toggle(new PopupKind("notifs", "Notifications", NotifPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => panel.Root, Levitate: true), _bell);
         if (Popups.OpenKey == "notifs" && !panel.Open) panel.Opened();
     }
 

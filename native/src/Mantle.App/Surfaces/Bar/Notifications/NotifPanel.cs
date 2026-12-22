@@ -6,6 +6,8 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Notifications;
 using Mantle.Core.Lifecycle;
+using Mantle.Core.Look.Levitate;
+using Mantle.App.Surfaces.Bar.Frame;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -25,10 +27,16 @@ namespace Mantle.App.Surfaces.Bar.Notifications;
 /// <see cref="SurfaceLink"/> (caller "bar"); the list arrives as the "notifications" event. UI thread only.
 /// Ids: notifs.panel, notifs.head, notifs.clear, notifs.list, notifs.empty, notifs.group.N (N = the group's place),
 /// notifs.group.N.x, notifs.card.ID, notifs.card.ID.x, notifs.note, notifs.detail, notifs.windows.
+/// In the islands look it is a levitated list panel (apps-r3/mantle-bar panels/notifs.css .nf): 360 wide with no border of
+/// its own, a 40 head and a 40 foot from the island's edge, the cards on fill-1. The Electron look keeps the measures above.
 /// </summary>
 internal sealed class NotifPanel
 {
-    public const double WidthDip = 340;
+    /// The islands look: PanelInk.Islands, fixed for the run (the pop-up host levitates the panel).
+    static bool Lv => PanelInk.Islands;
+    public static double WidthDip => Lv ? PopupLevitate.ListWidth : 340;
+    /// The panel's own width: the Electron look's 1 px border takes 2, a levitated pop-up has none.
+    static double Inner => Lv ? WidthDip : WidthDip - 2;
     static readonly string[] Bell = { "M8 2.2a3.9 3.9 0 0 0-3.9 3.9v2.6L2.9 11h10.2l-1.2-2.3V6.1A3.9 3.9 0 0 0 8 2.2Z", "M6.4 12.9a1.7 1.7 0 0 0 3.2 0" };
 
     public sealed record Room(Func<double, bool> Resize, Action<string> Close, Action<string, string> Keys);
@@ -70,21 +78,22 @@ internal sealed class NotifPanel
     public NotifPanel(Action<string> log, Room room)
     {
         _log = log; _room = room;
-        Root = new Grid { Width = WidthDip - 2 };
+        Root = new Grid { Width = Inner };
         Uia(Root, "notifs.panel", "Notifications");
         // BAR-844: where the keyboard lands when the centre takes it, a 0x0 stop that does nothing on Enter (so an Enter
         // before any Tab never clears or opens anything); Tab goes on to Clear all and the cards
         _sink = new ContentControl { IsTabStop = true, UseSystemFocusVisuals = false, Width = 0, Height = 0, Tag = "sink" };
         AutomationProperties.SetAccessibilityView(_sink, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         Root.Children.Add(_sink);
-        _stack = new StackPanel { Padding = new Thickness(10, 11, 10, 9) };
+        _stack = new StackPanel { Padding = Lv ? new Thickness(0) : new Thickness(10, 11, 10, 9) };
         Root.Children.Add(_stack);
 
         // ---- the head (.ntf-head: padding 0 2 6, the h3 and Clear all on one line)
-        var head = new Grid { Padding = new Thickness(2, 0, 2, 6) };
+        var head = Lv ? new Grid { Height = PopupLevitate.HeadHeight, Padding = new Thickness(PopupLevitate.HeadPadLeft, 0, PopupLevitate.HeadPadRight, 0) }
+            : new Grid { Padding = new Thickness(2, 0, 2, 6) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _h = new TextBlock { FontFamily = Font, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, CharacterSpacing = 40 };
+        _h = new TextBlock { FontFamily = Font, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, CharacterSpacing = Lv ? 0 : 40 };
         Uia(_h, "notifs.head", "Notifications");
         head.Children.Add(_h);
         _clear = Link("notifs.clear", "Clear all", "Dismiss every notification in this list (here and in Windows' own centre)");
@@ -94,9 +103,10 @@ internal sealed class NotifPanel
         _stack.Children.Add(head);
 
         // ---- the list (.ntf-list: max 300 tall, 240 with a note or detail; 8 between groups)
-        _list = new StackPanel { Spacing = 8 };
+        _list = Lv ? new StackPanel { Spacing = 12, Padding = new Thickness(4) } : new StackPanel { Spacing = 8 };   // .nf-list: gap 12, 4 round it
         Uia(_list, "notifs.list", "Notifications list");
         _scroll = new ScrollViewer { Content = _list, MaxHeight = 300, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        if (Lv) _scroll.Margin = new Thickness(PopupLevitate.ListPadding - 4, 0, PopupLevitate.ListPadding - 4, 4);
         Uia(_scroll, "notifs.scroll", "Notifications list");
         _stack.Children.Add(_scroll);
 
@@ -104,6 +114,7 @@ internal sealed class NotifPanel
         _noteEl = new TextBlock { FontFamily = Font, TextWrapping = TextWrapping.Wrap };
         Uia(_noteEl, "notifs.note", "Note");
         _noteBox = new Border { Child = _noteEl, Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(0, 8, 0, 0), BorderThickness = new Thickness(0, 1, 0, 0), Visibility = Visibility.Collapsed };
+        if (Lv) { _noteBox.Margin = new Thickness(16, 4, 16, 8); _noteBox.Padding = new Thickness(0); _noteBox.BorderThickness = new Thickness(0); }
         _stack.Children.Add(_noteBox);
 
         // ---- the foot (.ntf-foot: 7 above, a 6 padded hairline; the detail on its own line, the link right)
@@ -116,6 +127,12 @@ internal sealed class NotifPanel
         _win.Click += (_, _) => { _room.Close("its Windows notification centre link was clicked"); _room.Keys("win+n", "Windows notification centre"); };
         foot.Children.Add(_win);
         _foot = new Border { Child = foot, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(0, 1, 0, 0) };
+        if (Lv) {   // .nf-foot: 40 tall with its line, from the island's edge
+            foot.Spacing = 0;
+            _detail.Margin = new Thickness(PopupLevitate.FootPadLeft, 8, PopupLevitate.FootPadLeft, 0);
+            _win.Margin = new Thickness(0, 6, PopupLevitate.FootPadRight, 5);
+            _foot.Margin = new Thickness(0); _foot.Padding = new Thickness(0);
+        }
         _stack.Children.Add(_foot);
     }
 
@@ -238,20 +255,28 @@ internal sealed class NotifPanel
 
     Brush T(string key) => B(_dark, key, _log);
 
-    double Fs => _dark ? 13 : 12.5;
+    double Fs => Lv || _dark ? 13 : 12.5;
 
     void Paint()
     {
         var ts = Toasts().OfType<JsonObject>().ToList();
         bool bad = _data != null && NotificationCentre.IsFalse(_data["ok"]);
-        _h.Text = (ts.Count > 0 ? "Notifications · " + ts.Count : "Notifications").ToUpperInvariant();
-        _h.FontSize = _dark ? 11 : 12.5;
-        _h.Foreground = T("LgInk3");
+        if (Lv) {   // .nf-head: 14 semibold, the count after it in text-2 medium
+            _h.Inlines.Clear();
+            _h.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "Notifications" });
+            if (ts.Count > 0) _h.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  " + ts.Count, FontWeight = FontWeights.Medium, Foreground = T("LgInk2") });
+            _h.FontSize = PopupLevitate.TitleSize;
+            _h.Foreground = T("LgInk");
+        } else {
+            _h.Text = (ts.Count > 0 ? "Notifications · " + ts.Count : "Notifications").ToUpperInvariant();
+            _h.FontSize = _dark ? 11 : 12.5;
+            _h.Foreground = T("LgInk3");
+        }
         AutomationProperties.SetName(_h, ts.Count > 0 ? "Notifications · " + ts.Count : "Notifications");
         _clear.Visibility = ts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _clear.IsEnabled = !_busy.ContainsKey("all");
-        _clear.Foreground = _busy.ContainsKey("all") ? (_dark ? Alpha(T("LgInk2"), 0.4) : T("LgInk3")) : T("LgInk2");
-        _clear.FontSize = Fs; _win.FontSize = Fs; _win.Foreground = T("LgInk2");
+        _clear.Foreground = _busy.ContainsKey("all") ? (Lv || _dark ? Alpha(T("LgInk2"), 0.4) : T("LgInk3")) : T("LgInk2");
+        _clear.FontSize = _win.FontSize = Lv ? 12 : Fs; _win.Foreground = T("LgInk2");
         // a repaint rebuilds the cards: the focused card keeps the focus (and how it got it); one that went away, or a
         // button inside the list, hands it to the stop so the keys still reach the centre
         var fe = HasKeys && Root.XamlRoot != null ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) as Control : null;
@@ -290,21 +315,21 @@ internal sealed class NotifPanel
     /// .ntf-empty: an icon tile (ui/shared/empty-state.css .es-tile), the big line and the sub line, centred.
     FrameworkElement Empty(string[]? glyph, string big, string? sub, bool warn)
     {
-        var s = new StackPanel { Padding = new Thickness(8, 18, 8, 16), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var s = new StackPanel { Padding = Lv ? new Thickness(16, 32, 16, 32) : new Thickness(8, 18, 8, 16), HorizontalAlignment = HorizontalAlignment.Stretch };
         Uia(s, "notifs.empty", big);
         if (glyph != null) {
             var tile = new Border {
-                Width = 40, Height = 40, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), BorderBrush = T("LgEdgeOut"),
+                Width = 40, Height = 40, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(Lv ? 0 : 1), BorderBrush = T("LgEdgeOut"),
                 Background = T("LgCard"), Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Center,
-                Child = new Viewbox { Width = 18, Height = 18, Child = Glyph(glyph, 16, 1.3, "LgInk2") },
+                Child = new Viewbox { Width = Lv ? 20 : 18, Height = Lv ? 20 : 18, Child = Glyph(glyph, 16, 1.3, "LgInk2") },
             };
             s.Children.Add(tile);
         }
-        var b = new TextBlock { Text = big, FontFamily = Font, FontSize = _dark ? 16 : 13.5, Foreground = T(warn ? "LgWarn" : "LgInk"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+        var b = new TextBlock { Text = big, FontFamily = Font, FontSize = Lv ? 14 : _dark ? 16 : 13.5, FontWeight = Lv ? FontWeights.SemiBold : FontWeights.Normal, Foreground = T(warn ? "LgWarn" : "LgInk"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
         s.Children.Add(b);
         if (sub != null) {
             var t = new TextBlock { Text = sub, FontFamily = Font, Foreground = T("LgInk3"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
-            Line(t, Fs, 1.45);
+            Line(t, Lv ? 12 : Fs, 1.45);
             s.Children.Add(t);
         }
         return s;
@@ -313,12 +338,13 @@ internal sealed class NotifPanel
     FrameworkElement Group(NotificationWords.Group g, int index)
     {
         string key = "app:" + g.Aumid;
-        var box = new StackPanel { Spacing = 3, Opacity = _busy.ContainsKey(key) ? 0.5 : 1 };
+        var box = new StackPanel { Spacing = Lv ? 4 : 3, Opacity = _busy.ContainsKey(key) ? 0.5 : 1 };
         string name = g.App ?? g.Aumid ?? "Unknown app";
         Uia(box, "notifs.group." + index, name);
         AutomationProperties.SetHelpText(box, g.Aumid ?? "");
         // .ntf-ghead: 26 tall (28 dark), padding 0 0 1 4, gap 7: icon, name, count, dismiss-all
-        var head = new Grid { MinHeight = _dark ? 28 : 26, Padding = new Thickness(4, 0, 0, 1), ColumnSpacing = 7 };
+        var head = Lv ? new Grid { MinHeight = 28, Padding = new Thickness(8, 0, 4, 0), ColumnSpacing = 8 }   // the x over the cards' x
+            : new Grid { MinHeight = _dark ? 28 : 26, Padding = new Thickness(4, 0, 0, 1), ColumnSpacing = 7 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -366,8 +392,10 @@ internal sealed class NotifPanel
     {
         long id = NotificationCentre.Id(t) ?? 0;
         bool dead = NotificationCentre.Str(t["opens"]) == "none", busy = _busy.ContainsKey("id:" + id), unread = _wasUnread.Contains(id);
-        Brush rest = T(_dark ? "LgCard" : "LgSunk"), over = T(_dark ? "LgPress" : "LgHover");
-        var card = new Grid { Padding = new Thickness(9, 8, 4, 8), CornerRadius = new CornerRadius(6), Background = rest, Opacity = busy ? 0.5 : 1, IsHitTestVisible = !busy };
+        Brush rest = T(_dark || Lv ? "LgCard" : "LgSunk"), over = T(Lv ? "LvBarFillOn" : _dark ? "LgPress" : "LgHover");   // .nf-card: fill-1, fill-2
+        var pad = Lv ? new Thickness(12, 12, 4, 12) : new Thickness(9, 8, 4, 8);
+        double radius = Lv ? LevitateTokens.RadiusCtlL : 6;
+        var card = new Grid { Padding = pad, CornerRadius = new CornerRadius(radius), Background = rest, Opacity = busy ? 0.5 : 1, IsHitTestVisible = !busy };
         string tip = NotificationWords.CardTip(t);
         Uia(card, "notifs.card." + id, NotificationWords.Title(t));
         AutomationProperties.SetHelpText(card, tip);
@@ -376,6 +404,11 @@ internal sealed class NotifPanel
         if (!dead) {
             card.PointerEntered += (_, _) => card.Background = over;
             card.PointerExited += (_, _) => card.Background = rest;
+            if (Lv) {
+                Brush press = T("LvBarFillPressed");
+                card.PointerPressed += (_, _) => card.Background = press;
+                card.PointerReleased += (_, _) => card.Background = over;
+            }
             card.Tapped += (_, e) => { e.Handled = true; OpenToast(t); };
         }
         var col = new StackPanel();
@@ -386,7 +419,7 @@ internal sealed class NotifPanel
         if (NotificationCentre.Str(t["logo"]) is { } logo) {
             bool circle = t["logoCircle"] is JsonValue cv && cv.TryGetValue<bool>(out var cb) && cb;
             var img = new Image { Width = 32, Height = 32, Stretch = Stretch.UniformToFill };
-            var frame = new Border { Width = 32, Height = 32, Margin = new Thickness(0, 1, 9, 0), CornerRadius = new CornerRadius(circle ? 16 : 6), Child = img, VerticalAlignment = VerticalAlignment.Top };
+            var frame = new Border { Width = 32, Height = 32, Margin = new Thickness(0, 1, Lv ? 12 : 9, 0), CornerRadius = new CornerRadius(circle ? 16 : 6), Child = img, VerticalAlignment = VerticalAlignment.Top };
             _ = Fill(img, logo, () => frame.Visibility = Visibility.Collapsed);
             row.Children.Add(frame);
         }
@@ -395,34 +428,34 @@ internal sealed class NotifPanel
         Line(title, Fs, 1.35);
         text.Children.Add(title);
         if (NotificationCentre.Str(t["body"]) is { Length: > 0 } body) {
-            var b = new TextBlock { Text = body, FontFamily = Font, Foreground = T("LgInk2"), TextWrapping = TextWrapping.Wrap, MaxLines = 4, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) };
+            var b = new TextBlock { Text = body, FontFamily = Font, Foreground = T("LgInk2"), TextWrapping = TextWrapping.Wrap, MaxLines = 4, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, Lv ? 4 : 1, 0, 0) };
             Line(b, Fs, 1.4);
             text.Children.Add(b);
             _firstBody ??= b;
         }
         string meta = NotificationWords.Meta(t, DateTimeOffset.Now);
         if (meta.Length > 0) {
-            var m = new TextBlock { Text = meta, FontFamily = Font, FontSize = 11, Foreground = T("LgInk3"), Margin = new Thickness(0, 3, 0, 0) };
+            var m = new TextBlock { Text = meta, FontFamily = Font, FontSize = 11, Foreground = T("LgInk3"), Margin = new Thickness(0, Lv ? 4 : 3, 0, 0) };
             AutomationProperties.SetAutomationId(m, "notifs.card." + id + ".meta");
             text.Children.Add(m);
         }
         Grid.SetColumn(text, 1); row.Children.Add(text);
         var x = XButton("notifs.card." + id + ".x", "Dismiss", () => _ = Act("id:" + id, "notifs.remove", new JsonObject { ["ids"] = new JsonArray((JsonNode)JsonValue.Create(id)) }, "Could not dismiss it"));
         x.VerticalAlignment = VerticalAlignment.Top;
-        x.Margin = new Thickness(9, -2, 0, 0);
+        x.Margin = Lv ? new Thickness(8, -4, 0, 0) : new Thickness(9, -2, 0, 0);
         Grid.SetColumn(x, 2); row.Children.Add(x);
         col.Children.Add(row);
         if ((NotificationCentre.Str(t["hero"]) ?? NotificationCentre.Str(t["image"])) is { } pic) {
             var img = new Image { Stretch = Stretch.UniformToFill, Height = 132 };   // object-fit: cover, centred
             Uia(img, "notifs.card." + id + ".pic", "Picture");
-            var frame = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 7, 0, 0), Child = img, MaxHeight = 132 };
+            var frame = new Border { CornerRadius = new CornerRadius(6), Margin = Lv ? new Thickness(0, 8, 8, 0) : new Thickness(0, 7, 0, 0), Child = img, MaxHeight = 132 };
             _ = Fill(img, pic, () => frame.Visibility = Visibility.Collapsed);
             col.Children.Add(frame);
         }
         card.Children.Add(col);
         if (unread) {
-            // .ntf-card.unread::before: a 4 px accent dot at left 3, top 14
-            card.Children.Add(new Ellipse { Width = 4, Height = 4, Fill = T("LgAcc"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(3 - 9, 14 - 8, 0, 0), IsHitTestVisible = false });
+            // .ntf-card.unread::before: a 4 px accent dot at left 3, top 14 (.nf-card's: left 4, top 19)
+            card.Children.Add(new Ellipse { Width = 4, Height = 4, Fill = T("LgAcc"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = Lv ? new Thickness(4 - pad.Left, 19 - pad.Top, 0, 0) : new Thickness(3 - 9, 14 - 8, 0, 0), IsHitTestVisible = false });
         }
         if (!NotificationWords.TakesKeys(t)) return card;
         // BAR-844 (.ntf-card tabIndex 0, Enter opens, :focus-visible): a stop around the card; the ring only for the keyboard
@@ -430,15 +463,23 @@ internal sealed class NotifPanel
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         _cards["card:" + id] = stop;
         // over the whole card (its padding undone, as the unread dot is), drawn only while the keyboard is on it: no shift
-        var ring = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(-9, -8, -4, -8), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        var ring = new Border { CornerRadius = new CornerRadius(radius), Margin = new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
             BorderThickness = new Thickness(_dark ? 1.5 : 1), BorderBrush = T("LgAcc") };   // dark's accent is --lg-focus's pale 159,180,204
         card.Children.Add(ring);
+        // .nf-card:focus-visible: fill-2 and a 3x18 accent tick at left 4, top 12, with the ring
+        var tick = Lv ? new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(1.5), Background = T("LgAcc"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(4 - pad.Left, 0, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed } : null;
+        if (tick != null) card.Children.Add(tick);
         stop.GotFocus += (_, _) => {
             bool kb = stop.FocusState == FocusState.Keyboard;
             ring.Visibility = kb ? Visibility.Visible : Visibility.Collapsed;
+            if (tick != null && kb) { tick.Visibility = Visibility.Visible; card.Background = over; }
             if (kb && TestLog) _log($"notifs: key focus: card {id}");
         };
-        stop.LostFocus += (_, _) => ring.Visibility = Visibility.Collapsed;
+        stop.LostFocus += (_, _) => {
+            ring.Visibility = Visibility.Collapsed;
+            if (tick is { Visibility: Visibility.Visible }) { tick.Visibility = Visibility.Collapsed; card.Background = rest; }
+        };
         stop.KeyDown += (_, e) => {
             if (e.Key != global::Windows.System.VirtualKey.Enter) return;
             e.Handled = true;
@@ -451,20 +492,32 @@ internal sealed class NotifPanel
     readonly Dictionary<string, ContentControl> _cards = new();
 
     /// .pop .x: "×" in ink-3, the warn-soft ground and warn ink on hover; the click never reaches the card.
+    /// The islands look's x (look.css .btn at 24, notifs.css): text-2, fill-1 and the text ink on hover, radius 6.
     Button XButton(string id, string tip, Action click)
     {
+        if (Lv) {
+            var v = new Button { Style = Flat("LvBarFillHover", "LvBarFillPressed"), Width = 24, Height = 24, CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlM), Foreground = T("LgInk2"), FontFamily = Font, FontSize = 14, Content = "×" };
+            return Wire(v);
+        }
         var x = new Button { Style = Flat("LgWarnSoft", "LgWarnSoft"), Width = 22, Height = 22, Content = new TextBlock { Text = "×", FontFamily = Font, FontSize = Fs, Foreground = T("LgInk3"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        Uia(x, id, tip);
-        ToolTipService.SetToolTip(x, tip);
-        x.Click += (_, _) => click();
-        x.Tapped += (_, e) => e.Handled = true;
-        return x;
+        return Wire(x);
+
+        Button Wire(Button b)
+        {
+            Uia(b, id, tip);
+            ToolTipService.SetToolTip(b, tip);
+            b.Click += (_, _) => click();
+            b.Tapped += (_, e) => e.Handled = true;
+            return b;
+        }
     }
 
     /// .qslink: padding 5 7, ink-2, the panel's size; hover the --lg-hover ground.
     Button Link(string id, string text, string tip)
     {
-        var b = new Button { Style = Flat(), Padding = new Thickness(7, 5, 7, 5), FontFamily = Font, Content = text };
+        var b = Lv   // look.css .link: 28 tall, padding 12, radius 8, medium
+            ? new Button { Style = Flat("LvBarFillHover", "LvBarFillPressed"), Height = 28, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(LevitateTokens.RadiusCtlL), VerticalAlignment = VerticalAlignment.Center, FontFamily = Font, FontWeight = FontWeights.Medium, Content = text }
+            : new Button { Style = Flat(), Padding = new Thickness(7, 5, 7, 5), FontFamily = Font, Content = text };
         Uia(b, id, text);
         AutomationProperties.SetHelpText(b, tip);
         ToolTipService.SetToolTip(b, tip);
@@ -474,8 +527,8 @@ internal sealed class NotifPanel
     /// The height the panel needs now (DIP); Electron's cap is 480 (POPOVER_MAX), the list scrolls instead.
     double Need()
     {
-        Root.Measure(new Windows.Foundation.Size(WidthDip - 2, double.PositiveInfinity));
-        double h = Math.Ceiling(Root.DesiredSize.Height) + 2;
+        Root.Measure(new Windows.Foundation.Size(Inner, double.PositiveInfinity));
+        double h = Math.Ceiling(Root.DesiredSize.Height) + (WidthDip - Inner);   // the border, where there is one
         return h < 60 ? 200 : Math.Min(h, 480);
     }
 

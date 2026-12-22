@@ -151,6 +151,7 @@ public class NotificationsTests
 
         Note("could not mark these as seen, so the bell may keep counting them: the disk is full");
         Assert.AreEqual("Plainer than it could be: Showing text only: pictures and links are not available on this PC right now.", El(w, "notifs.detail").Name);
+        Host.LogContains(Log(dir), "levitated (", "the centre is not a levitated panel", 3000);
         Assert.AreEqual(240, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height with a note");
         Host.Screenshot("notifs-note-dark");
 
@@ -173,7 +174,7 @@ public class NotificationsTests
     [TestMethod]
     public void The_open_centre_takes_a_new_one_as_seen_shows_pictures_and_a_mouse_click_opens_a_card()
     {
-        // BAR-827, 837 (the picture; a broken one takes no room), 841 (the mouse), 857 (340 wide, a 300 list), in light
+        // BAR-827, 837 (the picture; a broken one takes no room), 841 (the mouse), 857 (a 300 list; levitated: 360 wide), in light
         string dir = FrameProbe.NewDir("ntf-later");
         string pic = Png(Color.FromArgb(255, 47, 111, 224));
         var env = new Dictionary<string, string> { ["MANTLE_TEST_NOTIFS"] = "{\"toasts\":" + Eight(",\"image\":\"" + pic + "\"", ",\"image\":\"data:image/png;base64,AAAA\"") +
@@ -185,7 +186,8 @@ public class NotificationsTests
         ClickEl(bell);
         var w = Pop(app, dir, "Notifications", "notifs.panel");
         Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the bell still counts after the open: " + Status(bell));
-        Assert.AreEqual(340, Dip(app, w.BoundingRectangle.Width), 3, "the pop-up's width");
+        Assert.AreEqual(360, Dip(app, w.BoundingRectangle.Width), 3, "the levitated pop-up's width");
+        Host.LogContains(Log(dir), "levitated (", "the centre is not a levitated panel", 3000);
         Assert.AreEqual(300, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height without a note");
         Host.Until(() => Math.Abs(Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height) - 132) <= 2, 3000);   // read off the disk after the list is drawn
         Assert.AreEqual(132, Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height), 2, "the picture's height");
