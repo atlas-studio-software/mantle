@@ -39,7 +39,7 @@ ui/launcher/launcher.js, all at origin/master 6f5735bb.
 | 20 | TOP-008, TOP-009, TOP-027 | Re-fit of the left side on a resize, on the 1 s sample and when a note appears | topbar.js (resize listener, renderStats) | S | App (not checked how much native already does) |
 
 Not listed: tray/startup. The native logon task "Mantle Native" exists (Mantle.Core/Boot/LogonTask.cs:25), and the
-crash-recovery line is drawn (App.xaml.cs:214 Crash.RecoveryLine), so BOOT-001..014 and TRAY-009 read as
+crash-recovery line is drawn (Crash.RecoveryLine), so BOOT-001..014 read as
 Electron-specific install rows, not daily gaps. Not checked on the live desktop.
 
 ## Tonight's order

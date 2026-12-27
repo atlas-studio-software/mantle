@@ -44,8 +44,27 @@ public class SafetyTests
         long now = 1000 * Min;
         Assert.Equal("Restarted by itself after an error at 09:41", Crash.RecoveryLine(now - 5 * Min, true, now, _ => "09:41"));
         Assert.Equal("Stopped after repeated errors at 09:41", Crash.RecoveryLine(now - 59 * Min, false, now, _ => "09:41"));
+        // the start that said it in a pop-up uses that one's word in the tray too
+        Assert.Equal("Restarted by itself after a crash at 09:41", Crash.RecoveryLine(now - 5 * Min, true, now, _ => "09:41", told: true));
+        Assert.Equal("Stopped after repeated crashes at 09:41", Crash.RecoveryLine(now - 5 * Min, false, now, _ => "09:41", told: true));
+        Assert.Null(Crash.RecoveryLine(now - Crash.LineMs - 1, true, now, _ => "x", told: true));
         Assert.Null(Crash.RecoveryLine(now - 61 * Min, true, now, _ => "x"));
         Assert.Null(Crash.RecoveryLine(null, true, now, _ => "x"));
+    }
+
+    [Fact]
+    public void SAFE023_the_pop_up_is_for_a_new_crash_from_the_last_10_minutes_only()
+    {
+        long now = 1000 * Min;
+        var n = Crash.Notice(now - 5 * Min, true, 0, now, _ => "09:41")!.Value;
+        Assert.Equal(("Mantle restarted after a crash", "It stopped by itself at 09:41 and was started again. Nothing you need to do."), n);
+        var g = Crash.Notice(now - 5 * Min, false, 0, now, _ => "09:41")!.Value;
+        Assert.Equal("Mantle had stopped after repeated crashes", g.Title);
+        Assert.Contains("the last time at 09:41, so it was not started again until now", g.Words);
+        Assert.Null(Crash.Notice(now - 5 * Min, true, now - 5 * Min, now, _ => "x"));   // told already
+        Assert.Null(Crash.Notice(now - 10 * Min, true, 0, now, _ => "x"));              // old
+        Assert.Null(Crash.Notice(now + 6000, true, 0, now, _ => "x"));                  // a clock that moved
+        Assert.Null(Crash.Notice(null, true, 0, now, _ => "x"));
     }
 
     [Fact]

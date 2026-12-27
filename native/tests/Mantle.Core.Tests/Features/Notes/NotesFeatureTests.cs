@@ -17,6 +17,7 @@ namespace Mantle.Core.Tests.Features.Notes;
 // clock, the notes folder under a fresh temp root and a scratch write gate. Nothing here touches Documents.
 // The LOSS rows (saved on close, on quit, on session end, on blur; at most one debounce of typing at risk) are each
 // their own test, named Loss_...
+[Collection("notes feature")]
 public sealed class NotesFeatureTests : IDisposable
 {
     readonly string _root = Path.Combine(Path.GetTempPath(), "mantle-notesf-test-" + Guid.NewGuid().ToString("N")[..8]);
@@ -470,6 +471,33 @@ public sealed class NotesFeatureTests : IDisposable
                 + "Notes an earlier run could not save were kept in “notes-rescue 2026-11-22 090000.md”", words);
             Assert.DoesNotContain(Secret, words, StringComparison.Ordinal);            // never a note's text
             Assert.DoesNotContain(_root, words, StringComparison.OrdinalIgnoreCase);    // no folder, names only
+        });
+    }
+
+    [Fact]
+    public void Opening_after_an_outside_change_reads_the_file_again_on_the_same_tab_and_unsaved_text_wins_NOTE_060()
+    {
+        const string M = "<!-- mantle:note -->\n";
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, M + "one\n" + M + "two\n" + M + "three\n");
+        T(async k =>
+        {
+            await Call(k, "open");
+            k.F.Activated(k.F.Pad.Notes[1].Id);
+            await Call(k, "close");
+            File.WriteAllText(NotesMd, M + "one\n" + M + "two, changed in another editor\n" + M + "three\n");
+            await Call(k, "open");
+            Assert.Equal("two, changed in another editor", k.F.Pad.Active.Text);       // read again, the same tab open
+            Assert.Equal(new[] { "one", "two, changed in another editor", "three" }, k.F.Pad.Notes.Select(n => n.Text));
+            Assert.Null(k.F.View().OutsideName);                                        // nothing was at risk, so no copy
+            Type(k, "typed here");
+            File.WriteAllText(NotesMd, M + "someone else's, and rather longer than before\n");
+            await Call(k, "open");                                                      // open again with unsaved text: it stays
+            Assert.Equal("typed here", k.F.Pad.Active.Text);
+            await Call(k, "close");
+            Assert.Equal(M + "one\n" + M + "typed here\n" + M + "three\n", OnDisk());
+            Assert.Equal(M + "someone else's, and rather longer than before\n",
+                File.ReadAllText(Path.Combine(Dir, k.F.View().OutsideName!)));           // and the other version is kept
         });
     }
 }

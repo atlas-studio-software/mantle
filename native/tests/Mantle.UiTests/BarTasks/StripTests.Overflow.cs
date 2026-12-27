@@ -100,6 +100,10 @@ public partial class StripTests
 
         // BAR-238: Esc closes it (the panel has the keyboard with MANTLE_TEST_JL_KEYS=1)
         Host.LogContains(log, "bar tasks: overflow: the panel has the keyboard", "the panel never took the keyboard");
+        Levitated(profile, "Apps that do not fit");
+        Host.Screenshot("strip-overflow-light");
+        FlipTheme(app, "dark", "bar tasks: overflow: the panel took the dark theme", "strip-overflow-dark");
+        Assert.IsNotNull(Find(pw, "bar.ovf." + (all - 1)), "the panel lost its last tile when the theme changed");
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, OvfPanel)), 3000), "Esc did not close the panel");
 

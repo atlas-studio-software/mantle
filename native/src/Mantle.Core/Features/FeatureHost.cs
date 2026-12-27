@@ -148,13 +148,26 @@ public sealed partial class FeatureHost
         /// Its StopAsync is running: its platform calls still go out, so it can hand back what it holds (Spotify, Alt+Tab).
         public bool InStop;
         public bool Rest;
+        /// It answers its chords while it is not healthy too (FeatureAttribute.ChordsWhenUnwell).
+        public bool ChordsWhenUnwell;
         public string? Resting;
         public Task? RestP;
+        /// Installed although its rest goes on (<see cref="Resting"/> stays set): a press on the bar needs it (FeatureHost.Guests.cs).
+        public bool Awake;
+        /// That wake, while it runs: null = it worked, else why not.
+        public Task<string?>? WakeP;
+        /// The open panels that hold it awake, and the calls of a press under way.
+        public readonly HashSet<string> Holds = new(StringComparer.Ordinal);
+        public int Calls;
         public IFeature? Handle;
         public string? Blocked;
         public bool LateInstall;
         public Task<FeatureAnswer>? Restarting;
         public string? KeysAway;
+        // ---- snap wiring (lane n-snap)
+        /// Chords it gave back to Windows itself, one by one, with the reason (IFeatureChordHold); its other chords stay taken.
+        public readonly Dictionary<string, string> ChordsAway = new(StringComparer.Ordinal);
+        // ---- end snap wiring
         public int Gen;
         public CancellationTokenSource? Cts;
         public IStore? Store;
@@ -166,10 +179,11 @@ public sealed partial class FeatureHost
         public readonly List<Action<RestSignal>> RestHandlers = new();
         public readonly List<IDisposable> Offs = new();
         public readonly Dictionary<string, IDisposable> Commands = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, CommandHandler> Handlers = new(StringComparer.Ordinal);
         public readonly Dictionary<string, IDisposable> Replays = new(StringComparer.Ordinal);
     }
 
-    FeatureFacts Facts(F f) => new(f.Label, f.Enabled, f.Ok, f.Reason, f.Chords, f.Stopped, f.Resting, f.KeysAway, f.SettingsNote);
+    FeatureFacts Facts(F f) => new(f.Label, f.Enabled, f.Ok, f.Reason, f.Chords, f.Stopped, f.Resting, f.KeysAway, f.SettingsNote) { ChordsAway = f.ChordsAway, ChordsWhenUnwell = f.ChordsWhenUnwell };   // ChordsAway: snap wiring (lane n-snap)
 
     KeysView View() => new(_flags.Test, _live, _releasedWhy, _platformDown, _taken, _err, _applying > 0);
 
@@ -201,10 +215,10 @@ public sealed partial class FeatureHost
         foreach (var n in _order)
         {
             var f = _features[n];
-            if (!f.Running || f.Stopped || !f.Enabled) continue;
+            if (!f.Running || f.Stopped || !f.Enabled || f.Resting != null) continue;   // one a press woke keeps its keys with Windows
             foreach (var k in f.Observe) observe.Add(k);
-            if (!f.Ok || f.KeysAway != null) continue;
-            foreach (var c in f.Chords) chords.Add(c);
+            if ((!f.Ok && !f.ChordsWhenUnwell) || f.KeysAway != null) continue;
+            foreach (var c in f.Chords) if (!f.ChordsAway.ContainsKey(c)) chords.Add(c);   // ChordsAway: snap wiring (lane n-snap)
         }
         return (ChordTable.InTableOrder(chords, ChordTable.Chords), ChordTable.InTableOrder(observe, ChordTable.ObservedKeys));
     }
@@ -336,7 +350,8 @@ public sealed partial class FeatureHost
             return new(false, null, "no feature claims it");
         }
         var why = f.Resting != null ? $"it is {FeatureRules.RestWords(f.Resting)}" : f.Stopped ? "it was stopped" : !f.Running ? "it is not running"
-            : !f.Enabled ? "it is turned off" : !f.Ok ? $"it is not healthy ({f.Reason})" : null;
+            : !f.Enabled ? "it is turned off" : !f.Ok && !f.ChordsWhenUnwell ? $"it is not healthy ({f.Reason})"
+            : f.ChordsAway.TryGetValue(chord, out var away) ? $"it gave {chord} back ({away})" : null;   // snap wiring (lane n-snap)
         if (why != null)
         {
             Log($"{f.Name}: {chord} arrived ({via}) but {why}; Windows keeps it from now on");
@@ -362,7 +377,7 @@ public sealed partial class FeatureHost
         {
             var f = _features[name];
             if (f.Name == skip) continue;
-            if (!f.Running || f.Stopped || !f.Enabled || !f.Observe.Contains(key)) continue;
+            if (!f.Running || f.Stopped || !f.Enabled || f.Resting != null || !f.Observe.Contains(key)) continue;
             if (!f.KeyHandlers.TryGetValue(key, out var hs)) continue;
             foreach (var fn in hs.ToArray()) { RunHandler(f, key, () => fn(key)); n++; }
         }

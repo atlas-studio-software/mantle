@@ -34,8 +34,10 @@ public class GameModeTests
         var more = Host.Uia.FromHandle(h);
         // the row takes a press only once the pop-up is on screen (a press before "shown at" can be lost)
         Has(dir, "pop-up Quick settings: shown at", "quick settings never said it was on screen");
-        ClickEl(El(more, "qs.more.row"));
-        Has(dir, "qs: the More settings view opened", "More settings did not open", 3000);
+        var row = El(more, "qs.more.row");
+        Host.Until(() => { var a = row.BoundingRectangle; Thread.Sleep(150); return a == row.BoundingRectangle; }, 3000);   // the entrance has ended
+        Assert.IsTrue(QsClick.Until(row, () => FrameProbe.Log(dir).Contains("qs: the More settings view opened", StringComparison.Ordinal), 3000), "More settings did not open");
+        Thread.Sleep(350);
         return more;
     }
 

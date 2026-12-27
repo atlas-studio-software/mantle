@@ -42,13 +42,13 @@ public class LookShellTests
         public volatile string Windows = "light";
         public readonly IDisposable Commands;
         public string LookDir => Dir.File("look-sync");
-        public Rig(string? pinned = null, Func<WindowsMode>? windows = null)
+        public Rig(string? pinned = null, Func<WindowsMode>? windows = null, bool test = false)
         {
             Events = new EventHub(Log.Line);
             Stores = new Stores(Dir.Path, new SafeFile(WriteGate.Scratch(Dir.Path)), Log);
             Shell = new LookShell(new LookShellOptions {
                 Stores = Stores, Files = new SafeFile(WriteGate.Scratch(Dir.Path)), LookDir = LookDir,
-                WindowsMode = windows ?? (() => new WindowsMode(Windows, null)), Post = Loop.Post, Events = Events, Log = Log, PinnedTheme = pinned,
+                WindowsMode = windows ?? (() => new WindowsMode(Windows, null)), Post = Loop.Post, Events = Events, Log = Log, PinnedTheme = pinned, Test = test,
                 Tune = o => o with { DebounceMs = 30, RetryDelays = new[] { 5, 10, 20 }, CorruptRetryMs = 60, Trace = t => Log.Line("mantle sync: " + t) },
             });
             Commands = Catalogs.Register(Bus, Shell);
@@ -198,6 +198,50 @@ public class LookShellTests
         await Task.Delay(300);
         Assert.Equal("helm", ThemeBy(r.Shared()));   // applied from sync, never re-shared as Mantle's own pick
         Assert.Contains("look: following Helm", r.Log.All);
+    }
+
+    [Fact]
+    public async Task A_made_up_Windows_mode_takes_the_real_follow_road_in_a_test_run_and_nowhere_else()
+    {
+        using (var user = new Rig()) {
+            var no = await user.Call("theme.testWindows", new JsonObject { ["mode"] = "dark" });
+            Assert.Equal("theme.testWindows works only in a test run", no.Result.GetProperty("reason").GetString());
+            Assert.Equal("light", user.Shell.Now);
+        }
+        using var r = new Rig(test: true);
+        Assert.True(r.Bus.Has("theme.testWindows"));
+        var dark = r.NextTheme(p => p.Theme == "dark");
+        var set = await r.Call("theme.testWindows", new JsonObject { ["mode"] = "dark" });
+        Assert.Equal("dark", set.Result.GetProperty("windows").GetString());
+        Assert.Equal("system", (await dark.WaitAsync(TimeSpan.FromSeconds(10))).P.View.Mode);
+        foreach (var bad in new[] { null, new JsonObject(), new JsonObject { ["mode"] = "blue" }, new JsonObject { ["mode"] = 1 } })
+            Assert.Equal("theme.testWindows takes {mode: \"dark\" | \"light\" | null}", (await r.Call("theme.testWindows", bad)).Result.GetProperty("reason").GetString());
+        Assert.Equal("dark", r.Shell.Now);
+        await r.Call("theme.testWindows", new JsonObject { ["mode"] = null });
+        Assert.Equal("light", r.Shell.Now);   // Windows' own again
+    }
+
+    [Fact]
+    public async Task The_look_and_the_theme_are_one_event_a_look_only_change_fires_it_and_no_change_fires_nothing()
+    {
+        using var r = new Rig();
+        var got = new System.Collections.Concurrent.ConcurrentQueue<ThemePayload>();
+        r.Loop.Post(() => r.Events.Subscribe<ThemePayload>("theme", got.Enqueue));
+        await r.Call("theme.set", new JsonObject { ["mode"] = "dark" });
+        await r.Until(() => got.Any(p => p.Theme == "dark"), "the theme event");
+        await r.Shell.Look.Sync.WhenIdle();   // the share of it moves the look too, and that is not told a second time
+        await Task.Delay(200);
+        int n = got.Count;
+        Assert.Equal(1, n);
+        await r.Call("theme.set", new JsonObject { ["mode"] = "dark" });
+        await Task.Delay(200);
+        Assert.Equal(n, got.Count);
+        await r.Call("look.accent", new JsonObject { ["hue"] = 210 });
+        await r.Until(() => got.Count > n, "the theme event of an accent change");
+        var last = got.Last();
+        Assert.Equal("dark", last.Theme);
+        Assert.NotEmpty(last.Look);
+        Assert.All(last.Look, x => Assert.StartsWith("--lg-", x.Key));
     }
 
     [Fact]

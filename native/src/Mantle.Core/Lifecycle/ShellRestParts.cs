@@ -14,6 +14,7 @@ public sealed class ShellRestPartsOptions
     public Func<bool> BarOpen { get; init; } = () => true;
     /// Hide the launcher at once (posted to the UI thread). The surfaces' own rest destroys it right after, in the same
     /// UI queue, when "mantle.rest" arrives.
+    /// (SurfaceSet.HideForRest: one that a press on the bar opened in an earlier rest stays open)
     public Action<string>? HideLauncher { get; init; }
     /// The switcher overlay rests (why) or comes back (null; true when it was made again). None in this build: false.
     public Func<string?, bool>? Switcher { get; init; }
@@ -23,7 +24,7 @@ public sealed class ShellRestPartsOptions
     public Func<(long Private, long WorkingSet)>? Memory { get; init; }
     /// Mantle's own process ids, never the sidecar's (one process in the native app).
     public Func<IReadOnlyList<int>>? Pids { get; init; }
-    /// After every rest or wake (the hover poll a game held).
+    /// After every rest or wake (the hover poll changes its beat).
     public Action? AfterRest { get; init; }
 }
 

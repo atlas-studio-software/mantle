@@ -175,4 +175,24 @@ public sealed class EmojiModelGoldenTests
                 $"anchor {a.GetRawText()} on {w.GetRawText()}: got {got}");
         }
     }
+
+    /// One key in the search has 8 ms. Every prefix of real searches on the biggest tab, the best of seven rounds (the PC may be busy).
+    [Fact]
+    public void Every_key_of_a_search_is_answered_well_inside_8_ms()
+    {
+        var worst = (Ms: 0.0, Q: "");
+        foreach (string q in new[] { "smiling face with", "red heart", "a", "thumbs up", "zzqx" })
+            for (int n = 1; n <= q.Length; n++)
+            {
+                double best = double.MaxValue;
+                for (int i = 0; i < 7; i++)
+                {
+                    long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                    EmojiModel.Search(Cat.Emoji, q[..n], EmojiModel.SearchLimit);
+                    best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+                }
+                if (best > worst.Ms) worst = (best, q[..n]);
+            }
+        Assert.True(worst.Ms < 8, $"'{worst.Q}' took {worst.Ms:0.00} ms");
+    }
 }

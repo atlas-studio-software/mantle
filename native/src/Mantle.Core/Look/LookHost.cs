@@ -42,13 +42,11 @@ public sealed class LookHost : IDisposable
     public static readonly int[] LightFill = { 255, 255, 255 };
     public static readonly (string Name, int R, int G, int B, double A)[] LightPanels = { ("--lg-fill-strong", 255, 255, 255, 0.72), ("--lg-fill-pop", 255, 255, 255, 0.88) };
     public static readonly (double Lo, double Hi) PanelClamp = (0.30, 0.97);
-    public const int GuardGraceMs = 4000;
     static readonly Dictionary<string, string> AppNames = new() { ["helm"] = "Helm", ["quartz"] = "Quartz", ["mantle"] = "Mantle" };
 
     readonly IStore _store;
     readonly LookTheme _theme;
     readonly ILogSink _log;
-    readonly int _guardGraceMs;
     readonly object _lock = new();
     readonly List<Action<LookChange>> _listeners = new();
 
@@ -62,8 +60,6 @@ public sealed class LookHost : IDisposable
     JsonObject _desktop, _windows, _guard;
     JsonObject? _lock2;
     bool _applying;
-    long? _softAt;
-    Timer? _softTimer;
     string _lastMode;
     string _lastVars;
 
@@ -71,12 +67,11 @@ public sealed class LookHost : IDisposable
 
     /// <param name="store">look-sync.json's store (Stores.Open("look-sync.json"))</param>
     /// <param name="sync">how the sync instance is made; <c>App</c>, <c>Enabled</c> and <c>Local</c> are set here</param>
-    public LookHost(IStore store, LookSyncOptions sync, LookTheme theme, ILogSink log, int guardGraceMs = 0)
+    public LookHost(IStore store, LookSyncOptions sync, LookTheme theme, ILogSink log)
     {
         _store = store;
         _theme = theme;
         _log = log;
-        _guardGraceMs = guardGraceMs > 0 ? guardGraceMs : GuardGraceMs;
         var seed = LookSyncCore.Seed();
         _accent = (JsonObject)LookSyncCore.Clone(seed["accent"])!;
         _glass = (JsonObject)LookSyncCore.Clone(seed["glass"])!;
@@ -345,6 +340,12 @@ public sealed class LookHost : IDisposable
         return string.IsNullOrEmpty(still) ? (null, rev, "the desktop record names no picture") : (still, rev, null);
     }
 
+    /// <summary>The wallpaper the record's still is of (look.json <c>desktop.id</c>), or null.</summary>
+    public string? DesktopId()
+    {
+        try { return Sync.CurrentDesktop().Record is JsonObject r ? LookSyncCore.Str(r["id"]) : null; } catch { return null; }
+    }
+
     /// <summary>look.accent: <c>hue</c> null = Mantle's own; else an integer 0..360 (applied in dark only).</summary>
     public async Task<JsonObject> SetAccentAsync(JsonNode? hue)
     {
@@ -441,40 +442,6 @@ public sealed class LookHost : IDisposable
         }
     }
 
-    /// <summary>The glass the shared top-band values are worked out for: the SHARED one, else Mantle's own.
-    /// -> (dark dim, dark blur, light dim, light blur, from 'shared' | 'mantle')</summary>
-    public (double Dim, double BlurPx, double LightDim, double LightBlurPx, string From) GuardGlass()
-    {
-        lock (_lock) {
-            var sh = Sync.Shared()?["glass"]?["v"] as JsonObject;
-            var ownL = (JsonObject)_glass["light"]!;
-            (double, double) light = sh?["light"] is JsonObject sl && LookSyncCore.TryNum(sl["dim"], out var ld) && LookSyncCore.TryNum(sl["blurPx"], out var lb) ? (ld, lb) : (D(ownL["dim"]), D(ownL["blurPx"]));
-            if (sh?["dark"] is JsonObject sd && LookSyncCore.TryNum(sd["dim"], out var dd) && LookSyncCore.TryNum(sd["blurPx"], out var db)) return (dd, db, light.Item1, light.Item2, "shared");
-            var own = (JsonObject)_glass["dark"]!;
-            return (D(own["dim"]), D(own["blurPx"]), light.Item1, light.Item2, "mantle");
-        }
-    }
-
-    /// <summary>What the TOP BAR does in <paramref name="theme"/>: dark + sync on = the shared alpha, else its own guard. A soft
-    /// failure is held as "being worked out" for the grace period, then said.</summary>
-    public GuardUse TopGuard(string theme)
-    {
-        lock (_lock) {
-            JsonObject? record = null;
-            try { record = Sync.CurrentDesktop().Record; } catch { record = null; }
-            var g = (JsonObject)_glass["dark"]!;
-            bool working = LookSyncCore.IsBool(_guard["working"], out var wk) && wk;
-            var u = LookGuard.Use(theme == "dark", Sync.Enabled, record, D(g["dim"]), D(g["blurPx"]), working);
-            if (!(u.Failure && u.Soft)) { _softAt = null; return u; }
-            long t = Environment.TickCount64;
-            _softAt ??= t;
-            long left = _softAt.Value + _guardGraceMs - t;
-            if (left <= 0) return u;
-            _softTimer ??= new Timer(_ => { lock (_lock) { _softTimer?.Dispose(); _softTimer = null; Emit("guard"); } }, null, left + 20, Timeout.Infinite);
-            return new GuardUse(false, null, null, null, "the shared darkening is being worked out", false, false);
-        }
-    }
-
     /// <summary>start(): read the shared look (seed when missing), watch it, and log the switch with the folder NAME only.</summary>
     public LookHost Start()
     {
@@ -490,6 +457,6 @@ public sealed class LookHost : IDisposable
     public void Dispose()
     {
         Sync.Close();
-        lock (_lock) { _listeners.Clear(); _softTimer?.Dispose(); _softTimer = null; }
+        lock (_lock) { _listeners.Clear(); }
     }
 }

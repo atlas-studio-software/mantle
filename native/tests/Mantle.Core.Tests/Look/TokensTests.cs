@@ -104,6 +104,7 @@ public class TokensTests
         ("BarWindow.xaml.cs", "CreateColorBrush(Colors.Black)", "an opacity mask shape: only its alpha is used, never seen as a colour"),
         ("BarWindow.xaml.cs", "Color.FromArgb(alpha, 14, 18, 38)", "the -elev-* drop-shadow ink rgba(14,18,38,a) with a computed alpha (theme-tokens.md 3.4); a shadow token is native-windows' to add"),
         ("TransparentBackdrop.cs", "Color.FromArgb(0, 0, 0, 0)", "fully transparent: no colour"),
+        ("WallpapersSurface.Editor.cs", "Color.FromArgb(255, (byte)(n >> 16), (byte)(n >> 8), (byte)n)", "the colour he picked in a wallpaper's own settings, read back from its text: data, not a theme colour"),
     };
 
     static readonly Regex Literal = new(@"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b|Color\.FromArgb\s*\(|Colors\.[A-Z]|ColorHelper\.|Color\s*=\s*""[A-Za-z]+""|Fill\s*=\s*""[A-Za-z#]|Background\s*=\s*""(?!\{)[A-Za-z#]|Foreground\s*=\s*""(?!\{)[A-Za-z#]");

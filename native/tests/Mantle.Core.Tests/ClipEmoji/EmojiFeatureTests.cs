@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
+using Mantle.Core.Commands;
 using Mantle.Core.Features.Emoji;
 using Mantle.Core.Platform;
 using Mantle.Core.Tests.Features;
@@ -161,5 +162,151 @@ public class EmojiFeatureTests
         r.Host.SetEnabled("emoji", false, "the tray menu");
         await Settle(r, () => Sent(r, EmojiFeature.HideEvent) == 2);
         Assert.Equal("off", LastOf(r, EmojiFeature.HideEvent).GetProperty("why").GetString());
+    }, test: false);
+
+    const string ArmNoCaret = "{\"hwnd\":\"5151\",\"app\":\"notes.exe\",\"elevated\":false,\"selfElevated\":false,\"pid\":77}";
+
+    static Task<CommandResult> Ready(Rig r, string panel, bool? ok = null)
+    {
+        var a = new JsonObject { ["panel"] = panel };
+        if (ok is bool b) { a["ok"] = b; a["why"] = "the emoji panel could not be drawn"; }
+        return r.Bus.CallAsync("emoji.ready", a).AsTask();
+    }
+
+    // the native window is made on the first press, so the key watch waits for its handle
+    [Fact]
+    public void The_key_watch_waits_for_the_window_and_starts_when_its_handle_arrives() => T(async r =>
+    {
+        await Up(r);
+        await Ready(r, "");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        r.Time.AdvanceMs(200);
+        Assert.Equal(0, Count(r, "emoji.watch"));
+        await Ready(r, "8080");
+        await Settle(r, () => Count(r, "emoji.watch") == 1);
+        Assert.Contains("\"panel\":\"8080\"", r.Platform.Calls.Last(c => c.Verb == "emoji.watch").ArgsJson, StringComparison.Ordinal);
+        Assert.Equal(0, Sent(r, EmojiFeature.HideEvent));
+    }, test: false);
+
+    [Fact]
+    public void A_window_that_fails_while_open_closes_the_picker_and_the_health_says_why() => T(async r =>
+    {
+        await Up(r);
+        await Ready(r, "");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        await Ready(r, "", ok: false);
+        await Settle(r, () => Sent(r, EmojiFeature.HideEvent) == 1);
+        Assert.Equal(1, Sent(r, EmojiFeature.HideEvent));
+        Assert.True(Piece(r, p => !p.Ok));
+        Assert.Equal(0, Count(r, "emoji.watch"));
+    }, test: false);
+
+    [Theory]
+    [InlineData(false, 0, 1)]    // answered in time, untouched: it moves once
+    [InlineData(true, 0, 0)]     // the user has already pressed a key: it stays
+    [InlineData(false, 500, 0)]  // too late: it stays
+    public void With_no_system_caret_the_picker_moves_once_to_a_late_answer(bool key, int lateMs, int moves) => T(async r =>
+    {
+        await Up(r, ArmNoCaret);
+        r.Platform.Answer("emoji.caret", "{\"caret\":{\"x\":300,\"y\":400,\"h\":20}}");
+        Action answer = r.Platform.Hold("emoji.caret");
+        Chord(r);
+        await Settle(r, () => Count(r, "emoji.caret") == 1);
+        Assert.Equal(1, Sent(r, EmojiFeature.ShowEvent));   // it shows without waiting for the caret
+        if (key) r.Platform.Raise("emoji", "{\"what\":\"key\",\"key\":\"ArrowRight\",\"shift\":false}");
+        r.Time.AdvanceMs(lateMs);
+        answer();
+        for (int i = 0; i < 50; i++) await Task.Yield();
+        Assert.Equal(moves, Sent(r, EmojiFeature.MovedEvent));
+        if (moves == 1) Assert.Equal(300, LastOf(r, EmojiFeature.MovedEvent).GetProperty("caret").GetProperty("x").GetInt32());
+        Assert.Equal(1, Count(r, "emoji.caret"));
+    }, test: false);
+
+    [Fact]
+    public void In_a_test_instance_a_first_open_before_the_window_still_ends_in_a_dry_run() => T(async r =>
+    {
+        await Up(r);
+        await Ready(r, "");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        Assert.Equal(JsonValueKind.Null, LastOf(r, EmojiFeature.ShowEvent).GetProperty("notice").ValueKind);
+        await Ready(r, "9090");
+        var done = await r.Bus.CallAsync("emoji.insert", new JsonObject { ["ch"] = Pick, ["by"] = "click" });
+        Assert.True(done.Ok);
+        string type = r.Platform.Calls.Last(c => c.Verb == "emoji.type").ArgsJson;
+        Assert.Contains("\"hwnd\":\"9090\"", type, StringComparison.Ordinal);
+        Assert.Contains("\"dryRun\":true", type, StringComparison.Ordinal);
+        Assert.Equal(0, Count(r, "emoji.arm") + Count(r, "emoji.watch"));
+    });
+
+    static async Task<JsonElement> Insert(Rig r, bool close = false)
+    {
+        var res = await r.Bus.CallAsync("emoji.insert", new JsonObject { ["ch"] = Pick, ["close"] = close, ["via"] = "click" });
+        Assert.True(res.Ok, res.Error);
+        return res.Result;
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void A_pick_is_typed_once_into_the_window_that_was_in_front_and_closes_only_when_asked(bool close, int hides) => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Answer("emoji.type", "{\"units\":2}");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        var res = await Insert(r, close);
+        Assert.True(res.GetProperty("typed").GetBoolean());
+        Assert.False(res.GetProperty("copy").GetBoolean());
+        string sent = Assert.Single(r.Platform.Calls, c => c.Verb == "emoji.type").ArgsJson;
+        Assert.Contains("\"hwnd\":\"5151\"", sent, StringComparison.Ordinal);
+        Assert.Contains("\"dryRun\":false", sent, StringComparison.Ordinal);
+        Assert.Equal(hides, Sent(r, EmojiFeature.HideEvent));
+        Assert.DoesNotContain(r.Lines, l => l.Contains(Pick, StringComparison.Ordinal) || l.Contains("notes", StringComparison.OrdinalIgnoreCase));
+    }, test: false);
+
+    [Fact]
+    public void A_pick_that_could_not_be_typed_is_copied_said_and_never_sent_twice() => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Handle("emoji.type", _ => PlatformReply.Fail(PlatformOutcome.Failed, "that window is gone"));
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        var res = await Insert(r);
+        Assert.False(res.GetProperty("typed").GetBoolean());
+        Assert.True(res.GetProperty("copy").GetBoolean());
+        Assert.Equal("That window is gone. It is copied: paste it with Ctrl+V.", res.GetProperty("reason").GetString());
+        Assert.Equal("not typed", LastOf(r, EmojiFeature.HideEvent).GetProperty("why").GetString());
+        Assert.Equal(1, Count(r, "emoji.type"));
+    }, test: false);
+
+    [Fact]
+    public void With_no_window_in_front_it_says_a_pick_is_copied_and_types_nowhere() => T(async r =>
+    {
+        await Up(r, "{\"hwnd\":null,\"elevated\":false}");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        Assert.Equal(EmojiFeature.NoWindow, LastOf(r, EmojiFeature.ShowEvent).GetProperty("notice").GetString());
+        var res = await Insert(r);
+        Assert.True(res.GetProperty("copy").GetBoolean());
+        Assert.Equal("Copied: paste it with Ctrl+V.", res.GetProperty("reason").GetString());
+        Assert.Equal(0, Count(r, "emoji.type"));
+    }, test: false);
+
+    [Fact]
+    public void With_no_key_watch_the_panel_is_told_to_take_the_keyboard_and_a_pick_goes_back_and_closes() => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Handle("emoji.watch", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the keys are taken"));
+        r.Platform.Answer("emoji.typeback", "{\"units\":2}");
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.KeyboardEvent) == 1);
+        Assert.Equal(1, Sent(r, EmojiFeature.KeyboardEvent));
+        Assert.True((await Insert(r)).GetProperty("typed").GetBoolean());
+        Assert.Equal(1, Count(r, "emoji.typeback"));
+        Assert.Equal(0, Count(r, "emoji.type"));
+        Assert.Equal("insert", LastOf(r, EmojiFeature.HideEvent).GetProperty("why").GetString());
     }, test: false);
 }

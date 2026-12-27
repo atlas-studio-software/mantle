@@ -36,6 +36,14 @@ public sealed class SwitcherHookClient
     /// A change that waits for the Alt+Tab on screen to end (its "why"), else null.
     public string? PendingApply { get; private set; }
 
+    /// True while the sidecar may still hold Alt+Tab although the last ask was to give it back: that ask failed, so it has to be
+    /// asked again (better: Electron asked once, and a lost answer left Alt+Tab with a switcher that could not draw).
+    public bool HandBackOwed { get; private set; }
+    bool _mayHold;
+
+    /// The ask that gives Alt+Tab back is out and not answered yet.
+    public bool HandingBack { get; private set; }
+
     /// An ask is in flight: "not confirmed yet" is not a fault meanwhile.
     public bool Applying => _applying > 0;
 
@@ -81,12 +89,16 @@ public sealed class SwitcherHookClient
         if (step == HookStep.Blocked)
         {
             HookErr = SwitcherHook.BlockedWords(blocked!);
+            _mayHold = HandBackOwed = false;   // the hook died with the sidecar's process: Alt+Tab is Windows' own
             return step;
         }
         var (altTab, winKeys) = SwitcherHook.Want(settings, page, resting, featureUp);
         _applying++;
+        if (altTab) _mayHold = true;
+        HandingBack = !altTab && _mayHold;
         PlatformReply r;
         try { r = await _platform.CallAsync("hotkey", Request(altTab, winKeys), new TimeSpan(0, 0, 0, 0, SwitcherHook.AskTimeoutMs), cancel); }
+        catch (Exception e) { r = PlatformWords.Fault("hotkey", e, _log); }   // callers do not wait for this
         finally { _applying--; }
         if (r.Ok)
         {
@@ -97,15 +109,21 @@ public sealed class SwitcherHookClient
         {
             HookErr = SwitcherHook.AskFailedWords(r.Error ?? "no reason was given");
         }
+        if (r.Ok && !altTab && (Hook?.AltTab == false || Hook?.Installed == false)) _mayHold = false;
+        HandBackOwed = !altTab && _mayHold;
+        if (_applying == 0) HandingBack = false;
         return step;
     }
 
     /// The facts for <see cref="SwitcherHook.StateWords"/> from what this client knows plus the caller's.
     public SwitcherFacts Facts(SwitcherSettings settings, SwitcherPage page, bool test, bool live, string? quitting = null,
         string? releasedWhy = null, string? settingsNote = null, string? resting = null) =>
-        new(settings, page, Hook, test, quitting, live, releasedWhy, HookErr, Applying, PendingApply is not null, settingsNote, resting);
+        new(settings, page, Hook, test, quitting, live, releasedWhy, HookErr, Applying, PendingApply is not null, settingsNote, resting, HandBackOwed, HandingBack);
 
     /// applyHook's log line: <c>why: reason[; winKeysReason]</c>.
     public void LogState(string why, SwitcherPiece st) =>
         _log($"{why}: {st.Reason}{(string.IsNullOrEmpty(st.WinKeysReason) ? "" : "; " + st.WinKeysReason)}");
 }
+
+/// <summary>What the tray menu shows of the switcher (SWI-128): each switch, and in words what it is doing now.</summary>
+public sealed record SwitcherTray(bool AltTab, string? Reason, bool WinKeys, string? WinKeysReason);

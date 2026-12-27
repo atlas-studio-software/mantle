@@ -19,7 +19,7 @@ public sealed partial class FeatureHost
 
     /// <summary>One install's context (lib/features.js makeCtx). Everything registered through it is released
     /// when the feature stops, rests or fails to install; after that it refuses new registrations.</summary>
-    sealed class Ctx : IFeatureContext, IFeatureHostAccess, IFeatureTestKeys, IFeatureDirectory, IFeatureHostServices
+    sealed class Ctx : IFeatureContext, IFeatureHostAccess, IFeatureTestKeys, IFeatureDirectory, IFeatureHostServices, IFeatureChordHold
     {
         readonly FeatureHost _h;
         readonly F _f;
@@ -63,14 +63,15 @@ public sealed partial class FeatureHost
             var label = f.Label;
             async ValueTask<CommandResult> Wrapped(CommandCall call)
             {
-                if (f.Resting != null) return CommandResult.Fail($"{label} is {FeatureRules.RestWords(f.Resting)}; it is back when the game exits");
+                if (f.Resting != null) return await _h.RestingCall(f, full, call);
                 if (f.Stopped) return CommandResult.Fail($"{label} is stopped (Mantle put Windows back)");
                 try { return await handler(call); }
                 catch (Exception e) { return CommandResult.Fail($"{full} failed: {Words(e)}"); }
             }
             var reg = _h._o.Commands.Register(new CommandRegistration(full, $"the {f.Name} feature", Wrapped));
-            var undo = new Undo(() => { reg.Dispose(); if (f.Commands.TryGetValue(full, out var cur) && ReferenceEquals(cur, reg)) f.Commands.Remove(full); });
+            var undo = new Undo(() => { reg.Dispose(); if (f.Commands.TryGetValue(full, out var cur) && ReferenceEquals(cur, reg)) { f.Commands.Remove(full); f.Handlers.Remove(full); } });
             f.Commands[full] = reg;
+            f.Handlers[full] = handler;
             return undo;
         }
 
@@ -88,6 +89,21 @@ public sealed partial class FeatureHost
             if (!_f.Chords.Contains(chord)) throw new ArgumentException($"{_f.Name}: OnChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
             return Subscribe(_f.ChordHandlers, chord, handler, "OnChord");
         }
+
+        // ---- snap wiring (lane n-snap)
+        public void HoldChord(string chord, bool take, string? why)
+        {
+            if (!_f.Chords.Contains(chord)) throw new ArgumentException($"{_f.Name}: HoldChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
+            if (_f.Gen != _gen) return;                      // an install that is over says nothing about the next one's keys
+            bool held = !_f.ChordsAway.ContainsKey(chord);
+            if (take) _f.ChordsAway.Remove(chord);
+            else _f.ChordsAway[chord] = string.IsNullOrEmpty(why) ? "no reason given" : why;
+            if (held == take) return;
+            _h.Log(take ? $"{_f.Name}: {chord} is taken" : $"{_f.Name}: {chord} goes back to Windows: {_f.ChordsAway[chord]}");
+            _h.Publish(_f);
+            _h.ScheduleApply($"{_f.Name}: {chord} {(take ? "taken" : "given back")}");
+        }
+        // ---- end snap wiring
 
         public IDisposable OnKey(string key, Action<string> handler)
         {
@@ -164,7 +180,8 @@ public sealed partial class FeatureHost
 
         public Task<RestAnswer> RestAsync(bool on, string why)
         {
-            if (!Alive) return Task.FromResult(new RestAnswer(false, $"{_f.Label} is stopped, so it cannot rest Mantle"));
+            // The wake is part of the hand-back: a feature that rested Mantle must still be able to wake it from its own StopAsync.
+            if (!Alive && (on || !InOwnStop)) return Task.FromResult(new RestAnswer(false, $"{_f.Label} is stopped, so it cannot {(on ? "rest" : "wake")} Mantle"));
             return _h.RestHost?.RestAsync(on, why) ?? Task.FromResult(new RestAnswer(false, "resting for a game is not part of this build yet"));
         }
 
@@ -208,7 +225,7 @@ public sealed partial class FeatureHost
             // A stopping feature may still call while its own StopAsync runs (the hand-back); after that, nothing.
             if (!_ctx.Alive && !_ctx.InOwnStop) return PlatformReply.Fail(PlatformOutcome.Refused, $"{_f.Label} is stopped, so it asks Windows for nothing more");
             try { return await _h._o.Platform.CallAsync(verb, args, timeout ?? PlatformDefaults.FeatureCallTimeout, cancel); }
-            catch (Exception e) { return PlatformReply.Fail(PlatformOutcome.Failed, $"{verb} threw: {Words(e)}"); }
+            catch (Exception e) { return PlatformWords.Fault(verb, e, _ctx.Log); }
         }
 
         IDisposable Track(Func<IDisposable> subscribe, string what)

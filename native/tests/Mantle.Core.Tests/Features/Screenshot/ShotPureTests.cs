@@ -97,6 +97,13 @@ public class ShotPureTests
     [InlineData("""{"offset":66,"format":"rgba","w":100,"h":80}""", "null")]
     public void A_picture_that_cannot_be_drawn_as_it_is_counts_as_none(string pixels, string file) => Assert.Null(G(pixels, file).Monitors[0].File);
 
+    [Theory]
+    [InlineData("""{"format":"rgba","w":100,"h":79,"offset":66}""", "\"a.bmp\"", "the picture is 100 x 79, the screen is 100 x 80")]
+    [InlineData("""{"format":"bgra","w":100,"h":80,"offset":66}""", "\"a.bmp\"", "the picture is in a format Mantle cannot show")]
+    [InlineData("""{"format":"rgba","w":100,"h":80,"offset":66}""", "\"a.bmp\"", null)]
+    [InlineData("null", "null", null)]                                   // Windows gave none: that has its own words
+    public void A_picture_that_does_not_fit_says_why(string pixels, string file, string? why) => Assert.Equal(why, G(pixels, file).Monitors[0].Why);
+
     // ---- cards -------------------------------------------------------------------------------------------------------
 
     static readonly ShotSaved File1 = new(@"C:\p\Shots\a.png", "a.png", 40, 30, 1024, 1, 2);

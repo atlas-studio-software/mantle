@@ -5,7 +5,7 @@ namespace Mantle.UiTests;
 /// The bar frame from outside (Surfaces/Bar/Frame): the hover mode a live run uses (MANTLE_TEST_HOVER=1 asks a
 /// test run for it), the fullscreen block, the dock mode, and what the bar + its glass cost at rest.
 [TestClass]
-public sealed class HoverTests
+public sealed partial class HoverTests
 {
     [TestCleanup]
     public void Cleanup() { FrameProbe.CursorAway(); Host.KillAll(); }
@@ -68,7 +68,7 @@ public sealed class HoverTests
     const string IslandsNoCapture = "bar glass: the islands look: each island is frosted from the shared still, no live capture of the screen behind the bar";
     const string LiveLight = "glass: light: live, 4 pictures a second while up";
 
-    /// BAR-091: a fullscreen window in front keeps the bar down; a maximised one does not.
+    /// BAR-091: a fullscreen window in front that is not a game (a video, a slideshow) keeps the bar down; a maximised one does not.
     [TestMethod]
     public void Fullscreen_window_in_front_keeps_the_hover_bar_down()
     {
@@ -85,6 +85,204 @@ public sealed class HoverTests
         guard.Require(!Win32.IsWindowVisible(h), "the bar revealed over a fullscreen window. Log:\n" + Tail(dir));
         guard.Require(FrameProbe.LogHas(dir, "is fullscreen in front, so the bar stays hidden", 1000), "no blocked line. Log:\n" + Tail(dir));
         Host.Screenshot("frame-fullscreen-blocked");
+    }
+
+    /// BAR-091: a borderless window that Windows calls maximised (a browser's F11, a video) still blocks; the same
+    /// window with a frame is an ordinary maximised one, and the edge reveals the bar over it.
+    [TestMethod]
+    public void A_maximised_window_blocks_the_bar_only_when_it_has_no_frame()
+    {
+        var (app, h, dir) = Hover("zoomed");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle zoomed fixture", 200, 200);
+        FrameProbe.Maximise(fx.Hwnd, frame: false);
+        Assert.IsTrue(FrameProbe.IsZoomed(fx.Hwnd), "the fixture is not maximised");
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the maximised fixture could not take the foreground");
+        Thread.Sleep(300);
+        FrameProbe.CursorToEdge();
+        Thread.Sleep(1200);
+        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar revealed over a borderless maximised window. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, "bar reveal check: ", 1000), "nothing says why the bar stayed down. Log:\n" + Tail(dir));
+        FrameProbe.CursorAway();
+        FrameProbe.Maximise(fx.Hwnd, frame: true);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the framed fixture could not take the foreground");
+        Thread.Sleep(700);   // the answer about the window in front is kept for 600 ms
+        FrameProbe.CursorToEdge();
+        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(h), 2000), "an ordinary maximised window kept the bar down. Log:\n" + Tail(dir));
+    }
+
+    // ---- the bottom bar while a game runs (the user, 2026-11-16, native only). The fixture stands for the game: the rest names its
+    // file, as game mode names the games it sees.
+    const string GameOn = "--test-rest=on:Mantle.UiFixture runs", GameOff = "--test-rest=off:Mantle.UiFixture exited";
+    const string Slower = "hover poll: slower while Mantle.UiFixture runs";
+    const string OverGame = "bar revealed (the cursor reached the bottom edge (Mantle.UiFixture.exe is a game, so the edge brings the bar up over it))";
+
+    /// A pointer Windows does not draw keeps the bar down over a game, so a machine that never draws one proves nothing here.
+    static void NeedPointer()
+    {
+        if (!Host.Until(FrameProbe.PointerShown, 2000)) Assert.Inconclusive("Windows draws no pointer on this machine, and a hidden pointer keeps the bar down over a game");
+    }
+
+    /// A key pressed now reaches the game, and the game is still the window in front.
+    static void GameHasTheKeys(ForegroundGuard guard, Host.Fixture fx, ushort vk, string when)
+    {
+        guard.Require(Win32.GetForegroundWindow() == fx.Hwnd, when + ": the game is not the window in front any more");
+        int before = fx.Keys.Count(k => k == vk);
+        Assert.AreEqual(2u, FrameProbe.Tap(vk), when + ": Windows did not take the test's key");
+        guard.Require(Host.Until(() => fx.Keys.Count(k => k == vk) > before, 2000), when + ": the key did not reach the game");
+    }
+
+    static void ClockIsRight(BarApp app)
+    {
+        string[] Now() => new[] { DateTime.Now.AddSeconds(-2), DateTime.Now }.SelectMany(t => new[] { t.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture), t.ToString("H:mm", System.Globalization.CultureInfo.InvariantCulture) }).ToArray();
+        string shown = "";
+        Assert.IsTrue(Host.Until(() => Now().Contains(shown = app.Find("bar.clock.time").Name ?? "", StringComparer.OrdinalIgnoreCase), 1500), $"the bar's clock says '{shown}' at {DateTime.Now:HH:mm:ss}");
+    }
+
+    /// BAR-091, 092, 094, 725, 726, 804: a full-screen game that Mantle rests for. The edge brings the bar up over it, the game
+    /// keeps the front and the keys all along, the clock is right although it stood still while the bar was down, and the bar
+    /// goes down by its own rules. The wait is over a minute so that a clock left standing would be wrong.
+    [TestMethod]
+    public void The_edge_brings_the_bar_up_over_a_full_screen_game_and_the_game_keeps_the_keys()
+    {
+        var (app, h, dir) = Hover("game");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle game fixture", 200, 200, Host.Fixture.Native);
+        FrameProbe.MakeFullscreen(fx.Hwnd);
+        SecondStart("frame-game", GameOn);
+        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        using var guard = new ForegroundGuard("hover-game", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
+        GameHasTheKeys(guard, fx, 0x4A, "before the reveal");
+        Thread.Sleep(62000);
+        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar is up although the cursor never went near the edge");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 2);
+        NeedPointer();
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH - 1);
+        guard.Require(Host.Until(() => Win32.IsWindowVisible(h), 2000), "the edge did not bring the bar up over the game. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.LogHas(dir, OverGame, 2000), "no line says why the bar came up over the game. Log:\n" + Tail(dir));
+        FrameProbe.GetWindowRect(h, out var r);
+        int px = (r.Left + r.Right) / 2, py = r.Bottom - (int)Math.Round(12 * Win32.GetDpiForWindow(h) / 96.0) - 10;
+        FrameProbe.MoveTo(px, py);
+        Thread.Sleep(1200);
+        guard.Require(Win32.IsWindowVisible(h), "the bar hid with the cursor resting on the pill. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.TopAt(px, py) == h, "the bar is up but the game covers it");
+        GameHasTheKeys(guard, fx, 0x4B, "with the bar up");
+        ClockIsRight(app);
+        Host.Screenshot("frame-game-revealed");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 2000), "the bar did not hide within 2 s of the cursor leaving. Log:\n" + Tail(dir));
+        GameHasTheKeys(guard, fx, 0x4C, "after the hide");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH - 1);
+        guard.Require(Host.Until(() => Win32.IsWindowVisible(h), 2000), "the edge did not bring the bar up a second time. Log:\n" + Tail(dir));
+        FrameProbe.CursorAway();
+        SecondStart("frame-game", GameOff);
+        Assert.IsTrue(FrameProbe.LogHas(dir, "hover poll: back to full speed (Mantle.UiFixture is over)", 3000), "the poll did not go back to full speed. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-092: the same game in a window.
+    [TestMethod]
+    public void The_edge_brings_the_bar_up_over_a_game_in_a_window()
+    {
+        var (app, h, dir) = Hover("gamewin");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle windowed game fixture", 200, 200, Host.Fixture.Native);
+        SecondStart("frame-gamewin", GameOn);
+        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        using var guard = new ForegroundGuard("hover-gamewin", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the windowed game fixture could not take the foreground");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 2);
+        NeedPointer();
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH - 1);
+        guard.Require(Host.Until(() => Win32.IsWindowVisible(h), 2000), "the edge did not bring the bar up over the game's window. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.LogHas(dir, OverGame, 2000), "no line says why the bar came up over the game. Log:\n" + Tail(dir));
+        GameHasTheKeys(guard, fx, 0x4B, "with the bar up");
+        FrameProbe.CursorAway();
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 2000), "the bar did not hide within 2 s of the cursor leaving. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-091: a full-screen window that is not the game (a video) keeps the bar down while a game rests Mantle, too.
+    [TestMethod]
+    public void A_full_screen_video_keeps_the_bar_down_while_a_game_runs_behind_it()
+    {
+        var (app, h, dir) = Hover("video");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle video fixture", 200, 200, Host.Fixture.Native);
+        FrameProbe.MakeFullscreen(fx.Hwnd);
+        SecondStart("frame-video", "--test-rest=on:uitest-game runs");
+        Assert.IsTrue(FrameProbe.LogHas(dir, "hover poll: slower while uitest-game runs", 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        using var guard = new ForegroundGuard("hover-video", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the full-screen video fixture could not take the foreground");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH - 1);
+        Thread.Sleep(1500);
+        guard.Require(!Win32.IsWindowVisible(h), "the bar came up over a full-screen video. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.LogHas(dir, "Mantle.UiFixture.exe is fullscreen in front, so the bar stays hidden (it is not a known game)", 1000), "no line says why the bar stayed down. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-094: a game that hides the pointer (it steers with the mouse) never gets the bar; its menu, with a pointer, does.
+    [TestMethod]
+    public void A_hidden_pointer_on_the_edge_keeps_the_bar_down_over_a_game()
+    {
+        var (app, h, dir) = Hover("pointer");
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle pointer fixture", 200, 200, Host.Fixture.Native);
+        FrameProbe.MakeFullscreen(fx.Hwnd);
+        SecondStart("frame-pointer", GameOn);
+        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        using var guard = new ForegroundGuard("hover-pointer", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 2);
+        NeedPointer();
+        GameHasTheKeys(guard, fx, 0x76 /* F7: hide */, "hiding the pointer");
+        guard.Require(Host.Until(() => !FrameProbe.PointerShown(), 2000), "the fixture did not hide the pointer");
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH - 1);
+        Thread.Sleep(1500);
+        guard.Require(!Win32.IsWindowVisible(h), "the bar came up although the pointer is hidden. Log:\n" + Tail(dir));
+        const string said = "the pointer is hidden, as games do while you play, so the edge does nothing";
+        guard.Require(FrameProbe.LogHas(dir, said, 1000), "no line says why the bar stayed down. Log:\n" + Tail(dir));
+        Assert.AreEqual(1, FrameProbe.Count(dir, said), "the refusal is logged on every beat, not once. Log:\n" + Tail(dir));
+        GameHasTheKeys(guard, fx, 0x77 /* F8: show */, "showing the pointer");
+        guard.Require(Host.Until(() => Win32.IsWindowVisible(h), 2000), "the bar did not come up once the pointer was back on the edge. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-094's price: a full-screen game in front, the bar down, the cursor away from the edge, 60 s. The poll thread alone,
+    /// by CPU cycles; and nothing of the hover poll or the bar's clock wakes the UI thread (the app's own idle probe).
+    /// The limit is 0.05 % of one core, a twentieth of what the whole hidden bar may cost.
+    [TestMethod]
+    public void The_edge_costs_next_to_nothing_while_a_game_runs()
+    {
+        const int Ms = 60000;
+        // the probe counts from 12 s after the first hide, by when the rest is on; both windows overlap for most of the minute
+        var (app, h, dir) = Hover("restcpu", env: new Dictionary<string, string> { ["MANTLE_TEST_IDLE_PROBE"] = $"12000,{Ms}" });
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle resting game fixture", 200, 200, Host.Fixture.Native);
+        FrameProbe.MakeFullscreen(fx.Hwnd);
+        SecondStart("frame-restcpu", GameOn);
+        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 8000), "the poll did not slow down. Log:\n" + Tail(dir));
+        FrameProbe.CursorAway();
+        Assert.IsTrue(FrameProbe.LogHas(dir, "idle probe: counting for", 15000), "the idle probe did not start. Log:\n" + Tail(dir));
+        var cpu = FrameProbe.CpuThreads(app.Proc, Ms);
+        Assert.IsTrue(FrameProbe.LogHas(dir, "idle probe: done", 15000), "the idle probe did not finish. Log:\n" + Tail(dir));
+        var poll = cpu.Threads.Rows.SingleOrDefault(t => t.Name == "bar hover poll");
+        Assert.IsNotNull(poll, "no thread named \"bar hover poll\":\n" + cpu.Threads.Table());
+        double pct = 100 * poll.CycleMs / cpu.Threads.WallMs;
+        var inside = FrameProbe.Log(dir).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains("idle probe:", StringComparison.Ordinal)).ToList();
+        string line = System.FormattableString.Invariant($"REST-POLL: the poll thread {pct:0.0000} % of one core by cycles ({poll.CycleMs:0.00} ms in {cpu.Threads.WallMs / 1000:0.0} s, {poll.Switches} wakeups, {poll.TickMs:0.0} ms charged in clock ticks); the whole app {cpu.Threads.CyclePct:0.000} %");
+        Console.WriteLine(line);
+        File.WriteAllText(Path.Combine(Host.OutDir, "rest-poll-cpu.txt"), line + "\n\n" + cpu.Threads.Table() + "\n\n" + string.Join("\n", inside) + "\n");
+        Assert.IsFalse(Win32.IsWindowVisible(h), "the bar is up during the measurement");
+        Assert.IsFalse(inside.Any(l => l.Contains("ui post (hover poll)", StringComparison.Ordinal)), "the hover poll woke the UI thread:\n" + string.Join("\n", inside));
+        Assert.IsFalse(inside.Any(l => l.Contains("ui timer (bar clock)", StringComparison.Ordinal)), "the hidden bar's clock ticked under the game:\n" + string.Join("\n", inside));
+        Assert.IsTrue(pct < 0.05, "the resting poll costs 0.05 % of a core or more:\n" + line + "\n" + cpu.Threads.Table());
+    }
+
+    static void SecondStart(string profile, string arg)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        foreach (var a in new[] { "--test", $"--profile-name={profile}", "--user-data=" + Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile), arg }) psi.ArgumentList.Add(a);
+        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit");
     }
 
     /// BAR-106 in a test run: the bar sits flush on its dock slot, always up; a test reserves nothing in Windows.

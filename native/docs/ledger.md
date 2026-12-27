@@ -76,4 +76,4 @@ would notice the difference, the entry needs the user's OK and its date.
 
 | Ledger ID | Rows | Kind | What differs and why | User-visible effect | User OK (date) |
 |---|---|---|---|---|---|
-| (none yet) | | | | | |
+| LED-001 | WALL-111 to 120, 128 to 140, 162, 168, 171 | webview2 | A web wallpaper is a web page, so it needs a web engine: WebView2, only while one is the wallpaper. Everything else is native. How it is fenced: `lanes/wallpapers-web.md` | While one shows, `msedgewebview2.exe` processes run and take memory; none otherwise. What a page saved for itself in Electron Mantle does not come along (data-files.md L-019) | not asked yet |

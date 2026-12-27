@@ -12,7 +12,11 @@ using Mantle.Core.Data;
 namespace Mantle.Core.Look;
 
 /// <summary>One wallpaper the desktop shows: the look-sync record's <c>id</c>, <c>type</c>, <c>title</c> and <c>file</c>.</summary>
-public sealed record DesktopPick(string Id, string Type, string Title, string? File);
+public sealed record DesktopPick(string Id, string Type, string Title, string? File)
+{
+    /// How the still differs from the picture itself (its fit, its colours), or "": a change of it makes a new still. Never in the record.
+    public string Variant { get; init; } = "";
+}
 
 /// <summary>What the desktop shows now: a wallpaper, or none and why.</summary>
 public sealed record DesktopNow(DesktopPick? Pick, string? Reason)
@@ -40,7 +44,11 @@ public interface IDesktopSource
 }
 
 /// <summary>A check's outcome, for the log and the tests: published, adopted, same, kept (game rest), failed.</summary>
-public sealed record DesktopOutcome(string What, double? Rev, string? Reason, string? Still);
+public sealed record DesktopOutcome(string What, double? Rev, string? Reason, string? Still)
+{
+    /// The check itself broke (a fault in Mantle), not the write.
+    public bool Threw { get; init; }
+}
 
 /// <summary>How the publisher is made.</summary>
 public sealed record DesktopPublisherOptions
@@ -129,7 +137,7 @@ public sealed class DesktopPublisher
         catch (Exception e) {
             string r = "the desktop record check failed (" + e.GetType().Name + ": " + e.Message + ")";
             Say(r);
-            return new DesktopOutcome("failed", null, r, null);
+            return new DesktopOutcome("failed", null, r, null) { Threw = true };
         }
     }
 
@@ -197,7 +205,7 @@ public sealed class DesktopPublisher
             rec["stillSize"] = new JsonArray(LookSyncCore.N(shot.W), LookSyncCore.N(shot.H));
         } else {
             rec["ok"] = false; rec["reason"] = shot.Reason ?? "there is no still"; rec["still"] = null; rec["stillSize"] = null;
-            Say("no still of \"" + it.Title + "\": " + (shot.Reason ?? "no reason came back"));
+            Say("no still of the " + it.Type + " " + it.Id + ": " + (shot.Reason ?? "no reason came back"));
         }
         var w = await Write(rec).ConfigureAwait(false);
         if (!w.Ok) {
@@ -318,7 +326,7 @@ public sealed class DesktopPublisher
 
     // ---- small helpers --------------------------------------------------------------------------
 
-    static string KeyOf(DesktopNow now) => now.Pick is DesktopPick p ? p.Id + "|" + p.Type + "|" + (p.File ?? "") : "none|" + (now.Reason ?? "");
+    static string KeyOf(DesktopNow now) => now.Pick is DesktopPick p ? p.Id + "|" + p.Type + "|" + (p.File ?? "") + (p.Variant.Length > 0 ? "|" + p.Variant : "") + (now.Reason is { Length: > 0 } bad ? "|" + bad : "") : "none|" + (now.Reason ?? "");
 
     static JsonObject Stamped(JsonObject rec, double? rev)
     {

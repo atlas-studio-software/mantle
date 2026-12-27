@@ -22,7 +22,6 @@ internal sealed record ShotHudState(string Mode, bool Record, bool RecordAvailab
 internal static class ShotHudWords
 {
     public const string FailedTitle = "Screenshot unavailable", FailedEsc = "Esc closes this";
-    public const string NotShown = "Mantle could not show the picture of this screen. Press Esc and take the screenshot again.";
     public const string TextNoRecord = "Copy text is for screenshots: turn Record off (V) to use it";
     public const string OcrUnknown = "Mantle has not said yet whether Windows' OCR is available";
 

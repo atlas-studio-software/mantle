@@ -64,12 +64,17 @@ public sealed class ClipsFeature : IFeature
         var more = ctx as IFeatureHostAccess;
         string temp = Path.Combine(Path.GetTempPath(), "mantle-clips-test-empty");
         // a test Mantle never lists the user's own captures: its folder is given, or an empty one
-        string? folder = h.Folder ?? (test ? temp : null);
+        string? folder = h.Folder ?? (test ? temp : null), bin = test ? h.TestBin : null;
+        if (test && h.Files == null) {                              // the real disk
+            string? asked = folder;
+            (folder, bin) = TestPlaces(h.Folder, h.TestBin, Path.GetTempPath());
+            if (h.Folder != null && folder != asked) ctx.Log("clips: the folder this test named is not under the temp folder, so it is not read; an empty one is used");
+        }
         string thumbs = Path.Combine(h.DataRoot ?? (test ? temp : Path.Combine(Path.GetTempPath(), "mantle")), "clips-thumbs");
         _engine = new ClipsEngine(new ClipsWorld(ctx.Platform, clock, h.Files ?? new DiskClipsFiles(), h.Surface,
             (ev, o) => { if (!_stopped) ctx.Broadcast("clips." + ev, ClipsEngine.El(o)); }, ctx.Log, h.Open ?? OpenWithWindows,
             why => more?.KeysAway(why), () => more?.HasCommand("screenrec.start") == true, thumbs, folder, test, h.FakeRecorder, ctx.Stopping,
-            test ? h.TestBin : null));
+            bin));
 
         Current = this;
 
@@ -95,6 +100,7 @@ public sealed class ClipsFeature : IFeature
         ctx.Command("painted", c => Run(() => _engine.Painted(ClipsEngine.Num(c.Args, "seq"), ClipsEngine.Str(c.Args, "how"))));
         ctx.Command("win", c => Run(() => _engine.Window(ClipsEngine.Str(c.Args, "op"))));
         if (test) ctx.Command("debug", c => Run(() => ClipsEngine.Good(new JsonObject {
+            ["opens"] = _engine.Opens, ["made"] = _engine.PanelMakes, ["openMs"] = _engine.LastOpenMs, ["awayChecks"] = _engine.AwayChecks,
             ["ok"] = true, ["panel"] = _engine.PanelShown, ["recording"] = _engine.Recording, ["polling"] = _engine.Polling, ["watching"] = _engine.Watching, ["away"] = _engine.AwayWhy,
         })));
 
@@ -130,6 +136,21 @@ public sealed class ClipsFeature : IFeature
             if (Current == this) Current = null;
         }
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>The folder and the stand-in Recycle Bin of a test Mantle on the real disk (CLIPS-112). A place that is not under the
+    /// temp folder is never used: the folder becomes an empty one there, the bin a folder beside the clips.</summary>
+    internal static (string Folder, string Bin) TestPlaces(string? folder, string? bin, string temp)
+    {
+        string dir = Under(folder, temp) ?? Path.Combine(Path.GetFullPath(temp), "mantle-clips-test-empty");
+        return (dir, Under(bin, temp) ?? Path.Combine(dir, ".bin"));
+    }
+
+    static string? Under(string? p, string temp)
+    {
+        if (string.IsNullOrWhiteSpace(p) || !Path.IsPathFullyQualified(p)) return null;
+        string full = Path.GetFullPath(p), root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(temp)) + Path.DirectorySeparatorChar;
+        return full.Length > root.Length && full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------------------------

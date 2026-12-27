@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 
 namespace Mantle.App.Surfaces.Bar.QuickSettings;
@@ -43,8 +44,6 @@ internal sealed partial class QsPanel
     readonly Dictionary<string, JsonObject> _parts = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> _busy = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _note = new(StringComparer.Ordinal);
-    JsonObject? _pm;
-    string? _pmPending, _pmErr;
     bool _dark, _painting;
     readonly HashSet<string> _missing = new();
 
@@ -66,7 +65,7 @@ internal sealed partial class QsPanel
     readonly Mantle.App.Surfaces.Desktop.CornersRow _corners;   // the Hot corners row (lane native-r8-corners)
     readonly TopBarRow _tb;   // the Top bar row (round 2 C: ui/bar/topbarhide.js)
 
-    sealed class Tile { public Button B = null!; public Button? Chev; public Canvas Ico = null!; public TextBlock Lbl = null!, Sub = null!; public QsTileView? View; }
+    sealed class Tile { public Button B = null!; public Button? Chev; public Canvas Ico = null!; public TextBlock Lbl = null!, Sub = null!; public QsTileView? View; public bool? WasOn; public Storyboard? Lift; }
     sealed class SliderRow
     {
         public StackPanel Wrap = null!; public TextBlock Name = null!, Val = null!; public Slider Range = null!; public Grid Line = null!, Head = null!; public Border Track = null!;
@@ -182,18 +181,33 @@ internal sealed partial class QsPanel
             b.Content = new TextBlock { Text = label, FontSize = 12, FontFamily = Font(), TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetColumn(b, c++);
             string m = mode;
-            b.Click += (_, _) => _ = PowerMode(m);
+            b.Click += (_, _) => _ = _pmc.SetAsync(m);
+            PowerSegKeys(b, c - 1);
             _pmBtns[mode] = b;
             _pmSeg.Children.Add(b);
         }
         Uia(_pmSeg, "qs.powermode", "Power mode");
         _pmRow.Children.Add(_pmSeg);
+        _pmc = NewPowerRow();
+        Uia(_pmPlans, "qs.powermode.plans", "Power plan");
+        _pmRow.Children.Add(_pmPlans);
         _pmWhy = Text("", 12.5); _pmWhy.Margin = new Thickness(0, 5, 0, 0); _pmWhy.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(_pmWhy, "qs.powermode.why");
         _pmRow.Children.Add(_pmWhy);
+        _pmToggle = Btn("qs.powermode.plan-toggle", "Plan", double.NaN, double.NaN);
+        _pmToggle.HorizontalAlignment = HorizontalAlignment.Left;
+        _pmToggle.Margin = new Thickness(0, 5, 0, 0);
+        _pmToggle.IsTabStop = true;
+        _pmToggle.Content = Text("", 12);
+        Stops(_pmToggle);
+        _pmToggle.Click += (_, _) => _pmc.TogglePlans();
+        _pmRow.Children.Add(_pmToggle);
         _pmNote = Text("", 12.5); _pmNote.Margin = new Thickness(0, 5, 0, 0); _pmNote.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(_pmNote, "qs.powermode.note");
         _pmRow.Children.Add(_pmNote);
+        _pmPlanNote = Text("", 12.5); _pmPlanNote.Margin = new Thickness(0, 5, 0, 0); _pmPlanNote.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetAutomationId(_pmPlanNote, "qs.powermode.plan-note");
+        _pmRow.Children.Add(_pmPlanNote);
         _stack.Children.Add(_pmRow);
 
         // ---- footer (.qsfoot): the battery line, "Windows quick settings", the gear
@@ -227,7 +241,7 @@ internal sealed partial class QsPanel
     {
         _link = link;
         _subs.Add(link.On<QsSnapshot>(QsService.Event, s => { Take(s.Body); if (Open) Paint(); }));
-        _subs.Add(link.On<JsonElement>("powermode.state", e => { _pm = Obj(e); if (Open) Paint(); }));
+        _subs.Add(link.On<JsonElement>("powermode.state", e => _pmc.Take(Obj(e))));
         _subs.Add(link.On<JsonElement>(QsService.BtEvent, OnBtPush));
         _subs.Add(link.On<JsonElement>(QsService.TilesEvent, e => { if (Obj(e) is JsonObject s) { _xState = s; if (Open) Paint(); } }));
         _gm.Attach(link);
@@ -235,7 +249,7 @@ internal sealed partial class QsPanel
         _corners.Attach(link);
         _ = TilesRefresh();  // warmed at start (lib/features/qstiles.js reads 3 s after the helper is up)
         _ = Snapshot();      // warmed at start, so the first open draws real values in its first frame
-        _ = ReadPowerMode();
+        if (Open) _pmc.Open(); else _ = _pmc.ReadAsync();
         // lane native-r8-startup: the bar is up and clickable before the host thread hands over this road, so a click in
         // Mantle's first moments can open the panel with no road yet. Its open-time reads and its watch could not be made
         // then; they are made now, so the open panel fills in instead of keeping "no road" until it is opened again.
@@ -289,7 +303,7 @@ internal sealed partial class QsPanel
         Open = true;
         Paint();
         _ = Snapshot();
-        _ = ReadPowerMode();
+        if (_link != null) _pmc.Open();
         TilesOpened();
         _ = _gm.Opened(_dark);
         _ = _tb.Opened(_dark);
@@ -300,7 +314,9 @@ internal sealed partial class QsPanel
     public void Closed()
     {
         Open = false;
+        _note.Remove("mixer");
         TilesClosed();
+        _pmc.Close();
         _corners.Closed();
         Back("the panel closed", closing: true);
         if (_link != null) _ = _link.CallAsync("qs.watch", new JsonObject { ["on"] = false });
@@ -314,14 +330,6 @@ internal sealed partial class QsPanel
         var r = await _link.CallAsync("qs.get");
         if (r.Ok) Take(r.Result);
         else _note["qs"] = "Quick Settings not reading: the settings could not be read, so the panel may show old values: " + r.Error;
-        if (Open) Paint();
-    }
-
-    async System.Threading.Tasks.Task ReadPowerMode()
-    {
-        if (_link == null) return;
-        var r = await _link.CallAsync("powermode.get");
-        _pm = r.Ok ? Obj(r.Result) : new JsonObject { ["ok"] = false, ["reason"] = r.Error };
         if (Open) Paint();
     }
 
@@ -357,6 +365,15 @@ internal sealed partial class QsPanel
 
     /// Read the parts again (the bar's network button heard that the network changed); nothing without the road.
     public void Refresh() => _ = Snapshot();
+    /// The bar's speaker (BarWindow.Readouts.cs): the level under the hand (0-100), whether the slider or its set has the
+    /// volume, and the moment it lets go.
+    public event Action<double>? VolumeMoved;
+    public event Action? VolumeFree;
+    public bool VolumeHeld => Held("volume");
+
+    /// A line under the tiles from the bar itself (why the app volumes did not open); gone when the panel closes.
+    public void Say(string key, string text) { _note[key] = text; Paint(); }
+
     bool Held(string part) => part == "volume" ? _vol.Dragging || _vol.InFlight : part == "brightness" && (_bright.Dragging || _bright.InFlight);
 
     /// qsSet: the guess drawn at once (pending), the read-back has the last word, a refusal springs back and says why.
@@ -372,7 +389,7 @@ internal sealed partial class QsPanel
         if (--_busy[part] <= 0) _busy.Remove(part);
         if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("state", out var st) && Obj(st) is JsonObject s) { _parts[key] = s; if (key == "wifi") WifiChanged?.Invoke(); }
         if (!r.Ok) {
-            _note[key] = QsView.SetNote(part, r.Error);
+            _note[key] = part == "bluetooth" ? QsView.BluetoothRefused(r.Error, QsParts.IsTrue(value)) : QsView.SetNote(part, r.Error);
             _ = Snapshot();   // what the system says, again: the guess is undone
         }
         Paint();
@@ -397,22 +414,6 @@ internal sealed partial class QsPanel
         Toggle("bluetooth");
     }
 
-    async System.Threading.Tasks.Task PowerMode(string mode)
-    {
-        if (_link == null || _pmPending != null) return;
-        var pm = _pm;
-        // powermode.js: no click while unread, unavailable or locked (settable false; absent is settable)
-        if (pm == null || !QsParts.IsOk(pm) || QsParts.IsFalse(pm["available"]) || QsParts.IsFalse(pm["settable"]) || QsParts.Str(pm["mode"]) == mode) return;
-        _pmPending = mode; _pmErr = null; Paint();
-        var r = await _link.CallAsync("powermode.set", new JsonObject { ["mode"] = mode });
-        _pmPending = null;
-        var res = r.Ok ? Obj(r.Result) : null;
-        if (res?["state"] is JsonObject st) _pm = st;
-        if (res == null || !QsParts.IsOk(res))
-            _pmErr = QsParts.Str(res?["reason"]) ?? r.Error ?? "";
-        Paint();
-    }
-
     /// The panel's ways out to Windows' own pages. A --test run opens nothing on the runner: it says what it would open.
     void OpenSettings(string target, string what)
     {
@@ -425,6 +426,7 @@ internal sealed partial class QsPanel
         try {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
             _log($"qs: opened {what} ({target})");
+            _room.Close?.Invoke($"{what} opened");   // qs.js toSettings: the panel gives way to what was asked for
         } catch (Exception e) {
             _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {e.Message}";
             _log($"qs: {what} did not open ({target}): {e.Message}");
@@ -450,7 +452,7 @@ internal sealed partial class QsPanel
             var v = Part("volume");
             bool muted = QsParts.IsTrue(v?["muted"]);
             double lvl = muted ? 0 : QsParts.Num(v?["level"]) ?? 0;
-            int waves = muted ? 0 : lvl <= 0.005 ? 0 : lvl <= 0.33 ? 1 : lvl <= 0.66 ? 2 : 3;   // bar.js volumeSvg (0-100 levels: 3 waves at any level)
+            int waves = VolumeView.Waves(lvl, muted);   // the bar's speaker draws the same
             Fill(_muteGlyph, VolumePaths(waves, muted), muted ? "LgAccOn" : "LgInk");
             _mute.Background = muted ? B("LgAcc") : B("LgTile");
             _mute.Opacity = _busy.ContainsKey("mute") ? .6 : 1;
@@ -481,6 +483,7 @@ internal sealed partial class QsPanel
     {
         var t = _tiles[v.Key];
         t.View = v;
+        Moved(t, v);   // QsPanel.Motion.cs
         pending = pending || _busy.ContainsKey(v.Key);
         // dark (bar.css, Helm's look): a dead tile is a card, not the input well
         t.B.Background = v.On ? B("LgAcc") : v.Dead ? (_dark ? B("LgCard") : B("LgSunk")) : B("LgTile");
@@ -529,7 +532,7 @@ internal sealed partial class QsPanel
     /// (a --lg-field recess with a hairline, 12/500 ink-2 segments, the current one --lg-press with a hairline).
     void PaintPower()
     {
-        var v = PowerModeView.View(_pm, _pmPending, _pmErr);
+        var v = _pmc.View();
         Type(_pmHead, Fs, 1); Type(_pmSub, Fs, 1);
         _pmHeadRow.Margin = new Thickness(0, 0, 0, HeadGap(2));
         _pmHead.Foreground = B("LgInk2"); _pmSub.Foreground = B("LgInk3");
@@ -566,6 +569,7 @@ internal sealed partial class QsPanel
         _pmNote.Foreground = B("LgWarn");
         Type(_pmNote, Fs, 1.4);
         _pmNote.Visibility = v.Note != null ? Visibility.Visible : Visibility.Collapsed;
+        PaintPlans(v);   // the plan list, its toggle and its refusal (QsPanel.Power.cs)
     }
 
     void PaintNotes(List<string> lines)
@@ -631,7 +635,7 @@ internal sealed partial class QsPanel
         s.Wrap.Children.Add(head); s.Wrap.Children.Add(s.Line);
         _stack.Children.Add(s.Wrap);
         s.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => s.Dragging = true), true);
-        void LetGo() { if (!s.Dragging) return; s.Dragging = false; if (!s.InFlight) Paint(); }
+        void LetGo() { if (!s.Dragging) return; s.Dragging = false; if (!s.InFlight) { Paint(); if (s == _vol) VolumeFree?.Invoke(); } }
         s.Range.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.ValueChanged += (_, e) => {
@@ -639,6 +643,7 @@ internal sealed partial class QsPanel
             int v = (int)Math.Round(e.NewValue);
             s.Val.Text = v + "%";
             Push(s, key, v);
+            if (key == "volume") VolumeMoved?.Invoke(v);
         };
         return s;
     }
@@ -660,12 +665,12 @@ internal sealed partial class QsPanel
             next = s.Waiting;
         }
         s.InFlight = false;
-        if (!s.Dragging) Paint();
+        if (!s.Dragging) { Paint(); if (s == _vol) VolumeFree?.Invoke(); }
     }
 
     Button Btn(string id, string name, double w, double h)
     {
-        var b = new Button { Style = _isl ? IslBtnStyle() : BtnStyle(), FontSize = 12.5 };
+        var b = new Button { Style = !_isl ? BtnStyle() : Still ? IslStillStyle() : IslBtnStyle(), FontSize = 12.5 };
         if (!double.IsNaN(w)) b.Width = w;
         if (!double.IsNaN(h)) b.Height = h;
         Uia(b, id, name);
@@ -739,10 +744,8 @@ internal sealed partial class QsPanel
     static readonly string[] GearPaths = { "g|M8 5.6A2.4 2.4 0 1 0 8 10.4 2.4 2.4 0 0 0 8 5.6z", "g|M8 1.6l1 1.7 2-.3.5 1.9 1.8.9-.9 1.8.9 1.8-1.8.9-.5 1.9-2-.3-1 1.7-1-1.7-2 .3-.5-1.9-1.8-.9.9-1.8-.9-1.8 1.8-.9.5-1.9 2 .3z" };
     static string[] VolumePaths(int waves, bool muted)
     {
-        var o = new List<string> { "F|M2.2 6.1h2.4L8.1 3.1v9.8L4.6 9.9H2.2z" };
-        var arcs = new[] { "M10 6.2a2.6 2.6 0 0 1 0 3.6", "M11.8 4.9a5 5 0 0 1 0 6.2", "M13.6 3.6a7.4 7.4 0 0 1 0 8.8" };
-        for (int i = 0; i < waves; i++) o.Add("s|" + arcs[i]);
-        if (muted) o.Add("S|M10.2 5.6l4.6 4.8M14.8 5.6l-4.6 4.8");
+        var o = new List<string>();
+        foreach (var p in VolumeView.Parts(waves, muted)) o.Add((p.Fill ? "F|" : p.Stroke > 1.25 ? "S|" : "s|") + p.Path);
         return o.ToArray();
     }
 
@@ -796,6 +799,8 @@ internal sealed partial class QsPanel
         need = Math.Max(need, 3 * seg + 2 * 2 + 2 * 2);
         if (_pmWhy.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmWhy.Text, Fs));
         if (_pmNote.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmNote.Text, Fs));
+        if (_pmPlanNote.Visibility == Visibility.Visible) need = Math.Max(need, TextW(_pmPlanNote.Text, Fs));
+        if (_pmPlans.Visibility == Visibility.Visible) foreach (var b in _pmPlanBtns) need = Math.Max(need, TextW(((TextBlock)b.Content).Text, _dark ? 13 : 12) + 18 + 4);
         double foot = TextW(_power.Text, Fs) + 8 + TextW("Windows quick settings", Fs) + 14 + 4 + 26;
         need = Math.Max(need, foot);
         if (!(foot > 40)) { _log("qs: the panel's text could not be measured, so it keeps the fixed width"); return WidthDip; }
@@ -837,7 +842,7 @@ internal sealed partial class QsPanel
 
     /// SVG path data in the XAML path syntax's spelling: "2-.3.5" is "2 -.3 .5" (SVG lets a sign or a second dot start
     /// the next number; the XAML parser is not promised to).
-    static string Norm(string d)
+    internal static string Norm(string d)
     {
         var o = new System.Text.StringBuilder(d.Length + 16);
         bool inNum = false, dot = false;

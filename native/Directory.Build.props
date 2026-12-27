@@ -32,4 +32,14 @@
     <Product>Mantle (native)</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+  <!--
+    Mantle's version number (lane n-install) has ONE source: native/VERSION. installer/build-installer.ps1 gives it to
+    the program, the installer and its Apps entry; the release tag is "v" + the same number. A build that was given no
+    -p:Version is a development build and says so in words: a number here would be compared with the latest release
+    and offered it as an update.
+  -->
+  <PropertyGroup Condition="'$(Version)' == ''">
+    <Version>0.0.0-dev</Version>
+    <InformationalVersion>development build</InformationalVersion>
+  </PropertyGroup>
 </Project>

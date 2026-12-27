@@ -56,6 +56,21 @@ internal static class TopBarIslands
     /// The text size for the theme in effect (topbar.css:22, :280).
     public static double TextFs(bool dark) => dark ? TextFsDark : TextFsLight;
 
+    /// topbar.css:156 .paused, :158 .warn 11.5px; the dark block 12px (TOP-200).
+    public static double WordsFs(bool dark) => dark ? 12 : PausedFs;
+    /// The glyphs' round strokes: 1.5, dark 1.6 (TOP-200).
+    public static double IconStroke(bool dark) => dark ? 1.6 : 1.5;
+    /// The name box in a menu: light 20 tall, 6 px sides, 4 px corners; dark 24, 10, 6 (TOP-200).
+    public static double NameBoxH(bool dark) => dark ? 24 : 20;
+    public static double NameBoxPadX(bool dark) => dark ? 10 : 6;
+    public static double NameBoxRadius(bool dark) => dark ? 6 : 4;
+    /// A stat's dropdown: padding 5, dark 4 (Helm's menu, TOP-188).
+    public static double StatBoxPad(bool dark) => dark ? 4 : 5;
+
+    /// TOP-009: whether the titles must be fitted again: less room than they were fitted to (they would run under the
+    /// stats), or clearly more (a menu in "»" may fit again). A few DIP more is a figure's own breathing.
+    public static bool RefitFor(double fittedRoom, double roomNow) => roomNow < fittedRoom - 0.5 || roomNow > fittedRoom + 24;
+
     /// A button's inset from the band's top (and bottom): (28 - 22) / 2 = 3 (#bar align-items: center, topbar.css:32).
     public static double ItemTop(double band) => Math.Max(0, (band - BtnH) / 2);
 

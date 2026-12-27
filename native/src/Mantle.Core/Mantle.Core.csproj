@@ -32,4 +32,23 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\ui\emoji\emoji-data.js" LogicalName="Mantle.Core.Emoji.emoji-data.js" Link="Features\Emoji\emoji-data.js" />
   </ItemGroup>
+  <!-- lane n-lookaway: the face model (Google, Apache 2.0; Features/LookAway/Model/LICENCE.md), embedded unchanged; FaceFinder.cs checks its SHA-256 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Features\LookAway\Model\blaze_face_short_range.tflite" LogicalName="Mantle.Core.LookAway.blaze_face_short_range.tflite" />
+  </ItemGroup>
+  <!-- lane n-bar-media: the one function that runs inside Spotify's page is cut out of Electron's own file
+       (Features/Spotify/SpotifyPage.cs), embedded unchanged; it is never copied into native/. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\lib\features\_spotify-app.js" LogicalName="Mantle.Core.Spotify._spotify-app.js" Link="Features\Spotify\_spotify-app.js" />
+  </ItemGroup>
+  <!-- lane n-bar: Mantle Settings', Task Manager's and Player's pictures for the bar (Features/WindowList/StandIns.cs), Electron's own files, embedded unchanged -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-settings-64.png" LogicalName="Mantle.Core.AppIcons.mantle-settings-64.png" Link="Features\WindowList\mantle-settings-64.png" />
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-taskmgr-64.png" LogicalName="Mantle.Core.AppIcons.mantle-taskmgr-64.png" Link="Features\WindowList\mantle-taskmgr-64.png" />
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-player-64.png" LogicalName="Mantle.Core.AppIcons.mantle-player-64.png" Link="Features\WindowList\mantle-player-64.png" />
+  </ItemGroup>
+  <!-- lane n-wall-web: the bridge a web wallpaper talks to is Electron's own file, embedded unchanged (Features/Wallpapers/Web/WebWallServe.cs) -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\ui\wallpapers\lively-shim.js" LogicalName="Mantle.Core.Wallpapers.lively-shim.js" Link="Features\Wallpapers\Web\lively-shim.js" />
+  </ItemGroup>
 </Project>

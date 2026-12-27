@@ -38,11 +38,23 @@ public sealed class RunGroup
     public string? Icon;
     public bool IconPending;
     public string Title = "";
+    /// One of Mantle's own app windows (Mantle Settings, Mantle Task Manager; BAR-291), grouped under its own id, never by its exe.
+    public OwnApp? App;
     public readonly List<TaskWindow> Windows = new();
 }
 
 public static class RunningWindows
 {
+    /// The window a banner's click brings forward: the app's by its id, one that is not minimised first; null = it has none.
+    public static string? WindowOf(TaskList? list, string? aumid)
+    {
+        if (string.IsNullOrEmpty(aumid) || list == null) return null;
+        foreach (var it in list.Items)
+            if (string.Equals(it.Aumid, aumid, StringComparison.OrdinalIgnoreCase) && it.Windows.Count > 0)
+                return (it.Windows.FirstOrDefault(w => !w.Minimized) ?? it.Windows[0]).Hwnd;
+        return null;
+    }
+
     public const string MantleAumid = "com.owensilva.mantle";
 
     /// main.js MANTLE_TITLES (the sidecar's AltTab.cs MantleTitles has the same list), lower case.
@@ -86,14 +98,17 @@ public static class RunningWindows
         var groups = new Dictionary<string, RunGroup>(StringComparer.Ordinal);
         var order = new List<RunGroup>();
         foreach (var w in list) {
-            string? aumid = TaskJson.Low(w.Aumid), exe = TaskJson.Low(w.Exe);
+            var app = StandIns.ForWindow(w.Aumid, w.Exe, w.Title);
+            string? aumid = app != null ? TaskJson.Low(app.Aumid) : TaskJson.Low(w.Aumid), exe = TaskJson.Low(w.Exe);
+            // Mantle's own app: its window's own icon or Mantle's picture of it, never the exe's (every Mantle window has that one)
+            string? icon = app != null && w.IconFrom != "window" ? null : w.Icon;
             string key = aumid ?? exe ?? "hwnd:" + w.Hwnd;
             if (!groups.TryGetValue(key, out var g)) {
-                g = new RunGroup { Key = key, Aumid = aumid, Exe = exe, ExeRaw = w.Exe, Host = w.Host, Icon = w.Icon, Title = w.Title };
+                g = new RunGroup { Key = key, Aumid = aumid, Exe = exe, ExeRaw = w.Exe, Host = w.Host, Icon = icon, Title = w.Title, App = app };
                 groups[key] = g; order.Add(g);
             }
-            if (g.Icon == null && w.Icon != null) g.Icon = w.Icon;
-            g.IconPending = g.Icon == null && (g.IconPending || w.IconPending);
+            if (g.Icon == null && icon != null) g.Icon = icon;
+            g.IconPending = g.Icon == null && app == null && (g.IconPending || w.IconPending);
             // a group learns its other identifier from a later window
             if (g.Aumid == null && aumid != null) g.Aumid = aumid;
             if (g.Exe == null && exe != null) { g.Exe = exe; g.ExeRaw = w.Exe; }

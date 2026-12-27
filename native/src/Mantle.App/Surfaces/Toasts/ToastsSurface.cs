@@ -7,6 +7,7 @@ using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Features.Corners;
 using Mantle.Core.Features.Notifications;
@@ -18,7 +19,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Mantle.App.Surfaces.Toasts;
 
@@ -41,14 +41,17 @@ namespace Mantle.App.Surfaces.Toasts;
 // window's bottom right there, physical px), so the UI tests and the screenshot pairs never touch Windows' own
 // notifications. A surface.hide takes every card down.
 //
-// Not ported (docs/lanes/osd-toasts.md): the glide with the bar (no bar motion source yet: the stack stands above the
-// pill when the bar is up), the FLIP slide of the cards below a leaving one. What else stands in the
-// corner (CornerOccupants: the screenshot card, Clips' record panel) has the banners above it, at once, not gliding.
+// THE GLIDE: the bar says when it starts to come or go (BarMotion), and the window itself moves with it, frame by frame,
+// only for that long (BannerGlide; nothing is drawn or laid out again, the glass follows the window). Cards that stay
+// slide to their new place when another comes or goes (Slide); a shorter window waits for that slide. What else stands in
+// the corner (CornerOccupants: the screenshot card, Clips' record panel) has the banners above it, at once, not gliding.
 [Surface("toasts", AtStart = true)]
 internal sealed class ToastsSurface : ISurface
 {
     const double WinW = 392, CardW = 360, Pad = 16, RoomTop = 8, ShadowPad = 40;
-    const int Max = 3, LifeMs = 6000, ResumeMs = 1500, StaleMs = 20000, OutMs = 200, InMs = 320, IdleCloseMs = 30000, CopiedMs = 2500;
+    const int LifeMs = BannerStack.LifeMs, OutMs = BannerStack.OutMs, InMs = BannerStack.InMs, IdleCloseMs = 30000, CopiedMs = 2500, LifeSlackMs = 5000;
+    /// The approved look (atlas-studio mantle-bar toasts.css); the Electron screenshot pairs keep Electron's sizes.
+    static bool Old => Mantle.App.Shell.Glass.DesktopGlass.ElectronLook;
     static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
     static readonly FontFamily MonoFont = new("Consolas");
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
@@ -56,13 +59,19 @@ internal sealed class ToastsSurface : ISurface
     sealed class Item
     {
         public ToastCard B = null!;
-        public Grid El = null!;
+        public BannerBox El = null!;
         public Border Face = null!, Ring = null!, Lip = null!;
         public Mantle.App.Shell.Glass.GlassLayer? Glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
         public bool GlassUp;                               // the picture is painted, so the face's own fill is off
         public Image Shadow = null!;
         public Button X = null!;
         public TextBlock? Note, Say;
+        public StackPanel? Buttons;                        // its row of buttons: an alarm's all rest while one is answered
+        public Storyboard? Life, Slide;                    // an alarm's time left, drawn as a shrinking line; progress with no percent
+        public DispatcherQueueTimerHandle? LifeT;
+        public readonly List<string> Said = new();         // an alarm's warn lines so far (Noted)
+        public readonly long N = ++_made;                  // a new card may carry the id of one still leaving
+        static long _made;
         public bool Shown, Leaving;
         public double Left = LifeMs, At, Due;
         public DispatcherQueueTimerHandle? Timer, SayT;
@@ -90,11 +99,21 @@ internal sealed class ToastsSurface : ISurface
     DispatcherQueueTimerHandle? _idle;
     string _lastLayout = "", _stands = "";
     string? _heldWhy;                 // there is no room above the corner: the banners are off the screen until there is
-    readonly double _t0 = Environment.TickCount64;
+    readonly long _t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+    readonly BannerGlide _glide = new(BannerGlide.Sampled(BarWindow.SpringCurve), false);
+    BannerCorner? _corner;            // the corner the window stands in (null: a test's own place)
+    double _px = 1, _hDip, _wantDip;  // the window's scale and height; the shorter height it takes once the cards have slid
+    int _x, _bottom, _hPx;
+    readonly Slip _slip = new();      // on the way to a new place for something that is not the bar
+    bool _slides;
+    bool _gliding, _early;            // _early: made for a toast on its way, no banner yet
+    DispatcherQueueTimerHandle? _shrink, _drop;
+    Mantle.App.Shell.Popups.PopupWatch? _esc;   // Esc in any app, only while an alarm card is up (WatchEsc)
+    bool _escOn;
 
     public bool Shown => _visible;
 
-    double Now => Environment.TickCount64 - _t0;
+    double Now => System.Diagnostics.Stopwatch.GetElapsedTime(_t0).TotalMilliseconds;
 
     // ------------------------------------------------------------------ create
 
@@ -107,8 +126,13 @@ internal sealed class ToastsSurface : ISurface
         _subs.Add(ctx.On<ToastsShow>("toasts.show", s => Add(s.Banners)));
         _subs.Add(ctx.On<ToastsIds>("toasts.ids", s => Keep(s.Ids)));
         _subs.Add(ctx.On<ToastsUpdate>("toasts.update", u => Update(u.Banner)));
-        _subs.Add(ctx.On<ToastsDrop>("toasts.drop", d => { var it = _items.FirstOrDefault(i => i.B.Id == d.Id); if (it != null) Leave(it, "its poster dropped it"); }));
+        _subs.Add(ctx.On<ToastsDrop>("toasts.drop", d => { var it = Card(d.Id); if (it != null) Leave(it, "its poster dropped it"); }));
+        _subs.Add(ctx.On<ToastsComing>("toasts.coming", c => Early(c.On)));
         _subs.Add(CornerOccupants.Live.OnChange(Corner));
+        BarPlaced();
+        BarMotion.Moving += BarMoves;
+        BarMotion.Placed += BarPlaced;
+        BarMotion.Popped += Popped;
         ctx.Log.Line("listening; the window is made on the first banner (" + (Host.Quiet ? "test: quiet" : ctx.Test ? "test: visible" : "live") + ")");
         _ = ctx.CallAsync("toasts.ready");
     }
@@ -117,11 +141,13 @@ internal sealed class ToastsSurface : ISurface
     {
         if (_win != null) return;
         _root = new Grid { Background = Clear() };
-        _stack = new StackPanel { Width = CardW, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(Pad, RoomTop, Pad, Pad) };
+        _stack = new StackPanel { Width = CardW, Spacing = Old ? 8 : 12, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(Pad, RoomTop, Old ? Pad : 12, Pad),
+            Background = Clear() };   // the gaps are part of the stack: the pointer crossing one still holds the time
         _stack.PointerEntered += (_, _) => Hover(true);
         _stack.PointerExited += (_, _) => Hover(false);
         _stack.SizeChanged += (_, _) => Layout();
         AutomationProperties.SetAutomationId(_stack, "stack");
+        AutomationProperties.SetName(_stack, "Notifications");
         _root.Children.Add(_stack);
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _win = new Window { Title = "Mantle notifications", Content = _root };
@@ -149,12 +175,26 @@ internal sealed class ToastsSurface : ISurface
     void CloseWindow(string why)
     {
         _idle?.Dispose(); _idle = null;
+        _shrink?.Dispose(); _shrink = null;
+        _drop?.Dispose(); _drop = null;
+        StopGlide();
+        _early = false; _hover = false; _hDip = 0;
         if (_win == null) return;
-        foreach (var it in _items) { it.Timer?.Dispose(); it.SayT?.Dispose(); it.Glass?.Release(); }
+        foreach (var it in _items) { it.Timer?.Dispose(); it.SayT?.Dispose(); it.LifeT?.Dispose(); it.Life?.Stop(); it.Slide?.Stop(); it.Glass?.Release(); }
         _items.Clear();
+        WatchEsc();
         var w = _win; _win = null; _more = null; _visible = false; _heldWhy = null; _lastLayout = "";
         try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + e.Message + ")"); }
         _ctx.Log.Line("window closed (" + why + ")");
+    }
+
+    /// A toast is on its way: the window is made now, hidden, so its banner comes up sooner. Off: none came of it.
+    void Early(bool on)
+    {
+        if (!on) { if (_early && _items.Count == 0) CloseWindow("the toast it was made for brought no banner"); _early = false; return; }
+        if (_win != null) return;
+        try { MakeWindow(); _early = true; }
+        catch (Exception e) { _ctx.Log.Line("the early window could not be made (" + e.GetType().Name + "); it is made when the banner comes"); }
     }
 
     // ------------------------------------------------------------------ the stack (toasts.js)
@@ -165,14 +205,15 @@ internal sealed class ToastsSurface : ISurface
     {
         if (cards.Count == 0) return;
         MakeWindow();
+        _early = false;
         _idle?.Dispose(); _idle = null;
         foreach (var b in cards)
         {
-            if (_items.Any(i => i.B.Id == b.Id)) { Update(b); continue; }
+            if (Card(b.Id) != null) { Update(b); continue; }
             var it = new Item { B = b, At = Now };
             Build(it);
             _items.Insert(0, it);
-            _ctx.Log.Line($"card {b.Id} arrived ({(b.Own ? "Mantle's own" : b.App)}{(b.Sticky ? ", sticky" : "")})");
+            _ctx.Log.Line($"card {b.Id} arrived ({(b.Own ? "Mantle's own" : "an app's")}{(b.Sticky ? ", sticky" : "")})");
         }
         Refresh(true);
     }
@@ -181,23 +222,105 @@ internal sealed class ToastsSurface : ISurface
     void Refresh(bool raise)
     {
         if (_win == null) return;
-        double t = Now;
-        _items.RemoveAll(i => !i.B.Own && !i.Shown && !i.Leaving && t - i.At > StaleMs && Live().IndexOf(i) >= Max);
-        var live = Live();
-        var on = live.Where(i => i.B.Own).Concat(live.Where(i => !i.B.Own)).Take(Max).ToHashSet();
-        _stack.Children.Clear();
-        int hidden = live.Count(i => !on.Contains(i));
-        if (hidden > 0) { _more ??= MoreButton(); _more.Content = $"+{hidden} more"; AutomationProperties.SetName(_more, $"{hidden} more in the notification list"); _stack.Children.Add(_more); PaintMore(); }
-        // newest nearest the corner: the stack draws top-down, so oldest first
+        var pick = BannerStack.Pick(_items.Select(i => new StackCard(i.N, i.B.Own, i.Shown, i.Leaving, i.At)).ToList(), Now);
+        foreach (var it in _items.Where(i => pick.Stale.Contains(i.N)).ToList()) { _items.Remove(it); it.Glass?.Release(); _ctx.Log.Line($"card {it.B.Id} waited too long for its turn; it is in the list"); }
+        // newest nearest the corner: the stack draws top-down, so "+N more" first, then the oldest card
+        var want = new List<FrameworkElement>();
+        if (pick.More > 0)
+        {
+            _more ??= MoreButton();
+            string label = $"+{pick.More} more";
+            if (_more.Content as string != label)
+            {
+                _more.Content = label;
+                AutomationProperties.SetName(_more, $"{pick.More} more in the notification list");
+                ToolTipService.SetToolTip(_more, BannerWords.More(pick.More));
+            }
+            want.Add(_more);
+        }
+        var fresh = new List<Item>();
         foreach (var it in _items.AsEnumerable().Reverse())
         {
-            if (!on.Contains(it) && !it.Leaving) continue;
-            _stack.Children.Add(it.El);
-            if (!it.Shown && !it.Leaving) { it.Shown = true; Enter(it); Arm(it); }
+            if (!pick.On.Contains(it.N) && !it.Leaving) continue;
+            want.Add(it.El);
+            if (!it.Shown && !it.Leaving) fresh.Add(it);
         }
-        if (raise && on.Count > 0 && _heldWhy == null) Reveal();   // held back: Place brings them when there is room
+        if (!want.SequenceEqual(_stack.Children.OfType<FrameworkElement>())) Slide(want);
+        foreach (var it in fresh) { it.Shown = true; Enter(it); Arm(it); }
+        if (raise && pick.On.Count > 0 && _heldWhy == null) { Layout(); if (_heldWhy == null) Reveal(); }   // held back: Place brings them when there is room
         Layout();
         foreach (var it in _items) if (it.Shown && !it.Leaving && _visible) it.Glass?.Up(_dark);   // lined up where the stack put it
+        WatchEsc();
+    }
+
+    /// The stack takes its new cards, and the ones that stay glide to their new place from where they are drawn now
+    /// (toasts.js flip): 240 ms, on their own transform, so nothing is laid out per frame. None with reduced motion.
+    void Slide(List<FrameworkElement> want)
+    {
+        var was = _visible && !Reduced() ? Ups() : new();
+        _stack.Children.Clear();
+        foreach (var e in want) _stack.Children.Add(e);
+        if (was.Count == 0) return;
+        _stack.UpdateLayout();
+        var now = Ups();
+        foreach (var (el, up) in was)
+        {
+            if (!now.TryGetValue(el, out double at) || el.RenderTransform is not TranslateTransform tr) continue;
+            double from = at - up + tr.Y;
+            if (Math.Abs(from) <= 1) continue;
+            var y = new DoubleAnimationUsingKeyFrames();
+            y.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = from });
+            y.KeyFrames.Add(new SplineDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(BannerStack.SlideMs)), Value = 0,
+                KeySpline = new KeySpline { ControlPoint1 = new(.22, 1), ControlPoint2 = new(.36, 1) } });
+            Storyboard.SetTarget(y, tr); Storyboard.SetTargetProperty(y, "Y");
+            new Storyboard { Children = { y } }.Begin();
+        }
+    }
+
+    /// How far above the corner each part of the stack stands (DIP): the window hangs from its bottom, so its top says nothing.
+    Dictionary<FrameworkElement, double> Ups()
+    {
+        var at = new Dictionary<FrameworkElement, double>();
+        double up = 0;
+        foreach (var e in _stack.Children.OfType<FrameworkElement>().Reverse()) { at[e] = up; up += e.ActualHeight + _stack.Spacing; }
+        return at;
+    }
+
+    /// The card with this banner id that is staying (one on its way out is not it).
+    Item? Card(long id) => _items.FirstOrDefault(i => i.B.Id == id && !i.Leaving);
+
+    // ------------------------------------------------------------------ an alarm card (the timer's done pop-up, lane n-timer-notes)
+
+    /// Esc in whatever app has the keyboard answers the newest alarm card, and only Esc: a click outside does nothing. The
+    /// card never takes the keyboard. Armed only while such a card is up; a --test run watches nothing unless --test-popwatch.
+    void WatchEsc()
+    {
+        bool want = _items.Any(i => i.B.Alarm && i.Shown && !i.Leaving) && (!_ctx.Test || Host.Args.Has("test-popwatch"));
+        if (want == _escOn) return;
+        _escOn = want;
+        if (!want) { _esc?.Disarm(); return; }
+        _esc ??= new Mantle.App.Shell.Popups.PopupWatch(_ctx.Dispatcher, (_, _) => { }, () => {
+            if (_items.FirstOrDefault(i => i.B.Alarm && i.Shown && !i.Leaving) is { } it) _ = Act(it, OwnBanners.Esc, null);
+        }, _ctx.Log.Line, mouse: false);
+        _esc.Arm();
+    }
+
+    /// The time an alarm has left: one line that shrinks on the compositor (a scale, so no layout and nothing per frame).
+    /// None with reduced motion. An update in place draws it again from where it is.
+    void LifeBar(Item it, StackPanel col)
+    {
+        if (it.B.LifeMs is not { } life) return;
+        it.LifeT ??= new DispatcherQueueTimerHandle(_ctx.Dispatcher, life + LifeSlackMs, () => { if (!it.Leaving) Leave(it, "its time was up and its poster never took it away"); });
+        it.Life?.Stop(); it.Life = null;
+        double left = life - (Now - it.At);
+        if (Reduced() || left <= 0) return;
+        var scale = new ScaleTransform();
+        var bar = new Border { Height = 2, Margin = new Thickness(0, 12, 0, -4), CornerRadius = new CornerRadius(1), RenderTransform = scale, Tag = "acc", IsHitTestVisible = false };
+        var a = new DoubleAnimation { From = left / life, To = 0, Duration = TimeSpan.FromMilliseconds(left) };
+        Storyboard.SetTarget(a, scale); Storyboard.SetTargetProperty(a, "ScaleX");
+        it.Life = new Storyboard { Children = { a } };
+        it.Life.Begin();
+        col.Children.Add(bar);
     }
 
     List<Item> Live() => _items.Where(i => !i.Leaving).ToList();
@@ -215,6 +338,7 @@ internal sealed class ToastsSurface : ISurface
         var o = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(reduced ? 120 : InMs * .4) };
         Storyboard.SetTarget(o, it.El); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
         sb.Begin();
+        it.El.Announce();
     }
 
     void Arm(Item it)
@@ -232,9 +356,8 @@ internal sealed class ToastsSurface : ISurface
         foreach (var it in _items)
         {
             if (!it.Shown || it.Leaving || it.B.Sticky) continue;
-            if (on) { it.Timer?.Dispose(); it.Timer = null; it.Left = Math.Max(0, it.Due - Now); }
-            else { it.Left = Math.Max(it.Left, ResumeMs); Arm(it); }
-            it.X.Opacity = on || it.B.Sticky ? 1 : 0;
+            if (on) { it.Timer?.Dispose(); it.Timer = null; it.Left = BannerStack.Hold(it.Due, Now); }
+            else { it.Left = BannerStack.Resume(it.Left); Arm(it); }
         }
     }
 
@@ -243,6 +366,9 @@ internal sealed class ToastsSurface : ISurface
         if (it.Leaving || !_items.Contains(it)) return;
         it.Leaving = true;
         it.Timer?.Dispose(); it.Timer = null;
+        it.LifeT?.Dispose(); it.LifeT = null;
+        it.Slide?.Stop(); it.Slide = null;
+        WatchEsc();
         _ctx.Log.Line($"card {it.B.Id} left ({why})");
         if (!it.Shown) { _items.Remove(it); it.Glass?.Release(); Refresh(false); return; }
         bool reduced = Reduced();
@@ -269,7 +395,7 @@ internal sealed class ToastsSurface : ISurface
 
     void Update(ToastCard b)
     {
-        var it = _items.FirstOrDefault(i => i.B.Id == b.Id);
+        var it = Card(b.Id);
         if (it == null) return;
         it.B = b;
         Fill(it);
@@ -285,23 +411,34 @@ internal sealed class ToastsSurface : ISurface
         if (count == 0 && !_items.Any(i => i.Leaving))
         {
             Win32.ShowWindow(_hwnd, 0); foreach (var gi in _items) gi.Glass?.Down();
-            _visible = false; _heldWhy = null;
+            _visible = false; _heldWhy = null; _hDip = 0;
+            _hover = false;   // the pointer never "leaves" a card that went away under it, and the next banner must have its time
+            _shrink?.Dispose(); _shrink = null;
+            StopGlide();
             Report(0, 0);
             _idle ??= new DispatcherQueueTimerHandle(_ctx.Dispatcher, IdleCloseMs, () => { _idle = null; if (Live().Count == 0) CloseWindow($"no banner for {IdleCloseMs / 1000} s"); });
             return;
         }
         _stack.Measure(new global::Windows.Foundation.Size(CardW, double.PositiveInfinity));
         double h = _stack.DesiredSize.Height + RoomTop + Pad;
-        Place(h);
+        if (_visible && BannerStack.ShrinkAfter(_hDip, h, Reduced()) is > 0 and var wait)
+        {
+            // the cards above slide down first, so the window keeps its height until they are there
+            if (_shrink == null || h != _wantDip) { _shrink?.Dispose(); _wantDip = h; _shrink = new DispatcherQueueTimerHandle(_ctx.Dispatcher, wait, () => { _shrink = null; _hDip = 0; Layout(); }); }
+            Place(_hDip);
+        }
+        else { _shrink?.Dispose(); _shrink = null; _hDip = h; Place(h); }
         Report(h, count);
     }
 
     void Report(double h, int count)
     {
-        string key = $"{Math.Ceiling(h)}:{count}";
+        // Mantle's own cards that are really on the screen: a poster hears it (OwnBanners.Drew)
+        var own = _visible ? _items.Where(i => i.B.Own && i.Shown && !i.Leaving).ToList() : new List<Item>();
+        string key = $"{Math.Ceiling(h)}:{count}:{string.Join(",", own.Select(i => i.N))}";
         if (key == _lastLayout) return;
         _lastLayout = key;
-        _ = _ctx.CallAsync("toasts.layout", new JsonObject { ["h"] = Math.Ceiling(h), ["count"] = count });
+        _ = _ctx.CallAsync("toasts.layout", new JsonObject { ["h"] = Math.Ceiling(h), ["count"] = count, ["own"] = new JsonArray(own.Select(i => (JsonNode?)JsonValue.Create(i.B.Id)).ToArray()) });
     }
 
     // ------------------------------------------------------------------ the window's place
@@ -311,9 +448,16 @@ internal sealed class ToastsSurface : ISurface
     {
         if (_win == null || !(_visible || _heldWhy != null)) return;
         string was = _stands;
-        Layout();
+        _slides = _visible && !Reduced();
+        try { Layout(); } finally { _slides = false; }
         if (_visible && was != _stands) _ctx.Log.Line($"banners moved: {why} (now above {_stands})");
+        if (_visible && _slip.Moving(Now)) Draw();
     }
+
+    /// The bar's own pop-up opened under them, changed its size or closed (BAR-127).
+    void Popped() => Corner(BarMotion.Popup == null ? "the bar's pop-up closed" : "a pop-up of the bar is open");
+
+    void Draw() { if (!_gliding) { _gliding = true; CompositionTarget.Rendering += Glide; } }
 
     void Place(double hDip)
     {
@@ -321,6 +465,7 @@ internal sealed class ToastsSurface : ISurface
         if (scale <= 0) scale = 1;
         int w = (int)Math.Ceiling(WinW * scale);
         int x, bottom, h = (int)Math.Ceiling(hDip * scale);
+        _corner = null; _px = scale;
         if (_at is { } a) { x = a.X - w; bottom = a.Y; }
         else
         {
@@ -329,10 +474,13 @@ internal sealed class ToastsSurface : ISurface
             else
             {
                 var wa = area.WorkArea;
-                var pill = OsdSurface.BarPill();
-                var spot = ToastsCore.Spot(new SpotRect(wa.X / scale, wa.Y / scale, wa.Width / scale, wa.Height / scale), (int)WinW, RoomTop,
-                    pill is { } pr ? new SpotRect(pr.X / scale, pr.Y / scale, pr.Width / scale, pr.Height / scale) : null,
-                    ToastsCore.Others(CornerOccupants.Live.List()));
+                // the bar's pill at rest with the gap under it, whether the bar is up or not: the glide needs both heights
+                var bar = BarMotion.Now?.Geometry;
+                var corner = BannerGlide.Corner(new SpotRect(wa.X / scale, wa.Y / scale, wa.Width / scale, wa.Height / scale), (int)WinW, RoomTop,
+                    bar is { } g ? new SpotRect(g.Pill.Left / scale, g.Pill.Top / scale, (g.Pill.Right - g.Pill.Left) / scale, (g.Window.Bottom - g.Pill.Top) / scale) : null,
+                    bar is { } gp ? (gp.Pill.Bottom - gp.Pill.Top) / scale : 0,
+                    ToastsCore.Others(CornerOccupants.Live.List(), popup: BarMotion.Popup is { } u ? new SpotRect(u.Left / scale, u.Top / scale, (u.Right - u.Left) / scale, (u.Bottom - u.Top) / scale) : null), ToastsCore.Others(CornerOccupants.Live.List(), up: false));
+                var spot = corner.At(_glide.Up);
                 if (spot.Hide)
                 {
                     if (_heldWhy != spot.Why) _ctx.Log.Line("banners held back: " + spot.Why + "; they come back when there is room");
@@ -340,12 +488,16 @@ internal sealed class ToastsSurface : ISurface
                     Win32.ShowWindow(_hwnd, 0); _visible = false; foreach (var gi in _items) gi.Glass?.Down();
                     return;
                 }
-                _stands = FormattableString.Invariant($"{(spot.Under.Count > 0 ? string.Join(" and ", spot.Under) : "nothing")}, bottom at {spot.Y + spot.Height} DIP");
+                _corner = corner;
+                _stands = FormattableString.Invariant($"{(spot.Under.Count > 0 ? string.Join(" and ", spot.Under) : "nothing")}, bottom at {corner.Bottom(_glide.Up ? 1 : 0)} DIP");
                 x = (int)Math.Round(spot.X * scale);
-                bottom = (int)Math.Round((spot.Y + spot.Height) * scale);
+                double stands = corner.Bottom(_glide.At(Now));
+                if (_slides) _slip.Start(_bottom / scale - stands, Now);
+                bottom = (int)Math.Round((stands + _slip.At(Now)) * scale);
                 h = Math.Min(h, (int)Math.Round(spot.Height * scale) + (int)Math.Ceiling(RoomTop * scale));
             }
         }
+        _x = x; _bottom = bottom; _hPx = h;
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, bottom - h, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         if (_heldWhy == null) return;
         _heldWhy = null;
@@ -354,6 +506,41 @@ internal sealed class ToastsSurface : ISurface
         foreach (var it in _items) if (it.Shown && !it.Leaving) it.Glass?.Up(_dark);
     }
 
+    /// The bar starts to come or go. No banner up: only the height is kept, so one that comes meanwhile starts from it.
+    void BarMoves(bool up, int ms)
+    {
+        bool reduced = Reduced();
+        _glide.Go(up, ms, Now, reduced);
+        _drop?.Dispose(); _drop = null;
+        if (_win == null || !(_visible || _heldWhy != null)) return;
+        Layout();
+        if (!_glide.Moving(Now)) return;
+        // reduced motion: one step, once the bar has faded; nothing runs until then
+        if (reduced) { _drop = new DispatcherQueueTimerHandle(_ctx.Dispatcher, _glide.Ms, () => { _drop = null; Layout(); }); return; }
+        Draw();
+    }
+
+    /// The bar was measured again, made or closed.
+    void BarPlaced()
+    {
+        bool up = BarMotion.Now?.Up ?? false;
+        if (up != _glide.Up) _glide.Go(up, 0, Now, false);
+        if (_win != null && (_visible || _heldWhy != null)) Layout();
+    }
+
+    /// One frame of the glide: the window moves, nothing else is touched.
+    void Glide(object? s, object e)
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        if (_win == null || !_visible || _corner == null || !_glide.Moving(Now) && !_slip.Moving(Now)) { StopGlide(); if (_win != null && _visible) Layout(); return; }
+        int bottom = (int)Math.Round((_corner.Bottom(_glide.At(Now)) + _slip.At(Now)) * _px);
+        if (bottom == _bottom) return;
+        _bottom = bottom;
+        Win32.SetWindowPos(_hwnd, IntPtr.Zero, _x, bottom - _hPx, 0, 0, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER | Win32.SWP_NOSIZE);
+    }
+
+    void StopGlide() { if (_gliding) { _gliding = false; CompositionTarget.Rendering -= Glide; } }
+
     void Reveal()
     {
         if (_win == null) return;
@@ -361,9 +548,9 @@ internal sealed class ToastsSurface : ISurface
         if (over == _hwnd) over = IntPtr.Zero;
         if (!_activated)
         {
-            // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back
+            // shown without being activated: a banner never takes the keyboard (the line after it is for a Windows that gives it anyway)
             _activated = true;
-            _win.Activate();
+            _win.AppWindow.Show(false);
             if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
         }
         else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
@@ -377,11 +564,12 @@ internal sealed class ToastsSurface : ISurface
     void Build(Item it)
     {
         var b = it.B;
-        it.El = new Grid { Width = CardW, RenderTransform = new TranslateTransform(), Opacity = 0 };
+        it.El = new BannerBox { Width = CardW, RenderTransform = new TranslateTransform(), Opacity = 0, Press = b.Own ? null : () => Click(it) };
+        AutomationProperties.SetLiveSetting(it.El, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(it.El, "toast-" + b.Id);
         it.Shadow = new Image { IsHitTestVisible = false, Stretch = Stretch.Fill, Margin = new Thickness(-ShadowPad), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
         it.Ring = new Border { BorderThickness = new Thickness(1), Margin = new Thickness(-1), IsHitTestVisible = false };
-        it.Face = new Border { Padding = new Thickness(12, 10, 12, 12) };
+        it.Face = new Border { Padding = Old ? new Thickness(12, 10, 12, 12) : new Thickness(16, 12, 12, 16) };
         it.Lip = new Border { BorderThickness = new Thickness(0, 1, 0, 0), IsHitTestVisible = false };
         it.El.Children.Add(it.Shadow); it.El.Children.Add(it.Ring); it.El.Children.Add(it.Face); it.El.Children.Add(it.Lip);
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
@@ -393,15 +581,20 @@ internal sealed class ToastsSurface : ISurface
             it.El.Children.Insert(1, gl.Picture);
         }
         it.El.SizeChanged += (_, _) => Shade(it);
+        it.El.PointerEntered += (_, _) => it.X.Opacity = 1;   // each card shows its own X
+        it.El.PointerExited += (_, _) => it.X.Opacity = it.B.Sticky ? 1 : 0;
+        if (!b.Own) Pressing(it.El, .985f, it.X);
         it.Face.PointerEntered += (_, _) => { if (!it.B.Own) it.Face.Background = it.GlassUp ? B("LgHover") : Lift(Face(), "LgHover"); };
         it.Face.PointerExited += (_, _) => it.Face.Background = it.GlassUp ? null : Face();
         it.Face.Tapped += (_, e) => { if (e.OriginalSource is DependencyObject d && Inside(d, it.X)) return; Click(it); };
-        it.X = new Button { Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, -4, 0), BorderThickness = new Thickness(0),
+        double xs = Old ? 22 : 28;
+        it.X = new Button { Width = xs, Height = xs, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Margin = Old ? new Thickness(0, 0, -4, 0) : new Thickness(0, -4, -4, -4), BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(6), Content = Glyph("M6 6l8 8M14 6l-8 8", "LgInk2"), IsTabStop = false, Opacity = b.Sticky ? 1 : 0 };
         it.X.Resources["ButtonBackgroundPointerOver"] = K("LgHover");   // once, before the card is in the window
         it.X.Resources["ButtonBackgroundPressed"] = K("LgPress");
         AutomationProperties.SetAutomationId(it.X, "x-" + b.Id);
         AutomationProperties.SetName(it.X, "Close");
+        ToolTipService.SetToolTip(it.X, BannerWords.Close(b));
         it.X.Click += (_, _) => Close(it);
         Fill(it);
         Paint(it);
@@ -418,33 +611,39 @@ internal sealed class ToastsSurface : ISurface
     {
         var b = it.B;
         var col = new StackPanel();
+        it.Note = null;
+        it.Slide?.Stop(); it.Slide = null;
         // the app line: icon, name, age, close
-        var head = new Grid { Height = 20, Margin = new Thickness(0, 0, 0, 6), ColumnSpacing = 7 };
+        var head = new Grid { Height = 20, Margin = new Thickness(0, 0, 0, Old ? 6 : 8), ColumnSpacing = Old ? 7 : 8 };
         foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto }) head.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         head.Children.Add(Icon(b));
-        var app = Text(b.App, 12, true, "LgInk2"); app.TextTrimming = TextTrimming.CharacterEllipsis; app.VerticalAlignment = VerticalAlignment.Center;
+        var app = Text(b.App, 12, true, "LgInk2"); app.TextTrimming = TextTrimming.CharacterEllipsis; app.VerticalAlignment = VerticalAlignment.Center; AutomationProperties.SetAutomationId(app, "app-" + b.Id);
         Grid.SetColumn(app, 1); head.Children.Add(app);
         if (!b.Own) { var when = Text("now", 11, false, "LgInk3"); when.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(when, 2); head.Children.Add(when); }
         Grid.SetColumn(it.X, 3);
         if (it.X.Parent is Panel old) old.Children.Remove(it.X);
+        it.X.Visibility = b.Alarm ? Visibility.Collapsed : Visibility.Visible;   // an alarm's own Dismiss is its way out
         head.Children.Add(it.X);
         col.Children.Add(head);
         // the message: logo, title (2 lines), body (3; Mantle's own 5), attribution
         var main = new Grid { ColumnSpacing = 10 };
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        if (Picture(b.Logo) is { } logo) { var lb = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(b.LogoCircle ? 18 : 6), Child = new Image { Source = logo, Stretch = Stretch.UniformToFill }, VerticalAlignment = VerticalAlignment.Top, Tag = "sunk" }; main.Children.Add(lb); }
+        var lb = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(b.LogoCircle ? 18 : 6), VerticalAlignment = VerticalAlignment.Top, Tag = "sunk" };
+        if (BannerPicture.Of(b.Logo, () => lb.Visibility = Visibility.Collapsed) is { } logo) { lb.Child = new Image { Source = logo, Stretch = Stretch.UniformToFill }; main.Children.Add(lb); }
         var text = new StackPanel();
         Grid.SetColumn(text, 1);
-        if (!string.IsNullOrEmpty(b.Title)) { var t = Text(b.Title, 13, true, "LgInk"); t.LineHeight = 18; t.MaxLines = 2; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "title-" + b.Id); text.Children.Add(t); }
-        if (!string.IsNullOrEmpty(b.Body)) { var t = Text(b.Body, 12.5, false, "LgInk2"); t.LineHeight = 17; t.MaxLines = b.Own ? 5 : 3; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 1, 0, 0); AutomationProperties.SetAutomationId(t, "body-" + b.Id); text.Children.Add(t); }
-        if (!string.IsNullOrEmpty(b.Attribution)) { var t = Text(b.Attribution, 11, false, "LgInk3"); t.LineHeight = 15; t.Margin = new Thickness(0, 3, 0, 0); t.TextTrimming = TextTrimming.CharacterEllipsis; text.Children.Add(t); }
+        if (!string.IsNullOrEmpty(b.Title)) { var t = Text(b.Title, 13, true, "LgInk"); t.LineHeight = 18; t.MaxLines = 2; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "title-" + b.Id); if (b.Alarm) ToolTipService.SetToolTip(t, b.Title); text.Children.Add(t); }
+        if (!string.IsNullOrEmpty(b.Body)) { var t = Text(b.Body, Old ? 12.5 : 13, false, "LgInk2"); t.LineHeight = Old ? 17 : 18; t.MaxLines = b.Own ? 5 : 3; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, Old ? 1 : 0, 0, 0); AutomationProperties.SetAutomationId(t, "body-" + b.Id); text.Children.Add(t); }
+        if (!string.IsNullOrEmpty(b.Attribution)) { var t = Text(b.Attribution, 11, false, Old ? "LgInk3" : "LgInk2"); t.LineHeight = Old ? 15 : 16; t.Margin = new Thickness(0, Old ? 3 : 4, 0, 0); t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "via-" + b.Id); text.Children.Add(t); }
         main.Children.Add(text);
         col.Children.Add(main);
-        if (Picture(b.Image) is { } pic) col.Children.Add(new Border { Margin = new Thickness(0, 10, 0, 0), CornerRadius = new CornerRadius(6), MaxHeight = 180, Child = new Image { Source = pic, Stretch = Stretch.UniformToFill } });
+        var ib = new Border { Margin = new Thickness(0, 10, 0, 0), CornerRadius = new CornerRadius(6), MaxHeight = 180 };
+        if (BannerPicture.Of(b.Image, () => ib.Visibility = Visibility.Collapsed) is { } pic) { ib.Child = new Image { Source = pic, Stretch = Stretch.UniformToFill }; col.Children.Add(ib); }
         if (b.Own) OwnBox(it, col);
         it.Face.Child = col;
-        AutomationProperties.SetName(it.El, (b.Title ?? b.App) ?? "");
+        AutomationProperties.SetName(it.El, BannerWords.Name(b));
+        ToolTipService.SetToolTip(it.Face, BannerWords.Card(b));
     }
 
     /// Mantle's own card: progress, detail with Copy, a note for a failed button, the buttons (primary last).
@@ -457,12 +656,13 @@ internal sealed class ToastsSurface : ISurface
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var words = Text(pr.Text, 12, false, "LgInk2"); words.TextTrimming = TextTrimming.CharacterEllipsis; row.Children.Add(words);
+            AutomationProperties.SetName(words, pr.Pct is double sp ? $"{pr.Text}, {Math.Round(sp)}%" : pr.Text);
             AutomationProperties.SetAutomationId(words, "progress-" + b.Id);   // on the words: a bare Grid has no automation peer, so UIA never sees it
             if (pr.Pct is double pc) { var pct = Text($"{Math.Round(pc)}%", 12, false, "LgInk3"); Grid.SetColumn(pct, 1); row.Children.Add(pct); }
             col.Children.Add(row);
             var bar = new Grid { Height = 3, Margin = new Thickness(0, 5, 0, 0), CornerRadius = new CornerRadius(2), Tag = "sunk" };
             var fill = new Border { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(2), Tag = b.Tone == "error" ? "danger" : "ink3" };
-            bar.SizeChanged += (_, _) => fill.Width = bar.ActualWidth * (pr.Pct is double p ? Math.Clamp(p, 0, 100) / 100 : .32);
+            bar.SizeChanged += (_, _) => { if (pr.Pct is double p) fill.Width = bar.ActualWidth * Math.Clamp(p, 0, 100) / 100; else Unknown(it, bar, fill); };
             bar.Children.Add(fill);
             col.Children.Add(bar);
         }
@@ -496,8 +696,8 @@ internal sealed class ToastsSurface : ISurface
             Grid.SetColumn(copy, 1); copyRow.Children.Add(copy);
             col.Children.Add(copyRow);
         }
-        it.Note = Text("", 12, false, "LgDanger"); it.Note.TextWrapping = TextWrapping.Wrap; it.Note.Margin = new Thickness(0, 8, 0, 0); it.Note.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetAutomationId(it.Note, "note-" + b.Id);
+        it.Note = NoteLine(b.Id);
+        if (!string.IsNullOrEmpty(b.Note)) Noted(it, b.Note);
         col.Children.Add(it.Note);
         if (b.Actions.Count > 0)
         {
@@ -505,13 +705,55 @@ internal sealed class ToastsSurface : ISurface
             foreach (var a in b.Actions.OrderBy(a => a.Primary ? 1 : 0))
             {
                 var btn = SmallButton(a.Label, $"act-{b.Id}-{a.Id}", a.Primary);
-                btn.IsEnabled = !it.Pending.Contains(a.Id);
+                btn.IsEnabled = b.Alarm ? it.Pending.Count == 0 : !it.Pending.Contains(a.Id);
+                if (a.Tooltip != null) ToolTipService.SetToolTip(btn, a.Tooltip);
                 string id = a.Id;
                 btn.Click += async (_, _) => await Act(it, id, btn);
                 row.Children.Add(btn);
             }
             col.Children.Add(row);
+            it.Buttons = row;
         }
+        LifeBar(it, col);
+    }
+
+    /// No percent: a calm slide across the line (toasts.css own-slide, 1.8 s), or the whole line at 40 % with reduced motion.
+    /// It ends with the card (Fill, Leave, Dispose).
+    static void Unknown(Item it, Grid bar, Border fill)
+    {
+        it.Slide?.Stop(); it.Slide = null;
+        double w = bar.ActualWidth;
+        if (it.Leaving || w <= 0) return;
+        if (Reduced()) { fill.Width = w; fill.Opacity = .4; return; }
+        fill.Width = w * .32;
+        var tr = new TranslateTransform(); fill.RenderTransform = tr;
+        bar.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, w, bar.ActualHeight) };
+        var a = new DoubleAnimation { From = -w * .32, To = w, Duration = TimeSpan.FromMilliseconds(1800), EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }, RepeatBehavior = RepeatBehavior.Forever };
+        Storyboard.SetTarget(a, tr); Storyboard.SetTargetProperty(a, "X");
+        it.Slide = new Storyboard { Children = { a } };
+        it.Slide.Begin();
+    }
+
+    TextBlock NoteLine(long id)
+    {
+        var n = Text("", 12, false, "LgDanger"); n.TextWrapping = TextWrapping.Wrap; n.Margin = new Thickness(0, 8, 0, 0); n.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetAutomationId(n, "note-" + id);
+        return n;
+    }
+
+    /// The card's warn line: the newest words show; an alarm's tooltip keeps everything it has said.
+    static void Noted(Item it, string words)
+    {
+        if (it.Note == null) return;
+        it.Note.Text = words; it.Note.Visibility = Visibility.Visible;
+        if (!it.B.Alarm) return;
+        if (!it.Said.Contains(words)) it.Said.Add(words);
+        ToolTipService.SetToolTip(it.Note, string.Join("\n", it.Said));
+    }
+
+    void Rest(Item it, bool on)
+    {
+        if (it.Buttons != null) foreach (var c in it.Buttons.Children) if (c is Button b) b.IsEnabled = !on;
     }
 
     void SayOn(Item it, string words, bool bad)
@@ -526,17 +768,32 @@ internal sealed class ToastsSurface : ISurface
 
     async System.Threading.Tasks.Task Act(Item it, string action, Button? btn)
     {
+        if (it.B.Alarm && it.Pending.Count > 0) return;   // one answer at a time: "+1 min" and "Restart" cannot both be meant
         if (!it.Pending.Add(action)) return;
         if (btn != null) btn.IsEnabled = false;
+        if (it.B.Alarm) Rest(it, true);
         var r = await _ctx.CallAsync("toasts.action", new JsonObject { ["id"] = it.B.Id, ["action"] = action });
         it.Pending.Remove(action);
         if (btn != null) btn.IsEnabled = true;
+        if (it.B.Alarm) Rest(it, false);
+        if (it.B.Alarm && !r.Ok) { Lost(it, action, r.Error); return; }
         bool ok = r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         bool keep = !(r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("keep", out var k) && k.ValueKind == JsonValueKind.False);
         string? why = r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var re) && re.ValueKind == JsonValueKind.String ? re.GetString() : r.Error;
         _ctx.Log.Line($"card {it.B.Id}: \"{action}\" answered ok={ok.ToString().ToLowerInvariant()} keep={keep.ToString().ToLowerInvariant()}{(why != null ? " (" + why + ")" : "")}");
-        if (!ok && it.Note != null) { it.Note.Text = why ?? "it did not work, and no reason came back"; it.Note.Visibility = Visibility.Visible; }
+        if (!ok && it.Note != null) Noted(it, why ?? "That did not work, and no reason came back.");
         if (!keep) Leave(it, $"its \"{action}\" said so");
+    }
+
+    /// The command itself did not get through (its feature stopped): the buttons cannot work, so they rest and the card says
+    /// so; Dismiss and Esc still take the card away, which needs nobody (ui/timer/timer.js's lost link).
+    void Lost(Item it, string action, string? why)
+    {
+        _ctx.Log.Line($"card {it.B.Id}: \"{action}\" did not reach Mantle ({why ?? "no reason came back"})");
+        if (action is "dismiss" or OwnBanners.Esc) { Leave(it, "dismissed after it lost its link to Mantle"); return; }
+        Noted(it, "This pop-up lost its link to Mantle, so its buttons can’t work. Restart Mantle from the tray.");
+        Rest(it, true);
+        if (it.Buttons?.Children.LastOrDefault() is Button last) last.IsEnabled = true;   // Dismiss, the primary one, is last
     }
 
     void Close(Item it)
@@ -547,23 +804,53 @@ internal sealed class ToastsSurface : ISurface
 
     async void Click(Item it)
     {
-        if (it.B.Own || it.Leaving) return;   // Mantle's own card opens nothing; its buttons do
+        if (it.B.Own || it.Leaving || !it.Pending.Add("click")) return;   // Mantle's own card opens nothing; a double click opens once
         var r = await _ctx.CallAsync("toasts.click", new JsonObject { ["id"] = it.B.Id });
+        it.Pending.Remove("click");
         _ctx.Log.Line($"card {it.B.Id} clicked: " + (r.Ok ? "opened" : "not opened (" + r.Error + ")"));
-        Leave(it, "clicked");
+        if (r.Ok) { Leave(it, "clicked"); return; }
+        if (it.Leaving) return;
+        // nothing opened: the card says so and goes with its own time (Electron let it go without a word)
+        if (it.Note == null && it.Face.Child is StackPanel col) { it.Note = NoteLine(it.B.Id); col.Children.Add(it.Note); }
+        Noted(it, r.Error ?? "That did not open, and no reason came back.");
     }
 
     Button MoreButton()
     {
-        var b = new Button { Height = 26, MinHeight = 0, MinWidth = 0, Padding = new Thickness(11, 0, 11, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(13),
-            BorderThickness = new Thickness(1), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = TextFont, IsTabStop = false,
+        var b = new Button { Height = Old ? 26 : 28, MinHeight = 0, MinWidth = 0, Padding = Old ? new Thickness(11, 0, 11, 0) : new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(Old ? 13 : 14), RenderTransform = new TranslateTransform(),
+            BorderThickness = new Thickness(1), FontSize = 12, FontWeight = Old ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Medium, FontFamily = TextFont, IsTabStop = false,
             Background = _moreFace, BorderBrush = K("LgEdgeOut"), Foreground = K("LgInk2") };
         // its lightweight styling, once, before it is in the window (the face and its hover are computed: Lifts)
         b.Resources["ButtonBackgroundPointerOver"] = _moreOver;
         b.Resources["ButtonForegroundPointerOver"] = K("LgInk");
         AutomationProperties.SetAutomationId(b, "more");
-        b.Click += async (_, _) => { var r = await _ctx.CallAsync("toasts.more"); _ctx.Log.Line("\"+N more\": " + (r.Ok ? "the list opened" : r.Error)); };
+        Pressing(b, .97f, null);
+        b.Click += async (_, _) => {
+            var r = await _ctx.CallAsync("toasts.more");
+            _ctx.Log.Line("\"+N more\": " + (r.Ok ? "the list opened" : r.Error));
+            if (!r.Ok) { b.Content = "Your notifications did not open"; ToolTipService.SetToolTip(b, r.Error); AutomationProperties.SetName(b, "Your notifications did not open. " + r.Error); return; }
+            // they are all in the list that is open now; Mantle's own are not, so they stay
+            foreach (var it in _items.Where(i => !i.B.Own).ToList()) Leave(it, "the list is open");
+        };
         return b;
+    }
+
+    /// It gives a little under the pointer (the approved look); not with reduced motion.
+    static void Pressing(FrameworkElement el, float to, DependencyObject? not)
+    {
+        void Give(float s)
+        {
+            if (el.Scale.X == s) return;
+            el.CenterPoint = new((float)el.ActualWidth / 2, (float)el.ActualHeight / 2, 0);
+            el.ScaleTransition ??= new Vector3Transition { Duration = TimeSpan.FromMilliseconds(120) };
+            el.Scale = new(s, s, 1);
+        }
+        el.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => {
+            if (Old || Reduced() || (not != null && e.OriginalSource is DependencyObject d && Inside(d, not))) return;
+            Give(to);
+        }), true);
+        var up = new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Give(1));
+        foreach (var ev in new[] { UIElement.PointerReleasedEvent, UIElement.PointerExitedEvent, UIElement.PointerCanceledEvent, UIElement.PointerCaptureLostEvent }) el.AddHandler(ev, up, true);
     }
 
     Button SmallButton(string label, string id, bool primary)
@@ -582,28 +869,20 @@ internal sealed class ToastsSurface : ISurface
 
     UIElement Icon(ToastCard b)
     {
-        if (Picture(b.Icon) is { } src) return new Image { Source = src, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
         var letter = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, Tag = "tile",
             Child = new TextBlock { Text = Letter(b.App), FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontFamily = TextFont, Tag = b.Tone == "error" && b.Own ? "LgDanger" : "LgInk2" } };
-        return letter;
+        var box = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        var img = new Image { Width = 16, Height = 16 };
+        img.Source = BannerPicture.Of(b.Icon, () => { img.Visibility = Visibility.Collapsed; letter.Visibility = Visibility.Visible; });
+        if (img.Source == null) return letter;
+        letter.Visibility = Visibility.Collapsed;
+        box.Children.Add(letter); box.Children.Add(img);
+        return box;
     }
 
     /// toasts.js letterOf: the first letter or digit, upper case; "?" when there is none.
     static string Letter(string? s) { foreach (char c in s ?? "") if (char.IsAsciiLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString(); return "?"; }
-
-    /// A picture the sidecar named: a file path or an http(s) / ms-appx URI; anything else (data:, empty) none.
-    static ImageSource? Picture(string? src)
-    {
-        if (string.IsNullOrWhiteSpace(src)) return null;
-        try
-        {
-            if (System.IO.Path.IsPathRooted(src) && System.IO.File.Exists(src)) return new BitmapImage(new Uri(src));
-            if (Uri.TryCreate(src, UriKind.Absolute, out var u) && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "ms-appx" || u.Scheme == "file")) return new BitmapImage(u);
-        }
-        catch (Exception) { }
-        return null;
-    }
 
     TextBlock Text(string? s, double size, bool bold, string ink) =>
         new() { Text = s ?? "", FontSize = size, FontFamily = TextFont, FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal, Tag = ink };
@@ -645,6 +924,7 @@ internal sealed class ToastsSurface : ISurface
                 case "sunk": bd.Background = K("LgSunk"); break;
                 case "sunk-edge": bd.Background = K("LgSunk"); bd.BorderBrush = K("LgEdgeOut"); break;
                 case "ink3": bd.Background = K("LgInk3"); break;
+                case "acc": bd.Background = K("LgAcc"); break;
                 case "danger": bd.Background = K("LgDanger"); break;
             }
             if (bd.Child != null) PaintTree(bd.Child);
@@ -795,7 +1075,11 @@ internal sealed class ToastsSurface : ISurface
     {
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
+        BarMotion.Moving -= BarMoves;
+        BarMotion.Placed -= BarPlaced;
+        BarMotion.Popped -= Popped;
         CloseWindow(why);
+        _esc?.Disarm(); _escOn = false;
         _ctx?.Log.Line("destroyed (" + why + ")");
     }
 }

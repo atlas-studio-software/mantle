@@ -4,6 +4,7 @@
        code and defaults; nothing here comes from a real profile. Run on Windows (named mutex/pipe). -->
   <PropertyGroup>
     <TargetFramework>$(MantleTfm)</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
@@ -21,6 +22,8 @@
     <ProjectReference Include="..\..\src\Mantle.Generators\Mantle.Generators.csproj" />
     <!-- lane log-append: the second process of LogAppendRaceTests (built, not loaded) -->
     <ProjectReference Include="..\Mantle.LogHammer\Mantle.LogHammer.csproj" ReferenceOutputAssembly="false" />
+    <!-- lane n-tm-rights: the MantleNative.exe of the cloud-only AdminHelperLiveTests (built, not loaded) -->
+    <ProjectReference Include="..\Mantle.AdminClient\Mantle.AdminClient.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
@@ -29,6 +32,12 @@
     <!-- lane r12-crash-restart: the supervisor's ONE crash rule for native (pure, C# 5) is linked here so the unit stage
          runs it with fakes; Mantle.Sidecar compiles the same file (CrashLoopTests) -->
     <Compile Include="..\..\..\sidecar\CrashLoop.cs" Link="Lifecycle\CrashLoop.linked.cs" />
+    <!-- lane n-look: where the desktop layer goes behind the icons and how its place is kept (pure decisions over Win32
+         calls) is linked here over a made-up window tree; Mantle.Sidecar compiles the same file (DeskAttachTests) -->
+    <Compile Include="..\..\..\sidecar\Desktop.cs" Link="Features\Desktop\Desktop.linked.cs" />
+    <!-- lane n-tm-rights: who may talk to the administrator helper (pure, C# 5) is linked here so the unit stage runs the
+         helper's own rule; sidecar/elevated compiles the same file (ClientImageTests) -->
+    <Compile Include="..\..\..\sidecar\elevated\ClientImage.cs" Link="Features\TaskManager\Helper\ClientImage.linked.cs" />
     <!-- lane r16-sep-wiring: the app's pure separation pass-through (no WinUI) is linked here so the unit stage runs the
          app's own code against Core (LevitateLiftTests) -->
     <Compile Include="..\..\src\Mantle.App\Shell\Levitate\LevitateLift.cs" Link="Look\LevitateLift.linked.cs" />
@@ -44,5 +53,8 @@
     <!-- files wiring (lane files-core): the ONE helper that lets a files test touch a disk, shared with Mantle.Sidecar.Tests
          (FilesZipTests, FilesGrepTests) -->
     <Compile Include="..\Mantle.Sidecar.Tests\Files\FilesBox.cs" Link="Files\FilesBox.linked.cs" />
+    <!-- lane n-unfold-draw: the unfold's Direct3D drawing (no WinUI) is linked here so the unit stage draws made-up pictures
+         off screen, in software, and compares them with Core's numbers (UnfoldGpuTests) -->
+    <Compile Include="..\..\src\Mantle.App\Features\Unfold\UnfoldGpu.cs" Link="Features\Unfold\UnfoldGpu.linked.cs" />
   </ItemGroup>
 </Project>

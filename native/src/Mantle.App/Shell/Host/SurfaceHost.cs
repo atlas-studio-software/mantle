@@ -47,6 +47,9 @@ internal sealed class SurfaceHost
         try { return _q.PostUi("a surface host job", () => { try { UiSlice.Run("a surface host job", null, work); } finally { Snap(); } }, () => dropped?.Invoke()); } catch (Exception) { return false; }
     }
 
+    /// A surface that a press on the bar opened during a rest opens (true) or is closed (false). UI thread; set before Start.
+    public Action<string, bool>? PressedOpen { get; set; }
+
     volatile string[] _made = Array.Empty<string>();
 
     /// The surfaces whose windows exist now (made, shown or parked), as of the last UI job the host posted. Any thread:
@@ -74,9 +77,9 @@ internal sealed class SurfaceHost
     {
         if (Set != null) { _log.Line("surfaces: the host was started twice; the second start is ignored"); return; }
         var specs = Mantle.Generated.SurfaceCatalog.All
-            .Select(d => new SurfaceSpec(d.Name, d.AtStart, () => new Slot(d, wires, _q, _test), d.KeepOnRest))
+            .Select(d => new SurfaceSpec(d.Name, d.AtStart, () => new Slot(d, wires, _q, _test, work => PostUi(work)), d.KeepOnRest))
             .ToArray();
-        Set = new SurfaceSet(specs, new SurfaceSetOptions { Test = _test, TestSurfaces = _testSurfaces, Log = _log.Line });
+        Set = new SurfaceSet(specs, new SurfaceSetOptions { Test = _test, TestSurfaces = _testSurfaces, Log = _log.Line, Pressed = (name, open) => PressedOpen?.Invoke(name, open) });
         Set.Start(why);
     }
 
@@ -99,10 +102,11 @@ internal sealed class SurfaceHost
         readonly SurfaceWires _w;
         readonly DispatcherQueue _q;
         readonly bool _test;
+        readonly Func<Action, bool> _post;
         ISurface? _s;
         SurfaceLink? _link;
 
-        public Slot(Mantle.App.Shell.SurfaceDescriptor d, SurfaceWires w, DispatcherQueue q, bool test) { _d = d; _w = w; _q = q; _test = test; }
+        public Slot(Mantle.App.Shell.SurfaceDescriptor d, SurfaceWires w, DispatcherQueue q, bool test, Func<Action, bool> post) { _d = d; _w = w; _q = q; _test = test; _post = post; }
 
         public void Create()
         {
@@ -115,6 +119,14 @@ internal sealed class SurfaceHost
         public void Show(string why) => _s?.Show(why);
         public void Hide(string why) => _s?.Hide(why);
         public bool Shown => _s?.Shown ?? false;
+
+        // Lane n-bar-panels: posted, never run inside the surface's own hide: the host may destroy it there.
+        public bool SaysGone => _s is ISurfaceSaysGone;
+        public Action? Gone
+        {
+            get => (_s as ISurfaceSaysGone)?.Gone;
+            set { if (_s is ISurfaceSaysGone g) g.Gone = value == null ? null : () => _post(value); }
+        }
 
         public void Destroy(string why)
         {

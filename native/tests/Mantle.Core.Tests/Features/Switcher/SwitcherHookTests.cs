@@ -119,6 +119,24 @@ public class SwitcherHookTests
     }
 
     [Fact]
+    public void A_hand_back_that_is_owed_is_never_called_Windows_own()
+    {
+        var owed = Base with { HandBackOwed = true, HookErr = "the sidecar did not answer" };
+        foreach (var x in new[] { owed, owed with { Settings = new SwitcherSettings(false, true) }, owed with { Resting = "VALORANT runs" } })
+        {
+            var st = SwitcherHook.StateWords(x);
+            Assert.False(st.AltTab);
+            Assert.Equal("Mantle is still asking for Alt+Tab to go back to Windows: the sidecar did not answer", st.Reason);
+            Assert.Contains(st.Reason, st.Broken);
+        }
+        Assert.Equal("Mantle is still asking for Alt+Tab to go back to Windows: the sidecar did not say it let go of it",
+            SwitcherHook.StateWords(owed with { HookErr = null }).Reason);
+        var asking = SwitcherHook.StateWords(Base with { HandingBack = true, Applying = true, Page = new SwitcherPage(false, "its window failed", true) });
+        Assert.Equal(("Mantle is handing Alt+Tab back to Windows", null), (asking.Reason, asking.Broken));
+        Assert.StartsWith("Alt+Tab is Windows' own: Mantle is quitting", SwitcherHook.StateWords(owed with { Quitting = "Mantle is quitting" }).Reason);
+    }
+
+    [Fact]
     public void Resting_Alt_Tab_is_Windows_not_broken_Win_N_A_kept()
     {
         var st = SwitcherHook.StateWords(Base with

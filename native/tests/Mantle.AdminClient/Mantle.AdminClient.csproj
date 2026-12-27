@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A test helper for AdminHelperLiveTests (lane n-tm-rights), for a cloud machine only: a small MantleNative.exe that
+    asks the real administrator helper something through AdminHelper, because the helper lets in no other name. It stops
+    at once unless it runs on GitHub's runner. Built because Mantle.Core.Tests references it
+    (ReferenceOutputAssembly=false). Never shipped, never in the installer.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>MantleNative</AssemblyName>
+    <TargetFramework>$(MantleTfm)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mantle.Core\Mantle.Core.csproj" />
+  </ItemGroup>
+</Project>

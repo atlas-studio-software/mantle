@@ -17,8 +17,8 @@ namespace Mantle.Core.Features.Toasts;
 // hears "toasts.show" / "toasts.ids" / "toasts.update" / "toasts.drop" and asks toasts.layout / click / more / action /
 // copy / ready / state.
 //
-// WHERE THE TOASTS COME FROM: the notification list (Features/Notifications/NotificationFeed: the sidecar's list and
-// watch, read only). A toast is new when its id was not in the previous list (BannerPicker); it becomes a Mantle
+// WHERE THE TOASTS COME FROM: the notification list the bell shows (NotificationCentre, UseList: the one reader; this
+// feature only listens, so Windows is never asked twice). A toast is new when its id was not in the previous list (BannerPicker); it becomes a Mantle
 // banner only for an app whose Windows banner Mantle has taken (BannerOwner.Owns): every other app keeps Windows' own.
 // Windows would be quiet (Do not disturb, full screen, a game, presentation, the lock screen: toasts.quiet +
 // ToastsCore.QuietWhy) = no banner, said once in the log; the toast is in the list either way.
@@ -29,24 +29,28 @@ namespace Mantle.Core.Features.Toasts;
 // and no app's banner can be Mantle's there: the UI tests drive banners through the test-only commands (testShow,
 // testOwn) and Mantle's own banners. Put back: switched off, stopped (not a game rest), notification access lost; the
 // helper (sidecar) down = BannerSafety's grace then tools/restore-banners.ps1; Mantle leaving with it down = the script
-// to its end. The sidecar's own exit and the crash supervisor put back from the same record (part 1).
+// to its end, unless the crash supervisor is watching Mantle leave (Hooks): then it puts back, and Mantle does not hold
+// up a sign-out for the script. The sidecar's own exit and that supervisor put back from the same record (part 1).
 //
 // MANTLE'S OWN BANNERS (OwnBanners, Shared): shown with the switch off and without notification access (they are
-// Mantle's, not an app's), held while Windows would be quiet and tried again every OwnRetryMs.
+// Mantle's, not an app's), held while Windows would be quiet and tried again every OwnRetryMs. An ALARM (the timer's done
+// pop-up) is not held: the user asked for that moment, and the timer itself waits for a game (lib/features/timer.js).
 //
-// Not ported (said in docs/lanes/osd-toasts.md): the early "toast coming" pre-warm (the native window costs ~nothing
-// to make), a click that brings the app's own window forward or opens the bell's list (no native owner yet: a click
-// asks the sidecar to do what clicking it in Windows would do), a bar pop-up open over the corner.
+// A TOAST IS COMING: the sidecar says so before it reads the list; the surface makes its window meanwhile ("toasts.coming"),
+// and closes it again when no banner came within PrewarmMs (it was quiet, removed, or not one Mantle draws).
+//
+// A CLICK: a link toast opens its link, else the app's own window comes forward (Hooks.WindowOf / Focus), else, and when
+// either fails, the bell's list opens. A failure is logged and the answer says it.
 
 /// <summary>One card as the surface draws it: an app's toast or Mantle's own banner.</summary>
 public sealed record ToastCard(long Id, string? Aumid, string App, string? Icon, string? Logo, bool LogoCircle, string? Title, string? Body,
     string? Attribution, string? Image, bool Sticky, string Opens, bool Own, string? Detail, OwnProgress? Progress, string Tone,
-    IReadOnlyList<OwnButton> Actions, double At)
+    IReadOnlyList<OwnButton> Actions, double At, bool Alarm = false, int? LifeMs = null, string? Note = null)
 {
     public static ToastCard Of(Banner b) => new(b.Id, b.Aumid, b.App, b.Icon, b.Logo, b.LogoCircle, b.Title, b.Body, b.Attribution, b.Image,
         b.Sticky, b.Opens, false, null, null, "info", Array.Empty<OwnButton>(), b.At);
     public static ToastCard Of(OwnBanner b, double at) => new(b.Id, null, b.App, null, null, false, b.Title, b.Body, null, null,
-        true, "none", true, b.Detail, b.Progress, b.Tone, b.Actions, at);
+        true, "none", true, b.Detail, b.Progress, b.Tone, b.Actions, at, b.Alarm, b.LifeMs, b.Note);
 }
 
 /// <summary>New cards (Ids: every id still listed, or null = keep what is up).</summary>
@@ -55,6 +59,8 @@ public sealed record ToastsShow(IReadOnlyList<ToastCard> Banners, IReadOnlyList<
 public sealed record ToastsIds(IReadOnlyList<long> Ids);
 /// <summary>Mantle's own card changed in place.</summary>
 public sealed record ToastsUpdate(ToastCard Banner);
+/// <summary>On: a banner is probably on its way, so its window can be made now. Off: none came; the window may go.</summary>
+public sealed record ToastsComing(bool On, string? Why = null);
 /// <summary>Mantle's own card dropped by its poster.</summary>
 public sealed record ToastsDrop(long Id);
 
@@ -67,11 +73,33 @@ public sealed class ToastsFeature : IFeature
     public const string NoAccess = "Windows is not letting Mantle read notifications, so Windows keeps showing its own pop-ups. Allow it in Windows Settings > Privacy > Notifications.";
     public const string NotRead = "Mantle could not read your notifications just now, so Windows keeps showing its own pop-ups.";
     public const long TestIdBase = 990000;
+    public const string NoList = "This Mantle has no notification list to show banners from.";
+    /// A window made for an incoming toast goes again when no banner came within this.
+    public const int PrewarmMs = 5000;
+    /// The bell's list attaches moments after the features load; still none after this = said (NoList).
+    public const int NoListMs = 10000;
+    const int KnownMax = 64;
 
     /// Where a --live run keeps the record and finds the put-back script (App.xaml.cs, block ToastsWiring).
     public sealed record Paths(string DataRoot, SafeFile Files, string RestoreScript);
     static Paths? _paths;
     public static void Configure(Paths p) => _paths = p;
+
+    /// <summary>What the app lends: whether the crash supervisor watches this run and whether it is on its way out (only then
+    /// does the supervisor put the banners back), an app's window (aumid -> hwnd, null = none), bringing one forward and
+    /// opening the bell's list (null = done, else why not). A missing or throwing one = "no".</summary>
+    public sealed record Hooks(Func<bool>? Supervised = null, Func<bool>? Quitting = null, Func<string, string?>? WindowOf = null,
+        Func<string, Task<string?>>? Focus = null, Func<string?>? OpenList = null);
+    static Hooks? _lent;
+    public static void Lend(Hooks h) => _lent = h;
+    /// For the tests: this instance's own hooks and list.
+    public Hooks? HooksIn { get; init; }
+    public Func<IFeatureContext, INotificationSource?>? ListIn { get; init; }
+
+    static INotificationSource? _shared;
+    static event Action? SharedCame;
+    /// The one reader of Windows' notification list, once the app has made it (on the host thread).
+    public static void UseList(INotificationSource list) { _shared = list; SharedCame?.Invoke(); }
 
     /// Mantle's own banners (the updater posts here); one per process.
     public static OwnBanners Shared { get; } = new();
@@ -88,12 +116,15 @@ public sealed class ToastsFeature : IFeature
     OwnBanners _own = null!;
     BannerOwner? _owner;
     BannerSafety? _safety;
-    NotificationFeed? _feed;
+    INotificationSource? _list;
+    readonly List<Banner> _known = new();   // the banners shown, newest last: what a click may open
     readonly BannerPicker _picker = new();
     readonly List<IDisposable> _offs = new();
     readonly HashSet<long> _ownOnPage = new();
     readonly List<long> _testIds = new();
-    IDisposable? _applyT, _ownRetryT;
+    IDisposable? _applyT, _ownRetryT, _prewarmT, _noListT;
+    int _prewarms, _prewarmsUnused;
+    bool _noList;
     Task<BannerApply?>? _applyP;
     BannerApply? _lastApply;
     bool _live, _stopped, _accessOk, _helperSeen, _ownChecking, _ownAgain;
@@ -125,9 +156,15 @@ public sealed class ToastsFeature : IFeature
         else ctx.Log("not a --live run, so Windows' own banners are never taken here (only test and Mantle's own banners show)");
 
         ctx.Command("layout", Layout);
-        ctx.Command("ready", _ => new(Ok(new JsonObject { ["ok"] = true, ["test"] = test })));
+        ctx.Command("ready", _ =>
+        {
+            // what was posted before the page listened never reached it (a timer that ended while Mantle was off)
+            _ownOnPage.Clear();
+            OwnSoon("the page is ready");
+            return new(Ok(new JsonObject { ["ok"] = true, ["test"] = test }));
+        });
         ctx.Command("click", Click);
-        ctx.Command("more", _ => { _ctx.Log("\"+N more\": the bell's list has no native owner yet, so nothing opened"); return new(CommandResult.Fail("the notification list is not drawn by this build yet")); });
+        ctx.Command("more", _ => new(OpenTheList()));
         ctx.Command("action", Action);
         ctx.Command("copy", Copy);
         ctx.Command("state", _ => new(Ok(StateJson())));
@@ -142,9 +179,9 @@ public sealed class ToastsFeature : IFeature
                 {
                     long id = TestIdBase + _testIds.Count + 1;
                     _testIds.Add(id);
-                    var b = new Banner(id, "Mantle.ToastTest.corner", Str(c.Args, "app", 40) ?? "Mantle test", null, null, false,
+                    var b = new Banner(id, "Mantle.ToastTest.corner", Str(c.Args, "app", 40) ?? "Mantle test", Str(c.Args, "icon", 4000), Str(c.Args, "logo", 4000), Bool(c.Args, "circle"),
                         Str(c.Args, "title", 200) ?? $"Corner trace {id}", Str(c.Args, "body", 600) ?? "A test banner: no Windows toast behind it.",
-                        null, null, Bool(c.Args, "sticky"), "app", _clock.NowMs);
+                        Str(c.Args, "attribution", 200), Str(c.Args, "image", 4000), Bool(c.Args, "sticky"), Bool(c.Args, "link") ? "protocol" : "app", _clock.NowMs);
                     list.Add(ToastCard.Of(b));
                 }
                 Show(list);
@@ -156,7 +193,7 @@ public sealed class ToastsFeature : IFeature
                 if (Bool(c.Args, "drop")) return new(Ok(new JsonObject { ["ok"] = true, ["dropped"] = _own.Drop(key) }));
                 var acts = new List<OwnButtonPost>();
                 if (c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("actions", out var aa) && aa.ValueKind == JsonValueKind.Array)
-                    foreach (var a in aa.EnumerateArray()) acts.Add(new OwnButtonPost(Str(a, "id", 40), Str(a, "label", 40), Bool(a, "primary")));
+                    foreach (var a in aa.EnumerateArray()) acts.Add(new OwnButtonPost(Str(a, "id", 40), Str(a, "label", 40), Bool(a, "primary"), Str(a, "tooltip", 200)));
                 // dnd / quns: a stand-in for Windows' quiet state from now on, so a test never depends on the machine's
                 // (a CI runner reads as Do not disturb); without them the real toasts.quiet answers
                 if (Num(c.Args, "dnd") != null || Num(c.Args, "quns") != null)
@@ -168,7 +205,8 @@ public sealed class ToastsFeature : IFeature
                 double? pct = c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("pct", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : null;
                 string? ptext = Str(c.Args, "progress", 160);
                 long id = _own.Post(key, new OwnBannerPost(Str(c.Args, "title", 200), Str(c.Args, "body", 600), Str(c.Args, "detail", 4000), null,
-                    Str(c.Args, "tone", 10), ptext != null ? new OwnProgressPost(ptext, pct) : null, acts),
+                    Str(c.Args, "tone", 10), ptext != null ? new OwnProgressPost(ptext, pct) : null, acts,
+                    Alarm: Bool(c.Args, "alarm"), LifeMs: Num(c.Args, "lifeMs") is double lf ? (int)lf : null, Note: Str(c.Args, "note", 600)),
                     async act => { _ctx.Log($"test own banner \"{key}\": \"{act}\" pressed"); await Task.Yield(); return new OwnAnswer(Keep: act != "close" && act != "dismiss"); });
                 return new(Ok(new JsonObject { ["ok"] = true, ["id"] = id }));
             });
@@ -186,13 +224,22 @@ public sealed class ToastsFeature : IFeature
         // a --test run never reads the notification list: the machine's own notifications (the runner's, or the user's
         // on a laptop) would come and go under the test; its banners are the test's (testShow / testIds) and Mantle's own
         if (test) ctx.Log("test: the notification list is not read (only test banners and Mantle's own show)");
-        else { _feed = new NotificationFeed(ctx.Platform, OnList, l => ctx.Log("" + l)); _feed.Start(); }
+        else if (ListIn != null) Attach(ListIn(ctx));
+        else
+        {
+            void Came() => Attach(_shared);
+            SharedCame += Came;
+            _offs.Add(new Unhook(() => SharedCame -= Came));
+            Attach(_shared);
+        }
+        if (!test && _list == null) _noListT = _clock.Later(NoListMs, () => { _noListT = null; if (_list != null || _stopped) return; _noList = true; ctx.Log(NoList); Judge(); });
         _offs.Add(_own.OnChange(OnOwn));
         if (_own.List().Count > 0) OwnSoon("Mantle started");
         ctx.OnEnabled(on => {
-            if (on) { _picker.Reset(); if (_feed?.Last is { } l) _picker.Next(l.Ok, l.Toasts, _clock.NowMs); _ = Apply("switched on", true); }
+            if (on) { _picker.Reset(); if (_list?.LastList is { } l) _picker.Next(l.Ok, l.Toasts, _clock.NowMs); _ = Apply("switched on", true); }
             else
             {
+                EndPrewarm("switched off");
                 DropApps("switched off");
                 if (ctx.Platform.Status.State == PlatformState.Ok) _ = Restore("switched off");
                 else if (_safety != null) _ = _safety.GaveUp("switched off while the notification helper was not running");
@@ -215,6 +262,28 @@ public sealed class ToastsFeature : IFeature
         }));
         Judge();
         return ValueTask.CompletedTask;
+    }
+
+    sealed class Unhook(Action a) : IDisposable { public void Dispose() => a(); }
+
+    void Attach(INotificationSource? list)
+    {
+        if (list == null || _list != null || _stopped) return;
+        _list = list;
+        _noList = false; _noListT?.Dispose(); _noListT = null;
+        _offs.Add(list.Listen(OnList));
+        _offs.Add(list.OnComing(t => _ = Coming(t)));
+        if (list.LastList is { } l) OnList(l);   // read before this feature listened: remembered, never shown late
+        Judge();
+    }
+
+    Hooks Lent => HooksIn ?? _lent ?? NoHooks;
+    static readonly Hooks NoHooks = new();
+
+    bool Hook(string name, Func<bool>? ask)
+    {
+        try { return ask?.Invoke() == true; }
+        catch (Exception e) { _ctx.Log($"asking the app whether it is {name} failed ({e.GetType().Name}: {e.Message}); taken as no"); return false; }
     }
 
     void MakeOwner()
@@ -247,12 +316,21 @@ public sealed class ToastsFeature : IFeature
         _ownRetryT?.Dispose(); _ownRetryT = null;
         foreach (var o in _offs) o.Dispose();
         _offs.Clear();
-        _feed?.Dispose();
+        _prewarmT?.Dispose(); _prewarmT = null;
+        _noListT?.Dispose(); _noListT = null;
+        _known.Clear();
         _ctx.Broadcast("toasts.ids", new ToastsIds(Array.Empty<long>()));   // every card goes
         _safety?.Dispose();
         if (stop.Rest || _owner == null) return;   // a game rest keeps Windows' banners off: the toasts wait in the list
         if (_ctx.Platform.Status.State != PlatformState.Ok)
         {
+            // on the way out with the crash supervisor watching, it puts the banners back the moment Mantle is gone, so a
+            // sign-out never waits for the script; while Mantle keeps running nobody else would, so it is done here
+            if (Hook("quitting", Lent.Quitting) && Hook("supervised", Lent.Supervised))
+            {
+                if (_owner.Counts().Owned > 0) _ctx.Log($"Mantle is quitting ({stop.Reason}) while its notification helper was not running: the crash supervisor puts Windows' own pop-ups back the moment Mantle is gone, so Mantle does not wait for the put-back here");
+                return;
+            }
             _safety?.Leave($"{stop.Reason} while its notification helper was not running");
             return;
         }
@@ -343,7 +421,30 @@ public sealed class ToastsFeature : IFeature
         }
         _quietLogged = null;
         _shownCount += mine.Count;
-        Show(mine.Select(t => ToastCard.Of(ToastsCore.BannerOf(t, _clock.NowMs))).ToList());
+        var up = mine.Select(t => ToastsCore.BannerOf(t, _clock.NowMs)).ToList();
+        _known.AddRange(up);
+        if (_known.Count > KnownMax) _known.RemoveRange(0, _known.Count - KnownMax);
+        _prewarmT?.Dispose(); _prewarmT = null;   // the window it was made for is used
+        Show(up.Select(ToastCard.Of).ToList());
+    }
+
+    /// A notification is on its way (its list read still runs): the window is made now, unless no banner of Mantle's can come.
+    async Task Coming(ComingToast t)
+    {
+        bool No() => _stopped || !_ctx.Enabled || _accessWhy != null || !_accessOk || _layout.Count > 0 || _prewarmT != null;
+        if (No() || _owner == null || (t.Aumid != null && !_owner.Owns(t.Aumid))) return;
+        string? quiet = await QuietAsync("the early banner window");
+        if (No() || quiet != null) return;
+        _prewarms++;
+        _prewarmT = _clock.Later(PrewarmMs, () => { _prewarmsUnused++; EndPrewarm($"it was made for an incoming notification and no banner came within {PrewarmMs / 1000} s"); });
+        _ctx.Broadcast("toasts.coming", new ToastsComing(true));
+    }
+
+    void EndPrewarm(string why)
+    {
+        if (_prewarmT == null) return;
+        _prewarmT.Dispose(); _prewarmT = null;
+        _ctx.Broadcast("toasts.coming", new ToastsComing(false, why));
     }
 
     /// toasts.quiet {dnd, quns} -> the reason Windows would be quiet now, or null. A failed check shows the banner (said).
@@ -383,9 +484,18 @@ public sealed class ToastsFeature : IFeature
 
     void OwnSoon(string why) => _ = OwnShow(why);
 
+    /// Alarms go on the page at once: Windows is never asked whether it would be quiet (a slow answer would make them late).
+    void AlarmsNow()
+    {
+        var now = OwnWaiting().Where(b => b.Alarm).ToList();
+        foreach (var b in now) _ownOnPage.Add(b.Id);
+        Show(now.Select(b => ToastCard.Of(b, _clock.NowMs)).ToList());
+    }
+
     async Task OwnShow(string why)
     {
         if (_stopped) return;
+        AlarmsNow();
         if (_ownChecking) { _ownAgain = true; return; }
         if (OwnWaiting().Count == 0) return;
         _ownChecking = true;
@@ -416,11 +526,13 @@ public sealed class ToastsFeature : IFeature
         if (_stopped) return;
         if (ev.Type == OwnChange.Drop)
         {
-            if (_ownOnPage.Remove(ev.Id)) _ctx.Broadcast("toasts.drop", new ToastsDrop(ev.Id));
+            _ownOnPage.Remove(ev.Id);   // told to the page either way: an empty page's report may have crossed a new card on its way
+            _ctx.Broadcast("toasts.drop", new ToastsDrop(ev.Id));
             if (OwnWaiting().Count == 0) { _ownRetryT?.Dispose(); _ownRetryT = null; _ownHeldWhy = null; }
             return;
         }
         if (_ownOnPage.Contains(ev.Id)) { _ctx.Broadcast("toasts.update", new ToastsUpdate(ToastCard.Of(ev.Banner, _clock.NowMs))); return; }
+        if (ev.Banner.Alarm) { AlarmsNow(); return; }
         if (_ownRetryT != null && _ownHeldWhy != null) return;   // held while Windows is quiet: the retry shows the latest
         OwnSoon("Mantle posted one");
     }
@@ -431,6 +543,8 @@ public sealed class ToastsFeature : IFeature
     {
         _layout = (Num(c.Args, "h") ?? 0, (int)Math.Max(0, Num(c.Args, "count") ?? 0));
         if (_layout.Count == 0) _ownOnPage.Clear();   // the page is empty: Mantle's own come back on their next post
+        else if (c.Args.TryGetProperty("own", out var own) && own.ValueKind == JsonValueKind.Array)   // Num found "count", so Args is an object
+            _own.Drew(own.EnumerateArray().Where(i => i.TryGetInt64(out _)).Select(i => i.GetInt64()).ToArray());
         if (_ctx.Flags.Test) _ctx.Log($"page drew {_layout.Count} card(s), {_layout.H:0} DIP");
         return new(Ok(new JsonObject { ["ok"] = true }));
     }
@@ -441,12 +555,38 @@ public sealed class ToastsFeature : IFeature
         if (id == 0) return CommandResult.Fail("that banner is not known");
         if (id < 0) return CommandResult.Fail("a click on Mantle's own banner opens nothing; its buttons do");
         if (_testIds.Contains(id)) { _ctx.Log($"test banner {id} clicked"); return Ok(new JsonObject { ["ok"] = true, ["act"] = "test" }); }
-        // what clicking it in Windows would do, as far as Windows lets another app (the sidecar's open)
+        if (_known.FindLast(b => b.Id == id) is not { } b) return CommandResult.Fail("that banner is not known");
+        string? hwnd = null;
+        if (b.Opens != "protocol" && b.Aumid != null)
+            try { hwnd = Lent.WindowOf?.Invoke(b.Aumid); } catch (Exception e) { _ctx.Log($"click: the app's windows could not be asked for ({e.GetType().Name}: {e.Message})"); }
+        var plan = ToastsCore.ClickPlan(b, hwnd);
+        if (plan.Act == "window")
+        {
+            string? no;
+            try { no = Lent.Focus is { } focus ? await focus(plan.Hwnd!) : "this Mantle cannot bring a window forward"; }
+            catch (Exception e) { no = $"{e.GetType().Name}: {e.Message}"; }
+            if (no == null) return Ok(new JsonObject { ["ok"] = true, ["act"] = "window" });
+            _ctx.Log($"click: the app's window did not come forward ({no}); opening the list instead");
+            return OpenTheList("its window did not come forward");
+        }
+        if (plan.Act == "list") return OpenTheList();
         var r = await _ctx.Platform.CallAsync("notifications", new JsonObject { ["op"] = "open", ["toast"] = id }, TimeSpan.FromSeconds(6));
         bool ok = r.Ok && !(r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False);
         string? why = ok ? null : r.Error ?? (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var re) ? re.GetString() : null) ?? "no reason";
-        if (!ok) _ctx.Log($"click: the notification did not open ({why})");
-        return ok ? Ok(new JsonObject { ["ok"] = true, ["act"] = "open" }) : CommandResult.Fail($"it did not open: {why}");
+        if (ok) return Ok(new JsonObject { ["ok"] = true, ["act"] = "link" });
+        _ctx.Log($"click: the link did not open ({why}); opening the list instead");
+        return OpenTheList("its link did not open");
+    }
+
+    /// The bell's list, open (never toggled shut); instead: why the click ended here when something else was meant.
+    CommandResult OpenTheList(string? instead = null)
+    {
+        string? no;
+        try { no = Lent.OpenList is { } open ? open() : "this Mantle has no notification list to open"; }
+        catch (Exception e) { no = $"{e.GetType().Name}: {e.Message}"; }
+        if (no == null) return Ok(new JsonObject { ["ok"] = true, ["act"] = "list", ["reason"] = instead });
+        _ctx.Log($"the notification list did not open ({no})");
+        return CommandResult.Fail("Mantle could not open your notifications. They are still in the bell on the bar.");
     }
 
     async ValueTask<CommandResult> Action(CommandCall c)
@@ -470,7 +610,7 @@ public sealed class ToastsFeature : IFeature
     // ------------------------------------------------------------------ health and state
 
     public ToastsStatusLine Status() => ToastsStatus.Of(_ctx.Enabled, _accessWhy, _lastApply is { Ok: false } a ? a.Reason : null,
-        _ctx.Platform.Status.State == PlatformState.Ok, _safety?.State(), _feed?.Watching, _feed?.WatchWhy, _clock.NowMs,
+        _ctx.Platform.Status.State == PlatformState.Ok, _safety?.State(), _list?.Watch, _clock.NowMs,
         t => DateTimeOffset.FromUnixTimeMilliseconds((long)t).ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
 
     void Judge()
@@ -478,6 +618,7 @@ public sealed class ToastsFeature : IFeature
         if (_ctx == null || _stopped) return;
         if (!_ctx.Enabled) { _ctx.Health(true); return; }
         if (_safety?.State().Down != null) { var st = Status(); _ctx.Health(false, $"{st.Line} ({st.Why})"); return; }
+        if (_noList) { _ctx.Health(false, NoList); return; }
         if (_accessWhy != null) { _ctx.Health(false, _accessWhy); return; }
         if (_lastApply is { Ok: false } a) { _ctx.Health(false, $"Windows' own pop-ups could not be turned off for every app: {a.Reason}"); return; }
         _ctx.Health(true);
@@ -487,7 +628,7 @@ public sealed class ToastsFeature : IFeature
     {
         var c = _owner?.Counts() ?? new BannerCounts(0, 0, null);
         var st = Status();
-        string? reason = _accessWhy ?? (_lastApply is { Ok: false } a ? a.Reason : null) ?? c.RecordWhy;
+        string? reason = (_noList ? NoList : null) ?? _accessWhy ?? (_lastApply is { Ok: false } a ? a.Reason : null) ?? c.RecordWhy;
         if (st.Mode != "mantle" && _ctx.Enabled && reason == null) reason = $"{st.Line} ({st.Why})";
         return new JsonObject
         {
@@ -496,7 +637,8 @@ public sealed class ToastsFeature : IFeature
             ["quiet"] = _quiet, ["reason"] = reason, ["shown"] = _shownCount, ["layout"] = new JsonObject { ["h"] = _layout.H, ["count"] = _layout.Count },
             ["status"] = new JsonObject { ["mode"] = st.Mode, ["line"] = st.Line, ["why"] = st.Why, ["tone"] = st.Tone, ["at"] = st.At },
             ["own"] = new JsonObject { ["posted"] = _own.List().Count, ["onPage"] = _ownOnPage.Count, ["heldWhy"] = _ownHeldWhy },
-            ["watch"] = new JsonObject { ["watching"] = _feed?.Watching ?? false, ["why"] = _feed?.WatchWhy },
+            ["watch"] = new JsonObject { ["watching"] = _list?.Watch.Watching ?? false, ["why"] = _list?.Watch.WatchReason, ["missed"] = _list?.Watch.Missed ?? 0 },
+            ["prewarms"] = _prewarms, ["prewarmsUnused"] = _prewarmsUnused, ["prewarmPending"] = _prewarmT != null, ["prewarmMs"] = PrewarmMs,
         };
     }
 

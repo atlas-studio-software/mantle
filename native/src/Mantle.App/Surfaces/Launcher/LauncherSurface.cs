@@ -37,7 +37,7 @@ namespace Mantle.App.Surfaces.Launcher;
 /// Part 1/2: apps mode only (search/run/quick modes, the fold, the backdrop picture, file rows, calc: later).
 /// </summary>
 [Mantle.App.Shell.Surface("launcher", AtStart = true)]
-internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
+internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantle.App.Shell.ISurfaceSaysGone
 {
     public const double WidthDip = 680, HeightDip = 460, InsetDip = 10;
     public const string KeysEnv = "MANTLE_TEST_LAUNCHER_KEYS";
@@ -118,7 +118,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _lv = Mantle.App.Surfaces.Bar.Frame.BarGeometry.Islands;
         if (_lv) _spec = LauncherSpec.Read(ctx.Log);
         Build();
-        _look = new LauncherLook(ctx.Dispatcher, ctx.Log, _panel, _bdrop, _shadow, _dim);
+        _look = new LauncherLook(ctx.Dispatcher, ctx.Log, _panel, _bdrop, _shadow, _dim, InsetDip);
         _look.NoPictureChanged += Footer;
 
         _win = new Window { Title = "Mantle launcher", Content = _root };
@@ -279,11 +279,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _dim = new Border
         {
             IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Right, Width = (WidthDip - 2 * InsetDip) / 2,
-            Background = new LinearGradientBrush
-            {
-                StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0),
-                GradientStops = { new GradientStop { Color = LauncherTokens.Dim(26), Offset = 0 }, new GradientStop { Color = LauncherTokens.Dim(51), Offset = .5 }, new GradientStop { Color = LauncherTokens.Dim(145), Offset = 1 } },
-            },
+            Background = LauncherTokens.HingeDim(),
         };
         _panelGrid = new LauncherGrid(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group); var panelGrid = _panelGrid;
         panelGrid.Children.Add(_bdrop);
@@ -420,7 +416,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         _q.SelectAll();
         _ctx.Log.Line("shown (" + why + ")");
         if (_lv) LvIn();                                                   // the islands look: the pop-over in
-        else _look?.Unfold(WidthDip - 2 * InsetDip, InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
+        else _look?.Unfold(WidthDip - 2 * InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
         if (takeKeys) KeyboardCheck();                                       // LAU-268: looked at 80 ms from now
         CheckIndex();                                                       // LAU-018: re-checked on every open
         if (!QuickOpening() && !RunOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
@@ -451,12 +447,16 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
     /// One close answers for one click: the next press on Start is a new request.
     internal static void ClickedAwayUsed() => ClickedAwayAt = -1;
 
+    /// Lane n-bar-panels: the way out is drawn and its window is hidden (a press on the bar during a game: it rests again).
+    public Action? Gone { get; set; }
+
     public void Hide(string why)
     {
         bool rest = why.Contains("rests", StringComparison.Ordinal);        // a game: gone at once, no fold, no hand-back (LAU-272)
         if (!_shown)
         {
             if (rest && _lv) { _lvSeq++; _win.AppWindow.Hide(); _lvPanel?.Down(); }
+            Gone?.Invoke();
             return;
         }
         FlushSearch();
@@ -476,22 +476,24 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface
         {
             if (_lv) { _lvSeq++; _win.AppWindow.Hide(); _lvPanel?.Down(); }
             else { _win.AppWindow.Hide(); _look?.Rest(); _look?.ClearPicture(); }
+            Gone?.Invoke();
             return;
         }
         if (_lv)
         {
             // the islands look: the pop-over out, then the window goes (an open first cancels it)
-            LvOut(() => { if (_shown) return; _win.AppWindow.Hide(); _lvPanel?.Down(); });
+            LvOut(() => { if (_shown) return; _win.AppWindow.Hide(); _lvPanel?.Down(); Gone?.Invoke(); });
             return;
         }
-        if (_look == null) { _win.AppWindow.Hide(); return; }
+        if (_look == null) { _win.AppWindow.Hide(); Gone?.Invoke(); return; }
         // main.js: MantleLauncherFold() before the hide; the window goes when the fold has landed (an open first cancels it)
-        _look.Fold(WidthDip - 2 * InsetDip, InsetDip, () =>
+        _look.Fold(WidthDip - 2 * InsetDip, () =>
         {
             if (_shown) return;
             _win.AppWindow.Hide();
             _look.Rest();
             _look.ClearPicture();                                            // panelDown: clearBackdrop()
+            Gone?.Invoke();
         });
     }
 

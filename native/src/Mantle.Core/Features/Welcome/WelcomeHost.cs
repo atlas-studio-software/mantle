@@ -78,25 +78,22 @@ public sealed class WelcomeHost
         return v.Show ? FirstRun.ShowDelayMs : null;
     }
 
-    /// The one line said at start while native Mantle has no welcome window (lane r11-app-wiring).
-    public const string NoWindow = "native Mantle has no welcome window yet, so nothing was shown and nothing was recorded: first-run.json is left as it was, and the welcome is judged again at the next start";
-
-    /// <summary>The app's start-up while there is no welcome window (lane r11-app-wiring): the verdict is logged once
-    /// (<see cref="Start"/>, WEL-013), and when it is due, <see cref="NoWindow"/> as well. Nothing is recorded (no
-    /// <see cref="Record"/>): the flag stays exactly as the last build that could show the welcome left it, so this build
-    /// writes nothing into a profile it cannot greet. True when the welcome was due.</summary>
-    public bool StartWithoutWindow()
-    {
-        if (Start() is null) return false;
-        _log(NoWindow);
-        return true;
-    }
-
     /// <summary>Centred on the work area, clamped to it (JS Math.round).</summary>
     public static WelcomeRect Place(WelcomeRect workArea)
     {
         int w = Math.Min(FirstRun.WinW, workArea.Width), h = Math.Min(FirstRun.WinH, workArea.Height);
         return new(JsRound(workArea.X + (workArea.Width - w) / 2.0), JsRound(workArea.Y + (workArea.Height - h) / 2.0), w, h);
+    }
+
+    public const double CardW = 560, CardH = 500, CardTop = 24;
+
+    /// <summary>Where the card itself sits on a work area (DIP): at 500 px exactly where <see cref="Place"/> puts Electron's; taller
+    /// when larger Windows text needs it, never taller than the display, and centred with the same small lift.</summary>
+    public static (double X, double Y, double W, double H) Card(double wx, double wy, double ww, double wh, double need)
+    {
+        double lift = (FirstRun.WinH - CardH) / 2.0 - CardTop;
+        double w = Math.Min(CardW, ww), h = Math.Min(Math.Max(CardH, need), Math.Max(80, wh - 2 * lift));
+        return (wx + (ww - w) / 2, wy + Math.Max(0, (wh - h) / 2 - lift), w, h);
     }
 
     static int JsRound(double v) => (int)Math.Floor(v + 0.5);
@@ -160,6 +157,7 @@ public sealed class WelcomeHost
         bool wasAnswered = _answered;
         _open = false;
         if (wasAnswered) return new(true, false, "already answered");
+        _answered = true;                                                  // a second word of the same close records nothing
         return _rec.Closed(quitting);
     }
 

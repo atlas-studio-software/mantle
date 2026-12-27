@@ -13,7 +13,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Player;
 using Mantle.Core.Features.Tray;
+using Mantle.Core.Features.WindowList;
 using static Mantle.Core.Features.Files.FilesArgs;
 
 namespace Mantle.Core.Features.Files;
@@ -24,6 +26,8 @@ public sealed partial class FilesFeature
     /// helper call keeps for itself, so the call is refused before it is sent (in Electron too).
     public const string VerbOff = "Mantle Files cannot run other apps' menu commands yet; right-click it in File Explorer for this one";
     public const string NoPlayer = "this version of Mantle has no player yet; pick another app";
+    const string PlayerHandler = "mantle:player";
+    static bool Plays(string p) => PlayerFeature.Current is { Ready: true } && PlayerFormats.KindOf(p) is PlayerFormats.Video or PlayerFormats.Audio;
 
     void ShellCommands()
     {
@@ -39,13 +43,31 @@ public sealed partial class FilesFeature
         {
             if (FilesPaths.Real(Str(a, "path")) is not { } p) return No("no file given");
             var r = await Send("files.handlers", new JsonObject { ["path"] = p }, 6000).ConfigureAwait(true);
-            return r.Ok ? Yes(Node(r.Result) as JsonObject) : No($"the apps for it could not be read: {r.Error}");
+            string? why = r.Ok ? null : $"the apps for it could not be read: {r.Error}";
+            var own = Plays(p);
+            if (!own && why is not null) return No(why);
+            // a video or song lists Mantle Player first while it can open one; Windows' own list follows, or why there is none
+            var o = r.Ok && Node(r.Result) is JsonObject read ? read : new JsonObject();
+            var apps = new JsonArray();
+            if (own) apps.Add(new JsonObject { ["name"] = PlayerFeature.Label, ["handler"] = PlayerHandler, ["icon"] = StandIns.IconOf(StandIns.Player).Icon });
+            foreach (var h in (o["handlers"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (h["handler"]?.ToString() == PlayerHandler) continue;
+                var app = (JsonObject)h.DeepClone();
+                // the helper gives the picture's bytes alone
+                if (app["icon"]?.ToString() is { Length: > 0 } pic && !pic.StartsWith("data:", StringComparison.Ordinal)) app["icon"] = "data:image/png;base64," + pic;
+                apps.Add(app);
+            }
+            o["handlers"] = apps;
+            if (why is not null) o["reason"] = why;
+            return Yes(o);
         });
         Cmd("openwith", async (a, w) =>
         {
             if (FilesPaths.Real(Str(a, "path")) is not { } p) return No("no file given");
             if (Str(a, "handler") is not { Length: > 0 and <= 512 } h) return No("pick an app from the list");
-            if (h == "mantle:player") return No(NoPlayer);
+            if (h == PlayerHandler)
+                return !Plays(p) ? No(NoPlayer) : await PlayerFeature.Current!.OpenAsync([p], "Mantle Files").ConfigureAwait(true) is { Ok: false } no ? No(no.Error ?? NoPlayer) : Yes();
             if (_test) return DryRun("test mode: would open it with that app");
             var r = await Send("files.openwith", new JsonObject { ["path"] = p, ["handler"] = h, ["owner"] = w.Hwnd }, 8000).ConfigureAwait(true);
             return r.Ok ? Yes() : No($"that app did not open it: {r.Error}");

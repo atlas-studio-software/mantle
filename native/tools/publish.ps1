@@ -12,11 +12,17 @@
   Prints the exact dotnet command, then one line: "PUBLISH <mode>: ok (<exe>, <MB> MB, <n> files)"
   or "PUBLISH <mode>: FAILED (<the first compiler/linker errors>)". Exit code 0 / 1.
   The full output goes to <Out>.publish.log beside the output folder.
+  The folder also gets the administrator helper's set-up kit ($helperKit below), its exe built here first.
 #>
 param(
   [Parameter(Mandatory = $true)][ValidateSet('sc', 'fd', 'aot')][string]$Mode,
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$Configuration = 'Release',
+  # The version the program carries (1.2.3). None = a development build, which says so (Directory.Build.props). A
+  # release never types it: installer\build-installer.ps1 passes native\VERSION.
+  [ValidatePattern('^(\d+\.\d+\.\d+)?$')][string]$Version = '',
+  # The program's own icon (.ico). None = the plain one; installer\build-installer.ps1 draws and passes it.
+  [string]$Icon = '',
   # -Zip (the early trial, docs/trial-early.md): also put the switch scripts in tools\ next to the exe and pack the
   # folder as <Out>-win-x64.zip with a .sha256 beside it. Off by default: the published folder is then unchanged.
   [switch]$Zip
@@ -30,6 +36,26 @@ $log = $Out.TrimEnd('\', '/') + '.publish.log'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 
+# The administrator helper's set-up kit, at the places AdminHelperPaths looks for it beside MantleNative.exe (the same
+# places as in this checkout; mantle-elevated-setup.ps1 finds the other two from its own folder). A folder without it
+# would only say "this copy of Mantle came without the administrator helper", so no kit = no publish. The exe is always
+# built here, from this checkout, and first: it takes seconds. Only the publish does this, never a build or a test run.
+$helperKit = @('tools\mantle-elevated-setup.ps1', 'sidecar\elevated\VERSION', 'sidecar\elevated\bin\mantle.elevated.exe')
+$repo = Split-Path -Parent $native
+$helperExe = Join-Path $repo $helperKit[2]
+$helperSays = @(); $helperOk = $false
+try {
+  if (Test-Path -LiteralPath $helperExe) { Remove-Item -Force -LiteralPath $helperExe }   # never an older one
+  $global:LASTEXITCODE = 0
+  $helperSays = @(& (Join-Path $repo 'sidecar\elevated\build.ps1') 2>&1)
+  $helperOk = $LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $helperExe -PathType Leaf)
+} catch { $helperSays += $_ }
+if (-not $helperOk) {
+  $short = (@($helperSays | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match 'error|FAILED' -or $_ -eq "$($helperSays[-1])".Trim() } | Select-Object -First 8) -join ' | ').Replace($repo + '\', '')
+  Write-Host "PUBLISH ${Mode}: FAILED (the administrator helper was not built: $short)"
+  exit 1
+}
+
 $common = @('publish', $proj, '-c', $Configuration, '-r', 'win-x64', '-o', $Out, '-nologo')
 switch ($Mode) {
   'sc'  { $flags = @('--self-contained', 'true', '-p:WindowsAppSDKSelfContained=true', '-p:PublishReadyToRun=true') }
@@ -37,6 +63,8 @@ switch ($Mode) {
   'aot' { $flags = @('--self-contained', 'true', '-p:WindowsAppSDKSelfContained=true', '-p:PublishAot=true', '-p:PublishReadyToRun=false') }
 }
 $cmd = $common + $flags
+if ($Version) { $cmd += "-p:Version=$Version" }
+if ($Icon) { $cmd += "-p:MantleIcon=$([System.IO.Path]::GetFullPath($Icon))" }
 Write-Host ("publish ${Mode}: dotnet " + ($cmd -join ' '))
 
 # global.json lives in native/: run from there so the pinned SDK line is the one used
@@ -57,10 +85,20 @@ if ($code -ne 0 -or -not (Test-Path $exe)) {
   exit 1
 }
 # the way back without Mantle (Mantle.App.csproj MantleRestoreScript): a folder without it is not a build to run
-$restoreSet = @('restore-windows.ps1', 'restore-windows.cmd', 'restore-banners.ps1', 'restore-osd.ps1', 'ramreclaim-undo.ps1')
+$restoreSet = @('restore-windows.ps1', 'restore-windows.cmd', 'restore-banners.ps1', 'restore-osd.ps1', 'ramreclaim-undo.ps1', 'restore-windows-native.ps1', 'restore-windows-native.cmd')
 $missing = @($restoreSet | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Out "tools\$_") -PathType Leaf) })
 if ($missing.Count -gt 0) {
   Write-Host "PUBLISH ${Mode}: FAILED (tools\ next to MantleNative.exe is missing $($missing -join ', '); see Mantle.App.csproj MantleRestoreScript)"
+  exit 1
+}
+try {
+  foreach ($k in $helperKit) {
+    $to = Join-Path $Out $k
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo $k) -Destination $to -Force
+  }
+} catch {
+  Write-Host "PUBLISH ${Mode}: FAILED (the administrator helper's $k was not put next to MantleNative.exe: $($_.Exception.Message))"
   exit 1
 }
 $files = @(Get-ChildItem -Recurse -File $Out)
@@ -80,6 +118,9 @@ if ($Zip) {
     exit 1
   }
   Copy-Item -LiteralPath $sidecar -Destination (Join-Path $Out 'Mantle.Sidecar.exe') -Force
+  # sidecar/TopbarPing.cs reads the servers it pings from ping-targets.json beside (or one above) its own exe; without
+  # it an unpacked zip's PING readout only says that the list is missing
+  Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $native) 'sidecar\ping-targets.json') -Destination (Join-Path $Out 'ping-targets.json') -Force
   $head = ''
   Push-Location $PSScriptRoot   # git with literal words only (Helm's guard): same tree, so the same HEAD as git -C $native
   try { $head = (& git rev-parse HEAD 2>$null) } catch { } finally { Pop-Location }

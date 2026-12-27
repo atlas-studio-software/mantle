@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Mantle.Core.Features.Corners;
+using Mantle.Core.Features.GameMode;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.Corners;
@@ -255,6 +256,24 @@ public class CornerRulesTests
         string? Plan(CornerScan s) => s.Procs!.Any(p => p.File == "VALORANT.exe" && p.Session == s.OwnSession) ? "VALORANT is running (a known game)" : null;
         Assert.Contains("VALORANT is running (a known game)", CornerRules.FireBlocker(Scan(procs: ("VALORANT.exe", 1)), Plan));
         Assert.Null(CornerRules.FireBlocker(Scan(procs: ("VALORANT.exe", 2)), Plan));
+    }
+
+    [Fact]
+    public void Fire_blocker_a_game_in_front_refuses_even_in_a_window_CORN_039()
+    {
+        static string? Fire(GameFg fg, params GameProc[] procs) =>
+            CornerRules.FireBlocker(new CornerScan(true, null, fg.Exe, fg.Title, fg.Fullscreen, 1, null, GameModePlan.DetectGame(fg, procs)));
+        const string known = "VALORANT-Win64-Shipping.exe";
+        Assert.Equal(known + " is in front (a known game)", Fire(new GameFg(7, @"C:\Games\" + known)));
+        // its path could not be read (it runs above Mantle): the process list names it by its id
+        Assert.Equal(known + " is in front (a known game)", Fire(new GameFg(7), new GameProc(7, known)));
+        // Windows' own game list counts only when it fills its monitor; exclusive Direct3D always does
+        Assert.Equal("made-up.exe is in front (made-up.exe is on Windows' own game list (Game Bar) and fills its monitor)", Fire(new GameFg(7, @"C:\x\made-up.exe", GameStore: true, Fullscreen: true)));
+        Assert.Null(Fire(new GameFg(7, @"C:\x\made-up.exe", GameStore: true)));
+        Assert.Equal("made-up.exe is in front (made-up.exe runs exclusive full-screen Direct3D)", Fire(new GameFg(7, @"C:\x\made-up.exe", Quns: 3)));
+        // a game's launcher and an ordinary app are not games, and the lock screen keeps its own words
+        Assert.Null(Fire(new GameFg(7, @"C:\x\RiotClientServices.exe")));
+        Assert.Null(Fire(new GameFg(7, @"C:\Windows\notepad.exe")));
     }
 
     [Fact]

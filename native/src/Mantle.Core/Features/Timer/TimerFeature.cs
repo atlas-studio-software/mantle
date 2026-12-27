@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Data;
+using Mantle.Core.Features.Notifications;
 
 namespace Mantle.Core.Features.Timers;
 
@@ -13,9 +14,11 @@ namespace Mantle.Core.Features.Timers;
 /// the state event <c>timer.state</c> (replayed to each new subscriber), the one timeout on the host clock, and the
 /// three keys (clock, last, held) in <c>features\timer.json</c> through the feature store: its atomic write, the
 /// .unreadable rule and the write gate are the data layer's, and a refused write is a failed save in its words.
-/// DEVIATIONS (until the surfaces exist): the done notice goes to <see cref="Host.ShowDone"/> when the app wires one
-/// (the notifications service / a pop-up surface) and is ALSO broadcast as <c>timer.done</c>; with none wired it counts
-/// as a failed pop-up (logged, beeped, done.popup 'failed' in timer.state, so the top bar can say "Timer done"). The
+/// The done pop-up (lane n-timer-notes) is one of Mantle's own banners, posted to <see cref="Host.Banners"/> as an alarm
+/// and drawn by the toasts surface (ToastsSurface); it is ALSO broadcast as <c>timer.done</c>. Its buttons, Esc and
+/// its two minutes come back here. A pop-up that is not on the screen <see cref="DrawnMs"/> after it was posted counts as
+/// failed (logged, beeped, done.popup 'failed' in timer.state, so the top bar says "Timer done"), and the same goes for no
+/// <see cref="Host.Banners"/> at all. <see cref="Host.ShowDone"/> replaces the banner (tests). DEVIATIONS: the
 /// PC waking is the command <c>timer.wake</c> (the app's resume hook calls it, as it calls gcal.resume). The game state
 /// comes from <see cref="Host.Resting"/>; without it the state says resting 'unknown' and a notice shows at once.
 /// </summary>
@@ -29,7 +32,13 @@ public sealed class TimerFeature : IFeature
 
     /// <summary>What the app (or a test) gives. Anything null takes the default above.</summary>
     public sealed record Host(HostClock? Clock = null, Func<long>? Now = null, Func<TimerDoneNotice, TimerNoticeResult>? ShowDone = null,
-        Action? CloseDone = null, Action<string>? Beep = null, Func<(bool Known, string? Game)>? Resting = null);
+        Action? CloseDone = null, Action<string>? Beep = null, Func<(bool Known, string? Game)>? Resting = null,
+        OwnBanners? Banners = null, Func<Task<(bool Ok, string? Reason)>>? Chime = null);
+
+    /// The done pop-up's banner key, and how long the page has to put it on the screen (longer while Mantle is starting).
+    public const string BannerKey = "timer-done";
+    public const int DrawnMs = 5000, DrawnAtStartMs = 30000, ChimeMs = 5000;
+    public const string NotDrawn = "the pop-up did not come up on the screen in time", NoChime = "this build has no chime";
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
@@ -71,7 +80,9 @@ public sealed class TimerFeature : IFeature
     Host _h = null!;
     HostClock _clock = null!;
     TimerEngine _engine = null!;
-    IDisposable? _timeout;
+    IDisposable? _timeout, _lifeT, _drawnT, _chimeT;
+    long _installedAt;
+    int _popup;          // counts the pop-ups: a late answer (drawn, the chime) for an older one is ignored
     bool _stopped;
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
@@ -94,7 +105,7 @@ public sealed class TimerFeature : IFeature
         public void Changed() => _f.Push();
         public void Arm(long? delayMs) => _f.Arm(delayMs);
         public TimerNoticeResult ShowDone(TimerDoneNotice n) => _f.Show(n);
-        public void CloseDone() => _f._h.CloseDone?.Invoke();
+        public void CloseDone() { _f.DropBanner(); _f._h.CloseDone?.Invoke(); }
         public void Beep(string why)
         {
             if (_f._h.Beep is { } b) b(why);
@@ -107,6 +118,7 @@ public sealed class TimerFeature : IFeature
         _ctx = ctx;
         _h = _given ?? _configured ?? new Host();
         _clock = _h.Clock ?? new HostClock();
+        _installedAt = _clock.NowMs;
         _engine = new TimerEngine(new Adapter(this));
         ctx.Health(true, TimerEngine.OkWords);
 
@@ -192,7 +204,82 @@ public sealed class TimerFeature : IFeature
             _ctx.Broadcast(DoneEvent, El(o));
         } catch (Exception ex) { _ctx.Log($"the done event could not be sent: {ex.GetType().Name}"); }
         if (_h.ShowDone is { } show) return show(n);
+        if (_h.Banners is { } banners) return Banner(banners, n);
         return new TimerNoticeResult(false, NoSurface);
+    }
+
+    /* ---- the done pop-up as one of Mantle's own banners (lane n-timer-notes) ---- */
+
+    TimerNoticeResult Banner(OwnBanners banners, TimerDoneNotice n)
+    {
+        DropBanner();
+        int mine = _popup;
+        banners.Post(BannerKey, n.ToBannerPost(), a => Pressed(n, a), () => { if (mine == _popup) Drawn(banners, n, mine); });
+        _lifeT = _clock.Later(TimeSpan.FromMilliseconds(TimerEngine.DoneMs), () => { if (mine == _popup && !_stopped) _engine.Expire(n.EndAt); });
+        int wait = _clock.NowMs - _installedAt < DrawnAtStartMs ? DrawnAtStartMs : DrawnMs;   // a timer that ended while Mantle was off fires before the page exists
+        if (_drawnT == null && mine == _popup && !_drawn)
+            _drawnT = _clock.Later(TimeSpan.FromMilliseconds(wait), () => {
+                if (mine != _popup || _stopped) return;
+                DropBanner();
+                _engine.NoticeFailed(n.EndAt, NotDrawn);
+            });
+        return TimerNoticeResult.Ok;
+    }
+
+    bool _drawn;
+
+    /// The card is on the screen: the chime plays now (as the Electron page plays it once it is up), one time.
+    void Drawn(OwnBanners banners, TimerDoneNotice n, int mine)
+    {
+        _drawn = true;
+        _drawnT?.Dispose(); _drawnT = null;
+        if (_stopped) return;
+        _ = PlayChime(banners, n, mine);
+    }
+
+    async Task PlayChime(OwnBanners banners, TimerDoneNotice n, int mine)
+    {
+        (bool Ok, string? Reason) r;
+        if (_ctx.Flags.Test) { _engine.Chime(true, true, "muted in --test"); return; }   // a test run never makes a sound
+        if (_h.Chime is not { } play) r = (false, NoChime);
+        else {
+            var late = new TaskCompletionSource<(bool, string?)>();   // completed on the host thread by its own clock
+            _chimeT?.Dispose();
+            _chimeT = _clock.Later(TimeSpan.FromMilliseconds(ChimeMs), () => late.TrySetResult((false, $"the sound did not finish within {ChimeMs / 1000} seconds")));
+            try { r = await await Task.WhenAny(play(), late.Task); } catch (Exception ex) { r = (false, ex.Message); }
+        }
+        if (mine != _popup || _stopped) return;
+        _chimeT?.Dispose(); _chimeT = null;
+        _engine.Chime(r.Ok, false, r.Reason);
+        if (!r.Ok) banners.Post(BannerKey, n.ToBannerPost("No sound: " + (r.Reason ?? "the chime did not say why")), a => Pressed(n, a));
+    }
+
+    /// A button of the pop-up, or Esc in any app. A refusal stays on the card in words (ui/timer/timer.js).
+    Task<OwnAnswer?> Pressed(TimerDoneNotice n, string action)
+    {
+        (string verb, TimerReply r) = action switch {
+            TimerDoneNotice.SnoozeOne => ("snooze", _engine.Snooze(60000, n.EndAt)),
+            TimerDoneNotice.SnoozeFive => ("snooze", _engine.Snooze(300000, n.EndAt)),
+            TimerDoneNotice.Again => ("restart", _engine.Again(n.EndAt)),
+            _ => ("close", Dismissed(n, action == OwnBanners.Esc ? "Esc" : null)),
+        };
+        return Task.FromResult<OwnAnswer?>(r.Ok ? new OwnAnswer(Keep: false) : new OwnAnswer(Ok: false, Reason: $"Couldn’t {verb}: {r.Reason}"));
+    }
+
+    TimerReply Dismissed(TimerDoneNotice n, string? how)
+    {
+        if (_engine.Done?.Finish.EndAt == n.EndAt) _engine.Dismiss(how);
+        return TimerReply.Done;   // a pop-up whose finish is gone already just closes
+    }
+
+    void DropBanner()
+    {
+        _popup++;
+        _drawn = false;
+        _lifeT?.Dispose(); _lifeT = null;
+        _drawnT?.Dispose(); _drawnT = null;
+        _chimeT?.Dispose(); _chimeT = null;
+        _h.Banners?.Drop(BannerKey);
     }
 
     public ValueTask StopAsync(FeatureStop stop)
@@ -200,6 +287,7 @@ public sealed class TimerFeature : IFeature
         _stopped = true;
         _timeout?.Dispose();
         _timeout = null;
+        if (_h != null) DropBanner();   // its buttons would reach nothing
         _engine?.Stop();
         return ValueTask.CompletedTask;
     }

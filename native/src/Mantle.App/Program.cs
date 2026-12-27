@@ -23,9 +23,17 @@ internal static class Host
     public static MantleData Data = null!;
     public static SingleInstance Instance = null!;
     public static bool Quiet;
+    /// The setup put this copy here (its uninstaller is beside it). Asked once; everything that needs to know reads this.
+    public static readonly bool Installed = Mantle.Core.Boot.FirstStart.IsInstalled(AppContext.BaseDirectory);
     /// THE ONE write gate for this run (Data/WriteGate, told about Electron by Safety/TwoShells) and its writer.
     public static WriteGate Gate = null!;
     public static SafeFile Files = null!;
+    /// The first-start welcome (lane n-welcome): judged before anything of this start is written into the data folder.
+    public static Mantle.Core.Features.Welcome.WelcomeHost Welcome = null!;
+    /// Raised on the UI thread after the bar's first frame; what comes too late to hear it asks <see cref="BarDrawn"/>.
+    public static event Action? BarReady;
+    public static bool BarDrawn { get; private set; }
+    public static void SayBarReady() { BarDrawn = true; BarReady?.Invoke(); }
     /// The live-shell lock (Safety/LiveLock, Local\Mantle.LiveShell), held by a --live run for the life of the process; Main's
     /// thread took it and Main's finally lets it go (a named mutex has thread affinity). Null in every other run.
     public static IDisposable? LiveLock;
@@ -34,7 +42,9 @@ internal static class Host
     public static Mantle.Core.Lifecycle.ExitWatch? Exit;
     public static string StateFile => Path.Combine(Paths.DataRoot, "shell-state.json");
     public static string RestoreScript => Path.Combine(AppContext.BaseDirectory, "tools", "restore-windows.ps1");
-    public static string RecoveryCommand => "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + RestoreScript + "\" -StateFile \"" + StateFile + "\"";
+    /// What a person is told to run: native's own script, which ends a hung MantleNative.exe before it runs RestoreScript.
+    public static string RescueScript => Path.Combine(AppContext.BaseDirectory, "tools", "restore-windows-native.ps1");
+    public static string RecoveryCommand => StartLines.RecoveryCommand(RescueScript) + " -StateFile \"" + StateFile + "\"";
     public static string? Env(string name) => Environment.GetEnvironmentVariable(name);
 }
 
@@ -49,10 +59,22 @@ internal static class Program
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
     /// The exit guard's end (lane quit-exit): only after the road has put Windows back, so nothing is left undone that
     /// the process could still do; the log is written and flushed line by line, the single-instance claim and the live
     /// lock are named mutexes that Windows hands on as abandoned (SingleInstance.TryClaim and LiveLock.TryTake take those).
     static void EndNow(int code) => TerminateProcess(GetCurrentProcess(), unchecked((uint)code));
+
+    /// PLAY-013: a double-clicked video or song never vanishes without a word. Never in a test run: the box would reach the user.
+    static void Box(LaunchArgs args, bool there)
+    {
+        if (args.Test || OpenRequest.BoxLine(args.OpenRequest, there) is not { } words) return;
+        MessageBoxW(0, words, "Mantle Player", 0x10030);                       // OK, warning sign, in front
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 
     /// A line for whoever started us (a console, a redirected pipe); a WinExe with neither just drops it.
     static void Say(TextWriter w, string line) { try { w.WriteLine(line); w.Flush(); } catch (IOException) { } catch (ObjectDisposedException) { } }
@@ -67,9 +89,21 @@ internal static class Program
             Say(Console.Error, "mantle: " + args.Errors[0] + (args.Errors.Count > 1 ? $" (and {args.Errors.Count - 1} more: {string.Join("; ", System.Linq.Enumerable.Skip(args.Errors, 1))})" : ""));
             return ExitCodes.BadArgs;
         }
+        // lane n-install: an INSTALLED Mantle started with no flags asks once, then starts live (PKG-001..007, BOOT-009)
+        var first = Mantle.App.Surfaces.FirstStart.FirstStartRun.Before(args);
+        if (first.Exit is { } answered) return answered;
+        args = first.Args;
         if (args.Kind == RunKind.Refused) {
             Say(Console.Out, StartLines.LiveGate);   // CORE-001: before any window or platform exists
             return ExitCodes.BadArgs;
+        }
+        // Restart Mantle (CORE-030, lane n-ends): before the log, the data and the claim, wait for the Mantle that started this one
+        string? followed = null;
+        if (args.AfterExit is { } old && args.Kind is RunKind.Live or RunKind.Test or RunKind.Scratch) {
+            using var before = new Mantle.Core.Platform.OldMantleProcess();
+            var (go, said) = Mantle.Core.Lifecycle.RestartWait.Run(old, before, () => Mantle.Core.Platform.RestartProcess.Signal(old), Mantle.Core.Lifecycle.Restarter.OldLimit);
+            if (!go) { Say(Console.Error, "mantle: " + said); return ExitCodes.Failed; }
+            followed = said;
         }
         if (args.BenchOut != null) {
             try { Directory.CreateDirectory(args.BenchOut); } catch (Exception e) { Console.Error.WriteLine("mantle-native: --bench-out cannot be made (" + e.Message + ")"); }
@@ -93,10 +127,11 @@ internal static class Program
             Scrub = scrubber,
             MirrorFile = args.BenchOut != null ? Path.Combine(args.BenchOut, "native-log.txt") : null,
         });
-        log.Start($"===== mantle-native start {DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture)} pid {Environment.ProcessId}: {string.Join(' ', args.Raw)}");
+        log.Start($"===== mantle-native start {DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture)} pid {Environment.ProcessId}: {OpenRequest.ForLog(args.Raw)}");
         var marks = new StartupMarks(log);
         marks.Add("main");
         log.Line($"data root: {paths.DataRoot} ({paths.Why}); shared look: {paths.LookSyncDir}");
+        if (followed != null) log.Line(followed);
         foreach (var u in args.Unknown) log.Line("argument not understood (ignored): " + u);
         if (logNote != null) log.Line(logNote);
         var rejections = new Mantle.Core.Lifecycle.RejectionLog(log.Line);
@@ -129,7 +164,7 @@ internal static class Program
                 var req = args.Test ? OpenRequest.From(args.Raw, Mantle.App.Shell.Hosting.SurfaceHost.TestTargets()) : args.OpenRequest;
                 if (req is not { Ok: true }) { Say(Console.Error, req?.Line ?? "mantle: --open needs a value"); handoff = ExitCodes.OpenRefused; }
                 else if (sent) Say(Console.Out, $"mantle: asked the running Mantle ({paths.DataRoot}) to open its {req.Label}.");
-                else { Say(Console.Error, OpenRequest.NotRunningLine(req)); handoff = ExitCodes.OpenNotRunning; }
+                else { Say(Console.Error, OpenRequest.NotRunningLine(req)); Box(args, true); handoff = ExitCodes.OpenNotRunning; }
             } else {
                 Say(Console.Error, $"mantle: another instance is already using {paths.DataRoot}; this one is exiting");
             }
@@ -152,6 +187,7 @@ internal static class Program
             Say(Console.Error, line);
             claim.Dispose();
             log.Dispose();
+            Box(args, false);
             return ExitCodes.OpenNotRunning;
         }
         if (args.Kind == RunKind.Live) {
@@ -171,7 +207,7 @@ internal static class Program
             if (live == null) { log.Line("mantle: " + liveWhy); Say(Console.Error, "mantle: " + liveWhy); claim.Dispose(); log.Dispose(); return ExitCodes.Failed; }
             Host.LiveLock = live;   // held for the life of the process; Main's thread took it
             log.Line("live shell: holding " + live.Name + (live.Note != null ? " (" + live.Note + ")" : ""));
-            foreach (var l in StartLines.LiveLines(System.IO.Path.Combine(AppContext.BaseDirectory, "tools", "restore-windows.ps1"), System.IO.Path.Combine(paths.DataRoot, "shell-state.json"))) { log.Line(l); Say(Console.Out, l); }
+            foreach (var l in StartLines.LiveLines(Host.RescueScript, System.IO.Path.Combine(paths.DataRoot, "shell-state.json"))) { log.Line(l); Say(Console.Out, l); }
             var (_, countdown) = StartWake.Countdown(true, console: false);   // a WinExe has no console to press Ctrl+C in
             log.Line("mantle: " + countdown);
         }
@@ -184,11 +220,21 @@ internal static class Program
         Host.Gate = Mantle.Core.Safety.TwoShells.Gate(paths, args, Host.Env);
         Host.Files = new SafeFile(Host.Gate);
         log.Line("writes: " + Host.Gate.Describe());
+        // the welcome (WEL-001..013): judged here, before MantleData makes the profile's files, or every profile would look used
+        void WelLog(string l) => log.Line("welcome: " + l);
+        Host.Welcome = new(new Mantle.Core.Features.Welcome.WelcomeRecorder(Mantle.Core.Features.Welcome.FirstRun.Judge(paths.DataRoot, args.Test, args.FirstRun),
+            paths.DataRoot, args.Test, Host.Files, WelLog), packaged: Host.Installed, WelLog);
+        Host.Welcome.Record(holdsLock: true);
 
         var data = new MantleData(paths, log);
         data.Load();
         Host.Data = data;
         marks.Add("data-read");
+
+        // DATA-043: the same identity as Electron's Mantle (main.js setAppUserModelId), before any window exists, so its
+        // notification settings and its taskbar group stay the ones he has. Mantle runs without it; the log says why.
+        int idSet = SetCurrentProcessExplicitAppUserModelID(Mantle.Core.Features.WindowList.RunningWindows.MantleAumid);
+        if (idSet < 0) log.Line($"Windows refused Mantle's app identity (0x{idSet:X8}): its windows and notifications may show as a separate app");
 
         int code = 0;
         var exit = Host.Exit = new Mantle.Core.Lifecycle.ExitWatch(log.Line, EndNow);

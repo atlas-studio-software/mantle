@@ -128,6 +128,131 @@ public class NotificationsTests
         Assert.IsFalse(FrameProbe.Log(dir).Contains("notifs: the panel could not be resized"), "a resize failed:\n" + Tail(dir));
     }
 
+    /// Eight toasts of four apps, the newest first (ids 108..101); `extra` is put into the newest one.
+    static string Eight(string extra = "", string extra2 = "") =>
+        "[" + string.Join(",", Enumerable.Range(0, 8).Select(i => "{\"id\":" + (108 - i) + ",\"aumid\":\"app." + i / 2 + "\",\"app\":\"App " + i / 2 + "\",\"timeMs\":" +
+            (DateTimeOffset.Now.ToUnixTimeMilliseconds() - 65_000 - i * 3_600_000L) + ",\"title\":\"Toast " + (108 - i) + "\",\"body\":\"Made up for a test.\",\"opens\":\"app\",\"unread\":" + (i < 2 ? "true" : "false") +
+            (i == 0 ? extra : i == 1 ? extra2 : "") + "}")) + "]";
+
+    static double Dip(BarApp app, double px) => px * 96.0 / Win32.GetDpiForWindow(app.Hwnd);
+
+    [TestMethod]
+    public void The_centre_says_why_when_seen_dismiss_clear_or_open_fails_names_a_plainer_source_and_ages_its_cards_by_itself()
+    {
+        // BAR-828, 836 (the 30 s re-render), 845, 852, 857 (240 with a note), in dark
+        string dir = FrameProbe.NewDir("ntf-fails");
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_NOTIFS"] = "{\"toasts\":" + Eight() + ",\"detail\":\"no database\",\"fail\":{\"seen\":\"the disk is full\",\"remove\":\"Windows said no.\",\"open\":\"The app is gone.\"}}" };
+        using var app = BarApp.Launch("ntf-fails", "dark", env: env, extra: new[] { "--bench-out=" + dir });
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 8 made-up notifications", "the fixture was not taken", 15000);
+        ClickEl(app.Find("bar.notifications"));
+        var w = Pop(app, dir, "Notifications", "notifs.panel");
+        void Note(string want) => Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.note"))?.Name == want, 3000),
+            "the note is not \"" + want + "\" but \"" + w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.note"))?.Name + "\"");
+
+        Note("could not mark these as seen, so the bell may keep counting them: the disk is full");
+        Assert.AreEqual("Plainer than it could be: Showing text only: pictures and links are not available on this PC right now.", El(w, "notifs.detail").Name);
+        Host.LogContains(Log(dir), "levitated (", "the centre is not a levitated panel", 3000);
+        Assert.AreEqual(240, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height with a note");
+        Host.Screenshot("notifs-note-dark");
+
+        Press(El(w, "notifs.card.108.x"));
+        Note("Could not dismiss it failed: Windows said no.");
+        Press(El(w, "notifs.clear"));
+        Note("Could not clear them all failed: Windows said no.");
+        ClickEl(El(w, "notifs.card.108"));
+        Note("Could not open App 0 failed: The app is gone.");
+        Assert.AreEqual("Notifications · 8", El(w, "notifs.head").Name, "a failure took something out of the list");
+        Assert.IsTrue(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")), "the centre closed on an open that failed");
+
+        // nothing is pressed from here on: only the panel's own 30 s ticker can move the age
+        string age = El(w, "notifs.card.108.meta").Name;
+        StringAssert.EndsWith(age, " min ago");
+        Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.108.meta"))?.Name is { } now && now != age && now.EndsWith(" min ago", StringComparison.Ordinal), 100_000),
+            "the card still says \"" + age + "\" after 100 s");
+    }
+
+    [TestMethod]
+    public void The_open_centre_takes_a_new_one_as_seen_shows_pictures_and_a_mouse_click_opens_a_card()
+    {
+        // BAR-827, 837 (the picture; a broken one takes no room), 841 (the mouse), 857 (a 300 list; levitated: 360 wide), in light
+        string dir = FrameProbe.NewDir("ntf-later");
+        string pic = Png(Color.FromArgb(255, 47, 111, 224));
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_NOTIFS"] = "{\"toasts\":" + Eight(",\"image\":\"" + pic + "\"", ",\"image\":\"data:image/png;base64,AAAA\"") +
+            ",\"later\":[{\"id\":200,\"aumid\":\"app.late\",\"app\":\"Late\",\"timeMs\":" + Ago(0) + ",\"title\":\"Just in\",\"opens\":\"app\"}]}" };
+        using var app = BarApp.Launch("ntf-later", "light", env: env, extra: new[] { "--bench-out=" + dir });
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 8 made-up notifications", "the fixture was not taken", 15000);
+        var bell = app.Find("bar.notifications");
+        Assert.IsTrue(Host.Until(() => Status(bell) == "new 2", 5000), "the bell does not count 2 new: " + Status(bell));
+        ClickEl(bell);
+        var w = Pop(app, dir, "Notifications", "notifs.panel");
+        Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the bell still counts after the open: " + Status(bell));
+        Assert.AreEqual(360, Dip(app, w.BoundingRectangle.Width), 3, "the levitated pop-up's width");
+        Host.LogContains(Log(dir), "levitated (", "the centre is not a levitated panel", 3000);
+        Assert.AreEqual(300, Dip(app, El(w, "notifs.scroll").BoundingRectangle.Height), 2, "the list's height without a note");
+        Host.Until(() => Math.Abs(Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height) - 132) <= 2, 3000);   // read off the disk after the list is drawn
+        Assert.AreEqual(132, Dip(app, El(w, "notifs.card.108.pic").BoundingRectangle.Height), 2, "the picture's height");
+        Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("notifs.card.107.pic")) == null, 3000), "a picture that cannot be read still takes room");
+        Host.Screenshot("notifs-picture-light");
+
+        Press(El(w, "notifs.card.107.x"));
+        Host.LogContains(Log(dir), "notifs: the test list's 1 later notification arrived", "the later one did not arrive", 5000);
+        Assert.AreEqual("Just in", El(w, "notifs.card.200").Name);
+        Assert.AreEqual("Late", El(w, "notifs.group.0").Name, "the newest app is not first");
+        Assert.AreEqual("Notifications · 8", El(w, "notifs.head").Name);
+        Assert.IsTrue(Host.Until(() => Status(bell) == "some", 3000), "the open centre did not mark the new one as seen: " + Status(bell));
+
+        ClickEl(El(w, "notifs.card.200"));
+        Host.LogContains(Log(dir), "notifs: dry run (--test): would open notification 200 (its app) and dismiss it; nothing was opened or sent");
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")), 3000), "the centre stayed open after a card was opened");
+    }
+
+    /// better: the button's own tooltip never lies over the pop-up it opened, and is back after the close (PopupHost.HushTip).
+    [TestMethod]
+    public void The_bells_tooltip_steps_aside_while_its_panel_is_open_and_comes_back_after()
+    {
+        var (app, dir) = Launch("ntf-tip");
+        using var _ = app;
+        Host.LogContains(Log(dir), "notifs: a --test run with MANTLE_TEST_NOTIFS: 4 made-up notifications", "the fixture was not taken", 15000);
+        var bell = app.Find("bar.notifications");
+        var r = bell.BoundingRectangle;
+        HashSet<IntPtr> Up() => FrameProbe.All(app.Proc.Id).Where(x => FrameProbe.Showing(x.Hwnd)).Select(x => x.Hwnd).ToHashSet();
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
+        Thread.Sleep(800);
+        var rest = Up();
+        var titles = new HashSet<string>();   // what a tooltip's own window is called
+        // the bar is still settling at the first tries, and a re-layout drops a tooltip that is about to open
+        bool TipShows()
+        {
+            for (int i = 0; i < 4; i++) {
+                FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
+                Thread.Sleep(400);
+                FrameProbe.MoveTo(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                if (!Host.Until(() => Up().Except(rest).Any(), 3000)) continue;
+                var now = Up();
+                foreach (var x in FrameProbe.All(app.Proc.Id).Where(x => now.Contains(x.Hwnd) && !rest.Contains(x.Hwnd))) titles.Add(x.Title);
+                Console.WriteLine("tooltip window: " + string.Join(", ", titles.Select(t => "\"" + t + "\"")));
+                return true;
+            }
+            return false;
+        }
+        Assert.IsTrue(TipShows(), "no tooltip in 4 tries, so the test cannot tell");
+
+        ClickEl(bell);
+        Pop(app, dir, "Notifications", "notifs.panel");
+        IntPtr panel = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications");
+        FrameProbe.MoveTo(r.Left + r.Width / 2 + 3, r.Top + r.Height / 2);   // still on the bell
+        Thread.Sleep(2000);
+        var up = Up();
+        var over = FrameProbe.All(app.Proc.Id).Where(x => up.Contains(x.Hwnd) && !rest.Contains(x.Hwnd) && x.Hwnd != panel).Select(x => x.Title).ToList();
+        Host.Screenshot("notifs-no-tip-over-panel");
+        Console.WriteLine("beside the panel: " + string.Join(", ", over.Select(t => "\"" + t + "\"")));
+        Assert.IsFalse(over.Any(titles.Contains), "a tooltip lies over the panel: " + string.Join(", ", over));
+
+        ClickEl(bell);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(panel), 3000), "its button did not close the panel");
+        Assert.IsTrue(TipShows(), "the tooltip did not come back after the close");
+    }
+
     [TestMethod]
     public void The_centre_takes_the_keyboard_an_early_Enter_presses_nothing_Tab_reaches_a_card_Enter_opens_it_and_Esc_closes()
     {
@@ -217,7 +342,9 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => Status(bell) == "off", 3000), "the bell is not off: " + Status(bell));
         var pip = app.TryFind("bar.more.pip", 5000);
         Assert.IsNotNull(pip, "no pip on more");
-        StringAssert.StartsWith(Help(pip!), "warn: notifications off");
+        StringAssert.StartsWith(Help(pip!), "warn: More — ");
+        StringAssert.Contains(Help(pip!), "\nnotifications off: ");
+        Assert.IsFalse(Help(pip!).Contains("Now playing not reading", StringComparison.Ordinal), "a reading that has not come yet is no problem: " + Help(pip!));
         // the bar's first moments may not take a right-click yet: tried until the centre shows (3 tries)
         for (int i = 0; i < 3 && !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Notifications")); i++) { RightClickEl(bell); Thread.Sleep(700); }
         var w = Pop(app, dir, "Notifications", "notifs.panel");
@@ -263,6 +390,7 @@ public class NotificationsTests
         StringAssert.StartsWith(Help(El(m, "more.prob.trayclick")), "warn: Windows did not say");
         var hidden = El(m, "bar.tray.n:3");
         Assert.IsTrue(Host.Until(() => Status(hidden) == "normal off", 2000), "the hidden icon is not dimmed: " + Status(hidden));
+        MoreLevitated(app, dir, m);
         Host.Screenshot("more-menu-light");
         Press(hidden);
         // the click says, under the row, the same reason its tooltip gives (the sidecar's words, or Mantle's plain fallback)
@@ -276,6 +404,22 @@ public class NotificationsTests
         Press(El(m, "more.settings"));
         Host.LogContains(Log(dir), "more: dry run (--test): would open Settings (ms-settings:); nothing was opened");
         Assert.IsFalse(app.Proc.HasExited, "the test copy quit");
+
+        // each of these closes the menu and does its one thing (BAR-578, 580, 581); a test copy only says what
+        foreach (var (id, name, says) in new[] {
+            ("more.taskbar", "Open taskbar settings", "more: dry run (--test): would open taskbar settings (ms-settings:taskbar); nothing was opened"),
+            ("more.restore", "Restore Windows taskbar", "more: dry run (--test): would restore Windows' taskbar; nothing was changed"),
+            ("more.restart", "Restart Mantle", "more: dry run (--test): would restart Mantle; nothing was closed"),
+        }) {
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: More")), 3000), "the menu did not close before " + name);
+            ClickEl(app.Find("bar.more"));
+            m = Pop(app, dir, "More", "more.panel");
+            var item = El(m, id);
+            Assert.AreEqual(name, item.Name);
+            Press(item);
+            Host.LogContains(Log(dir), says);
+        }
+        Assert.IsFalse(app.Proc.HasExited, "the test copy closed itself");
     }
 
     // ---- the More menu's "Mantle Settings" (lane native/bar-menu-mantle-settings) ----
@@ -315,7 +459,7 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => (h = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).FirstOrDefault()) != IntPtr.Zero, 5000), "no visible 'Mantle Settings' window");
         string log = FrameProbe.Log(dir);
         Assert.AreEqual(1, Count(log, OpenedFromMore), "opened lines");
-        Assert.AreEqual(1, Count(log, "settings: made the island's window"), "made-window lines");
+        Assert.AreEqual(1, Count(log, "settings: made the window"), "made-window lines");
         Assert.AreEqual(1, Count(log, "settings: shown"), "shown lines");
         Assert.AreEqual(1, Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).Count, "Mantle Settings windows (Win32)");
         Assert.AreEqual(1, SettingsWindowsByUia(app), "Mantle Settings windows (UI Automation)");
@@ -334,13 +478,13 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => (first = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle).FirstOrDefault()) != IntPtr.Zero, 5000), "no visible 'Mantle Settings' window");
 
         // again while it is up: SettingsFeature.Open logs "opened" on every successful open (the reuse path too), but
-        // the island neither makes a second window nor shows again (SettingsSurface.Open does nothing visible when shown)
+        // the window comes to the front; no second one is made and it is not shown again (SettingsSurface.Open)
         PressMantleSettings(app, dir);
         Assert.IsTrue(Host.Until(() => Count(FrameProbe.Log(dir), OpenedFromMore) == 2, 5000), "the second press did not reach settings.open:\n" + Tail(dir));
         Thread.Sleep(1000);   // time for a wrong second window or a second "shown" to appear
         string log = FrameProbe.Log(dir);
         Assert.AreEqual(2, Count(log, OpenedFromMore), "opened lines");
-        Assert.AreEqual(1, Count(log, "settings: made the island's window"), "made-window lines (a second window was made)");
+        Assert.AreEqual(1, Count(log, "settings: made the window"), "made-window lines (a second window was made)");
         Assert.AreEqual(1, Count(log, "settings: shown"), "shown lines (the island was shown again)");
         var now = Win32.WindowsOf(app.Proc.Id, MantleSettingsTitle);
         Assert.AreEqual(1, now.Count, "Mantle Settings windows (Win32)");
@@ -358,5 +502,26 @@ public class NotificationsTests
         Assert.IsTrue(Host.Until(() => Status(app.Find("bar.tray.n:1")) == "light", 3000), "the white icon is not light in dark");
         Assert.IsTrue(Host.Until(() => Status(app.Find("bar.tray.n:5")) == "dark", 3000), "the black icon is not dark in dark");
         Host.Screenshot("tray-strip-dark");
+
+        // the More menu in dark, with an armed row
+        ClickEl(app.Find("bar.more"));
+        var m = Pop(app, dir, "More", "more.panel");
+        MoreLevitated(app, dir, m);
+        Press(El(m, "more.quit"));
+        Assert.IsTrue(Host.Until(() => Status(El(m, "more.quit")) == "armed", 2000), "Quit did not arm");
+        Host.Screenshot("more-menu-dark");
+    }
+
+    /// The More menu in the islands look: a levitated panel 300 wide, its rows 36 tall inside it.
+    static void MoreLevitated(BarApp app, string dir, AutomationElement m)
+    {
+        Assert.IsTrue(Host.Until(() => System.Text.RegularExpressions.Regex.IsMatch(FrameProbe.Log(dir), @"pop-up More: shown at [^\r\n]*, levitated \("), 5000), "the More menu is not a levitated panel:\n" + Tail(dir));
+        // the panel is the whole window, 300 wide; its element reports what is drawn in it, the 8 of padding a side left out
+        var at = System.Text.RegularExpressions.Regex.Matches(FrameProbe.Log(dir), @"pop-up More: shown at -?\d+,-?\d+ (\d+)x\d+")[^1];
+        double wide = Dip(app, double.Parse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.AreEqual(300, wide, 3, "the More panel's width");
+        Assert.AreEqual(284, Dip(app, El(m, "more.settings").BoundingRectangle.Width), 3, "a row's width inside the panel's padding");
+        foreach (var id in new[] { "more.settings", "more.mantle-settings", "more.restore", "more.restart", "more.quit" })
+            Assert.AreEqual(36, Dip(app, El(m, id).BoundingRectangle.Height), 2, id + "'s height");
     }
 }

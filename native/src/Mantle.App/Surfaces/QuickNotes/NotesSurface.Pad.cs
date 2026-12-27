@@ -34,6 +34,7 @@ internal sealed partial class NotesSurface
     bool _settingText;
     ScrollViewer _tabsScroll = null!;
     LauncherStack _tabs = null!;
+    Border _moreLeft = null!, _moreRight = null!;    // the thin lines that say more tabs are out of sight (NOTE-032)
     Border _pill = null!;
     readonly List<NoteTab> _tabButtons = new();
     Button _findBtn = null!, _newBtn = null!, _prevBtn = null!, _nextBtn = null!, _closeFindBtn = null!, _delBtn = null!, _undoBtn = null!, _tryBtn = null!;
@@ -52,7 +53,12 @@ internal sealed partial class NotesSurface
     bool _undoShown, _loadingShown, _lastNotSaved, _pillPlaced;
     string? _deleteRefused;
     IReadOnlyList<NotesFind.Hit> _hits = Array.Empty<NotesFind.Hit>();
-    int _cur;
+    int _cur = -1;                                   // the match stepped to; -1 = none yet, typing a query only counts
+    readonly NotesCarets _spots = new();             // where you were in each note (NOTE-034); outlives the window
+    string? _lost;                                   // why the last keystroke did not reach the notes; null = it did
+    bool _deleting;                                  // a delete is on its way: no typing into a note that is going (NOTE-071)
+    Brush _findOff = null!, _findOn = null!;
+    ScrollViewer? _textScroll;
     (string Id, int At, int Len)? _pendingSelect;
     double _pillX, _pillW;
 
@@ -62,6 +68,7 @@ internal sealed partial class NotesSurface
         _tabButtons.Clear(); _boxBrushes.Clear();
         _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
         _pillPlaced = false; _pillX = _pillW = 0; _shownGen = -1; _shownId = ""; _hits = Array.Empty<NotesFind.Hit>(); _pendingSelect = null;
+        _cur = -1; _textScroll = null;
         // ---- top row: the tabs (a TabList "Notes"), then Find and New note
         _tabs = new LauncherStack(AutomationControlType.Tab) { Orientation = Orientation.Horizontal, Spacing = 0 };
         AutomationProperties.SetName(_tabs, NotesPadLook.TabsName);
@@ -77,7 +84,21 @@ internal sealed partial class NotesSurface
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled, IsTabStop = false,
         };
         _findBtn = Round("", NotesPadLook.Find, "notes.find");       // Search
-        _findBtn.Click += (_, _) => OpenFind();
+        _findBtn.Click += (_, _) => { if (_findRow.Visibility == Visibility.Visible) CloseFind(focusText: true); else OpenFind(); };   // NOTE-081
+        _findOff = _findBtn.Background; _findOn = _ink.Of("LvBarFillOn");
+        // the wheel over the tabs scrolls them sideways (NOTE-032)
+        tabsHost.Background = new SolidColorBrush(default);
+        tabsHost.PointerWheelChanged += (_, e) =>
+        {
+            double max = _tabsScroll.ScrollableWidth;
+            if (!(max > 0)) return;
+            _tabsScroll.ChangeView(NotesPadLook.WheelTo(_tabsScroll.HorizontalOffset, e.GetCurrentPoint(_tabsScroll).Properties.MouseWheelDelta, max), null, null, disableAnimation: true);
+            e.Handled = true;
+        };
+        _moreLeft = MoreLine(HorizontalAlignment.Left); _moreRight = MoreLine(HorizontalAlignment.Right);
+        _tabsScroll.ViewChanged += (_, _) => MoreLines();
+        _tabsScroll.SizeChanged += (_, _) => MoreLines();
+        tabsHost.SizeChanged += (_, _) => MoreLines();
         _newBtn = Round("", NotesPadLook.NewNote, "notes.new");      // Add
         _newBtn.Click += (_, _) => NewNote();
         var top = new Grid { Height = TopRowDip, Padding = new Thickness(8, 6, 8, 6), ColumnSpacing = 4 };
@@ -85,7 +106,7 @@ internal sealed partial class NotesSurface
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_findBtn, 1); Grid.SetColumn(_newBtn, 2);
-        top.Children.Add(_tabsScroll); top.Children.Add(_findBtn); top.Children.Add(_newBtn);
+        top.Children.Add(_tabsScroll); top.Children.Add(_moreLeft); top.Children.Add(_moreRight); top.Children.Add(_findBtn); top.Children.Add(_newBtn);
 
         // ---- the find row (Ctrl+F or Find): pushes the text down, no overlay
         _findBox = new TextBox
@@ -100,6 +121,7 @@ internal sealed partial class NotesSurface
         _findBox.TextChanged += (_, _) => RunFind(keepCurrent: false);
         _findBox.PreviewKeyDown += OnFindKey;
         _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), Foreground = _ink.Of("LvBarInk2") };
+        AutomationProperties.SetAutomationId(_count, "notes.find.count");
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);   // "2 of 5", tabular
         _prevBtn = Round("", NotesPadLook.Prev, "notes.find.prev");  // ChevronUp
         _prevBtn.Click += (_, _) => Step(-1);
@@ -217,7 +239,7 @@ internal sealed partial class NotesSurface
         var b = new Button
         {
             Width = RoundDip, Height = RoundDip, Padding = new Thickness(0), CornerRadius = new CornerRadius(RoundDip / 2), BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, AllowFocusOnInteraction = false,   // a click leaves the caret where it was (NOTE-102)
             Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(Icons), FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
         AutomationProperties.SetName(b, name);
@@ -235,7 +257,7 @@ internal sealed partial class NotesSurface
         var b = new Button
         {
             Height = 28, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, AllowFocusOnInteraction = false,
             Content = new TextBlock { Text = words, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
         };
         AutomationProperties.SetName(b, words);
@@ -335,19 +357,24 @@ internal sealed partial class NotesSurface
         _viewTick = Environment.TickCount64;
         _loadingT?.Stop();
         _loadingShown = false;
-        Tabs(v);
+        (int Start, int Length, double Y)? scroll = null;
         // the shown text is replaced only when the file was read again or another note opened, never under the caret while typing
         if (v.Generation != _shownGen || v.ActiveId != _shownId)
         {
+            KeepSpot();
             var n = v.Notes.FirstOrDefault(x => x.Id == v.ActiveId);
+            _lost = null;
             _settingText = true;
             _text.Text = n?.Text ?? "";
             _settingText = false;
             _shownGen = v.Generation; _shownId = v.ActiveId;
-            if (_pendingSelect is { } ps && ps.Id == v.ActiveId) { Select(ps.At, ps.Len); _pendingSelect = null; }
+            if (_pendingSelect is { } ps && ps.Id == v.ActiveId) { Mark(ps.At, ps.Len); _pendingSelect = null; }
+            else if (_spots.For(v.Generation, v.ActiveId, _text.Text.Length) is { } spot) scroll = (spot.Start, spot.Length, spot.Scroll);
             else _text.Select(_text.Text.Length, 0);
+            if (scroll is { } s) Select(s.Start, s.Length);
         }
-        _text.IsReadOnly = v.ReadOnly;
+        Tabs(v);
+        _text.IsReadOnly = v.ReadOnly || _deleting;
         _delBtn.IsEnabled = v.CanDelete;
         if (_undoShown && !v.CanUndo) { _undoShown = false; _undoT?.Stop(); }
         if (_findRow.Visibility == Visibility.Visible) RunFind(keepCurrent: true);
@@ -357,8 +384,9 @@ internal sealed partial class NotesSurface
         if (_focusText && _shown && !_ctx.Test)
         {
             _focusText = false;
-            if (_findRow.Visibility != Visibility.Visible) { _text.Focus(FocusState.Programmatic); _text.Select(_text.Text.Length, 0); }   // the caret at the end
+            if (_findRow.Visibility != Visibility.Visible) _text.Focus(FocusState.Programmatic);   // the caret stays where it was in this note
         }
+        if (scroll is { } to) ScrollText(_ => to.Y);                       // after the focus, which would scroll to the caret
     }
 
     /// "Opening notes…" with the text empty and read-only, if the copy has not come in 300 ms.
@@ -375,7 +403,8 @@ internal sealed partial class NotesSurface
     {
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         t.Stop();
-        if (!_shown) return;
+        if (!_shown || _lost != null) return;                              // text that is nowhere else is not taken off the screen
+        KeepSpot();
         _loadingShown = true;
         _settingText = true; _text.Text = ""; _settingText = false;
         _shownGen = -1;
@@ -404,8 +433,8 @@ internal sealed partial class NotesSurface
     /// polite live region raised only when the line turns to "Not saved" or back.
     void Foot()
     {
-        var f = NotesPadLook.FootOf(_loadingShown ? null : _view, FeatureNow(), _undoShown, null, _deleteRefused);
-        if (_view == null && !_loadingShown) f = f with { Words = "" };   // before the first copy: nothing yet (the 300 ms)
+        var f = NotesPadLook.FootOf(_loadingShown ? null : _view, FeatureNow(), _undoShown, null, _deleteRefused, _lost, _deleting);
+        if (_view == null && !_loadingShown && _lost == null) f = f with { Words = "" };   // before the first copy: nothing yet (the 300 ms)
         _status.Text = f.Words;
         _status.Foreground = Lv(f.Warn ? "LvBarWarn" : "LvBarInk2");
         ToolTipService.SetToolTip(_status, f.Tip);
@@ -478,7 +507,9 @@ internal sealed partial class NotesSurface
                 Ring(b);
                 Press(b, 0.985);
                 string id = n.Id;
-                b.Click += (_, _) => Activate(id, focusText: true);
+                b.Pick = () => Activate(id, focusText: true);
+                b.AllowFocusOnInteraction = false;
+                b.Click += (_, _) => b.Pick();
                 b.KeyDown += OnTabKey;
                 b.SizeChanged += (_, _) => MovePill(instant: !_pillPlaced);
                 AutomationProperties.SetAutomationId(b, "notes.tab");
@@ -493,12 +524,37 @@ internal sealed partial class NotesSurface
             var t = (TextBlock)b.Content;
             t.Text = words;
             t.Foreground = Lv(on ? "LvBarInk" : "LvBarInk2");
+            b.Open = on;
             ToolTipService.SetToolTip(b, tip);
             AutomationProperties.SetName(b, words);                        // the tab's own first line only (Core rule)
             AutomationProperties.SetItemStatus(b, on ? "selected" : "");
             b.IsTabStop = on;                                              // roving: Tab lands on the open tab, Left/Right move
         }
+        Dim();
         MovePill(instant: !_pillPlaced);
+    }
+
+    /// While a query is set, the tabs of the notes without a match step back (NOTE-085).
+    void Dim()
+    {
+        string q = _findRow.Visibility == Visibility.Visible ? _findBox.Text : "";
+        for (int i = 0; i < _tabButtons.Count; i++) _tabButtons[i].Opacity = NotesFind.Dimmed(q, _hits, i) ? 0.45 : 1;   // LvDisabled .45
+    }
+
+    Border MoreLine(HorizontalAlignment side) => new()
+    {
+        Width = 1, Height = TabDip, HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false, Visibility = Visibility.Collapsed, Background = _ink.Of("LvBarHair"),
+    };
+
+    /// A thin line at each end of the row that has more tabs out of sight (NOTE-032).
+    void MoreLines()
+    {
+        var (l, r) = NotesPadLook.MoreTabs(_tabsScroll.HorizontalOffset, _tabsScroll.ScrollableWidth);
+        Visibility left = l ? Visibility.Visible : Visibility.Collapsed, right = r ? Visibility.Visible : Visibility.Collapsed;
+        if (_moreLeft.Visibility == left && _moreRight.Visibility == right) return;
+        _moreLeft.Visibility = left; _moreRight.Visibility = right;
+        if (_ctx.Test) _ctx.Log.Line($"more tabs out of sight: left {(l ? "yes" : "no")}, right {(r ? "yes" : "no")}");
     }
 
     /// The LvBarFillOn pill under the open tab slides to it (320 ms, LvEaseLiftBezier: the bar's Slide), and the row scrolls it into view.
@@ -523,6 +579,7 @@ internal sealed partial class NotesSurface
 
     void OnTabKey(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.Down) { e.Handled = true; _text.Focus(FocusState.Keyboard); return; }   // into the note (NOTE-030)
         if (_view == null || _view.Notes.Count < 2) return;
         int i = _view.Notes.ToList().FindIndex(n => n.Id == _view.ActiveId);
         int to = e.Key switch
@@ -542,9 +599,35 @@ internal sealed partial class NotesSurface
     void OnTyped()
     {
         if (_settingText || _view == null || _text.IsReadOnly) return;
-        string id = _shownId, text = _text.Text;
         _deleteRefused = null;
-        OnHost(f => f.Edit(id, text));                                     // the copy comes back with the save's due time
+        SendText();
+    }
+
+    /// <summary>The open note's whole text goes to the feature; the copy comes back with the save's due time. If nobody takes
+    /// it, the foot says so and the text stays in the box: the next key, or closing the pad, sends all of it again (NOTE-049,
+    /// NOTE-096).</summary>
+    void SendText()
+    {
+        string id = _shownId, text = _text.Text;
+        int gen = _shownGen;
+        var post = HostPost;
+        if (post == null) { Lost(); return; }
+        var q = _ctx.Dispatcher;
+        post(() =>
+        {
+            var f = NotesFeature.Current;
+            bool took = f != null && f.Edit(id, text, gen);
+            var v = took ? f!.View() : null;
+            q.TryEnqueue(() => { if (v == null) Lost(); else { _lost = null; Apply(v); } });
+        });
+    }
+
+    void Lost()
+    {
+        if (_win == null) return;
+        if (_lost == null) _ctx.Log.Line("a change did not reach the notes; it stays in the pad and is sent again with the next key");
+        _lost = NotesPadLook.NoAnswer;
+        Foot();
     }
 
     void NewNote()
@@ -555,20 +638,26 @@ internal sealed partial class NotesSurface
 
     void DeleteNote()
     {
-        if (_view == null || !_view.CanDelete) return;
+        if (_view == null || !_view.CanDelete || _deleting) return;
         string id = _view.ActiveId;
         var q = _ctx.Dispatcher;
         var post = HostPost;
-        if (post == null) return;
+        _deleting = true; _deleteRefused = null;
+        _text.IsReadOnly = true;                                           // no key lands in a note on its way out
+        Foot();
+        void Unanswered() { _deleting = false; _text.IsReadOnly = _view?.ReadOnly ?? true; _deleteRefused = "Mantle did not answer"; Foot(); }
+        if (post == null) { Unanswered(); return; }
         post(() =>
         {
             var f = NotesFeature.Current;
-            if (f == null) return;
+            if (f == null) { q.TryEnqueue(Unanswered); return; }
             var r = f.DeleteNote(id);
             var v = f.View();
             q.TryEnqueue(() =>
             {
                 _deleteRefused = r.Ok ? null : (r.Reason ?? "");
+                _deleting = false;
+                if (r.Ok) _focusText = true;                               // you go on in the note that opens
                 if (r.Ok && v.CanUndo) ShowUndo();
                 Apply(v);
             });
@@ -598,43 +687,51 @@ internal sealed partial class NotesSurface
 
     void OpenFind()
     {
-        if (_findRow.Visibility != Visibility.Visible)
+        if (_view is not { Loaded: true }) return;                         // no notes to look through yet, or they were not read
+        bool was = _findRow.Visibility == Visibility.Visible;
+        if (!was)
         {
             _findRow.Visibility = Visibility.Visible;
+            _findBtn.Background = _findOn;
+            AutomationProperties.SetItemStatus(_findBtn, "open");
             if (NotesFind.QueryFrom(_text.SelectedText) is { } q) _findBox.Text = q;   // a short one-line selection is the query
         }
         _findBox.Focus(FocusState.Programmatic);
         _findBox.SelectAll();
-        RunFind(keepCurrent: true);
+        RunFind(keepCurrent: was);
     }
 
     void CloseFind(bool focusText)
     {
         if (_findRow == null || _findRow.Visibility != Visibility.Visible) return;
         _findRow.Visibility = Visibility.Collapsed;
-        _hits = Array.Empty<NotesFind.Hit>();
+        _findBtn.Background = _findOff;
+        AutomationProperties.SetItemStatus(_findBtn, "");
+        _hits = Array.Empty<NotesFind.Hit>(); _cur = -1;
+        Dim();
         if (focusText) _text.Focus(FocusState.Programmatic);
     }
 
-    /// Every note in tab order, the open one as typed now; the stepped match is the only one marked (the selection).
+    /// Every note in tab order, the open one as typed now. Typing a query only counts and dims ("5 in 2 notes"): the pad
+    /// goes to a match on Enter, F3 or the arrows, and the match stepped to is the only one marked (the selection).
     void RunFind(bool keepCurrent)
     {
-        if (_view == null) return;
+        if (_view == null || _findRow.Visibility != Visibility.Visible) return;   // TextChanged comes late: find may be closed by now
         var texts = _view.Notes.Select(n => n.Id == _shownId ? _text.Text : n.Text).ToArray();
         _hits = NotesFind.All(_findBox.Text, texts);
-        if (!keepCurrent) _cur = 0;
-        _cur = _hits.Count == 0 ? 0 : Math.Clamp(_cur, 0, _hits.Count - 1);
+        if (!keepCurrent || _cur >= _hits.Count) _cur = -1;
         _count.Text = _findBox.Text.Length == 0 ? "" : NotesPadLook.FindCount(_hits, _cur);
         bool any = _hits.Count > 0;
         _prevBtn.IsEnabled = any; _nextBtn.IsEnabled = any;
         _prevBtn.Opacity = any ? 1 : 0.45; _nextBtn.Opacity = any ? 1 : 0.45;   // LvDisabled .45
-        if (any && !keepCurrent) Show(_hits[_cur]);
+        Dim();
     }
 
     void Step(int by)
     {
-        if (_hits.Count == 0) return;
-        _cur = ((_cur + by) % _hits.Count + _hits.Count) % _hits.Count;
+        if (_hits.Count == 0 || _view == null) return;
+        _cur = _cur >= 0 ? NotesFind.Step(_hits, _cur, by)
+            : NotesFind.First(_hits, _view.Notes.ToList().FindIndex(n => n.Id == _shownId), _text.SelectionStart, back: by < 0);
         _count.Text = NotesPadLook.FindCount(_hits, _cur);
         Show(_hits[_cur]);
     }
@@ -643,7 +740,7 @@ internal sealed partial class NotesSurface
     {
         if (_view == null || h.Note >= _view.Notes.Count) return;
         string id = _view.Notes[h.Note].Id;
-        if (id == _shownId) Select(h.At, h.Length);
+        if (id == _shownId) Mark(h.At, h.Length);
         else { _pendingSelect = (id, h.At, h.Length); OnHost(f => f.Activated(id)); }
     }
 
@@ -652,6 +749,49 @@ internal sealed partial class NotesSurface
         int n = _text.Text.Length;
         at = Math.Clamp(at, 0, n);
         _text.Select(at, Math.Clamp(len, 0, n - at));
+    }
+
+    /// A match: selected (its accent shows without the keyboard too) and scrolled a third of the way down (NOTE-086).
+    void Mark(int at, int len)
+    {
+        Select(at, len);
+        ScrollText(sv => NotesPadLook.ScrollToThird(sv.VerticalOffset, _text.GetRectFromCharacterIndex(Math.Min(at, Math.Max(0, _text.Text.Length - 1)), false).Y, sv.ViewportHeight, sv.ScrollableHeight));
+    }
+
+    // ---- where you were in a note ----
+
+    /// The text box's own scroller (made with its template).
+    ScrollViewer? Scroller()
+    {
+        if (_textScroll != null) return _textScroll;
+        static ScrollViewer? Find(DependencyObject o)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            {
+                var c = VisualTreeHelper.GetChild(o, i);
+                if (c is ScrollViewer s || (s = Find(c)!) != null) return s;
+            }
+            return null;
+        }
+        return _textScroll = Find(_text);
+    }
+
+    /// Scrolls the text once it is laid out (a note just put in the box has no lines yet); not if another note is open by then.
+    void ScrollText(Func<ScrollViewer, double> to)
+    {
+        string id = _shownId;
+        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _win == null || id != _shownId || Scroller() is not { } sv) return;
+            _text.UpdateLayout();
+            sv.ChangeView(null, to(sv), null, disableAnimation: true);
+        });
+    }
+
+    void KeepSpot()
+    {
+        if (_win == null || _shownGen < 0 || _shownId.Length == 0) return;
+        _spots.Keep(_shownGen, _shownId, _text.SelectionStart, _text.SelectionLength, Scroller()?.VerticalOffset ?? 0);
     }
 
     // ---- keys ----
@@ -666,11 +806,12 @@ internal sealed partial class NotesSurface
         }
     }
 
-    /// The pad's keys: Ctrl+N, Ctrl+F, Ctrl+Tab / Ctrl+Shift+Tab, Esc (find first, then the pad, with the keyboard back).
+    /// The pad's keys: Ctrl+N, Ctrl+F, F3 / Shift+F3 while find is open, Ctrl+Tab / Ctrl+Shift+Tab, Esc (find first, then the pad, with the keyboard back).
     void OnPadKey(object sender, KeyRoutedEventArgs e)
     {
         bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift);
-        if (ctrl && e.Key == VirtualKey.N) { NewNote(); e.Handled = true; }
+        if (e.Key == VirtualKey.F3 && _findRow.Visibility == Visibility.Visible) { Step(shift ? -1 : 1); e.Handled = true; }   // NOTE-087
+        else if (ctrl && e.Key == VirtualKey.N) { NewNote(); e.Handled = true; }
         else if (ctrl && e.Key == VirtualKey.F) { OpenFind(); e.Handled = true; }
         else if (ctrl && e.Key == VirtualKey.Tab && _view is { Notes.Count: > 1 } v)
         {

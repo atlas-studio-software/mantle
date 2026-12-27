@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.AppPower;
 using Mantle.Core.Features.Corners;
 
 namespace Mantle.Core.Features.TopBar;
@@ -35,7 +36,7 @@ public sealed record TopBarPlace(int Height, string Why);
 public sealed record TopBarClose(string Why);
 public sealed record TopBarNote(string? Text);
 
-[Feature("topbar", "Top menu bar", true, Chords = new[] { TopBarRules.HideChord }, Rest = true)]
+[Feature("topbar", "Top menu bar", true, Chords = new[] { TopBarRules.HideChord }, Rest = true, ChordsWhenUnwell = true)]
 public sealed partial class TopBarFeature : IFeature
 {
     public static readonly IReadOnlyList<FeatureOption> Options = new[]
@@ -68,12 +69,15 @@ public sealed partial class TopBarFeature : IFeature
     readonly Dictionary<string, object> _displayCounters = new() { ["events"] = 0, ["runs"] = 0, ["skipped"] = 0 };
     // peek
     PeekState _peekSt = TopBarPeek.Initial();
-    bool _peekWatching, _peekShown; bool? _peekOk; string? _peekReason; long _peekSince; IDisposable? _peekT;
+    bool _peekWatching, _peekShown; bool? _peekOk; string? _peekReason, _peekBtnWhy; long _peekSince; IDisposable? _peekT;
+    string? _shapeWhy, _glass;   // what the window reported with its last placing
     string? _peekBlocked; bool _peekLooked;
     (double X, double Y)? _fakeCursor; bool _fakeSource;
     /// TOP-297: the hot corners' claim table (an ACTIVE corner's 6x6 DIP square is the corner's, not the peek's). The
     /// running Mantle reads the live one; the tests hand in their own.
     public CornerClaims Corners { get; set; } = CornerClaims.Live;
+    /// App power puts each CPU, RAM and GPU row's limits on the meters' sample (APW-022); the tests hand in their own.
+    public AppPowerLive AppLimits { get; set; } = AppPowerLive.Shared;
 
     public TopBarFeature() { _screen = new Win32TopBarScreen(); _shell = new ProcessTopBarShell(); _reserve = new(false, "not reserved yet"); }
     /// For the tests: a clock on manual time and a fake screen.
@@ -119,8 +123,8 @@ public sealed partial class TopBarFeature : IFeature
 
         ctx.Command("hello", _ => Ok(new JsonObject
         {
-            ["focus"] = _focus?.DeepClone(), ["stats"] = _stats?.DeepClone(), ["stepAside"] = _stepAside, ["overGames"] = _overGames,
-            ["hidden"] = _hidden, ["peek"] = _peekShown, ["test"] = _test, ["note"] = _note,
+            ["focus"] = _focus?.DeepClone(), ["stats"] = AppLimits.Decorate(_stats)?.DeepClone(), ["stepAside"] = _stepAside, ["overGames"] = _overGames,
+            ["hidden"] = _hidden, ["peek"] = _peekShown, ["test"] = _test, ["note"] = _note, ["chord"] = TopBarRules.HideChord,
         }));
         ctx.Command("hidden", async c => Answer(await SetHidden(Bool(c.Args, "on"), Str(c.Args, "via") ?? "the menu")));
         ctx.Command("state", _ => Ok(ViewObj()));
@@ -128,6 +132,7 @@ public sealed partial class TopBarFeature : IFeature
         InstallPingTest(ctx);       // TopBarFeature.PingTest.cs: topbar.pingTest / pingTests and the pingtest pushes
         InstallHints();             // TopBarFeature.Hints.cs: the top-row hints pipe (TOP-362..371)
         GamesInstall();             // TopBarFeature.Games.cs: known games running (TOP-267..272)
+        UseMedia(_mediaLast, _mediaOn);   // TopBarFeature.Video.cs: the full-screen video rule (TOP-273..280)
         InstallLifecycle(ctx);      // TopBarFeature.Lifecycle.cs: the window fight's health, Explorer restarted, session end
         ctx.Command("status", _ => Ok(Status()));
         ctx.Command("overGames", async c =>
@@ -135,7 +140,7 @@ public sealed partial class TopBarFeature : IFeature
             _overGames = Bool(c.Args, "on");
             await _ctx.Settings.SetAsync("overGames", JsonValue.Create(_overGames));
             _ctx.Log($"keep the top bar over full-screen games: {(_overGames ? "true" : "false")}");
-            await Decide("setting");
+            await Refresh("setting");
             Publish();
             return CommandResult.Success(J(new JsonObject { ["ok"] = true, ["overGames"] = _overGames, ["stepAside"] = _stepAside }));
         });
@@ -169,10 +174,10 @@ public sealed partial class TopBarFeature : IFeature
         {
             _overGames = v.ValueKind == JsonValueKind.True;
             _ctx.Log($"keep the top bar over full-screen games: {(_overGames ? "true" : "false")} (Mantle Settings)");
-            await Decide("setting"); Publish(); return ViewObj();
+            await Refresh("setting"); Publish(); return ViewObj();
         }, "overGames"));
         ctx.Platform.On("topbar", e => OnTopbar(e.Body));
-        ctx.Platform.On("topbarstats", e => { if (_fixture == null && !_stopped) { _stats = JsonNode.Parse(e.Body.GetRawText()) as JsonObject; Broadcast("topbar.stats", StatsPayload()); } });
+        ctx.Platform.On("topbarstats", e => OnStats(e.Body));   // TopBarFeature.Stats.cs
         ctx.Platform.OnReady(() => _ = Run(async () => { HintsSidecarReady(); await Apply("sidecar ready"); return null; }, "start"));   // a new sidecar: every kept hint again (TOP-374)
         ctx.OnEnabled(on => _ = Run(async () => { if (on) await Apply("switched on"); else await Off("the top bar is switched off in the tray"); return null; }, "switch"));
         // a window made before this install (or kept across a rest) reports itself again on this push
@@ -190,13 +195,13 @@ public sealed partial class TopBarFeature : IFeature
     void Broadcast<T>(string ev, T payload) { if (!_stopped) _ctx.Broadcast(ev, payload); }
 
     TopBarFocus FocusPayload() => new(_focus?.ToJsonString(), (_focus?["menu"] as JsonObject)?.ToJsonString(), _fixture != null);
-    TopBarStats StatsPayload() => new(_stats?.ToJsonString(), _stats == null ? (_statsOn.On ? null : _statsOn.Reason) : null);
+    TopBarStats StatsPayload() => new(AppLimits.Decorate(_stats)?.ToJsonString(), _stats == null ? (_statsOn.On ? null : _statsOn.Reason) : null);
 
     // ------------------------------------------------------------------ the state the bar's quick settings row reads (TOP-288)
     JsonObject ViewObj() => new()
     {
         ["hidden"] = _hidden, ["overGames"] = _overGames, ["chord"] = TopBarRules.HideChord, ["enabled"] = _ctx.Enabled, ["visible"] = _shown,
-        ["stepAside"] = _stepAside, ["kind"] = _kind, ["signal"] = _signal, ["video"] = null, ["full"] = _kind == "full" ? new JsonObject { ["app"] = TopBarModel.AppName(_focus) } : null,
+        ["stepAside"] = _stepAside, ["kind"] = _kind, ["signal"] = _signal, ["video"] = VideoView(_video), ["full"] = _full != null ? new JsonObject { ["app"] = _full.App } : null,
         ["test"] = _test,
         ["peek"] = new JsonObject { ["ok"] = _peekOk, ["reason"] = _peekReason, ["watching"] = _peekWatching, ["shown"] = _peekShown },
     };
@@ -206,6 +211,15 @@ public sealed partial class TopBarFeature : IFeature
     JsonObject Status() => new()
     {
         ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["placed"] = _placed, ["scale"] = _scale, ["shown"] = _shown,
+        ["shape"] = new JsonObject { ["ok"] = _shapeWhy == null, ["reason"] = _shapeWhy }, ["glass"] = _glass, ["menu"] = new JsonObject { ["open"] = _menuOpen, ["height"] = _menuH },
+        ["stepAside"] = _stepAside, ["stepKind"] = _kind, ["stepSignal"] = _signal, ["cover"] = _cover?.DeepClone(), ["drift"] = _driftWhy, ["ending"] = _ending,
+        ["video"] = VideoView(_video), ["videoEnd"] = _videoEnd, ["media"] = MediaView(),
+        ["peek"] = new JsonObject
+        {
+            ["watching"] = _peekWatching, ["shown"] = _peekShown, ["ok"] = _peekOk, ["reason"] = _peekReason, ["blocked"] = _peekBlocked, ["fake"] = _fakeSource,
+            ["bandDip"] = TopBarPeek.BandDip, ["dwellMs"] = TopBarPeek.DwellMs, ["graceMs"] = TopBarPeek.GraceMs, ["pollMs"] = TopBarPeek.PollMs,
+        },
+        ["focus"] = _focus == null ? null : new JsonObject { ["hwnd"] = S(_focus, "hwnd"), ["app"] = TopBarModel.AppName(_focus), ["fullscreen"] = B(_focus, "fullscreen"), ["game"] = _focus["game"]?.DeepClone(), ["appid"] = S(_focus, "appid") },
         ["reserve"] = new JsonObject { ["reserved"] = _reserve.Reserved, ["reason"] = _reserve.Reason, ["size"] = _reserve.Size, ["pending"] = _reserve.Pending?.Why },
         ["guard"] = new JsonObject { ["ok"] = _guard.Ok, ["reason"] = _guard.Reason },
         ["watch"] = new JsonObject { ["ok"] = _watch.Ok, ["reason"] = _watch.Reason },
@@ -260,6 +274,10 @@ public sealed partial class TopBarFeature : IFeature
         if (Str(a, "hwnd") is string h && long.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hv)) _hwnd = new IntPtr(hv);
         if (Num(a, "scale") is double sc && sc > 0) _scale = sc;
         _placed = _hwnd != IntPtr.Zero;
+        // TOP-219: a window that could not be cropped to the bar swallows clicks below it; said once per reason
+        var shape = Str(a, "shape");
+        if (shape != _shapeWhy) { _shapeWhy = shape; _ctx.Log(shape ?? "the window is the bar's own shape again"); }
+        if (Str(a, "glass") is string g) _glass = g;
         if (first && _placed)
         {
             // the window exists now: a start that ran before it reserves now; the strip first, then the bar
@@ -276,6 +294,7 @@ public sealed partial class TopBarFeature : IFeature
         double dispH = p is { } d ? d.H / d.Scale : 10000;
         _menuH = _menuOpen ? (int)Math.Max(TopBarRules.BarDip, Math.Min(Math.Ceiling(h), dispH)) : TopBarRules.BarDip;   // TOP-224
         Broadcast("topbar.place", new TopBarPlace(_menuH, _menuOpen ? "a menu opened" : "the menu closed"));
+        if (_menuOpen) StatsFlush();
         // TOP-077: Escape, a pick or the open title again give the app its keyboard back (live only)
         bool refocus = !_menuOpen && Bool(a, "refocus") && _live && S(_focus, "hwnd") != null;
         if (!refocus) return Ok(new JsonObject { ["ok"] = true, ["height"] = _menuH, ["refocused"] = false });
@@ -336,7 +355,7 @@ public sealed partial class TopBarFeature : IFeature
         o.Remove("ev");
         if (kind == "focus")
         {
-            if (!B(o, "self")) { _focus = o; UiaFor(o); _ = Run(async () => { await Decide("focus"); return null; }, "focus"); }
+            if (!B(o, "self")) { _focus = o; UiaFor(o); _ = Run(async () => { await Refresh("focus"); return null; }, "focus"); }
         }
         else if (kind == "title" && _focus != null && S(_focus, "hwnd") == S(o, "hwnd"))
         {
@@ -346,7 +365,8 @@ public sealed partial class TopBarFeature : IFeature
         else if (kind == "geometry" && _focus != null && S(_focus, "hwnd") == S(o, "hwnd"))
         {
             _focus["zoomed"] = B(o, "zoomed"); _focus["fullscreen"] = B(o, "fullscreen");
-            _ = Run(async () => { await Decide("geometry"); return null; }, "geometry");
+            if (o["game"] is JsonObject verdict) _focus["game"] = verdict.DeepClone();
+            _ = Run(async () => { await Refresh("geometry"); return null; }, "geometry");
         }
         else return;
         Broadcast("topbar.focus", FocusPayload());
@@ -360,12 +380,12 @@ public sealed partial class TopBarFeature : IFeature
         string? lockExe = f == null ? null : TopBarRules.LockScreen(S(f, "exe"), S(f, "desc"), self);
         var game = f?["game"] as JsonObject;
         bool verdict = B(game, "stepAside");
-        bool full = f != null && !self && !B(f, "shell") && B(f, "fullscreen") && lockExe == null;
         var run = _run;
-        var kind = TopBarRules.AsideKind(_hidden, lockExe, run != null, false, verdict, _overGames, full);
+        var kind = TopBarRules.AsideKind(_hidden, lockExe, run != null, _video != null, verdict, _overGames, _full != null);
         bool want = kind != null;
-        var signal = TopBarRules.Signal(kind, lockExe, run != null ? RunNames(run.All) : null, _overGames, TopBarModel.AppName(f), S(game, "signal"));
-        var logSig = TopBarRules.LogSignal(kind, signal, GameWord(run?.All));
+        var signal = TopBarRules.Signal(kind, lockExe, run != null ? RunNames(run.All) : null, _overGames,
+            kind == "video" ? _video!.App : _full?.App, S(game, "signal"));
+        var logSig = TopBarRules.LogSignal(kind, signal, GameWord(run?.All), _video?.How ?? "exe");
         var was = _kind;
         if (want == _stepAside)
         {
@@ -390,7 +410,7 @@ public sealed partial class TopBarFeature : IFeature
         }
         else
         {
-            _ctx.Log($"back ({from}): {TopBarRules.BackWords(was)}");
+            _ctx.Log($"back ({from}): {TopBarRules.BackWords(was, _videoEnd, _fullEnd)}");
             await Strip(kind, was);   // shown by hand: the strip is taken back BEFORE the bar shows
             Show("back");
             Publish();
@@ -532,8 +552,12 @@ public sealed partial class TopBarFeature : IFeature
         _statsOn = (on, on ? "on" : why ?? "off");
         if (_fixture != null) { Broadcast("topbar.stats", StatsPayload()); return; }
         var r = await _ctx.Platform.CallAsync("topbar.stats", new JsonObject { ["on"] = on }, TimeSpan.FromMilliseconds(1500));
-        if (!r.Ok) _statsOn = (false, $"the stats sampler did not start: {r.Error}");
-        if (!on) { _stats = null; Broadcast("topbar.stats", StatsPayload()); }
+        if (!r.Ok)
+        {
+            _statsOn = (false, $"the stats sampler did not start: {r.Error}");
+            if (on) Note($"System stats are unavailable: {r.Error}");
+        }
+        if (!on) { _statsGate.Reset(); _stats = null; Broadcast("topbar.stats", StatsPayload()); }   // not through the gate: the next sample always goes
     }
 
     // ------------------------------------------------------------------ the run (TOP-247, TOP-208)
@@ -553,7 +577,7 @@ public sealed partial class TopBarFeature : IFeature
             if (o != null && !B(o, "self")) { _focus = o; UiaFor(o); Broadcast("topbar.focus", FocusPayload()); }
         }
         await GameCheck();   // TOP-272: a game already running (Mantle restarted mid-game): the strip is not taken at all
-        await Decide(why);
+        await Refresh(why);
         await ReserveStrip(why);
         if (_live) foreach (var ms in new[] { 1500, 6000 }) Later(ms, () => _ = Run(async () => { await ReserveStrip($"{ms / 1000.0} s re-check".Replace(".0 s", " s")); return null; }, "app bar"));
         await GuardOn();
@@ -576,7 +600,7 @@ public sealed partial class TopBarFeature : IFeature
             _ctx.Platform.CallAsync("topbar.guard", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500)).AsTask(),
             _ctx.Platform.CallAsync("topbar.stats", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500)).AsTask(),
             ReleaseStrip(null));
-        _watch = (false, why); _statsOn = (false, why);
+        _watch = (false, why); _guard = (false, why); _statsOn = (false, why); _statsGate.Reset();
         Publish();
     }
 
@@ -603,17 +627,34 @@ public sealed partial class TopBarFeature : IFeature
             _peekT?.Dispose(); _peekT = null;
             _ctx.Log($"peek: stopped watching the top edge: {PeekStopWhy()}");
             if (_peekShown) { if (keepUp) _peekShown = false; else PeekHide(PeekStopWhy()); }
-            _peekOk = null; _peekReason = null;
+            _peekOk = null; _peekReason = null; _peekBtnWhy = null;
             Publish();
+            Health();
         }
     }
     void PeekProbe()
     {
-        string? why = null;
-        if (!_fakeSource) { if (_screen.Cursor(out var cw) == null) why = $"the cursor cannot be read ({cw})"; else if (!_screen.Buttons().Ok) why = $"the mouse buttons cannot be read ({_screen.Buttons().Reason})"; }
-        bool was = _peekOk == false;
-        _peekOk = why == null; _peekReason = why;
-        if (was && why == null) _ctx.Log("the top edge is watched again");
+        string? cur = null; _peekBtnWhy = null;
+        if (!_fakeSource)
+        {
+            if (_screen.Cursor(out var cw) == null) cur = CursorWhy(cw);
+            _peekBtnWhy = ButtonsWhy(_screen.Buttons());
+        }
+        PeekWatch(cur ?? _peekBtnWhy);
+    }
+    static string CursorWhy(string? why) => $"the cursor position could not be read ({why ?? "no reason given"})";
+    static string? ButtonsWhy(PeekButtons b) => b.Ok ? null : $"the mouse buttons cannot be read ({b.Reason ?? "no reason given"}), so a peek could land in the middle of a drag";
+    /// TOP-304: whether the edge can be watched at all, said once per change: the log, topbar.state and the health.
+    void PeekWatch(string? why)
+    {
+        bool ok = why == null;
+        if (_peekOk == ok && _peekReason == why) return;
+        bool? was = _peekOk;
+        _peekOk = ok; _peekReason = why;
+        if (!ok) _ctx.Log($"peek: cannot peek at the top edge: {why}");
+        else if (was == false) _ctx.Log("peek: the top edge is watched again");
+        Publish();
+        Health();
     }
     void PeekSchedule() { _peekT?.Dispose(); _peekT = Later(TopBarPeek.PollMs, PeekTick); }
     void PeekTick()
@@ -626,6 +667,7 @@ public sealed partial class TopBarFeature : IFeature
         PeekPoint? pt; string? cwhy = null;
         if (_fakeSource) pt = _fakeCursor is { } fc ? new PeekPoint(fc.X, fc.Y) : null;
         else { var c = _screen.Cursor(out cwhy); pt = c is { } cc ? new PeekPoint(cc.X / s, cc.Y / s) : null; }
+        PeekButtons? read = null;   // the buttons are only read when the cursor is at the edge
         var f = _focus;
         string? lockExe = f == null ? null : TopBarRules.LockScreen(S(f, "exe"), S(f, "desc"), B(f, "self"));
         var guard = TopBarPeek.Blocker(new PeekGuard(_hidden, _ctx.Enabled, _stopped, _run != null ? GameWord(_run.All) : null, lockExe,
@@ -633,8 +675,10 @@ public sealed partial class TopBarFeature : IFeature
             f != null && B(f, "fullscreen") && !B(f, "self") && !B(f, "shell") ? TopBarModel.AppName(f) : null));
         var r = TopBarPeek.Step(_peekSt, new PeekInput(Now, pt, cwhy, bounds, new PeekRect(bounds.X, bounds.Y, bounds.W, _menuOpen ? _menuH : TopBarRules.BarDip),
             _menuOpen, guard, pt is { } cp && Corners.Claims(new DipPoint(cp.X, cp.Y), new DipRect(bounds.X, bounds.Y, bounds.W, bounds.H)) != null,
-            () => _fakeSource ? new PeekButtons(true) : _screen.Buttons()));
+            () => { var b = _fakeSource ? new PeekButtons(true) : _screen.Buttons(); read = b; return b; }));
         _peekSt = r.St;
+        if (read is { } rb) _peekBtnWhy = ButtonsWhy(rb);
+        PeekWatch(!_fakeSource && pt == null ? CursorWhy(cwhy) : _peekBtnWhy);
         // what keeps the edge from peeking, said once per change (never silent); a --test run also says its first look
         if (r.Blocked != _peekBlocked) { _peekBlocked = r.Blocked; if (r.Blocked != null) _ctx.Log($"peek: not now: {r.Blocked}"); }
         if (_test && !_peekLooked)
@@ -673,6 +717,7 @@ public sealed partial class TopBarFeature : IFeature
         if (_stopped) return;
         if (_current == this) _current = null;
         StopHints();   // TopBarFeature.Hints.cs: kept hints forgotten, the pipe closed
+        MediaStop();
         RunLoopStop();
         _burst?.Stop();
         _peekT?.Dispose(); _peekT = null; _peekWatching = false;

@@ -63,6 +63,8 @@ for (const r of rows) {
     dark.push('      <x:Double x:Key="LgBlurPx">5</x:Double>', '      <x:Double x:Key="LgBlurSaturate">1</x:Double>');
   } else if (name === '--lg-disabled') {
     shared.push('  <x:Double x:Key="LgDisabled">0.45</x:Double>');
+    // lane n-unfold: the screen before it opens is black in both themes (ui/unfold/index.html #000)
+    shared.push('  <SolidColorBrush x:Key="LgUnfoldBlack" Color="#FF000000"/>');
   } else if (name === '--lg-guard-bar') {
     light.push('      <x:Double x:Key="LgGuardBar">4.7</x:Double>  <!-- dark-only in CSS: light uses the guard default need 4.7 -->');
     dark.push('      <x:Double x:Key="LgGuardBar">4.2</x:Double>');

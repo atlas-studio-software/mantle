@@ -53,6 +53,19 @@ public class AppWiringTests
         Assert.True(release > 0 && claim > release, "Host.LiveLock?.Dispose() runs in the finally before claim.Dispose()");
     }
 
+    /// DATA-043: one identity in Electron and native, set for the process before the first window can exist.
+    [Fact]
+    public void Program_takes_Electrons_app_identity_before_any_window()
+    {
+        const string id = "com.owensilva.mantle";
+        Assert.Equal(id, Mantle.Core.Features.WindowList.RunningWindows.MantleAumid);
+        Assert.Contains($"app.setAppUserModelId('{id}')", Read(RepoDir, "main.js"));
+        string src = Read(NativeDir(), "src", "Mantle.App", "Program.cs");
+        int set = src.IndexOf("= SetCurrentProcessExplicitAppUserModelID(Mantle.Core.Features.WindowList.RunningWindows.MantleAumid);", StringComparison.Ordinal);
+        int start = src.IndexOf("Microsoft.UI.Xaml.Application.Start(", StringComparison.Ordinal);
+        Assert.True(set > 0 && start > set, "the identity is set, and before the app starts");
+    }
+
     // ------------------------------------------------------------------ the restore scripts next to the exe
 
     /// What restore-windows.ps1 runs from its own folder: <c>Join-Path $PSScriptRoot 'x.ps1'</c>.
@@ -80,6 +93,8 @@ public class AppWiringTests
         }).ToArray();
     }
 
+    static readonly string[] NativeRescue = { "restore-windows-native.ps1", "restore-windows-native.cmd" };
+
     static string[] CheckedByPublish()
     {
         string src = Read(NativeDir(), "tools", "publish.ps1");
@@ -102,7 +117,56 @@ public class AppWiringTests
             Assert.Contains(n, copied, StringComparer.OrdinalIgnoreCase);
             Assert.Contains(n, checkedSet, StringComparer.OrdinalIgnoreCase);
         }
+        // native's own two (native/tools), copied the same way
+        string csproj = Read(NativeDir(), "src", "Mantle.App", "Mantle.App.csproj");
+        foreach (var n in NativeRescue) {
+            Assert.True(File.Exists(Path.Combine(NativeDir(), "tools", n)), n);
+            Assert.Contains(@"..\..\tools\" + n, csproj);
+        }
+        copied = copied.Concat(NativeRescue).ToArray();
         Assert.Equal(copied.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), checkedSet.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void An_unpacked_zip_has_the_ping_list_beside_the_sidecar()
+    {
+        // sidecar/TopbarPing.cs looks for ping-targets.json beside its exe or one folder above; the zip has the exe at its top
+        Assert.True(File.Exists(Path.Combine(RepoDir, "sidecar", "ping-targets.json")));
+        string src = Read(NativeDir(), "tools", "publish.ps1");
+        Assert.Contains("Join-Path $Out 'Mantle.Sidecar.exe'", src);
+        Assert.Contains("'sidecar\\ping-targets.json') -Destination (Join-Path $Out 'ping-targets.json')", src);
+        string csproj = Read(NativeDir(), "src", "Mantle.App", "Mantle.App.csproj");
+        foreach (var shipped in new[] { @"assets\backgrounds\**\*", @"assets\icons\mantle-files.ico", @"assets\icons\mantle-taskmgr.ico", @"assets\icons\mantle-settings.ico", @"assets\icons\mantle-player.ico" })
+            Assert.Contains(@"Include=""..\..\..\" + shipped, csproj);
+    }
+
+    [Fact]
+    public void The_app_says_a_crash_once_reports_real_problems_and_logs_no_file_he_opened()
+    {
+        string app = Read(NativeDir(), "src", "Mantle.App", "App.xaml.cs"), host = Read(NativeDir(), "src", "Mantle.App", "Program.cs");
+        Assert.Contains("_supervisor.TakeNotice(rec.At, rec.Restarted, Clock)", app);
+        Assert.Contains("_look?.Say(crashed.Title, crashed.Words, () => _tray?.Notice(crashed.Title, crashed.Words))", app);   // the tray only when no pop-up drew it
+        Assert.Contains("_recent.Problems(ShellStateHub.Problems(s)", app);
+        Assert.Contains("_recent.List());", app);
+        Assert.Contains("TrayReport.Build(snap, Mantle.Core.Logging.LogScrubber.ForThisMachine().Scrub)", app);
+        Assert.DoesNotContain("string.Join(' ', argv)", app);
+        Assert.DoesNotContain("string.Join(' ', args.Raw)", host);
+        Assert.Equal("--live --open=player --play=(a file) (a file)", Mantle.Core.OpenRequest.ForLog(new[] { "--live", "--open=player", @"--play=C:\x\a song.mp3", @"C:\x\b.mp3" }));
+    }
+
+    [Fact]
+    public void Whether_this_copy_is_an_installed_one_is_asked_once_and_the_welcome_and_the_first_start_get_that_answer()
+    {
+        string app = Path.Combine(NativeDir(), "src", "Mantle.App");
+        var code = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !Path.GetRelativePath(app, f).Replace('\\', '/').Split('/').Any(p => p is "bin" or "obj"))
+            .ToDictionary(f => Path.GetRelativePath(app, f).Replace('\\', '/'), File.ReadAllText);
+        Assert.Equal("Program.cs", Assert.Single(code, f => f.Value.Contains("IsInstalled(", StringComparison.Ordinal)).Key);
+        Assert.Contains("static readonly bool Installed = Mantle.Core.Boot.FirstStart.IsInstalled(AppContext.BaseDirectory);", code["Program.cs"]);
+        Assert.Contains("packaged: Host.Installed, WelLog)", code["Program.cs"]);
+        Assert.Contains("_flow.State(_ctx.Test, Mantle.App.Host.Installed)", code["Surfaces/Welcome/WelcomeSurface.cs"]);
+        Assert.Contains("bool installed = Host.Installed;", code["Surfaces/FirstStart/FirstStartRun.cs"]);
+        Assert.DoesNotContain(code, f => f.Value.Contains("packaged: false", StringComparison.Ordinal) || f.Value.Contains("packaged: true", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -110,6 +174,9 @@ public class AppWiringTests
     {
         string host = Read(NativeDir(), "src", "Mantle.App", "Program.cs");
         Assert.Contains("Path.Combine(AppContext.BaseDirectory, \"tools\", \"restore-windows.ps1\")", host);
+        Assert.Contains("Path.Combine(AppContext.BaseDirectory, \"tools\", \"restore-windows-native.ps1\")", host);
+        Assert.Contains("RecoveryCommand => StartLines.RecoveryCommand(RescueScript)", host);   // what a person is told to run
+        Assert.Contains("StartLines.LiveLines(Host.RescueScript,", host);
         // the published folder from this run's build stage (ci.ps1 -Out native/out), when there is one
         string bin = Path.Combine(NativeDir(), "out", "bin", "MantleNative");
         if (!File.Exists(Path.Combine(bin, "MantleNative.exe"))) return;

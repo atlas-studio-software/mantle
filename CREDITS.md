@@ -5,7 +5,7 @@ Mantle's own code is under the GNU General Public License v3.0 (see `LICENSE`). 
 | What | Where | Licence |
 | --- | --- | --- |
 | Wallpaper photos (23 photos, their thumbnails and catalog) | `assets/backgrounds/` | **Unsplash License, not covered by the GPL.** Photographer and photo page for each one: `assets/backgrounds/CREDITS.md`. https://unsplash.com/license |
-| Emoji names and keywords (built from Unicode emoji-test.txt and the CLDR annotations) | `ui/emoji/emoji-data.js` | Unicode License v3, `ui/emoji/DATA-LICENSE.txt` |
+| Emoji names and keywords (built from Unicode emoji-test.txt and the CLDR annotations) | `ui/emoji/emoji-data.js` (native: also `native/src/Mantle.Core/Features/Emoji/EmojiTabs.g.cs`) | Unicode License v3, `ui/emoji/DATA-LICENSE.txt` |
 | Electron | npm dependency, not in the repo | MIT |
 | koffi | npm dependency, not in the repo | MIT |
 | MediaPipe Tasks Vision (the look-away blur's face detector runtime, WASM) | npm dependency `@mediapipe/tasks-vision`, not in the repo | Apache License 2.0 |

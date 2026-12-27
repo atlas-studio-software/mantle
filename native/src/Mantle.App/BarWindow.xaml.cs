@@ -82,6 +82,7 @@ public sealed partial class BarWindow : Window
         PaintBackdrop();
         if (!_dark && !Surfaces.Bar.Frame.BarGeometry.Islands) AddShadow();   // dark: the lip only, no drop shadow (bar.css, dark .bar --pane-drop); the islands draw their own
         BuildGlyphs();
+        StartMark();   // the Mantle mark toggles the launcher (Surfaces/Bar/Frame/BarWindow.Start.cs)
         PoseDown();
 
         Dock.ItemsSource = _cells;
@@ -101,7 +102,7 @@ public sealed partial class BarWindow : Window
     /// Lane timer-sweep (EM t_ddb965): a closed bar stops every timer it holds in a field (the frame's burst, the drag's,
     /// the previews', the Downloads tick), so none is left to fire into it while WinUI drains the queue after Exit; each
     /// tick also returns at once once the exit began (UiTimerExitTests).
-    void StopUiTimers() { _burst?.Stop(); _dragSettle?.Stop(); _dragBeat?.Stop(); _orderFailClear?.Stop(); _flyDwell?.Stop(); _flyLeave?.Stop(); _flyWatch?.Stop(); _flyRebuild?.Stop(); _flyReady?.Stop(); _dlTick?.Stop(); }
+    void StopUiTimers() { _burst?.Stop(); _wake?.Stop(); _dragSettle?.Stop(); _dragBeat?.Stop(); _orderFailClear?.Stop(); _fellTimer?.Stop(); _flyDwell?.Stop(); _flyLeave?.Stop(); _flyWatch?.Stop(); _flyRebuild?.Stop(); _flyReady?.Stop(); _dlTick?.Stop(); }
 
     void ConfigureWindow()
     {
@@ -426,6 +427,7 @@ public sealed partial class BarWindow : Window
         string d = now.ToString("d", CultureInfo.CurrentCulture);
         if (ClockD.Text != d) ClockD.Text = d;
         // one timer, re-aimed at the next second boundary (+20 ms: never paint the previous second)
+        if (ClockRests) { _clock.Stop(); return; }   // down while a game runs (BAR-094): no wake at all
         _clock.Interval = ClockInterval(now);   // seconds while up, minutes while down (BAR-417)
         _clock.Start();
     }
@@ -452,6 +454,7 @@ public sealed partial class BarWindow : Window
         _firstFrameMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Host.Log.Line("first frame " + (_firstFrameMs - Host.Marks.MainUnixMs) + " ms after Main");
         Host.Marks.Add("first-frame");
+        Host.SayBarReady();   // the welcome's 1.2 s count from here (lane n-welcome)
         if (_benchOut == null) return;
         var marks = new List<MarkJson>();
         foreach (var m in Host.Marks.All) marks.Add(new MarkJson(m.Name, Math.Round(m.SinceStartMs, 1)));

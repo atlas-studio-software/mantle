@@ -103,7 +103,7 @@ internal sealed partial class QsPanel
             if (res == null) _xNote[k] = name + " did not open: " + QsService.Plain(o.Error);
             else if (!QsParts.IsOk(res)) _xNote[k] = name + ": " + (QsParts.Str(res["reason"]) ?? "it did not open");
             else if (QsParts.IsTrue(res["dryRun"])) _xNote[k] = QsTiles.Note(k, true, QsParts.Str(res["reason"])) ?? "";
-            else { _room.Close?.Invoke($"{name} opened Windows' own panel"); return; }
+            else { _room.Close?.Invoke(QsParts.IsTrue(res["own"]) ? $"{name} opened Mantle's own pop-up" : $"{name} opened Windows' own panel"); return; }
             Paint();
             return;
         }
@@ -163,7 +163,7 @@ internal sealed partial class QsPanel
     static readonly string[] ProjectPaths = {
         "S|M2.7 3h5.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-5.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2z",
         "S|M7.7 6.5h5.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-5.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2z" };
-    static readonly string[] CastPaths = {
+    internal static readonly string[] CastPaths = {
         "S|M1.8 5.5V4.2c0-.8.6-1.4 1.4-1.4h9.6c.8 0 1.4.6 1.4 1.4v7.6c0 .8-.6 1.4-1.4 1.4H9.6M1.8 8.4a4.8 4.8 0 0 1 4.8 4.8M1.8 10.8a2.4 2.4 0 0 1 2.4 2.4",
         "F|M1.3 13.1a.7 .7 0 1 0 1.4 0a.7 .7 0 1 0 -1.4 0z" };
 }

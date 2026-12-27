@@ -83,6 +83,9 @@ public static class FilesBin
         return (bytes, Why.Fits);
     }
 
+    /// <summary>Whether the path's letter is a fixed drive's. Reads only what Windows knows of the letter.</summary>
+    internal static bool OnThisPc(string path) => path.Length > 2 && path[1] == ':' && path[2] == '\\' && GetDriveTypeW(path[..3]) == 3;
+
     /// <summary>The Bin that takes what is in this folder, as Explorer's own settings have it.</summary>
     public static Bin Of(string folder)
     {

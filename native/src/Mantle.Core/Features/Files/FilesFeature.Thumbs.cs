@@ -42,6 +42,8 @@ public sealed partial class FilesFeature
         FormattableString.Invariant($"{path.ToLowerInvariant()}|{m}|{s}|{px}|{mode}")))).ToLowerInvariant();
 
     static JsonObject ThumbRow(ThumbItem x, string? url, string? kind, string? why) => new() { ["path"] = x.Asked?.DeepClone(), ["url"] = url, ["kind"] = kind, ["why"] = why };
+    /// None this time, for a reason that says nothing about the file: the window asks again.
+    static JsonObject ThumbAgain(ThumbItem x, string why) { var o = ThumbRow(x, null, null, why); o["again"] = true; return o; }
 
     void ThumbCommands()
     {
@@ -125,8 +127,8 @@ public sealed partial class FilesFeature
             for (int i = 0; i < j.Items.Count; i++)
             {
                 var x = j.Items[i];
-                if (!r.Ok) { x.Row = ThumbRow(x, null, null, r.Error ?? "the thumbnail request failed"); continue; }
-                if (i >= got.Length) { x.Row = ThumbRow(x, null, null, "no answer for it"); continue; }
+                if (!r.Ok) { x.Row = ThumbAgain(x, r.Error ?? "the thumbnail request failed"); continue; }
+                if (i >= got.Length) { x.Row = ThumbAgain(x, "no answer for it"); continue; }
                 if (made[i].Url is { } url)
                 {
                     x.Row = ThumbRow(x, url, Str(got[i], "kind") ?? "thumb", null);
@@ -136,8 +138,8 @@ public sealed partial class FilesFeature
                     continue;
                 }
                 string why = Str(got[i], "why") ?? "no thumbnail";
+                if (Passing(why)) { x.Row = ThumbAgain(x, why); continue; }
                 x.Row = ThumbRow(x, null, null, why);
-                if (Passing(why)) continue;
                 if (_thumbMiss.Count >= ThumbMissMax) _thumbMiss.Clear();
                 _thumbMiss[x.Key] = why;
             }
@@ -146,7 +148,7 @@ public sealed partial class FilesFeature
         catch (Exception e)
         {
             _ctx.Log($"thumbnails: failed ({e.GetType().Name} 0x{e.HResult:x8})");
-            foreach (var x in j.Items) x.Row ??= ThumbRow(x, null, null, "the thumbnail request failed");
+            foreach (var x in j.Items) x.Row ??= ThumbAgain(x, "the thumbnail request failed");
         }
         finally
         {

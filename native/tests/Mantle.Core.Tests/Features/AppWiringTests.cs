@@ -44,9 +44,9 @@ public sealed class AppWiringTests
     }
 
     [Fact]
-    public void Wake_resume_names_timer_wake_then_gcal_resume_and_unlock_names_nothing()
+    public void Wake_resume_names_timer_wake_then_gcal_resume_then_updates_resume_and_unlock_names_nothing()
     {
-        Assert.Equal(new[] { "timer.wake", "gcal.resume" }, WakeCalls.For(WakeCalls.Resume));
+        Assert.Equal(new[] { "timer.wake", "gcal.resume", "updates.resume" }, WakeCalls.For(WakeCalls.Resume));
         Assert.Equal(TimerFeature.WakeCommand, WakeCalls.For(WakeCalls.Resume)[0]);
         Assert.Empty(WakeCalls.For(WakeCalls.Unlock));
         Assert.Empty(WakeCalls.For(null));
@@ -60,8 +60,8 @@ public sealed class AppWiringTests
     {
         var bus = new Bus();
         var lines = new List<string>();
-        Assert.Equal(2, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
-        Assert.Equal(new[] { ("timer.wake", "host"), ("gcal.resume", "host") }, bus.Calls);
+        Assert.Equal(3, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
+        Assert.Equal(new[] { ("timer.wake", "host"), ("gcal.resume", "host"), ("updates.resume", "host") }, bus.Calls);
         Assert.Empty(lines);
     }
 
@@ -76,24 +76,24 @@ public sealed class AppWiringTests
     }
 
     [Fact]
-    public async Task Wake_without_a_bus_is_one_log_line_naming_both_commands_never_a_throw()
+    public async Task Wake_without_a_bus_is_one_log_line_naming_every_command_never_a_throw()
     {
         var lines = new List<string>();
         Assert.Equal(0, await WakeCalls.RunAsync(null, WakeCalls.Resume, lines.Add));
-        Assert.Equal(new[] { "mantle: the PC woke from sleep, but the command bus is not up yet, so timer.wake and gcal.resume could not be called" }, lines);
+        Assert.Equal(new[] { "mantle: the PC woke from sleep, but the command bus is not up yet, so timer.wake and gcal.resume and updates.resume could not be called" }, lines);
         lines.Clear();
         Assert.Equal(0, await WakeCalls.RunAsync(null, WakeCalls.Unlock, lines.Add));   // nothing to call, nothing to say
         Assert.Empty(lines);
     }
 
     [Fact]
-    public async Task Wake_a_failing_call_is_one_log_line_and_the_other_still_runs()
+    public async Task Wake_a_failing_call_is_one_log_line_and_the_others_still_run()
     {
         var bus = new Bus();
         bus.Do["gcal.resume"] = () => new ValueTask<CommandResult>(CommandResult.Fail("unknown command: gcal.resume"));
         var lines = new List<string>();
-        Assert.Equal(1, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
-        Assert.Equal(2, bus.Calls.Count);
+        Assert.Equal(2, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
+        Assert.Equal(3, bus.Calls.Count);
         Assert.Equal(new[] { "mantle: the PC woke from sleep, but gcal.resume did not run: unknown command: gcal.resume" }, lines);
     }
 
@@ -104,7 +104,7 @@ public sealed class AppWiringTests
         bus.Do["timer.wake"] = () => throw new InvalidOperationException("the bus broke");                // throws at once
         bus.Do["gcal.resume"] = async () => { await Task.Yield(); throw new InvalidOperationException(" "); };   // throws later, no words
         var lines = new List<string>();
-        Assert.Equal(0, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
+        Assert.Equal(1, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
         Assert.Equal(new[] {
             "mantle: the PC woke from sleep, but timer.wake did not run: the bus broke",
             "mantle: the PC woke from sleep, but gcal.resume did not run: InvalidOperationException",
@@ -119,10 +119,10 @@ public sealed class AppWiringTests
         bus.Do["timer.wake"] = () => new ValueTask<CommandResult>(slow.Task);
         var lines = new List<string>();
         var run = WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add);
-        Assert.Equal(new[] { "timer.wake", "gcal.resume" }, bus.Calls.Select(c => c.Name));   // gcal.resume did not wait
+        Assert.Equal(new[] { "timer.wake", "gcal.resume", "updates.resume" }, bus.Calls.Select(c => c.Name));   // gcal.resume did not wait
         Assert.False(run.IsCompleted);
         slow.SetResult(CommandResult.Success());
-        Assert.Equal(2, await run);
+        Assert.Equal(3, await run);
         Assert.Empty(lines);
     }
 
@@ -219,7 +219,7 @@ public sealed class AppWiringTests
         var reply = await SwitcherFeature.HandBackVia(p)(new JsonObject { ["altTab"] = false });
         Assert.False(reply.Ok);
         Assert.Equal(PlatformOutcome.Failed, reply.Outcome);
-        Assert.Equal("hotkey threw: the pipe broke", reply.Error);
+        Assert.Equal("hotkey threw: InvalidOperationException 0x80131509", reply.Error);   // for the log: the kind, never its text
 
         var down = new FakePlatform();                                     // not started: refused in words, no throw
         var no = await SwitcherFeature.HandBackVia(down)(new JsonObject { ["altTab"] = false });

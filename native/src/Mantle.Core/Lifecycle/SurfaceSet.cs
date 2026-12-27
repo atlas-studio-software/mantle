@@ -17,6 +17,44 @@ public interface ISurfaceInstance
     void Hide(string why);
     bool Shown { get; }
     void Destroy(string why);
+
+    /// It says when it has left the screen (its way out drawn to the end) by calling <see cref="Gone"/>. One that does not
+    /// is taken as gone as soon as a hide returns.
+    bool SaysGone => false;
+    /// Set by the host after <see cref="Create"/>; the surface calls it on its UI thread, however it was closed.
+    Action? Gone { get => null; set { } }
+}
+
+/// <summary>Who asks for a surface. Only a press on the bar wakes one while Mantle rests for a game.</summary>
+public enum SurfaceAsk
+{
+    /// A key, a hot corner, a pop-up that comes by itself, a second start, another surface.
+    Other,
+    /// The user pressed something on the bottom bar.
+    BarPress,
+}
+
+/// <summary>The rest's rule for opening things, in one place: a press on the bar opens what it names, and nothing else does.</summary>
+public static class RestRule
+{
+    /// The field of the surface.* and feature arguments that says "this is a press", and its one value.
+    public const string PressField = "press", PressBar = "bar";
+
+    /// The field of a feature command that names the panel the press opened: the feature stays awake until that panel closes.
+    public const string PanelField = "panel";
+
+    /// May this ask put a surface on screen now?
+    public static bool MayShow(bool resting, bool keepOnRest, SurfaceAsk ask) => !resting || keepOnRest || ask == SurfaceAsk.BarPress;
+
+    /// A surface that was opened by a press during a rest and is still on screen outlives a rest that starts or changes.
+    public static bool Spared(bool keepOnRest, bool pressedOpen, bool shown) => keepOnRest || (pressedOpen && shown);
+
+    /// Is a closed surface destroyed again? Only one that a press woke, while a rest is still on.
+    public static bool RestsAgain(bool resting, bool pressedOpen, bool shown) => resting && pressedOpen && !shown;
+
+    /// The ask behind a command: a press only when the bar itself says so, whatever the words around it are.
+    public static SurfaceAsk AskOf(string caller, string? press)
+        => press == PressBar && caller == PressBar ? SurfaceAsk.BarPress : SurfaceAsk.Other;
 }
 
 /// <summary>A catalog entry without the UI types: the name, made at start or on first use, and how to make one.</summary>
@@ -50,12 +88,16 @@ public sealed class SurfaceSetOptions
     /// MANTLE_TEST_SURFACES=1 in a --test run: the "test-" stand-ins are made too.
     public bool TestSurfaces { get; init; }
     public Action<string> Log { get; init; } = _ => { };
+    /// A surface that a press on the bar woke during a rest is about to open (true), or is closed again (false). What it asks of
+    /// resting features is let through between the two (FeatureHost.PressedOpen). UI thread.
+    public Action<string, bool>? Pressed { get; init; }
 }
 
 /// <summary>
 /// Every surface of the build: the AtStart ones made at start, hidden and parked (Electron keeps the launcher
 /// made and hidden so it opens at once); the others made on first use. All but the KeepOnRest ones destroyed on a
-/// rest (made again on the wake when they are AtStart), and all at quit. A name nobody built answers in words, never a silent no-op.
+/// rest (made again on the wake when they are AtStart), and all at quit. During a rest only a press on the bar opens one
+/// (<see cref="RestRule"/>), and it is destroyed again when it closes. A name nobody built answers in words, never a silent no-op.
 /// UI thread only.
 /// </summary>
 public sealed class SurfaceSet
@@ -75,6 +117,8 @@ public sealed class SurfaceSet
         public ISurfaceInstance? It;
         public SurfacePhase Phase;
         public string Reason = "not made yet";
+        /// A press on the bar opened it during a rest and it has not closed since.
+        public bool Pressed;
     }
 
     readonly List<Slot> _slots = new();
@@ -141,6 +185,7 @@ public sealed class SurfaceSet
         try {
             it = s.Spec.Make();
             Mantle.Core.Logging.UiSlice.Run("making the surface", s.Spec.Name, it.Create);
+            if (it.SaysGone) it.Gone = () => Gone(s.Spec.Name);
             s.It = it; s.Phase = SurfacePhase.Made; s.Reason = "made " + how;
             Log($"surface {s.Spec.Name}: made {how}");
             return true;
@@ -166,25 +211,54 @@ public sealed class SurfaceSet
         return null;
     }
 
-    public SurfaceAnswer Show(string name, string why)
+    public SurfaceAnswer Show(string name, string why, SurfaceAsk ask = SurfaceAsk.Other)
     {
         if (Refusal(name, "shown", out var s) is { } no) { Log($"surface {name}: not shown ({why}): {no}"); return new(false, name, false, no); }
-        if (_rest != null && !s!.Spec.KeepOnRest) {
+        if (!RestRule.MayShow(_rest != null, s!.Spec.KeepOnRest, ask)) {
             string r = $"Mantle is resting while a game runs ({_rest}), so {name} was not shown";
             Log($"surface {name}: {r}");
             return new(false, name, false, r);
         }
-        if (s!.Phase != SurfacePhase.Made && !Make(s, $"on first use ({why})")) return new(false, name, false, s.Reason);
+        if (s.Phase != SurfacePhase.Made && !Make(s, $"on first use ({why})")) return new(false, name, false, s.Reason);
+        if (_rest != null && !s.Spec.KeepOnRest) Mark(s, true);
         try {
             s.It!.Show(why);
         } catch (Exception e) {
             string r = $"{name} could not be shown ({why}): {e.Message}";
             Log($"surface {name}: {r}");
-            return new(false, name, SafeShown(s), r);
+            bool left = SafeShown(s);
+            Settle(s);
+            return new(false, name, left, r);
         }
         bool on = SafeShown(s);
+        Settle(s);
         Log($"surface {name}: shown ({why})" + (on ? "" : "; it says it is not on screen"));
         return new(true, name, on, on ? $"{name} is shown" : $"{name} was asked to show but says it is not on screen");
+    }
+
+    /// <summary>During a rest: make <paramref name="name"/> for a press on the bar, not shown yet, because its own feature
+    /// shows it (Mantle Settings). <see cref="Gone"/> puts it back to rest. Outside a rest it is only made.</summary>
+    public SurfaceAnswer Ready(string name, string why)
+    {
+        if (Refusal(name, "made", out var s) is { } no) { Log($"surface {name}: not made ({why}): {no}"); return new(false, name, false, no); }
+        if (s!.Phase != SurfacePhase.Made && !Make(s, $"for a press ({why})")) return new(false, name, false, s.Reason);
+        // marked even when the rest has not reached the surfaces yet (the features rest first): it must be let go of either way
+        if (!s.Spec.KeepOnRest) Mark(s, true);
+        return new(true, name, SafeShown(s), $"{name} is made");
+    }
+
+    /// The rest's own hide of the launcher. One that a press opened and that is on screen is left alone.
+    public void HideForRest(string name, string why)
+    {
+        if (_byName.TryGetValue(name, out var s) && RestRule.Spared(false, s.Pressed, SafeShown(s))) { Log($"surface {name}: left open ({why}): a press on the bar opened it"); return; }
+        Hide(name, why);
+    }
+
+    void Mark(Slot s, bool pressed)
+    {
+        if (s.Pressed == pressed) return;
+        s.Pressed = pressed;
+        try { _o.Pressed?.Invoke(s.Spec.Name, pressed); } catch (Exception e) { Log($"surface {s.Spec.Name}: telling that it {(pressed ? "opens" : "closed")} threw: {e.Message}"); }
     }
 
     public SurfaceAnswer Hide(string name, string why)
@@ -204,22 +278,35 @@ public sealed class SurfaceSet
             return new(false, name, SafeShown(s), r);
         }
         bool on = SafeShown(s);
+        if (s.It?.SaysGone != true) Settle(s);   // one that says when it is gone is let finish its way out
         Log($"surface {name}: hidden ({why})" + (on ? "; it says it is still on screen" : ""));
         return new(!on, name, on, on ? $"{name} was asked to hide but says it is still on screen" : $"{name} is hidden");
     }
 
-    public SurfaceAnswer Toggle(string name, string why)
-        => _byName.TryGetValue(name, out var s) && s.Phase == SurfacePhase.Made && SafeShown(s) ? Hide(name, why) : Show(name, why);
+    /// A surface says it has left the screen, however it was closed (Escape, a click elsewhere, its own X).
+    public void Gone(string name) { if (_byName.TryGetValue(name, out var s)) Settle(s); }
 
-    public SurfaceAnswer Run(string verb, string name, string why) => verb switch {
-        "show" => Show(name, why),
+    /// One that a press woke and that is closed again goes back to resting; with no rest on, it just stays parked.
+    void Settle(Slot s)
+    {
+        if (!s.Pressed || s.Phase != SurfacePhase.Made || SafeShown(s)) return;
+        Mark(s, false);
+        if (RestRule.RestsAgain(_rest != null, true, false)) Destroy(s, $"it was closed and the rest goes on ({_rest})", SurfacePhase.NotMade, "destroyed for a rest: " + _rest);
+    }
+
+    public SurfaceAnswer Toggle(string name, string why, SurfaceAsk ask = SurfaceAsk.Other)
+        => _byName.TryGetValue(name, out var s) && s.Phase == SurfacePhase.Made && SafeShown(s) ? Hide(name, why) : Show(name, why, ask);
+
+    public SurfaceAnswer Run(string verb, string name, string why, SurfaceAsk ask = SurfaceAsk.Other) => verb switch {
+        "show" => Show(name, why, ask),
         "hide" => Hide(name, why),
-        "toggle" => Toggle(name, why),
+        "toggle" => Toggle(name, why, ask),
         _ => new(false, name, false, $"\"{verb}\" is not something a surface does (show, hide, toggle)"),
     };
 
     /// A rest while a game runs (main.js restNow): every surface destroyed but the KeepOnRest ones, which stay as they are
-    /// and can be shown; the AtStart ones come back on the wake.
+    /// and can be shown; the AtStart ones come back on the wake. One that a press opened during a rest and that is still on
+    /// screen stays too: a second game, or a new reason for the same rest, closes nothing the user is using.
     /// The names of the surfaces it destroyed.
     public IReadOnlyList<string> Rest(string why)
     {
@@ -250,17 +337,22 @@ public sealed class SurfaceSet
     {
         var gone = new List<string>();
         foreach (var s in _slots) {
-            if (s.Phase == SurfacePhase.Skipped || (rest && s.Spec.KeepOnRest)) continue;
-            var it = s.It;
-            s.It = null;
-            if (it != null) {
-                try { it.Destroy(why); Log($"surface {s.Spec.Name}: destroyed ({why})"); }
-                catch (Exception e) { Log($"surface {s.Spec.Name}: destroying it threw ({why}): {e.Message}"); }
-                gone.Add(s.Spec.Name);
-            }
-            s.Phase = to;
-            s.Reason = reason;
+            if (s.Phase == SurfacePhase.Skipped || (rest && RestRule.Spared(s.Spec.KeepOnRest, s.Pressed, SafeShown(s)))) continue;
+            if (Destroy(s, why, to, reason)) gone.Add(s.Spec.Name);
         }
         return gone;
+    }
+
+    /// True when there was something to destroy.
+    bool Destroy(Slot s, string why, SurfacePhase to, string reason)
+    {
+        var it = s.It;
+        s.It = null;
+        Mark(s, false);
+        s.Phase = to; s.Reason = reason;
+        if (it == null) return false;
+        try { it.Destroy(why); Log($"surface {s.Spec.Name}: destroyed ({why})"); }
+        catch (Exception e) { Log($"surface {s.Spec.Name}: destroying it threw ({why}): {e.Message}"); }
+        return true;
     }
 }

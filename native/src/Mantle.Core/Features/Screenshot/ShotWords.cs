@@ -32,6 +32,10 @@ public static class ShotWords
     public const string NotOnCard = "that screenshot is no longer on the card";
     public const string NothingSaved = "nothing was saved";
     public const string FrameGone = "the picture is no longer kept: take the screenshot again";
+    /// <summary>A picture came, but it cannot be shown. The reason is one of <see cref="ShotScreens"/>' (never a path), or null.</summary>
+    public static string Unusable(string? why) =>
+        "Mantle could not show the picture of this screen" + (why == null ? "" : $" ({why})") + ". Press Esc and take the screenshot again.";
+
     public const string NoPicture = "Windows did not give Mantle a picture of this screen, so it cannot be captured here. Use another screen, or press Esc.";
     public const string NoScreens = "Mantle could not match your screens to the capture: take it again";
     public const string NotDrawn = "no overlay page drew its frozen frame within 2500 ms";

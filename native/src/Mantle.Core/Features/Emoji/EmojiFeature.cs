@@ -19,8 +19,10 @@ namespace Mantle.Core.Features.Emoji;
 /// A pick is typed with Unicode SendInput (emoji.type; a dry run in --test) and remembered in <see cref="EmojiPicks"/>.
 /// Over an administrator window (Mantle not elevated) the press goes to Windows' own panel (emoji.windows) with a notice.
 ///
-/// DEVIATION (until the picker surface exists): not healthy until the panel calls <c>emoji.ready {panel}</c>, so with no
-/// panel the host hands Win+. and Win+; back to Windows' own emoji panel. When there is no window to type into, the
+/// DEVIATION: not healthy until the panel calls <c>emoji.ready</c>, so with no panel the host hands Win+. and Win+; back to
+/// Windows' own emoji panel. The panel makes its window on the first open and drops it when idle, so the watch (which needs
+/// the window's handle, or a click on the picker would count as a click outside) starts when <c>emoji.ready {panel}</c>
+/// brings the handle; a window that breaks while open says <c>ok:false</c> and the press is over. When there is no window to type into, the
 /// answer says <c>copy:true</c> and the PANEL puts the pick on the clipboard (Core has no clipboard; Electron's feature
 /// wrote it itself).
 /// PRIVATE: no log line carries an emoji (counts and outcomes only).
@@ -45,6 +47,9 @@ public sealed class EmojiFeature : IFeature
     public const string NoPanel = "the emoji picker has not started, so Win+. stays Windows' own emoji panel";
     public const string TooOld = "the sidecar exe has no emoji commands yet: run npm run build:sidecar";
     public const string NoWindow = "Mantle couldn't tell which window you were in, so a pick is copied: paste it with Ctrl+V.";
+    /// {caret}: the caret, found late through UI Automation; sent only while the user has not touched the picker.
+    public const string MovedEvent = "emoji.moved";
+    public const int CaretByMs = 450;
     public const int LeaseMs = 6000, RenewMs = 2000, NoticeMs = 4000;
 
     public static IReadOnlyList<FeatureOption> Options { get; } = new[] {
@@ -64,7 +69,7 @@ public sealed class EmojiFeature : IFeature
     IFeatureContext _ctx = null!;
     HostClock _clock = null!;
     EmojiPicks _picks = null!;
-    bool _test, _stopped, _open, _watch, _kbSelf;
+    bool _test, _stopped, _open, _watch, _kbSelf, _touched, _wantWatch;
     string? _panelWhy = NoPanel, _sidecarWhy, _panelHwnd, _hwnd, _app;
     int _seq;
     IDisposable? _renew;
@@ -85,9 +90,11 @@ public sealed class EmojiFeature : IFeature
         ctx.Replay(StateEvent, () => El(StateOf()));
         ctx.Command("ready", c => {
             bool ok = !Has(c.Args, "ok") || Bool(c.Args, "ok");
-            _panelHwnd = Str(c.Args, "panel") ?? _panelHwnd;
+            if (Str(c.Args, "panel") is { } panel) _panelHwnd = panel.Length == 0 ? null : panel;   // "": its window is gone
             _panelWhy = ok ? null : Str(c.Args, "why") ?? "the emoji picker failed to load";
             Judge();
+            if (!ok) Close("the picker failed");
+            else if (_open && _wantWatch && _panelHwnd != null) _ = StartWatchAsync(_seq);
             return new ValueTask<CommandResult>(CommandResult.Success(El(StateOf())));
         });
         ctx.Command("close", c => { Close(Str(c.Args, "why") ?? "page"); return new ValueTask<CommandResult>(CommandResult.Success(El(new JsonObject()))); });
@@ -102,9 +109,10 @@ public sealed class EmojiFeature : IFeature
         ctx.Platform.OnReady(() => _ = ProbeAsync());
         ctx.Platform.On("emoji", e => {
             if (!_open) return;
-            if (Str(e.Body, "what") == "key")
+            if (Str(e.Body, "what") == "key") {
+                _touched = true;
                 Send(KeyEvent, new JsonObject { ["key"] = Str(e.Body, "key"), ["text"] = Str(e.Body, "text"), ["shift"] = Bool(e.Body, "shift") });
-            else { _watch = false; Close(Str(e.Body, "what") == "lost" ? "lost" : Str(e.Body, "why") ?? Str(e.Body, "what") ?? "the key watch ended"); }
+            } else { _watch = false; Close(Str(e.Body, "what") == "lost" ? "lost" : Str(e.Body, "why") ?? Str(e.Body, "what") ?? "the key watch ended"); }
         });
         ctx.OnEnabled(on => { if (!on) Close("off"); });
         foreach (string chord in new[] { "Win+.", "Win+;" }) ctx.OnChord(chord, ch => _ = ToggleAsync(ch));
@@ -173,18 +181,37 @@ public sealed class EmojiFeature : IFeature
         var show = new JsonObject {
             ["arm"] = arm, ["from"] = from, ["tone"] = _picks.Tone, ["recents"] = Arr(_picks.Recents),
             ["app"] = EmojiPicks.AppName(_app), ["appPicks"] = Arr(_picks.AppPicks(_app)), ["closeAfter"] = _picks.CloseAfterInsert,
-            ["notice"] = _hwnd != null ? null : NoWindow,
+            ["notice"] = _hwnd != null || _test ? null : NoWindow,
         };
         _open = true;
+        _touched = false;
+        _kbSelf = false;
+        _wantWatch = true;
+        long shown = _clock.NowMs;
         Send(ShowEvent, show);
         _ctx.Log($"opened by {from}");
-        await StartWatchAsync(seq).ConfigureAwait(true);
+        if (_panelHwnd != null) await StartWatchAsync(seq).ConfigureAwait(true);   // else emoji.ready starts it, when the window is made
+        if (!_test && _hwnd != null && !HasObject(a.Result, "caret")) await RefineCaretAsync(seq, shown, a.Result).ConfigureAwait(true);
     }
+
+    /// No system caret: UI Automation is asked once (never for Chromium windows, sidecar/Emoji.cs says why), and the picker
+    /// moves once if the answer comes before the user has touched it.
+    async Task RefineCaretAsync(int seq, long shown, JsonElement arm)
+    {
+        var args = new JsonObject { ["hwnd"] = _hwnd };
+        if (arm.TryGetProperty("pid", out var pid) && pid.ValueKind == JsonValueKind.Number) args["pid"] = pid.GetInt64();
+        PlatformReply r = await _ctx.Platform.CallAsync("emoji.caret", args, TimeSpan.FromMilliseconds(600)).ConfigureAwait(true);
+        if (seq != _seq || !_open || _stopped || _touched || !r.Ok || !HasObject(r.Result, "caret")) return;
+        if (_clock.NowMs - shown > CaretByMs) return;
+        Send(MovedEvent, new JsonObject { ["caret"] = JsonNode.Parse(r.Result.GetProperty("caret").GetRawText()) });
+    }
+
+    static bool HasObject(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Object;
 
     async Task StartWatchAsync(int seq)
     {
-        _kbSelf = false;
-        if (_test) return;   // keys come from the test's emoji.key events
+        _wantWatch = false;
+        if (_test) { _hwnd ??= _panelHwnd; return; }   // the picker stands in for the app; keys come from the test's emoji.key events
         var args = new JsonObject { ["on"] = true, ["hwnd"] = _hwnd, ["panel"] = _panelHwnd, ["leaseMs"] = LeaseMs };
         PlatformReply r = _hwnd != null
             ? await _ctx.Platform.CallAsync("emoji.watch", args, TimeSpan.FromMilliseconds(1500)).ConfigureAwait(true)
@@ -214,6 +241,7 @@ public sealed class EmojiFeature : IFeature
     void Close(string why)
     {
         _seq++;
+        _wantWatch = false;
         _renew?.Dispose(); _renew = null;
         if (_watch) { _watch = false; _ = _ctx.Platform.CallAsync("emoji.watch", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500)); }
         if (!_open) return;

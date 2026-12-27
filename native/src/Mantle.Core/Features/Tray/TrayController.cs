@@ -22,6 +22,8 @@ public sealed class TrayOptions
     public IShellStateHub? State { get; init; }
     public FeatureHost? Features { get; init; }
     public Action<string>? Log { get; init; }
+    // ---- switcher wiring (lane n-switch-audit): the Alt+Tab and Win+N / Win+A switches (SWI-128); null = the switcher is not running
+    public Func<Mantle.Core.Features.Switcher.SwitcherTray?>? Switcher { get; init; }
     /// The state's problems() strip (native-core).
     public Func<IReadOnlyList<TrayProblem>>? Problems { get; init; }
     public Func<string>? SidecarStatus { get; init; }
@@ -116,7 +118,7 @@ public sealed class TrayController : IDisposable
             _o.Test, Paused, _o.Problems?.Invoke() ?? Array.Empty<TrayProblem>(), _o.Recovery?.Invoke(),
             _o.SidecarStatus?.Invoke() ?? "ok", _o.SidecarGaveUp?.Invoke() ?? false,
             sc?.Launcher ?? false, sc?.KillSwitch ?? false, _o.Commands.Has("settings.open"),
-            TrayModel.FeatureItems(rows), _o.Update?.Invoke());
+            [.. TrayModel.SwitcherItems(_o.Switcher?.Invoke()), .. TrayModel.FeatureItems(rows)], _o.Update?.Invoke());
     }
 
     object?[] Key()
@@ -173,12 +175,15 @@ public sealed class TrayController : IDisposable
                 case "settings": _ = Call("settings.open", Via(), "Mantle Settings did not open", "the Settings feature is turned off"); break;
                 case "update": _ = Call("updates.show", new JsonObject(), "The update could not be shown", "the updates feature is not running"); break;
                 case "retry": _ = Call("shell.reconnect", null, "Mantle could not reconnect to Windows", "reconnecting is not part of this build yet"); break;
-                case "restart": _ = Call("shell.restart", Via(), "Mantle did not restart", "restarting is not part of this build yet"); break;
+                case "restart": _ = Call("shell.restart", Via(), "Mantle did not restart", "Mantle is still starting; try again in a moment"); break;
                 case "report": _ = ReportFromMenu(); break;
                 case "restore": _ = RestoreAsync(); break;
                 case "quit":
                     if (_o.Quit == null) Notice("Mantle did not quit", "quitting is not part of this build yet");
                     else _o.Quit("the tray menu");
+                    break;
+                case "switcher:altTab" or "switcher:winKeys":
+                    _ = Call("switcher.set", new JsonObject { [id["switcher:".Length..]] = !item.Checked }, $"{item.Label} was not switched {(item.Checked ? "off" : "on")}", "the switcher is not running");
                     break;
                 default:
                     if (id.StartsWith("feature:", StringComparison.Ordinal) && _o.Features != null)

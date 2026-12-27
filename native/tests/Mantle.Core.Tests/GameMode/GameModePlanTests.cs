@@ -179,6 +179,20 @@ public class GameModePlanTests
         Assert.All(none, w => Assert.False(GameModePlan.RestIsGame(w), w));
     }
 
+    /// The bottom edge brings the bar up over a full-screen window only when that window is the game (RevealGate).
+    [Fact]
+    public void Rest_is_for_the_files_its_why_names()
+    {
+        string why = GameModePlan.RestStep(new GameRestState(false), new(new[] { new GameProc(900, "VALORANT-Win64-Shipping.exe"), new GameProc(950, "RobloxPlayerBeta.exe") })).Why!;
+        Assert.True(GameModePlan.RestIsFor(why, @"D:\Games\VALORANT-Win64-Shipping.exe"));
+        Assert.True(GameModePlan.RestIsFor(why, "robloxplayerbeta.exe"));
+        Assert.False(GameModePlan.RestIsFor(why, "player.exe"));
+        Assert.False(GameModePlan.RestIsFor(why, "Roblox.exe"));
+        Assert.False(GameModePlan.RestIsFor(why, ""));
+        Assert.False(GameModePlan.RestIsFor(null, "player.exe"));
+        Assert.False(GameModePlan.RestIsFor("game mode is on (by hand)", "game mode is on (by hand).exe"));
+    }
+
     static GameProc P(int pid, string file, string? path = null, int ppid = 0, bool elevated = false, string prio = "normal") =>
         new(pid, file, ppid, 1, path ?? $@"C:\Apps\{file}", pid.ToString(), prio, Elevated: elevated);
 

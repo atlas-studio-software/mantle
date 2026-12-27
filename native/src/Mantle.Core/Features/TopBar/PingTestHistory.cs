@@ -36,6 +36,7 @@ public sealed class PingTestHistory
     readonly Func<double> _now;
     bool _loaded, _memoryOnly;
     List<JsonObject> _tests = new();
+    readonly JsonObject _other = new();   // the file's fields this version does not know: Electron shares the file, so they are written back
     string? _readProblem, _saveProblem;
 
     public PingTestHistory(string dataRoot, SafeFile files, Action<string>? log = null, Func<double>? now = null)
@@ -173,6 +174,7 @@ public sealed class PingTestHistory
             return;
         }
         if (data is not JsonObject o || o["tests"] is not JsonArray arr) { MoveAside("the file does not hold a list of tests"); return; }
+        foreach (var (k, v) in o) if (k is not ("version" or "tests")) _other[k] = Copy(v);
         var seen = new HashSet<string>();
         int dropped = 0;
         foreach (var t in arr)
@@ -190,6 +192,7 @@ public sealed class PingTestHistory
     {
         if (_memoryOnly) return;
         var doc = new JsonObject { ["version"] = 1, ["tests"] = new JsonArray(_tests.Select(t => (JsonNode)JsJson.Clone(t)!).ToArray()) };
+        foreach (var (k, v) in _other) doc[k] = Copy(v);
         string? why = _files.WriteAtomic(_file, JsJson.ToFileBytes(doc, 2, false), _file + ".tmp");
         if (why == null)
         {

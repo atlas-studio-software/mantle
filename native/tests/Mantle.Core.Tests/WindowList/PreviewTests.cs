@@ -39,6 +39,16 @@ public class PreviewTests
     }
 
     [Fact]
+    public void The_islands_window_list_is_as_high_as_its_parts_up_to_the_cap()
+    {
+        // jumplist.css .jw: 8 + a 40 head + the reason + 36 a window + 8
+        Assert.Equal(8 + 40 + 51 + 9 * 36 + 8, WindowListLook.Height(9, 50.8, 688));
+        Assert.Equal(688, WindowListLook.Height(30, 50.8, 688));   // a 768 DIP screen less 80
+        Assert.Equal(8 + 40 + 36 + 8, WindowListLook.Height(1, 0, 0));
+        Assert.True(WindowListLook.XBox <= WindowListLook.RowH);
+    }
+
+    [Fact]
     public void A_picture_is_letterboxed_in_its_box_and_never_squashed()
     {
         // a wide window in a 250x140 box (200x112 DIP at 1.25): full width, centred vertically

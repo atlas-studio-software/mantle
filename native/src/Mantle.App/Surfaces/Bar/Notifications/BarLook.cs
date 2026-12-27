@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Mantle.App.Surfaces.Bar.Frame;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -20,9 +21,11 @@ internal static class BarLook
     public const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
     static readonly HashSet<string> Missing = new();
 
-    /// The --lg-* token for a theme (Theme/Tokens.xaml); a missing one is said once and drawn clear.
+    /// The --lg-* token for a theme (Theme/Tokens.xaml), or its islands ink in the islands look (Frame/PanelInk; never
+    /// recolour it); a missing one is said once and drawn clear.
     public static Brush B(bool dark, string key, Action<string>? log = null)
     {
+        if (PanelInk.Of(dark, key, log) is { } islands) return islands;
         string theme = dark ? "Dark" : "Light";
         foreach (var d in Application.Current.Resources.MergedDictionaries)
             if (Find(d, key, theme) is Brush b) return b;
@@ -64,12 +67,14 @@ internal static class BarLook
 
     static readonly Dictionary<string, Style> Styles = new();
     /// A flat face in the element's own Background with a hover and a press layer over it (.qslink, .x, .ti, .item).
-    /// Hover / press are theme tokens unless given (the .x hover is --lg-warn-soft).
+    /// Hover / press are theme tokens unless given (the .x hover is --lg-warn-soft). The islands look draws their twins, and
+    /// words that carry no ink of their own turn to the text ink on hover (look.css .link:hover).
     public static Style Flat(string hover = "LgHover", string press = "LgPress")
     {
         string k = hover + "|" + press;
         if (Styles.TryGetValue(k, out var s)) return s;
-        return Styles[k] = (Style)XamlReader.Load(
+        string lit = PanelInk.Islands ? "<Setter Target='Words.Foreground' Value='{ThemeResource LvBarInk}'/>" : "";
+        return Styles[k] = (Style)XamlReader.Load(PanelInk.Xaml(true,   // no accent in it, so the theme does not matter
             $"<Style {Ns} TargetType='Button'><Setter Property='BorderThickness' Value='0'/><Setter Property='Padding' Value='0'/>" +
             "<Setter Property='MinWidth' Value='0'/><Setter Property='MinHeight' Value='0'/><Setter Property='CornerRadius' Value='{ThemeResource LgRCtlCorner}'/>" +
             "<Setter Property='Background' Value='Transparent'/><Setter Property='Foreground' Value='{ThemeResource LgInk2}'/>" +
@@ -78,12 +83,12 @@ internal static class BarLook
             "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>" +
             "<Grid x:Name='Face' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}'>" +
             "<Border x:Name='Over' CornerRadius='{TemplateBinding CornerRadius}'/>" +
-            "<ContentPresenter Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}' Foreground='{TemplateBinding Foreground}'/>" +
+            "<ContentPresenter x:Name='Words' Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}' Foreground='{TemplateBinding Foreground}'/>" +
             "<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='CommonStates'><VisualState x:Name='Normal'/>" +
-            $"<VisualState x:Name='PointerOver'><VisualState.Setters><Setter Target='Over.Background' Value='{{ThemeResource {hover}}}'/></VisualState.Setters></VisualState>" +
-            $"<VisualState x:Name='Pressed'><VisualState.Setters><Setter Target='Over.Background' Value='{{ThemeResource {press}}}'/></VisualState.Setters></VisualState>" +
+            $"<VisualState x:Name='PointerOver'><VisualState.Setters><Setter Target='Over.Background' Value='{{ThemeResource {hover}}}'/>{lit}</VisualState.Setters></VisualState>" +
+            $"<VisualState x:Name='Pressed'><VisualState.Setters><Setter Target='Over.Background' Value='{{ThemeResource {press}}}'/>{lit}</VisualState.Setters></VisualState>" +
             "<VisualState x:Name='Disabled'/></VisualStateGroup></VisualStateManager.VisualStateGroups>" +
-            "</Grid></ControlTemplate></Setter.Value></Setter></Style>");
+            "</Grid></ControlTemplate></Setter.Value></Setter></Style>", null));
     }
 
     /// SVG path data in the XAML path syntax's spelling ("2-.3.5" is "2 -.3 .5").
@@ -103,13 +108,14 @@ internal static class BarLook
     }
 
     /// A 16-unit line glyph (stroke 1.3, round caps) in one brush, as a UIElement (the AOT build cannot cast
-    /// XamlReader's result to Shapes.Path, so the stroke is set through the markup's own resource).
+    /// XamlReader's result to Shapes.Path, so the stroke is set through the markup's own resource; the islands look's twin
+    /// of it, PanelInk.Xaml). Not for the accent, which is no token there.
     public static Canvas Glyph(string[] paths, double size, double stroke, string inkKey)
     {
         var c = new Canvas { Width = 16, Height = 16 };
         foreach (var d in paths)
-            c.Children.Add((UIElement)XamlReader.Load(FormattableString.Invariant(
-                $"<Path {Ns} Data='{Norm(d)}' Stroke='{{ThemeResource {inkKey}}}' StrokeThickness='{stroke}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>")));
+            c.Children.Add((UIElement)XamlReader.Load(PanelInk.Xaml(true, FormattableString.Invariant(
+                $"<Path {Ns} Data='{Norm(d)}' Stroke='{{ThemeResource {inkKey}}}' StrokeThickness='{stroke}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>"), null)));
         return size == 16 ? c : new Canvas { Width = size, Height = size, Children = { new Viewbox { Width = size, Height = size, Child = c } } };
     }
 

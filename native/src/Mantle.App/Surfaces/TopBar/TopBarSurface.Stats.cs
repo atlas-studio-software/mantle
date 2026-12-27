@@ -37,7 +37,7 @@ internal sealed partial class TopBarSurface
         _openKey = "stat:" + key;
         PaintTitles();
         RenderMenus();
-        _ctx.Log.Line($"stat pressed: {key} (open; {_statView?.Rows.Count ?? 0} rows)");
+        _ctx.Log.Line($"stat pressed: {key} (open; {(_statView?.Rows.Count ?? 0) + AppsExtra} rows)");
         AskDetail(_open);
     }
 
@@ -72,30 +72,40 @@ internal sealed partial class TopBarSurface
     {
         var rows = TopBarStatMenu.Rows(o.Stat!, _stats);
         var (ptRows, ptSig) = PingRows(o);   // TOP-139..159: the ping test below PING's rows (TopBarSurface.PingTest.cs)
-        string shape = TopBarStatMenu.Shape(rows) + "|" + ptSig;
+        bool apps = rows.Any(r => r.Kind == StatRowKind.Apps);   // TOP-111: the top rows are App power's (TopBarSurface.Apps.cs)
+        if (apps) AppsSample(o); else if (_appsView != null) AppsClosed();
+        string shape = TopBarStatMenu.Shape(rows) + "|" + ptSig + (_dark ? "|dark" : "|light");
         if (_statView is { } v && v.Owner == o && v.Shape == shape)
         {
             int changed = 0;
             for (int i = 0; i < rows.Count; i++) changed += Update(v.Rows[i], rows[i]);
             for (int i = 0; i < rows.Count; i++) v.Rows[i] = (v.Rows[i].A, v.Rows[i].B, rows[i], v.Rows[i].Cores);
+            if (apps) changed += PatchApps();
             if (changed > 0 && _test) _ctx.Log.Line($"stat dropdown: {o.Stat} in place ({changed} words changed)");
             return;
         }
         double scroll = _statView?.Owner == o ? _statView.Dd.Sv.VerticalOffset : 0;
-        bool boxFocused = _ptBox != null && _ptBox.FocusState != FocusState.Unfocused;
+        bool rowsFocused = FocusedCtl() != null, boxFocused = _ptBox != null && _ptBox.FocusState != FocusState.Unfocused;
         _menus.Children.Clear(); _dds.Clear(); _editBox = null; _ptBox = null;
         _menus.Visibility = Visibility.Visible; _away.Visibility = Visibility.Visible;
         var view = new StatView { Owner = o, Shape = shape };
         var panel = new StackPanel();
-        for (int i = 0; i < rows.Count; i++) { var (el, entry) = StatRowView(rows[i], i); panel.Children.Add(el); view.Rows.Add(entry); }
+        for (int i = 0; i < rows.Count; i++)
+        {
+            bool after = apps && _appsView is { } av && av.First < i;   // below the app rows: counted on from the last of them
+            var (el, entry) = StatRowView(rows[i], after ? i + AppsExtra : i);
+            if (after && rows[i].Kind != StatRowKind.Sep) _appsView!.After.Add((el, i));
+            panel.Children.Add(el); view.Rows.Add(entry);
+        }
         for (int i = 0; i < ptRows.Count; i++) panel.Children.Add(PingRowView(ptRows[i], i));
         var dd = new Dd { Lv = o.Stack[0], Rows = panel };
         dd.Sv = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
         dd.Box = new Border
         {
-            Child = dd.Sv, Padding = new Thickness(5), MinWidth = TopBarStatMenu.MinW, MaxWidth = _dark ? TopBarStatMenu.MaxWDark : TopBarStatMenu.MaxWLight,
+            Child = dd.Sv, Padding = new Thickness(TopBarIslands.StatBoxPad(_dark)), MinWidth = TopBarStatMenu.MinW, MaxWidth = _dark ? TopBarStatMenu.MaxWDark : TopBarStatMenu.MaxWLight,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Dbl("LgR", 8)), Background = MenuFace(), BorderBrush = Br("LgEdgeOut"),
         };
+        if (apps) { dd.Box.MinWidth = 0; dd.Box.Width = dd.Box.MaxWidth = _dark ? TopBarApps.WDark : TopBarApps.WLight; }
         _menuGlass?.Dress(0, dd.Box);   // the see-through look (look.md SEE-012)
         AutomationProperties.SetAutomationId(dd.Sv, "topbar.menu.0");
         AutomationProperties.SetName(dd.Sv, "stat:" + o.Stat);
@@ -112,10 +122,14 @@ internal sealed partial class TopBarSurface
         Canvas.SetLeft(dd.Box, TopBarStatMenu.Left(right, w)); Canvas.SetTop(dd.Box, top);
         dd.Bottom = top + Math.Min(h, maxH ?? h);
         _dds.Add(dd);
+        if (apps) AppsPlaced(dd);
         _menus.UpdateLayout();
         _menuGlass?.Placed(_dark);
+        Edges(dd);   // TOP-187/188 (TopBarSurface.Edges.cs)
+        if (apps) dd.Box.SizeChanged += (_, _) => { _menuGlass?.Moved(); EdgesFollow(dd); };   // the glass follows a panel as it unfolds
         if (scroll > 0) dd.Sv.ChangeView(null, scroll, null, true);
         AfterPingRender(boxFocused);
+        if (apps && rowsFocused) { AppsFocus(keep: true); if (FocusedCtl() == null) AppsKeysHome(); }
         NotifyMain();
         Reveal();
     }
@@ -181,6 +195,8 @@ internal sealed partial class TopBarSurface
                 var t = Info(r.Text, r.Bad, id);
                 return (t, (t, null, r, null));
             }
+            case StatRowKind.Apps:
+                return (AppsList(i), (null, null, r, null));
             case StatRowKind.Sep:
                 return (new Border { Height = 1, Margin = _dark ? new Thickness(6, 4, 6, 4) : new Thickness(8, 4, 8, 4), Background = Br(_dark ? "LgDivider" : "LgSunk") }, (null, null, r, null));
             default:
@@ -250,7 +266,7 @@ internal sealed partial class TopBarSurface
         string? reason = x.Ok ? (x.Result.ValueKind == JsonValueKind.Object && x.Result.TryGetProperty("reason", out var xr) ? xr.GetString() : null) : x.Error;
         bool dry = x.Ok && x.Result.ValueKind == JsonValueKind.Object && x.Result.TryGetProperty("dryRun", out var d) && d.ValueKind == JsonValueKind.True;
         string note = TopBarStatMenu.TaskMgrNote(why, xok, reason, dry);
-        _ctx.Log.Line("task manager: " + note);
+        _ctx.Log.Line("task manager: Mantle's did not open; " + (_test ? note : !xok ? "Windows' did not either" : dry ? "a dry run of Windows'" : "Windows' opened"));
         SetNote(note);
     }
 }

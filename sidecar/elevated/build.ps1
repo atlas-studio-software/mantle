@@ -68,6 +68,8 @@ if (-not (Test-Path $bin)) { New-Item -ItemType Directory -Path $bin | Out-Null 
 # STANDALONE source set. (Integration adds the files listed in the header comment.)
 $sources = @(
   (Join-Path $here 'Program.cs'),
+  (Join-Path $here 'ClientImage.cs'),
+  (Join-Path $here 'Privileges.cs'),
   (Join-Path $here 'Host.cs'),
   (Join-Path $here 'NetTrace.cs'),
   (Join-Path $here 'Srum.cs'),

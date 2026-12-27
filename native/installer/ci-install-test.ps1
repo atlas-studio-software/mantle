@@ -1,0 +1,488 @@
+# native/installer/ci-install-test.ps1 - the install test of native Mantle's Mantle-Setup.exe. Lane n-install.
+#
+# RUNS ON A THROWAWAY GITHUB RUNNER ONLY (.github/workflows/native-installer.yml). It installs Mantle, starts it live,
+# quits, updates and removes it, and changes the machine's script policy. Anywhere else it refuses at once: the refusal
+# below is the first thing that runs, before anything is read or changed, and a Core test plays it.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File native/installer/ci-install-test.ps1 -Setup <Mantle-Setup.exe>
+#              -ElectronSetup <the published Electron Mantle-Setup.exe> [-Out <dir>]
+#
+# Every check prints "ok" or "FAIL". The last line is the summary: "INSTALL TEST: n passed, m failed" (exit 0 / 1), or
+# "INSTALL TEST: REFUSED (<why>)" (exit 3). The taskbar's state is read before anything is installed and must read the
+# same after every way out: quit, restore, refusal, update, uninstall.
+#
+# Windows PowerShell 5.1 (no ternary, no &&).
+param(
+  [string]$Setup = '',
+  [string]$ElectronSetup = '',
+  [string]$Out = 'native\out\install-test'
+)
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+  Write-Output 'INSTALL TEST: REFUSED (this is not a throwaway GitHub runner. The test installs, starts and removes Mantle and changes the script policy, so it never runs on a PC someone uses. Nothing was read or changed.)'
+  exit 3
+}
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path -LiteralPath $Out).Path
+$script:passed = 0
+$script:failed = New-Object System.Collections.ArrayList
+# Write-Host everywhere: a function's own output is its answer, and a printed line must never become part of it.
+function Say([string]$text) { Write-Host $text }
+function Step([string]$text) { Say ''; Say "== $text" }
+function Check([string]$name, $ok, [string]$detail = '') {
+  if ($ok -is [bool] -and $ok) { $script:passed++; Say "ok   $name"; return }
+  if ($ok -isnot [bool]) { $detail = "the check gave no yes or no; $detail" }
+  [void]$script:failed.Add($name)
+  Say "FAIL $name$(if ($detail) { " -- $detail" })"
+}
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class MantleCi {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public RECT rc; public IntPtr lParam; }
+  [DllImport("shell32.dll")] static extern UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetClipCursor(out RECT r);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref RECT r, uint c);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  public static bool AutoHide() { return (Abm() & 1) == 1; }
+  static uint Abm() { APPBARDATA d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(typeof(APPBARDATA)); return (uint)SHAppBarMessage(4, ref d); }   // ABM_GETSTATE
+  public static string State() {
+    IntPtr tray = FindWindow("Shell_TrayWnd", null);
+    RECT clip; GetClipCursor(out clip);
+    RECT wa = new RECT(); SystemParametersInfo(0x30, 0, ref wa, 0);   // SPI_GETWORKAREA
+    return String.Format("tray={0} visible={1} abm={2} clip={3},{4},{5},{6} workarea={7},{8},{9},{10} screen={11}x{12}",
+      tray != IntPtr.Zero, tray != IntPtr.Zero && IsWindowVisible(tray), Abm(), clip.L, clip.T, clip.R, clip.B,
+      wa.L, wa.T, wa.R, wa.B, GetSystemMetrics(0), GetSystemMetrics(1));
+  }
+}
+'@
+
+$native = Split-Path -Parent $PSScriptRoot
+$want = ([System.IO.File]::ReadAllText((Join-Path $native 'VERSION'))).Trim()
+$inst = Join-Path $env:LOCALAPPDATA 'Programs\Mantle'
+$prefix = $inst.ToLowerInvariant() + '\'
+$exe = Join-Path $inst 'MantleNative.exe'
+$electronExe = Join-Path $inst 'Mantle.exe'
+$uninstaller = Join-Path $inst 'Uninstall Mantle.exe'
+$restoreScript = Join-Path $inst 'tools\restore-windows-native.ps1'
+$menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Mantle'
+$menuMantle = Join-Path $menu 'Mantle.lnk'
+$menuRestore = Join-Path $menu 'Restore Windows taskbar.lnk'
+$profileDir = Join-Path $env:APPDATA 'mantle'
+$consent = Join-Path $profileDir 'installed-consent.json'
+$log = Join-Path $profileDir 'mantle-native.log'
+$electronLog = Join-Path $profileDir 'mantle.log'
+$askLog = Join-Path $env:TEMP 'mantle-first-start\mantle-native.log'
+$keep = Join-Path $profileDir 'ci-keep.txt'
+$appGuid = '6b253e02-56ab-5d06-b1b5-edd7544af494'
+
+# ---------------------------------------------------------------- what is running, and how it is ended
+function From-Install { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($prefix) }) }
+function Running([string]$name) { @(From-Install | Where-Object { $_.Name -ieq $name }) }
+function Wait-Until([int]$seconds, [scriptblock]$test) {
+  $end = (Get-Date).AddSeconds($seconds)
+  do { if (& $test) { return $true }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
+  return $false
+}
+function Wait-Gone([int]$seconds) { Wait-Until $seconds { @(From-Install).Count -eq 0 } }
+# Only the clean-up after a failed check. Each through one open handle, after its program file was read from it.
+function End-Leftovers {
+  foreach ($found in From-Install) {
+    $p = $null
+    try {
+      $p = [System.Diagnostics.Process]::GetProcessById([int]$found.ProcessId)
+      $null = $p.Handle
+      if ($p.MainModule.FileName.ToLowerInvariant().StartsWith($prefix)) { $p.Kill(); [void]$p.WaitForExit(10000) }
+    } catch { Say "a leftover could not be ended: $($_.Exception.Message)" }
+    finally { if ($p) { $p.Dispose() } }
+  }
+}
+# Runs a program and gives its exit code, or -999 when it did not end in time.
+function Run-Program([string]$file, [string]$arguments, [int]$seconds) {
+  $more = @{}
+  if ($arguments) { $more.ArgumentList = $arguments }
+  $p = Start-Process -FilePath $file -PassThru @more
+  $null = $p.Handle                        # without it Windows PowerShell loses the exit code
+  if (-not $p.WaitForExit($seconds * 1000)) { return -999 }
+  return $p.ExitCode
+}
+function Wait-Baseline([string]$why) {
+  $same = Wait-Until 15 { [MantleCi]::State() -eq $script:baseline }
+  Check "Windows' taskbar and work area are as before Mantle ($why)" $same "now: $([MantleCi]::State()) | before: $script:baseline"
+}
+function Get-LogonTask([string]$name) {
+  $s = New-Object -ComObject Schedule.Service
+  $s.Connect()
+  @($s.GetFolder('\').GetTasks(1) | Where-Object { $_.Name -eq $name }) | Select-Object -First 1
+}
+function Task-Starts($task) { if (-not $task) { return '' }; (@($task.Definition.Actions | ForEach-Object { "$($_.Path) $($_.Arguments)" }) -join '; ') }
+function Apps-Entries {
+  @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DisplayName') -like 'Mantle*' })
+}
+function Tail([string]$file, [string]$what) {
+  if (Test-Path -LiteralPath $file) { Say "---- the end of $what"; Get-Content -LiteralPath $file -Tail 40 | ForEach-Object { Say "  $_" } }
+  else { Say "---- there is no $what" }
+}
+function Length-Of([string]$file) { if (Test-Path -LiteralPath $file) { return [long](Get-Item -LiteralPath $file).Length }; return [long]0 }
+function Text-From([string]$file, [long]$from) {
+  if (-not (Test-Path -LiteralPath $file)) { return '' }
+  $fs = [System.IO.File]::Open($file, 'Open', 'Read', 'ReadWrite, Delete')
+  try {
+    if ($fs.Length -lt $from) { $from = 0 }   # the log was rolled over
+    [void]$fs.Seek($from, 'Begin')
+    return (New-Object System.IO.StreamReader($fs)).ReadToEnd()
+  } finally { $fs.Dispose() }
+}
+function Shell-Restored {
+  # null = no record; else what shell-state.json says
+  $f = Join-Path $profileDir 'shell-state.json'
+  if (-not (Test-Path -LiteralPath $f)) { return $null }
+  try { return (Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json).restored } catch { return $null }
+}
+function Hash-Folder([string]$folder) {
+  $sum = @{}
+  foreach ($f in Get-ChildItem -LiteralPath $folder -Recurse -File -Force) { $sum[$f.FullName.Substring($folder.Length + 1)] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash }
+  return $sum
+}
+function Same-Folder($a, $b) {
+  if ($a.Count -ne $b.Count) { return $false }
+  foreach ($k in $a.Keys) { if ($a[$k] -ne $b[$k]) { return $false } }
+  return $true
+}
+
+# ---------------------------------------------------------------- windows
+$tree = [System.Windows.Automation.TreeScope]
+$element = [System.Windows.Automation.AutomationElement]
+function Prop($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
+# The element of process $procId that has this automation id (native) or this name (Electron), or $null.
+function Find-In([int]$procId, $property, [string]$value, [int]$seconds) {
+  $end = (Get-Date).AddSeconds($seconds)
+  do {
+    try {
+      foreach ($w in $element::RootElement.FindAll($tree::Children, (Prop $element::ProcessIdProperty $procId))) {
+        $hit = $w.FindFirst($tree::Subtree, (Prop $property $value))
+        if ($hit) { return $hit }
+      }
+    } catch { }                            # a window that closes while it is read
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $end)
+  return $null
+}
+function By-Id([int]$procId, [string]$id, [int]$seconds) { Find-In $procId $element::AutomationIdProperty $id $seconds }
+function By-Name([int]$procId, [string]$name, [int]$seconds) { Find-In $procId $element::NameProperty $name $seconds }
+function All-Text([int]$procId) {
+  $said = @()
+  try {
+    foreach ($w in $element::RootElement.FindAll($tree::Children, (Prop $element::ProcessIdProperty $procId))) {
+      $said += @($w.FindAll($tree::Subtree, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+    }
+  } catch { }
+  return ($said -join "`n")
+}
+function Press($e) { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Toggle-State($e) { "$($e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }
+function Toggle($e) { $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+
+# ---------------------------------------------------------------- steps used more than once
+# Opened the way a person does: the exe with no flags. The process comes back so its window can be found.
+function Open-Mantle([string]$file) { $p = Start-Process -FilePath $file -WorkingDirectory $inst -PassThru; $null = $p.Handle; return $p }
+# Live = the log says so, the shell record is open, and the installed helper runs.
+function Wait-Live([long]$from) {
+  $up = Wait-Until 150 {
+    $t = Text-From $log $from
+    ($t -match 'live shell: holding') -and ($t -match 'first frame \d+') -and ((Shell-Restored) -eq $false) -and @(Running 'Mantle.Sidecar.exe').Count -ge 1
+  }
+  if (-not $up) { Tail $log 'mantle-native.log'; Tail $askLog "the first-start question's log"; Say "running: $((From-Install | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', '); shell record restored: $(Shell-Restored)" }
+  return $up
+}
+function Go-Live([string]$why) {
+  $from = Length-Of $log
+  [void](Open-Mantle $exe)
+  Check "live again ($why)" (Wait-Live $from)
+}
+function Clear-SetupLogs { Remove-Item -Path (Join-Path $env:TEMP 'mantle-setup-*.log') -Force -ErrorAction SilentlyContinue }
+function Setup-Log([string]$which) {
+  $f = Join-Path $env:TEMP "mantle-setup-$which.log"
+  if (Test-Path -LiteralPath $f) { return (Get-Content -LiteralPath $f -Raw -Encoding UTF8) }
+  return ''
+}
+function Run-Setup([string]$file, [string]$why, [int]$expect) {
+  Clear-SetupLogs
+  $code = Run-Program $file '/S' 600
+  Check "${why}: the silent setup ends with $expect" ($code -eq $expect) "it ended with $code"
+  $said = Setup-Log 'install'
+  if ($said) { $said | Set-Content -LiteralPath (Join-Path $Out ("setup-" + ($why -replace '[^a-z]', '-') + '.log')) -Encoding UTF8 }
+  $left = Setup-Log 'left'
+  if ($left) { Say "the setup said something is left: $($left.Trim())" }
+}
+function Check-NoneRuns([string]$why) { Check "$why`: nothing runs from Mantle's folder" (Wait-Gone 30) ((From-Install | ForEach-Object { $_.Name }) -join ', ') }
+function Remove-Mantle([string]$why) {
+  Clear-SetupLogs
+  # The uninstaller copies itself to a temporary folder and goes on there: the first process ends at once with 0. So the
+  # proof is the folder and the log, not that code (the refusal step reads a real exit code).
+  [void](Run-Program $uninstaller '/S' 300)
+  $gone = Wait-Until 180 { -not (Test-Path -LiteralPath $inst) -and -not (Test-Path -LiteralPath $menu) -and @(Apps-Entries).Count -eq 0 }
+  $said = Setup-Log 'uninstall'
+  $said | Set-Content -LiteralPath (Join-Path $Out ("uninstall-" + ($why -replace '[^a-z]', '-') + '.log')) -Encoding UTF8
+  Check "${why}: the program folder is gone" (-not (Test-Path -LiteralPath $inst))
+  Check "${why}: nothing is left beside it" (-not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
+  Check "${why}: the Start menu entries are gone" (-not (Test-Path -LiteralPath $menu))
+  Check "${why}: Settings > Apps no longer lists Mantle" (@(Apps-Entries).Count -eq 0 -and -not (Test-Path -LiteralPath "HKCU:\Software\$appGuid"))
+  Check "${why}: no start at sign-in is left" ($null -eq (Get-LogonTask 'Mantle Native') -and $null -eq (Get-LogonTask 'Mantle'))
+  Check "${why}: Mantle was asked to quit and did, and Windows was confirmed back first" (($said -match 'Mantle quit and put Windows back') -and ($said -match 'Windows is back, and nothing runs from'))
+  if (-not $gone) { Say $said; Say (Setup-Log 'left') }
+  Check-NoneRuns $why
+  Wait-Baseline $why
+}
+
+$script:baseline = [MantleCi]::State()
+try {
+  Say "taskbar before anything: $script:baseline"
+  Check 'the runner has a Windows taskbar to protect, and it is not on auto-hide' (($script:baseline -match 'tray=True visible=True') -and -not [MantleCi]::AutoHide())
+  Check 'no Mantle is on the runner yet' (-not (Test-Path -LiteralPath $inst) -and -not (Test-Path -LiteralPath $profileDir) -and @(Apps-Entries).Count -eq 0)
+  foreach ($f in @($Setup, $ElectronSetup)) { if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "there is no installer at '$f'" } }
+  $Setup = (Resolve-Path -LiteralPath $Setup).Path
+  $ElectronSetup = (Resolve-Path -LiteralPath $ElectronSetup).Path
+
+  # -------------------------------------------------------------- 1. a silent install on a clean machine
+  Step 'a silent install on a clean machine'
+  Run-Setup $Setup 'fresh install' 0
+  $built = Join-Path (Split-Path -Parent $Setup) 'app'
+  $published = @(Get-ChildItem -LiteralPath $built -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($built.Length + 1) })
+  $here = @(Get-ChildItem -LiteralPath $inst -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($inst.Length + 1) })
+  $differ = @(Compare-Object -ReferenceObject (@($published) + 'Uninstall Mantle.exe') -DifferenceObject $here | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+  Check "every published file is installed ($($published.Count)), and only the uninstaller beside them" ($published.Count -gt 20 -and $differ.Count -eq 0) (($differ | Select-Object -First 10) -join ' | ')
+  foreach ($f in @('MantleNative.exe', 'LICENSE.txt', 'CREDITS.md', 'tools\restore-windows-native.ps1', 'tools\restore-windows-native.cmd', 'tools\install-autostart.ps1')) {
+    Check "installed: $f" (Test-Path -LiteralPath (Join-Path $inst $f) -PathType Leaf)
+  }
+  Check 'the helper is installed' (@(Get-ChildItem -LiteralPath $inst -Recurse -File -Filter 'Mantle.Sidecar.exe').Count -eq 1)
+  $shell = New-Object -ComObject WScript.Shell
+  $target = ''; if (Test-Path -LiteralPath $menuMantle) { $target = $shell.CreateShortcut($menuMantle).TargetPath }
+  Check 'Start menu: Mantle opens the installed program' ($target -ieq $exe) $target
+  $target = ''; if (Test-Path -LiteralPath $menuRestore) { $target = $shell.CreateShortcut($menuRestore).TargetPath }
+  Check 'Start menu: Restore Windows taskbar opens the .cmd' ($target -ieq (Join-Path $inst 'tools\restore-windows-native.cmd')) $target
+  $entries = @(Apps-Entries)
+  Check 'Settings > Apps lists Mantle once, for this user' ($entries.Count -eq 1 -and $entries[0].PSChildName -eq $appGuid) (($entries | ForEach-Object { $_.PSChildName }) -join ', ')
+  if ($entries.Count -ge 1) {
+    $e = $entries[0]
+    Check "Settings > Apps: version $want by Atlas Studio" ($e.GetValue('DisplayVersion') -eq $want -and $e.GetValue('Publisher') -eq 'Atlas Studio') "$($e.GetValue('DisplayVersion')) by $($e.GetValue('Publisher'))"
+    Check 'Settings > Apps: it removes with the installed uninstaller' ($e.GetValue('UninstallString') -eq "`"$uninstaller`"") "$($e.GetValue('UninstallString'))"
+    $kb = (Get-ChildItem -LiteralPath $inst -Recurse -File -Force | Measure-Object -Property Length -Sum).Sum / 1KB
+    $says = [double]$e.GetValue('EstimatedSize')
+    Check 'Settings > Apps: the size is the real one (within 5 %)' ([math]::Abs($says - $kb) -le $kb * 0.05) "it says $says KB, the folder holds $([math]::Round($kb)) KB"
+  }
+  foreach ($f in @($exe, $Setup, $uninstaller)) {
+    $v = (Get-Item -LiteralPath $f).VersionInfo
+    $leaf = Split-Path -Leaf $f
+    Check "$leaf properties: Mantle $want, Atlas Studio" ($v.ProductName -eq 'Mantle' -and ("$($v.ProductVersion)" -split '\+')[0].Trim() -eq $want -and $v.CompanyName -eq 'Atlas Studio' -and $v.LegalCopyright -eq 'Copyright (C) 2026 Atlas Studio') "$($v.ProductName) | $($v.ProductVersion) | $($v.CompanyName) | $($v.LegalCopyright)"
+  }
+  Check 'a silent install starts nothing' (@(From-Install).Count -eq 0)
+  Check 'installing makes no start at sign-in' ($null -eq (Get-LogonTask 'Mantle Native'))
+  Check 'installing writes nothing in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
+  Wait-Baseline 'after the install'
+
+  # -------------------------------------------------------------- 2. the question, Not now
+  Step 'the first start asks, and Not now changes nothing'
+  $p = Open-Mantle $exe
+  $start = By-Id $p.Id 'first.start' 90
+  Check 'the first start shows the question' ($null -ne $start)
+  if (-not $start) { Tail $askLog "the first-start question's log" }
+  else {
+    $text = All-Text $p.Id
+    $text | Set-Content -LiteralPath (Join-Path $Out 'question.txt') -Encoding UTF8
+    Check 'the question says at your own risk' ($text -match 'at your own risk')
+    Check 'the question names the way back in the Start menu' ($text -match 'Restore Windows taskbar')
+    $box = By-Id $p.Id 'first.autostart' 5
+    Check 'start at sign-in is offered, and not ticked' ($null -ne $box -and (Toggle-State $box) -eq 'Off')
+    Start-Sleep -Seconds 3
+    Check 'while it asks: no helper runs' (@(Running 'Mantle.Sidecar.exe').Count -eq 0)
+    Check 'while it asks: the taskbar is untouched' ([MantleCi]::State() -eq $script:baseline) ([MantleCi]::State())
+    Check 'while it asks: nothing is written in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
+    Press (By-Id $p.Id 'first.notnow' 5)
+  }
+  Check 'Not now: Mantle ends' $p.WaitForExit(30000)
+  End-Leftovers
+  Check 'Not now: no answer is kept and no start at sign-in is made' (-not (Test-Path -LiteralPath $profileDir) -and $null -eq (Get-LogonTask 'Mantle Native'))
+  Wait-Baseline 'after Not now'
+
+  # -------------------------------------------------------------- 3. Start Mantle, with the box ticked
+  Step 'Start Mantle, with start at sign-in ticked'
+  $from = Length-Of $log
+  $p = Open-Mantle $exe
+  $start = By-Id $p.Id 'first.start' 90
+  Check 'it asks again, because nothing was kept' ($null -ne $start)
+  if ($start) {
+    $box = By-Id $p.Id 'first.autostart' 5
+    Toggle $box
+    Check 'the box can be ticked' ((Toggle-State $box) -eq 'On')
+    Press $start
+  }
+  $ended = Wait-Until 90 { $p.HasExited -or $null -ne (By-Id $p.Id 'first.ok' 0) }
+  if ($ended -and -not $p.HasExited) {
+    Check 'the start at sign-in was made without a complaint' $false ((All-Text $p.Id) -replace "`n", ' | ')
+    $ok = By-Id $p.Id 'first.ok' 1
+    if ($ok) { Press $ok }
+  }
+  Check 'the question hands over and ends' $p.WaitForExit(30000)
+  Check 'Mantle comes up live' (Wait-Live $from)
+  Check 'live: one Mantle, started with --live' (@(Running 'MantleNative.exe' | Where-Object { $_.CommandLine -match '--live' }).Count -eq 1)
+  Check "live: Windows' taskbar is on auto-hide (so putting it back proves something)" (Wait-Until 30 { [MantleCi]::AutoHide() }) ([MantleCi]::State())
+  $yes = $null; if (Test-Path -LiteralPath $consent) { $yes = Get-Content -LiteralPath $consent -Raw -Encoding UTF8 | ConvertFrom-Json }
+  Check "the answer is on record, with version $want" ($null -ne $yes -and $yes.accepted -eq $true -and $yes.version -eq $want -and $yes.autostart -eq $true) "$yes"
+  $starts = Task-Starts (Get-LogonTask 'Mantle Native')
+  Check 'the start at sign-in starts this copy, live' ($starts -match [regex]::Escape($exe) -and $starts -match '--live') $starts
+  Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii
+
+  Step 'Quit'
+  $code = Run-Program $exe '--quit' 60
+  Check 'MantleNative.exe --quit reaches the running Mantle' ($code -eq 0) "it ended with $code"
+  Check-NoneRuns 'after Quit'
+  Check 'after Quit: the shell record says restored' ((Shell-Restored) -eq $true)
+  Wait-Baseline 'after Quit'
+
+  Step 'Start menu > Mantle: straight to live'
+  $from = Length-Of $log
+  $asked = Length-Of $askLog
+  Start-Process -FilePath $menuMantle | Out-Null
+  Check 'the Start menu entry starts Mantle live' (Wait-Live $from)
+  Check 'it did not ask again' ((Length-Of $askLog) -eq $asked)
+
+  # -------------------------------------------------------------- 4. the way back that needs no Mantle
+  Step 'Start menu > Restore Windows taskbar, Mantle live, with scripts forbidden and marked as downloaded'
+  $wasUser = Get-ExecutionPolicy -Scope CurrentUser
+  $wasMachine = Get-ExecutionPolicy -Scope LocalMachine
+  # Set-ExecutionPolicy calls "overridden by a more specific scope" (this script's own Bypass) an error although the
+  # setting is written: the scopes are read back instead.
+  try { Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Restricted -Force -ErrorAction Stop } catch { }
+  try { Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy AllSigned -Force -ErrorAction Stop } catch { }
+  Check 'scripts are forbidden for this user' ("$(Get-ExecutionPolicy -Scope CurrentUser)" -eq 'Restricted')
+  foreach ($f in Get-ChildItem -LiteralPath (Join-Path $inst 'tools') -File) { Set-Content -LiteralPath $f.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+  $cmd = $shell.CreateShortcut($menuRestore).TargetPath
+  $ErrorActionPreference = 'Continue'
+  $said = @(& cmd.exe /d /c "`"$cmd`" < NUL" 2>&1 | ForEach-Object { "$_" })
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  $said | Set-Content -LiteralPath (Join-Path $Out 'restore-entry.txt') -Encoding UTF8
+  Check 'the restore entry says verified and ends with 0' ($code -eq 0 -and @($said | Where-Object { $_ -match '^verified' }).Count -ge 1) "$code; $(($said | Select-Object -Last 3) -join ' | ')"
+  Check-NoneRuns 'after the restore entry'
+  Wait-Baseline 'after the restore entry'
+  try { Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy $wasUser -Force -ErrorAction Stop } catch { }
+  try { Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy $wasMachine -Force -ErrorAction Stop } catch { }
+
+  # -------------------------------------------------------------- 5. the setup over a live copy
+  Step 'the setup over a live Mantle, silent'
+  Go-Live 'before the update'
+  Run-Setup $Setup 'update while live' 0
+  Check 'update: Mantle was asked to quit and did' ((Setup-Log 'install') -match 'Mantle quit and put Windows back')
+  Check 'update: Windows was confirmed back' ((Setup-Log 'install') -match 'Windows is back, and nothing runs from')
+  Check-NoneRuns 'after a silent update'
+  Wait-Baseline 'after the update'
+  Check 'update: the answer, the settings and the start at sign-in are kept' ((Test-Path -LiteralPath $consent) -and (Test-Path -LiteralPath $keep) -and $null -ne (Get-LogonTask 'Mantle Native'))
+  Check 'update: one entry in Settings > Apps, nothing left beside the folder' (@(Apps-Entries).Count -eq 1 -and -not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
+
+  Step 'the setup with its window: one click, no question, and Mantle starts'
+  $from = Length-Of $log
+  Clear-SetupLogs
+  $code = Run-Program $Setup '' 300
+  Check 'the setup with its window closes by itself' ($code -eq 0) "it ended with $code"
+  Check 'Mantle starts after it' (Wait-Live $from)
+
+  # -------------------------------------------------------------- 6. THE RULE: not confirmed back = nothing touched
+  Step 'Windows is not confirmed back: nothing is replaced or removed'
+  [void](Run-Program $exe '--quit' 60)
+  Check-NoneRuns 'before the refusals'
+  $good = [System.IO.File]::ReadAllBytes($restoreScript)
+  Set-Content -LiteralPath $restoreScript -Value "Write-Output 'NOT verified: the install test says no'", 'exit 1' -Encoding ascii
+  $before = Hash-Folder $inst
+  Run-Setup $Setup 'refused setup' 3
+  Check 'refused setup: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+  Check 'refused setup: nothing is left beside the folder' (-not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
+  Check 'refused setup: the log has the reason' ((Setup-Log 'install') -match 'Windows is NOT confirmed back: .*the install test says no')
+  # _?= keeps the uninstaller in its place, so its own exit code can be read.
+  $code = Run-Program $uninstaller "/S _?=$inst" 300
+  Check 'refused removal: the uninstaller ends with 3' ($code -eq 3) "it ended with $code"
+  Check 'refused removal: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+  Check 'refused removal: the Start menu, the Apps entry and the start at sign-in are still there' ((Test-Path -LiteralPath $menuRestore) -and @(Apps-Entries).Count -eq 1 -and $null -ne (Get-LogonTask 'Mantle Native'))
+  [System.IO.File]::WriteAllBytes($restoreScript, $good)
+
+  Step 'a file of Mantle is in use: the old copy stays whole'
+  $before = Hash-Folder $inst
+  $held = [System.IO.File]::Open((Join-Path $inst 'CREDITS.md'), 'Open', 'Read', 'Read')
+  try { Run-Setup $Setup 'file in use' 3 } finally { $held.Dispose() }
+  Check 'file in use: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+  Check 'file in use: nothing is left beside the folder' (-not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
+  Wait-Baseline 'after the refusals'
+
+  # -------------------------------------------------------------- 7. removed while live
+  Step 'removed while live'
+  Go-Live 'before it is removed'
+  Remove-Mantle 'removed while live'
+  Check 'the settings are kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
+
+  # -------------------------------------------------------------- 8. over the published Electron Mantle
+  Step 'the published Electron Mantle: installed, answered, live, started at sign-in'
+  # Its own first start, on a machine that never had a Mantle: the answer it keeps must count for native.
+  Remove-Item -LiteralPath $profileDir -Recurse -Force
+  Check 'the Electron setup ends with 0' ((Run-Program $ElectronSetup '/S' 600) -eq 0)
+  $entries = @(Apps-Entries)
+  Check 'the Electron Mantle is in the same folder, under the same key in Settings > Apps' ((Test-Path -LiteralPath $electronExe) -and $entries.Count -eq 1 -and $entries[0].PSChildName -eq $appGuid) (($entries | ForEach-Object { $_.PSChildName }) -join ', ')
+  $p = Open-Mantle $electronExe
+  $start = By-Name $p.Id 'Start Mantle' 90
+  Check 'the Electron Mantle asks its question' ($null -ne $start)
+  if ($start) {
+    $box = By-Name $p.Id 'Also start Mantle when I sign in' 5
+    if ($box) { Toggle $box }
+    Press $start
+  }
+  Check 'the Electron Mantle is live' (Wait-Until 150 { (Text-From $electronLog 0) -match 'features: (started|none started)' })
+  $starts = Task-Starts (Get-LogonTask 'Mantle')
+  Check 'the Electron Mantle starts at sign-in' ($starts -match [regex]::Escape($electronExe)) $starts
+  Say "the installer electron-builder keeps: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'mantle-updater\installer.exe'))"
+  Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii
+  $answer = (Get-FileHash -LiteralPath $consent -Algorithm SHA256).Hash
+
+  Step 'native takes its place'
+  Run-Setup $Setup 'over the electron mantle' 0
+  $said = Setup-Log 'install'
+  Check 'over Electron: it was asked to quit and did' ($said -match 'Mantle quit and put Windows back')
+  Check 'over Electron: its own restore script said verified' ($said -match 'restore-windows\.ps1: verified')
+  Check-NoneRuns 'over Electron'
+  Wait-Baseline 'after native took its place'
+  $here = @(Get-ChildItem -LiteralPath $inst -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($inst.Length + 1) })
+  $differ = @(Compare-Object -ReferenceObject (@($published) + 'Uninstall Mantle.exe') -DifferenceObject $here | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+  Check 'over Electron: only native files are in the folder' ($differ.Count -eq 0) (($differ | Select-Object -First 10) -join ' | ')
+  $entries = @(Apps-Entries)
+  Check "over Electron: one entry in Settings > Apps, version $want" ($entries.Count -eq 1 -and $entries[0].GetValue('DisplayVersion') -eq $want) (($entries | ForEach-Object { "$($_.PSChildName) $($_.GetValue('DisplayVersion'))" }) -join ', ')
+  Check 'over Electron: its start at sign-in is gone' ($null -eq (Get-LogonTask 'Mantle'))
+  $starts = Task-Starts (Get-LogonTask 'Mantle Native')
+  Check 'over Electron: native starts at sign-in instead, because it was on' ($starts -match [regex]::Escape($exe)) $starts
+  Check 'over Electron: the Start menu holds the two native entries only' ((@(Get-ChildItem -LiteralPath $menu | ForEach-Object { $_.Name } | Sort-Object) -join '|') -eq 'Mantle.lnk|Restore Windows taskbar.lnk') ((Get-ChildItem -LiteralPath $menu | ForEach-Object { $_.Name }) -join ', ')
+  Check 'over Electron: the settings and the answer are untouched' ((Test-Path -LiteralPath $keep) -and (Get-FileHash -LiteralPath $consent -Algorithm SHA256).Hash -eq $answer)
+  Check 'over Electron: the kept copy of its installer is gone' (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'mantle-updater')))
+  Say "other folders with its name: $((@(Get-ChildItem -LiteralPath $env:LOCALAPPDATA, $env:APPDATA -Directory -Filter '*mantle*' | ForEach-Object { $_.Name })) -join ', ')"
+  $asked = Length-Of $askLog
+  Go-Live 'the first native start after Electron'
+  Check 'the answer given to the Electron Mantle counts: native did not ask' ((Length-Of $askLog) -eq $asked)
+
+  Step 'and removed again'
+  Remove-Mantle 'removed after electron'
+  Check 'the settings are still kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
+} catch {
+  Check 'the test ran to its end' $false "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+} finally {
+  if (@(From-Install).Count) { End-Leftovers }
+  foreach ($f in @($log, $electronLog, $askLog)) {
+    if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $Out ((Split-Path -Leaf (Split-Path -Parent $f)) + '-' + (Split-Path -Leaf $f))) -Force -ErrorAction SilentlyContinue }
+  }
+}
+Say ''
+foreach ($f in $script:failed) { Say "FAIL $f" }
+Write-Output "INSTALL TEST: $script:passed passed, $($script:failed.Count) failed"
+if ($script:failed.Count) { exit 1 }
+exit 0

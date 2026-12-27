@@ -65,6 +65,16 @@ public interface ISurface
     void Destroy(string why);
 }
 
+/// <summary>
+/// A surface that says when it has left the screen, whoever closed it and once its way out is drawn. One opened by a press on
+/// the bar during a rest is destroyed again at that moment, never on a timer.
+/// </summary>
+public interface ISurfaceSaysGone
+{
+    /// Set by the host after Create; called on the surface's UI thread.
+    Action? Gone { get; set; }
+}
+
 /// <summary>What a surface gets from the host. Every member is for the surface's own UI thread.</summary>
 public interface ISurfaceContext
 {

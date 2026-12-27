@@ -60,13 +60,15 @@ public sealed record TimerDoneNotice(string Title, string Sub, long EndAt, IRead
 {
     public const string SnoozeOne = "snooze-1", SnoozeFive = "snooze-5", Again = "again", Dismiss = "dismiss";
 
-    /// <summary>As one of Mantle's own banners (Features/Notifications/OwnBanners). DEVIATION: a banner takes at most
-    /// 3 buttons, so Dismiss is the banner's own X there and the three buttons are +1 min, +5 min and Restart.</summary>
-    public OwnBannerPost ToBannerPost()
+    /// <summary>As one of Mantle's own banners (Features/Notifications/OwnBanners): an alarm, so it is not held while
+    /// Windows is quiet, takes all four buttons and answers Esc from any app; it closes itself after
+    /// <see cref="TimerEngine.DoneMs"/>. <paramref name="note"/> = the line for what went wrong (no sound).</summary>
+    public OwnBannerPost ToBannerPost(string? note = null)
     {
         var actions = new List<OwnButtonPost>();
-        foreach (TimerButton b in Buttons) if (b.Id != Dismiss) actions.Add(new OwnButtonPost(b.Id, b.Label, b.Primary));
-        return new OwnBannerPost(Title: Title, Body: Sub, App: "Mantle timer", Tone: "info", Actions: actions);
+        foreach (TimerButton b in Buttons) actions.Add(new OwnButtonPost(b.Id, b.Label, b.Primary, b.Tooltip));
+        return new OwnBannerPost(Title: Title, Body: Sub, App: "Mantle timer", Tone: "info", Actions: actions,
+            Alarm: true, LifeMs: (int)TimerEngine.DoneMs, Note: note);
     }
 }
 
@@ -333,7 +335,10 @@ public sealed class TimerEngine
         if (_stopped || !ReferenceEquals(_done, d) || _held) return;
         TimerNoticeResult r;
         try { r = _h.ShowDone(NoticeFor(d)); } catch (Exception ex) { r = new TimerNoticeResult(false, Words(ex)); }
-        if (r.Shown) { d.Popup = "shown"; d.Reason = null; }
+        if (r.Shown) {
+            d.Popup = "shown"; d.Reason = null;
+            if (d.Sound == null) (d.Sound, d.SoundReason) = _h.Test ? ("muted", "muted in --test") : ("pending", (string?)null);
+        }
         else Failed(d, r.Reason);
         _h.Changed();
     }
@@ -343,7 +348,21 @@ public sealed class TimerEngine
         d.Popup = "failed";
         d.Reason = string.IsNullOrWhiteSpace(reason) ? "the notice did not say why" : reason;
         _h.Log($"the done pop-up failed ({d.Reason}); beeped once, and the top bar says the timer is done");
+        d.Sound = "failed";
+        d.SoundReason = _h.Test ? "the pop-up did not show (muted in --test)" : "the pop-up did not show, so a plain beep played instead";
         Beep("the done pop-up failed");
+    }
+
+    /// <summary>The notice was up for <see cref="DoneMs"/> and nobody pressed anything: it closes itself and the finish is
+    /// cleared (TIMER-070). False when that finish is not the one showing.</summary>
+    public bool Expire(long endAt)
+    {
+        if (_done is not { Popup: "shown" } d || d.Finish.EndAt != endAt) return false;
+        CloseDone();
+        _done = null; _held = false;
+        _h.Log($"the done pop-up closed itself after {DoneMs / 60000} min (not dismissed)");
+        _h.Changed();
+        return true;
     }
 
     /// <summary>The notice failed after it was asked for (crash, could not be told): TIMER-076.</summary>

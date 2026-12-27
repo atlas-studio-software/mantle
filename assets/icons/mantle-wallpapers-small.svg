@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Mantle Wallpapers, HINTED for 16-24 px (tools/make-icons.js): the master's plate and framed picture on a
+       16 px grid. The frame is one pixel wide and the hills are one peak. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5245EE"/>
+      <stop offset="1" stop-color="#3A2DD8"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="14" height="14" rx="3.25" fill="url(#plate)"/>
+  <rect x="3.5" y="4.5" width="9" height="7" rx="1.25" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+  <rect x="5" y="6" width="1.5" height="1.5" rx=".75" fill="#FFFFFF"/>
+  <path fill="#FFFFFF" d="M4 11V10l2-1.5 1 .75L9.25 7 12 9.75V11z"/>
+</svg>

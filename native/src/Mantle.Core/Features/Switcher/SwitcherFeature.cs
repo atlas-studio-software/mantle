@@ -25,7 +25,13 @@ public sealed class SwitcherFeature : IFeature
     public const string StateEvent = "switcher.state";
     public const string NoOverlay = "the switcher window is not drawn in native Mantle yet";
     public const string NoReady = "the switcher page has not loaded yet";
+    public const string NotProved = "the switcher window has not drawn anything yet";
     public const int TickMs = 40, GridTimeoutMs = 1000, PickTimeoutMs = 1500;
+    /// The drawing check: how long it may take, when a failed one is tried again (then every <see cref="ProofSlowMs"/>), how soon
+    /// after an Alt+Tab that never drew, and how long an Alt+Tab must have been up for "it never drew" to mean anything.
+    public const int ProofLateMs = 3000, ProofAgainMs = 10000, ProofSlowMs = 60000, ProofSoonMs = 2000, UndrawnMs = 500;
+    /// Its session numbers: far above any the sidecar counts to, as Electron's warm-up (800000).
+    public const long ProofSeq = 800000;
     public const string EmptyPatch = "say altTab or winKeys, true or false";
     public const string DidNotMove = "the switch did not move";
 
@@ -38,9 +44,17 @@ public sealed class SwitcherFeature : IFeature
     /// <param name="HandBack">The UNSCOPED platform's <c>hotkey</c> call for the stop/rest hand-back: the feature's own platform
     /// refuses every call once its stop has begun (FeatureHost StopOne), so without this a rest leaves Alt+Tab with the
     /// sidecar's machine (it still switches on Alt-up, with nothing drawn). The composition root passes it.</param>
+    /// <param name="Proof">Take Alt+Tab only once the window has really DRAWN (an unseen drawing check at start, and again after an
+    /// Alt+Tab it never drew). The app turns it on; off here only so a test can say "ready" and mean it.</param>
+    /// <param name="ShowInTest">A <c>--test</c> run whose windows are really visible (a cloud runner): the overlay may come on
+    /// screen for the test's own events. Never lets a test run install the keyboard hook: that asks <c>Flags.Test</c> itself.</param>
     public sealed record Host(ISwitcherOverlay? Overlay = null, Func<int?>? WindowCount = null, Func<bool?>? AltDown = null,
         Func<double>? Now = null, HostClock? Clock = null, Func<int, bool>? AllowForeground = null,
-        Func<JsonObject, ValueTask<PlatformReply>>? HandBack = null, Action<string>? OnWinKey = null);
+        Func<JsonObject, ValueTask<PlatformReply>>? HandBack = null, Action<string>? OnWinKey = null,
+        bool Proof = false, bool ShowInTest = false, Func<string, string?>? PinnedName = null,
+        Action<SwitcherTray?>? OnState = null);
+    // OnState: the two switches and their state lines, after every change, for the tray menu (SWI-128); null = the feature stopped.
+    // PinnedName: a window handle to the name of its app on the bar, for a pinned app (SWI-118); null = say the window's title.
     // OnWinKey: the bar opening its notification centre ("n") or quick settings ("a") for the sidecar's winkey event
     // (Electron's ctx.onWinKey). Null = nothing would open them, so Win+N / Win+A are never asked for (they stay Windows').
 
@@ -56,7 +70,7 @@ public sealed class SwitcherFeature : IFeature
         return async req =>
         {
             try { return await platform.CallAsync("hotkey", req, TimeSpan.FromMilliseconds(SwitcherHook.AskTimeoutMs)).ConfigureAwait(true); }
-            catch (Exception e) { return PlatformReply.Fail(PlatformOutcome.Failed, $"hotkey threw: {e.Message}"); }
+            catch (Exception e) { return PlatformReply.Fail(PlatformOutcome.Failed, $"hotkey threw: {PlatformWords.Kind(e)}"); }
         };
     }
 
@@ -72,9 +86,11 @@ public sealed class SwitcherFeature : IFeature
     SwitcherSettings _settings = SwitcherSettings.Default;
     SwitcherPage _page = new(false, NoReady);
     string? _settingsNote, _resting, _quitting;
-    bool _stopped;
-    IDisposable? _tick;
-    double _nextPresize;
+    bool _stopped, _made, _hidden;
+    IDisposable? _tick, _presize, _proof;
+    long _proofSeq = ProofSeq;
+    int _proofFails;
+    int? _windows;
     SwitcherPiece? _last;
 
     double Now() => _h.Now?.Invoke() ?? Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
@@ -107,11 +123,21 @@ public sealed class SwitcherFeature : IFeature
         (_settings, _settingsNote) = ReadSettings(ctx.Settings);
         if (_settingsNote is not null) ctx.Log(_settingsNote);
         _client = new SwitcherHookClient(ctx.Platform, ctx.Log);
-        _sess = new SwitcherSessions(_h.Overlay ?? new Absent(), ctx.Flags.Test, Grid, ctx.Log);
+        _hidden = ctx.Flags.Test && !_h.ShowInTest;      // whether it may DRAW on a screen; the hook asks Flags.Test itself
+        _sess = new SwitcherSessions(_h.Overlay ?? new Absent(), _hidden, Grid, ctx.Log);
         if (_h.Overlay is null) _page = new SwitcherPage(false, NoOverlay);
 
         ctx.Replay(StateEvent, () => _last ?? Piece());
         ctx.Platform.On("switcher", e => OnEvent(e.Body));
+        // The bar's window list: only its length is kept, to size the parked window ahead of the next Alt+Tab.
+        ctx.Platform.On("windows", e =>
+        {
+            if (e.Body.ValueKind != JsonValueKind.Object || !e.Body.TryGetProperty("list", out var l) || l.ValueKind != JsonValueKind.Array) return;
+            int n = l.GetArrayLength();
+            if (_windows == n) return;
+            _windows = n;
+            PresizeSoon();
+        });
         ctx.Platform.OnStatus(st =>
         {
             if (st.State == PlatformState.Ok) { _ = Apply("the sidecar is running again"); return; }
@@ -122,12 +148,24 @@ public sealed class SwitcherFeature : IFeature
         ctx.OnEnabled(on =>
         {
             if (!on) _sess.EndAll("the switcher was turned off", Now());
+            else if (_made && !_page.Ready) ProveIn(0);
             _ = Apply(on ? "the switcher was turned on" : "the switcher was turned off");
         });
 
         ctx.Command("ready", cmd => Guard(() =>
         {
-            if (!_page.Ready && _h.Overlay is not null)
+            if (_h.Overlay is not null && _h.Proof)
+            {
+                // Made is not drawn: Alt+Tab stays Windows' own until a check has really drawn (Prove).
+                _made = true;
+                if (_page.Ready) return Ok(new JsonObject { ["ok"] = true });
+                _page = new SwitcherPage(false, NotProved);
+                _sess.PageDrew = false;
+                _proofFails = 0;
+                Publish();
+                ProveIn(0);
+            }
+            else if (!_page.Ready && _h.Overlay is not null)
             {
                 _page = new SwitcherPage(true, null);
                 _sess.PageDrew = false;               // a new page has drawn nothing yet: the next open is cold
@@ -141,14 +179,27 @@ public sealed class SwitcherFeature : IFeature
             // The page crashed, failed to load or stopped responding: never switch blind (SWI-138, the hand-back half).
             string why = c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String
                 ? r.GetString() ?? "the switcher page went away" : "the switcher page went away";
+            if (_page.Ready || _page.Reason != why) ctx.Log($"Alt+Tab goes back to Windows' own: {why}");
+            _made = false;                                // whatever comes next has to say ready again, and draw
+            _proof?.Dispose();
+            _proof = null;
             _page = new SwitcherPage(false, why, true);
             _sess.EndAll(why, Now());
+            _sess.Forget();
             _ = Apply(why);
             return Ok(new JsonObject { ["ok"] = true });
         }));
         ctx.Command("painted", c => Guard(() =>
         {
             var a = c.Args;
+            if ((long)Num(a, "notice") is > 0 and var nid)
+            {
+                string? late = _sess.NoticePainted(nid, NumOrNaN(a, "vw"), NumOrNaN(a, "vh"));
+                Arm();
+                var r = new JsonObject { ["ok"] = true };
+                if (late == "stale") r["stale"] = true; else if (late is not null) r["waiting"] = late["waiting: ".Length..];
+                return Ok(r);
+            }
             long seq = (long)Num(a, "seq");
             var boxes = new List<PreviewBox?>();
             if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("boxes", out var bs) && bs.ValueKind == JsonValueKind.Array)
@@ -156,13 +207,21 @@ public sealed class SwitcherFeature : IFeature
                     boxes.Add(b.ValueKind == JsonValueKind.Object && b.TryGetProperty("hwnd", out var h)
                         ? new PreviewBox(h.ValueKind == JsonValueKind.String ? h.GetString() : h.GetRawText(), Num(b, "x"), Num(b, "y"), Num(b, "w"), Num(b, "h"))
                         : null);
+            var drawn = _sess.Current;
             string? held = _sess.Painted(seq, NumOrNaN(a, "vw"), NumOrNaN(a, "vh"), boxes, NumOrNaN(a, "dpr"), Now());
+            if (held is null && drawn is { Rehearsal: ProofName }) Proved(drawn);
             Arm();
             var o = new JsonObject { ["ok"] = true };
             if (held == "stale") o["stale"] = true;
             else if (held is not null) o["waiting"] = held.StartsWith("waiting: ", StringComparison.Ordinal) ? held["waiting: ".Length..] : held;
             else o["thumbs"] = _sess.Current?.Thumbs?.Count ?? 0;
             return Ok(o);
+        }));
+        ctx.Command("dismiss", c => Guard(() =>
+        {
+            bool was = _sess.HideNotice("it was clicked");
+            Arm();
+            return Ok(new JsonObject { ["ok"] = true, ["hidden"] = was });
         }));
         ctx.Command("pick", c => Guard(async () =>
         {
@@ -211,8 +270,14 @@ public sealed class SwitcherFeature : IFeature
             return Ok(view);
         }));
 
-        _nextPresize = Now() + SwitcherSessions.PresizeMs;
-        Arm();
+        PresizeSoon();
+        if (_h.Proof && _h.Overlay is { } made && IsAlive(made))
+        {
+            _made = true;                                 // the window was there before this service (a wake after a game)
+            _page = new SwitcherPage(false, NotProved);
+            ProveIn(0);
+        }
+        if (ctx.Flags.Test && _h.ShowInTest) ctx.Command("lab", c => Guard(() => Lab(c.Args)));
         await Apply("the switcher started").ConfigureAwait(true);
     }
 
@@ -221,24 +286,126 @@ public sealed class SwitcherFeature : IFeature
         if (_stopped || _sess is null) { _stopped = true; return; }
         _stopped = true;
         _tick?.Dispose();
-        _tick = null;
+        _presize?.Dispose();
+        _proof?.Dispose();
+        _again?.Dispose();
+        _tick = _presize = _proof = _again = null;
         string why = stop.Rest ? $"resting while {SwitcherHook.RestWords(stop.Reason)}" : (string.IsNullOrEmpty(stop.Reason) ? "the switcher stopped" : stop.Reason);
         if (stop.Rest) _resting = SwitcherHook.RestWords(stop.Reason); else _quitting = stop.Reason;
         // SWI-140: nothing stays drawn, nothing keeps ticking.
         _sess.EndAll(why, Now());
         _h.Overlay?.ClearThumbs(why);
         _sess.Forget();
+        _h.OnState?.Invoke(null);
         // The hand-back: Alt+Tab goes to Windows while stopped or resting. Only Host.HandBack can still reach the
         // sidecar here (the feature's own platform refuses calls once the stop began); without it this is logged.
         try
         {
             // Both go back: a stopped or resting feature hears no winkey event, so a swallowed Win+N would open nothing.
             var req = SwitcherHookClient.Request(false, false);
-            var r = _h.HandBack is { } hb ? await hb(req).ConfigureAwait(true)
-                : await _ctx.Platform.CallAsync("hotkey", req, TimeSpan.FromMilliseconds(SwitcherHook.AskTimeoutMs)).ConfigureAwait(true);
+            ValueTask<PlatformReply> Ask() => _h.HandBack is { } hb ? hb(req)
+                : _ctx.Platform.CallAsync("hotkey", req, TimeSpan.FromMilliseconds(SwitcherHook.AskTimeoutMs));
+            var r = await Ask().ConfigureAwait(true);
+            // A rest leaves the sidecar running, and with it the hook: one answer lost there is asked for once more.
+            if (!r.Ok && stop.Rest) { req = SwitcherHookClient.Request(false, false); r = await Ask().ConfigureAwait(true); }
             if (!r.Ok) _ctx.Log($"Alt+Tab could not be handed back to Windows on the way out ({r.Error}); the sidecar gives it back when it stops");
         }
         catch (Exception e) { _ctx.Log($"Alt+Tab could not be handed back to Windows on the way out ({e.Message})"); }
+    }
+
+    /* ---- the drawing check (better: Electron takes Alt+Tab as soon as its page has LOADED) ------------------- */
+
+    const string ProofName = "drawing check";
+
+    static bool IsAlive(ISwitcherOverlay o) { try { return o.Alive; } catch { return false; } }
+
+    void ProveIn(double ms)
+    {
+        _proof?.Dispose();
+        _proof = _stopped || !_h.Proof || !_made ? null : _clock.Later(TimeSpan.FromMilliseconds(ms), Prove);
+    }
+
+    /// Draw a made-up Alt+Tab on the parked window, never on screen: no window of the user's is listed, named or pictured.
+    void Prove()
+    {
+        _proof = null;
+        if (_stopped || !_made || !_ctx.Enabled) return;
+        if (_sess.Current is not null) { ProveIn(ProofSoonMs); return; }      // a real one is up: never push it aside
+        try
+        {
+            var s = _sess.Open(ProofOpen(++_proofSeq, Math.Clamp(Windows() ?? 6, 1, 12)), Now(), true, null, ProofName);
+            if (s.Undrawn is { } undrawn) { ProofFailed(s, undrawn); return; }
+            _proof = _clock.Later(TimeSpan.FromMilliseconds(ProofLateMs), () =>
+            {
+                _proof = null;
+                if (_stopped) return;
+                if (_sess.Current == s) ProofFailed(s, $"the switcher window did not draw within {ProofLateMs / 1000} s");
+                else ProveIn(ProofSoonMs);                                    // a real Alt+Tab pushed the check aside
+            });
+        }
+        catch (Exception e) { ProofFailed(_sess.Current, $"the switcher window could not be drawn on ({e.Message})"); }
+    }
+
+    static JsonElement ProofOpen(long seq, int n)
+    {
+        var list = new JsonArray();
+        // "none1" is no handle: CleanBoxes drops it, so DWM is asked for nothing
+        for (int i = 1; i <= n; i++) list.Add((JsonNode)new JsonObject { ["hwnd"] = $"none{i}", ["title"] = "Mantle", ["pid"] = 0 });
+        using var doc = JsonDocument.Parse(new JsonObject { ["op"] = "open", ["seq"] = seq, ["sel"] = n > 1 ? 1 : 0, ["current"] = 0, ["list"] = list }.ToJsonString());
+        return doc.RootElement.Clone();
+    }
+
+    void Proved(SwitcherSession s)
+    {
+        _proof?.Dispose();
+        _proof = null;
+        _sess.End(s, "the drawing check is done", Now());
+        _proofFails = 0;
+        if (_page.Ready) return;
+        _page = new SwitcherPage(true, null);
+        _ctx.Log($"the switcher window draws (its check took {Math.Round((s.Painted ?? s.Recv) - s.Recv)} ms){(_ctx.Flags.Test ? "; test mode: Alt+Tab stays Windows' own" : "")}");
+        PresizeSoon();
+        _ = Apply("the switcher window draws");
+    }
+
+    void ProofFailed(SwitcherSession? s, string why)
+    {
+        if (s is not null) _sess.End(s, why, Now());
+        _proofFails++;
+        PageDown(why);
+        ProveIn(_proofFails == 1 ? ProofAgainMs : ProofSlowMs);
+    }
+
+    /// The window cannot be trusted to draw: Alt+Tab goes back to Windows, at once or (while Alt is held) when this Alt+Tab
+    /// ends, since the sidecar is still the one that switches it.
+    void PageDown(string why)
+    {
+        if (!_page.Ready && _page.Reason == why) return;
+        _page = new SwitcherPage(false, why, true);
+        _ctx.Log($"Alt+Tab goes back to Windows' own: {why}");
+        _ = Apply(why);
+    }
+
+    /// Drawing threw: the same as a window that cannot draw. When it threw while an Alt+Tab was ending, the hand-back that
+    /// waited for that end is asked for here (AfterEnd was never reached).
+    void Threw(Exception e, bool ended)
+    {
+        if (_h.Proof && _page.Ready)
+        {
+            PageDown($"drawing the switcher failed ({e.Message})");
+            ProveIn(ProofAgainMs);
+        }
+        if (ended && _client.PendingApply is { } why) _ = Apply(why);
+    }
+
+    /// A real Alt+Tab that is over (or still up) and never drew: checked again; one that could not be drawn at all takes the page down now.
+    void Judge(SwitcherSession? s, double now)
+    {
+        if (!_h.Proof || s is null || s.Rehearsal is not null || s.Painted is not null || !_page.Ready) return;
+        if (s.Undrawn is { } u) { if (!_hidden) { PageDown(u); ProveIn(ProofSoonMs); } return; }
+        double up = (s.Ended ?? now) - s.Recv;
+        if (s.Ended is null && up >= SwitcherSessions.PaintLateMs) { PageDown($"the switcher window did not draw an Alt+Tab within {SwitcherSessions.PaintLateMs / 1000.0:0.0} s"); ProveIn(ProofSoonMs); }
+        else if (s.Ended is not null && up >= UndrawnMs) ProveIn(ProofSoonMs);
     }
 
     /* ---- the hook ----------------------------------------------------------------------------- */
@@ -255,7 +422,24 @@ public sealed class SwitcherFeature : IFeature
         var step = await _client.ApplyAsync(why, want, _page, _resting, FeatureUp, true, f.Test, f.Live, open).ConfigureAwait(true);
         var piece = Publish();
         if (step == HookStep.Ask || step == HookStep.Blocked) _client.LogState(why, piece);
+        if (step == HookStep.Ask) AskAgain(why);
     }
+
+    /// A hand-back that did not get through is asked for again (2 s, then twice as long each time, 30 s at most) until the
+    /// sidecar has said Alt+Tab is Windows' own; it must never stay with a switcher that cannot show.
+    void AskAgain(string why)
+    {
+        _again?.Dispose();
+        _again = null;
+        if (_stopped || !_client.HandBackOwed) { _againMs = AgainFirstMs; return; }
+        _ctx.Log($"Alt+Tab could not be handed back to Windows ({_client.HookErr ?? "no answer said so"}); asking again in {_againMs / 1000:0} s");
+        _again = _clock.Later(TimeSpan.FromMilliseconds(_againMs), () => { _again = null; _ = Apply(why); });
+        _againMs = Math.Min(_againMs * 2, AgainMostMs);
+    }
+
+    const double AgainFirstMs = 2000, AgainMostMs = 30000;
+    double _againMs = AgainFirstMs;
+    IDisposable? _again;
 
     SwitcherPiece Piece() => SwitcherHook.StateWords(_client.Facts(_settings, _page, _ctx.Flags.Test, _ctx.Flags.Live, _quitting, null, _settingsNote, _resting));
 
@@ -263,7 +447,11 @@ public sealed class SwitcherFeature : IFeature
     {
         var p = Piece();
         _last = p;
-        if (!_stopped) _ctx.Broadcast(StateEvent, p);
+        if (!_stopped)
+        {
+            _ctx.Broadcast(StateEvent, p);
+            _h.OnState?.Invoke(new(_settings.AltTab, p.Reason, _settings.WinKeys, p.WinKeysReason));
+        }
         return p;
     }
 
@@ -305,27 +493,31 @@ public sealed class SwitcherFeature : IFeature
         try
         {
             double now = Now();
+            var up = _sess.Current;
             switch (op)
             {
                 case "open":
                     if (m.TryGetProperty("rehearsal", out var rh) && rh.ValueKind == JsonValueKind.True)
                     { if (_ctx.Flags.Test) _sess.Open(m, now, _page.Ready, _page.Reason, "live-list rehearsal"); break; }
-                    _sess.Open(m, now, _page.Ready && FeatureUp, FeatureUp ? _page.Reason : "the switcher is off");
+                    Judge(_sess.Open(m, now, _page.Ready && FeatureUp, FeatureUp ? _page.Reason : "the switcher is off"), now);
                     break;
                 case "windows": _sess.Reflow(m); break;
                 case "move": _sess.Move((long)Num(m, "seq"), (int)Num(m, "sel"), m.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null); break;
                 case "commit":
                     _sess.Commit((long)Num(m, "seq"), m.TryGetProperty("via", out var via) && via.ValueKind == JsonValueKind.String ? via.GetString() : null, now);
-                    AfterEnd();
+                    AfterEnd(up, now);
                     break;
                 case "cancel":
                     _sess.Cancel((long)Num(m, "seq"), m.TryGetProperty("why", out var why) && why.ValueKind == JsonValueKind.String ? why.GetString() : null, now);
-                    AfterEnd();
+                    AfterEnd(up, now);
                     break;
                 case "activated":
-                    _sess.Activated(new ActivatedEvent((long)Num(m, "seq"), m.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
+                    bool failed = _sess.Activated(new ActivatedEvent((long)Num(m, "seq"), m.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
                         Str(m, "via"), Str(m, "how"), m.TryGetProperty("ms", out var ms) && ms.ValueKind == JsonValueKind.Number ? ms.GetDouble() : null,
-                        Str(m, "cause"), Str(m, "reason")));
+                        Str(m, "cause"), Str(m, "reason")), out var on);
+                    if (failed)
+                        _sess.ShowNotice(SwitcherWords.NoticeWords(Str(m, "cause"), SwitcherWords.NameFor(PinnedName(m), Str(m, "title")), Str(m, "reason")),
+                            on, now, _page.Ready && FeatureUp, FeatureUp ? _page.Reason : "the switcher is off");
                     break;
                 case "winkey":
                     {
@@ -341,12 +533,18 @@ public sealed class SwitcherFeature : IFeature
                     break;
             }
         }
-        catch (Exception e) { _ctx.Log($"the \"{op}\" event threw: {e.Message}"); }
+        catch (Exception e)
+        {
+            _ctx.Log($"the \"{op}\" event threw: {e.Message}");
+            Threw(e, _sess.Current is null);
+        }
         Arm();
     }
 
-    void AfterEnd()
+    void AfterEnd(SwitcherSession? s, double now)
     {
+        if (s?.Ended is not null) Judge(s, now);
+        PresizeSoon();
         if (_client.PendingApply is { } why) _ = Apply(why);
     }
 
@@ -364,14 +562,20 @@ public sealed class SwitcherFeature : IFeature
 
     /* ---- the clock ------------------------------------------------------------------------------ */
 
-    /// One timer: every 40 ms while an Alt+Tab is up (show delay, late paint, the stuck-overlay guard), else at the
-    /// next 500 ms pre-size.
+    /// The clock runs only while an Alt+Tab is up: every 40 ms (late paint, the stuck-overlay guard), first at the moment its
+    /// 100 ms show delay ends. With none up nothing ticks (better: Electron's pre-size asks twice a second, all day).
     void Arm()
     {
-        if (_stopped) return;
         _tick?.Dispose();
-        double now = Now();
-        double due = _sess.Current is not null ? TickMs : Math.Max(TickMs, _nextPresize - now);
+        _tick = null;
+        if (_stopped) return;
+        if (_sess.Current is not { } cur)
+        {
+            // a notice needs one tick, at the moment it comes down
+            if (_sess.NoticeHideAt is { } hide) _tick = _clock.Later(TimeSpan.FromMilliseconds(Math.Max(1, hide - Now())), Tick);
+            return;
+        }
+        double due = cur.Due ? TickMs : Math.Clamp(cur.DueAt - Now(), 1, TickMs);
         _tick = _clock.Later(TimeSpan.FromMilliseconds(due), Tick);
     }
 
@@ -384,18 +588,69 @@ public sealed class SwitcherFeature : IFeature
         {
             var before = _sess.Current;
             _sess.Tick(now, _h.AltDown ?? (() => null));
-            if (before is not null && _sess.Current is null) AfterEnd();
-            if (now >= _nextPresize)
+            if (before is not null && _sess.Current is null) AfterEnd(before, now);
+            else Judge(before, now);
+        }
+        catch (Exception e)
+        {
+            _ctx.Log($"the switcher's clock tick threw: {e.Message}");
+            Threw(e, _sess.Current is null);
+        }
+        Arm();
+    }
+
+    /// A lookup that throws costs only the nicer name.
+    string? PinnedName(JsonElement m)
+    {
+        if (_h.PinnedName is not { } find || !m.TryGetProperty("hwnd", out var h)) return null;
+        try { return find(h.ValueKind == JsonValueKind.String ? h.GetString()! : h.GetRawText()); }
+        catch (Exception e) { _ctx.Log($"the bar's name for a window could not be read: {e.Message}"); return null; }
+    }
+
+    int? Windows() => _h.WindowCount?.Invoke() ?? _windows;
+
+    /// The pre-size, once, 500 ms after the last thing that could change the next Alt+Tab's size (a window opened or closed,
+    /// an Alt+Tab ended, the window drew).
+    void PresizeSoon()
+    {
+        _presize?.Dispose();
+        _presize = _stopped ? null : _clock.Later(TimeSpan.FromMilliseconds(SwitcherSessions.PresizeMs), () =>
+        {
+            _presize = null;
+            try
             {
-                _nextPresize = now + SwitcherSessions.PresizeMs;
-                // SWI-052: a test run never shows the window, and with Alt+Tab off there is no next one.
-                if (SwitcherSessions.PresizeWanted(_stopped, _ctx.Flags.Test, _settings.AltTab && FeatureUp, _resting is not null)
-                    && _h.WindowCount?.Invoke() is int n)
+                // SWI-052: a hidden test run never shows the window, and with Alt+Tab off there is no next one.
+                if (SwitcherSessions.PresizeWanted(_stopped, _hidden, _settings.AltTab && FeatureUp, _resting is not null) && Windows() is int n)
                     _sess.Presize(n, _page.Ready);
             }
-        }
-        catch (Exception e) { _ctx.Log($"the switcher's clock tick threw: {e.Message}"); }
-        Arm();
+            catch (Exception e) { _ctx.Log($"the switcher's pre-size threw: {e.Message}"); }
+        });
+    }
+
+    /* ---- a visible test run's own Alt+Tab ----------------------------------------------------------------- */
+
+    /// <summary><c>switcher.lab {events:[{at, op, ...}], status}</c>, only in a <c>--test</c> run whose windows are visible: the
+    /// sidecar's own events, played at their times from the list the test wrote (its stand-in windows), since a test run has no
+    /// keyboard hook. An <c>open</c> is stamped with the moment it is played, so the timing words mean "from the key".</summary>
+    CommandResult Lab(JsonElement a)
+    {
+        int n = 0;
+        if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("events", out var evs) && evs.ValueKind == JsonValueKind.Array)
+            foreach (var ev in evs.EnumerateArray())
+            {
+                if (JsonNode.Parse(ev.GetRawText()) is not JsonObject o) continue;
+                n++;
+                _clock.Later(TimeSpan.FromMilliseconds(Math.Clamp(Num(ev, "at"), 0, 60000)), () =>
+                {
+                    if (_stopped) return;
+                    if ((string?)o["op"] == "open") o["keyAt"] = Now();
+                    using var doc = JsonDocument.Parse(o.ToJsonString());
+                    OnEvent(doc.RootElement.Clone());
+                });
+            }
+        var st = Status();
+        st["played"] = n;
+        return Ok(st);
     }
 
     /* ---- helpers ------------------------------------------------------------------------------ */

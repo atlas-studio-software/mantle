@@ -54,7 +54,7 @@ public sealed record AudioSession(string Key, string? Name = null, bool Active =
 public sealed record AppMemo(double FirstAt, double LastActiveAt);
 
 public sealed record OsdRect(double X, double Y, double Width, double Height);
-public sealed record OsdSpot(int X, int Y, int Width, int Height, bool Below, int Reach = 0, int Full = 0);
+public sealed record OsdSpot(int X, int Y, int Width, int Height, bool Below, int Reach = 0, int Full = 0, int Rest = 0);
 
 public static class OsdModel
 {
@@ -186,9 +186,11 @@ public static class OsdModel
         return new OsdSpot((int)x, (int)y, w, h, top, 0, h);
     }
 
-    /// The LOW window: its bottom on the work area's bottom; <c>Reach</c> is how far the pane lifts while the bar is up.
+    /// The LOW window: its bottom on the work area's bottom; <c>Reach</c> is how far the pane lifts while the bar is up,
+    /// <c>Rest</c> how far while it is hidden (on the hidden pill's top; needs the pill's own height). A pop-up of the bar that
+    /// is open under it raises the reach to that pop-up's top, as far as there is room.
     public static OsdSpot PlaceLow(OsdRect? bar, OsdRect work, double w, double h, OsdRect? bounds = null,
-        Func<OsdSpot, OsdRect, OsdRect, double>? reachOver = null)
+        Func<OsdSpot, OsdRect, OsdRect, double>? reachOver = null, double pillHeight = 0, OsdRect? popup = null)
     {
         var p = Place(bar, work, w, h, 0, bounds);
         if (p.Below) return p with { Reach = 0, Full = p.Height };
@@ -196,7 +198,20 @@ public static class OsdModel
         var low = new OsdSpot(p.X, y, p.Width, p.Height, false);
         int reach = Usable(bar, bounds ?? work) && reachOver != null ? Math.Max(0, ToastsCore.Round(Num(reachOver(low, bar!, work)))) : 0;
         reach = (int)Math.Min(reach, y - work.Y);
-        return low with { Reach = reach, Full = low.Height + reach };
+        int rest = bar == null ? 0 : (int)BannerGlide.Rest(low.Y + low.Height, bar.Y, pillHeight, reach);
+        if (reach > 0 && popup is { Width: > 0, Height: > 0 } && popup.X < low.X + low.Width && popup.X + popup.Width > low.X)
+            reach = (int)Math.Min(Math.Max(reach, ToastsCore.Round(low.Y + low.Height - popup.Y)), y - work.Y);
+        return low with { Reach = reach, Full = low.Height + reach, Rest = rest };
+    }
+
+    /// <summary>How far a window placed as if there were no bar must rise to stand clear above it (lib/bar-follow.js
+    /// reachOver): 0 when the bar is not across it, is docked at the top, or is clear already.</summary>
+    public static double ReachOver(OsdSpot low, OsdRect bar, OsdRect work)
+    {
+        if (!(bar.Width > 0 && bar.Height > 0) || !(low.Width > 0 && low.Height > 0)) return 0;
+        if (!(bar.X < low.X + low.Width && bar.X + bar.Width > low.X)) return 0;
+        if (bar.Y + bar.Height / 2 < work.Y + work.Height / 2) return 0;
+        return Math.Max(0, ToastsCore.Round(low.Y + low.Height - bar.Y));
     }
 
     static double Num(double v) => double.IsFinite(v) ? v : 0;

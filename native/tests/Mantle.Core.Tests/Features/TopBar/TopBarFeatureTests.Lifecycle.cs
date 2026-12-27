@@ -158,6 +158,19 @@ public sealed partial class TopBarFeatureTests
     }, test: false);
 
     [Fact]
+    public void Explorer_restarted_with_the_bar_switched_off_takes_no_strip_BAR_351() => T(async (r, s) =>
+    {
+        await Up(r, s);
+        await Tick(r, 7000);
+        r.Host.SetEnabled("topbar", false, "test");
+        await Tick(r, 400);
+        int reserves = Calls(r, "topbar.reserve");
+        await r.Bus.CallAsync("topbar.shell", new JsonObject { ["why"] = "Explorer restarted" });
+        await Tick(r, 400);
+        Assert.Equal(reserves, Calls(r, "topbar.reserve"));
+    }, test: false);
+
+    [Fact]
     public void Session_end_lets_the_strip_go_at_once_and_nothing_takes_it_again_TOP_258() => T(async (r, s) =>
     {
         var f = await Up(r, s);

@@ -54,7 +54,7 @@ public sealed partial class GlassTests
 
     /// A scratch look-sync folder: look.json with the glass (dimAuto absent: automatic; no guard, so the tint is Dim) and
     /// a desktop record whose still is <paramref name="still"/>.
-    static string Fixture(string tag, string still)
+    internal static string Fixture(string tag, string still)
     {
         string dir = Path.Combine(Path.GetTempPath(), "mantle-glass-" + tag + "-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(dir);

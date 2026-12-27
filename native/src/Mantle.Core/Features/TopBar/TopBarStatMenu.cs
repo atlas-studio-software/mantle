@@ -8,8 +8,8 @@ using System.Text.RegularExpressions;
 namespace Mantle.Core.Features.TopBar;
 
 /// <summary>One row of a stat dropdown: a header, a name / value row, the CPU's core bars, an info line (Bad = warn), a
-/// separator or "Open Task Manager".</summary>
-public enum StatRowKind { Head, Row, Cores, Info, Sep, TaskMgr }
+/// separator, "Open Task Manager", or the place of App power's own rows (TopBarApps).</summary>
+public enum StatRowKind { Head, Row, Cores, Info, Sep, TaskMgr, Apps }
 
 public sealed record StatRow(StatRowKind Kind, string Text = "", string? Value = null, bool Bad = false, IReadOnlyList<double>? Cores = null);
 
@@ -75,6 +75,7 @@ public static class TopBarStatMenu
         {
             if (top == null) return;
             rows.Add(new StatRow(StatRowKind.Head, "Top processes"));
+            if (TopBarApps.Owns(stat, d)) { rows.Add(new StatRow(StatRowKind.Apps)); return; }   // TOP-111
             foreach (var p in top.OfType<JsonObject>()) Row(S(p, "name") ?? "", val(p));
         }
         bool ping = stat == "ping";

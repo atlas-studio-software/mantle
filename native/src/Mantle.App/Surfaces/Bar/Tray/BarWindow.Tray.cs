@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Surfaces.Bar.Notifications;
 using Mantle.Core.Features.Notifications;
+using Mantle.Core.Features.Tray;
 using Mantle.Core.Lifecycle;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -45,7 +46,7 @@ public sealed partial class BarWindow
             _trayNow = JsonNode.Parse(p.Body.GetRawText()) as JsonObject;
             PaintTray();
         }, why => {   // the tray says it in its own words (its unavailable strip), never a second chip (bar.js trayThrew)
-            _trayNow = new JsonObject { ["status"] = "unavailable", ["reason"] = "the tray could not connect to Mantle (" + why + "), so it will not update until Mantle restarts", ["items"] = new JsonArray() };
+            _trayNow = TrayStrip.NoRoad(why);
             PaintTray(force: true);
         });
     }
@@ -54,36 +55,36 @@ public sealed partial class BarWindow
     {
         if (_tray == null) return;
         var items = _trayNow?["items"] as JsonArray;
-        bool unavailable = NotificationCentre.Str(_trayNow?["status"]) == "unavailable";
-        string sig = TrayTone.Signature(unavailable, items);
+        var strip = TrayStrip.Of(_trayNow);
+        string sig = TrayTone.Signature(strip.Unavailable != null, items);
         if (!force && sig == _traySig) return;
         _traySig = sig;   // forced: a theme change (the plates and letter tiles take the new theme's ink; tones are cached)
         _tray.Children.Clear(); _trayHidden.Clear();
         string? was = _chips.TrayUnavailable;
-        _chips.TrayUnavailable = unavailable ? NotificationCentre.Str(_trayNow?["reason"]) ?? "Windows did not share its tray icons, so they are not shown here" : null;
+        _chips.TrayUnavailable = strip.Unavailable;
         if (was != _chips.TrayUnavailable) RenderPip(force: true);
-        if (!unavailable)
-            foreach (var it in (items ?? new JsonArray()).OfType<JsonObject>()) {
-                if (it["promoted"] is JsonValue pv && pv.TryGetValue<bool>(out var promoted) && !promoted) { _trayHidden.Add(it); continue; }
-                _tray.Children.Add(TrayButton(it, reason => {
-                    if (_chips.Fail("trayclick", "can’t click " + (NotificationCentre.Str(it["title"]) ?? "that icon"), reason, "warn")) RenderPip(force: true);
-                }));
-            }
+        _trayHidden.AddRange(strip.Hidden);
+        foreach (var it in strip.Shown)
+            _tray.Children.Add(TrayButton(it, reason => {
+                if (_chips.Fail("trayclick", "can’t click " + (NotificationCentre.Str(it["title"]) ?? "that icon"), reason, "warn")) RenderPip(force: true);
+            }));
         _tray.Visibility = _tray.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         IslandSep();   // the islands look: the divider only follows now playing or the tray (BarWindow.Islands.cs)
-        Host.Log.Line(unavailable ? "tray: the strip is empty: " + _chips.TrayUnavailable
+        Host.Log.Line(strip.Unavailable != null ? "tray: the strip is empty: " + _chips.TrayUnavailable
             : $"tray: the strip shows {_tray.Children.Count} icon{(_tray.Children.Count == 1 ? "" : "s")}, {_trayHidden.Count} hidden in Windows' flyout");
     }
+
+    /// The ground and ink of an icon drawn as a letter; islands: the app tile's (look.css .app-ic). MoreTheme repaints them.
+    static string TrayTile => Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile";
+    static string TrayTileInk => Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTileInk" : "LgInk";
 
     /// bar.js trayButton(): one icon as a button, on the strip or in the More menu's hidden row; onRefuse(reason) is how
     /// the caller says "this one cannot be clicked" out loud.
     internal Button TrayButton(JsonObject it, Action<string> onRefuse)
     {
-        string id = NotificationCentre.Str(it["id"]) ?? "";
-        string name = NotificationCentre.Str(it["title"]) ?? NotificationCentre.Str(it["tooltip"]) ?? (id.Length > 0 ? id : "tray icon");
-        bool can = !(it["clickable"] is JsonValue cv && cv.TryGetValue<bool>(out var c) && !c);
-        string why = NotificationCentre.PlainOr(NotificationCentre.Str(it["reason"]), "Mantle cannot click " + name + ", and Windows did not say why");
-        string tip = can ? name : name + "\n\n" + why;
+        var face = TrayIconFace.Of(it);
+        string id = face.Id, name = face.Name, why = face.Why, tip = face.Tip;
+        bool can = face.Can;
         var b = new Button { Style = BarLook.Flat(), Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Center };
         BarLook.Uia(b, "bar.tray." + id, name);
         var tile = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(5), Opacity = can ? 1 : 0.42 };
@@ -92,18 +93,18 @@ public sealed partial class BarWindow
         void Status() { AutomationProperties.SetItemStatus(b, tone + (can ? "" : " off")); AutomationProperties.SetHelpText(b, tip); ToolTipService.SetToolTip(b, tip); }
         void Letter()
         {
-            tile.Background = BarLook.B(_dark, "LgTile", Host.Log.Line);
-            tile.Child = new TextBlock { Text = NotificationWords.Letter(name), FontFamily = BarLook.Font, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BarLook.B(_dark, "LgInk", Host.Log.Line), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            tile.Background = BarLook.B(_dark, TrayTile, Host.Log.Line);
+            tile.Child = new TextBlock { Text = NotificationWords.Letter(name), FontFamily = BarLook.Font, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = BarLook.B(_dark, TrayTileInk, Host.Log.Line), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         }
         Status();
-        string? icon = NotificationCentre.Str(it["icon"]);
+        string? icon = face.Icon;
         if (icon != null) {
             var img = new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             tile.Child = img;
             _ = SetTrayPic(img, icon, Letter);
             ToneOf(icon, (t, w) => {
                 tone = t;
-                if (w != null) tip += "\n(its contrast could not be checked, so it is drawn as it came: " + w + ")";
+                if (w != null) tip = face.TipUnmeasured(w);
                 Plate(tile, tone, !can);
                 Status();
             });
@@ -122,8 +123,7 @@ public sealed partial class BarWindow
     /// bar.css .ti.light / .ti.dark: the plate goes under whichever tone the theme would swallow.
     void Plate(Border tile, string tone, bool off)
     {
-        bool plate = _dark ? tone == "dark" : tone == "light";
-        if (tile.Child is Image) tile.Background = plate ? BarLook.B(_dark, "LgInk2", Host.Log.Line) : null;
+        if (tile.Child is Image) tile.Background = TrayIconFace.Plate(_dark, tone) ? BarLook.B(_dark, "LgInk2", Host.Log.Line) : null;
         tile.Opacity = off ? 0.42 : 1;
     }
 

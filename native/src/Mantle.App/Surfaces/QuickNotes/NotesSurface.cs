@@ -13,6 +13,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -82,7 +83,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     Border _panel = null!;
     Image _shadow = null!;
     LevitatePanel? _lev;
-    bool _dark, _shown, _activated, _focusText;
+    bool _dark, _shown, _activated, _focusText, _dropping;
     int _seq;
     string _shadowKey = "";
 
@@ -146,6 +147,24 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             // no refocus (NotesFeature.Blurred; NOTE-007, NOTE-042). A --test pad is never active.
             if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test) OnHost(f => f.Blurred(closes: true), copy: false);
         };
+        _win.AppWindow.Closing += (w, a) =>
+        {
+            // Alt+F4 closes the pad like Esc (saved, pruned, the keyboard back); the window itself is kept (NOTE-008)
+            if (!_shown || _dropping || Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            a.Cancel = true;
+            _ = _ctx.CallAsync("notes.close", new JsonObject { ["refocus"] = true });
+        };
+        Window made = _win;
+        _win.Closed += (_, _) =>
+        {
+            // closed by something else than this file: the pad must not go on writing to a window that is gone (NOTE-021)
+            if (_dropping || !ReferenceEquals(_win, made)) return;
+            bool was = _shown;
+            _shown = false;
+            Forget();
+            _ctx.Log.Line("the pad's window was closed from outside; it is made again on the next open");
+            if (was && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) OnHost(f => f.SurfaceBroke("the notes pad's window was closed from outside"), copy: false);
+        };
         ApplyTheme();
         _ctx.Log.Line("made the pad's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
     }
@@ -168,7 +187,9 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             _activated = true;
             WindowKinds.StripFrame(_hwnd);
             _shown = true;
-            ++_seq;
+            int seq = ++_seq;
+            WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "the notes pad", _back);   // over every other window, checked (NOTE-016)
+            Keyboard(seq);
             Play(true, null);
             _focusText = true;
             Loading();                                                     // "Opening notes…" if the copy is not back in 300 ms
@@ -183,6 +204,26 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             if (making) DropWindow("it failed while it was made");        // so the next open really makes it again (NOTE-021)
             OnHost(f => f.SurfaceBroke(w), copy: false);                  // NOTE-021: unhealthy, made again on the next open
         }
+    }
+
+    /// <summary>80 ms after opening: is the keyboard really here? Windows may refuse a window that asks for it. One more ask,
+    /// then a line that says so: a pad that looks open and types into another app must not be silent (NOTE-018). Never in
+    /// --test, where the pad must not take the keyboard at all.</summary>
+    void Keyboard(int seq)
+    {
+        if (_ctx.Test) return;
+        var t = _ctx.Dispatcher.CreateTimer();
+        t.Interval = TimeSpan.FromMilliseconds(NotesPadLook.KeyboardMs);
+        t.IsRepeating = false;
+        t.Tick += (_, _) =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (seq != _seq || !_shown || Win32.GetForegroundWindow() == _hwnd) return;
+            string r = Focus.Raise(_hwnd);
+            if (Win32.GetForegroundWindow() == _hwnd) { _text.Focus(FocusState.Programmatic); _ctx.Log.Line("the pad took the keyboard on the second ask"); }
+            else _ctx.Log.Line("the pad could not take the keyboard (" + r + "); click in it to type");
+        };
+        t.Start();
     }
 
     double _scale = 1;
@@ -252,6 +293,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         if (!_shown) return;
         _shown = false;
         int seq = ++_seq;
+        KeepSpot();                                                        // NOTE-034: opened again, you are where you were
+        if (_lost != null) SendText();                                     // one more try for text that did not reach the notes
         StopTimers();
         CloseFind(focusText: false);
         _ctx.Log.Line("hidden (" + why + ")");
@@ -284,15 +327,23 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void DropWindow(string why)
     {
         if (_shown || _win == null) return;
+        _dropping = true;
+        try { _win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        finally { _dropping = false; }
+        Forget();
+        _ctx.Log.Line("dropped the pad's window (" + why + "); it is made again on the next open");
+    }
+
+    void Forget()
+    {
         StopTimers();
         _lev?.Release(); _lev = null;
-        try { _win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null;
-        _ctx.Log.Line("dropped the pad's window (" + why + "); it is made again on the next open");
+        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false;
     }
 
     public void Destroy(string why)
     {
+        _dropping = true;
         if (ReferenceEquals(_live, this)) _live = null;
         _shown = false;
         StopTimers();
@@ -317,12 +368,23 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
 /// A note's tab: a Button that UI Automation sees as a tab item (Electron: role=tab).
 internal sealed partial class NoteTab : Button
 {
+    /// This tab's note is the open one.
+    public bool Open;
+    /// Open this tab's note (what a click does).
+    public Action? Pick;
     protected override AutomationPeer OnCreateAutomationPeer() => new NoteTabPeer(this);
 }
 
-internal sealed partial class NoteTabPeer : ButtonAutomationPeer
+internal sealed partial class NoteTabPeer : ButtonAutomationPeer, ISelectionItemProvider
 {
-    public NoteTabPeer(Button owner) : base(owner) { }
+    readonly NoteTab _tab;
+    public NoteTabPeer(NoteTab owner) : base(owner) => _tab = owner;
+    protected override object GetPatternCore(PatternInterface p) => p == PatternInterface.SelectionItem ? this : base.GetPatternCore(p);
+    public bool IsSelected => _tab.Open;
+    public IRawElementProviderSimple? SelectionContainer => null;
+    public void Select() => _tab.Pick?.Invoke();
+    public void AddToSelection() => Select();
+    public void RemoveFromSelection() { }                                  // one note is always open
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.TabItem;
     protected override string GetClassNameCore() => "NoteTab";
 }

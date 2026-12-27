@@ -21,10 +21,12 @@ public sealed class HostCommands
     readonly Func<string, Task> _restore;
     readonly Action<string> _quit;
     readonly Func<string> _reconnect;
+    readonly Func<string, Task<Lifecycle.RestartAnswer>>? _restart;
 
-    public HostCommands(IShellStateHub state, Func<string, Task> restore, Action<string> quit, Func<string> reconnect)
+    public HostCommands(IShellStateHub state, Func<string, Task> restore, Action<string> quit, Func<string> reconnect,
+        Func<string, Task<Lifecycle.RestartAnswer>>? restart = null)
     {
-        _state = state; _restore = restore; _quit = quit; _reconnect = reconnect;
+        _state = state; _restore = restore; _quit = quit; _reconnect = reconnect; _restart = restart;
     }
 
     static string Via(CommandCall c, string what) => $"{what} ({c.Caller})";
@@ -62,6 +64,16 @@ public sealed class HostCommands
         return CommandResult.Success();
     }
 
+    /// CORE-030: {ok:true} = the next Mantle is waiting and this one is quitting; {ok:false, reason} = nothing was closed.
+    [Command("shell.restart")]
+    public async ValueTask<CommandResult> Restart(CommandCall call)
+    {
+        var r = _restart == null ? Lifecycle.RestartAnswer.No("Mantle is still starting; try again in a moment")
+            : await _restart(Via(call, "a restart was requested")).ConfigureAwait(true);
+        using var d = JsonDocument.Parse(new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason }.ToJsonString());
+        return CommandResult.Success(d.RootElement.Clone());
+    }
+
     [Command("shell.reconnect")]
     public CommandResult Reconnect(CommandCall call)
     {
@@ -94,4 +106,10 @@ public static class Catalogs
 
     /// Register surface.show / surface.hide / surface.toggle / surface.list (generated from SurfaceCommands' marks).
     public static IDisposable Register(ICommandBus bus, SurfaceCommands surfaces) => Mantle.Generated.CommandCatalog.RegisterCommands(bus, surfaces);
+
+    /// The welcome's commands (lane n-welcome).
+    public static IDisposable Register(ICommandBus bus, Mantle.Core.Features.Welcome.WelcomeCommands welcome) => Mantle.Generated.CommandCatalog.RegisterCommands(bus, welcome);
+
+    /// Register wallpaper.open / wallpaper.window / wallpaper.place / wallpaper.list (generated from WallpaperWindowCommands' marks).
+    public static IDisposable Register(ICommandBus bus, Mantle.Core.Features.Wallpapers.Window.WallpaperWindowCommands wallpapers) => Mantle.Generated.CommandCatalog.RegisterCommands(bus, wallpapers);
 }

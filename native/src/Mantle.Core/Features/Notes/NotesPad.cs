@@ -35,7 +35,10 @@ public sealed class NotesPad
     public bool ReadOnly => !Loaded || Deleting;
     public bool Deleting { get; private set; }
     /// Round 3b: moves on every Load (the file read again), so the pad surface knows its shown text is replaced.
+    /// Never the same twice in one run, not even for the pad made after a rest: note ids start over at p1 there, and a
+    /// pad window that took them for its own would type one note's text over another's.
     public int Generation { get; private set; }
+    static int s_generation;
 
     public NotesPad() { _notes.Add(new PadNote(NewId(), "")); ActiveId = _notes[0].Id; }
 
@@ -56,17 +59,20 @@ public sealed class NotesPad
         LoadError = loadError;
         Loaded = loadError == null;
         Rev = 0; SavedRev = 0;
-        Generation++;
+        Generation = System.Threading.Interlocked.Increment(ref s_generation);
     }
 
-    /// The text of a note changed (typing, paste). False when typing is off or the note is gone.
+    /// The text of a note changed (typing, paste). False when typing is off or the note is gone. The pad's text box
+    /// writes a new line as "\r"; the pad keeps "\n", so a tab's first line ends where it should and a note that was only
+    /// shown is not taken for a changed one.
     public bool Edit(string id, string text)
     {
         if (ReadOnly) return false;
         var n = _notes.FirstOrDefault(x => x.Id == id);
         if (n == null) return false;
+        text = (text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         if (n.Text == text) return true;
-        n.Text = text ?? "";
+        n.Text = text;
         Rev++;
         return true;
     }
@@ -255,7 +261,27 @@ public static class NotesFind
         return n + " in " + NotesPad.Plural(m, "note");
     }
 
+    /// <summary>The match the first Enter goes to: the first one at or after the caret in the open note, else the first in a
+    /// later note, else (none after it) the first of all; <paramref name="back"/> (Shift+Enter) takes the one before that,
+    /// round the end (NOTE-086; notes.js jump). -1 without a match.</summary>
+    public static int First(IReadOnlyList<Hit> hits, int openNote, int caret, bool back)
+    {
+        if (hits.Count == 0) return -1;
+        int k = -1;
+        for (int i = 0; i < hits.Count && k < 0; i++)
+            if (hits[i].Note > openNote || (hits[i].Note == openNote && hits[i].At >= caret)) k = i;
+        if (back) return (k <= 0 ? hits.Count : k) - 1;
+        return Math.Max(0, k);
+    }
+
+    /// The match <paramref name="by"/> away from <paramref name="current"/>, round both ends. -1 without a match.
+    public static int Step(IReadOnlyList<Hit> hits, int current, int by) =>
+        hits.Count == 0 ? -1 : ((current + by) % hits.Count + hits.Count) % hits.Count;
+
+    /// Is this note's tab dimmed: a query is set, and it has no match (NOTE-085)?
+    public static bool Dimmed(string? query, IReadOnlyList<Hit> hits, int note) => !string.IsNullOrEmpty(query) && !hits.Any(h => h.Note == note);
+
     /// A short one-line selection becomes the query (NOTE-082); anything else leaves the query as it was.
     public static string? QueryFrom(string? selection)
-        => !string.IsNullOrEmpty(selection) && selection.Length <= MaxSelection && selection.IndexOf('\n') < 0 ? selection : null;
+        => !string.IsNullOrEmpty(selection) && selection.Length <= MaxSelection && selection.IndexOfAny(new[] { '\n', '\r' }) < 0 ? selection : null;
 }

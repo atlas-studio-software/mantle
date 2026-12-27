@@ -1,0 +1,153 @@
+using System.Drawing;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Player;
+
+/// <summary>Mantle Player's window (docs/parity/apps.md, PLAY-*): every button does its job, on media the test made. What the player decides is tested in Core.</summary>
+[TestClass]
+public class PlayerUiTests
+{
+    const string A = "Zephyr one", B = "Zephyr three", C = "Zephyr two";      // in the order a folder shows them
+    static void Tones(PlayerRun r) { foreach (var n in new[] { A, B, C }) r.Tone(n + ".wav"); }
+    static string Song(PlayerRun r, string n) => Path.Combine(r.Music, n + ".wav");
+
+    [TestMethod]
+    public void It_is_made_when_a_file_is_opened_plays_it_and_closing_leaves_nothing_behind()
+    {
+        using var r = new PlayerRun("open", Tones);
+        Assert.AreEqual(0, r.Windows().Count, "a player window stood there before anything was opened");
+        r.Open();
+        r.Until(() => r.Try("player.nothing") != null, "an empty player says nothing about it");
+        Assert.AreEqual("Nothing playing", r.Text("player.now.title"));
+        r.Shot("empty");
+        r.Close();
+
+        r.Open(Song(r, B));
+        r.Plays(B);
+        r.Until(() => r.Text("player.position") is "0:01" or "0:02" or "0:03", "the time does not move");
+        Assert.AreEqual("0:20", r.Text("player.duration"));
+        r.Shot("song");
+        r.Send(Song(r, A), Song(r, C));                                        // a second open goes to the same window
+        r.Plays(A);
+        Assert.AreEqual(1, r.Windows().Count, "two windows");
+        r.Close();
+        r.Until(() => { try { using var f = File.Open(Song(r, A), FileMode.Open, FileAccess.ReadWrite, FileShare.None); return true; } catch (IOException) { return false; } }, "the closed player still holds the file");
+        StringAssert.Contains(r.Log(), "closed: ");
+
+        r.Open(); r.Click("player.nav.queue");
+        r.Until(() => r.Try("player.queue.item.1") != null && r.Try("player.queue.item.2") == null, "the play queue did not come back");
+    }
+
+    [TestMethod]
+    public void Every_button_under_the_picture_does_its_job()
+    {
+        using var r = new PlayerRun("transport", Tones);
+        r.Open(Song(r, A)); r.Plays(A);
+        r.Click("player.next"); r.Plays(B, "Next");
+        r.Click("player.previous"); r.Plays(A, "Previous");
+        r.Click("player.play"); r.Until(() => r.Text("player.play") == "Play", "Pause did not pause");
+        string at = r.Text("player.position"); Thread.Sleep(1500); Assert.AreEqual(at, r.Text("player.position"), "a paused song went on");
+        r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: on"), "Shuffle");
+        r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: off"), "Shuffle again");
+        foreach (var to in new[] { "all", "this one", "off" }) { r.Click("player.repeat"); r.Until(() => r.Text("player.repeat").StartsWith("Repeat: " + to), "Repeat to " + to); }
+        r.Click("player.mute"); r.Until(() => r.Text("player.mute").StartsWith("Unmute") && r.Value("player.volume") == 0, "Mute");
+        r.Click("player.mute"); r.Until(() => r.Text("player.mute").StartsWith("Mute") && r.Value("player.volume") > 0, "Unmute");
+
+        r.Click("player.volume"); r.Until(() => Math.Abs(r.Value("player.volume") - 50) <= 4, "a click in the middle of the volume");
+        r.Key(VirtualKeyShort.LEFT); r.Until(() => r.Value("player.volume") is > 40 and < 50, "Left on the volume");
+        r.Click("player.seek"); r.Until(() => r.Text("player.position") is "0:09" or "0:10" or "0:11", "a click in the middle of the song");
+        r.Key(VirtualKeyShort.HOME); r.Until(() => r.Text("player.position") == "0:00", "Home on the seek bar");
+        StringAssert.Contains(r.Help("player.seek"), " of ");
+
+        r.Click("player.speed"); r.Until(() => r.Try("player.menu") != null, "the speed menu"); r.Shot("menu");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.menu") == null, "Esc on the menu");
+        r.Click("player.speed"); r.Click("player.menu.7"); r.Until(() => r.Try("player.menu") == null, "a menu row");
+        r.Key(VirtualKeyShort.KEY_N, VirtualKeyShort.SHIFT); r.Plays(B, "Shift+N");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Play", "Space");
+    }
+
+    [TestMethod]
+    public void Music_the_search_the_queue_and_a_playlist()
+    {
+        using var r = new PlayerRun("library", Tones);
+        r.Open();
+        r.Click("player.nav.songs"); r.Until(() => r.Try("player.song.2") != null, "the songs of the test's Music folder", 15000);
+        r.Shot("music");
+        r.Click("player.search"); Keyboard.Type("three");
+        r.Until(() => r.Try("player.song.0") != null && r.Try("player.song.1") == null, "the search");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.song.2") != null, "Esc in the search");
+        r.Click("player.tab.artists"); r.Until(() => r.Try("player.artist.0") != null, "Artists");
+        r.Click("player.tab.albums"); r.Until(() => r.Try("player.albums.list") != null, "Albums");
+        r.Click("player.tab.songs");
+        r.Click("player.songs.playall"); r.Plays(A, "Play all");
+
+        r.Click("player.nav.queue"); r.Until(() => r.Try("player.queue.item.2") != null, "the queue");
+        r.Shot("queue");
+        r.Click("player.queue.save"); r.El("player.save.name").AsTextBox().Text = "Rainy day"; r.Click("player.save.ok");
+        r.Until(() => r.Try("player.save.name") == null, "the name box stayed");
+        Mouse.MoveTo(r.El("player.queue.item.2").GetClickablePoint());
+        r.Click("player.queue.remove.2"); r.Until(() => r.Try("player.queue.item.2") == null, "Remove");
+        r.Click("player.toast.action"); r.Until(() => r.Try("player.queue.item.2") != null, "Undo");
+        r.Click("player.queue.clear"); r.Until(() => r.Try("player.queue.none") != null && r.Text("player.now.title") == "Nothing playing", "Clear");
+
+        r.Click("player.nav.playlists"); r.Click("player.playlist.0"); r.Until(() => r.Try("player.playlist.item.2") != null, "the playlist's songs");
+        r.Click("player.playlists.play"); r.Plays(A, "Play on the playlist");
+        r.Click("player.playlists.delete"); r.Until(() => r.Try("player.playlists.none") != null, "Delete");
+        r.Click("player.toast.action"); r.Until(() => r.Try("player.playlist.0") != null, "Undo of the delete");
+    }
+
+    [TestMethod]
+    public void A_video_full_screen_mini_and_a_narrow_window()
+    {
+        using var r = new PlayerRun("video", x => x.Picture("Zephyr film.mp4"));
+        r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
+        r.Click("player.play"); r.Until(() => r.Try("player.big") != null, "no big Play over a paused picture");
+        var s = r.El("player.stage").BoundingRectangle;
+        r.Until(() => Blue(new Point(s.X + s.Width / 4, s.Y + s.Height / 2)), "the picture is not on the stage");
+        r.Shot("video");
+        r.Click("player.big"); r.Until(() => r.Text("player.play") == "Pause", "the big Play");
+
+        var before = r.Box(); var screen = Win32.MonitorRect(r.Hwnd);
+        r.Click("player.full"); r.Until(() => r.Box().Width == screen.Right - screen.Left && r.Box().Height == screen.Bottom - screen.Top, "full screen does not fill the screen");
+        Thread.Sleep(800);
+        Assert.IsFalse(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle).Any(b => Over(b, new Point(before.X + before.Width / 2, screen.Bottom - 8), r.Hwnd)), "Mantle's bar stands over a full-screen picture");
+        r.Shot("full");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Box() == before, "Esc did not give the window its place back");
+
+        r.Click("player.mini"); r.Until(() => r.Box().Width < before.Width / 2, "Mini is not small"); r.Shot("mini");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Box() == before, "Mini did not give the window its place back");
+        r.Click("player.maximize"); r.Until(() => r.Box().Width > before.Width, "Maximize");
+        r.Click("player.maximize"); r.Until(() => r.Box() == before, "Restore");
+
+        SetWindowPos(r.Hwnd, 0, 40, 40, 560, 520, 0x14);
+        r.Until(() => r.Try("player.volume") == null && r.Try("player.play") != null, "narrow keeps the wide window's controls"); r.Shot("narrow");
+        r.Click("player.nav.videos"); r.Until(() => r.Try("player.video.0") != null, "Videos", 15000);
+
+        r.Click("player.minimize"); r.Until(() => Win32.IsIconic(r.Hwnd), "Minimize");
+        r.Send(); r.Until(() => !Win32.IsIconic(r.Hwnd), "opening it again did not bring it up");
+        r.Close(); r.Open();
+        r.Until(() => Math.Abs(r.Box().Width - 560) <= 2 && Math.Abs(r.Box().X - 40) <= 2, "it did not come back where it stood");
+    }
+
+    [TestMethod]
+    public void A_file_it_cannot_play_says_why_and_the_queue_goes_on()
+    {
+        using var r = new PlayerRun("cant", x => { File.WriteAllText(Path.Combine(x.Videos, "Zephyr broken.avi"), "RIFF0000AVI LIST"); Tones(x); }, "light");
+        r.Open(Path.Combine(r.Videos, "Zephyr broken.avi"), Song(r, A));
+        r.Until(() => r.Text("player.cant.reason").Length > 10, "no reason on the card"); r.Shot("cant");
+        Assert.IsNotNull(r.Try("player.cant.openwith")); Assert.IsNotNull(r.Try("player.cant.show"));
+        r.Click("player.cant.skip"); r.Plays(A, "Skip");
+        Assert.IsNull(r.Try("player.cant"), "the card stayed");
+        File.Delete(Path.Combine(r.Videos, "Zephyr broken.avi"));
+    }
+
+    static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA of the made-up colour (40, 120, 200)
+    static bool Over(IntPtr bar, Point p, IntPtr player) { var h = GetAncestor(WindowFromPoint(p), 2); return h == bar && h != player; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+}

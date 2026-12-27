@@ -5,9 +5,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Runtime.Intrinsics;
 using System.Threading.Tasks;
+using Mantle.Core.Features.Screenshot;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Mantle.App.Surfaces.Screenshot;
+
+/// <summary>A frame that is not its screen's. The message is plain words for a person and never names the file.</summary>
+internal sealed class ShotFrameException(string why) : Exception(why);
 
 /// <summary>
 /// One monitor's frozen picture on its way from the sidecar's BMP to the screen: Offset header bytes, then w x h pixels as
@@ -30,18 +34,17 @@ internal sealed unsafe partial class ShotPicture : IDisposable
     public static Task<ShotPicture> ReadAsync(string path, int offset, int w, int h) => Task.Run(() =>
     {
         long at = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (w <= 0 || h <= 0 || w > 32767 || h > 32767) throw new InvalidDataException($"a picture of {w} x {h} pixels");
+        if (w <= 0 || h <= 0 || w > 32767 || h > 32767) throw new ShotFrameException(ShotScreens.FileProblem(0, offset, w, h)!);
         var pic = new ShotPicture(w, h);
         try
         {
             using var f = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
-            long len = RandomAccess.GetLength(f);
-            if (len < offset + pic.Bytes) throw new InvalidDataException($"it is {len} bytes, too short for {w} x {h}");
+            if (ShotScreens.FileProblem(RandomAccess.GetLength(f), offset, w, h) is { } why) throw new ShotFrameException(why);
             for (long done = 0; done < pic.Bytes;)
             {
                 int want = (int)Math.Min(pic.Bytes - done, 1 << 22);
                 int got = RandomAccess.Read(f, new Span<byte>(pic._px + done, want), offset + done);
-                if (got <= 0) throw new EndOfStreamException($"it ended after {done} of {pic.Bytes} bytes");
+                if (got <= 0) throw new ShotFrameException("the picture file is not complete");
                 done += got;
             }
             Swizzle(new Span<uint>(pic._px, w * h));

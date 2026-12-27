@@ -33,7 +33,11 @@ public sealed record LookShellOptions
     public string? PinnedTheme { get; init; }
     /// Tests shorten look sync's delays here.
     public Func<LookSyncOptions, LookSyncOptions>? Tune { get; init; }
-    public int GuardGraceMs { get; init; }
+    /// Why a pop-up nobody asked for must wait now (<see cref="ToastQueue.Busy"/>), and how it asks again later, on the host thread.
+    public Func<string?>? Busy { get; init; }
+    public Action<TimeSpan, Action>? Later { get; init; }
+    /// A --test run: theme.testWindows may make up Windows' app mode.
+    public bool Test { get; init; }
 }
 
 /// <summary>
@@ -49,11 +53,16 @@ public sealed record LookShellOptions
 public sealed class LookShell : IDisposable
 {
     public const string Owner = "look";
+    /// A <see cref="LookToast"/> for the result pop-up (Surfaces/OnTop).
+    public const string ToastEvent = "look.toast";
     readonly LookShellOptions _o;
     readonly object _theme = new();
     readonly string? _pinned;
-    IDisposable? _themeOff, _lookOff, _follow;
+    IDisposable? _themeOff, _lookOff, _follow, _toastOff;
     bool _closed;
+    volatile string? _fakeWindows;   // theme.testWindows: a made-up app mode, never the user's
+    readonly LookFallback _fallback;
+    readonly ToastQueue _toasts;
 
     public ThemeCore Theme { get; }
     public LookHost Look { get; }
@@ -67,7 +76,7 @@ public sealed class LookShell : IDisposable
         _pinned = ThemeCore.IsMode(o.PinnedTheme) ? o.PinnedTheme : null;
         // theme.json is saved BEHIND the tell (core-6.md): every surface hears the pick at once, the save (still flushed to
         // disk) lands after it, in order, and its outcome comes back on the host thread under the theme lock
-        Theme = new ThemeCore(o.Stores.Open("theme.json") as JsonStore, o.WindowsMode, _pinned, o.Log, work => o.Post(() => { lock (_theme) work(); }));
+        Theme = new ThemeCore(o.Stores.Open("theme.json") as JsonStore, () => _fakeWindows is { } made ? new WindowsMode(made, null) : o.WindowsMode(), _pinned, o.Log, work => o.Post(() => { lock (_theme) work(); }));
         var lt = new LookTheme(
             () => { lock (_theme) return Theme.Mode; },
             () => { lock (_theme) return Theme.Theme; },
@@ -77,11 +86,19 @@ public sealed class LookShell : IDisposable
             });
         var sync = new LookSyncOptions { App = "mantle", Dir = o.LookDir, Files = o.Files, Log = o.Log.Line };
         if (o.Tune != null) sync = o.Tune(sync);
-        Look = new LookHost(o.Stores.Open("look-sync.json"), sync, lt, o.Log, o.GuardGraceMs);
+        Look = new LookHost(o.Stores.Open("look-sync.json"), sync, lt, o.Log);
         _themeOff = Theme.On(v => o.Post(() => Told(v)));
         _lookOff = Look.OnChange(e => o.Post(() => Moved(e)));
+        // main.js lookFallbackSaid: a shared look that cannot be used is said once, on screen, with its reason
+        _toasts = new ToastQueue(o.Busy ?? (() => null), t => { if (!_closed) o.Events.Publish(ToastEvent, t); }, o.Later, o.Log.Line);
+        _fallback = new LookFallback(() => Look.Sync.Enabled, t => o.Post(() => { if (!_closed) _toasts.Say(t); }), o.Log.Line);
+        Look.Sync.Status += _fallback.Status;
+        _toastOff = o.Events.Replay(ToastEvent, () => _toasts.Owed);   // a pop-up surface made after the first word
         if (_pinned != null) o.Log.Line($"theme: --theme={_pinned}: this test run shows {Theme.Theme} and never saves a change");
     }
+
+    /// main.js lookToastShow's other caller (the crash notice): the same pop-up, the same waiting (host thread). <paramref name="otherwise"/> says it when the pop-up is not there.
+    public void Say(string text, string reason, Action otherwise) { if (!_closed) _toasts.Say(new LookToast(text, reason), otherwise); }
 
     /// The theme every surface shows now ("dark" | "light").
     public string Now { get { lock (_theme) return Theme.Theme; } }
@@ -105,6 +122,7 @@ public sealed class LookShell : IDisposable
     public LookShell Start()
     {
         try { Look.Start(); } catch (Exception e) { _o.Log.Line("look: look sync could not start: " + e.Message); }
+        _fallback.Status(Look.Sync.CurrentStatus());
         return this;
     }
 
@@ -151,8 +169,16 @@ public sealed class LookShell : IDisposable
         _o.Events.Publish("look", e.View);
     }
 
+    /// The last payload told (host thread).
+    string? _told;
+    static string Key(ThemePayload p) => ViewJson(p.View).ToJsonString() + p.Look.ToJsonString();
+
+    /// What every surface already paints is not told twice: the same mode picked again, or the look moving because a theme was shared.
     void Tell(ThemePayload p)
     {
+        string key = Key(p);
+        if (key == _told) return;
+        _told = key;
         _o.Events.Publish("theme", p);
         try { Shown?.Invoke(p); } catch (Exception x) { _o.Log.Line("theme: a surface failed to take the theme: " + x.Message); }
     }
@@ -173,6 +199,21 @@ public sealed class LookShell : IDisposable
         if (r.Saved is { IsCompleted: false } saved) { await saved.ConfigureAwait(true); lock (_theme) view = Theme.Get(); }
         var o = ViewJson(view); o["value"] = r.Value;
         return Answer(o);
+    }
+
+    /// main.js theme.testWindows: a made-up Windows app mode for a --test run, through the road a real change takes. null = Windows' own again.
+    [Command("theme.testWindows")]
+    public CommandResult ThemeTestWindows(CommandCall call)
+    {
+        if (!_o.Test) return Answer(new JsonObject { ["ok"] = false, ["reason"] = "theme.testWindows works only in a test run" });
+        JsonElement m = default;
+        bool given = call.Args.ValueKind == JsonValueKind.Object && call.Args.TryGetProperty("mode", out m);
+        string? mode = given && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        if (!given || !(mode is "dark" or "light" || m.ValueKind == JsonValueKind.Null))
+            return Answer(new JsonObject { ["ok"] = false, ["reason"] = "theme.testWindows takes {mode: \"dark\" | \"light\" | null}" });
+        _fakeWindows = mode;
+        WindowsChanged();
+        return ThemeGet(call);
     }
 
     /// Done when theme.json's writes asked so far have landed (the quit waits for it, bounded).
@@ -216,7 +257,8 @@ public sealed class LookShell : IDisposable
     {
         if (_closed) return;
         _closed = true;
-        _follow?.Dispose(); _themeOff?.Dispose(); _lookOff?.Dispose();
+        _follow?.Dispose(); _themeOff?.Dispose(); _lookOff?.Dispose(); _toastOff?.Dispose();
+        Look.Sync.Status -= _fallback.Status;
         Look.Dispose();
     }
 }

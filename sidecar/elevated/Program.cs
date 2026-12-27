@@ -13,8 +13,8 @@
 // privileges" never comes here: that stays on the runas verb (its own UAC prompt).
 //
 // SECURITY MODEL (what a program running as the user could and could not do):
-//   - It can START this helper (run the task) and connect, IF it is a Mantle sidecar/Electron image
-//     under the live or dev tree, in the same session, holding the one-shot handshake token the real
+//   - It can START this helper (run the task) and connect, IF it is a Mantle sidecar/Electron/native image
+//     under the live or dev tree (ClientImage.cs), in the same session, holding the one-shot handshake token the real
 //     client wrote. The pipe's DACL is this user's SID only; its mandatory label is Medium so the
 //     non-elevated client can talk to it but a lower-integrity process cannot.
 //   - Even connected, it can only ask for an allowlisted Task Manager op, and every destructive op
@@ -44,7 +44,8 @@ namespace Mantle {
     // Bumped whenever the helper's behavior or contract changes. The setup writes it next to the
     // installed exe; the client compares to tell "stale" and re-prompt. Source of truth is the file
     // sidecar/elevated/VERSION; keep this in sync (build.ps1 checks they match).
-    public const string Version = "2";   // 2 (tm-data 10-28): the main sidecar envelope + the integrated Task Manager handlers
+    public const string Version = "3";   // 2 (tm-data 10-28): the main sidecar envelope + the integrated Task Manager handlers
+                                          // 3 (n-tm-rights 12-26): MantleNative.exe is a client too; the debug privilege, like Windows' own
 
     public const string PipeName = "Mantle.Elevated";   // \\.\pipe\Mantle.Elevated (DACL = this user)
 
@@ -131,6 +132,13 @@ namespace Mantle {
       }
       Log("auth", "client accepted");
 
+      // Windows' own Task Manager runs with this on: without it an administrator still cannot open another
+      // account's process. Only here, only elevated, and only once the client was accepted.
+      if (IsElevated && !testMode) {
+        int err = Privileges.EnableDebug();
+        Log("rights", err == 0 ? "debug privilege on" : "debug privilege refused, error " + err);
+      }
+
       Serve(server, testMode);
       Log("done", "client disconnected; exiting");
       return 0;
@@ -160,7 +168,7 @@ namespace Mantle {
       // 2. image path allowlist (bypassed in the test seam, but the pure check is unit-tested).
       string image = ImagePathOf(clientPid);
       if (!testMode) {
-        string bad = CheckClientImage(image, AllowedClientRoots());
+        string bad = CheckClientImage(image, AllowedClientRoots(), NativeClientRoots());
         if (bad != null) return bad;
       } else {
         Log("auth", "test seam: skipping client-image check for " + (image == null ? "<unknown>" : Path.GetFileName(image)));
@@ -217,16 +225,18 @@ namespace Mantle {
     static object TestDispatch(string cmd, Dictionary<string, object> req) {
       if (cmd == "test.echo") return Json.Obj("ok", true, "echo", Json.GetString(req, "text"));
       if (cmd == "test.checkimage") {
-        object rawRoots;
-        List<string> roots = new List<string>();
-        if (Json.TryGet(req, "roots", out rawRoots)) {
-          List<object> rl = rawRoots as List<object>;
-          if (rl != null) foreach (object o in rl) { string s = o as string; if (s != null) roots.Add(s); }
-        }
-        string verdict = CheckClientImage(Json.GetString(req, "path"), roots.ToArray());
+        string verdict = CheckClientImage(Json.GetString(req, "path"), Strings(req, "roots"), Strings(req, "nativeRoots"));
         return Json.Obj("ok", verdict == null, "verdict", (object)verdict);
       }
       return Json.Obj("ok", false, "reason", "unknown test command");
+    }
+
+    static string[] Strings(Dictionary<string, object> req, string key) {
+      List<string> found = new List<string>();
+      object raw;
+      List<object> list = Json.TryGet(req, key, out raw) ? raw as List<object> : null;
+      if (list != null) foreach (object o in list) { string s = o as string; if (s != null) found.Add(s); }
+      return found.ToArray();
     }
 
     // Put id first, then the handler's flat {ok, ...} fields. The client strips id and returns the rest.
@@ -245,25 +255,11 @@ namespace Mantle {
 
     // ------------------------------------------------------------------ client image allowlist (pure, tested)
 
-    // Returns null if `image` is an allowed Mantle client, else a plain-words reason. Allowed:
-    // electron.exe or Mantle.Sidecar.exe, living under one of `roots` (the live tree, the dev tree,
-    // or a worktree). Pure so the un-elevated test can cover the real decision with synthetic paths.
-    public static string CheckClientImage(string image, string[] roots) {
-      if (string.IsNullOrEmpty(image)) return "the helper could not read the connecting process's image path";
-      string full;
-      try { full = Path.GetFullPath(image); } catch { return "the connecting process's image path is malformed"; }
-      string lower = full.Replace('/', '\\').ToLowerInvariant();
-      string leaf = Path.GetFileName(lower);
-      if (leaf != "electron.exe" && leaf != "mantle.sidecar.exe")
-        return "the connecting process is not a Mantle sidecar or Electron (" + leaf + ")";
-      if (roots != null) {
-        foreach (string r in roots) {
-          if (string.IsNullOrEmpty(r)) continue;
-          string root = r.Replace('/', '\\').ToLowerInvariant().TrimEnd('\\') + "\\";
-          if (lower.StartsWith(root, StringComparison.Ordinal)) return null;
-        }
-      }
-      return "the connecting process is not under a known Mantle folder";
+    // Returns null if `image` is an allowed Mantle client, else a plain-words reason. The rule itself is
+    // ClientImage.cs, a file of its own so native Mantle's unit tests run it without this program.
+    public static string CheckClientImage(string image, string[] roots, string[] nativeRoots) {
+      string why;
+      return ClientImage.Allowed(image, roots, nativeRoots, out why) ? null : why;
     }
 
     static string[] AllowedClientRoots() {
@@ -273,6 +269,11 @@ namespace Mantle {
         Path.Combine(prof, "mantle"),
         Path.Combine(prof, "mantle-wt")
       };
+    }
+
+    // Where a published native Mantle is installed (native/docs/trial-early.md). MantleNative.exe only.
+    static string[] NativeClientRoots() {
+      return new string[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MantleNative") };
     }
 
     // Constant-time-ish compare so a near-miss token does not leak length/prefix by timing.

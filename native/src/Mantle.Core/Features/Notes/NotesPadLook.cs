@@ -32,6 +32,8 @@ public static class NotesPadLook
     public const int SlowMs = 700;
     /// The pad shows "Opening notes…" when its copy has not come in this long.
     public const int LoadingMs = 300;
+    /// This long after opening, the pad checks that it really has the keyboard (NOTE-018; notes.js FOCUS_CHECK).
+    public const int KeyboardMs = 80;
     /// "Note deleted" and Undo stand for this long after a delete (NotesPad.UndoMs).
     public const int UndoMs = NotesPad.UndoMs;
 
@@ -40,6 +42,7 @@ public static class NotesPadLook
     public const string Placeholder = "Type a note. It saves as you type.", FindPlaceholder = "Find in all notes";
     public const string Prev = "Previous match (Shift+Enter)", Next = "Next match (Enter)", CloseFind = "Close find (Esc)";
     public const string Delete = "Delete this note", Deleted = "Note deleted", Undo = "Undo", TryAgain = "Try again";
+    public const string Deleting = "Deleting…", NoAnswer = "Mantle did not answer; your text is kept here and tried again as you type";
     public const string Saving = "Saving…", Opening = "Opening notes…", EmptyTab = "New note";
 
     /// <summary>A phrase and its reason: "<phrase>: <reason>", or the phrase alone (no colon) when there is no reason (the
@@ -64,14 +67,18 @@ public static class NotesPadLook
     /// The foot for <paramref name="v"/> at <paramref name="nowMs"/> (the feature's clock), first match wins: no copy yet
     /// ("Opening notes…"), the file could not be read, a refused delete (<paramref name="deleteRefused"/>, until the next
     /// change), a save failed, a delete within its 8 s, a slow save, saved this session ("3 notes · Saved 9:14 PM"), else
-    /// the count alone. <paramref name="clock"/> writes a save's time (null = the user's short time).
+    /// the count alone. <paramref name="clock"/> writes a save's time (null = the user's short time). Two states are the
+    /// window's own, from before an answer: <paramref name="lost"/>, why the last keystroke did not reach the notes (it stands
+    /// over everything but a file that was not read: that text is nowhere but on the screen), and <paramref name="deleting"/>.
     /// </summary>
-    public static Foot FootOf(NotesPadView? v, long nowMs, bool undoShown, Func<long, string>? clock = null, string? deleteRefused = null)
+    public static Foot FootOf(NotesPadView? v, long nowMs, bool undoShown, Func<long, string>? clock = null, string? deleteRefused = null, string? lost = null, bool deleting = false)
     {
+        if (lost != null && v?.LoadError == null) return new(NotSaved(lost), true, v?.File, false, false, true);
         if (v == null) return new(Opening, false, null, false, false, false);
         if (v.LoadError != null) return new(CantOpen(v.LoadError), true, v.File, true, false, false);
         if (deleteRefused != null) return new(NotDeleted(deleteRefused), true, v.File, false, false, !v.SavedOk);
         if (!v.SavedOk) return new(NotSaved(v.SavedReason), true, v.File, false, false, true);
+        if (deleting) return new(Deleting, false, null, false, false, false);
         if (undoShown) return new(Deleted, false, null, false, true, false);
         if (Slow(v.Dirty, v.SavedOk, v.SaveDueAt, nowMs)) return new(Saving, false, null, false, false, false);
         string n = NotesPad.Plural(v.Notes.Count, "note");
@@ -116,7 +123,6 @@ public static class NotesPadLook
     public static readonly Track[] ReducedIn = { new("opacity", 0, 1, ReducedMs, 0, LevitateTokens.Ease) };
     public static readonly Track[] ReducedOut = { new("opacity", 1, 0, ReducedMs, 0, LevitateTokens.Ease) };
 
-    /// <summary>The find row's count: "k of N" for the match stepped to, "No matches" when there is none (spec: "2 of 5").</summary>
     // ---- the notice line (the Product Designer's N4, t_420e84/t_eb6cee; Electron master 6f5735bb ui/notes/notes.js:135-139)
 
     /// The notice row's height, and the ✕'s name ("Hide this notice", also its tooltip).
@@ -147,6 +153,19 @@ public static class NotesPadLook
         return b.Length == 0 ? null : b;
     }
 
+    /// <summary>The find row's count: "k of N" for the match stepped to (spec: "2 of 5"), "N in M notes" while none has been
+    /// (<paramref name="current"/> -1: typing only counts, notes.js renderFind), "No matches" when there is none.</summary>
     public static string FindCount(IReadOnlyList<NotesFind.Hit> hits, int current) =>
-        hits.Count == 0 ? NotesFind.Count(hits) : NotesFind.Count(hits, Math.Clamp(current, 0, hits.Count - 1));
+        hits.Count == 0 || current < 0 ? NotesFind.Count(hits) : NotesFind.Count(hits, Math.Min(current, hits.Count - 1));
+
+    // ---- scrolling ----
+
+    /// Where the text scrolls so a match at <paramref name="y"/> (from the top of the box) sits a third of the way down (NOTE-086).
+    public static double ScrollToThird(double offset, double y, double viewport, double max) => Math.Clamp(offset + y - viewport / 3, 0, Math.Max(0, max));
+
+    /// Where the tabs scroll for one turn of the wheel over them: down goes right, a notch (120) is 48 (NOTE-032).
+    public static double WheelTo(double offset, int delta, double max) => Math.Clamp(offset - delta * 0.4, 0, Math.Max(0, max));
+
+    /// Which sides have tabs out of sight: a thin line is drawn there. The last pixel is rounding, not a tab (NOTE-032).
+    public static (bool Left, bool Right) MoreTabs(double offset, double max) => (offset > 1, max - offset > 1);
 }

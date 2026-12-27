@@ -129,6 +129,11 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
     {
         _ctx = ctx;
+        if (DesktopLayer.NotMade(Host.Args) is { } none) {   // DESK-014: no window, nothing subscribed, no menu; the state says why
+            SetDesktopPiece(new DesktopPiece(false, null, none));
+            ctx.Log.Line(none);
+            return;
+        }
         Current = this;
         if (ctx.Test) {
             _fx = DeskFixture.Parse(Host.Env("MANTLE_TEST_DESKTOP"), out var err);
@@ -163,6 +168,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         _panes = new DeskPanes(B);
         _root = new Grid { Background = new SolidColorBrush() };
         _root.Children.Add(_panes.Cluster);
+        WallMake();   // lane n-wall-player: Mantle's own wallpaper, under the panes
         AutomationProperties.SetAutomationId(_root, "desktop.layer");
         AutomationProperties.SetName(_root, "Desktop layer");   // a panel with no name has no automation peer: the tests read its theme here
         _win = new Window { Title = "Mantle desktop", Content = _root };
@@ -254,7 +260,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
 
     public void Show(string why)
     {
-        if (_win == null) return;
+        if (_win == null) { if (DesktopLayer.NotMade(Host.Args) is { } none) _ctx.Log.Line($"nothing to show ({why}): {none}"); return; }
         // showInactive, never activated: an Activate (the menu's road) made the layer the app's front window, ahead of
         // the bar (ci smoke: MainWindowHandle) and took the foreground for a moment (bench focus checks). It draws without
         // one; what kept it a white sheet was a resizable presenter (CI 43023226210).
@@ -268,6 +274,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         if (DeskShowGate.StripFrame(IsChild())) Mantle.App.Shell.Windowing.WindowKinds.StripFrame(_hwnd);
         _shown = true;
         _panes?.GlassUp(_dark);
+        _wall?.Visible(true);
         var (pos, size) = Where();
         string where = _ctx.Test ? "as an ordinary window (a test run never puts it under the icons)" : "on the primary display";
         _ctx.Log.Line($"shown {where} at {pos.X},{pos.Y} {size.Width}x{size.Height} px, scale {(Win32.GetDpiForWindow(_hwnd) / 96.0).ToString("0.##", CultureInfo.InvariantCulture)} ({why})");
@@ -284,6 +291,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         if (AppWin() is { } app) app.Hide();
         else Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
+        _wall?.Visible(false);
         _panes?.GlassDown();
         _ctx.Log.Line($"parked, hidden ({why})");
         Rest(why);
@@ -303,6 +311,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         System.Threading.Interlocked.Exchange(ref s_attached, 0);
         _mcChain++;
         CloseMenu(why);
+        WallEnd();
         _panes?.GlassRelease();
         try { _win?.Close(); } catch (Exception e) { _ctx.Log.Line("its window did not close: " + e.Message); }
         _win = null; _root = null; _panes = null; _shown = false;
@@ -344,11 +353,27 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         return (true, mode, null, null);
     }
 
+    /// Explorer just drew its wallpaper again: look at the layer's place once, a moment after (WALL-313). Any thread; nothing when the
+    /// layer is not under the icons.
+    internal static void RecheckSoon()
+    {
+        if (System.Threading.Interlocked.Read(ref s_attached) == 0 || Current is not { } d) return;
+        d._ctx.Dispatcher.TryEnqueue(() => {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || Current != d) return;
+            d._soonT ??= d.Timer(TimeSpan.FromMilliseconds(1500), () => { if (System.Threading.Interlocked.Read(ref s_attached) != 0) _ = d.RecheckAsync(); });
+            d._soonT.Stop();
+            d._soonT.Start();
+        });
+    }
+    DispatcherQueueTimer? _soonT;
+
     bool _recheckBad;
     async Task RecheckAsync()
     {
         var r = await Sidecar("desktop", new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["recheck"] = true });
         if (!r.Ok) { _recheckBad = true; SetDesktopPiece(new DesktopPiece(false, "progman-front", DesktopLayer.RecheckFailed(r.Error ?? "no reason came back"))); return; }
+        if (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("moved", out var mv) && mv.ValueKind == JsonValueKind.True)
+            _ctx.Log.Line(DesktopLayer.RecheckMoved(r.Result.TryGetProperty("covering", out var cv) && cv.ValueKind == JsonValueKind.String ? cv.GetString() : null));
         if (_recheckBad) { _recheckBad = false; SetDesktopPiece(new DesktopPiece(true, "progman-front", DesktopLayer.RecheckBack)); }
     }
 
@@ -477,7 +502,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     void Strip(ShellState s)
     {
         if (_panes == null) return;
-        var rows = _fx?.Strip ?? DeskStrip.Rows(s);
+        var rows = _fx?.Strip ?? DeskStrip.Rows(s, hasWall: _wall?.Showing != null);
         if (!_panes.SetStrip(rows, s.Mode == ShellMode.Test)) return;   // the same rows: no rebuild, no report
         string line = rows.Count == 0 ? "nothing" : string.Join("; ", System.Linq.Enumerable.Select(rows, r => r.Title));
         if (line != _stripSaid) { _stripSaid = line; _ctx.Log.Line($"strip: {(rows.Count == 0 ? "hidden (nothing needs attention)" : rows.Count + " row(s): " + line)}"); }
@@ -532,9 +557,10 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     /// Open the menu with its panel's corner on the screen point (physical px).
     internal void OpenMenu(int x, int y, int seq, string why)
     {
+        var since = System.Diagnostics.Stopwatch.StartNew();
         if (_menu != null) CloseMenu("another right-click on the desktop");
         _menu = new DeskMenuWindow(_ctx, _dark, _widgetsOn, PickAsync, () => CloseMenu("a click outside it"), () => CloseMenu("Esc"));
-        var r = _menu.Open(x, y);
+        var r = _menu.Open(x, y, () => since.Elapsed.TotalMilliseconds);
         _ctx.Log.Line($"menu opened at {r.X},{r.Y} {r.Width}x{r.Height} px for the point {x},{y} ({why})");
         // MENU KEYS (DESK-118..120): live always; a --test run only with MANTLE_TEST_DESKMENU_KEYS=1 (DeskMenuKeys)
         bool keysTest = _ctx.Test && Host.Env(DeskMenuKeys.TestEnv) == "1";

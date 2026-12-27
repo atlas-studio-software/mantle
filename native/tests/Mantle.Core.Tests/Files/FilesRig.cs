@@ -50,6 +50,7 @@ public sealed class FakeDisk : IFilesDisk
         BinGate?.Task.Wait(TimeSpan.FromSeconds(10));
         return Bin;
     }
+    public bool Local(string path) => !path.StartsWith(@"\\", StringComparison.Ordinal);
     public IDisposable Watch(string path, Action changed, Action failed)
     {
         if (WatchFails != null) throw new IOException(WatchFails);

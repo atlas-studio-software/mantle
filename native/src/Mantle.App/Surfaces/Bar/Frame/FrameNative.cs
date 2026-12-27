@@ -8,6 +8,14 @@ namespace Mantle.App.Surfaces.Bar.Frame;
 internal static class FrameNative
 {
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Win32.POINT p);
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cbSize; public uint flags; public IntPtr hCursor; public Win32.POINT pt; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO ci);
+    /// No pointer is on screen, as in a game that steers with the mouse. One that cannot be read counts as shown.
+    public static bool PointerHidden()
+    {
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        return GetCursorInfo(ref ci) && (ci.flags & 1 /* CURSOR_SHOWING */) == 0;
+    }
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Win32.POINT p);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);

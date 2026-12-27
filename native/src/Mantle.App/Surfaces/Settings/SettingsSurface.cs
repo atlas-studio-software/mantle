@@ -1,76 +1,124 @@
 using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
-using Mantle.App.Shell.Windowing;
-using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Launcher;
-using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Features.Settings;
-using Mantle.Core.Look;
 using Mantle.Core.Look.Levitate;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Text;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.System;
-using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
+using Windows.Graphics;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Mantle.App.Surfaces.SettingsIsland;
 
 /// <summary>
-/// Round 3a, App half: Mantle Settings (Win+I, SETM-001) as ONE big centred island, from the Product Designer's native
-/// spec apps-r3/native/SETTINGS.md (proto/designs b1854f3). Not a window of the user's: not on the bar's window list, not in
-/// Alt+Tab (a tool window), parked between opens. The surface is only a listener until the first open (no window made at
-/// start, so a session that never opens it never pays for one); after that the window is kept, hidden.
+/// The Mantle Settings window: what is Windows' own Settings elsewhere. An ISLAND WINDOW like Files and the task manager
+/// (apps-r3/native/TASK-MANAGER.md, with the rows and controls of SETTINGS.md): a real top-level window on the bar's list and
+/// in Alt+Tab, no system title bar, resizable, its place remembered. A click outside does not close it.
 /// <list type="bullet">
-/// <item>Opens from SettingsFeature (host thread) through <see cref="Ask"/>: Win+I, the top bar's Mantle menu (it runs
-/// Win+I), the tray, the desktop menu, the launcher row and any "switch it in Settings" link (nav.row = the feature, focused
-/// and scrolled into view).</item>
-/// <item>Closes on Esc (field empty), Win+I again (<see cref="Close"/>), a click outside, Close, the switch going off or a
-/// game starting; focus goes back to the window that had it. A close it made itself is told to the feature
-/// (settings.closed), so the next Win+I opens it.</item>
-/// <item>560 wide, its height the content's (320 .. the work area less 96), radius 20, the Levitate layers and the float
-/// shadow; centred on the work area of the monitor under the pointer.</item>
+/// <item>This file: the window itself, and what SettingsFeature calls (<see cref="Ask"/>, <see cref="Close"/>, <see cref="Pick"/>).</item>
+/// <item>SettingsSurface.Frame.cs: the sidebar, the header, the page's frame and the found list.</item>
+/// <item>SettingsSurface.Rows.cs: one control per row kind of the kit; Lists.cs and Pictures.cs: the long and the drawn ones.</item>
 /// </list>
-/// What it draws comes from Mantle.Core SettingsPage (pure, tested); the rows are in SettingsSurface.List.cs.
-/// In --test it follows TestQuiet: never activated; quiet, alpha 0 and click-through.
+/// Every page is data (Mantle.Core/Features/Settings/Kit); nothing here knows a page by name. Close destroys the window
+/// (with "Keep Mantle Settings ready" on it only hides it, and one is made ahead: <see cref="Ahead"/>); the
+/// model and what it last knew stay, so the next open draws at once. In --test it follows TestQuiet (never activated).
 /// </summary>
 [Mantle.App.Shell.Surface("settings", AtStart = true)]
-internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
+internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantle.App.Shell.ISurfaceSaysGone
 {
-    public const double WidthDip = 560, Radius = 20, HeaderDip = 56, FieldDip = 36, MarginDip = 48, MinDip = 320;
-    static readonly Thickness Room = new(44, 12, 44, 88);   // the shadow's room round the island (the launcher's)
+    public const double Radius = 8, WDip = 1040, HDip = 700, MinW = 760, MinH = 520, Air = 12, HeaderDip = 56, SideDip = 244, PageDip = 780;
 
-    // ---- the feature's road (host thread) ----
+    // ---- what the feature calls (host thread) ----
 
     static volatile SettingsSurface? _live;
+    static JsonElement? _place;                                            // the saved place, read once (UI thread)
 
-    /// <summary>SettingsFeature's Show (host thread): the island opens at <paramref name="nav"/> on its UI thread. Null =
+    /// <summary>The window opens, or comes to the front, at <paramref name="nav"/> (nothing named = where it was). Null =
     /// asked (a failure there is logged and told back as settings.closed), else why not.</summary>
     public static string? Ask(JsonObject nav)
     {
         var s = _live;
-        if (s == null) return "the Settings island is not set up yet (Mantle is still starting)";
-        var copy = (JsonObject)nav.DeepClone();
-        return s._ctx.Dispatcher.TryEnqueue(() => s.Open(copy)) ? null : "the UI thread is gone (Mantle is closing)";
+        if (s == null) return "the Settings window is not set up yet (Mantle is still starting)";
+        if (SettingsDesk.Model() is not { } model) return "the Settings window has no pages yet (Mantle is still starting)";
+        string via = nav["via"] is JsonValue v && v.TryGetValue(out string? t) ? t : "open";
+        model.Open((JsonObject)nav.DeepClone());
+        model.Show(true);
+        string where = nav["section"] is JsonValue sec && sec.TryGetValue(out string? at) ? " at " + at : "";
+        long asked = System.Diagnostics.Stopwatch.GetTimestamp();         // NOTE-907: the times count from here
+        if (s._ctx.Dispatcher.TryEnqueue(() => s.Open(via, where, asked))) return null;
+        model.Closed();
+        return "the UI thread is gone (Mantle is closing)";
     }
 
-    /// SettingsFeature's Hide (host thread): the island closes on its UI thread. Null = asked, else why not.
+    /// The window closes on its UI thread. Null = asked, else why not.
     public static string? Close(string why)
     {
         var s = _live;
-        if (s == null) return "the Settings island is not set up";
-        return s._ctx.Dispatcher.TryEnqueue(() => s.HideNow(why, told: true)) ? null : "the UI thread is gone (Mantle is closing)";
+        if (s == null) return "the Settings window is not set up";
+        return s._ctx.Dispatcher.TryEnqueue(() => s.CloseNow(why, told: true)) ? null : "the UI thread is gone (Mantle is closing)";
     }
 
-    /// <summary>SettingsFeature's PickFolder (host thread): Windows' folder dialog over the island. The island stays open under
-    /// it (the dialog takes the focus, which would otherwise close it) and gets the focus back after.</summary>
+    // ---- keep ready (Core's KeepReadyWindow says when) ----
+
+    static volatile bool _keep;
+
+    /// Any thread: from now on a closed window is hidden (true) or destroyed (false).
+    public static void Keep(bool on) => _keep = on;
+
+    /// Host thread: the window is made and stays hidden until its key. Null = asked, else why not.
+    public static string? Ahead()
+    {
+        if (_live is not { } s) return "Mantle's windows are resting";
+        if (SettingsDesk.Model() == null) return "it has no pages yet";
+        return s._ctx.Dispatcher.TryEnqueue(s.MakeAhead) ? null : "Mantle is closing";
+    }
+
+    /// Any thread: a hidden window is let go; one on screen stays, and is destroyed when it closes.
+    public static void DropKept(string why)
+    {
+        if (_live is { } s) s._ctx.Dispatcher.TryEnqueue(() => { if (!_keep && s.Kept) { s.LetGo(); s._ctx.Log.Line("the kept window was let go (" + why + ")"); } });
+    }
+
+    /// Made and hidden: not on screen, not on its way out, not half made.
+    bool Kept => _win != null && !_shown && !_closing && !_opening;
+
+    void MakeAhead()
+    {
+        if (!_keep || _win != null || _opening) return;
+        try
+        {
+            Make();
+            Draw();
+            StopTimers();
+            _ctx.Log.Line("made ahead and kept hidden: keep ready is on");
+        }
+        catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            _ctx.Log.Line($"could not be made ahead ({x.GetType().Name} 0x{x.HResult:X8}); it opens fresh");
+            LetGo();
+        }
+    }
+
+    /// It is open, but minimised or behind another window: Win+I brings it forward instead of closing it.
+    public static bool Behind() => _live is { _shown: true } s && (s._minimized || (!s._ctx.Test && !s._focused));
+
+    /// What the window is painted with, in its panel's own words (About says it); null = there is no window. Any thread: two reads.
+    public static string? Glass() => _live?._lev?.State;
+
+    /// The window's handle in decimal, for a Windows prompt that must open over it; null while closed.
+    public static string? Owner() => _live is { _shown: true } s && s._hwnd != IntPtr.Zero ? s._hwnd.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Windows' folder dialog over the window, which gets the focus back after.</summary>
     public static async System.Threading.Tasks.Task<SettingsFeature.FolderPick> Pick(string title, string? start)
     {
         var s = _live;
@@ -80,429 +128,432 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface
         try { return await FolderDialog.Pick(s._hwnd, title, start).ConfigureAwait(false); }
         finally
         {
-            // the dialog gives the focus back to the island before this runs, so _picking goes last, on the UI thread
             if (!s._ctx.Dispatcher.TryEnqueue(() => { s._picking = false; if (s._shown && !s._ctx.Test) Win32.SetForegroundWindow(s._hwnd); })) s._picking = false;
         }
     }
 
     // ---- state ----
 
-    volatile bool _picking;                                                // the folder dialog is open
+    Action? _saysGone;
+    Action? Mantle.App.Shell.ISurfaceSaysGone.Gone { get => _saysGone; set => _saysGone = value; }
+
+    volatile bool _picking, _shown, _focused, _minimized;
     Mantle.App.Shell.ISurfaceContext _ctx = null!;
-    IDisposable? _themeSub, _changedSub;
+    IDisposable? _themeSub;
     Window? _win;
-    IntPtr _hwnd, _back;
-    Grid _root = null!, _panelGrid = null!, _fieldRow = null!;
-    Border _panel = null!, _field = null!;
-    Image _shadow = null!;
-    TextBlock _title = null!, _fieldIcon = null!;
-    Button _close = null!, _clear = null!;
-    TextBox _q = null!;
+    IntPtr _hwnd;
+    Grid _root = null!, _panelGrid = null!;
+    Border _panel = null!;
     LevitatePanel? _lev;
-    bool _dark, _shown, _activated, _clearHidden;
-    double _paneH = MinDip;
-    int _seq;
-    string _shadowKey = "";
-    readonly System.Collections.Generic.Dictionary<string, SolidColorBrush> _qBrushes = new();
-    OwnedInk _ink = null!;   // the island's own brushes, repainted in place on a theme change (Shell/Levitate/OwnedInk.cs)
+    bool _dark, _closing, _ownMax, _fixing, _opening;
+    int _drawQueued;
+    RectInt32 _beforeMax;
+    double _scale = 1;
+    DispatcherQueueTimer? _placeT;
 
     public bool Shown => _shown;
-
-    Brush Lv(string key) => IslandsInk.Token(_dark, key, _ctx.Log.Line);
+    Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // NOTE-906..911: how long an open takes, one log line
 
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
     {
         _ctx = ctx;
-        _themeSub = ctx.On<ThemePayload>("theme", t =>
+        _ink = new OwnedInk(_dark, ctx.Log.Line);
+        _themeSub = ctx.On<Mantle.Core.Look.ThemePayload>("theme", t =>
         {
             bool d = t.View.Theme == "dark";
             if (d == _dark && _win != null) return;
             _dark = d;
             if (_win != null) ApplyTheme();
         });
-        // a switch from anywhere (the tray, a card, a game) redraws the open list, once per burst (SettingsFeature: 120 ms)
-        _changedSub = ctx.On<System.Text.Json.JsonElement>(SettingsFeature.ChangedEvent, e => { if (_shown) _ = Load(keepFocus: true); });
+        SettingsDesk.Changed += DrawSoon;
+        _timing = new(ctx.Dispatcher, ctx.Log.Line, () => _hwnd, ctx.Test);
         _live = this;
         ctx.Log.Line("listening for Win+I and Settings links; no window until the first open");
     }
 
-    // ---- the window and its tree, made at the first open ----
+    /// Any thread: many changes in a row are one draw.
+    void DrawSoon()
+    {
+        if (!_shown || Interlocked.Exchange(ref _drawQueued, 1) == 1) return;
+        if (!_ctx.Dispatcher.TryEnqueue(() => { Interlocked.Exchange(ref _drawQueued, 0); if (_shown) Draw(); })) Interlocked.Exchange(ref _drawQueued, 0);
+    }
+
+    // ---- open and close: made each time ----
+
+    async void Open(string via, string where, long asked)
+    {
+        if (_opening) return;
+        string step = "again";
+        try
+        {
+            if (_win != null && !_closing && _shown)
+            {
+                if (_win.AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized) op.Restore();
+                if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
+                _ctx.Log.Line("brought to the front (" + via + ")");
+                Draw();
+                return;
+            }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            if (_place == null)
+            {
+                step = "the saved place";
+                _opening = true;
+                var r = await _ctx.CallAsync("settings.place");
+                _opening = false;
+                if (!r.Ok) _ctx.Log.Line("the saved place could not be read (" + r.Error + "); centred instead");
+                _place = r.Ok ? r.Result.Clone() : default(JsonElement);
+            }
+            step = "Make";
+            bool kept = Kept;
+            _timing?.Start(asked, kept, via, where, kept && _waits);
+            if (kept) Unfold(); else Make();
+            step = "PlaceWindow";
+            PlaceWindow(_place.Value);
+            step = "Draw";
+            _shown = true;
+            _closing = false;
+            Draw();
+            step = "Show";
+            if (_ctx.Test) _win!.AppWindow.Show(false);
+            else { _win!.Activate(); Raise(); }
+            _timing?.Shown();
+            if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
+            Play(true, null);
+            SettingsDesk.Do(m => m.Show(true));                            // a close that crossed this open does not leave it asleep
+            _ctx.Log.Line($"shown ({via}{(kept ? ", it was kept ready" : "")}) in {clock.ElapsedMilliseconds} ms");
+        }
+        catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            _opening = false;
+            if (step != "again") _timing?.Failed();
+            _ctx.Log.Line($"did not open at {step}: {x.GetType().Name} 0x{x.HResult:X8} {x.Message.ReplaceLineEndings(" ")}");
+            if (step != "again") LetGo();
+            SettingsDesk.Do(m => m.Closed());
+            _ = _ctx.CallAsync("settings.closed", new JsonObject { ["failed"] = "Windows did not let Mantle make its window" });
+        }
+    }
+
+    /// The kept window as a new one would be: neither minimised nor maximised.
+    void Unfold()
+    {
+        _ownMax = false; _minimized = false; _focused = false;
+        if (_win!.AppWindow.Presenter is not OverlappedPresenter { State: not OverlappedPresenterState.Restored } p) return;
+        _fixing = true;
+        try { p.Restore(); } finally { _fixing = false; }
+    }
+
+    /// The keyboard goes to the window; when Windows says no, the log says what to do about it.
+    void Raise()
+    {
+        string how = Mantle.App.Native.Focus.Raise(_hwnd);
+        if (!how.StartsWith("focused", StringComparison.Ordinal)) _ctx.Log.Line("no keyboard focus (" + how + "); click in it to type");
+    }
+
+    /// A window that failed while it was made is let go, so the next open really makes a new one.
+    void LetGo()
+    {
+        var win = _win;
+        _closing = true;
+        _shown = false;
+        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        Forget();
+        _closing = false;
+    }
+
+    void Forget()
+    {
+        _lev?.Release(); _lev = null;
+        _win = null; _hwnd = IntPtr.Zero; _focused = false; _minimized = false; _ownMax = false;
+        ForgetFrame();
+    }
 
     void Make()
     {
+        ForgetFrame();                                                      // opened again while the last window still sinks out: nothing of it is kept
+        _ownMax = false; _minimized = false; _focused = false;
         Build();
-        _win = new Window { Title = "Mantle Settings", Content = _root };
+        _win = new Window { Title = Mantle.Core.Features.Settings.SettingsModel.Title, Content = _root };
         var p = OverlappedPresenter.Create();
-        p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = false; p.IsAlwaysOnTop = true;
-        p.SetBorderAndTitleBar(false, false);
+        p.IsResizable = true; p.IsMaximizable = true; p.IsMinimizable = true;
+        p.SetBorderAndTitleBar(true, false);                                // the system's resize grips, no title bar
         _win.AppWindow.SetPresenter(p);
-        _win.AppWindow.IsShownInSwitchers = false;                         // not in Alt+Tab
+        _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
-        int round = Win32.DWMWCP_DONOTROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
-        WindowKinds.Frameless(_hwnd);
-        WindowKinds.StripFrame(_hwnd);
-        long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW;   // not on the bar's list
-        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE;                       // TestQuiet: never activated
+        int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+        long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
+        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
         if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
-        _win.Activated += (_, e) =>
+        Identity();
+        _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        var win = _win;
+        win.Activated += (_, a) => { if (ReferenceEquals(win, _win)) _focused = a.WindowActivationState != WindowActivationState.Deactivated; };   // not an old window's last word
+        _win.AppWindow.Changed += OnChanged;
+        _win.AppWindow.Closing += (_, a) =>
         {
-            // focus lost to another window = a click outside (live only; a --test island is never active)
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test && !_picking) HideNow("a click outside", told: false);
+            if (_closing || !ReferenceEquals(win, _win)) return;
+            a.Cancel = true;
+            CloseNow("closed", told: false);
+        };
+        var root = _root;
+        root.SizeChanged += (_, _) => { if (!ReferenceEquals(root, _root)) return; DragRegions(); LevPlace(); Sized(); };
+        root.Loaded += (_, _) =>
+        {
+            if (root.XamlRoot is not { } x) return;
+            x.Changed += (_, _) =>                                          // on another screen, or Windows' scale changed
+            {
+                if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
+                _scale = now.RasterizationScale;
+                DragRegions(); LevPlace();
+            };
         };
         ApplyTheme();
-        _ctx.Log.Line("made the island's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+    }
+
+    /// <summary>The theme pass: every brush this window owns takes its token's colour in place, so nothing is made again and no
+    /// control's colour key is written while it is in a window (COMException 0x800F0902). Focus and half-typed words stay.</summary>
+    void ApplyTheme()
+    {
+        _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
+        _ink.Theme(_dark);
+        _lev?.Theme(_dark);
+        if (_ctx.Test) _ctx.Log.Line($"theme {(_dark ? "dark" : "light")}: title ink {OwnedInk.Hex(B("LvBarInk").Color)}, field {OwnedInk.Hex(B("LvBarFillOn").Color)}, Close ink {OwnedInk.Hex(B("LvBarInk2").Color)} ({_ink.Count} brushes repainted in place)");
     }
 
     void Build()
     {
-        _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
-        // the header: the title at left 16, Close (32) at right 12
-        _title = new TextBlock
-        {
-            Text = SettingsModel.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(16, 0, 0, 0), FontFamily = Font("LvFontDisplay"), Foreground = _ink.Of("LvBarInk"),
-        };
-        AutomationProperties.SetAutomationId(_title, "settings.title");
-        _close = IconButton("", 32, 16, "Close");
-        _close.HorizontalAlignment = HorizontalAlignment.Right; _close.Margin = new Thickness(0, 0, 12, 0);
-        _close.TabIndex = 2;
-        _close.Click += (_, _) => HideNow("Close", told: false);
-        _ink.Dress(_close, "", "LvBarInk2", keep: true);
-        AutomationProperties.SetAutomationId(_close, "settings.close");
-        var header = new Grid { Height = HeaderDip };
-        header.Children.Add(_title);
-        header.Children.Add(_close);
-
-        // the find field: 36 tall, full width less 24, radius 8, fill-2; the search icon at left 12, the clear button at right
-        _q = new TextBox
-        {
-            VerticalAlignment = VerticalAlignment.Center, FontSize = 13, BorderThickness = new Thickness(0), Padding = new Thickness(0),
-            MinHeight = 0, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, PlaceholderText = SettingsPage.FindPlaceholder,
-            TabIndex = 0, Foreground = _ink.Of("LvBarInk"),
-        };
-        foreach (var k in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
-                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
-                     "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused",
-                     "TextControlPlaceholderForeground", "TextControlPlaceholderForegroundPointerOver", "TextControlPlaceholderForegroundFocused" })
-        {
-            var b = new SolidColorBrush(default);
-            _qBrushes[k] = b;
-            _q.Resources[k] = b;
-        }
-        try { _q.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0); }
-        catch (Exception e) { _ctx.Log.Line("the find field's focus border could not be turned off (" + e.Message + ")"); }
-        AutomationProperties.SetAutomationId(_q, "settings.find");
-        AutomationProperties.SetName(_q, SettingsPage.FindPlaceholder);
-        _q.Loaded += (_, _) => HideTemplateClear();
-        _q.TextChanging += (_, e) => { if (e.IsContentChanging) { _clear.Visibility = _q.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; Render(); } };
-        _q.PreviewKeyDown += OnFieldKey;
-        _fieldIcon = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Foreground = _ink.Of("LvBarInk2") };
-        _clear = IconButton("", 28, 12, "Clear");
-        _clear.Visibility = Visibility.Collapsed;
-        _clear.IsTabStop = false;
-        _clear.Click += (_, _) => { _q.Text = ""; _q.Focus(FocusState.Programmatic); };
-        _ink.Dress(_clear, "", "LvBarInk2", keep: true);
-        AutomationProperties.SetAutomationId(_clear, "settings.find.clear");
-        _fieldRow = new Grid { ColumnSpacing = 8, Padding = new Thickness(12, 0, 4, 0) };
-        _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _fieldRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_q, 1); Grid.SetColumn(_clear, 2);
-        _fieldRow.Children.Add(_fieldIcon); _fieldRow.Children.Add(_q); _fieldRow.Children.Add(_clear);
-        _field = new Border { Height = FieldDip, Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Child = _fieldRow, Background = _ink.Of("LvBarFillOn") };
-        Grid.SetRow(_field, 1);
-
-        BuildList();                                                       // SettingsSurface.List.cs: _scroll, row 2
-        Grid.SetRow(_scroll, 2);
-
-        var body = new Grid();
-        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        body.Children.Add(header); body.Children.Add(_field); body.Children.Add(_scroll);
-
-        // the island: the Levitate layers (picture, dim, film, separation, sheen), then the content
         var r = new CornerRadius(Radius);
+        _ink = new OwnedInk(_dark, _ctx.Log.Line);
+        _brushes.Clear();
         _lev = new LevitatePanel("settings", r);
-        _panelGrid = new LauncherGrid(AutomationControlType.Window) { CornerRadius = r, Background = new SolidColorBrush(default) };   // clear but hit-testable
-        foreach (var l in _lev.Layers) _panelGrid.Children.Add(l);
-        _panelGrid.Children.Add(body);
+        _panelGrid = new LauncherGrid(AutomationControlType.Window) { CornerRadius = r, Background = new SolidColorBrush(default) };
+        Named(_panelGrid, "settings.island", SettingsModel.Title);
+        foreach (var layer in _lev.Layers) _panelGrid.Children.Add(layer);
+        _panelGrid.Children.Add(Body());
         _panelGrid.PointerEntered += (_, _) => _lev?.Hover(true);
         _panelGrid.PointerExited += (_, _) => _lev?.Hover(false);
-        AutomationProperties.SetAutomationId(_panelGrid, "settings.island");
-        AutomationProperties.SetName(_panelGrid, SettingsModel.Title);
-        _panel = new Border
-        {
-            Width = WidthDip, Height = _paneH, CornerRadius = r, Child = _panelGrid, Margin = new Thickness(Room.Left, Room.Top, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        };
-        _shadow = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        _root = new Grid { Background = new SolidColorBrush(default) };   // the shadow's room takes a press: an outside click
-        _root.Children.Add(_shadow);
+        _panel = new Border { CornerRadius = r, Child = _panelGrid };
+        _root = new Grid { Background = new SolidColorBrush(default) };
         _root.Children.Add(_panel);
+        _root.PreviewKeyDown += OnKey;
+        _root.CharacterReceived += OnTyped;
         _root.PointerPressed += (_, e) =>
         {
-            if (!_shown) return;
-            var at = e.GetCurrentPoint(_panel).Position;
-            if (at.X >= 0 && at.Y >= 0 && at.X < _panel.ActualWidth && at.Y < _panel.ActualHeight) return;
-            e.Handled = true;
-            HideNow("a click outside the island", told: false);
+            var p = e.GetCurrentPoint(_root).Properties;                    // a mouse's own back and forward buttons
+            if (p.IsXButton1Pressed) SettingsDesk.Do(m => m.Back());
+            else if (p.IsXButton2Pressed) SettingsDesk.Do(m => m.Forward());
         };
-        _root.KeyDown += OnRootKey;
     }
 
-    /// A round toolbar button with one Segoe Fluent Icons glyph (Close, Clear).
-    Button IconButton(string glyph, double size, double icon, string name)
+    // ---- the window's own icon and taskbar identity (as FilesWindow.Identity) ----
+
+    [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, in Guid iid, out IntPtr store);
+    [StructLayout(LayoutKind.Sequential)] struct PropKey { public Guid Set; public uint Id; }
+    [StructLayout(LayoutKind.Explicit, Size = 24)] struct PropValue { [FieldOffset(0)] public ushort Type; [FieldOffset(8)] public IntPtr Text; }
+
+    unsafe void Identity()
     {
-        var b = new Button
+        string icon = System.IO.Path.Combine(AppContext.BaseDirectory, "icons", "mantle-settings.ico");
+        if (!System.IO.File.Exists(icon)) _ctx.Log.Line("the window has no icon of its own: icons\\mantle-settings.ico is missing beside the app");
+        else
+            try { _win!.AppWindow.SetIcon(icon); }
+            catch (Exception e) { _ctx.Log.Line($"the window's icon was not set ({e.GetType().Name})"); }
+        int hr = SHGetPropertyStoreForWindow(_hwnd, new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), out IntPtr store);
+        if (hr >= 0 && store != IntPtr.Zero)
         {
-            Width = size, Height = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(size / 2), BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = icon, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            var key = new PropKey { Set = new Guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), Id = 5 };   // PKEY_AppUserModel_ID
+            var value = new PropValue { Type = 31, Text = Marshal.StringToCoTaskMemUni(Mantle.Core.Features.WindowList.StandIns.Settings.Aumid) };
+            var v = *(IntPtr**)store;
+            hr = ((delegate* unmanaged<IntPtr, PropKey*, PropValue*, int>)v[6])(store, &key, &value);
+            if (hr >= 0) hr = ((delegate* unmanaged<IntPtr, int>)v[7])(store);
+            Marshal.FreeCoTaskMem(value.Text);
+            ((delegate* unmanaged<IntPtr, uint>)v[2])(store);
+        }
+        if (hr < 0) _ctx.Log.Line($"the window's taskbar identity was not set (0x{hr:X8})");
+    }
+
+    /// The saved place if it still is on a screen, else 1040 x 700 centred on the work area with the pointer.
+    void PlaceWindow(JsonElement saved)
+    {
+        double s = _scale;
+        Mantle.App.Surfaces.Bar.Frame.FrameNative.GetCursorPos(out var pt);
+        var work = (DisplayArea.GetFromPoint(new PointInt32(pt.X, pt.Y), DisplayAreaFallback.Nearest) ?? DisplayArea.Primary).WorkArea;
+        var r = Centred(work, s);
+        if (Num(saved, "x") is double x && Num(saved, "y") is double y && Num(saved, "w") is double w && Num(saved, "h") is double h)
+        {
+            var was = new RectInt32((int)Math.Round(x * s), (int)Math.Round(y * s), (int)Math.Round(Math.Max(MinW, w) * s), (int)Math.Round(Math.Max(MinH, h) * s));
+            if (DisplayArea.GetFromRect(was, DisplayAreaFallback.None) != null) r = was;
+            else _ctx.Log.Line("the saved place is on no display now; centred instead");
+        }
+        _win!.AppWindow.MoveAndResize(r);
+    }
+
+    static double? Num(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+
+    static RectInt32 Centred(RectInt32 work, double s)
+    {
+        int w = (int)Math.Round(Math.Min(WDip * s, work.Width - 2 * Air * s)), h = (int)Math.Round(Math.Min(HDip * s, work.Height - 2 * Air * s));
+        return new RectInt32(work.X + (work.Width - w) / 2, work.Y + (work.Height - h) / 2, w, h);
+    }
+
+    /// <summary>Size, place and state changes: the minimum size held, "maximised" = the work area less 12 (never edge to
+    /// edge), the place saved 500 ms after the last move, and the model told when it is minimised or back.</summary>
+    void OnChanged(AppWindow w, AppWindowChangedEventArgs e)
+    {
+        if (_fixing) return;
+        if (e.DidPresenterChange || e.DidSizeChange || e.DidPositionChange)
+        {
+            if (w.Presenter is OverlappedPresenter p)
+            {
+                bool min = p.State == OverlappedPresenterState.Minimized;
+                if (min != _minimized) { _minimized = min; SettingsDesk.Do(m => m.Show(!min)); }
+                if (p.State == OverlappedPresenterState.Maximized)
+                {
+                    _fixing = true;
+                    try
+                    {
+                        p.Restore();
+                        if (_ownMax) { w.MoveAndResize(_beforeMax); _ownMax = false; }
+                        else
+                        {
+                            _beforeMax = new RectInt32(w.Position.X, w.Position.Y, w.Size.Width, w.Size.Height);
+                            var work = (DisplayArea.GetFromWindowId(w.Id, DisplayAreaFallback.Nearest) ?? DisplayArea.Primary).WorkArea;
+                            int a = (int)Math.Round(Air * _scale);
+                            w.MoveAndResize(new RectInt32(work.X + a, work.Y + a, work.Width - 2 * a, work.Height - 2 * a));
+                            _ownMax = true;
+                        }
+                    }
+                    finally { _fixing = false; }
+                    return;
+                }
+            }
+            int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
+            if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
+            {
+                _fixing = true;
+                try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
+            }
+            if (!_minimized && (e.DidSizeChange || e.DidPositionChange)) { SavePlaceSoon(); LevPlace(); }
+        }
+    }
+
+    void SavePlaceSoon()
+    {
+        _placeT ??= _ctx.Dispatcher.CreateTimer();
+        _placeT.Interval = TimeSpan.FromMilliseconds(500);
+        _placeT.IsRepeating = false;
+        _placeT.Tick -= OnPlaceTick; _placeT.Tick += OnPlaceTick;
+        _placeT.Stop(); _placeT.Start();
+    }
+
+    void OnPlaceTick(DispatcherQueueTimer t, object o)
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        t.Stop();
+        if (_win == null || _ownMax) return;                                // a "maximised" size is not the one to remember
+        var a = _win.AppWindow;
+        double s = _scale;
+        var at = new JsonObject
+        {
+            ["x"] = Math.Round(a.Position.X / s), ["y"] = Math.Round(a.Position.Y / s), ["w"] = Math.Round(a.Size.Width / s), ["h"] = Math.Round(a.Size.Height / s),
         };
-        AutomationProperties.SetName(b, name);
-        ToolTipService.SetToolTip(b, name);
-        return b;
+        using (var doc = JsonDocument.Parse(at.ToJsonString())) _place = doc.RootElement.Clone();
+        _ = _ctx.CallAsync("settings.place", at);
     }
 
-    static FontFamily Font(string key) =>
-        Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Display, Segoe UI");
-
-    /// The TextBox template's own clear (x) button: the field draws its own.
-    void HideTemplateClear()
+    /// <summary>The header is the drag area, except its controls: Back, the pages above this one, the find field, Minimise and Close.</summary>
+    void DragRegions()
     {
-        if (_clearHidden) return;
-        if (Named(_q, "DeleteButton", 0) is FrameworkElement b)
-        {
-            b.Width = 0; b.MinWidth = 0; b.Margin = new Thickness(0); b.Opacity = 0; b.IsHitTestVisible = false; b.IsTabStop = false;
-            _clearHidden = true;
-        }
-        else _ctx.Log.Line("the find field's own clear button was not found in its template, so two may show while you type");
-    }
-
-    static DependencyObject? Named(DependencyObject d, string name, int depth)
-    {
-        int n = VisualTreeHelper.GetChildrenCount(d);
-        for (int i = 0; i < n; i++)
-        {
-            var c = VisualTreeHelper.GetChild(d, i);
-            if (c is FrameworkElement fe && fe.Name == name) return c;
-            if (depth < 16 && Named(c, name, depth + 1) is { } f) return f;
-        }
-        return null;
-    }
-
-    // ---- theme: every ink and fill is the theme dictionary's LvBar* (no literal colours) ----
-
-    /// <summary>The theme in effect. The island's own brushes (the title, the field, Close and Clear: made once in Build,
-    /// written into Close's and Clear's Resources once there) take its colours IN PLACE (OwnedInk.Theme); no Resources key
-    /// is written after the window has its content (the r3-all task manager's COMException 0x800F0902 came from that).
-    /// The rows are made again in the theme. --test says the colours the title and Close draw with now.</summary>
-    void ApplyTheme()
-    {
-        _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
-        _lev?.Theme(_dark);
-        _ink.Theme(_dark);
-        foreach (var (k, b) in _qBrushes)
-            b.Color = k.Contains("Placeholder") ? IslandsInk.Color(_dark, "LvBarInk2", _ctx.Log.Line)
-                : k.Contains("Foreground") ? IslandsInk.Color(_dark, "LvBarInk", _ctx.Log.Line) : default;
-        _q.SelectionHighlightColor = IslandsInk.AccentBrush(_dark, _ctx.Log.Line);
-        ListTheme();                                                       // the rows are made again in this theme
-        if (_shown) Render();
-        if (_ctx.Test)
-            _ctx.Log.Line("theme " + (_dark ? "dark" : "light") + ": title ink " + Ink(_title.Foreground) + ", Close ink "
-                + Ink(_close.Resources.TryGetValue("ButtonForeground", out var cf) ? cf : null) + " (" + _ink.Count + " brushes repainted in place)");
-    }
-
-    /// "#AARRGGBB" of a solid brush, else what it is (a --test line).
-    static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
-
-    // ---- open, place, close ----
-
-    /// <summary>Open (or front) at <paramref name="nav"/>: the row a link asked for is focused and scrolled into view, a
-    /// query goes into the field; else the field has the focus (Win+I).</summary>
-    void Open(JsonObject nav)
-    {
-        bool making = _win == null;
+        if (_win == null) return;
         try
         {
-            if (making) { Make(); making = false; }
-            string? row = nav["row"]?.GetValue<string>();
-            string query = nav["query"]?.GetValue<string>() ?? "";
-            _wantRow = row;
-            if (!_shown)
-            {
-                IntPtr fg = Win32.GetForegroundWindow();
-                _back = fg != _hwnd ? fg : IntPtr.Zero;
-                _q.Text = query;
-                Place();
-                if (_ctx.Test) _win!.AppWindow.Show(false);                // TestQuiet: never activated
-                else if (!_activated) _win!.Activate();
-                else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
-                _activated = true;
-                WindowKinds.StripFrame(_hwnd);
-                _shown = true;
-                ++_seq;
-                LevitateMotion.Play(_root, Motion.LiftIn, null, 0.5, 0.5);     // LiftIn about the centre; reduced motion: Motion.Reduce
-                _ctx.Log.Line("shown" + (row != null ? " at the row " + row : ""));
-            }
-            else if (query.Length > 0) _q.Text = query;
-            if (row == null && !_ctx.Test) _q.Focus(FocusState.Programmatic);
-            _ = Load(keepFocus: false);
+            double w = _root.ActualWidth, right = w - Air - 2 * 32 - 4, find = right - Air - FindW(w), back = SideDip + 8 + 32 + 4;
+            if (_crumb.Children.OfType<Button>().LastOrDefault() is { ActualWidth: > 0 } up) back = up.TransformToVisual(_root).TransformPoint(new Windows.Foundation.Point(up.ActualWidth, 0)).X + 4;
+            RectInt32 r(double x, double to) => new((int)Math.Round(x * _scale), 0, (int)Math.Round(Math.Max(0, to - x) * _scale), (int)Math.Round(HeaderDip * _scale));
+            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, new[] { r(0, SideDip + 4), r(back, find - 4) });
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
-            _ctx.Log.Line($"did not open ({e.GetType().Name}: {e.Message})");
-            if (making) LetGo();                                           // a window that failed while it was made is never reused
-            _shown = false;
-            _ = _ctx.CallAsync("settings.closed");
+            _ctx.Log.Line("the header could not be made the drag area (" + e.GetType().Name + "); the window moves only by keyboard (Alt+Space)");
         }
     }
 
-    Win32.RECT _work, _whole;
-    double _scale = 1, _maxH = 10000;
-    bool _placed;
-
-    /// The monitor under the pointer at this open (its work area and its whole rect), then the island on it.
-    void Place()
+    void LevPlace()
     {
-        _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
-        FrameNative.GetCursorPos(out var pt);
-        IntPtr mon = Win32.MonitorFromPoint(pt, 2 /* NEAREST */);
-        var mi = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
-        if (mon != IntPtr.Zero && Win32.GetMonitorInfoW(mon, ref mi)) { _work = mi.rcWork; _whole = mi.rcMonitor; }
-        else
-        {
-            var a = DisplayArea.Primary;
-            if (a == null || a.WorkArea.Width <= 0) { _ctx.Log.Line("no monitor reports a size; opening where it was"); return; }
-            _work = new Win32.RECT { Left = a.WorkArea.X, Top = a.WorkArea.Y, Right = a.WorkArea.X + a.WorkArea.Width, Bottom = a.WorkArea.Y + a.WorkArea.Height };
-            _whole = new Win32.RECT { Left = a.OuterBounds.X, Top = a.OuterBounds.Y, Right = a.OuterBounds.X + a.OuterBounds.Width, Bottom = a.OuterBounds.Y + a.OuterBounds.Height };
-            _ctx.Log.Line("the pointer's monitor could not be read; the primary display's work area is used");
-        }
-        _placed = true;
-        Lay();
-    }
-
-    /// <summary>The island centred on the work area picked at this open: its height the content's, at least 320 and at most
-    /// the work area less 96 (48 above and below); the window round it is the shadow's room. Again when the list's height
-    /// is known (the first answer), never per keystroke.</summary>
-    void Lay()
-    {
-        if (!_placed) return;
+        if (_win == null || _lev == null) return;
+        var a = _win.AppWindow;
+        var area = DisplayArea.GetFromWindowId(a.Id, DisplayAreaFallback.Nearest);
+        if (area == null) return;
         double s = _scale;
-        _maxH = (_work.Bottom - _work.Top) / s - 2 * MarginDip;
-        _paneH = Math.Max(MinDip, Math.Min(ContentHeight(), _maxH));
-        _panel.Height = _paneH;
-        int pw = (int)Math.Round(WidthDip * s), ph = (int)Math.Round(_paneH * s);
-        int w = (int)Math.Round((WidthDip + Room.Left + Room.Right) * s), h = (int)Math.Round((_paneH + Room.Top + Room.Bottom) * s);
-        int x = _work.Left + (_work.Right - _work.Left - pw) / 2 - (int)Math.Round(Room.Left * s);
-        int y = _work.Top + (_work.Bottom - _work.Top - ph) / 2 - (int)Math.Round(Room.Top * s);
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
-        Shadow(w, h, s);
-        _lev?.Place((_whole.Right - _whole.Left) / s, (_whole.Bottom - _whole.Top) / s,
-            (x - _whole.Left) / s + Room.Left, (y - _whole.Top) / s + Room.Top, WidthDip, _paneH, _dark);
+        var o = area.OuterBounds;
+        _lev.Place(o.Width / s, o.Height / s, (a.Position.X - o.X) / s, (a.Position.Y - o.Y) / s, _root.ActualWidth, _root.ActualHeight, _dark);
     }
 
-    /// The island's height for what it shows now: the header, the field and the list (or its state line), the bottom inset.
-    double ContentHeight() => HeaderDip + FieldDip + ListTopDip + ListHeight() + 12;
-
-    /// The float shadow round the island (LevitateShadow.Float), one bitmap per window size and scale, made off the UI thread.
-    void Shadow(int wp, int hp, double s)
+    /// LiftIn on open, SinkOut on close; reduced motion: a 120 ms fade only.
+    void Play(bool inward, Action? done)
     {
-        if (wp <= 0 || hp <= 0) return;
-        string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{_paneH}");
-        if (key == _shadowKey) return;
-        _shadowKey = key;
-        var boxes = new[] { new CssShadow.Box(Room.Left, Room.Top, WidthDip, _paneH, Radius) };
-        var dq = DispatcherQueue.GetForCurrentThread();
-        _ = System.Threading.Tasks.Task.Run(() =>
+        Track[] tracks = LevitateMotion.Reduced()
+            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
+            : inward ? Motion.LiftIn : Motion.SinkOut;
+        LevitateMotion.Play(_panel, tracks, done, 0.5, 0.5);
+    }
+
+    /// Close (its button, Alt+F4, the bar): it sinks out, then the window is destroyed, or hidden while it is kept ready. <paramref name="told"/> = the feature asked.
+    void CloseNow(string why, bool told)
+    {
+        if (_win == null || _closing || !_shown) return;
+        if (_placeT is { IsRunning: true } t) OnPlaceTick(t, t);             // moved a moment ago: that place counts too
+        _closing = true;
+        _shown = false;
+        _timing?.Gone();
+        StopTimers();
+        _ctx.Log.Line("closing (" + why + ")");
+        SettingsDesk.Do(m => m.Closed());
+        if (!told) _ = _ctx.CallAsync("settings.closed");
+        var win = _win;
+        var lev = _lev;
+        Play(false, () =>
         {
-            var px = new byte[Math.Max(1, wp) * Math.Max(1, hp) * 4];
-            CssShadow.Into(px, wp, hp, s, boxes, LevitateShadow.Float);
-            dq?.PostUi("the settings shadow", () =>
+            if (_keep && ReferenceEquals(_win, win))
             {
-                if (key != _shadowKey) return;
-                _shadow.Source = CssShadow.FromPixels(px, wp, hp);
-                _shadow.Width = wp / s; _shadow.Height = hp / s;
-            });
+                win.AppWindow.Hide();
+                lev?.Down();
+                _closing = false;
+                _ctx.Log.Line("hidden: keep ready is on");
+                _saysGone?.Invoke();
+                return;
+            }
+            try { win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            if (!ReferenceEquals(_win, win)) { lev?.Release(); return; }   // it was opened again meanwhile
+            Forget();
+            _closing = false;
+            _ctx.Log.Line("destroyed");
+            _saysGone?.Invoke();
         });
     }
 
-    /// surface.show settings: through the feature, so it stays the one that knows the island is up (Win+I then closes it).
     public void Show(string why) => _ = _ctx.CallAsync("settings.open", new JsonObject { ["via"] = why });
-
-    public void Hide(string why) => HideNow(why, told: false);
-
-    /// <summary>The island goes: SinkOut, then the window hides; focus goes back to the window that had it. <paramref name="told"/>:
-    /// the feature asked (Win+I, a rest, the switch), so it is not told back.</summary>
-    void HideNow(string why, bool told)
-    {
-        if (!_shown) return;
-        _shown = false;
-        int seq = ++_seq;
-        _refusedTimer?.Stop();
-        _loadingTimer?.Stop();
-        _ctx.Log.Line("hidden (" + why + ")");
-        if (!told) _ = _ctx.CallAsync("settings.closed");
-        bool ours = Win32.GetForegroundWindow() == _hwnd;
-        LevitateMotion.Play(_root, Motion.SinkOut, () =>
-        {
-            if (seq != _seq || _shown) return;                             // opened again meanwhile
-            _win?.AppWindow.Hide();
-            _lev?.Down();
-        }, 0.5, 0.5);
-        if (ours && _back != IntPtr.Zero && !_ctx.Test) Win32.SetForegroundWindow(_back);   // focus goes back where it was
-        _back = IntPtr.Zero;
-    }
-
-    /// A window that failed while it was made: closed, its layers released, its handles cleared, so the next open makes a
-    /// new one instead of showing a half-made one.
-    void LetGo()
-    {
-        var w = _win;
-        _win = null; _hwnd = IntPtr.Zero; _activated = false; _placed = false; _shadowKey = ""; _clearHidden = false;
-        _lev?.Release(); _lev = null;
-        try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-        _ctx.Log.Line("let the half-made window go; the next open makes a new one");
-    }
+    public void Hide(string why) => CloseNow(why, told: false);
 
     public void Destroy(string why)
     {
+        _themeSub?.Dispose();
+        SettingsDesk.Changed -= DrawSoon;
         if (ReferenceEquals(_live, this)) _live = null;
+        StopTimers();
+        _timing?.Gone();
+        bool up = _shown;
+        _closing = true;
         _shown = false;
-        _refusedTimer?.Stop(); _loadingTimer?.Stop();
-        _themeSub?.Dispose(); _changedSub?.Dispose();
-        _lev?.Release();
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-        _win = null;
+        Forget();
+        if (up) SettingsDesk.Do(m => m.Closed());
         _ctx?.Log.Line("destroyed (" + why + ")");
-    }
-
-    // ---- keys: the field, then the whole island ----
-
-    void OnFieldKey(object sender, KeyRoutedEventArgs e)
-    {
-        switch (e.Key)
-        {
-            case VirtualKey.Down: if (FocusRow(0)) e.Handled = true; break;   // Down from the field enters the list
-            case VirtualKey.Escape: Esc(); e.Handled = true; break;
-        }
-    }
-
-    void OnRootKey(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key == VirtualKey.Escape) { Esc(); e.Handled = true; }
-    }
-
-    /// Esc clears the field if it has text, else closes.
-    void Esc()
-    {
-        if (_q.Text.Length > 0) { _q.Text = ""; _q.Focus(FocusState.Programmatic); return; }
-        HideNow("Esc", told: false);
     }
 }

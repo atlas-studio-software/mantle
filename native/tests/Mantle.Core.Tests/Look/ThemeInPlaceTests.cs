@@ -35,7 +35,7 @@ public class ThemeInPlaceTests
     }
 
     [Theory]
-    [InlineData("Surfaces/TaskManagerWindow/TaskMgrSurface.List.cs", "ListTheme")]
+    [InlineData("Surfaces/TaskManagerWindow/TaskMgrSurface.Shell.cs", "ShellTheme")]
     [InlineData("Surfaces/Settings/SettingsSurface.cs", "ApplyTheme")]
     [InlineData("Surfaces/QuickNotes/NotesSurface.Pad.cs", "PadTheme")]
     public void A_theme_pass_writes_no_resource_key_and_repaints_its_own_brushes_in_place(string file, string method)
@@ -43,16 +43,26 @@ public class ThemeInPlaceTests
         string body = Body(Src(file.Split('/')), method);
         var writes = ResourceWrite.Matches(body).Select(x => x.Value).ToArray();
         Assert.True(writes.Length == 0, $"{file} {method} writes Resources keys: {string.Join(", ", writes)}");
-        Assert.Contains("_ink.Theme(_dark)", body);
+        Assert.Matches(@"_(ink|ui)\.Theme\(_dark\)", body);                    // the task manager's parts (TaskUi) hold its ink
     }
 
     [Theory]
-    [InlineData("Surfaces/TaskManagerWindow/TaskMgrSurface.List.cs", @"\bvoid\s+Paint\s*\(\s*Button\b")]
+    [InlineData("Surfaces/TaskManagerWindow/TaskMgrSurface.Shell.cs", @"\bvoid\s+Paint\s*\(\s*Button\b")]
     [InlineData("Surfaces/Settings/SettingsSurface.cs", @"\bPaintButton\s*\(")]
     [InlineData("Surfaces/QuickNotes/NotesSurface.Pad.cs", @"\bPaint(?:Round|Pill)\s*\(")]
     public void The_painters_that_re_wrote_keys_on_every_theme_change_are_gone(string file, string pattern)
     {
         Assert.DoesNotMatch(new Regex(pattern), Src(file.Split('/')));
+    }
+
+    /// LOOK-021, 029: the app has its theme before its first window; the look is made, told, and only then follows look.json.
+    [Fact]
+    public void The_theme_is_there_before_the_first_window_and_before_the_shared_look_is_read()
+    {
+        string app = Src("App.xaml.cs");
+        int At(string text) { int i = app.IndexOf(text, StringComparison.Ordinal); Assert.True(i >= 0, text); return i; }
+        int[] order = { At("RequestedTheme = "), At("_window = new BarWindow()"), At("_look = new LookShell("), At("ThemeNow = _look.Payload();"), At("_look.Start();"), At("_events.Replay(\"theme\"") };
+        Assert.Equal(order.OrderBy(i => i), order);
     }
 
     [Fact]
@@ -70,7 +80,7 @@ public class ThemeInPlaceTests
     public void A_task_manager_window_that_failed_while_it_was_made_is_let_go()
     {
         string code = Src("Surfaces", "TaskManagerWindow", "TaskMgrSurface.cs");
-        Assert.Contains("if (step != \"again\") LetGo(step);", code);
+        Assert.Contains("if (step != \"again\") LetGo(\"it failed at \" + step);", code);
         string letGo = Body(code, "LetGo");
         Assert.Contains("_win = null;", letGo);
         Assert.Contains("_hwnd = IntPtr.Zero;", letGo);

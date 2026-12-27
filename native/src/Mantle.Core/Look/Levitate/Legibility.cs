@@ -84,8 +84,8 @@ public static class Separate
 /// switch is the theme's own: dark switches the dark film, light the light lift. Only one runs at a time.
 /// look-sync's shared vectors (Mantle.Core.Tests Fixtures/look/v2/lift-v2.json, dark, and lift-light.json, light, both
 /// rev 2.1) must all pass exactly.
-/// Native draws the DARK film only: the light Levitate look is not built yet, and until it is, native keeps today's light
-/// look and never lays the dark film in light (<see cref="ForPanel"/> is the dark check; LevitatePanel lays it in dark only).
+/// Native draws both: LevitatePanel lays the dark film in dark and the light lift in light, never one in the other's theme
+/// (its numbers come from <see cref="PanelLift"/>; <see cref="ForPanel"/> is the dark check alone).
 /// </summary>
 public static class Legibility
 {

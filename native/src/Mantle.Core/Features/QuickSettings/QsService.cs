@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Icons;
+using Mantle.Core.Features.Run;
 using Mantle.Core.Lifecycle;
 using Mantle.Core.Platform;
 
@@ -30,6 +33,10 @@ public sealed class QsOptions
     /// A --test run: every qs.set is a dry run (logged, never sent to Windows).
     public required bool Test { get; init; }
     public required Action<string> Log { get; init; }
+    /// Mantle's own commands (the timer Focus runs on); null = Focus has no timer and says so.
+    public ICommandBus? Commands { get; init; }
+    /// The wall clock in Unix milliseconds (Focus's end time outlives a restart, so it is not the host's monotonic clock).
+    public Func<long> WallMs { get; init; } = static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     /// A --test run's made-up readings (MANTLE_TEST_QS, JSON: any of the six parts, plus <c>sessions</c>): read in
     /// place of the sidecar, so a UI test or a screenshot pair sees the same panel on every runner. Ignored outside --test.
     public string? Fixture { get; init; }
@@ -53,6 +60,7 @@ public sealed partial class QsService
     readonly Dictionary<string, double> _at = new(StringComparer.Ordinal);
     readonly SetLog _setLog;
     readonly JsonObject? _fixture;
+    readonly IconResolver _icons;
     IDisposable? _renew, _poll, _flush;
     bool _watching;
     string? _via;
@@ -61,6 +69,8 @@ public sealed partial class QsService
     {
         _o = o;
         _setLog = new SetLog(o.Log, (t, a) => o.Host.Delay(t, a));
+        _icons = new IconResolver(LauncherService.SidecarOf(o.Platform), () => o.Host.NowMs,
+            () => o.Platform.Status.Ready ? null : o.Platform.Status.Reason.Length > 0 ? o.Platform.Status.Reason : "it is not running");
         if (o.Test && !string.IsNullOrWhiteSpace(o.Fixture)) {
             try { _fixture = JsonNode.Parse(o.Fixture!) as JsonObject; } catch (JsonException e) { o.Log($"qs: MANTLE_TEST_QS is not JSON ({e.Message}), so the sidecar is read instead"); }
             if (_fixture != null) {
@@ -69,10 +79,12 @@ public sealed partial class QsService
                 o.Log("qs: a --test run with MANTLE_TEST_QS: the panel reads the made-up parts (" + string.Join(", ", _latest.Keys) + "), never the sidecar");
             }
         }
+        // a panel that starts listening has the last picture at once; a part never read is left out, so it still says it is reading
+        o.Events.Replay(Event, () => new QsSnapshot(El(Known())));
         if (_fixture == null) {
             // the sidecar's own watch pushes {ev:"qs", part, state}; its CoreAudio listener pushes {ev:"volume", level, muted}
             o.Platform.On("qs", e => OnPush(e.Body));
-            o.Platform.On("volume", e => { if (e.Body.ValueKind == JsonValueKind.Object) Store("volume", QsParts.Normalize(Detach(e.Body, "ev"), "the volume"), _o.Host.NowMs, publish: true); });
+            o.Platform.On("volume", e => OnVolume(e.Body));
             o.Platform.On("btdevices", e => OnBtPush(e.Body));
             // BAR-683: a sidecar that restarted forgot the lease; an open panel takes it again at once
             o.Platform.OnReady(() => { if (_watching) { _o.Log("qs: the sidecar restarted while the panel was open, so the watch is taken again"); _ = LeaseAsync("the sidecar restarted while the panel was open"); } });
@@ -80,6 +92,12 @@ public sealed partial class QsService
     }
 
     public bool UsesFixture => _fixture != null;
+    /// A made-up part of a --test run (MANTLE_TEST_QS), or null; the bar's readouts take theirs from it too.
+    public JsonObject? FixturePart(string key) => _fixture?[key] as JsonObject;
+    /// A part's newer reading was kept, whatever read it (host thread).
+    public event Action<string, JsonObject>? Stored;
+    /// The panel's watch began (true) or ended (false).
+    public event Action<bool>? WatchChanged;
     public bool Watching => _watching;
     public IReadOnlyDictionary<string, JsonObject> Latest => _latest;
 
@@ -111,7 +129,8 @@ public sealed partial class QsService
     public async ValueTask<JsonObject> ReadPartAsync(QsPart p, JsonObject? args = null)
     {
         var r = await _o.Platform.CallAsync(p.Verb, args ?? new JsonObject(), TimeSpan.FromMilliseconds(PartMs)).ConfigureAwait(true);
-        if (!r.Ok) return QsParts.Fail($"{p.Label} cannot be read: {r.Error ?? r.Outcome.ToString()}");
+        if (!r.Ok) return QsParts.Fail($"{p.Label} cannot be read: " + (ProcessPlatform.IsOldExeError(r.Error)
+            ? $"the sidecar exe has no \"{p.Verb}\" command yet: {PlatformWords.Rebuild}" : r.Error ?? r.Outcome.ToString()));
         return QsParts.Normalize(Node(r.Result), p.Label);
     }
 
@@ -182,6 +201,7 @@ public sealed partial class QsService
         string? again = was ? "the quick-settings watch was already running, so nothing was started twice" : null;
         if (_fixture != null) { _watching = true; _via = "fixture"; return WatchReply(!was, again ?? "the parts are MANTLE_TEST_QS's, so there is nothing to watch"); }
         _watching = true;
+        if (!was) WatchChanged?.Invoke(true);
         if (!was) await LeaseAsync(why).ConfigureAwait(true);
         return WatchReply(!was, again);
     }
@@ -238,12 +258,14 @@ public sealed partial class QsService
             _o.Log($"qs: the watch stopped ({why})");
         }
         _via = null;
+        if (was) WatchChanged?.Invoke(false);
         return WatchReply(false, null);
     }
 
     /// <summary>
     /// qs.audio.sessions: every app playing sound (the sidecar's <c>audio {op:"sessions"}</c>), the sidecar's own
-    /// ok/reason winning. Icons are not read by this build yet: each row says so in <c>iconReason</c>.
+    /// ok/reason winning, with each app's exe icon added (kept per path; none: <c>iconReason</c> says why). A made-up
+    /// reading keeps the icons it was given and asks nothing.
     /// </summary>
     public async ValueTask<JsonObject> AudioSessionsAsync()
     {
@@ -257,14 +279,25 @@ public sealed partial class QsService
             o = new JsonObject { ["ok"] = true, ["reason"] = null };
             if (Node(r.Result) is JsonObject got) foreach (var kv in got) o[kv.Key] = kv.Value?.DeepClone();
         }
-        if (o["sessions"] is JsonArray rows)
-            foreach (var row in rows)
-                if (row is JsonObject s && !s.ContainsKey("icon")) {
-                    bool system = QsParts.IsTrue(s["system"]);
-                    s["icon"] = null;
-                    s["iconReason"] = system ? null : string.IsNullOrEmpty(QsParts.Str(s["path"])) ? "no icon: Windows gave no program path for this app" : "no icon: this build does not read app icons for this list yet";
-                }
+        if (o["sessions"] is JsonArray rows) {
+            var bare = rows.OfType<JsonObject>().Where(s => !s.ContainsKey("icon")).ToList();
+            // side by side, but one ask per program: a second row of the same exe reads what the first one kept
+            var first = bare.DistinctBy(s => QsParts.Str(s["path"]) ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+            await Task.WhenAll(first.Select(IconAsync).ToArray()).ConfigureAwait(true);
+            foreach (var s in bare.Except(first)) await IconAsync(s).ConfigureAwait(true);
+        }
         return o;
+    }
+
+    async Task IconAsync(JsonObject s)
+    {
+        string? path = QsParts.Str(s["path"]);
+        (string? icon, string? reason) = QsParts.IsTrue(s["system"]) ? (null, (string?)null)
+            : string.IsNullOrEmpty(path) ? (null, "no icon: Windows gave no program path for this app")
+            : _fixture != null ? (null, "no icon: this made-up app was given none")
+            : await _icons.ForAsync(new[] { path }).ConfigureAwait(true);
+        s["icon"] = icon;
+        s["iconReason"] = reason;
     }
 
     /// qs.audio.session {key, level?, muted?} (main.js): one app's volume or mute. A --test run logs what it would send
@@ -289,13 +322,38 @@ public sealed partial class QsService
 
     // ---- the store (main.js qsStore): a part's newest reading; `at` is when it was ASKED FOR
 
+    /// The CoreAudio listener's push. A push that says the listener failed is not a volume: it is logged, and the volume is
+    /// read the ordinary way (BAR-701).
+    void OnVolume(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object) return;
+        var part = Detach(body, "ev");
+        if (QsParts.IsFalse(part["ok"])) {
+            _o.Log($"mantle: volume watch: {QsParts.Str(part["reason"]) ?? "failed without a reason"}; the glyph updates when the panel opens");
+            _ = ReadVolumeAsync();
+            return;
+        }
+        Store("volume", QsParts.Normalize(part, "the volume"), _o.Host.NowMs, publish: true);
+    }
+
+    /// One ordinary read of the volume part, kept like any other.
+    public async Task ReadVolumeAsync()
+    {
+        double at = _o.Host.NowMs;
+        Store("volume", await ReadPartAsync(QsParts.Find("volume")!).ConfigureAwait(true), at, publish: true);
+    }
+
     void OnPush(JsonElement body)
     {
         if (body.ValueKind != JsonValueKind.Object) return;
         string? key = body.TryGetProperty("part", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
         if (key == null) {
-            string why = body.TryGetProperty("reason", out var rr) && rr.ValueKind == JsonValueKind.String ? rr.GetString()! : "no reason given";
-            _o.Log("qs: the sidecar's watch said: " + why);
+            // the watch stopped in the sidecar: the panel reads for itself until a renewed lease pushes again
+            string why = body.TryGetProperty("reason", out var rr) && rr.ValueKind == JsonValueKind.String ? rr.GetString()! : "the sidecar's watch stopped without a reason";
+            _o.Log($"qs: {why}" + (_watching ? $"; the panel re-reads every {PollMs / 1000} s instead" : ""));
+            if (!_watching) return;
+            _via = "poll";
+            if (_poll == null) Poll();
             return;
         }
         var p = QsParts.Find(key);
@@ -309,6 +367,7 @@ public sealed partial class QsService
         _at[key] = at;
         _latest[key] = state;
         if (publish) PublishSoon();
+        Stored?.Invoke(key, state);
         return true;
     }
 
@@ -317,6 +376,13 @@ public sealed partial class QsService
     {
         if (_flush != null) return;
         _flush = _o.Host.Delay(TimeSpan.FromMilliseconds(8), () => { _flush = null; Publish(); });
+    }
+
+    JsonObject Known()
+    {
+        var c = QsParts.Compose(_latest);
+        foreach (var p in QsParts.All) if (!_latest.ContainsKey(p.Key)) c.Remove(p.Key);
+        return c;
     }
 
     void Publish() => _o.Events.Publish(Event, new QsSnapshot(El(QsParts.Compose(_latest))));

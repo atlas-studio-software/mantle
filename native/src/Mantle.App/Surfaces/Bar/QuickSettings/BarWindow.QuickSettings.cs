@@ -48,6 +48,7 @@ public sealed partial class BarWindow
             Host.Log.Line($"qs: the panel closed ({why}); its watch is let go");
         };
         popups.KeyboardLost += key => { if (key == "qs") _qs?.KeyboardLost("another window took focus"); };
+        StartReadouts();   // BarWindow.Readouts.cs: the three buttons' glyphs, words, wheel and right clicks
     }
 
     /// A hot corner set to Quick settings (CORN-053, lane native-r7-desktop-3): toggle the panel on the right cluster, like
@@ -89,5 +90,6 @@ public sealed partial class BarWindow
     {
         if (_qs == null) { Host.Log.Line("qs: the host is up but the bar made no panel, so nothing is attached"); return; }
         _qs.Attach(link);
+        AttachReadouts(link);
     }
 }

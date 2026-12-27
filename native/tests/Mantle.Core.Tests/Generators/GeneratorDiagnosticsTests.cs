@@ -14,7 +14,7 @@ namespace Mantle.Core.Tests.Generators;
 // When, 004 class cannot be made), and When = "X" emits a registration guarded by owner.X.
 public class GeneratorDiagnosticsTests
 {
-    static (ImmutableArray<Diagnostic> Diags, string Catalog) Run(string source)
+    static (ImmutableArray<Diagnostic> Diags, string Catalog) Run(string source, string file = "Mantle.CommandCatalog.g.cs")
     {
         var tpa = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         var refs = tpa.Where(p => !p.EndsWith("Mantle.Core.dll", StringComparison.OrdinalIgnoreCase))
@@ -23,7 +23,7 @@ public class GeneratorDiagnosticsTests
         var comp = CSharpCompilation.Create("GenProbe", new[] { CSharpSyntaxTree.ParseText(source) }, refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var driver = CSharpGeneratorDriver.Create(new CatalogGenerator()).RunGeneratorsAndUpdateCompilation(comp, out var output, out var diags);
-        var catalog = driver.GetRunResult().GeneratedTrees.FirstOrDefault(t => t.FilePath.EndsWith("Mantle.CommandCatalog.g.cs", StringComparison.Ordinal))?.ToString() ?? "";
+        var catalog = driver.GetRunResult().GeneratedTrees.FirstOrDefault(t => t.FilePath.EndsWith(file, StringComparison.Ordinal))?.ToString() ?? "";
         // the generated code itself must compile (no error beyond what the generator reported)
         var compileErrors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && !d.Id.StartsWith("MANTLE", StringComparison.Ordinal)).ToArray();
         Assert.True(compileErrors.Length == 0, string.Join("\n", compileErrors.Select(d => d.ToString())));
@@ -87,5 +87,45 @@ public class GeneratorDiagnosticsTests
         Assert.DoesNotContain(d, x => x.Severity == DiagnosticSeverity.Error);
         Assert.Contains("if (owner.TestRun) made.Add(bus.Register(new global::Mantle.Core.Commands.CommandRegistration(\"x.fire\"", cat);
         Assert.Matches(@"\n\s+made\.Add\(bus\.Register\(new global::Mantle\.Core\.Commands\.CommandRegistration\(""x\.list""", cat);
+    }
+
+    // ---- Settings sections and pages
+
+    const string Kit = Usings + "using Mantle.Core.Features.Settings.Kit;\n";
+    const string Aa = "[Section] public static class Aa { public static SectionDef Section { get; } = new(\"aa\", \"Aa\"); }\n";
+
+    static (ImmutableArray<Diagnostic> Diags, string Catalog) RunKit(string source) => Run(Kit + source, "Mantle.SettingsCatalog.g.cs");
+
+    [Fact]
+    public void Settings_sections_and_pages_become_one_sorted_catalog_of_direct_references()
+    {
+        var (d, cat) = RunKit("[PageOf(\"aa\")] public static class Two { public static PageDef Page => new(\"two\", \"Two\"); }\n"
+            + "[Section] public static class Bb { public static readonly SectionDef Section = new SectionDef(\"bb\", \"Bb\"); }\n"
+            + "[PageOf(\"aa\")] public static class One { public static PageDef Page { get; } = new(\"one\", \"One\") { Order = 9 }; }\n" + Aa);
+        Assert.DoesNotContain(d, x => x.Severity == DiagnosticSeverity.Error);
+        var order = new[] { "(\"aa\", static () => global::Aa.Section", "(\"one\", static () => global::One.Page)", "(\"two\", static () => global::Two.Page)", "(\"bb\", static () => global::Bb.Section" }
+            .Select(x => cat.IndexOf(x, StringComparison.Ordinal)).ToArray();
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.OrderBy(x => x), order);
+    }
+
+    [Fact]
+    public void Settings_a_bad_id_or_one_used_twice_is_a_build_error()
+    {
+        Assert.Contains("[Section] \"Not Good\"", One(RunKit("[Section] public static class C { public static SectionDef Section { get; } = new(\"Not Good\", \"C\"); }").Diags, "MANTLE001").GetMessage());
+        Assert.Contains("\"aa/Bad\"", One(RunKit(Aa + "[PageOf(\"aa\")] public static class P { public static PageDef Page { get; } = new(\"Bad\", \"P\"); }").Diags, "MANTLE001").GetMessage());
+        var m = One(RunKit(Aa + "[PageOf(\"aa\")] public static class P { public static PageDef Page { get; } = new(\"p\", \"P\"); }\n"
+            + "[PageOf(\"aa\")] public static class Q { public static PageDef Page { get; } = new(\"p\", \"Q\"); }").Diags, "MANTLE002").GetMessage();
+        Assert.Contains("\"aa/p\"", m); Assert.Contains("both P and Q", m);
+    }
+
+    [Fact]
+    public void Settings_a_page_without_its_section_member_or_plain_id_is_a_build_error()
+    {
+        Assert.Contains("there is no [Section] with the id \"nope\"",
+            One(RunKit(Aa + "[PageOf(\"nope\")] public static class P { public static PageDef Page { get; } = new(\"p\", \"P\"); }").Diags, "MANTLE004").GetMessage());
+        Assert.Contains("it needs a public static PageDef Page", One(RunKit(Aa + "[PageOf(\"aa\")] public static class P { }").Diags, "MANTLE004").GetMessage());
+        Assert.Contains("it needs a public static SectionDef Section", One(RunKit("[Section] public static class C { static SectionDef Section { get; } = new(\"c\", \"C\"); }").Diags, "MANTLE004").GetMessage());
+        Assert.Contains("with a plain id", One(RunKit("[Section] public static class C { static string Id() => \"c\"; public static SectionDef Section { get; } = new(Id(), \"C\"); }").Diags, "MANTLE004").GetMessage());
     }
 }

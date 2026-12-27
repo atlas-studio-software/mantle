@@ -6,8 +6,8 @@ namespace Mantle.UiTests.TopBar;
 /// <summary>
 /// The right side keeps its buttons (the CEO t_f742ea via the EM t_e3d0ea; run 20261130-013304-4447c2 lost a timer press
 /// to UIA 0x8000000B): the timer, the notes button and the stat cells are the SAME UIA elements (AutomationId and runtime
-/// id) after each redraw a test can drive here: a strip note set (a refused notes press: native has no pad yet), its 8 s
-/// clear, and the timer's menu closing (CloseAll). And a press on the timer element found BEFORE all of them, sent while
+/// id) after each redraw a test can drive here: a strip note set (only when the notes press is refused: the pad did not open), its
+/// 8 s clear, and the timer's menu closing (CloseAll). And a press on the timer element found BEFORE all of them, sent while
 /// the note's redraw lands, still lands (its log line). timer.state, TickCell's width change and stats paused / back have
 /// no UIA road; Core's TopBarRightTests covers them. Press (TopBarSurfaceTests) is not used for the held element: it
 /// would forgive a gone element; this test must not.

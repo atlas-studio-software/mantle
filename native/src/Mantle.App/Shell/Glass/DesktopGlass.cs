@@ -9,7 +9,7 @@
 // Cost: the still is decoded and scaled ONCE per (file, monitor size), on a pool thread, into one bitmap that every window
 // on that monitor shares. A move only changes the brush's translation: no decode, no pixel work. Nothing runs at rest:
 // the record is heard through look sync's own folder watch, the picture file through one FileSystemWatcher on its folder.
-// A hidden window does nothing until it shows again.
+// A hidden window does nothing until it shows again. Which picture it is, is DesktopUnder's: in dark it can be the library's.
 //
 // No silent failures: a missing or unreadable still gives a plain fill (the window's own) and the log says why.
 // MANTLE_TEST_GLASS=electron (a --test run only) keeps native's earlier look for the Electron screenshot pairs.
@@ -26,9 +26,10 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace Mantle.App.Shell.Glass;
 
 /// What the look says now: the still to paint (or why none) and the tint per theme. Made on the host thread.
+/// <paramref name="Id"/>: the wallpaper the still is of.
 /// <paramref name="Values"/>: the look host's own values (LookHost.Local(): <c>{ lookSync, accent, glass }</c>, a copy), so the
 /// levitated panels read the SAVED <c>glass.&lt;theme&gt;.dim</c> and dimAuto through LevitateDim.Read (lane r12-app-wiring).
-internal sealed record GlassLook(string? Still, double Rev, string? Why, WashResult Dark, WashResult Light, System.Text.Json.Nodes.JsonObject? Values = null)
+internal sealed record GlassLook(string? Still, double Rev, string? Why, WashResult Dark, WashResult Light, System.Text.Json.Nodes.JsonObject? Values = null, string? Id = null)
 {
     public WashResult For(bool dark) => dark ? Dark : Light;
 }
@@ -83,6 +84,9 @@ internal static class DesktopGlass
     {
         _ui = ui;
         if (ElectronLook) { Host.Log.Line("glass: " + TestEnv + "=electron: this test run keeps native's earlier look (the Electron screenshot pairs)"); return; }
+        DesktopUnder.Changed += _ => Trim();
+        DesktopUnder.Dropped += all => { if (all) Forget(_ => true); else Trim(); };
+        DesktopUnder.Start(ui);
         // the listener only posts (it may run under the look host's lock); the UI thread reads the look, once per burst
         int pending = 0;
         void Post(string why)
@@ -96,7 +100,7 @@ internal static class DesktopGlass
                 GlassLook g;
                 try {
                     var s = look.DesktopStill();
-                    g = new GlassLook(s.Still, s.Rev, s.Why, look.Wash("dark"), look.Wash("light"), look.Local());
+                    g = new GlassLook(s.Still, s.Rev, s.Why, look.Wash("dark"), look.Wash("light"), look.Local(), look.DesktopId());
                 } catch (Exception e) { Host.Log.Line("glass: the look could not be read (" + e.Message + ")"); return; }
                 double read = Ms(t0);
                 int told = Take(g, why);
@@ -123,7 +127,9 @@ internal static class DesktopGlass
             // the cache key carries the file's stamp: a new file decodes anew, a rev bump over the same file does not
             Host.Log.Line(g.Still != null ? $"glass: the desktop still is {g.Still} (record rev {g.Rev}; {why})" : "glass: no desktop still: " + g.Why);
             Watch(g.Still);
-            if (g.Still != null) Ahead();
+            DesktopUnder.RecordMoved(why);
+            Trim();
+            if (g.Still != null && !DesktopUnder.Own) Ahead();
         }
         if (tintMoved) Host.Log.Line($"glass: tint dark {g.Dark.Alpha:0.00} ({g.Dark.Text}); light {g.Light.Alpha:0.00} ({g.Light.Text})");
         var told = Changed;
@@ -143,7 +149,7 @@ internal static class DesktopGlass
             double scale = (Mantle.App.Native.Win32.GetDpiForMonitor(mon, 0, out uint d, out _) == 0 ? d : 96) / 96.0;
             int w = mi.rcMonitor.Right - mi.rcMonitor.Left, h = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
             long t0 = Stopwatch.GetTimestamp();
-            var t = Pic(w, h, scale, out var why);
+            var t = Pic(w, h, scale, dark: false, out var why);
             if (why != null) { Host.Log.Line("glass: nothing decoded ahead: " + why); return; }
             if (t.IsCompleted) return;   // this size is decoded already
             _ = t.ContinueWith(r => {
@@ -155,49 +161,70 @@ internal static class DesktopGlass
 
     // ------------------------------------------------------------------ the picture, once per file and monitor size
 
-    /// The still cover-fit to a monitor of <paramref name="w"/> x <paramref name="h"/> physical px at DPI scale
+    /// The still under the glass of this theme, cover-fit to a monitor of <paramref name="w"/> x <paramref name="h"/> physical px at DPI scale
     /// <paramref name="scale"/>: decoded once (pool thread) and its readability guard worked out there too, the bitmap made on
     /// the UI thread, then shared. Null with <paramref name="why"/> when there is none.
-    public static Task<GlassPic?> Pic(int w, int h, double scale, out string? why)
+    public static Task<GlassPic?> Pic(int w, int h, double scale, bool dark, out string? why)
     {
         why = null;
-        var g = _look;
-        if (g?.Still is not { } path) { why = g == null ? "the look has not been read yet" : g.Why ?? "no desktop still"; return Task.FromResult<GlassPic?>(null); }
         if (w <= 0 || h <= 0) { why = "the monitor reports no size"; return Task.FromResult<GlassPic?>(null); }
-        string stamp;
-        try {
-            var fi = new FileInfo(path);
-            if (!fi.Exists) { why = "the desktop still is missing: " + path; return Task.FromResult<GlassPic?>(null); }
-            stamp = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
-        } catch (Exception e) { why = "the desktop still could not be read (" + e.Message + "): " + path; return Task.FromResult<GlassPic?>(null); }
-        string key = path + "|" + stamp + "|" + Size(w, h, scale);
+        var u = DesktopUnder.Get(dark);
+        return u.IsCompletedSuccessfully ? Cut(u.Result, w, h, scale, out why) : Soon(u, w, h, scale);
+    }
+
+    static async Task<GlassPic?> Soon(Task<UnderGlass> u, int w, int h, double scale)
+    {
+        var p = Cut(await u, w, h, scale, out _none);
+        return await p;
+    }
+    static string? _none;   // why the last picture that had to be waited for is none
+
+    static Task<GlassPic?> Cut(UnderGlass u, int w, int h, double scale, out string? why)
+    {
+        why = u.Why;
+        if (why != null) return Task.FromResult<GlassPic?>(null);
+        string key = u.Key + "|" + Size(w, h, scale);
         if (_failed.TryGetValue(key, out var bad)) { why = bad; return Task.FromResult<GlassPic?>(null); }
         if (_pics.TryGetValue(key, out var have)) return have;
         var ui = _ui!;
-        var t = Make(path, key, w, h, scale, ui);
+        var t = Make(u, key, w, h, scale, ui);
         _pics[key] = t;
         _order.AddLast(key);
         while (_order.Count > KeepPics) { _pics.Remove(_order.First!.Value); _order.RemoveFirst(); }
         return t;
     }
 
+    /// Only the pictures under the glass now are kept: look.json's still and the library's that is held.
+    static void Trim()
+    {
+        string? shared = _look?.Still, held = DesktopUnder.Held;
+        Forget(k => !(shared != null && k.StartsWith(shared + "|", StringComparison.Ordinal)) && !(held != null && k.StartsWith(held + "|", StringComparison.Ordinal)));
+    }
+
+    static void Forget(Func<string, bool> gone)
+    {
+        for (var n = _order.First; n != null; ) { var next = n.Next; if (gone(n.Value)) { _pics.Remove(n.Value); _order.Remove(n); } n = next; }
+        foreach (var k in new List<string>(_failed.Keys)) if (gone(k)) _failed.Remove(k);
+    }
+
     static string Size(int w, int h, double scale) => w + "x" + h + "@" + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
     /// Why the still could not be made for a monitor of that size (the decode's own words), or null.
-    public static string? FailureFor(int w, int h, double scale)
+    public static string? FailureFor(int w, int h, double scale, bool dark)
     {
+        if (dark && DesktopUnder.Why is { } nothing) return nothing;
         foreach (var kv in _failed) if (kv.Key.EndsWith("|" + Size(w, h, scale), StringComparison.Ordinal)) return kv.Value;
-        return null;
+        return dark ? _none : null;
     }
 
-    static async Task<GlassPic?> Make(string path, string key, int w, int h, double scale, DispatcherQueue ui)
+    static async Task<GlassPic?> Make(UnderGlass u, string key, int w, int h, double scale, DispatcherQueue ui)
     {
         long t0 = Stopwatch.GetTimestamp();
         byte[] px; int iw, ih; GuardRows gd, gl; double gms;
         Mantle.Core.Features.TopBar.InkGround? top = null; string? topWhy = null;
         try {
             (px, iw, ih, gd, gl, gms) = await Task.Run(() => {
-                var (p, a, b) = Decode(path, w, h);
+                var (p, a, b) = Decode(u, w, h);
                 long g0 = Stopwatch.GetTimestamp();
                 var d = NativeGuard.Rows(p, w, h, scale, dark: true);
                 var l = NativeGuard.Rows(p, w, h, scale, dark: false);
@@ -212,9 +239,10 @@ internal static class DesktopGlass
             });
         }
         catch (Exception e) {
-            string why = "the desktop still could not be decoded (" + e.Message + "): " + path;
+            string why = u.Name + " could not be decoded (" + e.Message + ")" + u.At;
             _failed[key] = why;
             Host.Log.Line("glass: " + why);
+            if (u.Path != null) DesktopUnder.RecordFailed();
             return null;
         }
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return null;   // lane shadow-exit-gate: resumed on the UI thread after the exit began: no XAML
@@ -225,7 +253,7 @@ internal static class DesktopGlass
         bmp.Invalidate();
         double ms = Ms(t0), copy = Ms(c0);
         string words = $"{iw}x{ih} cover-fit to {w}x{h}, sharp (no blur, no saturate), decoded once in {ms:0} ms";
-        Host.Log.Line("glass: the desktop still " + words + FormattableString.Invariant($" (the copy into the shared bitmap: {copy:0.0} ms on the UI thread)"));
+        Host.Log.Line("glass: " + u.Name + " " + words + FormattableString.Invariant($" (the copy into the shared bitmap: {copy:0.0} ms on the UI thread)"));
         var (dn, ds) = gd.NeedOver(0, gd.HeightDip); var (ln, ls) = gl.NeedOver(0, gl.HeightDip);
         Host.Log.Line(FormattableString.Invariant($"glass: the readability guard over the sharp still ({gd.Strips} strips of {NativeGuard.StripDip:0} DIP, a {gd.BoxPx} px glyph box, 4.5:1, 8-bit) worked out once in {gms:0} ms: dark needs up to {Math.Min(1, dn):0.00} (at {gd.StripTop(ds) / scale:0} DIP), light up to {Math.Min(1, ln):0.00} (at {gl.StripTop(ls) / scale:0} DIP)"));
         if (top == null) Host.Log.Line("glass: the top bar's ink ground could not be worked out (" + (topWhy ?? "no reason") + "): its items keep the theme's ink");
@@ -234,10 +262,9 @@ internal static class DesktopGlass
 
     /// Cover-fit and centred, the way the desktop draws the still (and look-sync's guard reads it): scale = max(w/iw, h/ih),
     /// the overflow cut evenly from both sides. Fant scaling, no blur, no saturate. Pool thread; no XAML object.
-    internal static (byte[] Px, int Iw, int Ih) Decode(string path, int w, int h)
+    internal static (byte[] Px, int Iw, int Ih) Decode(UnderGlass u, int w, int h)
     {
-        var file = Windows.Storage.StorageFile.GetFileFromPathAsync(path).AsTask().GetAwaiter().GetResult();
-        using var stream = file.OpenReadAsync().AsTask().GetAwaiter().GetResult();
+        using var stream = u.Open();
         var dec = Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
         int iw = (int)dec.OrientedPixelWidth, ih = (int)dec.OrientedPixelHeight;
         var (tw, th, cx, cy) = Cover(iw, ih, w, h);

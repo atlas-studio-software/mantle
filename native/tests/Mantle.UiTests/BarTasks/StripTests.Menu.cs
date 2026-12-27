@@ -78,6 +78,8 @@ public partial class StripTests
         Click(Named(cs, a.Title)!, MouseButton.Right, app);
         var w = Menu(app, "Alpha Shell", profile);
         Assert.AreEqual("Alpha Shell menu", Jl(w, "bar.jl").Name);
+        Host.LogContains(log, "pop-up right-click menu: shown at", "the menu is not logged by its kind (BAR-413)");
+        Assert.IsFalse(log().Contains("pop-up Alpha Shell", StringComparison.Ordinal), "a pop-up line of the log names the app (BAR-413)");
         Host.LogContains(log, "bar tasks: jump list: get: tasks:1 recent:1 in", "the jump list was not read from the fixture", 5000);
         Assert.AreEqual("TASKS", Jl(w, "bar.jl.h.0").Name);
         Assert.AreEqual("RECENT", Jl(w, "bar.jl.h.1").Name);
@@ -171,6 +173,30 @@ public partial class StripTests
         Assert.IsTrue(Host.Until(() => Named(Cells(app), "Beta Map") == null, 5000), "the unpinned app is still on the strip: " + Describe(Cells(app)));
         Assert.IsTrue(File.Exists(Path.Combine(pins, "Beta Map.lnk")), "Unpin touched the pinned shortcut itself");
         try { File.Delete(fx); } catch (IOException) { }
+    }
+
+    [TestMethod]
+    public void With_jump_lists_switched_off_the_menu_says_so_and_still_has_the_app_row()
+    {
+        // SETM-086: the switch is features.json "jumplist", as Electron writes it
+        const string profile = "uitest-strip-jl-off";
+        _profile = profile;
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile);
+        Directory.CreateDirectory(ud);
+        File.WriteAllText(Path.Combine(ud, "features.json"), "{\"jumplist\":false}");
+        var pins = PinFolder("jloff-" + tag, ("Alpha Shell", PowerShellExe), ("Beta Map", CharmapExe));
+        string fx = Path.Combine(Path.GetTempPath(), "mantle-jl-fixture-off-" + tag + ".json");
+        File.WriteAllText(fx, MenuFixture);
+        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins, ["MANTLE_TEST_JUMPLIST"] = fx });
+        using var a = new Host.Fixture($"Strip jl off {tag}", 60, 60);
+        var cs = new List<Cell>();
+        Assert.IsTrue(Host.Until(() => { cs = Cells(app); return Named(cs, a.Title) is { Open: true }; }, 20000, 250), $"the strip did not show the fixture; cells: {Describe(cs)}");
+        Click(Named(cs, a.Title)!, MouseButton.Right, app);
+        var w = Menu(app, "Alpha Shell", profile);
+        Assert.IsTrue(Host.Until(() => Jl(w, "bar.jl.quiet.0").Name == "No jump list: jump lists are switched off in the tray", 4000), $"the menu says \"{Jl(w, "bar.jl.quiet.0").Name}\"");
+        Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("bar.jl.item.0")), "a jump list item is there with the lists switched off");
+        Jl(w, "bar.jl.app"); Jl(w, "bar.jl.pin"); Jl(w, "bar.jl.close");
     }
 
     [TestMethod]

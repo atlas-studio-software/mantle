@@ -175,6 +175,9 @@ public class DesktopRulesTests
     [Fact]
     public void Layer_words_and_remake_rules()
     {
+        Assert.Equal("--no-desktop: the desktop layer was not created", DesktopLayer.NoDesktop);
+        Assert.Equal(DesktopLayer.NoDesktop, DesktopLayer.NotMade(LaunchArgs.Parse(new[] { "--live", "--no-desktop" })));
+        Assert.Null(DesktopLayer.NotMade(LaunchArgs.Parse(new[] { "--live" })));
         Assert.Contains("(progman-front)", DesktopLayer.Attached("progman-front"));
         Assert.Equal("the desktop layer is under the wallpaper (workerw-sibling)", DesktopLayer.Attached("workerw-sibling"));
         Assert.StartsWith("the new desktop layer is waiting, hidden", DesktopLayer.AttachFailed("x", true));

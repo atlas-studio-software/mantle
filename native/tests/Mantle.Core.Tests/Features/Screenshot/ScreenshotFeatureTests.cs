@@ -225,6 +225,20 @@ public class ScreenshotFeatureTests
     });
 
     [Fact]
+    public void A_picture_of_another_size_is_said_on_its_own_page_and_in_the_log_with_both_sizes() => T(k =>
+    {
+        k.R.Platform.Answer("shot.grab", Two.Replace("\"w\":1280,\"h\":1024},\"frame\"", "\"w\":1024,\"h\":768},\"frame\""));
+        k.Press();
+        var f = k.Last<ShotFrame>(Shot.FrameEvent);
+        Assert.Null(f.Monitors[0].Problem);
+        Assert.Null(f.Monitors[1].Path);
+        Assert.Equal(ShotWords.Unusable("the picture is 1024 x 768, the screen is 1280 x 1024"), f.Monitors[1].Problem);
+        Assert.Contains(k.R.Lines, l => l.Contains("monitor 1: its picture cannot be used: the picture is 1024 x 768, the screen is 1280 x 1024"));
+        Assert.DoesNotContain(k.R.Lines, l => l.Contains("f1.bmp"));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void A_screen_without_a_picture_is_named_on_its_own_page() => T(k =>
     {
         k.R.Platform.Answer("shot.grab", Two.Replace("\"file\":\"f1.bmp\"", "\"file\":null"));

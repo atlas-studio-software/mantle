@@ -43,6 +43,11 @@ public sealed record OpenRequest(bool Ok, string Value, string? Target, string? 
             $"mantle: a second start asked to open {shown}, which is not something Mantle opens from outside (allowed: {string.Join(", ", Targets)})");
     }
 
+    /// <summary>A command line as the log may show it: a file he opened is his, so --play and anything that is not a flag are
+    /// written without their value.</summary>
+    public static string ForLog(IEnumerable<string> argv) => string.Join(' ', argv.Select(a =>
+        a.StartsWith("--play", StringComparison.Ordinal) ? "--play=(a file)" : a.StartsWith("--", StringComparison.Ordinal) ? a : "(a file)"));
+
     /// --play=&lt;absolute path&gt; values: at most 64, each up to 1024 chars, no control characters.
     public static IReadOnlyList<string> PlayFiles(IEnumerable<string> argv)
     {
@@ -68,6 +73,17 @@ public sealed record OpenRequest(bool Ok, string Value, string? Target, string? 
             ? $" (and {Quote(req.Value.Length > 60 ? req.Value[..60] : req.Value)} is not something Mantle opens from outside; allowed: {string.Join(", ", Targets)})"
             : "";
         return "Mantle is not running, so nothing could be opened" + why;
+    }
+
+    /// PLAY-013: what a double-clicked video or song says when no Mantle takes it (a console line is not seen there); null when there is nothing to say.
+    /// `there`: a Mantle holds this data root but did not answer.
+    public static string? BoxLine(OpenRequest? req, bool there)
+    {
+        if (req is not { Ok: true, Target: "player" } || req.Files.Count == 0) return null;
+        bool one = req.Files.Count == 1;
+        return (there ? "Mantle did not answer" : "Mantle is not running")
+            + $", so Mantle Player could not open {(one ? "this file" : "these files")}. "
+            + $"{(there ? "Wait a moment" : "Start Mantle")}, then open {(one ? "it" : "them")} again.";
     }
 }
 

@@ -41,6 +41,45 @@ public class QsTilesTests
         public string[] Writes => P.Calls.Where(c => c.Verb is "sysnotify.dnd" or "netair.set" or "keys").Select(c => c.Verb + " " + c.ArgsJson).ToArray();
     }
 
+    // lane n-winp-emoji: the tile and Mantle's own Win+P pop-up (Features/Project)
+    static Kit WithBus(TestBus bus, bool test)
+    {
+        var k = new Kit();
+        k.P.Start();
+        k.Svc = new QsService(new QsOptions { Platform = k.P, Events = k.E, Commands = bus, Host = k.S, Test = test, Log = k.Lines.Add });
+        return k;
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task The_project_tile_opens_Mantles_own_pop_up_and_Windows_own_when_it_will_not()
+    {
+        var bus = new TestBus();
+        string? via = null; bool will = true;
+        bus.Register(new Mantle.Core.Commands.CommandRegistration("project.open", "project", c => {
+            via = c.Args.GetProperty("via").GetString();
+            return new(will ? Mantle.Core.Commands.CommandResult.Success(default(System.Text.Json.JsonElement)) : Mantle.Core.Commands.CommandResult.Fail("the Project pop-up could not open"));
+        }));
+        var k = WithBus(bus, test: false);
+        k.P.Answer("keys", "{}");
+        var r = await k.Svc.TilesOpenAsync("project");
+        Assert.Equal("tile", via);
+        Assert.True(QsParts.IsTrue(r["ok"]) && QsParts.IsTrue(r["own"]));
+        Assert.Empty(k.Writes);
+        will = false;
+        r = await k.Svc.TilesOpenAsync("project");
+        Assert.True(QsParts.IsTrue(r["ok"]) && !QsParts.IsTrue(r["own"]));
+        Assert.Equal(new[] { "keys {\"combo\":\"win\\u002Bp\"}" }, k.Writes);
+        Assert.Contains("Windows' own instead", k.Log);
+    }
+
+    [Fact]
+    public void With_the_pop_up_switched_off_the_tile_is_Windows_own_and_never_dead()
+    {
+        var off = QsTiles.Project(State(MockTiles, "{\"on\":false,\"read\":null}"));
+        Assert.Equal(("Windows’ panel", false), (off.Sub, off.Dead));
+        Assert.Contains("switched off in the tray", off.Tip);
+    }
+
     static JsonObject State(string tiles, string? project = null)
     {
         var s = O(tiles);
@@ -180,7 +219,7 @@ public class QsTilesTests
         Assert.Equal("alarms only", QsParts.Str(st["dnd"]!["rule"]));
         Assert.Equal("Off", QsTiles.Airplane(st).Sub);
         Assert.Equal("PC screen only", QsTiles.Project(st).Sub);
-        // no timer in the native app: Focus is dead with that reason, and a click is refused before anything is touched
+        // no timer to run on: Focus is dead with that reason, and a click is refused before anything is touched
         Assert.True(QsTiles.Focus(st, 0).Dead);
         var f = await k.Svc.TilesSetAsync("focus", true);
         Assert.False(QsParts.IsOk(f));

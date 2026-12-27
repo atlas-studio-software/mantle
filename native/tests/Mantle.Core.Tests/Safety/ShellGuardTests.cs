@@ -160,6 +160,22 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public async Task BAR155_a_new_sidecar_takes_the_shell_again_but_never_after_Windows_was_put_back()
+    {
+        var r = new Rig();
+        r.P.Answer("taskbar", "{\"autohide\":true,\"wasAutohide\":false}").Answer("edgeclip", "{\"applied\":true}").Answer("tbhide", "{\"applied\":true}");
+        Assert.True(await r.G.SidecarReadyAsync());
+        int once = r.P.Calls.Count;
+        Assert.True(await r.G.SidecarReadyAsync());   // it crashed and came back: everything is asked for again
+        Assert.Equal(once * 2, r.P.Calls.Count);
+        await r.G.RestoreAsync("the tray menu asked for it");
+        int after = r.P.Calls.Count;
+        Assert.False(await r.G.SidecarReadyAsync());  // false: the features and the Win key are not armed either
+        Assert.Equal(after, r.P.Calls.Count);
+        Assert.Contains(r.Log, l => l.Contains("Mantle is paused (Windows was put back), so nothing of Windows' was changed"));
+    }
+
+    [Fact]
     public async Task SAFE005_SAFE010_SAFE013_restore_releases_in_order_verifies_and_marks_every_piece()
     {
         var r = new Rig();
@@ -286,6 +302,31 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public void SAFE023_a_crash_is_told_once_over_starts_and_again_when_that_could_not_be_written()
+    {
+        using var d = new TestDir("told");
+        var log = new List<string>();
+        var gate = WriteGate.Scratch(d.Path);
+        Supervisor New(WriteGate g, bool off = false) => new(new SupervisorOptions {
+            DataRoot = d.Path, Files = new SafeFile(g), Host = new ManualScheduler(), SidecarExe = d.Write("Mantle.Sidecar.exe", "x"), ExePath = @"C:\n\MantleNative.exe",
+            Argv = new[] { "--live" }, Live = true, NoSupervise = off, Pid = 1, Alive = _ => true, Log = log.Add, Now = () => 100_000,
+            Spawn = (e, a, line, ex) => new Child(7),
+        });
+        Assert.Null(New(gate, off: true).TakeNotice(90_000, true, _ => "09:41"));   // recovery off: no record, no pop-up
+        var one = New(gate); one.Start();
+        Assert.Equal("Mantle restarted after a crash", one.TakeNotice(90_000, true, _ => "09:41")!.Value.Title);
+        Assert.Null(one.TakeNotice(90_000, true, _ => "09:41"));
+        var two = New(gate); two.Start();
+        Assert.Null(two.TakeNotice(90_000, true, _ => "09:41"));                    // the next start carries it on
+        File.SetAttributes(Path.Combine(d.Path, Supervisor.MainFile), FileAttributes.ReadOnly);
+        try { Assert.NotNull(two.TakeNotice(95_000, false, _ => "09:42")); }
+        finally { File.SetAttributes(Path.Combine(d.Path, Supervisor.MainFile), FileAttributes.Normal); }
+        Assert.Contains(log, l => l.Contains("so the next start says it again"));
+        var three = New(gate); three.Start();
+        Assert.NotNull(three.TakeNotice(95_000, false, _ => "09:42"));
+    }
+
+    [Fact]
     public async Task SAFE020_SAFE021_SAFE024_the_supervisor_record_names_native_and_stands_down_first()
     {
         using var d = new TestDir("sup");
@@ -321,6 +362,207 @@ public class ShellGuardTests
         rec = JsonDocument.Parse(File.ReadAllText(Path.Combine(d.Path, Supervisor.MainFile))).RootElement;
         Assert.Equal("Mantle was asked to quit", rec.GetProperty("standDown").GetProperty("why").GetString());
         await Task.CompletedTask;
+    }
+
+    sealed class SupRig : IDisposable
+    {
+        public readonly TestDir D = new("sup2");
+        public readonly ManualScheduler Host = new();
+        public readonly List<Action<string>> Say = new();
+        public readonly List<Action<int?>> Exit = new();
+        public readonly List<string> Log = new();
+        public readonly List<int> Killed = new();
+        public readonly Supervisor Sup;
+        public string Exe => Path.Combine(D.Path, "Mantle.Sidecar.exe");
+        long _t = 1000;
+        public SupRig(ISidecarProcs? procs = null)
+        {
+            string exe = D.Write("Mantle.Sidecar.exe", "x");
+            Sup = new Supervisor(new SupervisorOptions {
+                DataRoot = D.Path, Files = new SafeFile(WriteGate.Scratch(D.Path)), Host = Host, SidecarExe = exe, ExePath = @"C:\n\MantleNative.exe",
+                Argv = new[] { "--live" }, Live = true, Pid = 4242, Alive = _ => true, LockFree = _ => false, Kill = Killed.Add, Log = Log.Add, Now = () => _t++, Procs = procs,
+                Spawn = (_, _, line, ex) => { Say.Add(line); Exit.Add(ex); return new Child(6 + Say.Count); },
+            });
+            Assert.True(Sup.Start().On);
+        }
+        /// From here on the record cannot be written: a folder stands where its file was.
+        public void BlockRecord() { string f = Path.Combine(D.Path, Supervisor.MainFile); File.Delete(f); Directory.CreateDirectory(f); File.WriteAllText(Path.Combine(f, "x"), "x"); }
+        public void Dispose() => D.Dispose();
+    }
+
+    [Fact]
+    public void SC100_a_supervisor_that_could_not_leave_the_tree_says_why_and_its_exit_starts_a_new_one()
+    {
+        using var r = new SupRig();
+        r.Say[0]("{\"supervisor\":7,\"detached\":false,\"why\":\"made-up reason\"}");
+        Assert.Contains(r.Log, l => l.Contains("could not move out of Mantle's process tree (made-up reason)"));
+        Assert.DoesNotContain(r.Log, l => l.Contains("no readable answer"));
+        Assert.Equal((7, "spawned"), (r.Sup.WatcherPid, r.Sup.Via));
+        r.Host.Advance(60_000);
+        Assert.Single(r.Say);
+        r.Exit[0](3);
+        Assert.Equal(2, r.Say.Count);
+        Assert.Contains(r.Log, l => l.Contains("it exited (code 3); starting a new one"));
+    }
+
+    [Fact]
+    public void SC100_one_that_was_already_watching_is_adopted_and_said_so()
+    {
+        using var r = new SupRig();
+        r.Say[0]("{\"supervisor\":55,\"detached\":true,\"existing\":true}");
+        r.Exit[0](0);
+        r.Host.Advance(60_000);
+        Assert.Single(r.Say);
+        Assert.Equal((55, "detached"), (r.Sup.WatcherPid, r.Sup.Via));
+        Assert.Contains(r.Log, l => l.Contains("supervisor pid 55") && l.Contains("as it already did"));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[1]")]
+    [InlineData("{\"supervisor\":\"7\",\"detached\":true}")]
+    [InlineData("{\"supervisor\":0,\"detached\":true}")]
+    public void SC112_an_answer_that_cannot_be_read_is_said_once_without_its_text_and_the_launcher_stays_watched(string line)
+    {
+        using var r = new SupRig();
+        r.Say[0](line);
+        Assert.Contains(r.Log, l => l.Contains("no readable answer") && !l.Contains(line));
+        Assert.True(r.Sup.On);
+        r.Exit[0](1);
+        Assert.Equal(2, r.Say.Count);
+        r.Say[1](line);
+        Assert.Single(r.Log, l => l.Contains("no readable answer"));
+    }
+
+    [Fact]
+    public void SC112_a_late_answer_is_taken_and_no_second_supervisor_is_started()
+    {
+        using var r = new SupRig();
+        r.Host.Advance(20_000);
+        Assert.Single(r.Log, l => l.Contains("has not answered --supervise-detach in 5 s"));
+        r.Say[0]("{\"supervisor\":99,\"detached\":true}");
+        r.Exit[0](0);
+        r.Host.Advance(20_000);
+        Assert.Single(r.Say);
+        Assert.Equal(99, r.Sup.WatcherPid);
+    }
+
+    [Fact]
+    public void SC112_an_exit_heard_before_the_answer_waits_3_s_for_it()
+    {
+        using (var r = new SupRig()) {
+            r.Exit[0](0);
+            Assert.Single(r.Say);
+            r.Host.Advance(2900);
+            r.Say[0]("{\"supervisor\":99,\"detached\":true}");
+            r.Host.Advance(20_000);
+            Assert.Single(r.Say);
+            Assert.Equal(99, r.Sup.WatcherPid);
+        }
+        using (var r = new SupRig()) {
+            r.Exit[0](5);
+            r.Host.Advance(3000);
+            Assert.Equal(2, r.Say.Count);
+            Assert.Contains(r.Log, l => l.Contains("it exited (code 5) before it said which process watches; starting a new one"));
+            r.Say[0]("{\"supervisor\":99,\"detached\":true}");   // the first one's words come too late to count
+            r.Exit[0](5);
+            Assert.Equal(8, r.Sup.WatcherPid);
+        }
+    }
+
+    /// <summary>A made-up process list: nothing real is read or ended.</summary>
+    sealed class MadeUpProcs : ISidecarProcs
+    {
+        public sealed class P : ISidecarProc
+        {
+            public string? Exe { get; init; }
+            public string? CommandLine { get; init; }
+            public bool Refuses, Throws;
+            public int Ended, Open;
+            public bool End() { if (Throws) throw new InvalidOperationException("raw words"); if (Refuses) return false; Ended++; return true; }
+            public void Dispose() => Open--;
+        }
+        public readonly Dictionary<int, P?> List = new();
+        public readonly List<string> Asked = new();
+        public bool NoList;
+        public IReadOnlyList<int> Named(string fileName) { Asked.Add(fileName); return NoList ? throw new InvalidOperationException("raw words") : List.Keys.ToArray(); }
+        public ISidecarProc? Open(int pid) { var p = List[pid]; if (p != null) p.Open++; return p; }
+        public P Add(int pid, string? exe, string? line) { var p = new P { Exe = exe, CommandLine = line }; List[pid] = p; return p; }
+    }
+
+    [Fact]
+    public void SC100_a_failed_stand_down_ends_only_the_sidecar_program_that_watches_exactly_this_process()
+    {
+        var m = new MadeUpProcs();
+        using var r = new SupRig(m);
+        string e = r.Exe, q = "\"" + e + "\" ";
+        var mine = m.Add(50, e.ToUpperInvariant(), q + "--supervise=4242 --user-data=x");
+        var last = m.Add(51, e, q + "--user-data=\"a b\" \"--supervise=4242\"");
+        var left = new[] {
+            m.Add(60, e, q + "--supervise=42421"),                               // a longer number
+            m.Add(61, e, q + "--supervise=77"),                                  // the next Mantle's, or another one's
+            m.Add(62, e, q + "--live"),                                          // a sidecar at work
+            m.Add(63, e, q + "\"--say=x --supervise=4242\""),                    // the words inside another argument
+            m.Add(64, @"C:\other\Mantle.Sidecar.exe", q + "--supervise=4242"),   // the same name somewhere else
+            m.Add(65, null, q + "--supervise=4242"),
+            m.Add(66, e, null),
+            m.Add(4242, e, q + "--supervise=4242"),                              // never this process itself
+        };
+        m.List[67] = null;                                                       // Windows would not open it
+        r.Sup.StandDown("written: nothing is looked for");
+        Assert.Empty(m.Asked);
+        r.BlockRecord();
+        Assert.Equal((true, "kill"), r.Sup.StandDown("x"));
+        Assert.Equal((1, 1), (mine.Ended, last.Ended));
+        Assert.All(left, p => Assert.Equal(0, p.Ended));
+        Assert.All(m.List.Values, p => Assert.Equal(0, p?.Open ?? 0));
+        Assert.Equal(new[] { "Mantle.Sidecar.exe" }, m.Asked);
+        foreach (int pid in new[] { 65, 66, 67 }) Assert.Single(r.Log, l => l.Contains($"process {pid} ") && l.EndsWith("left alone"));
+        Assert.DoesNotContain(r.Log, l => l.Contains(r.D.Path));
+    }
+
+    [Fact]
+    public void SC100_a_copy_that_was_still_starting_is_found_later_and_nothing_goes_on_after_that()
+    {
+        var m = new MadeUpProcs { NoList = true };
+        using var r = new SupRig(m);
+        r.Sup.LastLook();
+        Assert.Empty(m.Asked);                                                   // no failed stand-down: never a look
+        r.BlockRecord();
+        Assert.Equal((true, "kill"), r.Sup.StandDown("x"));
+        Assert.Contains(r.Log, l => l.Contains("could not be looked for (InvalidOperationException)"));
+        m.NoList = false;
+        var refuses = m.Add(70, r.Exe, "s --supervise=4242"); refuses.Refuses = true;
+        var throws = m.Add(71, r.Exe, "s --supervise=4242"); throws.Throws = true;
+        var late = m.Add(72, r.Exe, "s --supervise=4242");
+        r.Host.Advance(799);
+        Assert.Equal(0, late.Ended);
+        r.Host.Advance(1);
+        Assert.Equal(1, late.Ended);
+        Assert.Contains(r.Log, l => l.Contains("(pid 70) was NOT stopped"));
+        Assert.Contains(r.Log, l => l.Contains("process 71 could not be checked"));
+        m.List.Clear();
+        r.Sup.StandDown("a second time");
+        int looks = m.Asked.Count;
+        r.Host.Advance(60_000);
+        Assert.Equal(looks + 1, m.Asked.Count);                                  // the 3.3 s one; the second call armed no more
+        r.Sup.LastLook();
+        Assert.Equal(looks + 2, m.Asked.Count);
+        Assert.DoesNotContain(r.Log, l => l.Contains("raw words"));
+    }
+
+    [Fact]
+    public void SC103_a_stand_down_that_cannot_be_written_stops_the_launcher_and_the_copy_it_names_later()
+    {
+        using var r = new SupRig();
+        r.BlockRecord();
+        Assert.Equal((true, "kill"), r.Sup.StandDown("Mantle was asked to quit"));
+        Assert.Equal(new[] { 7 }, r.Killed);
+        r.Say[0]("{\"supervisor\":99,\"detached\":true}");
+        Assert.Equal(new[] { 7, 99 }, r.Killed);
+        r.Exit[0](1);
+        r.Host.Advance(60_000);
+        Assert.Single(r.Say);
     }
 
     sealed class Child : ISupervisorChild { public Child(int pid) { Pid = pid; } public int Pid { get; } }

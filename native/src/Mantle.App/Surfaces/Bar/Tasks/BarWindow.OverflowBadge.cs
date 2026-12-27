@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Badges;
 using Mantle.Core.Features.WindowList;
 using Microsoft.UI.Xaml;
@@ -27,26 +28,53 @@ public sealed partial class BarWindow
     readonly List<(CellVm Vm, Button Tile, Border Acc, Border Warn)> _ovfTiles = new();
 
     /// The same disc as a strip cell's (BarWindow.xaml, media4), at the 24 DIP icon box's top-right corner.
-    static string Disc(string bg, string id, string margin) =>
+    /// Islands (look.css .cell .badge): 16 high, no ring, 11 px. The warn disc's ink is the token that turns with the
+    /// theme (dark on the light amber, white on the dark one): the accent's own ink follows the accent, not the warn.
+    string Disc(string bg, string id, string margin) => PanelInk.Islands
+        ? "<Border MinWidth='16' Height='16' CornerRadius='8' Margin='" + margin + "' HorizontalAlignment='Right' VerticalAlignment='Top' IsHitTestVisible='False' Visibility='Collapsed'" +
+          InkXaml(" Background='{ThemeResource " + bg + "}'>") +
+          "<TextBlock AutomationProperties.AutomationId='" + id + "' FontSize='11' FontWeight='SemiBold' Foreground='" + (bg == "LgWarn" ? "{ThemeResource LgAccOn}" : InkXaml("{ThemeResource LgAccOn}")) + "' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>"
+        :
         "<Border MinWidth='15' Height='15' CornerRadius='7.5' Margin='" + margin + "' HorizontalAlignment='Right' VerticalAlignment='Top' IsHitTestVisible='False' Visibility='Collapsed'" +
         " Background='{ThemeResource " + bg + "}' BorderBrush='{ThemeResource LgFillStrong}' BorderThickness='1.5'>" +
         "<TextBlock AutomationProperties.AutomationId='" + id + "' FontSize='10' FontWeight='SemiBold' Foreground='{ThemeResource LgAccOn}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>";
 
     /// helmbadge.css .ovf-app .hb-wrap .hb-badge { top: -5px; right: -7px; }
-    static string TileDisc(string bg) => Disc(bg, "bar.ovf.count", "0,-5,-7,0");
+    string TileDisc(string bg) => Disc(bg, "bar.ovf.count", "0,-5,-7,0");
 
     /// "+N"'s face: its label and the count disc over a 24 DIP box, like a strip icon's.
     void SetMoreLabel(string label)
     {
         if (_moreBox == null) {
+            HookTasksTheme();   // the "+N" and its disc are on the bar all the time
+            string at = PanelInk.Islands ? "0,-5,-8,0" : "0,-2,-8,0";   // islands: 1 DIP down in the 40x36 button, clear of the label
             _moreBox = (Grid)XamlReader.Load("<Grid " + JlNs + " Width='24' Height='24'><TextBlock HorizontalAlignment='Center' VerticalAlignment='Center'/>" +
-                Disc("LgAcc", "bar.apps.more.count", "0,-2,-8,0") + Disc("LgWarn", "bar.apps.more.count", "0,-2,-8,0") + "</Grid>");
+                Disc("LgAcc", "bar.apps.more.count", at) + Disc("LgWarn", "bar.apps.more.count", at) + "</Grid>");
             _moreLabel = (TextBlock)_moreBox.Children[0];
             _moreAcc = (Border)_moreBox.Children[1];
             _moreWarn = (Border)_moreBox.Children[2];
             DockMore.Content = _moreBox;
         }
         if (_moreLabel!.Text != label) _moreLabel.Text = label;
+    }
+
+    /// The bar's theme changed: the accent in the "+N" disc and in the open panel's tiles is a colour, not a token, so
+    /// both are built again where they stand; the tile with the keyboard keeps it.
+    void OverflowTheme()
+    {
+        if (_moreBox == null) return;
+        string label = _moreLabel!.Text;
+        _moreBox = null;
+        SetMoreLabel(label);
+        if (Popups?.OpenKey == OvfKey && _ovfRoot is { } root) {
+            int at = _ovfTiles.FindIndex(t => t.Tile.FocusState != FocusState.Unfocused);
+            var how = at >= 0 ? _ovfTiles[at].Tile.FocusState : FocusState.Unfocused;
+            FillOverflow(root);
+            root.UpdateLayout();
+            if (at >= 0 && at < _ovfTiles.Count) _ovfTiles[at].Tile.Focus(how);
+            Host.Log.Line($"bar tasks: overflow: the panel took the {(_dark ? "dark" : "light")} theme");
+        }
+        PaintMore();
     }
 
     static void ShowDisc(Border acc, Border warn, int n, bool isWarn)

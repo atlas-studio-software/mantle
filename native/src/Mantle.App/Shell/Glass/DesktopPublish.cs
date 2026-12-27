@@ -1,17 +1,22 @@
 // lane r10-look: native Mantle publishes the look-sync `desktop` record, so Helm and Quartz paint the same wallpaper
-// (CONTRACT.md section 4 and the user's 2026-10-10 answer 2: the desktop wallpaper is the one place a picture is chosen). Native has no
-// wallpaper library yet, so the desktop's picture is Windows' own wallpaper (SPI_GETDESKWALLPAPER). The publishing itself
-// (still first, then the record, keep 3, the rev and retries; no top band on v2) is Mantle.Core's DesktopPublisher; this file
-// is only where the wallpaper comes from and when to look again: at start and on WM_SETTINGCHANGE SPI_SETDESKWALLPAPER (the
-// bar's frame, where the live glass hears it too). Never on a timer, never for a glass change (lane r13-desktop-record).
+// (CONTRACT.md section 4 and the user's 2026-10-10 answer 2: the desktop wallpaper is the one place a picture is chosen). The picture is
+// the one Mantle's wallpaper library plays (Core WallpaperSource, WallpaperShare); with none picked, or with the library off or
+// broken, it is Windows' own wallpaper (SPI_GETDESKWALLPAPER). The publishing itself (still first, then the record, keep 3, the rev
+// and retries; no top band on v2) is Mantle.Core's DesktopPublisher; this file is only where the wallpaper comes from and when to look
+// again: when the library says something, and on WM_SETTINGCHANGE SPI_SETDESKWALLPAPER (the bar's frame, where the live glass hears
+// it too). Never on a timer, never for a glass change (lane r13-desktop-record). After a share Windows' own wallpaper and the lock
+// screen follow (WindowsFollow), in a live run that is the only shell.
 using System;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
+using Mantle.App.Features.Wallpapers;
 using Mantle.Core.Data;
+using Mantle.Core.Features.Wallpapers;
 using Mantle.Core.Look;
 
 namespace Mantle.App.Shell.Glass;
@@ -24,12 +29,23 @@ internal static class DesktopPublish
     public const string TestEnv = "MANTLE_TEST_WALLPAPER";
 
     static DesktopPublisher? _pub;
+    static readonly Late _source = new();
+    static Func<string, Task> _look = _ => Task.CompletedTask;   // how to look again: the library's road, or Windows'
+    static WindowsFollow? _follow;
+    static DesktopShareState? _state;   // the words Settings, Colors shows
 
-    /// App start (host thread), after the look host started: publish once. <paramref name="restingWhy"/>: why Mantle rests
+    /// This run writes the record, so a new wallpaper reaches it a moment later.
+    public static bool Shares => _pub != null;
+
+    /// How Windows' own wallpaper and the lock screen follow Mantle's, for whoever shows it; null before the library is there.
+    public static WindowsFollow? Follow => _follow;
+
+    /// App start (host thread), after the look host started: publish once the wallpaper library is there. <paramref name="restingWhy"/>: why Mantle rests
     /// for a game now, else null (a rest keeps the last record rather than share ok:false). Never throws.
     public static void Start(LookHost look, SafeFile files, Func<string?>? restingWhy = null)
     {
         if (_pub != null) return;
+        _state = new DesktopShareState(look.SetDesktop);
         try {
             string? testPicture = null;
             if (Host.Args.Test) {
@@ -40,13 +56,95 @@ internal static class DesktopPublish
                 }
                 Host.Log.Line("desktop: this test run publishes " + TestEnv + " as the desktop picture, never Windows' wallpaper");
             }
+            var windows = new WindowsWallpaper(testPicture);
+            _source.Now = windows;
             var pub = new DesktopPublisher(new DesktopPublisherOptions {
-                Sync = look.Sync, Files = files, Source = new WindowsWallpaper(testPicture),
-                RestingWhy = restingWhy, Log = line => Host.Log.Line(line),
+                Sync = look.Sync, Files = files, Source = _source,
+                RestingWhy = () => restingWhy?.Invoke() ?? WallpaperHost.Now?.Owner.Walls?.RestingWhy, Log = line => Host.Log.Line(line),
             });
             _pub = pub;
-            Check("start");
-        } catch (Exception e) { Host.Log.Line("desktop: the desktop record publisher did not start (" + e.GetType().Name + ": " + e.Message + ")"); }
+            // Windows' picture is not shared first and the library's a second later: that would be two changes in every app at every start
+            int joined = 0;
+            void Join() { if (WallpaperHost.Now is { } h && Interlocked.Exchange(ref joined, 1) == 0) Library(h, look, files, windows, pub); }
+            WallpaperHost.Made += Join;
+            Join();
+            if (joined == 0) _ = Task.Delay(WallpaperShare.Wait).ContinueWith(_ => {
+                if (Volatile.Read(ref joined) != 0) return;
+                Host.Log.Line("desktop: the wallpaper library did not come up, so Windows' own wallpaper is shared");
+                Windows(pub, "start");
+            }, TaskScheduler.Default);
+        } catch (Exception e) {
+            Host.Log.Line("desktop: the desktop record publisher did not start (" + e.GetType().Name + ": " + e.Message + ")");
+            _state.NotStarted(e.Message);
+        }
+    }
+
+    /// The library is there: share what it plays, and Windows' picture once it is off or broken.
+    static void Library(WallpaperHost host, LookHost look, SafeFile files, WindowsWallpaper windows, DesktopPublisher pub)
+    {
+        try {
+            var owner = host.Owner;
+            if (owner.Walls is not { } walls) { Host.Log.Line("desktop: Windows' own wallpaper is shared: " + WallpaperPaths.Scrub(owner.Reason)); Windows(pub, "start"); return; }
+            var source = new WallpaperSource(walls, host.Stills, windows);
+            _follow = new WindowsFollow(host.Windows,
+                () => WindowsFollow.LeftAlone(Host.Args, Host.Paths, files.Gate.Refusal(look.Sync.File)),
+                () => true,   // Electron has no switch for the lock screen: it always follows
+                Mantle.App.Surfaces.Desktop.DesktopSurface.RecheckSoon, l => Host.Log.Line("desktop: " + l));
+            var follow = _follow;
+            string waits = "";
+            var share = new WallpaperShare(source, async why => {
+                var pick = source.Current().Pick;
+                var o = await pub.CheckAsync(why).ConfigureAwait(false);
+                // another wallpaper by now: its own check is on its way
+                if (Equals(pick, source.Current().Pick)) {
+                    _state?.Shared(pick, o, source.Note);
+                    await follow.After(pick, o).ConfigureAwait(false);
+                    _state?.Windows(follow.Wallpaper, follow.LockScreen);
+                }
+                return o;
+            }, (after, work) => _ = Task.Delay(after).ContinueWith(_ => work(), TaskScheduler.Default));
+            _source.Now = source;
+            // what a look that shares nothing says: it waits for the wallpaper to play, or a game rests it (the last record stays)
+            void Said()
+            {
+                if (share.Waiting != "") _state?.Waiting(share.Waiting);
+                else if (walls.RestingWhy != null) _state?.Rest(true);
+                string now = share.Waiting == "" ? "" : "waiting for the wallpaper to start playing before sharing it";
+                if (Interlocked.Exchange(ref waits, now) != now && now != "") Host.Log.Line("desktop: " + now);
+            }
+            _look = why => { var check = share.Moved(why); Said(); return check ?? Task.CompletedTask; };
+            var stop = share.Follow(walls, a => _ = Task.Run(() => { a(); Said(); }));
+            owner.Changed += () => {
+                if (owner.Walls != null || !ReferenceEquals(_source.Now, source)) return;
+                stop.Dispose();
+                Host.Log.Line("desktop: the wallpaper library stopped, so Windows' own wallpaper is shared: " + WallpaperPaths.Scrub(owner.Reason));
+                _source.Now = windows;
+                Windows(pub, "the wallpaper library stopped");
+            };
+            Check("start");   // a library that loaded before this has said so already; else its first word is the first share
+        } catch (Exception e) {
+            Host.Log.Line("desktop: the wallpaper library could not be followed (" + e.GetType().Name + "), so Windows' own wallpaper is shared");
+            _source.Now = windows;
+            Windows(pub, "start");
+        }
+    }
+
+    static void Windows(DesktopPublisher pub, string why)
+    {
+        _look = async w => {
+            var pick = _source.Now.Current().Pick;
+            var o = await pub.CheckAsync(w).ConfigureAwait(false);
+            _state?.Shared(pick, o);
+        };
+        Check(why);
+    }
+
+    /// The publisher is made before the library is: what it shares is set later.
+    sealed class Late : IDesktopSource
+    {
+        public volatile IDesktopSource Now = null!;
+        public DesktopNow Current() => Now.Current();
+        public DesktopShot Still(DesktopPick pick) => Now.Still(pick);
     }
 
     /// WM_SETTINGCHANGE SPI_SETDESKWALLPAPER (any thread): look at Windows' wallpaper again. Several bars may say it; the
@@ -55,9 +153,9 @@ internal static class DesktopPublish
 
     static void Check(string why)
     {
-        var p = _pub;
-        if (p == null) return;
-        _ = Task.Run(() => p.CheckAsync(why));
+        if (_pub == null) return;
+        var look = _look;
+        _ = Task.Run(() => look(why));
     }
 }
 
@@ -65,7 +163,6 @@ internal static class DesktopPublish
 /// screen). Pool thread.
 internal sealed class WindowsWallpaper : IDesktopSource
 {
-    const float JpegQuality = 0.9f;
     readonly string? _testPicture;
 
     /// <param name="testPicture">a --test run's picture (MANTLE_TEST_WALLPAPER) in place of Windows' wallpaper, else null</param>
@@ -76,8 +173,8 @@ internal sealed class WindowsWallpaper : IDesktopSource
         string path = _testPicture ?? WallpaperPath();
         if (path.Length == 0) return DesktopNow.None("Windows shows a plain colour, not a picture, so there is no wallpaper picture to share");
         FileInfo fi;
-        try { fi = new FileInfo(path); } catch (Exception e) { return DesktopNow.None("Windows' wallpaper could not be read (" + e.Message + "): " + path); }
-        if (!fi.Exists) return DesktopNow.None("Windows' wallpaper file is missing: " + path);
+        try { fi = new FileInfo(path); } catch (Exception e) { return DesktopNow.None("Windows' wallpaper could not be read (" + WallpaperPaths.Scrub(e.Message) + ")"); }
+        if (!fi.Exists) return DesktopNow.None("Windows' wallpaper file is missing");
         // the id follows the picture, not only its path: Windows rewrites TranscodedWallpaper in place for a new picture
         string stamp = fi.Length.ToString(CultureInfo.InvariantCulture) + ":" + fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
         string id = "windows:" + Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(fi.FullName.ToLowerInvariant() + "|" + stamp)))[..12];
@@ -90,40 +187,20 @@ internal sealed class WindowsWallpaper : IDesktopSource
     {
         if (pick.File is not { Length: > 0 } file) return DesktopShot.Fail("the wallpaper has no file");
         try {
-            var (sw, sh, _) = Primary();
-            var sf = global::Windows.Storage.StorageFile.GetFileFromPathAsync(file).AsTask().GetAwaiter().GetResult();
-            using var stream = sf.OpenReadAsync().AsTask().GetAwaiter().GetResult();
-            var dec = global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
-            int iw = (int)dec.OrientedPixelWidth, ih = (int)dec.OrientedPixelHeight;
-            var (w, h) = DesktopPublisher.CoverSize(iw, ih, sw, sh);
-            if (w <= 0 || h <= 0) return DesktopShot.Fail("the picture has no size");
-            var tf = new global::Windows.Graphics.Imaging.BitmapTransform {
-                ScaledWidth = (uint)w, ScaledHeight = (uint)h, InterpolationMode = global::Windows.Graphics.Imaging.BitmapInterpolationMode.Fant,
-            };
-            var data = dec.GetPixelDataAsync(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Ignore, tf,
-                global::Windows.Graphics.Imaging.ExifOrientationMode.RespectExifOrientation, global::Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
-            byte[] px = data.DetachPixelData();
-            if (px.Length != w * h * 4) return DesktopShot.Fail($"the decoder gave {px.Length} bytes for {w}x{h}");
-            using var mem = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-            var opts = new global::Windows.Graphics.Imaging.BitmapPropertySet {
-                { "ImageQuality", new global::Windows.Graphics.Imaging.BitmapTypedValue(JpegQuality, global::Windows.Foundation.PropertyType.Single) },
-            };
-            var enc = global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId, mem, opts).AsTask().GetAwaiter().GetResult();
-            enc.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Ignore, (uint)w, (uint)h, 96, 96, px);
-            enc.FlushAsync().AsTask().GetAwaiter().GetResult();
-            var bytes = new byte[mem.Size];
-            using (var r = new global::Windows.Storage.Streams.DataReader(mem.GetInputStreamAt(0))) {
-                r.LoadAsync((uint)mem.Size).AsTask().GetAwaiter().GetResult();
-                r.ReadBytes(bytes);
-            }
-            return bytes.Length > 0 ? new DesktopShot(true, bytes, w, h, null) : DesktopShot.Fail("the picture would not encode as a JPEG");
+            var (sw, sh, scale) = Primary();
+            return Task.Run(async () => {
+                var sf = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(file);
+                using var stream = await sf.OpenReadAsync();
+                var dec = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+                return await WallpaperStills.Make(dec, (int)dec.OrientedPixelWidth, (int)dec.OrientedPixelHeight, WallpaperLook.Plain, sw, sh, scale);
+            }).GetAwaiter().GetResult();
         } catch (Exception e) {
-            return DesktopShot.Fail("the picture could not be made into a still (" + e.GetType().Name + ": " + e.Message + ")");
+            return DesktopShot.Fail("the picture could not be made into a still (" + e.GetType().Name + ": " + WallpaperPaths.Scrub(e.Message) + ")");
         }
     }
 
     /// The primary monitor in physical pixels and its scale (the desktop layer's monitor; the still covers it).
-    static (int W, int H, double Scale) Primary()
+    internal static (int W, int H, double Scale) Primary()
     {
         IntPtr mon = Mantle.App.Native.Win32.MonitorFromPoint(new Mantle.App.Native.Win32.POINT { X = 0, Y = 0 }, 1 /* PRIMARY */);
         var mi = new Mantle.App.Native.Win32.MONITORINFO { cbSize = Marshal.SizeOf<Mantle.App.Native.Win32.MONITORINFO>() };

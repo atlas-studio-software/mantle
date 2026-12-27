@@ -6,8 +6,9 @@ using System.Text.Json.Nodes;
 
 namespace Mantle.Core.Features.Screenshot;
 
-/// <summary>One monitor of a grab. File null = Windows gave no picture. <see cref="Frame"/> is the picture's place in the grab's own pixels.</summary>
-public sealed record ShotGrabMonitor(int Index, PxRect Rect, bool Primary, double Scale, string? File, int Offset, PxRect Frame);
+/// <summary>One monitor of a grab. File null = no picture that can be drawn; Why is then the reason
+/// if there was one that did not fit (null: Windows gave none). <see cref="Frame"/> is the picture's place in the grab's own pixels.</summary>
+public sealed record ShotGrabMonitor(int Index, PxRect Rect, bool Primary, double Scale, string? File, int Offset, PxRect Frame, string? Why = null);
 
 public sealed record ShotGrab(int Id, IReadOnlyList<ShotGrabMonitor> Monitors, IReadOnlyList<PickWindow> Windows,
     int StaleDeleted, double BltMs, double WriteMs, double TotalMs);
@@ -71,9 +72,12 @@ public static class ShotReplies
             Get(m, "pixels", out var pixels);
             var file = Str(m, "file");
             // The one format the overlay can draw; another one is "no picture" rather than a scrambled screen.
-            if (Str(pixels, "format") != "rgba" || Int(pixels, "w") != rect.W || Int(pixels, "h") != rect.H) file = null;
+            string? why = file == null ? null
+                : Str(pixels, "format") != "rgba" ? "the picture is in a format Mantle cannot show"
+                : ShotScreens.SizeProblem(Int(pixels, "w"), Int(pixels, "h"), rect);
+            if (why != null) file = null;
             monitors.Add(new ShotGrabMonitor(Int(m, "index"), rect, Bool(m, "primary"), Num(m, "scale") is > 0 and var s ? s : 1,
-                file, Int(pixels, "offset"), Get(m, "frame", out var f) && f.ValueKind == JsonValueKind.Object ? RectOf(f) : rect));
+                file, Int(pixels, "offset"), Get(m, "frame", out var f) && f.ValueKind == JsonValueKind.Object ? RectOf(f) : rect, why));
         }
         var windows = new List<PickWindow>();
         foreach (var w in List(r, "windows"))

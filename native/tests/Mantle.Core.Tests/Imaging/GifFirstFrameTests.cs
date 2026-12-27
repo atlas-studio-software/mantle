@@ -213,6 +213,21 @@ public sealed class GifFirstFrameTests
     }
 
     [Fact]
+    public void ThePictureAsABmpFileIsTopDownAndExact()
+    {
+        int[][] g = [[255, 255, 255], [10, 20, 30]];
+        var r = GifFirstFrame.Decode(Gif(9, 8, g, [new Frame(9, 8, Enumerable.Range(0, 72).Select(i => i < 9 ? 1 : 0).ToArray(), 2)]));
+        var b = r.Bmp()!;
+        Assert.Equal((byte)'B', b[0]); Assert.Equal((byte)'M', b[1]);
+        int At(int o) => BitConverter.ToInt32(b, o);
+        Assert.Equal((b.Length, 54, 40, 9, -8), (At(2), At(10), At(14), At(18), At(22)));
+        Assert.Equal((1, 32, 0), (BitConverter.ToInt16(b, 26), BitConverter.ToInt16(b, 28), At(30)));
+        Assert.Equal(new byte[] { 30, 20, 10, 255 }, b[54..58]);   // the top row comes first
+        Assert.Equal(r.Bgra, b[54..]);
+        Assert.Null(GifFirstFrame.Decode([1, 2, 3]).Bmp());
+    }
+
+    [Fact]
     public void NoiseFillsTheCodeTableAndStillMatches()
     {
         var g = Palette(256, 7);

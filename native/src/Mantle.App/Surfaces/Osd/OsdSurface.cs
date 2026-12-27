@@ -8,6 +8,7 @@ using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
 using Mantle.Core.Features.Osd;
+using Mantle.Core.Features.QuickSettings;
 using Mantle.Core.Features.Toasts;
 using Mantle.Core.Look;
 using Microsoft.UI;
@@ -34,12 +35,16 @@ namespace Mantle.App.Surfaces.Osd;
 //
 // --test: the window follows TestQuiet (alpha 0, click-through) unless MANTLE_TEST_VISIBLE=1; a surface.show in a
 // --test run with MANTLE_TEST_OSD={json} calls osd.testShow with that made-up reading ("at": [x, y] places the window
-// there, physical px, for the screenshot pairs). Not ported yet: the per-app rows (qs.audio.sessions has no native
-// owner: the panel shows Electron's own "can't be read" block with the bus's words), the dark see-through backdrop
-// picture (hud-backdrop), and the glide with the bar (osd.lift).
+// there, physical px, for the screenshot pairs).
+//
+// OsdSurface.Place.cs: where it stands, the glide with the bar, what closes the open panel, the check that it is seen.
+// OsdSurface.Apps.cs: the apps. OsdRange.cs: the level.
 [Surface("osd", AtStart = true)]
-internal sealed class OsdSurface : ISurface
+internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
 {
+    Action? _saysGone;
+    Action? ISurfaceSaysGone.Gone { get => _saysGone; set => _saysGone = value; }
+
     const double M = 18, PillW = 288, OpenW = 348, RowH = 44;
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
     // osd.css font-family: 'Segoe UI Variable Text' first, as the page names it (the run-osd-parity pairs measure the choice)
@@ -47,10 +52,11 @@ internal sealed class OsdSurface : ISurface
     const string Warn = "M8 2.2l6.2 10.9H1.8z M8 6.4v3M8 11.2v.01";
 
     ISurfaceContext _ctx = null!;
-    Window _win = null!;
+    Window? _win;
     IntPtr _hwnd;
-    Grid _root = null!, _shadowHost = null!, _pill = null!, _level = null!;
-    Border _pane = null!, _lip = null!, _fill = null!, _track = null!, _pillLine = null!;
+    Grid _root = null!, _shadowHost = null!, _pill = null!;
+    OsdRange _level = null!;
+    Border _pane = null!, _lip = null!, _pillLine = null!;
     Grid _inner = null!;
     Mantle.App.Shell.Glass.GlassLayer? _glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
     bool _glassUp;                               // the picture is painted, so the pane's own face is off
@@ -62,22 +68,21 @@ internal sealed class OsdSurface : ISurface
     SolidColorBrush _inkT = null!, _inkT2 = null!, _inkWarn = null!, _fill0 = null!;
     readonly SolidColorBrush _glyphFill = new(), _glyphOver = new(), _glyphPress = new(), _glyphEdge = new();
     readonly SolidColorBrush _moreOver = new(), _morePress = new();
-    Ellipse _knob = null!;
     StackPanel _stack = null!, _panel = null!, _apps = null!;
     Grid _why = null!;   // glyph | words: a Grid, so the words get the pane's width and wrap (a horizontal StackPanel measures them unbounded: one line, clipped)
     TextBlock _num = null!, _whyText = null!, _dev = null!;
     Viewbox _glyphBox = null!, _chev = null!;
     readonly List<IDisposable> _subs = new();
     OsdFader _fader = null!;
-    bool _dark, _shown, _open, _dragging, _mutePending, _below, _activated, _glyphHover, _moreHover;
+    bool _dark, _shown, _open, _pinned, _mutePending, _below, _activated, _glyphHover, _moreHover;
     string _kind = "volume";
     string? _why_;
+    string? _glyphDrawn, _chevDrawn;
     int _seq;
     double _wheelAcc;
     Storyboard? _fade;
     DispatcherQueueTimerHandle? _fading;
     readonly Dictionary<string, VolumeState> _st = new();
-    string _lastSize = "";
 
     public bool Shown => _shown;
 
@@ -87,6 +92,50 @@ internal sealed class OsdSurface : ISurface
     {
         _ctx = ctx;
         _fader = new OsdFader(new UiClock(ctx.Dispatcher), FadeOut);
+        _subs.Add(ctx.On<ThemePayload>("theme", t => { _dark = t.View.Theme == "dark"; if (_win != null) SetTheme(_dark); }));
+        _subs.Add(ctx.On<OsdShow>("osd.show", p => Guard(() => {
+            if (_win == null) return;
+            OnShow(p);
+            _ = ctx.CallAsync("osd.drawn");   // the UI thread got through a show: the pop-up is alive
+        })));
+        _subs.Add(ctx.On<OsdLevel>("osd.level", p => Guard(() => { if (_win != null) OnLevel(p); })));
+        _subs.Add(ctx.On<OsdHide>("osd.hide", h => { if (_win == null) return; StopFade(); Gone(); ctx.Log.Line("hidden: " + h.Why); }));
+        _subs.Add(ctx.On<OsdRemake>("osd.remake", _ => { Unmake(); Make(); }));
+        Make();
+        ctx.Log.Line("made hidden and parked (" + (Host.Quiet ? "test: quiet" : ctx.Test ? "test: visible" : "live") + ")");
+    }
+
+    /// The window and what is in it. The feature hears either that it is ready or why it is not: then the volume keys are
+    /// Windows' until a new one is up (OsdPage).
+    void Make()
+    {
+        try { MakeWindow(); if (_dark) SetTheme(true); }
+        catch (Exception e) { Broke("could not be made", e); return; }
+        _ = _ctx.CallAsync("osd.ready");
+    }
+
+    void Unmake()
+    {
+        StopFade();
+        try { if (_shown) Gone(); else LetGo(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        _glass?.Release(); _glass = null; _glassUp = false;
+        _views.Clear(); _block = null;
+        _shadowKey = ""; _glyphDrawn = _chevDrawn = null;
+        _activated = false; _shown = false; _open = false;
+        var w = _win; _win = null;
+        try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+    }
+
+    void Guard(Action draw) { try { draw(); } catch (Exception e) { Broke("could not be drawn", e); } }
+
+    void Broke(string why, Exception e)
+    {
+        _ctx.Log.Line($"it {why}: {e.GetType().Name}: {e.Message}");
+        _ = _ctx.CallAsync("osd.broke", new JsonObject { ["why"] = why });
+    }
+
+    void MakeWindow()
+    {
         Build();
         _win = new Window { Title = "Mantle volume", Content = _root };
         var p = OverlappedPresenter.Create();
@@ -94,7 +143,7 @@ internal sealed class OsdSurface : ISurface
         p.SetBorderAndTitleBar(false, false);
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = false;
-        _win.SystemBackdrop = new SeeThroughBackdrop(ctx.Log.Line);
+        _win.SystemBackdrop = new SeeThroughBackdrop(_ctx.Log.Line);
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int pref = Win32.DWMWCP_DONOTROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, 4);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
@@ -115,12 +164,6 @@ internal sealed class OsdSurface : ISurface
             _inner.Children.Insert(0, _glass.Tint);
             _inner.Children.Insert(0, _glass.Picture);
         }
-
-        _subs.Add(ctx.On<ThemePayload>("theme", t => SetTheme(t.View.Theme == "dark")));
-        _subs.Add(ctx.On<OsdShow>("osd.show", OnShow));
-        _subs.Add(ctx.On<OsdLevel>("osd.level", OnLevel));
-        _subs.Add(ctx.On<OsdHide>("osd.hide", h => { StopFade(); Gone(); ctx.Log.Line("hidden: " + h.Why); }));
-        ctx.Log.Line("made hidden and parked (" + (Host.Quiet ? "test: quiet" : ctx.Test ? "test: visible" : "live") + ")");
     }
 
     void Build()
@@ -138,17 +181,8 @@ internal sealed class OsdSurface : ISurface
         _glyph = Btn(_glyphBox, 28, "glyph", () => OnGlyph(), on => { _glyphHover = on; Paint(); }, _glyphFill, _glyphOver, _glyphPress, _glyphEdge);
         _pill.Children.Add(_glyph);
 
-        _level = new Grid { Height = 14, VerticalAlignment = VerticalAlignment.Center, Background = B("LgFill0") };
-        _track = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center };
-        _fill = new Border { Height = 6, CornerRadius = new CornerRadius(3, 0, 0, 3), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-        _knob = new Ellipse { Width = 14, Height = 14, StrokeThickness = 1, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() };
-        _level.Children.Add(_track); _level.Children.Add(_fill); _level.Children.Add(_knob);
+        _level = new OsdRange(B("LgFill0")) { Set = Step, Held = on => { Hold(); _fader.Poke(); if (!on) Paint(); } };
         AutomationProperties.SetAutomationId(_level, "level");
-        AutomationProperties.SetName(_level, "Volume");
-        _level.SizeChanged += (_, _) => PaintLevel(LevelValue);
-        _level.PointerPressed += (s, e) => { _dragging = true; _level.CapturePointer(e.Pointer); _fader.Hold(true); DragTo(e.GetCurrentPoint(_level).Position.X); };
-        _level.PointerMoved += (s, e) => { if (_dragging) DragTo(e.GetCurrentPoint(_level).Position.X); };
-        _level.PointerReleased += (s, e) => { _dragging = false; _level.ReleasePointerCaptures(); _fader.Hold(false); Paint(); };
         Grid.SetColumn(_level, 1); _pill.Children.Add(_level);
 
         _num = new TextBlock { FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -170,8 +204,7 @@ internal sealed class OsdSurface : ISurface
 
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
         _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        _apps = new StackPanel();
-        AutomationProperties.SetAutomationId(_apps, "apps");
+        BuildApps();
         _panel = new StackPanel { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_panel, "panel");
 
@@ -221,7 +254,7 @@ internal sealed class OsdSurface : ISurface
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var title = new TextBlock { Text = "Sound", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Tag = "ink" };
         head.Children.Add(title); Grid.SetColumn(_dev, 1); head.Children.Add(_dev);
-        _panel.Children.Add(head); _panel.Children.Add(_apps);
+        _panel.Children.Add(head); _panel.Children.Add(_scroll);
         _why.Children.Add(WarnGlyph()); _why.Children.Add(_whyText);
         if (_below) { _stack.Children.Add(_pillLine); _stack.Children.Add(_panel); _stack.Children.Add(_why); }
         else { _stack.Children.Add(_panel); _stack.Children.Add(_pillLine); _stack.Children.Add(_why); }
@@ -307,7 +340,6 @@ internal sealed class OsdSurface : ISurface
     // ------------------------------------------------------------------ painting (osd.js paint)
 
     VolumeState Cur => _st.TryGetValue(_kind, out var s) ? s : new VolumeState(false, null, false, (_kind == "brightness" ? "brightness" : "volume") + " has not been read yet");
-    double LevelValue { get; set; }
     string Label => _kind == "brightness" ? "Brightness" : "Volume";
 
     void Paint()
@@ -334,7 +366,8 @@ internal sealed class OsdSurface : ISurface
         bool on = vol && muted && !d.Dead;
         string ink = _dark ? (on || _glyphHover ? "LgInk" : "LgInk2") : on ? "LgAccOn" : "LgInk";
         if (!vol && _dark) ink = "LgInk2";
-        _glyphBox.Child = GlyphCanvas(vol ? OsdModel.VolumeGlyph(d.Dead ? null : d.Fill, muted) : OsdModel.SunGlyph(d.Dead ? null : d.Fill), ink);
+        _glyphInk = ink;
+        if (!Sending) PaintGlyph(d.Dead ? null : d.Fill, muted);
         // the state fills: the pop-up's own brushes (Btn wrote them into the Resources once); only their Color changes here
         _glyphFill.Color = C(on ? (_dark ? "LgPress" : "LgAcc") : "LgFill0");
         _glyphOver.Color = on ? _glyphFill.Color : C(_dark ? "LgPress" : "LgHover");
@@ -354,20 +387,23 @@ internal sealed class OsdSurface : ISurface
         if (vol && _pill.ColumnDefinitions.Count == 3) _pill.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
         else if (!vol && _pill.ColumnDefinitions.Count == 4) _pill.ColumnDefinitions.RemoveAt(3);
         _pill.ColumnSpacing = 8;
-        var cc = new Canvas { Width = 16, Height = 16 };
-        cc.Children.Add(PathOf("M4.5 9.8L8 6.3l3.5 3.5", false, 1.4, _dark && _moreHover ? "LgInk" : "LgInk2"));
-        _chev.Child = cc;
+        string chev = _dark && _moreHover ? "LgInk" : "LgInk2";
+        if (chev != _chevDrawn)
+        {
+            _chevDrawn = chev;
+            var cc = new Canvas { Width = 16, Height = 16 };
+            cc.Children.Add(PathOf("M4.5 9.8L8 6.3l3.5 3.5", false, 1.4, chev));
+            _chev.Child = cc;
+        }
         ((RotateTransform)_chev.RenderTransform).Angle = _open ^ _below ? 180 : 0;
         AutomationProperties.SetName(_more, _open ? "Hide the apps" : "Show every app’s volume");
 
         // the level, the number
-        _track.Background = B("LgTile");
-        _fill.Background = muted ? B("LgInk3") : B("LgAcc");
-        _knob.Fill = _dark ? B("LgInk") : B("LgAccOn");
-        _knob.Stroke = B("LgEdgeOut");
+        _level.Ink(B("LgTile"), B(muted ? "LgInk3" : "LgAcc"), B(_dark ? "LgInk" : "LgAccOn"), B("LgEdgeOut"));
+        _level.Live = !d.Dead;
         _level.Opacity = d.Dead ? .5 : 1;
-        if (!_dragging) { LevelValue = d.Fill; _num.Text = d.Value; }
-        PaintLevel(LevelValue);
+        AutomationProperties.SetName(_level, Label);
+        if (!Sending) { _level.Value = d.Fill; _num.Text = d.Value; }
         _num.Foreground = d.Dead ? _inkT2 : _inkT;
         _num.FontWeight = d.Dead ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
         AutomationProperties.SetName(_num, _num.Text);
@@ -380,27 +416,26 @@ internal sealed class OsdSurface : ISurface
         _whyText.Foreground = _inkWarn;
         _dev.Foreground = _inkT2;
         foreach (var t in Texts()) if (t.Tag as string == "ink") t.Foreground = _inkT;
-        PaintApps();
+        if (_open) PaintApps();
     }
 
     IEnumerable<TextBlock> Texts()
     {
         yield return _num; yield return _whyText; yield return _dev;
         if (_panel.Children.Count > 0 && _panel.Children[0] is Grid g && g.Children[0] is TextBlock title) yield return title;
-        foreach (var x in _apps.Children) if (x is StackPanel sp) foreach (var y in sp.Children) if (y is TextBlock tb) yield return tb;
     }
 
-    void PaintLevel(double v)
+    string _glyphInk = "LgInk";
+    void PaintGlyph(int? level, bool muted)
     {
-        double w = _level.ActualWidth;
-        if (w <= 0) return;
-        double p = Math.Max(0, Math.Min(100, v)) / 100.0;
-        _fill.Width = Math.Max(0, w * p);
-        _fill.CornerRadius = p >= 1 ? new CornerRadius(3) : new CornerRadius(3, 0, 0, 3);
-        ((TranslateTransform)_knob.RenderTransform).X = (w - 14) * p;   // a range thumb travels inside the track
+        bool vol = _kind == "volume";
+        string key = FormattableString.Invariant($"{_kind}|{level}|{muted}|{_glyphInk}");
+        if (key == _glyphDrawn) return;
+        _glyphDrawn = key;
+        _glyphBox.Child = GlyphCanvas(vol ? OsdModel.VolumeGlyph(level, muted) : OsdModel.SunGlyph(level), _glyphInk);
     }
 
-    static Canvas GlyphCanvas(IReadOnlyList<GlyphPart> parts, string ink)
+    static Canvas GlyphCanvas(IReadOnlyList<Mantle.Core.Features.Osd.GlyphPart> parts, string ink)
     {
         var c = new Canvas { Width = 16, Height = 16 };
         foreach (var g in parts) c.Children.Add(PathOf(g.Data, g.Fill, g.Stroke, ink));
@@ -411,46 +446,15 @@ internal sealed class OsdSurface : ISurface
 
     // ------------------------------------------------------------------ the panel (apps)
 
-    string? _appsWhy;
     void SetOpen(bool on)
     {
         on = on && _kind == "volume";
         if (on == _open) return;
         _open = on;
         _panel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        _appsWhy = null;
-        if (on) _ = ReadApps();
+        if (on) { _mix.Open(); WatchOutside(); } else { _mix.Close(); UnwatchOutside(); }
         Paint();
-    }
-
-    async System.Threading.Tasks.Task ReadApps()
-    {
-        var r = await _ctx.CallAsync("qs.audio.sessions");
-        if (!_open) return;
-        _appsWhy = r.Ok ? null : r.Error ?? "qs.audio.sessions gave no answer";
-        if (r.Ok) _appsWhy = "the per-app list is not drawn by this build yet";   // said, never an empty list
-        Paint();
-    }
-
-    void PaintApps()
-    {
-        _apps.Children.Clear();
-        if (!_open) return;
-        // osd.js stateBlock: a bold title (warn glyph + --lg-warn when bad), the words, "Try again"
-        var block = new StackPanel { Padding = new Thickness(2, 12, 2, 10) };
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 2) };
-        head.Children.Add(WarnGlyph());
-        head.Children.Add(new TextBlock { Text = "The apps can’t be read", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = B("LgWarn"), FontSize = _dark ? 13 : 12.5 });
-        block.Children.Add(head);
-        block.Children.Add(new TextBlock { Text = Sentence(OsdModel.Plain(_appsWhy ?? "they are being read")), TextWrapping = TextWrapping.Wrap, Foreground = B("LgInk2"), FontSize = _dark ? 13 : 12.5, LineHeight = 18 });
-        var again = new Border { CornerRadius = new CornerRadius(6), Height = 28, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = _dark ? B("LgCard") : B("LgSunk"), Child = new TextBlock { Text = "Try again", VerticalAlignment = VerticalAlignment.Center, Foreground = B("LgInk"), FontSize = _dark ? 13 : 12.5 } };
-        AutomationProperties.SetAutomationId(again, "retry");
-        again.Tapped += (_, e) => { e.Handled = true; _ = ReadApps(); };
-        block.Children.Add(again);
-        AutomationProperties.SetAutomationId(block, "state");
-        AutomationProperties.SetName(block, "The apps can’t be read");
-        _apps.Children.Add(block);
+        Hold();
     }
 
     // ------------------------------------------------------------------ what the user does on it
@@ -469,13 +473,6 @@ internal sealed class OsdSurface : ISurface
         _ = Set("mute", want, cur, want ? "Mute" : "Unmute");
     }
 
-    void DragTo(double x)
-    {
-        double w = Math.Max(1, _level.ActualWidth - 14);
-        int v = (int)Math.Round(Math.Max(0, Math.Min(1, (x - 7) / w)) * 100);
-        Step(v);
-    }
-
     void OnWheel(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (Cur is { Ok: false }) return;
@@ -484,25 +481,47 @@ internal sealed class OsdSurface : ISurface
         var w = OsdModel.Wheel(_wheelAcc, -delta / 120.0 * OsdModel.Notch, 0);
         _wheelAcc = w.Acc;
         if (w.Steps == 0) return;
-        double v = LevelValue;
+        double v = _level.Value;
         for (int i = 0; i < Math.Abs(w.Steps); i++) v = w.Steps > 0 ? Math.Floor(v / 2) * 2 + 2 : Math.Ceiling(v / 2) * 2 - 2;
         v = Math.Max(0, Math.Min(100, v));
-        if (v == LevelValue) { _fader.Poke(); return; }
+        if (v == _level.Value) { _fader.Poke(); return; }
         Step((int)v);
     }
 
+    /// One sender per level: the newest value wins, at most one set in flight and one per 16 ms (osd.js master).
+    readonly Dictionary<string, LatestSender<int>> _send = new();
+    bool SendingOf(string k) => _send.TryGetValue(k, out var s) && s.Busy;
+    /// The level is the user's now: no reading takes it from the pointer.
+    bool Sending => _level.Dragging || SendingOf(_kind);
+
+    void Hold() => _fader.Hold(_pinned || Sending || _mix.Holding);
+
     void Step(int v)
     {
-        LevelValue = v;
+        if (Cur is { Ok: false }) return;
+        _level.Value = v;
         _num.Text = v.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        PaintLevel(v);
+        PaintGlyph(v, _kind == "volume" && Cur.Muted);
         _fader.Poke();
-        var k = _kind;
-        _ = Set(k, v, Cur, Label);
+        string k = _kind;
+        if (!_send.TryGetValue(k, out var s))
+            _send[k] = s = new LatestSender<int>(x => Set(k, x, Cur, k == "brightness" ? "Brightness" : "Volume"),
+                (t, a) => _ = new DispatcherQueueTimerHandle(_ctx.Dispatcher, (int)Math.Ceiling(t.TotalMilliseconds), a), () => Environment.TickCount64, 16,
+                () => { if (_win != null && _shown) { Hold(); Paint(); } });
+        s.Push(v);
+    }
+
+    /// A reading that did not come from this pop-up's own sets. The sender forgets what it sent last, or going back to that
+    /// level would look like nothing to send.
+    void Take(string k, VolumeState st)
+    {
+        if (SendingOf(k) || (_level.Dragging && k == _kind)) return;
+        _send.Remove(k);
+        _st[k] = st;
     }
 
     /// qs.set {part, value} as the page sends it; a refusal is a line of why, never silent.
-    async System.Threading.Tasks.Task Set(string part, object value, VolumeState before, string what)
+    async System.Threading.Tasks.Task<bool> Set(string part, object value, VolumeState before, string what)
     {
         var a = new JsonObject { ["part"] = part, ["value"] = value is bool b ? JsonValue.Create(b) : JsonValue.Create((int)value) };
         var r = await _ctx.CallAsync("qs.set", a);
@@ -513,7 +532,8 @@ internal sealed class OsdSurface : ISurface
                 st.TryGetProperty("muted", out var m) && m.ValueKind == JsonValueKind.True, null);
         else if (!r.Ok && part == "mute") _st["volume"] = before;   // refused: spring back
         _why_ = r.Ok ? null : what + (part == "mute" ? " did not take: " : " did not change: ") + OsdModel.Plain(r.Error);
-        if (!_dragging) Paint(); else { _whyText.Text = Sentence(_why_ ?? ""); _why.Visibility = _why_ != null ? Visibility.Visible : Visibility.Collapsed; }
+        if (_win != null) Paint();   // Sending: the level and the number stay the user's
+        return r.Ok;
     }
 
     // ------------------------------------------------------------------ show, level, fade (osd.js show/level/fadeOut/gone)
@@ -521,8 +541,10 @@ internal sealed class OsdSurface : ISurface
     void OnShow(OsdShow p)
     {
         string k = p.Kind == "brightness" ? "brightness" : "volume";
-        if (_shown && _open && k != _kind && _fader.State.Hovered) return;
-        if (!(_dragging && k == _kind)) _st[k] = p.State;
+        // a brightness key does not pull the open panel from under the pointer; the number is still taken, or this pop-up's
+        // "faded" would name an older show and the feature would think it is still up
+        if (_shown && _open && k != _kind && _fader.State.Hovered) { _seq = p.Seq; Take(k, p.State); return; }
+        Take(k, p.State);
         if (k != _kind) { _why_ = null; _kind = k; if (k != "volume") SetOpen(false); }
         _seq = p.Seq;
         bool fresh = !_shown;
@@ -530,19 +552,21 @@ internal sealed class OsdSurface : ISurface
         _pane.Opacity = 1;
         _shown = true;
         if (p.Expand && _kind == "volume") SetOpen(true);
-        if (p.Hold) _fader.Hold(true);
+        _pinned = p.Hold;
+        Hold();
         Paint();
         _fader.Poke();
         Place(fresh);
         _ctx.Log.Line($"shown ({p.Via}, {k} {(p.State.Ok ? p.State.Level?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?" : "unavailable")}{(p.State.Muted ? ", muted" : "")}{(p.Expand ? ", panel open" : "")}, seq {p.Seq})");
+        if (p.Expand && p.Via == "bar") CheckSeen(p.Seq);
     }
 
     void OnLevel(OsdLevel p)
     {
         string k = p.Kind == "brightness" ? "brightness" : "volume";
-        _st[k] = p.State;
+        Take(k, p.State);
         if (!_shown || k != _kind) return;
-        if (!_dragging) Paint();
+        Paint();
         if (!_fader.State.Hovered) _fader.Poke();
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd");
     }
@@ -574,115 +598,26 @@ internal sealed class OsdSurface : ISurface
     {
         bool was = _shown;
         _shown = false;
-        SetOpen(false);
-        _fader.Reset();
+        LetGo();
         _why_ = null;
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _glass?.Down();
         if (was && _ctx.Test) _ctx.Log.Line($"faded and hidden (seq {_seq})");
+        if (was) _saysGone?.Invoke();
+    }
+
+    /// Hidden: nothing of it runs any more.
+    void LetGo()
+    {
+        SetOpen(false);
+        UnwatchOutside();
+        StopPlace();
+        _pinned = false;
+        _level?.LetGo();
+        _fader.Reset();
     }
 
     static bool Reduced() { try { return !new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled; } catch (Exception) { return false; } }
-
-    // ------------------------------------------------------------------ the window: size, place, raise
-
-    (int W, int H) SizePx(double scale)
-    {
-        _pane.Measure(new global::Windows.Foundation.Size(_pane.Width, double.PositiveInfinity));
-        double h = _pane.DesiredSize.Height;   // includes the 18 DIP margin each side
-        double w = _pane.Width + 2 * M;
-        return ((int)Math.Ceiling(w * scale), (int)Math.Ceiling(h * scale));
-    }
-
-    void Place(bool fresh)
-    {
-        double scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
-        var (w, h) = SizePx(scale);
-        int x, y;
-        var at = TestAt();
-        var area = DisplayArea.Primary;
-        if (at is { } a) { x = a.X; y = a.Y; }
-        else if (area == null || area.WorkArea.Width <= 0) { x = 0; y = 0; _ctx.Log.Line("the primary display reports no size; the pop-up opens at its top left"); }
-        else
-        {
-            var wa = area.WorkArea;
-            var spot = OsdModel.Place(BarPill(), new OsdRect(wa.X, wa.Y, wa.Width, wa.Height), w, h, 0);
-            x = spot.X; y = spot.Y;
-            if (spot.Below != _below) { _below = spot.Below; Arrange(); Paint(); (w, h) = SizePx(scale); }
-        }
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
-        IntPtr over = Win32.GetForegroundWindow();
-        if (over == _hwnd) over = IntPtr.Zero;
-        if (fresh)
-        {
-            if (!_activated)
-            {
-                // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back
-                _activated = true;
-                IntPtr prev = over;
-                _win.Activate();
-                if (prev != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(prev);
-            }
-            else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
-            WindowKinds.StripFrame(_hwnd);
-        }
-        // EVERY show, first or not: a pop-up already up can have been sunk since (osd.js raise)
-        WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd", over, (ok, why) => { if (_ctx.Test) _ctx.Log.Line(ok ? "raised: on top of everything" + (over != IntPtr.Zero ? " (above the app in front)" : "") : "raised: NOT on top: " + why); });
-        _lastSize = "";
-        Report();
-        _glass?.Up(_dark);   // lined up where it was placed, the tint of its theme over its own rows
-    }
-
-    /// osd.size: what the pane drew (w x h in DIP with the margin), so the feature's state and the test log know.
-    void Report()
-    {
-        if (!_shown) return;
-        double w = Math.Ceiling(_pane.ActualWidth + 2 * M), h = Math.Ceiling(_pane.ActualHeight + 2 * M);
-        if (w <= 2 * M) return;
-        string key = w + "x" + h;
-        if (key == _lastSize) return;
-        _lastSize = key;
-        GetWindowRect(_hwnd, out var r);
-        _ = _ctx.CallAsync("osd.size", new JsonObject { ["w"] = w, ["h"] = h, ["open"] = _open, ["at"] = $"{r.Left},{r.Top}" });
-        // the window follows the pane (the panel opened or closed, a why line came)
-        double scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
-        int pw = (int)Math.Ceiling(w * scale), ph = (int)Math.Ceiling(h * scale);
-        if (r.Right - r.Left != pw || r.Bottom - r.Top != ph)
-        {
-            int y = _below ? r.Top : r.Bottom - ph;
-            int x = r.Left + ((r.Right - r.Left) - pw) / 2;
-            Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, pw, ph, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
-        }
-    }
-
-    /// The bar's pill in physical px: the bar window ("Mantle bar", this process) less its shadow room
-    /// (BarWindow ShadowTop 56 / ShadowSide 28 DIP). Null when the bar is not on screen.
-    internal static OsdRect? BarPill()
-    {
-        uint me = (uint)Environment.ProcessId;
-        IntPtr h = IntPtr.Zero;
-        while ((h = FindWindowExW(IntPtr.Zero, h, null, "Mantle bar")) != IntPtr.Zero)
-        {
-            Win32.GetWindowThreadProcessId(h, out uint pid);
-            if (pid != me || !Win32.IsWindowVisible(h) || !GetWindowRect(h, out var r)) continue;
-            double s = Win32.GetDpiForWindow(h) / 96.0;
-            double side = 28 * s, top = 56 * s;
-            return new OsdRect(r.Left + side, r.Top + top, Math.Max(0, r.Right - r.Left - 2 * side), Math.Max(0, r.Bottom - r.Top - top));
-        }
-        return null;
-    }
-
-    (int X, int Y)? TestAt()
-    {
-        if (!_ctx.Test || TestSpec() is not JsonObject o || o["at"] is not JsonArray a || a.Count != 2) return null;
-        try { return ((int)a[0]!.GetValue<double>(), (int)a[1]!.GetValue<double>()); } catch (Exception) { return null; }
-    }
-    static JsonObject? TestSpec()
-    {
-        var raw = Environment.GetEnvironmentVariable("MANTLE_TEST_OSD");
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        try { return JsonNode.Parse(raw) as JsonObject; } catch (JsonException) { return null; }
-    }
 
     // ------------------------------------------------------------------ the light drop shadow (--lg-shadow; dark has none)
 
@@ -754,14 +689,10 @@ internal sealed class OsdSurface : ISurface
         StopFade();
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
-        _fader?.Reset();
-        _shown = false;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        Unmake();
         _ctx?.Log.Line("destroyed (" + why + ")");
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
 }
 
 /// A one-shot UI-thread timer that can be dropped.

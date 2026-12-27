@@ -18,7 +18,13 @@ namespace Mantle.Core.Features;
 public sealed record KeysView(bool Test, bool Live, string? ReleasedWhy, string? PlatformDown, IReadOnlySet<string>? Taken, string? Error, bool Applying);
 
 /// <summary>One feature's facts, as the piece needs them.</summary>
-public sealed record FeatureFacts(string Label, bool On, bool Ok, string Reason, IReadOnlyList<string> Chords, bool Stopped, string? Resting, string? KeysAway, string? SettingsNote);
+public sealed record FeatureFacts(string Label, bool On, bool Ok, string Reason, IReadOnlyList<string> Chords, bool Stopped, string? Resting, string? KeysAway, string? SettingsNote)
+{
+    /// Chords it gave back to Windows by itself, with the reasons (IFeatureChordHold; lane n-snap).
+    public IReadOnlyDictionary<string, string>? ChordsAway { get; init; }
+    /// FeatureAttribute.ChordsWhenUnwell: its chords stay taken while it is not healthy.
+    public bool ChordsWhenUnwell { get; init; }
+}
 
 /// <summary>lib/features.js validate + keysPiece/pieceWords, PURE.</summary>
 public static class FeatureRules
@@ -71,11 +77,21 @@ public static class FeatureRules
         if (resting) return P(false, $"{list}: Windows' own while Mantle rests ({f.Resting})", null);
         if (f.Stopped) return P(false, $"{list}: Windows' own (the feature was stopped)", null);
         if (!f.On) return P(false, $"{list}: Windows' own (turned off in the tray menu)", null);
-        if (!f.Ok) return P(false, $"{list}: Windows' own until it is healthy again", null);
+        if (!f.Ok && !f.ChordsWhenUnwell) return P(false, $"{list}: Windows' own until it is healthy again", null);
         if (f.KeysAway != null) return P(false, $"{list}: Windows' own for now ({f.KeysAway})", null);
         if (x.Test) return P(false, $"{list}: Windows' own (test mode never hooks the keyboard; --test-chord or features.fire drives it)", null);
         if (!x.Live) return P(false, $"{list}: Windows' own ({x.ReleasedWhy ?? "Mantle has not taken the shell yet"})", null);
         if (x.PlatformDown != null) return P(false, $"{list}: Windows' own ({x.PlatformDown})", null);
+        // ---- snap wiring (lane n-snap): a chord the feature gave back by itself is Windows' own, with the reason; the rest are judged alone
+        if (f.ChordsAway is { Count: > 0 } away)
+        {
+            var kept = f.Chords.Where(c => !away.ContainsKey(c)).ToArray();
+            var gone = string.Join("; ", away.Select(a => $"{a.Key}: Windows' own for now ({a.Value})"));
+            if (kept.Length == 0) return P(false, gone, null);
+            var rest = KeysPiece(f with { Chords = kept, ChordsAway = null }, x);
+            return rest with { KeysReason = rest.KeysReason + "; " + gone };
+        }
+        // ---- end snap wiring
         if (x.Taken != null && f.Chords.All(x.Taken.Contains)) return P(true, $"{list}: Mantle's", null);
         if (x.Error != null) { var w = $"{list}: still Windows' own: {x.Error}"; return P(false, w, w); }
         if (x.Applying) return P(false, $"{list}: being taken from Windows", null);

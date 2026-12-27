@@ -142,6 +142,36 @@ public class FeatureHostTests
         Assert.Throws<InvalidOperationException>(() => ctx.Command("late", _ => new(CommandResult.Success())));
     });
 
+    /// What an ask can throw. Each one's own text holds a made-up path, title and name.
+    static readonly Func<string, Exception>[] Throws =
+    {
+        m => new InvalidOperationException(m), m => new System.IO.IOException(m), m => new UnauthorizedAccessException(m),
+        m => new System.IO.FileNotFoundException(m, m), m => new ObjectDisposedException(m, m), m => new OperationCanceledException(m),
+        m => new TimeoutException(m), m => new JsonException(m), m => new NullReferenceException(m),
+        m => new System.ComponentModel.Win32Exception(5, m), m => new System.Runtime.InteropServices.COMException(m, unchecked((int)0x80070005)),
+        m => new AggregateException(m, new InvalidOperationException(m)),
+    };
+
+    [Fact]
+    public void An_ask_that_throws_answers_in_plain_words_and_its_kind_goes_to_the_log_only() => T(async r =>
+    {
+        r.Platform.Start();
+        IFeatureContext? ctx = null;
+        r.Host.Load(new[] { r.D("aaa", f => f.Install = c => { ctx = c; return ValueTask.CompletedTask; }) });
+        await r.Host.Installed;
+        foreach (var make in Throws)
+        {
+            var e = make(@"C:\Test\Private\Diary.txt - Made Up Name");
+            r.Platform.Handle("clip.list", _ => throw e);
+            var no = await ctx!.Platform.CallAsync("clip.list");
+            Assert.Equal((PlatformOutcome.Failed, "something went wrong in Mantle: try again in a moment"), (no.Outcome, no.Error));
+            Assert.Contains($"clip.list threw in Mantle's own code: {e.GetType().Name} 0x{e.HResult:X8}", r.Lines.Last(), StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain(r.Lines, l => l.Contains("Diary", StringComparison.Ordinal) || l.Contains("Made Up", StringComparison.Ordinal) || l.Contains(@":\", StringComparison.Ordinal));
+        r.Platform.Answer("clip.list", "{\"items\":[]}");
+        Assert.True((await ctx!.Platform.CallAsync("clip.list")).Ok);
+    });
+
     [Fact]
     public void Context_ReplayAndBroadcastGoThroughTheEvents() => T(async r =>
     {

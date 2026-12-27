@@ -61,11 +61,13 @@ public static class TrayReport
         readonly int _max;
         readonly Func<DateTime> _now;
         readonly Queue<string> _lines = new();
+        HashSet<TrayProblem> _open = new();
         public RecentLines(int max = 15, Func<DateTime>? now = null) { _max = max; _now = now ?? (() => DateTime.Now); }
 
         public void Add(string chunk)
         {
             var t = _now().ToString("HH:mm:ss");
+            lock (_lines)
             foreach (var raw in (chunk ?? "").Split('\n'))
             {
                 var line = raw.Trim();
@@ -75,7 +77,16 @@ public static class TrayReport
             }
         }
 
-        public IReadOnlyList<string> List() => _lines.ToArray();
+        /// <summary>The shell's problems as they are now: one that is new, or has a new reason, is a line; one that stays is not
+        /// said again. One thread (the state hub's).</summary>
+        public void Problems(IEnumerable<TrayProblem> now)
+        {
+            var all = new HashSet<TrayProblem>(now);
+            foreach (var p in all) if (!_open.Contains(p)) Add($"{p.Piece}: {p.Reason}");
+            _open = all;
+        }
+
+        public IReadOnlyList<string> List() { lock (_lines) return _lines.ToArray(); }
     }
 
     /// <summary>lib/tray-icon.js squareBitmap: a rounded square in the accent --ion (#72ADCA), 3x3-sampled

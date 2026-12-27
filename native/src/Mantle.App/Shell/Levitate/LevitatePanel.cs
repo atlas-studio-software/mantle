@@ -88,6 +88,8 @@ internal sealed class LevitatePanel
         Sep = new Border { Background = _sep, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         Sheen = new Border { Background = _sheen, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         LevitateStill.Changed += OnChanged;
+        DesktopUnder.Changed += OnDark;
+        DesktopUnder.Dropped += OnDropped;
     }
 
     static Windows.UI.Color Rgba(byte r, byte g, byte b, double a) =>
@@ -107,6 +109,7 @@ internal sealed class LevitatePanel
         bool other = dark != _dark;
         (_vw, _vh, _x, _y, _w, _h, _dark) = (vw, vh, x, y, w, h, dark);
         _up = true;
+        DesktopUnder.Up(this, dark);
         if (other) SheenColor();
         if (moved) Queue("placed");
     }
@@ -161,28 +164,31 @@ internal sealed class LevitatePanel
         return true;
     }
 
-    /// The theme in effect changed (the dim and the film follow it; the copy is the same in both themes).
-    public void Theme(bool dark) { if (dark == _dark) return; _dark = dark; SheenColor(); if (_up) Paint("the theme changed"); }
+    /// The theme in effect changed (the dim and the film follow it, and the copy when the dark glass has a still of its own).
+    public void Theme(bool dark) { if (dark == _dark) return; _dark = dark; SheenColor(); if (!_up) return; DesktopUnder.Up(this, dark); Paint("the theme changed"); }
 
     /// The panel went down: nothing more is done until the next Place.
-    public void Down() { _up = false; Sheen.Visibility = Visibility.Collapsed; }
+    public void Down() { _up = false; DesktopUnder.Down(this); Sheen.Visibility = Visibility.Collapsed; }
 
     /// The panel is closed for good.
     public void Release()
     {
         _released = true;
         _up = false;
-        LevitateStill.Changed -= OnChanged;
+        DesktopUnder.Down(this);
+        LevitateStill.Changed -= OnChanged; DesktopUnder.Changed -= OnDark; DesktopUnder.Dropped -= OnDropped;
         if (_queued) { CompositionTarget.Rendering -= OnFrame; _queued = false; }
         _brush.ImageSource = null;
         Sheen.Visibility = Visibility.Collapsed;
     }
 
     void OnChanged(string why) { if (_up) Paint(why); }   // a hidden panel takes the change at its next Place
+    void OnDark(string why) { if (_up && _dark) Paint(why); }
+    void OnDropped(bool all) { if (!_up) { _seq++; _brush.ImageSource = null; Picture.Background = _fallback; } }
 
     void Paint(string why)
     {
-        var t = LevitateStill.Get(out var none);
+        var t = LevitateStill.Get(_dark, out var none);
         if (none != null) { Fallback(none); return; }
         int seq = ++_seq;
         if (t.IsCompleted) Take(t.Result, seq, why);
@@ -199,7 +205,7 @@ internal sealed class LevitatePanel
     void Take(FrostPair? p, int seq, string why)
     {
         if (seq != _seq || !_up || _released) return;
-        if (p == null) { Fallback(LevitateStill.Failure ?? "the frosted still could not be made"); return; }
+        if (p == null) { Fallback(LevitateStill.FailureFor(_dark) ?? "the frosted still could not be made"); return; }
         bool big = Island.IsBig(_w, _h);
         var px = p.PxFor(big);
         var fit = Island.Cover(px.W, px.H, _vw, _vh);

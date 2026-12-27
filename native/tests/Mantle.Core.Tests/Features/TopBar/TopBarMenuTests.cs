@@ -208,6 +208,84 @@ public sealed class TopBarMenuTests
         Assert.Equal(1500, TopBarMenu.WaitMs);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void No_layout_name_reaches_the_top_bars_log_lines(bool test)
+    {
+        const string name = "Zebra Sofa", other = "Velvet Kettle";
+        var st = JsonNode.Parse($$"""{"layouts":[{"name":"{{name}}","count":3}]}""")!.AsObject();
+        var log = new List<string>();
+        void Picked(MenuCall c)
+        {
+            Assert.True(TopBarMenu.NamesLayout(c));
+            Assert.Contains(name, c.Label + c.Args.ToJsonString());   // the pick itself does carry it
+            foreach (var (ok, why, dry) in new (bool, string?, bool)[] { (true, null, false), (true, $"dry run (--test): would put {name} back", true), (false, $"there is already a layout called {other}", false) })
+            {
+                var note = TopBarMenu.ResultNote(c.Label, ok, why, dry);
+                log.Add(TopBarMenu.LogPick(c, ok, note, dry, test));
+                if (note != null) log.Add("note: " + TopBarMenu.LogNote(note, test, TopBarMenu.NamesLayout(c)));
+            }
+        }
+        void Asked(TopBarItem it)
+        {
+            Assert.Contains(name, it.Label + it.Confirm);
+            log.Add(TopBarMenu.LogArmed(it, true)); log.Add(TopBarMenu.LogArmed(it, false));
+        }
+
+        var m = Mantle(layouts: st);
+        m.PushSub(0, 6, 8, 230, 100, null);
+        Picked(m.Activate(1, 0, 0, Npp, null).Call!);                          // the layout's own row
+        Assert.Equal("menu pick: a layout row -> layouts.restore: ok", log[0]);
+        Assert.Contains("menu pick: a layout row -> layouts.restore: dry run", log);
+        Assert.Contains("menu pick: a layout row -> layouts.restore: refused", log);
+        m.PushSub(1, Row(m, "Delete", 1), 8, 230, 200, null);
+        Assert.Equal(MenuDo.Armed, m.Activate(2, 0, 0, Npp, null).Do);
+        Asked(m.Top.Items[0]);
+        Assert.Contains("armed: a layout row (layoutDelete)", log);
+        Assert.Contains("disarmed: a layout row (layoutDelete)", log);
+        Picked(m.Activate(2, 0, 500, Npp, null).Call!);
+        var r = Mantle(layouts: st);
+        r.PushSub(0, 6, 8, 230, 100, null); r.PushSub(1, Row(r, "Rename", 1), 8, 230, 200, null);
+        r.Activate(2, 0, 0, Npp, null);
+        r.Edit = (r.Edit!.Value.Item, other);
+        Picked(r.Commit()!);
+        var s = Mantle(layouts: st);
+        s.PushSub(0, 7, 8, 230, 100, null);
+        int replace = Row(s, "Replace " + name, 1);
+        Assert.Equal(MenuDo.Armed, s.Activate(1, replace, 0, Npp, null).Do);
+        Asked(s.Top.Items[replace]);
+        Picked(s.Activate(1, replace, 500, Npp, null).Call!);
+        s = Mantle(layouts: st);
+        s.PushSub(0, 7, 8, 230, 100, null);
+        s.Activate(1, 0, 0, Npp, null);
+        s.Edit = (s.Edit!.Value.Item, name);
+        Picked(s.Commit()!);
+        // a layout row with nothing to run it: the strip names it, the log does not
+        var odd = new TopBarMenu(); odd.Stack.Add(new MenuLevel { Items = new[] { new TopBarItem("item", name, Layout: name) } });
+        var step = odd.Activate(0, 0, 0, null, null);
+        Assert.Contains(name, step.Note);
+        log.Add("menu note: " + TopBarMenu.LogNote(step.Note!, test, TopBarMenu.NamesLayout(odd.Stack[step.Level].Items[step.Index])));
+
+        Assert.DoesNotContain(log, l => l.Contains("Zebra", StringComparison.OrdinalIgnoreCase) || l.Contains("Velvet", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void A_live_log_has_the_command_and_what_came_of_it_and_a_test_log_the_words()
+    {
+        var app = new MenuCall("topbar.invoke", new JsonObject(), "Plum Report.txt");   // an app's own menu row
+        Assert.Equal("menu pick: Plum Report.txt -> topbar.invoke: ok", TopBarMenu.LogPick(app, true, null, false, true));
+        Assert.Equal("menu pick: Plum Report.txt -> topbar.invoke: Plum Report.txt: it is gone", TopBarMenu.LogPick(app, false, "Plum Report.txt: it is gone", false, true));
+        Assert.Equal("menu pick: topbar.invoke: ok", TopBarMenu.LogPick(app, true, null, false, false));
+        Assert.Equal("menu pick: topbar.invoke: refused", TopBarMenu.LogPick(app, false, "Plum Report.txt: it is gone", false, false));
+        Assert.Equal("menu pick: topbar.invoke: dry run", TopBarMenu.LogPick(app, true, "dry run", true, false));
+        Assert.Equal("Quick notes: off", TopBarMenu.LogNote("Quick notes: off", true));
+        Assert.Equal("16 characters", TopBarMenu.LogNote("Quick notes: off", false));
+        var restart = Mantle().Top.Items.Single(i => i.Label == "Restart…");
+        Assert.Equal("armed: Restart… (\"Click again to restart\")", TopBarMenu.LogArmed(restart, true));
+        Assert.Equal("disarmed: Restart…", TopBarMenu.LogArmed(restart, false));
+    }
+
     [Fact]
     public void Layout_menus_restore_rename_delete_save_and_the_name_box_TOP_037_038_039_040_041_042_043_044_082()
     {

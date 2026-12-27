@@ -26,6 +26,12 @@ internal sealed class LauncherTokens
     /// The unfold's dim on the moving leaf (ui/shared/unfold-live.js: "a NEUTRAL black multiply, no hue"), at an alpha:
     /// not a theme colour (it is the same in both themes and only darkens), so not a token in Tokens.xaml.
     public static Color Dim(byte alpha) => new() { A = alpha, R = 0, G = 0, B = 0 };
+    /// Darkest at the edge that swings (the launcher and Task View).
+    public static Brush HingeDim() => new LinearGradientBrush
+    {
+        StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0),
+        GradientStops = { new GradientStop { Color = Dim(26), Offset = 0 }, new GradientStop { Color = Dim(51), Offset = .5 }, new GradientStop { Color = Dim(145), Offset = 1 } },
+    };
 
     public LauncherTokens(ILogSink log) { _log = log; }
 

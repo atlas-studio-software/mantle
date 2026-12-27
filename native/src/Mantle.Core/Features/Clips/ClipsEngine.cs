@@ -74,6 +74,12 @@ public sealed partial class ClipsEngine
     // the panel
     bool _shown;
     int _panelH = 260, _seq;
+    /// What clips.debug says in a test Mantle: presses that asked for the panel, windows made for it, the last time to its first
+    /// painted frame, and looks at whether Win+G can come back.
+    internal int Opens => _seq;
+    internal int PanelMakes { get; private set; }
+    internal long? LastOpenMs { get; private set; }
+    internal int AwayChecks { get; private set; }
     long _openedAt;
     string _openVia = "";
     bool _openCold;
@@ -244,6 +250,7 @@ public sealed partial class ClipsEngine
         _idle?.Dispose(); _idle = null;
         ClipsShown shown = _w.Surface!.ShowPanel(_panelH);
         _openCold = shown.Cold;
+        if (shown.Ok && shown.Cold) PanelMakes++;
         if (!shown.Ok) {
             string why = shown.Why ?? "its window could not be made";
             _w.Log($"record panel: not shown ({why}), so Win+G opened Windows' Game Bar");
@@ -263,6 +270,7 @@ public sealed partial class ClipsEngine
     {
         try {
             await LookForRecordingAsync(true).ConfigureAwait(true);
+            if (Gone || !_shown || _seq != seq) return;         // closed or switched off meanwhile: the folder is left alone
             JsonObject? last = await LastAsync().ConfigureAwait(true);
             if (!Gone && _shown && _seq == seq) PushState(s => s["last"] = last);
         } catch (OperationCanceledException) { }
@@ -311,6 +319,7 @@ public sealed partial class ClipsEngine
     async Task CheckAwayAsync(string by)
     {
         if (_away == null || Gone) return;
+        AwayChecks++;
         if (_awayBusy) { _awayAgain = true; return; }     // the window may have changed after that read
         _awayBusy = true;
         try {
@@ -364,6 +373,7 @@ public sealed partial class ClipsEngine
     {
         if (seq is not { } n || (int)n != _seq || !_shown) return Good(new JsonObject { ["ok"] = true, ["stale"] = true });
         long ms = _w.Clock.NowMs - _openedAt;
+        LastOpenMs = ms;
         _w.Log($"record panel: on screen {ms} ms after {_openVia}{(_openCold ? " (window made)" : "")}{(string.IsNullOrEmpty(how) ? "" : $" ({how})")}");
         return Good(new JsonObject { ["ok"] = true, ["ms"] = ms });
     }

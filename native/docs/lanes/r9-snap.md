@@ -93,6 +93,8 @@ None edited. The chords were already in `Mantle.Core/Keys/ChordTable.cs`; the fe
 
 ## Left (ID ranges)
 
+(Superseded for SNAP-001..117 by "On screen" at the end.)
+
 - SNAP: 001 (Win+Z), 002..004 (host/hook rows, not re-tested here), 026, 036..046 (live move path and refusals in
   `Snap.cs`, unchanged), 048, 050, 052, 054..056, 058, 059, 067, 070, 071 (rules written, no surface), 060..066,
   068, 069, 072..099 (notice, picker, Snap Assist, the snap window),
@@ -117,7 +119,7 @@ Still nothing built or run (no .NET SDK). Two new files in `Mantle.Core/Features
   same never-strand check and put-back as Win+arrow, plus the "Could not put <app> back on the screen" notice.
 - Tests: `Mantle.Core.Tests/Features/Snap/SnapPanelTests.cs`, `SnapPagesTests.cs` (xUnit, fake sidecar, nothing touched).
 
-**Not wired.** SnapFeature still claims only the four arrows and calls `SnapCore` directly; the surface lane swaps
+**Not wired (superseded: wired by lane n-snap, last section).** SnapFeature still claims only the four arrows and calls `SnapCore` directly; the surface lane swaps
 in `SnapPanel` (its `ArrowAsync`, `PickerAsync` for "Win+Z", `PickAsync`/`DismissAsync` for the page,
 `Off` from the enabled change, `Stop`) and adds "Win+Z" to the chords. Until then every row below stays `todo` with
 its model marked written-not-run.
@@ -165,3 +167,43 @@ Model written-not-run, still `todo` (not wired / no surface), 31 rows: SNAP-060.
 110 (067 and 071 extended). Left: SNAP-001..004, 026, 036..046, 048, 050, 052, 054..056, 058, 059, 070 (as before),
 079 (live path), 086, 087 (mouse and pictures: surface), 094..099 (the snap window), 102..109, 111..170;
 UNF-001..111.
+
+## On screen (lane n-snap, 2026-12-26)
+
+Snapping now draws. Built and unit-tested on the PC; the UI and sidecar tests are written and compile, but have
+not run (cloud owed), and nothing here was started on a real desktop.
+
+- `Mantle.App/Surfaces/Snap/`: `SnapSurface.cs` (the one window: made at start, parked off every display, shown in one
+  move when the face is drawn, the keyboard, click-away, pictures), `SnapSurface.Faces.cs` (picker, Snap Assist, notice),
+  `SnapOverlay.cs` (window styles, on top), `SnapScript.cs` (visible test runs only: named chords from a test).
+- `Mantle.Core/Features/Snap/`: `SnapFeature.cs` uses `SnapPanel` for every chord and claims Win+Z; `ISnapSeat.cs` is what
+  the feature asks of the window; `SnapDesk.cs` turns physical boxes to DIP and back; `SnapSpot.cs` is the waiting place.
+- Commands: `snap.ready`, `snap.down`, `snap.pick`, `snap.dismiss`, `snap.shown`; `snap.lab` exists in a visible test run only.
+- Per-chord hold (`IFeatureChordHold`, marked blocks in FeatureHost and FeatureRules): a feature can give one chord back to
+  Windows with a reason and keep the rest. Only Win+Z uses it, while the panel's window is not there.
+- Never strand: `SnapSafety` is unchanged and on every path. SNAP-109: a visible test run acts only on windows its test
+  named, for the target, the offers and the focus.
+
+### Look (n-snap)
+
+The approved Levitate panel and tokens win over Electron's snap.css (SNAP-106, 107): no frosted CSS face and no captured
+blur of what is behind. No entrance motion; the ring slides between choices and jumps with animations off.
+
+### Different from Electron on purpose (n-snap)
+
+- SNAP-099: a lost window gives only Win+Z back to Windows and is opened again up to 3 times; the arrows keep working.
+- SNAP-072, 086: a pointer already resting where a panel appears chooses nothing until it moves.
+- A held Enter picks once. A pick refused before any move leaves the panel open with the reason at its foot.
+
+### Tests (n-snap)
+
+- Passed here: `Mantle.Core.Tests/Features/Snap/{SnapDeskTests,SnapSeatTests,SnapSpotTests,SnapFeatureTests}.cs`.
+- Not run: `Mantle.UiTests/Snap/SnapSurfaceTests.cs` (9 tests, 6 screenshots, own fixture windows only) and
+  `Mantle.Sidecar.Tests/Snap/SnapChordsTests.cs` (exact modifiers, one snap per press, Win+Z given back).
+- No test can show: the real Win+Z and whether Windows then hands over the keyboard, a second display, an elevated window.
+
+### Rows (n-snap), SNAP-001..117
+
+Before: 37 written-not-run, 80 todo. After: 16 tested, 56 ported:uncommitted, 35 written-not-run, 2 n/a, 8 todo.
+Todo = SNAP-103, 104, 112..117: all wait for the Settings lane's Multitasking and shortcuts pages. SNAP-118..170 are
+another lane's.

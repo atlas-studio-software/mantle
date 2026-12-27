@@ -114,8 +114,13 @@ public static class ToastsCore
     public static int Round(double v) => (int)Math.Floor(v + 0.5);
 
     /// What else stands in the corner, where it is NOW: an occupant gives its place with the bar away and how far it has risen.
-    public static IReadOnlyList<SpotRect> Others(IEnumerable<CornerOccupant> corner) =>
-        corner.Select(o => new SpotRect(o.X, o.Y - o.Lift, o.Width, o.Height, o.Key)).ToList();
+    /// <paramref name="popup"/>: the bar's open pop-up; it goes with the bar, so with the bar hidden there is none.
+    public static IReadOnlyList<SpotRect> Others(IEnumerable<CornerOccupant> corner, bool up = true, SpotRect? popup = null)
+    {
+        var all = corner.Select(o => new SpotRect(o.X, o.Y - (up ? o.Lift : o.Rest), o.Width, o.Height, o.Key)).ToList();
+        if (up && popup != null) all.Add(popup with { Key = "the bar's open pop-up" });
+        return all;
+    }
 
     /// The banner column at the right of the work area, down to whatever in the lower half reaches under it.
     public static BannerSpot Spot(SpotRect work, int w, double top, SpotRect? bar, IReadOnlyList<SpotRect>? others)

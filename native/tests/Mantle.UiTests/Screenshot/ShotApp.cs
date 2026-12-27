@@ -94,6 +94,19 @@ internal sealed class ShotApp : IDisposable
     /// The keyboard and the pointer to the overlay the way a person gives it: a click, which in the Area mode takes nothing.
     public void ClickAway(int x, int y) { MoveTo(new Point(x, y)); Mouse.Click(new Point(x, y)); Thread.Sleep(120); }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr Ask(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr res);
+    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h, out uint affinity);
+
+    /// What this window says a place of the screen is (WM_NCHITTEST): 1 = its content, 10-17 = an edge or corner to resize by.
+    public static long HitTest(IntPtr h, int x, int y)
+    {
+        Assert.AreNotEqual(IntPtr.Zero, Ask(h, 0x0084, IntPtr.Zero, new IntPtr(unchecked((int)(((uint)(ushort)y << 16) | (ushort)x))), 2, 2000, out var r), "the window answered the hit test");
+        return r.ToInt64();
+    }
+
+    /// 0: anyone may take a picture of this window.
+    public static uint Protection(IntPtr h) { Assert.IsTrue(GetWindowDisplayAffinity(h, out uint a), "Windows named the window's capture protection"); return a; }
+
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public MOUSEINPUT mi; }
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);

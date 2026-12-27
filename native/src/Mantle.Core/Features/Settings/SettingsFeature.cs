@@ -23,7 +23,7 @@ namespace Mantle.Core.Features.Settings;
 /// back to Windows instead of swallowing it. A rest (a game), a stop or the switch going off closes the island.
 /// </summary>
 [Feature("settings", "Mantle Settings (Win+I)", true, Chords = new[] { "Win+I" }, Rest = true)]
-public sealed class SettingsFeature : IFeature
+public sealed partial class SettingsFeature : IFeature
 {
     public const string Name = "settings";
     public const string Label = "Mantle Settings (Win+I)";
@@ -44,10 +44,14 @@ public sealed class SettingsFeature : IFeature
     /// <paramref name="KeepReady"/> the keep-ready switches; <paramref name="OpenWindows"/> opens an ms-settings: page
     /// (null = opened, else why not). <paramref name="Hide"/> closes the island (Win+I while it is up, a rest, the switch
     /// going off), with why; null = it is closing, else why not. <paramref name="PickFolder"/> opens Windows' folder dialog
-    /// over the island (its title, the folder it starts in).</summary>
+    /// over the island (its title, the folder it starts in). <paramref name="LogFile"/> is this run's log file (null = About says it does not know);
+    /// <paramref name="OpenFolder"/> opens its folder (null = Windows' shell does; null from it = opened, else why not).
+    /// <paramref name="Ended"/>: this run of the feature is over, so what was made over its <see cref="Road"/> goes, while a last call still gets out.
+    /// <paramref name="Glass"/>: what the window is painted with, as its glass says it (<see cref="GlassOf"/>); called on the host thread, null = no window.</summary>
     public sealed record Host(Func<JsonObject, string?>? Show = null, Func<string, JsonObject?, ValueTask<CommandResult>>? Call = null,
         KeepReady? KeepReady = null, Func<string, string?>? OpenWindows = null, HostClock? Clock = null, Func<string, string?>? Hide = null,
-        Func<string, string?, Task<FolderPick>>? PickFolder = null);
+        Func<string, string?, Task<FolderPick>>? PickFolder = null, Action? Gone = null, string? LogFile = null, Func<string, Task<string?>>? OpenFolder = null, Func<bool>? Behind = null,
+        Action? Ended = null, Func<string?>? Glass = null);
 
     /// What the folder dialog gave: the folder, or why it did not open; neither = cancelled.
     public readonly record struct FolderPick(string? Path, string? Reason);
@@ -76,7 +80,9 @@ public sealed class SettingsFeature : IFeature
     IFeatureDirectory? _features;
     IDisposable? _changeTimer;
     HostClock _clock = null!;
-    bool _stopped, _windowUp;
+    bool _stopped, _windowUp, _failed;
+    const string Ready = "Win+I opens Mantle Settings";
+    public static string DidNotOpen(string why) => $"Mantle Settings did not open ({why}). Win+I opens Windows Settings until it does; Mantle Settings in the tray menu tries again";
     int _seq;
     JsonObject _nav = SettingsModel.Home(0);
     string? _lastWhat;
@@ -94,6 +100,7 @@ public sealed class SettingsFeature : IFeature
         _h = _given ?? _configured ?? new Host();
         _features = (ctx as IFeatureHostAccess)?.Features;
         _clock = _h.Clock ?? new HostClock();   // made on the host thread, so its callbacks come back there
+        Ended();         // a run that failed never stopped: nothing may go on over its road
         Current = this;
         ctx.Command("hello", Sync(_ => Hello()));
         ctx.Command("open", Sync(c => Open(c.Args, Str(c.Args, "via") is string v ? Cut(v, 60) : "a page")));
@@ -103,19 +110,32 @@ public sealed class SettingsFeature : IFeature
         ctx.Command("pickFolder", c => Guard(() => PickFolderAsync(c.Args)));
         ctx.Command("switcher", c => Guard(() => SwitcherAsync(c.Args)));
         ctx.Command("keepReady", c => Guard(() => KeepReadyAsync(c.Args)));
+        ctx.Command("about", Sync(_ => About()));
+        ctx.Command("openLogs", c => Guard(OpenLogsAsync));
         ctx.Command("openWindows", Sync(c => OpenWindows(c.Args)));
         // the island says when it went away by itself (Esc, a click outside, Close), so the next Win+I opens it again
-        ctx.Command("closed", Sync(c => { WindowUp(false); return Plain(true, null); }));
+        // {failed} = it never came up: the feature says why, and as an unhealthy feature gives Win+I back to Windows, until an
+        // open from the tray, the desktop or the bar works
+        ctx.Command("closed", Sync(c =>
+        {
+            WindowUp(false);
+            _h.Gone?.Invoke();
+            if (Str(c.Args, "failed") is { } why) { _failed = true; ctx.Health(false, DidNotOpen(why)); }
+            return Plain(true, null);
+        }));
+        // where the window was left: {x,y,w,h} in DIP after a move or resize; nothing = the saved place
+        ctx.Command("place", c => Guard(() => PlaceAsync(c.Args)));
         ctx.OnChord(SettingsModel.Chord, _ => Toggle(SettingsModel.Chord));
         ctx.OnEnabled(on => { if (!on) Close("switched off"); });
         _features?.OnChange((what, _) => Changed(what));
-        ctx.Health(_h.Show != null, _h.Show != null ? "Win+I opens Mantle Settings" : NoSurface);
+        ctx.Health(_h.Show != null, _h.Show != null ? Ready : NoSurface);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask StopAsync(FeatureStop stop)
     {
         Close(stop.Rest ? "a game started" : "Mantle Settings stopped");   // the island closes with it (Electron's rest rule)
+        Ended();         // now, not when the window has gone: after this method Windows is asked for nothing more
         _stopped = true;
         _changeTimer?.Dispose(); _changeTimer = null;
         _windowUp = false;   // a rest, a crash or a quit destroys the window (SETM-009)
@@ -123,10 +143,22 @@ public sealed class SettingsFeature : IFeature
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Win+I: up = close it; else open at Home (or where the last link asked, settings.open's rule).</summary>
+    void Ended()
+    {
+        try { _h.Ended?.Invoke(); }
+        catch (Exception e) { _ctx.Log($"the Settings pages did not end cleanly ({e.GetType().Name})"); }
+    }
+
+    /// <summary>What the Settings pages ask everything through (the kit's one real road), for the window to make once per run of
+    /// the feature (<see cref="Host.Ended"/>), on the host thread. <paramref name="owner"/> is that window's HWND in decimal, so an administrator prompt comes up over it.</summary>
+    public Kit.ISettingsRoad Road(ICommandBus bus, IEvents events, Func<string?>? owner = null)
+        => new Kit.SettingsRoad(_ctx.Platform, bus, events, _ctx.Settings, _clock, _ctx.Flags.Test, _ctx.Log, owner);
+
+    /// <summary>Win+I: not up = open at Home (or where the last link asked, settings.open's rule); up but minimised or behind
+    /// another window (<see cref="Host.Behind"/>) = bring it forward where it was left; in front = close it.</summary>
     public void Toggle(string via)
     {
-        if (_windowUp) { Close(via); return; }
+        if (_windowUp && _h.Behind?.Invoke() != true) { Close(via); return; }
         var r = Open(default, via);
         if (!r.Ok) _ctx.Log($"{via}: {r.Error}");
     }
@@ -140,7 +172,19 @@ public sealed class SettingsFeature : IFeature
         string? no;
         try { no = _h.Hide?.Invoke(why) ?? (_h.Hide == null ? "this Mantle has no Settings island to close" : null); }
         catch (Exception e) { no = $"the island did not close ({e.GetType().Name})"; }
+        _h.Gone?.Invoke();
         _ctx.Log(no == null ? $"closed ({why})" : $"did not close ({why}): {no}");
+    }
+
+    async ValueTask<CommandResult> PlaceAsync(JsonElement a)
+    {
+        if (a.ValueKind != JsonValueKind.Object || !a.EnumerateObject().MoveNext()) return CommandResult.Success(_ctx.Settings.TryGet("place", out var p) ? p : default);
+        var o = new JsonObject();
+        foreach (var k in new[] { "x", "y", "w", "h" })
+            if (a.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetDouble(out var d) && Math.Abs(d) < 100_000) o[k] = Math.Round(d);
+            else return CommandResult.Fail("a place is x, y, w and h, all numbers");
+        var w = await _ctx.Settings.SetAsync("place", o).ConfigureAwait(true);
+        return w.Ok ? CommandResult.Success() : CommandResult.Fail(w.Reason ?? "the place was not saved");
     }
 
     // ---- open, hello ----
@@ -164,10 +208,13 @@ public sealed class SettingsFeature : IFeature
         if (_h.Show == null) return CommandResult.Fail(NoSurface);
         var where = _nav["section"] is JsonNode sec ? $" at {sec.GetValue<string>()}" : "";
         string? why;
-        try { why = _h.Show((JsonObject)_nav.DeepClone()); }
+        var go = (JsonObject)_nav.DeepClone();
+        go["via"] = via;                                                     // for the window's log lines only
+        try { why = _h.Show(go); }
         catch (Exception e) { why = $"the window did not open ({e.GetType().Name})"; }
         if (why != null) { _ctx.Log($"did not open ({via}){where}: {why}"); return CommandResult.Fail(why); }
         _windowUp = true;
+        if (_failed) { _failed = false; _ctx.Health(true, Ready); }
         _ctx.Log($"opened ({via}){where}");
         return CommandResult.Success(El(new JsonObject { ["ok"] = true, ["reason"] = null }));
     }
@@ -302,7 +349,8 @@ public sealed class SettingsFeature : IFeature
         if (_ctx.Flags.Test) return Dry($"opened Windows Settings at {uri}");
         if (_h.OpenWindows == null) return Plain(false, NoWindowsOpener);
         string? why;
-        try { why = _h.OpenWindows(uri); } catch (Exception e) { why = $"Windows Settings did not open ({e.GetType().Name})"; }
+        try { why = _h.OpenWindows(uri); }   // the reason alone; who asked adds what did not happen
+        catch (Exception e) { _ctx.Log("a Windows page did not open: " + e.GetType().Name); why = Kit.PlainWords.Broken; }
         return Plain(why == null, why);
     }
 

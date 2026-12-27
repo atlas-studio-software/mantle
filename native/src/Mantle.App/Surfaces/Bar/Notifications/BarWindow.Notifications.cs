@@ -85,7 +85,7 @@ public sealed partial class BarWindow
         _popAnchor = _bell;
         var panel = _notifs;
         double h = closing ? 0 : panel.Prepare(Dark);
-        Popups.Toggle(new PopupKind("notifs", "Notifications", NotifPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => panel.Root), _bell);
+        Popups.Toggle(new PopupKind("notifs", "Notifications", NotifPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => panel.Root, Levitate: true), _bell);
         if (Popups.OpenKey == "notifs" && !panel.Open) panel.Opened();
     }
 
@@ -118,28 +118,22 @@ public sealed partial class BarWindow
         AttachTray(link);
         // bar.js applyState -> renderChips: the shell state's own chips join the failures on the "more" pip
         _shellState = link.State;
-        link.OnState(s => { _shellState = s; RenderPip(); });
+        _tasks?.SetFeatures(link.State.Features);
+        link.OnState(s => { _shellState = s; _tasks?.SetFeatures(s.Features); RenderPip(); });
         RenderPip();
-        // bar.js on('bar.winkey'): Win+N toggles the centre (nothing publishes it natively yet: the switcher lane's hook)
-        link.On<JsonElement>("bar.winkey", e => {
-            string? key = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
-            bool only = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("onlyOpen", out var o) && o.ValueKind == JsonValueKind.True;
+        // bar.js on('bar.winkey'): Win+N toggles the centre, Win+A quick settings (the switcher's hook, App.xaml.cs OnWinKey)
+        link.On<JsonElement>(Mantle.Core.Features.BarShell.WinKeyPanels.Event, e => {
+            var (key, only) = Mantle.Core.Features.BarShell.WinKeyPanels.Read(e);
             switch (NotificationWords.WinKey(key, only, Popups?.OpenKey, _notifs != null)) {
                 case "close": Popups?.Close("Win+N"); break;
                 case "open": OpenNotifications(); break;
+                case "qs":
+                    if (ToggleQuickSettingsFromCorner(dry: false) is { Ok: false, Why: var why }) Host.Log.Line($"qs: Win+A: {why}");
+                    break;
                 case "windows": _ = PressKeys("win+n", "Windows notification centre"); break;
             }
         });
-    }
-
-    /// sys.keys through the host (a dry run in --test); a refusal is said in the log.
-    async System.Threading.Tasks.Task PressKeys(string combo, string what)
-    {
-        if (_r7Link == null) { Host.Log.Line($"notifs: {what} could not open: the bar is not connected to Mantle yet"); return; }
-        var r = await _r7Link.CallAsync("sys.keys", new JsonObject { ["combo"] = combo });
-        string? why = !r.Ok ? r.Error : r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
-            ? (r.Result.TryGetProperty("reason", out var rs) ? rs.GetString() : "no reason was given") : null;
-        if (why != null) Host.Log.Line($"notifs: {what} could not open: {why}");
+        if (Host.Args.Test) Host.Log.Line("notifs: the bar listens for Win+N and Win+A");
     }
 
     /// notifications.js renderBell().
@@ -156,13 +150,13 @@ public sealed partial class BarWindow
         NotifsHost.Children.Add(BarLook.Glyph(new[] { "M8 2.2a3.9 3.9 0 0 0-3.9 3.9v2.6L2.9 11h10.2l-1.2-2.3V6.1A3.9 3.9 0 0 0 8 2.2Z", "M6.4 12.9a1.7 1.7 0 0 0 3.2 0" }, 16, 1.25, BellInk(bad)));
         _badge.Visibility = fresh ? Visibility.Visible : Visibility.Collapsed;
         _badgeText.Text = NotificationWords.Badge(unread);
-        _badgeText.FontSize = _dark ? 11 : 10.5;
         // the count (look.css .nbadge: the accent, the accent ink on it): the islands accent in the islands look
         // (Shell/Levitate/IslandsInk), steel's on the electron face
         bool islands = Surfaces.Bar.Frame.BarGeometry.Islands;
         _badgeText.Foreground = islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentInkBrush(_dark, Host.Log.Line) : BarLook.B(_dark, "LgAccOn", Host.Log.Line);
         _badge.Background = islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentBrush(_dark, Host.Log.Line) : BarLook.B(_dark, "LgAcc", Host.Log.Line);
-        _badge.CornerRadius = new CornerRadius(_dark ? 6 : 8);   // --lg-r-chip (dark) / --lg-r-pill
+        _badge.CornerRadius = new CornerRadius(_dark && !islands ? 6 : 8);   // --lg-r-chip (dark) / --lg-r-pill; islands: a pill
+        _badgeText.FontSize = _dark || islands ? 11 : 10.5;
         if (fresh) { _bell.ClearValue(FrameworkElement.WidthProperty); _bell.Padding = new Thickness(9, 0, 8, 0); }
         else { _bell.Width = 36; _bell.Padding = new Thickness(0); }
         ToolTipService.SetToolTip(_bell, tip);

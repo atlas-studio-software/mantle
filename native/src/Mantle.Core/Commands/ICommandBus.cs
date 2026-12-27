@@ -27,8 +27,7 @@ namespace Mantle.Core.Commands;
 /// The method must match <see cref="CommandHandler"/>: <c>ValueTask&lt;CommandResult&gt; M(CommandCall call)</c>,
 /// static or instance. A static one is registered at start-up. An instance one is registered when
 /// its owner registers itself (a feature at install, a surface when it is created) and is dropped
-/// with it. Until the generator lands, calling <see cref="ICommandBus.Register"/> by hand has
-/// exactly the same effect.
+/// with it. Calling <see cref="ICommandBus.Register"/> by hand has exactly the same effect.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
 public sealed class CommandAttribute : Attribute

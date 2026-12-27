@@ -122,16 +122,92 @@ public class DownloadsKeysTests
             Has(dir, "downloads: the shelf closed", "Esc did not close the shelf");
             Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 3000), "the shelf is still on screen after Esc");
 
-            // BAR-897: resting (game mode's host.rest): the shelf says "Paused while you play"
-            Second(profile, "--test-rest=on:uitest-game runs");
-            Assert.IsTrue(Host.Until(() => Status(btn) == "resting", 10000), $"the button did not go resting ({Status(btn)})");
+            // BAR-897: a game starts over an open shelf (game mode's host.rest): it says "Paused while you play"
             Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);   // the runner taskbar may have the foreground back after Esc
             w = Shelf(app, dir);
+            Second(profile, "--test-rest=on:uitest-game runs");
+            Assert.IsTrue(Host.Until(() => Status(btn) == "resting", 10000), $"the button did not go resting ({Status(btn)})");
             Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 5000), "the shelf does not say it is paused");
             Assert.AreEqual("resting", Status(El(w, "dl.empty")));
             Host.Screenshot("downloads-resting-light");
+            // changed for native only (the user, 2026-11-16): a press on the button during the rest reads and lists the folder
+            Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the paused shelf");
+            Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
+            w = Shelf(app, dir);
+            Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "a press during the rest did not list the folder");
+            // and a shelf that was opened before a game started lists the folder by itself once the game is over
+            Second(profile, "--test-rest=off:uitest-game exited");
+            Assert.IsTrue(Host.Until(() => Status(btn) != "resting", 10000), "the button is still resting after the game");
+            Second(profile, "--test-rest=on:uitest-game runs");
+            Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 10000), "the open shelf does not say it is paused");
+            Second(profile, "--test-rest=off:uitest-game exited");
+            Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the open shelf still says it is paused after the game; the log's end:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(25)));
             string log = FrameProbe.Log(dir);
             Assert.IsFalse(log.Contains("old.txt") || log.Contains(folder, StringComparison.OrdinalIgnoreCase), "a file name or the folder reached the log");
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
+
+    [TestMethod]
+    public void A_repaint_keeps_the_row_and_the_scroll_Space_opens_Tab_reaches_Show_in_folder_a_right_click_opens_and_the_ages_move()
+    {
+        // BAR-865 (right click), 878 (the 30 s ages), 889 (Space, Tab to Show in folder), 892 (focus and scroll), 905 (366, then 300 with a note)
+        string folder = Path.Combine(Path.GetTempPath(), "mantle-dl-keep-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        for (int i = 1; i <= 11; i++)
+        {
+            var f = Path.Combine(folder, $"f{i:00}.txt");
+            File.WriteAllText(f, "x");
+            var at = DateTime.Now.AddSeconds(-60 * i - 5);
+            File.SetLastWriteTime(f, at); File.SetCreationTime(f, at);
+        }
+        try
+        {
+            const string profile = "downloads-keep";
+            string dir = FrameProbe.NewDir(profile);
+            var env = new Dictionary<string, string> { ["MANTLE_DOWNLOADS_DIR"] = folder, ["MANTLE_TEST_DL_KEYS"] = "1" };
+            using var app = BarApp.Launch(profile, "light", env: env, extra: new[] { "--bench-out=" + dir });
+            Has(dir, "downloads: 11 items", "the first read did not happen", 15000);
+            var b = app.Find("bar.downloads").BoundingRectangle;
+            Mouse.RightClick(new System.Drawing.Point(b.Left + b.Width / 2, b.Top + b.Height / 2));
+            var w = Shelf(app, dir);
+            Has(dir, "downloads: the shelf has the keyboard", "the test shelf did not take the keyboard");
+            double Tall() => El(w, "dl.list").BoundingRectangle.Height * 96.0 / Win32.GetDpiForWindow(app.Hwnd);
+            double Scrolled() => El(w, "dl.list").Patterns.Scroll.Pattern.VerticalScrollPercent.ValueOrDefault;
+            Assert.IsTrue(Host.Until(() => Math.Abs(Tall() - 366) <= 2, 3000), $"the list is {Tall():0} DIP tall without a note");
+
+            Keyboard.Type(VirtualKeyShort.DOWN);
+            Has(dir, "downloads: key Down: row 1 of 11", "the first Down did not reach the newest row");
+            Keyboard.Type(VirtualKeyShort.END);
+            Has(dir, "downloads: key End: row 11 of 11", "End did not reach the last row");
+            Assert.IsTrue(Host.Until(() => Scrolled() > 50, 3000), $"End did not scroll the list ({Scrolled():0} %)");
+
+            // the ages move by themselves (the 30 s ticker), and neither the row nor the scroll does
+            string first = El(w, "dl.row.0").Name;
+            Assert.IsTrue(Host.Until(() => El(w, "dl.row.0").Name != first, 100_000), "after 100 s the newest row still says \"" + first + "\"");
+            StringAssert.EndsWith(El(w, "dl.row.0").Name, " min ago");
+            Assert.IsTrue(El(w, "dl.row.10").Properties.HasKeyboardFocus.ValueOrDefault, "the ages' repaint took the keyboard off the last row");
+            Assert.IsTrue(Scrolled() > 50, $"the ages' repaint scrolled the list back ({Scrolled():0} %)");
+
+            // a new file: every row is made again, and the keyboard stays on the same file, one row further down
+            File.WriteAllText(Path.Combine(folder, "just-in.txt"), "x");
+            Has(dir, "downloads: 12 items", "the watch did not pick the new file up", 10000);
+            Assert.IsTrue(Host.Until(() => El(w, "dl.row.11").Name.StartsWith("f11.txt", StringComparison.Ordinal), 5000), "the open shelf did not take the new file");
+            Assert.IsTrue(Host.Until(() => El(w, "dl.row.11").Properties.HasKeyboardFocus.ValueOrDefault, 3000), "the keyboard did not stay on the same file");
+            Assert.IsTrue(Scrolled() > 50, $"the new file scrolled the list back to the top ({Scrolled():0} %)");
+
+            // Tab goes from the row to its Show in folder; Enter there reveals and does not open; Space on a row opens
+            Keyboard.Type(VirtualKeyShort.TAB);
+            Assert.IsTrue(Host.Until(() => El(w, "dl.reveal.11").Properties.HasKeyboardFocus.ValueOrDefault, 3000), "Tab did not reach Show in folder");
+            Keyboard.Type(VirtualKeyShort.RETURN);
+            Has(dir, "downloads: reveal was a dry run", "Enter on Show in folder did not reveal");
+            Assert.AreEqual(0, Count(FrameProbe.Log(dir), "downloads: open was a dry run"), "Enter on Show in folder opened the file as well");
+            Assert.IsTrue(Host.Until(() => Math.Abs(Tall() - 300) <= 2, 3000), $"the list is {Tall():0} DIP tall with a note");
+            Keyboard.Type(VirtualKeyShort.HOME);
+            Has(dir, "downloads: key Home: row 1 of 12", "Home did not reach the first row");
+            Keyboard.Type(VirtualKeyShort.SPACE);
+            Has(dir, "downloads: open was a dry run (row 1 of 12)", "Space did not open the row");
         }
         finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
     }

@@ -94,16 +94,19 @@ internal sealed class CornersRow
         Root.Children.Add(_pick);
         AutomationProperties.SetAutomationId(_why, "qs.corners.why");
         Root.Children.Add(_why);
-        // Esc closes the open corner's choices first (the panel on the next Esc) and puts focus back on its corner
-        Root.KeyDown += (_, e) => {
-            if (e.Key != Windows.System.VirtualKey.Escape || _open == null) return;
-            e.Handled = true;
-            var back = _tiles[_open].B;
-            _log($"qs: hot corners row: Esc closed the {_open} choices");
-            _open = null; Paint(); _refit();
-            back.Focus(FocusState.Keyboard);
-        };
         Paint();
+    }
+
+    /// Esc (QsPanel.Escape asks, before the panel closes): the open corner's choices close first, and the keyboard goes
+    /// back to its corner. False when none is open.
+    public bool Escape()
+    {
+        if (_open == null) return false;
+        var back = _tiles[_open].B;
+        _log($"qs: hot corners row: Esc closed the {_open} choices");
+        _open = null; Paint(); _refit();
+        back.Focus(FocusState.Keyboard);
+        return true;
     }
 
     public void Attach(SurfaceLink link) => _link = link;

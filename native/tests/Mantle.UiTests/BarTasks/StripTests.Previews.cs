@@ -123,7 +123,12 @@ public partial class StripTests
         bool live = Host.Until(() => { st[0] = StatusOf(Shot(0)); st[1] = StatusOf(Shot(1)); return st.All(s => s.StartsWith("live", StringComparison.Ordinal)); }, 5000, 150);
         Assert.IsTrue(live, $"the boxes have no live picture after 5 s: [{st[0]}] [{st[1]}]; words: [{Shot(0)?.Name}] [{Shot(1)?.Name}]");
         Thread.Sleep(300);   // DWM's next frame
+        Levitated(profile, "window previews");
         Host.Screenshot("preview-open");
+        // a theme change while they are open: the cards take it where they stand and keep their live pictures
+        FlipTheme(app, "dark", "bar previews: the cards took the dark theme", "preview-open-dark");
+        FlipTheme(app, "light", "bar previews: the cards took the light theme", null);
+        Assert.IsTrue(Host.Until(() => Enumerable.Range(0, 2).All(i => StatusOf(Shot(i)) == st[i]), 3000), $"the theme changes touched the live pictures: [{StatusOf(Shot(0))}] [{StatusOf(Shot(1))}], were [{st[0]}] [{st[1]}]");
         for (int i = 0; i < 2; i++) {
             var r = LiveRect(st[i]);
             var src = st[i].Split("; ")[1]["source ".Length..].Split('x').Select(int.Parse).ToArray();
@@ -214,7 +219,11 @@ public partial class StripTests
         Assert.IsFalse(FrameProbe.Showing(Pop()), "the previews opened before the dwell");
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), $"resting on a running app did not open its previews in 3 s; log: {Tail(LogSince(profile, 0))}");
         Assert.IsTrue(t0.ElapsedMilliseconds >= 380, $"the previews opened {t0.ElapsedMilliseconds} ms after the pointer arrived, before the 400 ms dwell");
-        Host.LogContains(() => LogSince(profile, 0), "bar previews: Alpha Shell: opened by hover", "the log does not say the hover opened it");
+        Host.LogContains(() => LogSince(profile, 0), "bar previews: opened by hover", "the log does not say the hover opened it");
+        // the log knows the pop-up by its kind, never by the app (BAR-413)
+        Host.LogContains(() => LogSince(profile, 0), "pop-up window previews: shown at", "the pop-up is not logged by its kind");
+        Assert.IsFalse(LogSince(profile, 0).Split('\n').Any(l => (l.Contains("pop-up ", StringComparison.Ordinal) || l.Contains("bar previews: ", StringComparison.Ordinal)) && l.Contains("Alpha Shell", StringComparison.Ordinal)),
+            "a pop-up line of the log names the app");
         Assert.IsTrue(Host.Until(() => StatusOf(ById(Pop(), "bar.preview.0.shot")).StartsWith("live", StringComparison.Ordinal), 4000), $"the hover card has no live picture: [{StatusOf(ById(Pop(), "bar.preview.0.shot"))}]");
 
         // into the flyout: it stays (re-entering cancels the leave, BAR-223)
@@ -244,6 +253,48 @@ public partial class StripTests
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 
+    /// The flyout a rest on the icon opened, with two windows in it, is kept by a click (BAR-193): the pointer can leave.
+    /// Clicking again closes it, and the icon under the still pointer opens nothing until the pointer has left it (BAR-194).
+    [TestMethod, TestCategory("Mouse")]
+    public void A_click_keeps_the_previews_a_hover_opened_and_a_clicked_icon_opens_none_until_the_pointer_left_it()
+    {
+        const string profile = "uitest-strip-pinfly";
+        _profile = profile;
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        var pins = PinFolder("pinfly-" + tag, ("Alpha Shell", PowerShellExe));
+        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins });
+        using var forms = new Forms($"Pinfly {tag}", 2, new[] { "Red", "Blue" });
+        var cs = new List<Cell>();
+        Cell? Alpha() { cs = Cells(app); return cs.FirstOrDefault(c => c.Pinned && c.Status.Contains("2 windows", StringComparison.Ordinal)); }
+        Assert.IsTrue(Host.Until(() => Alpha() != null, 20000, 250), $"in 20 s Alpha Shell's pin did not hold both windows: {Describe(cs)}");
+        IntPtr Pop() => Flyout(app, "Alpha Shell");
+        var away = new Point(5, 5);
+        MoveTo(away);
+        Thread.Sleep(600);
+
+        var alpha = Alpha() ?? throw new AssertFailedException($"Alpha's cell is not in the strip: {Describe(cs)}");
+        MoveTo(Centre(alpha.Rect));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), $"resting on the icon did not open its previews; log: {Tail(LogSince(profile, 0))}");
+        long at = LogLength(profile);
+        Click(alpha, app: app);
+        Assert.IsTrue(Host.Until(() => LogSince(profile, at).Contains("bar previews: kept open by a click", StringComparison.Ordinal), 3000, 100), $"the click did not keep the previews: {Tail(LogSince(profile, at))}");
+        MoveTo(away);
+        Thread.Sleep(1200);   // a hover-opened flyout goes 350 ms after the pointer
+        Assert.IsTrue(FrameProbe.Showing(Pop()), "the previews a click kept closed when the pointer left");
+
+        // the click on its icon again closes it; the pointer has not moved, so nothing opens there
+        Click(alpha, app: app);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 2000, 50), "a click on the icon of an open flyout did not close it");
+        Thread.Sleep(1200);   // three dwells
+        Assert.IsFalse(FrameProbe.Showing(Pop()), "the icon just clicked opened its previews again under a still pointer");
+
+        MoveTo(away);
+        Thread.Sleep(500);
+        MoveTo(Centre(alpha.Rect));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), "after leaving the icon, resting on it did not open its previews");
+        MoveTo(away);
+    }
+
     [TestMethod]
     public void Too_many_windows_for_cards_open_the_window_list_with_the_reason()
     {
@@ -270,7 +321,10 @@ public partial class StripTests
         string reason = n + " windows are too many to preview side by side in this bar, so this is the list";
         var said = Host.Uia.FromHandle(Pop()).FindAllDescendants().Select(e => { try { return e.Name ?? ""; } catch (Exception) { return ""; } }).ToList();
         Assert.IsTrue(said.Contains(reason), $"the list does not say why it is a list (\"{reason}\"); it has: [{string.Join(" | ", said.Take(8))}]");
+        Levitated(profile, "window previews");
         Host.Screenshot("preview-too-many");
+        FlipTheme(app, "dark", "bar previews: the list took the dark theme", "preview-too-many-dark");
+        Assert.IsNotNull(ById(Pop(), "bar.winlist." + (n - 1)), "the list lost its rows when the theme changed");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 }

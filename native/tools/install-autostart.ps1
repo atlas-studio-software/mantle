@@ -1,15 +1,19 @@
 # native/tools/install-autostart.ps1 - register the NATIVE "Mantle Native" logon task (or remove it).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File native\tools\install-autostart.ps1 -Exe <MantleNative.exe>
-#   ... -Uninstall                      remove the task
+#   ... -Uninstall                      remove the task, then put back Windows' own notification pop-ups and the
+#                                       Windows pieces Mantle turned off (both scripts are safe with nothing to undo)
 #   ... -Uninstall -OnlyIfExe <exe>     remove it ONLY if one of its Exec actions is exactly that exe
 #                                       (full path, case-insensitive, quotes stripped); else it is left alone and said
 #   ... -TaskName <name>                a different task name (default: Mantle Native)
 #   ... -User <DOMAIN\name>             the account the task runs as (default: the current one)
 #   ... -Log <path>                     the --log the task passes (default: %APPDATA%\mantle\mantle-native.log)
+#   ... -ElectronTask <name>            Electron Mantle's task (default: Mantle). While that one is ON nothing is
+#                                       registered here: two shells must never both start at sign-in
 #   ... -DryRun                         print the task XML and every schtasks command; change NOTHING
 #   ... -AssumeTask <x>                 -DryRun only, for tests: pretend the task is '<none>' (absent), '<no-exec>'
 #                                       (no Exec action) or has these Exec commands ('|' between them)
+#   ... -AssumeElectron <on|off|none>   -DryRun only, for tests: pretend Electron's task is on, off or absent
 #
 # The task is Electron's tools/mantle-logon-task.xml, setting for setting (15 s after logon, InteractiveToken,
 # LeastPrivilege, IgnoreNew, no battery stops, StartWhenAvailable, PT0S, priority 4, RestartOnFailure 1 min x3:
@@ -27,7 +31,9 @@ param(
   [string]$Log = '',
   [string]$User = '',
   [switch]$DryRun,
-  [string]$AssumeTask = ''
+  [string]$AssumeTask = '',
+  [string]$ElectronTask = 'Mantle',
+  [string]$AssumeElectron = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -63,6 +69,7 @@ function Norm-Wanted([string]$e) {
 }
 
 if ($AssumeTask -and -not $DryRun) { Fail "-AssumeTask is for -DryRun only (it pretends what the Task Scheduler holds)" }
+if ($AssumeElectron -and -not $DryRun) { Fail "-AssumeElectron is for -DryRun only (it pretends what the Task Scheduler holds)" }
 if ($DryRun) { Say "install-autostart: DRY RUN, nothing is changed" }
 
 if ($Uninstall -and $OnlyIfExe) {
@@ -98,8 +105,22 @@ if ($Uninstall -and $OnlyIfExe) {
 }
 
 if ($Uninstall) {
-  # Native has no banner or Windows-pieces journal of its own yet, so this only takes away the task.
-  Run-Schtasks @('/Delete', '/TN', $TaskName, '/F') '/Delete'
+  # As Electron's: Windows is put back whether or not the task was there, and a failure is said after both ran.
+  $why = @()
+  if ($DryRun) { Run-Schtasks @('/Delete', '/TN', $TaskName, '/F') '/Delete' }
+  else {
+    try { $out = & schtasks.exe /Delete /TN $TaskName /F 2>&1; $gone = ($LASTEXITCODE -eq 0) } catch { $out = $_.Exception.Message; $gone = $false }
+    if (-not $gone) { $why += "the task was not removed: $($out -join ' ')" }
+  }
+  foreach ($name in @('restore-banners.ps1', 'ramreclaim-undo.ps1')) {
+    $script = J $PSScriptRoot $name                                          # published: beside this script
+    if (-not (Test-Path -LiteralPath $script)) { $script = [System.IO.Path]::GetFullPath((J $PSScriptRoot "..\..\tools\$name")) }   # the repo
+    if (-not (Test-Path -LiteralPath $script)) { $why += "$name is missing, so what it puts back was left as it is"; continue }
+    if ($DryRun) { Say "would run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`""; continue }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
+    if ($LASTEXITCODE -ne 0) { $why += "$name could not put everything back" }
+  }
+  if ($why.Count -gt 0) { Fail ($why -join '; ') }
   if ($DryRun) { Say "would have removed the '$TaskName' logon task (a running Mantle is untouched)"; exit 0 }
   Say "removed the '$TaskName' logon task; native Mantle will not start at logon any more (a running Mantle is untouched)"
   exit 0
@@ -109,6 +130,20 @@ if (-not $Exe) { Fail "-Exe <path to MantleNative.exe> is required (the task run
 $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location).ProviderPath, $Exe))
 if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { Fail "no MantleNative.exe at $full" }
 $root = Parent $full
+
+# One shell only: never a native task beside an Electron one that is on. switch-to-native.ps1 turns that one off first.
+$electron = $AssumeElectron
+if ($DryRun) { Say "would check: the '$ElectronTask' logon task (Electron Mantle) is absent or off" }
+else {
+  try {
+    $svc = New-Object -ComObject Schedule.Service
+    $svc.Connect()
+    $all = @($svc.GetFolder('\').GetTasks(1))
+  } catch { Fail "could not read the Task Scheduler, so nothing was registered: $($_.Exception.Message)" }
+  $electron = 'none'
+  foreach ($t in $all) { if ($t.Name -eq $ElectronTask) { if ($t.Enabled) { $electron = 'on' } else { $electron = 'off' } } }
+}
+if ($electron -eq 'on') { Fail "Electron Mantle still starts at sign-in (the '$ElectronTask' task is on), so nothing was registered. switch-to-native.ps1 turns it off first" }
 if (-not $Log) { $Log = J (J $env:APPDATA 'mantle') 'mantle-native.log' }
 $account = $User
 if (-not $account) { $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }

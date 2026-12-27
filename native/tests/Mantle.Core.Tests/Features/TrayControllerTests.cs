@@ -190,6 +190,31 @@ public class TrayControllerTests
     });
 
     [Fact]
+    public void TheSwitchersTwoSwitches_ComeFirst_WithTheirStateLines_AndAClickTurnsThem() => HostLoop.Run(async (loop, t) =>
+    {
+        Mantle.Core.Features.Switcher.SwitcherTray? now = null;
+        var seen = new List<string>();
+        var k = new Kit(t, edit: o => new TrayOptions { Icon = o.Icon, Clock = o.Clock, Commands = o.Commands, Test = o.Test, State = o.State, Features = o.Features, Log = o.Log, Switcher = () => now });
+        k.Rig.Host.Load(new[] { k.Rig.D("osd", label: "Volume pop-up") });
+        await k.Rig.Host.Installed;
+        k.Tray.Start();
+        IReadOnlyList<TrayItem> Rows() => k.Icon.Menu.Single(i => i.Kind == TrayItemKind.Submenu).Submenu!;
+        Assert.Equal("feature:osd", Rows()[0].Id);              // no switcher running: no rows for it
+        now = new(true, "Alt+Tab opens Mantle's switcher", false, new string('x', 111));
+        k.Tray.Request(); t.AdvanceMs(300); loop.Drain();       // a new state alone redraws the menu
+        Assert.Equal(new[] { "switcher:altTab", null, "switcher:winKeys", null, null, "feature:osd" }, Rows().Take(6).Select(i => i.Id));
+        Assert.Equal(("Alt+Tab opens Mantle's switcher", true), (Rows()[0].Label, Rows()[0].Checked));
+        Assert.Equal(("      Alt+Tab opens Mantle's switcher", false), (Rows()[1].Label, Rows()[1].Enabled));
+        Assert.Equal(("Win+N / Win+A open Mantle's panels", false), (Rows()[2].Label, Rows()[2].Checked));
+        Assert.Equal("      " + new string('x', 107) + "...", Rows()[3].Label);
+        k.Icon.Choose("switcher:altTab"); loop.Drain();
+        Assert.Equal(("Alt+Tab opens Mantle's switcher was not switched off", "the switcher is not running", true), k.LastBalloon);
+        Cmd(k.Rig.Bus, "switcher.set", _ => CommandResult.Success(System.Text.Json.JsonDocument.Parse("{\"ok\":true}").RootElement), seen);
+        k.Icon.Choose("switcher:altTab"); k.Icon.Choose("switcher:winKeys"); loop.Drain();
+        Assert.Equal(new[] { "switcher.set {\"altTab\":false} tray", "switcher.set {\"winKeys\":true} tray" }, seen);
+    });
+
+    [Fact]
     public void AFeatureRow_SwitchesTheFeature_AndARefusalIsABalloon() => HostLoop.Run(async (loop, t) =>
     {
         var k = new Kit(t);

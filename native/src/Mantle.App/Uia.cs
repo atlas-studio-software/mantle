@@ -10,6 +10,8 @@ namespace Mantle.App;
 
 public sealed partial class UiaGrid : Grid
 {
+    /// What it says it is (a group unless set before a screen reader first asks): the top bar's titles are a menu bar.
+    public AutomationControlType Role { get; set; } = AutomationControlType.Group;
     protected override AutomationPeer OnCreateAutomationPeer() => new GroupPeer(this);
 }
 
@@ -21,7 +23,7 @@ public sealed partial class UiaItemsControl : ItemsControl
 internal sealed partial class GroupPeer : FrameworkElementAutomationPeer
 {
     public GroupPeer(FrameworkElement owner) : base(owner) { }
-    protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Group;
+    protected override AutomationControlType GetAutomationControlTypeCore() => Owner is UiaGrid g ? g.Role : AutomationControlType.Group;
     protected override string GetClassNameCore() => Owner.GetType().Name;
     protected override bool IsControlElementCore() => true;
     protected override bool IsContentElementCore() => true;

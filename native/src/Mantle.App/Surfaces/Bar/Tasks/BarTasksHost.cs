@@ -38,10 +38,30 @@ internal sealed partial class BarTasksHost : IDisposable
     public BarTasksHost(DispatcherQueue ui, Action<string> log) { _ui = ui; _log = log; }
 
     /// The latest strip on the UI thread.
-    public TaskList Last { get; private set; } = TaskList.Empty;
+    // ---- switcher wiring (lane n-switch-audit): Newest is read from the host thread for a pinned app's name
+    public TaskList Last { get => _last; private set => Newest = _last = value; }
+    TaskList _last = TaskList.Empty;
+    static volatile TaskList _newest = TaskList.Empty;
+    internal static TaskList Newest { get => _newest; private set => _newest = value; }
+    // ---- end switcher wiring
     public string? WindowsProblem { get; private set; }
     public bool Attached => _svc != null;
     public event Action? Changed;
+
+    IReadOnlyDictionary<string, Mantle.Core.State.FeaturePiece>? _features;
+    string? _standInWords;
+
+    /// The shell state's features, from the UI thread on every state push: the strip is rebuilt only when whether one of
+    /// Mantle's own apps can open has changed (their tooltip says it, BAR-292).
+    public void SetFeatures(IReadOnlyDictionary<string, Mantle.Core.State.FeaturePiece> f)
+    {
+        System.Threading.Volatile.Write(ref _features, f);
+        string words = string.Join("|", StandIns.All.Select(a => StandIns.Unavailable(a, f) ?? "")) + (Mantle.Core.Features.Player.PlayerFeature.HasWindow ? "|window" : "|");
+        if (words == (_standInWords ?? "|||")) { _standInWords = words; return; }
+        _standInWords = words;
+        var svc = _svc;
+        if (svc != null) _host?.Post(() => svc.Schedule("whether Mantle's own apps can open changed"));
+    }
 
     /// Test and scratch runs never read the user's own pins: a scratch TaskBar folder comes from MANTLE_TEST_PINS_DIR
     /// and a scratch Favorites value from MANTLE_TEST_TASKBAND_KEY (a key under HKCU), as MANTLE_TEST_THEME_KEY does.
@@ -73,7 +93,7 @@ internal sealed partial class BarTasksHost : IDisposable
         var (dir, note, fav) = PinsSource(Host.Args, Host.Env);
         // Mantle's own pin list (features\jumplist.json) for a dragged order, through the ONE write gate (a test or scratch
         // profile writes its own; the user's own only in a --live run that is the only shell). Its own Stores: the
-        // feature host's are made later in HostStart, and no native feature opens jumplist.json yet.
+        // feature host's are made later in HostStart, and the jumplist feature has only a switch, no saved options, so it never opens jumplist.json.
         Mantle.Core.Data.IStore? overlay = null;
         string? overlayWhy = null;
         try { _stores = Mantle.Core.Data.Stores.For(Host.Paths, Host.Gate, Host.Log); overlay = _stores.Open(@"features\jumplist.json"); }
@@ -81,9 +101,9 @@ internal sealed partial class BarTasksHost : IDisposable
         string? orderFail = Host.Args.Test && Host.Env("MANTLE_TEST_ORDER_FAIL") is { Length: > 0 } f ? "a test asked every pin order save to fail (MANTLE_TEST_ORDER_FAIL: " + f + ")" : null;
         if (overlayWhy != null) _log("bar tasks: Mantle's own pin list could not be opened, so a dragged pin order is not saved: " + overlayWhy);
         _svc = new TaskStripService(new TaskStripOptions {
-            Platform = platform, Host = host, PinsDir = dir, PinsNote = note, ReadFavorites = fav, UserData = Host.Paths.DataRoot,
+            Platform = platform, Host = host, Features = () => System.Threading.Volatile.Read(ref _features), PinsDir = dir, PinsNote = note, ReadFavorites = fav, UserData = Host.Paths.DataRoot,
             Overlay = overlay, Test = Host.Args.Test, OrderFailForTest = orderFail,
-            Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log),
+            Log = _log, Actions = new BarTaskActions(platform, _ui, Host.Args.Kind == RunKind.Live, _log, bus),
             // lane quit-exit (c2): no new list reaches the strip once the app leaves its loop (UiExitGate)
             Publish = list => { if (UiExitGate.App.Pass("the strip's new list")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new list")) Mantle.Core.Logging.UiSlice.Run("the strip's new list", null, () => { Last = list; Changed?.Invoke(); }); }); },
             Marks = list => { if (UiExitGate.App.Pass("the strip's new marks")) _ui.PostUi("bar tasks work", () => { if (UiExitGate.App.Pass("the strip's new marks")) Mantle.Core.Logging.UiSlice.Run("the strip's new marks", null, () => { Last = list; Changed?.Invoke(); }); }); },
@@ -91,7 +111,7 @@ internal sealed partial class BarTasksHost : IDisposable
         });
         // the right-click menu (lib/features/jumplist.js): its pin rows write the same store as the dragged order
         string? jlFixture = Host.Args.Test ? Host.Env("MANTLE_TEST_JUMPLIST") : null;
-        _jl = new JumpListService(new JumpListOptions { Platform = platform, Overlay = overlay, Test = Host.Args.Test, Fixture = jlFixture, Log = _log });
+        _jl = new JumpListService(new JumpListOptions { Platform = platform, Overlay = overlay, On = () => JumpListFeature.On(System.Threading.Volatile.Read(ref _features)), Test = Host.Args.Test, Fixture = jlFixture, Log = _log });
         _bus = bus;
         AttachOnTop(events);
         _log($"bar tasks: the strip reads the running apps from the platform's windows push; pins: {(dir != null ? (Host.Args.Kind == RunKind.Live ? "Windows' taskbar pins" : "the scratch folder MANTLE_TEST_PINS_DIR") : note)}");
@@ -99,13 +119,13 @@ internal sealed partial class BarTasksHost : IDisposable
     }
 
     /// A click (bar.open): the answer comes back on the UI thread.
-    public void Open(string id, bool fresh, Action<TaskOpenResult> done)
+    public void Open(string id, bool fresh, Action<TaskOpenResult> done, bool windows = false)
     {
         if (_svc == null || _host == null) { done(new TaskOpenResult(false, "the bar is not connected to Mantle's host yet")); return; }
         var svc = _svc;
         _host.Post(async () => {
             TaskOpenResult r;
-            try { r = await svc.OpenAsync(id, fresh).ConfigureAwait(true); }
+            try { r = await svc.OpenAsync(id, fresh, windows).ConfigureAwait(true); }
             catch (Exception e) { r = new TaskOpenResult(false, "the click failed: " + e.Message); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
@@ -275,7 +295,27 @@ internal sealed class BarTaskActions : ITaskActions
     readonly bool _live;
     readonly Action<string> _log;
 
-    public BarTaskActions(IPlatform p, DispatcherQueue ui, bool live, Action<string> log) { _p = p; _ui = ui; _live = live; _log = log; }
+    readonly ICommandBus? _bus;
+
+    public BarTaskActions(IPlatform p, DispatcherQueue ui, bool live, Action<string> log, ICommandBus? bus = null) { _p = p; _ui = ui; _live = live; _log = log; _bus = bus; }
+
+    public bool DryRun => !_live;
+
+    public async ValueTask<string?> OpenMantleAsync(OwnApp app, string via)
+    {
+        if (_bus == null) return "the bar is not connected to Mantle's commands";
+        Grant();
+        var args = app == StandIns.TaskManager ? new JsonObject { ["view"] = "apps", ["via"] = via, ["wait"] = true } : new JsonObject { ["via"] = via };
+        // a press on the bar: during a game too, until that window closes (lane n-bar-panels; the app's key is its surface's name)
+        var r = await _bus.CallAsync(app.Command, Mantle.App.Surfaces.Bar.Frame.BarPress.Opens(app.Key, args), "bar").ConfigureAwait(true);
+        return Mantle.Core.Features.BarShell.BarAnswer.Failure(r, app.Title + " did not say why it did not open");
+    }
+
+    public ValueTask<string?> OpenWindowsOwnAsync(string target)
+    {
+        try { Grant(); using var p = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return ValueTask.FromResult<string?>(null); }
+        catch (Exception e) { return ValueTask.FromResult<string?>(e.Message); }
+    }
 
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
@@ -323,6 +363,10 @@ internal sealed class BarTaskActions : ITaskActions
         string? lnk = item.Pin?.LnkPath ?? item.Pin?.Target ?? item.Pin?.Exe;
         string? aumid = item.Pin?.Aumid ?? item.Aumid;
         string again = fresh ? " another copy of" : "";
+        // Spotify that is not running: started hidden with Up next, as the card starts it (BAR-1006)
+        if ((lnk ?? aumid) != null && await Mantle.Core.Features.Spotify.SpotifyOpen.TryAsync(_bus, Mantle.Core.Features.Spotify.SpotifyOpen.Of(item.Pin, aumid),
+                item.Name, item.Pin != null ? "the pinned icon" : "the bar", _log).ConfigureAwait(true))
+            return new TaskOpenResult(true, null, "launched");
         if (lnk != null) {
             try {
                 Grant();

@@ -17,6 +17,12 @@ public static class OnTopToast
     /// One result as the pop-up draws it.
     public sealed record Shown(string Text, string Line, bool LineIsHint, string Tone, string Did, int HoldMs);
 
+    /// <see cref="Shown.Did"/> of a message that is not about a pin: the shared look cannot be used.
+    public const string LookDid = "look";
+
+    /// main.js lookToastShow: what happened to the shared look and why, held as long as the caller says.
+    public static Shown Look(string text, string reason, int holdMs) => new(text, reason, false, "warn", LookDid, holdMs);
+
     /// ui/ontop/ontop.js show(): the second line is the reason, else the hint (in the quieter ink); a warning with a
     /// reason is held longer. Null when the payload has no text (nothing to say).
     public static Shown? Read(JsonElement p)

@@ -270,7 +270,7 @@ public sealed class GameModeFeature : IFeature
         {
             var raw = $"{cmd}: {r.Error}";
             if (raw != _scErr) { _scErr = raw; _ctx.Log(raw); }
-            throw new HelperException(Plain(r.Error), r.Error ?? "");
+            throw new HelperException(PlainHelper(r.Error), r.Error ?? "");
         }
         return Node(r.Result) as JsonObject ?? new JsonObject();
     }

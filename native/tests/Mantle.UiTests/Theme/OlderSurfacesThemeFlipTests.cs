@@ -266,16 +266,16 @@ public class OlderSurfacesThemeFlipTests
         "toasts" => new[] { ("text ink", V("LgInk", dark) + ","), ("text-2 ink", V("LgInk2", dark)), ("Close hover", V("LgHover", dark)) },
         "deskmenu" => new[] { ("row ink", V("LgInk", dark) + ","), ("glyph ink", V("LgInk2", dark)), ("row hover", V("LgHover", dark)) },
         "downloads" => new[] { ("text ink", V("LvBarInk", dark) + ","), ("text-2 ink", V("LvBarInk2", dark)), ("hover", V("LvBarFillHover", dark)) },
-        // the big time is --lg-ink, the long date --lg-ink-2 (CalPanel.PaintClock)
-        "calendar" => new[] { ("time ink", V("LgInk", dark) + ","), ("date ink", V("LgInk2", dark)) },
-        // the track title is --lg-ink, the artist --lg-ink-2 (the fixture has an artist and album)
-        "media" => new[] { ("title ink", V("LgInk", dark) + ","), ("artist ink", V("LgInk2", dark)) },
-        // the head is --lg-ink-3, a card's body --lg-ink-2 (NotifPanel)
-        "notifs" => new[] { ("head ink", V("LgInk3", dark) + ","), ("body ink", V("LgInk2", dark)) },
+        // levitated: the big time is text, the long date text-2 (CalPanel.PaintClock)
+        "calendar" => new[] { ("time ink", V("LvBarInk", dark) + ","), ("date ink", V("LvBarInk2", dark)) },
+        // levitated: the track title is text, the artist text-2 (the fixture has an artist and album)
+        "media" => new[] { ("title ink", V("LvBarInk", dark) + ","), ("artist ink", V("LvBarInk2", dark)) },
+        // levitated: the head is text, a card's body text-2 (NotifPanel)
+        "notifs" => new[] { ("head ink", V("LvBarInk", dark) + ","), ("body ink", V("LvBarInk2", dark)) },
         // the islands look (the default): the footer is text-2, the volume label text (Theme/Levitate.xaml LvBar*)
         "qs" => new[] { ("footer ink", V("LvBarInk2", dark) + ","), ("volume label ink", V("LvBarInk", dark)) },
-        // the test-copy line is --lg-ink-3, the Settings item's label --lg-ink-2 (BarWindow.More.cs)
-        "more" => new[] { ("text ink", V("LgInk3", dark) + ","), ("item ink", V("LgInk2", dark)) },
+        // levitated: the test-copy line is text-2, the Settings item's label text (BarWindow.More.cs)
+        "more" => new[] { ("text ink", V("LvBarInk2", dark) + ","), ("item ink", V("LvBarInk", dark)) },
         _ => new[] { ("text", V("LvBarInk", dark) + ","), ("text-2", V("LvBarInk2", dark) + ","), ("hover", V("LvBarFillHover", dark) + ",") },
     };
 

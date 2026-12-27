@@ -39,6 +39,7 @@
        LvBarTile / LvBarTileInk: a dock cell's letter tile and its letter, the media chip's art tile (look.css .app-ic:
          fill-2, the text ink): dark keeps LgTile / LgInk, light black .08 / #0F1E21.
        LvBarSunk: the dock's "+N" button at rest: dark keeps LgSunk, light black .05 (fill-1).
+       LvEmojiTone0..5: the emoji panel's dot for the skin tone in use. Content, so the same in dark and light.
        The islands accent (the dock's focus underline, the downloads dot, the bell's count badge) is NOT here: the code
          reads Mantle.Core Accent's "islands" profile in both themes (Shell/Levitate/IslandsInk.Accent; dark #A9E7ED /
          #C4F0F4 / #052A2F, light #083F49 / #05313A / #F4F7F8, LIGHT.md 4 and 4.2). Not drawn: the island text shadow (light 0 1px 1px rgba(255,255,255,.28)); native draws no text shadows
@@ -63,6 +64,19 @@
       <SolidColorBrush x:Key="LvBarTile" Color="#9E28292B"/>
       <SolidColorBrush x:Key="LvBarTileInk" Color="#FFECECEA"/>
       <SolidColorBrush x:Key="LvBarSunk" Color="#750A0B0C"/>
+      <SolidColorBrush x:Key="LvEmojiTone0" Color="#FFFFC83D"/>
+      <SolidColorBrush x:Key="LvEmojiTone1" Color="#FFF7DECE"/>
+      <SolidColorBrush x:Key="LvEmojiTone2" Color="#FFF3D2A2"/>
+      <SolidColorBrush x:Key="LvEmojiTone3" Color="#FFD5AB88"/>
+      <SolidColorBrush x:Key="LvEmojiTone4" Color="#FFAF7E57"/>
+      <SolidColorBrush x:Key="LvEmojiTone5" Color="#FF7C533E"/>
+      <!-- Mantle Player: a picture is shown on near-black in both themes, and what is drawn over it is white ink on a dark plate -->
+      <SolidColorBrush x:Key="PlStage" Color="#FF0D0E10"/>
+      <SolidColorBrush x:Key="PlOnStage" Color="#EBFFFFFF"/>
+      <SolidColorBrush x:Key="PlOnStage2" Color="#9EFFFFFF"/>
+      <SolidColorBrush x:Key="PlOver" Color="#9E0D0E10"/>
+      <SolidColorBrush x:Key="PlCue" Color="#A80D0E10"/>
+      <SolidColorBrush x:Key="PlOverEdge" Color="#2EFFFFFF"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="LvBarInk" Color="#FF0F1E21"/>
@@ -83,6 +97,19 @@
       <SolidColorBrush x:Key="LvBarTile" Color="#14000000"/>
       <SolidColorBrush x:Key="LvBarTileInk" Color="#FF0F1E21"/>
       <SolidColorBrush x:Key="LvBarSunk" Color="#0D000000"/>
+      <SolidColorBrush x:Key="LvEmojiTone0" Color="#FFFFC83D"/>
+      <SolidColorBrush x:Key="LvEmojiTone1" Color="#FFF7DECE"/>
+      <SolidColorBrush x:Key="LvEmojiTone2" Color="#FFF3D2A2"/>
+      <SolidColorBrush x:Key="LvEmojiTone3" Color="#FFD5AB88"/>
+      <SolidColorBrush x:Key="LvEmojiTone4" Color="#FFAF7E57"/>
+      <SolidColorBrush x:Key="LvEmojiTone5" Color="#FF7C533E"/>
+      <!-- Mantle Player: a picture is shown on near-black in both themes, and what is drawn over it is white ink on a dark plate -->
+      <SolidColorBrush x:Key="PlStage" Color="#FF0D0E10"/>
+      <SolidColorBrush x:Key="PlOnStage" Color="#EBFFFFFF"/>
+      <SolidColorBrush x:Key="PlOnStage2" Color="#9EFFFFFF"/>
+      <SolidColorBrush x:Key="PlOver" Color="#9E0D0E10"/>
+      <SolidColorBrush x:Key="PlCue" Color="#A80D0E10"/>
+      <SolidColorBrush x:Key="PlOverEdge" Color="#2EFFFFFF"/>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 

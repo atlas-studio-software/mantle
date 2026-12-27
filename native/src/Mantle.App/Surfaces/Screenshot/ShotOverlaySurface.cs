@@ -31,7 +31,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     /// of a core with hidden or cloaked windows and 0.8-0.9 % with fresh ones, and 145 / 153 / 152 MB. So: hidden.
     enum Parking { Hidden, Cloaked, Fresh }
 
-    const int VerifyMs = 800, VerifyShellMs = 1000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500, RebuildMs = 600;
+    const int VerifyMs = 800, VerifyShellMs = 1000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500;
 
     readonly List<IDisposable> _subs = [];
     readonly List<ShotOverlayWindow> _wins = [];
@@ -39,6 +39,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     Parking _park = Parking.Hidden;
     ShellWatch? _watch;
     DispatcherQueueTimer? _rebuild;
+    readonly ShotRefit _refit = new();
     bool _dark = true, _noPicture, _noText, _gone, _asked, _telling, _tellAgain;
     string? _broken;
 
@@ -78,7 +79,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         else ctx.Dispatcher.PostUi("the capture overlay's windows", DispatcherQueuePriority.Low, () => {
             // After everything a person can see at start: nobody presses the chord in the first second.
             if (_gone) return;
-            Reconcile(ShotNative.Monitors());
+            Reconcile(ShotScreens.Places(ShotNative.Monitors()));
             Watch();
             Listen();
         });
@@ -91,22 +92,31 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
 
     // ---- the windows ----
 
-    /// One window per rect, in order. False: Windows would not give them, and _broken says why.
+    /// One window per rect, _wins[i] for rects[i]; a window keeps the screen it is on (ShotScreens.Fit). False: Windows would
+    /// not give them, and _broken says why.
     bool Reconcile(IReadOnlyList<PxRect> rects)
     {
         bool changed = false;
         try
         {
-            while (_wins.Count > rects.Count) { _wins[^1].Close(); _wins.RemoveAt(_wins.Count - 1); changed = true; }
-            while (_wins.Count < rects.Count)
+            var fit = ShotScreens.Fit(_wins.Select(w => w.Rect).ToList(), rects);
+            var have = _wins.ToList();
+            foreach (int i in fit.Close) { _wins.Remove(have[i]); have[i].Close(); changed = true; }
+            var next = fit.Window.Select(i => i < 0 ? null : have[i]).ToList();
+            for (int s = 0; s < next.Count; s++)
             {
-                var w = new ShotOverlayWindow(this, _wins.Count + 1, _dark, _ctx.Log.Line);
-                _wins.Add(w);
+                if (next[s] != null) continue;
+                int number = 1;
+                while (_wins.Exists(w => w.Number == number)) number++;
+                var w = next[s] = new ShotOverlayWindow(this, number, _dark, _ctx.Log.Line);
+                _wins.Add(w);                                    // at once: CloseAll finds it if the next one fails
                 changed = true;
                 if (_f != null || _park == Parking.Fresh) continue;
-                w.ShowCloaked(rects[_wins.Count - 1]);          // laid out and composed once now, so the first capture is as fast as the next
+                w.ShowCloaked(rects[s]);                         // laid out and composed once now, so the first capture is as fast as the next
                 if (_park == Parking.Hidden) w.Park(false);
             }
+            _wins.Clear();
+            _wins.AddRange(next!);
             _broken = null;
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
@@ -149,28 +159,28 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         if (_watch.Start() is { } err) _ctx.Log.Line($"display changes go unheard ({err}): the overlay's windows are fitted at the next capture instead");
     }
 
-    /// A screen came, went or changed size. Never under an open capture: its frame is of the old screens, and the next frame
-    /// fits the windows anyway.
+    /// A screen came, went or changed size. Never under an open capture: its frame is of the old screens (ShotRefit).
     void DisplayChanged(string why)
     {
         if (_gone) return;
         if (_rebuild == null)
         {
             _rebuild = _ctx.Dispatcher.CreateTimer();
-            _rebuild.Interval = TimeSpan.FromMilliseconds(RebuildMs);
+            _rebuild.Interval = TimeSpan.FromMilliseconds(ShotRefit.QuietMs);
             _rebuild.IsRepeating = false;
-            _rebuild.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!_gone && _f == null) Refit(); };
+            _rebuild.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!_gone && _refit.Due(captureOpen: _f != null)) Refit(); };
         }
+        _refit.Changed();
         _rebuild.Stop(); _rebuild.Start();
         _ctx.Log.Line($"the screens changed ({why})" + (_f == null ? "" : ": the open capture keeps its own, the windows follow after it"));
     }
 
     void Refit()
     {
-        var now = ShotNative.Monitors();
-        int before = _wins.Count;
+        if (_park == Parking.Fresh) return;                      // made for each capture: there is nothing to fit
+        var now = ShotScreens.Places(ShotNative.Monitors());
         if (!Reconcile(now)) return;
-        for (int i = 0; i < Math.Min(before, now.Count); i++)
+        for (int i = 0; i < now.Count; i++)
         {
             if (_wins[i].Rect == now[i]) continue;
             _wins[i].ShowCloaked(now[i]);
@@ -235,9 +245,10 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             catch (Exception e)
             {
                 if (!Is(f)) return;
-                // Never the message of a file error: it carries the path.
-                problem = $"the frozen frame of this screen could not be decoded ({e.GetType().Name} 0x{e.HResult:X8})";
-                w.Fail(ShotHudWords.NotShown);
+                // Its own reason is said as it is; never the message of a file error, which carries the path.
+                string? own = (e as ShotFrameException)?.Message;
+                problem = own ?? $"the frozen frame of this screen could not be decoded ({e.GetType().Name} 0x{e.HResult:X8})";
+                w.Fail(ShotWords.Unusable(own));
             }
         }
         double painted = Since(t0);
@@ -381,6 +392,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         _f = null; _turn++; _verified = false; _warning = null;
         foreach (var w in _wins) if (w.Monitor != null) w.Park(_park == Parking.Cloaked);
         if (_park == Parking.Fresh) CloseAll();
+        if (_refit.Closed() && _rebuild != null) { _rebuild.Stop(); _rebuild.Start(); }   // the screens changed while it was open
         _ctx.Log.Line($"#{seq}: put away ({(why.Length > 80 ? why[..80] : why)})");
     }
 

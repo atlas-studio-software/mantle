@@ -17,7 +17,7 @@ namespace Mantle.Core.Tests.Lifecycle;
 /// generated SurfaceCatalog to it): AtStart surfaces made at start and parked, the others on first use, a rest and a
 /// quit destroy them, the threads between the host and a surface, and the surface.* commands.
 /// </summary>
-public class SurfaceHostTests
+public partial class SurfaceHostTests
 {
     sealed class Fake : ISurfaceInstance
     {

@@ -203,7 +203,7 @@ the gate", and keeps failing on any direct file write outside the store.
   `features.fire` uses it (`When = nameof(TestRun)`), so `Catalogs.Register(bus, new FeatureCommands(host))` is the
   only registration and a live run never has the command. `FeatureCommands.Register` (by hand) is gone.
 - `Mantle.Core.Look.LookShell` is the look as the app wires it: theme core + look host behind one lock, the
-  generated `theme.get/theme.set/look.get/look.sync/look.glass/look.accent` (`Catalogs.Register(bus, look)`), and the
+  generated `theme.get/theme.set/theme.testWindows` (made-up Windows mode, `--test` only)`/look.get/look.sync/look.glass/look.accent` (`Catalogs.Register(bus, look)`), and the
   rebroadcast. Every change of the theme or of its `--lg-*` overrides is published on the host's events as
   `"theme"` with a `ThemePayload(ThemeView View, JsonObject Look)`, every look change as `"look"` (the look host's
   view), on the host thread. Surfaces built from descriptors subscribe `ctx.On<ThemePayload>("theme", ...)`.
@@ -216,3 +216,19 @@ the gate", and keeps failing on any direct file write outside the store.
   `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (ThemeCore.KeyFor); a live run never takes it.
 - `--test-popwatch` and `--test-popwatch-away` are known test-only switches (LaunchArgs; ignored with a log line
   without `--test`), for the windows lane to read as `Host.Args.Test && Host.Args.Has("test-popwatch")`.
+
+## n-bar-panels additions (2026-12-26, append only)
+
+What the user opens by pressing it on the bottom bar opens during a game's rest too (the user, 2026-11-16).
+
+- A bar button's command carries `press:"bar"` and, when a panel stays open, `panel:"<id>"`. The host counts it as a press
+  only when the caller is `"bar"` as well (`RestRule`, `SurfaceAsk.BarPress`); `why` and `via` are words for the log and
+  never decide. Build the arguments with `BarPress.For(key, args)` (a pop-up of the bar), `BarPress.Opens(surface, args)`
+  (a command that opens a surface) or `BarPress.Only(args)` (one call, nothing stays open).
+- A resting feature asked that way wakes alone and stays awake while a panel holds it. `F.Resting` stays set: its keys
+  stay with Windows and every other caller is still refused.
+- `features.letGo {panel}` (caller `"bar"` only): that panel closed, so what it alone kept awake rests again. The bar sends
+  it for every pop-up that woke something; letting go of a panel that holds nothing is ok and does nothing.
+- `ISurfaceSaysGone { Action? Gone }`: a surface with a drawn way out calls `Gone` when the last frame is off the screen, and
+  only then is it destroyed again. A surface without it is destroyed as soon as it is hidden.
+- `SettingsFeature.Host.Gone`: the island is closed, however it was closed.

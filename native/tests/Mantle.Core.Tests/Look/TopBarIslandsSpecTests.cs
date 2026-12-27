@@ -69,6 +69,21 @@ public class TopBarIslandsSpecTests
     }
 
     [Fact]
+    public void The_dark_strip_and_menu_sizes_and_when_the_titles_are_fitted_again_TOP_200_TOP_009()
+    {
+        Assert.Equal((11.5, 12.0), (TopBarIslands.WordsFs(false), TopBarIslands.WordsFs(true)));
+        Assert.Equal((1.5, 1.6), (TopBarIslands.IconStroke(false), TopBarIslands.IconStroke(true)));
+        Assert.Equal((20.0, 24.0), (TopBarIslands.NameBoxH(false), TopBarIslands.NameBoxH(true)));
+        Assert.Equal((6.0, 10.0), (TopBarIslands.NameBoxPadX(false), TopBarIslands.NameBoxPadX(true)));
+        Assert.Equal((4.0, 6.0), (TopBarIslands.NameBoxRadius(false), TopBarIslands.NameBoxRadius(true)));
+        Assert.Equal((5.0, 4.0), (TopBarIslands.StatBoxPad(false), TopBarIslands.StatBoxPad(true)));
+        Assert.False(TopBarIslands.RefitFor(500, 500));
+        Assert.False(TopBarIslands.RefitFor(500, 520));   // a figure lost a digit: nothing moves
+        Assert.True(TopBarIslands.RefitFor(500, 499));    // the stats grew: the titles would run under them
+        Assert.True(TopBarIslands.RefitFor(500, 600));    // a stat went: the menus in "»" may fit again
+    }
+
+    [Fact]
     public void The_top_bar_has_no_islands_and_lays_no_levitated_layers()
     {
         // r19-topbar-stats (the owner, 2026-11-28, two screenshots: the islands behind the menus, the stats and the buttons
@@ -88,7 +103,7 @@ public class TopBarIslandsSpecTests
         // each group in a host with no LevitatePanel and so no frost, dim, film, separation or sheen; the whole band tall,
         // its buttons centred; 8 DIP sides, 10 DIP between the menus and the stats, 2 DIP between the stats and the tools
         string code = Src("TopBarSurface.Islands.cs");
-        Assert.Contains("_menusHost = OnGround(\"topbar.menus\", \"Menus\", \"menus\", _left, 0, HorizontalAlignment.Left, band, 0);", code);
+        Assert.Contains("_menusHost = OnGround(\"topbar.menus\", \"Menu bar\", \"menus\", _left, 0, HorizontalAlignment.Left, band, 0);", code);
         Assert.Contains("_statsHost = OnGround(\"topbar.stats\", \"Computer stats\", \"stats\", _right, 1, HorizontalAlignment.Right, band, TopBarIslands.GroupGap);", code);
         Assert.Contains("_toolsHost = OnGround(\"topbar.tools\", \"Tools\", \"tools\", _tools, 2, HorizontalAlignment.Right, band, TopBarIslands.RightGap);", code);
         Assert.Equal(3, Regex.Matches(code, @"= OnGround\(").Count);
@@ -123,7 +138,7 @@ public class TopBarIslandsSpecTests
             "Glyph(NotePath, TopBarIslands.Glyph,",
             "tool.Padding = new Thickness(TopBarIslands.ToolPadX, 0, TopBarIslands.ToolPadX, 0);",
             "timer.Margin = new Thickness(TopBarIslands.TimerGap, 0, 0, 0);",
-            "FontSize = _islands ? TopBarIslands.PausedFs",
+            "FontSize = TopBarIslands.WordsFs(_dark)",
             "FontSize = _islands ? TopBarIslands.TextFs(_dark) : _dark ? 13 : 12.5 };   // 1ch",
         })
             Assert.Contains(part, bar);
@@ -180,7 +195,7 @@ public class TopBarIslandsSpecTests
         Assert.Contains("Step(\"ink\", () => b.Foreground = Ib(id, \"LgInk\"));", bar);
         Assert.Contains("v.Foreground = Ib(sid, ink);", bar);                                   // a stat cell's value, restyled
         Assert.Contains("cell.T.Foreground = Ib(\"topbar.stat.\" + c.Key, ink);", bar);          // the 1 s sample: words only, same side
-        Assert.Contains("_glass.Relaid += why => Inks(why);", bar);                              // decided again when the ground is
+        Assert.Contains("_glass.Relaid += why => { GlassSaid(); Inks(why); };", bar);                              // decided again when the ground is
         Assert.Contains("Inks(\"the layout changed: \" + why);", Code("TopBarSurface.Islands.cs"));
         // a side is kept per item id and read before anything is drawn
         string ink = Code("TopBarSurface.Ink.cs");

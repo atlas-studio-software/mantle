@@ -1,0 +1,151 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Text;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.Files;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.TaskManager;
+
+/// <summary>One test's task manager: the real app over the real list of processes, in a test instance, where everything that
+/// would end, trim or change a process is a dry run. No test here answers a question about a process with yes.</summary>
+internal sealed class TaskRun : IDisposable
+{
+    public const string Title = "Mantle Task Manager";
+    public const VirtualKeyShort Ctrl = VirtualKeyShort.CONTROL, Alt = VirtualKeyShort.ALT, Shift = VirtualKeyShort.SHIFT;
+    public BarApp App { get; }
+    public IntPtr Hwnd { get; private set; }
+    public AutomationElement Win { get; private set; } = null!;
+    readonly string _ud;
+
+    public TaskRun(string name, string theme = "dark")
+    {
+        Host.Guard();
+        _ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-taskmgr-" + name);
+        if (Directory.Exists(_ud)) Directory.Delete(_ud, true);              // the last run's choices are not this run's
+        App = BarApp.Launch("taskmgr-" + name, theme);
+        try { Open(); }
+        catch { Host.Screenshot("taskmgr-" + name + "-did-not-open"); Dispose(); throw; }
+    }
+
+    public string Log()
+    {
+        var sb = new StringBuilder();
+        foreach (var f in Directory.GetFiles(_ud, "*.log").OrderBy(x => x, StringComparer.Ordinal))
+            try { using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); sb.Append(new StreamReader(s).ReadToEnd()); }
+            catch (IOException) { }
+        return sb.ToString();
+    }
+
+    /// A second start of this profile, which hands its argument to the running app.
+    public void Second(string arg)
+    {
+        var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={_ud}", arg }) psi.ArgumentList.Add(a);
+        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        using var p = Process.Start(psi)!;
+        Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit in 15 s");
+    }
+
+    public void Open()
+    {
+        Host.LogContains(Log, "taskmgr: listening for", "the task manager never said it was ready", 15000);
+        Second("--test-surface=show:taskmgr");
+        object? h = null;
+        Host.Until(() => (h = Win32.WindowsOf(App.Proc.Id, Title).Select(x => (object)x).FirstOrDefault()) != null, 10000);
+        Assert.IsNotNull(h, "no \"" + Title + "\" window; log: " + string.Join(" / ", Log().Split('\n').Where(l => l.Contains("taskmgr")).TakeLast(12).Select(l => l.Trim())));
+        Hwnd = (IntPtr)h!;
+        Win = Host.Uia.FromHandle(Hwnd);
+        El("taskmgr.island", 8000);
+        Until(() => Rows().Count > 3, "the list of processes never came", 20000);
+    }
+    public bool Up() => Win32.WindowsOf(App.Proc.Id, Title).Count > 0;
+
+    // ---- finding things ----
+
+    public AutomationElement? Try(string id, int ms = 0)
+    {
+        AutomationElement? F() { try { return Win.FindFirstDescendant(cf => cf.ByAutomationId(id)); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or TimeoutException) { return null; } }
+        return ms <= 0 ? F() : Host.Until(F, ms, 50);
+    }
+    public AutomationElement El(string id, int ms = 4000) => Try(id, ms) ?? throw new AssertFailedException($"no {id} in the task manager; ids: {string.Join(", ", Ids())}");
+    public bool Has(string id) => Try(id) is { } e && Shown(e);
+    public static bool Shown(AutomationElement e) { try { return !e.BoundingRectangle.IsEmpty; } catch (Exception) { return false; } }
+    public IEnumerable<string> Ids()
+    {
+        var l = new List<string>();
+        foreach (var e in Win.FindAllDescendants())
+            try { if (e.Properties.AutomationId.ValueOrDefault is { } id && id.StartsWith("taskmgr.") && !l.Contains(id)) l.Add(id); } catch (Exception) { }
+        return l;
+    }
+    public static string NameOf(AutomationElement? e) => FilesRun.NameOf(e);
+    public string Text(string id) => NameOf(Try(id));
+    /// The rail says this page is the one on screen. The title does not: it always reads "Task Manager".
+    public bool On(string page) => Status(Try("taskmgr.rail." + page)) == "open";
+    public static string Status(AutomationElement? e) { try { return e?.Properties.ItemStatus.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }
+
+    /// The process rows on screen, top to bottom.
+    public List<AutomationElement> Rows()
+    {
+        var list = Try("taskmgr.list");
+        if (list == null) return new();
+        var box = list.BoundingRectangle;
+        return list.FindAllDescendants(cf => cf.ByAutomationId("taskmgr.row"))
+            .Where(e => { try { var r = e.BoundingRectangle; return !r.IsEmpty && r.Top >= box.Top - 1 && r.Bottom <= box.Bottom + 1; } catch (Exception) { return false; } })
+            .OrderBy(e => { try { return e.BoundingRectangle.Top; } catch (Exception) { return int.MaxValue; } }).ToList();
+    }
+    /// What a row is called, without the numbers a screen reader hears after it.
+    public static string Called(AutomationElement e) => NameOf(e).Split(", ")[0];
+    public List<string> Names() => Rows().Select(Called).ToList();
+    public AutomationElement? Picked() => Rows().FirstOrDefault(FilesRun.IsPicked);
+    public AutomationElement? Focused() { try { return Host.Uia.FocusedElement(); } catch (Exception) { return null; } }
+    public string FocusedId() { try { return Focused()?.Properties.AutomationId.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }
+
+    // ---- doing things ----
+
+    public void Until(Func<bool> f, string why, int ms = 5000)
+    {
+        if (Host.Until(() => { try { return f(); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.ElementNotAvailableException) { return false; } }, ms, 50)) return;
+        Host.Screenshot(App.Profile + "-failed");
+        throw new AssertFailedException($"{why}; page \"{Text("taskmgr.title")}\", {Rows().Count} rows, state \"{Text("taskmgr.state")}\", keys on \"{FocusedId()}\", ids: {string.Join(", ", Ids())}");
+    }
+    public static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
+    /// A point on a row's name, clear of the buttons and the empty end.
+    public static Point On(AutomationElement row) { var r = row.BoundingRectangle; return new Point(r.X + Math.Min(90, r.Width / 3), r.Y + Math.Min(16, r.Height / 2)); }
+    public void Click(string id)
+    {
+        var was = Rectangle.Empty;
+        Host.Until(() => { var b = El(id).BoundingRectangle; bool still = b == was && b.Width > 0; was = b; return still; }, 2000, 60);
+        Mouse.Click(Mid(El(id)));
+    }
+    public void Key(VirtualKeyShort k, params VirtualKeyShort[] with)
+    {
+        foreach (var m in with) Keyboard.Press(m);
+        try { Keyboard.Type(k); } finally { foreach (var m in with.Reverse()) Keyboard.Release(m); }
+        Thread.Sleep(60);
+    }
+    /// A real click on a row, so the window is in front and the list has the keys.
+    public AutomationElement Pick(int at)
+    {
+        FilesRun.MoveTo(On(Rows()[at]));                                     // the order stands still while the pointer is on the list
+        Thread.Sleep(200);
+        Mouse.Click(Mouse.Position);
+        Until(() => Picked() != null, "a click did not choose the row");
+        return Picked()!;
+    }
+    public void Search(string words)
+    {
+        Click("taskmgr.find");
+        El("taskmgr.find").AsTextBox().Text = words;
+    }
+    public Rectangle Bounds() => El("taskmgr.island").BoundingRectangle;
+    public void Resize(int w, int h)
+    {
+        Win.Patterns.Transform.Pattern.Resize(w, h);
+        Thread.Sleep(300);
+    }
+    public void Shot(string name) => Host.Screenshot("taskmgr-" + name);
+    public void Dispose() => App.Dispose();
+}

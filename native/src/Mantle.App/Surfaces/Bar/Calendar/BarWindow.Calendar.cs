@@ -43,8 +43,31 @@ public sealed partial class BarWindow
         if (Host.Args.Test && keys) Host.Log.Line($"cal: {CalKeysEnv}=1: this test calendar may take the keyboard for the arrow keys");
         // BAR-415: the clock's tooltip is the locale long date, then "Click: the calendar" (bar.js tick), read when it opens
         var tip = new Microsoft.UI.Xaml.Controls.ToolTip { Content = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar" };
-        tip.Opened +=(_, _) => tip.Content = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar";
+        tip.Opened += (_, _) => {
+            string says = now().ToString("D", CultureInfo.CurrentCulture) + "\nClick: the calendar";
+            tip.Content = says;
+            if (Host.Args.Test) Host.Log.Line("cal: the clock's tooltip says: " + says.Replace("\n", " / "));
+        };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(ClockBtn, tip);
+        // The bar never takes the keyboard, and WinUI may keep a tooltip shut over a window that is not in front: the same
+        // tooltip is opened from here when the pointer has rested on the clock a moment longer than WinUI's own wait.
+        Microsoft.UI.Dispatching.DispatcherQueueTimer? rest = null;
+        void NoTip() { rest?.Stop(); tip.IsOpen = false; }
+        ClockBtn.PointerEntered += (_, e) => {
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) return;
+            if (rest == null) {
+                rest = DispatcherQueue.CreateTimer(); rest.Interval = TimeSpan.FromMilliseconds(1000); rest.IsRepeating = false;
+                rest.Tick += (_, _) => {
+                    if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                    if (Host.Args.Test) Host.Log.Line("cal: the pointer rested on the clock: its tooltip is " + (tip.IsOpen ? "open already" : "opened here"));
+                    if (!tip.IsOpen && Popups?.OpenKey != "cal") tip.IsOpen = true;
+                };
+            }
+            rest.Stop(); rest.Start();
+        };
+        ClockBtn.PointerExited += (_, _) => NoTip();
+        ClockBtn.PointerCanceled += (_, _) => NoTip();
+        ClockBtn.Click += (_, _) => NoTip();
         ClockBtn.Click += (_, _) => OpenCalendar();
         ClockBtn.RightTapped += (_, e) => { e.Handled = true; OpenCalendar(); };
         popups.Anchor(ClockBtn);
@@ -66,7 +89,7 @@ public sealed partial class BarWindow
         bool closing = Popups.OpenKey == "cal";
         double h = closing ? 0 : _cal.Prepare(Dark);
         var cal = _cal;
-        Popups.Toggle(new PopupKind("cal", "Calendar", CalPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => cal.Root), ClockBtn);
+        Popups.Toggle(new PopupKind("cal", "Calendar", CalPanel.WidthDip, closing ? 400 : h, Focusable: false, Instant: true, Away: true, () => cal.Root, Levitate: true), ClockBtn);
         if (Popups.OpenKey == "cal" && !cal.Open) cal.Opened();
     }
 

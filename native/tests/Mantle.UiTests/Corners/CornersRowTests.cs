@@ -1,4 +1,6 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
 using Mantle.UiTests.QuickSettings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -76,8 +78,7 @@ public class CornersRowTests
         ClickEl(El(w, "qs.corners.chip.lock"));
         Has(dir, "qs: hot corners row: tr closed (its own choice)", "the current chip did not just close");
 
-        // one corner open at a time; clicking the open tile again closes it. (Esc is not tested: native's quick-settings
-        // pop-up takes no keyboard, so Esc never reaches it; the row's Esc handler waits for a pop-up that does.)
+        // one corner open at a time; clicking the open tile again closes it (Esc: the next test)
         ClickEl(El(w, "qs.corners.tile.tl"));
         Has(dir, "qs: hot corners row: tl open", "the top-left tile did not open");
         ClickEl(El(w, "qs.corners.tile.bl"));
@@ -87,5 +88,42 @@ public class CornersRowTests
         Has(dir, "qs: hot corners row: bl closed", "clicking the open tile did not close it");
         Assert.IsTrue(Host.Until(() => Gone(w, "qs.corners.chip.off"), 3000), "the choices stayed open");
         Assert.IsTrue(FrameProbe.Showing(h), "the panel closed");
+    }
+
+    /// CORN-068 (and game mode's Details, BAR-815) the way a live Mantle hears Esc: the pop-up does not have the keyboard,
+    /// its keyboard watch does (--test-popwatch arms it here). Each press closes one thing, the panel last.
+    [TestMethod]
+    public void Esc_closes_an_open_corner_then_Details_then_the_panel_with_the_keyboard_elsewhere()
+    {
+        string dir = FrameProbe.NewDir("corners-esc");
+        var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture };
+        using var app = BarApp.Launch("corners-esc", "light", env: env, extra: new[] { "--bench-out=" + dir, "--test-popwatch" });
+        Has(dir, "pop-ups: the outside watch arms while one is open", "--test-popwatch did not arm the watch");
+        IntPtr h = IntPtr.Zero;
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
+        var w = Host.Uia.FromHandle(h);
+        Has(dir, "pop-up Quick settings: shown at", "quick settings never said it was on screen");
+        QsClick.Until(El(w, "qs.more.row"), () => FrameProbe.Log(dir).Contains("qs: the More settings view opened", StringComparison.Ordinal), 3000);
+        Has(dir, "qs: the More settings view opened", "More settings did not open", 500);
+        Assert.IsTrue(Host.Until(() => El(w, "qs.corners.tile.tr").IsEnabled, 6000), "the corners were never read");
+        ClickEl(El(w, "qs.gamemode.more"));
+        Has(dir, "qs: game mode row: details open", "Details did not open");
+        ClickEl(El(w, "qs.corners.tile.tr"));
+        Has(dir, "qs: hot corners row: tr open", "the top-right tile did not open");
+
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Has(dir, "qs: hot corners row: Esc closed the tr choices", "Esc did not close the choices");
+        Assert.IsTrue(Host.Until(() => Gone(w, "qs.corners.chip.off"), 3000), "the choices stayed on screen");
+        Thread.Sleep(400);
+        Assert.IsTrue(FrameProbe.Showing(h), "Esc closed the panel along with the choices");
+        Assert.IsFalse(FrameProbe.Log(dir).Contains("details closed (Esc)"), "one Esc closed two things");
+
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Has(dir, "qs: game mode row: details closed (Esc)", "the next Esc did not close Details");
+        Thread.Sleep(400);
+        Assert.IsTrue(FrameProbe.Showing(h), "Esc in Details closed quick settings");
+
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Has(dir, "pop-up Quick settings: closed (Esc)", "the last Esc did not close the panel");
     }
 }

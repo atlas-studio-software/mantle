@@ -41,7 +41,7 @@ public partial class TopBarSurfaceTests
         Assert.AreEqual("CPU · 23%", NameOf(win, "topbar.menu.0.0"));
         Assert.AreEqual("8 cores", NameOf(win, "topbar.menu.0.1"));
         Assert.AreEqual("Top processes", NameOf(win, "topbar.menu.0.2"));
-        Assert.AreEqual("Code 11%", NameOf(win, "topbar.menu.0.3"));
+        Assert.AreEqual("Visual Studio Code 11%", NameOf(win, "topbar.menu.0.3"));
         Assert.AreEqual("Open Task Manager", NameOf(win, "topbar.menu.0.9"));
         Assert.IsTrue(Host.Until(() => Height(bar) > barPx * 5, 4000), $"the window did not grow to the dropdown: {Height(bar)} px");
         // hung from the cell's right edge (TOP-100): the dropdown's box is 6 DIP (padding + border) outside its list

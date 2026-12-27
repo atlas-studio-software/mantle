@@ -97,6 +97,9 @@ public sealed class HostLoop : SynchronizationContext
 
     public void Drain() { while (TryOne()) { } }
 
+    /// Only a guard against a hang, so it is long: a busy PC can leave a test waiting on a real thread for seconds.
+    const int IdleSeconds = 15;
+
     /// <summary>Run a test body on the loop. A body that waits on something nothing will finish fails
     /// with words (advance the clock first) instead of hanging the run.</summary>
     public static void Run(Func<HostLoop, ManualTime, Task> body)
@@ -112,7 +115,7 @@ public sealed class HostLoop : SynchronizationContext
             while (!t.IsCompleted)
             {
                 if (loop.TryOne()) { idleSince = DateTime.UtcNow; continue; }
-                if ((DateTime.UtcNow - idleSince).TotalSeconds > 3)
+                if ((DateTime.UtcNow - idleSince).TotalSeconds > IdleSeconds)
                     throw new Xunit.Sdk.XunitException("the test waits on something nothing will finish (advance the clock before awaiting)");
                 Thread.Sleep(1);
             }

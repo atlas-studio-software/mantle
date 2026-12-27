@@ -16,7 +16,8 @@ IPC" (863, 864), "Notification area" (368, 369), "Tray" (352..362), "Tray tone" 
 
 ### A --test run never changes the runner
 
-- `MANTLE_TEST_NOTIFS`: a JSON list of toasts or a payload `{toasts, ok, reason, detail, via, fail:{seen, remove, open}}`;
+- `MANTLE_TEST_NOTIFS`: a JSON list of toasts or a payload `{toasts, ok, reason, detail, via, fail:{seen, remove, open}, later:[toasts that
+  arrive once, 1 s after the first dry-run dismissal]}`;
   the toasts' own `unread` flags seed the seen set. Without it the list is empty, or the access check's failure (the same
   words as the bar's "notifications off" chip). Windows' list is never read.
 - `MANTLE_TEST_TRAY`: a JSON list of icons or `{status, reason, items}`. Without it the strip is empty and the log says why.
@@ -64,10 +65,8 @@ BAR-370 / 371 (Mantle's own tray menu batch) were already ported by feature-host
 
 ## Deviations
 
-- The centre reads the list itself; the toasts feature still has its own `NotificationFeed` (two readers in a live run
-  until the toasts feature takes `NotificationCentre.Published`, a request to the toasts owner).
-- `shell.restart` does not exist natively yet: the More menu's Restart says "Could not restart: restarting is not part of
-  this build yet".
+- The centre is the only reader of the list. Mantle's banners listen to it (`INotificationSource`, lane n-toasts); the
+  toasts feature's own `NotificationFeed` is gone.
 - Nothing publishes `bar.winkey` natively yet (the switcher lane's hook); the bar listens for it.
 - BAR-844 (media lane part 6, better): the centre takes the keyboard once it is on screen (PopupHost.OnScreen) and hands
   it back on the close. It rests on a 0x0 stop first, so an Enter before any Tab presses nothing; Tab reaches Clear all,

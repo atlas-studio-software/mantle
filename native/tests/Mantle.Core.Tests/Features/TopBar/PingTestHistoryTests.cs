@@ -133,6 +133,21 @@ public sealed class PingTestHistoryTests : IDisposable
     }
 
     [Fact]
+    public void Fields_this_version_does_not_know_are_kept_in_the_file_and_in_a_test_TOP_331()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(FilePath, "{\"version\":1,\"tests\":[{\"id\":\"1-1\",\"at\":1,\"later\":{\"a\":[1,2]}}],\"sort\":\"best\"}");
+        var h = Make();
+        Assert.NotNull(h.Add(Run(2000, 2)));
+        Assert.True((bool)h.Save("1-1", JsonValue.Create("Kept"))["ok"]!);
+        var doc = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.Equal(new[] { "version", "tests", "sort" }, doc.Select(p => p.Key));
+        Assert.Equal("best", (string?)doc["sort"]);
+        Assert.Equal("[1,2]", doc["tests"]![1]!["later"]!["a"]!.ToJsonString());
+        Assert.Equal("Kept", (string?)doc["tests"]![1]!["name"]);
+    }
+
+    [Fact]
     public void Entries_that_make_no_sense_are_dropped_with_one_log_line()
     {
         Directory.CreateDirectory(_dir);

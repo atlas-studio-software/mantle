@@ -49,6 +49,24 @@ public class FeatureCommandsTests
     });
 
     [Fact]
+    public void FeaturesLetGo_IsTheBarsWord_AndRestsWhatItsPanelWoke() => HostLoop.Run(async (loop, t) =>
+    {
+        var rig = new Rig(t);
+        rig.Host.Load(new[] { rig.D("clip", f => f.Install = c => { c.Command("open", _ => new(CommandResult.Success())); return ValueTask.CompletedTask; }, rest: true) });
+        await rig.Host.Installed;
+        await rig.Host.RestAllAsync("VALORANT runs");
+        using var reg = Catalogs.Register(rig.Bus, new FeatureCommands(rig.Host));
+        Assert.True((await rig.Bus.CallAsync("clip.open", new JsonObject { ["press"] = "bar", ["panel"] = "bar:clip" }, "bar")).Ok);
+        Assert.Equal("features.letGo is the bar's own: it says that one of its panels closed", (await rig.Bus.CallAsync("features.letGo", new JsonObject { ["panel"] = "bar:clip" }, "launcher")).Error);
+        Assert.Equal("features.letGo needs {panel}", (await rig.Bus.CallAsync("features.letGo", new JsonObject(), "bar")).Error);
+        Assert.Equal(new[] { "clip" }, rig.Host.Awake);
+        Assert.True((await rig.Bus.CallAsync("features.letGo", new JsonObject { ["panel"] = "bar:clip" }, "bar")).Ok);
+        await Task.Yield();
+        Assert.Empty(rig.Host.Awake);
+        Assert.True((await rig.Bus.CallAsync("features.letGo", new JsonObject { ["panel"] = "bar:clip" }, "bar")).Ok);   // nothing held: nothing to do
+    });
+
+    [Fact]
     public void FeaturesFire_DrivesAChordInATestRun_AndIsNeverThereLive() => HostLoop.Run(async (loop, t) =>
     {
         var rig = new Rig(t);

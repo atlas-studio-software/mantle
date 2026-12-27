@@ -74,6 +74,15 @@ public class ShotOverlayTests
     /// The pointer Windows shows after a real move to this place.
     static IntPtr Over(Point p) { ShotApp.MoveTo(new Point(p.X - 3, p.Y)); Thread.Sleep(60); ShotApp.MoveTo(p); Thread.Sleep(200); return ShotApp.Cursor(); }
 
+    /// A --test overlay never takes the foreground itself, and a click on the picture takes a window here: the keyboard comes
+    /// with a click on the mode that is on already, which changes nothing.
+    static void KeysByWindowButton(AutomationElement w, string why)
+    {
+        Mouse.Click(Mid(ShotApp.El(w, "shot.mode.window")));
+        Thread.Sleep(150);
+        OnlyOn(w, "shot.mode.window", why);
+    }
+
     static void DragTo(Point a, Point b)
     {
         ShotApp.MoveTo(a); Thread.Sleep(80);
@@ -98,6 +107,11 @@ public class ShotOverlayTests
         Assert.AreNotEqual(0L, ex & ToolWindow, "a tool window: not in Alt+Tab");
         Assert.AreNotEqual(0L, ex & Topmost, "on top");
         Assert.AreEqual(h, ShotApp.At(s.X + s.Width / 2, s.Y + s.Height / 2), "the window at the middle of the screen");
+        // No resize zone at any edge or corner: a drag that starts in a corner of the screen is a pick (SHOT-327).
+        int r1 = s.Right - 1, b1 = s.Bottom - 1, mx = s.X + s.Width / 2, my = s.Y + s.Height / 2;
+        foreach (var (x, y) in new[] { (s.X, s.Y), (mx, s.Y), (r1, s.Y), (s.X, my), (r1, my), (s.X, b1), (mx, b1), (r1, b1) })
+            Assert.AreEqual(1L, ShotApp.HitTest(h, x, y), $"the overlay's place at {x},{y} is content, not an edge to resize by");
+        Assert.AreEqual(0u, ShotApp.Protection(h), "the overlay may be seen in a picture of the screen (SHOT-328)");
 
         // The picture is pixel-exact under the dim: nothing is scaled, shifted or colour-managed on the way. Away from the bar,
         // the hint and the guides (which cross at the pointer).
@@ -206,6 +220,7 @@ public class ShotOverlayTests
         // By the keys: the crosshair walks from the pointer, beside the window, into it; the highlight goes with it (SHOT-049, 051).
         ShotApp.MoveTo(new Point(f.Right + 24, mid.Y));
         w = app.Open();
+        KeysByWindowButton(w, "the second capture");
         ShotApp.MoveTo(new Point(f.Right + 25, mid.Y)); Thread.Sleep(250);
         Assert.AreNotEqual(size, Text(w, "shot.size"), "the window is not the one under the pointer yet");
         using (Keyboard.Pressing(VirtualKeyShort.SHIFT)) for (int i = 0; i < 6; i++) Keyboard.Type(VirtualKeyShort.LEFT);
@@ -217,6 +232,7 @@ public class ShotOverlayTests
         ShotApp.SameAsFrame(app.Saved(2), f);
         app.Says("(window, keyboard)", "the mode and how");
         w = app.Open();
+        KeysByWindowButton(w, "the third capture");
         ShotApp.MoveTo(new Point(mid.X + 3, mid.Y)); Thread.Sleep(200);
         Keyboard.Type(VirtualKeyShort.RETURN);
         app.Gone("Enter with the pointer over a window");

@@ -15,6 +15,8 @@ public interface IFilesDisk
     /// Watch one folder (not its subfolders). <paramref name="changed"/> and <paramref name="failed"/> may arrive on any thread.
     /// Throws when the folder cannot be watched.
     IDisposable Watch(string path, Action changed, Action failed);
+    /// Whether this is on a drive of this PC, which answers at once. Asks no drive; never throws.
+    bool Local(string path) => false;
     /// Where the path really is once every link and junction on the way is followed; null when nothing is there.
     string? Resolve(string path) => Kind(path) == FilesPaths.Kind.Gone ? null : path;
     /// Whether these items have room where they go, replacing what is there. May take long; never throws.
@@ -58,6 +60,8 @@ public sealed class FilesDisk : IFilesDisk
         }
         return @"\\?\unknown";     // inside no folder: a guard refuses it
     }
+
+    public bool Local(string path) => FilesBin.OnThisPc(path);
 
     public IDisposable Watch(string path, Action changed, Action failed)
     {

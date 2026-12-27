@@ -40,7 +40,7 @@ public partial class StripTests
     static string RegeditExe => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "regedit.exe");
 
     /// <summary>A scratch TaskBar folder: one .lnk per pin, written by WScript.Shell as Windows writes its own.</summary>
-    static string PinFolder(string tag, params (string Name, string Target)[] pins)
+    internal static string PinFolder(string tag, params (string Name, string Target)[] pins)
     {
         var dir = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-pins-" + tag);
         if (Directory.Exists(dir)) Directory.Delete(dir, true);

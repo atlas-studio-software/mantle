@@ -81,17 +81,6 @@ internal sealed class GameModeRow
         _more = MakeButton("qs.gamemode.more", "Details", moreFace);
         ToolTipService.SetToolTip(_more, "What game mode changes, and its two options");
         _more.Click += (_, _) => { _open = !_open; _log($"qs: game mode row: details {(_open ? "open" : "closed")}"); Paint(); if (_open) TestKeys(); };
-        // BAR-815: Esc inside the open Details closes it, gives the focus back to Details, and leaves quick settings open
-        // (handled here, so the pop-up's own Esc, on its root, never hears it)
-        Root.KeyDown += (_, e) =>
-        {
-            if (e.Key != global::Windows.System.VirtualKey.Escape || !_open) return;
-            e.Handled = true;
-            _open = false;
-            Paint(); _refit();
-            bool back = _more.Focus(FocusState.Keyboard);
-            _log($"qs: game mode row: details closed (Esc); the focus is back on Details: {(back ? "yes" : "no")}");
-        };
         Grid.SetColumn(_more, 1);
         line.Children.Add(_sw); line.Children.Add(_more);
         Root.Children.Add(line);
@@ -108,6 +97,18 @@ internal sealed class GameModeRow
         AutomationProperties.SetAutomationId(_opts, "qs.gamemode.opts");
         Root.Children.Add(_opts);
         Paint();
+    }
+
+    /// BAR-815: Esc with Details open (QsPanel.Escape asks, before the panel closes) closes it, gives the focus back to
+    /// Details, and leaves quick settings open. False when Details is closed.
+    public bool Escape()
+    {
+        if (!_open) return false;
+        _open = false;
+        Paint(); _refit();
+        bool back = _more.Focus(FocusState.Keyboard);
+        _log($"qs: game mode row: details closed (Esc); the focus is back on Details: {(back ? "yes" : "no")}");
+        return true;
     }
 
     public void Attach(SurfaceLink link)
@@ -145,7 +146,7 @@ internal sealed class GameModeRow
             if (GameModeJson.False(st["ok"])) _note = "Game mode didn't switch: " + (GameModeJson.Str(st["reason"]) ?? "no reason was given");
             _log($"qs: game mode row: switched {(want ? "on" : "off")} ({(GameModeJson.False(st["ok"]) ? "refused: " + GameModeJson.Str(st["reason"]) : "on=" + (GameModeJson.True(st["on"]) ? "true" : "false"))})");
         }
-        else { _note = "Game mode didn't switch: " + (r.Error ?? "no answer"); _log($"qs: game mode row: the switch failed: {r.Error}"); }
+        else { _note = "Game mode didn't switch: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: the switch failed: {r.Error}"); }
         Paint(); _refit();
     }
 
@@ -171,7 +172,7 @@ internal sealed class GameModeRow
             var r = await _link.CallAsync(cmd, new JsonObject { ["on"] = want });
             box.IsEnabled = true;
             if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && JsonNode.Parse(r.Result.GetRawText()) is JsonObject st) { _st = st; _log($"qs: game mode row: {key} {(want ? "on" : "off")}"); }
-            else { box.IsChecked = !want; _note = "That setting didn't change: " + (r.Error ?? "no answer"); }
+            else { box.IsChecked = !want; _note = "That setting didn't change: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: {key} did not change: {r.Error}"); }
             Paint();
         };
         _boxes[key] = box;
@@ -218,7 +219,7 @@ internal sealed class GameModeRow
         _listBox.Visibility = _opts.Visibility = _open ? Visibility.Visible : Visibility.Collapsed;
         _listBox.Background = _dark ? _b("LgCard") : _b("LgTile");
         foreach (var (k, box) in _boxes) box.IsChecked = k switch { "auto" => v.Auto, "liftSaver" => v.LiftSaver, _ => v.Boost };
-        foreach (var (_, box) in _boxes) if (box.Content is TextBlock t) t.Foreground = _b("LgInk");
+        foreach (var (_, box) in _boxes) { if (box.Content is TextBlock t) t.Foreground = _b("LgInk"); QuickSettings.QsLook.Tick(box, _b); }
         _list.Children.Clear();
         if (!_open) return;
         var rows = v.Rows.Count > 0 ? v.Rows : v.Plan ?? new List<GameModeRowView>();
@@ -258,7 +259,7 @@ internal sealed class GameModeRow
     /// .gmswitch / .gmmore: a flat face in the element's own Background, the hover and press tokens over it.
     static Button MakeButton(string id, string name, UIElement face)
     {
-        _style ??= (Style)XamlReader.Load(
+        _style ??= (Style)XamlReader.Load(Frame.PanelInk.Xaml(true,   // the islands twins follow the panel's theme by themselves
             "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
             "<Setter Property='BorderThickness' Value='0'/><Setter Property='CornerRadius' Value='6'/><Setter Property='UseSystemFocusVisuals' Value='False'/>" +
             "<Setter Property='VerticalContentAlignment' Value='Center'/>" +
@@ -270,7 +271,7 @@ internal sealed class GameModeRow
             "<VisualState x:Name='PointerOver'><VisualState.Setters><Setter Target='Over.Background' Value='{ThemeResource LgHover}'/></VisualState.Setters></VisualState>" +
             "<VisualState x:Name='Pressed'><VisualState.Setters><Setter Target='Over.Background' Value='{ThemeResource LgPress}'/></VisualState.Setters></VisualState>" +
             "<VisualState x:Name='Disabled'/></VisualStateGroup></VisualStateManager.VisualStateGroups>" +
-            "</Grid></ControlTemplate></Setter.Value></Setter></Style>");
+            "</Grid></ControlTemplate></Setter.Value></Setter></Style>", null));
         var b = new Button { Style = _style, Content = face };
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, name);

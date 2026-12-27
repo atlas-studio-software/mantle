@@ -160,6 +160,7 @@
   <x:Double x:Key="MDurMMs">440</x:Double>
   <x:Double x:Key="MDurLMs">560</x:Double>
   <x:Double x:Key="LgDisabled">0.45</x:Double>
+  <SolidColorBrush x:Key="LgUnfoldBlack" Color="#FF000000"/>
   <x:Double x:Key="LgDurUiMs">120</x:Double>
   <x:Double x:Key="LgDurUiSlowMs">200</x:Double>
   <x:String x:Key="LgEaseUiBezier">0.2,0,0,1</x:String>

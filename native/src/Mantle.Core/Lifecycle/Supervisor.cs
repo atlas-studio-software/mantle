@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,6 +18,24 @@ public interface ISupervisorChild
 
 /// <summary>Starts the launcher; <paramref name="line"/> gets each stdout line, <paramref name="exited"/> its exit code. Host-thread callbacks.</summary>
 public delegate ISupervisorChild SupervisorSpawn(string exe, IReadOnlyList<string> args, Action<string> line, Action<int?> exited);
+
+/// <summary>The processes the sweep may look at (Windows, or a made-up list).</summary>
+public interface ISidecarProcs
+{
+    /// The numbers of the processes whose file name is this one. Throws when Windows would not list them.
+    IReadOnlyList<int> Named(string fileName);
+    /// One of them, held open for reading and ending; null when it is gone or Windows refuses.
+    ISidecarProc? Open(int pid);
+}
+
+/// <summary>One process held by its handle: what is read and what is ended is the same process, even when the number is reused.</summary>
+public interface ISidecarProc : IDisposable
+{
+    string? Exe { get; }
+    string? CommandLine { get; }
+    /// False = it was not ended.
+    bool End();
+}
 
 public sealed class SupervisorOptions
 {
@@ -43,6 +62,8 @@ public sealed class SupervisorOptions
     /// supervisor.lock opens freely = no live supervisor holds it.
     public Func<string, bool> LockFree { get; init; } = DefaultLockFree;
     public Action<int> Kill { get; init; } = pid => { try { using var p = Process.GetProcessById(pid); p.Kill(); } catch (Exception) { } };
+    /// SC-100: the running copies of the sidecar program, for the sweep after a failed stand-down. Null = no sweep.
+    public ISidecarProcs? Procs { get; init; }
     public Func<long> Now { get; init; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public Action<string> Log { get; init; } = _ => { };
 
@@ -67,18 +88,24 @@ public sealed class Supervisor
     public const string LockFile = "supervisor.lock";
     public static readonly TimeSpan AdoptPoll = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DetachLine = TimeSpan.FromSeconds(5);
+    /// After the launcher's exit: how long its answer may still be on its way (the exit is often heard first).
+    public static readonly TimeSpan ExitDrain = TimeSpan.FromSeconds(3);
     public static readonly TimeSpan RespawnWindow = TimeSpan.FromMinutes(10);
     public const int RespawnMax = 3;
+    /// SC-100: the looks after the first one (supervisor.js: at 0.8 s and 2.5 s after that).
+    static readonly TimeSpan[] SweepAgain = { TimeSpan.FromMilliseconds(800), TimeSpan.FromMilliseconds(3300) };
 
     readonly SupervisorOptions _o;
     readonly string _main, _state, _lock;
     JsonObject? _rec;
     int? _pid;
     string _via = "none";
-    bool _pending, _stopped, _on;
+    bool _pending, _stopped, _on, _isLate, _killOnAnswer, _saidOld, _swept;
+    int _run;   // which launcher the answers belong to: an older one's exit says nothing about this one
     string _offWhy = "not started";
-    IDisposable? _poll, _late;
+    IDisposable? _poll, _late, _drain;
     readonly List<long> _respawns = new();
+    readonly HashSet<int> _leftAlone = new();
 
     public Supervisor(SupervisorOptions o)
     {
@@ -155,44 +182,81 @@ public sealed class Supervisor
             return;
         }
         ISupervisorChild child;
+        int run = ++_run;
         try {
-            child = _o.Spawn(_o.SidecarExe, args, OnLine, OnExit);
+            child = _o.Spawn(_o.SidecarExe, args, l => OnLine(run, l), c => OnExit(run, c));
         } catch (Exception e) {
             _on = false; _offWhy = $"the supervisor would not start ({e.Message})";
             _o.Log($"crash recovery is OFF: {_offWhy}");
             return;
         }
-        _pid = child.Pid; _via = "spawned"; _pending = true; _on = true;
+        _pid = child.Pid; _via = "spawned"; _pending = true; _on = true; _isLate = false;
         _late = _o.Host.Delay(DetachLine, () => {
             _late = null;
-            if (_pending) _o.Log($"crash recovery: the supervisor has not answered --supervise-detach in {DetachLine.TotalSeconds:0} s (a slow start, or a sidecar program from before it), so it may still be inside this process tree until it does");
+            if (!_pending) return;
+            _isLate = true;
+            _o.Log($"crash recovery: the supervisor has not answered --supervise-detach in {DetachLine.TotalSeconds:0} s (a slow start, or a sidecar program from before it), so it may still be inside this process tree until it does");
         });
     }
 
-    void OnLine(string line)
+    /// The launcher's one line: which process watches from here on, and from where.
+    void OnLine(int run, string line)
     {
-        if (!_pending) return;
+        if (run != _run || !_pending) return;
+        int pid = 0; bool? detached = null; bool existing = false; string? why = null;
         try {
             using var d = JsonDocument.Parse(line);
             var r = d.RootElement;
-            if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("supervisor", out var s) && s.TryGetInt32(out int pid)
-                && r.TryGetProperty("detached", out var dt) && dt.ValueKind == JsonValueKind.True) {
-                _pending = false; _late?.Dispose(); _late = null;
-                _pid = pid; _via = "detached";
-                _o.Log($"crash recovery on: supervisor pid {pid} watches this process from outside its process tree");
-                WatchDetached(pid);
+            if (r.ValueKind == JsonValueKind.Object) {
+                if (r.TryGetProperty("supervisor", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out int n)) pid = n;
+                if (r.TryGetProperty("detached", out var dt) && dt.ValueKind is JsonValueKind.True or JsonValueKind.False) detached = dt.GetBoolean();
+                existing = r.TryGetProperty("existing", out var ex) && ex.ValueKind == JsonValueKind.True;
+                if (r.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String) why = w.GetString();
+            }
+        } catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+        if (detached == true && pid > 0) {
+            Answered();
+            _pid = pid; _via = "detached";
+            if (_killOnAnswer) {
+                // the stand-down could not write its record and only had the launcher to stop: its copy goes too
+                bool gone;
+                try { _o.Kill(pid); gone = true; } catch (Exception) { gone = false; }
+                _o.Log($"crash recovery stands down: the supervisor's copy (pid {pid}) was {(gone ? "stopped too" : "NOT stopped")}");
+                if (gone) _pid = null;
                 return;
             }
-        } catch (JsonException) { }
-        _o.Log("crash recovery: the supervisor's answer to --supervise-detach was not readable: " + (line.Length > 200 ? line.Substring(0, 200) : line));
+            if (_stopped) return;
+            _o.Log($"crash recovery on: supervisor pid {pid} watches this process from outside its process tree{(existing ? ", as it already did" : "")}");
+            WatchDetached(pid);
+            return;
+        }
+        if (_drain != null) return;   // it already ended: the drain says so and starts a new one
+        // it stays where it is and watches from there; from here on its exit is what says it is gone (OnExit)
+        Answered();
+        if (detached == false) _o.Log($"crash recovery: the supervisor could not move out of Mantle's process tree ({(string.IsNullOrWhiteSpace(why) ? "no reason was given" : why)}), so ending Mantle's whole process tree ends it too");
+        else if (!_saidOld) {
+            _saidOld = true;
+            _o.Log($"crash recovery: the supervisor gave no readable answer to --supervise-detach ({line.Length} characters; a sidecar program from before it), so it watches from inside Mantle's process tree and ending the whole tree ends it too");
+        }
     }
 
-    void OnExit(int? code)
+    void Answered() { _pending = false; _late?.Dispose(); _late = null; _drain?.Dispose(); _drain = null; }
+
+    void OnExit(int run, int? code)
     {
-        if (!_pending) return;   // the launcher exits after its line: expected
-        _pending = false; _late?.Dispose(); _late = null;
-        _pid = null;
-        Lost($"it exited (code {(code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown")}) before saying where it runs");
+        if (run != _run || _via != "spawned" || _drain != null) return;   // the launcher of a copy that watches exits after its line: expected
+        string words = $"it exited (code {(code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown")})";
+        if (!_pending) { _pid = null; Lost(words); return; }
+        // Its line can still be on its way: a new supervisor started now would be a second one on this process, and two
+        // both start Mantle after a crash.
+        _drain = _o.Host.Delay(ExitDrain, () => {
+            _drain = null;
+            if (run != _run || !_pending) return;
+            bool late = _isLate;
+            Answered();
+            _pid = null;
+            Lost(late ? words : words + " before it said which process watches");
+        });
     }
 
     /// SAFE-024: poll the watcher; its supervisor.lock opening freely while supervisor-state.json names it = gone.
@@ -245,10 +309,59 @@ public sealed class Supervisor
             if (first) _o.Log($"crash recovery stands down: {why} (the supervisor will not start Mantle again)");
             return (true, "record");
         }
+        if (_pending) _killOnAnswer = true;
         bool killed = false;
         if (_pid is int pid) { try { _o.Kill(pid); killed = true; } catch (Exception) { killed = false; } }
         _o.Log($"crash recovery stands down: {why}; the record could not be written ({err}), so the supervisor{(_pid is int k ? $" (pid {k}) was {(killed ? "stopped" : "NOT stopped")}" : " was not running")}");
+        Sweep();
+        if (_o.Procs != null && !_swept) {
+            // a copy the launcher was still starting: looked for twice more while this process lives, without holding up the quit
+            _swept = true;
+            foreach (var after in SweepAgain) _o.Host.Delay(after, Sweep);
+        }
         return (killed || _pid == null, "kill");
+    }
+
+    /// <summary>One last look before this process ends. Nothing unless a stand-down could not be written.</summary>
+    public void LastLook() { if (_swept) Sweep(); }
+
+    /// <summary>
+    /// SC-100 (supervisor.js killSupervisorsOf): with no record to read, a supervisor nobody named would start Mantle again.
+    /// Ended is only the sidecar program itself, started with exactly --supervise=&lt;this process&gt;; so never the supervisor of
+    /// another Mantle or of the next one after a restart. All that is not certain is left alone and said.
+    /// </summary>
+    void Sweep()
+    {
+        if (_o.Procs is not { } procs) return;
+        string exe, name;
+        IReadOnlyList<int> pids;
+        try { exe = Path.GetFullPath(_o.SidecarExe); name = Path.GetFileName(exe); pids = procs.Named(name); }
+        catch (Exception e) { _o.Log($"crash recovery: left-over supervisors could not be looked for ({e.GetType().Name})"); return; }
+        string mine = "--supervise=" + _o.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (int pid in pids) {
+            if (pid <= 0 || pid == _o.Pid) continue;
+            try {
+                using var p = procs.Open(pid);
+                string? unsure = p == null ? "it could not be opened" : p.Exe is not { } at ? "its program could not be read"
+                    : !string.Equals(at, exe, StringComparison.OrdinalIgnoreCase) ? "" : p.CommandLine is not { } line ? "its arguments could not be read"
+                    : !Features.TaskManager.Pages.GameCore.SplitCmdline(line).Skip(1).Contains(mine, StringComparer.Ordinal) ? "" : null;
+                if (unsure == "") continue;   // another program, or a sidecar that does not watch this process
+                if (unsure != null) { if (_leftAlone.Add(pid)) _o.Log($"crash recovery: process {pid} may be a supervisor, but {unsure}; left alone"); continue; }
+                _o.Log(p!.End() ? $"crash recovery: a left-over supervisor (pid {pid}) was stopped" : $"crash recovery: a left-over supervisor (pid {pid}) was NOT stopped");
+            } catch (Exception e) { _o.Log($"crash recovery: process {pid} could not be checked ({e.GetType().Name}); left alone"); }
+        }
+    }
+
+    /// <summary>SAFE-023: the crash the last start left, once (<see cref="Crash.Notice"/>). It counts as told only when that
+    /// could be written, so a failed write says it again next time: better twice than never.</summary>
+    public (string Title, string Words)? TakeNotice(long? at, bool restarted, Func<long, string> fmtTime)
+    {
+        if (_rec == null) return null;   // crash recovery is off (a test, or --no-supervise)
+        long told = _rec["told"] is JsonValue v && v.TryGetValue(out long t) ? t : 0;
+        if (Crash.Notice(at, restarted, told, _o.Now(), fmtTime) is not { } n) return null;
+        _rec["told"] = at!.Value;
+        if (WriteRec() is { } err) _o.Log($"crash recovery: that this crash was told could not be written down ({err}), so the next start says it again");
+        return n;
     }
 
     /// <summary>Note the crash in the record (the supervisor's dialog and the next start's notice read it).</summary>

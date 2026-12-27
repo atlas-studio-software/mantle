@@ -33,11 +33,9 @@ public static class QsBattery
             if (why.Length == 0) why = "Windows did not say why the battery could not be read";
             return ("Battery: " + why, "Battery status: unknown\n" + why);
         }
-        double? pctRaw = QsParts.Num(r["percent"]);
-        int? pct = pctRaw is double d && d >= 0 && d <= 100 ? (int)Math.Round(d, MidpointRounding.AwayFromZero) : null;
-        bool? ac = Bool(r["ac"]) ?? (Bool(r["onBattery"]) is bool ob ? !ob : null);
-        bool? present = Bool(r["present"]) ?? Bool(r["hasBattery"]) ?? (pct != null ? true : null);
-        bool? charging = Bool(r["charging"]);
+        var facts = Facts(r);
+        int? pct = facts.Percent;
+        bool? ac = facts.Ac, present = facts.Present, charging = facts.Charging;
         if (present == false) return ("No battery is detected", "Battery status: no battery is detected");
         if (pct == null || ac == null || present == null) {
             string why = Plain(QsParts.Str(r["reason"]));
@@ -55,7 +53,7 @@ public static class QsBattery
         }
         // on battery (battery.js describe): the time left when the reading carries one (secondsLeft, or the older
         // minutesLeft; the sidecar's `battery` reading does, its qs `power` part does not), else the estimate is pending
-        double low = QsParts.Num(r["lowAt"]) is double l && l >= 0 ? l : 10, crit = QsParts.Num(r["criticalAt"]) is double c && c >= 0 ? c : 5;
+        double low = facts.Low, crit = facts.Critical;
         string? left = SecondsLeft(r) is long s ? Hm(s) : null;
         string said = left != null ? $"{left} ({pct}%) remaining" : $"{pct}% remaining";
         string foot = pct <= crit ? $"{pct}% · very low, plug in now"
@@ -63,6 +61,20 @@ public static class QsBattery
             : left != null ? $"{pct}% · {left} left" : $"{pct}% · estimating time left";
         string warn = pct <= crit ? "\nBattery very low: plug in now" : pct <= low ? "\nBattery low: plug in soon" : "";
         return (foot, "Battery status: " + said + warn);
+    }
+
+    /// A reading's checked facts: a percentage outside 0-100 (Windows' 255) is not known, a fraction is rounded; the warning
+    /// levels are the power plan's, else 10 and 5.
+    public readonly record struct BatteryFacts(int? Percent, bool? Ac, bool? Present, bool? Charging, double Low, double Critical);
+
+    public static BatteryFacts Facts(JsonObject r)
+    {
+        double? raw = QsParts.Num(r["percent"]);
+        int? pct = raw is double d && d >= 0 && d <= 100 ? (int)Math.Round(d, MidpointRounding.AwayFromZero) : null;
+        bool? ac = Bool(r["ac"]) ?? (Bool(r["onBattery"]) is bool ob ? !ob : null);
+        bool? present = Bool(r["present"]) ?? Bool(r["hasBattery"]) ?? (pct != null ? true : null);
+        return new(pct, ac, present, Bool(r["charging"]),
+            QsParts.Num(r["lowAt"]) is double l && l >= 0 ? l : 10, QsParts.Num(r["criticalAt"]) is double c && c >= 0 ? c : 5);
     }
 
     /// battery.js secondsLeft: seconds left on battery, or null when Windows does not know (0, negative, 100 h or more).

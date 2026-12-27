@@ -324,7 +324,7 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
     void OnLine(string line)
     {
         JsonDocument doc;
-        try { doc = JsonDocument.Parse(line); }
+        try { doc = JsonDocument.Parse(LoneSurrogates.Clean(line)); }
         catch (JsonException) {
             string what = line[0] == '{' ? $"a broken protocol line ({line.Length} chars{DescribeHead(line)}; its content is not logged)" : Clip(line, 200);
             _o.Log("warn", "sidecar printed a line that is not JSON: " + what);

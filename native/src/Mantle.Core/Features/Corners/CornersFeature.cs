@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.GameMode;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -289,11 +290,12 @@ public sealed class CornersFeature : IFeature
             foreach (var p in ps.EnumerateArray())
                 if (p.ValueKind == JsonValueKind.Object && p.TryGetProperty("file", out var pf) && pf.ValueKind == JsonValueKind.String)
                     procs.Add((pf.GetString()!, p.TryGetProperty("session", out var se) && se.ValueKind == JsonValueKind.Number ? se.GetInt32() : -1));
-        return new CornerScan(true, null, exe, title, full, own, procs);
+        var o = JsonObject.Create(e);
+        return new CornerScan(true, null, exe, title, full, own, procs, GameModePlan.DetectGame(GameModeJson.Fg(o?["fg"]), GameModeJson.Procs(o?["procs"])));
     }
 
-    /// The game plan's check is the game-mode lane's; until it lands only the self-test's stand-in names count
-    /// (MANTLE_CORNERS_TEST_GAME, --test only, during the self-test's game case), running in the user's own session.
+    /// A running game rests this whole feature (Rest = true, the feature host), so no corner is watched then. Here only the
+    /// self-test's stand-in names count (MANTLE_CORNERS_TEST_GAME, --test only, during the self-test's game case), running in the user's own session.
     string? TestGame(CornerScan s)
     {
         if (!_gameCase || _testGames.Count == 0 || s.Procs == null) return null;

@@ -34,11 +34,12 @@ public sealed partial class FilesFeature : IFeature
     public const string Chord = "Win+E";
     public const int W0 = 1100, H0 = 700, MinW = 560, MinH = 380, MaxWins = 40, MaxTabs = 100, MaxPins = 100, MaxItems = 100000,
         MaxShellItems = 1000, QueryMax = 260, CacheMax = 4000, LastKeep = 400, LastLists = 3, SearchMax = 5000, WatchMax = 16,
-        CascadePx = 28, SaveMs = 800, LastWriteMs = 1000, WatchMs = 250, RootsWaitMs = 150, RootsKeepMs = 3000, VerifyMs = 3000, ShownWaitMs = 5000;
+        CascadePx = 28, SaveMs = 800, LastWriteMs = 1000, WatchMs = 250, RootsWaitMs = 150, RootsKeepMs = 3000, VerifyMs = 3000, ShownWaitMs = 5000, PaintWaitMs = 20000;
     public const string LastFile = "files-last.json";
     public const string Healthy = "Win+E opens Mantle Files";
     public const string NoWindow = "the Mantle Files window is not set up, so Win+E stays File Explorer's";
     public const string GoneWords = "This Mantle Files window has closed; open a new one with Win+E";
+    public const string NoOpenWords = "A new Mantle Files window did not open. Try again.";
     public const string StoppedWords = "Mantle Files is stopped";
     public const string OffWords = "Mantle Files is switched off in the tray menu; File Explorer still works (Win+E)";
     public const string FullWords = "40 Mantle Files windows are already open; close some, or use a new tab (Ctrl+T)";
@@ -89,8 +90,11 @@ public sealed partial class FilesFeature : IFeature
         public string Hwnd = "0";
         public List<string> Tabs = new();
         public int Active, TabsSeq;
+        public readonly Dictionary<string, long> ListSeq = new(StringComparer.Ordinal);   // by tab: the newest listing asked for
         public bool Started, Shown, CacheSent, ByChord;
-        public IDisposable? ShownTimer;
+        public IDisposable? ShownTimer, PaintTimer;
+        public string Via = "";
+        public long OpenedAt, ShownAfter = -1;
     }
 
     sealed class Job
@@ -100,6 +104,7 @@ public sealed partial class FilesFeature : IFeature
         public long At;
         public long? First;
         public int Count;
+        public bool Dropped;                    // its tab has gone elsewhere or closed
         public string? Path;
         public List<JsonElement>? Keep;          // the first rows, for the cached first view
         public CancellationTokenSource? Own;     // work Core does itself (not the helper's)
@@ -206,7 +211,7 @@ public sealed partial class FilesFeature : IFeature
         });
         Cmd("newwindow", (a, _) => V(Open(Str(a, "path"), null, "New window")));
         Cmd("boot", (_, w) => { w.Started = true; return V(Yes(Boot(w))); });
-        Cmd("painted", (_, _) => V(Yes()));
+        Cmd("painted", (_, w) => { Painted(w, null); return V(Yes()); });
         Cmd("win", (a, w) =>
         {
             string? op = Str(a, "op");
@@ -220,11 +225,17 @@ public sealed partial class FilesFeature : IFeature
         {
             w.ShownTimer?.Dispose(); w.ShownTimer = null;
             if (Str(a, "hwnd") is { } h && ulong.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out _)) w.Hwnd = h;
-            if (Is(a, "ok")) { w.Shown = true; return V(Yes()); }
-            bool chord = w.ByChord;
+            if (Is(a, "ok"))
+            {
+                if (!w.Shown) w.ShownAfter = _clock.NowMs - w.OpenedAt;
+                w.Shown = true;
+                return V(Yes());
+            }
             Forget(w.Key);
             _ctx.Log($"window did not open: {Str(a, "error") ?? "it did not say why"}");
-            if (chord) ExplorerInstead("the window did not open");
+            // whoever asked was told "opening": another window says it did not come, else File Explorer comes instead
+            if (!w.ByChord && _wins.Count > 0) Push(_wins.Keys.Last(), "files.notice", new JsonObject { ["text"] = NoOpenWords });
+            else ExplorerInstead("the window did not open", w.ByChord ? "Win+E" : w.Via);
             return V(Yes());
         });
         Cmd("closed", (_, w) => { Forget(w.Key); _ctx.Log($"window closed ({_wins.Count} open)"); return V(Yes()); });
@@ -257,7 +268,7 @@ public sealed partial class FilesFeature : IFeature
             var s = StartPath(out later);
             start = s.Path; select = s.Select; note = s.Note;
         }
-        var w = new Win { Key = NewKey(), Start = start, Select = select, Notice = note, ByChord = chord };
+        var w = new Win { Key = NewKey(), Start = start, Select = select, Notice = note, ByChord = chord, Via = via, OpenedAt = _clock.NowMs };
         w.Tabs.Add(start);
         int cascade = _wins.Count;
         _wins[w.Key] = w;
@@ -268,6 +279,7 @@ public sealed partial class FilesFeature : IFeature
             CloseWindow(w.Key, "it did not say it opened");
             ExplorerInstead("the window did not say it opened");
         });
+        w.PaintTimer = _clock.Later(TimeSpan.FromMilliseconds(PaintWaitMs), () => Painted(w, $"did not paint its first view within {PaintWaitMs / 1000} s"));
         var o = new JsonObject
         {
             ["path"] = start, ["select"] = select, ["note"] = note, ["warm"] = false, ["via"] = via, ["test"] = _test,
@@ -280,13 +292,22 @@ public sealed partial class FilesFeature : IFeature
         return Yes(new JsonObject { ["win"] = w.Key, ["shown"] = !_test, ["warm"] = false });
     }
 
-    /// Win+E is taken from Windows, so a window that does not come must not leave the user with nothing.
-    void ExplorerInstead(string why)
+    /// files.js openTimeline: one line for each open, with how long it took, or why it never got there.
+    void Painted(Win w, string? why)
     {
-        if (_test) { _ctx.Log($"Win+E: {why}; test mode: would open File Explorer"); return; }
+        if (w.PaintTimer == null) return;                          // said already, or closed before it got there
+        w.PaintTimer.Dispose(); w.PaintTimer = null;
+        string shown = w.ShownAfter < 0 ? "-" : $"{w.ShownAfter} ms", painted = why == null ? $"{_clock.NowMs - w.OpenedAt} ms" : "-";
+        _ctx.Log($"opened (cold) via {w.Via}: shown {shown}, painted {painted}{(why == null ? "" : "; " + why)}");
+    }
+
+    /// Win+E is taken from Windows, so a window that does not come must not leave the user with nothing.
+    void ExplorerInstead(string why, string via = "Win+E")
+    {
+        if (_test) { _ctx.Log($"{via}: {why}; test mode: would open File Explorer"); return; }
         string? err;
         try { err = _h.Explorer != null ? _h.Explorer() : StartExplorer(); } catch (Exception e) { err = e.GetType().Name; }
-        _ctx.Log(err == null ? $"Win+E: {why}; opened File Explorer instead" : $"Win+E: {why}, and File Explorer did not open either ({err})");
+        _ctx.Log(err == null ? $"{via}: {why}; opened File Explorer instead" : $"{via}: {why}, and File Explorer did not open either ({err})");
     }
     static string? StartExplorer()
     {
@@ -314,6 +335,7 @@ public sealed partial class FilesFeature : IFeature
     {
         if (!_wins.Remove(key, out var w)) return;
         w.ShownTimer?.Dispose();
+        w.PaintTimer?.Dispose(); w.PaintTimer = null;
         foreach (string k in _watchers.Keys.Where(k => k.StartsWith(key + "|", StringComparison.Ordinal)).ToArray()) Unwatch(k);
         foreach (var j in _jobs.Values.Where(j => j.Win == key).ToArray())
         {

@@ -100,9 +100,19 @@ public static class GameModeJson
     {
         var s = (raw ?? "").Trim();
         if (s.Length == 0) return "no reason was given";
-        s = System.Text.RegularExpressions.Regex.Replace(s, @"\b[A-Z][A-Za-z]+Exception:?\s*", "");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\b[A-Z][A-Za-z0-9]+Exception:?\s*", "");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*\(0x[0-9A-Fa-f]{8}\)", "");
         s = s.Trim();
         return s.Length == 0 ? "Windows refused without a reason" : s;
+    }
+
+    /// gamemode.js plainError: a failed helper call in words (BAR-817). A helper that is down, restarting or silent is
+    /// one plain sentence; any other error keeps its words, with "sidecar" said as "background helper".
+    public static string PlainHelper(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || System.Text.RegularExpressions.Regex.IsMatch(raw,
+            @"not running|not ready|stopped|exited|restart|timed? ?out|timeout|closed|EPIPE|ECONN|^cannot run """, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return "Mantle's background helper did not answer (it restarts by itself)";
+        return Plain(System.Text.RegularExpressions.Regex.Replace(raw, @"\bsidecar\b", "background helper", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     }
 }

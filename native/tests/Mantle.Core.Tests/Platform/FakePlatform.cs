@@ -43,6 +43,15 @@ public sealed class FakePlatform : IPlatformControl
     /// Answer <paramref name="verb"/> with this JSON result.
     public FakePlatform Answer(string verb, string resultJson) => Handle(verb, _ => PlatformReply.Success(Parse(resultJson)));
 
+    readonly Dictionary<string, Task> _held = new();
+    /// From now on <paramref name="verb"/>'s replies are made at once but come back only when the returned action is run, as a slow helper's do.
+    public Action Hold(string verb)
+    {
+        var gate = new TaskCompletionSource();
+        _held[verb] = gate.Task;
+        return () => { _held.Remove(verb); gate.TrySetResult(); };
+    }
+
     /// Push an event, as the platform would: <c>Raise("hotkey", "{\"chord\":\"Win+V\"}")</c>.
     public void Raise(string ev, string bodyJson = "{}")
     {
@@ -92,7 +101,9 @@ public sealed class FakePlatform : IPlatformControl
                         $"cannot run \"{verb}\": its arguments use the reserved key \"{key}\", which would overwrite the request's own"));
         if (!_verbs.TryGetValue(verb, out var handler))
             return Done(PlatformReply.Fail(PlatformOutcome.Failed, $"unknown command: {verb}"));
-        return Done(handler(Parse(json)));
+        var reply = handler(Parse(json));
+        return _held.TryGetValue(verb, out var gate) ? Later(gate, reply) : Done(reply);
+        static async ValueTask<PlatformReply> Later(Task until, PlatformReply r) { await until; return r; }
     }
 
     public IDisposable On(string ev, Action<PlatformEvent> handler)

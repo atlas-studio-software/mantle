@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
 using Mantle.UiTests.Clips;
+using Mantle.UiTests.QuickSettings;
 using Mantle.UiTests.Screenshot;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -49,6 +50,24 @@ public class ToastsCornerTests : ClipsKit
         Press(app, PanelTitle, "clips.rec.close");
         Assert.IsTrue(Host.Until(() => Handle(app, PanelTitle) == IntPtr.Zero, 8000), "the panel did not close:\n" + Tail(app));
         Down(app, alone, "the record panel");
+    }
+
+    /// BAR-127: a pop-up of the bar that opens under a banner lifts it, and it comes down again when the pop-up closes.
+    [TestMethod]
+    public void A_banner_makes_room_for_an_open_pop_up_of_the_bar_and_comes_down_when_it_closes()
+    {
+        using BarApp app = Launch("toastspopup", "dark", toasts: Banner);
+        Rectangle alone = Up(app);
+        IntPtr h = IntPtr.Zero;
+        bool Showing() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings"));
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), Showing, 3000), "quick settings did not open:\n" + Said(app));
+        Rectangle r = default, at = default;
+        Assert.IsTrue(Host.Until(() => { at = Host.Uia.FromHandle(h).BoundingRectangle; return !(r = Now(app)).IsEmpty && r.Bottom <= at.Top; }, 5000, 100),
+            $"the banner ({r}) is not above quick settings ({at}):\n{Said(app)}");
+        StringAssert.Contains(AppLog.Of(app), "banners moved: a pop-up of the bar is open (now above ");
+        Host.Screenshot("toasts-corner-popup-dark");
+        Assert.IsTrue(QsClick.Until(app.Find("bar.volume"), () => !Showing(), 3000), "quick settings did not close");
+        Assert.IsTrue(Host.Until(() => (r = Now(app)).Bottom >= alone.Bottom, 5000), $"the banner ({r}) did not come back down to {alone}:\n{Said(app)}");
     }
 
     /// The banner's card on the screen, at rest.

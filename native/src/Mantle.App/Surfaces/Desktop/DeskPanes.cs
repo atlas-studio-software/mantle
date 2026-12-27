@@ -281,6 +281,8 @@ internal sealed class DeskPanes
         foreach (var p in Panes) _glass.Add(Mantle.App.Shell.Glass.GlassBox.Make("desktop pane " + (string)p.Tag, hwnd, p));
     }
     public void GlassUp(bool dark) { foreach (var g in _glass) g.Layer.Up(dark); }
+    /// Mantle's own wallpaper plays under the panes, or does not any more.
+    public void GlassOver(bool on) { foreach (var g in _glass) g.Layer.Over(on); }
     public void GlassDown() { foreach (var g in _glass) g.Layer.Down(); }
     /// The window moved or the panes were laid out again: each picture re-reads its place (said only when it moved).
     public void GlassMoved(string why) { foreach (var g in _glass) g.Layer.Moved(why); }

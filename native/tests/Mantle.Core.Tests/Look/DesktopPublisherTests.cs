@@ -482,4 +482,20 @@ public class DesktopPublisherTests
         Assert.Empty(rig.Stills());
         Assert.Single(rig.Log.Lines, l => l.Contains("boom", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task A_wallpaper_that_is_fine_again_is_published_again_and_no_title_is_logged()
+    {
+        using var rig = new Rig();
+        rig.Source.Now = rig.Source.Now with { Reason = "its file is missing" };
+        rig.Source.StillThrows = "gone";
+        Assert.Equal("published", (await rig.Pub.CheckAsync("start")).What);
+        Assert.False(rig.Record()["ok"]!.GetValue<bool>());
+        rig.Source.Now = rig.Source.Now with { Reason = null };   // the same wallpaper, the same file
+        rig.Source.StillThrows = null;
+        Assert.Equal("published", (await rig.Pub.CheckAsync("fixed")).What);
+        Assert.True(rig.Record()["ok"]!.GetValue<bool>());
+        Assert.NotEmpty(rig.Log.Lines);
+        Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("Snow", StringComparison.Ordinal));
+    }
 }

@@ -36,7 +36,9 @@ public sealed class ClipsFeatureTests
         sealed class Off : IDisposable { public required Action Do; public void Dispose() => Do(); }
 
         public void Put(string name, long size, long mtime, long? birth = null) => All[name] = new ClipsFile(name, size, mtime, birth ?? mtime);
-        public IReadOnlyList<ClipsFile> List(string dir) { Lists++; return ListFails != null ? throw ListFails : All.Values.ToArray(); }
+        /// Holds every listing until the test lets it go (a slow folder).
+        public ManualResetEventSlim? ListGate;
+        public IReadOnlyList<ClipsFile> List(string dir) { Interlocked.Increment(ref Lists); ListGate?.Wait(10_000); return ListFails != null ? throw ListFails : All.Values.ToArray(); }
         public ClipsFile? Stat(string path) => All.GetValueOrDefault(Path.GetFileName(path));
         public ClipsMp4Info Info(string path) { Infos++; return new ClipsMp4Info(65_000, 1920, 1080, null); }
         public ClipsMp4Cut Cut(string src, string dst, long a, long b, CancellationToken stop)
@@ -90,6 +92,16 @@ public sealed class ClipsFeatureTests
         {
             for (int i = 0; i < 1500; i++) { if (done()) return; await Task.Delay(1); }
             Assert.Fail("never happened: " + what);
+        }
+
+        /// Listings run on pool threads: waits until none has started for 20 looks in a row, and says how many there were.
+        public async Task<int> ListsSettled()
+        {
+            for (int quiet = 0, n = Files.Lists; ; ) {
+                await Task.Delay(1);
+                if (Files.Lists != n) { n = Files.Lists; quiet = 0; }
+                else if (++quiet == 20) return n;
+            }
         }
 
         public async Task Tick(int ms = 1000)
@@ -720,6 +732,46 @@ public sealed class ClipsFeatureTests
         Assert.Equal(0, k.Count("files.op") + k.Count("files.recycle.restore"));
     }, with: WithBin);
 
+    [Theory]
+    [InlineData(@"C:\made-up\Temp\run\captures", @"C:\made-up\Temp\run\bin", @"C:\made-up\Temp\run\captures", @"C:\made-up\Temp\run\bin")]
+    [InlineData(@"C:\made-up\Temp\run", null, @"C:\made-up\Temp\run", @"C:\made-up\Temp\run\.bin")]
+    [InlineData(null, null, Empty, Empty + @"\.bin")]
+    [InlineData(@"C:\made-up\Videos\Captures", @"C:\made-up\Videos\bin", Empty, Empty + @"\.bin")]             // his own captures
+    [InlineData(@"C:\made-up\Temp\..\Videos\Captures", null, Empty, Empty + @"\.bin")]                       // the same by a way round
+    [InlineData(@"C:\made-up\Temporary\captures", null, Empty, Empty + @"\.bin")]                             // only starts like it
+    [InlineData(@"C:\made-up\Temp", null, Empty, Empty + @"\.bin")]                                           // the temp folder itself
+    [InlineData(@"captures", @"bin", Empty, Empty + @"\.bin")]
+    [InlineData(@"C:captures", @"\bin", Empty, Empty + @"\.bin")]
+    public void A_test_Mantle_only_reads_and_empties_folders_under_the_temp_folder(string? folder, string? bin, string wantFolder, string wantBin)
+    {
+        Assert.Equal((wantFolder, wantBin), ClipsFeature.TestPlaces(folder, bin, @"C:\made-up\Temp\"));
+        Assert.Equal((wantFolder, wantBin), ClipsFeature.TestPlaces(folder, bin, @"C:\made-up\Temp"));
+    }
+
+    const string Empty = @"C:\made-up\Temp\mantle-clips-test-empty";
+
+    [Fact]
+    public void A_test_Mantle_on_the_real_disk_lists_nothing_from_a_folder_outside_the_temp_folder_and_says_so() => T(async k => {
+        CommandResult r = await k.Do("list");
+        Assert.True(r.Ok || r.Error == ClipsEngine.Unreadable, r.Error);
+        Assert.True(k.R.Logged("is not under the temp folder, so it is not read"));
+        Assert.False(k.R.Logged("made-up"), "the folder's path was logged");
+        Assert.Equal(0, k.Count("files.op"));
+    }, with: (h, _) => h with { Files = null, Folder = @"Q:\made-up\Captures", TestBin = null });
+
+    [Fact]
+    public void A_test_Mantle_tells_a_test_what_its_windows_did() => T(async k => {
+        int seq = P((await k.Do("panel")).Result, "seq").GetInt32();
+        k.R.Time.AdvanceMs(40);
+        await k.Do("painted", new JsonObject { ["seq"] = seq });
+        JsonElement d = (await k.Do("debug")).Result;
+        Assert.Equal((1, 1, true), (P(d, "opens").GetInt32(), P(d, "made").GetInt32(), P(d, "panel").GetBoolean()));
+        Assert.True(P(d, "openMs").GetInt64() >= 40);
+        await k.Do("panel");
+        d = (await k.Do("debug")).Result;
+        Assert.Equal((2, 1), (P(d, "opens").GetInt32(), P(d, "made").GetInt32()));       // the same window again
+    });
+
     [Fact]
     public void A_live_run_ignores_the_test_bin() => T(async k => {
         Ops(k, "files.op", () => "\"ok\":true,\"results\":[{\"ok\":true,\"key\":\"bin-1\"}]");
@@ -765,12 +817,22 @@ public sealed class ClipsFeatureTests
         await k.Until(() => { k.R.Time.AdvanceMs(50); return k.Surface.Did.Contains("drop: Clips was switched off"); }, "the panel's window went");
         Assert.Contains("win close", k.Surface.Did);
         Assert.Equal(0, k.Files.Watches);
-        await Task.Delay(10);
-        int n = k.Files.Lists;
+        int n = await k.ListsSettled();         // a listing that was already on its way may still land
         k.R.Time.AdvanceMs(60_000);
-        await Task.Delay(10);
-        Assert.Equal(n, k.Files.Lists);
+        Assert.Equal(n, await k.ListsSettled());
         Assert.False((await k.Do("list")).Ok);
         Assert.DoesNotContain("Win+G", k.R.Host.Wanted().Chords);
+    });
+
+    [Fact]
+    public void Turned_off_while_the_panel_still_loads_the_folder_is_not_read_again() => T(async k => {
+        using var gate = new ManualResetEventSlim();
+        k.Files.ListGate = gate;
+        await k.Do("panel");
+        await k.Until(() => k.Files.Lists == 1, "the panel's first look at the folder");
+        k.R.Host.SetEnabled("clips", false, "the test");
+        await k.Until(() => { k.R.Time.AdvanceMs(50); return k.Surface.Did.Contains("drop: Clips was switched off"); }, "the panel's window went");
+        gate.Set();
+        Assert.Equal(1, await k.ListsSettled());
     });
 }

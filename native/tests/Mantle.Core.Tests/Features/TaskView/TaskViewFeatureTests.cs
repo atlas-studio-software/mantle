@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
 using Mantle.Core.Features.TaskView;
+using Mantle.Core.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.TaskView;
@@ -21,10 +22,22 @@ public class TaskViewFeatureTests
         public bool Ready { get; set; } = true;
         public readonly List<string> Calls = new();
         public readonly List<(string Name, string Json)> Pushed = new();
-        public ValueTask<string?> OpenAsync(TaskViewSession s) { Calls.Add($"open #{s.Seq} {s.N}"); return ValueTask.FromResult<string?>(null); }
+        /// What making the window answers; null here: the seam's own (ready, or the words that it is not).
+        public Func<Task<string?>>? Make;
+        public Func<Task<string?>>? Open;
+        public TaskViewSession? Seen;
+        public async ValueTask<string?> MakeAsync(string via)
+        {
+            if (Make is null) return Ready ? null : TaskViewFeature.NotReady;
+            Calls.Add("make " + via);
+            var why = await Make();
+            Ready = why is null;
+            return why;
+        }
+        public async ValueTask<string?> OpenAsync(TaskViewSession s) { Seen = s; Calls.Add($"open #{s.Seq} {s.N}"); return Open is null ? null : await Open(); }
         public void End(TaskViewSession s, string why, bool giveBack) => Calls.Add($"end #{s.Seq} {why}{(giveBack ? " +keyboard" : "")}");
         public void Push(string name, object payload) => Pushed.Add((name, JsonSerializer.Serialize(payload)));
-        public void Drop(string why) => Calls.Add("drop " + why);
+        public void Drop(string why) { Calls.Add("drop " + why); if (Make is not null) Ready = false; }
     }
 
     const string Desk1 = "11111111-2222-3333-4444-555555555555";
@@ -41,13 +54,13 @@ public class TaskViewFeatureTests
     }
 
     // A test run is never live, so the host delivers no chord there: those tests open through the feature itself.
-    static async Task<TaskViewFeature> Up(Rig r, Surface? s)
+    static async Task<TaskViewFeature> Up(Rig r, Surface? s, Func<string?>? windowsOwn = null, Func<bool>? keep = null)
     {
         var made = new List<TaskViewFeature>();
         r.Platform.Start();
         r.Platform.Answer("hotkey", "{\"ok\":true}");
         r.Platform.Answer("taskview.list", List);
-        r.Host.Load(new[] { D(new TaskViewFeature.Host(s, new HostClock(r.Time)), made) });
+        r.Host.Load(new[] { D(new TaskViewFeature.Host(s, new HostClock(r.Time), keep, windowsOwn), made) });
         await r.Host.Installed;
         await Settle(r, () => false, 20);
         return made[^1];
@@ -74,6 +87,36 @@ public class TaskViewFeatureTests
     }
 
     [Fact]
+    public void The_lab_command_is_only_in_a_visible_test_run_and_gives_made_up_answers() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        Assert.False((await Call(r, "lab", "{\"press\":true}")).Ok);              // a test run that did not ask for it
+        Assert.Null(s.Seen);
+    }, test: true);
+
+    [Fact]
+    public void The_lab_list_is_what_opens_and_nothing_goes_to_Windows() => T(async r =>
+    {
+        var s = new Surface();
+        var made = new List<TaskViewFeature>();
+        r.Platform.Start();
+        r.Platform.Answer("hotkey", "{\"ok\":true}");
+        r.Host.Load(new[] { D(new TaskViewFeature.Host(s, new HostClock(r.Time), Lab: true), made) });
+        await r.Host.Installed;
+        Assert.True((await Call(r, "lab", "{\"list\":" + List + ",\"press\":true}")).Ok);
+        await Settle(r, () => s.Seen is not null);
+        Assert.Equal(2, s.Seen!.N);
+        var a = await Call(r, "lab", "{}");
+        Assert.True(a.Result.GetProperty("open").GetBoolean());
+        Assert.True(a.Result.GetProperty("asked").GetProperty("taskview.list").GetInt32() >= 1);
+        Assert.DoesNotContain(r.Platform.Calls, c => c.Verb.StartsWith("taskview.", StringComparison.Ordinal) || c.Verb.StartsWith("desktops.", StringComparison.Ordinal));
+        Assert.True((await Call(r, "desk", "{\"seq\":1,\"op\":\"switch\",\"desktop\":\"" + Desk1 + "\"}")).Ok);
+        Assert.Contains(s.Calls, c => c.StartsWith("end #1 switched desktop", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Platform.Calls, c => c.Verb.StartsWith("desktops.", StringComparison.Ordinal));
+    }, test: true);
+
+    [Fact]
     public void With_no_surface_the_feature_is_unhealthy_so_Win_Tab_stays_Windows_own() => T(async r =>
     {
         await Up(r, null);
@@ -98,13 +141,23 @@ public class TaskViewFeatureTests
     });
 
     [Fact]
-    public void Win_Tab_before_the_page_is_ready_does_nothing_but_a_log_line() => T(async r =>
+    public void Win_Tab_with_a_window_that_cannot_be_made_opens_Windows_own_and_gives_the_key_back_for_a_minute() => T(async r =>
     {
         var s = new Surface { Ready = false };
-        await Up(r, s);
-        await WinTab(r, () => r.Logged(TaskViewFeature.NotReady));
+        int own = 0;
+        await Up(r, s, () => { own++; return null; });
+        await WinTab(r, () => own > 0);
         Assert.True(r.Logged(TaskViewFeature.NotReady));
-        Assert.Empty(s.Calls);
+        Assert.Equal(1, own);
+        Assert.Equal(new[] { "drop open failed" }, s.Calls);
+        var p = r.Hub.Current.Features["taskview"];
+        Assert.False(p.Ok);
+        Assert.Contains("Windows' own", p.Reason, StringComparison.Ordinal);
+        await WinTab(r, () => false);                              // Windows' key now: Mantle does not open a second one
+        Assert.Equal(1, own);
+        r.Time.AdvanceMs(TaskViewGuards.RetryMs);
+        await Settle(r, () => r.Hub.Current.Features["taskview"].Ok);
+        Assert.True(r.Hub.Current.Features["taskview"].Ok);
         Assert.DoesNotContain(r.Platform.Calls, c => c.Verb == "taskview.list");
     });
 
@@ -200,7 +253,7 @@ public class TaskViewFeatureTests
         await WinTab(r, () => s.Calls.Count == 1);
         Assert.True(r.Host.TrySetEnabled("taskview", false, "the tray menu").Ok);
         await Settle(r, () => s.Calls.Count == 2);
-        Assert.Equal("end #1 Task View was turned off +keyboard", s.Calls.Last());
+        Assert.Equal(new[] { "end #1 Task View was turned off +keyboard", "drop Task View was turned off" }, s.Calls.Skip(1));
         await r.Host.StopAllAsync("Mantle is quitting");
         Assert.StartsWith("drop ", s.Calls.Last(), StringComparison.Ordinal);
     });
@@ -215,6 +268,198 @@ public class TaskViewFeatureTests
         await Settle(r, () => s.Calls.Any(c => c.StartsWith("drop ", StringComparison.Ordinal)));
         Assert.StartsWith("end #1 ", s.Calls[1], StringComparison.Ordinal);
         Assert.StartsWith("drop ", s.Calls.Last(), StringComparison.Ordinal);
+    });
+
+    /* ---- a window made on demand, and the way out to Windows' own -------------------------------- */
+
+    static async Task Pass(Rig r, int ms) { for (int i = 0; i < ms; i += 5) { r.Time.AdvanceMs(5); await Task.Yield(); await Task.Yield(); } }
+
+    [Fact]
+    public void The_window_is_made_on_the_first_Win_Tab_kept_three_minutes_and_dropped_with_the_list() => T(async r =>
+    {
+        var s = new Surface { Ready = false, Make = () => Task.FromResult<string?>(null) };
+        await Up(r, s);
+        Assert.Empty(s.Calls);                                     // nothing is made before it is asked for
+        await WinTab(r, () => s.Calls.Count == 2);
+        Assert.Equal(new[] { "make Win+Tab", "open #1 2" }, s.Calls);
+        Assert.True(r.Logged("#1: opened (cold) via Win+Tab"));
+        await WinTab(r, () => s.Calls.Count == 3);
+        await WinTab(r, () => s.Calls.Count == 4);
+        await Settle(r, () => r.Logged("#2: opened (warm) via Win+Tab"));
+        Assert.True(r.Logged("#2: opened (warm) via Win+Tab"));
+        await WinTab(r, () => s.Calls.Count == 5);
+        r.Time.AdvanceMs(TaskViewGuards.LingerMs - 2000);
+        await Settle(r, () => false, 20);
+        Assert.Equal(5, s.Calls.Count);
+        r.Time.AdvanceMs(2000);
+        await Settle(r, () => s.Calls.Count == 6);
+        Assert.Equal("drop not used for 3 minutes", s.Calls.Last());
+    });
+
+    [Fact]
+    public void Keep_ready_makes_the_window_after_the_start_without_a_list_and_keeps_it() => T(async r =>
+    {
+        var s = new Surface { Ready = false, Make = () => Task.FromResult<string?>(null) };
+        await Up(r, s, keep: () => true);
+        r.Time.AdvanceMs(TaskViewGuards.WarmDelayMs);
+        await Settle(r, () => s.Calls.Count == 1);
+        Assert.Equal(new[] { "make keep ready" }, s.Calls);
+        Assert.DoesNotContain(r.Platform.Calls, c => c.Verb == "taskview.list");
+        await WinTab(r, () => s.Calls.Count == 2);
+        await WinTab(r, () => s.Calls.Count == 3);
+        r.Time.AdvanceMs(TaskViewGuards.LingerMs + 1000);
+        await Settle(r, () => false, 20);
+        Assert.Equal(3, s.Calls.Count);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_window_that_takes_too_long_to_make_or_to_open_ends_in_Windows_own(bool making) => T(async r =>
+    {
+        var never = new TaskCompletionSource<string?>();
+        var s = making ? new Surface { Ready = false, Make = () => never.Task } : new Surface { Open = () => never.Task };
+        int own = 0;
+        await Up(r, s, () => { own++; return null; });
+        await WinTab(r, () => s.Calls.Count == 1);
+        await Pass(r, TaskViewGuards.ColdCapMs - 1300);
+        Assert.Equal(0, own);
+        await Pass(r, 1500);
+        Assert.Equal(1, own);
+        Assert.StartsWith("drop ", s.Calls.Last(), StringComparison.Ordinal);
+        never.SetResult(null);                                     // too late: nothing comes up behind Windows' own
+        await Settle(r, () => false, 20);
+        Assert.StartsWith("drop ", s.Calls.Last(), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void An_open_that_throws_ends_in_Windows_own_and_logs_only_its_kind() => T(async r =>
+    {
+        var s = new Surface { Open = () => throw new InvalidOperationException("Notes is here") };
+        int own = 0;
+        await Up(r, s, () => { own++; return "it would not start"; });
+        await WinTab(r, () => own == 1);
+        Assert.Equal(1, own);
+        Assert.True(r.Logged("InvalidOperationException"));
+        Assert.True(r.Logged("could not be opened either: it would not start"));
+        Assert.DoesNotContain(r.Lines, l => l.Contains("Notes", StringComparison.Ordinal));
+        Assert.Contains("end #1 open failed +keyboard", s.Calls);
+    });
+
+    [Fact]
+    public void A_test_run_never_opens_Windows_own() => T(async r =>
+    {
+        int own = 0;
+        var f = await Up(r, new Surface { Ready = false }, () => { own++; return null; });
+        await f.Open("test");
+        Assert.Equal(0, own);
+        Assert.False(r.Hub.Current.Features["taskview"].Ok);
+    }, test: true);
+
+    [Fact]
+    public void A_second_Win_Tab_while_the_window_is_being_made_cancels_the_first() => T(async r =>
+    {
+        var gate = new TaskCompletionSource<string?>();
+        var s = new Surface { Ready = false, Make = () => gate.Task };
+        int own = 0;
+        await Up(r, s, () => { own++; return null; });
+        await WinTab(r, () => s.Calls.Count == 1);
+        await WinTab(r, () => r.Logged("ended: Win+Tab again"));
+        gate.SetResult(null);
+        await Settle(r, () => false, 20);
+        Assert.Equal(new[] { "make Win+Tab" }, s.Calls);
+        Assert.Equal(0, own);
+    });
+
+    /* ---- the list ------------------------------------------------------------------------------ */
+
+    static void NoList(Rig r) => r.Platform.Handle("taskview.list", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the sidecar is not running"));
+
+    [Fact]
+    public void A_list_that_cannot_be_read_opens_the_page_with_the_reason_in_plain_words() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        NoList(r);
+        await WinTab(r, () => s.Calls.Count == 1);
+        Assert.Equal("open #1 0", s.Calls.Single());
+        Assert.Equal(TaskViewGuards.HelperRestarting, s.Seen!.ListReason);
+        Assert.False(s.Seen.List.Desktops!.Ok);
+        Assert.Equal(TaskViewGuards.HelperRestarting, s.Seen.List.Desktops.Reason);
+        Assert.True(r.Logged("the sidecar is not running"));       // the technical reason: the log only
+    });
+
+    [Fact]
+    public void A_slow_list_draws_the_last_known_one_and_the_fresh_one_replaces_it_only_when_it_differs() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        await WinTab(r, () => s.Calls.Count == 2);
+        var let = r.Platform.Hold("taskview.list");
+        r.Platform.Answer("taskview.list", "{\"list\":[{\"hwnd\":\"202\",\"title\":\"Mail\"}]}");
+        await WinTab(r, () => s.Calls.Count == 3);
+        Assert.Equal("open #2 2", s.Calls.Last());
+        await Settle(r, () => r.Logged("last known ("));
+        Assert.True(r.Logged("last known ("));
+        Assert.Empty(s.Pushed);
+        let();
+        await Settle(r, () => s.Pushed.Count > 0);
+        Assert.Equal("taskview.update", s.Pushed.Single().Name);
+        Assert.Equal(TaskViewGuards.NoWindow, (await Call(r, "activate", "{\"seq\":2,\"hwnd\":\"101\"}")).Error);   // it closed meanwhile
+
+        await WinTab(r, () => s.Calls.Count == 4);                 // the same list again: nothing is redrawn
+        let = r.Platform.Hold("taskview.list");
+        await WinTab(r, () => s.Calls.Count == 5);
+        await Settle(r, () => false, 10);
+        let();
+        await Settle(r, () => false, 40);
+        Assert.Single(s.Pushed);
+    });
+
+    [Fact]
+    public void A_failed_fresh_list_keeps_the_last_known_one_and_says_how_old_it_is_and_why() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        await WinTab(r, () => s.Calls.Count == 2);
+        r.Time.AdvanceMs(8000);
+        NoList(r);
+        await WinTab(r, () => s.Pushed.Count > 0);
+        Assert.Equal("open #2 2", s.Calls.Last());
+        Assert.Contains("the current list could not be read (" , s.Pushed.Single().Json);
+        Assert.Contains("restarting", s.Pushed.Single().Json);
+        Assert.Matches("from (8|9|10) s ago", s.Pushed.Single().Json);
+    });
+
+    [Fact]
+    public void The_last_known_list_goes_with_the_window() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        await WinTab(r, () => s.Calls.Count == 2);
+        r.Time.AdvanceMs(TaskViewGuards.LingerMs + 10);
+        await Settle(r, () => s.Calls.Count == 3);
+        NoList(r);
+        await WinTab(r, () => s.Calls.Count == 4);
+        Assert.Equal("open #2 0", s.Calls.Last());                 // nothing was kept to draw
+    });
+
+    [Fact]
+    public void A_close_re_check_stops_with_its_session() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        r.Platform.Answer("close", "{\"ok\":true}");
+        await WinTab(r, () => s.Calls.Count == 1);
+        await Call(r, "close", "{\"seq\":1,\"hwnd\":\"101\"}");
+        await WinTab(r, () => s.Calls.Count == 2);
+        int reads = r.Platform.Calls.Count(c => c.Verb == "taskview.list");
+        await Settle(r, () => false, 400);
+        Assert.Equal(reads, r.Platform.Calls.Count(c => c.Verb == "taskview.list"));
+        Assert.Empty(s.Pushed);
     });
 
     [Fact]

@@ -39,7 +39,7 @@ public sealed partial class BarWindow
     OwnedInk _ink = null!;
     SolidColorBrush _isHover = null!, _isPress = null!, _isAccent = null!;
     // the dock cells' islands inks (IslandCell), shared by every cell
-    SolidColorBrush _isHair = null!, _isRun = null!, _isTile = null!, _isTileInk = null!;
+    SolidColorBrush _isHair = null!, _isRun = null!, _isTile = null!, _isTileInk = null!, _isAccentOn = null!, _isWarn = null!;
     // the clock's two inks and "+N" (its ink and fill)
     SolidColorBrush _isText = null!, _isText2 = null!, _isSunk = null!;
     string _islandShadowKey = "", _islandsSaid = "";
@@ -52,6 +52,7 @@ public sealed partial class BarWindow
         _ink = new OwnedInk(_dark, Host.Log.Line);
         _isHover = _ink.Of("LvBarFillHover"); _isPress = _ink.Of("LvBarFillPressed"); _isAccent = _ink.Of(OwnedInk.AccentKey);
         _isHair = _ink.Of("LvBarHair"); _isRun = _ink.Of("LvBarRun"); _isTile = _ink.Of("LvBarTile"); _isTileInk = _ink.Of("LvBarTileInk");
+        _isAccentOn = _ink.Of(OwnedInk.AccentOnKey); _isWarn = _ink.Of("LvBarWarn");
         _isText = _ink.Of("LvBarInk"); _isText2 = _ink.Of("LvBarInk2"); _isSunk = _ink.Of("LvBarSunk");
     }
 
@@ -199,26 +200,29 @@ public sealed partial class BarWindow
         _lvLeft.Place(screenW, screenH, bx + l.Left.X, by + l.Left.Y, l.Left.W, l.Left.H, _dark);
         _lvDock.Place(screenW, screenH, bx + l.Dock.X, by + l.Dock.Y, l.Dock.W, l.Dock.H, _dark);
         _lvRight.Place(screenW, screenH, bx + l.Right.X, by + l.Right.Y, l.Right.W, l.Right.H, _dark);
-        IslandShadow(l);
+        // no app to show: no sliver of an empty dock. Kept in the layout, or its next size change would never be told
+        bool empty = DockRow.ActualWidth < 1;
+        DockIsland.Opacity = empty ? 0 : 1;
+        DockIsland.IsHitTestVisible = !empty;
+        IslandShadow(l, empty);
         string said = FormattableString.Invariant($"left {l.Left.X:0.#}+{l.Left.W:0.#}, dock {l.Dock.X:0.#}+{l.Dock.W:0.#}{(l.DockLeft ? " (after the M: centred it would run into the status island)" : " (centred)")}, right {l.Right.X:0.#}+{l.Right.W:0.#} in a {_pillW:0.#} DIP band");
-        if (said != _islandsSaid) { _islandsSaid = said; Host.Log.Line($"bar islands ({why}): {said}"); }
+        if (said != _islandsSaid) { _islandsSaid = said; Host.Log.Line($"bar islands ({why}): {said}"); ReanchorPopup(why); }
     }
 
     /// The float shadow round the three islands, one bitmap the size of the window's content, redrawn only when a box,
     /// the size or the scale changed.
-    void IslandShadow(BarIslandsLayout l)
+    void IslandShadow(BarIslandsLayout l, bool noDock)
     {
         double s = _scale > 0 ? _scale : 1;
         double w = Root.Width, h = Root.Height;
         if (double.IsNaN(w) || double.IsNaN(h) || w <= 0 || h <= 0) return;
         double x0 = BarGeometry.SideNow, y0 = BarGeometry.ShadowTop, r = BarIslands.Radius;
-        var boxes = new[] {
-            new CssShadow.Box(x0 + l.Left.X, y0 + l.Left.Y, l.Left.W, l.Left.H, r),
-            new CssShadow.Box(x0 + l.Dock.X, y0 + l.Dock.Y, l.Dock.W, l.Dock.H, r),
-            new CssShadow.Box(x0 + l.Right.X, y0 + l.Right.Y, l.Right.W, l.Right.H, r),
-        };
+        var left = new CssShadow.Box(x0 + l.Left.X, y0 + l.Left.Y, l.Left.W, l.Left.H, r);
+        var dock = new CssShadow.Box(x0 + l.Dock.X, y0 + l.Dock.Y, l.Dock.W, l.Dock.H, r);
+        var right = new CssShadow.Box(x0 + l.Right.X, y0 + l.Right.Y, l.Right.W, l.Right.H, r);
+        var boxes = noDock ? new[] { left, right } : new[] { left, dock, right };
         int wp = (int)Math.Ceiling(w * s), hp = (int)Math.Ceiling(h * s);
-        string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{boxes[0]}:{boxes[1]}:{boxes[2]}");
+        string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{noDock}:{left}:{dock}:{right}");
         if (key == _islandShadowKey) return;
         _islandShadowKey = key;
         // One Image, made once and given each new bitmap in place. A new Image on every dock-width change (several
@@ -315,6 +319,19 @@ public sealed partial class BarWindow
             }
             if (stack.Children.Count > 1 && stack.Children[1] is Grid ind2 && ind2.Children.Count > 1 && ind2.Children[1] is Border act)
                 act.Background = _isAccent;   // the focus underline in the islands accent (PaintIslandInks)
+            // the pin and the count discs, in the template's order (BarWindow.xaml): no ring, the count 16 high with 11 px
+            // figures (.cell .badge), its warn ink the token that turns with the theme (as Disc, BarWindow.OverflowBadge.cs)
+            for (int i = 1; i < face.Children.Count; i++) {
+                if (face.Children[i] is not Border { Child: TextBlock t } disc) continue;
+                disc.BorderThickness = new Thickness(0);
+                bool pin = i == 1, warn = i == 3;
+                disc.Background = warn ? _isWarn : _isAccent;
+                if (!warn) t.Foreground = _isAccentOn;
+                if (pin) continue;
+                disc.MinWidth = 16; disc.Height = 16; disc.CornerRadius = new CornerRadius(8);
+                disc.Margin = new Thickness(-12, 2, -7, 0);   // 3 in and 2 down in the 40 x 36 cell; room for "99+" to the left
+                t.FontSize = 11;
+            }
         }
     }
 

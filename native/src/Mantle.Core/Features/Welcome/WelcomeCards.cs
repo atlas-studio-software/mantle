@@ -23,10 +23,27 @@ public sealed record CornerLine(string Key, string Name, string Action);
 public sealed record CornersView(IReadOnlyList<CornerLine> Lines, string? How, bool Off, bool Live);
 
 /// <summary>The live corners from <c>corners.state</c>: actions per corner and whether corners are on.</summary>
-public sealed record CornersState(IReadOnlyDictionary<string, string>? Actions, bool? Enabled);
+public sealed record CornersState(IReadOnlyDictionary<string, string>? Actions, bool? Enabled)
+{
+    /// <summary>The corners feature's own <c>corners.state</c>; null when it is not one.</summary>
+    public static CornersState? Read(System.Text.Json.JsonElement st)
+    {
+        if (st.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        Dictionary<string, string>? actions = null;
+        if (st.TryGetProperty("actions", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            actions = new();
+            foreach (var p in a.EnumerateObject()) if (p.Value.ValueKind == System.Text.Json.JsonValueKind.String) actions[p.Name] = p.Value.GetString()!;
+        }
+        bool? on = st.TryGetProperty("enabled", out var e) && e.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False
+            ? e.GetBoolean() : null;
+        return new(actions, on);
+    }
+}
 
 /// <summary>
-/// Every word on the three welcome cards, ui/welcome/content.js byte for byte (WEL-028..041), and the hot-corners block
+/// Every word on the three welcome cards, ui/welcome/content.js's (WEL-028..041) except where native Mantle differs
+/// (the task's name, the update checks: WEL-051, held by WelcomeTruthTests), and the hot-corners block
 /// (ui/welcome/welcome.js cornersBlock / cornerView, WEL-032..034). Pure: no surface, no I/O.
 /// </summary>
 public static class WelcomeCards
@@ -50,8 +67,16 @@ public static class WelcomeCards
         new WelcomeItem("launcher", "The launcher", "Mantle’s Start. Tap Win and type to find apps, settings and files."),
     };
 
-    /// Card 1's fine print: what Mantle sends over the network on its own (content.js at 6ca499fc, cards[0].foot).
-    public const string NetworkFoot = "On its own, Mantle checks GitHub for updates 2 minutes after it starts and every 6 hours, and the top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. Untick either under Features in the tray: Check for Mantle updates, Top menu bar.";
+    /// Card 1's fine print: what Mantle sends over the network on its own (content.js at 6ca499fc, cards[0].foot). True of this
+    /// build: the sentence about update checks is there only once the feature that makes them is.
+    public static string NetworkFoot => FootFor(UpdateChecks);
+
+    /// Does this build look for new versions on its own (the "updates" feature of the generated catalog)?
+    public static bool UpdateChecks => Commands.Catalogs.Features.Any(f => f.Name == "updates");
+
+    public static string FootFor(bool updateChecks) => updateChecks
+        ? "On its own, Mantle checks GitHub for updates 2 minutes after it starts and every 6 hours, and the top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. Untick either under Features in the tray: Check for Mantle updates, Top menu bar."
+        : "On its own, the top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. To stop it, untick Top menu bar under Features in the tray. This version does not look for updates by itself.";
 
     // ---- card 2 ----
     public static readonly IReadOnlyList<WelcomeKey> Keys = new[]
@@ -89,7 +114,8 @@ public static class WelcomeCards
     {
         new WelcomeWay("For now", "Open the ••• menu on the bar and choose Restore Windows taskbar. Mantle keeps running: to get its bar back, choose Restart Mantle to resume from Mantle’s tray icon.", Action: "restore"),
         new WelcomeWay("Quit", "Quit Mantle is in the same menu (it asks for a second click), or press", Keys: new[] { "Ctrl", "Alt", "Shift", "Backspace" }, After: "anywhere."),
-        new WelcomeWay("For good", "Mantle starts when you sign in, through a task named Mantle in Task Scheduler. Delete that task (or run", Code: "npm run autostart:remove", After: "in Mantle’s folder), then quit Mantle."),
+        // the native task has its own name (LogonTask.Name) and there is no npm here: content.js's words would name the wrong one
+        new WelcomeWay("For good", "Mantle starts when you sign in, through a task named " + Mantle.Core.Boot.LogonTask.Name + " in Task Scheduler. Delete that task, then quit Mantle."),
     };
 
     /// A copy installed by Mantle-Setup.exe (welcome.state packaged): replaces "For good".

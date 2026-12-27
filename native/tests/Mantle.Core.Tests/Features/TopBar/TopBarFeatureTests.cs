@@ -20,11 +20,12 @@ public sealed partial class TopBarFeatureTests
 {
     sealed class FakeScreen : ITopBarScreen
     {
-        public int WorkY = 42;
+        public int WorkY = 42, X = 0, Y = 0;
         public (int X, int Y)? Cur = (700, 600);
-        public TopBarDisplayInfo? Primary(out string? why) { why = null; return new TopBarDisplayInfo(0, 0, 2304, 1296, WorkY, 1.5); }
+        public TopBarDisplayInfo? Primary(out string? why) { why = null; return new TopBarDisplayInfo(X, Y, 2304, 1296, WorkY, 1.5); }
         public (int X, int Y)? Cursor(out string? why) { why = Cur == null ? "denied" : null; return Cur; }
-        public PeekButtons Buttons() => new(true);
+        public PeekButtons Btn = new(true);
+        public PeekButtons Buttons() => Btn;
     }
 
     static void T(Func<Rig, FakeScreen, Task> body, bool test = true) => HostLoop.Run(async (_, time) => await body(new Rig(time, test), new FakeScreen()));
@@ -237,6 +238,30 @@ public sealed partial class TopBarFeatureTests
         Assert.False(f.PeekShown);
         Assert.True(r.Logged("peek hidden after"));
         Assert.False(Vis(r)[^1].Show);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Shown_by_hand_during_a_peek_it_stays_for_good_BAR_350(bool chord) => T(async (r, s) =>
+    {
+        var f = await Up(r, s);
+        r.Host.FireChord("Win+Alt+T");
+        await Tick(r, 100);
+        await r.Bus.CallAsync("topbar.testPeek", new JsonObject { ["x"] = 700, ["y"] = 400 });
+        await Tick(r, 200);
+        await r.Bus.CallAsync("topbar.testPeek", new JsonObject { ["x"] = 700, ["y"] = 0 });
+        await Tick(r, 700);
+        Assert.True(f.PeekShown && f.Hidden);
+        if (chord) r.Host.FireChord("Win+Alt+T");
+        else await r.Bus.CallAsync("topbar.hidden", new JsonObject { ["on"] = false, ["via"] = "quick settings" });
+        await Tick(r, 100);
+        Assert.False(f.Hidden || f.PeekShown || f.PeekWatching);
+        Assert.True(r.Logged("while it was peeking: it stays, now for good"));
+        await r.Bus.CallAsync("topbar.testPeek", new JsonObject { ["x"] = 700, ["y"] = 400 });
+        await Tick(r, 1500);
+        Assert.True(Vis(r)[^1].Show);
+        Assert.False(Vis(r)[^1].Peek);
     });
 
     [Fact]

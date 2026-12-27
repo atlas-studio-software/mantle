@@ -52,7 +52,7 @@ internal sealed class DeskMenuWindow
     readonly TextBlock _note = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(10, 6, 10, 4), Visibility = Visibility.Collapsed };
     readonly List<(DeskMenuRow Row, Button B)> _items = new();
     readonly List<Border> _seps = new();
-    bool _dark, _activated;
+    bool _dark, _activated, _closed;
     readonly Mantle.App.Shell.Glass.GlassBox? _glass;   // null with MANTLE_TEST_GLASS=electron
     int _sel = -1;
     PxRect _at;
@@ -98,6 +98,10 @@ internal sealed class DeskMenuWindow
         root.Children.Add(_shadowHost);
         root.Children.Add(_panel);
         _panel.SizeChanged += (_, _) => { Resize(); Shadow(); };
+        // DESK-116: it comes in with the design's pop-over motion (a short drop, a small grow and a fade; Windows' animation
+        // effects off = the fade only). The close stays instant: the pick has to win the race
+        bool entered = false;
+        root.Loaded += (_, _) => { if (entered) return; entered = true; LevitateMotion.PopIn(root); };
         root.SizeChanged += (_, _) => Shadow();
         _win = new Window { Title = "Mantle desktop menu", Content = root };
         var p = OverlappedPresenter.Create();
@@ -127,7 +131,9 @@ internal sealed class DeskMenuWindow
     }
 
     /// The menu's window rect for the point (panel corner on it), shown without taking the keyboard.
-    public PxRect Open(int x, int y)
+    /// <paramref name="sinceMs"/>: ms since the right-click reached the desktop layer; the log gets one line with when the
+    /// menu was on screen and when its first frame was drawn (DESK-123).
+    public PxRect Open(int x, int y, Func<double> sinceMs)
     {
         double scale = Win32.GetDpiForWindow(_hwnd) / 96.0; if (scale <= 0) scale = 1;
         var (w, h) = Size();
@@ -147,6 +153,13 @@ internal sealed class DeskMenuWindow
         else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         Mantle.App.Shell.Windowing.WindowKinds.StripFrame(_hwnd);   // the presenter puts frame bits back at a show
         Mantle.App.Shell.Windowing.WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "desktop menu");
+        double shown = sinceMs();
+        void First(object? s, object e)
+        {
+            CompositionTarget.Rendering -= First;
+            if (!_closed) _ctx.Log.Line(DeskMenu.OpenedLine(shown, sinceMs()));
+        }
+        CompositionTarget.Rendering += First;
         _watch?.Arm();
         _glass?.Layer.Up(_dark);
         return _at;
@@ -261,6 +274,7 @@ internal sealed class DeskMenuWindow
 
     public void Close()
     {
+        _closed = true;
         _watch?.Disarm();
         _glass?.Layer.Release();
         try { _win.Close(); } catch { /* already gone */ }

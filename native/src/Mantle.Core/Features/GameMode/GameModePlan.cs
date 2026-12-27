@@ -215,6 +215,15 @@ public static class GameModePlan
     /// <summary>Does a rest's why say a GAME runs ("VALORANT runs"), not game mode on by hand?</summary>
     public static bool RestIsGame(string? why) => why != null && why.EndsWith(" runs", StringComparison.Ordinal) && !why.StartsWith("game mode is on", StringComparison.Ordinal);
 
+    /// <summary>Is this file one of the games a rest's why names ("VALORANT, cs2 runs")? A game from Windows' own list or in
+    /// exclusive full screen is known to Mantle only this way.</summary>
+    public static bool RestIsFor(string? why, string? exe)
+    {
+        if (!RestIsGame(why) || string.IsNullOrEmpty(exe)) return false;
+        string label = GameLabel(new[] { exe });
+        return label.Length > 0 && why![..^" runs".Length].Split(", ").Contains(label, StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>Why a file is never touched, or null.</summary>
     public static string? NeverWhy(string? file)
     {

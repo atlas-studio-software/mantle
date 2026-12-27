@@ -29,7 +29,7 @@ public sealed partial class CellVm
     {
         if (n == _badgeN && warn == _badgeWarn && line == _badgeLine) return false;
         _badgeN = n; _badgeWarn = warn; _badgeLine = line;
-        Changed(nameof(BadgeText)); Changed(nameof(BadgePad)); Changed(nameof(BadgeAccVisibility)); Changed(nameof(BadgeWarnVisibility)); Changed(nameof(Tip));
+        Changed(nameof(BadgeText)); Changed(nameof(BadgePad)); Changed(nameof(BadgeAccVisibility)); Changed(nameof(BadgeWarnVisibility)); Changed(nameof(Tip)); Changed(nameof(Spoken));
         BadgeMoved();   // lane native-r7-strip-3: the keep-on-top pin goes top-left, "+N" sums the hidden counts (Tasks/)
         SetStatus(true);
         return true;
@@ -66,7 +66,9 @@ public sealed partial class BarWindow
                 if (b.Count > 0) { n = b.Count; warn = b.Errors > 0; line = "\n" + (b.Tip.Length > 0 ? b.Tip : $"{b.Count} {(b.Count == 1 ? "needs" : "need")} you"); break; }
                 if (line.Length == 0 && b.Reason == HelmBadge.Unreadable) line = "\nCount hidden: " + b.Reason;
             }
-            if (c.SetBadge(n, warn, line)) Host.Log.Line($"helmbadge: {c.AutomationId} shows {(n > 0 ? HelmBadge.DiscText(n) + (warn ? " (warn)" : "") : line.Length > 0 ? "no count (hidden)" : "no count")}");
+            if (!c.SetBadge(n, warn, line)) continue;
+            Host.Log.Line($"helmbadge: {c.AutomationId} shows {(n > 0 ? HelmBadge.DiscText(n) + (warn ? " (warn)" : "") : line.Length > 0 ? "no count (hidden)" : "no count")}");
+            if (Host.Args.Test && c.Tip is { } tip) Host.Log.Line($"helmbadge: {c.AutomationId}'s tooltip is: {tip.Replace("\n", " / ")}");   // names the app: test runs only
         }
     }
 }

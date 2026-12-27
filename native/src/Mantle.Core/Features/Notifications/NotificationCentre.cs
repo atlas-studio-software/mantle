@@ -27,7 +27,8 @@ namespace Mantle.Core.Features.Notifications;
 // the payload's seenNote, never swallowed.
 //
 // --test: Windows' notifications are never read or changed. MANTLE_TEST_NOTIFS (a JSON list of toasts, or a payload
-// {toasts, ok, reason, detail, via, fail:{seen, remove, open}}) is the list instead, so every runner draws the same panel;
+// {toasts, ok, reason, detail, via, later, fail:{seen, remove, open}}) is the list instead, so every runner draws the same
+// panel ("later": toasts that arrive once, 1 s after the first dry-run dismissal);
 // without it the list is empty (or, when Windows would not let Mantle read notifications, the same failure the bar's chip
 // says). Dismiss, clear and open are DRY RUNS: logged "notifs: dry run (--test): ...", the fixture list loses those ids (as
 // Windows' would), nothing is sent.
@@ -54,7 +55,7 @@ public sealed class NotificationCentreOptions
 public sealed record NotificationsPayload(JsonElement Body);
 
 /// <summary>main's notification centre (see the file comment). Host thread.</summary>
-public sealed class NotificationCentre : IDisposable
+public sealed class NotificationCentre : IDisposable, INotificationSource
 {
     public const string Event = "notifications";
     public const int PollMs = 10000, MaxIds = 500;
@@ -97,6 +98,7 @@ public sealed class NotificationCentre : IDisposable
     readonly bool _fixture;
     readonly JsonObject? _fail;
     readonly string? _fixReadFail;
+    JsonArray? _later;
     JsonObject? _raw, _last;
     string? _seenNote, _lastLog, _detailLogged, _watchReason;
     bool _watching, _again, _gone, _started;
@@ -107,6 +109,7 @@ public sealed class NotificationCentre : IDisposable
     {
         _o = o;
         _log = o.Log ?? (_ => { });
+        _signal = new NotificationSignal(() => o.Clock.NowMs, Log);
         if (o.Test && !string.IsNullOrWhiteSpace(o.Fixture)) {
             try {
                 var n = JsonNode.Parse(o.Fixture!);
@@ -114,6 +117,8 @@ public sealed class NotificationCentre : IDisposable
                 if (n is JsonObject) obj = (JsonObject)obj.DeepClone();
                 _fail = obj["fail"] as JsonObject;
                 obj.Remove("fail");
+                _later = obj["later"] as JsonArray;
+                obj.Remove("later");
                 if (IsFalse(obj["ok"])) _fixReadFail = Str(obj["reason"]) ?? Say.CannotRead;
                 obj["ok"] = true; obj["available"] = true;
                 obj["via"] ??= "test fixture";
@@ -141,6 +146,16 @@ public sealed class NotificationCentre : IDisposable
     /// Raised after every publish (the toasts feature may listen here instead of reading the list itself).
     public event Action<JsonObject>? Published;
 
+    // ---- INotificationSource: Mantle's banners (Features/Toasts) hear the same payload, so Windows is read once
+    readonly NotificationSignal _signal;
+    readonly List<Action<NotificationList>> _listeners = new();
+    public NotificationList? LastList { get; private set; }
+    public NotificationSignal Signal => _signal;
+    public WatchState Watch => new(_watching, _watchReason, PollMs, _signal.Coming, _signal.Changes, _signal.Why, _signal.PollMs,
+        _signal.Looks, _signal.LooksWhy, _signal.Missed, _signal.LastMiss);
+    public IDisposable Listen(Action<NotificationList> heard) { _listeners.Add(heard); return new NotificationSignal.Off(() => _listeners.Remove(heard)); }
+    public IDisposable OnComing(Action<ComingToast> heard) => _signal.OnComing(heard);
+
     public void Start()
     {
         if (_started) return;
@@ -153,6 +168,8 @@ public sealed class NotificationCentre : IDisposable
         }
         _offs.Add(_o.Platform.OnReady(() => _o.Clock.Post(() => _ = Arm())));
         _offs.Add(_o.Platform.On("notifications", ev => _o.Clock.Post(() => OnChanged(ev))));
+        _offs.Add(_o.Platform.On("notifications.coming", ev => _o.Clock.Post(() => { if (!_gone) _signal.Heard(ev.Body); })));
+        _offs.Add(_o.Platform.On("notifications.looks", ev => _o.Clock.Post(() => _signal.LearnLooks(ev.Body))));
         if (_o.Platform.Status.Ready) _o.Clock.Post(() => _ = Arm());
     }
 
@@ -160,6 +177,7 @@ public sealed class NotificationCentre : IDisposable
     {
         string? rev = ev.Body.ValueKind == JsonValueKind.Object && ev.Body.TryGetProperty("rev", out var r) ? r.GetRawText() : null;
         if (_last != null && rev != null && _last["rev"] is JsonNode lr && lr.ToJsonString() == rev) return;   // the same rev: nothing moved
+        _signal.ListChanged();
         _ = Push($"the list changed (rev {rev ?? "?"})");
     }
 
@@ -168,6 +186,7 @@ public sealed class NotificationCentre : IDisposable
     {
         var r = await _o.Platform.CallAsync("notifications", new JsonObject { ["op"] = "watch", ["on"] = true }, CallTimeout).ConfigureAwait(true);
         if (_gone) return;
+        _signal.Learn(r.Ok ? r.Result : null);
         if (r.Ok) {
             var x = r.Result;
             _watching = x.ValueKind == JsonValueKind.Object && x.TryGetProperty("watching", out var w) && w.ValueKind == JsonValueKind.True;
@@ -231,7 +250,7 @@ public sealed class NotificationCentre : IDisposable
         var r = await _o.Platform.CallAsync("notifications", new JsonObject { ["op"] = "list" }, CallTimeout).ConfigureAwait(true);
         if (!r.Ok) {
             bool old = IsOldExe(r.Error);
-            LogOnce(old ? "this sidecar exe has no \"notifications\" command yet (run npm run build:sidecar)" : $"the list could not be read: {r.Error}");
+            LogOnce(old ? "this sidecar exe has no \"notifications\" command yet: " + Mantle.Core.Platform.PlatformWords.Rebuild : $"the list could not be read: {r.Error}");
             return Shape(null, old ? Say.OldExe : Say.CannotRead);
         }
         if (r.Result.ValueKind != JsonValueKind.Object) { LogOnce("the sidecar answered \"notifications\" with nothing"); return Shape(null, Say.CannotRead); }
@@ -279,6 +298,8 @@ public sealed class NotificationCentre : IDisposable
     void Publish(JsonObject p)
     {
         _last = p;
+        var l = LastList = NotificationList.Parse(El(p));
+        _signal.Check(l);
         _o.Events.Publish<NotificationsPayload?>(Event, new NotificationsPayload(El(p)));
         bool ok = !IsFalse(p["ok"]);
         int count = (int)(Int(p["count"]) ?? 0), unread = (int)(Int(p["unread"]) ?? 0);
@@ -286,6 +307,8 @@ public sealed class NotificationCentre : IDisposable
         try { _o.State?.Set(s => s with { Notifications = new NotificationsPiece(ok, count, unread, reason, _watching ? "Windows tells Mantle about new notifications" : _watchReason) }); }
         catch (Exception e) { Log($"the notifications state piece could not be set ({e.Message})"); }
         try { Published?.Invoke(p); } catch (Exception e) { Log($"a listener failed: {e.Message}"); }
+        foreach (var fn in _listeners.ToArray())
+            try { fn(l); } catch (Exception e) { Log($"a listener failed: {e.Message}"); }
     }
 
     // ------------------------------------------------------------------ seen
@@ -376,6 +399,7 @@ public sealed class NotificationCentre : IDisposable
             Log($"dry run (--test): {what}: would dismiss {ids.Count} notification{(ids.Count == 1 ? "" : "s")} ({string.Join(", ", ids)}) in Windows; nothing was sent, Windows was not changed");
             Drop(ids);
             await Push(what).ConfigureAwait(true);
+            ArriveLater();
             return new JsonObject { ["ok"] = true, ["reason"] = null, ["removed"] = Arr(ids), ["missing"] = new JsonArray(), ["failed"] = new JsonArray(), ["dryRun"] = true };
         }
         var r = await _o.Platform.CallAsync("notifications", new JsonObject { ["op"] = "remove", ["ids"] = Arr(ids) }, CallTimeout).ConfigureAwait(true);
@@ -392,6 +416,22 @@ public sealed class NotificationCentre : IDisposable
             ["reason"] = Str(x["reason"]) is { } why ? PlainOr(why, $"Windows kept {(failed.Count > 0 ? failed.Count.ToString() : "some")} of them.") : null,
             ["removed"] = (x["removed"] as JsonArray)?.DeepClone() ?? new JsonArray(), ["missing"] = (x["missing"] as JsonArray)?.DeepClone() ?? new JsonArray(), ["failed"] = failed,
         };
+    }
+
+    /// The fixture's "later" toasts: they arrive once, 1 s after the first dry-run dismissal (a toast that lands while the
+    /// panel is open).
+    void ArriveLater()
+    {
+        if (_later is not { } late || _raw == null) return;
+        _later = null;
+        _o.Clock.Later(TimeSpan.FromSeconds(1), () => {
+            if (_gone || _raw?["toasts"] is not JsonArray a) return;
+            int at = 0;
+            foreach (var t in late.OfType<JsonObject>()) a.Insert(at++, t.DeepClone());
+            _raw["rev"] = (Int(_raw["rev"]) ?? 0) + 1;
+            Log($"the test list's {at} later notification{(at == 1 ? "" : "s")} arrived");
+            _ = Push("the test list changed");
+        });
     }
 
     void Drop(List<long> ids)

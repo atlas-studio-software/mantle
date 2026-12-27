@@ -39,11 +39,25 @@ public static class Crash
         return line.Length > 160 ? line[..159] + "…" : (line.Length > 0 ? line : "no message");
     }
 
-    /// recoveryLine(rec, now): null unless the last crash is under an hour old.
-    public static string? RecoveryLine(long? at, bool restarted, long now, Func<long, string> fmtTime)
+    /// How long the tray and the report carry the line.
+    public const int LineMs = 60 * 60 * 1000;
+
+    /// recoveryLine(rec, now): null unless the last crash is under an hour old. <paramref name="told"/>: this start also said it in the
+    /// pop-up, and the line then uses that one's word (supervisor.js noticeFor's tray text).
+    public static string? RecoveryLine(long? at, bool restarted, long now, Func<long, string> fmtTime, bool told = false)
     {
-        if (at is not { } t || t > now || now - t > 60 * 60 * 1000) return null;
-        return restarted ? $"Restarted by itself after an error at {fmtTime(t)}" : $"Stopped after repeated errors at {fmtTime(t)}";
+        if (at is not { } t || t > now || now - t > LineMs) return null;
+        return restarted ? $"Restarted by itself after {(told ? "a crash" : "an error")} at {fmtTime(t)}" : $"Stopped after repeated {(told ? "crashes" : "errors")} at {fmtTime(t)}";
+    }
+
+    /// The pop-up on the next start (supervisor.js noticeFor): a crash from the last 10 minutes that nobody has been told
+    /// about. null = nothing to say. The words carry no code and nothing from the error itself (that is in the log).
+    public static (string Title, string Words)? Notice(long? at, bool restarted, long told, long now, Func<long, string> fmtTime)
+    {
+        if (at is not { } t || t <= told || t > now + 5000 || now - t >= Window.TotalMilliseconds) return null;
+        return restarted
+            ? ("Mantle restarted after a crash", $"It stopped by itself at {fmtTime(t)} and was started again. Nothing you need to do.")
+            : ("Mantle had stopped after repeated crashes", $"It stopped several times, the last time at {fmtTime(t)}, so it was not started again until now.");
     }
 
     /// The record as main.js writes it: {history:[...], last:{at, what, restarted}}.

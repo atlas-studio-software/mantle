@@ -120,6 +120,20 @@ public static class QsView
         return why.StartsWith(label, StringComparison.OrdinalIgnoreCase) ? why : label + " did not change: " + why;
     }
 
+    /// bt.js refusedNote(): "Bluetooth did not switch on: &lt;why&gt;.", unless the reason already says which way the
+    /// switch was asked to go (the sidecar's own "Windows refused to switch Bluetooth on (DeniedBySystem): ...").
+    public static string BluetoothRefused(string? reason, bool want)
+    {
+        const string doubled = "Bluetooth could not be changed: ";   // the service's own lead, said once here
+        string why = (reason ?? "").Trim();
+        if (why.StartsWith(doubled, StringComparison.Ordinal)) why = why[doubled.Length..].Trim();
+        if (why.Length == 0) why = "Windows refused and gave no reason";
+        why = char.ToUpperInvariant(why[0]) + why[1..];
+        if (!".!?\u2026".Contains(why[^1])) why += ".";
+        if (why.Contains("switch bluetooth on", StringComparison.OrdinalIgnoreCase) || why.Contains("switch bluetooth off", StringComparison.OrdinalIgnoreCase)) return why;
+        return "Bluetooth did not switch " + (want ? "on" : "off") + ": " + why;
+    }
+
     public static readonly (string Mode, string Label, string Full)[] PowerModes =
         { ("efficiency", "Efficiency", "Best power efficiency"), ("balanced", "Balanced", "Balanced"), ("performance", "Performance", "Best performance") };
 }

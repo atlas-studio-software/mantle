@@ -81,6 +81,28 @@ public sealed class TopBarPureTests
         Assert.True(TopBarModel.MantleMenu(overGames: true).Single(i => i.Act == "overGames").Checked);
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("not shown yet", null)]
+    [InlineData("over the wallpaper", null)]
+    [InlineData("picture", null)]
+    [InlineData("plain: hidden", null)]
+    [InlineData("plain: the still could not be decoded (bad header)", "the desktop picture could not be read")]
+    [InlineData("plain: the monitor could not be read", "the display could not be read")]
+    [InlineData("plain: no still published", null)]   // no picture is no failure
+    public void A_bar_without_the_desktop_behind_it_says_why_first_in_the_Mantle_menu_TOP_181(string? state, string? why)
+    {
+        Assert.Equal(why, TopBarModel.GlassWhy(state));
+        var plainRows = TopBarModel.MantleMenu();
+        var rows = TopBarModel.Titles(null, null, glassWhy: why)[0].Items!;
+        if (why == null) { Assert.Equal(plainRows.Select(i => i.Label), rows.Select(i => i.Label)); return; }
+        Assert.Equal(("info", TopBarModel.GlassNote(why), false, true), (rows[0].T, rows[0].Label, rows[0].Enabled, rows[0].Bad));
+        Assert.EndsWith(why, rows[0].Label);
+        Assert.DoesNotContain("bad header", rows[0].Label);   // plain words: the detail stays in the log
+        Assert.Equal("sep", rows[1].T);
+        Assert.Equal(plainRows.Select(i => i.Label), rows.Skip(2).Select(i => i.Label));   // gone again with a good picture
+    }
+
     [Fact]
     public void Fit_app_name_first_then_menus_into_more_TOP_024_025()
     {

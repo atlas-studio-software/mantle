@@ -68,6 +68,9 @@ public sealed class TaskMgrActs
     public IReadOnlyList<TaskRecent> Recent => _recent;
     public TaskRowState? StateOf(string key) => _states.TryGetValue(key, out var s) ? s : null;
 
+    /// The next sample has nothing to compare with: the window was away, and a CPU % over that time means nothing.
+    public void Forget() => _snap = null;
+
     /// <summary>A new sample: the rows again (CPU against the one before), then did the closes in flight end?</summary>
     public TaskGroups Update(TaskSnapshot snap)
     {

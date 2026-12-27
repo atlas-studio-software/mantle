@@ -47,7 +47,8 @@ internal sealed partial class TopBarSurface
         _right.Spacing = TopBarIslands.RightGap;                                        // topbar.css:124 #right gap 2px
         Grid.SetColumn(_right, 0);
         _tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = TopBarIslands.RightGap };
-        _menusHost = OnGround("topbar.menus", "Menus", "menus", _left, 0, HorizontalAlignment.Left, band, 0);
+        _menusHost = OnGround("topbar.menus", "Menu bar", "menus", _left, 0, HorizontalAlignment.Left, band, 0);
+        _menusHost.Role = Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.MenuBar;   // TOP-003
         _statsHost = OnGround("topbar.stats", "Computer stats", "stats", _right, 1, HorizontalAlignment.Right, band, TopBarIslands.GroupGap);   // topbar.css:32 #bar gap 10px
         _toolsHost = OnGround("topbar.tools", "Tools", "tools", _tools, 2, HorizontalAlignment.Right, band, TopBarIslands.RightGap);         // in #right: gap 2px
         _left.HorizontalAlignment = HorizontalAlignment.Left;
@@ -69,7 +70,7 @@ internal sealed partial class TopBarSurface
         content.Margin = new Thickness(0);
         content.VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(content);
-        g.SizeChanged += (_, _) => SayLayout(what + " changed size");
+        g.SizeChanged += (_, _) => { SayLayout(what + " changed size"); if (what != "menus") RefitSoon(); };   // TOP-009
         _bar.Children.Add(g);
         return g;
     }

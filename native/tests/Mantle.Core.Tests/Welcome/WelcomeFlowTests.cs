@@ -192,7 +192,7 @@ public sealed class WelcomeFlowTests
         var flow = new WelcomeFlow();
         Assert.False(flow.ChipVisible);
         Assert.Equal("For good", flow.Ways[2].Name);
-        Assert.Contains("npm run autostart:remove", flow.Ways[2].Code);
+        Assert.Contains("a task named Mantle Native in Task Scheduler. Delete that task, then quit Mantle.", flow.Ways[2].Text);   // the native task, never Electron's "Mantle"
         flow.State(s.Test, s.Packaged);
         Assert.True(flow.ChipVisible);
         Assert.Same(WelcomeCards.Installed, flow.Ways[2]);
@@ -209,9 +209,9 @@ public sealed class WelcomeFlowTests
         Assert.Equal("A new shell, with Windows underneath", WelcomeCards.Cards[0].Title);
         Assert.Equal("Mantle takes over the taskbar and Start. Your apps, files and Windows settings are exactly where you left them.", WelcomeCards.Cards[0].Lead);
         Assert.Equal(new[] { "The bar", "The top bar", "The launcher" }, WelcomeCards.Items.Select(i => i.Name));
-        Assert.Contains("every 6 hours", WelcomeCards.NetworkFoot);
-        Assert.Contains("Akamai/Linode servers every 2 seconds", WelcomeCards.NetworkFoot);
-        Assert.EndsWith("Check for Mantle updates, Top menu bar.", WelcomeCards.NetworkFoot);
+        Assert.Contains("every 6 hours", WelcomeCards.FootFor(true));
+        Assert.EndsWith("Check for Mantle updates, Top menu bar.", WelcomeCards.FootFor(true));
+        foreach (bool updates in new[] { true, false }) Assert.Contains("Akamai/Linode servers every 2 seconds", WelcomeCards.FootFor(updates));   // which of the two is true: WelcomeTruthTests
         Assert.Equal("The keys you know, answered by Mantle", WelcomeCards.Cards[1].Title);
         Assert.Equal(new[] { "Win", "Alt+Tab", "Win+Shift+S", "Win+Tab", "Win+I" }, WelcomeCards.Keys.Select(k => string.Join("+", k.Keys)));
         Assert.Equal(new[] { "Open the launcher", "Switch windows", "Screenshot an area", "Task view", "Mantle Settings" }, WelcomeCards.Keys.Select(k => k.What));
@@ -219,10 +219,13 @@ public sealed class WelcomeFlowTests
         Assert.Equal("Copied to the clipboard; Save keeps a file", WelcomeCards.Keys[2].Note);
         Assert.Equal("Every key Mantle answers is listed in Mantle Settings, under Keyboard shortcuts.", WelcomeCards.KeysFoot);
         Assert.Equal("Want Windows’ taskbar back?", WelcomeCards.Cards[2].Title);
+        Assert.Equal("Windows’ taskbar is only hidden while Mantle runs. Going back takes one click.", WelcomeCards.Cards[2].Lead);
         Assert.Equal(new[] { "For now", "Quit", "For good" }, WelcomeCards.Ways.Select(w => w.Name));
+        Assert.Equal("Open the ••• menu on the bar and choose Restore Windows taskbar. Mantle keeps running: to get its bar back, choose Restart Mantle to resume from Mantle’s tray icon.", WelcomeCards.Ways[0].Text);
+        Assert.Equal("anywhere.", WelcomeCards.Ways[1].After);
         Assert.Equal("restore", WelcomeCards.Ways[0].Action);
         Assert.Equal(new[] { "Ctrl", "Alt", "Shift", "Backspace" }, WelcomeCards.Ways[1].Keys!.ToArray());
-        Assert.StartsWith("Uninstall Mantle in Windows Settings, under Apps > Installed apps.", WelcomeCards.Installed.Text);
+        Assert.Equal("Uninstall Mantle in Windows Settings, under Apps > Installed apps. It puts Windows back before it removes anything, and takes away Mantle’s start at sign-in if you chose it.", WelcomeCards.Installed.Text);
         Assert.Equal("Skip the welcome (Esc)", WelcomeCards.SkipTitle);
         Assert.Equal("Test run", WelcomeCards.TestChip);
     }
@@ -384,5 +387,33 @@ public sealed class WelcomeFlowTests
         Assert.True(ans.CloseWindow);
         Assert.Equal("a test run without --first-run: nothing is recorded", ans.Result.Reason);
         Assert.Empty(Directory.GetFileSystemEntries(d.Path));
+    }
+
+    // ---- the native window: where the card sits, and what corners.state is read as ----
+
+    [Fact]
+    public void The_card_sits_where_Electrons_does_and_grows_only_as_far_as_the_screen_lets_it()
+    {
+        var p = WelcomeHost.Place(new WelcomeRect(0, 0, 1920, 1032));
+        Assert.Equal((p.X + (p.Width - WelcomeHost.CardW) / 2.0, p.Y + (double)WelcomeHost.CardTop, (double)WelcomeHost.CardW, (double)WelcomeHost.CardH), WelcomeHost.Card(0, 0, 1920, 1032, 400));
+        var tall = WelcomeHost.Card(0, 0, 1920, 1032, 620);                    // bigger text: the card grows, still in the middle
+        Assert.Equal(620, tall.H);
+        Assert.InRange(tall.Y, 0, WelcomeHost.Card(0, 0, 1920, 1032, 400).Y);
+        var small = WelcomeHost.Card(100, 50, 640, 400, 900);                  // a small screen, a second one to the left of it
+        Assert.True(small.X >= 100 && small.Y >= 50 && small.X + small.W <= 740 && small.Y + small.H <= 450, small.ToString());
+    }
+
+    [Fact]
+    public void Corners_state_is_read_as_it_is_and_never_guessed()
+    {
+        static CornersState? Read(string json) { using var d = System.Text.Json.JsonDocument.Parse(json); return CornersState.Read(d.RootElement); }
+        var on = Read("{\"actions\":{\"tl\":\"launcher\",\"tr\":\"off\",\"bl\":7},\"enabled\":true}")!;
+        Assert.Equal("launcher", on.Actions!["tl"]);
+        Assert.False(on.Actions.ContainsKey("bl"));
+        Assert.True(on.Enabled);
+        Assert.False(Read("{\"enabled\":false}")!.Enabled);
+        Assert.Null(Read("{\"enabled\":\"yes\"}")!.Enabled);
+        Assert.Null(Read("{}")!.Actions);                                       // no table: the defaults are listed
+        Assert.Null(Read("[1]"));
     }
 }

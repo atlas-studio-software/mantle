@@ -181,6 +181,7 @@ internal sealed partial class TopBarSurface : ISurface
     {
         if (_dark == dark && _themed) return;
         _dark = dark; _themed = true;
+        _ch = 0;   // measured at the other theme's text size
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         // TOP-004: 12.5 px light, 13 px dark
         _face.Background = _glassUp ? null : Br(dark ? "LgFillPop" : "LgFillFb");
@@ -188,6 +189,7 @@ internal sealed partial class TopBarSurface : ISurface
         _glass?.Theme(dark);
         Render();
         IslandsTheme();
+        RepaintOpen();   // TOP-199: an open menu in the new theme's sizes (TopBarSurface.Edges.cs)
         _ctx.Log.Line("theme " + (dark ? "dark" : "light"));
     }
 
@@ -262,16 +264,19 @@ internal sealed partial class TopBarSurface : ISurface
     void Render()
     {
         if (_ctx == null) return;
-        _titles = TopBarModel.Titles(_focus, _menu, _overGames, _peeking);
+        _titles = TopBarModel.Titles(_focus, _menu, _overGames, _peeking, _layouts, _glassWhy);
         _titlePool ??= new KeptPool<Button>(MakeTitle);
+        int was = _fitShown;
         _fitShown = int.MaxValue;
         foreach (var t in _titles) StyleTitle(_titlePool.Get(TopBarLeft.Title(t.Key)), t);
         // "»" stays where it is only when Fit runs on past its first check right after this and places it again; otherwise
-        // it comes out, as the old Clear() took it out (a menu open, fewer than two titles: Fit returns at once)
-        bool fitWillPlace = _openKey == null && _titles.Count >= 2;
+        // it comes out, as the old Clear() took it out (fewer than two titles: Fit returns at once). A redraw with a menu
+        // open (a theme or ink change) fits too, or "»" and what it holds would be gone until the menu closed.
+        bool fitWillPlace = _titles.Count >= 2;
         Arrange(_left, "left side", _leftNow, TopBarLeft.Order(_titles.Select(t => t.Key), fitWillPlace ? TopBarLeft.MoreAt(_leftNow) : null), left: true);
         RenderRight();
-        Fit();
+        Fit(force: true);
+        if (_open != null) OpenFollows(was);   // TopBarSurface.Edges.cs
     }
 
     /// A title button, made once per title key: its Click, drag and hover-slide are wired here and never again. The index
@@ -281,6 +286,7 @@ internal sealed partial class TopBarSurface : ISurface
         string key = TopBarLeft.KeyOf(id);
         var b = MakeButton(id, key);
         b.Tag = key;
+        MenuRole(b);
         b.Click += (_, _) => OnTitleKey(key);
         ArmDrag(b);
         b.PointerEntered += (_, _) => SlideKey(key);
@@ -333,7 +339,7 @@ internal sealed partial class TopBarSurface : ISurface
         b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity;
         Step("weight", () => b.FontWeight = t.Bold ? FontWeights.SemiBold : FontWeights.Normal);
         AutomationProperties.SetName(b, t.Glyph ? "Mantle" : t.Label);
-        if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk")); ToolTipService.SetToolTip(b, TopBarTitleOff.TipFor(t)); }
+        if (t.Glyph) { b.Padding = new Thickness(TopBarIslands.GlyphPadX, 0, TopBarIslands.GlyphPadX, 0); b.Content = Glyph(GlyphPath, TopBarIslands.Glyph, Ib(id, "LgInk"), TopBarIslands.IconStroke(_dark)); ToolTipService.SetToolTip(b, TopBarTitleOff.TipFor(t)); }
         else
         {
             b.Padding = _islands ? new Thickness(TopBarIslands.BtnPadX, 0, TopBarIslands.BtnPadX, 0) : new Thickness(9, 0, 9, 0);   // MakeButton's
@@ -355,6 +361,7 @@ internal sealed partial class TopBarSurface : ISurface
     Button MakeMore()
     {
         var more = MakeButton(TopBarLeft.More, "More menus"); more.Tag = "more";
+        MenuRole(more);
         _ctx.Log.Line("» made (once per run: Fit keeps it and only moves it)");   // the keep test's witness (TopBarKeepTests)
         more.Content = new TextBlock { Text = "»", FontSize = TopBarIslands.MoreFs };
         ToolTipService.SetToolTip(more, "More menus");
@@ -397,7 +404,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (_note != null) { noteKey = "topbar.note#" + (++_wordsSeq); _words[noteKey] = NoteView(_note); }
         if (_paused != null)   // TOP-099: "stats paused", the reason as its tooltip
         {
-            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = _islands ? TopBarIslands.PausedFs : _dark ? 12 : 11.5, Margin = new Thickness(TopBarIslands.PausedPadX, 0, TopBarIslands.PausedPadX, 0), VerticalAlignment = VerticalAlignment.Center };   // topbar.css:156
+            var p = new TextBlock { Text = TopBarStatMenu.PausedWords, Foreground = Ib("topbar.stats.paused", "LgInk2"), FontFamily = TextFont, FontSize = TopBarIslands.WordsFs(_dark), Margin = new Thickness(TopBarIslands.PausedPadX, 0, TopBarIslands.PausedPadX, 0), VerticalAlignment = VerticalAlignment.Center };   // topbar.css:156
             ToolTipService.SetToolTip(p, _paused);
             AutomationProperties.SetAutomationId(p, "topbar.stats.paused"); AutomationProperties.SetName(p, TopBarStatMenu.PausedWords + ": " + _paused);
             pausedKey = "topbar.stats.paused#" + (++_wordsSeq); _words[pausedKey] = p;
@@ -482,13 +489,13 @@ internal sealed partial class TopBarSurface : ISurface
         string title = tcell?.Title ?? "Timer and stopwatch";
         AutomationProperties.SetName(timer, title);
         timer.Padding = new Thickness(7, 0, 7, 0); timer.Margin = new Thickness(4, 0, 0, 0);
-        timer.Content = tcell == null ? (UIElement)Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk")) : TimerFace(tcell);
+        timer.Content = tcell == null ? (UIElement)Glyph(TimerPath, TopBarIslands.Glyph, Ib("topbar.tool.timer", "LgInk"), TopBarIslands.IconStroke(_dark)) : TimerFace(tcell);
         ToolTipService.SetToolTip(timer, title);
         timer.Background = IsOpen(timer) ? Ib("topbar.tool.timer", "LgPress") : ClearBrush();
         var nb = TopBarModel.NotesButton(_notesView);   // TOP-173: from notes.state (TopBarSurface.Notes.cs)
         Theme(notes, TopBarRight.Notes);
         notes.Padding = new Thickness(7, 0, 7, 0);
-        var noteGlyph = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", nb.Bad ? "LgWarn" : "LgInk"));
+        var noteGlyph = Glyph(NotePath, TopBarIslands.Glyph, Ib("topbar.tool.notes", nb.Bad ? "LgWarn" : "LgInk"), TopBarIslands.IconStroke(_dark));
         notes.Content = nb.Bad ? NotesBadFace(noteGlyph) : (UIElement)noteGlyph;   // topbar.css:309-310: a failed save is amber with a dot
         notes.Background = nb.Open || IsOpen(notes) ? Ib("topbar.tool.notes", "LgPress") : ClearBrush();   // pressed while the pad is open (topbar.css:140)
         ToolTipService.SetToolTip(notes, nb.Title);
@@ -556,10 +563,11 @@ internal sealed partial class TopBarSurface : ISurface
         return _ch = Math.Max(1, t.DesiredSize.Width / 10);
     }
 
-    /// TOP-024/025: the app name gives way first, then menus go into "»" from the right. Frozen while a menu is open (TOP-026).
-    void Fit()
+    /// TOP-024/025: the app name gives way first, then menus go into "»" from the right. Frozen while a menu is open (TOP-026),
+    /// except when a redraw laid the titles anew (<paramref name="force"/>).
+    void Fit(bool force = false)
     {
-        if (_openKey != null || _left.Children.Count < 2) return;
+        if ((!force && _openKey != null) || _left.Children.Count < 2) return;
         var inf = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
         var btns = _left.Children.OfType<Button>().Where(b => (b.Tag as string) != "more").ToList();
         foreach (var b in btns) { b.Visibility = Visibility.Visible; b.MaxWidth = double.PositiveInfinity; }   // Electron caps no title (topbar.css:134)
@@ -571,6 +579,7 @@ internal sealed partial class TopBarSurface : ISurface
         double avail;
         if (_islands && _statsHost != null && _toolsHost != null) { _statsHost.Measure(inf); _toolsHost.Measure(inf); avail = TopBarIslands.LeftRoom(_root.ActualWidth, _statsHost.DesiredSize.Width, _toolsHost.DesiredSize.Width) + gap; }
         else { _right.Measure(inf); avail = _root.ActualWidth - 2 * Pad - Gap - _right.DesiredSize.Width; }
+        _fitRoom = avail;
         // no room: "»" comes out and every title stays shown, as before (the stale _fitShown is kept: a follow-up)
         if (avail <= 0) { Arrange(_left, "left side", _leftNow, TopBarLeft.Order(keys, null), left: true); return; }
         var more = _moreBtn ??= MakeMore();
@@ -630,13 +639,14 @@ internal sealed partial class TopBarSurface : ISurface
     string? _note; DispatcherQueueTimer? _noteT;
 
     /// A note on the right before the stats (ui/topbar/topbar.js#setNote): it clears itself after 8 s if unchanged.
-    void SetNote(string? text)
+    /// namesLayout: the words carry a saved layout's name, so the log never gets them (TopBarMenu.LogNote).
+    void SetNote(string? text, bool namesLayout = false)
     {
         if (string.IsNullOrEmpty(text) && _note == null) return;   // the replay of "no note" at subscribe
         _note = string.IsNullOrEmpty(text) ? null : text;
         _noteT?.Stop();
         RenderRight(); Fit();
-        _ctx.Log.Line(_note == null ? "note cleared" : $"note: {_note}");
+        _ctx.Log.Line(_note == null ? "note cleared" : "note: " + TopBarMenu.LogNote(_note, _test, namesLayout));
         if (_note == null) return;
         string shown = _note;
         _noteT = _ctx.Dispatcher.CreateTimer();
@@ -654,7 +664,7 @@ internal sealed partial class TopBarSurface : ISurface
         double vw = _root.ActualWidth > 0 ? _root.ActualWidth : 1280;
         row.Children.Add(new TextBlock
         {
-            Text = text.Length > 60 ? text[..57] + "…" : text, FontFamily = TextFont, FontSize = 11.5, Foreground = Ib("topbar.note", "LgInk"),
+            Text = text.Length > 60 ? text[..57] + "…" : text, FontFamily = TextFont, FontSize = TopBarIslands.WordsFs(_dark), Foreground = Ib("topbar.note", "LgInk"),
             TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Min(360, vw * 0.28) - 30,
             VerticalAlignment = VerticalAlignment.Center,
         });
@@ -798,7 +808,7 @@ internal sealed partial class TopBarSurface : ISurface
             s => FrameNative.GetWindowRect(_hwnd, out var r) ? (r.Left, r.Top) : (0.0, 0.0),
             plain => { _glassUp = !plain; _face.Background = plain ? Br(_dark ? "LgFillPop" : "LgFillFb") : null; Line(); },
             ground: true);   // look-sync v2 "The ground has no raise": the strip is the picture x (1 - Dim), never raised
-        _glass.Relaid += why => Inks(why);   // per-item ink: decided again only when the ground is (TopBarSurface.Ink.cs)
+        _glass.Relaid += why => { GlassSaid(); Inks(why); };   // per-item ink: decided again only when the ground is (TopBarSurface.Ink.cs)
         _faceGrid.Children.Insert(0, _glass.Tint);
         _faceGrid.Children.Insert(0, _glass.Picture);
         _menuGlass = new Mantle.App.Shell.Glass.MenuGlass("top bar menu", _hwnd);
@@ -823,12 +833,15 @@ internal sealed partial class TopBarSurface : ISurface
         int gh = got.Bottom - got.Top;
         // TOP-218: a window Windows keeps taller than the bar is cropped to it, so nothing below draws or takes clicks
         string shape = "";
-        if (gh > h) { WindowKinds.ClipToShape(_hwnd, 0, 0, got.Right - got.Left, h, 0); shape = $"; the window is {gh} px tall, cropped to {h}"; }
+        bool cropped = gh > h && WindowKinds.ClipToShape(_hwnd, 0, 0, got.Right - got.Left, h, 0);
+        if (cropped) shape = $"; the window is {gh} px tall, cropped to {h}";
         Uncrop(gh, h);
         _workBottom = (mi.rcWork.Bottom - got.Top) / s;
         string line = $"placed at {got.Left},{got.Top} {got.Right - got.Left}x{h} px at {Math.Round(s * 100)} % (dpi {dpi}){shape}";
         if (line != _lastPlaced || why.StartsWith("display", StringComparison.Ordinal)) { _lastPlaced = line; _ctx.Log.Line(line + " (" + why + ")"); }
-        _report = new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["scale"] = s, ["x"] = got.Left, ["y"] = got.Top, ["w"] = got.Right - got.Left, ["h"] = h };
+        _report = new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["scale"] = s, ["x"] = got.Left, ["y"] = got.Top, ["w"] = got.Right - got.Left, ["h"] = h,
+            ["shape"] = TopBarRules.ShapeWhy(gh / s, h / s, cropped, "Windows refused the window region"), ["glass"] = _glass == null ? "off" : _glassUp ? "still" : "plain" };
+        if (why.StartsWith("display", StringComparison.Ordinal) && _shown) _glass?.Moved("the display changed");   // TOP-239: the same place on a new screen still needs its picture lined up again
         Report();
     }
 

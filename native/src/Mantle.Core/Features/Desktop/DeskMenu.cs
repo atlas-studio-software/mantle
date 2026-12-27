@@ -107,5 +107,11 @@ public static class DeskMenu
         return (line, standDown ? (string.IsNullOrWhiteSpace(standWhy) ? "right-clicks on the desktop go to Windows for now" : standWhy) : null);
     }
 
+    /// The one log line per open (DESK-123): ms from the right-click reaching the desktop layer to the menu being on screen
+    /// and to its first frame. Over the 50 ms budget it says so, so a slow open can be found in the log.
+    public static string OpenedLine(double shownMs, double drawnMs) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"menu on screen after {shownMs:0} ms, drawn after {drawnMs:0} ms{(drawnMs > PaintBudgetMs ? $" (over the {PaintBudgetMs} ms budget)" : "")}");
+    public const int PaintBudgetMs = 50;
+
     public static string Failed(string label, string? reason) => $"{label} did not work: {(string.IsNullOrEmpty(reason) ? "no reason was given" : reason)}";
 }

@@ -121,6 +121,16 @@ public class QsMoreTests
     }
 
     [Fact]
+    public async Task The_networks_keep_the_order_the_sidecar_sorted_them_in()
+    {
+        var k = new Kit().Make(test: false);
+        // saved first, then by signal: a saved weak network stays above a strong unknown one
+        k.P.Answer("wlan", "{\"present\":true,\"on\":true,\"networks\":[{\"ssid\":\"Saved\",\"known\":true,\"signal\":20},{\"ssid\":\"Strong\",\"signal\":90},{\"ssid\":\"Alpha\",\"signal\":40}]}");
+        var r = await k.Svc.WifiListAsync();
+        Assert.Equal(new[] { "Saved", "Strong", "Alpha" }, ((JsonArray)r["networks"]!).Select(n => QsParts.Str(n!["ssid"])!).ToArray());
+    }
+
+    [Fact]
     public async Task Every_other_write_is_a_dry_run_too_and_reads_still_go_to_the_sidecar()
     {
         var k = new Kit().Make(test: true);

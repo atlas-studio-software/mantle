@@ -19,7 +19,7 @@ public class ToastsFeatureTests
 {
     const string D = ToastFixtures.D;
 
-    sealed class World
+    internal sealed class World
     {
         public FakeToastClock Clock = new(1_000_000);
         public FakeReg Reg = ToastFixtures.Apps();
@@ -28,36 +28,51 @@ public class ToastsFeatureTests
         public string Quiet = "{\"dnd\":0,\"quns\":5}";
         public string List = "{\"ok\":true,\"access\":\"Allowed\",\"toasts\":[]}";
         public int Scripts;
+        // what the app lends (null = nothing lent), and the bell's list: the REAL reader, as in the app
+        public ToastsFeature.Hooks? Lent;
+        public bool NoList;
+        public NotificationCentre? Centre;
+        public string Watch = "{\"ok\":true,\"coming\":true,\"changes\":\"poll\",\"pollMs\":100,\"looks\":\"wal-index header\"}";
+        public string Open = "{\"ok\":true}";
+        public readonly System.Collections.Generic.List<string> Opened = new(), Focused = new();
+
+        public INotificationSource? MakeList(IFeatureContext ctx)
+        {
+            if (NoList) return null;
+            Centre = new NotificationCentre(new NotificationCentreOptions { Platform = ctx.Platform, Events = new Mantle.Core.Commands.EventHub(_ => { }), Clock = HostClock.Inline(), Log = l => ctx.Log(l) });
+            Centre.Start();
+            return Centre;
+        }
     }
 
-    static void T(Func<Rig, World, Task> body, bool test = true) => HostLoop.Run(async (_, time) => await body(new Rig(time, test), new World()));
+    internal static void T(Func<Rig, World, Task> body, bool test = true) => HostLoop.Run(async (_, time) => await body(new Rig(time, test), new World()));
 
-    static FeatureDescriptor Desc(World w, Action<ToastsFeature>? made = null)
+    internal static FeatureDescriptor Desc(World w, Action<ToastsFeature>? made = null)
     {
         var a = typeof(ToastsFeature).GetCustomAttribute<FeatureAttribute>()!;
         return FeatureDescriptor.Of(a, () => {
             var f = new ToastsFeature(w.Clock, w.Own, w.Reg, w.Store,
                 () => { w.Scripts++; return Task.FromResult(new ScriptOutput(0, "1 put back to Windows' own pop-up, 0 left\nverified")); },
-                () => { w.Scripts++; return new ScriptOutput(0, "1 put back to Windows' own pop-up, 0 left\nverified"); });
+                () => { w.Scripts++; return new ScriptOutput(0, "1 put back to Windows' own pop-up, 0 left\nverified"); }) { HooksIn = w.Lent, ListIn = w.MakeList };
             made?.Invoke(f); return f;
         });
     }
 
-    static void Sidecar(Rig r, World w)
+    internal static void Sidecar(Rig r, World w)
     {
         r.Platform.Handle("notifications", a => {
             string op = a.TryGetProperty("op", out var o) ? o.GetString() ?? "" : "";
-            return PlatformReply.Success(FeatureOptions.Parse(op == "list" ? w.List : op == "open" ? "{\"ok\":true}" : "{\"ok\":true}"));
+            return PlatformReply.Success(FeatureOptions.Parse(op == "list" ? w.List : op == "open" ? w.Open : w.Watch));
         });
         r.Platform.Handle("toasts.quiet", _ => PlatformReply.Success(FeatureOptions.Parse(w.Quiet)));
     }
 
-    static async Task Settle() { for (int i = 0; i < 20; i++) await Task.Yield(); }
+    internal static async Task Settle() { for (int i = 0; i < 20; i++) await Task.Yield(); }
 
-    static string ListOf(params (long Id, string Aumid)[] ts) =>
+    internal static string ListOf(params (long Id, string Aumid)[] ts) =>
         new JsonObject { ["ok"] = true, ["access"] = "Allowed", ["toasts"] = new JsonArray(ts.Select(t => (JsonNode)new JsonObject { ["id"] = t.Id, ["aumid"] = t.Aumid, ["app"] = "Discord", ["title"] = "hi " + t.Id }).ToArray()) }.ToJsonString();
 
-    static ToastsShow[] Shows(Rig r) => r.Events.Published.Where(p => p.Name == "toasts.show").Select(p => (ToastsShow)p.Payload!).ToArray();
+    internal static ToastsShow[] Shows(Rig r) => r.Events.Published.Where(p => p.Name == "toasts.show").Select(p => (ToastsShow)p.Payload!).ToArray();
 
     [Fact]
     public void The_module_fields_are_Electrons()
@@ -239,13 +254,13 @@ public class ToastsFeatureTests
     public void The_status_line_says_whose_banners_and_why()
     {
         string H(double _) => "12:00";
-        Assert.Equal("Banners: Windows' own", ToastsStatus.Of(false, null, null, true, null, true, null, 0, H).Line);
-        var none = ToastsStatus.Of(true, null, null, false, new SafetyState(new SafetyDown("x", 0, false), true, false, null, 8000), true, null, 0, H);
+        Assert.Equal("Banners: Windows' own", ToastsStatus.Of(false, null, null, true, null, null, 0, H).Line);
+        var none = ToastsStatus.Of(true, null, null, false, new SafetyState(new SafetyDown("x", 0, false), true, false, null, 8000), null, 0, H);
         Assert.Equal("none", none.Mode);
         Assert.Equal("Mantle's notification helper stopped at 12:00; Windows' own pop-ups come back within 8 s unless it starts", none.Why);
-        var ok = ToastsStatus.Of(true, null, null, true, null, true, null, 0, H);
+        var ok = ToastsStatus.Of(true, null, null, true, null, null, 0, H);
         Assert.Equal(("mantle", "ok", (string?)null), (ok.Mode, ok.Tone, ok.Why));
-        var slow = ToastsStatus.Of(true, null, "Access denied.", true, null, false, "The watch threw", 0, H);
+        var slow = ToastsStatus.Of(true, null, "Access denied.", true, null, new WatchState(false, "The watch threw"), 0, H);
         Assert.Equal("warn", slow.Tone);
         Assert.Contains("because the watch threw", slow.Why);
         Assert.Contains("some apps still get Windows' own pop-up too: access denied", slow.Why);
@@ -260,4 +275,37 @@ public class ToastsFeatureTests
         var bad = NotificationList.Parse(PlatformReply.Fail(PlatformOutcome.Failed, "unknown command: notifications"));
         Assert.False(bad.Ok); Assert.Equal("unknown command: notifications", bad.Reason);
     }
+
+    // ---- alarms (lane n-timer-notes): the timer's done pop-up
+
+    [Fact]
+    public void An_alarm_shows_at_once_while_Windows_is_quiet_and_a_page_that_says_ready_gets_it_again() => T(async (r, w) =>
+    {
+        Sidecar(r, w);
+        r.Host.Load(new[] { Desc(w) });
+        await r.Host.Installed;
+        r.Platform.Start();
+        await Settle();
+        w.Quiet = "{\"dnd\":1,\"quns\":3}";
+        int drawn = 0;
+        w.Own.Post("plain", new OwnBannerPost("An update is out"));
+        await Settle();
+        long id = w.Own.Post("timer-done", new OwnBannerPost("Timer done: 5 min", LifeMs: 120000, Alarm: true), null, () => drawn++);
+        var card = Assert.Single(Assert.Single(Shows(r)).Banners);          // the alarm only: the plain one is held
+        Assert.Equal(id, card.Id); Assert.True(card.Alarm); Assert.Equal(120000, card.LifeMs);
+        // the page was not listening yet: it says ready and the alarm comes again
+        Assert.True((await r.Bus.CallAsync("toasts.ready", new JsonObject())).Ok);
+        await Settle();
+        Assert.Equal(id, Assert.Single(Shows(r).Last().Banners).Id);
+        Assert.Equal(2, Shows(r).Length);
+        // drawn = the page's report names it
+        await r.Bus.CallAsync("toasts.layout", new JsonObject { ["h"] = 100, ["count"] = 1, ["own"] = new JsonArray() });
+        Assert.Equal(0, drawn);
+        await r.Bus.CallAsync("toasts.layout", new JsonObject { ["h"] = 100, ["count"] = 1, ["own"] = new JsonArray(JsonValue.Create(id)) });
+        Assert.Equal(1, drawn);
+        // an empty page's report crossing a new card on its way must not cost the drop
+        await r.Bus.CallAsync("toasts.layout", new JsonObject { ["h"] = 0, ["count"] = 0 });
+        w.Own.Drop("timer-done");
+        Assert.Equal(id, ((ToastsDrop)r.Events.Published.Last(p => p.Name == "toasts.drop").Payload!).Id);
+    });
 }

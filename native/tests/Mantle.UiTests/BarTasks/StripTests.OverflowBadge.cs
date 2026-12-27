@@ -79,6 +79,14 @@ public partial class StripTests
                 Assert.IsNull(other.FindFirstDescendant(cf => cf.ByAutomationId("bar.ovf.count")), $"{other.Name}'s tile has a disc with no count");
             Host.Screenshot("strip-plus-n-tile-count");
 
+            // a theme change builds the discs again: both keep their count
+            FlipTheme(app, "dark", "bar tasks: overflow: the panel took the dark theme", "strip-plus-n-tile-count-dark");
+            Assert.AreEqual("2", Host.Until(() => Find(app.Window, "bar.apps.more.count"), 3000)?.Name, "\"+N\" lost its count when the theme changed");
+            tile = Host.Until(() => w.FindAllDescendants(cf => cf.ByName(lastPin))
+                .FirstOrDefault(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("bar.ovf.", StringComparison.Ordinal)), 3000);
+            Assert.IsNotNull(tile, "the panel lost the tile for " + lastPin + " when the theme changed");
+            Assert.AreEqual("2", Host.Until(() => tile!.FindFirstDescendant(cf => cf.ByAutomationId("bar.ovf.count")), 3000)?.Name, "the tile lost its count when the theme changed");
+
             // the count goes to 0 while the panel is open: the tile's disc and "+N"'s go, and its name loses the line
             WriteBadge(last, "{\"v\":1,\"waiting\":0}");
             Host.LogContains(log, $"bar tasks: overflow: \"+{hidden}\" carries no count", "\"+N\" kept a count that went to 0", 15000);

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Media;
 using Mantle.Core.Features.Media;
+using Mantle.Core.Features.Spotify;
 using Mantle.Core.Lifecycle;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -28,7 +29,9 @@ public sealed partial class BarWindow
     JsonObject? _mediaP;
     double _mediaAt;
     string? _martSrc = "\u0001";
-    DispatcherTimer? _mediaTick;
+    DispatcherTimer? _mediaTick, _spotTick;
+    SpotifyCard? _spot;
+    bool _mediaIdle, _spotKeys;
 
     /// Called once from the bar's start, after the pop-up framework (BarWindow.xaml.cs, after StartQuickSettings).
     void StartMedia()
@@ -51,6 +54,9 @@ public sealed partial class BarWindow
         _mcard = new MediaCard(Host.Log.Line, () => Environment.TickCount64, Host.Args.Test);
         _mcard.Control = a => MediaDo(a, "card");
         _mcard.Pick = (aumid, label) => _ = MediaPick(aumid, label);
+        _spot = new SpotifyCard(SpotCall, () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), SpotChanged);
+        _mcard.Host(_spot);
+        _mcard.Spot!.WantKeys = SpotKeys;
         _mchip.Click += (_, _) => OpenMedia();
         _mchip.RightTapped += (_, e) => { e.Handled = true; OpenMedia(); };
         _mtog.Click += (_, _) => MediaDo("toggle", Popups?.OpenKey == "media" ? "card" : "chip");
@@ -59,10 +65,14 @@ public sealed partial class BarWindow
             Popups.Closed += (key, why) => {
                 if (key != "media" || _mcard is not { Open: true }) return;
                 _mcard.Open = false;
-                _mediaTick?.Stop();
+                _mediaTick?.Stop(); _spotTick?.Stop();
+                _spotKeys = false;
+                _spot?.Close(); _mcard.Spot?.Drop();
                 if (_mediaLink != null) _ = _mediaLink.CallAsync("media.card", new JsonObject { ["open"] = false });
                 Host.Log.Line($"media: the card closed ({why})");
+                if (_mediaIdle) PaintMediaChip();   // an idle Spotify was kept only while its card was open
             };
+            Popups.KeyboardLost += key => { if (key == "media" && Popups.OpenKey == "media") Popups.Close("another window took focus"); };
         }
     }
 
@@ -81,6 +91,68 @@ public sealed partial class BarWindow
         WatchChannels(link);   // BAR-191: the media link also carries downloads and the Helm badge
         _mediaLink = link;
         link.On<JsonElement>(MediaService.Event, e => RenderMedia(e.ValueKind == JsonValueKind.Object ? JsonNode.Parse(e.GetRawText()) as JsonObject : null));
+        link.On<JsonElement>(SpotifyFeature.StatusEvent, e => _spot?.Status(Obj(e)), why => _spot?.Unheard(why));
+        link.On<JsonElement>(Mantle.Core.Features.AutoPause.AutoPauseFeature.StatusEvent, e => _spot?.AutoPause(Obj(e)));
+    }
+    static JsonObject? Obj(JsonElement e) => e.ValueKind == JsonValueKind.Object ? JsonNode.Parse(e.GetRawText()) as JsonObject : null;
+
+    // ---- the Spotify section (its words and rules: SpotifyCard; its pixels: SpotifySection)
+
+    /// The session drawn: Windows' own, else an idle Spotify that answers (or whose card is open).
+    JsonObject? MediaShown() => SpotifyCardView.Session(MediaView.Shown(_mediaP), _spot?.Connected == true, _mediaIdle && Popups?.OpenKey == "media");
+
+    async System.Threading.Tasks.Task<SpotAnswer> SpotCall(string verb, JsonObject args)
+    {
+        if (_mediaLink == null) return new SpotAnswer(false, null, "Mantle is still starting");
+        var r = await _mediaLink.CallAsync(verb, args);
+        return new SpotAnswer(r.Ok, r.Ok ? Obj(r.Result) : null, r.Error);
+    }
+
+    /// Spotify came or went (the chip appears or leaves with it), or the open section has something new to draw.
+    void SpotChanged()
+    {
+        if (_media == null) return;
+        if (MediaShown() == null != (_media.Visibility == Visibility.Collapsed)) PaintMediaChip();
+        else if (_mcard is { Open: true }) PaintMediaCard();
+        ArmSpot();
+    }
+
+    /// One timer, only while the card is open and only for the next thing that is due.
+    void ArmSpot()
+    {
+        _spotTick?.Stop();
+        if (_mcard is not { Open: true } || _spot?.Wait() is not { } ms) return;
+        if (_spotTick == null) {
+            _spotTick = new DispatcherTimer();
+            _spotTick.Tick += (_, _) => {
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                _spotTick.Stop();
+                _spot?.Tick();
+                ArmSpot();
+            };
+        }
+        _spotTick.Interval = TimeSpan.FromMilliseconds(Math.Max(50, ms));
+        _spotTick.Start();
+    }
+
+    public const string SpotKeysEnv = "MANTLE_TEST_SPOT_KEYS";
+    /// The search box was pressed: the card opens without the keyboard, so it is asked for now.
+    void SpotKeys()
+    {
+        if (_spotKeys || Popups == null || Popups.OpenKey != "media") return;
+        bool allowed = !Host.Args.Test || (Host.Env(SpotKeysEnv) == "1" && !Host.Quiet);
+        var (ok, words) = allowed ? Popups.TakeKeyboard("media") : (false, "a test instance never takes the keyboard from whoever is at the machine");
+        _spotKeys = ok;
+        if (ok) _mcard?.Spot?.FocusSearch();
+        _spot?.Typing(ok, words);
+    }
+
+    /// Esc on the open card: true when it undid something in the Spotify section, so the card stays.
+    internal bool MediaEscape()
+    {
+        if (_mcard is not { Open: true, Spot: { } spot } || _spot == null) return false;
+        var (search, more) = spot.Near();
+        return _spot.Escape(search, more);
     }
 
     /// renderMedia(): keep the payload, raise or clear "Now playing not reading", paint the chip (and the open card).
@@ -88,7 +160,7 @@ public sealed partial class BarWindow
     {
         _mediaP = p;
         _mediaAt = Environment.TickCount64;
-        if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok) {
+        if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok && p["pending"] == null) {
             if (_chips.Fail("media", "Now playing not reading", MediaService.Str(p["reason"]) ?? "what is playing could not be read, and no reason was given", "warn")) RenderPip(force: true);
         } else if (_chips.Clear("media")) RenderPip(force: true);
         PaintMediaChip();
@@ -97,7 +169,8 @@ public sealed partial class BarWindow
     void PaintMediaChip()
     {
         if (_media == null || _mchip == null || _mtog == null || _mart == null) return;
-        var s = MediaView.Shown(_mediaP);
+        var s = MediaShown();
+        bool idle = _mediaIdle = SpotifyCardView.IsIdle(s);
         _media.Visibility = s == null ? Visibility.Collapsed : Visibility.Visible;
         IslandSep();   // the islands look: the divider only follows now playing or the tray (BarWindow.Islands.cs)
         if (s == null) {
@@ -110,12 +183,12 @@ public sealed partial class BarWindow
         string? src = art ?? MediaService.Str(s["app"]?["icon"]);
         _mart.Background = MTok(Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile");   // islands: look.css .app-ic fill-2 (Theme/Levitate.xaml)
         if (src != _martSrc) { _martSrc = src; _ = ChipArt(src, art != null ? 20 : 14); }
-        string tip = MediaView.ChipTip(s);
+        string tip = idle ? SpotifyCardView.IdleTip : MediaView.ChipTip(s);
         ToolTipService.SetToolTip(_mchip, tip);
-        AutomationProperties.SetName(_mchip, MediaView.Line(s));
+        AutomationProperties.SetName(_mchip, idle ? tip.Split('\n')[0] : MediaView.Line(s));
         AutomationProperties.SetHelpText(_mchip, tip);
-        AutomationProperties.SetItemStatus(_mchip, playing ? "playing" : "paused");
-        bool guarded = MediaView.Guarded(s);
+        AutomationProperties.SetItemStatus(_mchip, idle ? "idle" : playing ? "playing" : "paused");
+        bool guarded = idle || MediaView.Guarded(s);   // idle: there is no song to play or pause
         _mtog.Visibility = guarded ? Visibility.Collapsed : Visibility.Visible;   // absent, not greyed
         if (!guarded) {
             var can = MediaView.Can(s, "toggle");
@@ -128,8 +201,8 @@ public sealed partial class BarWindow
             AutomationProperties.SetName(_mtog, tt);
             AutomationProperties.SetItemStatus(_mtog, g + (can.Ok ? "" : "; off"));
         }
-        Host.Log.Line($"media: the chip shows {MediaView.App(s)} ({(playing ? "playing" : "paused")}{(guarded ? ", controls off" : "")})");
-        if (Popups?.OpenKey == "media") PaintMediaCard();
+        Host.Log.Line($"media: the chip shows {MediaView.App(s)} ({(idle ? "idle" : playing ? "playing" : "paused")}{(guarded && !idle ? ", controls off" : "")})");
+        if (_mcard is { Open: true }) _spot?.Shown(s);   // answers with SpotChanged, which paints the card
     }
 
     async System.Threading.Tasks.Task ChipArt(string? src, double size)
@@ -144,10 +217,11 @@ public sealed partial class BarWindow
     /// one is in flight is ignored; a refusal says "<verb> did not happen: <why>".
     void MediaDo(string action, string where)
     {
-        var s = MediaView.Shown(_mediaP);
-        var can = MediaView.Can(s, action);
-        if (!can.Ok) { MediaSay(can.Why!, where); return; }
-        if (_mcard == null || _mcard.Busy.Length > 0 || _mediaLink == null) return;
+        var s = MediaShown();
+        if (_mcard == null) return;
+        var (send, say) = MediaView.Press(s, action, _mcard.Busy);
+        if (say != null) { MediaSay(say, where); return; }
+        if (!send || _mediaLink == null) return;
         _mcard.Busy = action;
         if (Popups?.OpenKey == "media") PaintMediaCard();
         _ = MediaSend(action, MediaService.Str(s!["aumid"])!, where);
@@ -159,7 +233,7 @@ public sealed partial class BarWindow
         if (r.Ok) {
             _mcard!.Note = "";
             if (_chips.Clear("mediactl")) RenderPip(force: true);
-        } else MediaSay($"{MediaView.Verb[action]} did not happen: {r.Error}", where);
+        } else MediaSay(MediaView.DidNotHappen(action, r.Error), where);
         _mcard!.Busy = "";
         if (Popups?.OpenKey == "media") PaintMediaCard();
     }
@@ -178,7 +252,7 @@ public sealed partial class BarWindow
         Host.Log.Line($"media: the card picked {label} ({aumid ?? "automatic"})");
         var r = await _mediaLink.CallAsync("media.select", new JsonObject { ["aumid"] = aumid });
         if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject); }
-        else MediaSay(aumid != null ? $"could not switch to {label}: {r.Error}" : $"could not go back to automatic: {r.Error}", "card");
+        else MediaSay(MediaView.NotSwitched(aumid, label, r.Error), "card");
     }
 
     /// The bar's theme changed (BarWindow.SetTheme): an open card repaints at once in it (MediaCard.Theme), from the payload
@@ -187,7 +261,7 @@ public sealed partial class BarWindow
     {
         // the chip, whenever a session is shown: its tile, play/pause glyph and (picture key reset) note glyph take the new
         // theme now, not at the next track update (PaintMediaChip also repaints an open card in place)
-        if (_media != null && MediaView.Shown(_mediaP) != null) { _martSrc = "\u0001"; PaintMediaChip(); }
+        if (_media != null && MediaShown() != null) { _martSrc = "\u0001"; PaintMediaChip(); }
         if (_mcard != null && Popups?.OpenKey == "media") _mcard.Theme(Dark);
     }
 
@@ -195,15 +269,16 @@ public sealed partial class BarWindow
     void OpenMedia()
     {
         if (_mcard == null || Popups == null || _mchip == null) return;
-        var s = MediaView.Shown(_mediaP);
+        var s = MediaShown();
         _popAnchor = _mchip;
         bool closing = Popups.OpenKey == "media";
         if (!closing && s != null) { _mcard.Note = ""; _mcard.Paint(_mediaP, s, _mediaAt, Dark); }
         double h = closing || s == null ? 200 : Math.Min(600, _mcard.Need());
         var card = _mcard;
-        Popups.Toggle(new PopupKind("media", "Now playing", MediaCard.WidthDip, h, Focusable: false, Instant: true, Away: true, () => card.Root), _mchip);
+        Popups.Toggle(new PopupKind("media", "Now playing", MediaCard.WidthDip, h, Focusable: false, Instant: true, Away: true, () => card.Root, Levitate: true), _mchip);
         if (Popups.OpenKey != "media" || card.Open) return;
         card.Open = true;
+        _spot?.Open(s);
         Host.Log.Line($"media: the card opened ({MediaCard.WidthDip}x{h} DIP)");
         if (_mediaLink == null) return;
         _ = _mediaLink.CallAsync("media.card", new JsonObject { ["open"] = true });
@@ -212,7 +287,7 @@ public sealed partial class BarWindow
         {
             var r = await link.CallAsync("media.get");
             if (r.Ok) RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject);
-            else MediaSay("could not refresh: " + r.Error, "card");
+            else MediaSay(MediaView.NotRefreshed(r.Error), "card");
         }
     }
 
@@ -220,12 +295,12 @@ public sealed partial class BarWindow
     /// mediaPaint(): repaint in place, re-ask for room when the height changed, and tick the progress while playing.
     void PaintMediaCard()
     {
-        var s = MediaView.Shown(_mediaP);
+        var s = MediaShown();
         if (_mcard == null || s == null || Popups == null) return;
         _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         double h = Math.Min(600, _mcard.Need());
         if (h != _mediaRoom && Popups.OpenKey == "media" && !Popups.Resize("media", h)) {
-            _mcard.Note = "Part of this card may be cut off: the pop-up could not be made taller";
+            _mcard.Note = MediaView.CutOff("the pop-up could not be made taller");
             _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         }
         _mediaRoom = h;
@@ -238,7 +313,7 @@ public sealed partial class BarWindow
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Tick += (_, _) => {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            var cur = MediaView.Shown(_mediaP);
+            var cur = MediaShown();
             if (Popups?.OpenKey != "media" || cur == null || _mcard == null || !_mcard.PaintProgress(cur, _mediaAt)) t.Stop();
         };
         return t;

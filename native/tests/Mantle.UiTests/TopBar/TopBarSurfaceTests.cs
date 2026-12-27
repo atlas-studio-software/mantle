@@ -220,8 +220,8 @@ public partial class TopBarSurfaceTests
         Press(app, win, "topbar.tool.timer", "topbar: tool pressed: timer");
         Assert.AreEqual("Quick notes", Find(win, "topbar.tool.notes").Name);
         Press(app, win, "topbar.tool.notes", "topbar: tool pressed: notes");
-        // TOP-174: native has no notes pad yet, so the press is refused. The first refusal of the run puts a note on the
-        // strip; the second is one log line only (NotesRefusalNote: once per run).
+        // TOP-174: the press opens the notes pad. When the pad can't open, the press is refused: the first refusal of the run
+        // puts a note on the strip; the second is one log line only (NotesRefusalNote: once per run).
         if (app.Log.Contains("topbar: tool pressed: notes (refused: ", StringComparison.Ordinal))
         {
             Host.LogContains(() => app.Log, "topbar: note: Quick notes: ", "the first refused notes press put no note on the strip", 4000);

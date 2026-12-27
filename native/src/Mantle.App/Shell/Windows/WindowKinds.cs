@@ -135,9 +135,9 @@ internal static class WindowKinds
 
     /// Clicks and moves outside the shape go to whatever is below, any process (popup spike 5). Window
     /// pixels, relative to the window; re-apply after every resize. +1 px keeps the anti-aliased corner.
-    public static void ClipToShape(IntPtr h, int x, int y, int w, int hgt, int radius)
+    public static bool ClipToShape(IntPtr h, int x, int y, int w, int hgt, int radius)
     {
         IntPtr rgn = CreateRoundRectRgn(x, y, x + w + 1, y + hgt + 1, radius * 2, radius * 2);
-        SetWindowRgn(h, rgn, true);   // the system owns the region from here
+        return rgn != IntPtr.Zero && SetWindowRgn(h, rgn, true) != 0;   // the system owns the region from here
     }
 }

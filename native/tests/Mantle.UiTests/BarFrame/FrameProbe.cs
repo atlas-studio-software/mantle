@@ -43,6 +43,25 @@ internal static class FrameProbe
     public static bool Cloaked(IntPtr h) => DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int c, 4) == 0 && c != 0;
     public static bool Showing(IntPtr h) => h != IntPtr.Zero && Win32.IsWindowVisible(h) && !Cloaked(h);
 
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
+    /// Wheel notches at the pointer, up positive. Not FlaUI's Mouse.Scroll: it casts the amount to uint, and .NET 9 and
+    /// later turn a negative double into 0 there, so a scroll down sends nothing.
+    public static void Wheel(int notches) => mouse_event(0x0800, 0, 0, notches * 120, IntPtr.Zero);
+
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
+    /// A REAL pointer move (absolute, 10 steps): WinUI hears pointer enter and exit only from real input; a SetCursorPos
+    /// jump (FlaUI's Mouse.Position too) reaches the window as no pointer event at all.
+    public static void MoveTo(int x, int y)
+    {
+        GetCursorPos(out var from);
+        int sw = ScreenW, sh = ScreenH;
+        for (int i = 1; i <= 10; i++) {
+            int px = from.X + (x - from.X) * i / 10, py = from.Y + (y - from.Y) * i / 10;
+            mouse_event(0x0001 | 0x8000, px * 65535 / (sw - 1), py * 65535 / (sh - 1), 0, IntPtr.Zero);
+            System.Threading.Thread.Sleep(15);
+        }
+    }
+
     /// A real key tap (down, up) through SendInput: how many of the 2 events Windows took (0 = blocked, e.g. by UIPI).
     public static uint Tap(ushort vk)
     {
@@ -56,11 +75,35 @@ internal static class FrameProbe
     public static void CursorAway() => SetCursorPos(ScreenW / 2, ScreenH / 3);
     public static void CursorToEdge() => SetCursorPos(ScreenW / 2, ScreenH - 1);
 
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cbSize; public uint flags; public IntPtr hCursor; public System.Drawing.Point pt; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO ci);
+    /// Windows draws a pointer now. A runner without a mouse may never draw one, so the game cases ask before they judge.
+    public static bool PointerShown() { var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() }; return GetCursorInfo(ref ci) && (ci.flags & 1) != 0; }
+
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    /// The top-level window that takes a click at this place.
+    public static IntPtr TopAt(int x, int y) => GetAncestor(WindowFromPoint(new System.Drawing.Point(x, y)), 2 /* GA_ROOT */);
+
     /// A fixture made borderless and fullscreen on the primary display (a game's "fullscreen window").
     public static void MakeFullscreen(IntPtr h)
     {
         SetWindowLongPtr(h, -16, new IntPtr(unchecked((int)0x90000000)));   // WS_POPUP | WS_VISIBLE
         SetWindowPos(h, IntPtr.Zero, 0, 0, ScreenW, ScreenH, 0x0020 | 0x0040 /* FRAMECHANGED | SHOWWINDOW */);
+    }
+
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+
+    /// Maximised as Windows sees it: with a frame it leaves the taskbar's room and overhangs its monitor; without one it is
+    /// sized to the whole screen, as a borderless game does.
+    public static void Maximise(IntPtr h, bool frame)
+    {
+        ShowWindow(h, 9 /* RESTORE */);
+        SetWindowLongPtr(h, -16, new IntPtr(unchecked((int)(frame ? 0x10CF0000 : 0x90000000))));
+        SetWindowPos(h, IntPtr.Zero, 100, 100, 600, 400, 0x0020 | 0x0040);
+        ShowWindow(h, 3 /* MAXIMIZE */);
+        if (!frame) SetWindowPos(h, IntPtr.Zero, 0, 0, ScreenW, ScreenH, 0x0020 | 0x0040);
     }
 
     public static string Log(string dir) { try { using var f = new FileStream(Path.Combine(dir, "native-log.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(f).ReadToEnd(); } catch (IOException) { return ""; } }

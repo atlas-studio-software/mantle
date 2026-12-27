@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Settings;
+using Mantle.Core.Platform;
+using Mantle.Core.Features.Settings.Kit;
+using Mantle.Core.Features.Settings.Sections;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.Settings;
@@ -22,7 +25,10 @@ public class SettingsFeatureTests
         public readonly List<JsonObject> Shown = new();
         public readonly List<(string Name, string? Args)> Calls = new();
         public readonly List<string> Opened = new();
+        public Func<string, string?>? Opener;   // Windows' answer to a page that is opened: null = it opened
         public readonly List<string> Hidden = new();
+        public int GoneTimes;
+        public bool Behind;
         public readonly List<(string Title, string? Start)> Picks = new();
         public SettingsFeature.FolderPick Pick;
     }
@@ -40,10 +46,12 @@ public class SettingsFeatureTests
             Show: window ? nav => { k.Shown.Add(nav); return null; } : null,
             Call: switcher ? (name, args) => { k.Calls.Add((name, args?.ToJsonString())); return new ValueTask<CommandResult>(CommandResult.Success(SettingsModel.Parse(
                 "{\"ok\":true,\"reason\":null,\"altTab\":true,\"winKeys\":false,\"altTabLive\":true,\"winKeysLive\":false,\"altTabReason\":\"\",\"winKeysReason\":\"switched off\"}"))); } : null,
-            OpenWindows: uri => { k.Opened.Add(uri); return null; },
+            OpenWindows: uri => { k.Opened.Add(uri); return k.Opener?.Invoke(uri); },
             Clock: new HostClock(time),
             Hide: window ? why => { k.Hidden.Add(why); return null; } : null,
-            PickFolder: window ? (title, start) => { k.Picks.Add((title, start)); return Task.FromResult(k.Pick); } : null);
+            PickFolder: window ? (title, start) => { k.Picks.Add((title, start)); return Task.FromResult(k.Pick); } : null,
+            Gone: () => k.GoneTimes++,
+            Behind: () => k.Behind);
         k.R.Host.Load(new[]
         {
             k.R.D("autopause", label: "Spotify auto-pause", rest: true),
@@ -257,6 +265,26 @@ public class SettingsFeatureTests
     }, test: false);
 
     [Fact]
+    public void A_page_Windows_did_not_open_says_why_and_an_opener_that_breaks_says_it_in_plain_words() => T(async k =>
+    {
+        k.Opener = _ => "Windows is busy";
+        var no = await Call(k, "openWindows", new JsonObject { ["uri"] = "ms-settings:display" });
+        Assert.False(no.GetProperty("ok").GetBoolean());
+        Assert.Equal("Windows is busy", no.GetProperty("reason").GetString());
+
+        k.Opener = _ => throw new InvalidOperationException("0x80004005 in SomeCall");
+        var broke = await Call(k, "openWindows", new JsonObject { ["uri"] = "ms-settings:display" });
+        Assert.False(broke.GetProperty("ok").GetBoolean());
+        Assert.Equal(PlainWords.Broken, broke.GetProperty("reason").GetString());
+        Assert.True(k.R.Logged("a Windows page did not open: InvalidOperationException"));   // the kind of fault, never its words
+        Assert.False(k.R.Logged("0x80004005"));
+        Assert.False(k.R.Logged("ms-settings:display"));
+
+        k.Opener = null;                                      // it still works afterwards
+        Assert.True((await Call(k, "openWindows")).GetProperty("ok").GetBoolean());
+    }, test: false);
+
+    [Fact]
     public void The_switcher_rows_and_switch_go_through_the_switchers_own_commands() => T(async k =>
     {
         var m = await Call(k, "mantle");
@@ -299,6 +327,33 @@ public class SettingsFeatureTests
         Assert.Empty(k.Hidden);                               // it was not closed twice
         Assert.Equal(2, k.Shown.Count);
         Assert.Equal("home", k.Shown[^1]["section"]!.GetValue<string>());   // a bare open with nothing up starts at Home (settings.js:420)
+    });
+
+    [Fact]
+    public void However_it_closes_the_app_hears_that_it_is_gone() => T(async k =>
+    {
+        await Call(k, "open");
+        Assert.Equal(0, k.GoneTimes);
+        await Call(k, "closed");                              // the island closed itself
+        Assert.Equal(1, k.GoneTimes);
+        await Call(k, "open");
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");    // the feature closed it
+        Assert.Equal(2, k.GoneTimes);
+    });
+
+    [Fact]
+    public void A_window_that_could_not_be_made_is_said_and_gives_Win_I_back_until_an_open_works() => T(async k =>
+    {
+        await Call(k, "open");
+        await Call(k, "closed", new JsonObject { ["failed"] = "no room" });
+        Assert.False(k.R.Hub.Piece("settings").Ok);
+        Assert.Equal("Mantle Settings did not open (no room). Win+I opens Windows Settings until it does; Mantle Settings in the tray menu tries again", k.R.Hub.Piece("settings").Reason);
+        Assert.DoesNotContain(SettingsModel.Chord, k.R.Host.Wanted().Chords);   // Windows' own Settings answers the keys
+        await Call(k, "open", new JsonObject { ["via"] = "the tray menu" });
+        Assert.True(k.R.Hub.Piece("settings").Ok);
+        Assert.Contains(SettingsModel.Chord, k.R.Host.Wanted().Chords);
+        Assert.Equal(2, k.Shown.Count);
+        Assert.Empty(k.Hidden);
     });
 
     [Fact]
@@ -355,5 +410,77 @@ public class SettingsFeatureTests
         Assert.False(SettingsModel.Asked(SettingsModel.Nav(default, 1)));
         Assert.Equal(("ms-settings:", (string?)null), SettingsModel.WindowsUri(default));
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Win_I_brings_a_window_that_is_behind_forward_and_closes_one_in_front() => T(async k =>
+    {
+        // the keys go to this test's own host: SettingsFeature.Current is one for the whole process, and SettingsAboutTests
+        // installs its own beside this one
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        k.Behind = true;
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        Assert.Equal(2, k.Shown.Count);
+        Assert.Empty(k.Hidden);
+        k.Behind = false;
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        Assert.Single(k.Hidden);
+        await Task.CompletedTask;
+    });
+
+    /// The window's model over the feature's real road, kept and dropped as the App does (SettingsDesk).
+    [Fact]
+    public void A_game_ends_the_Bluetooth_search_once_and_the_pages_read_again_after_it() => HostLoop.Run(async (_, time) =>
+    {
+        var r = new Rig(time);
+        bool scanning = false;
+        r.Platform.Handle("devpair.scan", a => { scanning = a.GetProperty("on").GetBoolean(); return PlatformReply.Success(SettingsModel.Parse("""{"ok":true}""")); })
+            .Handle("devpair.list", _ => PlatformReply.Success(SettingsModel.Parse($$"""{"ok":true,"scanning":{{(scanning ? "true" : "false")}},"devices":[]}""")));
+        r.Platform.Start();
+        SettingsFeature f = null!;
+        SettingsWindowModel? model = null;
+        var h = new SettingsFeature.Host(Show: _ => null, Hide: _ => null, Clock: new HostClock(time),
+            Ended: () => { var m = model; model = null; m?.Dispose(); });
+        r.Host.Load(new[] { FeatureDescriptor.Of(new FeatureAttribute(SettingsFeature.Name, SettingsFeature.Label, true) { Rest = true, Chords = [SettingsModel.Chord] }, () => f = new SettingsFeature(h)) });
+        await r.Host.Installed;
+        string[] Scans() => r.Platform.Calls.Where(c => c.Verb == "devpair.scan").Select(c => c.ArgsJson).ToArray();
+        int Lists() => r.Platform.Calls.Count(c => c.Verb == "devpair.list");
+        async Task OpenBluetooth()
+        {
+            model = new SettingsWindowModel(() => new SettingsMap([SettingsMapTests.Sec(new SectionDef("devices", "Devices"), BluetoothPage.Page)]),
+                f.Road(r.Bus, r.Events), new HostClock(time), []);
+            model.Go(new Place("devices", "bluetooth"));
+            model.Show(true);
+            for (int i = 0; i < 20; i++) await Task.Yield();
+        }
+
+        await OpenBluetooth();
+        Assert.Equal((0, 1), (Scans().Length, Lists()));
+        model!.Press("devices.bluetooth.add");
+        for (int i = 0; i < 20; i++) await Task.Yield();
+        Assert.Equal("Stop", model.View.Page!.Row("devices.bluetooth.add")!.Text);
+
+        await r.Host.RestAllAsync("a made-up game runs");
+        Assert.Equal(["""{"on":true,"leaseMs":30000}""", """{"on":false,"leaseMs":30000}"""], Scans());
+        Assert.Null(model);
+        int read = Lists();
+        time.AdvanceMs(120_000);
+        Assert.Equal((2, read), (Scans().Length, Lists()));   // nothing is asked while the game runs
+
+        await r.Host.WakeAllAsync("the game ended");
+        await OpenBluetooth();
+        Assert.Equal((2, read + 1), (Scans().Length, Lists()));   // the page reads over the new run, and no search starts by itself
+        Assert.Equal("Search", model!.View.Page!.Row("devices.bluetooth.add")!.Text);
+        model.Dispose();
+        Assert.Equal(2, Scans().Length);
+    });
+
+    [Fact]
+    public void The_windows_place_is_kept_and_a_bad_one_is_refused() => T(async k =>
+    {
+        await Call(k, "place", new JsonObject { ["x"] = 10.4, ["y"] = 20, ["w"] = 900, ["h"] = 640 });
+        Assert.Equal(10, (await Call(k, "place")).GetProperty("x").GetDouble());
+        Assert.False((await k.R.Bus.CallAsync("settings.place", new JsonObject { ["x"] = "left" }, "settings page")).Ok);
+        Assert.Equal(900, (await Call(k, "place")).GetProperty("w").GetDouble());
     });
 }

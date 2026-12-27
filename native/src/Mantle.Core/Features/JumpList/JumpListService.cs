@@ -150,6 +150,8 @@ public sealed class JumpListOptions
     public IPlatform Platform = null!;
     /// Mantle's own pin list (features\jumplist.json), the store the strip's drag order writes through (the ONE gate).
     public IStore? Overlay;
+    /// The feature's switch (<see cref="JumpListFeature"/>): off, <see cref="JumpListService.GetAsync"/> reads nothing.
+    public Func<bool> On = () => true;
     public bool Test;
     /// A --test run's made-up jump lists (MANTLE_TEST_JUMPLIST): {"apps": {"&lt;exe file name or app name&gt;" | "*": &lt;get result&gt;}}.
     public string? Fixture;
@@ -202,6 +204,7 @@ public sealed class JumpListService
 
     public async ValueTask<JumpListReply> GetAsync(JumpApp app)
     {
+        if (!_o.On()) return new JumpListReply(false, true, "jump lists are switched off in the tray", Array.Empty<JumpSection>(), null, null, null, 0);
         long t0 = _o.Now();
         JsonObject target;
         try { target = JumpRules.TargetOf(app); }

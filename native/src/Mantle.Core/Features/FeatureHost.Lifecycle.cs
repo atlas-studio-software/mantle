@@ -43,6 +43,7 @@ public sealed partial class FeatureHost
             f.Chords = d.Chords.ToArray();
             f.Observe = d.Observe.ToArray();
             f.Rest = d.Rest;
+            f.ChordsWhenUnwell = d.ChordsWhenUnwell;
             f.Enabled = _switches.TryGet(f.Name, out var sw) && sw.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? sw.ValueKind == JsonValueKind.True : d.DefaultOn;
             var clash = _o.Commands.Names.FirstOrDefault(k => k.StartsWith(f.Name + ".", StringComparison.Ordinal));
@@ -81,12 +82,14 @@ public sealed partial class FeatureHost
         foreach (var off in f.Offs.ToArray()) { try { off.Dispose(); } catch { /* already gone */ } }
         f.Offs.Clear();
         f.ChordHandlers.Clear(); f.KeyHandlers.Clear(); f.EnabledHandlers.Clear(); f.RestHandlers.Clear(); f.OptionHandlers.Clear();
+        f.ChordsAway.Clear();   // snap wiring (lane n-snap): the next install says again what it cannot answer
     }
 
     void DropCommands(F f)
     {
         foreach (var c in f.Commands.Values.ToArray()) { try { c.Dispose(); } catch { /* gone */ } }
         f.Commands.Clear();
+        f.Handlers.Clear();
     }
 
     void DropReplays(F f)
@@ -262,7 +265,11 @@ public sealed partial class FeatureHost
         foreach (var n in _order)
         {
             var f = _features[n];
-            if (f.Resting != null) { f.Resting = null; f.Stopped = true; Publish(f); }
+            if (f.Resting == null) continue;
+            f.Resting = null;
+            if (f.Awake) f.Awake = false;   // one a press woke runs: it is stopped below like the others
+            else f.Stopped = true;
+            Publish(f);
         }
         var list = _order.Select(n => _features[n]).Where(f => f.Running && !f.Stopped).ToArray();
         _stopping = All(list.Select(f => StopOne(f, why, false)).ToArray());
@@ -288,6 +295,27 @@ public sealed partial class FeatureHost
         }
     }
 
+    /// One feature goes to rest. Its RestP lasts until every trace of the running feature is gone.
+    Task RestOne(F f, string why)
+    {
+        f.Resting = why;
+        f.Awake = false;
+        var t = Run();
+        if (!t.IsCompleted) f.RestP = t;
+        return t;
+
+        async Task Run()
+        {
+            await StopOne(f, FeatureRules.RestWords(why), true);
+            f.RestP = null;
+            f.Handle = null;
+            DropReplays(f);
+            f.Ok = true;
+            f.Reason = FeatureRules.RestWords(f.Resting ?? why);
+            Publish(f);
+        }
+    }
+
     /// <summary>Stop every Rest feature for <paramref name="why"/> ("VALORANT runs"). A second call with a
     /// new reason only changes the words. Returns the names that went to rest now.</summary>
     public async Task<IReadOnlyList<string>> RestAllAsync(string why)
@@ -297,21 +325,13 @@ public sealed partial class FeatureHost
         foreach (var n in _order)
         {
             var r = _features[n];
-            if (r.Resting != null && r.Resting != why) { r.Resting = why; if (r.RestP == null) r.Reason = FeatureRules.RestWords(why); Publish(r); }
+            if (r.Resting != null && r.Resting != why) { r.Resting = why; if (r.RestP == null && !r.Awake) r.Reason = FeatureRules.RestWords(why); Publish(r); }
         }
         var list = _order.Select(n => _features[n]).Where(f => f.Rest && f.Running && !f.Stopped && f.Resting == null).ToArray();
-        await Task.WhenAll(list.Select(async f =>
-        {
-            f.Resting = why;
-            f.RestP = StopOne(f, FeatureRules.RestWords(why), true);
-            await f.RestP;
-            f.RestP = null;
-            f.Handle = null;
-            DropReplays(f);
-            f.Ok = true;
-            f.Reason = FeatureRules.RestWords(f.Resting ?? why);
-            Publish(f);
-        }));
+        // one that a panel still open holds (a press opened it in an earlier rest) rests when that panel closes
+        foreach (var f in list.Where(Held)) { f.Resting = why; f.Awake = true; Publish(f); }
+        list = list.Where(f => f.Resting == null).ToArray();
+        await Task.WhenAll(list.Select(f => RestOne(f, why)));
         ScheduleApply(FeatureRules.RestWords(why));
         return list.Select(f => f.Name).ToArray();
     }
@@ -326,7 +346,17 @@ public sealed partial class FeatureHost
         {
             if (f.RestP != null) await f.RestP;
             if (_stopping != null) break;
+            if (f.Resting == null) continue;
             f.Resting = null;
+            if (f.Awake)
+            {
+                // a press woke it already: it stays as it is (nothing closes, nothing is made twice), and its keys come back
+                f.Awake = false;
+                Log($"{f.Name}: stays up; its rest is over ({why})");
+                Publish(f);
+                back.Add(f.Name);
+                continue;
+            }
             f.Stopped = false;
             DropAll(f);
             f.Reason = "starting";

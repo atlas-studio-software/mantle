@@ -157,7 +157,7 @@ internal sealed class DownloadsShelf
 
         string? focusItem = null; bool focusReveal = false; var focusHow = FocusState.Keyboard;
         var fe = Root.XamlRoot != null ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) as FrameworkElement : null;
-        if (fe?.Tag is string tag) { focusItem = tag.TrimStart('r', ':'); focusReveal = tag.StartsWith("r:", StringComparison.Ordinal); }
+        if (fe?.Tag is string tag) { focusReveal = tag.StartsWith("r:", StringComparison.Ordinal); focusItem = focusReveal ? tag[2..] : tag; }
         // a repaint keeps the focus as it was: one Windows gave on its own stays unasked (no ring, not a walked row)
         if (fe is Control fc && fc.FocusState == FocusState.Programmatic) focusHow = FocusState.Programmatic;
         double scrollTop = _scroll.VerticalOffset;
@@ -167,13 +167,10 @@ internal sealed class DownloadsShelf
             && _parts.Select(rp => rp.Item).SequenceEqual(items.Select(i => Str(i, "item") ?? ""), StringComparer.Ordinal);
         if (!same) { _list.Children.Clear(); _rows.Clear(); _parts.Clear(); }
 
-        _scroll.MaxHeight = Note.Length > 0 || (Str(v, "detail") ?? "").Length > 0 ? 300 : 366;
-        if (!has || Loading) _list.Children.Add(Empty("Reading your Downloads folder…", null, "reading"));
+        _scroll.MaxHeight = DownloadsWords.ListMax(Note, Str(v, "detail"));
+        if (!has || Loading) _list.Children.Add(Empty(DownloadsWords.Reading, null, "reading"));
         else if (bad) {
-            string big = state switch {
-                "missing" => "Your Downloads folder is missing", "resting" => "Paused while you play", "reading" => "Not read yet",
-                "unresolved" => "Downloads folder not found", "unreadable" => "Mantle cannot read your Downloads folder", _ => "Downloads unavailable",
-            };
+            string big = DownloadsWords.Heading(state);
             string why = Str(v, "reason") ?? "the folder could not be read and no reason was given";
             var twice = state == "missing" ? Regex.Match(why, @"^the Downloads folder does not exist \((.+)\)$") : Match.Empty;
             var u = Empty(big, DownloadsList.Sentence(twice.Success ? twice.Groups[1].Value : why), state == "resting" ? "resting" : "bad");

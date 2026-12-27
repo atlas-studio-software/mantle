@@ -67,7 +67,7 @@ public sealed class DeskMenuFeature : IFeature
         _armed = on && r.Ok;
         if (on && !r.Ok) _ctx.Health(false, $"a right-click on the desktop gives Windows' menu: the helper could not watch it ({r.Error})");
         else if (on) _ctx.Health(true);
-        _ctx.Log($"the desktop right-click hook is {(on ? (r.Ok ? "armed" : "NOT armed: " + r.Error) : "disarmed")} ({why})");
+        _ctx.Log($"the desktop right-click hook is {(on ? (r.Ok ? "armed" : "NOT armed: " + r.Error) : r.Ok ? "disarmed" : "not known to be disarmed: " + r.Error)} ({why})");
     }
 
     void OnHelper(JsonElement e)

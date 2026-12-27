@@ -15,7 +15,7 @@ namespace Mantle.Core.Tests.Features.OnTop;
 // The [Feature("ontop")] half (lib/features/ontop.js; BAR-335): Win+Ctrl+T flips "keep on top" for the window in front
 // (sidecar ontop.front), default on, switchable in the tray (switched off: every pin released). On the feature host's
 // test rig: a fake sidecar that is a made-up Windows, never the real one.
-public class OnTopFeatureTests
+public partial class OnTopFeatureTests
 {
     static void T(Func<Rig, Task> body, bool test) => HostLoop.Run(async (_, time) => await body(new Rig(time, test)));
 
@@ -81,6 +81,8 @@ public class OnTopFeatureTests
         Assert.True(OnTopWords.PinOnLeft(12));   // "9+" still shows a disc
         Assert.Equal((0d, -3d, -9d, 0d), OnTopWords.PinMargin(0));
         Assert.Equal((-9d, -3d, 0d, 0d), OnTopWords.PinMargin(3));
+        Assert.Equal((0d, 2d, -7d, 0d), OnTopWords.PinMargin(0, islands: true));   // inside the islands' 40 x 36 cell
+        Assert.Equal((-7d, 2d, 0d, 0d), OnTopWords.PinMargin(3, islands: true));
     }
 
     [Fact]

@@ -47,6 +47,8 @@ public class BarLightTokensTests
         "LvBarInk", "LvBarInk2", "LvBarInk3", "LvBarInk4", "LvBarWarn", "LvBarOk", "LvBarDown",
         "LvBarFillHover", "LvBarFillOn", "LvBarFillStrong", "LvBarFillPressed", "LvBarHair", "LvBarSheen", "LvBarSheenBig",
         "LvBarRun", "LvBarTile", "LvBarTileInk", "LvBarSunk",
+        "LvEmojiTone0", "LvEmojiTone1", "LvEmojiTone2", "LvEmojiTone3", "LvEmojiTone4", "LvEmojiTone5",   // the emoji panel's skin-tone dot
+        "PlStage", "PlOnStage", "PlOnStage2", "PlOver", "PlCue", "PlOverEdge",   // Mantle Player's picture and what is drawn over it
     };
 
     [Fact]
@@ -56,6 +58,13 @@ public class BarLightTokensTests
             var keys = Theme(Root.Value, theme).Elements(P + "SolidColorBrush").Select(e => e.Attribute(X + "Key")!.Value).OrderBy(k => k, StringComparer.Ordinal).ToArray();
             Assert.Equal(Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray(), keys);
         }
+    }
+
+    [Fact]
+    public void A_picture_stands_on_the_same_near_black_in_both_themes()
+    {
+        foreach (string k in Keys.Where(k => k.StartsWith("Pl", StringComparison.Ordinal))) Assert.Equal(Bar("Dark", k), Bar("Light", k));
+        Assert.Equal("#FF0D0E10", Bar("Light", "PlStage"));
     }
 
     [Fact]

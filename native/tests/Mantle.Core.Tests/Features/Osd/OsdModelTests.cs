@@ -170,4 +170,21 @@ public class OsdModelTests
         var none = OsdModel.PlaceLow(null, work, 324, 82, work, (_, _, _) => 99);
         Assert.Equal(0, none.Reach);
     }
+
+    [Fact]
+    public void It_rises_clear_of_a_bar_under_it_and_of_no_other()
+    {
+        var work = new OsdRect(0, 0, 1280, 800);
+        OsdSpot At(OsdRect? bar, OsdRect? on = null) => OsdModel.PlaceLow(bar, on ?? work, 324, 80, on ?? work, OsdModel.ReachOver);
+
+        var up = At(new OsdRect(300, 740, 680, 48));
+        Assert.Equal((720, 60, false), (up.Y, up.Reach, up.Below));   // its window ends where the bar starts
+        Assert.Equal(740, up.Y + up.Height - up.Reach);
+
+        Assert.Equal(0, At(null).Reach);                               // the bar is hidden: down at the bottom
+        Assert.Equal(0, At(new OsdRect(0, 740, 200, 48)).Reach);       // not across it
+        Assert.Equal(0, At(new OsdRect(300, 740, 680, 48), new OsdRect(1280, 0, 1280, 800)).Reach);   // on the other display
+        var under = At(new OsdRect(300, 6, 680, 48));                  // a bar at the top: right under it, nothing to lift
+        Assert.Equal((54, 0, true), (under.Y, under.Reach, under.Below));
+    }
 }

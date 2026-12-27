@@ -30,6 +30,16 @@ public sealed class SysStats
         } catch (Exception e) { return DeskStats.Failed(e.Message); }
     }
 
+    /// The CPU share since the last read of either kind; 0 at the first. Never waits.
+    public double CpuNow() => Cpu();
+
+    /// Memory free and in all, in bytes; (0, 0) when Windows does not say.
+    public static (ulong Free, ulong Total) MemoryNow()
+    {
+        var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        return GlobalMemoryStatusEx(ref m) ? (m.ullAvailPhys, m.ullTotalPhys) : (0, 0);
+    }
+
     double Cpu()
     {
         if (!GetSystemTimes(out var i, out var k, out var u)) return 0;

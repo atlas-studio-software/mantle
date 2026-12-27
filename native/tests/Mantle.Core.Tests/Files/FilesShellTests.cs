@@ -10,6 +10,7 @@ using Mantle.Core.Commands;
 using Mantle.Core.Features.Files;
 using Mantle.Core.Platform;
 using Mantle.Sidecar.Tests.Files;
+using Mantle.Core.Tests.Features;
 using Xunit;
 using static Mantle.Core.Tests.Files.FilesRig;
 
@@ -212,6 +213,35 @@ public class FilesShellTests
             Assert.Equal(3, k.Sent("files.thumbs"));
         }, data: b.Sandbox);
     }
+
+    [Fact]
+    public void A_picture_that_was_not_made_for_a_passing_reason_is_marked_to_ask_again() => Play(async k =>
+    {
+        string w = await k.Window();
+        k.R.Platform.Handle("files.thumbs", _ => PlatformReply.Success(FeatureJson(
+            "{\"results\":[{\"png\":null,\"why\":\"the thumbnail provider did not answer in 8 s\"},{\"png\":null,\"why\":\"over the 3 MB reply budget: ask for this one again\"},{\"png\":null,\"why\":\"the image could not be read\"}]}")));
+        bool Again(JsonElement x) => x.TryGetProperty("again", out var v) && v.GetBoolean();
+        var r = (await k.From(w, "thumbs", Ask(0, 4))).Result.GetProperty("results").EnumerateArray().ToArray();
+        Assert.Equal(new[] { true, true, false, true }, r.Select(Again));                      // the last had no answer at all
+        k.R.Platform.Handle("files.thumbs", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the helper is busy"));
+        r = (await k.From(w, "thumbs", Ask(5, 1))).Result.GetProperty("results").EnumerateArray().ToArray();
+        Assert.Equal((true, "the helper is busy"), (Again(r[0]), S(r[0], "why")));
+    });
+
+    [Fact]
+    public void A_picture_is_asked_for_a_few_times_and_then_left_until_a_refresh()
+    {
+        var t = new Mantle.Core.Features.Files.Model.FilesTries();
+        Assert.Equal(new[] { true, true, true, false, false }, Enumerable.Range(0, 5).Select(_ => t.Again("a")));
+        Assert.True(t.Again("b"));
+        t.Done("a");
+        Assert.True(t.Again("a"));
+        for (int i = 0; i < 3; i++) t.Again("b");
+        Assert.False(t.Again("b"));
+        t.Clear();
+        Assert.True(t.Again("b"));
+    }
+
     static JsonElement FeatureJson(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     [Fact]
@@ -285,8 +315,9 @@ public class FilesShellTests
     public void Open_with_lists_the_apps_and_opens_with_the_one_picked() => Play(async k =>
     {
         string w = await k.Window();
-        k.R.Platform.Answer("files.handlers", """{"items":[{"name":"Editor","handler":"ed"}]}""").Answer("files.openwith", "{}").Answer("files.openwithdialog", "{}");
-        Assert.Equal("Editor", S((await k.From(w, "handlers", O("""{"path":"C:\\Work\\a.txt"}"""))).Result.GetProperty("items")[0], "name"));
+        k.R.Platform.Answer("files.handlers", """{"handlers":[{"name":"Editor","handler":"ed","icon":"AAEC"}]}""").Answer("files.openwith", "{}").Answer("files.openwithdialog", "{}");
+        var ed = (await k.From(w, "handlers", O("""{"path":"C:\\Work\\a.txt"}"""))).Result.GetProperty("handlers")[0];
+        Assert.Equal(("Editor", "data:image/png;base64,AAEC"), (S(ed, "name"), S(ed, "icon")));   // the app's own picture, ready to draw
         Assert.True((await k.From(w, "openwith", O("""{"path":"C:\\Work\\a.txt","handler":"ed"}"""))).Ok);
         Assert.Equal((@"C:\Work\a.txt", "ed"), (S(k.LastSent("files.openwith"), "path"), S(k.LastSent("files.openwith"), "handler")));
         Assert.True((await k.From(w, "openwithdialog", O("""{"path":"C:\\Work\\a.txt"}"""))).Ok);
@@ -294,6 +325,29 @@ public class FilesShellTests
         Assert.Equal(FilesFeature.NoPlayer, (await k.From(w, "openwith", O("""{"path":"C:\\Work\\a.mp3","handler":"mantle:player"}"""))).Error);
         k.R.Platform.Handle("files.openwith", _ => PlatformReply.Fail(PlatformOutcome.Failed, "that app no longer opens this type"));
         Assert.Contains("no longer opens", (await k.From(w, "openwith", O("""{"path":"C:\\Work\\a.txt","handler":"ed"}"""))).Error);
+    });
+
+    [Fact]
+    public void Mantle_Player_heads_the_list_for_a_song_or_a_video_only_while_it_can_open_one() => Play(async k =>
+    {
+        string w = await k.Window();
+        const string song = """{"path":"C:\\Work\\a.mp3"}""", text = """{"path":"C:\\Work\\a.txt"}""", with = """{"path":"C:\\Work\\a.mp3","handler":"mantle:player"}""";
+        k.R.Platform.Answer("files.handlers", """{"handlers":[{"name":"Other","handler":"ot","icon":null},{"name":"Old copy","handler":"mantle:player"}]}""");
+        async Task<string> Names(string of) => string.Join("|", (await k.From(w, "handlers", O(of))).Result.GetProperty("handlers").EnumerateArray().Select(i => S(i, "name")));
+        Assert.Equal("Other", await Names(song));                                              // no player at all: as before
+        await using (var none = await PlayerRig.Beside(k.R.Time, null)) {
+            Assert.Equal("Other", await Names(song)); Assert.Equal(FilesFeature.NoPlayer, (await k.From(w, "openwith", O(with))).Error);
+        }
+        await using var p = await PlayerRig.Beside(k.R.Time, new FakeShell());
+        Assert.Equal("Mantle Player|Other", await Names(song)); Assert.Equal("Other", await Names(text));
+        Assert.StartsWith("data:image/png;base64,", S((await k.From(w, "handlers", O(song))).Result.GetProperty("handlers")[0], "icon"));
+        k.R.Platform.Handle("files.handlers", _ => PlatformReply.Fail(PlatformOutcome.Failed, "no answer"));
+        var r = await k.From(w, "handlers", O(song));
+        Assert.Equal("Mantle Player", S(r.Result.GetProperty("handlers")[0], "name")); Assert.Contains("could not be read", S(r.Result, "reason"));
+        Assert.Contains("not there any more", (await k.From(w, "openwith", O(with))).Error);     // the player's own reason
+        using var dir = new TestDir("play"); string real = dir.Write("b.mp3", "x");
+        Assert.True((await k.From(w, "openwith", O(new JsonObject { ["path"] = real, ["handler"] = "mantle:player" }.ToJsonString()))).Ok);
+        Assert.Equal("Mantle Files", p.Shell!.Shown.Single());
     });
 
     [Fact]

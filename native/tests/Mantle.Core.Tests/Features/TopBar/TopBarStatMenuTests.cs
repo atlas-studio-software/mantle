@@ -1,5 +1,7 @@
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Mantle.Core.Features.AppPower;
 using Mantle.Core.Features.TopBar;
 using Xunit;
 
@@ -132,5 +134,33 @@ public sealed partial class TopBarFeatureTests
         var fx = await r.Bus.CallAsync("topbar.statsDetail", new JsonObject { ["kind"] = "gpu" });
         Assert.True(Flag(fx.Result, "fixture"), fx.Result.ToString());
         Assert.Equal(n, Calls(r, "topbar.stats"));
+    });
+
+    [Fact]
+    public void The_meters_samples_carry_each_apps_limits_and_the_name_people_know_APW_022() => T(async (r, s) =>
+    {
+        var live = new AppPowerLive();
+        (await Up(r, s)).AppLimits = live;
+        const string sample = """{"cpu":{"pct":9,"top":[{"name":"chrome (12)","exe":"chrome","n":12,"path":"C:\\c\\chrome.exe","access":"ok","pct":6},{"name":"svchost (43)","exe":"svchost","n":43,"access":"system","pct":1}]}}""";
+        async Task<JsonObject> Next()
+        {
+            r.Platform.Raise("topbarstats", sample);
+            await Tick(r, 50);
+            return (JsonObject)JsonNode.Parse(((TopBarStats)r.Events.Published.Last(p => p.Name == "topbar.stats").Payload!).Json!)!;
+        }
+        var plain = await Next();      // App power is off or not up: the sample as it came
+        Assert.False(plain.ContainsKey("apppower") || ((JsonObject)plain["cpu"]!["top"]![0]!).ContainsKey("label"));
+        await r.Bus.CallAsync("topbar.menuState", new JsonObject { ["open"] = true, ["height"] = 300 });      // its rows are only drawn in an open menu
+        live.Running = true;
+        var o = await Next();
+        var top = o["cpu"]!["top"]!;
+        Assert.Equal(("Google Chrome", true, 12), ((string)top[0]!["label"]!, (bool)top[0]!["ctl"]!, (int)top[0]!["n"]!));
+        Assert.Equal((false, "Windows protects this process"), ((bool)top[1]!["ctl"]!, (string)top[1]!["why"]!));
+        Assert.True(((JsonObject)o["apppower"]!).ContainsKey("gpus"));      // null until the helper has looked
+        Assert.Contains(TopBarStatMenu.Rows("cpu", o), x => x.Kind == StatRowKind.Apps);      // App power draws its own rows there (TOP-111)
+        Assert.DoesNotContain(TopBarStatMenu.Rows("cpu", plain), x => x.Kind == StatRowKind.Apps);
+        // a window that opens later gets the same sample
+        var hello = JsonNode.Parse((await r.Bus.CallAsync("topbar.hello", new JsonObject())).Result.GetRawText())!;
+        Assert.Equal("Google Chrome", (string)hello["stats"]!["cpu"]!["top"]![0]!["label"]!);
     });
 }

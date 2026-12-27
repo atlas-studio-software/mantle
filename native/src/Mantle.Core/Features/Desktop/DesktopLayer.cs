@@ -19,6 +19,9 @@ public static class DesktopLayer
     public const int TestWidth = 960, TestHeight = 540;
 
     public const string NoDesktop = "--no-desktop: the desktop layer was not created";
+
+    /// Why this run makes no layer at all, or null when it makes one (main.js: A.desktop false = no window, only the reason).
+    public static string? NotMade(LaunchArgs args) => args.Desktop ? null : NoDesktop;
     public const string TestNeverAttached = "a test run never puts the desktop layer under the icons, so it is an ordinary window";
 
     /// The state reason once the sidecar put it in place.
@@ -33,6 +36,15 @@ public static class DesktopLayer
 
     public static string RecheckFailed(string error) => $"the desktop layer may be covered by the wallpaper: its position check failed: {error}";
     public const string RecheckBack = "the desktop layer is behind the icons and in front of the wallpaper again";
+
+    /// The log line when the 30 s look put the layer back: the kind of window that covered it, never the program's name.
+    public static string RecheckMoved(string? covering)
+    {
+        if (string.IsNullOrEmpty(covering)) return "the desktop layer was put back under the icons, and what had got in front was not reported";
+        if (covering.StartsWith("explorer restarted", StringComparison.Ordinal)) return covering;
+        int at = covering.LastIndexOf(" (", StringComparison.Ordinal);
+        return $"a window of the kind {(at > 0 ? covering[..at] : covering)} had got in front of the desktop layer, so the layer was put back under the icons";
+    }
 
     public sealed record Remake(bool Again, IReadOnlyList<long> At, string? Reason);
 

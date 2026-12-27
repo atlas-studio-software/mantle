@@ -180,6 +180,15 @@ public class CornersFeatureTests
     }, scanOk: false);
 
     [Fact]
+    public void A_known_game_in_front_in_a_window_stops_the_corner_and_is_said_CORN_039() => T(async k =>
+    {
+        k.P.Pt = Tl; k.Ms(400); await Task.Yield();
+        var last = (await Call(k, "corners.state")).GetProperty("last");
+        Assert.True(B(last, "blocked"));
+        Assert.Equal("VALORANT-Win64-Shipping.exe is in front (a known game)", S(last, "said"));
+    }, before: k => k.R.Platform.Answer("gamemode.scan", """{"fg":{"pid":7,"exe":"","title":"x","fullscreen":false,"verdict":{"gameStore":false,"quns":5}},"procs":[{"pid":7,"file":"VALORANT-Win64-Shipping.exe","session":1}]}"""));
+
+    [Fact]
     public void A_failed_action_is_kept_per_corner_with_its_action_until_that_corner_changes() => T(async k =>
     {
         k.P.Pt = Tl; k.Ms(400); await Task.Yield();          // the launcher: this Mantle (a Core rig) has none

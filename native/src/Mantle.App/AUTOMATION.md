@@ -94,3 +94,22 @@ watch is let go`, `qs: dry run (--test): <what> would ask the sidecar <verb> <ar
 changed`, `qs: dry run (--test): would open <what> (<target>); nothing was opened`, `mantle: qs.set <part>=<value> ->
 ok, reads <v> (<ms> ms)` / `-> NOT DONE: <why>`, `qs: the <title> view opened` / `closed (<why>)`, `pop-up Quick
 settings: resized to <h> DIP high`.
+
+## Mantle Player (Surfaces/Player, docs/lanes/player.md)
+
+A test copy is muted, reads only `MANTLE_PLAYER_TEST_ROOTS`, tells Windows nothing and opens no Windows box.
+
+| AutomationId | element | notes |
+|---|---|---|
+| `player.window`, `player.title`, `player.test` | the window, its title, the Test chip | |
+| `player.mini`, `player.minimize`, `player.maximize`, `player.close`, `player.back` | the title bar's buttons; Back leaves mini | Name says what a press does now |
+| `player.search`, `player.nav.<now/songs/videos/playlists/queue>`, `player.open` | the rail | Search is gone in a narrow window |
+| `player.stage`, `player.subtitle`, `player.big`, `player.cover` (+ `.title`, `.artist`, `.album`), `player.nothing` (+ `.open`), `player.cant` (+ `.reason`, `.openwith`, `.show`, `.skip`) | Now playing | |
+| `player.transport`, `player.now.title`, `player.now.sub`, `player.shuffle`, `player.previous`, `player.play`, `player.next`, `player.repeat`, `player.position`, `player.duration`, `player.subtitles`, `player.sound`, `player.speed`, `player.mute`, `player.full` | the bar at the foot | the switches say their state in Name |
+| `player.seek`, `player.volume` | the sliders (seconds; 0-100) | HelpText of the seek bar = `0:05 of 3:20` |
+| `player.menu`, `player.menu.<n>` | an open menu and its rows | |
+| `player.notice` (+ `.words`, `.dismiss`), `player.toast` (+ `.action`), `player.drop`, `player.save` (+ `.name`, `.cancel`, `.ok`) | over the rest | |
+| `player.<songs/videos/playlists/queue>.<head/note/list/none>` | each view's title, note, list and empty words | |
+| `player.songs.playall`, `player.songs.shuffle`, `player.songs.rescan`, `player.videos.rescan`, `player.tab.<songs/albums/artists>`, `player.albums.list`, `player.artists.list` | Music and Videos | |
+| `player.song.<n>`, `player.album.<n>`, `player.artist.<n>`, `player.video.<n>`, `player.playlist.<n>`, `player.playlist.item.<n>`, `player.queue.item.<n>`, `player.queue.remove.<n>` | what a list holds, from 0 | |
+| `player.playlists.back`, `player.playlists.play`, `player.playlists.delete`, `player.playlist.list`, `player.queue.save`, `player.queue.clear` | an open playlist and the queue | |

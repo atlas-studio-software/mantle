@@ -31,6 +31,12 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- lane n-install: what the exe's Properties and Task Manager show; the icon comes with an installer build only -->
+    <AssemblyTitle>Mantle</AssemblyTitle>
+    <Product>Mantle</Product>
+    <Company>Atlas Studio</Company>
+    <Copyright>Copyright (C) 2026 Atlas Studio</Copyright>
+    <ApplicationIcon Condition="'$(MantleIcon)' != ''">$(MantleIcon)</ApplicationIcon>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <!-- trim/AOT analysis warnings show in every build, so a reflection-heavy pattern is seen early -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -66,5 +72,26 @@
   <ItemGroup>
     <MantleRestoreScript Include="..\..\..\tools\restore-windows.ps1;..\..\..\tools\restore-windows.cmd;..\..\..\tools\restore-banners.ps1;..\..\..\tools\restore-osd.ps1;..\..\..\tools\ramreclaim-undo.ps1" />
     <None Include="@(MantleRestoreScript)" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <!-- the same for native itself (lane n-data): it ends MantleNative.exe first, which the shared script does not know -->
+    <None Include="..\..\tools\restore-windows-native.ps1;..\..\tools\restore-windows-native.cmd" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- files wiring (lane n-files): the Files window's own icon and the task manager's, icons\ next to the exe. -->
+  <ItemGroup>
+    <None Include="..\..\..\assets\icons\mantle-files.ico" Link="icons\mantle-files.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\..\assets\icons\mantle-taskmgr.ico" Link="icons\mantle-taskmgr.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\..\assets\icons\mantle-player.ico" Link="icons\mantle-player.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- wallpapers wiring (lane n-wall-player): Mantle's built-in wallpapers, next to the exe -->
+  <ItemGroup>
+    <None Include="..\..\..\assets\backgrounds\**\*" Link="assets\backgrounds\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- end wallpapers wiring -->
+  <!-- settings window wiring (lane n-settings-window): the Settings window's own icon, icons\ next to the exe. -->
+  <ItemGroup>
+    <None Include="..\..\..\assets\icons\mantle-settings.ico" Link="icons\mantle-settings.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- emoji wiring (lane n-winp-emoji): the licence of the emoji names (Unicode License v3) ships with them. -->
+  <ItemGroup>
+    <None Include="..\..\..\ui\emoji\DATA-LICENSE.txt" Link="licenses\emoji-data.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 </Project>

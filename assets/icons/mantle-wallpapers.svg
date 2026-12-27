@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Mantle Wallpapers (the native Wallpapers window). The master drawing, used for 32 px and up; 16-24 px use
+       mantle-wallpapers-small.svg. The same plate as Mantle Settings / Task Manager / Files / Player
+       (--lg-acc #4436E8, white glyph): one family, told apart by the glyph, a framed picture of a sun over hills. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5245EE"/>
+      <stop offset="1" stop-color="#3A2DD8"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="54" fill="url(#plate)"/>
+  <rect x="16.75" y="16.75" width="222.5" height="222.5" rx="53.25" fill="none" stroke="#0B0E1A" stroke-opacity=".14" stroke-width="1.5"/>
+  <rect x="59" y="73" width="138" height="110" rx="20" fill="none" stroke="#FFFFFF" stroke-width="14"/>
+  <circle cx="97" cy="107" r="13" fill="#FFFFFF"/>
+  <path fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round" d="M80 164l30-28 17 15 27-32 24 27v18z"/>
+</svg>

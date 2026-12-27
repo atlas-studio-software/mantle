@@ -318,4 +318,67 @@ public class ProcessPlatformTests
         Assert.True(test.Override);
         Assert.Equal(@"X:\other\Mantle.Sidecar.exe", test.Path);
     }
+
+    [Theory]
+    [InlineData(@"{""t"":""a\ud83db""}", "a\uFFFDb")]
+    [InlineData(@"{""t"":""a\uDC00""}", "a\uFFFD")]
+    [InlineData(@"{""t"":""\ud83d\ud83d\ude00""}", "\uFFFD\uD83D\uDE00")]
+    [InlineData(@"{""t"":""\ud83d\ude00""}", "\uD83D\uDE00")]
+    [InlineData(@"{""t"":""C:\\ud800\\x""}", @"C:\ud800\x")]
+    [InlineData(@"{""t"":""\\\ud800""}", "\\\uFFFD")]
+    [InlineData(@"{""t"":""\u00e9\ud7ff""}", "\u00e9\ud7ff")]
+    public void SC008_half_a_character_becomes_one_mark_and_everything_else_stays(string json, string text)
+    {
+        using var d = System.Text.Json.JsonDocument.Parse(LoneSurrogates.Clean(json));
+        Assert.Equal(text, d.RootElement.GetProperty("t").GetString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\\")]
+    [InlineData(@"{""t"":""\ud8")]
+    [InlineData(@"{""t"":""\ud83d\ude0")]
+    public void SC008_a_line_cut_short_never_throws(string line) => Assert.Equal(line.Length, LoneSurrogates.Clean(line).Length);
+
+    [Fact]
+    public void SC008_one_odd_title_never_costs_the_list_it_is_in()
+    {
+        var p = Ready();
+        var titles = new List<string?>();
+        p.On("windows", e => { foreach (var w in e.Body.GetProperty("list").EnumerateArray()) titles.Add(w.GetProperty("title").GetString()); });
+        _launch.Last.Say(@"{""ev"":""windows"",""list"":[{""title"":""One""},{""title"":""Half \ud83d""},{""title"":""Three""}]}");
+        Assert.Equal(new[] { "One", "Half \uFFFD", "Three" }, titles);
+        var t = p.CallAsync("made.up", new JsonObject { ["path"] = "C:\\made\\up\ud83d" }, TimeSpan.FromSeconds(5));
+        var line = JsonNode.Parse(_launch.Last.Written.Last())!.AsObject();
+        Assert.Equal("made.up", (string?)line["cmd"]);
+        _launch.Last.Say($"{{\"id\":{(long)line["id"]!},\"ok\":true,\"result\":{{\"path\":\"\\udc00x\"}}}}");
+        Assert.Equal("\uFFFDx", t.Result.Result.GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void SC004_SC016_SC023_what_the_sidecar_says_about_itself_reaches_the_log_and_ends_no_call()
+    {
+        var p = Make(o => { o.Passive = false; o.ParentPid = 4321; });
+        p.Start();
+        Assert.Contains("--parent-pid=4321", _launch.Args[0]);
+        Assert.DoesNotContain("--passive", _launch.Args[0]);
+        _launch.Last.Ready();
+        _host.Advance();
+        var t = p.CallAsync("windows", null, TimeSpan.FromSeconds(5));
+        _launch.Last.Say("{\"ev\":\"log\",\"level\":\"warn\",\"message\":\"made up warning\"}");
+        _launch.Last.Say("{\"ev\":\"log\",\"message\":\"made up line\"}");
+        _launch.Last.Say("{\"id\":null,\"ok\":false,\"error\":\"bad request: not an object\"}");
+        _launch.Last.Say("{\"id\":7,\"ok\":true,\"result\":{\"title\":\"a made up ti");
+        _launch.Last.Say("[1,2]");
+        _launch.Last.Say("{\"made\":\"up title\"}");
+        Assert.Contains("warn: made up warning", _logs);
+        Assert.Contains("info: made up line", _logs);
+        Assert.Contains("warn: the sidecar could not read something we sent: bad request: not an object", _logs);
+        Assert.Contains(_logs, l => l.Contains("a broken protocol line (") && l.Contains("its content is not logged"));
+        Assert.Equal(2, _logs.Count(l => l.Contains("sidecar sent an object with neither id nor ev (")));
+        Assert.DoesNotContain(_logs, l => l.Contains("a made up ti") || l.Contains("up title"));
+        Assert.False(t.IsCompleted);
+        _launch.Last.Say($"{{\"id\":{_launch.Last.LastId("windows")},\"ok\":true,\"result\":[]}}");
+        Assert.True(t.Result.Ok);
+    }
 }

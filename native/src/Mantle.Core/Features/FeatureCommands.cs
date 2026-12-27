@@ -41,6 +41,19 @@ public sealed class FeatureCommands
         return new(CommandResult.Success(DeliveryJson(d)));
     }
 
+    /// <summary>The bar says that a panel of its own closed, {panel}: a feature that only this panel held awake during a
+    /// rest goes back to resting (FeatureHost.Guests.cs). Nothing happens when it held none.</summary>
+    [Command("features.letGo")]
+    public ValueTask<CommandResult> LetGo(CommandCall call)
+    {
+        if (call.Caller != Lifecycle.RestRule.PressBar) return new(CommandResult.Fail("features.letGo is the bar's own: it says that one of its panels closed"));
+        var a = call.Args;
+        var panel = a.ValueKind == JsonValueKind.Object && a.TryGetProperty(Lifecycle.RestRule.PanelField, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+        if (string.IsNullOrEmpty(panel)) return new(CommandResult.Fail("features.letGo needs {panel}"));
+        _host.LetGo(panel!);
+        return new(CommandResult.Success(FeatureOptions.Parse("{\"ok\":true}")));
+    }
+
     /// <summary>features.list's answer, the shape lib/features.js list() returns (Mantle Settings reads it).</summary>
     public static JsonElement ListJson(IReadOnlyList<FeatureInfo> list)
     {

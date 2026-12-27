@@ -71,4 +71,37 @@ public partial class TopBarSurfaceTests
         Assert.AreEqual(0, FrameProbe.WorkArea().Top, "a --test run moved the work area");
         Assert.IsTrue(Win32.IsWindowVisible(bar));
     }
+
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr got);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt p);
+    struct Pt { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr h);
+
+    /// TOP-212/213: no frame to size or move it by, no minimise or maximise box, and what a press in the corners, along
+    /// the top edge and at the ends meets is plain content: never one of the sizing or caption answers.
+    [TestMethod]
+    public void The_bar_has_no_resize_or_caption_places_anywhere_along_it()
+    {
+        FrameProbe.CursorAway();
+        using var app = Launch("topbar-hit");
+        IntPtr bar = Up(app);
+        long style = GetWindowLongPtrW(bar, -16).ToInt64();
+        Assert.AreEqual(0, style & (0x00040000 | 0x00020000 | 0x00010000), $"the bar has a sizing frame or a minimise/maximise box (style 0x{style:X})");
+        FrameProbe.GetWindowRect(bar, out var r);
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        foreach (var (x, y) in new[] { (0, 0), (w - 1, 0), (w / 2, 0), (0, h / 2), (w - 1, h / 2), (1, h - 1), (w - 2, h - 1), (w / 3, h / 2) })
+        {
+            int sx = r.Left + x, sy = r.Top + y;
+            IntPtr under = WindowFromPoint(new Pt { X = sx, Y = sy });
+            var ask = new List<IntPtr> { bar };
+            if (under != IntPtr.Zero && under != bar && IsChild(bar, under)) ask.Add(under);
+            foreach (var t in ask)
+            {
+                Assert.AreNotEqual(IntPtr.Zero, SendMessageTimeoutW(t, 0x0084 /* WM_NCHITTEST */, IntPtr.Zero, (IntPtr)((sy << 16) | (sx & 0xFFFF)), 2, 2000, out IntPtr got), $"no answer at {x},{y}");
+                long hit = got.ToInt64();
+                // 2 = caption (drags it), 8/9 = minimise/maximise, 10..17 = the sizing edges and corners
+                Assert.IsFalse(hit == 2 || (hit >= 8 && hit <= 17), $"at {x},{y} of {w}x{h} the bar answers {hit}: a press there would move or size it");
+            }
+        }
+    }
 }

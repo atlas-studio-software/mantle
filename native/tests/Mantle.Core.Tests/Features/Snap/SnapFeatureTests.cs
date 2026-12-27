@@ -32,15 +32,14 @@ public class SnapFeatureTests
         r.Hub.Current.Features.TryGetValue("snap", out var p) && test(p);
 
     [Fact]
-    public void The_feature_is_snap_on_by_default_rests_for_games_and_claims_the_four_arrows_but_not_yet_Win_Z()
+    public void The_feature_is_snap_on_by_default_rests_for_games_and_claims_the_four_arrows_and_Win_Z()
     {
         var a = typeof(SnapFeature).GetCustomAttribute<FeatureAttribute>()!;
         Assert.Equal("snap", a.Name);
         Assert.Equal("Window snapping (Win+arrows, Win+Z)", a.Label);
         Assert.True(a.DefaultOn);
         Assert.True(a.Rest);
-        Assert.Equal(new[] { "Win+Left", "Win+Right", "Win+Up", "Win+Down" }, a.Chords);
-        Assert.DoesNotContain("Win+Z", a.Chords);
+        Assert.Equal(new[] { "Win+Left", "Win+Right", "Win+Up", "Win+Down", "Win+Z" }, a.Chords);
     }
 
     [Fact]

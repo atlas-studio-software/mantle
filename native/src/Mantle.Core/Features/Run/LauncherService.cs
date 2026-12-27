@@ -110,7 +110,7 @@ public sealed class LauncherService
     }
 
     /// The window layouts the launcher lists (LauncherLayouts): the layouts feature fills it, no rebuild empties it.
-    public LauncherLayouts Layouts { get; } = new();
+    public LauncherLayouts Layouts { get; init; } = new();
     /// Tests: the search to use instead of the real one.
     internal Func<string?, IReadOnlyList<LauncherItem>, IEnumerable<LauncherItem>, List<SearchHit>> Searcher { get; set; } = LauncherSearch.Search;
     /// Tests: where the layout rows come from.
@@ -315,9 +315,14 @@ public sealed class LauncherService
     /// <summary>Tests: the power runner to use instead of the real one.</summary>
     internal LauncherPower? Power { get; set; }
 
-    /// <summary>Not needed since the task manager row goes through <see cref="Seams"/> (TaskMgrFeature.Current); kept until
-    /// App.xaml.cs stops setting it.</summary>
-    public Func<string, string?>? OpenTaskMgr { get; set; }
+    /// <summary>During a rest (a game): opens a feature's own window (feature, what open takes, the surface that asks) for a row
+    /// of a launcher that a press on the bar opened. Null = no such press, so the row opens the usual way. The app sets it
+    /// (FeatureHost.OpenPressed).</summary>
+    public Func<string, JsonObject, string, ValueTask<CommandResult>?>? OpenForPress { get; set; }
+
+    /// <summary>Where a row asks whether it is Spotify (<see cref="Mantle.Core.Features.Spotify.SpotifyOpen"/>), the road a
+    /// pin takes. <see cref="LauncherCommands.Register"/> sets it; null = every row opens the usual way.</summary>
+    public ICommandBus? Bus { get; set; }
 
     public LauncherItem? Find(string id) =>
         _current.Items.FirstOrDefault(i => i.Id == id) ?? _lastHits.Select(h => h.Item).FirstOrDefault(i => i.Id == id)
@@ -327,17 +332,28 @@ public sealed class LauncherService
     /// <see cref="Seams"/> (SettingsFeature.Current).</summary>
     public Func<string, string?>? OpenSettings { get; set; }
 
-    /// <summary>apps.launch {id}: a window layout runs through its own feature, anything else through <see cref="Launch"/>.</summary>
-    public async ValueTask<LaunchResult> LaunchAsync(string id, bool? dryRun = null)
+    /// <summary>apps.launch {id}: a window layout runs through its own feature, anything else through Launch. The caller is
+    /// the surface the row is in.</summary>
+    public async ValueTask<LaunchResult> LaunchAsync(string id, bool? dryRun = null, string caller = "")
     {
-        if (Find(id) is not { } row || !LauncherLayouts.IsLayoutPath(row.Path)) return Launch(id, dryRun);
+        if (Find(id) is not { } row) return Launch(id, dryRun);
+        if (!LauncherLayouts.IsLayoutPath(row.Path))
+        {
+            bool dry = Test || dryRun == true;
+            var spotify = await AskSpotify(row, dry, caller).ConfigureAwait(true);
+            if (spotify.Handled) return new LaunchResult(true, dry ? spotify.Say ?? "" : "", dry);
+            var opened = Launch(id, dryRun, await PressedSeams(row, dry, caller).ConfigureAwait(true));
+            return opened.Ok && spotify.Note is { } note ? opened with { Reason = opened.Reason.Length == 0 ? note : opened.Reason + " — " + note } : opened;
+        }
         var r = await Layouts.RunAsync(row.Path, Test || dryRun == true).ConfigureAwait(true);
         _log.Line("launcher: launch layout: " + (r.Ok ? "ok" : "FAILED") + (r.DryRun ? " (dry run)" : ""));
         return r;
     }
 
     /// apps.launch {id}: the row from the index, else from the last search's hits (a typed URL is only there).
-    public LaunchResult Launch(string id, bool? dryRun = null)
+    public LaunchResult Launch(string id, bool? dryRun = null) => Launch(id, dryRun, null);
+
+    LaunchResult Launch(string id, bool? dryRun, LaunchSeams? seams)
     {
         var item = Find(id);
         if (item == null)
@@ -346,10 +362,45 @@ public sealed class LauncherService
             return new LaunchResult(false, why != null ? why.Reason : "nothing in the index has the id \"" + id + "\"");
         }
         bool dry = Test || dryRun == true;
-        var r = LauncherLaunch.Launch(item, dry, SeamsNow());
+        var r = LauncherLaunch.Launch(item, dry, seams ?? SeamsNow());
         // a live log never says what was opened: the kind and how it went
         _log.Line("launcher: launch " + item.Kind + ": " + (r.Ok ? "ok" : "FAILED") + (r.DryRun ? " (dry run)" : ""));
         return r;
+    }
+
+    /// <summary>An app row that is the Win32 Spotify, not running: started hidden with Up next, as a pin starts it (SPOT-058).
+    /// The Spotify feature decides; a shortcut that is gone, a Mantle window's row and everything else open the usual way.</summary>
+    ValueTask<Mantle.Core.Features.Spotify.SpotifyAnswer> AskSpotify(LauncherItem row, bool dry, string caller)
+    {
+        if (Bus == null || row.Kind != "app" || !string.IsNullOrEmpty(row.MantleApp)) return default;
+        if (string.IsNullOrEmpty(row.Aumid) && !Seams.Exists(row.Path)) return default;
+        return Mantle.Core.Features.Spotify.SpotifyOpen.AskAsync(Bus, new(Path: row.Path, Aumid: row.Aumid), "a launcher row", "the launcher", _log.Line, dry,
+            caller.Length > 0 ? caller : "launcher");
+    }
+
+    /// <summary>A row that opens one of Mantle's resting windows during a game: the press has to wake the feature first, which
+    /// takes a moment, so it is asked here and the launch gets its answer. Everything else about the row (its words, Windows'
+    /// own when it did not open) stays with <see cref="LauncherLaunch"/>. Null = nothing to ask. The Wallpapers window is asked here
+    /// at any time: its answer comes from the surfaces' thread.</summary>
+    async ValueTask<LaunchSeams?> PressedSeams(LauncherItem row, bool dry, string caller)
+    {
+        if (!dry && row.Path == "mantle:wallpapers" && Bus is { } bus)
+        {
+            CommandResult w;
+            try { w = await bus.CallAsync("wallpaper.open", new JsonObject { ["via"] = "the launcher" }, caller.Length > 0 ? caller : "launcher").ConfigureAwait(true); }
+            catch (Exception e) { w = CommandResult.Fail("it threw (" + e.GetType().Name + ")"); }
+            return SeamsNow() with { OpenWindow = (_, _) => w.Ok ? new(WindowState.Opened) : new(WindowState.Failed, w.Error ?? "") };
+        }
+        if (dry || OpenForPress is not { } open || LauncherLaunch.PressedOf(row) is not { } want) return null;
+        if (open(want.Feature, want.Args, caller) is not { } asked) return null;
+        CommandResult r;
+        try { r = await asked.ConfigureAwait(true); } catch (Exception e) { r = CommandResult.Fail("it threw (" + e.GetType().Name + ")"); }
+        string why = string.IsNullOrEmpty(r.Error) ? "it did not say why" : r.Error;
+        return SeamsNow() with
+        {
+            OpenSettings = (_, _) => r.Ok ? null : why,
+            OpenWindow = (_, _) => r.Ok ? new(WindowState.Opened) : new(WindowState.Failed, why),
+        };
     }
 
     LaunchSeams SeamsNow() => OpenSettings is not { } st ? Seams : Seams with
@@ -402,7 +453,11 @@ public sealed class LauncherCommands
     public LauncherCommands(LauncherService svc) { _svc = svc; }
 
     /// Registered by the host: <c>LauncherCommands.Register(bus, new LauncherCommands(service))</c>.
-    public static IDisposable Register(ICommandBus bus, LauncherCommands owner) => Mantle.Generated.CommandCatalog.RegisterCommands(bus, owner);
+    public static IDisposable Register(ICommandBus bus, LauncherCommands owner)
+    {
+        owner._svc.Bus ??= bus;
+        return Mantle.Generated.CommandCatalog.RegisterCommands(bus, owner);
+    }
 
     static string? Str(JsonElement a, string name) =>
         a.ValueKind == JsonValueKind.Object && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -434,7 +489,7 @@ public sealed class LauncherCommands
     {
         string? id = Str(call.Args, "id");
         if (string.IsNullOrEmpty(id)) return CommandResult.Fail("apps.launch needs an id");
-        var r = await _svc.LaunchAsync(id, Flag(call.Args, "dryRun") ? true : null).ConfigureAwait(true);
+        var r = await _svc.LaunchAsync(id, Flag(call.Args, "dryRun") ? true : null, call.Caller).ConfigureAwait(true);
         var o = new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["dryRun"] = r.DryRun };
         return r.Ok ? CommandResult.Success(LauncherService.El(o)) : CommandResult.Fail(r.Reason);
     }

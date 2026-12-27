@@ -10,14 +10,16 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Mantle.Generators;
 
 /// <summary>
-/// Turns the three attributes into plain registration code (native/docs/contracts.md, "What the
+/// Turns the five attributes into plain registration code (native/docs/contracts.md, "What the
 /// generator will emit"):
 ///
 ///   [Command("name")]  on a method  -> Mantle.Generated.CommandCatalog: RegisterStatic(bus) for the static
 ///                                      ones, and one RegisterCommands(this ICommandBus, owner) per type with
 ///                                      instance ones, which that type's owner calls when it comes up;
 ///   [Feature(...)]     on a class   -> Mantle.Generated.FeatureCatalog.All (FeatureDescriptor list);
-///   [Surface("name")]  on a class   -> Mantle.Generated.SurfaceCatalog.All (SurfaceDescriptor list).
+///   [Surface("name")]  on a class   -> Mantle.Generated.SurfaceCatalog.All (SurfaceDescriptor list);
+///   [Section] / [PageOf("section")] on a class -> Mantle.Generated.SettingsCatalog.All: every Settings section
+///                                      with its pages, each made on demand from the class's Section / Page member.
 ///
 /// Every catalog is emitted (empty when nothing is marked) wherever its attribute type is known, so a
 /// caller never depends on a feature or surface existing yet. A malformed mark is a build ERROR in plain
@@ -29,6 +31,9 @@ public sealed class CatalogGenerator : IIncrementalGenerator
     public const string CommandAttr = "Mantle.Core.Commands.CommandAttribute";
     public const string FeatureAttr = "Mantle.Core.Features.FeatureAttribute";
     public const string SurfaceAttr = "Mantle.App.Shell.SurfaceAttribute";
+    public const string SectionAttr = "Mantle.Core.Features.Settings.Kit.SectionAttribute";
+    public const string PageOfAttr = "Mantle.Core.Features.Settings.Kit.PageOfAttribute";
+    const string Kit = "global::Mantle.Core.Features.Settings.Kit.";
     const string Bus = "global::Mantle.Core.Commands.ICommandBus";
     const string Reg = "global::Mantle.Core.Commands.CommandRegistration";
     const string Result = "global::Mantle.Core.Commands.CommandResult";
@@ -39,6 +44,9 @@ public sealed class CatalogGenerator : IIncrementalGenerator
     static readonly Regex FeatureName = new Regex("^[a-z_][a-z0-9_-]*$");
     // surfaces: "bar", "topbar", "launcher", "osd"
     static readonly Regex SurfaceName = new Regex("^[a-z][a-z0-9-]*$");
+
+    // settings sections and pages: "system", "accounts-family" (ui/settings/model.js checkSection)
+    static readonly Regex SettingsId = new Regex("^[a-z][a-z0-9-]{0,39}$");
 
     static readonly DiagnosticDescriptor BadName = new("MANTLE001", "Bad name",
         "{0} \"{1}\" on {2} is not a valid name: {3}", "Mantle", DiagnosticSeverity.Error, true);
@@ -51,7 +59,7 @@ public sealed class CatalogGenerator : IIncrementalGenerator
 
     sealed class Found
     {
-        public string Kind = "";          // command | feature | surface
+        public string Kind = "";          // command | feature | surface | section | page
         public string Name = "";
         public string TypeName = "";      // global::Ns.Type
         public string TypeShort = "";
@@ -64,6 +72,7 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         public string? When;              // command: a bool member read at registration (registered only when true)
         public bool AtStart;              // surface
         public bool KeepOnRest;           // surface
+        public string Section = "";       // page: the section it belongs to (its Name is "section/page")
         public string? Error;             // plain words when the mark is malformed
         public DiagnosticDescriptor? ErrorKind;
         public Location? Where;
@@ -77,6 +86,10 @@ public sealed class CatalogGenerator : IIncrementalGenerator
             static (n, _) => n is ClassDeclarationSyntax, static (c, _) => OfFeature(c)).Collect();
         var surfaces = context.SyntaxProvider.ForAttributeWithMetadataName(SurfaceAttr,
             static (n, _) => n is ClassDeclarationSyntax, static (c, _) => OfSurface(c)).Collect();
+        var sections = context.SyntaxProvider.ForAttributeWithMetadataName(SectionAttr,
+            static (n, _) => n is ClassDeclarationSyntax, static (c, x) => OfSettings(c, "Section", x)).Collect();
+        var pages = context.SyntaxProvider.ForAttributeWithMetadataName(PageOfAttr,
+            static (n, _) => n is ClassDeclarationSyntax, static (c, x) => OfSettings(c, "Page", x)).Collect();
         var known = context.CompilationProvider.Select(static (c, _) => (
             Commands: c.GetTypeByMetadataName(CommandAttr) != null,
             Features: c.GetTypeByMetadataName(FeatureAttr) != null,
@@ -87,6 +100,10 @@ public sealed class CatalogGenerator : IIncrementalGenerator
             if (k.Commands) spc.AddSource("Mantle.CommandCatalog.g.cs", Commands(spc, cmd));
             if (k.Features) spc.AddSource("Mantle.FeatureCatalog.g.cs", Features(spc, feat));
             if (k.Surfaces) spc.AddSource("Mantle.SurfaceCatalog.g.cs", Surfaces(spc, surf));
+        });
+        var hasKit = context.CompilationProvider.Select(static (c, _) => c.GetTypeByMetadataName(SectionAttr) != null);
+        context.RegisterSourceOutput(sections.Combine(pages).Combine(hasKit), static (spc, x) => {
+            if (x.Right) spc.AddSource("Mantle.SettingsCatalog.g.cs", Settings(spc, x.Left.Left, x.Left.Right));
         });
     }
 
@@ -201,6 +218,7 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         var named = new List<string>();
         foreach (var kv in a.NamedArguments) {
             if (kv.Key == "Chords" || kv.Key == "Observe") named.Add(kv.Key + " = " + Strings(kv.Value));
+            else if (kv.Key == "ChordsWhenUnwell" && kv.Value.Value is bool u) named.Add("ChordsWhenUnwell = " + (u ? "true" : "false"));
             else if (kv.Key == "Rest" && kv.Value.Value is bool r) named.Add("Rest = " + (r ? "true" : "false"));
         }
         f.Init = $"new global::Mantle.Core.Features.FeatureAttribute({Lit(f.Name)}, {Lit(label)}, {(on ? "true" : "false")})"
@@ -227,6 +245,38 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         if (!SurfaceName.IsMatch(f.Name)) { f.ErrorKind = BadName; f.Error = "lower-case letters, digits and dashes, like \"bar\" or \"topbar\""; return f; }
         string? why = CannotMake(t, "Mantle.App.Shell.ISurface");
         if (why != null) { f.ErrorKind = BadClass; f.Error = why; }
+        return f;
+    }
+
+    /// A [Section] class (member "Section") or a [PageOf] class (member "Page"). The id is read where it is written, the
+    /// first argument of new("id", ...), so a bad or repeated one is a build error and not a missing page at run time.
+    static Found OfSettings(GeneratorAttributeSyntaxContext c, string member, System.Threading.CancellationToken stop)
+    {
+        var t = (INamedTypeSymbol)c.TargetSymbol;
+        bool page = member == "Page";
+        var f = new Found {
+            Kind = page ? "page" : "section", TypeName = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            TypeShort = t.Name, Where = c.TargetNode.GetLocation(), Section = page ? StringArg(c.Attributes[0], 0) ?? "" : "",
+        };
+        string def = member + "Def";
+        var m = t.GetMembers(member).FirstOrDefault(x => x is IPropertySymbol || x is IFieldSymbol);
+        ITypeSymbol? type = m switch { IPropertySymbol p => p.Type, IFieldSymbol fl => fl.Type, _ => null };
+        string? why = null;
+        if (!Reachable(t)) why = "it is private, generic or nested in one, so the generated catalog cannot reach it";
+        else if (m == null || !m.IsStatic || type?.ToDisplayString() != "Mantle.Core.Features.Settings.Kit." + def
+            || m.DeclaredAccessibility == Accessibility.Private || m.DeclaredAccessibility == Accessibility.Protected)
+            why = $"it needs a public static {def} {member}";
+        if (why != null) { f.ErrorKind = BadClass; f.Error = why; return f; }
+        ExpressionSyntax? made = m!.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(stop) switch {
+            PropertyDeclarationSyntax p => p.Initializer?.Value ?? p.ExpressionBody?.Expression,
+            VariableDeclaratorSyntax v => v.Initializer?.Value,
+            _ => null,
+        };
+        var first = (made as BaseObjectCreationExpressionSyntax)?.ArgumentList?.Arguments.FirstOrDefault()?.Expression;
+        string? id = first == null ? null : c.SemanticModel.Compilation.GetSemanticModel(first.SyntaxTree).GetConstantValue(first, stop).Value as string;
+        if (id == null) { f.ErrorKind = BadClass; f.Error = $"write {member} as new(\"id\", \"Title\") with a plain id, so it can be checked at build time"; return f; }
+        f.Name = page ? f.Section + "/" + id : id;
+        if (!SettingsId.IsMatch(id)) { f.ErrorKind = BadName; f.Error = "lower-case letters, digits and dashes, at most 40, like \"system\" or \"power\""; }
         return f;
     }
 
@@ -325,6 +375,31 @@ public sealed class CatalogGenerator : IIncrementalGenerator
         s.Append("        public static global::System.Collections.Generic.IReadOnlyList<global::Mantle.App.Shell.SurfaceDescriptor> All { get; } = new global::Mantle.App.Shell.SurfaceDescriptor[] {\n");
         foreach (var f in good)
             s.Append($"            new global::Mantle.App.Shell.SurfaceDescriptor({Lit(f.Name)}, {(f.AtStart ? "true" : "false")}, static () => new {f.TypeName}(){(f.KeepOnRest ? ", KeepOnRest: true" : "")}),\n");
+        s.Append("        };\n    }\n}\n");
+        return s.ToString();
+    }
+
+    static string Settings(SourceProductionContext spc, ImmutableArray<Found> sections, ImmutableArray<Found> pages)
+    {
+        var good = Checked(spc, sections, "[Section]");
+        // a section whose own mark is malformed is reported once, there; its pages are not blamed for it
+        bool sure = sections.All(x => x.Error == null);
+        foreach (var p in pages)
+            if (sure && p.Error == null && !good.Any(g => g.Name == p.Section)) {
+                p.ErrorKind = BadClass; p.Error = $"there is no [Section] with the id \"{p.Section}\"";
+            }
+        var of = Checked(spc, pages, "[PageOf]").ToLookup(x => x.Section);
+        var s = new StringBuilder(Header);
+        s.Append("namespace Mantle.Generated\n{\n");
+        s.Append("    /// <summary>Every [Section] of this assembly with its [PageOf] pages, by id; each is made when Settings asks.</summary>\n");
+        s.Append("    internal static partial class SettingsCatalog\n    {\n");
+        s.Append($"        public static global::System.Collections.Generic.IReadOnlyList<{Kit}SectionSource> All {{ get; }} = new {Kit}SectionSource[] {{\n");
+        foreach (var f in good) {
+            s.Append($"            new {Kit}SectionSource({Lit(f.Name)}, static () => {f.TypeName}.Section, new {Kit}PageSource[] {{\n");
+            foreach (var p in of[f.Name])
+                s.Append($"                new {Kit}PageSource({Lit(p.Name.Substring(f.Name.Length + 1))}, static () => {p.TypeName}.Page),\n");
+            s.Append("            }),\n");
+        }
         s.Append("        };\n    }\n}\n");
         return s.ToString();
     }

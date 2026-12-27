@@ -32,23 +32,22 @@ internal sealed partial class TopBarSurface
     }
 
     /// TOP-080: called by Reveal() when a dropdown is first seen in this menu session.
-    void PopIn(FrameworkElement box, MenuLevel lv)
+    void PopIn(Dd d)
     {
-        if (lv.Popped) return;
-        lv.Popped = true;
+        if (d.Lv.Popped) return;
+        d.Lv.Popped = true;
         if (_dark) { if (_test) _ctx.Log.Line("dropdown pop-in: none (dark)"); return; }
-        var v = ElementCompositionPreview.GetElementVisual(box);
-        var c = v.Compositor;
+        var parts = d.Shadow == null ? new FrameworkElement[] { d.Box } : new[] { d.Box, d.Shadow };   // the shadow moves with its box
+        var c = ElementCompositionPreview.GetElementVisual(d.Box).Compositor;
         var op = c.CreateScalarKeyFrameAnimation();
         if (_reducedMotion)
         {
             op.Duration = TimeSpan.FromMilliseconds(PopReducedMs);
             op.InsertKeyFrame(0f, 0f); op.InsertKeyFrame(1f, 1f, c.CreateLinearEasingFunction());
-            v.StartAnimation("Opacity", op);
+            foreach (var p in parts) ElementCompositionPreview.GetElementVisual(p).StartAnimation("Opacity", op);
             if (_test) _ctx.Log.Line($"dropdown pop-in: fade {PopReducedMs} ms (reduced motion)");
             return;
         }
-        ElementCompositionPreview.SetIsTranslationEnabled(box, true);
         var spring = BarWindow.SpringCurve;
         var lin = c.CreateLinearEasingFunction();
         var tr = c.CreateVector3KeyFrameAnimation();
@@ -56,8 +55,13 @@ internal sealed partial class TopBarSurface
         for (int i = 0; i < spring.Length; i++) tr.InsertKeyFrame(i / (float)(spring.Length - 1), new Vector3(0, -3 * (1 - spring[i]), 0), lin);
         op.Duration = TimeSpan.FromMilliseconds(PopFadeMs);
         op.InsertKeyFrame(0f, 0f); op.InsertKeyFrame(1f, 1f, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0f), new Vector2(0f, 1f)));
-        v.StartAnimation("Translation", tr);
-        v.StartAnimation("Opacity", op);
+        foreach (var p in parts)
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(p, true);
+            var v = ElementCompositionPreview.GetElementVisual(p);
+            v.StartAnimation("Translation", tr);
+            v.StartAnimation("Opacity", op);
+        }
         if (_test) _ctx.Log.Line($"dropdown pop-in: up 3 px over {PopMs} ms, fade {PopFadeMs} ms");
     }
 

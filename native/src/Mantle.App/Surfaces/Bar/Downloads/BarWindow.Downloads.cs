@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Downloads;
 using Mantle.Core.Features.Downloads;
@@ -50,7 +51,7 @@ public sealed partial class BarWindow
         _dl = new DownloadsShelf(Host.Log.Line);
         _dl.Act = (verb, item, what) => _ = DlAct(verb, item, what);
         _dl.Drag = (item, nm) => _ = DlDrag(item, nm);
-        _dl.Root.KeyDown += DlKey_;
+        _dl.Root.PreviewKeyDown += DlKey_;   // before the list: with more rows than fit, its ScrollViewer keeps the arrows, Home and End for itself
         _dl.Root.PreviewKeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Tab) _dlUser = true; };
         _dl.Root.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _dlUser = true), true);
         if (Host.Args.Test) {
@@ -91,40 +92,31 @@ public sealed partial class BarWindow
 
     void DlUpdate(JsonElement s)
     {
-        int oldRev = _dl != null && _dl.View.ValueKind == JsonValueKind.Object && _dl.View.TryGetProperty("rev", out var vr) && vr.TryGetInt32(out var ov) ? ov : -1;
         _dlState = s;
         if (_dl != null) _dl.State = s;
         RenderDlBtn();
         // a game rests the shelf: an open panel says so at once (the commands answer "is resting while")
         if (Popups?.OpenKey == DlKey && _dl != null) {
-            if (Str(s, "state") is "resting" or "stopped") { _dl.View = s; PaintDl(); }
-            else if (s.TryGetProperty("rev", out var r) && r.TryGetInt32(out var rev) && rev != oldRev) _ = DlRefresh(true);
+            // not while the shelf itself has just asked for the folder: that press wakes the feature (lane n-bar-panels)
+            if (Str(s, "state") is "resting" or "stopped") { if (_dlAsking == 0) { _dl.View = s; PaintDl(); } }
+            else if (DownloadsWords.ReadsAgain(_dl.View, s)) _ = DlRefresh(true);
         }
     }
-
-    static bool DlBad(JsonElement s) => s.ValueKind == JsonValueKind.Object && ((s.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False)
-        || Str(s, "state") is "missing" or "unreadable" or "unresolved" or "error");
 
     /// renderBtn() and health(): hidden while off, muted while bad or resting, the dot while something is new.
     void RenderDlBtn()
     {
         if (_dlBtn == null || _dlDot == null) return;
         var s = _dlState;
-        bool has = s.ValueKind == JsonValueKind.Object;
-        _dlBtn.Visibility = has && s.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.False ? Visibility.Collapsed : Visibility.Visible;
-        bool bad = DlBad(s), resting = Str(s, "state") is "resting" or "stopped";
-        int fresh = !bad && !resting && has && s.TryGetProperty("newCount", out var nc) && nc.TryGetInt32(out var n) ? n : 0;
+        var (shown, bad, _, fresh, tip, status) = DownloadsWords.ButtonOf(s);
+        _dlBtn.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         _dlDot.Visibility = fresh > 0 ? Visibility.Visible : Visibility.Collapsed;
         // the dot (look.css .dot: the accent): the islands accent in the islands look (Shell/Levitate/IslandsInk), else steel
         _dlDot.Fill = Surfaces.Bar.Frame.BarGeometry.Islands ? Mantle.App.Shell.Levitate.IslandsInk.AccentBrush(_dark, Host.Log.Line) : MTok("LgAcc");
-        DownloadsHost.Opacity = bad || resting ? .5 : 1;
-        string tip = !has ? "Downloads — reading…"
-            : bad ? "Downloads unavailable — " + (Str(s, "reason") ?? "no reason was given")
-            : resting ? "Downloads — " + (Str(s, "reason") ?? Str(s, "state"))
-            : fresh > 0 ? $"Downloads — {fresh} new" : "Downloads";
+        DownloadsHost.Opacity = DownloadsWords.Muted(s) ? .5 : 1;
         ToolTipService.SetToolTip(_dlBtn, tip);
         AutomationProperties.SetName(_dlBtn, tip);
-        AutomationProperties.SetItemStatus(_dlBtn, !has ? "reading" : bad ? "off" : resting ? "resting" : fresh > 0 ? "new" : "ok");
+        AutomationProperties.SetItemStatus(_dlBtn, status);
         // health(): a folder that cannot be read is a chip in the strip, not only a muted button
         bool changed = bad ? _chips.Fail("downloads", "downloads off", Str(s, "reason") ?? "the Downloads folder could not be read and no reason was given", "warn")
             : _chips.Clear("downloads");
@@ -137,6 +129,7 @@ public sealed partial class BarWindow
         if (_dl == null || Popups == null || _dlBtn == null) return;
         _popAnchor = _dlBtn;
         bool closing = Popups.OpenKey == DlKey;
+        if (!closing && Str(_dl.View, "state") is "resting" or "stopped") _dl.View = default;   // what a rest said earlier: this press reads the folder again
         if (!closing) { _dl.WasFresh.Clear(); _dl.Note = ""; _dl.Loading = _dl.View.ValueKind != JsonValueKind.Object; PaintDl(measureOnly: true); }
         double h = closing ? 200 : Math.Min(560, _dl.Need());
         var dl = _dl;
@@ -161,9 +154,12 @@ public sealed partial class BarWindow
         _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         if (measureOnly || Popups?.OpenKey != DlKey) return;
         double h = Math.Min(560, _dl.Need());
-        if (!Popups.Resize(DlKey, h)) { _dl.Note = "This panel may be cut off at the screen edge: Mantle could not make it taller"; _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
+        if (!Popups.Resize(DlKey, h)) { _dl.Note = DownloadsWords.CutOff; _dl.Paint(Dark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
         DlSeatFocus();
     }
+
+    /// The reads of the folder under way.
+    int _dlAsking;
 
     /// refresh(): cached = the feature's last read (a push said it changed); otherwise the folder is read again first.
     async System.Threading.Tasks.Task DlRefresh(bool cached)
@@ -171,7 +167,10 @@ public sealed partial class BarWindow
         if (_dl == null || _dlLink == null) return;
         _dl.Loading = _dl.View.ValueKind != JsonValueKind.Object;
         if (Popups?.OpenKey == DlKey) PaintDl();
-        var r = await _dlLink.CallAsync("downloads.list", cached ? new JsonObject { ["cached"] = true } : new JsonObject());
+        var ask = cached ? new JsonObject { ["cached"] = true } : new JsonObject();
+        _dlAsking++;
+        var r = await _dlLink.CallAsync("downloads.list", Popups?.OpenKey == DlKey ? BarPress.For(DlKey, ask) : ask);
+        _dlAsking--;
         _dl.Loading = false;
         bool any = false;
         if (r.Ok) {
@@ -189,7 +188,7 @@ public sealed partial class BarWindow
         if (Popups?.OpenKey == DlKey) PaintDl();
         bool stateNew = _dlState.ValueKind == JsonValueKind.Object && _dlState.TryGetProperty("newCount", out var nc) && nc.TryGetInt32(out var n) && n > 0;
         if (r.Ok && (any || stateNew)) {
-            var s = await _dlLink.CallAsync("downloads.seen");
+            var s = await _dlLink.CallAsync("downloads.seen", Popups?.OpenKey == DlKey ? BarPress.For(DlKey) : null);
             if (!s.Ok) _dl.Note = "could not mark these as seen, so the dot may stay: " + s.Error;
             else if (Str(s.Result, "note") is { } note) _dl.Note = note;
             else return;
@@ -218,7 +217,7 @@ public sealed partial class BarWindow
         int at = item == null ? -1 : _dl.Rows.ToList().FindIndex(b => (b.Tag as string) == item);
         string onRow = at >= 0 ? $" (row {at + 1} of {_dl.Rows.Count})" : "";
         PaintDl();
-        var r = await _dlLink.CallAsync("downloads." + verb, item != null ? new JsonObject { ["item"] = item } : new JsonObject());
+        var r = await _dlLink.CallAsync("downloads." + verb, BarPress.For(DlKey, item != null ? new JsonObject { ["item"] = item } : new JsonObject()));
         _dl.Busy.Remove(k);
         if (r.Ok) {
             bool dry = r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("dryRun", out var d) && d.ValueKind == JsonValueKind.True;
@@ -237,7 +236,7 @@ public sealed partial class BarWindow
     async System.Threading.Tasks.Task DlDrag(string item, string nm)
     {
         if (_dl == null || _dlLink == null) return;
-        var r = await _dlLink.CallAsync("downloads.drag", new JsonObject { ["item"] = item });
+        var r = await _dlLink.CallAsync("downloads.drag", BarPress.For(DlKey, new JsonObject { ["item"] = item }));
         _dl.DragAnswer(r.Ok ? Str(r.Result, "path") : null, r.Ok ? null : $"Could not drag {nm}: {r.Error}");
         if (!r.Ok && Popups?.OpenKey == DlKey) PaintDl();
     }

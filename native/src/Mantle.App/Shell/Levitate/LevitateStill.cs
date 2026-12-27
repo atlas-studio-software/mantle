@@ -2,7 +2,7 @@
 // wallpaper change into two copies every levitated panel shares, light (sigma 6 px) for small chrome and soft (sigma 15 px)
 // for big panels (Mantle.Core/Look/Levitate/Frost.cs, the prototype quartz-home/app.js 2026-11-24).
 //
-// The still is the one DesktopGlass already follows (look.json desktop.still, its file watch, its change event): this file
+// The still is the one DesktopGlass already follows (DesktopUnder: look.json's, or in dark the library's own): this file
 // only adds the 512 px-wide decode and the two blurs, on a pool thread, then two small WriteableBitmaps on the UI thread.
 // Never live: a panel moving or resizing does no pixel work. Until the copies are ready, or when they fail, a panel shows
 // the flat #2c5258 (LevitatePanel); the failure is said in the log once per still.
@@ -44,49 +44,60 @@ internal static class LevitateStill
         if (_hooked) return;
         _hooked = true;
         DesktopGlass.Changed += why => Changed?.Invoke(why);
+        DesktopUnder.Dropped += all => { if (all || _key != null && _key == _heldKey) { _task = null; _key = null; } };
     }
 
-    /// The frost of the look's still now (UI thread): made once per (file, its stamp) and shared; null with
+    /// The frost of the still under the glass of this theme now (UI thread): made once per picture and shared; null with
     /// <paramref name="why"/> when there is none.
-    public static Task<FrostPair?> Get(out string? why)
+    public static Task<FrostPair?> Get(bool dark, out string? why)
     {
         Hook();
         why = null;
-        var g = DesktopGlass.Look;
-        if (g?.Still is not { } path) { why = g == null ? "the look has not been read yet" : g.Why ?? "no desktop still"; return Task.FromResult<FrostPair?>(null); }
-        string stamp;
-        try {
-            var fi = new FileInfo(path);
-            if (!fi.Exists) { why = "the desktop still is missing: " + path; return Task.FromResult<FrostPair?>(null); }
-            stamp = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
-        } catch (Exception e) { why = "the desktop still could not be read (" + e.Message + "): " + path; return Task.FromResult<FrostPair?>(null); }
-        string key = path + "|" + stamp;
+        var u = DesktopUnder.Get(dark);
+        return u.IsCompletedSuccessfully ? Of(u.Result, out why) : Soon(u);
+    }
+
+    static async Task<FrostPair?> Soon(Task<UnderGlass> u)
+    {
+        var p = Of(await u, out _none);
+        return await p;
+    }
+    static string? _none;      // why the last picture that had to be waited for is none
+    static string? _heldKey;   // the library's still the copies are of
+
+    static Task<FrostPair?> Of(UnderGlass u, out string? why)
+    {
+        why = u.Why;
+        if (why != null) return Task.FromResult<FrostPair?>(null);
+        string key = u.Key;
         if (key == _failedKey) { why = _failedWhy; return Task.FromResult<FrostPair?>(null); }
         if (key == _key && _task != null) return _task;
         _key = key;
-        _task = Make(path, key);
+        _heldKey = u.Jpeg != null ? key : null;
+        _task = Make(u, key);
         return _task;
     }
 
-    /// Why the frost of the current still failed, or null.
-    public static string? Failure => _failedWhy;
+    /// Why there is no frost in this theme, or null.
+    public static string? FailureFor(bool dark) => (dark ? DesktopUnder.Why ?? _none : null) ?? _failedWhy;
 
-    static async Task<FrostPair?> Make(string path, string key)
+    static async Task<FrostPair?> Make(UnderGlass u, string key)
     {
         long t0 = Stopwatch.GetTimestamp();
         FrostBitmap light, soft;
         int iw, ih;
         try {
             (light, soft, iw, ih) = await Task.Run(() => {
-                var (scaled, a, b) = Decode(path);
+                var (scaled, a, b) = Decode(u);
                 var (l, s) = Frost.Both(scaled);
                 return (l, s, a, b);
             });
         }
         catch (Exception e) {
             _failedKey = key;
-            _failedWhy = "the frosted still could not be made (" + e.Message + "): " + path;
+            _failedWhy = "the frosted still could not be made (" + e.Message + ")" + u.At;
             Say("levitate: " + _failedWhy + "; the panels show the flat fallback colour");
+            if (u.Path != null) DesktopUnder.RecordFailed();
             return null;
         }
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return null;   // lane shadow-exit-gate: resumed on the UI thread after the exit began: no XAML
@@ -113,10 +124,9 @@ internal static class LevitateStill
 
     /// The still scaled to 512 px wide (height by aspect, Frost.BaseSize), BGRA premultiplied (the still is opaque). Pool
     /// thread; no XAML object. The same decoder calls as DesktopGlass.Decode, without its cover cut.
-    internal static (FrostBitmap Scaled, int Iw, int Ih) Decode(string path)
+    internal static (FrostBitmap Scaled, int Iw, int Ih) Decode(UnderGlass u)
     {
-        var file = Windows.Storage.StorageFile.GetFileFromPathAsync(path).AsTask().GetAwaiter().GetResult();
-        using var stream = file.OpenReadAsync().AsTask().GetAwaiter().GetResult();
+        using var stream = u.Open();
         var dec = Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
         int iw = (int)dec.OrientedPixelWidth, ih = (int)dec.OrientedPixelHeight;
         var (w, h) = Frost.BaseSize(iw, ih);

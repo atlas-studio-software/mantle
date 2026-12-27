@@ -1,5 +1,6 @@
 using System;
 using Mantle.App.Shell.Popups;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -28,7 +29,11 @@ public sealed partial class BarWindow
         // lib/popwatch.js: a --test run watches nothing real unless asked (--test-popwatch, --test-popwatch-away)
         bool asked = Host.Args.Test && Host.Args.Has("test-popwatch"), askedAway = Host.Args.Test && Host.Args.Has("test-popwatch-away");
         bool watch = live || asked || askedAway, away = live || askedAway;
-        Popups = new PopupHost(this, watch, "a test run watches nothing unless --test-popwatch (or --test-popwatch-away)", away);
+        Popups = new PopupHost(this, watch, "a test run watches nothing unless --test-popwatch (or --test-popwatch-away)", away) {
+            EscFirst = key => key == "media" ? MediaEscape() : key == "qs" && (QuickSettings?.Escape() ?? false),
+        };
+        // lane n-bar-panels: a feature that this pop-up woke during a game goes back to resting with it
+        Popups.Closed += (key, why) => { if (BarPress.Closed(key) is { } held) _ = _r7Link?.CallAsync("features.letGo", held).AsTask(); };
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Popups.BarPressed(e.OriginalSource as DependencyObject, _popAnchor)), true);
         // a click in the bar's first moments, before its island takes the pointer, still reaches its button (Shell/Host/EarlyClicks)
         _early = Mantle.App.Shell.Hosting.EarlyClicks.Watch(_hwnd, Root, "bar", Host.Log.Line, src => Popups.BarPressed(src, _popAnchor));
@@ -44,7 +49,7 @@ public sealed partial class BarWindow
     /// A stand-in body: the kind's name, findable as popup.&lt;key&gt; (AUTOMATION.md).
     static UIElement Stand(string key, string name)
     {
-        var t = (TextBlock)XamlReader.Load("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Margin='14' FontSize='13' Foreground='{ThemeResource LgInk2}'/>");
+        var t = (TextBlock)XamlReader.Load(Surfaces.Bar.Frame.PanelInk.Xaml(true, "<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Margin='14' FontSize='13' Foreground='{ThemeResource LgInk2}'/>", null));
         t.Text = name + " (test stand-in)";
         AutomationProperties.SetAutomationId(t, "popup." + key);
         AutomationProperties.SetName(t, name);

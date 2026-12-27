@@ -1,0 +1,85 @@
+# The installer, the first start and the uninstall
+
+**The rule above all others:** Mantle changes Windows' shell. Its files are never replaced or removed while Windows is not confirmed back, and Mantle is never killed first: it is asked to quit, then the restore script runs, then its answer must start with `verified`. If that fails nothing is changed, the reason is shown, and a silent run exits 3.
+
+**State:** the installer script was never compiled and the installer never ran. Core tests check what the text of the scripts can prove, and play `put-windows-back-native.ps1` and `take-over-autostart.ps1` with made-up answers. The rest needs one run of the `native-installer` workflow (below).
+
+## The pieces
+
+| file | what it does |
+|---|---|
+| `native/VERSION` | the one version number |
+| `native/installer/build-installer.ps1` | publishes Mantle and compiles `Mantle-Setup.exe` with a given NSIS |
+| `native/installer/mantle.nsi` | the setup and `Uninstall Mantle.exe` |
+| `native/installer/put-windows-back-native.ps1` | the rule above: ask, restore, check the answer, check that nothing still runs |
+| `native/installer/take-over-autostart.ps1` | carries the start at sign-in from an Electron copy over to native |
+| `native/installer/ci-install-test.ps1` | the install test; refuses to run anywhere but on a throwaway GitHub runner |
+| `.github/workflows/native-installer.yml` | builds, tests and keeps the file as an artifact; started by hand only |
+| `Core/Boot/FirstStart.cs`, `App/Surfaces/FirstStart/` | the question at the first start |
+
+## The first start
+
+- **Installed** means that `Uninstall Mantle.exe` is beside `MantleNative.exe`. Any other copy still refuses a start without `--live` or `--test`, with exit code 2. The program asks this once (`Host.Installed`); the welcome's last card follows the same answer.
+- A plain start of an installed copy goes live when `installed-consent.json` holds a yes, else it asks. Electron's record counts, so nobody is asked twice. A record that cannot be read asks again and says why.
+- Not now, Esc and closing the window keep nothing and start nothing.
+- "Also start Mantle when I sign in" is off. A refusal by Windows is said with its reason, and Mantle still starts.
+- If Mantle's own window cannot be shown, a plain Windows box asks instead. Its default button is No.
+
+## The setup
+
+- One click, for this user, no administrator prompt, into `%LOCALAPPDATA%\Programs\Mantle`. People see "Mantle"; the program file stays `MantleNative.exe`.
+- The new files are unpacked beside the old ones and the folders are then renamed. A full disk or a file in use leaves the old copy whole.
+- A silent run starts nothing. Exit codes: 0 done, 2 stopped by NSIS, 3 refused and nothing replaced.
+- After a refusal Mantle stays closed, because it was already asked to quit. The box says so.
+- `%APPDATA%\mantle` is never touched, by the setup or by the uninstaller.
+- The uninstaller refuses to run from a copied folder.
+
+### Over an installed Electron Mantle
+
+Native takes its place: the Electron copy quits by its own road (`Mantle.exe --quit`), its own restore script runs, then its files go. The Start menu folder and the Apps entry are the same ones, so none stays behind. If its "Mantle" task was on and started that copy, the choice is carried over to native's task "Mantle Native". A task that starts another Mantle, such as a clone, is left alone.
+
+**The key under Settings > Apps** is `6b253e02-56ab-5d06-b1b5-edd7544af494`, for this user (HKCU). It was worked out from electron-builder's public source at tag `electron-builder@26.18.0`, not read from any registry:
+- `NsisTarget.ts` takes the UUID v5 of the appId (`com.owensilva.mantle`, `installer/electron-builder.yml`) in the namespace `50e065bc-3134-11e6-9bab-38c9862bdaf3`, unless a `guid` is set, and none is.
+- `multiUser.nsh` writes `Software\<key>` and `Software\Microsoft\Windows\CurrentVersion\Uninstall\<key>`.
+- A Core test works the number out again. That Windows lists one Mantle and not two is proven by the cloud run over the published Electron v0.1.1.
+
+electron-builder also keeps a copy of its installer in `%LOCALAPPDATA%\mantle-updater\installer.exe` (`include/installer.nsh`, `NsisTarget.ts`, `appInfo.ts`, same tag).
+
+## The version
+
+`native/VERSION` is read by the program, the setup and the Apps entry; no other file types a number. A build that was given no version says it is a development build.
+
+**The first native release needs a higher number than the public Electron release, 0.1.1.** Both live in the same repository. A lower or equal number would make native's update check offer the Electron installer as an "update". The file says 0.2.0.
+
+## The cloud run
+
+GitHub > Actions > `native-installer` > Run workflow. The token can only read, so the run cannot touch a release, a draft or a tag. `Mantle-Setup.exe` is kept for 5 days as an artifact. Judge it by the last line, `INSTALL TEST: n passed, m failed`.
+
+NSIS is 3.12, sha256 `3BC2B06253A7E4957111BE152AC6A536E0C7478A706E19DA814038DB5D706495`, checked before it runs. The sum comes from winget's public manifest for that file, not from a download made here. The Electron installer used in the test is v0.1.1, with the sum GitHub gives for it.
+
+The file is unsigned. SmartScreen says "Windows protected your PC": More info, then Run anyway.
+
+## Developer switches
+
+Environment variables that Electron Mantle knows, and whether native reads them:
+
+| name | native reads it | what it does |
+|---|---|---|
+| `MANTLE_BROWSER_DIR` | yes | where Quartz is |
+| `MANTLE_NOTES_DIR` | yes | the notes folder of a test run |
+| `LOOK_SYNC_DIR` | yes | the shared look's folder |
+| `MANTLE_ELEVATE_DIR` | yes | the administrator helper's folder |
+| `MANTLE_HELM_BADGE_FILE` | yes | the file with Helm's count |
+| `MANTLE_UPDATE_TEST` | yes | with `--test` only: a file that names a pretend GitHub on 127.0.0.1 (updates.md) |
+| `MANTLE_DEV_CONFIG` | no | native is not started from a clone's config file |
+| `MANTLE_TEST_MIN_FREE_GB` | no | belongs to Electron's test runner |
+
+## README promises that are not true of native yet
+
+- **Hidden windows cost no more than 0.1 % of one core** (PERF.md): the last side-by-side run measured 0.63 to 0.65 % for native in test mode, which includes a beat only test runs have. (PKG-046)
+- **A surface that cannot show within 1 s hands over to Windows' own**: not built. (PKG-048)
+- **An open-time gate** like `tools/perf-budget.js`: not built. `native/bench` measures memory, CPU and the first paint of the bar only. (PKG-040 to 043, 049, 050)
+
+Two smaller things:
+- The administrator helper, if it was installed, stays after an uninstall, because removing it needs an administrator prompt. The uninstaller says so.
+- `MediaPics.Load` would load a picture from any web address. Only the caller in `SpotifyApp.cs` limits it to Spotify's own hosts.

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Commands;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Run;
 using Mantle.Core.Tests.Search;
@@ -131,6 +132,76 @@ public sealed class LauncherActionsTests
     }
 
     [Fact]
+    public async Task DuringAGameAPressedRowAsksTheFeatureHostAndItsAnswerIsTheRows()
+    {
+        var w = new W();
+        using var fx = new LauncherGoldenTests.Fixture();
+        var svc = new LauncherService(fx.Inputs, test: false, new ListLog()) { Seams = w.Seams };
+        var items = (await svc.IndexAsync()).Items;
+        string game = items.First(i => i.Path == "mantle:taskmgr:game").Id, tm = items.First(i => i.Path == "mantle:taskmgr").Id, st = items.First(i => i.Path == "mantle:settings").Id;
+        var asked = new List<string>();
+        CommandResult answer = CommandResult.Success();
+        bool rest = true;
+        svc.OpenForPress = (f, a, caller) =>
+        {
+            if (!rest) return null;
+            asked.Add(f + "|" + a["via"] + "|" + caller + (a["view"] is { } v ? "|" + v : ""));
+            return new ValueTask<CommandResult>(answer);
+        };
+        Assert.Equal(new LaunchResult(true), await svc.LaunchAsync(tm, null, "launcher"));
+        Assert.Equal(new LaunchResult(true), await svc.LaunchAsync(st, null, "launcher"));
+        Assert.Equal(new LaunchResult(true), await svc.LaunchAsync(game, null, "launcher"));   // the same window, on the game page
+        Assert.Equal(["taskmgr|the launcher|launcher", "settings|the launcher|launcher", "taskmgr|the launcher|launcher|game"], asked);
+        Assert.Empty(w.Windows); Assert.Empty(w.Settings); Assert.Empty(w.Started);
+        // it could not wake: Windows' own, with the reason
+        answer = CommandResult.Fail("the window broke");
+        var r = await svc.LaunchAsync(tm, null, "launcher");
+        Assert.Contains("the window broke", r.Reason);
+        Assert.Single(w.Started);
+        Assert.Equal(new LaunchResult(false, "the window broke"), await svc.LaunchAsync(game, null, "launcher"));   // Windows has nothing like it
+        Assert.Single(w.Started);
+        Assert.Equal("opened Windows Settings: the window broke", (await svc.LaunchAsync(st, null, "launcher")).Reason);
+        // a dry run asks nobody, and with no rest the row opens the usual way
+        asked.Clear();
+        Assert.True((await svc.LaunchAsync(tm, true, "launcher")).DryRun);
+        Assert.Empty(asked);
+        rest = false;
+        Assert.True((await svc.LaunchAsync(tm, null, "launcher")).Ok);
+        Assert.True((await svc.LaunchAsync(game, null, "launcher")).Ok);
+        Assert.Equal(["taskmgr|the launcher", "taskmgr:game|the launcher"], w.Windows);
+    }
+
+    [Fact]
+    public async Task TheWallpapersRowAsksForTheWindowAndSaysWhyItDidNotOpen()
+    {
+        var w = new W();
+        using var fx = new LauncherGoldenTests.Fixture();
+        var bus = new CommandBus();
+        var svc = new LauncherService(fx.Inputs, test: false, new ListLog()) { Seams = w.Seams, Bus = bus };
+        string id = (await svc.IndexAsync()).Items.First(i => i.Path == "mantle:wallpapers").Id;
+        var asked = new List<string>();
+        CommandResult answer = CommandResult.Success();
+        using var on = bus.Register(new CommandRegistration("wallpaper.open", "test", c => { asked.Add(c.Args.GetProperty("via").GetString() + "|" + c.Caller); return new(answer); }));
+        Assert.Equal(new LaunchResult(true), await svc.LaunchAsync(id));
+        Assert.Equal(["the launcher|launcher"], asked);
+        answer = CommandResult.Fail("Mantle rests while a game runs");
+        Assert.Equal(new LaunchResult(false, "Mantle rests while a game runs"), await svc.LaunchAsync(id));
+        Assert.True((await svc.LaunchAsync(id, true)).DryRun);
+        Assert.Equal(2, asked.Count);
+        Assert.Empty(w.Windows); Assert.Empty(w.Started);
+    }
+
+    [Fact]
+    public void ARowForACoveredWindowsPageAsksForItsPlace()
+    {
+        var p = LauncherLaunch.PressedOf(Item("setting", "Camera", "ms-settings:privacy-webcam"))!.Value;
+        Assert.Equal(("settings", "privacy", "camera"), (p.Feature, (string?)p.Args["section"], (string?)p.Args["page"]));
+        Assert.Null(LauncherLaunch.PressedOf(Item("setting", "Phone Link", "ms-settings:mobile-devices")));
+        Assert.Null(LauncherLaunch.PressedOf(Item("app", "Paint", @"C:\menu\Paint.lnk")));
+        Assert.Null(LauncherLaunch.PressedOf(Mantle("files", null)));
+    }
+
+    [Fact]
     public void WhenMantleSettingsIsOffWindowsPageOpensAndSaysWhy()      // LAU-193
     {
         var w = new W { SettingsWhy = "Mantle Settings is not running" };
@@ -170,6 +241,9 @@ public sealed class LauncherActionsTests
         Assert.EndsWith(@"\System32\Taskmgr.exe", w.Started[1].FileName);
         // "Get ready to game" has nothing like it in Windows
         Assert.Equal(new LaunchResult(false, "Mantle's task manager is off or resting while a game runs"), w.Go(Item("setting", "Get ready to game", "mantle:taskmgr:game")));
+        w.Window = new(WindowState.Failed);
+        Assert.Equal(new LaunchResult(false, "Mantle's task manager did not open, and gave no reason"), w.Go(Item("setting", "Get ready to game", "mantle:taskmgr:game")));
+        w.Window = new(WindowState.Off);
         w.StartError = "Access is denied";
         var r = w.Go(Mantle("taskmgr", lnk));
         Assert.False(r.Ok);

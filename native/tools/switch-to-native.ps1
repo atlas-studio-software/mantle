@@ -135,7 +135,7 @@ elseif (-not (TaskExists $ElectronTask)) { Say "  no '$ElectronTask' logon task;
 else { Sch $argv; Say "  disabled '$ElectronTask'" }
 
 # 5
-$instArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $installer, '-Exe', $Exe, '-TaskName', $NativeTask)
+$instArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $installer, '-Exe', $Exe, '-TaskName', $NativeTask, '-ElectronTask', $ElectronTask)
 Say "step 5: register (or re-point) the native logon task '$NativeTask' for $Exe"
 if ($DryRun) { Say ("  would run: " + (Show 'powershell.exe' $instArgs)) }
 else {

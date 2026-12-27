@@ -153,6 +153,20 @@ public static class TrayModel
         return out_;
     }
 
+    /// <summary>The switcher's two switches, first in the Features submenu, each with its state line under it (switcher.js
+    /// trayItems; a line over 110 characters ends in "..."). Nothing while the switcher is not running.</summary>
+    public static IReadOnlyList<TrayItem> SwitcherItems(Switcher.SwitcherTray? s)
+    {
+        if (s is null) return Array.Empty<TrayItem>();
+        static TrayItem Line(string? t) => TrayItem.Text("      " + (t is { Length: > 110 } ? t[..107] + "..." : t));
+        return new[]
+        {
+            new TrayItem(TrayItemKind.Checkbox, Switcher.SwitcherHook.TrayAltTabLabel, "switcher:altTab", Checked: s.AltTab), Line(s.Reason),
+            new TrayItem(TrayItemKind.Checkbox, Switcher.SwitcherHook.TrayWinKeysLabel, "switcher:winKeys", Checked: s.WinKeys), Line(s.WinKeysReason),
+            TrayItem.Separator,
+        };
+    }
+
     /// What the menu LOOKS like: equal signatures need no rebuild (main.js menuSignature).
     public static string Signature(IReadOnlyList<TrayItem> items)
     {

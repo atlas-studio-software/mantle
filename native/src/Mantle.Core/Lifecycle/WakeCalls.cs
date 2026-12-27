@@ -4,13 +4,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.Timers;
+using Mantle.Core.Features.Updates;
 
 namespace Mantle.Core.Lifecycle;
 
 /// <summary>
 /// What the app's resume and unlock hook calls on the command bus (main.js powerMonitor 'resume' listeners), lane
 /// r11-app-wiring. On resume from sleep: <c>timer.wake</c> (timer.js onWake: a timeout can be late across a sleep) and
-/// <c>gcal.resume</c> (BAR-463). An unlock calls nothing here (the look is re-read by the app itself). Each call is
+/// <c>gcal.resume</c> (BAR-463), and <c>updates.resume</c> (a due look for a new Mantle waits for the network). An unlock calls nothing here (the look is re-read by the app itself). Each call is
 /// started at once and none waits for another; a call that fails is one plain log line, never silent and never thrown.
 /// </summary>
 public static class WakeCalls
@@ -22,7 +23,7 @@ public static class WakeCalls
     /// The caller the bus sees.
     public const string Caller = "host";
 
-    static readonly string[] OnResume = { TimerFeature.WakeCommand, "gcal.resume" };
+    static readonly string[] OnResume = { TimerFeature.WakeCommand, "gcal.resume", UpdatesFeature.ResumeCommand };
 
     /// The commands a wake for <paramref name="why"/> calls, in the order they are started.
     public static IReadOnlyList<string> For(string? why) => why == Resume ? OnResume : Array.Empty<string>();

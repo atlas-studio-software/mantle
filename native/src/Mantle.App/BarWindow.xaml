@@ -31,6 +31,7 @@
             <ControlTemplate TargetType="Button">
               <Grid x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
                     Padding="{TemplateBinding Padding}">
+                <Grid.BackgroundTransition><BrushTransition Duration="0:0:0.15"/></Grid.BackgroundTransition>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal"/>
@@ -77,7 +78,7 @@
              (MANTLE_TEST_GLASS=electron) lays out exactly as before; the islands look sizes them in code
              (Surfaces/Bar/Frame/BarWindow.Islands.cs) -->
         <local:UiaGrid x:Name="LeftIsland" AutomationProperties.AutomationId="bar.island.left" AutomationProperties.Name="Start island" Grid.Column="0">
-        <Button x:Name="StartBtn" AutomationProperties.AutomationId="bar.start" AutomationProperties.Name="Start" Style="{StaticResource LgBtn}" Width="38"
+        <Button x:Name="StartBtn" AutomationProperties.AutomationId="bar.start" AutomationProperties.Name="Open the Mantle launcher" Style="{StaticResource LgBtn}" Width="38"
                 ToolTipService.ToolTip="Open the Mantle launcher">
           <Viewbox Width="22" Height="22"><Canvas x:Name="MarkHost" Width="24" Height="24"/></Viewbox>
         </Button>
@@ -135,7 +136,7 @@
                          Visibility="{x:Bind DividerVisibility, Mode=OneWay}"/>
               <Button Style="{StaticResource LgBtn}" Width="36" Click="Cell_Click" Loaded="Cell_Loaded" Tag="{x:Bind}"
                       AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneWay}"
-                      AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
+                      AutomationProperties.Name="{x:Bind Spoken, Mode=OneWay}"
                       AutomationProperties.HelpText="{x:Bind ExeName, Mode=OneWay}"
                       AutomationProperties.ItemStatus="{x:Bind Status, Mode=OneWay}"
                       ToolTipService.ToolTip="{x:Bind Tip, Mode=OneWay}">

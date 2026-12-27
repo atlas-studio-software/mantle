@@ -91,12 +91,26 @@ public static class TopBarModel
         return items;
     }
 
+    /// TOP-181: why the desktop is not behind the top bar, in plain words, from the glass layer's state; null unless
+    /// something FAILED (a desktop that simply has no picture is no failure: the plain bar is then right).
+    public static string? GlassWhy(string? state)
+    {
+        if (state == null || !state.StartsWith("plain: ", System.StringComparison.Ordinal)) return null;
+        if (state.Contains("decoded", System.StringComparison.Ordinal)) return "the desktop picture could not be read";
+        if (state.Contains("monitor", System.StringComparison.Ordinal)) return "the display could not be read";
+        return null;
+    }
+    public static string GlassNote(string why) => "The top bar cannot show the desktop behind it: " + why;
+
     static readonly TopBarItem[] NotRunning = { new("item", "Window layouts are not running", Enabled: false) };
     /// model.js MANTLE_MENU (the glyph's menu); "Keep the top bar over full-screen games" is checked from the state.
-    public static IReadOnlyList<TopBarItem> MantleMenu(bool overGames = false, bool peeking = false, JsonObject? layouts = null)
+    public static IReadOnlyList<TopBarItem> MantleMenu(bool overGames = false, bool peeking = false, JsonObject? layouts = null, string? glassWhy = null)
     {
         var (restore, save) = LayoutItems(layouts);
-        return new TopBarItem[]
+        // TOP-181: a bar that cannot show the desktop behind it says so first, with its reason
+        var head = glassWhy == null ? System.Array.Empty<TopBarItem>()
+            : new TopBarItem[] { new("info", GlassNote(glassWhy), Enabled: false, Bad: true), new("sep") };
+        return head.Concat(new TopBarItem[]
     {
         new("item", "About Mantle", "about"),
         new("item", "Mantle Settings…", "settings", Key: "Win+I"),
@@ -111,7 +125,7 @@ public static class TopBarModel
         new("item", "Sleep", "power", Power: "sleep"),
         new("item", "Restart…", "power", Power: "restart", Confirm: "Click again to restart"),
         new("item", "Shut down…", "power", Power: "shutdown", Confirm: "Click again to shut down"),
-    };
+    }).ToArray();
     }
 
     /// Separators trimmed at both ends and never doubled (model.js cleanItems), on the snapshot's JSON rows.
@@ -177,9 +191,9 @@ public static class TopBarModel
 
     /// TOP-018..023: the Mantle glyph, then (with a focus) the bold app name, then its own menus, or "Window" for an
     /// app without any (never for the desktop). Never an empty bar.
-    public static IReadOnlyList<TopBarTitle> Titles(JsonObject? f, JsonObject? menu, bool overGames = false, bool peeking = false, JsonObject? layouts = null)
+    public static IReadOnlyList<TopBarTitle> Titles(JsonObject? f, JsonObject? menu, bool overGames = false, bool peeking = false, JsonObject? layouts = null, string? glassWhy = null)
     {
-        var o = new List<TopBarTitle> { new("mantle", "Mantle", Glyph: true, Items: MantleMenu(overGames, peeking, layouts)) };
+        var o = new List<TopBarTitle> { new("mantle", "Mantle", Glyph: true, Items: MantleMenu(overGames, peeking, layouts, glassWhy)) };
         if (f == null) return o;
         o.Add(new("app", AppName(f), Bold: true, Items: AppMenu(f)));
         var src = menu?["items"] as JsonArray;

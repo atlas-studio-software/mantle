@@ -14,6 +14,12 @@ public sealed record TaskProc(int Pid, int Ppid, string Created, string File, st
 {
     /// pid|created: a reused pid is a different key.
     public string Key => $"{Pid}|{Created}";
+    /// Bytes read and written so far. Null = Windows did not say.
+    public double? Io { get; init; }
+    public bool Suspended { get; init; }
+    /// How many of each it has. Null = the snapshot did not say.
+    public double? Threads { get; init; }
+    public double? Handles { get; init; }
 }
 
 /// <summary>One <c>taskmgr.snapshot</c>: <paramref name="T"/> in ms, <paramref name="Idle"/> the Idle process's CPU time (-1 = not read),
@@ -25,12 +31,17 @@ public sealed record TaskSnapshot(double T, int Cpus, long Idle, int ParentPid, 
     {
         static long L(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number
             ? (v.TryGetInt64(out var l) ? l : (long)v.GetDouble()) : 0;
+        static double? D(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
         static string? S(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         var procs = new List<TaskProc>();
         if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("procs", out var ps) && ps.ValueKind == JsonValueKind.Array)
             foreach (var p in ps.EnumerateArray())
                 procs.Add(new TaskProc((int)L(p, "pid"), (int)L(p, "ppid"), S(p, "created") ?? "", S(p, "file") ?? "", S(p, "path"), S(p, "desc"),
-                    (int)L(p, "session"), L(p, "pws"), L(p, "cpu"), (int)L(p, "windows"), (int)L(p, "hung"), S(p, "title")));
+                    (int)L(p, "session"), L(p, "pws"), L(p, "cpu"), (int)L(p, "windows"), (int)L(p, "hung"), S(p, "title"))
+                {
+                    Io = D(p, "io"), Threads = D(p, "threads"), Handles = D(p, "handles"),
+                    Suspended = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("suspended", out var sus) && sus.ValueKind == JsonValueKind.True,
+                });
         var t = r.ValueKind == JsonValueKind.Object && r.TryGetProperty("t", out var tv) && tv.ValueKind == JsonValueKind.Number ? tv.GetDouble() : 0;
         var idle = r.ValueKind == JsonValueKind.Object && r.TryGetProperty("idle", out var iv) && iv.ValueKind == JsonValueKind.Number ? L(r, "idle") : -1;
         return new TaskSnapshot(t, (int)L(r, "cpus"), idle, (int)L(r, "parentPid"), procs);

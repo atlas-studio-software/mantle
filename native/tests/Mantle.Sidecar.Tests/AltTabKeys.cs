@@ -152,6 +152,16 @@ namespace Mantle.Sidecar.Tests {
         K(DOWN, true, "alt"), K(DOWN, false, "alt"), K(DOWN, true, "alt"), K(DOWN, false, "alt"), AltUp,
       }, new[] { "P", "S open:1", "S", "S right:2", "S", "S right:3", "S", "S right:4", "S", "S down:9", "S", "S down:13", "S", "D commit:13" });
 
+    // SWI-008, SWI-010: Right and Left go round the ends; Up on the first row and Down in a single row do nothing.
+    [TestMethod]
+    public void LeftAndRight_GoRoundTheEnds_UpAndDownDoNot() =>
+      Sim("Left and Right go round, Up and Down do not", new { n = 3, cols = 3 }, new[] {
+        AltDown, Tab(), TabUp(),
+        K(RIGHT, true, "alt"), K(RIGHT, false, "alt"), K(RIGHT, true, "alt"), K(RIGHT, false, "alt"),
+        K(LEFT, true, "alt"), K(LEFT, false, "alt"),
+        K(UP, true, "alt"), K(UP, false, "alt"), K(DOWN, true, "alt"), K(DOWN, false, "alt"), AltUp,
+      }, new[] { "P", "S open:1", "S", "S right:2", "S", "S right:0", "S", "S left:2", "S", "S up:2", "S", "S down:2", "S", "D commit:2" });
+
     // SWI-010: before main has sent the column count, Up/Down stay put.
     [TestMethod]
     public void UpDown_WithNoColumnCount_StayPut() =>

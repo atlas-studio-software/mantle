@@ -63,6 +63,20 @@ public class DeskShowGateTests
         }
     }
 
+    /// DESK-045: the panes' one motion is the fade of a covered widget and the menu's is its way in; nothing here runs on its own.
+    [Fact]
+    public void Nothing_on_the_desktop_layer_moves_at_rest()
+    {
+        foreach (string f in Directory.GetFiles(DeskDir, "*.cs"))
+        {
+            string code = Src(Path.GetFileName(f));
+            foreach (string loop in new[] { "RepeatBehavior", "IterationBehavior", "Storyboard", "KeyFrameAnimation", "StartAnimation" })
+                Assert.False(code.Contains(loop, StringComparison.Ordinal), Path.GetFileName(f) + " has " + loop);
+        }
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(Src("DeskPanes.cs"), "new ScalarTransition"));
+        Assert.Contains("LevitateMotion.PopIn(root)", Src("DeskMenuWindow.cs"));
+    }
+
     [Fact]
     public void The_usual_start_the_answer_comes_back_and_the_same_open_window_is_shown() => HostLoop.Run(async (_, time) =>
     {

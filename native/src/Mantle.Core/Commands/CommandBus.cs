@@ -39,11 +39,14 @@ public sealed class CommandBus : ICommandBus
         return new Unregister(this, command);
     }
 
+    /// What a call to a command nobody has registered answers.
+    public static string Unknown(string name) => $"Mantle has no command called \"{name}\"";
+
     public async ValueTask<CommandResult> CallAsync(string name, JsonObject? args = null, string caller = "host", CancellationToken cancel = default)
     {
         if (string.IsNullOrEmpty(name)) return CommandResult.Fail("Mantle was asked for a command with no name");
         if (!_commands.TryGetValue(name, out var reg)) {
-            var r = CommandResult.Fail($"Mantle has no command called \"{name}\"");
+            var r = CommandResult.Fail(Unknown(name));
             _calls?.Result(name, args, r);
             return r;
         }

@@ -298,8 +298,8 @@ public static class ClipsCore
     static int RestOver(ClipsRect r, ClipsPill? pill, int reach)
     {
         if (reach <= 0 || pill == null || pill.Edge == "top" || pill.Rect.Height <= 0) return 0;
-        double top = pill.Rect.Y + (pill.Shape == "edge" ? 1 : 0.75 + (1 - 0.94)) * pill.Rect.Height;   // where the hidden pill's top sits
-        return Math.Max(0, Math.Min(reach, (int)Math.Ceiling(r.Bottom - top)));
+        if (pill.Shape == "edge") return Math.Clamp(r.Bottom - pill.Rect.Bottom, 0, reach);   // a bar across the edge drops out fully
+        return (int)Mantle.Core.Features.Toasts.BannerGlide.Rest(r.Bottom, pill.Rect.Y, pill.Rect.Height, reach);
     }
 
     /// The card's own rectangle inside the panel's window, lifted that far.

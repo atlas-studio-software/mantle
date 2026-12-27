@@ -166,6 +166,9 @@ internal static class Host
         public Process Proc { get; }
         public IntPtr Hwnd { get; }
         public string Title { get; }
+        /// <summary>The keys the native fixture said it got, in order (virtual key codes).</summary>
+        public int[] Keys { get { lock (_keys) return _keys.ToArray(); } }
+        readonly List<int> _keys = new();
         /// <param name="exe"><see cref="Native"/> / <see cref="NativeB"/>, or powershell.exe / pwsh.exe (a WinForms window
         /// from a PowerShell script, for tests that need the powershell.exe app, like the strip's "Alpha Shell" pin). The bar
         /// groups windows by app, so two fixtures that must get two buttons need two different exes.</param>
@@ -185,6 +188,8 @@ internal static class Host
             {
                 if (e.Data is { } l && l.StartsWith("HWND ", StringComparison.Ordinal) && long.TryParse(l.AsSpan(5), out long n) && n != 0)
                     Interlocked.CompareExchange(ref shown, n, 0);
+                else if (e.Data is { } k && k.StartsWith("KEY ", StringComparison.Ordinal) && int.TryParse(k.AsSpan(4), out int vk))
+                    lock (_keys) _keys.Add(vk);
             };
             p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (err) err.AppendLine(e.Data); };
             var sw = Stopwatch.StartNew();

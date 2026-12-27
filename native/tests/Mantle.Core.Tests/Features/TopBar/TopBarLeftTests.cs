@@ -190,7 +190,7 @@ public class TopBarLeftTests
         Assert.Contains("_titlePool.Get(TopBarLeft.Title(t.Key))", render);
         Assert.Contains("Arrange(_left, \"left side\", _leftNow, TopBarLeft.Order(", render);
 
-        string fit = Body(bar, "void Fit()");
+        string fit = Body(bar, "void Fit(bool force = false)");
         Assert.False(string.IsNullOrEmpty(fit), "no Fit in TopBarSurface.cs");
         Assert.DoesNotContain("MakeButton(", fit);
         Assert.DoesNotContain("Children.Remove", fit);
@@ -199,7 +199,7 @@ public class TopBarLeftTests
         Assert.Contains("_moreBtn ??= MakeMore()", fit);
         // no room: "»" comes out (as the old Remove before the room check did) and _fitShown is left as it was
         Assert.Contains("if (avail <= 0) { Arrange(_left, \"left side\", _leftNow, TopBarLeft.Order(keys, null), left: true); return; }", fit);
-        Assert.Contains("if (_openKey != null || _left.Children.Count < 2) return;", fit);   // frozen while a menu is open (TOP-026)
+        Assert.Contains("if ((!force && _openKey != null) || _left.Children.Count < 2) return;", fit);   // frozen while a menu is open (TOP-026), but for a redraw
 
         // Click, drag and slide are wired where a button is made, never where it is restyled; the index is read when it fires
         string make = Body(bar, "Button MakeTitle(string id)");

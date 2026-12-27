@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Mantle.Core.Features.LauncherIndex;
 
 namespace Mantle.Core.Features.Run;
@@ -74,6 +75,18 @@ public static class LauncherLaunch
         }
     }
 
+    /// <summary>The feature whose own window this row opens, and what its "open" takes, for the two that rest during a game
+    /// (Files and Clips do not rest). Null = any other row.</summary>
+    public static (string Feature, JsonObject Args)? PressedOf(LauncherItem item)
+    {
+        if (item.Kind != "setting" && string.IsNullOrEmpty(item.MantleApp)) return null;
+        if (item.Path == "mantle:taskmgr") return ("taskmgr", new JsonObject { ["via"] = Via });
+        if (item.Path == "mantle:taskmgr:game") return ("taskmgr", new JsonObject { ["via"] = Via, ["view"] = "game" });
+        if (item.Path == "mantle:settings") return ("settings", new JsonObject { ["via"] = Via });
+        if (!item.Path.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) || SettingsTable.CoverOf(item.Path) is not { } to) return null;
+        return ("settings", new JsonObject { ["via"] = Via, ["section"] = to.Section, ["page"] = to.Page, ["row"] = to.Row });
+    }
+
     public static LaunchResult Launch(LauncherItem? item, bool dryRun, LaunchSeams? seams = null)
     {
         if (item == null || string.IsNullOrEmpty(item.Kind)) return No("that row has no item attached (a bug in the launcher)");
@@ -138,7 +151,7 @@ public static class LauncherLaunch
         // a machine in trouble always gets one.
         if (r.State == WindowState.Failed)
         {
-            string name = app switch { "files" => "Mantle Files", "player" => "Mantle Player", "clips" => "Mantle Clips", "taskmgr" => "Mantle's task manager", _ => "Mantle's " + target + " window" };
+            string name = app switch { "files" => "Mantle Files", "player" => "Mantle Player", "clips" => "Mantle Clips", "taskmgr" or "taskmgr:game" => "Mantle's task manager", _ => "Mantle's " + target + " window" };
             off = r.Reason.Length > 0 ? r.Reason : name + " did not open, and gave no reason";
             if (app != "taskmgr") return No(off);
         }

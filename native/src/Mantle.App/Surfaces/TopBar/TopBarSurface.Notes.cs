@@ -49,7 +49,7 @@ internal sealed partial class TopBarSurface
         bool ok = r.Ok && !(r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var k) && k.ValueKind == JsonValueKind.False);
         string? why = r.Ok ? (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var rv) && rv.ValueKind == JsonValueKind.String ? rv.GetString() : null) : r.Error;
         string? note = ok ? null : NotesRefusal.Next(why);
-        _ctx.Log.Line("tool pressed: notes" + (ok ? (wasOpen ? " (was open)" : "") : " (refused: " + (why ?? "no reason") + (note == null ? "; " + NotesRefusalNote.AlreadySaid : "") + ")"));
+        _ctx.Log.Line("tool pressed: notes" + (ok ? (wasOpen ? " (was open)" : "") : " (refused: " + (why == null ? "no reason" : TopBarMenu.LogNote(why, _test)) + (note == null ? "; " + NotesRefusalNote.AlreadySaid : "") + ")"));
         if (note != null) SetNote(note);
     }
 

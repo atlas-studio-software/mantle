@@ -76,29 +76,29 @@ folder (each that exists), and checks the five files' stamps (last write + lengt
 poll attaches watchers to folders that appear later and catches anything a watcher drops (buffer
 overflow, folder deleted). A changed stamp re-reads that file and raises `Changed` once.
 
-## Everything else Electron keeps under the root (not read by native)
+## Everything else Electron keeps under the root
 
-Found by grepping main.js and lib/ for `getPath('userData')` and the file-name constants. Native
-has no reader for these; none is needed by the bar.
+Read and written by native too, in Electron's own shape (the contract test of each is in `docs/parity/ship.md`, DATA-001 on):
 
-| file | writer | what it is |
+| file | native reader | what it is |
 |---|---|---|
-| `shell-state.json` | main.js + the C# sidecar | what Windows looked like before Mantle changed it (tools/restore-windows.ps1 reads it) |
-| `features\<feature>.json`, `features\<feature>\...` | lib/features.js (each feature's `ctx.settings`) | per-feature settings (e.g. `features\settings.json` holds the Settings sections) |
-| `features\files-last.json`, `features\gamemode-restore.json`, `features\player-library.json`, ... | lib/features/* | feature state |
-| `switcher.json` | lib/switcher.js | Alt+Tab switcher settings |
-| `notifications-seen.json` | lib/notifications.js | which notifications were seen |
-| `notif-banners.json` | lib/features/toasts.js | banner record |
-| `keep-ready.json` | lib/keep-ready.js | keep-ready state |
-| `media-guard.json` | lib/media-guard.js | protected media apps (user-edited) |
-| `crash.json` | main.js | the last crash, for the next start |
-| `diagnostic-report.txt` | main.js | a report the user asked for |
-| `first-run.json` | lib/welcome.js | whether the welcome was shown |
-| `installed-consent.json` | lib/packaged.js | the installed build's consent |
-| `supervisor-main.json`, `supervisor-state.json` | lib/supervisor.js | crash supervisor state |
-| `update-pending.json`, `update-done.json`, `update-failed.json`, `update-failed-release.json`, `update.log`, `update-watch.json` | lib/updater.js | updater state |
-| `mantle.log` (+ `.1`, `.2`) | main.js `--log=` tee | Electron's log |
-| `Local Storage\`, other Chromium folders | Electron itself | browser storage |
+| `shell-state.json` | `Safety/ShellGuard`, `Safety/Shells` (`DirtyStart`) (the sidecar writes it) | what Windows looked like before Mantle changed it (tools/restore-windows.ps1 reads it) |
+| `features\<feature>.json`, `features\<feature>\...` | each feature, through `FeatureStore` | per-feature settings |
+| `files-last.json`, `gamemode-restore.json`, `ping-tests.json`, `ramreclaim-journal.json`, `taskmgr-history.json` | the feature of that name | feature state |
+| `switcher.json`, `keep-ready.json`, `media-guard.json` | Switcher, KeepReady, `Media/MediaPickGuard` | settings |
+| `notifications-seen.json`, `notif-banners.json` | Notifications, Toasts | which ones were seen; which pop-ups Mantle turned off |
+| `crash.json`, `supervisor-main.json` | `Lifecycle/Crash`, `Lifecycle/Supervisor` | the last crashes; which program the crash recovery starts |
+| `first-run.json` | `Welcome/FirstRun` | whether the welcome was shown |
+| `installed-consent.json` | `Boot/FirstStart` | the yes to the first start of an installed copy; Electron's counts too |
+
+Not read by native; nothing native does changes or removes them:
+
+| file | writer | what a switch means for it |
+|---|---|---|
+| `update-*.json`, `update.log` | lib/updater.js | native never applies an update: it reads and writes no `update-*.json`, and a stale one starts nothing (DATA-030). It writes `update.log` (newest 200 lines, whole-file replace) and shares `features\updates.json` (`cache`, `laterTag`, `laterUntil`) with Electron |
+| `mantle.log` (+ `.1`, `.2`) | main.js `--log=` tee | stays as Electron's log; native writes its own (DATA-012) |
+| `player-library.json`, `player-covers\`, `player-thumbs\` | lib/features/player* | until Mantle Player exists in native (DATA-026) |
+| `Local Storage\`, other Chromium folders | Electron itself | the widgets switch and Task Manager's layout live here and start at their defaults (DATA-044, DATA-045); `Local State` is read for the Google sign-in's key only |
 
 None of the user's own files or values were copied to make this table or the test fixtures: the
 fixtures in `native/tests/Mantle.Core.Tests/Fixtures/profile` are synthetic, built from the schemas

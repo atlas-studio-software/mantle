@@ -148,7 +148,7 @@ deliberate deviation for safety.
   `OrderSave` (jumplist.js 'order'). `PinOverlay.MergeOrder` is _jumplist-pins.js#mergeOrder.
 - Saving: pins go into `features\jumplist.json` "pins".order through a `JsonStore` on the ONE write gate (hide, add and
   every other key kept; a file changed on disk is re-read first). `BarTasksHost` opens its own `Stores` for it, because
-  the feature host's are made later in HostStart and no native feature opens jumplist.json yet: when one does, it should
+  the feature host's are made later in HostStart; `JumpListFeature` is the switch only and opens no file. If it ever does, it should
   hand the strip that same store. Running-only apps: `RunningOrder` for the session, on top of BAR-289's first-seen order.
   After a drop the host rebuilds at once (still at most once a second), saved or not.
 - Strip (`Tasks/BarWindow.Drag.cs`): handlers on the Dock with handledEventsToo. The lift takes the pointer capture from

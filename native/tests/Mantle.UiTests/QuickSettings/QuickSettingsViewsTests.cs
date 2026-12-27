@@ -22,21 +22,22 @@ public class QuickSettingsViewsTests
             "{\"ssid\":\"Library guest\",\"hex\":\"4c\",\"signal\":20,\"secure\":false,\"known\":false,\"connected\":false,\"action\":\"open\"}]}," +
         "\"btList\":{\"ok\":true,\"present\":true,\"on\":true,\"devices\":[" +
             "{\"id\":\"bt-1\",\"name\":\"Mantle buds\",\"kind\":\"headphones\",\"connected\":true,\"battery\":60,\"canConnect\":true}," +
-            "{\"id\":\"bt-2\",\"name\":\"Desk mouse\",\"kind\":\"mouse\",\"connected\":false,\"canConnect\":false,\"connectWhy\":\"Windows connects a mouse by itself\"}]}," +
+            "{\"id\":\"bt-2\",\"name\":\"Desk <b>mouse</b> &amp; co\",\"kind\":\"mouse\",\"connected\":false,\"canConnect\":false,\"connectWhy\":\"Windows connects a mouse by itself\"}]}," +
         "\"devices\":[{\"id\":\"dev-1\",\"name\":\"Speakers\",\"isDefault\":true,\"roles\":{\"communications\":true}},{\"id\":\"dev-2\",\"name\":\"Headset\",\"isDefault\":false}]," +
-        "\"sessions\":[{\"key\":\"app-1\",\"name\":\"Music player\",\"level\":40,\"muted\":false,\"active\":true,\"path\":\"C:\\\\Apps\\\\music.exe\"},{\"key\":\"sys\",\"system\":true,\"level\":100,\"muted\":false,\"active\":false}]}";
+        "\"sessions\":[{\"key\":\"app-1\",\"name\":\"Music player\",\"level\":40,\"muted\":false,\"active\":true,\"path\":\"C:\\\\Apps\\\\music.exe\",\"icon\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"},{\"key\":\"sys\",\"system\":true,\"level\":100,\"muted\":false,\"active\":false}]}";
 
     static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(300); }
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
 
-    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys)
+    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys, Action? beforeOpen = null)
     {
         string dir = FrameProbe.NewDir(profile);
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = Fixture };
         if (keys) env["MANTLE_TEST_QS_KEYS"] = "1";
         var app = BarApp.Launch(profile, "light", env: env, extra: new[] { "--bench-out=" + dir });
         Host.LogContains(() => FrameProbe.Log(dir), "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken", 15000);
+        beforeOpen?.Invoke();
         ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
@@ -125,6 +126,7 @@ public class QuickSettingsViewsTests
         Assert.AreEqual("Mantle buds", buds.Name);
         Assert.AreEqual("Connected", Help(buds));
         Assert.AreEqual("Not connected", Help(El(w, "qs.bt.dev.1")));
+        Assert.AreEqual("Desk <b>mouse</b> &amp; co", El(w, "qs.bt.dev.1").Name, "a device's name is shown as the plain text it is (BAR-639)");
         Assert.IsNotNull(El(w, "qs.bt.add"));
         Host.Screenshot("qs-view-bt");
         ClickEl(buds);
@@ -140,6 +142,7 @@ public class QuickSettingsViewsTests
         Assert.AreEqual("Headset", El(w, "qs.sound.dev.1").Name);
         Assert.AreEqual("40%", El(w, "qs.app.0.value").Name);
         Assert.AreEqual("Volume for Music player", El(w, "qs.app.0.volume").Name);
+        Assert.AreEqual("Music player", El(w, "qs.app.0.icon").Name);   // the app's own icon in place of its letter
         Host.Screenshot("qs-view-sound");
         ClickEl(El(w, "qs.sound.dev.1"));
         Has(dir, "qs: dry run (--test): the output device would ask the sidecar audio default {\"device\":\"<5 chars>\"}; nothing was sent", "no output dry run");
@@ -225,5 +228,61 @@ public class QuickSettingsViewsTests
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Has(dir, "pop-up Quick settings: gave the keyboard back (the password field closed)", "Esc did not give the keyboard back");
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("qs.wifi.password")) == null, 3000), "the password field stayed after Esc");
+    }
+
+    /// BAR-621, BAR-697, BAR-178 and quick settings' half of BAR-401: the app that was in front takes the keyboard back
+    /// while the password box is open. The panel stays (that app was already there), the box goes, its row says why, and
+    /// Mantle leaves the keyboard where the user took it.
+    [TestMethod]
+    public void Another_window_taking_the_keyboard_closes_the_password_box_and_the_row_says_so()
+    {
+        using var front = new Host.Fixture("Mantle keyboard fixture", 200, 200);
+        var (app, dir, w) = Open("qs-kblost", keys: true,
+            beforeOpen: () => Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the fixture could not take the foreground before quick settings opened"));
+        using var _ = app;
+        Press(w, "qs.more.wifi");
+        ClickEl(El(w, "qs.wifi.net.1"));
+        ClickEl(El(w, "qs.wifi.connect"));
+        Has(dir, "pop-up Quick settings: took the keyboard on its own ask", "the pop-up did not take the keyboard");
+        El(w, "qs.wifi.password");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the fixture could not take the keyboard back");
+        Has(dir, "pop-up Quick settings: another window took the keyboard; it is not dragged back", "the pop-up did not notice that it lost the keyboard");
+        Has(dir, "qs: the password box closed: the keyboard went to another window", "the password box was not closed");
+        Assert.IsTrue(Host.Until(() => El(w, "qs.wifi.error").Name.StartsWith("The keyboard went to another window, so the password box closed.", StringComparison.Ordinal), 3000),
+            $"the row says \"{El(w, "qs.wifi.error").Name}\"");
+        Assert.IsNull(w.FindFirstDescendant(cf => cf.ByAutomationId("qs.wifi.password")), "a dead password box stayed on screen");
+        Assert.IsTrue(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), "quick settings closed");
+        Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "the keyboard was dragged back");
+        Host.Screenshot("qs-wifi-keyboard-lost");
+    }
+
+    /// BAR-614: a click opens a row, the next one closes it, and a click on another row while the password box is open
+    /// closes that box and gives the keyboard back. BAR-397: a right click outside closes the panel too.
+    [TestMethod]
+    public void A_row_opens_and_closes_one_at_a_time_and_a_right_click_outside_closes_the_panel()
+    {
+        var (app, dir, w) = Open("qs-rows", keys: true);
+        using var _ = app;
+        bool Gone(string id) => Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId(id)) == null, 3000);
+        Press(w, "qs.more.wifi");
+        ClickEl(El(w, "qs.wifi.net.0"));
+        El(w, "qs.wifi.disconnect");
+        ClickEl(El(w, "qs.wifi.net.0"));
+        Assert.IsTrue(Gone("qs.wifi.disconnect"), "a second click did not close the row");
+
+        ClickEl(El(w, "qs.wifi.net.1"));
+        ClickEl(El(w, "qs.wifi.connect"));
+        Has(dir, "pop-up Quick settings: took the keyboard on its own ask", "the pop-up did not take the keyboard");
+        El(w, "qs.wifi.password");
+        ClickEl(El(w, "qs.wifi.net.0"));
+        Assert.IsTrue(Gone("qs.wifi.password"), "the password box stayed when another row was opened");
+        El(w, "qs.wifi.disconnect");
+        Has(dir, "pop-up Quick settings: gave the keyboard back", "the keyboard was not given back");
+
+        FlaUI.Core.Input.Mouse.Position = new System.Drawing.Point(200, 200);
+        Thread.Sleep(200);
+        FlaUI.Core.Input.Mouse.Click(MouseButton.Right);
+        Has(dir, "pop-up Quick settings: closed (a right click outside)", "a right click outside did not close the panel");
     }
 }

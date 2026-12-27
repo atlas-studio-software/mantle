@@ -92,4 +92,70 @@ public class PowerModeTests
         Assert.Equal("performance", body.GetProperty("mode").GetString());
         Assert.False(body.TryGetProperty("ev", out _));
     });
+
+    const string Plan = "{\"plan\":\"381b4222-f694-41f0-9685-ff5bb260df2e\"}";
+
+    [Fact]
+    public void Switched_off_in_the_tray_every_command_is_refused_and_windows_is_not_asked() => T(async r =>
+    {
+        Sidecar(r);
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        Assert.True(r.Host.TrySetEnabled("powermode", false, "the tray menu").Ok);
+        r.Platform.Calls.Clear();
+        foreach (var (verb, args) in new[] { ("powermode.get", "{}"), ("powermode.set", "{\"mode\":\"performance\"}"), ("powermode.plan", Plan) }) {
+            var no = (await r.Bus.CallAsync(verb, A(args))).Result;
+            Assert.False(no.GetProperty("ok").GetBoolean(), verb);
+            Assert.Equal("the power mode switch is turned off in Mantle’s tray menu", no.GetProperty("reason").GetString());
+        }
+        Assert.Empty(r.Platform.Calls);
+    }, test: false);
+
+    [Fact]
+    public void No_answer_is_said_plainly_with_the_state_read_back_and_the_detail_only_logged() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Handle("powermode.set", _ => PlatformReply.Fail(PlatformOutcome.Failed, "set detail"));
+        r.Platform.Handle("powermode.plan", _ => PlatformReply.Fail(PlatformOutcome.Failed, "plan detail"));
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        foreach (var (verb, args) in new[] { ("powermode.set", "{\"mode\":\"performance\"}"), ("powermode.plan", Plan) }) {
+            var no = (await r.Bus.CallAsync(verb, A(args))).Result;
+            Assert.False(no.GetProperty("ok").GetBoolean(), verb);
+            Assert.Equal("Windows did not answer in time. Try again in a moment", no.GetProperty("reason").GetString());
+            Assert.Equal("balanced", no.GetProperty("state").GetProperty("mode").GetString());
+        }
+        Assert.True(r.Logged("set performance failed: set detail"));
+        Assert.True(r.Logged("plan failed: plan detail"));
+        double Ms(string verb) => r.Platform.Calls.Last(c => c.Verb == verb).Timeout.TotalMilliseconds;
+        Assert.Equal((3000d, 4000d, 6000d), (Ms("powermode.get"), Ms("powermode.set"), Ms("powermode.plan")));
+        r.Platform.Handle("powermode.get", _ => PlatformReply.Fail(PlatformOutcome.Failed, "get detail"));
+        var got = (await r.Bus.CallAsync("powermode.get")).Result;
+        Assert.Equal("Windows did not answer in time, so Mantle could not read the power mode", got.GetProperty("reason").GetString());
+        Assert.False(got.GetProperty("available").GetBoolean());
+    }, test: false);
+
+    [Fact]
+    public void The_watch_starts_with_the_helper_and_ends_with_the_feature_and_neither_changes_windows() => T(async r =>
+    {
+        Sidecar(r);
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        Assert.True(r.Host.List().Single().Ok);
+        await r.Host.StopAllAsync("quit");
+        Assert.Equal(new[] { "{\"on\":true}", "{\"on\":false}" }, r.Platform.Calls.Where(c => c.Verb == "powermode.watch").Select(c => c.ArgsJson));
+        Assert.DoesNotContain(r.Platform.Calls, c => c.Verb is "powermode.set" or "powermode.plan");
+    }, test: false);
+
+    [Fact]
+    public void A_watch_that_did_not_start_is_the_features_health() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Handle("powermode.watch", _ => PlatformReply.Fail(PlatformOutcome.Failed, "no such verb"));
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        var f = r.Host.List().Single();
+        Assert.False(f.Ok);
+        Assert.Contains("power mode changes are not being watched: no such verb", f.Reason);
+    }, test: false);
 }

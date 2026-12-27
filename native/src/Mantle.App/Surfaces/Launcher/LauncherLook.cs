@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Mantle.App.Native;
+using Mantle.App.Shell.Levitate;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -32,37 +33,33 @@ namespace Mantle.App.Surfaces.Launcher;
 /// </summary>
 internal sealed class LauncherLook
 {
-    public const double PopMs = 340, ReducedMs = 120, Land = 0.85, FadeInMs = 150;
+    public const double FadeInMs = 150;
     const double LightSigma = 12, LightSaturate = 1.5, DarkSigma = 5, DarkDim = 0.8;
 
     readonly DispatcherQueue _q;
     readonly Mantle.Core.Logging.ILogSink _log;
-    readonly FrameworkElement _panel, _shadowEl, _dim;
+    readonly HingeMotion _hinge;
+    readonly FrameworkElement _shadowEl;
     readonly Border _bdrop;
     readonly Microsoft.UI.Xaml.Controls.Image _shadow;
     readonly ImageBrush _bdropBrush = new() { Stretch = Stretch.Fill };
     WriteableBitmap? _bdropBmp;
     int _shotSeq;
     string? _shadowKey;
-    bool _folding;
-    CompositionScopedBatch? _foldBatch;
 
     /// Why there is no picture under the pane now (null: there is one, or it is still coming). The footer shows it.
     public string? NoPicture { get; private set; }
     public event Action? NoPictureChanged;
 
-    public LauncherLook(DispatcherQueue q, Mantle.Core.Logging.ILogSink log, FrameworkElement panel, Border bdrop, Microsoft.UI.Xaml.Controls.Image shadow, FrameworkElement dim)
+    public LauncherLook(DispatcherQueue q, Mantle.Core.Logging.ILogSink log, FrameworkElement panel, Border bdrop, Microsoft.UI.Xaml.Controls.Image shadow, FrameworkElement dim, double inset)
     {
-        _q = q; _log = log; _panel = panel; _bdrop = bdrop; _shadow = shadow; _shadowEl = shadow; _dim = dim;
+        _q = q; _log = log; _bdrop = bdrop; _shadow = shadow; _shadowEl = shadow;
+        _hinge = new HingeMotion(q, dim, (panel, 0), (shadow, inset));
         _bdrop.Background = _bdropBrush;
         _bdrop.Opacity = 0;
     }
 
-    internal static bool Reduced()
-    {
-        try { return !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; }
-        catch (Exception) { return false; }
-    }
+    internal static bool Reduced() => Mantle.App.Shell.Levitate.LevitateMotion.Reduced();
 
     void SetNoPicture(string? why)
     {
@@ -276,113 +273,21 @@ internal sealed class LauncherLook
 
     // ------------------------------------------------------------------ the unfold and the fold
 
-    /// The open: from the left half to the whole pane round a centre hinge (or the reduced-motion fade). Nothing moves inside.
-    public void Unfold(double paneW, double inset)
-    {
-        CancelFold();
-        var root = ElementCompositionPreview.GetElementVisual(_panel);
-        var comp = root.Compositor;
-        var shadowVis = ElementCompositionPreview.GetElementVisual(_shadowEl);
-        var dimVis = ElementCompositionPreview.GetElementVisual(_dim);
-        if (Reduced())
-        {
-            root.Clip = null; shadowVis.Clip = null; dimVis.Opacity = 0;
-            Fade(_panel, 0, 1, ReducedMs, linear: true);
-            Fade(_shadowEl, 0, 1, ReducedMs, linear: true);
-            return;
-        }
-        root.Opacity = 1; shadowVis.Opacity = 1;
-        var ease = comp.CreateCubicBezierEasingFunction(new Vector2(.4f, 0), new Vector2(.1f, 1));
-        var dur = TimeSpan.FromMilliseconds(PopMs * Land);
-        var clip = comp.CreateInsetClip(); root.Clip = clip;
-        var sclip = comp.CreateInsetClip(); shadowVis.Clip = sclip;
-        clip.StartAnimation("RightInset", Inset(comp, (float)(paneW / 2), 0, ease, dur));
-        sclip.StartAnimation("RightInset", Inset(comp, (float)(paneW / 2 + inset), 0, ease, dur));
-        var d = comp.CreateScalarKeyFrameAnimation();
-        d.InsertKeyFrame(0, 1); d.InsertKeyFrame((float)Land, 1); d.InsertKeyFrame(1, 0);
-        d.Duration = TimeSpan.FromMilliseconds(PopMs);
-        dimVis.StartAnimation("Opacity", d);
-    }
-
-    /// The close: the unfold backwards; done() runs when it has landed (the window hides then). A new open cancels it.
-    public void Fold(double paneW, double inset, Action done)
-    {
-        CancelFold();
-        var root = ElementCompositionPreview.GetElementVisual(_panel);
-        var comp = root.Compositor;
-        var shadowVis = ElementCompositionPreview.GetElementVisual(_shadowEl);
-        var dimVis = ElementCompositionPreview.GetElementVisual(_dim);
-        _folding = true;
-        var batch = comp.CreateScopedBatch(CompositionBatchTypes.Animation);
-        _foldBatch = batch;
-        if (Reduced())
-        {
-            root.Clip = null; shadowVis.Clip = null;
-            var f = comp.CreateScalarKeyFrameAnimation(); f.InsertKeyFrame(0, 1); f.InsertKeyFrame(1, 0, comp.CreateLinearEasingFunction());
-            f.Duration = TimeSpan.FromMilliseconds(ReducedMs);
-            root.StartAnimation("Opacity", f); shadowVis.StartAnimation("Opacity", f);
-        }
-        else
-        {
-            var ease = comp.CreateCubicBezierEasingFunction(new Vector2(.9f, 0), new Vector2(.6f, 1));
-            var dur = TimeSpan.FromMilliseconds(PopMs);
-            var clip = comp.CreateInsetClip(); root.Clip = clip;
-            var sclip = comp.CreateInsetClip(); shadowVis.Clip = sclip;
-            clip.StartAnimation("RightInset", Inset(comp, 0, (float)(paneW / 2), ease, dur));
-            sclip.StartAnimation("RightInset", Inset(comp, 0, (float)(paneW / 2 + inset), ease, dur));
-            var d = comp.CreateScalarKeyFrameAnimation(); d.InsertKeyFrame(0, 0); d.InsertKeyFrame(1, 1); d.Duration = dur;
-            dimVis.StartAnimation("Opacity", d);
-            // the pane goes off over the last eighth, so the half that is left does not pop off (unfold-live.js)
-            var off = comp.CreateScalarKeyFrameAnimation(); off.InsertKeyFrame(0, 1); off.InsertKeyFrame(.875f, 1); off.InsertKeyFrame(1, 0); off.Duration = dur;
-            root.StartAnimation("Opacity", off); shadowVis.StartAnimation("Opacity", off);
-        }
-        batch.End();
-        void Landed()
-        {
-            if (!ReferenceEquals(_foldBatch, batch)) return;               // an open came first, or it already landed
-            _folding = false; _foldBatch = null;
-            done();
-        }
-        batch.Completed += (_, _) => Landed();
-        // unfold-live.js: it also resolves on a timer (duration + 150 ms) if no frame comes, so a close never hangs
-        DispatcherQueueTimerLike.After(_q, (int)(PopMs + 150), Landed);
-    }
-
-    public bool Folding => _folding;
-
-    void CancelFold()
-    {
-        _foldBatch = null; _folding = false;
-        foreach (var el in new[] { _panel, _shadowEl })
-        {
-            var v = ElementCompositionPreview.GetElementVisual(el);
-            v.StopAnimation("Opacity"); v.Opacity = 1;
-        }
-    }
-
+    /// The open and the close (Shell/Motion/HingeMotion.cs, shared with Task View). A new open cancels a close.
+    public void Unfold(double paneW) => _hinge.Open(paneW);
+    /// done() runs when it has landed: the window hides then.
+    public void Fold(double paneW, Action done) => _hinge.Close(paneW, done);
+    public bool Folding => _hinge.Closing;
     /// Back to rest (no clip, no dim) when hidden without a fold (a --test hide, a theme change).
-    public void Rest()
-    {
-        CancelFold();
-        foreach (var el in new[] { _panel, _shadowEl }) ElementCompositionPreview.GetElementVisual(el).Clip = null;
-        var dv = ElementCompositionPreview.GetElementVisual(_dim); dv.StopAnimation("Opacity"); dv.Opacity = 0;
-    }
+    public void Rest() => _hinge.Rest();
 
-    static ScalarKeyFrameAnimation Inset(Compositor c, float from, float to, CompositionEasingFunction ease, TimeSpan dur)
-    {
-        var a = c.CreateScalarKeyFrameAnimation();
-        a.InsertKeyFrame(0, from); a.InsertKeyFrame(1, to, ease);
-        a.Duration = dur;
-        return a;
-    }
-
-    static void Fade(UIElement el, float from, float to, double ms, bool linear = false)
+    static void Fade(UIElement el, float from, float to, double ms)
     {
         var v = ElementCompositionPreview.GetElementVisual(el);
         var c = v.Compositor;
         var a = c.CreateScalarKeyFrameAnimation();
         a.InsertKeyFrame(0, from);
-        a.InsertKeyFrame(1, to, linear ? c.CreateLinearEasingFunction() : c.CreateCubicBezierEasingFunction(new Vector2(.2f, 0), new Vector2(0, 1)));
+        a.InsertKeyFrame(1, to, c.CreateCubicBezierEasingFunction(new Vector2(.2f, 0), new Vector2(0, 1)));
         a.Duration = TimeSpan.FromMilliseconds(ms);
         v.StartAnimation("Opacity", a);
         // XAML's own Opacity is the resting value (a StartAnimation does not change it)

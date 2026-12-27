@@ -92,4 +92,37 @@ public static class NotificationWords
         if (bad && n > 0) return NotificationCentre.Str(p!["reason"]) ?? "";
         return NotificationCentre.Str(p?["seenNote"]) ?? "";
     }
+
+    /// notifications.js act() + bar.js callR(): the note a dismiss, clear or open leaves. "" when it worked. A command that
+    /// failed, or answered ok:false, is "<what> failed: <why>"; one that worked for some only is "<what>: <why>".
+    public static string ActNote(string what, string command, string? error, JsonObject? reply)
+    {
+        if (error != null) return what + " failed: " + error;
+        if (reply != null && NotificationCentre.IsFalse(reply["ok"]))
+            return what + " failed: " + (NotificationCentre.Str(reply["reason"]) ?? command + " replied ok:false and gave no reason");
+        if (reply?["failed"] is JsonArray { Count: > 0 }) return what + ": " + (NotificationCentre.Str(reply["reason"]) ?? "Windows kept some of them");
+        return "";
+    }
+
+    /// seeAll(): the note when the shown ones could not be marked as seen, else "".
+    public static string SeenNote(string? error, JsonObject? reply)
+    {
+        string? why = error ?? (reply != null && NotificationCentre.IsFalse(reply["ok"]) ? NotificationCentre.Str(reply["reason"]) ?? "no reason was given" : null);
+        return why == null ? "" : "could not mark these as seen, so the bell may keep counting them: " + why;
+    }
+
+    /// load(): "notifs.get" itself failed.
+    public static string GetNote(string? error) => "could not read the notifications: " + (error ?? "no reason was given");
+
+    /// init(): the payload that stands in when the bar cannot hear about notifications (the bell mutes, its chip says why).
+    public static JsonObject Deaf(string why) => new() {
+        ["ok"] = false, ["available"] = false, ["reason"] = "the bar cannot hear about notifications: " + why,
+        ["toasts"] = new JsonArray(), ["unread"] = 0, ["count"] = 0,
+    };
+
+    /// The foot's small line when the list is plainer than it could be, else null.
+    public static string? DetailLine(JsonObject? p) => NotificationCentre.Str(p?["detail"]) is { } d ? "Plainer than it could be: " + d : null;
+
+    /// .ntf-list: 300 tall at most, 240 while a note or the detail line takes room.
+    public static double ListMax(string note, string? detail) => note.Length > 0 || detail != null ? 240 : 300;
 }

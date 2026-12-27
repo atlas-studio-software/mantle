@@ -27,8 +27,8 @@ public sealed record SnapPickResult(bool Stale, string? Error, PlatformReply? Re
 /// <summary>
 /// THE WIN+Z PICKER AND SNAP ASSIST, as a model (lib/features/snap.js#picker, #pickZone, #openAssist, #candidates,
 /// #pickWindow, #giveFocus, #end, the pick / dismiss commands, #reveal's keyboard check), lane r9-snap. No surface: a
-/// panel is a <see cref="SnapShow"/> to draw and a hide by seq, so the surface that lands on the shared style layer
-/// stays thin. NOT WIRED YET: SnapFeature does not claim Win+Z until that surface exists (lane notes, Deviations).
+/// panel is a <see cref="SnapShow"/> to draw and a hide by seq, so the surface (Mantle.App
+/// Surfaces/Snap, through <see cref="ISnapSeat"/>) stays thin; <see cref="SnapFeature"/> drives it.
 /// SAFETY: every window a pick moves (snap.zone) goes through the same never-strand check and put-back as Win+arrow
 /// (<see cref="SnapCore"/>.LandedAsync); a window that had to be put back gets no Snap Assist (its zone is not where
 /// the empty zones were measured), and a put-back that fails is a notice.
@@ -55,6 +55,7 @@ public sealed class SnapPanel
     readonly bool _test;
     readonly Func<SnapBox, SnapBox> _toDip;
     readonly Func<SnapBox, SnapBox?>? _workOf;
+    readonly Func<SnapLab?>? _lab;
     int _seq;
 
     /// <summary>The open panel, null when none.</summary>
@@ -67,13 +68,16 @@ public sealed class SnapPanel
     public string? LastEnded { get; private set; }
 
     /// <param name="toDip">physical to DIP (screen.screenToDipRect); identity when null.</param>
+    /// <param name="lab">a test run only: the windows its test made (SNAP-109). Without one a test run touches no window at all.</param>
     /// <param name="workOf">the DIP work area of the display holding a DIP frame (screen.getDisplayMatching); null = the window's monitor from snap.info.</param>
     public SnapPanel(SnapCore.Sender send, Action<string> log, Action<SnapNotice> notice, Action<SnapShow> show, Action<int> hide, bool test,
-                     Func<SnapBox, SnapBox>? toDip = null, Func<SnapBox, SnapBox?>? workOf = null)
+                     Func<SnapBox, SnapBox>? toDip = null, Func<SnapBox, SnapBox?>? workOf = null,
+                     Func<SnapLab?>? lab = null)
     {
         _send = send; _log = log; _show = show; _hide = hide; _test = test;
         _toDip = toDip ?? (Func<SnapBox, SnapBox>)(b => b);
         _workOf = workOf;
+        _lab = lab;
         // A notice is its own face in snap.js (begin('notice')): it replaces whatever panel is open.
         _core = new SnapCore(send, log, n => { End("replaced"); notice(n); }, test);
     }
@@ -86,7 +90,7 @@ public sealed class SnapPanel
     /// </summary>
     public async ValueTask<SnapArrowResult> ArrowAsync(string chord)
     {
-        string? target = Session?.Target;
+        string? target = Session?.Target ?? LabTarget;
         if (Session != null && SnapCore.Dirs.ContainsKey(chord)) End("another snap key");
         SnapArrowResult r = await _core.ArrowAsync(chord, target).ConfigureAwait(true);
         if (r.Reply is { Ok: true } reply && r.Notice == null && r.Rescue is not { Changed: true }) {
@@ -113,7 +117,7 @@ public sealed class SnapPanel
             await GiveFocusAsync(open.Target, "Win+Z again").ConfigureAwait(true);
             return null;
         }
-        string? target = Session?.Target;
+        string? target = Session?.Target ?? LabTarget;
         if (_test && target == null) { _core.Notice(SnapCore.TestTitle, SnapCore.TestText, null, null); return null; }
         var args = new JsonObject();
         if (target != null) args["hwnd"] = target;
@@ -235,7 +239,8 @@ public sealed class SnapPanel
     {
         var skip = new HashSet<string>(placed, StringComparer.Ordinal) { first };
         var list = new List<SnapCandidate>();
-        if (_test) { _log("Snap Assist offers no window in a test run: a --test instance never lists your windows"); return list; }
+        SnapLab? lab = _test ? _lab?.Invoke() : null;
+        if (_test && lab == null) { _log("Snap Assist offers no window in a test run: a --test instance never lists your windows"); return list; }
         PlatformReply r = await _send("windows", new JsonObject(), WindowsTimeout).ConfigureAwait(true);
         if (!r.Ok || r.Result.ValueKind != JsonValueKind.Array) {
             _log($"Snap Assist has no window list: {(string.IsNullOrEmpty(r.Error) ? "not a list" : r.Error)}");
@@ -243,7 +248,7 @@ public sealed class SnapPanel
         }
         foreach (var w in r.Result.EnumerateArray()) {
             string hwnd = SnapCore.Js(w, "hwnd");
-            if (skip.Contains(hwnd)) continue;
+            if (skip.Contains(hwnd) || (lab != null && !lab.Windows.Contains(hwnd))) continue;
             string exe = (SnapWords.Str(w, "exe") ?? "").Split(new[] { '\\', '/' })[^1];
             string? icon = SnapWords.Str(w, "icon");
             list.Add(new SnapCandidate(hwnd, SnapWords.Str(w, "title"), exe, string.IsNullOrEmpty(icon) ? null : icon, SnapCore.Truthy(w, "minimized")));
@@ -252,6 +257,9 @@ public sealed class SnapPanel
     }
 
     // ------------------------------------------------------------ inside
+
+    /// In a test run the window a chord is about is the one its test made, never the one in front (SNAP-109).
+    string? LabTarget => _test && _lab?.Invoke() is { Target: { } t } lab && lab.Windows.Contains(t) ? t : null;
 
     async ValueTask<SnapSession?> OpenAssistAsync(string first, IReadOnlyList<SnapEmptyZone> zones, IReadOnlyList<string> placed)
     {
@@ -348,7 +356,7 @@ public sealed class SnapPanel
     async ValueTask GiveFocusAsync(string? hwnd, string why)
     {
         if (string.IsNullOrEmpty(hwnd)) return;
-        if (_test) { _log($"would give the focus to the snapped window ({why}); a test never focuses anything"); return; }
+        if (_test && _lab?.Invoke()?.Windows.Contains(hwnd) != true) { _log($"would give the focus to the snapped window ({why}); a test never focuses anything"); return; }
         PlatformReply r = await _send("focus", new JsonObject { ["hwnd"] = hwnd }, FocusTimeout).ConfigureAwait(true);
         if (!r.Ok) _log($"could not give the focus back after {why}: {r.Error}");
     }

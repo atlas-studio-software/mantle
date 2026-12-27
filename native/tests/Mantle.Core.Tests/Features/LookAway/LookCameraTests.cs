@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Mantle.Core.Features.LookAway;
+using Xunit;
+
+namespace Mantle.Core.Tests.Features.LookAway;
+
+/// <summary>The camera's own thread, with made-up cameras: what it says, and that it always lets go.</summary>
+public class LookCameraTests
+{
+    private static string Stills => Path.Combine(AppContext.BaseDirectory, "Fixtures", "LookAway");
+
+    private sealed class Source : ILookSource
+    {
+        public readonly LookStill Still = LookStill.Read(Path.Combine(Stills, "frontal.png"));
+        public readonly ManualResetEventSlim Opening = new(), Go = new(true);
+        public Exception? OpenThrows, WaitThrows, DisposeThrows;
+        public bool Silent, Odd;
+        public int Taken, Disposed;
+        public LookVideo Open(int width, int height, int fps) { Opening.Set(); Go.Wait(); return OpenThrows == null ? new(width, height, fps) : throw OpenThrows; }
+        public bool Wait(TimeSpan most, WaitHandle wake) => WaitThrows != null && Taken > 2 ? throw WaitThrows : !wake.WaitOne(Silent ? most : TimeSpan.FromMilliseconds(10)) && !Silent;
+        public void Take(LookAtPicture? look) { Taken++; look?.Invoke(Odd ? new LookFrame(0, 0, [], 0) : Still.Frame); }
+        public void Dispose() { Disposed++; if (DisposeThrows != null) throw DisposeThrows; }
+    }
+
+    private sealed class Ear
+    {
+        private readonly BlockingCollection<LookNews> _all = [];
+        public void Hear(LookNews n) => _all.Add(n);
+        public LookNews Next(LookSay what)
+        {
+            while (_all.TryTake(out LookNews n, 20_000)) if (n.What == what) return n;
+            throw new Xunit.Sdk.XunitException("it never said " + what);
+        }
+        public bool More => _all.TryTake(out _, 100);
+    }
+
+    private static (LookCamera, Ear) Start(Func<ILookSource> make, int silentMs = 3000)
+    {
+        var (cam, ear) = (new LookCamera(make, silentMs), new Ear());
+        cam.Start(320, 240, 100, ear.Hear);
+        return (cam, ear);
+    }
+
+    [Fact]
+    public void It_opens_looks_says_and_lets_go()
+    {
+        var s = new Source();
+        var (cam, ear) = Start(() => s);
+        Assert.Equal(new LookVideo(320, 240, 10), ear.Next(LookSay.Watching).Video);
+        Assert.True(ear.Next(LookSay.Seen).Sight.Face);
+        cam.Rate(0);
+        cam.Stop();
+        Assert.True(ear.Next(LookSay.Stopped).Released);
+        Assert.False(ear.More);
+        Assert.Equal(1, s.Disposed);
+        Assert.True(cam.Stats is { Looked: > 0, MeanMs: > 0 });
+    }
+
+    [Fact]
+    public void Stopped_while_it_opens_it_never_looks()
+    {
+        var s = new Source(); s.Go.Reset();
+        var (cam, ear) = Start(() => s);
+        s.Opening.Wait();
+        cam.Stop();
+        s.Go.Set();
+        Assert.True(ear.Next(LookSay.Stopped).Released);
+        Assert.Equal((0, 1), (s.Taken, s.Disposed));
+    }
+
+    public static IEnumerable<object?[]> Broken() =>
+    [
+        [new Source { OpenThrows = new LookCameraException(LookCameraException.Refused) }, LookCameraException.Refused, null],
+        [new Source { OpenThrows = new InvalidOperationException("odd") }, "the camera failed", "InvalidOperationException 0x80131509"],
+        [new Source { WaitThrows = new LookCameraException(LookCameraException.Gone) }, LookCameraException.Gone, null],
+        [new Source { WaitThrows = new InvalidOperationException("odd") }, "the camera stream broke", "InvalidOperationException 0x80131509"],
+        [new Source { Odd = true }, "the face model failed on a frame: the camera sent a picture of a size that cannot be read", null],   // our own words stay
+        [new Source { Silent = true }, LookCameraException.NoVideo, null],
+    ];
+
+    [Theory]
+    [MemberData(nameof(Broken), DisableDiscoveryEnumeration = true)]
+    public void Whatever_goes_wrong_is_a_reason_and_it_lets_go(object source, string words, string? forTheLog)
+    {
+        var s = (Source)source;
+        var (_, ear) = Start(() => s, 300);
+        LookNews said = ear.Next(LookSay.Failed);
+        Assert.Equal((words, forTheLog), (said.Reason, said.Detail));   // never the error's own text
+        Assert.True(ear.Next(LookSay.Stopped).Released);
+        Assert.Equal(1, s.Disposed);
+    }
+
+    [Fact]
+    public void Pictures_that_stop_coming_and_a_camera_that_will_not_go_are_said()
+    {
+        var s = new Source { DisposeThrows = new IOException() };
+        var (_, ear) = Start(() => s, 300);
+        ear.Next(LookSay.Seen);
+        s.Silent = true;
+        Assert.Equal(LookCameraException.Silent, ear.Next(LookSay.Failed).Reason);
+        Assert.False(ear.Next(LookSay.Stopped).Released);
+    }
+
+    [Theory]
+    [InlineData(4, 10)]
+    [InlineData(2, 10)]
+    [InlineData(5, 30)]
+    [InlineData(3, 15)]
+    [InlineData(10, 10)]
+    public void It_looks_so_many_times_a_second_whatever_the_camera_does(int hz, int fps)
+    {
+        var pace = new LookPace();
+        int looked = 0;
+        for (int i = 0; i < fps * 20; i++) if (pace.Due(i * 1000.0 / fps + i % 3 * 4, hz)) looked++;
+        Assert.InRange(looked / 20.0, hz - 0.25, hz + 0.25);
+    }
+
+    [Fact]
+    public void After_a_stall_there_is_no_burst()
+    {
+        var pace = new LookPace();
+        for (int i = 0; i < 20; i++) pace.Due(i * 100, 2);
+        int n = 0;
+        for (int i = 0; i < 10; i++) if (pace.Due(9000 + i * 100, 2)) n++;
+        Assert.InRange(n, 2, 3);
+    }
+
+    [Fact]
+    public void The_test_camera_shows_the_still_its_folder_names()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "mantle-look-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (string f in new[] { "frontal.png", "empty.png" }) File.Copy(Path.Combine(Stills, f), Path.Combine(dir, f));
+            var (cam, ear) = Start(() => new LookStills(dir), 600);
+            Assert.True(ear.Next(LookSay.Seen).Sight.Face);
+            Say("empty");
+            for (int i = 0; ear.Next(LookSay.Seen).Sight.Face; i++) Assert.True(i < 50);
+            Say("unplugged");
+            Assert.Equal(LookCameraException.Gone, ear.Next(LookSay.Failed).Reason);
+            Say("none");
+            (_, ear) = Start(() => new LookStills(dir));
+            Assert.Equal(LookCameraException.None, ear.Next(LookSay.Failed).Reason);
+            ear.Next(LookSay.Stopped);
+            cam.Stop();
+        }
+        finally { Directory.Delete(dir, true); }
+
+        void Say(string now) { string p = Path.Combine(dir, "next.txt"); File.WriteAllText(p, now); File.Move(p, Path.Combine(dir, "now.txt"), true); }
+    }
+
+    [Fact]
+    public void The_cheapest_format_that_will_do_is_taken()
+    {
+        LookFormat[] f = [new(1280, 720, 30, "NV12"), new(320, 240, 30, "MJPG"), new(320, 240, 30, "YUY2"), new(320, 240, 15, "YUY2"), new(160, 120, 10, "YUY2"), new(320, 240, 5, "YUY2")];
+        Assert.Equal(3, LookFormats.Best(f, 320, 240, 10));
+        Assert.Equal(0, LookFormats.Best(f, 640, 480, 10));
+        Assert.Equal(0, LookFormats.Best([f[4]], 320, 240, 10));
+        Assert.Equal(-1, LookFormats.Best([], 320, 240, 10));
+        Assert.Equal(-1, LookFormats.Best([new(0, 0, 0, "")], 320, 240, 10));
+    }
+
+    [Theory]
+    [InlineData(0x80070005, false, LookCameraException.Refused)]
+    [InlineData(0x80070005, true, LookCameraException.Refused)]
+    [InlineData(0xC00DABE0, false, LookCameraException.None)]
+    [InlineData(0xC00D3EA2, false, LookCameraException.Gone)]
+    [InlineData(0xC00D3704, false, LookCameraException.Busy)]
+    [InlineData(0x80004005, true, LookCameraException.Gone)]
+    public void Windows_errors_are_said_in_words(uint code, bool open, string words) => Assert.Equal(words, LookFormats.Words(unchecked((int)code), open));
+
+    [Fact]
+    public void Use_by_other_apps_is_a_count_and_our_own_is_told_apart()
+    {
+        const string own = @"C:\Apps\Mantle\Mantle.exe";
+        CameraUse.Entry[] e =
+        [
+            new(@"C:#Apps#mantle#Mantle.exe", false, 5, 0), new("Some.App_1", true, 5, 0), new("Old.App_1", true, 5, 9),
+            new("C:#Other.exe", false, 5, 0), new("Never.App_1", true, 0, 0),
+        ];
+        Assert.Equal(new CameraUse(2, true), CameraUse.Count(e, own));
+        Assert.Equal(new CameraUse(0, false), CameraUse.Count(e.Skip(2).Take(1), own));
+        Assert.Equal(new CameraUse(3, false), CameraUse.Count(e, null));
+    }
+}

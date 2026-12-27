@@ -106,37 +106,17 @@ public static class QsTiles
     public static QsTileView Cast() => new("cast", "Cast", "Windows’ panel",
         "Connect to a wireless display: opens Windows’ own Cast panel (Win+K).\nWindows gives other apps no way to start screen casting, so Mantle hands this one over", false, false);
 
-    static readonly (string Id, string Label, string Short)[] Modes =
-        { ("internal", "PC screen only", "PC screen only"), ("clone", "Duplicate", "Duplicate"), ("extend", "Extend", "Extend"), ("external", "Second screen only", "Second screen") };
-    public const string OneDisplay = "Only one display is connected. Connect another display to duplicate or extend.";
+    public const string OneDisplay = Mantle.Core.Features.Project.ProjectCore.OneDisplay;
 
-    static bool Single(JsonObject rd)
-    {
-        if (QsParts.Num(rd["connected"]) is double n) return n <= 1;
-        if (rd["available"] is not JsonArray av) return false;
-        bool clone = false, extend = false;
-        foreach (var x in av) { var s = QsParts.Str(x); if (s == "clone") clone = true; if (s == "extend") extend = true; }
-        return !clone && !extend;
-    }
-
-    /// _project-core.js tile() (+ qs-tiles.js's switched-off words): never lit, like Windows' own Project tile, since it
-    /// opens a choice; it is not a switch.
+    /// _project-core.js tile(), whose words live with the Win+P pop-up (<see cref="Mantle.Core.Features.Project.ProjectCore.Tile"/>):
+    /// never lit, like Windows' own Project tile, since it opens a choice; and never dead: with Mantle's pop-up switched off
+    /// it opens Windows' own.
     public static QsTileView Project(JsonObject? st)
     {
         var p = O(st, "project");
-        if (p != null && QsParts.IsFalse(p["on"]))
-            return new("project", "Project", "Switched off", "Project: Mantle’s pop-up is switched off in the tray menu. Windows’ own is Win+P", false, true);
-        var rd = O(p, "read");
-        string? err = QsParts.Str(p?["readError"]);
-        if (rd == null)
-            return new("project", "Project", err != null ? "Unknown" : "Choose…",
-                err != null ? "Project: your displays could not be read (" + err + "). Click to choose anyway" : "Choose how your screens are used (Win+P)", false, false);
-        string? cur = QsParts.Str(rd["current"]);
-        (string Id, string Label, string Short)? m = null;
-        foreach (var x in Modes) if (x.Id == cur) m = x;
-        string sub = m is { } mm ? mm.Short : cur == "custom" ? "Custom layout" : "Choose…";
-        if (Single(rd)) return new("project", "Project", sub, OneDisplay + "\nClick to see the choices (Win+P)", false, false);
-        return new("project", "Project", sub, "Now: " + (m is { } m2 ? m2.Label : "a custom layout") + ". Click to choose how your screens are used (Win+P)", false, false);
+        var rd = O(p, "read") is { } o ? Mantle.Core.Features.Project.ProjectRead.Of(System.Text.Json.JsonDocument.Parse(o.ToJsonString()).RootElement.Clone()) : null;
+        var t = Mantle.Core.Features.Project.ProjectCore.Tile(p == null || !QsParts.IsFalse(p["on"]), rd, QsParts.Str(p?["readError"]));
+        return new("project", "Project", t.Sub, t.Tip, false, false);
     }
 
     /// _qstiles-core.js guess(): the state drawn the moment a tile is clicked (the reply has the last word). A new object.

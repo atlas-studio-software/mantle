@@ -85,16 +85,19 @@ public class SwitcherLayoutTests
     }
 
     [Fact]
-    public void The_constants_are_Electrons()
+    public void The_constants_are_Electrons_except_the_approved_looks_three()
     {
-        Assert.Equal((18, 14, 8, 6, 30), (SwitcherLayout.Margin, SwitcherLayout.Pad, SwitcherLayout.Gap, SwitcherLayout.Inset, SwitcherLayout.CapH));
+        // ui/switcher/layout.js has Pad 14, Inset 6, CapH 30; the approved floating look has 12, 8, 32.
+        Assert.Equal((18, 12, 8, 8, 32), (SwitcherLayout.Margin, SwitcherLayout.Pad, SwitcherLayout.Gap, SwitcherLayout.Inset, SwitcherLayout.CapH));
         Assert.Equal((240, 136, 4), (SwitcherLayout.TileMax, SwitcherLayout.TileMin, SwitcherLayout.Step));
         Assert.Equal(0.625, SwitcherLayout.Aspect);
         Assert.Equal((0.92, 0.84), (SwitcherLayout.MaxW, SwitcherLayout.MaxH));
-        // 240 wide: a 228 x 142.5 preview rounds UP the way JS Math.round does (C#'s banker's rounding would give 142).
         var one = SwitcherLayout.Layout(1, 1920, 1080);
-        Assert.Equal((228, 143, 6 + 143 + 30), (one.PreviewW, one.PreviewH, one.TileH));
-        Assert.Equal((one.Inset, one.CapH, one.Pad, one.Gap, one.Margin), (6, 30, 14, 8, 18));
+        Assert.Equal((224, 140, 8 + 140 + 32), (one.PreviewW, one.PreviewH, one.TileH));
+        Assert.Equal((one.Inset, one.CapH, one.Pad, one.Gap, one.Margin), (8, 32, 12, 8, 18));
+        // A 188 x 117.5 preview rounds UP the way JS Math.round does.
+        Assert.Equal(118, SwitcherLayout.JsRound(188 * SwitcherLayout.Aspect));
+        Assert.Equal(143, SwitcherLayout.JsRound(142.5)); // C#'s banker's rounding would give 142
     }
 
     [Fact]

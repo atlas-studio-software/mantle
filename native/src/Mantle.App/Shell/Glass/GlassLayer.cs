@@ -25,7 +25,7 @@ internal sealed class GlassLayer
     readonly ImageBrush _brush = new() { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
     readonly CompositeTransform _tr = new();
     readonly SolidColorBrush _tint = new();
-    bool _up, _dark, _released;
+    bool _up, _dark, _released, _over;
     int _seq;
     string? _said;
     WashResult? _wash;
@@ -59,6 +59,8 @@ internal sealed class GlassLayer
         Picture = new Border { Background = _brush, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         Tint = new Border { Background = _tint, CornerRadius = radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         DesktopGlass.Changed += OnChanged;
+        DesktopUnder.Changed += OnDark;
+        DesktopUnder.Dropped += OnDropped;
         // the band the guard reads is the window's own rows: a new height may change the tint (a max over a few numbers)
         Picture.SizeChanged += (_, e) => { if (_up && _pic != null) Moved("resized"); };
     }
@@ -78,17 +80,32 @@ internal sealed class GlassLayer
     public void Radius(CornerRadius r) { Picture.CornerRadius = r; Tint.CornerRadius = r; }
 
     /// The window is going up (placed already): the picture for its monitor, lined up, in this theme.
-    public void Up(bool dark) { if (_released) return; _dark = dark; _up = true; Refresh("shown"); }
+    public void Up(bool dark) { if (_released) return; _dark = dark; _up = true; Count(); Refresh("shown"); }
 
     /// The window went down (hidden, parked or closing): nothing more is done until the next Up.
-    public void Down() => _up = false;
+    public void Down() { _up = false; Count(); }
 
-    /// The theme in effect changed (the tint follows; the picture is the same in both themes).
-    public void Theme(bool dark) { _dark = dark; if (_up && _pic != null) { Tinted(); Relaid?.Invoke("the theme changed"); } }
+    /// Whether this layer needs a still, and in which theme: the library's is held only while a dark one does.
+    void Count() { if (_up && !_over) DesktopUnder.Up(this, _dark); else DesktopUnder.Down(this); }
+
+    /// The theme in effect changed: the tint follows at once. The picture is the same in both themes unless the dark glass has the library's.
+    public void Theme(bool dark)
+    {
+        bool other = _dark != dark;
+        _dark = dark;
+        if (!_up) return;
+        Count();
+        if (_pic != null || _over) { Tinted(); Relaid?.Invoke("the theme changed"); }
+        if (other && !_over && DesktopUnder.Own) Refresh("the theme changed");
+    }
+
+    /// Mantle's own wallpaper is drawn in this same window, under the layer (the desktop's panes): the still is not laid, only
+    /// the tint. False = the still again.
+    public void Over(bool on) { if (_over == on) return; _over = on; Count(); if (_up) Refresh(on ? "Mantle's own wallpaper plays under it" : "Windows' own wallpaper is back"); }
 
     /// The window moved (or was placed again, or the layers were laid out again): only the picture's translation changes.
     /// Said only when the offset or the tint moved (the top bar is placed again at every menu open, in the same place).
-    public void Moved(string why = "moved")
+    public void Moved(string why = "moved", bool say = true)
     {
         if (!_up || _pic == null) return;
         if (!Monitor(out var mon, out double scale)) { Plain("the window's monitor could not be read"); return; }
@@ -101,15 +118,34 @@ internal sealed class GlassLayer
         bool tinted = old == null || Math.Abs(old.Alpha - w.Alpha) > 1e-9;
         if (!tinted && Math.Abs(dx - lx) < 0.005 && Math.Abs(dy - ly) < 0.005) return;
         string tint = tinted ? $"; tint {(_dark ? "dark" : "light")} {w.Alpha:0.00} ({w.Text})" : "";
-        Host.Log.Line($"glass {_name}: {why}: the picture's offset is now ({dx:0.##}, {dy:0.##}) DIP (no decode, no pixel work){tint}");
+        if (say) Host.Log.Line($"glass {_name}: {why}: the picture's offset is now ({dx:0.##}, {dy:0.##}) DIP (no decode, no pixel work){tint}");
         Relaid?.Invoke(why);
     }
 
 
     /// The window is closed for good.
-    public void Release() { _released = true; _up = false; DesktopGlass.Changed -= OnChanged; _brush.ImageSource = null; }
+    public void Release() 
+    {
+        _released = true;
+        Down();
+        DesktopGlass.Changed -= OnChanged; DesktopUnder.Changed -= OnDark; DesktopUnder.Dropped -= OnDropped;
+        _brush.ImageSource = null;
+    }
 
-    void OnChanged(string why) { if (_up) Refresh(why); else _pic = null; }   // a hidden window takes the change at its next Up
+    void OnChanged(string why) { if (_up) Refresh(why); else Let(); }   // a hidden window takes the change at its next Up
+    void OnDark(string why) { if (!_up) Let(); else if (_dark) Refresh(why); }
+    void OnDropped(bool all) { if (!_up) Let(); }
+
+    /// A hidden window does not hold on to a picture that nothing else shows any more: its plain fill until the next Up.
+    void Let()
+    {
+        if (_pic == null && _brush.ImageSource == null) return;
+        _seq++; _pic = null;
+        _brush.ImageSource = null;
+        Picture.Visibility = Tint.Visibility = Visibility.Collapsed;
+        _plain(true);
+        State = "plain: hidden";
+    }
 
     bool Monitor(out Win32.RECT mon, out double scale)
     {
@@ -123,8 +159,22 @@ internal sealed class GlassLayer
 
     void Refresh(string why)
     {
+        if (_over) {
+            _seq++;                                   // a picture still being decoded is not wanted any more
+            _pic = null;
+            _brush.ImageSource = null;
+            Picture.Visibility = Visibility.Collapsed;
+            Tint.Visibility = Visibility.Visible;
+            _plain(false);
+            var over = Tinted();
+            _said = null;
+            State = "over the wallpaper";
+            Host.Log.Line($"glass {_name}: no still, it lies over the wallpaper ({why}); tint {(_dark ? "dark" : "light")} {over.Alpha:0.00}");
+            Relaid?.Invoke(why);
+            return;
+        }
         if (!Monitor(out var mon, out double scale)) { Plain("the window's monitor could not be read"); return; }
-        var t = DesktopGlass.Pic(mon.Right - mon.Left, mon.Bottom - mon.Top, scale, out var none);
+        var t = DesktopGlass.Pic(mon.Right - mon.Left, mon.Bottom - mon.Top, scale, _dark, out var none);
         if (none != null) { Plain(none); return; }
         int seq = ++_seq;
         if (t.IsCompleted) Take(t.Result, mon, scale, seq, why);
@@ -141,7 +191,7 @@ internal sealed class GlassLayer
     void Take(GlassPic? p, Win32.RECT mon, double scale, int seq, string why)
     {
         if (seq != _seq || !_up) return;
-        if (p == null) { Plain(DesktopGlass.FailureFor(mon.Right - mon.Left, mon.Bottom - mon.Top, scale) ?? "the desktop still could not be decoded"); return; }
+        if (p == null) { Plain(DesktopGlass.FailureFor(mon.Right - mon.Left, mon.Bottom - mon.Top, scale, _dark) ?? "the desktop still could not be decoded"); return; }
         _pic = p; _mon = mon; _scale = scale;
         if (!ReferenceEquals(_brush.ImageSource, p.Bitmap)) _brush.ImageSource = p.Bitmap;
         Picture.Visibility = Tint.Visibility = Visibility.Visible;

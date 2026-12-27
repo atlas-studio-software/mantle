@@ -475,14 +475,18 @@ public class TimerEngineTests
     }
 
     [Fact]
-    public void The_done_notice_as_one_of_Mantles_own_banners_keeps_three_buttons_and_dismiss_is_its_X()
+    public void The_done_notice_as_one_of_Mantles_own_banners_is_an_alarm_with_all_four_buttons_and_two_minutes()
     {
         var d = new TimerDoneInfo(new TimerFinish("25 min", 25 * M, T0, false));
         TimerDoneNotice n = TimerEngine.NoticeFor(d, TimeZoneInfo.Utc);
         Assert.Equal("Timer done: 25 min", n.Title);
         Assert.StartsWith("Ended at ", n.Sub, StringComparison.Ordinal);
         var post = n.ToBannerPost();
-        Assert.Equal(new[] { "+1 min", "+5 min", "Restart" }, post.Actions!.Select(a => a.Label));
+        Assert.Equal(new[] { "+1 min", "+5 min", "Restart", "Dismiss" }, post.Actions!.Select(a => a.Label));
+        Assert.Equal("Dismiss", Assert.Single(post.Actions!, a => a.Primary).Label);
+        Assert.Contains("25 min", post.Actions![2].Tooltip!);
+        Assert.True(post.Alarm); Assert.Equal(120_000, post.LifeMs); Assert.Null(post.Note);
+        Assert.Equal(4, Mantle.Core.Features.Notifications.OwnBanners.Clean(post, -1).Banner.Actions.Count);   // nothing left out on the way to the card
         Assert.Equal(n.Title, post.Title);
     }
 }

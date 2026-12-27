@@ -474,7 +474,7 @@ public sealed class DownloadsFeature : IFeature
     [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
 
     /// FOLDERID_Downloads (follows a Downloads folder moved into OneDrive or another drive); null when Windows does not say.
-    static string? KnownDownloads()
+    internal static string? KnownDownloads()
     {
         try {
             var id = FolderIdDownloads;

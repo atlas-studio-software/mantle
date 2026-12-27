@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.Core.Features.GameMode;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -202,6 +203,8 @@ public static class CornerRules
         string exe = scan.FgExe is { Length: > 0 } fe ? fe.Split('\\', '/').Last() : "";
         if (exe.Length > 0 && LockExes.Contains(exe.ToLowerInvariant())) return $"{exe} is in front (the lock or sign-in screen)";
         if (games?.Invoke(scan) is { Length: > 0 } g) return g;
+        // a known game in front even windowed, one on Windows' own list that fills its monitor, or exclusive Direct3D
+        if (scan.FgGame is { Game: true } d) return $"{(d.File is { Length: > 0 } f ? f : exe.Length > 0 ? exe : "a game")} is in front ({(d.How == "known" ? "a known game" : d.Why)})";
         if (scan.FgFullscreen) return $"{(exe.Length > 0 ? exe : !string.IsNullOrEmpty(scan.FgTitle) ? scan.FgTitle : "a window")} is full screen in front";
         return null;
     }
@@ -209,5 +212,6 @@ public static class CornerRules
 
 /// <summary>The parts of a gamemode.scan {procs:true} answer the fire-time check reads.</summary>
 /// <param name="Procs">(file, session) of every process the scan listed.</param>
+/// <param name="FgGame">Game mode's own verdict on the window in front (GameModePlan.DetectGame), windowed or not.</param>
 public sealed record CornerScan(bool Ok, string? Reason, string? FgExe, string? FgTitle, bool FgFullscreen,
-    int? OwnSession = null, IReadOnlyList<(string File, int Session)>? Procs = null);
+    int? OwnSession = null, IReadOnlyList<(string File, int Session)>? Procs = null, GameDetect? FgGame = null);

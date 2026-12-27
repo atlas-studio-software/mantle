@@ -130,6 +130,17 @@ public class TrayModelTests
     }
 
     [Fact]
+    public void Recent_ANewProblemIsOneLine_AndTheSameOneIsNotSaidAgain()
+    {
+        var recent = new TrayReport.RecentLines(5, () => new DateTime(2026, 11, 7, 9, 5, 7));
+        recent.Problems(new[] { new TrayProblem("tray", "no icons") });
+        recent.Problems(new[] { new TrayProblem("tray", "no icons"), new TrayProblem("sidecar", "stopped") });
+        recent.Problems(Array.Empty<TrayProblem>());
+        recent.Problems(new[] { new TrayProblem("tray", "no icons") });
+        Assert.Equal(new[] { "09:05:07 tray: no icons", "09:05:07 sidecar: stopped", "09:05:07 tray: no icons" }, recent.List());
+    }
+
+    [Fact]
     public void Icon_IsTheIonRoundedSquare_PremultipliedBgra()
     {
         var px = TrayReport.IconBitmap(16);

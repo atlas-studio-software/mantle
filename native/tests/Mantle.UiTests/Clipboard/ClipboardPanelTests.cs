@@ -95,13 +95,14 @@ public partial class ClipboardPanelTests
         string Tail => string.Join("\n", Log.Split('\n').TakeLast(25));
         public int Times(string s) => Log.Split(s).Length - 1;
 
+        /// hold: MANTLE_TEST_CLIP_HOLD: the rows below the edge wait until something needs them, so a test's key is sure to be early.
         /// keys: MANTLE_TEST_CLIP_KEYS: "1" the panel takes the keyboard as in a live run, "refused" as if Windows refused it.
-        public static Rig Up(string profile, object[] items, string theme = "dark", string keys = "1", bool open = true)
+        public static Rig Up(string profile, object[] items, string theme = "dark", string keys = "1", bool open = true, bool hold = false)
         {
             var r = new Rig { _profile = profile };
             r.Held["items"] = items;
             r.Save();
-            r.App = BarApp.Launch(profile, theme, env: new Dictionary<string, string> { ["MANTLE_TEST_CLIP"] = r._file, ["MANTLE_TEST_CLIP_KEYS"] = keys });
+            r.App = BarApp.Launch(profile, theme, env: new Dictionary<string, string> { ["MANTLE_TEST_CLIP"] = r._file, ["MANTLE_TEST_CLIP_KEYS"] = keys, ["MANTLE_TEST_CLIP_HOLD"] = hold ? "1" : "0" });
             if (open) r.Open();
             return r;
         }
@@ -348,6 +349,81 @@ public partial class ClipboardPanelTests
         r.Save();
         r.Open();
         r.Is(() => r.Name("clip.empty.t") == "The clipboard history could not be read" && r.Name("clip.empty.x") == "The sidecar did not answer.", $"a failed read says: {r.Name("clip.empty.t")} / {r.Name("clip.empty.x")}");
+    }
+
+    static object[] Many() => Enumerable.Range(1, 25).Select(i => (object)Text(60 - i, (i == 23 ? "papa " : "item ") + i, i == 24)).ToArray();
+    static readonly string[] ManyNames = Enumerable.Range(1, 25).Select(i => (i == 23 ? "papa " : "item ") + i).ToArray();
+
+    /// One wheel notch where the pointer is, down for -1.
+    static void Notch(int by) => SendInput(1, [new InputIn { Mi = new MouseIn { Data = unchecked((uint)(by * 120)), Flags = 0x0800 } }], Marshal.SizeOf<InputIn>());
+
+    [TestMethod]   // CLIP-062: the panel comes up with the rows it can show; whatever comes before the others are drawn has them all
+    public void Keys_a_filter_and_the_wheel_that_come_before_the_last_rows_are_drawn_act_on_the_whole_list()
+    {
+        using var r = Rig.Up("uitest-clip-early", Many(), hold: true);
+        void Partial(string when)
+        {
+            int n = r.Rows.Count;
+            Assert.IsTrue(n is >= 3 and < 25 && r.Names.SequenceEqual(ManyNames.Take(n)), when + ": not the first rows only: " + string.Join(" / ", r.Names));
+            Assert.IsTrue(r.Rows[^1].BoundingRectangle.Bottom >= r.Get("clip.foot.close").BoundingRectangle.Top - 20, when + ": the rows drawn before the show leave room under them");
+            Assert.AreEqual("25 items, 1 pinned", r.Name("clip.count"), when);
+        }
+        void Whole(string when) => r.Is(() => r.Names.SequenceEqual(ManyNames), when + ": not the whole list, in its order");
+        void Again() { r.Press(VirtualKeyShort.ESCAPE); r.Closed("esc"); r.Open(); }
+        bool InView(string id) => r.Get(id).BoundingRectangle is var b && r.Get("clip.list").BoundingRectangle is var l && b.Height > 0 && b.Top >= l.Top && b.Bottom <= l.Bottom + 1;
+
+        Partial("the open");
+        r.Press(VirtualKeyShort.END);
+        r.Is(() => r.Sel == 24, "an early End is not the last row");
+        Whole("End");
+        r.Is(() => InView("clip.row.24"), "the last row is not in view after an early End");
+        Assert.IsNotNull(r.El("clip.pin.23"), "a pinned row drawn late has no pin");
+
+        Again();                                                           // the next open starts over
+        Partial("the second open");
+        int page = 0;
+        while (r.Rows.Count < 25 && page < 6) { r.Press(VirtualKeyShort.NEXT); page++; Assert.AreEqual(page * 4, r.Sel, "PageDown " + page); }
+        Whole("PageDown");
+
+        Again();
+        Partial("the third open");
+        Keyboard.Type("papa");
+        r.Is(() => r.Names.SequenceEqual(new[] { "papa 23" }), "an early filter does not find a row that was not drawn");
+        r.Press(VirtualKeyShort.BACK, 4);
+        Whole("the emptied filter");
+
+        Again();
+        Partial("the fourth open");
+        PointTo(Rig.Mid(r.Get("clip.row.1")));
+        var before = r.Rows.Take(3).Select(x => x.BoundingRectangle).ToList();
+        Notch(1);                                                          // up, at the top: the rest is drawn and nothing scrolls
+        Whole("the wheel");
+        Assert.IsTrue(before.SequenceEqual(r.Rows.Take(3).Select(x => x.BoundingRectangle)), "the rows on screen moved when the rest came");
+
+        Again();
+        Partial("the fifth open");
+        PointTo(Rig.Mid(r.Get("clip.row.1")));
+        for (int i = 0; i < 40 && !InView("clip.row." + Math.Min(24, r.Rows.Count - 1)); i++) { Notch(-1); Thread.Sleep(60); }
+        Whole("the wheel down");
+        r.Is(() => InView("clip.row.24"), "the wheel does not reach the last row");
+        Assert.AreEqual(0, r.Times("dry-run paste"));
+    }
+
+    [TestMethod]   // CLIP-062
+    public void The_last_rows_come_by_themselves_soon_after_the_open_and_a_quick_close_and_open_leaves_one_list()
+    {
+        using var r = Rig.Up("uitest-clip-late", Many(), open: false);
+        for (int i = 0; i < 4; i++)
+        {
+            r.Win = ClipboardSurfaceTests.Open(r.App);                     // no waiting: the close can come before the last rows
+            ClipboardSurfaceTests.Second(r.App, "--test-chord=Win+V");
+            r.Is(() => !r.Up_, "Win+V did not close it");
+        }
+        r.Open(click: false);
+        r.Is(() => r.Names.SequenceEqual(ManyNames), "not every row, once, in order", 1000);
+        r.Said("more rows after the first frame");
+        Assert.AreEqual(0, r.Sel);
+        Assert.AreEqual(5, r.Times(" rows; "), "one line per open");
     }
 
     [TestMethod]   // CLIP-062, 067

@@ -8,6 +8,7 @@ using Mantle.Core.Data;
 using Mantle.Core.Features.JumpList;
 using Mantle.Core.Features.Pinned;
 using Mantle.Core.Platform;
+using Mantle.Core.State;
 using Mantle.Core.Tests.Platform;
 using Xunit;
 using PinOverlay = Mantle.Core.Features.Pinned.PinOverlay;
@@ -99,6 +100,27 @@ public sealed class JumpListTests
         Assert.Contains(log, l => l.Contains("would send WM_CLOSE to 2 window(s): 77, 78"));
         Assert.DoesNotContain(log, l => l.Contains("secret") || l.Contains("Notes"));
         Assert.Single(p.Calls);   // the close never reached the sidecar
+    }
+
+    [Fact]
+    public async Task Switched_off_the_menu_says_so_and_asks_Windows_for_nothing_but_still_closes()
+    {
+        var p = Ready();
+        IReadOnlyDictionary<string, FeaturePiece>? state = null;
+        var s = new JumpListService(new JumpListOptions { Platform = p, Test = true, On = () => JumpListFeature.On(state) });
+        FeaturePiece Piece(bool on) => new("Jump lists", on, true, "", true, "", null, false);
+        state = new Dictionary<string, FeaturePiece> { [JumpListFeature.Name] = Piece(false) };
+        var r = await s.GetAsync(App(hwnds: "5"));
+        Assert.Equal((false, true), (r.Ok, r.Off));
+        Assert.Equal(("No jump list: jump lists are switched off in the tray", false), (r.Quiet().Lines.Single(), r.Quiet().Warn));
+        Assert.Empty(p.Calls);
+        Assert.True((await s.CloseAsync(new[] { "77" })).DryRun);
+        // on again, or a state that has not named it yet: read as always
+        state = new Dictionary<string, FeaturePiece> { [JumpListFeature.Name] = Piece(true) };
+        Assert.False((await s.GetAsync(App(hwnds: "5"))).Off);
+        state = new Dictionary<string, FeaturePiece>();
+        Assert.False((await s.GetAsync(App(hwnds: "5"))).Off);
+        Assert.Equal(2, p.Calls.Count(c => c.Verb == "jumplist.get"));
     }
 
     [Fact]

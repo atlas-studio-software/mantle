@@ -18,9 +18,9 @@ namespace Mantle.Core.Features.Osd;
 // features.fire / --test-chord and steps the volume as a DRY run (VolumeKeys), so the user's volume is never
 // touched. The sidecar dying gives the keys back to Windows by itself.
 //
-// Not ported in this part (said plainly in docs/lanes/osd-toasts.md): brightness (the osd.bright watch that
-// parks Windows' brightness flyout), the bar-follow glide of the pane (osd.lift), the click-outside watch of
-// the open panel (popwatch) and the "seen on screen" check of osd.mixer.
+// Brightness is BrightWatch's (Windows' pop-up moved off screen, Mantle's shown); whether there is a pop-up to draw
+// on at all is OsdPage's. The glide with the bar, the click-outside watch and the look at the screen are the
+// surface's (Mantle.App/Surfaces/Osd): it answers osd.ready, osd.drawn, osd.broke and osd.seen.
 
 /// <summary>What the surface is told to show. <c>Seq</c> is echoed back in <c>osd.faded</c>.</summary>
 public sealed record OsdShow(string Kind, VolumeState State, bool Expand, bool Below, string Via, int Seq, bool Hold);
@@ -28,15 +28,24 @@ public sealed record OsdShow(string Kind, VolumeState State, bool Expand, bool B
 public sealed record OsdLevel(string Kind, VolumeState State);
 /// <summary>Take the pop-up down now (switched off, stopped).</summary>
 public sealed record OsdHide(string Why);
+/// <summary>The pop-up's window failed: drop it and make another.</summary>
+public sealed record OsdRemake(int Nth);
 
 [Feature("osd", "Volume and brightness pop-up", true, Chords = new[] { "VolumeUp", "VolumeDown", "VolumeMute" }, Rest = true)]
 public sealed class OsdFeature : IFeature, IOsdView
 {
+    public const int SeenMs = 2500;        // the surface looks 120 ms after the show, once more if covered (osd.js seen())
     public const int BackstopMs = 60000;   // hidden even if the surface never says it faded (osd.js BACKSTOP_MS)
 
     IToastClock? _clock;
     IFeatureContext? _ctx;
     VolumeKeys? _keys;
+    BrightWatch? _bright;
+    OsdPage? _page;
+    bool _keysOk = true, _saidAny;
+    string? _keysWhy;
+    TaskCompletionSource<(bool? Seen, string? Why)>? _look;
+    int _lookSeq;
     int _seq;
     bool _shown, _stopped;
     string _shownKind = "volume";
@@ -50,25 +59,40 @@ public sealed class OsdFeature : IFeature, IOsdView
     public bool Shown => _shown;
     public int Seq => _seq;
     public VolumeKeys? Keys => _keys;
+    public BrightWatch? Bright => _bright;
+    public OsdPage? Page => _page;
 
     public ValueTask InstallAsync(IFeatureContext ctx)
     {
         _ctx = ctx;
         _clock ??= new HostToastClock(new HostClock(null, SynchronizationContext.Current));
-        _keys = new VolumeKeys(ctx.Platform, this, (ok, why) => ctx.Health(ok, why), () => ctx.Enabled, ctx.Flags.Test, _clock, ctx.Log);
+        _keys = new VolumeKeys(ctx.Platform, this, (ok, why) => { _keysOk = ok; _keysWhy = why; _saidAny = true; SayHealth(); }, () => ctx.Enabled, ctx.Flags.Test, _clock, ctx.Log) { Held = () => _testT != null };
+        _page = new OsdPage(_clock, PageChanged, nth => ctx.Broadcast("osd.remake", new OsdRemake(nth)), () => { SayHealth(); _ = _keys.ProbeAsync(); }, ctx.Log);
+        _bright = new BrightWatch(ctx.Platform, ctx.Flags.Test, () => ctx.Enabled, () => _shown ? _shownKind : null,
+            s => Show("brightness", s, false, false, "brightness"), Hide, () => { if (_saidAny) SayHealth(); }, ctx.Log);
         foreach (var k in new[] { "VolumeUp", "VolumeDown", "VolumeMute" })
             ctx.OnChord(k, key => _ = _keys.OnKeyAsync(key));
         ctx.Platform.On("volume", e => _keys.OnWatch(e.Body));
-        ctx.OnEnabled(on => { if (!on) Hide("switched off in the tray"); });
+        ctx.Platform.On("osd", e => _ = _bright.OnEventAsync(e.Body));
+        ctx.OnEnabled(on => { if (!on) Hide("switched off in the tray"); _ = _bright.SetAsync(on); });
 
         ctx.Command("size", Size);
         ctx.Command("faded", Faded);
         ctx.Command("show", c => new(Answer(Show("volume", PageState(c.Args), false, false, Str(c.Args, "via", 40) ?? "bar"))));
-        ctx.Command("mixer", _ => {
-            var r = Show("volume", Current(), true, false, "bar");
+        ctx.Command("ready", _ => { _page.Ready(); return Done(); });
+        ctx.Command("drawn", _ => { _page.Drawn(); return Done(); });
+        ctx.Command("broke", c => { _page.Broke(Str(c.Args, "why", 200) ?? "failed"); return Done(); });
+        ctx.Command("seen", c => {
+            if (_look != null && Num(c.Args, "seq") is double n && (int)n == _lookSeq)
+                _look.TrySetResult((Bool(c.Args, "seen") ? true : Bool(c.Args, "hidden") ? false : null, Str(c.Args, "why", 200)));
+            return Done();
+        });
+        ctx.Command("mixer", async c => {
+            // woken just now for this press (a game rests it): nothing was read yet, so the bar's own reading, if it sent one
+            var r = Show("volume", _keys?.Volume == null ? PageState(c.Args) : Current(), true, false, "bar");
             if (!r.Ok) ctx.Log($"app volumes: not opened from the bar's speaker: {r.Reason}");
             else if (ctx.Flags.Test) ctx.Log("app volumes: opened from the bar's speaker (--test)");
-            return new(Answer(r));
+            return Answer(r.Ok ? await SeenAsync(r) : r);
         });
         ctx.Command("state", _ => new(CommandResult.Success(StateJson())));
         if (ctx.Flags.Test)
@@ -93,19 +117,66 @@ public sealed class OsdFeature : IFeature, IOsdView
             ctx.Command("testHide", _ => { _testT?.Dispose(); _testT = null; Hide("testHide"); return new(CommandResult.Success(StateJson())); });
         }
         // the probe needs the sidecar: at once if it is up, and again on every ready (a new sidecar process)
-        ctx.Platform.OnReady(() => _ = _keys.ProbeAsync());
-        if (ctx.Platform.Status.State == Mantle.Core.Platform.PlatformState.Ok) _ = _keys.ProbeAsync();
+        ctx.Platform.OnReady(() => _ = StartAsync());
+        if (ctx.Platform.Status.State == Mantle.Core.Platform.PlatformState.Ok) _ = StartAsync();
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask StopAsync(FeatureStop stop)
+    async Task StartAsync()
+    {
+        await _keys!.ProbeAsync();
+        if (!_stopped) await _bright!.SetAsync(_ctx!.Enabled);
+    }
+
+    /// The host waits 2.5 s for this: Windows' own brightness pop-ups are back where they were before the feature is gone.
+    public async ValueTask StopAsync(FeatureStop stop)
     {
         Hide(stop.Rest ? "a rest: " + stop.Reason : "stopped: " + stop.Reason);
         _stopped = true;
         _keys?.Stop();
+        _page?.Stop();
         _testT?.Dispose(); _backstop?.Dispose();
-        return ValueTask.CompletedTask;
+        _look?.TrySetResult((null, "the pop-up stopped"));
+        if (_bright != null) await _bright.StopAsync();
     }
+
+    // ------------------------------------------------------------------ health
+
+    /// The keys are Mantle's only while Mantle can step the volume AND has a pop-up to show it on. Brightness is
+    /// only ever a note here: its failure must not give the volume keys away.
+    void SayHealth()
+    {
+        if (_ctx == null || _stopped) return;
+        if (_page?.Unhealthy is { } page) _ctx.Health(false, page);
+        else if (!_keysOk) _ctx.Health(false, _keysWhy);
+        else _ctx.Health(true, $"{_keysWhy ?? VolumeKeys.Note}. {_bright?.Note}");
+    }
+
+    void PageChanged()
+    {
+        if (_page?.Refuse != null) Hide("the pop-up itself failed");
+        SayHealth();
+    }
+
+    /// The panel opened from the bar is checked on the screen by the surface; not seen = taken down, and the bar opens
+    /// Quick settings with the reason. Not checked (a --test run, no helper) is never held against it.
+    async Task<ShowResult> SeenAsync(ShowResult r)
+    {
+        if (_page is not { Known: true }) return r;
+        _look?.TrySetResult((null, "a newer pop-up"));
+        var look = new TaskCompletionSource<(bool? Seen, string? Why)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _look = look; _lookSeq = r.Seq;
+        using var late = _clock!.Later(SeenMs, () => look.TrySetResult((null, "the pop-up did not say")));
+        var (seen, why) = await look.Task;
+        if (ReferenceEquals(_look, look)) _look = null;
+        if (seen == true || _stopped) return r;
+        if (seen == null) { _ctx!.Log($"app volumes: not checked on the screen ({why ?? "no reason given"})"); return r; }
+        if (_seq == r.Seq) Hide("it could not be seen on screen");
+        _ctx!.Log($"app volumes: not seen on the screen: {why}");
+        return new(false, why ?? "the pop-up could not be seen on screen", r.Seq);
+    }
+
+    static ValueTask<CommandResult> Done() => new(CommandResult.Success(FeatureOptions.Parse("{\"ok\":true}")));
 
     // ------------------------------------------------------------------ IOsdView (what VolumeKeys asks)
 
@@ -125,9 +196,11 @@ public sealed class OsdFeature : IFeature, IOsdView
     {
         if (_ctx == null || _stopped) return new(false, "the pop-up is stopped", _seq);
         if (!_ctx.Enabled) return new(false, "the pop-up is switched off in the tray", _seq);
+        if (_page?.Refuse is { } broken) return new(false, broken, _seq);
         _shownKind = kind;
         _shown = true;
         _ctx.Broadcast("osd.show", new OsdShow(kind, state, expand, below, via, ++_seq, hold));
+        _page?.Asked();
         _backstop?.Dispose();
         _backstop = _clock!.Later(BackstopMs, () => { _backstop = null; Hide("backstop: the pop-up never said it faded"); });
         return new(true, null, _seq);
@@ -181,6 +254,8 @@ public sealed class OsdFeature : IFeature, IOsdView
             ["size"] = new JsonObject { ["w"] = _w, ["h"] = _h },
             ["vol"] = v == null ? null : new JsonObject { ["ok"] = v.Ok, ["level"] = v.Level, ["muted"] = v.Muted, ["reason"] = v.Reason },
             ["healthy"] = _keys?.Healthy ?? false, ["presses"] = _keys?.Presses ?? 0, ["waiting"] = _keys?.Waiting ?? 0,
+            ["page"] = new JsonObject { ["known"] = _page?.Known ?? false, ["remakes"] = _page?.Remakes ?? 0, ["gaveUp"] = _page?.GaveUp ?? false, ["reason"] = _page?.Unhealthy },
+            ["brightness"] = _bright?.StateJson(),
             ["keys"] = "VolumeUp, VolumeDown, VolumeMute: Mantle’s while this is on and healthy (a --live run only)",
         };
         return FeatureOptions.Parse(o.ToJsonString());

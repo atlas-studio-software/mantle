@@ -45,6 +45,8 @@ public sealed class FeatureAttribute : Attribute
     public string[] Observe { get; set; } = Array.Empty<string>();
     /// Stopped while a game runs and installed again after.
     public bool Rest { get; set; }
+    /// Its chords stay its own while it is not healthy: for a chord that is the user's way back (the hidden top bar's).
+    public bool ChordsWhenUnwell { get; set; }
 }
 
 /// The option kinds Mantle Settings can draw (lib/features/README.md "Options").
@@ -80,9 +82,11 @@ public sealed record FeatureDescriptor(
     IReadOnlyList<FeatureOption> Options,
     Func<IFeature> Create)
 {
+    /// FeatureAttribute.ChordsWhenUnwell.
+    public bool ChordsWhenUnwell { get; init; }
     /// What the generator emits for a <c>[Feature]</c> class (and what a test writes by hand).
     public static FeatureDescriptor Of(FeatureAttribute a, Func<IFeature> create, IReadOnlyList<FeatureOption>? options = null) =>
-        new(a.Name, a.Label, a.DefaultOn, a.Chords, a.Observe, a.Rest, options ?? Array.Empty<FeatureOption>(), create);
+        new(a.Name, a.Label, a.DefaultOn, a.Chords, a.Observe, a.Rest, options ?? Array.Empty<FeatureOption>(), create) { ChordsWhenUnwell = a.ChordsWhenUnwell };
 }
 
 /// <summary>Why a feature is being stopped.</summary>

@@ -53,6 +53,7 @@ public sealed class LaunchArgs
         "test-popwatch", "test-popwatch-away",   // lib/popwatch.js: a --test run watches nothing real unless asked
         "test-surface", "test-theme",   // native: a second start's surface.<verb> (<verb>:<name>) and theme.set (<mode>), for UI tests
         "test-rest",                    // native: a second start's host.rest (<on|off>[:<why>]), for UI tests
+        "test-first-start",             // native: the first-start question in a --test run (Boot/FirstStart)
         "test-gc",                      // native: a second start's full blocking GC, for the GC-then-theme UI test
     };
 
@@ -79,6 +80,9 @@ public sealed class LaunchArgs
     public bool NoSupervise { get; private set; }
     /// --log=&lt;path&gt;: the logon task's log file.
     public string? LogPath { get; private set; }
+
+    /// The Mantle this one was started to follow (a restart), null for every other start.
+    public Lifecycle.AfterExit? AfterExit { get; private set; }
 
     /// Arguments that were not understood (logged, never fatal: a newer launcher may pass more).
     public IReadOnlyList<string> Unknown => _unknown;
@@ -143,6 +147,8 @@ public sealed class LaunchArgs
         foreach (var raw in argv) {
             string? name = NameOf(raw);
             if (name == null) continue;
+            // a restart's own flag (lane n-ends): never part of Raw, so it is not handed on to anyone
+            if (name == Lifecycle.AfterExit.Flag) { if ((a.AfterExit = Lifecycle.AfterExit.Parse(ValueOf(raw))) == null) a._unknown.Add("--" + name); continue; }
             all.Add(raw);
             a._raw.Add(raw);
             a._seen.Add(name);

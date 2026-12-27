@@ -331,9 +331,11 @@ public sealed class NotesFeature : IFeature
     // ---- editing and saving ----
 
     /// <summary>The surface's keystroke: the note's whole text. Nothing about the text is logged or broadcast.</summary>
-    public bool Edit(string id, string text)
+    /// <paramref name="generation"/> = the read the surface is showing: text typed over an older one is not put in the note
+    /// that has the same id now.
+    public bool Edit(string id, string text, int? generation = null)
     {
-        if (_stopped || !Pad.Edit(id, text)) return false;
+        if (_stopped || (generation is int g && g != Pad.Generation) || !Pad.Edit(id, text)) return false;
         Changed();
         return true;
     }

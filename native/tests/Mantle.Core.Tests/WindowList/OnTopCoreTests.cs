@@ -32,6 +32,7 @@ public sealed class OnTopCoreTests
                     if (Passive) return new(PlatformReply.Fail(PlatformOutcome.Failed, OnTopCore.Passive + ": would have kept window " + h + " on top"));
                     if (SetFails != null) return new(PlatformReply.Fail(PlatformOutcome.Failed, SetFails));
                     if (!W.TryGetValue(h, out var w) || !w.Alive) return new(PlatformReply.Fail(PlatformOutcome.Failed, "that window has closed"));
+                    if (a["pid"] is { } pid && pid.GetValue<int>() is not 0 and var want && want != w.Pid) return new(PlatformReply.Fail(PlatformOutcome.Failed, "that window has closed (its handle now belongs to another program)"));
                     bool on = a["on"]!.GetValue<bool>();
                     W[h] = (w.Pid, on, true);
                     return new(PlatformReply.Success(El(new JsonObject { ["hwnd"] = h, ["was"] = w.Top, ["changed"] = w.Top != on, ["tries"] = 1 })));
@@ -116,6 +117,29 @@ public sealed class OnTopCoreTests
         Assert.Equal("Nothing to keep on top", (await core.ToggleAsync(null, "Win+Ctrl+T")).Text);
     }
 
+    [Theory]
+    [InlineData("ontop.set: unknown command", "part of Mantle is out of date: restart Mantle after updating it")]
+    [InlineData("the sidecar is older than this build (npm run build:sidecar)", "part of Mantle is out of date: restart Mantle after updating it")]
+    [InlineData("the sidecar did not answer in time", "Mantle’s window helper didn’t answer (it may be restarting): try again in a moment")]
+    [InlineData("ontop.set timed out", "Mantle’s window helper didn’t answer (it may be restarting): try again in a moment")]
+    [InlineData("Windows refused the change (Win32 error 5)", "Windows refused the change")]
+    [InlineData("Windows refused window 0x00abcdef (UIPI)", "Windows refused window")]
+    [InlineData("EPERM: not allowed", "not allowed")]
+    [InlineData(null, "no reason came back")]
+    public void The_helpers_reasons_are_made_fit_for_a_screen(string? raw, string plain) => Assert.Equal(plain, OnTopCore.Plain(raw));
+
+    [Fact]
+    public async Task Quit_names_the_pid_so_a_reused_handle_is_never_touched()
+    {
+        var (core, win, log, _) = Make();
+        win.W["12"] = (1, false, true);
+        await core.SetAsync(F("12", 1), true, "menu");
+        win.W["12"] = (2, true, true);   // the handle now belongs to another program's window, on top by its own choice
+        await core.ReleaseAllAsync("Mantle is quitting");
+        Assert.True(win.W["12"].Top);
+        Assert.Contains(log, l => l == "put back 0 window(s) kept on top (Mantle is quitting); 1 had closed");
+    }
+
     [Fact]
     public async Task A_test_run_is_a_dry_run()
     {
@@ -142,6 +166,21 @@ public sealed class OnTopCoreTests
         Assert.Single(put);
         Assert.False(win.W["3"].Top);
         Assert.Contains(log, l => l == "put back 1 window(s) kept on top (Mantle is quitting)");
+    }
+
+    [Fact]
+    public async Task A_check_still_waiting_is_never_joined_by_a_second_one()
+    {
+        var win = new FakeWin(); var slow = new TaskCompletionSource<PlatformReply>(); int checks = 0;
+        var core = new OnTopCore((v, a) => { if (v != "ontop.check") return win.Send(v, a); checks++; return new(slow.Task); }, _ => { }, _ => { }, false);
+        win.W["1"] = (1, false, true); await core.SetAsync(F("1", 1), true, "menu");
+        var first = core.SweepAsync();
+        Assert.Equal(0, (await core.SweepAsync()).Checked);
+        Assert.Equal(1, checks);
+        slow.SetResult(PlatformReply.Fail(PlatformOutcome.Failed, "timed out"));
+        Assert.NotNull((await first).Error);
+        await core.SweepAsync();
+        Assert.Equal(2, checks);   // and a failed one does not block the next
     }
 
     [Fact]

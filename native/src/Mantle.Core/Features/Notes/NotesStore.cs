@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Mantle.Core.Data;
+using Microsoft.Win32.SafeHandles;
 
 namespace Mantle.Core.Features.Notes;
 
@@ -238,7 +240,7 @@ public sealed class NotesStore
             try {
                 var fi = new FileInfo(DeletedFile);
                 if (fi.Exists) {
-                    if (fi.LinkTarget != null)
+                    if (fi.LinkTarget != null || HasOtherNames(DeletedFile))
                         return new(false, pre + "it is a link to another file, so Mantle did not write into it (move it away and delete again)");
                     old = System.IO.File.ReadAllBytes(DeletedFile);
                 }
@@ -254,6 +256,20 @@ public sealed class NotesStore
             return err == null ? new(true) : new(false, pre + Words(err, DeletedFile));
         }
     }
+
+    // Is this file a hard link: does it have a second name somewhere (NOTE-075)? Throws when it cannot be opened (the caller says why).
+    static bool HasOtherNames(string path)
+    {
+        using var h = System.IO.File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return GetFileInformationByHandle(h, out var i) && i.Links > 1;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]   // a FILETIME sits on 4 bytes
+    struct ByHandleInfo { public uint Attributes; public long Created, Accessed, Written; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleInfo info);
 
     /// <summary>A last-ditch copy of unsaved notes when Mantle stops and notes.md cannot be written (NOTE-092):
     /// "notes-rescue YYYY-MM-DD HHMMSS.md" in <paramref name="folder"/>, never over an existing file.</summary>

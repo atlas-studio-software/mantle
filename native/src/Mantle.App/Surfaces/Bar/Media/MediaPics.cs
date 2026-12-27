@@ -24,6 +24,24 @@ internal static class MediaPics
         ["previous"] = "M13 3.6v8.8a.55.55 0 0 1-.85.46L6 8.46a.55.55 0 0 1 0-.92l6.15-4.4A.55.55 0 0 1 13 3.6zM3.6 3h.6a.6.6 0 0 1 .6.6v8.8a.6.6 0 0 1-.6.6h-.6a.6.6 0 0 1-.6-.6V3.6a.6.6 0 0 1 .6-.6z",
     };
 
+    /// ui/bar/spotify.js SVG: line glyphs (16x16, 1.3 round strokes), some with a filled part.
+    static readonly Dictionary<string, (string Stroke, string Fill)> Lines = new(StringComparer.Ordinal) {
+        ["queue"] = ("M2.5 4h8M2.5 8h8M2.5 12h5", "M11.5 10.2v3.6l3-1.8z"),
+        ["down"] = ("M4.5 6.5L8 10l3.5-3.5", ""),
+        ["up"] = ("M4.5 9.5L8 6l3.5 3.5", ""),
+        ["x"] = ("M4.5 4.5l7 7M11.5 4.5l-7 7", ""),
+        ["search"] = ("M2.8 7a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0-8.4 0zM10.2 10.2L13.5 13.5", ""),
+        ["shuffle"] = ("M2 4.5h2.6c1.4 0 2.2.7 3 2l1 1.6c.8 1.3 1.6 2 3 2H14M2 11.5h2.6c1.4 0 2.2-.7 3-2M9.4 6.3c.8-1.2 1.6-1.8 2.9-1.8H14M12.4 2.8L14.2 4.5 12.4 6.2M12.4 9.8L14.2 11.5 12.4 13.2", ""),
+        ["repeat"] = ("M3 7.5V6.5A2 2 0 0 1 5 4.5h8M13 8.5v1a2 2 0 0 1-2 2H3M11.3 2.8L13 4.5 11.3 6.2M4.7 9.8L3 11.5 4.7 13.2", ""),
+        ["heart"] = (Heart, ""),
+        ["hearted"] = ("", Heart),
+        ["plus"] = ("M8 3.5v9M3.5 8h9", ""),
+        ["check"] = ("M3.5 8.4l2.9 2.9 6.1-6.6", ""),
+        ["warn"] = ("M8 2.6l5.9 10.4H2.1zM8 6.6v3", "M7.2 11.3a.8.8 0 1 0 1.6 0a.8.8 0 1 0-1.6 0z"),
+        ["off"] = ("M2.6 8a5.4 5.4 0 1 0 10.8 0a5.4 5.4 0 1 0-10.8 0zM4.2 11.8l7.6-7.6", ""),
+    };
+    const string Heart = "M8 13.2S2.5 9.9 2.5 6.1A2.9 2.9 0 0 1 8 4.8a2.9 2.9 0 0 1 5.5 1.3c0 3.8-5.5 7.1-5.5 7.1z";
+
     /// SVG path data spelled for the XAML parser: "a.6.6 0 0 1-.7.7" becomes "a .6 .6 0 0 1 -.7 .7" (SVG lets a sign or
     /// a second dot start the next number; the XAML parser is not promised to).
     static string Norm(string d)
@@ -45,6 +63,12 @@ internal static class MediaPics
     public static FrameworkElement Glyph(string key, double size, Brush ink)
     {
         if (key == "note") return Note(size, ink);
+        if (Lines.TryGetValue(key, out var l)) {
+            var c = new Canvas { Width = 16, Height = 16 };
+            if (l.Stroke != "") { var s = P(l.Stroke); s.Stroke = ink; s.StrokeThickness = 1.3; s.StrokeLineJoin = PenLineJoin.Round; s.StrokeStartLineCap = s.StrokeEndLineCap = PenLineCap.Round; c.Children.Add(s); }
+            if (l.Fill != "") { var f = P(l.Fill); f.Fill = ink; c.Children.Add(f); }
+            return new Viewbox { Width = size, Height = size, Child = c };
+        }
         var p = P(Svg[key]); p.Fill = ink;
         return new Viewbox { Width = size, Height = size, Child = new Canvas { Width = 16, Height = 16, Children = { p } } };
     }

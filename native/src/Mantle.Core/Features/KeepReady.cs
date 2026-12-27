@@ -53,11 +53,14 @@ public sealed class KeepReady
     readonly IStore? _store;
     readonly Action<string> _log;
     readonly List<Action<string, bool>> _fns = new();
+    readonly string[] _offered;
     string? _problem;
 
     /// <param name="store">keep-ready.json, or null when Mantle has no profile folder to keep it in.</param>
-    public KeepReady(IStore? store, Action<string>? log = null)
+    /// <param name="offered">The windows that are really wired to it (none named = all). Any other has no row and is refused.</param>
+    public KeepReady(IStore? store, Action<string>? log = null, params string[] offered)
     {
+        _offered = offered;
         _store = store;
         _log = log ?? (_ => { });
         if (store == null) _problem = "Mantle has no folder to keep this switch in, so every surface opens fresh";
@@ -87,6 +90,7 @@ public sealed class KeepReady
             var shown = (surface ?? "").Length > 40 ? surface![..40] : surface;
             return new(false, $"\"{shown}\" is not a window Mantle can keep ready ({string.Join(", ", Surfaces.Select(s => s.Surface))})", false);
         }
+        if (!Offers(surface)) return new(false, $"{o.Label} always opens fresh: this Mantle cannot keep it ready yet", false);
         var before = Get(surface);
         if (_store == null) return new(false, _problem ?? "Mantle has no folder to keep this switch in", before);
         StoreWrite w;
@@ -120,7 +124,9 @@ public sealed class KeepReady
         return new Off(() => _fns.Remove(fn));
     }
 
-    public IReadOnlyList<KeepReadyRow> View() => Surfaces.Select(s =>
+    bool Offers(string surface) => _offered.Length == 0 || Array.IndexOf(_offered, surface) >= 0;
+
+    public IReadOnlyList<KeepReadyRow> View() => Surfaces.Where(s => Offers(s.Surface)).Select(s =>
     {
         var w = Words(s.Surface)!.Value;
         return new KeepReadyRow(s.Surface, KeyOf(s.Surface), Get(s.Surface), s.Mb, w.Label, w.Help);

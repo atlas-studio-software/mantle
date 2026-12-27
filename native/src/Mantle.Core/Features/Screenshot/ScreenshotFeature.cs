@@ -316,10 +316,11 @@ public sealed partial class ScreenshotFeature : IFeature
         }
 
         ReadCursor(g.Result, grab, out int cx, out int cy);
+        foreach (var m in grab.Monitors) if (m.Why != null) _ctx.Log($"#{s.Seq}: monitor {m.Index}: its picture cannot be used: {m.Why}");
         s.ReadyTimer = _clock.Later(TimeSpan.FromMilliseconds(ShotWords.ReadyMs), () => Reveal(s, "2500 ms passed without every page saying ready"));
         s.FramedMs = Since(s.T0);
         Send(Shot.FrameEvent, new ShotFrame(s.Seq, grab.Id, Mode(),
-            grab.Monitors.Select(m => new ShotMonitor(m.Index, m.Rect, m.Primary, m.File, m.Offset, m.File == null ? ShotWords.NoPicture : null)).ToList(),
+            grab.Monitors.Select(m => new ShotMonitor(m.Index, m.Rect, m.Primary, m.File, m.Offset, m.File != null ? null : m.Why != null ? ShotWords.Unusable(m.Why) : ShotWords.NoPicture)).ToList(),
             grab.Windows, cx, cy, _ocr.ForPage(), RecordState(), s.T0));
         return null;
     }

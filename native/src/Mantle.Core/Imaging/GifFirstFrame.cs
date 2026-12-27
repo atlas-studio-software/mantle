@@ -14,6 +14,26 @@ public sealed record GifFrame(bool Ok, int W, int H, byte[]? Bgra, bool Interlac
     /// <summary>Always 1 for a decoded picture: later frames are never read.</summary>
     public int Frames => Ok ? 1 : 0;
 
+    /// <summary>The picture as an uncompressed 32-bit BMP file, for a reader that takes picture files only; null without a picture.</summary>
+    public byte[]? Bmp()
+    {
+        if (!Ok || Bgra == null) return null;
+        const int head = 14 + 40;
+        var f = new byte[head + Bgra.Length];
+        f[0] = (byte)'B'; f[1] = (byte)'M';
+        var s = f.AsSpan();
+        BinaryPrimitives.WriteInt32LittleEndian(s[2..], f.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(s[10..], head);
+        BinaryPrimitives.WriteInt32LittleEndian(s[14..], 40);
+        BinaryPrimitives.WriteInt32LittleEndian(s[18..], W);
+        BinaryPrimitives.WriteInt32LittleEndian(s[22..], -H);   // top row first
+        BinaryPrimitives.WriteInt16LittleEndian(s[26..], 1);
+        BinaryPrimitives.WriteInt16LittleEndian(s[28..], 32);
+        BinaryPrimitives.WriteInt32LittleEndian(s[34..], Bgra.Length);
+        Bgra.CopyTo(s[head..]);
+        return f;
+    }
+
     internal static GifFrame No(string reason) => new(false, 0, 0, null, false, reason);
 }
 

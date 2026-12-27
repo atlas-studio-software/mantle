@@ -226,7 +226,7 @@ public sealed class TopBarMenu
         }
         bool confirmed = it.Confirm != null && Armed is { } b && ReferenceEquals(b.Item, it);
         var call = CallFor(it, lv, confirmed, focus, src);
-        if (call == null) return new(MenuDo.Close, Refocus: true, Note: $"{it.Label}: this item has nothing to run it with");
+        if (call == null) return new(MenuDo.Close, level, i, Refocus: true, Note: $"{it.Label}: this item has nothing to run it with");
         return new(MenuDo.Call, level, i, call, Refocus: true);
     }
 
@@ -408,6 +408,26 @@ public sealed class TopBarMenu
         if (!ok) return $"{label}: {(string.IsNullOrEmpty(reason) ? "it did not happen, and no reason came back" : reason)}";
         return dryRun && !string.IsNullOrEmpty(reason) ? reason : null;
     }
+
+    // What the log gets of a row and of a note. A saved layout's name is the user's own words: it is never written, not even
+    // in --test. A note's words and an app's own menu rows are written in --test only; a live log has the command and what came of it.
+    public static bool NamesLayout(TopBarItem it) => it.Layout != null || it.Act?.StartsWith("layout", StringComparison.Ordinal) == true;
+    public static bool NamesLayout(MenuCall c) => c.Verb.StartsWith("layouts.", StringComparison.Ordinal);
+
+    /// "armed: …" / "disarmed: …": the rows that ask first are Mantle's own power rows and the layouts'.
+    public static string LogArmed(TopBarItem it, bool armed)
+        => NamesLayout(it) ? $"{(armed ? "armed" : "disarmed")}: a layout row ({it.Act})" : armed ? $"armed: {it.Label} (\"{it.Confirm}\")" : $"disarmed: {it.Label}";
+
+    /// "menu pick: …": note = ResultNote's words for the strip.
+    public static string LogPick(MenuCall c, bool ok, string? note, bool dryRun, bool test)
+    {
+        string came = !ok ? "refused" : dryRun ? "dry run" : "ok";
+        return "menu pick: " + (NamesLayout(c) ? $"a layout row -> {c.Verb}: {came}" : test ? $"{c.Label} -> {c.Verb}: {note ?? came}" : $"{c.Verb}: {came}");
+    }
+
+    /// The words on the strip, or only how long they are.
+    public static string LogNote(string note, bool test, bool namesLayout = false)
+        => test && !namesLayout ? note : $"{note.Length} characters";
 
     /// TOP-076: the strip's words when the window never grew to the menu.
     public static string CutOff(double need, double have) => $"The menu is cut off: it needs {Math.Round(need)} px and the bar's window stayed {Math.Round(have)} px tall";

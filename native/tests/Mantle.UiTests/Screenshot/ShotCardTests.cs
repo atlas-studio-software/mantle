@@ -351,7 +351,7 @@ public sealed class ShotCardTests
         app.Picture("light-text");
     }
 
-    /// SHOT-116, SHOT-402, SHOT-403 (SHOT-404 has no native half: the bar hides fully, so the card rests in the corner).
+    /// SHOT-116, SHOT-402, SHOT-403, BAR-128: with the bar away the card rests 12 above the hidden pill, not in the bare corner.
     [TestMethod]
     public void ShotCard_stands_above_the_bar_and_comes_down_when_the_bar_goes()
     {
@@ -360,7 +360,8 @@ public sealed class ShotCardTests
         app.Says("bar hidden: at rest", "the bar did not hide at rest", 20000);
         app.Card();
         var low = app.Whole("the bar is hidden");
-        Assert.AreEqual(0, app.Lift(), "no bar, no lift");
+        double rest = app.Lift();
+        Assert.IsTrue(rest > 0 && rest < 44, $"the card rests {rest} above the corner, not just over the hidden pill");
         double s = app.Scale;
 
         FrameProbe.CursorToEdge();
@@ -381,8 +382,8 @@ public sealed class ShotCardTests
         Assert.AreNotEqual(app.Shown(), ShotApp.At(low.X + low.Width / 2, low.Bottom - 4), "where the card was, the pointer belongs to what is there now");
 
         FrameProbe.CursorAway();
-        app.Says("screenshot-card: the bar went: the card goes to 0 DIP above the corner", "the card did not come down with the bar");
+        app.Says(FormattableString.Invariant($"screenshot-card: the bar went: the card goes to {rest:0} DIP above the corner"), "the card did not come down with the bar");
         Thread.Sleep(700);
-        Assert.AreEqual(low, app.Whole("the bar is gone again"), "back in the corner");
+        Assert.AreEqual(low, app.Whole("the bar is gone again"), "back where it rested");
     }
 }

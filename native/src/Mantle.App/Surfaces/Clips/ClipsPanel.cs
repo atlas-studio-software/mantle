@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
@@ -41,7 +42,7 @@ namespace Mantle.App.Surfaces.Clips;
 internal sealed class ClipsPanel
 {
     public const string Title = "Mantle Record";
-    const int M = ClipsCore.Margin, WatchMs = 120, UpMs = 336, DownMs = 300;
+    const int M = ClipsCore.Margin, WatchMs = 120;
 
     readonly ISurfaceContext _ctx;
     Window? _win;
@@ -63,9 +64,7 @@ internal sealed class ClipsPanel
     JsonElement _s, _lastClip;
     long _stateAt;                       // Environment.TickCount64 when the state came
     IntPtr _fg;
-    double _lift, _glideFrom, _glideTo;
-    long _glideAt = -1;
-    int _glideMs;
+    BarFollower? _follow;
     (int X, int Y, int W, int H) _clip;
 
     public ClipsPanel(ISurfaceContext ctx) => _ctx = ctx;
@@ -194,8 +193,6 @@ internal sealed class ClipsPanel
             _h = h; _note = ""; _micSaid = ""; _busy = false;
             _shown = true; _animSeq++;
             _fg = Win32.GetForegroundWindow();
-            _glideAt = -1; CompositionTarget.Rendering -= Glide;
-            _lift = Spot().Reach;                       // already where the bar leaves it: no glide on opening
             Draw();
             _card!.UpdateLayout();
             if (_card.ActualHeight > 40) _h = (int)Math.Ceiling(_card.ActualHeight) + 2 * M;
@@ -281,9 +278,9 @@ internal sealed class ClipsPanel
     void Rest()
     {
         _tick?.Stop(); _watch?.Stop(); _paint?.Stop(); _pop?.Disarm();
-        CompositionTarget.Rendering -= Glide;
+        if (_follow != null) _follow.On = false;
         CompositionTarget.Rendering -= OnFrame;
-        _glideAt = -1; _paintSeq = -1;
+        _paintSeq = -1;
         CornerOccupants.Live.Set(CornerKey, null);
     }
 
@@ -312,15 +309,16 @@ internal sealed class ClipsPanel
     /// The panel's name in the shared corner: the notification banners stand above it while it is up.
     const string CornerKey = "the record panel";
 
-    (ClipsRect Low, int H, int Reach, double Scale, DisplayArea Area, int Rest) Where()
+    (ClipsRect Low, int H, int Reach, double Scale, DisplayArea Area, int AtRest) Where()
     {
         DisplayArea area = DisplayArea.Primary;
         var wa = area.WorkArea;
         var mid = new Win32.POINT { X = wa.X + wa.Width / 2, Y = wa.Y + wa.Height / 2 };
         double s = Win32.GetDpiForMonitor(Win32.MonitorFromPoint(mid, 2), 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
         int D(double px) => (int)Math.Floor(px / s + 0.5);
-        ClipsRect? bar = OsdSurface.BarPill() is { } b ? new ClipsRect(D(b.X), D(b.Y), D(b.Width), D(b.Height)) : null;
-        ClipsSpot spot = ClipsCore.PanelSpot(new ClipsRect(D(wa.X), D(wa.Y), D(wa.Width), D(wa.Height)), bar, null, ClipsCore.PanelWidth + 2 * M, _h);
+        ClipsRect? bar = BarFollow.Bar is { } b ? new ClipsRect(D(b.X), D(b.Y), D(b.Width), D(b.Height)) : null;
+        ClipsSpot spot = ClipsCore.PanelSpot(new ClipsRect(D(wa.X), D(wa.Y), D(wa.Width), D(wa.Height)), bar,
+            bar is { } p ? new ClipsPill(p with { Height = D(BarFollow.PillHeight) }) : null, ClipsCore.PanelWidth + 2 * M, _h);
         return (spot.Low, spot.Height, spot.Reach, s, area, spot.Rest);
     }
 
@@ -330,7 +328,7 @@ internal sealed class ClipsPanel
     {
         if (_win == null || _card == null) return;
         var (low, h, reach, s, area, rest) = Where();
-        double y = low.Y - _lift;
+        double y = low.Y - BarFollow.Lift(reach, rest);
         int w = (int)Math.Round(low.Width * s), hp = (int)Math.Round(h * s);
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(low.X * s), (int)Math.Round(y * s), w, hp, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         double ch = Math.Max(1, h - 2 * M);
@@ -343,7 +341,7 @@ internal sealed class ClipsPanel
         var o = area.OuterBounds;
         _lev?.Place(o.Width / s, o.Height / s, low.X + M - o.X / s, y + M - o.Y / s, ClipsCore.PanelWidth, ch, _dark);
         if (!_shown) return;
-        // where it is going, not where the glide has it: the banners move once
+        // both its heights, not where the glide has it: the banners above it glide with it
         ClipsRect card = ClipsCore.PanelCard(new ClipsRect(low.X, low.Y, low.Width, h), h, 0);
         CornerOccupants.Live.Set(CornerKey, (card.X, card.Y, card.Width, card.Height), reach, rest);
     }
@@ -371,13 +369,14 @@ internal sealed class ClipsPanel
         }
         _watch ??= ClipsUi.Timer(_ctx, WatchMs, Peek);
         _watch.Start();
+        (_follow ??= new BarFollower("the record panel", _ => { if (_shown) Place(); })).On = true;
     }
 
     /// Inside the card where it is now, lifted or not.
     bool OnCard(Win32.POINT p)
     {
-        var (low, h, _, s, _, _) = Where();
-        ClipsRect c = ClipsCore.PanelCard(new ClipsRect(low.X, (int)Math.Round(low.Y - _lift), low.Width, h), h, 0);
+        var (low, h, reach, s, _, rest) = Where();
+        ClipsRect c = ClipsCore.PanelCard(new ClipsRect(low.X, (int)Math.Round(low.Y - BarFollow.Lift(reach, rest)), low.Width, h), h, 0);
         double x = p.X / s, y = p.Y / s;
         return x >= c.X && x < c.Right && y >= c.Y && y < c.Bottom;
     }
@@ -386,32 +385,12 @@ internal sealed class ClipsPanel
     {
         if (!_shown) return;
         _watch!.Start();
-        int reach = Where().Reach;
-        if (Math.Abs(reach - (_glideAt >= 0 ? _glideTo : _lift)) > 0.5) StartGlide(reach);
         if (_ctx.Test && !Host.Args.Has("test-popwatch-away")) return;
         IntPtr fg = Win32.GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == _fg) return;
         Win32.GetWindowThreadProcessId(fg, out uint pid);
         if (pid == (uint)Environment.ProcessId) return;
         _ = CloseAsync("another app came to the front");
-    }
-
-    /// The bar came up or went down under it: from where the card is now, never a jump (reduced motion: straight there).
-    void StartGlide(int to)
-    {
-        _glideFrom = _lift; _glideTo = to; _glideMs = to > _lift ? UpMs : DownMs;
-        if (LevitateMotion.Reduced()) { _lift = to; Place(); return; }
-        _glideAt = Environment.TickCount64;
-        CompositionTarget.Rendering -= Glide;
-        CompositionTarget.Rendering += Glide;
-    }
-
-    void Glide(object? sender, object e)
-    {
-        double x = Math.Clamp((Environment.TickCount64 - _glideAt) / (double)_glideMs, 0, 1);
-        _lift = _glideFrom + (_glideTo - _glideFrom) * LevitateTokens.EaseLift.Y(x);
-        if (x >= 1) { _lift = _glideTo; _glideAt = -1; CompositionTarget.Rendering -= Glide; }
-        Place();
     }
 
     // ---- what it says ---------------------------------------------------------------------------------------------------------

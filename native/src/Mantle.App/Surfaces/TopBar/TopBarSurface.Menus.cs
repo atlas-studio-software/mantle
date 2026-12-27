@@ -31,7 +31,7 @@ internal sealed partial class TopBarSurface
     bool _overGames, _peeking, _cropped, _focusDirty;
     DispatcherQueueTimer? _waitT, _hoverT;
     TextBox? _editBox;
-    sealed class Dd { public Border Box = null!; public ScrollViewer Sv = null!; public StackPanel Rows = null!; public MenuLevel Lv = null!; public double Bottom; public List<Button?> Btns = new(); }
+    sealed class Dd { public Border Box = null!; public FrameworkElement? Shadow, Lip; public ScrollViewer Sv = null!; public StackPanel Rows = null!; public MenuLevel Lv = null!; public double Bottom, Grow; public List<Button?> Btns = new(); }
     readonly List<Dd> _dds = new();
 
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
@@ -60,6 +60,7 @@ internal sealed partial class TopBarSurface
         InstallPingTest();   // TopBarSurface.PingTest.cs
         InstallTimer();      // TopBarSurface.Timer.cs: the last timer.state
         InstallNotes();      // TopBarSurface.Notes.cs: the last notes.state
+        InstallLayouts();    // TopBarSurface.Layouts.cs (lane n-layouts): the last layouts.state
         InstallDragEnd();    // TopBarSurface.Motion.cs
         _subs.Add(_ctx.On<JsonElement>("topbar.state", st =>
         {
@@ -69,7 +70,7 @@ internal sealed partial class TopBarSurface
     }
 
     /// The titles' items follow the check and peek states without redrawing the bar (their labels do not change).
-    void RefreshTitles() { if (_titles.Count > 0) _titles = TopBarModel.Titles(_focus, _menu, _overGames, _peeking); }
+    void RefreshTitles() { if (_titles.Count > 0) _titles = TopBarModel.Titles(_focus, _menu, _overGames, _peeking, _layouts, _glassWhy); }
 
     JsonObject? MenuSource() => _menu;
 
@@ -169,7 +170,8 @@ internal sealed partial class TopBarSurface
     {
         if (_open == null) return;
         _open = null; _openKey = null;
-        _hoverT?.Stop(); _waitT?.Stop(); _renewT?.Stop(); _editBox = null; _statView = null; _ptBox = null;
+        _hoverT?.Stop(); _waitT?.Stop(); _renewT?.Stop(); _editBox = null; _statView = null; _ptBox = null; AppsClosed();
+        EdgesDown();
         _menus.Children.Clear(); _dds.Clear(); _menuGlass?.Down();   // the see-through look (look.md SEE-012)
         _menus.Visibility = Visibility.Collapsed; _away.Visibility = Visibility.Collapsed;
         _asked = -1;
@@ -211,10 +213,10 @@ internal sealed partial class TopBarSurface
             {
                 RenderMenus();
                 var it = o.Stack[s.Level].Items[s.Index];
-                _ctx.Log.Line($"armed: {it.Label} (\"{it.Confirm}\")");
+                _ctx.Log.Line(TopBarMenu.LogArmed(it, true));
                 var t = _win.DispatcherQueue.CreateTimer();
                 t.Interval = TimeSpan.FromMilliseconds(TopBarMenu.ArmMs); t.IsRepeating = false;
-                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line($"disarmed: {it.Label}"); } };
+                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line(TopBarMenu.LogArmed(it, false)); } };
                 t.Start();
                 break;
             }
@@ -223,8 +225,12 @@ internal sealed partial class TopBarSurface
                 _ = Run(s.Call!, null);
                 break;
             case MenuDo.Close:
+                bool names = s.Note != null && s.Index >= 0 && TopBarMenu.NamesLayout(o.Stack[s.Level].Items[s.Index]);
                 CloseAll(s.Refocus, s.Refocus ? "Escape" : "closed");
-                if (s.Note != null) { _ctx.Log.Line("menu note: " + s.Note); SetNote(s.Note); }
+                if (s.Note != null)
+                {
+                    _ctx.Log.Line("menu note: " + TopBarMenu.LogNote(s.Note, _test, names)); SetNote(s.Note, names);
+                }
                 break;
             case MenuDo.Commit:
                 var c = o.Commit();
@@ -250,8 +256,8 @@ internal sealed partial class TopBarSurface
         }
         if (!ok && reason == null && dflt != null) reason = dflt;
         var note = TopBarMenu.ResultNote(c.Label, ok, reason, dry);
-        _ctx.Log.Line($"menu pick: {c.Label} -> {c.Verb}: {(note ?? (ok ? "ok" : "refused"))}");
-        if (note != null) SetNote(note);
+        _ctx.Log.Line(TopBarMenu.LogPick(c, ok, note, dry, _test));
+        if (note != null) SetNote(note, TopBarMenu.NamesLayout(c));
     }
 
     // ------------------------------------------------------------------ keys (TOP-082..088)
@@ -268,6 +274,7 @@ internal sealed partial class TopBarSurface
     {
         if (_open == null) return;
         var name = KeyName(e.Key);
+        if (AppsKey(e, name)) return;   // TOP-133: App power's rows and panels (TopBarSurface.Apps.cs)
         if (PingKey(e, name)) return;   // TOP-091: the ping test's name box first (TopBarSurface.PingTest.cs)
         if (_open.Edit != null && _editBox != null && e.OriginalSource == _editBox && name is not ("Enter" or "Escape")) return;   // typing into the box
         if (name == null) return;
@@ -281,8 +288,10 @@ internal sealed partial class TopBarSurface
     {
         var o = _open;
         if (o?.Stat != null) { RenderStatMenu(o); return; }   // TopBarSurface.Stats.cs
-        _statView = null;
+        _statView = null; AppsClosed();
         foreach (var d in _dds) d.Lv.Scroll = d.Sv.VerticalOffset;   // TOP-079: each level keeps its scroll
+        // the name box keeps its caret over a redraw (a theme change, another row's state)
+        (int At, int Len)? caret = _editBox is { } eb && o?.Edit is { } oe && eb.Text == oe.Value ? (eb.SelectionStart, eb.SelectionLength) : null;
         _menus.Children.Clear(); _dds.Clear(); _editBox = null;
         if (o == null) return;
         _menus.Visibility = Visibility.Visible; _away.Visibility = Visibility.Visible;
@@ -306,10 +315,11 @@ internal sealed partial class TopBarSurface
         _menuGlass?.Placed(_dark);   // each level's picture lined up where its box rests
         foreach (var dd in _dds)
         {
+            Edges(dd);   // TOP-187/188: the shadow under it, or the lip on it (TopBarSurface.Edges.cs)
             if (dd.Lv.Scroll > 0) dd.Sv.ChangeView(null, dd.Lv.Scroll, null, true);
             KeepSelVisible(dd);
         }
-        if (_editBox != null) { _editBox.Focus(FocusState.Programmatic); _editBox.SelectionStart = _editBox.Text.Length; }
+        if (_editBox != null) { _editBox.Focus(FocusState.Programmatic); _editBox.SelectionStart = caret?.At ?? _editBox.Text.Length; _editBox.SelectionLength = caret?.Len ?? 0; }
         NotifyMain();
         Reveal();
     }
@@ -368,24 +378,27 @@ internal sealed partial class TopBarSurface
         if (it.T == "info") return (Info(it.Label ?? "", it.Bad, $"topbar.menu.{level}.{i}"), null);
         bool armed = o.Armed is { } a && ReferenceEquals(a.Item, it);
         var (label, check, key, arrow, off) = TopBarMenu.Row(it, armed);
-        var b = (Button)XamlReader.Load($"<Button {Ns} Height='24' Padding='6,0,8,0' HorizontalAlignment='Stretch' HorizontalContentAlignment='Stretch' ClickMode='Release' IsTabStop='False' UseSystemFocusVisuals='False'>"
-            + "<Button.Template><ControlTemplate TargetType='Button'><Border Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}'>"
+        var b = (Button)XamlReader.Load($"<Button {Ns} Height='24' Padding='6,0,8,0' HorizontalAlignment='Stretch' HorizontalContentAlignment='Stretch' BorderThickness='0' ClickMode='Release' IsTabStop='False' UseSystemFocusVisuals='False'>"
+            + "<Button.Template><ControlTemplate TargetType='Button'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6' Padding='{TemplateBinding Padding}'>"
             + "<ContentPresenter Content='{TemplateBinding Content}' Foreground='{TemplateBinding Foreground}' VerticalAlignment='Center' HorizontalAlignment='Stretch'/></Border></ControlTemplate></Button.Template></Button>");
         if (_dark) { b.Height = double.NaN; b.MinHeight = 30; b.Padding = new Thickness(10, 5, 10, 5); }   // TOP-188: rows >= 30 px, 5 / 10 padding
         var g = new Grid { ColumnSpacing = _dark ? 10 : 6 };
         foreach (var wd in new[] { new GridLength(16), new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(12) }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = wd });
-        string ink = armed ? "LgWarn" : off ? "LgInk3" : "LgInk";
+        // TOP-188: dark greys a disabled row by its opacity, light by its ink
+        if (off && _dark) g.Opacity = Dbl("LgDisabled", 0.45);
+        string ink = armed ? "LgWarn" : off && !_dark ? "LgInk3" : "LgInk";
         TextBlock T(string s, int col, string br, double size)
         {
             var t = new TextBlock { Text = s, FontFamily = TextFont, FontSize = size, Foreground = Br(br), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetColumn(t, col); g.Children.Add(t); return t;
         }
         bool editing = o.Edit is { } ed && ReferenceEquals(ed.Item, it);
-        T(check, 0, off ? "LgInk3" : "LgInk2", _dark ? 12 : 11).HorizontalAlignment = HorizontalAlignment.Center;
+        T(check, 0, off && !_dark ? "LgInk3" : "LgInk2", _dark ? 12 : 11).HorizontalAlignment = HorizontalAlignment.Center;
         if (editing)
         {
             // TOP-042/082: the name box, typed in the menu itself
-            var box = new TextBox { Text = o.Edit!.Value.Value, MaxLength = it.MaxLength ?? 40, PlaceholderText = it.Placeholder ?? "Name it, e.g. Work", MinWidth = 150, Height = 20, MinHeight = 20, Padding = new Thickness(6, 0, 6, 0), FontSize = 12, IsSpellCheckEnabled = false };
+            var box = new TextBox { Text = o.Edit!.Value.Value, MaxLength = it.MaxLength ?? 40, PlaceholderText = it.Placeholder ?? "Name it, e.g. Work", MinWidth = 150, FontSize = 12, IsSpellCheckEnabled = false };
+            NameBoxLook(box);   // TOP-200 (TopBarSurface.Edges.cs)
             AutomationProperties.SetName(box, it.Act == "timerCustom" ? "Timer length" : "Layout name");
             AutomationProperties.SetAutomationId(box, "topbar.menu.namebox");
             NoClearButton(box);
@@ -397,16 +410,18 @@ internal sealed partial class TopBarSurface
         T(key, 2, "LgInk3", _dark ? 12 : 11.5).Margin = new Thickness(18, 0, 0, 0);
         T(arrow, 3, "LgInk3", _dark ? 11 : 10).HorizontalAlignment = HorizontalAlignment.Right;
         b.Content = g;
-        b.Background = i == lv.Sel || editing ? Br("LgHover") : ClearBrush();
+        RowFace(b, i == lv.Sel || editing, i == lv.Sel && o.Stack.Count > level + 1);   // TOP-188 (TopBarSurface.Edges.cs)
         b.Foreground = Br(ink);
         AutomationProperties.SetAutomationId(b, $"topbar.menu.{level}.{i}");
         AutomationProperties.SetName(b, label);
+        MenuRole(b, it.Items != null ? "Opens a submenu" : null);   // TOP-003
         if (off) b.IsEnabled = false;
         if (it.Checked) AutomationProperties.SetItemStatus(b, it.Radio ? "radio checked" : "checked");
         int li = level, ri = i;
         b.Click += (_, _) => { if (_open == o) Do(o.Activate(li, ri, NowMs, _focus, MenuSource())); };
         if (!off) DragPick(b, () => { if (_open == o) Do(o.Activate(li, ri, NowMs, _focus, MenuSource())); });   // press on a title, release here
         b.PointerEntered += (_, _) => Hover(o, li, ri);
+        if (_dark && !off) b.RegisterPropertyChangedCallback(Microsoft.UI.Xaml.Controls.Primitives.ButtonBase.IsPressedProperty, (_, _) => { if (_open == o) RowFace(b, lv.Sel == ri, b.IsPressed || lv.Sel == ri && o.Stack.Count > li + 1); });
         return (b, b);
     }
 
@@ -441,7 +456,7 @@ internal sealed partial class TopBarSurface
     // ------------------------------------------------------------------ the window follows the menu (TOP-073..076)
     async void NotifyMain()
     {
-        int want = TopBarMenu.WindowHeight(_dds.Select(d => d.Bottom));
+        int want = TopBarMenu.WindowHeight(_dds.Select(d => Math.Max(d.Bottom, d.Grow)));   // Grow: the room App power's rows ask for ahead
         if (want == _asked) return;   // hover and re-renders at the same height
         _asked = want;
         var o = _open;
@@ -460,13 +475,16 @@ internal sealed partial class TopBarSurface
     void Reveal()
     {
         if (_open == null) return;
+        AppsRoom();
         int waiting = 0;
         foreach (var d in _dds)
         {
             bool fits = d.Bottom <= _height + 0.5 || _open.GaveUp;
             d.Box.Opacity = fits ? 1 : 0;
+            if (d.Shadow != null) d.Shadow.Opacity = d.Box.Opacity;
+            if (d.Lip != null) d.Lip.Opacity = d.Box.Opacity;
             d.Box.IsHitTestVisible = fits;
-            if (fits) PopIn(d.Box, d.Lv);   // TOP-080 (TopBarSurface.Motion.cs)
+            if (fits) PopIn(d);   // TOP-080 (TopBarSurface.Motion.cs)
             if (!fits) waiting++;
         }
         if (waiting == 0) { _waitT?.Stop(); return; }

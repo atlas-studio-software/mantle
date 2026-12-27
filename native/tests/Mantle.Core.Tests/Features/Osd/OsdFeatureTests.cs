@@ -112,6 +112,18 @@ public class OsdFeatureTests
     });
 
     [Fact]
+    public void The_mixer_woken_for_a_press_during_a_game_shows_the_bars_own_reading() => T(async r =>
+    {
+        r.Host.Load(new[] { D(r) });                          // no sidecar yet: the feature has read no volume of its own
+        await r.Host.Installed;
+        await r.Host.RestAllAsync("VALORANT runs");
+        Assert.False((await r.Bus.CallAsync("osd.mixer", Args("{\"state\":{\"level\":37,\"muted\":true}}"), "bar")).Ok);   // no press: the old rule
+        var a = await r.Bus.CallAsync("osd.mixer", Args("{\"press\":\"bar\",\"panel\":\"osd\",\"state\":{\"level\":37,\"muted\":true}}"), "bar");
+        Assert.True(a.Ok, a.Error);
+        Assert.Equal((37.0, true), (Shows(r).Last().State.Level!.Value, Shows(r).Last().State.Muted));
+    });
+
+    [Fact]
     public void The_backstop_hides_a_popup_the_surface_never_said_faded() => T(async r =>
     {
         Sidecar(r);
@@ -153,5 +165,205 @@ public class OsdFeatureTests
         Assert.Contains(r.Lines, l => l.Contains("page drew 600x40 (panel open) at 10,20", StringComparison.Ordinal));
         var st = await r.Bus.CallAsync("osd.state");
         Assert.Contains("\"size\":{\"w\":600,\"h\":40}", st.Result.GetRawText());
+    });
+
+    static async Task Settle() { for (int i = 0; i < 20; i++) await Task.Yield(); }
+
+    [Fact]
+    public void A_dead_popup_gives_the_volume_keys_back_with_the_reason_and_takes_them_again_when_it_works() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Answer("osd.bright", "{\"watching\":true}");
+        OsdFeature? f = null;
+        r.Host.Load(new[] { D(r, x => f = x) });
+        await r.Host.Installed;
+        await Settle();
+        await r.Bus.CallAsync("osd.ready");
+        Assert.True((await r.Bus.CallAsync("osd.show")).Ok);
+        r.Time.AdvanceMs(OsdPage.AnswerMs + 10);
+        Assert.False(r.Hub.Piece("osd").Ok);
+        Assert.Contains("stopped responding", r.Hub.Piece("osd").Reason);
+        await r.Bus.CallAsync("osd.broke", Args("{\"why\":\"could not be drawn\"}"));
+        r.Time.AdvanceMs(5);
+        Assert.Contains(r.Events.Published, p => p.Name == "osd.remake" && ((OsdRemake)p.Payload!).Nth == 1);
+        Assert.False(f!.Shown);
+        var no = await r.Bus.CallAsync("osd.show");
+        Assert.False(no.Ok);
+        Assert.Contains("being made again", no.Error);
+        await r.Bus.CallAsync("osd.ready");
+        await Settle();
+        Assert.True(r.Hub.Piece("osd").Ok);
+        Assert.True((await r.Bus.CallAsync("osd.show")).Ok);
+    });
+
+    [Fact]
+    public void A_brightness_fault_is_a_note_and_never_gives_the_volume_keys_away() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Handle("osd.bright", _ => Mantle.Core.Platform.PlatformReply.Fail(Mantle.Core.Platform.PlatformOutcome.Failed, "no answer"));
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        await Settle();
+        Assert.True(r.Hub.Piece("osd").Ok);
+        Assert.Contains("Brightness keys: Windows’ own pop-up, because the watch could not start (no answer)", r.Hub.Piece("osd").Reason);
+        // ... and a failed move takes only a brightness pop-up down
+        await r.Bus.CallAsync("osd.testShow", Args("{\"kind\":\"volume\"}"));
+        r.Platform.Raise("osd", "{\"kind\":\"brightness\",\"flyout\":\"failed\",\"reason\":\"it did not move\"}");
+        await Settle();
+        Assert.True(r.Hub.Piece("osd").Ok);
+        Assert.DoesNotContain(r.Events.Published, p => p.Name == "osd.hide");
+    });
+
+    [Fact]
+    public void A_brightness_key_shows_the_popup_and_switching_off_stops_the_watch() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Answer("osd.bright", "{\"watching\":true}");
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        await Settle();
+        r.Platform.Raise("osd", "{\"kind\":\"brightness\",\"flyout\":\"dry\",\"level\":45}");
+        await Settle();
+        Assert.Equal(("brightness", 45.0, false), (Shows(r).Last().Kind, Shows(r).Last().State.Level!.Value, Shows(r).Last().Expand));
+        r.Host.SetEnabled("osd", false, "a test");
+        await Settle();
+        Assert.Contains("\"on\":false", r.Platform.Calls.Last(c => c.Verb == "osd.bright").ArgsJson);
+        int n = Shows(r).Length;
+        r.Platform.Raise("osd", "{\"kind\":\"brightness\",\"flyout\":\"dry\",\"level\":50}");
+        await Settle();
+        Assert.Equal(n, Shows(r).Length);
+        r.Host.SetEnabled("osd", true, "a test");
+        await Settle();
+        Assert.Contains("\"on\":true", r.Platform.Calls.Last(c => c.Verb == "osd.bright").ArgsJson);
+    });
+
+    [Fact]
+    public void The_bars_wheel_shows_the_reading_it_sent_and_never_opens_the_apps() => T(async r =>
+    {
+        Sidecar(r);
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        Assert.True((await r.Bus.CallAsync("osd.show", Args("{\"via\":\"wheel\",\"state\":{\"level\":48,\"muted\":false}}"), "bar")).Ok);
+        var s = Shows(r).Last();
+        Assert.Equal(("volume", 48.0, "wheel", false, false), (s.Kind, s.State.Level!.Value, s.Via, s.Expand, s.Hold));
+    });
+
+    [Fact]
+    public void Switched_off_or_stopped_it_goes_away_refuses_with_the_reason_and_hears_nothing_late() => T(async r =>
+    {
+        OsdFeature? f = null;
+        Sidecar(r);
+        r.Host.Load(new[] { D(r, x => f = x) });
+        await r.Host.Installed;
+        Assert.True((await r.Bus.CallAsync("osd.show")).Ok);
+        r.Host.SetEnabled("osd", false, "a test");
+        await Settle();
+        Assert.False(f!.Shown);
+        Assert.Contains(r.Events.Published, p => p.Name == "osd.hide" && ((OsdHide)p.Payload!).Why == "switched off in the tray");
+        var off = f.Show("volume", new VolumeState(true, 40, false, null), false, false, "bar");
+        Assert.Equal((false, "the pop-up is switched off in the tray"), (off.Ok, off.Reason));
+        r.Host.SetEnabled("osd", true, "a test");
+        await Settle();
+        Assert.True(f.Show("volume", new VolumeState(true, 40, false, null), false, false, "bar").Ok);
+
+        await r.Host.StopAllAsync("quit");
+        Assert.False(f.Shown);
+        int shows = Shows(r).Length, said = r.Events.Published.Count(p => p.Name == "osd.level");
+        r.Platform.Raise("osd", "{\"kind\":\"brightness\",\"flyout\":\"hidden\",\"level\":50}");
+        r.Platform.Raise("volume", "{\"level\":12,\"muted\":false}");
+        r.Time.AdvanceMs(120000);
+        await Settle();
+        var late = f.Show("volume", new VolumeState(true, 40, false, null), false, false, "bar");
+        Assert.Equal((false, "the pop-up is stopped"), (late.Ok, late.Reason));
+        Assert.Equal((shows, said), (Shows(r).Length, r.Events.Published.Count(p => p.Name == "osd.level")));
+    });
+
+    [Fact]
+    public void Quitting_puts_Windows_brightness_popups_back() => T(async r =>
+    {
+        Sidecar(r);
+        r.Platform.Answer("osd.bright", "{\"watching\":true}");
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        await Settle();
+        await r.Host.StopAllAsync("quit");
+        Assert.Contains("\"on\":false", r.Platform.Calls.Last(c => c.Verb == "osd.bright").ArgsJson);
+        Assert.True(r.Logged("stop: brightness watch off"));
+    });
+
+    [Fact]
+    public void The_mixer_answers_what_the_look_at_the_screen_found() => T(async r =>
+    {
+        Sidecar(r);
+        OsdFeature? f = null;
+        r.Host.Load(new[] { D(r, x => f = x) });
+        await r.Host.Installed;
+        await r.Bus.CallAsync("osd.ready");
+        const string st = "{\"state\":{\"level\":37}}";
+
+        var seen = r.Bus.CallAsync("osd.mixer", Args(st), "bar").AsTask();
+        await r.Bus.CallAsync("osd.drawn");
+        await r.Bus.CallAsync("osd.seen", Args($"{{\"seq\":{f!.Seq - 1},\"hidden\":true}}"));   // an older show's answer
+        await r.Bus.CallAsync("osd.seen", Args($"{{\"seq\":{f.Seq},\"seen\":true}}"));
+        Assert.True((await seen).Ok);
+        Assert.True(f.Shown);
+        Assert.True(Shows(r).Last().Expand);
+
+        var hidden = r.Bus.CallAsync("osd.mixer", Args(st), "bar").AsTask();
+        await r.Bus.CallAsync("osd.seen", Args($"{{\"seq\":{f.Seq},\"hidden\":true,\"why\":\"a window covers it\"}}"));
+        var no = await hidden;
+        Assert.False(no.Ok);
+        Assert.Equal("a window covers it", no.Error);
+        Assert.False(f.Shown);
+
+        var silent = r.Bus.CallAsync("osd.mixer", Args(st), "bar").AsTask();
+        await Settle();
+        await r.Bus.CallAsync("osd.drawn");
+        r.Time.AdvanceMs(OsdFeature.SeenMs + 10);
+        Assert.True((await silent).Ok);                     // not checked is never held against it
+        Assert.True(r.Logged("not checked on the screen"));
+    });
+
+    [Fact]
+    public void The_tray_switch_and_a_game_each_give_the_volume_keys_back_and_take_them_again_after() => T(async r =>
+    {
+        Sidecar(r);
+        OsdFeature? f = null;
+        r.Host.Load(new[] { D(r, x => f = x) });
+        await r.Host.Installed;
+        string[] keys = { "VolumeUp", "VolumeDown", "VolumeMute" };
+        async Task Keys(int n) { for (int i = 0; i < 50 && r.Host.Wanted().Chords.Length != n; i++) { r.Time.AdvanceMs(20); await Settle(); } }
+        await Keys(3);
+        Assert.Equal(keys.OrderBy(k => k), r.Host.Wanted().Chords.OrderBy(k => k));
+        r.Host.SetEnabled("osd", false, "a test");
+        Assert.Empty(r.Host.Wanted().Chords);
+        r.Host.SetEnabled("osd", true, "a test");
+        await Keys(3);
+        Assert.Equal(3, r.Host.Wanted().Chords.Length);
+
+        await r.Host.RestAllAsync("a game");
+        Assert.Empty(r.Host.Wanted().Chords);
+        Assert.False(f!.Shown);
+        await r.Host.WakeAllAsync("the game ended");
+        await Keys(3);
+        Assert.Equal(3, r.Host.Wanted().Chords.Length);
+    }, test: false);
+
+    [Fact]
+    public void State_reports_what_is_shown_the_level_the_health_the_page_and_the_brightness_watch() => T(async r =>
+    {
+        Sidecar(r);
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        await r.Bus.CallAsync("osd.testShow", Args("{\"level\":62}"));
+        var st = (await r.Bus.CallAsync("osd.state")).Result;
+        foreach (var k in new[] { "shown", "kind", "seq", "size", "vol", "healthy", "presses", "waiting", "page", "brightness", "keys" })
+            Assert.True(st.TryGetProperty(k, out _), k);
+        Assert.True(st.GetProperty("shown").GetBoolean());
+        Assert.Equal("volume", st.GetProperty("kind").GetString());
+        Assert.Equal(0, st.GetProperty("waiting").GetInt32());
+        Assert.False(st.GetProperty("page").GetProperty("gaveUp").GetBoolean());
+        await r.Bus.CallAsync("osd.testHide");
+        Assert.False((await r.Bus.CallAsync("osd.state")).Result.GetProperty("shown").GetBoolean());
     });
 }

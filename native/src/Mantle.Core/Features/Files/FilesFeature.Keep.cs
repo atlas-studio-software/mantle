@@ -128,6 +128,7 @@ public sealed partial class FilesFeature
         w.Active = Math.Clamp((int)(Num(a, "active") ?? 0), 0, paths.Count - 1);
         int seq = ++w.TabsSeq;
         if (ids) foreach (string k in _watchers.Keys.Where(k => k.StartsWith(w.Key + "|", StringComparison.Ordinal) && !keep.Contains(k)).ToArray()) Unwatch(k);
+        if (ids) DropLists(j => j.Win == w.Key && !keep.Contains(TabKey(w.Key, j.Tab)));
         string at = paths[w.Active];
         string? save = await Task.Run(() => FilesPaths.FolderToSave(at, _disk.Kind)).ConfigureAwait(true);
         if (_stopped || !_wins.ContainsKey(w.Key) || w.TabsSeq != seq) return Yes();

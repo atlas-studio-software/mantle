@@ -113,6 +113,33 @@ public class BootScriptTests
     }
 
     [Fact]
+    public void BOOT007_the_uninstall_takes_the_task_away_then_puts_Windows_own_pop_ups_and_pieces_back()
+    {
+        var r = DryRun("install-autostart.ps1", "-Uninstall");
+        if (r == null) return;
+        Assert.True(r.Value.Code == 0, string.Join("\n", r.Value.Lines));
+        InOrder(r.Value.Lines, "would run: schtasks.exe /Delete /TN \"Mantle Native\" /F", "restore-banners.ps1\"", "ramreclaim-undo.ps1\"", "would have removed the 'Mantle Native' logon task");
+    }
+
+    [Fact]
+    public void One_shell_only_the_installer_registers_nothing_while_Electrons_task_is_on()
+    {
+        using var d = new TestDir("boot");
+        string exe = d.Write("MantleNative.exe", "not a real exe");
+        (int Code, List<string> Lines)? Run(string electron) => DryRun("install-autostart.ps1", "-Exe", exe, "-User", @"PC\someone", "-Log", d.File("n.log"), "-AssumeElectron", electron);
+        var on = Run("on");
+        if (on == null) return;
+        Assert.Equal(1, on.Value.Code);
+        Assert.Contains(on.Value.Lines, l => l.Contains("still starts at sign-in", StringComparison.Ordinal) && l.Contains("nothing was registered", StringComparison.Ordinal));
+        Assert.DoesNotContain(on.Value.Lines, l => l.Contains("schtasks", StringComparison.Ordinal));
+        foreach (string fine in new[] { "off", "none" }) {
+            var ok = Run(fine)!.Value;
+            Assert.Equal(0, ok.Code);
+            Assert.Contains(ok.Lines, l => l.StartsWith("would run: schtasks.exe /Create /TN \"Mantle Native\"", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void Switch_back_dry_run_prints_quit_wait_verified_restore_then_the_two_tasks_and_changes_nothing()
     {
         const string exe = @"X:\Apps\Mantle Native\MantleNative.exe";
@@ -173,5 +200,134 @@ public class BootScriptTests
         var inst = DryRun("switch-to-native.ps1", "-Exe", exe, "-ElectronExe", @"X:\P\Mantle\Mantle.exe")!.Value;
         Assert.Equal(0, inst.Item1);
         InOrder(inst.Item2, @"would run: X:\P\Mantle\Mantle.exe --quit", @"-File X:\P\Mantle\resources\app\tools\restore-windows.ps1", "step 6: skipped (no -StartNative)");
+    }
+
+    const string Began = "2026-01-02T03:04:05.1234560+00:00";
+
+    /// `live` is what has the pid when its turn comes ("null" = nothing); without it the process is still the listed one.
+    static string Proc(int pid, int parent, string path, string args = "", string? began = Began, string? live = null) =>
+        "{\"ProcessId\":" + pid + ",\"ParentProcessId\":" + parent + ",\"Name\":\"" + Path.GetFileName(path) + "\",\"ExecutablePath\":\"" + path.Replace("\\", "\\\\")
+        + "\",\"CommandLine\":\"" + ("\"" + path + "\" " + args).Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+        + (began == null ? "" : ",\"CreationDate\":\"" + began + "\"") + (live == null ? "" : ",\"Live\":" + live) + "}";
+
+    static string Live(string name, string? start) => "{\"Name\":\"" + name + "\",\"StartTime\":" + (start == null ? "null" : "\"" + start + "\"") + "}";
+
+    // A MADE-UP process list: the script never reads this PC's in a dry run.
+    [Fact]
+    public void The_native_rescue_ends_native_its_supervisor_and_its_sidecar_in_that_order_and_nothing_else()
+    {
+        using var d = new TestDir("rescue");
+        const string dir = @"X:\Apps\Mantle Native", exe = dir + @"\MantleNative.exe", side = dir + @"\Mantle.Sidecar.exe";
+        const string other = @"X:\Other\MantleNative.exe", electron = @"X:\m\node_modules\electron\dist\electron.exe", eSide = @"X:\m\sidecar\bin\Mantle.Sidecar.exe";
+        string list = d.Write("procs.json", "[" + string.Join(",\n",
+            Proc(100, 4, exe, "--live"),
+            Proc(101, 100, side),                                             // native's own sidecar
+            Proc(102, 100, side, "--supervise=100 --supervise-dir=X:\\p"),    // its supervisor
+            Proc(103, 9, side),                                               // left behind: its parent is gone
+            Proc(200, 4, exe, "--test --profile-name=t"),                     // a test instance of the same exe
+            Proc(201, 200, side),
+            Proc(202, 200, side, "--supervise=200 --supervise-test --profile-name=t"),
+            Proc(300, 4, other, "--live"),                                    // another copy, from another folder
+            Proc(301, 300, @"X:\Other\Mantle.Sidecar.exe"),
+            Proc(302, 300, @"X:\Other\Mantle.Sidecar.exe", "--supervise=300"),
+            Proc(400, 4, electron, ". --live"),                               // Electron's Mantle and its two helpers
+            Proc(401, 400, eSide),
+            Proc(402, 400, eSide, "--supervise=400"),
+            Proc(1000, 4, @"X:\Windows\explorer.exe")) + "]");
+        var r = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\shell-state.json", "-ProcessList", list);
+        if (r == null) return;
+        var (code, lines) = r.Value;
+        Assert.True(code == 0, "exit " + code + ":\n" + string.Join("\n", lines));
+        Assert.Equal(new[] { "  would end supervisor pid 102", "  would end native Mantle pid 100", "  would end sidecar pid 101", "  would end sidecar pid 103" },
+            lines.Where(l => l.StartsWith("  would end", StringComparison.Ordinal)).ToArray());
+        InOrder(lines, "DRY RUN, nothing is changed", "step 1:", "pid 102", "step 2:", "pid 100", "step 3:", "pid 101", "step 4: put Windows back",
+            "would run: powershell.exe ", "dry run done; nothing was changed");
+        string run = Assert.Single(lines, l => l.Contains("would run: powershell.exe", StringComparison.Ordinal));
+        Assert.Contains("restore-windows.ps1", run);
+        Assert.EndsWith(@"-StateFile X:\p\shell-state.json -NoKill", run);
+    }
+
+    [Fact]
+    public void The_native_rescue_finds_a_supervisor_waiting_beside_a_dead_native_and_a_dry_run_reads_no_process_of_this_PC()
+    {
+        using var d = new TestDir("rescue");
+        const string exe = @"X:\Apps\Mantle Native\MantleNative.exe", side = @"X:\Apps\Mantle Native\Mantle.Sidecar.exe";
+        string list = d.Write("procs.json", "[" + Proc(102, 9, side, "--supervise=100") + "]");
+        var r = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", list, "-RestartExplorer");
+        if (r == null) return;
+        Assert.Contains("  would end supervisor pid 102", r.Value.Lines);
+        Assert.Contains(r.Value.Lines, l => l.EndsWith("-NoKill -RestartExplorer", StringComparison.Ordinal));
+
+        var bare = DryRun("restore-windows-native.ps1", "-Exe", exe)!.Value;
+        Assert.Equal(0, bare.Code);
+        Assert.DoesNotContain(bare.Lines, l => l.Contains(" pid ", StringComparison.Ordinal));
+        Assert.Contains(bare.Lines, l => l.Contains("does not look at the running programs", StringComparison.Ordinal));
+
+        // The real path, read as text only: it is never run here.
+        string src = File.ReadAllText(Path.Combine(ToolsDir()!, "restore-windows-native.ps1"));
+        Assert.Contains("if ($ProcessList -and -not $DryRun)", src);
+        Assert.Contains("elseif (-not $DryRun) {", src);
+        Assert.Equal(1, src.Split("Get-CimInstance").Length - 1);
+        // one place ends anything: through the held process object, after the rule was asked, never by a bare pid
+        Assert.DoesNotContain("Stop-Process", src);
+        Assert.DoesNotContain("taskkill", src);
+        Assert.Equal(1, src.Split(".Kill()").Length - 1);
+        InOrder(src.Replace("\r\n", "\n").Split('\n').ToList(), "$live = Get-Process -Id $id", "$live.Handle) { $start = $live.StartTime }",
+            "$verdict = StillTheListed $p $name $start", "if ($verdict -ne 'same') { Problem", "$live.Kill()");
+        Assert.DoesNotContain("explorer.exe\"", src);
+        string cmd = File.ReadAllText(Path.Combine(ToolsDir()!, "restore-windows-native.cmd"));
+        Assert.Contains("\"%~dp0restore-windows-native.ps1\" %*", cmd);
+    }
+
+    [Fact]
+    public void The_native_rescue_leaves_a_pid_alone_that_has_gone_to_another_program()
+    {
+        using var d = new TestDir("rescue");
+        const string dir = @"X:\Apps\Mantle Native", exe = dir + @"\MantleNative.exe", side = dir + @"\Mantle.Sidecar.exe";
+        string list = d.Write("procs.json", "[" + string.Join(",\n",
+            Proc(100, 4, exe, "--live", live: Live("MantleNative", "2026-01-02T04:04:05.1230000+01:00")),    // the same moment, read the other way
+            Proc(101, 100, side, live: Live("notepad", "2026-01-02T03:09:00Z")),                             // another program
+            Proc(102, 100, side, "--supervise=100", live: "null"),                                           // ended by itself
+            Proc(103, 100, side, live: Live("Mantle.Sidecar", "2026-01-02T03:04:06Z")),                      // the same name, started later
+            Proc(104, 100, side, live: Live("notepad", null)),
+            Proc(105, 100, side, live: Live("notepad", Began))) + "]");
+        var r = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", list);
+        if (r == null) return;
+        Assert.Equal(new[] { "  would end native Mantle pid 100" }, r.Value.Lines.Where(l => l.StartsWith("  would end", StringComparison.Ordinal)).ToArray());
+        Assert.Contains("  supervisor pid 102 is already gone", r.Value.Lines);
+        foreach (int pid in new[] { 101, 103, 104, 105 })
+            Assert.Contains(r.Value.Lines, l => l.StartsWith($"  sidecar pid {pid} is already gone (another program", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Value.Lines, l => l.Contains("PROBLEM", StringComparison.Ordinal) || l.Contains("NOT VERIFIED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_native_rescue_does_not_end_what_it_cannot_check_and_says_so()
+    {
+        using var d = new TestDir("rescue");
+        const string dir = @"X:\Apps\Mantle Native", exe = dir + @"\MantleNative.exe", side = dir + @"\Mantle.Sidecar.exe";
+        string list = d.Write("procs.json", "[" + string.Join(",\n",
+            Proc(100, 4, exe, "--live", live: Live("MantleNative", null)),
+            Proc(101, 100, side, began: null, live: Live("Mantle.Sidecar", Began))) + "]");
+        var r = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", list);
+        if (r == null) return;
+        Assert.DoesNotContain(r.Value.Lines, l => l.StartsWith("  would end", StringComparison.Ordinal));
+        InOrder(r.Value.Lines, "PROBLEM  native Mantle pid 100 was not ended: Windows does not say when it started", "PROBLEM  sidecar pid 101 was not ended",
+            "NOT VERIFIED", "  - native Mantle pid 100", "  - sidecar pid 101", "dry run done; nothing was changed");
+    }
+
+    [Fact]
+    public void The_native_rescue_says_a_native_whose_folder_cannot_be_read_and_never_calls_it_not_running()
+    {
+        using var d = new TestDir("rescue");
+        const string exe = @"X:\Apps\Mantle Native\MantleNative.exe";
+        static string NoPath(int pid, string cmd) => "{\"ProcessId\":" + pid + ",\"ParentProcessId\":4,\"Name\":\"MantleNative.exe\",\"ExecutablePath\":null,\"CommandLine\":" + cmd + ",\"CreationDate\":\"" + Began + "\"}";
+        var r = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", d.Write("procs.json", "[" + NoPath(100, "null") + "," + NoPath(200, "\"MantleNative.exe --test\"") + "]"));
+        if (r == null) return;
+        Assert.DoesNotContain(r.Value.Lines, l => l.StartsWith("  would end", StringComparison.Ordinal) || l.Contains("not running", StringComparison.Ordinal) || l.Contains("pid 200", StringComparison.Ordinal));
+        InOrder(r.Value.Lines, "PROBLEM  MantleNative.exe pid 100 was not ended: Windows does not say which folder", "step 4:", "NOT VERIFIED", "  - MantleNative.exe pid 100");
+
+        var none = DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", d.Write("none.json", "[]"))!.Value;
+        Assert.Contains("  native Mantle is not running: nothing to end", none.Lines);
+        Assert.DoesNotContain(none.Lines, l => l.Contains("NOT VERIFIED", StringComparison.Ordinal));
     }
 }

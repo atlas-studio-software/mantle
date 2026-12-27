@@ -49,7 +49,8 @@ public sealed class ClusterTests
         var pip = app.TryFind("bar.more.pip", 8000);
         if (pip == null) Assert.Fail("no pip on \"more\"; ids present: " + string.Join(", ", app.SeenIds()));   // the tree walk only on a failure
         string help = pip!.Properties.HelpText.ValueOrDefault ?? "";
-        Assert.IsTrue(help.StartsWith("warn: notifications off", StringComparison.Ordinal), "pip help text: " + help);
+        Assert.IsTrue(help.StartsWith("warn: More — ", StringComparison.Ordinal), "pip help text: " + help);   // BAR-183: how many, then each one
+        StringAssert.Contains(help, "\nnotifications off: ");
         var more = app.Find("bar.more").BoundingRectangle;
         var r = pip.BoundingRectangle;
         double s = Win32.GetDpiForWindow(app.Hwnd) / 96.0;

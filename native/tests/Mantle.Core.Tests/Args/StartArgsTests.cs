@@ -98,6 +98,16 @@ public class StartArgsTests
     }
 
     [Fact]
+    public void PLAY013_a_double_clicked_file_with_no_Mantle_gets_words_and_nothing_else_does()
+    {
+        Assert.Equal("Mantle is not running, so Mantle Player could not open this file. Start Mantle, then open it again.", OpenRequest.BoxLine(P("--open=player", @"--play=C:\a.mp3").OpenRequest, false));
+        Assert.Equal("Mantle did not answer, so Mantle Player could not open these files. Wait a moment, then open them again.",
+            OpenRequest.BoxLine(P("--open=player", @"--play=C:\a.mp3", @"--play=C:\b.mkv").OpenRequest, true));
+        foreach (var quiet in new[] { P("--open=player"), P("--open=wallpapers"), P("--open=calc") }) Assert.Null(OpenRequest.BoxLine(quiet.OpenRequest, false));
+        Assert.Null(OpenRequest.BoxLine(null, false));
+    }
+
+    [Fact]
     public void CORE014_CORE015_the_live_banner_comes_first_and_only_a_console_start_pauses()
     {
         var lines = StartLines.LiveLines(@"X:\m\tools\restore-windows.ps1", @"X:\p\shell-state.json");

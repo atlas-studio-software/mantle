@@ -6,7 +6,8 @@
                                               [-BuildMode aot|sc]
 
   Stages (default: all, in this order):
-    build    publish.ps1 -Mode <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln.
+    build    publish.ps1 -Mode <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln
+             and of tests/Mantle.Sidecar.Tests (not in the solution).
              BuildMode aot (Native AOT, what ships; the default) or sc (self-contained + ReadyToRun: the
              fallback if AOT breaks something; also env NATIVE_CI_BUILD_MODE=sc). Every later stage tests
              that one exe.
@@ -144,6 +145,9 @@ function Stage-build {
   $warn = @(Select-String -Path (Join-Path $logs 'build.log') -Pattern 'warning [A-Z]+[0-9]+' -ErrorAction SilentlyContinue).Count
   if ($pubCode -ne 0) { return "FAILED (publish ${BuildMode}: $(Short $pubLine))" }
   if ($code -ne 0) { return "FAILED (dotnet build of Mantle.Native.sln, exit $code)" }
+  # Not in the solution, so nothing else here compiles them; the sidecar stage builds and runs them.
+  $code = Run 'build-sidecar-tests' 'dotnet' @('build', (Join-Path $native 'tests\Mantle.Sidecar.Tests\Mantle.Sidecar.Tests.csproj'), '-c', 'Release', '-nologo', '-clp:Summary;ErrorsOnly')
+  if ($code -ne 0) { return "FAILED (dotnet build of Mantle.Sidecar.Tests, exit $code)" }
   return "ok ($BuildMode`: published $(($pubLine -replace '^PUBLISH \w+: ok \(', '' -replace '\)$', '')); solution built, $warn warning line(s))"
 }
 

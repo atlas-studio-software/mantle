@@ -116,4 +116,40 @@ public class OwnBannersTests
         ob.Post("k", new OwnBannerPost("t"));
         Assert.Equal(1, seen); Assert.Contains(logs, l => l.Contains("bad listener"));
     }
+
+    // ---- alarms (lane n-timer-notes): the timer's done pop-up
+
+    [Fact]
+    public async Task An_alarm_may_have_four_buttons_and_Esc_reaches_its_poster_but_not_an_ordinary_banners()
+    {
+        var logs = new List<string>();
+        var ob = new OwnBanners(logs.Add);
+        var got = new List<string>();
+        OwnButtonPost[] four = { new("a", "A"), new("b", "B"), new("c", "C"), new("d", "D", true, "tip") };
+        long id = ob.Post("t", new OwnBannerPost("done", Actions: four, Alarm: true, LifeMs: 5000, Note: "n"), w => { got.Add(w); return Task.FromResult<OwnAnswer?>(new OwnAnswer(Keep: false)); });
+        var b = ob.List().Single();
+        Assert.Equal(4, b.Actions.Count); Assert.Equal("tip", b.Actions[3].Tooltip);
+        Assert.True(b.Alarm); Assert.Equal(5000, b.LifeMs); Assert.Equal("n", b.Note); Assert.Empty(logs);
+        Assert.True((await ob.ActAsync(id, OwnBanners.Esc)).Ok);
+        Assert.Equal(new[] { "esc" }, got);
+
+        long plain = ob.Post("p", new OwnBannerPost("plain", Actions: four), w => { got.Add(w); return Task.FromResult<OwnAnswer?>(null); });
+        Assert.Equal(3, ob.List().Single(x => x.Id == plain).Actions.Count);
+        Assert.False((await ob.ActAsync(plain, OwnBanners.Esc)).Ok);
+        Assert.Equal(new[] { "esc" }, got);
+    }
+
+    [Fact]
+    public void The_poster_hears_once_that_its_card_is_on_the_screen()
+    {
+        var ob = new OwnBanners();
+        int drawn = 0;
+        long id = ob.Post("t", new OwnBannerPost("one"), null, () => drawn++);
+        ob.Drew(new long[] { 99 }); Assert.Equal(0, drawn);
+        ob.Drew(new[] { id }); ob.Drew(new[] { id }); Assert.Equal(1, drawn);
+        ob.Post("t", new OwnBannerPost("one, changed")); ob.Drew(new[] { id }); Assert.Equal(1, drawn);   // the same card, still up
+        ob.Drop("t"); ob.Drew(new[] { id }); Assert.Equal(1, drawn);
+        ob.Post("t", new OwnBannerPost("two"), null, () => drawn++);
+        ob.Drew(new[] { id }); Assert.Equal(2, drawn);                                                    // a new card of the same key
+    }
 }

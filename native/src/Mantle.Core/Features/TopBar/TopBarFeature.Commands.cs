@@ -280,13 +280,15 @@ public sealed partial class TopBarFeature
         return FromSidecar(await _ctx.Platform.CallAsync("topbar.window", c.Args));
     }
 
-    /// launcher-index.js power (TOP-046..049): Lock, Sleep, Restart (asks first), Shut down (asks first).
+    /// launcher-index.js power (TOP-046..049, TOP-315): Lock, Sleep, Hibernate; Restart, Shut down and Sign out ask first.
     public static (string Name, bool Confirm, string? Exe, string[] Args)? PowerDef(string? action) => action switch
     {
         "lock" => ("Lock", false, "rundll32.exe", new[] { "user32.dll,LockWorkStation" }),
         "sleep" => ("Sleep", false, null, Array.Empty<string>()),
+        "hibernate" => ("Hibernate", false, "shutdown.exe", new[] { "/h" }),
         "restart" => ("Restart", true, "shutdown.exe", new[] { "/r", "/t", "0" }),
         "shutdown" => ("Shut down", true, "shutdown.exe", LauncherIndex.PowerRows.ShutdownArgs(null)),
+        "signout" => ("Sign out", true, "shutdown.exe", new[] { "/l" }),
         _ => null,
     };
 

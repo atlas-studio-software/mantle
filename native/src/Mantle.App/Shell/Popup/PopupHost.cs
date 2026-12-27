@@ -8,6 +8,7 @@ using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using ToolTipService = Microsoft.UI.Xaml.Controls.ToolTipService;
 
 namespace Mantle.App.Shell.Popups;
 
@@ -17,7 +18,11 @@ namespace Mantle.App.Shell.Popups;
 /// host gives it whole (PopupHost / PopupWindow, Mantle.Core PopupLevitate): the frost, the dim and the film under its
 /// body, rounded 14, 12 DIP above the bar, at most the monitor height less 80, and the pop-up / lift-in motion. A kind
 /// that does not ask keeps today's look (each panel moves over in its own stage).
-internal sealed record PopupKind(string Key, string Name, double WidthDip, double HeightDip, bool Focusable, bool Instant, bool Away, Func<UIElement> Body, bool Levitate = false);
+internal sealed record PopupKind(string Key, string Name, double WidthDip, double HeightDip, bool Focusable, bool Instant, bool Away, Func<UIElement> Body, bool Levitate = false, string? LogAs = null)
+{
+    /// What the log calls it: a pop-up named after an app is logged by its kind only (main.js popKind, BAR-413).
+    public string LogName => LogAs ?? Name;
+}
 
 /// The surface gate and the open/close state machine of the bar's pop-ups (WIN-014, BAR-375, BAR-376):
 ///  - ONE pop-up at a time; opening another replaces it in place (no exit, room handed on);
@@ -51,7 +56,7 @@ internal sealed class PopupHost
     public PopupHost(BarWindow bar, bool watch, string watchWhy, bool away)
     {
         _bar = bar; _q = bar.DispatcherQueue; _watchWhy = watchWhy; _watchAway = away;
-        _watch = watch ? new PopupWatch(_q, OnClick, () => Close("Esc"), Host.Log.Line) : null;
+        _watch = watch ? new PopupWatch(_q, OnClick, Esc, Host.Log.Line) : null;
         bar.HoldsBar = () => _st != St.Hidden;
         bar.Hiding += why => Close("the bar went down");
         Host.Log.Line("pop-ups: " + (watch ? "the outside watch arms while one is open" : "no outside watch: " + watchWhy));
@@ -72,6 +77,34 @@ internal sealed class PopupHost
     public event Action<string>? OnScreen;
 
     FrameworkElement? _anchor;
+
+    /// The open pop-up's button has its tooltip put aside: it would open over the pop-up it belongs to (seen on the
+    /// strip's menu and the bell's panel). What a painter sets meanwhile is kept and shown again after the close.
+    sealed class Hushed { public required FrameworkElement El; public object? Tip; public long Token; public bool Own; }
+    Hushed? _hushed;
+
+    void HushTip(FrameworkElement el)
+    {
+        if (_hushed?.El == el) return;   // closed and opened again before the tip came back
+        UnhushTip();
+        var h = new Hushed { El = el, Tip = ToolTipService.GetToolTip(el) };
+        void Aside() { h.Own = true; ToolTipService.SetToolTip(el, null); h.Own = false; }
+        h.Token = el.RegisterPropertyChangedCallback(ToolTipService.ToolTipProperty, (_, _) => {
+            if (h.Own) return;
+            h.Tip = ToolTipService.GetToolTip(el);
+            if (h.Tip != null) Aside();
+        });
+        _hushed = h;
+        if (h.Tip != null) Aside();
+    }
+
+    void UnhushTip()
+    {
+        if (_hushed is not { } h) return;
+        _hushed = null;
+        h.El.UnregisterPropertyChangedCallback(ToolTipService.ToolTipProperty, h.Token);
+        if (h.Tip != null) ToolTipService.SetToolTip(h.El, h.Tip);
+    }
     PopupWindow? _kbWin;
     IntPtr _kbPrev;
 
@@ -83,7 +116,7 @@ internal sealed class PopupHost
         if (_st == St.Hidden || _win == null || _kind == null) return;
         _win.Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _win.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, dark);
-        Host.Log.Line($"pop-up {_kind.Name}: took the {(dark ? "dark" : "light")} theme in place");
+        Host.Log.Line($"pop-up {_kind.LogName}: took the {(dark ? "dark" : "light")} theme in place");
     }
 
     /// Electron's `bar.popover {height}` re-ask: the open pop-up of <paramref name="key"/> takes a new height, its
@@ -95,9 +128,11 @@ internal sealed class PopupHost
         double w = double.IsNaN(widthDip) ? _kind.WidthDip : widthDip;
         if (Math.Abs(_kind.HeightDip - heightDip) < 0.5 && Math.Abs(_kind.WidthDip - w) < 0.5) return true;
         _kind = _kind with { HeightDip = heightDip, WidthDip = w };
-        _win.Place(Place(_kind, _anchor), _bar.Geometry.Scale);
+        var at = Place(_kind, _anchor);
+        _win.Place(at, _bar.Geometry.Scale);
         _win.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, _bar.Dark);
-        Host.Log.Line($"pop-up {_kind.Name}: resized to {Math.Round(heightDip)} DIP high" + (double.IsNaN(widthDip) ? "" : $", {Math.Round(w)} DIP wide"));
+        BarMotion.Pop(at);
+        Host.Log.Line($"pop-up {_kind.LogName}: resized to {Math.Round(heightDip)} DIP high" + (double.IsNaN(widthDip) ? "" : $", {Math.Round(w)} DIP wide"));
         return true;
     }
 
@@ -120,11 +155,11 @@ internal sealed class PopupHost
         string r = Focus.Raise(w.Hwnd);
         if (Win32.GetForegroundWindow() != w.Hwnd) {
             NoActivate(w, true);
-            Host.Log.Line($"pop-up {w.Name}: could not take the keyboard ({r})");
+            Host.Log.Line($"pop-up {w.LogName}: could not take the keyboard ({r})");
             return (false, "Windows did not let the pop-up take the keyboard (" + r + ")");
         }
         _kbWin = w;
-        Host.Log.Line($"pop-up {w.Name}: took the keyboard on its own ask ({r}); the window in front is handed it back afterwards");
+        Host.Log.Line($"pop-up {w.LogName}: took the keyboard on its own ask ({r}); the window in front is handed it back afterwards");
         return (true, r);
     }
 
@@ -137,7 +172,7 @@ internal sealed class PopupHost
         bool held = Win32.GetForegroundWindow() == w.Hwnd;
         var (to, toWhat) = BackTarget(_kbPrev);
         bool back = held && to != IntPtr.Zero && Win32.SetForegroundWindow(to);
-        Host.Log.Line($"pop-up {w.Name}: gave the keyboard back ({why}){(back ? ", to " + toWhat : held ? "; " + toWhat + " could not be raised" : "; another window already had it")}");
+        Host.Log.Line($"pop-up {w.LogName}: gave the keyboard back ({why}){(back ? ", to " + toWhat : held ? "; " + toWhat + " could not be raised" : "; another window already had it")}");
         _kbPrev = IntPtr.Zero;
     }
 
@@ -190,7 +225,7 @@ internal sealed class PopupHost
         if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
         bool own = fg != IntPtr.Zero && pid == (uint)Environment.ProcessId;
         if (!own) _kbPrev = IntPtr.Zero;
-        Host.Log.Line($"pop-up {w.Name}: " + (own ? "Mantle's own window took the keyboard; the window that had it gets it back on the close" : "another window took the keyboard; it is not dragged back"));
+        Host.Log.Line($"pop-up {w.LogName}: " + (own ? "Mantle's own window took the keyboard; the window that had it gets it back on the close" : "another window took the keyboard; it is not dragged back"));
         KeyboardLost?.Invoke(w.Key);
     }
 
@@ -198,7 +233,7 @@ internal sealed class PopupHost
     {
         if (_st != St.Hidden && _kind?.Key == kind.Key) { Close("its button was clicked again"); return; }
         if (_st == St.Hidden && _outsideKey == kind.Key && Environment.TickCount64 - _outsideAt < SameClickMs && OnAnchor(anchor, _outsidePt)) {
-            Host.Log.Line($"pop-up {kind.Name}: not reopened (the click that closed it from outside was this same click)");
+            Host.Log.Line($"pop-up {kind.LogName}: not reopened (the click that closed it from outside was this same click)");
             _outsideKey = null;
             return;
         }
@@ -208,31 +243,34 @@ internal sealed class PopupHost
     public void Open(PopupKind kind, FrameworkElement anchor)
     {
         if (_st != St.Hidden && _kind?.Key == kind.Key) {
-            if (_st == St.Shown && _win != null) WindowKinds.Raise(_win.Hwnd, _q, "pop-up " + kind.Name, _fgAtOpen);   // brought forward
+            if (_st == St.Shown && _win != null) WindowKinds.Raise(_win.Hwnd, _q, "pop-up " + kind.LogName, _fgAtOpen);   // brought forward
             return;   // opening: this open joins the first
         }
         bool inPlace = _st != St.Hidden;   // a levitated pop-up opening in place of another lifts in (PopupLevitate.Enter)
-        if (_st != St.Hidden) CloseNow($"replaced by {kind.Name}", motion: false);   // BAR-375/389: no exit, the room handed on
+        if (_st != St.Hidden) CloseNow($"replaced by {kind.LogName}", motion: false);   // BAR-375/389: no exit, the room handed on
         if (!_bar.IsUp) _bar.Reveal("a pop-up opened");
         int seq = ++_seq;
         _kind = kind; _st = St.Opening;
         _fgAtOpen = Win32.GetForegroundWindow();
         bool reused = _parked.TryGetValue(kind.Key, out var w);
         if (w == null) {
-            w = new PopupWindow(kind.Key, kind.Name, kind.Focusable, kind.Instant, _bar.Dark, kind.Body(), Levitated(kind));
-            if (kind.Focusable) w.Root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Close("Esc"); } };   // BAR-393
+            w = new PopupWindow(kind.Key, kind.Name, kind.Focusable, kind.Instant, _bar.Dark, kind.Body(), kind.LogName, Levitated(kind));
+            if (kind.Focusable) w.Root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Esc(); } };   // BAR-393
             if (kind.Instant) _parked[kind.Key] = w;
             var made = w;
             made.Win.Activated += (_, e) => OnActivated(made, e);
         }
         _anchor = anchor;
+        HushTip(anchor);
         _win = w;
         w.Root.RequestedTheme = _bar.Dark ? ElementTheme.Dark : ElementTheme.Light;
-        w.Place(Place(kind, anchor), _bar.Geometry.Scale);
+        var at = Place(kind, anchor);
+        w.Place(at, _bar.Geometry.Scale);
         w.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, _bar.Dark);   // a levitated pop-up's frost, lined up (else nothing)
         w.Show();
         w.Enter(_bar.ReducedMotion, BarWindow.SpringCurve, inPlace);   // BAR-387/390; levitated: PopupLevitate.Enter
-        Host.Log.Line($"pop-up {kind.Name}: opening ({(reused ? "parked, uncloaked" : "a new window")}{(kind.Focusable ? ", takes the keyboard" : ", no focus")}"
+        BarMotion.Pop(at);   // what stands in the bar's corner makes room (BAR-127)
+        Host.Log.Line($"pop-up {kind.LogName}: opening ({(reused ? "parked, uncloaked" : "a new window")}{(kind.Focusable ? ", takes the keyboard" : ", no focus")}"
             + (w.Levitate ? $", levitated: {(inPlace ? "lifts in" : "pops up")}" : "") + ")");
         if (reused && w.Painted) Shown(seq);
         else {
@@ -246,15 +284,15 @@ internal sealed class PopupHost
         if (seq != _seq || _st != St.Opening || _win == null || _kind == null) return;   // closed or replaced while opening
         _st = St.Shown;
         var w = _win; var k = _kind;
-        WindowKinds.Raise(w.Hwnd, _q, "pop-up " + k.Name, _fgAtOpen);   // WIN-011: on every show
+        WindowKinds.Raise(w.Hwnd, _q, "pop-up " + k.LogName, _fgAtOpen);   // WIN-011: on every show
         if (k.Focusable) {
             string r = Focus.Raise(w.Hwnd);   // WIN-015: ask, retry once through the attach ladder, else say so
-            Host.Log.Line(Win32.GetForegroundWindow() == w.Hwnd ? $"pop-up {k.Name}: has the keyboard ({r})"
-                : $"pop-up {k.Name}: could not take the keyboard ({r}); Esc and outside clicks still close it");
+            Host.Log.Line(Win32.GetForegroundWindow() == w.Hwnd ? $"pop-up {k.LogName}: has the keyboard ({r})"
+                : $"pop-up {k.LogName}: could not take the keyboard ({r}); Esc and outside clicks still close it");
         }
-        _watch?.Arm();
+        _watch?.Arm(w.Hwnd);
         if (_watch != null && k.Away && _watchAway) ArmAway();
-        Host.Log.Line($"pop-up {k.Name}: shown at {FrameNative.Rect(w.Rect)}" + (w.Levitate ? $", levitated ({w.LevitateState})" : ""));
+        Host.Log.Line($"pop-up {k.LogName}: shown at {FrameNative.Rect(w.Rect)}" + (w.Levitate ? $", levitated ({w.LevitateState})" : ""));
         OnScreen?.Invoke(k.Key);
     }
 
@@ -297,6 +335,31 @@ internal sealed class PopupHost
         return new Win32.RECT { Left = x, Top = bottom - h, Right = x + w, Bottom = bottom };
     }
 
+    /// Asked before Esc closes a pop-up, with its key: true when Esc undid something inside it, so it stays (BAR-988).
+    public Func<string, bool>? EscFirst;
+    long _escKept;
+
+    void Esc()
+    {
+        if (_st == St.Hidden || _kind == null) return;
+        // one press can arrive twice, from the keyboard watch and from the pop-up's own window: the second is the same press
+        if (Environment.TickCount64 - _escKept < 120) return;
+        if (EscFirst?.Invoke(_kind.Key) == true) { _escKept = Environment.TickCount64; return; }
+        Close("Esc");
+    }
+
+    /// The bar moved or its parts did (BAR-233): the open pop-up goes back over its anchor.
+    public void Reanchor(string why)
+    {
+        if (_st == St.Hidden || _win == null || _kind == null || _anchor == null) return;
+        var r = Place(_kind, _anchor); var now = _win.Rect;
+        if (Math.Abs(r.Left - now.Left) <= 1 && Math.Abs(r.Top - now.Top) <= 1 && Math.Abs(r.Right - now.Right) <= 1 && Math.Abs(r.Bottom - now.Bottom) <= 1) return;
+        _win.Place(r, _bar.Geometry.Scale);
+        BarMotion.Pop(r);
+        _win.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, _bar.Dark);
+        Host.Log.Line($"pop-up {_kind.LogName}: put back over its button ({why})");
+    }
+
     public void Close(string why) { if (_st != St.Hidden) CloseNow(why, motion: true); }
 
     /// Closed at once (state hidden, watches off); the window itself plays the exit (BAR-388) and is then parked
@@ -306,6 +369,7 @@ internal sealed class PopupHost
         var w = _win; var k = _kind;
         bool painted = _st == St.Shown || (w?.Painted == true && _st == St.Opening);
         _st = St.Hidden; _seq++; _win = null;
+        BarMotion.Pop(null);
         if (_kbWin != null) GiveBackKeyboard("the pop-up closed");
         else if (_kbPrev != IntPtr.Zero) HandBackFromOwn("the pop-up closed");
         _watch?.Disarm();
@@ -315,7 +379,7 @@ internal sealed class PopupHost
             if (motion && painted && Win32.IsWindowVisible(w.Hwnd)) {
                 int ms = w.Levitate ? (int)Math.Round(Motion.TotalMs(PopupLevitate.Exit(_bar.ReducedMotion), false))
                     : _bar.ReducedMotion ? PopupWindow.ReducedMs : (int)Math.Round(PopupWindow.DurSMs * PopupWindow.LeaveK);
-                w.Leave(_bar.ReducedMotion, () => { if (w.Instant) w.Park(); else w.Close(); Host.Log.Line($"pop-up {k?.Name ?? "?"}: exit done, {fate}"); });
+                w.Leave(_bar.ReducedMotion, () => { if (w.Instant) w.Park(); else w.Close(); Host.Log.Line($"pop-up {k?.LogName ?? "?"}: exit done, {fate}"); });
                 end = w.Levitate ? $"levitated exit {ms} ms, then {fate}" : $"exit {ms} ms + {PopupWindow.LeaveTailMs} ms, then {fate}";
             } else {
                 w.Rest();
@@ -323,8 +387,10 @@ internal sealed class PopupHost
                 end = (w.Instant ? "parked" : "closed") + " at once";
             }
         }
-        Host.Log.Line($"pop-up {k?.Name ?? "?"}: closed ({why}), {end}");
+        Host.Log.Line($"pop-up {k?.LogName ?? "?"}: closed ({why}), {end}");
         if (k != null) Closed?.Invoke(k.Key, why);
+        // posted: a tooltip changed while XAML routes a PointerEntered crashes the app (BarWindow.Previews.cs)
+        _q.PostUi("pop-up tooltip", () => { if (_st == St.Hidden || _hushed?.El != _anchor) UnhushTip(); });
     }
 
     /// The bar's own presses (BAR-392): one inside the bar but outside the pop-up's anchor closes it.

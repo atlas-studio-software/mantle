@@ -50,7 +50,7 @@ public interface IRestParts
     bool WallpaperRest(string? why);
     /// Mantle's own process ids, never the sidecar's (for gamemode.trim).
     IReadOnlyList<int> OwnPids();
-    /// After every rest or wake: the hover poll stopped for a game starts again if nothing holds it.
+    /// After every rest or wake: the hover poll slows down for a game and speeds up after it.
     void AfterRest();
 }
 

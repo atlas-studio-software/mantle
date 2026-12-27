@@ -1,8 +1,8 @@
 # Lane native-r7-media: media, game mode, downloads, badges
 
 Branch `native/r7-media` from native/main 3c8d76d. Part 1 of the lane: the media back end, the now-playing chip, the
-card and its source list. Game mode, downloads, the badges, quick links and the Spotify section are NOT started (see
-"Left" below).
+card and its source list. Game mode, downloads, the badges and quick links came in the later parts below; Spotify
+has its own section at the end.
 
 ## What is built (part 1)
 
@@ -67,9 +67,7 @@ Log lines the tests read: `media: the chip shows <app> (<playing|paused>[, contr
 
 ## Left (for the next part of the lane)
 
-- Spotify: the idle Spotify chip and card (BAR-915..918), the card's Spotify section, queue, library, search, More,
-  launch (BAR-927, BAR-965..1009). Needs the Spotify link (lib/features/spotify.js, spotify-app) first; tests must use a
-  fixture link, never the real Spotify.
+- Spotify: built since, see "Spotify" at the end.
 - Game mode (68 rows, lib/features/gamemode.js, _gamemode-plan.js, ui/bar/gamemode.js) and its QS row; the rest rows
   (BAR-717..729) are built by core-6's RestCoordinator and only need their coverage confirmed and marked.
 - Downloads (41 + 1), Helm badge (11), Quick links (9), Badges (4).
@@ -117,7 +115,7 @@ does something it does not. Only rows a passing test covers end to end are `test
   was refused ("the list moved 0 ms ago"); it now reads it after each layout pass too (MediaCard.cs).
 - bar.md: 21 media rows flipped `ported:` -> `tested:` (MediaTests); the rest rows BAR-717..721, 723, 724, 727..729
   `tested:` against core-6's RestCoordinatorTests / ShellRestPartsTests / FeatureHostTests / RestTests. Not marked:
-  BAR-722 (a slow or throwing onRest handler: no test), BAR-725/726 (the edge and hover poll during a game rest: bar
+  BAR-722 (a slow or throwing onRest handler: no test), BAR-725/726 (the edge and hover poll during a game rest, changed on 2026-11-16: bar
   shell). 43 rows `todo` with the class and test of their ported rule (game mode 27, Downloads 8, Helm badge 6, quick links 2).
 - The pair (tools/parity/media): the card's layout, art box, head lines, app line and transport match; the gap is
   text rasterisation, and the progress reason's size (11.5 -> 12.5 px, line-height 1.45 as bar.css after that run).
@@ -134,7 +132,7 @@ does something it does not. Only rows a passing test covers end to end are `test
   shelf pop-up; DownloadsList is its pure half.
 - Helm badge: the file watch and the disc on bar cells (HelmBadge is its pure half; tests point
   MANTLE_HELM_BADGE_FILE at a fixture, never the real Helm). Quick links: Win+X mode in the launcher (WinXLinks).
-- Spotify (unchanged from part 1).
+- Spotify: built since, see "Spotify" at the end.
 
 ## Part 3 (lane native-r7-media3)
 
@@ -190,7 +188,7 @@ Log: `qs: game mode row: switched on|off (...)`, `qs: game mode row: details ope
 ### Left (part 4)
 
 - Downloads (feature + shelf pop-up; DownloadsList is its pure half), the Helm badge (file watch + the disc on bar
-  cells), quick links (Win+X mode in the launcher, WinXLinks), Spotify: not started in part 3.
+  cells), quick links (Win+X mode in the launcher, WinXLinks): not started in part 3. Spotify: see "Spotify" at the end.
 - Game mode: the wallpaper hold (needs the desktop layer's hold), tests for the rows above, Escape in Details.
 
 ## Part 4 (lane native-r7-media4)
@@ -377,3 +375,19 @@ Helm badge: a cell's ItemStatus ends "; badge N[ warn]"; log `helmbadge: source 
   - So the lost second Enter was not reproduced once the start-up steal was waited out, and it is NOT proven that the
     rebuild is what lost it on the stage; the start-up timing is the likelier trigger, also not proven. The in-place
     fill removes the one way a repaint could drop the keyboard; the start-up fix is the other half.
+
+## Spotify (checked against Electron by lane n-spotify)
+
+- Core, `Features/Spotify`: `SpotifyFeature` (the commands and pushes), `SpotifyApp` (find, start hidden, hide the
+  window, trim, quit; `.Games` closes for a game), `SpotifyRevive` (back after a game), `SpotifyCard` and
+  `SpotifyCardView` (all the card's state and words). App: `Surfaces/Bar/Media/SpotifySection.cs` only paints them.
+- Tests never meet the real Spotify: Core uses `SpotifyKit` / `SpotifyAppRig`. A --test run answers every command from
+  `MANTLE_TEST_SPOTIFY` (`SpotifyFixture`: state, reason, window, revive, player, liked, current, queued, nextUp, library,
+  search, refuse).
+- `MANTLE_SPOTIFY_APP_PORT` is ignored (and the log says so), so that no test can be pointed at the real Spotify.
+- Better than Electron: the memory trim has no second way through PowerShell (the helper does it); if the Spotify queue is turned off while
+  Mantle is closing Spotify for a game, Spotify is left open.
+- UI ids: `media.spot.*` (head, state.head/line/act, tab.queue/lib, like, shuffle, repeat, search, row, row.up/down/remove/add,
+  warn, warn.act, more, line, problem, game, window, gameclose, gameback, autopause, quit, note).
+- Left: the UI tests (`Media/SpotifyCardUiTests.cs`) run on the cloud only; nothing has run against a real Spotify, so
+  SPOT-092..095 and the live half of the start, hide and trim rows are not proven.

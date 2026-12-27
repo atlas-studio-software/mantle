@@ -213,8 +213,8 @@ public sealed class SurfaceLink : IDisposable
 /// <summary>What surface.show/hide/toggle/list and the shell shortcuts ask the surfaces (host thread).</summary>
 public interface ISurfaceControl
 {
-    /// <paramref name="verb"/>: show, hide or toggle.
-    Task<SurfaceAnswer> RunAsync(string verb, string name, string why);
+    /// <paramref name="verb"/>: show, hide or toggle. <paramref name="ask"/>: a press on the bar opens one during a rest.
+    Task<SurfaceAnswer> RunAsync(string verb, string name, string why, SurfaceAsk ask = SurfaceAsk.Other);
     Task<IReadOnlyList<SurfaceInfo>> ListAsync();
 }
 
@@ -246,8 +246,8 @@ public sealed class SurfaceControl : ISurfaceControl
         return tcs.Task;
     }
 
-    public Task<SurfaceAnswer> RunAsync(string verb, string name, string why)
-        => OnUi(s => s.Run(verb, name, why), r => new SurfaceAnswer(false, name, false, $"{name} was not {Past(verb)}: {r}"));
+    public Task<SurfaceAnswer> RunAsync(string verb, string name, string why, SurfaceAsk ask = SurfaceAsk.Other)
+        => OnUi(s => s.Run(verb, name, why, ask), r => new SurfaceAnswer(false, name, false, $"{name} was not {Past(verb)}: {r}"));
 
     public Task<IReadOnlyList<SurfaceInfo>> ListAsync()
         => OnUi(s => s.List(), _ => (IReadOnlyList<SurfaceInfo>)Array.Empty<SurfaceInfo>());

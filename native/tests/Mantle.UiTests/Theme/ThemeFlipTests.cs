@@ -80,7 +80,7 @@ public class ThemeFlipTests
             hwnd[w.Name] = h;
         }
         // the task manager is a normal window, centred like Settings: move it to the left of the work area, so each
-        // window's probe is its own on screen (Settings and the pad are always on top; the pad sits at the top right)
+        // window's probe is its own on screen (the pad is always on top, at the top right; Settings is a plain window)
         var wa = WorkArea(hwnd["task manager"]);
         SetWindowPos(hwnd["task manager"], IntPtr.Zero, wa.Left + 12, wa.Top + 48, 0, 0, 0x0001 /* NOSIZE */ | 0x0004 /* NOZORDER */ | 0x0010 /* NOACTIVATE */);
         FlaUI.Core.Input.Mouse.Position = new Point(wa.Left + 300, wa.Bottom - 120);   // no hover on any probe

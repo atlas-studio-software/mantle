@@ -17,6 +17,11 @@ public static class TopBarRules
     public const int BarDip = 28;                 // TOP-002 / TOP-215: --tb-h
     public const string HideChord = "Win+Alt+T";  // TOP-203
     public const string Title = "Mantle top bar"; // TOP-001 / TOP-216: sidecar/MenuBar.cs checks it before removing a stale app bar
+    /// TOP-219: a window Windows keeps taller than the bar and that could not be cropped to it. Null = it fits or was cropped.
+    public static string? ShapeWhy(double tallDip, double wantDip, bool cropped, string? why)
+        => tallDip <= wantDip || cropped ? null
+            : $"the window is {Math.Round(tallDip)} DIP tall and could not be cropped to {Math.Round(wantDip)} ({why ?? "Windows gave no reason"}), so its bottom {Math.Round(tallDip - wantDip)} DIP swallow clicks";
+
     public const int ReserveGraceMs = 6000;       // TOP-245
     public const int ReserveStartGraceMs = 20000;
     public const int WorkCheckMs = 300;           // TOP-243
@@ -97,13 +102,13 @@ public static class TopBarRules
     };
 
     /// TOP-262: "back (<from>): ..." for the kind it was aside for.
-    public static string BackWords(string? wasKind) => wasKind switch
+    public static string BackWords(string? wasKind, string? videoEnd = null, string? fullEnd = null) => wasKind switch
     {
         "lock" => "the lock screen closed",
         "run" => "the game exited",
         "hidden" => "shown by hand",
-        "video" => "the video left full screen",
-        "full" => "the full-screen window left full screen",
+        "video" => "the video " + (videoEnd ?? "left full screen"),
+        "full" => "the full-screen window " + (fullEnd ?? "left full screen"),
         _ => "the game left the foreground or full screen",
     };
 

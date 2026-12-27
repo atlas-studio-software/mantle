@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Mantle.Core.Tests.Look;
 
-/// <summary>lib/look-host.test.js's checks that are not in the golden table (drift guard, listeners, the grace,
+/// <summary>lib/look-host.test.js's checks that are not in the golden table (drift guard, listeners,
 /// the start line), the Windows mode reader, and the Match Windows follower's speed.</summary>
 public class LookHostTests
 {
@@ -25,12 +25,12 @@ public class LookHostTests
         public readonly Stores Stores;
         public string Mode = "dark";
         public readonly LookHost Host;
-        public Rig(int grace = 0, string? local = null)
+        public Rig(string? local = null)
         {
             if (local != null) System.IO.File.WriteAllText(Dir.File("look-sync.json"), local);
             Stores = new Stores(Dir.Path, new SafeFile(WriteGate.Scratch(Dir.Path)), Log);
             var opts = new LookSyncOptions { App = "mantle", Dir = Dir.File("look-sync"), Files = new SafeFile(WriteGate.Scratch(Dir.Path)) };
-            Host = new LookHost(Stores.Open("look-sync.json"), opts, new LookTheme(() => Mode, () => Mode == "dark" ? "dark" : "light", m => { Mode = m; return null; }), Log, grace);
+            Host = new LookHost(Stores.Open("look-sync.json"), opts, new LookTheme(() => Mode, () => Mode == "dark" ? "dark" : "light", m => { Mode = m; return null; }), Log);
         }
         public void Dispose() { Host.Dispose(); Stores.Dispose(); Dir.Dispose(); }
     }
@@ -88,24 +88,13 @@ public class LookHostTests
     }
 
     [Fact]
-    public async Task Start_logs_the_folder_name_only_and_a_soft_guard_failure_waits_out_the_grace()
+    public async Task Start_logs_the_folder_name_only()
     {
-        using var rig = new Rig(grace: 300);
+        using var rig = new Rig();
         rig.Host.Start();
         await rig.Host.Sync.WhenIdle();
         Assert.Contains("look: sync with Helm and Quartz is on; shared folder look-sync", rig.Log.Lines);
         Assert.DoesNotContain(rig.Log.Lines, l => l.Contains(rig.Dir.Path, StringComparison.OrdinalIgnoreCase));
-        rig.Mode = "dark";
-        var first = rig.Host.TopGuard("dark");
-        Assert.False(first.Failure);
-        Assert.Equal("the shared darkening is being worked out", first.Why);
-        var said = new TaskCompletionSource<bool>();
-        using var _ = rig.Host.OnChange(c => { if (c.Why == "guard") said.TrySetResult(true); });
-        Assert.True(await Task.WhenAny(said.Task, Task.Delay(3000)) == said.Task, "the grace timer re-asks");
-        var later = rig.Host.TopGuard("dark");
-        Assert.True(later.Failure && later.Soft);
-        Assert.Matches("has not shared the desktop wallpaper yet", later.Why);
-        Assert.Equal("light: the top bar keeps its light frost", rig.Host.TopGuard("light").Why);
     }
 
     [Fact]

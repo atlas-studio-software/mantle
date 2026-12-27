@@ -72,7 +72,7 @@ internal sealed partial class QsPanel
     sealed class AppRow
     {
         public string Key = ""; public JsonObject S = null!;
-        public Slider Range = null!; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
+        public Slider Range = null!; public Border? Track; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
         public UIElement? Ico;   // the bell or the app's letter, re-inked on a theme change (ThemeView)
         public bool Drag, InFlight, Painting; public double? Waiting; public long DragUntil; public string? Error;
     }
@@ -513,6 +513,7 @@ internal sealed partial class QsPanel
             if (act == "open") body.Children.Add(Hint("An open network: other people nearby might be able to see what you send over it."));
             if (act != "connect") {
                 var box = new CheckBox { Content = new TextBlock { Text = "Connect automatically", FontSize = 12.5 }, IsChecked = !_wAuto.TryGetValue(key, out var au) || au, MinHeight = 28 };
+                QsLook.Tick(box, B);
                 Uia(box, "qs.wifi.auto", "Connect automatically");
                 box.Checked += (_, _) => _wAuto[key] = true;
                 box.Unchecked += (_, _) => _wAuto[key] = false;
@@ -561,6 +562,22 @@ internal sealed partial class QsPanel
         if (_kbd) ReleaseKeys("the password field closed");
     }
 
+    long _escAt;
+
+    /// Esc, asked before the panel closes (PopupHost.EscFirst): what is open inside it goes first, one thing a press: the
+    /// Wi-Fi password field, a corner's choices, game mode's Details. Live, the press comes from the keyboard watch and may
+    /// come from the panel's own window too, in either order: the second within 120 ms is the same press.
+    internal bool Escape()
+    {
+        long now = Environment.TickCount64;
+        if (_escAt != 0 && now - _escAt < 120) return true;
+        bool took = _wPwFor != null;
+        if (took) { CancelPassword(); RenderWifi(true); }
+        else if (_view == "more" || (_view == null && _sys == null)) took = _corners.Escape() || _gm.Escape();
+        if (took) _escAt = now;
+        return took;
+    }
+
     UIElement PasswordForm(JsonObject n, string key, bool busy)
     {
         var form = new StackPanel { Spacing = 4 };
@@ -576,7 +593,7 @@ internal sealed partial class QsPanel
         form.Children.Add(Buttons(cancel, next));
         pw.KeyDown += (_, e) => {
             if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Submit(n, key); }
-            else if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; CancelPassword(); RenderWifi(true); }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Escape(); }
         };
         pw.Loaded += (_, _) => { if (pw.IsEnabled) pw.Focus(FocusState.Programmatic); };
         return form;
@@ -648,6 +665,7 @@ internal sealed partial class QsPanel
         Note("radio", "");
         bool ok = await Set(part, JsonValue.Create(true), p => p["on"] = true);
         if (!Alive(g, view)) return;
+        if (!ok && part == "bluetooth" && _note.TryGetValue(part, out var refused)) { Note("radio", refused); return; }   // it already says "did not switch on"
         if (!ok) { Note("radio", (part == "wifi" ? "Wi-Fi" : "Bluetooth") + " could not be turned on: " + (_note.TryGetValue(part, out var w) ? w : "no reason given")); return; }
         await Task.Delay(900);
         if (!Alive(g, view)) return;
@@ -904,10 +922,11 @@ internal sealed partial class QsPanel
         UIElement ico;
         if (QsParts.IsTrue(s["system"])) { var c = new Canvas { Width = 16, Height = 16 }; Fill(c, BellPaths, "LgInk2"); ico = c; ToolTipService.SetToolTip(c, "Windows system sounds"); }
         else {
-            // icons are not read by this build yet (qs.audio.sessions' iconReason): a letter, which says why on hover
+            // the app's letter stands until its icon is drawn; with no icon it stays, and says why on hover
             var l = Text(QsMoreView.AppLetter(s), 12); l.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; l.HorizontalAlignment = HorizontalAlignment.Center;
             ToolTipService.SetToolTip(l, QsParts.Str(s["iconReason"]) ?? "no icon was given");
             ico = l;
+            if (QsParts.Str(s["icon"]) is { Length: > 0 } src) _ = DrawIcon(row, top, l, src, i);
         }
         row.Ico = ico;
         row.Name = Text("", 12.5); row.Name.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -920,7 +939,12 @@ internal sealed partial class QsPanel
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.Range = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1, SmallChange = 1, LargeChange = 10, IsThumbToolTipEnabled = false, Height = 28, VerticalAlignment = VerticalAlignment.Center };
         Uia(row.Range, "qs.app." + i + ".volume", "Volume for " + QsMoreView.AppName(s));
-        Accent(row.Range);
+        // the same range as brightness and volume (quick.css .qs-range); without the islands look, the stock one in the accent
+        if (_isl) {
+            row.Track = new Border { Height = L("LvQsTrackH", 4), CornerRadius = new CornerRadius(L("LvQsTrackH", 4) / 2), VerticalAlignment = VerticalAlignment.Center };
+            row.Range.Style = IslRangeStyle();
+            line.Children.Add(row.Track);
+        } else Accent(row.Range);
         row.Mute = Btn("qs.app." + i + ".mute", "Mute", 28, 28);
         row.Glyph = new Canvas { Width = 16, Height = 16 };
         row.Mute.Content = row.Glyph; row.Mute.Margin = new Thickness(8, 0, 0, 0);
@@ -943,6 +967,17 @@ internal sealed partial class QsPanel
         return row;
     }
 
+    async Task DrawIcon(AppRow row, Grid top, TextBlock letter, string src, int i)
+    {
+        ToolTipService.SetToolTip(letter, null);
+        if (await Media.MediaPics.Load(src) is not { } pic) { ToolTipService.SetToolTip(letter, "no icon: the picture could not be read"); return; }
+        var img = new Image { Source = pic, Width = 16, Height = 16 };
+        Uia(img, "qs.app." + i + ".icon", QsMoreView.AppName(row.S));
+        top.Children.Remove(letter);
+        top.Children.Add(img);
+        row.Ico = img;
+    }
+
     void PaintApp(AppRow row, JsonObject s)
     {
         row.S = s;
@@ -957,8 +992,13 @@ internal sealed partial class QsPanel
         }
         bool muted = QsParts.IsTrue(s["muted"]);
         double l = QsParts.Num(s["level"]) ?? 0;
-        Fill(row.Glyph, VolumePaths(muted || l <= 0.5 ? 0 : l <= 33 ? 1 : l <= 66 ? 2 : 3, muted), muted ? "LgAccOn" : "LgInk");
+        Fill(row.Glyph, VolumePaths(VolumeView.Waves(l, muted), muted), muted ? "LgAccOn" : "LgInk");
         row.Mute.Background = muted ? B("LgAcc") : B("LgTile");
+        if (row.Track != null) {
+            row.Track.Background = B("LvBarFillStrong");
+            row.Range.Foreground = muted ? B("LvBarInk3") : B("LgAcc");
+            row.Range.Background = B("LgInk");
+        }
         string tip = QsMoreView.MuteTip(s);
         ToolTipService.SetToolTip(row.Mute, tip);
         AutomationProperties.SetName(row.Mute, tip);

@@ -201,8 +201,9 @@ public sealed class LauncherRefreshTests
     {
         using var rig = new LauncherRig(time, LauncherRig.Notes);
         var a = rig.Svc.IndexAsync();
-        Assert.Same(a, rig.Svc.IndexAsync());                       // two callers, one build
+        var b = rig.Svc.IndexAsync();                               // two callers, one build (the first may be done already)
         var snap = await a;
+        Assert.Same(snap, await b);
         Assert.Equal(1, rig.Builds);
         time.Advance(TimeSpan.FromMinutes(5));
         Assert.Same(snap, await rig.Svc.IndexAsync());

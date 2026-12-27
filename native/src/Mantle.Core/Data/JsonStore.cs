@@ -159,6 +159,47 @@ public sealed class JsonStore : IStore
         return true;
     }
 
+    // ---- KeepCopy (lane n-layouts) ----
+    /// <summary>
+    /// Copies the file on disk beside itself as <c>.unreadable</c>, for a feature that can use only part of what a
+    /// readable file holds and is about to save over it. An existing copy is never overwritten; one with the same
+    /// bytes counts as the copy. Kept null with Error null = there is no file to keep. Error is words a person can be
+    /// shown (<see cref="CopyWhy"/>); the code goes to the log only.
+    /// </summary>
+    public (string? Kept, string? Error) KeepCopy()
+    {
+        lock (_lock) {
+            (string?, string?) No(string code, bool reading)
+            {
+                _log.Line($"{Name}: the copy aside failed ({code}{(reading ? ", reading it" : "")})");   // never the path
+                return (null, CopyWhy(code, reading));
+            }
+            try {
+                if (!File.Exists(_path)) return (null, null);
+                byte[] bytes = File.ReadAllBytes(_path);
+                foreach (string f in Directory.EnumerateFiles(Path.GetDirectoryName(_path)!, Path.GetFileName(_path) + ".unreadable*"))
+                    if (new FileInfo(f).Length == bytes.Length && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(f))) return (Path.GetFileName(f), null);
+                string to = File.Exists(_path + ".unreadable") || Directory.Exists(_path + ".unreadable") ? _path + ".unreadable-" + _nowMs() : _path + ".unreadable";
+                return _files.WriteAtomic(to, bytes, to + ".tmp") is { } err ? No(CopyCode.Match(err) is { Success: true } m ? m.Value : "refused", false)
+                    : (Path.GetFileName(to), null);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                return No(SafeFile.Code(e), true);
+            }
+        }
+    }
+
+    /// Node's code in a write's answer ("EPERM", or "the new copy could not be written (ENOSPC)").
+    static readonly System.Text.RegularExpressions.Regex CopyCode = new(@"\bE[A-Z]{3,}\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <see cref="CopyWhy"/>'s words when nothing more is known.
+    internal const string NotCopied = "it could not be copied";
+    /// Why <see cref="KeepCopy"/> made no copy, in words for a card, a toast or a launcher row.
+    internal static string CopyWhy(string code, bool reading) => code switch {
+        "EPERM" or "EACCES" => "Windows did not allow it",
+        "ENOSPC" => "the disk is full",
+        "EIO" when reading => "the disk could not be read",
+        _ => NotCopied,
+    };
+
     /// The aside copy made for the last unusable file, if any (theme's note names it).
     public string? KeptAs { get { lock (_lock) return _keptAs; } }
 

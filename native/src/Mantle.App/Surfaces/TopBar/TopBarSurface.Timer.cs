@@ -63,7 +63,7 @@ internal sealed partial class TopBarSurface
         const string id = "topbar.tool.timer";
         string ink = c.Paused ? "LgInk2" : "LgInk";
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        row.Children.Add(c.Paused ? Glyph(PausePath, 13, Ib(id, ink), 1.75) : Glyph(TimerPath, 13, Ib(id, ink)));
+        row.Children.Add(c.Paused ? Glyph(PausePath, 13, Ib(id, ink), 1.75) : Glyph(TimerPath, 13, Ib(id, ink), TopBarIslands.IconStroke(_dark)));
         var v = new TextBlock { MinWidth = 4.6 * Ch(), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = Ib(id, ink) };
         if (_islands) v.FontSize = TopBarIslands.TextFs(_dark);
         var run = Tabular(c.Text);

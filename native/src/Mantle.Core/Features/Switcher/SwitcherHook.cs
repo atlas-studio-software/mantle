@@ -29,7 +29,9 @@ public sealed record SwitcherFacts(
     bool Applying = false,
     bool PendingApply = false,
     string? SettingsNote = null,
-    string? Resting = null);
+    string? Resting = null,
+    bool HandBackOwed = false,
+    bool HandingBack = false);
 
 /// <summary>What <c>applyHook</c> does next with the sidecar.</summary>
 public enum HookStep
@@ -56,6 +58,7 @@ public static class SwitcherHook
 {
     public const int AskTimeoutMs = 4000;
     public const int TrayLineMax = 110;
+    /// What the tray menu says for the two switches (SwitcherTray): their labels are Electron's (switcher.js trayItems).
     public const string TrayAltTabLabel = "Alt+Tab opens Mantle's switcher";
     public const string TrayWinKeysLabel = "Win+N / Win+A open Mantle's panels";
 
@@ -127,7 +130,14 @@ public static class SwitcherHook
 
         bool altTab = false;
         string reason;
-        if (!x.Settings.AltTab) reason = $"{Own}: Mantle's switcher is turned off in the tray menu";
+        // Until the sidecar has said so, Alt+Tab is not Windows' own yet, whatever the reason it goes back for.
+        if (hold is null && x.HandBackOwed)
+        {
+            reason = $"Mantle is still asking for Alt+Tab to go back to Windows: {(string.IsNullOrEmpty(x.HookErr) ? "the sidecar did not say it let go of it" : x.HookErr)}";
+            altBad = true;
+        }
+        else if (hold is null && x.HandingBack) reason = "Mantle is handing Alt+Tab back to Windows";
+        else if (!x.Settings.AltTab) reason = $"{Own}: Mantle's switcher is turned off in the tray menu";
         else if (why is not null) { reason = $"{Own}: {why}"; altBad = fault is not null; }
         else if (!string.IsNullOrEmpty(x.Resting)) reason = $"{Own} while Mantle rests ({x.Resting}); Mantle's switcher is back when it exits";
         else if (!x.Page.Ready) { reason = $"{Own}: {x.Page.Reason}, and Mantle will not switch windows blind"; altBad = x.Page.Failed; }

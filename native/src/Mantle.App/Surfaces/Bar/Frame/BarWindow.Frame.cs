@@ -8,6 +8,8 @@ using Mantle.App.Native;
 using Mantle.App.Shell.Material;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core;
+using Mantle.Core.Features.BarShell;
+using Mantle.Core.Features.Corners;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -39,14 +41,13 @@ public sealed partial class BarWindow
     long _leftAt = -1, _outAt = -1;
     int _tickPending, _animSeq, _reveals;
     volatile bool _stopPoll;
-    string? _lastBlock;
     Visual? _vis;
     LiveGlass? _live;
     int _glassW, _glassH;
     WriteableBitmap? _glassBmp;
     IBarShell? _shell;
     DispatcherQueueTimer? _burst;
-    bool _burstPending; string _burstWhy = "";
+    Mantle.Core.Features.TopBar.TopBarBurst? _placeBurst;
     FrameNative.SubclassProc? _sub;
     Win32.WinEventProc? _hookProc;
     IntPtr _hookShow, _hookFg, _hookTray;
@@ -80,6 +81,7 @@ public sealed partial class BarWindow
         _g = g;
         _scale = g.Scale; _monitor = g.Monitor; _pillW = g.PillWdip; _pillPx = g.Pill;
         _winPx = new Windows.Graphics.RectInt32(g.Window.Left, g.Window.Top, g.Window.Right - g.Window.Left, g.Window.Bottom - g.Window.Top);
+        BarMotion.Place(g, IsUp);
     }
 
     /// XAML sizes from the geometry; after the first time also the shadow (it is drawn for one pill width).
@@ -129,7 +131,7 @@ public sealed partial class BarWindow
             _vis!.Opacity = 0;   // BAR-016: nothing paints before the first reveal
             CompositionTarget.Rendering += HideAfterFirstFrame;
             StartPoll();
-            Host.Log.Line("bar keep zone: " + BarIntent.Describe(_g));
+            Host.Log.Line("bar keep zone: " + BarIntent.Describe(_g.Place()));
             SayWatch(true, WatchHover);   // r19 item 5: each reveal's ArmWatch then says the real hook result
         } else {
             _revealed = true;
@@ -158,7 +160,9 @@ public sealed partial class BarWindow
 
     void StopFrame()
     {
+        BarMotion.Gone();
         _stopPoll = true;
+        _restMoved.Set();
         DisarmWatch();
         _live?.Hide();
         if (FrameMode == "dock" && _shell != null) {
@@ -168,36 +172,68 @@ public sealed partial class BarWindow
     }
 
     // ------------------------------------------------------------------ the hover poll (BAR-027)
-    /// A plain background thread: one GetCursorPos per 80 ms hidden, 60 ms shown. The UI thread is woken only when
-    /// the cursor is in the band or the bar is up, so a hidden bar costs one cursor read per tick and nothing else.
+    /// A plain background thread: one GetCursorPos per 80 ms hidden, 60 ms shown. The UI thread is woken only when the
+    /// edge may bring the bar up or the bar is up, so a hidden bar costs one cursor read per beat and nothing else.
+    /// While Mantle rests for a game and the bar is down the beat is 250 ms: the edge still brings the bar up over the game
+    /// (BAR-094). Whether it may is asked here, not on the UI thread, so a refusal wakes nothing.
     void StartPoll()
     {
+        var gate = _gate = new RevealGate(() => RestingWhy?.Invoke(), BarFront.Read, Host.Log.Line, FrameNative.PointerHidden);
         new Thread(() => {
+            string? slow = null;
             while (!_stopPoll) {
-                Thread.Sleep(_revealed ? BarIntent.PollShownMs : BarIntent.PollHiddenMs);
+                _restMoved.Reset();   // before the reads: a change after them sets the event again
+                string? game = gate.GameQuiet();
+                if (game != slow) {
+                    Host.Log.Line(game != null ? $"hover poll: slower while {game} (4 looks a second; the edge still brings the bar up)"
+                        : $"hover poll: back to full speed ({slow![..^" runs".Length]} is over)");
+                    slow = game;
+                }
+                if (game != null && !_revealed) _restMoved.Wait(BarIntent.PollRestMs);
+                else Thread.Sleep(_revealed ? BarIntent.PollShownMs : BarIntent.PollHiddenMs);
+                if (_stopPoll) break;
                 if (!FrameNative.GetCursorPos(out var pt)) continue;
-                var g = _g;
-                bool inBand = BarIntent.InBand(g, pt.X, pt.Y);
+                bool inBand = BarIntent.InBand(_g.Place(), pt.X, pt.Y, CornerClaims.Live);
                 if (!_revealed && !inBand) continue;
-                if (Interlocked.Exchange(ref _tickPending, 1) == 1) continue;   // one tick queued at a time
+                if (Volatile.Read(ref _tickPending) == 1) continue;   // one tick queued at a time
+                string? reveal = null;
+                if (!_revealed) {
+                    var v = gate.Ask(Environment.TickCount64);   // it logs each new reason itself
+                    if (v.Blocked) continue;
+                    reveal = "the cursor reached the bottom edge" + (v.Reason == null ? "" : $" ({v.Reason})");
+                }
+                Volatile.Write(ref _tickPending, 1);
                 Mantle.Core.Lifecycle.IdleTally.Hit("ui post (hover poll)");
-                DispatcherQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, inBand); });
+                DispatcherQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, reveal); });
             }
         }) { IsBackground = true, Name = "bar hover poll" }.Start();
     }
 
-    void HoverTick(Win32.POINT pt, bool inBand)
+    RevealGate? _gate;
+    readonly ManualResetEventSlim _restMoved = new(false, 0);   // 0: it never spins before it waits
+
+    /// Why Mantle rests now, or null (RestCoordinator.RestingWhy). Read on the poll thread and the UI thread.
+    internal volatile Func<string?>? RestingWhy;
+
+    /// The rest began or ended: the hover poll takes its new beat, and a hidden bar's clock stops or starts. Any thread.
+    internal void RestChanged()
+    {
+        _restMoved.Set();
+        if (_gate != null) DispatcherQueue.PostUi("bar frame work", Tick);
+    }
+
+    /// The bar is down while a game runs: its clock does not tick (every reveal sets the time first).
+    bool ClockRests => !IsUp && _gate?.GameQuiet() != null;
+
+    /// <param name="reveal">why the edge may bring the hidden bar up, or null</param>
+    void HoverTick(Win32.POINT pt, string? reveal)
     {
         long now = Environment.TickCount64;
         if (!_revealed) {
-            if (!inBand) return;
-            string? block = FullscreenBlock.Blocks(now);
-            if (block != null) { if (block != _lastBlock) Host.Log.Line("bar blocked: " + block); }
-            else Reveal("the cursor reached the bottom edge");
-            _lastBlock = block;
+            if (reveal != null) Reveal(reveal);
             return;
         }
-        string zone = BarIntent.Zone(_g, pt.X, pt.Y);
+        string zone = BarIntent.Zone(_g.Place(), pt.X, pt.Y, CornerClaims.Live);
         if (HoldsBar?.Invoke() == true) zone = "in";
         if (zone == "in" && _hiding) { Reveal("the cursor came back before the bar finished sliding away"); return; }   // BAR-099
         if (_hiding) return;
@@ -217,7 +253,9 @@ public sealed partial class BarWindow
         if (!g.SameAs(_g)) ApplyGeometry(g, "reveal: the display changed while the bar was hidden");
         if (!wasHiding) PictureBeforeShow();   // BAR-030: one picture while the window is still hidden
         _revealed = true; _reveals++;
+        _restMoved.Set();   // a pop-up can bring the bar up during a rest: its hide rules need the poll
         Move(FrameNative.SWP_SHOWWINDOW);
+        BarMotion.Go(true, RevealMs);   // before the pill moves: the banners lead it up
         Animate(true);
         Host.Log.Line($"bar revealed ({why}){(wasHiding ? " mid-hide" : "")}: reveal {_reveals}");
         RaiseBar("reveal");
@@ -235,6 +273,7 @@ public sealed partial class BarWindow
         _live?.Hide();         // BAR-105: capture stops with the hide
         Host.Log.Line("bar hiding: " + why);
         Animate(false);
+        BarMotion.Go(false, HideMs);   // after: they trail it down
         Tick();
     }
 
@@ -314,7 +353,8 @@ public sealed partial class BarWindow
     }
 
     /// BAR-417: one chained timer, on each second (+20 ms) while the bar is up, on the minute (+250 ms) while down.
-    TimeSpan ClockInterval(DateTime now) => IsUp
+    /// The islands clock has no seconds, so it keeps to the minute while up too: one wake a minute, not sixty.
+    TimeSpan ClockInterval(DateTime now) => IsUp && !BarGeometry.Islands
         ? TimeSpan.FromMilliseconds(1000 - now.Millisecond + 20)
         : TimeSpan.FromMilliseconds((60 - now.Second) * 1000 - now.Millisecond + 250);
 
@@ -413,6 +453,11 @@ public sealed partial class BarWindow
                 DispatcherQueue.PostUi("bar frame work", () => DisplayChanged($"WM_DISPLAYCHANGE {v & 0xFFFF}x{(v >> 16) & 0xFFFF}"));
                 break;
             }
+            case 0x0218: {   // WM_POWERBROADCAST: the PC goes to sleep, or woke (Frame/BarWindow.Start.cs)
+                long what = wp.ToInt64();
+                DispatcherQueue.PostUi("bar frame work", () => PowerSaid(what));
+                break;
+            }
             case 0x001A:     // WM_SETTINGCHANGE SPI_SETDESKWALLPAPER: the dark still is cut again
                 if (wp.ToInt64() == 0x0014) DispatcherQueue.PostUi("bar frame work", () => _live?.WallpaperChanged());
                 if (wp.ToInt64() == 0x0014) Mantle.App.Shell.Glass.DesktopPublish.WallpaperChanged();   // lane r10-look: the desktop record follows
@@ -421,18 +466,15 @@ public sealed partial class BarWindow
         return FrameNative.DefSubclassProc(h, msg, wp, lp);
     }
 
-    /// main.js displayBurst: the first change re-places at once, the rest of a burst become one more after 400 ms quiet.
+    /// main.js displayBurst: the first change re-places at once, the rest of a burst become one "N changes: ..." re-place after
+    /// 400 ms quiet (BAR-153).
     void DisplayChanged(string why)
     {
-        if (_burst != null && _burst.IsRunning) { _burstPending = true; _burstWhy = why; _burst.Stop(); _burst.Start(); return; }
-        Replace(why);
-        if (_burst == null) {
-            _burst = DispatcherQueue.CreateTimer();
-            _burst.Interval = TimeSpan.FromMilliseconds(DisplayQuietMs); _burst.IsRepeating = false;
-            _burst.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_burstPending) { _burstPending = false; Replace(_burstWhy + " (end of a burst)"); } };
-        }
-        _burst.Start();
+        _placeBurst ??= new Mantle.Core.Features.TopBar.TopBarBurst(Replace, (ms, settle) => { Timer(ref _burst, ms, settle); return new BurstOff(this); }, DisplayQuietMs);
+        _placeBurst.Fire(why);
     }
+
+    sealed partial class BurstOff(BarWindow bar) : IDisposable { public void Dispose() => bar._burst?.Stop(); }
 
     void Replace(string why)
     {
@@ -441,7 +483,16 @@ public sealed partial class BarWindow
         if (g.SameAs(_g)) { Host.Log.Line($"bar placed ({why}): unchanged"); return; }
         ApplyGeometry(g, why);
         if (FrameMode == "up" || IsUp) { Move(); if (IsUp && FrameMode == "hover") PictureBeforeShowLater(); }
+        ReanchorPopup(why);
         // hidden: the window is moved on the next reveal, which re-reads the geometry anyway
+    }
+
+    /// An open pop-up follows its button when the bar or a part of it moved (BAR-233): after the layout pass, so the
+    /// button's place is the new one.
+    void ReanchorPopup(string why)
+    {
+        if (Popups == null) return;
+        DispatcherQueue.PostUi("bar pop-up re-anchor", DispatcherQueuePriority.Low, () => Popups?.Reanchor(why));
     }
 
     void PictureBeforeShowLater() { if (_live?.Running == true) return; PictureBeforeShow(); }

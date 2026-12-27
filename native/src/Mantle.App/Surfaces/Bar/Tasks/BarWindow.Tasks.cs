@@ -6,7 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Mantle.App.Surfaces.Bar.Tasks;
+using Mantle.Core.Features.BarShell;
 using Mantle.Core.Features.WindowList;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -39,6 +41,8 @@ public sealed partial class CellVm : INotifyPropertyChanged
     internal bool Quiet { set { if (_quiet == value) return; _quiet = value; Changed(nameof(Tip)); } }
     string _title = "";
     public string Title => _title;
+    /// What a screen reader says: the title, then the count's line while one shows (helmbadge.js paint: BAR-256, BAR-1028).
+    public string Spoken => _badgeN > 0 ? _title + ", " + BadgeLine.TrimStart('\n') : _title;
     ImageSource? _icon;
     public ImageSource? Icon { get => _icon; set { if (_icon == value) return; _icon = value; Changed(nameof(Icon)); Changed(nameof(IconVisibility)); Changed(nameof(TileVisibility)); } }
     internal string? IconUrl;
@@ -58,7 +62,7 @@ public sealed partial class CellVm : INotifyPropertyChanged
     /// helmbadge.css .cell.hb-on .ontop-badge: the count disc (CellVm.Badge.cs) owns the top-right, so the pin moves
     /// top-left while a count shows. SetBadge calls BadgeMoved.
     public HorizontalAlignment OnTopAlign => Mantle.Core.Features.OnTop.OnTopWords.PinOnLeft(_badgeN) ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-    public Thickness OnTopMargin { get { var (l, t, r, b) = Mantle.Core.Features.OnTop.OnTopWords.PinMargin(_badgeN); return new Thickness(l, t, r, b); } }
+    public Thickness OnTopMargin { get { var (l, t, r, b) = Mantle.Core.Features.OnTop.OnTopWords.PinMargin(_badgeN, Surfaces.Bar.Frame.BarGeometry.Islands); return new Thickness(l, t, r, b); } }
     /// The count as "+N" and its panel read it (BarWindow.OverflowBadge.cs).
     internal int BadgeCount => _badgeN;
     internal bool BadgeWarn => _badgeWarn;
@@ -100,13 +104,13 @@ public sealed partial class CellVm : INotifyPropertyChanged
         string name = it.Name.Length > 0 ? it.Name : it.Exe ?? it.Id;
         var front = it.Windows.FirstOrDefault(RunningWindows.IsActive) ?? it.Windows.FirstOrDefault();
         string title = front != null && front.Title.Length > 0 ? front.Title : name;
-        // the tooltip (bar.js updateCell): "<name> — N windows", why an icon is missing, what middle-click does
-        string tip = name + (it.Windows.Count > 0 ? " — " + it.Windows.Count + (it.Windows.Count == 1 ? " window" : " windows") : "");
-        if (it.Icon == null) tip += "\n(no icon: " + (it.IconReason ?? "Windows gave no reason") + ")";
-        if (it.Kind == "pinned") tip += "\nMiddle-click for a new window";
+        // the tooltip (bar.js updateCell)
+        string tip = TaskTip.For(it);
         bool run = it.Windows.Count > 0, act = run && it.Active;
         string exeName = it.Exe != null ? Path.GetFileName(it.Exe) : "";
+        bool retitled = _title != title;
         Set(ref _title, title, nameof(Title), notify);
+        if (retitled && notify) Changed(nameof(Spoken));
         if (Name != name) { Name = name; Letter = LetterOf(name); if (notify) { Changed(nameof(Name)); Changed(nameof(Letter)); } }
         if (_tip != tip) { _tip = tip; if (notify) Changed(nameof(Tip)); }
         if (ExeName != exeName) { ExeName = exeName; if (notify) Changed(nameof(ExeName)); }
@@ -325,13 +329,25 @@ public sealed partial class BarWindow
         if (_tasks == null) return;
         string id = vm.Item.Id;
         _tasks.Open(id, fresh, r => {
-            Host.Log.Line($"bar tasks: click ({vm.Item.Kind}{(fresh ? ", fresh" : "")}): {(r.Ok ? "ok" : "failed")} {r.Action ?? ""}{(r.Reason != null ? ": " + r.Reason : "")}");
+            Host.Log.Line($"bar tasks: click ({vm.Item.Kind}{(fresh ? ", fresh" : "")}): {(r.Ok ? "ok" : "failed")} {r.Action ?? ""}{(r.Reason != null ? ": " + (Host.Args.Test ? r.Reason : TaskOpen.ForLog(r.Reason, vm.Item)) : "")}");
             // a failed open is a warn chip until the next success (bar.js act, ACT_LABEL; BAR-195)
             bool changed = r.Ok ? _chips.Clear("open") : _chips.Fail("open", "App did not open", r.Reason ?? "Mantle did not say why", "warn");
-            if (changed) RenderPip(force: true);
+            if (r.FellBack != null) SayFellBack(r);
+            else if (changed) RenderPip(force: true);
             // two or more windows: none touched, the previews over the icon (BAR-199, BAR-221; the list if too many)
             if (r.Ok && r.Action == "list" && anchor != null) OpenFly(vm, anchor, "click");
         });
+    }
+
+    DispatcherQueueTimer? _fellTimer;
+
+    /// Windows' own app opened in place of Mantle's: said on the "more" pip for 8 s, then gone (bar.js 'fellback', BAR-294).
+    void SayFellBack(TaskOpenResult r)
+    {
+        string head = r.DryRun ? "Windows' own app would open" : (r.Reason ?? "").Split(':')[0];
+        _chips.Fail("fellback", PlainWords.Cap(head.Length > 0 ? head : "opened Windows' own app"), PlainWords.Plain(r.FellBack), "warn");
+        RenderPip(force: true);
+        Timer(ref _fellTimer, 8000, () => { if (_chips.Clear("fellback")) RenderPip(force: true); });
     }
 
     void WriteCells()

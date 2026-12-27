@@ -245,16 +245,37 @@ public sealed partial class FilesFeature
         return j;
     }
 
+    /// <summary>A listing nobody waits for any more stops reading the disk.</summary>
+    void DropLists(Func<Job, bool> which)
+    {
+        foreach (var j in _jobs.Values.Where(j => j.Kind == "list" && which(j)).ToArray())
+        {
+            j.Dropped = true;
+            _jobs.Remove(j.Id);
+            _ = Send("files.cancel", new JsonObject { ["job"] = j.Id }, 3000);
+        }
+    }
+
+    const string MovedOnWords = "the tab went to another folder";
+
     async ValueTask<CommandResult> ListAsync(JsonElement a, Win w)
     {
         if (FilesPaths.Norm(Str(a, "path")) is not { } p) return No(@"that is not a folder path (try C:\ or \\server\share)");
         var tab = TabId(a);
+        string mine = TabKey(w.Key, tab);
+        DropLists(j => TabKey(j.Win, j.Tab) == mine);                        // the tab reads one folder at a time
+        // What is dropped above is only what has a job already. One that still waits below (the drives' names, the bin) has
+        // none yet, so after every wait it checks that it is still the tab's newest: else both would live, and the older one
+        // could take the folder watcher.
+        long turn = w.ListSeq[mine] = w.ListSeq.GetValueOrDefault(mine) + 1;
+        bool Old() => w.ListSeq[mine] != turn;
         if (_roots == null)
         {
             // The drives' names (for the path bar) are worth at most 150 ms; a listing never waits longer for them.
             var late = new TaskCompletionSource();
             using (_clock.Later(TimeSpan.FromMilliseconds(RootsWaitMs), () => late.TrySetResult())) await Task.WhenAny(RootsAsync(false), late.Task).ConfigureAwait(true);
             if (!_wins.ContainsKey(w.Key)) return No(GoneWords);
+            if (Old()) return No(MovedOnWords);
         }
         var o = new JsonObject
         {
@@ -266,6 +287,7 @@ public sealed partial class FilesFeature
         {
             var (ok, error) = await RootsAsync(true).ConfigureAwait(true);
             if (!ok) return No($"drives could not be read: {error}");
+            if (Old()) return No(MovedOnWords);
             Unwatch(TabKey(w.Key, tab));
             Take(_roots!.Value, "drives", "known", "network");
             return Yes(o);
@@ -274,6 +296,7 @@ public sealed partial class FilesFeature
         {
             var r = await Send("files.recycle.list", new JsonObject(), 15000).ConfigureAwait(true);
             if (!r.Ok) return No($"the Recycle Bin could not be read: {r.Error}");
+            if (Old()) return No(MovedOnWords);
             Unwatch(TabKey(w.Key, tab));
             o["recycle"] = Arr(r.Result, "items");
             Take(r.Result, "count", "bytes");
@@ -282,10 +305,20 @@ public sealed partial class FilesFeature
         if (p == FilesPaths.Home) { Unwatch(TabKey(w.Key, tab)); return Yes(o); }
         var j = AddJob("list", w, tab, p);
         j.Keep = new List<JsonElement>();
+        // Watched before it is read, so a change meanwhile is not missed. A drive that may not answer is watched after:
+        // starting the watcher there can take as long as the drive does.
+        bool first = _disk.Local(p);
+        string? why = first ? Watch(w.Key, tab, p) : null;
         var s = await Send("files.list", new JsonObject { ["path"] = p, ["job"] = j.Id }, 6000).ConfigureAwait(true);
-        if (!s.Ok) { _jobs.Remove(j.Id); return No($"the folder could not be read: {s.Error}"); }
+        if (!s.Ok)
+        {
+            _jobs.Remove(j.Id);
+            if (!j.Dropped && _watchers.TryGetValue(TabKey(w.Key, tab), out var on) && FilesPaths.Same(on.Path, p)) Unwatch(on.Key);
+            return No($"the folder could not be read: {s.Error}");
+        }
         if (!_wins.ContainsKey(w.Key)) return No(GoneWords);
-        string? why = Watch(w.Key, tab, p);
+        if (j.Dropped) return No(MovedOnWords);         // and that folder is the one watched
+        if (!first) why = Watch(w.Key, tab, p);
         o["job"] = j.Id; o["watch"] = why == null; o["watchWhy"] = why;
         return Yes(o);
     }
