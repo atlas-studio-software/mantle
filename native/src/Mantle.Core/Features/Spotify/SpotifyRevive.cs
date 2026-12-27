@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.GameMode;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -144,7 +145,7 @@ public sealed class SpotifyRevive
 
     async Task Guarded(int g, Func<int, Task> fn)
     {
-        try { await fn(g); } catch (Exception e) { _io.Log($"the restart after the game threw: {e}"); }
+        try { await fn(g); } catch (Exception e) { _io.Log($"the restart after the game threw: {PlatformWords.Trace(e)}"); }
     }
 
     static string KeyOf(IEnumerable<GameProc> list) => string.Join(",", list.Select(x => x.Pid).OrderBy(x => x));
@@ -157,7 +158,7 @@ public sealed class SpotifyRevive
         if (exit?.Code == null) exit = null;
         IReadOnlyList<GameProc> list = Array.Empty<GameProc>();
         string? scanError = null;
-        try { list = await _io.Games(); } catch (Exception e) { scanError = e.Message; }
+        try { list = await _io.Games(); } catch (Exception e) { scanError = PlatformWords.Why(e); }
         if (g != _gen) return View;
         var game = list.Count > 0 ? GameModePlan.GameLabel(list.Select(x => x.File)) : "";
         var ex = ExitWords(exit);
@@ -184,7 +185,7 @@ public sealed class SpotifyRevive
         catch (Exception e)
         {
             if (g != _gen) return;
-            var msg = $"could not tell whether {_v.Game} still runs ({e.Message}); asking again in {PollMs / 1000:0} s";
+            var msg = $"could not tell whether {_v.Game} still runs ({PlatformWords.Why(e)}); asking again in {PollMs / 1000:0} s";
             if (msg != _lastPollErr) { _lastPollErr = msg; _io.Log(msg); }
             Later(PollMs, g, Poll);
             return;
@@ -202,7 +203,7 @@ public sealed class SpotifyRevive
 
         // A game back within the settle time (a launcher handing over) is the same wait, not an exit.
         IReadOnlyList<GameProc> again = Array.Empty<GameProc>();
-        try { again = await _io.Games(); } catch (Exception e) { _io.Log($"could not ask again whether {game} runs ({e.Message}); the last answer was no"); }
+        try { again = await _io.Games(); } catch (Exception e) { _io.Log($"could not ask again whether {game} runs ({PlatformWords.Kind(e)}); the last answer was no"); }
         if (g != _gen) return;
         if (again.Count > 0) { Later(PollMs, g, Poll); return; }
         if (!mine && !_io.Enabled()) { Skip($"“{Toggle}” is off"); return; }
@@ -211,7 +212,7 @@ public sealed class SpotifyRevive
         try { pids = await _io.Running(); }
         catch (Exception e)
         {
-            _io.Log($"the process list failed after {game}: {e.Message}");
+            _io.Log($"the process list failed after {game}: {PlatformWords.Kind(e)}");
             if (g == _gen) Skip("Mantle couldn’t tell whether Spotify was already running");
             return;
         }
@@ -220,7 +221,7 @@ public sealed class SpotifyRevive
         _doneFor.Add(_v.Key);
         Set(_v with { State = "starting" });
         (bool Ok, string? Reason, bool DryRun) r;
-        try { r = await _io.Relaunch($"after {game} exited"); } catch (Exception e) { r = (false, e.Message, false); }
+        try { r = await _io.Relaunch($"after {game} exited"); } catch (Exception e) { r = (false, PlatformWords.Why(e), false); }
         if (g != _gen) return;
         if (r.Ok)
         {

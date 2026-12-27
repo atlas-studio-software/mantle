@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.AutoPause;
 
@@ -168,7 +169,7 @@ public sealed class AutoPauseHost
             _d.Changed?.Invoke();
             Notify();
         }
-        catch (Exception e) { _d.Log($"dropping a gone client's hold threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { _d.Log($"dropping a gone client's hold threw: {PlatformWords.Kind(e)}"); }
     }
 
     /// <summary>Live holds from clients that can take over AND hold a /watch open (or did within 2 s, the moment between an
@@ -222,7 +223,7 @@ public sealed class AutoPauseHost
         }
         catch (Exception e)
         {
-            _d.Log($"a compatible-API request threw: {e}");
+            _d.Log($"a compatible-API request threw: {PlatformWords.Trace(e)}");
             return Json(500, Fail($"{Name} could not do that"), origin);
         }
     }
@@ -394,7 +395,7 @@ public sealed class AutoPauseHost
         {
             IDisposable? s;
             try { s = _d.Bind(p, this); }
-            catch (Exception e) { _d.Log($"binding 127.0.0.1:{p} threw: {e.GetType().Name}: {e.Message}"); s = null; }
+            catch (Exception e) { _d.Log($"binding 127.0.0.1:{p} threw: {PlatformWords.Kind(e)}"); s = null; }
             if (s != null) { _server = s; _port = p; _d.Log($"serving the bridge-compatible API on 127.0.0.1:{p}"); return p; }
         }
         _d.Log(_d.Ports.Count == 0 ? "the bridge-compatible API is not served (no port to use)" : "the bridge-compatible API could not start: ports 8787-8790 are all taken");

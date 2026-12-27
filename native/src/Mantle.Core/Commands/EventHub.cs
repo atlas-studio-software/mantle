@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Commands;
 
@@ -34,7 +35,7 @@ public sealed class EventHub : IEvents
         if (_sources.TryGetValue(name, out var src)) {
             object? now;
             try { now = src.Current(); }
-            catch (Exception e) { _log($"mantle-native: the current value of \"{name}\" could not be read for a new subscriber ({e.Message})"); now = null; }
+            catch (Exception e) { _log($"mantle-native: the current value of \"{name}\" could not be read for a new subscriber ({PlatformWords.Kind(e)})"); now = null; }
             if (now != null || !src.Type.IsValueType) Deliver(name, sub, now, src.Type);
         }
         return new Undo(() => list.Remove(sub));
@@ -43,7 +44,7 @@ public sealed class EventHub : IEvents
     public IDisposable Replay<T>(string name, Func<T> current)
     {
         if (_sources.TryGetValue(name, out var taken))
-            throw new InvalidOperationException($"\"{name}\" already has a replay source ({taken.Type.Name}), so a second one ({typeof(T).Name}) was refused");
+            throw new SaidException($"\"{name}\" already has a replay source ({taken.Type.Name}), so a second one ({typeof(T).Name}) was refused");
         var src = new Source(typeof(T), () => current());
         _sources[name] = src;
         return new Undo(() => { if (_sources.TryGetValue(name, out var now) && ReferenceEquals(now, src)) _sources.Remove(name); });
@@ -61,7 +62,7 @@ public sealed class EventHub : IEvents
             return;
         }
         try { s.Invoke(payload); }
-        catch (Exception e) { _log($"mantle-native: a \"{name}\" subscriber failed ({e.GetType().Name}: {e.Message})"); }
+        catch (Exception e) { _log($"mantle-native: a \"{name}\" subscriber failed ({PlatformWords.Kind(e)})"); }
     }
 
     sealed class Undo : IDisposable

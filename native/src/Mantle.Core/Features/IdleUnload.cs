@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features;
 
@@ -46,7 +47,7 @@ public sealed class IdleWatch
     {
         if (_t.Busy == null) return false;
         try { return _t.Busy(); }
-        catch (Exception e) { _owner.Say($"{_t.What}: could not tell whether it is in use ({e.Message}); kept"); return true; }
+        catch (Exception e) { _owner.Say($"{_t.What}: could not tell whether it is in use ({PlatformWords.Kind(e)}); kept"); return true; }
     }
 
     /// <summary>Unload now unless it is busy or stopped; true when a window went.</summary>
@@ -59,7 +60,7 @@ public sealed class IdleWatch
         try { went = _t.Unload(why); }
         catch (Exception e)
         {
-            _owner.Say($"{_t.What}: could not be unloaded ({e.Message}); it stays, and is tried again after the next wait");
+            _owner.Say($"{_t.What}: could not be unloaded ({PlatformWords.Kind(e)}); it stays, and is tried again after the next wait");
             Touch();
             return false;
         }

@@ -10,6 +10,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Wallpapers.Web;
 
@@ -189,7 +190,7 @@ public sealed partial class WebWallServe(string id, string dir, string entry)
     }
 
     static readonly Lazy<string> _shim = new(() => {
-        using var s = typeof(WebWallServe).Assembly.GetManifestResourceStream("Mantle.Core.Wallpapers.lively-shim.js") ?? throw new InvalidOperationException("the Lively bridge is missing from Mantle");
+        using var s = typeof(WebWallServe).Assembly.GetManifestResourceStream("Mantle.Core.Wallpapers.lively-shim.js") ?? throw new SaidException("the Lively bridge is missing from Mantle");
         using var r = new StreamReader(s, Encoding.UTF8);
         return r.ReadToEnd();
     });

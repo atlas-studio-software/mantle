@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -135,7 +136,7 @@ public sealed partial class SpotifyApp
     /// Work nobody waits for: whatever it throws is said in the log.
     async void Go(Task work, string what)
     {
-        try { await work; } catch (Exception e) { Log($"{what} threw: {e}"); }
+        try { await work; } catch (Exception e) { Log($"{what} threw: {PlatformWords.Trace(e)}"); }
     }
 
     Task Delay(double ms)
@@ -305,7 +306,7 @@ public sealed partial class SpotifyApp
         if (!_proc.Exists(_p.Exe)) { Publish(new Now(false, "noinstall", SpotifyRules.NoInstall)); return; }
         IReadOnlyList<int> pids;
         try { pids = await _proc.Running(); }
-        catch (Exception e) { Detail("the process list failed", e.Message); Publish(new Now(false, "error", SpotifyRules.Unsure)); return; }
+        catch (Exception e) { Detail("the process list failed", PlatformWords.Kind(e)); Publish(new Now(false, "error", SpotifyRules.Unsure)); return; }
         Publish(pids.Count == 0 ? new Now(false, "notrunning", SpotifyRules.NotRunning) : new Now(false, "noport", SpotifyRules.NoPort));
     }
 
@@ -327,7 +328,7 @@ public sealed partial class SpotifyApp
     /// Look, then say why the last action failed on top of what Spotify is doing now.
     async Task<JsonObject> StatusAfter(string reason)
     {
-        try { await Look(); } catch (Exception e) { Detail("the status check failed", e.Message); }
+        try { await Look(); } catch (Exception e) { Detail("the status check failed", PlatformWords.Kind(e)); }
         if (_last.State != "connected")
             Publish(_last with { Reason = reason + (string.IsNullOrEmpty(_last.Reason) || _last.Reason == reason ? "" : $" (now: {_last.Reason})") });
         return No(_last.State, reason);
@@ -365,7 +366,7 @@ public sealed partial class SpotifyApp
             if (await _p.Art(url) is { } got && got.Type.StartsWith("image/", StringComparison.Ordinal) && got.Bytes.Length <= SpotifyRules.ArtMaxBytes)
                 entry.Data = $"data:{got.Type};base64,{Convert.ToBase64String(got.Bytes)}";
         }
-        catch (Exception e) { Detail("artwork did not load", e.Message); }
+        catch (Exception e) { Detail("artwork did not load", PlatformWords.Kind(e)); }
         if (entry.Data == null) { entry.Why = "The artwork didn’t load"; entry.At = Wall; }
         entry.Loading = null;
         return entry;

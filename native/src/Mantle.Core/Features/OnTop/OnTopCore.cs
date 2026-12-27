@@ -95,8 +95,8 @@ public sealed class OnTopCore
     void Changed_()
     {
         var l = List;
-        try { _save(l); } catch (Exception e) { _log($"could not save the pin list ({e.Message}); if Mantle crashes now, those windows stay on top"); }
-        try { Changed?.Invoke(l); } catch (Exception e) { _log($"the pin-state push failed: {e.Message}"); }
+        try { _save(l); } catch (Exception e) { _log($"could not save the pin list ({PlatformWords.Kind(e)}); if Mantle crashes now, those windows stay on top"); }
+        try { Changed?.Invoke(l); } catch (Exception e) { _log($"the pin-state push failed: {PlatformWords.Kind(e)}"); }
     }
 
     static OnTopResult Out(string did, string text, string? reason, string? name = null)

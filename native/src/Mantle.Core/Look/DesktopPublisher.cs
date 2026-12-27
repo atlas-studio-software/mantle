@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -135,7 +136,7 @@ public sealed class DesktopPublisher
     {
         try { return await Run(why).ConfigureAwait(false); }
         catch (Exception e) {
-            string r = "the desktop record check failed (" + e.GetType().Name + ": " + e.Message + ")";
+            string r = "the desktop record check failed (" + PlatformWords.Why(e) + ")";
             Say(r);
             return new DesktopOutcome("failed", null, r, null) { Threw = true };
         }
@@ -145,11 +146,11 @@ public sealed class DesktopPublisher
     {
         DesktopNow now;
         try { now = _o.Source.Current() ?? DesktopNow.None("the wallpaper could not be read (no answer came back)"); }
-        catch (Exception e) { now = DesktopNow.None("the wallpaper could not be read (" + e.Message + ")"); }
+        catch (Exception e) { now = DesktopNow.None("the wallpaper could not be read (" + PlatformWords.Why(e) + ")"); }
         string key = KeyOf(now);
         // a folder this run may not write (the user's own look-sync folder outside --live as the only shell): no still is made
         string? refused;
-        try { refused = _o.Files.Gate.Refusal(_o.Sync.File); } catch (Exception e) { refused = "the folder could not be checked (" + e.Message + ")"; }
+        try { refused = _o.Files.Gate.Refusal(_o.Sync.File); } catch (Exception e) { refused = "the folder could not be checked (" + PlatformWords.Why(e) + ")"; }
         if (refused != null) {
             _lastKey = null;
             string r = "the desktop record is not written: " + refused;
@@ -188,7 +189,7 @@ public sealed class DesktopPublisher
 
         DesktopShot shot;
         try { shot = _o.Source.Still(it) ?? DesktopShot.Fail("no still came back"); }
-        catch (Exception e) { shot = DesktopShot.Fail("the still could not be made (" + e.Message + ")"); }
+        catch (Exception e) { shot = DesktopShot.Fail("the still could not be made (" + PlatformWords.Why(e) + ")"); }
         if (shot.Ok && shot.Jpeg is not { Length: > 0 }) shot = DesktopShot.Fail("the still came back empty");
         if (shot.Ok && !(shot.W > 0 && shot.H > 0)) shot = DesktopShot.Fail("the still has no size");
         if (!shot.Ok && Resting() is string rw1) return KeepWhileResting(rw1, shot.Reason ?? "there is no still");
@@ -241,9 +242,9 @@ public sealed class DesktopPublisher
     async Task<LookWrite> Write(JsonObject rec)
     {
         _o.BeforeRecord?.Invoke(LookSyncCore.Str(rec["still"]));
-        try { _o.Sync.Refresh(); } catch (Exception e) { Say("the shared look could not be read before the desktop write (" + e.Message + ")"); }
+        try { _o.Sync.Refresh(); } catch (Exception e) { Say("the shared look could not be read before the desktop write (" + PlatformWords.Kind(e) + ")"); }
         try { return await _o.Sync.PublishDesktopAsync(rec).ConfigureAwait(false); }
-        catch (Exception e) { return new LookWrite(false, null, e.Message); }
+        catch (Exception e) { return new LookWrite(false, null, PlatformWords.Why(e)); }
     }
 
     /// <c>stills\wall-&lt;next rev&gt;.jpg</c> through the gate (tmp + rename, retried). The rev is the doc's + 1, as the
@@ -259,7 +260,7 @@ public sealed class DesktopPublisher
         string tmp = file + "." + _pid.ToString(CultureInfo.InvariantCulture) + ".tmp";
         string? err;
         try { err = _o.Files.WriteAtomic(file, jpeg, tmp, _o.RetryDelays); }
-        catch (Exception e) { err = e.GetType().Name + ": " + e.Message; }
+        catch (Exception e) { err = PlatformWords.Why(e); }
         return err == null ? (file, null) : (null, "the still could not be saved in " + StillsDir + " (" + err + ")");
     }
 

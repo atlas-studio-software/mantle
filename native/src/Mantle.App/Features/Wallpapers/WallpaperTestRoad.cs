@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Wallpapers;
 using Mantle.Core.Look;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Features.Wallpapers;
 
@@ -42,7 +43,7 @@ internal sealed partial class WallpaperTestRoad : IDisposable
         try {
             string[] a = File.ReadAllText(file).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             _log($"wallpaper test {name}: {await DoAsync(name, a).ConfigureAwait(false)}");
-        } catch (Exception e) { _log($"wallpaper test {name}: NOT ok: {e.GetType().Name} {WallpaperPaths.Scrub(e.Message)}"); }
+        } catch (Exception e) { _log($"wallpaper test {name}: NOT ok: {PlatformWords.Kind(e)}"); }
     }
 
     static string Said(WallpaperAnswer a) => a.Ok ? "ok" : "NOT ok: " + a.Reason;

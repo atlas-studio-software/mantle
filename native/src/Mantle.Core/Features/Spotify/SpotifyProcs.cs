@@ -40,7 +40,7 @@ public sealed class SpotifyProcs : ISpotifyProc
     static async Task<T> Read<T>(Func<T> read, Func<string, string> words)
     {
         try { return await Task.Run(read).ConfigureAwait(false); }
-        catch (Exception e) { throw new SpotifyException(words(e.Message)); }
+        catch (Exception e) { throw new SpotifyException(words(PlatformWords.Why(e))); }
     }
 
     static string NotListed(string why) => $"Spotify’s processes could not be listed ({why})";
@@ -176,7 +176,7 @@ public sealed class SpotifyProcs : ISpotifyProc
             if (p == null) return (0, "Windows did not start it");
             return (p.Id, null);
         }
-        catch (Exception e) { return (0, e.Message); }
+        catch (Exception e) { return (0, PlatformWords.Why(e)); }
     });
 
     /// Spotify is a Chromium program too: another program's switches must not reach it.
@@ -212,6 +212,6 @@ public sealed class SpotifyProcs : ISpotifyProc
             var words = (await err.ConfigureAwait(false)).Trim();
             return p.ExitCode == 0 ? null : words.Length > 0 ? words : $"taskkill answered {p.ExitCode}";
         }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 }

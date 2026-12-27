@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -349,12 +350,12 @@ public sealed partial class BarWindow
             "</Grid>"));
         // by position, not FindName (a FindName cast is the suspect in the launcher's AOT "Specified cast" failure)
         var open = (Button)root.Children[0];
-        var sp = open.Content as StackPanel ?? throw new InvalidOperationException("the card's content is not its StackPanel");
+        var sp = open.Content as StackPanel ?? throw new SaidException("the card's content is not its StackPanel");
         var head = (Grid)sp.Children[0];
         var shot = (Border)sp.Children[1];
         var c = new FlyCard {
             W = w, N = n, Root = root, Open = open, X = (Button)root.Children[1],
-            Title = (TextBlock)head.Children[1], Why = shot.Child as TextBlock ?? throw new InvalidOperationException("the card's box has no words"),
+            Title = (TextBlock)head.Children[1], Why = shot.Child as TextBlock ?? throw new SaidException("the card's box has no words"),
             Prefix = new Run(), Text = new Run(), Line = (Rectangle)sp.Children[2],
         };
         c.Title.Inlines.Add(c.Prefix);

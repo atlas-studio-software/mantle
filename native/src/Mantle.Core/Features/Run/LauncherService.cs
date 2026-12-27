@@ -10,6 +10,7 @@ using Mantle.Core.Features.Icons;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Search;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Run;
 
@@ -88,8 +89,8 @@ public sealed class LauncherService
         try { s = await _indexer.BuildAsync().ConfigureAwait(true); }
         catch (Exception e)
         {
-            // the index never takes the launcher down: build() failed becomes an error source (LAU-168)
-            s = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "build() failed: " + e.Message)], _clock.GetUtcNow());
+            // the index never takes the launcher down: a failed build becomes an error source (LAU-168)
+            s = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "the app list could not be made: " + PlatformWords.Why(e))], _clock.GetUtcNow());
         }
         _current = s = WithIconSource(s);
         StartFill(s, rebuild: true);
@@ -137,7 +138,7 @@ public sealed class LauncherService
         {
             // no rows, and the reason where the footer reads it; the empty index is rebuilt at the next open (LAU-168)
             _lastHits = [];
-            _current = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "search() failed: " + e.Message)], _clock.GetUtcNow());
+            _current = new IndexSnapshot([], [new IndexSource("apps", 0, "error", "the search failed: " + PlatformWords.Why(e))], _clock.GetUtcNow());
             _log.Line("launcher: search failed: " + e.GetType().Name);
             return [];
         }
@@ -177,7 +178,7 @@ public sealed class LauncherService
             (icon, reason) = await IconSource!(path).ConfigureAwait(true);
             failed = icon == null && reason != null && reason.Contains("cannot be asked", StringComparison.Ordinal);
         }
-        catch (Exception e) { reason = e.Message; failed = true; }
+        catch (Exception e) { reason = PlatformWords.Why(e); failed = true; }
         string? had = _icons.TryGetValue(path, out var old) ? old.Icon : null;
         if (failed)
         {
@@ -388,13 +389,13 @@ public sealed class LauncherService
         {
             CommandResult w;
             try { w = await bus.CallAsync("wallpaper.open", new JsonObject { ["via"] = "the launcher" }, caller.Length > 0 ? caller : "launcher").ConfigureAwait(true); }
-            catch (Exception e) { w = CommandResult.Fail("it threw (" + e.GetType().Name + ")"); }
+            catch (Exception e) { w = CommandResult.Fail(PlatformWords.Why(e)); }
             return SeamsNow() with { OpenWindow = (_, _) => w.Ok ? new(WindowState.Opened) : new(WindowState.Failed, w.Error ?? "") };
         }
         if (dry || OpenForPress is not { } open || LauncherLaunch.PressedOf(row) is not { } want) return null;
         if (open(want.Feature, want.Args, caller) is not { } asked) return null;
         CommandResult r;
-        try { r = await asked.ConfigureAwait(true); } catch (Exception e) { r = CommandResult.Fail("it threw (" + e.GetType().Name + ")"); }
+        try { r = await asked.ConfigureAwait(true); } catch (Exception e) { r = CommandResult.Fail(PlatformWords.Why(e)); }
         string why = string.IsNullOrEmpty(r.Error) ? "it did not say why" : r.Error;
         return SeamsNow() with
         {

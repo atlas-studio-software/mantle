@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Diagnostics;
 using System.Text.Json;
@@ -70,7 +71,7 @@ public sealed partial class SearchFeature : IFeature
         {
             string? no;
             try { no = OpenLauncher is { } open ? open(Mode, Chord) : "there is no launcher to open"; }
-            catch (Exception e) { no = "it threw (" + e.GetType().Name + ")"; }
+            catch (Exception e) { no = PlatformWords.Why(e); }
             if (no != null) ctx.Health(false, "Win+S cannot open the launcher: " + no);
         });
         _onReady = ctx.Platform.OnReady(() => _ = LogIndex());
@@ -138,7 +139,7 @@ public sealed partial class SearchFeature : IFeature
             return d;
         }
         string? no;
-        try { no = Copy(c.Plain); } catch (Exception e) { no = e.GetType().Name; }
+        try { no = Copy(c.Plain); } catch (Exception e) { no = PlatformWords.Why(e); }
         if (no != null)
         {
             _ctx.Log("the answer was not copied");

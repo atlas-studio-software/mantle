@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.AutoPause;
 
@@ -173,7 +174,7 @@ public sealed class AutoPauseFeature : IFeature
             await _engine.ReleaseAll(Stopped).ConfigureAwait(true);
             await _engine.Idle().ConfigureAwait(true);
         }
-        catch (Exception e) { Log($"handing Spotify back threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"handing Spotify back threw: {PlatformWords.Kind(e)}"); }
         _sp.ClearSim();
         Log(stop.Rest ? "resting for a game; every hold was handed back" : "stopped; every hold was handed back");
     }
@@ -207,7 +208,7 @@ public sealed class AutoPauseFeature : IFeature
             if (want) { if (_link.Role == "off") await _link.Start().ConfigureAwait(true); else await _link.Sync().ConfigureAwait(true); }
             else await _link.Stop(why).ConfigureAwait(true);
         }
-        catch (Exception e) { Log($"the auto-pause link threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"the auto-pause link threw: {PlatformWords.Kind(e)}"); }
     }
 
     void Forward()
@@ -356,7 +357,7 @@ public sealed class AutoPauseFeature : IFeature
         if (_ticking) { Schedule(_engine.Config.PollMs); return; }
         _ticking = true;
         try { await TickOnce().ConfigureAwait(true); }
-        catch (Exception e) { Log($"a tick threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"a tick threw: {PlatformWords.Kind(e)}"); }
         _ticking = false;
         Publish();
         if (Wanted()) Schedule(_engine.Config.PollMs);
@@ -372,7 +373,7 @@ public sealed class AutoPauseFeature : IFeature
     async Task ReleaseAll(string why)
     {
         try { await _engine.ReleaseAll(why).ConfigureAwait(true); }
-        catch (Exception e) { Log($"handing Spotify back threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"handing Spotify back threw: {PlatformWords.Kind(e)}"); }
         _sp.ClearSim();
         Publish();
     }
@@ -406,7 +407,7 @@ public sealed class AutoPauseFeature : IFeature
             await SyncLink(_standby ? HelperInCharge : "").ConfigureAwait(true);
             Publish();
         }
-        catch (Exception e) { Log($"the coexistence check failed: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"the coexistence check failed: {PlatformWords.Kind(e)}"); }
         finally { _checking = false; }
     }
 
@@ -421,7 +422,7 @@ public sealed class AutoPauseFeature : IFeature
         if (fx == null) return CommandResult.Success(El(No("this Mantle can only switch it in Settings (Win+I)")));
         FeatureAnswer? r;
         try { r = fx.SetEnabled("autopause", on); }
-        catch (Exception e) { r = new FeatureAnswer(false, string.IsNullOrEmpty(e.Message) ? e.GetType().Name : e.Message); }
+        catch (Exception e) { r = new FeatureAnswer(false, PlatformWords.Why(e)); }
         if (r == null || !r.Ok) return CommandResult.Success(El(No(string.IsNullOrEmpty(r?.Reason) ? "the switch did not move" : r!.Reason!)));
         await _engine.Idle().ConfigureAwait(true);   // off: the hand-back has gone out before the card hears "done"
         var st = (JsonObject)Publish().DeepClone();
@@ -433,13 +434,13 @@ public sealed class AutoPauseFeature : IFeature
     async ValueTask<CommandResult> Guard(string verb, Func<Task<CommandResult>> f)
     {
         try { return await f().ConfigureAwait(true); }
-        catch (Exception e) { Log($"{verb} threw ({e.GetType().Name})"); return CommandResult.Fail($"{verb} failed: {(string.IsNullOrEmpty(e.Message) ? e.GetType().Name : e.Message)}"); }
+        catch (Exception e) { Log($"{verb} threw ({e.GetType().Name})"); return CommandResult.Fail($"{verb} failed: {(PlatformWords.Why(e))}"); }
     }
 
     async Task Safe(string what, Func<Task> f)
     {
         try { await f().ConfigureAwait(true); }
-        catch (Exception e) { Log($"{what} threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Log($"{what} threw: {PlatformWords.Kind(e)}"); }
     }
 
     /// The engine snapshot as JSON, built by hand (no reflection serializer). Holds carry labels: this goes to the card, never the log.

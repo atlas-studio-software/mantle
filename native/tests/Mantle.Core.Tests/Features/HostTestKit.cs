@@ -134,7 +134,7 @@ public sealed class TestBus : ICommandBus
 
     public IDisposable Register(CommandRegistration c)
     {
-        if (_all.TryGetValue(c.Name, out var cur)) throw new InvalidOperationException($"the command \"{c.Name}\" already exists (owned by {cur.Owner}; {c.Owner} asked for it too)");
+        if (_all.TryGetValue(c.Name, out var cur)) throw new Mantle.Core.Platform.SaidException($"the command \"{c.Name}\" already exists (owned by {cur.Owner}; {c.Owner} asked for it too)");
         _all[c.Name] = c;
         return new Off(() => { if (_all.TryGetValue(c.Name, out var now) && ReferenceEquals(now, c)) _all.Remove(c.Name); });
     }

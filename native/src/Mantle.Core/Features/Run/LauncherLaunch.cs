@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -101,7 +102,7 @@ public static class LauncherLaunch
             if (dryRun)
                 return WouldBe("open Mantle Settings" + (cover != null ? " at " + cover.Section + (string.IsNullOrEmpty(cover.Page) ? "" : "/" + cover.Page) : "") + " (Windows' " + winUri + " if Mantle Settings is off)");
             string? why;
-            try { why = s.OpenSettings(cover, Via); } catch (Exception e) { why = "Mantle Settings did not open (" + e.GetType().Name + ")"; }
+            try { why = s.OpenSettings(cover, Via); } catch (Exception e) { why = "Mantle Settings did not open (" + PlatformWords.Why(e) + ")"; }
             if (why == null) return new LaunchResult(true);
             note = "opened Windows Settings: " + why;
             item = item with { Path = winUri, Kind = "setting", MantleApp = null };
@@ -136,7 +137,7 @@ public static class LauncherLaunch
     {
         if (dryRun) return WouldBe("open Mantle's " + target + " window");
         WindowReply r;
-        try { r = s.OpenWindow(target, Via); } catch (Exception e) { r = new(WindowState.Failed, "it threw (" + e.GetType().Name + ")"); }
+        try { r = s.OpenWindow(target, Via); } catch (Exception e) { r = new(WindowState.Failed, PlatformWords.Why(e)); }
         if (r.State == WindowState.Opened) return new LaunchResult(true);
         string app = target.StartsWith("files:", StringComparison.Ordinal) ? "files" : target;
         string off = r.State == WindowState.NotBuilt ? "Mantle's " + app + " window is not in the native build yet" : app switch

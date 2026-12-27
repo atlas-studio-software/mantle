@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Settings;
 
@@ -171,7 +172,7 @@ public sealed partial class SettingsFeature : IFeature
         _changeTimer?.Dispose(); _changeTimer = null;
         string? no;
         try { no = _h.Hide?.Invoke(why) ?? (_h.Hide == null ? "this Mantle has no Settings island to close" : null); }
-        catch (Exception e) { no = $"the island did not close ({e.GetType().Name})"; }
+        catch (Exception e) { no = $"the island did not close ({PlatformWords.Why(e)})"; }
         _h.Gone?.Invoke();
         _ctx.Log(no == null ? $"closed ({why})" : $"did not close ({why}): {no}");
     }
@@ -211,7 +212,7 @@ public sealed partial class SettingsFeature : IFeature
         var go = (JsonObject)_nav.DeepClone();
         go["via"] = via;                                                     // for the window's log lines only
         try { why = _h.Show(go); }
-        catch (Exception e) { why = $"the window did not open ({e.GetType().Name})"; }
+        catch (Exception e) { why = $"the window did not open ({PlatformWords.Why(e)})"; }
         if (why != null) { _ctx.Log($"did not open ({via}){where}: {why}"); return CommandResult.Fail(why); }
         _windowUp = true;
         if (_failed) { _failed = false; _ctx.Health(true, Ready); }
@@ -305,7 +306,7 @@ public sealed partial class SettingsFeature : IFeature
             var r = await _h.Call("switcher.settings", null).ConfigureAwait(true);
             return r.Ok ? r.Result : El(new JsonObject { ["ok"] = false, ["reason"] = $"Mantle's switcher settings could not be read ({r.Error})" });
         }
-        catch (Exception e) { return El(new JsonObject { ["ok"] = false, ["reason"] = $"Mantle's switcher settings could not be read ({e.GetType().Name})" }); }
+        catch (Exception e) { return El(new JsonObject { ["ok"] = false, ["reason"] = $"Mantle's switcher settings could not be read ({PlatformWords.Why(e)})" }); }
     }
 
     /// <summary>settings.switcher {altTab?, winKeys?} (settings.js:750-760): passed to switcher.set, which refuses an empty patch.</summary>
@@ -374,15 +375,15 @@ public sealed partial class SettingsFeature : IFeature
     // ---- helpers ----
 
     IFeatureDirectory NeedFeatures() =>
-        _features ?? throw new InvalidOperationException("this Mantle has no feature list to show");
+        _features ?? throw new SaidException("this Mantle has no feature list to show");
 
     async ValueTask<CommandResult> Guard(Func<ValueTask<CommandResult>> f)
     {
         try { return await f().ConfigureAwait(true); }
         catch (Exception e)
         {
-            _ctx.Log($"a command threw ({e.GetType().Name})");
-            return CommandResult.Success(El(new JsonObject { ["ok"] = false, ["reason"] = e is InvalidOperationException ? e.Message : $"Mantle Settings failed ({e.GetType().Name})" }));
+            _ctx.Log($"a command threw ({PlatformWords.Kind(e)})");
+            return CommandResult.Success(El(new JsonObject { ["ok"] = false, ["reason"] = PlatformWords.Why(e) }));
         }
     }
 

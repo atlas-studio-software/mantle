@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Desktop;
 
@@ -210,7 +211,7 @@ internal sealed class DeskMenuWindow
         it.B.Tag = "busy";
         it.B.Background = _busy;
         string? why;
-        try { why = await _pick(it.Row); } catch (Exception e) { why = e.Message; }
+        try { why = await _pick(it.Row); } catch (Exception e) { why = PlatformWords.Why(e); }
         it.B.Tag = null;
         it.B.Background = new SolidColorBrush();
         if (why != null) {

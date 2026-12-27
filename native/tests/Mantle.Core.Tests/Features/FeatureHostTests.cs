@@ -110,10 +110,10 @@ public class FeatureHostTests
         Assert.NotNull(((IFeatureHostAccess)ctx).Test);
         var res = await r.Bus.CallAsync("aaa.ping");
         Assert.True(res.Ok);
-        Assert.Throws<InvalidOperationException>(() => ctx.Command("ping", _ => new(CommandResult.Success())));
-        Assert.Throws<ArgumentException>(() => ctx.OnChord("Win+S", _ => { }));
-        Assert.Throws<ArgumentException>(() => ctx.OnKey("VolumeUp", _ => { }));
-        Assert.Throws<ArgumentException>(() => ctx.Broadcast("other.thing", 1));
+        Assert.Throws<SaidException>(() => ctx.Command("ping", _ => new(CommandResult.Success())));
+        Assert.Throws<SaidArgumentException>(() => ctx.OnChord("Win+S", _ => { }));
+        Assert.ThrowsAny<ArgumentException>(() => ctx.OnKey("VolumeUp", _ => { }));
+        Assert.ThrowsAny<ArgumentException>(() => ctx.Broadcast("other.thing", 1));
     });
 
     [Fact]
@@ -139,7 +139,7 @@ public class FeatureHostTests
         var after = await ctx.Platform.CallAsync("clip.list");
         Assert.Equal(PlatformOutcome.Refused, after.Outcome);
         Assert.True(ctx.Stopping.IsCancellationRequested);
-        Assert.Throws<InvalidOperationException>(() => ctx.Command("late", _ => new(CommandResult.Success())));
+        Assert.Throws<SaidException>(() => ctx.Command("late", _ => new(CommandResult.Success())));
     });
 
     /// What an ask can throw. Each one's own text holds a made-up path, title and name.
@@ -162,10 +162,11 @@ public class FeatureHostTests
         foreach (var make in Throws)
         {
             var e = make(@"C:\Test\Private\Diary.txt - Made Up Name");
+            var k = e is AggregateException { InnerException: { } first } ? first : e;   // a task's wrapper says nothing: the log names what it holds
             r.Platform.Handle("clip.list", _ => throw e);
             var no = await ctx!.Platform.CallAsync("clip.list");
             Assert.Equal((PlatformOutcome.Failed, "something went wrong in Mantle: try again in a moment"), (no.Outcome, no.Error));
-            Assert.Contains($"clip.list threw in Mantle's own code: {e.GetType().Name} 0x{e.HResult:X8}", r.Lines.Last(), StringComparison.Ordinal);
+            Assert.Contains($"clip.list threw in Mantle's own code: {k.GetType().Name} 0x{k.HResult:X8}", r.Lines.Last(), StringComparison.Ordinal);
         }
         Assert.DoesNotContain(r.Lines, l => l.Contains("Diary", StringComparison.Ordinal) || l.Contains("Made Up", StringComparison.Ordinal) || l.Contains(@":\", StringComparison.Ordinal));
         r.Platform.Answer("clip.list", "{\"items\":[]}");
@@ -200,7 +201,7 @@ public class FeatureHostTests
         Assert.Equal(1, chords);
         r.Host.FireKey("VolumeUp");
         Assert.Equal((1, 0), (keysA, keysB));
-        Assert.Throws<InvalidOperationException>(() => r.Host.FireChord("Win+Q"));
+        Assert.Throws<SaidException>(() => r.Host.FireChord("Win+Q"));
         r.Time.AdvanceMs(100);
         Assert.Equal(0, r.HotkeyCalls);
         Assert.Contains("test mode never hooks the keyboard", r.Hub.Piece("aaa").KeysReason);
@@ -227,7 +228,7 @@ public class FeatureHostTests
         var chords = 0; var keys = 0;
         r.Host.Load(new[] { r.D("aaa", f => f.Install = c => { c.OnChord("Win+V", _ => chords++); c.OnKey("VolumeMute", _ => keys++); return ValueTask.CompletedTask; }, chords: new[] { "Win+V" }, observe: new[] { "VolumeMute" }) });
         await r.Host.Installed;
-        Assert.Throws<InvalidOperationException>(() => r.Host.FireChord("Win+V"));
+        Assert.Throws<SaidException>(() => r.Host.FireChord("Win+V"));
         r.Platform.Raise("chord", "{\"chord\":\"Win+V\"}");
         r.Platform.Raise("key", "{\"key\":\"VolumeMute\"}");
         Assert.Equal((1, 1), (chords, keys));
@@ -350,7 +351,7 @@ public class FeatureHostTests
     public void AChordHandlerThatThrows_TakesTheFeatureDown_ItsKeysGoBack_AndHealthTrueBringsItBack() => T(async r =>
     {
         IFeatureContext? a = null;
-        r.Host.Load(new[] { r.D("aaa", f => f.Install = c => { a = c; c.OnChord("Win+V", _ => throw new InvalidOperationException("boom")); return ValueTask.CompletedTask; }, chords: new[] { "Win+V" }) });
+        r.Host.Load(new[] { r.D("aaa", f => f.Install = c => { a = c; c.OnChord("Win+V", _ => throw new SaidException("boom")); return ValueTask.CompletedTask; }, chords: new[] { "Win+V" }) });
         await r.Host.Installed;
         r.Host.FireChord("Win+V");
         var p = r.Hub.Piece("aaa");
@@ -419,14 +420,14 @@ public class FeatureHostTests
                 c.Command("ping", _ => new(CommandResult.Success()));
                 c.Replay("aaa.state", () => 1);
                 c.Platform.On("clip", _ => { });
-                throw new InvalidOperationException("no clipboard");
+                throw new SaidException("no clipboard");
             }),
             r.D("bbb"),
         });
         await r.Host.Installed;
         var p = r.Hub.Piece("aaa");
         Assert.False(p.Ok);
-        Assert.Equal("it could not start: install() threw no clipboard", p.Reason);
+        Assert.Equal("it could not start: no clipboard", p.Reason);
         Assert.False(r.Bus.Has("aaa.ping"));
         Assert.False(r.Events.HasReplay("aaa.state"));
         Assert.Equal(subs, r.Platform.Subscribers);
@@ -437,11 +438,11 @@ public class FeatureHostTests
     public void AnAsyncInstallThatFailsLater_IsDownWithItsWords_AndLeaksNothing() => T(async r =>
     {
         var gate = new TaskCompletionSource();
-        r.Host.Load(new[] { r.D("aaa", f => f.Install = async c => { c.Command("ping", _ => new(CommandResult.Success())); await gate.Task; throw new InvalidOperationException("late failure"); }) });
+        r.Host.Load(new[] { r.D("aaa", f => f.Install = async c => { c.Command("ping", _ => new(CommandResult.Success())); await gate.Task; throw new SaidException("late failure"); }) });
         Assert.True(r.Bus.Has("aaa.ping"));
         gate.SetResult();
         await r.Host.Installed;
-        Assert.Equal("it could not start: install() failed: late failure", r.Hub.Piece("aaa").Reason);
+        Assert.Equal("it could not start: late failure", r.Hub.Piece("aaa").Reason);
         Assert.False(r.Bus.Has("aaa.ping"));
     });
 
@@ -508,7 +509,7 @@ public class FeatureHostTests
         var ans = await t1;
         Assert.True(ans.Ok);
         Assert.Single(r.Made["aaa"][0].Stops);
-        Assert.Throws<InvalidOperationException>(() => first.Command("again", _ => new(CommandResult.Success())));
+        Assert.Throws<SaidException>(() => first.Command("again", _ => new(CommandResult.Success())));
         Assert.True(r.Bus.Has("aaa.ping"));
     });
 
@@ -542,7 +543,7 @@ public class FeatureHostTests
         var lines = await s1;
         Assert.Equal(4, lines.Count);
         Assert.Contains(lines, l => l.Name == "bbb" && l.Line.StartsWith("stop() did not finish within 2500 ms"));
-        Assert.Contains(lines, l => l.Name == "ccc" && l.Line.StartsWith("stop() threw: stop blew up"));
+        Assert.Contains(lines, l => l.Name == "ccc" && l.Line.StartsWith("stop() failed: InvalidOperationException 0x80131509"));
         Assert.True(r.Made.Values.All(m => m[0].Stops.Count == 1));
         var p = r.Hub.Piece("aaa");
         Assert.True(p.Stopped);
@@ -572,12 +573,12 @@ public class FeatureHostTests
     [Fact]
     public void Tray_OneCheckboxPerFeature_AndTheReasonSitsUnderOneThatIsOnAndFailing() => T(async r =>
     {
-        r.Host.Load(new[] { r.D("aaa"), r.D("bbb", f => f.Install = _ => throw new InvalidOperationException("no luck")), r.D("ccc", defaultOn: false) });
+        r.Host.Load(new[] { r.D("aaa"), r.D("bbb", f => f.Install = _ => throw new SaidException("no luck")), r.D("ccc", defaultOn: false) });
         await r.Host.Installed;
         var rows = r.Host.TrayRows();
         Assert.Equal(new[] { true, true, false }, rows.Select(x => x.Checked));
         Assert.Null(rows[0].ReasonLine);
-        Assert.Equal("it could not start: install() threw no luck", rows[1].ReasonLine);
+        Assert.Equal("it could not start: no luck", rows[1].ReasonLine);
         Assert.Null(rows[2].ReasonLine);
     });
 
@@ -634,7 +635,7 @@ public class FeatureHostTests
         Assert.False(ctx.Settings.TryGet("mode", out _));
         Assert.Contains("has no option called", (await r.Host.SetOptionAsync("aaa", "nope", J("1"), "x")).Reason);
         Assert.Contains("Mantle has no feature called", (await r.Host.SetOptionAsync("nope", "mode", J("1"), "x")).Reason);
-        Assert.Throws<ArgumentException>(() => ctx.OnOption("undeclared", (_, _) => { }));
+        Assert.Throws<SaidArgumentException>(() => ctx.OnOption("undeclared", (_, _) => { }));
     });
 
     [Fact]

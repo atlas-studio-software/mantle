@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Mantle.Core.Features.LauncherIndex;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Run;
 
@@ -63,6 +64,6 @@ public sealed class LauncherLayouts
         string name = IsLayoutPath(path) ? path[Prefix.Length..] : path;
         if (_runner is not { } run) return new LaunchResult(false, _why);
         try { return await run(name, dryRun, Via).ConfigureAwait(true) ?? new LaunchResult(false, "the layout did not say whether it ran"); }
-        catch (Exception e) { return new LaunchResult(false, "the layout could not run: " + e.Message); }
+        catch (Exception e) { return new LaunchResult(false, "the layout could not run: " + PlatformWords.Why(e)); }
     }
 }

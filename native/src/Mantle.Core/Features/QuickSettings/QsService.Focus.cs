@@ -2,6 +2,7 @@ using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.QuickSettings;
 
@@ -83,7 +84,7 @@ public sealed partial class QsService
     {
         string? why;
         try { why = await save((JsonObject?)_tFocus?.DeepClone()).ConfigureAwait(true); }
-        catch (Exception e) { why = e.Message; }
+        catch (Exception e) { why = PlatformWords.Why(e); }
         if (why != null) _o.Log($"qs: the focus record could not be saved ({why})");
     }
 
@@ -112,7 +113,7 @@ public sealed partial class QsService
         try {
             var r = await EndFocusAsync(why, cancelTimer: false).ConfigureAwait(true);
             if (QsParts.Str(r["reason"]) is { } note) _o.Log("qs: " + note);
-        } catch (Exception e) { _o.Log($"qs: Focus did not end cleanly ({e.Message})"); }
+        } catch (Exception e) { _o.Log($"qs: Focus did not end cleanly ({PlatformWords.Kind(e)})"); }
         TilesPublish();
     }
 

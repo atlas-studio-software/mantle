@@ -95,7 +95,7 @@ public sealed class FakeLauncher : ISidecarLauncher
     public FakeSidecar Last => Started[^1];
     public ISidecarProcess Start(string exe, IReadOnlyList<string> args, ISidecarSink sink)
     {
-        if (Refuse != null) throw new InvalidOperationException(Refuse);
+        if (Refuse != null) throw new SaidException(Refuse);
         var p = new FakeSidecar { Sink = sink };
         Started.Add(p); Args.Add(args);
         return p;

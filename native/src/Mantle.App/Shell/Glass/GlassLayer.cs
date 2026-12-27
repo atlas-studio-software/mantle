@@ -12,6 +12,7 @@ using Mantle.Core.Look;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Glass;
 
@@ -184,7 +185,7 @@ internal sealed class GlassLayer
     async Task Later(Task<GlassPic?> t, Win32.RECT mon, double scale, int seq, string why)
     {
         GlassPic? p;
-        try { p = await t; } catch (Exception e) { p = null; Host.Log.Line($"glass {_name}: the picture failed ({e.Message})"); }
+        try { p = await t; } catch (Exception e) { p = null; Host.Log.Line($"glass {_name}: the picture failed ({PlatformWords.Kind(e)})"); }
         Take(p, mon, scale, seq, why);
     }
 

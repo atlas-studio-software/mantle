@@ -49,7 +49,7 @@ public sealed class NoOverlayClipboard : IOcrClipboard
     public const string Words = "the screenshot feature was handed no clipboard, so Copy text puts nothing on it";
     public static readonly NoOverlayClipboard Instance = new();
     NoOverlayClipboard() { }
-    public ValueTask WriteTextAsync(string text) => throw new InvalidOperationException(Words);
+    public ValueTask WriteTextAsync(string text) => throw new SaidException(Words);
 }
 
 public sealed class OcrService
@@ -141,7 +141,7 @@ public sealed class OcrService
             AskedAtMs = _nowMs();
             PlatformReply r;
             try { r = await _send("ocr.status", new JsonObject(), StatusTimeout); }
-            catch (Exception ex) { r = PlatformReply.Fail(PlatformOutcome.Failed, string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message); }
+            catch (Exception ex) { r = PlatformReply.Fail(PlatformOutcome.Failed, PlatformWords.Why(ex)); }
             bool was = State.Available;
             State = FromStatus(r);
             if (State.Available != was || !was)
@@ -185,7 +185,7 @@ public sealed class OcrService
             PlatformReply r;
             var args = new JsonObject { ["grab"] = grab, ["x"] = rect.X, ["y"] = rect.Y, ["w"] = rect.W, ["h"] = rect.H };
             try { r = await _send("shot.ocr", args, OcrTimeout); }
-            catch (Exception ex) { r = PlatformReply.Fail(PlatformOutcome.Failed, string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message); }
+            catch (Exception ex) { r = PlatformReply.Fail(PlatformOutcome.Failed, PlatformWords.Why(ex)); }
             if (r.Ok) { rec = r.Result; haveRec = true; shaped = OcrText.Shape(Lines(rec)); }
             else {
                 string e = string.IsNullOrWhiteSpace(r.Error) ? OcrWords.NoReason : r.Error!;
@@ -193,7 +193,7 @@ public sealed class OcrService
             }
         }
         try { await release(); }
-        catch (Exception ex) { _log("#" + seq.ToString(CultureInfo.InvariantCulture) + ": the frame could not be released (" + OcrWords.NoPaths(ex.Message) + ")"); }
+        catch (Exception ex) { _log("#" + seq.ToString(CultureInfo.InvariantCulture) + ": the frame could not be released (" + PlatformWords.Kind(ex) + ")"); }
 
         bool copied = false;
         string? copyError = null;
@@ -208,7 +208,7 @@ public sealed class OcrService
                     await _clipboard.WriteTextAsync(shaped.Text);
                 }
                 copied = true;
-            } catch (Exception ex) { copyError = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message; }
+            } catch (Exception ex) { copyError = PlatformWords.Why(ex); }
         }
         double ms = _nowMs() - t0;
         string size = rect.W.ToString(CultureInfo.InvariantCulture) + "x" + rect.H.ToString(CultureInfo.InvariantCulture) + ", " + via;

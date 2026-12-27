@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -252,7 +253,7 @@ public sealed class SpotifyCard
             if (!a.Ok || a.Result == null) return new(false, "", a.Error ?? "", null);
             return new(SpotifyCardView.Flag(a.Result, "ok") != false, SpotifyCardView.Say(a.Result, "state"), SpotifyCardView.Say(a.Result, "reason"), a.Result);
         }
-        catch (Exception e) { return new(false, "", e.Message, null); }
+        catch (Exception e) { return new(false, "", PlatformWords.Why(e), null); }
     }
 
     void ReadAll()

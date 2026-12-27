@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -138,7 +139,7 @@ public sealed class LookSync : IDisposable
         if (ev == null) return;
         foreach (var d in ev.GetInvocationList()) {
             try { ((Action<T>)d)(arg); }
-            catch (Exception e) { try { _o.Log?.Invoke("look-sync: a " + name + " listener threw: " + e.Message); } catch { } }
+            catch (Exception e) { try { _o.Log?.Invoke("look-sync: a " + name + " listener threw: " + PlatformWords.Kind(e)); } catch { } }
         }
     }
 
@@ -361,7 +362,7 @@ public sealed class LookSync : IDisposable
     JsonObject LocalValues()
     {
         JsonObject? l = null;
-        try { l = _o.Local?.Invoke(); } catch (Exception e) { _o.Log?.Invoke("look-sync: reading this app's own look threw: " + e.Message); }
+        try { l = _o.Local?.Invoke(); } catch (Exception e) { _o.Log?.Invoke("look-sync: reading this app's own look threw: " + PlatformWords.Kind(e)); }
         return LookSyncCore.ValidLocal(l);
     }
 

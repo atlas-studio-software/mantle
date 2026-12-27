@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Clipboard;
 
@@ -47,7 +48,7 @@ public static class ClipHost
     public static ClipPinsChoice PinsOrRunOnly(string dataRoot, WriteGate gate)
     {
         try { return PinsFor(dataRoot, gate); }
-        catch (Exception e) { return new(null, "pins are kept for this run only: the pins file's place could not be checked (" + e.Message + ")"); }
+        catch (Exception e) { return new(null, "pins are kept for this run only: the pins file's place could not be checked (" + PlatformWords.Why(e) + ")"); }
     }
 
     /// <summary>clip.start's request: <c>{pinsFile?, listen}</c>. A test instance does not listen at all (its items are
@@ -84,7 +85,7 @@ public static class ClipHost
     /// <summary>A page's item argument checked before it reaches the sidecar (<c>c&lt;n&gt;</c>), else "no item was chosen".</summary>
     public static string ItemArg(string? item)
     {
-        if (item == null || !ItemId.IsMatch(item) || item.EndsWith('\n')) throw new ArgumentException("no item was chosen");
+        if (item == null || !ItemId.IsMatch(item) || item.EndsWith('\n')) throw new SaidArgumentException("no item was chosen");
         return item;
     }
 }

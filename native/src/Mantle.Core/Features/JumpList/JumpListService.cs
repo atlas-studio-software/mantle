@@ -90,10 +90,10 @@ public static class JumpRules
         var o = new List<string>();
         foreach (var h in list ?? Array.Empty<string?>()) {
             if (string.IsNullOrEmpty(h)) continue;
-            if (!HwndRe.IsMatch(h)) throw new ArgumentException("Mantle was sent a window it does not know, so nothing was done");
+            if (!HwndRe.IsMatch(h)) throw new SaidArgumentException("Mantle was sent a window it does not know, so nothing was done");
             if (!o.Contains(h)) o.Add(h);
         }
-        if (o.Count > HwndsMax) throw new ArgumentException($"that is more than {HwndsMax} windows at once, so nothing was done");
+        if (o.Count > HwndsMax) throw new SaidArgumentException($"that is more than {HwndsMax} windows at once, so nothing was done");
         return o;
     }
 
@@ -102,19 +102,19 @@ public static class JumpRules
     /// How the sidecar names the app: its window first (the taskbar's own resolver), then its pin, then its AUMID (targetOf).
     public static JsonObject TargetOf(JumpApp? app)
     {
-        if (app == null) throw new ArgumentException("jumplist: no app was given");
+        if (app == null) throw new SaidArgumentException("jumplist: no app was given");
         if (IsFiles(app)) return new JsonObject { ["app"] = ExplorerAppId };
         if (app.Exe != null && (!ExeRe.IsMatch(app.Exe) || app.Exe.Contains("..", StringComparison.Ordinal)))
-            throw new ArgumentException($"Mantle was sent a program it cannot start ({(app.Name.Length > 0 ? Cut(app.Name, 60) : "it")} is not a program on this PC), so nothing was done");
+            throw new SaidArgumentException($"Mantle was sent a program it cannot start ({(app.Name.Length > 0 ? Cut(app.Name, 60) : "it")} is not a program on this PC), so nothing was done") { Named = app.Name.Length > 0 };
         if (app.Aumid != null && (!AumidRe.IsMatch(app.Aumid) || app.Aumid.Contains("..", StringComparison.Ordinal)))
-            throw new ArgumentException("Mantle was sent an app it does not know, so nothing was done");
+            throw new SaidArgumentException("Mantle was sent an app it does not know, so nothing was done");
         var a = new JsonObject();
         var hwnds = HwndsOf(app.Hwnds);
         if (hwnds.Count > 0) a["hwnd"] = hwnds[0];
         if (app.Lnk != null && app.Lnk.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(app.Lnk)) a["lnk"] = app.Lnk;
         if (a["hwnd"] == null && a["lnk"] == null && app.Aumid != null) a["app"] = app.Aumid;
         if (app.Exe != null) a["exe"] = app.Exe;
-        if (a.Count == 0) throw new ArgumentException($"Mantle does not know which program {(app.Name.Length > 0 ? app.Name : "this")} is");
+        if (a.Count == 0) throw new SaidArgumentException($"Mantle does not know which program {(app.Name.Length > 0 ? app.Name : "this")} is") { Named = app.Name.Length > 0 };
         return a;
     }
 
@@ -182,7 +182,7 @@ public sealed class JumpListService
         _o = o;
         if (o.Test && !string.IsNullOrEmpty(o.Fixture)) {
             try { using var d = JsonDocument.Parse(File.ReadAllText(o.Fixture)); _fixture = d.RootElement.Clone(); o.Log("bar tasks: jump list: a --test run with MANTLE_TEST_JUMPLIST: made-up jump lists, no sidecar"); }
-            catch (Exception e) { _fixtureWhy = "the test's made-up jump lists could not be read (" + e.Message + ")"; o.Log("bar tasks: jump list: " + _fixtureWhy); }
+            catch (Exception e) { _fixtureWhy = "the test's made-up jump lists could not be read (" + PlatformWords.Why(e) + ")"; o.Log("bar tasks: jump list: " + _fixtureWhy); }
         }
     }
 
@@ -208,7 +208,7 @@ public sealed class JumpListService
         long t0 = _o.Now();
         JsonObject target;
         try { target = JumpRules.TargetOf(app); }
-        catch (ArgumentException e) { return new JumpListReply(false, false, e.Message, Array.Empty<JumpSection>(), null, null, null, 0); }
+        catch (ArgumentException e) { return new JumpListReply(false, false, PlatformWords.Why(e), Array.Empty<JumpSection>(), null, null, null, 0); }
         JumpListReply rep;
         if (Fixtured) {
             if (_fixtureWhy != null) return new JumpListReply(false, false, _fixtureWhy, Array.Empty<JumpSection>(), null, null, null, 0);
@@ -239,7 +239,7 @@ public sealed class JumpListService
     {
         JsonObject target;
         try { target = JumpRules.TargetOf(app); }
-        catch (ArgumentException e) { return new JumpAct(false, e.Message); }
+        catch (ArgumentException e) { return new JumpAct(false, PlatformWords.Why(e)); }
         if (!JumpRules.ItemOk(item, remove: verb == "remove")) return new JumpAct(false, "Mantle lost track of that item: open the menu again");
         target["item"] = item;
         if (title != null) target["title"] = title.Length > 520 ? title[..520] : title;
@@ -272,7 +272,7 @@ public sealed class JumpListService
     public async ValueTask<JumpAct> CloseAsync(IEnumerable<string?>? raw)
     {
         List<string> hwnds;
-        try { hwnds = JumpRules.HwndsOf(raw); } catch (ArgumentException e) { return new JumpAct(false, e.Message); }
+        try { hwnds = JumpRules.HwndsOf(raw); } catch (ArgumentException e) { return new JumpAct(false, PlatformWords.Why(e)); }
         if (hwnds.Count == 0) return new JumpAct(false, "there is no window to close");
         if (_o.Test) {
             _o.Log($"bar tasks: jump list: dry run (--test): would send WM_CLOSE to {hwnds.Count} window(s): {string.Join(", ", hwnds)}");
@@ -299,7 +299,7 @@ public sealed class JumpListService
     public async ValueTask<JumpAct> PinAsync(JumpApp app, bool pin, bool undo = false)
     {
         if (app.Id.Length == 0 || app.Id.Length > 1024) return new JumpAct(false, "Mantle lost track of that app: open the menu again");
-        try { JumpRules.TargetOf(app); } catch (ArgumentException e) { return new JumpAct(false, e.Message); }
+        try { JumpRules.TargetOf(app); } catch (ArgumentException e) { return new JumpAct(false, PlatformWords.Why(e)); }
         if (_o.Overlay == null) return new JumpAct(false, "Mantle's own pin list is not open in this run");
         undo = pin && undo;
         try {
@@ -333,7 +333,7 @@ public sealed class JumpListService
             _o.Log($"bar tasks: jump list: {line}{(_o.Test ? " (in this test profile)" : "")}");
             return new JumpAct(true, null, Did: next.Did, Undo: canUndo);
         } catch (Exception e) {
-            return new JumpAct(false, JumpRules.Plain(e.Message));
+            return new JumpAct(false, JumpRules.Plain(PlatformWords.Why(e)));
         }
     }
 }

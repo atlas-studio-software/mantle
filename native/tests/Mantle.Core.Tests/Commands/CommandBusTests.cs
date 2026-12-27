@@ -21,12 +21,12 @@ public class CommandBusTests
         var bus = new CommandBus(new CallLog(_lines.Add));
         Assert.Equal("Mantle has no command called \"qs.nope\"", (await bus.CallAsync("qs.nope")).Error);
         Assert.Equal("Mantle was asked for a command with no name", (await bus.CallAsync("")).Error);
-        bus.Register(new CommandRegistration("shell.boom", "host", _ => throw new InvalidOperationException("the disk is full")));
+        bus.Register(new CommandRegistration("shell.boom", "host", _ => throw new SaidException("the disk is full")));
         var r = await bus.CallAsync("shell.boom");
         Assert.False(r.Ok);
         Assert.Equal("the disk is full", r.Error);
-        Assert.Contains(_lines, l => l == "mantle: shell.boom -> threw: InvalidOperationException: the disk is full");
-        var dup = Assert.Throws<InvalidOperationException>(() => bus.Register(new CommandRegistration("shell.boom", "bar", _ => default)));
+        Assert.Contains(_lines, l => l == "mantle: shell.boom -> threw: SaidException: the disk is full");
+        var dup = Assert.Throws<SaidException>(() => bus.Register(new CommandRegistration("shell.boom", "bar", _ => default)));
         Assert.Contains("already registered by host, so bar cannot register it too", dup.Message);
     }
 
@@ -89,7 +89,7 @@ public class CommandBusTests
         Assert.Equal(new[] { 5, 6 }, got);
         ev.Subscribe<string>("volume", _ => throw new Exception("never"));
         Assert.Contains(_lines, l => l.Contains("\"volume\" is published as Int32 but a subscriber expects String"));
-        Assert.Throws<InvalidOperationException>(() => ev.Replay("volume", () => 1));
+        Assert.Throws<SaidException>(() => ev.Replay("volume", () => 1));
         Assert.False(ev.HasReplay("battery"));
     }
 

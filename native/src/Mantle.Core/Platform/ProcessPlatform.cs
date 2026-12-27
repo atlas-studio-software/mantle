@@ -143,7 +143,7 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
 
     void Safe(Action a, string what)
     {
-        try { a(); } catch (Exception e) { _o.Log("error", $"{what} failed: {e.GetType().Name}: {e.Message}"); }
+        try { a(); } catch (Exception e) { _o.Log("error", $"{what} failed: {PlatformWords.Kind(e)}"); }
     }
 
     // ------------------------------------------------------------------ start, retry, stop
@@ -163,7 +163,7 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
         if (_o.Passive) args.Add("--passive");
         ISidecarProcess p;
         try { p = _launcher.Start(_o.ExePath, args, this); }
-        catch (Exception e) { SetStatus(PlatformState.Down, "sidecar would not start: " + e.Message); return; }
+        catch (Exception e) { SetStatus(PlatformState.Down, "sidecar would not start: " + PlatformWords.Why(e)); return; }
         SpawnCount++;
         _proc = p;
         // the pid and its job, every start and every restart (lane native-r7-sidecar; the UI test reads this line)
@@ -466,7 +466,7 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
         }
         string argsJson;
         try { argsJson = ArgsBody(args); }
-        catch (Exception e) { return Done(PlatformOutcome.Refused, $"cannot run \"{verb}\": its arguments are not JSON ({e.Message})"); }
+        catch (Exception e) { return Done(PlatformOutcome.Refused, $"cannot run \"{verb}\": its arguments are not JSON ({PlatformWords.Why(e)})"); }
         if (cancel.IsCancellationRequested) return Done(PlatformOutcome.Cancelled, $"\"{verb}\" was cancelled before it was sent");
         if (starting) return CallWhenReady(verb, argsJson, ms, cancel);
         return Send(verb, argsJson, ms, ms, cancel);

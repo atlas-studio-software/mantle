@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Clips;
 
@@ -80,7 +81,7 @@ public static class ClipsWords
 {
     public static string Of(Exception? e) => e switch {
         null => "no reason was given",
-        ClipsMp4Exception => e.Message,
+        ClipsMp4Exception => PlatformWords.Why(e),
         UnauthorizedAccessException => "Windows denied access",
         FileNotFoundException => "the file is no longer there",
         DirectoryNotFoundException => "the folder is no longer there",
@@ -91,7 +92,7 @@ public static class ClipsWords
             80 or 183 => "a file with that name is already there",
             _ => $"Windows reported a file error (0x{io.HResult:x8})",
         },
-        _ => $"it failed inside Mantle ({e.GetType().Name})",
+        _ => "it failed: " + PlatformWords.Why(e),
     };
 }
 

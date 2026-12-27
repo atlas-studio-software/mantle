@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -134,7 +135,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         try { run(); return true; }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
-            Broke($"{what} ({e.GetType().Name})");
+            Broke($"{what} ({PlatformWords.Why(e)})");
             return false;
         }
     }

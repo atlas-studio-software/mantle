@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Pinned;
+using Mantle.Core.Platform;
 using PinOverlay = Mantle.Core.Features.Pinned.PinOverlay;
 
 namespace Mantle.Core.Features.WindowList;
@@ -196,7 +197,7 @@ public static class OrderSave
                 pins["order"] = new JsonArray(merged.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
                 var w = await store.SetAsync("pins", pins).ConfigureAwait(true);
                 if (!w.Ok) why = w.Reason ?? "the store did not say why";
-            } catch (Exception e) { why = e.Message; }
+            } catch (Exception e) { why = PlatformWords.Why(e); }
         }
         if (why != null) {
             log($"bar tasks: order: a pinned app moved {where} and the order was NOT saved: {why}");

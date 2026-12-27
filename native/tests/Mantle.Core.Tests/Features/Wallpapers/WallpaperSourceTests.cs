@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -90,7 +91,7 @@ public class WallpaperSourceTests
         var (k, w, d, s) = Make();
         using var _ = k;
         string path = k.Dir.File(@"library\p\p.jpg");
-        d.File = _ => throw new IOException("bad data in " + path);
+        d.File = _ => throw new SaidIOException("bad data in " + path);
         w.Set("p");
         Assert.Equal(2, Shot(s).Jpeg![0]);
         Assert.Equal("the picture itself could not be used (the picture could not be read: bad data in <path>), so the desktop's drawing of it was", s.Note);

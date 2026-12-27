@@ -10,6 +10,7 @@ using Mantle.Core.Features.Icons;
 using Mantle.Core.Features.Switcher;
 using Mantle.Core.Features.TaskView;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.TaskView;
 
@@ -112,7 +113,7 @@ internal sealed class TaskViewOverlay : ITaskViewSurface
         async void Run()
         {
             try { done.TrySetResult(await work(s)); }
-            catch (Exception e) { s.Say($"{what} failed ({e.GetType().Name}: {e.Message})"); done.TrySetResult("its window could not be drawn"); }
+            catch (Exception e) { s.Say($"{what} failed ({PlatformWords.Why(e)})"); done.TrySetResult("its window could not be drawn"); }
         }
         if (!s.Queue.PostUi("taskview " + what, Run, () => done.TrySetResult(Closing))) return new(Closing);
         return new(done.Task);
@@ -163,7 +164,7 @@ internal sealed class TaskViewOverlay : ITaskViewSurface
                 {
                     (url, reason) = await icons.ForAsync(new[] { w.Exe, w.Aumid is { } id ? IconResolver.AppsFolder + id : null }).ConfigureAwait(true);
                 }
-                catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or OperationCanceledException) { reason = e.Message; }
+                catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or OperationCanceledException) { reason = PlatformWords.Why(e); }
             }
             lock (_lock)
             {

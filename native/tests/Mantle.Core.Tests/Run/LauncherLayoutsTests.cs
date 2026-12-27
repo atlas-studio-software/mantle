@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -71,7 +72,7 @@ public sealed class LauncherLayoutsTests
         Assert.Equal([("Zebra Desk", true, "the launcher"), ("Zebra Desk", false, "the launcher")], ran);
         Assert.DoesNotContain("Zebra", rig.Log.All);
 
-        layouts.Set([Desk], (_, _, _) => throw new InvalidOperationException("no screen"));
+        layouts.Set([Desk], (_, _, _) => throw new SaidException("no screen"));
         Assert.Equal(new LaunchResult(false, "the layout could not run: no screen"), await rig.Svc.LaunchAsync(id));
         layouts.Set([Desk], (_, _, _) => new((LaunchResult?)null));
         Assert.Equal(new LaunchResult(false, "the layout did not say whether it ran"), await rig.Svc.LaunchAsync(id));

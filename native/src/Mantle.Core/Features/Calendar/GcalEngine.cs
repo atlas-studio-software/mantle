@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -115,7 +116,7 @@ public sealed class GcalEngine
     {
         if (S.Stopped) return;
         if (withEvents) _eventsVer++;
-        try { _d.Publish(Status(), withEvents ? EventsPayload() : null); } catch (Exception e) { _d.Log("publish failed: " + e.Message); }
+        try { _d.Publish(Status(), withEvents ? EventsPayload() : null); } catch (Exception e) { _d.Log("publish failed: " + PlatformWords.Kind(e)); }
     }
 
     // ------------------------------------------------------------------ start / stop
@@ -218,7 +219,7 @@ public sealed class GcalEngine
         }
         Live(g);
         S.Token = t with { Refresh = t.Refresh ?? t0.Refresh, Account = t0.Account ?? S.Account };
-        try { _d.Store.PutToken(S.Token.ToJson()); } catch (Exception e) { _d.Log("could not save the refreshed sign-in: " + Words(e)); }
+        try { _d.Store.PutToken(S.Token.ToJson()); } catch (Exception e) { _d.Log("could not save the refreshed sign-in: " + PlatformWords.Kind(e)); }
         return S.Token.Access;
     }
 
@@ -398,8 +399,8 @@ public sealed class GcalEngine
     public JsonObject SetClient(string? text)
     {
         GcalClient c;
-        try { c = GcalCore.ParseClientFile(text); } catch (GcalError e) { return Fail(e.Reason ?? e.Message); }
-        try { _d.Store.PutClient(c); } catch (Exception e) { return Fail(e is GcalError ge && ge.Reason != null ? ge.Reason : "it could not be saved (" + e.Message + ")"); }
+        try { c = GcalCore.ParseClientFile(text); } catch (GcalError e) { return Fail(e.Message); }
+        try { _d.Store.PutClient(c); } catch (Exception e) { return Fail(e is GcalError own ? own.Message : "it could not be saved (" + PlatformWords.Why(e) + ")"); }
         S.Client = c; S.ClientBroken = null;
         Publish(false);
         return new JsonObject { ["ok"] = true, ["project"] = c.Project };
@@ -420,7 +421,7 @@ public sealed class GcalEngine
             _d.Log("signed in");
         } catch (Exception e) {
             S.SigningIn = false; Publish(false);
-            return Fail(e is GcalError ge && ge.Reason != null ? ge.Reason : e.Message is { Length: > 0 } m ? m : "the sign-in did not finish");
+            return Fail(e is GcalError { Message.Length: > 0 } own ? own.Message : "the sign-in did not finish (" + PlatformWords.Why(e) + ")");
         }
         S.SigningIn = false;
         await SyncNow("signed in", force: true).ConfigureAwait(true);
@@ -473,6 +474,6 @@ public sealed class GcalEngine
     public string? LinkOf(string? k) => S.Events.FirstOrDefault(x => x.K == k) is { } e ? e.Link ?? "" : null;
 
     static JsonObject Fail(string reason) => new() { ["ok"] = false, ["reason"] = reason };
-    static string Code(Exception e) => e is GcalStoreError se ? se.Code : e.GetType().Name;
-    static string Words(Exception e) => e is GcalError ge && ge.Reason != null ? ge.Reason : e.Message;
+    static string Code(Exception e) => e is GcalStoreError se ? se.Code : PlatformWords.Why(e);
+    static string Words(Exception e) => PlatformWords.Why(e);
 }

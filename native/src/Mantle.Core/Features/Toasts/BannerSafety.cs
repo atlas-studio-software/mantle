@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Toasts;
 
@@ -104,7 +105,7 @@ public sealed class BannerSafety
     {
         (bool Ok, int Back, int Left, string? Why) r;
         try { var x = await _run(); r = ReadOut(x.Code, x.Out); }
-        catch (Exception ex) { r = (false, 0, 0, $"the put-back script would not run ({ErrWords(ex.Message)})"); }
+        catch (Exception ex) { r = (false, 0, 0, $"the put-back script would not run ({PlatformWords.Why(ex)})"); }
         _running = null;
         _last = new SafetyRun(_clock.NowMs, how, r.Ok, r.Back, r.Left, r.Why);
         _log(r.Ok ? $"Windows' own pop-ups are back ({how}): {r.Back} put back, {r.Left} left as they were"
@@ -156,7 +157,7 @@ public sealed class BannerSafety
             var x = _sync();
             r = x.Error != null ? (false, 0, 0, $"the put-back script would not run ({ErrWords(x.Error)})") : ReadOut(x.Code, x.Out);
         }
-        catch (Exception ex) { r = (false, 0, 0, $"the put-back script would not run ({ErrWords(ex.Message)})"); }
+        catch (Exception ex) { r = (false, 0, 0, $"the put-back script would not run ({PlatformWords.Why(ex)})"); }
         _last = new SafetyRun(_clock.NowMs, how, r.Ok, r.Back, r.Left, r.Why, Sync: true);
         _log(r.Ok ? $"Windows' own pop-ups are back as Mantle leaves ({how}): {r.Back} put back, {r.Left} left as they were"
             : $"Windows' own pop-ups could NOT all be put back as Mantle leaves ({how}): {r.Why}");
@@ -201,7 +202,7 @@ public sealed class RestoreBannersScript
 
     public async Task<ScriptOutput> RunAsync()
     {
-        using var p = Process.Start(Info()) ?? throw new InvalidOperationException("PowerShell would not start");
+        using var p = Process.Start(Info()) ?? throw new SaidException("PowerShell would not start");
         var outT = p.StandardOutput.ReadToEndAsync();
         var errT = p.StandardError.ReadToEndAsync();
         var exit = p.WaitForExitAsync();
@@ -229,6 +230,6 @@ public sealed class RestoreBannersScript
             p.WaitForExit();
             return new ScriptOutput(p.ExitCode, outT.Result + errT.Result);
         }
-        catch (Exception ex) { return new ScriptOutput(null, "", ex.Message); }
+        catch (Exception ex) { return new ScriptOutput(null, "", PlatformWords.Why(ex)); }
     }
 }

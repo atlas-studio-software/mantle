@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -21,7 +22,7 @@ public sealed partial class SpotifyApp
         if (!_proc.Exists(_p.Exe)) { await StatusFromClosed(); return No(_last.State, _last.Reason); }
         IReadOnlyList<int> pids;
         try { pids = await _proc.Running(); }
-        catch (Exception e) { Detail("the process list failed", e.Message); return No("error", SpotifyRules.Unsure); }
+        catch (Exception e) { Detail("the process list failed", PlatformWords.Kind(e)); return No("error", SpotifyRules.Unsure); }
         if (pids.Count > 0) return No("noport", "Spotify is already running: use Restart instead (a second start only wakes the running one)");
         if (_starting) return No("starting", "Spotify is already being started");
         if (_p.DryRun) return Dry($"dry run: would start {_p.Exe} {SpotifyRules.Flag} {string.Join(' ', SpotifyRules.HiddenArgs)} and hide its window");
@@ -48,7 +49,7 @@ public sealed partial class SpotifyApp
 
     async Task<IReadOnlyList<int>?> RunningOrNull()
     {
-        try { return await _proc.Running(); } catch (Exception e) { Detail("the process list failed", e.Message); return null; }
+        try { return await _proc.Running(); } catch (Exception e) { Detail("the process list failed", PlatformWords.Kind(e)); return null; }
     }
 
     async Task<JsonObject> StartWithPort(IReadOnlyList<string> extra, string verb, bool hide, string source = "the Spotify card")
@@ -58,7 +59,7 @@ public sealed partial class SpotifyApp
         int pid;
         string? why;
         try { (pid, why) = await _proc.Launch(_p.Exe, new[] { SpotifyRules.Flag }.Concat(hide ? SpotifyRules.HiddenArgs : extra).ToList()); }
-        catch (Exception e) { (pid, why) = (0, e.Message); }
+        catch (Exception e) { (pid, why) = (0, PlatformWords.Why(e)); }
         if (why != null)
         {
             _starting = false;
@@ -205,7 +206,7 @@ public sealed partial class SpotifyApp
         await Delay(_t.HideVerify);
         bool showing;
         try { showing = await _proc.Visible(); }
-        catch (Exception e) { Detail("the window check failed", e.Message); return Unchecked; }
+        catch (Exception e) { Detail("the window check failed", PlatformWords.Kind(e)); return Unchecked; }
         return showing ? new Hide(false, Reason: "Spotify took the hide, but its window is still showing", Why: "its window is still showing", Showing: true)
             : new Hide(true, SpotifyRules.HowAsked);
     }
@@ -215,10 +216,10 @@ public sealed partial class SpotifyApp
     {
         try { var r = await _proc.Mem(pid, ""); return r.Running ? (false, r.Visible > 0) : (true, null); }
         catch (SpotifyException e) when (e.Code is "old" or "nosidecar") { /* the slower look below */ }
-        catch (Exception e) { Detail("the window check failed", e.Message); return (false, null); }
+        catch (Exception e) { Detail("the window check failed", PlatformWords.Kind(e)); return (false, null); }
         if (await RunningOrNull() is { } pids && !pids.Contains(pid)) return (true, null);
         try { return (false, await _proc.Visible()); }
-        catch (Exception e) { Detail("the window check failed", e.Message); return (false, null); }
+        catch (Exception e) { Detail("the window check failed", PlatformWords.Kind(e)); return (false, null); }
     }
 
     /// <summary>The window is hidden. <paramref name="settle"/>: after a start, a window that comes back soon is Spotify's
@@ -344,7 +345,7 @@ public sealed partial class SpotifyApp
         catch (Exception e)
         {
             _starting = false;
-            Detail($"hiding the Spotify started from {source} threw", e.Message);
+            Detail($"hiding the Spotify started from {source} threw", PlatformWords.Kind(e));
             return await StatusAfter("Mantle couldn’t hide the Spotify it just started. Use Hide window");
         }
     }

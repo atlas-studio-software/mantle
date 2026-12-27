@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 using static Mantle.Core.Features.GameMode.GameModeJson;
 
 namespace Mantle.Core.Features.GameMode;
@@ -260,7 +261,7 @@ public sealed class GameModeFeature : IFeature
 
     // ------------------------------------------------------------------ the helper
 
-    sealed class HelperException : Exception { public string Raw; public HelperException(string plain, string raw) : base(plain) { Raw = raw; } }
+    sealed class HelperException : Exception, ISaid { public string Raw; public HelperException(string plain, string raw) : base(plain) { Raw = raw; } }
 
     /// A failed call throws PLAIN words for the tile; the raw error goes to the log once per change.
     async Task<JsonObject> Sc(string cmd, JsonObject? args, int ms = 6000)
@@ -299,7 +300,7 @@ public sealed class GameModeFeature : IFeature
         {
             // through the ONE write gate (a refusal is said, never silent)
             var why = _h.Files.WriteAtomic(_recordPath, System.Text.Encoding.UTF8.GetBytes(text), _recordPath + ".tmp");
-            if (why != null) throw new IOException(why);
+            if (why != null) throw new SaidIOException(why);
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(_recordPath)!);
@@ -622,7 +623,7 @@ public sealed class GameModeFeature : IFeature
             (_h.Spawn ?? SpawnHidden)(exe, args);
             if (!play && _record != null) { _record["lively"] = new JsonObject { ["path"] = exe }; SaveRecord(); Act("lively", "Lively Wallpaper", "done", "paused with its own pause command; resumed after"); }
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Act("lively", "Lively Wallpaper", "failed", Plain(e.Message)); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Act("lively", "Lively Wallpaper", "failed", Plain(PlatformWords.Why(e))); }
     }
 
     static void SpawnHidden(string exe, string args)
@@ -683,7 +684,7 @@ public sealed class GameModeFeature : IFeature
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            _rest.Text = $"Mantle could not {(d.Action == "rest" ? "rest" : "come back")}: {Plain(e.Message)}";
+            _rest.Text = $"Mantle could not {(d.Action == "rest" ? "rest" : "come back")}: {Plain(PlatformWords.Why(e))}";
             _ctx.Log(_rest.Text);
         }
         finally { _rest.Busy = false; Push(); }
@@ -716,7 +717,7 @@ public sealed class GameModeFeature : IFeature
             ["trim"] = new JsonObject { ["pids"] = new JsonArray(_trimDone.Select(p => (JsonNode)p).ToArray()) },
         };
         try { SaveRecord(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Act("record", "Restore record", "failed", $"could not be written ({Plain(e.Message)}): a crash now would leave changes behind until they are undone by hand"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Act("record", "Restore record", "failed", $"could not be written ({Plain(PlatformWords.Why(e))}): a crash now would leave changes behind until they are undone by hand"); }
         Push();
         try
         {
@@ -827,7 +828,7 @@ public sealed class GameModeFeature : IFeature
     void HoldLeftover(JsonObject rec, List<string> failed, int tries = 0)
     {
         _leftover = new Leftover { Rec = rec, At = Now(), Tries = tries, Text = $"Not put back yet: {string.Join("; ", failed)}. Mantle tries again every {RetryMs / 1000} s" };
-        try { WriteRecord(rec); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _ctx.Log($"restore record could not be written: {Plain(e.Message)}"); }
+        try { WriteRecord(rec); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _ctx.Log($"restore record could not be written: {Plain(PlatformWords.Kind(e))}"); }
     }
 
     async Task RetryLeftover(string why)

@@ -199,7 +199,7 @@ public class GlassKeeperTests
         r.Keeper.Want();
         r.Work();
         Assert.Equal(2, r.Asked.Count);
-        Assert.Contains("InvalidOperationException", r.Keeper.Why);
+        Assert.Contains("asking for the wallpaper picture failed (something went wrong in Mantle)", r.Keeper.Why);
         Assert.DoesNotContain("Secret", r.Keeper.Why);
         r.Still = _ => new(true, new byte[] { 1 }, 8, 4, null);
         r.Now += 1000;

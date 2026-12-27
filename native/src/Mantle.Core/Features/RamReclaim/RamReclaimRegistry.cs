@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security;
 using Microsoft.Win32;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.RamReclaim;
 
@@ -137,4 +138,4 @@ public static class RamWords
 }
 
 /// <summary>A refusal already in plain words.</summary>
-public sealed class RamRefused : IOException { public RamRefused(string words) : base(words) { } }
+public sealed class RamRefused : IOException, ISaid { public RamRefused(string words) : base(words) { } }

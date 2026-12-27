@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.AppPower;
 using Mantle.Core.Features.Corners;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -188,7 +189,7 @@ public sealed partial class TopBarFeature : IFeature
     async Task<JsonObject?> Run(Func<Task<JsonObject?>> work, string what)
     {
         try { return await work(); }
-        catch (Exception e) { _ctx.Log($"{what}: {e.Message}"); return null; }
+        catch (Exception e) { _ctx.Log($"{what}: {PlatformWords.Kind(e)}"); return null; }
     }
     static ValueTask<CommandResult> Ok(JsonObject o) => new(CommandResult.Success(J(o)));
     static CommandResult Answer(JsonObject o) => CommandResult.Success(J(o));

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Settings;
 
@@ -130,7 +131,7 @@ public static class SettingsTestPages
     public static SectionSource Source => new(Section, () => new SectionDef(Section, "Test pages") { Group = SectionGroup.Mantle, Order = 2000, Icon = "settings", Help = "Every kind of row, for tests" },
     [
         new("rows", Rows), new("pictures", Pictures), new("late", Late),
-        new("broken", () => throw new InvalidOperationException("made to fail")),
+        new("broken", () => throw new SaidException("made to fail")),
     ]);
 
     /// <summary>The made-up things: every <c>x.*</c> verb is answered here, everything else goes on to <paramref name="road"/>.

@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -39,7 +40,7 @@ public sealed class SpotifyNet : ISpotifyWire
         }
         catch (OperationCanceledException) { return new SpotifyListing(null, "timeout", "timeout"); }
         catch (HttpRequestException e) when (e.HttpRequestError == HttpRequestError.ConnectionError) { return new SpotifyListing(null, "refused", "refused"); }
-        catch (Exception e) { return new SpotifyListing(null, "error", e.Message); }
+        catch (Exception e) { return new SpotifyListing(null, "error", PlatformWords.Why(e)); }
     }
 
     /// The whole answer, or null and how many bytes had come when it passed the cap.
@@ -62,17 +63,17 @@ public sealed class SpotifyNet : ISpotifyWire
     public static async Task<(string Type, byte[] Bytes)?> Art(string url)
     {
         var uri = new Uri(url);
-        if (uri.Scheme != Uri.UriSchemeHttps) throw new InvalidOperationException("not an https picture");
+        if (uri.Scheme != Uri.UriSchemeHttps) throw new SaidException("not an https picture");
         using var cts = new CancellationTokenSource(ArtTimeoutMs);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             using var res = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-            if ((int)res.StatusCode != 200) throw new InvalidOperationException($"HTTP {(int)res.StatusCode}");
+            if ((int)res.StatusCode != 200) throw new SaidException($"HTTP {(int)res.StatusCode}");
             var type = res.Content.Headers.ContentType?.MediaType;
-            if (type == null || !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException($"not an image ({type ?? "no type"})");
+            if (type == null || !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) throw new SaidException($"not an image ({type ?? "no type"})");
             var (body, bytes) = await Read(res, SpotifyRules.ArtMaxBytes, cts.Token).ConfigureAwait(false);
-            return body == null ? throw new InvalidOperationException($"too big ({bytes} bytes)") : (type, body);
+            return body == null ? throw new SaidException($"too big ({bytes} bytes)") : (type, body);
         }
         catch (OperationCanceledException) { throw new TimeoutException("timeout"); }
     }

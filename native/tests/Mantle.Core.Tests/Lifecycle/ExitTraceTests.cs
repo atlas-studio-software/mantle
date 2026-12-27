@@ -32,14 +32,15 @@ public class ExitTraceTests
     }
 
     [Fact]
-    public void The_line_names_the_number_thread_type_hresult_message_and_frames_with_no_path()
+    public void The_line_names_the_number_thread_type_hresult_and_frames_and_only_Mantles_own_words()
     {
         var e = new FileNotFoundException("Could not find file 'C:\\Users\\someone\\AppData\\Local\\Temp\\x\\look.json'.\nsecond line");
         string l = ExitTrace.Line(3, 1, e, "A.B.C()");
-        Assert.Equal("exit: thrown #3 on thread 1: System.IO.FileNotFoundException (0x80070002): Could not find file '<path>'. second line; at A.B.C()", l);
+        Assert.Equal("exit: thrown #3 on thread 1: System.IO.FileNotFoundException (0x80070002); at A.B.C()", l);
         Assert.DoesNotContain("Users", l);
         var w = new InvalidOperationException("outer", new UnauthorizedAccessException("inner D:\\work\\f.txt"));
-        Assert.Contains("; inner System.UnauthorizedAccessException: inner <path>; at (no stack)", ExitTrace.Line(1, 9, w, ""));
+        Assert.Contains("(0x80131509); inner System.UnauthorizedAccessException; at (no stack)", ExitTrace.Line(1, 9, w, ""));
+        Assert.Contains(": the folder <path> is gone; at (no stack)", ExitTrace.Line(1, 9, new Mantle.Core.Platform.SaidException("the folder D:\\work\\made-up is gone"), ""));
         Assert.Equal("no path here (12 ms)", ExitTrace.NoPaths("no path here (12 ms)"));
     }
 
@@ -62,7 +63,7 @@ public class ExitTraceTests
             Assert.EndsWith(" mantle-native: exit: tracing every error thrown from here on (Mantle was asked to quit (--quit); at most 30 lines)", lines[0]);
             var thrown = lines.Where(l => l.Contains(" mantle-native: exit: thrown #", StringComparison.Ordinal)).ToArray();
             Assert.Equal(ExitTrace.MaxLines, thrown.Length);   // other tests' errors may take some of the 30, never more
-            Assert.Contains(thrown, l => Regex.IsMatch(l, @"exit: thrown #\d+ on thread \d+: System\.InvalidOperationException \(0x80131509\): the closed bar #0; at .*" + nameof(Armed_it_writes_each_thrown_error_to_the_log_file_at_most_MaxLines_times)));
+            Assert.Contains(thrown, l => Regex.IsMatch(l, @"exit: thrown #\d+ on thread \d+: System\.InvalidOperationException \(0x80131509\); at .*" + nameof(Armed_it_writes_each_thrown_error_to_the_log_file_at_most_MaxLines_times)));
             Assert.EndsWith("(the last traced line)", thrown[^1]);
         } finally {
             ExitTrace.ResetForTests();

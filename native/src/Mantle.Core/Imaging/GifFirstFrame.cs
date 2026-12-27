@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Imaging;
 
@@ -55,7 +56,7 @@ public static class GifFirstFrame
         }
         catch (Exception err)
         {
-            return GifFrame.No("the GIF could not be read: " + err.Message);
+            return GifFrame.No("the GIF could not be read: " + PlatformWords.Why(err));
         }
     }
 

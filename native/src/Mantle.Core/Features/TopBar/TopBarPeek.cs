@@ -1,4 +1,5 @@
 using System;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -78,7 +79,7 @@ public static class TopBarPeek
         if (s.Phase == "disarmed") return Out(s, null, null, s.Why);
         if (i.Guard != null) return Out(Reset(), null, null, i.Guard);
         PeekButtons b;
-        try { b = i.Buttons(); } catch (Exception e) { b = new(false, Reason: $"the reader threw: {e.Message}"); }
+        try { b = i.Buttons(); } catch (Exception e) { b = new(false, Reason: PlatformWords.Why(e)); }
         if (!b.Ok) return Out(Reset(), null, null, $"the mouse buttons cannot be read ({b.Reason ?? "no reason"}), so a peek could land in the middle of a drag");
         if (b.Held || (s.Phase == "dwell" && b.Pressed))
         {

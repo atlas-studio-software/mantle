@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -195,7 +196,7 @@ public class PinnedTests
         using var d = new TestDir("overlay");
         Assert.Same(PinOverlay.Empty, PinOverlay.Read(d.Path));
         d.Write(@"features\jumplist.json", "{not json");
-        Assert.Contains("not valid JSON", Assert.Throws<InvalidOperationException>(() => PinOverlay.Read(d.Path)).Message);
+        Assert.Contains("not valid JSON", Assert.Throws<SaidException>(() => PinOverlay.Read(d.Path)).Message);
         d.Write(@"features\jumplist.json", "{\"other\":1,\"pins\":{\"order\":[\"x\"]}}");
         Assert.Equal(new[] { "x" }, PinOverlay.Read(d.Path).Order);
     }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -104,7 +105,7 @@ public sealed partial class TopBarFeature
                 var r = await _ctx.Platform.CallAsync("jumplist.shortcut", new JsonObject { ["hwnd"] = hwnd }, TimeSpan.FromSeconds(3));
                 if (r.Ok) id = Str(r.Result, "appid") ?? ""; else why = r.Error is { Length: > 0 } e ? e : "no reason given";
             }
-            catch (Exception e) { why = e.Message; }
+            catch (Exception e) { why = PlatformWords.Why(e); }
             cap.Dispose();
             AppidDone(hwnd, id, why);
             return null;

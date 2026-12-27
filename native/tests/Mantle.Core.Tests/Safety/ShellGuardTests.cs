@@ -649,7 +649,7 @@ public class ShellGuardTests
             var r = await bus.CallAsync("shell.quit", null, "the tray");
             Assert.True(r.Ok);
             Assert.Equal("Mantle was asked to quit (the tray)", quits.Single());
-            var dup = Assert.Throws<InvalidOperationException>(() => Catalogs.Register(bus, new HostCommands(hub, _ => Task.CompletedTask, quits.Add, () => "")));
+            var dup = Assert.Throws<SaidException>(() => Catalogs.Register(bus, new HostCommands(hub, _ => Task.CompletedTask, quits.Add, () => "")));
             Assert.Contains("already registered by host", dup.Message);
             Assert.True(bus.Has("state.get"));                 // a refused batch leaves the first one whole
         }

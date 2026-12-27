@@ -42,7 +42,7 @@ internal sealed class WindowsPictures(IPlatform platform, IHostScheduler host) :
         var done = new TaskCompletionSource<PlatformReply>(TaskCreationOptions.RunContinuationsAsynchronously);
         host.Post(async () => {
             try { done.TrySetResult(await platform.CallAsync(verb, args, TimeSpan.FromSeconds(seconds))); }
-            catch (Exception e) { done.TrySetResult(PlatformReply.Fail(PlatformOutcome.Refused, e.GetType().Name)); }
+            catch (Exception e) { done.TrySetResult(PlatformReply.Fail(PlatformOutcome.Refused, PlatformWords.Why(e))); }
         });
         PlatformReply r;
         // a host that is shutting down never runs the post

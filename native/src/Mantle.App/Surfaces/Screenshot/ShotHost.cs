@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Ocr;
 using Mantle.Core.Features.Screenshot;
+using Mantle.Core.Platform;
 using WinClip = global::Windows.ApplicationModel.DataTransfer;   // Mantle.App.Surfaces.Clipboard is a namespace of its own
 
 namespace Mantle.App.Surfaces.Screenshot;
@@ -26,8 +27,8 @@ internal sealed class ShotClipboard(Func<Action, bool> postUi) : IOcrClipboard
         {
             var e = await OnceAsync(text).ConfigureAwait(false);
             if (e == null) return;
-            if (e.HResult != CantOpen) throw new InvalidOperationException($"Windows refused the clipboard (0x{e.HResult:X8})");
-            if (i == Tries) throw new InvalidOperationException("another program is holding the clipboard; try again in a moment");
+            if (e.HResult != CantOpen) throw new SaidException($"Windows refused the clipboard (0x{e.HResult:X8})");
+            if (i == Tries) throw new SaidException("another program is holding the clipboard; try again in a moment");
             await Task.Delay(AgainMs).ConfigureAwait(false);
         }
     }
@@ -47,7 +48,7 @@ internal sealed class ShotClipboard(Func<Action, bool> postUi) : IOcrClipboard
             }
             catch (Exception e) { done.TrySetResult(e); }
         });
-        if (!sent) done.TrySetException(new InvalidOperationException("Mantle is closing"));
+        if (!sent) done.TrySetException(new SaidException("Mantle is closing"));
         return done.Task;
     }
 }
@@ -85,7 +86,7 @@ internal static class ShotOpen
     static ValueTask<string?> Start(Func<ProcessStartInfo> what) => new(Task.Run(() => {
         try { using var p = Process.Start(what()); return null; }
         // Process.Start puts the path in its own message; Windows' words for the code have none
-        catch (Win32Exception e) { return new Win32Exception(e.NativeErrorCode).Message; }
-        catch (Exception e) { return $"Windows would not open it ({e.GetType().Name})"; }
+        catch (Win32Exception e) { return PlatformWords.Windows(e.NativeErrorCode); }
+        catch (Exception e) { return $"Windows would not open it ({PlatformWords.Why(e)})"; }
     }));
 }

@@ -9,6 +9,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.AutoPause;
 
@@ -178,7 +179,7 @@ public sealed class AutoPauseServer : IDisposable
         catch (IOException) { /* the client went */ }
         catch (SocketException) { /* the client went */ }
         catch (ObjectDisposedException) { /* stopping */ }
-        catch (Exception e) { _log($"a bridge-compatible API connection threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { _log($"a bridge-compatible API connection threw: {PlatformWords.Kind(e)}"); }
         finally { lock (_open) _open.Remove(c); }
     }
 
@@ -189,7 +190,7 @@ public sealed class AutoPauseServer : IDisposable
         {
             Task<AutoPauseAnswer?> t;
             try { t = _host.Handle(req, gone); }
-            catch (Exception e) { _log($"a compatible-API request threw: {e.GetType().Name}: {e.Message}"); done.TrySetResult(AutoPauseHttp.Plain(500, "mantle could not do that")); return; }
+            catch (Exception e) { _log($"a compatible-API request threw: {PlatformWords.Kind(e)}"); done.TrySetResult(AutoPauseHttp.Plain(500, "mantle could not do that")); return; }
             t.ContinueWith(x => { if (x.IsFaulted) done.TrySetResult(AutoPauseHttp.Plain(500, "mantle could not do that")); else done.TrySetResult(x.Result); },
                 CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         });

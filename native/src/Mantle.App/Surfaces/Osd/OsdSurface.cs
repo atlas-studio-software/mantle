@@ -20,6 +20,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Shapes;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Osd;
 
@@ -130,7 +131,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
 
     void Broke(string why, Exception e)
     {
-        _ctx.Log.Line($"it {why}: {e.GetType().Name}: {e.Message}");
+        _ctx.Log.Line($"it {why}: {PlatformWords.Kind(e)}");
         _ = _ctx.CallAsync("osd.broke", new JsonObject { ["why"] = why });
     }
 
@@ -645,7 +646,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
         System.Threading.Tasks.Task.Run(() => CssShadow.Into(px, w, h, scale, new[] { box }, CssShadow.LightLg)).ContinueWith(t => q.PostUi("the OSD's light shadow", () => {
             _shadowBusy = false;
             if (_shadowGone) return;
-            if (t.IsFaulted) { _ctx?.Log.Line("the light shadow could not be drawn: " + t.Exception?.GetBaseException().Message); _shadowKey = ""; return; }
+            if (t.IsFaulted) { _ctx?.Log.Line("the light shadow could not be drawn: " + PlatformWords.Kind(t.Exception)); _shadowKey = ""; return; }
             if (key != _shadowKey) { _shadowKey = ""; Shadow(); return; }
             var img = new Image { Source = CssShadow.FromPixels(px, w, h), Width = w / scale, Height = h / scale,
                 Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };

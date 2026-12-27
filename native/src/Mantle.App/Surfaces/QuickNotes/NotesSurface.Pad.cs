@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Mantle.Core.Platform;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
@@ -307,7 +308,7 @@ internal sealed partial class NotesSurface
             box.Resources[k] = b;
         }
         try { box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0); }
-        catch (Exception e) { _ctx.Log.Line("a field's focus border could not be turned off (" + e.Message + ")"); }
+        catch (Exception e) { _ctx.Log.Line("a field's focus border could not be turned off (" + PlatformWords.Kind(e) + ")"); }
     }
 
     static FontFamily Font(string key) =>

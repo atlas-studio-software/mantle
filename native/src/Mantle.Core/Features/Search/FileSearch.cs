@@ -174,7 +174,7 @@ public sealed partial class FileSearch
         if (!_d.Exists(norm)) return new(false, SearchWords.Gone);
         if (_d.DryRun) return new(true, reveal ? "dry run: would run explorer.exe /select,\"" + norm + "\"" : "dry run: would open " + norm, true);
         string? why;
-        try { why = (reveal ? _d.Reveal : _d.Open)(norm); } catch (Exception e) { why = e.GetType().Name; }
+        try { why = (reveal ? _d.Reveal : _d.Open)(norm); } catch (Exception e) { why = PlatformWords.Why(e); }
         if (why == null) return new(true);
         _d.Log("open file failed (" + (reveal ? "show in folder" : "open") + ")");
         return new(false, !_d.Exists(norm) ? SearchWords.Gone : reveal ? SearchWords.NoReveal : SearchWords.NoOpen);
@@ -183,7 +183,7 @@ public sealed partial class FileSearch
     static string? ShellOpen(string path)
     {
         try { using var p = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); return null; }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return e.Message; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return PlatformWords.Why(e); }
     }
 
     static string? ExplorerSelect(string path)
@@ -194,6 +194,6 @@ public sealed partial class FileSearch
             using var p = Process.Start(new ProcessStartInfo(Path.Combine(win, "explorer.exe"), "/select,\"" + path + "\"") { UseShellExecute = false });
             return null;
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return e.Message; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return PlatformWords.Why(e); }
     }
 }

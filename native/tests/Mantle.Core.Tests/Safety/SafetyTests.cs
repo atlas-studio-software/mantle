@@ -95,7 +95,7 @@ public class SafetyTests
         Assert.Same(first, second);
         Assert.Equal(0, await first);
         Assert.Equal(new[] { "supervisor", "platform" }, order);
-        Assert.Equal("failed: InvalidOperationException: clips would not stop", sd.Ran[1].Outcome);
+        Assert.Equal("failed: InvalidOperationException 0x80131509", sd.Ran[1].Outcome);
         Assert.Contains(lines, l => l.Contains("already shutting down (the tray's Quit Mantle)"));
     }
 

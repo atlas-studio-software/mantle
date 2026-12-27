@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Mantle.App.Native;
 using Windows.Graphics;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Windowing;
 
@@ -77,7 +78,7 @@ internal static class TopmostProbe
             var w = existing ?? Make(name, aot);
             IntPtr h = Hwnd(w), fg0 = Win32.GetForegroundWindow();
             string err = "";
-            try { open(w, h, r); } catch (Exception e) { err = e.GetType().Name + ": " + e.Message; }
+            try { open(w, h, r); } catch (Exception e) { err = PlatformWords.Why(e); }
             bool swp = WindowKinds.SetWindowPosE(h, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
             int le = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
             if (sb[^1] != '[') sb.Append(',');

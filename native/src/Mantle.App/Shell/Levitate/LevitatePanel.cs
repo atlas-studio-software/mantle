@@ -26,6 +26,7 @@ using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Levitate;
 
@@ -198,7 +199,7 @@ internal sealed class LevitatePanel
     async Task Later(Task<FrostPair?> t, int seq, string why)
     {
         FrostPair? p;
-        try { p = await t; } catch (Exception e) { p = null; Host.Log.Line($"levitate {_name}: the frost failed ({e.Message})"); }
+        try { p = await t; } catch (Exception e) { p = null; Host.Log.Line($"levitate {_name}: the frost failed ({PlatformWords.Kind(e)})"); }
         Take(p, seq, why);
     }
 

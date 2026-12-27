@@ -1,5 +1,6 @@
 // WallpaperStills.cs - a still picture of a wallpaper, as a JPEG (lane n-wall-player). WallpaperSource in Core asks for it; the
 // lane that shares Mantle's own wallpaper with Helm and Quartz uses it. Pool thread; a reason never holds a path.
+using Mantle.Core.Platform;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -24,7 +25,7 @@ internal sealed class WallpaperStills(Func<ShownNow?> shown) : IWallpaperStills
     public DesktopShot FromFile(string file, WallpaperLook look)
     {
         try { return Task.Run(() => One(file, look)).GetAwaiter().GetResult(); }
-        catch (Exception e) { return DesktopShot.Fail($"the picture could not be made into a still ({e.GetType().Name} 0x{e.HResult:X8})"); }
+        catch (Exception e) { return DesktopShot.Fail($"the picture could not be made into a still ({PlatformWords.Why(e)})"); }
     }
 
     static async Task<DesktopShot> One(string file, WallpaperLook look)
@@ -100,11 +101,11 @@ internal sealed class WallpaperStills(Func<ShownNow?> shown) : IWallpaperStills
         if (now.Item.File is not { Length: > 0 } file) return DesktopShot.Fail("the wallpaper has no file");
         if (now.Item.Type == WallpaperKinds.Web) {
             try { return Task.Run(() => Page(now)).GetAwaiter().GetResult(); }
-            catch (Exception e) { return DesktopShot.Fail($"the web page's picture could not be taken ({e.GetType().Name} 0x{e.HResult:X8})"); }
+            catch (Exception e) { return DesktopShot.Fail($"the web page's picture could not be taken ({PlatformWords.Why(e)})"); }
         }
         if (now.Item.Type != WallpaperKinds.Video) return FromFile(file, now.Item.Look);
         try { return Task.Run(() => Frame(now, file)).GetAwaiter().GetResult(); }
-        catch (Exception e) { return DesktopShot.Fail($"the video's frame could not be read ({e.GetType().Name} 0x{e.HResult:X8})"); }
+        catch (Exception e) { return DesktopShot.Fail($"the video's frame could not be read ({PlatformWords.Why(e)})"); }
     }
 
     static async Task<DesktopShot> Page(ShownNow now)

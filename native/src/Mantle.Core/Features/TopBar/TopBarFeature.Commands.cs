@@ -35,7 +35,7 @@ public sealed class ProcessTopBarShell : ITopBarShell
     public string? Open(string uri)
     {
         try { using var p = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); return null; }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 
     public string? Spawn(string exe, IReadOnlyList<string> args)
@@ -48,7 +48,7 @@ public sealed class ProcessTopBarShell : ITopBarShell
             using var p = Process.Start(psi);
             return null;
         }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 
     public (string Version, string Release, string Cpu, double RamBytes) Machine()

@@ -21,6 +21,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Launcher;
 
@@ -222,7 +223,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
             _q.Resources[k] = b;
         }
         try { _q.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0); }
-        catch (Exception e) { _ctx.Log.Line("the search line's focus border could not be turned off (" + e.Message + "); it may draw a line under the text"); }
+        catch (Exception e) { _ctx.Log.Line("the search line's focus border could not be turned off (" + PlatformWords.Kind(e) + "); it may draw a line under the text"); }
 
         // bottom: -1px of the slot's padding box = ON the divider's own row (the pane does not change height), not below it
         _focusLine = _lv ? new LauncherGrid(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) : new Grid();
@@ -570,7 +571,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
             long t0 = Stopwatch.GetTimestamp();
             List<SearchHit> hits;
             try { hits = svc.Search(q); }
-            catch (Exception e) { ShowProblem("The search did not answer (" + e.Message + "). Type again to retry; files and the web may still work."); return; }
+            catch (Exception e) { ShowProblem("The search did not answer (" + PlatformWords.Why(e) + "). Type again to retry; files and the web may still work."); return; }
             Apply(q, hits, svc.Current.Sources, typedAt, opening, Ms(t0));
             return;
         }
@@ -849,7 +850,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
             await b.SetSourceAsync(ms);
             img = b;
         }
-        catch (Exception e) { _ctx.Log.Line("an app icon did not decode (" + e.Message + "); its row shows the letter tile"); }
+        catch (Exception e) { _ctx.Log.Line("an app icon did not decode (" + PlatformWords.Kind(e) + "); its row shows the letter tile"); }
         if (_pics.Count > 512) _pics.Clear();
         _pics[url] = img;
         if (img == null) return;

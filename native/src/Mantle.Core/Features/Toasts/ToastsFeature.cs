@@ -283,7 +283,7 @@ public sealed class ToastsFeature : IFeature
     bool Hook(string name, Func<bool>? ask)
     {
         try { return ask?.Invoke() == true; }
-        catch (Exception e) { _ctx.Log($"asking the app whether it is {name} failed ({e.GetType().Name}: {e.Message}); taken as no"); return false; }
+        catch (Exception e) { _ctx.Log($"asking the app whether it is {name} failed ({PlatformWords.Kind(e)}); taken as no"); return false; }
     }
 
     void MakeOwner()
@@ -558,13 +558,13 @@ public sealed class ToastsFeature : IFeature
         if (_known.FindLast(b => b.Id == id) is not { } b) return CommandResult.Fail("that banner is not known");
         string? hwnd = null;
         if (b.Opens != "protocol" && b.Aumid != null)
-            try { hwnd = Lent.WindowOf?.Invoke(b.Aumid); } catch (Exception e) { _ctx.Log($"click: the app's windows could not be asked for ({e.GetType().Name}: {e.Message})"); }
+            try { hwnd = Lent.WindowOf?.Invoke(b.Aumid); } catch (Exception e) { _ctx.Log($"click: the app's windows could not be asked for ({PlatformWords.Kind(e)})"); }
         var plan = ToastsCore.ClickPlan(b, hwnd);
         if (plan.Act == "window")
         {
             string? no;
             try { no = Lent.Focus is { } focus ? await focus(plan.Hwnd!) : "this Mantle cannot bring a window forward"; }
-            catch (Exception e) { no = $"{e.GetType().Name}: {e.Message}"; }
+            catch (Exception e) { no = PlatformWords.Why(e); }
             if (no == null) return Ok(new JsonObject { ["ok"] = true, ["act"] = "window" });
             _ctx.Log($"click: the app's window did not come forward ({no}); opening the list instead");
             return OpenTheList("its window did not come forward");
@@ -583,7 +583,7 @@ public sealed class ToastsFeature : IFeature
     {
         string? no;
         try { no = Lent.OpenList is { } open ? open() : "this Mantle has no notification list to open"; }
-        catch (Exception e) { no = $"{e.GetType().Name}: {e.Message}"; }
+        catch (Exception e) { no = PlatformWords.Why(e); }
         if (no == null) return Ok(new JsonObject { ["ok"] = true, ["act"] = "list", ["reason"] = instead });
         _ctx.Log($"the notification list did not open ({no})");
         return CommandResult.Fail("Mantle could not open your notifications. They are still in the bell on the bar.");

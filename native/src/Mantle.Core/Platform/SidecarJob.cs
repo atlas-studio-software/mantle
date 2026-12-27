@@ -55,7 +55,7 @@ public sealed class SidecarJob : IDisposable
     {
         var info = new Win32Job.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
         if (!Win32Job.QueryInformationJobObject(_h, Win32Job.JobObjectExtendedLimitInformation, ref info, Marshal.SizeOf<Win32Job.JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(), IntPtr.Zero))
-            throw new InvalidOperationException($"QueryInformationJobObject failed (error {Marshal.GetLastPInvokeError()})");
+            throw new SaidException($"QueryInformationJobObject failed (error {Marshal.GetLastPInvokeError()})");
         return info.BasicLimitInformation.LimitFlags;
     }
 
@@ -204,7 +204,7 @@ internal static partial class Win32Job
     public static InvalidOperationException Fail(string what)
     {
         int e = Marshal.GetLastPInvokeError();
-        return new($"{what} failed: {new System.ComponentModel.Win32Exception(e).Message} (error {e})");
+        return new($"{what} failed: {PlatformWords.Windows(e)} (error {e})");
     }
 
     /// The three pipes. Made NOT inheritable; only the child's ends are marked inheritable, just before

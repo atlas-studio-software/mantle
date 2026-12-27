@@ -60,7 +60,7 @@ public class IdleUnloadTests
         var thrower = u.Watch(new IdleTarget("thrower", _ => { went++; return true; }, () => throw new InvalidOperationException("no idea")));
         Assert.Empty(u.UnloadAll("now"));
         Assert.Equal(0, went);
-        Assert.Contains(lines, l => l.Contains("thrower: could not tell whether it is in use (no idea); kept"));
+        Assert.Contains(lines, l => l.Contains("thrower: could not tell whether it is in use (InvalidOperationException 0x80131509); kept"));
         busy = false;
         thrower.Stop();
         Assert.Equal(new[] { "panel" }, u.UnloadAll("--test-unload"));
@@ -89,7 +89,7 @@ public class IdleUnloadTests
         u.Watch(new IdleTarget("panel B", _ => throw new InvalidOperationException("destroy blew up")));
         u.Watch(new IdleTarget("panel C", _ => true));
         Assert.Equal(new[] { "panel C" }, u.UnloadAll("now"));
-        Assert.Contains(lines, l => l.Contains("panel B: could not be unloaded (destroy blew up)"));
+        Assert.Contains(lines, l => l.Contains("panel B: could not be unloaded (InvalidOperationException 0x80131509)"));
         Assert.Equal(1, t.PendingTimers);
     }
 }

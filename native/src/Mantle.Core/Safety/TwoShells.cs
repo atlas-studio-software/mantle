@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Safety;
 
@@ -52,7 +53,7 @@ public static class TwoShells
         } catch (DirectoryNotFoundException) {
             return (LockState.Absent, null);
         } catch (Exception e) {
-            return (LockState.Unknown, $"its lock file could not be checked ({e.GetType().Name}: {e.Message}), so it is taken as held");
+            return (LockState.Unknown, $"its lock file could not be checked ({PlatformWords.Why(e)}), so it is taken as held");
         }
     }
 
@@ -173,7 +174,7 @@ public static class TwoShells
                 double now = clockMs();
                 if (now - at >= ttl) {
                     try { last = GateWords(probe()); }
-                    catch (Exception e) { last = "whether Electron Mantle is running could not be checked (" + e.Message + ")"; }
+                    catch (Exception e) { last = "whether Electron Mantle is running could not be checked (" + PlatformWords.Why(e) + ")"; }
                     at = now;
                 }
                 return last;

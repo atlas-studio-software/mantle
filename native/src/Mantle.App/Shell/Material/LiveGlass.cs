@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Mantle.App.Surfaces.Bar.Frame;
 using Microsoft.UI.Dispatching;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Material;
 
@@ -91,7 +92,7 @@ internal sealed class LiveGlass
                 long t0 = Stopwatch.GetTimestamp();
                 byte[]? px = null; string err = "";
                 try { px = work(); if (px == null) err = "the screen behind the bar could not be read"; }
-                catch (Exception e) { err = "the picture failed: " + e.Message; }
+                catch (Exception e) { err = "the picture failed: " + PlatformWords.Why(e); }
                 long took = Stopwatch.GetTimestamp() - t0;
                 _q.PostUi("the bar's live glass", () => {
                     if (excluded) FrameNative.SetWindowDisplayAffinity(_hwnd, FrameNative.WDA_NONE);

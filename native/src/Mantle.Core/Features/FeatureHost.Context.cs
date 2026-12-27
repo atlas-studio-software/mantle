@@ -47,15 +47,15 @@ public sealed partial class FeatureHost
 
         internal void MustBeAlive(string what)
         {
-            if (_f.Gen != _gen) throw new InvalidOperationException($"{_f.Name}: {what} after the feature was restarted or failed; this context is no longer in use");
-            if (_f.Stopped) throw new InvalidOperationException($"{_f.Name}: {what} after the feature was stopped; this context is no longer in use");
+            if (_f.Gen != _gen) throw new SaidException($"{_f.Name}: {what} after the feature was restarted or failed; this context is no longer in use");
+            if (_f.Stopped) throw new SaidException($"{_f.Name}: {what} after the feature was stopped; this context is no longer in use");
         }
 
         public void Log(string text) => _h.Log($"{_f.Name}: {FeatureRules.OneLine(text)}");
 
         public IDisposable Command(string verb, CommandHandler handler)
         {
-            if (verb == null || !VerbRe.IsMatch(verb)) throw new ArgumentException($"{_f.Name}: command verb \"{verb}\" is not a plain word");
+            if (verb == null || !VerbRe.IsMatch(verb)) throw new SaidArgumentException($"{_f.Name}: command verb \"{verb}\" is not a plain word");
             if (handler == null) throw new ArgumentNullException(nameof(handler), $"{_f.Name}: command \"{verb}\" needs a handler");
             MustBeAlive($"Command(\"{verb}\")");
             var full = $"{_f.Name}.{verb}";
@@ -86,14 +86,14 @@ public sealed partial class FeatureHost
 
         public IDisposable OnChord(string chord, Action<string> handler)
         {
-            if (!_f.Chords.Contains(chord)) throw new ArgumentException($"{_f.Name}: OnChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
+            if (!_f.Chords.Contains(chord)) throw new SaidArgumentException($"{_f.Name}: OnChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
             return Subscribe(_f.ChordHandlers, chord, handler, "OnChord");
         }
 
         // ---- snap wiring (lane n-snap)
         public void HoldChord(string chord, bool take, string? why)
         {
-            if (!_f.Chords.Contains(chord)) throw new ArgumentException($"{_f.Name}: HoldChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
+            if (!_f.Chords.Contains(chord)) throw new SaidArgumentException($"{_f.Name}: HoldChord(\"{chord}\") but it does not list \"{chord}\" in Chords");
             if (_f.Gen != _gen) return;                      // an install that is over says nothing about the next one's keys
             bool held = !_f.ChordsAway.ContainsKey(chord);
             if (take) _f.ChordsAway.Remove(chord);
@@ -107,7 +107,7 @@ public sealed partial class FeatureHost
 
         public IDisposable OnKey(string key, Action<string> handler)
         {
-            if (!_f.Observe.Contains(key)) throw new ArgumentException($"{_f.Name}: OnKey(\"{key}\") but it does not list \"{key}\" in Observe");
+            if (!_f.Observe.Contains(key)) throw new SaidArgumentException($"{_f.Name}: OnKey(\"{key}\") but it does not list \"{key}\" in Observe");
             return Subscribe(_f.KeyHandlers, key, handler, "OnKey");
         }
 
@@ -124,19 +124,19 @@ public sealed partial class FeatureHost
 
         public IDisposable OnOption(string key, Action<JsonElement, string> handler)
         {
-            if (key != "*" && !OptionsOf(_f).Any(o => o.Key == key)) throw new ArgumentException($"{_f.Name}: OnOption(\"{key}\") but it declares no option \"{key}\"");
+            if (key != "*" && !OptionsOf(_f).Any(o => o.Key == key)) throw new SaidArgumentException($"{_f.Name}: OnOption(\"{key}\") but it declares no option \"{key}\"");
             return Subscribe(_f.OptionHandlers, key, handler, "OnOption");
         }
 
         public void Broadcast<T>(string ev, T payload)
         {
-            if (ev == null || !ev.StartsWith(_f.Name + ".", StringComparison.Ordinal)) throw new ArgumentException($"{_f.Name}: its events must start with \"{_f.Name}.\"");
+            if (ev == null || !ev.StartsWith(_f.Name + ".", StringComparison.Ordinal)) throw new SaidArgumentException($"{_f.Name}: its events must start with \"{_f.Name}.\"");
             _h._o.Events.Publish(ev, payload);
         }
 
         public IDisposable Replay<T>(string ev, Func<T> current)
         {
-            if (ev == null || !ev.StartsWith(_f.Name + ".", StringComparison.Ordinal)) throw new ArgumentException($"{_f.Name}: replay events must start with \"{_f.Name}.\"");
+            if (ev == null || !ev.StartsWith(_f.Name + ".", StringComparison.Ordinal)) throw new SaidArgumentException($"{_f.Name}: replay events must start with \"{_f.Name}.\"");
             if (current == null) throw new ArgumentNullException(nameof(current));
             MustBeAlive("Replay");
             if (_f.Replays.Remove(ev, out var old)) old.Dispose();

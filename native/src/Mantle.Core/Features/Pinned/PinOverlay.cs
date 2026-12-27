@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Pinned;
 
@@ -85,12 +86,12 @@ public sealed class PinOverlay
         try { text = File.ReadAllText(FileFor(userData)); }
         catch (FileNotFoundException) { return Empty; }
         catch (DirectoryNotFoundException) { return Empty; }
-        catch (Exception e) { throw new InvalidOperationException($"Mantle's own pin list could not be read ({e.GetType().Name.Replace("Exception", "")})"); }
+        catch (Exception e) { throw new SaidException($"Mantle's own pin list could not be read ({e.GetType().Name.Replace("Exception", "")})"); }
         try {
             using var d = JsonDocument.Parse(text);
             return Norm(TaskJson.Get(d.RootElement, "pins"));
         } catch (JsonException) {
-            throw new InvalidOperationException(@"Mantle's own pin list is not valid JSON (features\jumplist.json)");
+            throw new SaidException(@"Mantle's own pin list is not valid JSON (features\jumplist.json)");
         }
     }
 

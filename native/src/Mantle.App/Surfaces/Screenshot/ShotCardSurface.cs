@@ -8,6 +8,7 @@ using Mantle.Core.Features.Screenshot;
 using Mantle.Core.Look;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
@@ -65,7 +66,7 @@ internal sealed partial class ShotCardSurface : ISurface
         catch (Exception e)
         {
             // the picture is on the clipboard whatever happens here; the feature still has to let go of the frame
-            _ctx.Log.Line($"#{c.Seq}: the card could not be shown ({e.GetType().Name}: {e.Message})");
+            _ctx.Log.Line($"#{c.Seq}: the card could not be shown ({PlatformWords.Kind(e)})");
             _ = Tell(Shot.CardDismissCmd, new JsonObject { ["seq"] = c.Seq, ["why"] = "the card could not be shown" });
             Gone("it could not be shown");
         }
@@ -180,7 +181,7 @@ internal sealed partial class ShotCardSurface : ISurface
         if (_win is not { } w) return;
         _win = null;
         Forget();
-        try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + e.Message + ")"); }
+        try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + PlatformWords.Kind(e) + ")"); }
         _ctx.Log.Line("window closed (" + why + ")");
     }
 

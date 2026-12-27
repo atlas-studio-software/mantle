@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -94,7 +95,7 @@ public sealed class Win32CornerWatch : ICornerWatch
             PeekMessageW(out _, IntPtr.Zero, 0, 0, 0);   // the thread's queue, before anyone posts to it
             _hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT);
             if (_hook == IntPtr.Zero) { fail("Windows refused the pointer's location-change hook"); return; }
-        } catch (Exception e) { fail($"the pointer watch could not start ({e.Message})"); return; }
+        } catch (Exception e) { fail($"the pointer watch could not start ({PlatformWords.Why(e)})"); return; }
         finally { ready.Set(); }
         while (!_closed && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessageW(ref m); }
         if (_hook != IntPtr.Zero) UnhookWinEvent(_hook);

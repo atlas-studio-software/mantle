@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.State;
 
@@ -21,7 +22,7 @@ public sealed class StateBroadcast : IDisposable
         _offs.Add(events.Replay(Event, () => hub.Current));
         _offs.Add(hub.OnChange(s => {
             events.Publish(Event, s);
-            try { trayRequest?.Invoke(); } catch (Exception e) { log("mantle: the tray rebuild request failed: " + e.Message); }
+            try { trayRequest?.Invoke(); } catch (Exception e) { log("mantle: the tray rebuild request failed: " + PlatformWords.Kind(e)); }
             string line = ShellStateHub.ProblemLine(ShellStateHub.Problems(s));
             if (line != _lastProblems) { _lastProblems = line; log("mantle: " + line); }
         }));

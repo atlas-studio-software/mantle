@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -73,7 +74,7 @@ public sealed class HostLoop : SynchronizationContext, IHostScheduler, IDisposab
         Exception? err = null;
         Post(_ => { try { d(state); } catch (Exception e) { err = e; } finally { done.Set(); } }, null);
         done.Wait();
-        if (err != null) throw new InvalidOperationException("a host-thread call failed: " + err.Message, err);
+        if (err != null) throw new SaidException("a host-thread call failed: " + PlatformWords.Why(err), err);
     }
 
     public override SynchronizationContext CreateCopy() => this;

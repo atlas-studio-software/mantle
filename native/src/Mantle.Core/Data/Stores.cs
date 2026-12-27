@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Data;
 
@@ -57,7 +58,7 @@ public sealed class Stores : IStores, IDisposable
     {
         var t = every ?? TimeSpan.FromSeconds(1);
         _poll?.Dispose();
-        _poll = new Timer(_ => { try { CheckNow(post); } catch (Exception e) { _log.Line("stores: a check failed: " + e.Message); } }, null, t, t);
+        _poll = new Timer(_ => { try { CheckNow(post); } catch (Exception e) { _log.Line("stores: a check failed: " + PlatformWords.Kind(e)); } }, null, t, t);
     }
 
     public void Dispose()

@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -39,7 +40,7 @@ public class DesktopPublisherTests
         public DesktopShot Still(DesktopPick pick)
         {
             lock (Calls) Calls.Add("still " + pick.Id);
-            if (StillThrows != null) throw new InvalidOperationException(StillThrows);
+            if (StillThrows != null) throw new SaidException(StillThrows);
             return new DesktopShot(true, (byte[])Jpeg.Clone(), W, H, null);
         }
         public void Show(string id, string title) => Now = new(new DesktopPick(id, "picture", title, @"C:\pics\" + title + ".jpg"), null);

@@ -43,7 +43,7 @@ public class Win32HotkeysTests
         restore.SetException(new InvalidOperationException("the taskbar did not come back"));
         await Task.Delay(1);
         loop.Drain();
-        Assert.Contains("Ctrl+Alt+Shift+Backspace: the restore failed (the taskbar did not come back); quitting anyway", steps);
+        Assert.Contains("Ctrl+Alt+Shift+Backspace: the restore failed (InvalidOperationException 0x80131509); quitting anyway", steps);
         Assert.Equal("quit:the kill switch", steps[^1]);
 
         var order = new List<string>();

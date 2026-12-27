@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -98,7 +99,7 @@ public class TopBarRightTests
         var steps = TopBarRight.Steps(now, want, out int moved);
         Assert.Equal(1, moved);
         Assert.Equal(want, TopBarRight.Apply(now, steps));
-        Assert.Throws<InvalidOperationException>(() => TopBarRight.Apply(now, new[] { new RightStep(false, "b", 0) }));
+        Assert.Throws<SaidException>(() => TopBarRight.Apply(now, new[] { new RightStep(false, "b", 0) }));
     }
 
     [Fact]

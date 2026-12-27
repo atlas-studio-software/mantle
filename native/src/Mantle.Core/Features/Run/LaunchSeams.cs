@@ -11,6 +11,7 @@ using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Player;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Features.TaskManager;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Run;
 
@@ -54,7 +55,7 @@ public sealed record LaunchSeams
             using var p = Process.Start(psi);
             try { return (p?.Id, null); } catch (InvalidOperationException) { return (null, null); }   // ShellExecute handed it to a running app
         }
-        catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException) { return (null, e.Message); }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException) { return (null, PlatformWords.Why(e)); }
     }
 
     static string? MantleSettings(SettingsTable.Cover? to, string via)

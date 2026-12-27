@@ -329,7 +329,7 @@ public sealed class ShellGuard
             Desktop = new DesktopPiece(false, null, $"the desktop layer is detached: {why}"),
             Hotkey = s.Hotkey with { WinTap = false, Reason = $"the Win key opens the Windows Start menu again: {why}" },
         });
-        try { _o.Released?.Invoke(why); } catch (Exception e) { _o.Log("mantle: telling the features they were released failed: " + e.Message); }
+        try { _o.Released?.Invoke(why); } catch (Exception e) { _o.Log("mantle: telling the features they were released failed: " + PlatformWords.Kind(e)); }
     }
 
     public void MarkUnrestored(string why)
@@ -373,7 +373,7 @@ public sealed class ShellGuard
     {
         try { await prev.ConfigureAwait(true); } catch (Exception) { /* the earlier one said its own failure */ }
         try { await Restore(why).ConfigureAwait(true); }
-        catch (Exception e) { _o.Log($"mantle: restore path threw, which it never should: {e}\n    run: {_o.RecoveryCommand}"); }
+        catch (Exception e) { _o.Log($"mantle: restore path threw, which it never should: {PlatformWords.Trace(e)}\n    run: {_o.RecoveryCommand}"); }
     }
 
     async Task Restore(string why)
@@ -422,7 +422,7 @@ public sealed class ShellGuard
         }
 
         if (_o.StopFeatures != null) {
-            try { await _o.StopFeatures(why).ConfigureAwait(true); } catch (Exception e) { _o.Log("mantle: stopping the features failed: " + e.Message); }
+            try { await _o.StopFeatures(why).ConfigureAwait(true); } catch (Exception e) { _o.Log("mantle: stopping the features failed: " + PlatformWords.Kind(e)); }
         }
 
         var hk = await _p.CallAsync("hotkey", Args(("winTap", false), ("altTab", false), ("winKeys", false), ("chords", new JsonArray()), ("observe", new JsonArray())), TimeSpan.FromMilliseconds(4000)).ConfigureAwait(true);

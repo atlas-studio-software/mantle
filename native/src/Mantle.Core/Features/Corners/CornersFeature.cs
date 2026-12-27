@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.GameMode;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -99,7 +100,7 @@ public sealed class CornersFeature : IFeature
             }
             if (_ctx.Settings.Reason is { Length: > 0 } why && _ctx.Settings.State != Data.ReadState.Missing)
                 _ctx.Log($"the saved corners could not be read ({why}); using the defaults");
-        } catch (Exception e) { _ctx.Log($"the saved corners could not be read ({e.Message}); using the defaults"); }
+        } catch (Exception e) { _ctx.Log($"the saved corners could not be read ({PlatformWords.Kind(e)}); using the defaults"); }
         return CornerRules.Defaults;
     }
 
@@ -180,7 +181,7 @@ public sealed class CornersFeature : IFeature
     {
         Looks++;
         try { Poll(); }
-        catch (Exception e) { _ctx.Log($"a corner poll threw: {e.Message}"); }
+        catch (Exception e) { _ctx.Log($"a corner poll threw: {PlatformWords.Kind(e)}"); }
         if (_watching && !_stopped && _timer == null && _st.Phase == "dwell")
             _timer = _clock.Later(TimeSpan.FromMilliseconds(CornerRules.CornerPollMs), Tick);
     }
@@ -224,7 +225,7 @@ public sealed class CornersFeature : IFeature
         if (!_watching || _stopped) return;
         if (!_polling) { Look(); return; }
         try { Poll(); }
-        catch (Exception e) { _ctx.Log($"a corner poll threw: {e.Message}"); }
+        catch (Exception e) { _ctx.Log($"a corner poll threw: {PlatformWords.Kind(e)}"); }
         if (_watching && !_stopped) _timer = _clock.Later(TimeSpan.FromMilliseconds(CornerRules.CornerPollMs), Tick);
     }
 
@@ -417,7 +418,7 @@ public sealed class CornersFeature : IFeature
             string tail = $"{ran} of {cases} corner x action dry runs, a held button {(heldOk ? "never fired" : "FIRED")}, a flick {(flickOk ? "never fired" : "FIRED")}, {gameSaid}, the foreground window {(fgSame ? "never changed" : "CHANGED")}";
             _ctx.Log(fails.Count == 0 ? "SELFTEST ok: " + tail : "SELFTEST FAILED: " + string.Join("; ", fails) + " | " + tail);
         } catch (Exception e) {
-            _ctx.Log("SELFTEST FAILED: it threw: " + e.Message);
+            _ctx.Log("SELFTEST FAILED: it threw: " + PlatformWords.Kind(e));
         } finally {
             Fired -= On;
             _selfTesting = _gameCase = false;

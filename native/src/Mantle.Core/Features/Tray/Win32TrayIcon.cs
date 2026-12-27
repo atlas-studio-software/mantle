@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Tray;
 
@@ -128,7 +129,7 @@ public sealed class Win32TrayIcon : ITrayIcon
             _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, _class, "Mantle tray", WS_POPUP, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) { _startError = $"the tray window was refused (error {Marshal.GetLastPInvokeError()})"; return; }
         }
-        catch (Exception e) { _startError = $"the tray window could not be made ({e.Message})"; return; }
+        catch (Exception e) { _startError = $"the tray window could not be made ({PlatformWords.Why(e)})"; return; }
         finally { _ready.Set(); }
         while (GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0)
         {
@@ -291,7 +292,7 @@ public sealed class Win32TrayIcon : ITrayIcon
                 return IntPtr.Zero;
             }
         }
-        catch (Exception e) { _log($"tray: a window message ({msg}) threw: {e.Message}"); return IntPtr.Zero; }
+        catch (Exception e) { _log($"tray: a window message ({msg}) threw: {PlatformWords.Kind(e)}"); return IntPtr.Zero; }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 

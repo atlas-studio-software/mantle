@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -110,12 +111,12 @@ public static class Crash
             if (failed != null) return plan with { Restart = false, Why = $"stopped with an error, and the crash could not be written down ({failed}), so it was not started again" };
             return plan;
         } catch (Exception e) {
-            return new Plan(false, Array.Empty<long>(), 0, $"stopped with an error, and the crash could not be written down ({e.Message}), so it was not started again");
+            return new Plan(false, Array.Empty<long>(), 0, $"stopped with an error, and the crash could not be written down ({PlatformWords.Why(e)}), so it was not started again");
         }
     }
 }
 
-/// <summary>main.js makeRejectionLog: once per distinct message, then at the 10th, 100th, 1000th repeat; never fatal.</summary>
+/// <summary>main.js makeRejectionLog: once per distinct error (its kind and place), then at the 10th, 100th, 1000th repeat; never fatal.</summary>
 public sealed class RejectionLog
 {
     readonly Action<string> _write;
@@ -125,7 +126,7 @@ public sealed class RejectionLog
 
     public RejectionLog(Action<string> write, int maxKeys = 100) { _write = write; _maxKeys = maxKeys; }
 
-    public int Note(Exception e) => Note(e.Message, e.ToString());
+    public int Note(Exception e) => Note(PlatformWords.Trace(e, 2), PlatformWords.Trace(e, 14));
 
     public int Note(string message, string full)
     {

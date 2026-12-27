@@ -9,6 +9,7 @@ using Mantle.Core.Data;
 using Mantle.Core.Features.Notifications;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Features.Toasts;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Updates;
 
@@ -194,7 +195,7 @@ public sealed class UpdatesFeature : IFeature
         }
         catch (Exception e)
         {
-            _ctx.Log($"the update check broke ({e.GetType().Name}: {e.Message})");
+            _ctx.Log($"the update check broke ({PlatformWords.Kind(e)})");
             Take(new UpdateView(UpdateStatus.Error, UpdateCheck.NotChecked + "something went wrong inside Mantle"));
             Arm(UpdatePace.Retry);
             Tell();

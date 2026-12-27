@@ -8,6 +8,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Hosting;
 
@@ -39,7 +40,7 @@ internal abstract class TestStandIn : ISurface
 
     public void Create(ISurfaceContext ctx)
     {
-        if (!ctx.Test) throw new InvalidOperationException("a test stand-in surface is made only in a --test run");
+        if (!ctx.Test) throw new SaidException("a test stand-in surface is made only in a --test run");
         _ctx = ctx;
         _text = new TextBlock { Margin = new Thickness(12), TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetAutomationId(_text, "surface." + ctx.Name);
@@ -103,7 +104,7 @@ internal abstract class TestStandIn : ISurface
     {
         _state?.Dispose(); _theme?.Dispose();
         _state = _theme = null;
-        try { _win?.Close(); } catch (Exception e) { _ctx?.Log.Line("its window did not close: " + e.Message); }
+        try { _win?.Close(); } catch (Exception e) { _ctx?.Log.Line("its window did not close: " + PlatformWords.Kind(e)); }
         _ctx?.Log.Line($"destroyed ({why})");
         _win = null; _root = null; _text = null;
     }

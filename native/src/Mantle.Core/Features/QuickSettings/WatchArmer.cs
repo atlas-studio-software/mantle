@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Mantle.Core.Lifecycle;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.QuickSettings;
 
@@ -55,7 +56,7 @@ public sealed class WatchArmer
         if (_blocked() != null) return;
         ArmTry r;
         try { r = await _arms[name]().ConfigureAwait(true); }
-        catch (Exception e) { r = ArmTry.Refused(e.Message); }
+        catch (Exception e) { r = ArmTry.Refused(PlatformWords.Why(e)); }
         if (_run[name] != run) return;   // a newer arm took over
         if (r.Ok) {
             if (tries > 1) _log($"mantle: the {name} watch is armed (it took {tries} tries)");

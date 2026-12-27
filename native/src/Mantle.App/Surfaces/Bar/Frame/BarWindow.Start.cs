@@ -5,6 +5,7 @@ using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.BarShell;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -39,7 +40,7 @@ public sealed partial class BarWindow
         if (_r7Link == null) why = BarAnswer.NoRoad;
         else {
             try { why = BarAnswer.Failure(await _r7Link.CallAsync(command, args)); }
-            catch (Exception e) { why = e.Message; }
+            catch (Exception e) { why = PlatformWords.Why(e); }
         }
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return why == null;
         if (why != null) Host.Log.Line($"bar: {command} failed: {why}");

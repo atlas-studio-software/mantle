@@ -75,7 +75,7 @@ public sealed class HookHealth
         }
         catch (Exception e)
         {
-            _log($"hook health: could not ask the sidecar to re-install its hooks ({w}): {e.Message}");
+            _log($"hook health: could not ask the sidecar to re-install its hooks ({w}): {PlatformWords.Kind(e)}");
             return false;
         }
     }

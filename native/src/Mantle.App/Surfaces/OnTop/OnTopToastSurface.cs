@@ -21,6 +21,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Mantle.Core.Platform;
 using XPath = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Mantle.App.Surfaces.OnTop;
@@ -197,7 +198,7 @@ internal sealed class OnTopToastSurface : ISurface
     {
         try
         {
-            if (_ctx.Test && !_broken && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_DRAWFAIL") == "1") throw new InvalidOperationException("a made-up fault (MANTLE_TEST_ONTOP_DRAWFAIL)");
+            if (_ctx.Test && !_broken && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_DRAWFAIL") == "1") throw new SaidException("a made-up fault (MANTLE_TEST_ONTOP_DRAWFAIL)");
             Quieten();
             _idle?.Dispose(); _idle = null;
             if (_win == null) Make();
@@ -214,7 +215,7 @@ internal sealed class OnTopToastSurface : ISurface
             // the pin itself is done: only the pop-up is lost, and a result never takes Mantle down
             _broken = true;
             Drop("it failed to draw");
-            Tell($"could not be drawn ({e.GetType().Name}: {e.Message})");
+            Tell($"could not be drawn ({PlatformWords.Why(e)})");
             return false;
         }
     }
@@ -349,7 +350,7 @@ internal sealed class OnTopToastSurface : ISurface
         Task.Run(() => CssShadow.Into(px, w, h, scale, new[] { box }, CssShadow.LightLg)).ContinueWith(t => q.PostUi("the keep-on-top pop-up's shadow", () =>
         {
             if (host != _shadowHost || key != _shadowKey) return;
-            if (t.IsFaulted) { _shadowKey = ""; _ctx.Log.Line("the light shadow could not be drawn: " + t.Exception?.GetBaseException().Message); return; }
+            if (t.IsFaulted) { _shadowKey = ""; _ctx.Log.Line("the light shadow could not be drawn: " + PlatformWords.Kind(t.Exception)); return; }
             host.Children.Clear();
             host.Children.Add(new Image { Source = CssShadow.FromPixels(px, w, h), Width = w / scale, Height = h / scale, Stretch = Stretch.Fill,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false });
@@ -364,7 +365,7 @@ internal sealed class OnTopToastSurface : ISurface
         if (_ctx.Test && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_SHOW") is { Length: > 0 } raw)
         {
             try { using var d = JsonDocument.Parse(raw); OnToast(d.RootElement.Clone()); }
-            catch (JsonException e) { _ctx.Log.Line("MANTLE_TEST_ONTOP_SHOW is not JSON: " + e.Message); }
+            catch (JsonException e) { _ctx.Log.Line("MANTLE_TEST_ONTOP_SHOW is not JSON: " + PlatformWords.Kind(e)); }
             return;
         }
         _ctx.Log.Line("shows only a keep-on-top result (" + why + ")");

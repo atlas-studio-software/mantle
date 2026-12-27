@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using Mantle.Core.Logging;
 using Microsoft.Win32;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -33,7 +34,7 @@ public sealed class WindowsThemeWatcher : IDisposable
     {
         RegistryKey? key;
         try { key = Registry.CurrentUser.OpenSubKey(subKey, false); }
-        catch (Exception e) { key = null; Problem = "Windows' theme key could not be opened (" + e.Message + ")"; }
+        catch (Exception e) { key = null; Problem = "Windows' theme key could not be opened (" + PlatformWords.Why(e) + ")"; }
         if (key == null) {
             Problem ??= "Windows' theme key is missing, so Match Windows is read only at start and on each change Mantle makes";
             log?.Line("theme: " + Problem);
@@ -56,7 +57,7 @@ public sealed class WindowsThemeWatcher : IDisposable
                 return;
             }
             if (WaitHandle.WaitAny(waits) == 1) return;
-            try { changed(); } catch (Exception e) { log?.Line("theme: following a Windows change threw: " + e.Message); }
+            try { changed(); } catch (Exception e) { log?.Line("theme: following a Windows change threw: " + PlatformWords.Kind(e)); }
         }
     }
 

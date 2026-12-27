@@ -17,6 +17,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Desktop;
 
@@ -75,6 +76,6 @@ internal sealed class DeskShowGate
     public static Task Observe(Task t, Action<string> log, string what) =>
         t.ContinueWith(x => {
             var e = x.Exception?.GetBaseException();
-            log($"{what} failed ({e?.GetType().Name ?? "no exception"}: {e?.Message ?? "no message"}); nothing else was changed");
+            log($"{what} failed ({PlatformWords.Kind(e)}); nothing else was changed");
         }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 }

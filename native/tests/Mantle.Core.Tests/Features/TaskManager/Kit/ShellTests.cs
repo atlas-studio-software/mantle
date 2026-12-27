@@ -54,7 +54,7 @@ public class ShellTests
     [Fact]
     public void The_rail_goes_by_place_then_order_and_a_page_that_cannot_be_made_is_named_on_itself_only() => HostLoop.Run(async (loop, time) =>
     {
-        var r = new ShellRig(time).Start(false, false, null, Pages.Append(("services", () => throw new InvalidOperationException("no list"))).ToArray());
+        var r = new ShellRig(time).Start(false, false, null, Pages.Append(("services", () => throw new SaidException("no list"))).ToArray());
         Assert.Equal(new[] { "processes", "details", "services", "settings" }, r.Shell.Rail.Select(e => e.Id));
         Assert.Equal(new[] { true, false, false, false }, r.Shell.Rail.Select(e => e.Here));
         await Open(r, "services");
@@ -471,7 +471,7 @@ public class ShellTests
     public void A_page_that_throws_says_so_on_itself_and_the_samples_go_on() => HostLoop.Run(async (loop, time) =>
     {
         var r = Rig(time);
-        _procs.Rows = () => throw new InvalidOperationException("bad row");
+        _procs.Rows = () => throw new SaidException("bad row");
         await Open(r);
         Assert.Equal("The Processes page could not draw (bad row).", r.Shell.State.Text);
         _procs.Rows = () => new[] { new Row("1", "Contoso Notes") };
@@ -515,7 +515,7 @@ public class ShellTests
         await r.Shell.PickAsync("fly");
         Assert.Equal("This Mantle can't do that yet (no \"fly\" command).", r.Shell.Notes.Single().Text);
         r.Shell.Go("processes");
-        _procs.Do = _ => throw new InvalidOperationException("oh");
+        _procs.Do = _ => throw new SaidException("oh");
         await r.Shell.PickAsync("end");
         Assert.Equal("That did not work (oh).", r.Shell.Notes.Single().Text);
     });

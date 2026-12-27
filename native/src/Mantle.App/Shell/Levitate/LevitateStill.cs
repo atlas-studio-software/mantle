@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using Mantle.App.Shell.Glass;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Levitate;
 
@@ -95,7 +96,7 @@ internal static class LevitateStill
         }
         catch (Exception e) {
             _failedKey = key;
-            _failedWhy = "the frosted still could not be made (" + e.Message + ")" + u.At;
+            _failedWhy = "the frosted still could not be made (" + PlatformWords.Why(e) + ")" + u.At;
             Say("levitate: " + _failedWhy + "; the panels show the flat fallback colour");
             if (u.Path != null) DesktopUnder.RecordFailed();
             return null;

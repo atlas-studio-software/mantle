@@ -301,7 +301,7 @@ public sealed class TopBarPureTests
         Assert.Null(bad.ShownAt);
         Assert.Contains("mouse buttons cannot be read (no reader)", bad.Out[0].R.Blocked);
         var th = Run(Every(0, 2000, Edge), btnThrow: true);
-        Assert.Null(th.ShownAt); Assert.Contains("threw: boom", th.Out[0].R.Blocked);
+        Assert.Null(th.ShownAt); Assert.Contains("cannot be read (something went wrong in Mantle)", th.Out[0].R.Blocked);
         var onBar = Run(Every(0, 600, Edge).Concat(Every(700, 3000, OnBar, btn: held)));
         Assert.Null(onBar.HiddenAt); Assert.Equal(6, onBar.Reads);
     }

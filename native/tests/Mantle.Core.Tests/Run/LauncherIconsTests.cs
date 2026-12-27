@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
@@ -109,7 +110,7 @@ public sealed class LauncherIconsTests
         rig.Icons(_ => new((LauncherRig.Png, null)));
         await rig.Svc.IndexAsync(); await rig.Svc.IconsSettled;
         int n = 0;
-        rig.Icons(_ => throw new InvalidOperationException(n++ == 0 ? "the first reason" : "a later reason"));
+        rig.Icons(_ => throw new SaidException(n++ == 0 ? "the first reason" : "a later reason"));
         rig.Install("Zebra Paint");
         time.Advance(TimeSpan.FromMinutes(10));
         await rig.Svc.IconsSettled;

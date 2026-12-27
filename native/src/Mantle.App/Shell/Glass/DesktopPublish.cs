@@ -18,6 +18,7 @@ using Mantle.App.Features.Wallpapers;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Wallpapers;
 using Mantle.Core.Look;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Glass;
 
@@ -74,8 +75,8 @@ internal static class DesktopPublish
                 Windows(pub, "start");
             }, TaskScheduler.Default);
         } catch (Exception e) {
-            Host.Log.Line("desktop: the desktop record publisher did not start (" + e.GetType().Name + ": " + e.Message + ")");
-            _state.NotStarted(e.Message);
+            Host.Log.Line("desktop: the desktop record publisher did not start (" + PlatformWords.Kind(e) + ")");
+            _state.NotStarted(PlatformWords.Why(e));
         }
     }
 
@@ -173,7 +174,7 @@ internal sealed class WindowsWallpaper : IDesktopSource
         string path = _testPicture ?? WallpaperPath();
         if (path.Length == 0) return DesktopNow.None("Windows shows a plain colour, not a picture, so there is no wallpaper picture to share");
         FileInfo fi;
-        try { fi = new FileInfo(path); } catch (Exception e) { return DesktopNow.None("Windows' wallpaper could not be read (" + WallpaperPaths.Scrub(e.Message) + ")"); }
+        try { fi = new FileInfo(path); } catch (Exception e) { return DesktopNow.None("Windows' wallpaper could not be read (" + PlatformWords.Why(e) + ")"); }
         if (!fi.Exists) return DesktopNow.None("Windows' wallpaper file is missing");
         // the id follows the picture, not only its path: Windows rewrites TranscodedWallpaper in place for a new picture
         string stamp = fi.Length.ToString(CultureInfo.InvariantCulture) + ":" + fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
@@ -195,7 +196,7 @@ internal sealed class WindowsWallpaper : IDesktopSource
                 return await WallpaperStills.Make(dec, (int)dec.OrientedPixelWidth, (int)dec.OrientedPixelHeight, WallpaperLook.Plain, sw, sh, scale);
             }).GetAwaiter().GetResult();
         } catch (Exception e) {
-            return DesktopShot.Fail("the picture could not be made into a still (" + e.GetType().Name + ": " + WallpaperPaths.Scrub(e.Message) + ")");
+            return DesktopShot.Fail("the picture could not be made into a still (" + PlatformWords.Why(e) + ")");
         }
     }
 
@@ -204,7 +205,7 @@ internal sealed class WindowsWallpaper : IDesktopSource
     {
         IntPtr mon = Mantle.App.Native.Win32.MonitorFromPoint(new Mantle.App.Native.Win32.POINT { X = 0, Y = 0 }, 1 /* PRIMARY */);
         var mi = new Mantle.App.Native.Win32.MONITORINFO { cbSize = Marshal.SizeOf<Mantle.App.Native.Win32.MONITORINFO>() };
-        if (mon == IntPtr.Zero || !Mantle.App.Native.Win32.GetMonitorInfoW(mon, ref mi)) throw new InvalidOperationException("the primary monitor could not be read");
+        if (mon == IntPtr.Zero || !Mantle.App.Native.Win32.GetMonitorInfoW(mon, ref mi)) throw new SaidException("the primary monitor could not be read");
         double scale = (Mantle.App.Native.Win32.GetDpiForMonitor(mon, 0, out uint d, out _) == 0 ? d : 96) / 96.0;
         return (mi.rcMonitor.Right - mi.rcMonitor.Left, mi.rcMonitor.Bottom - mi.rcMonitor.Top, scale);
     }

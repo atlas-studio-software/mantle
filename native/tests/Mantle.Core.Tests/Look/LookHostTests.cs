@@ -81,7 +81,7 @@ public class LookHostTests
         using var b = rig.Host.OnChange(_ => second++);
         rig.Host.SetDesktop((JsonObject)JsJson.Parse("{\"desktop\":{\"ok\":true},\"windows\":{\"ok\":true}}")!);
         Assert.Equal(1, second);
-        Assert.Contains("look: a listener threw: boom", rig.Log.Lines);
+        Assert.Contains("look: a listener threw: InvalidOperationException 0x80131509", rig.Log.Lines);
         b.Dispose();
         rig.Host.SetDesktop((JsonObject)JsJson.Parse("{\"desktop\":{\"ok\":true},\"windows\":{\"ok\":true}}")!);
         Assert.Equal(1, second);
@@ -109,7 +109,7 @@ public class LookHostTests
         var log = new ListLog();
         var core = new ThemeCore(null, () => ThemeCore.ReadWindowsMode(() => throw new UnauthorizedAccessException("denied")), null, log);
         Assert.Null(core.Get().Windows);
-        Assert.Contains("could not be read (denied)", core.Get().WindowsWhy);
+        Assert.Contains("could not be read (Windows refused access)", core.Get().WindowsWhy);
         Assert.Equal("light", core.Theme);
     }
 

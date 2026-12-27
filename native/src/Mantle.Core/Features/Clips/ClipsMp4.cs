@@ -7,11 +7,12 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Clips;
 
 /// <summary>A clip that cannot be read or cut, in words the gallery shows as they are.</summary>
-public sealed class ClipsMp4Exception : Exception
+public sealed class ClipsMp4Exception : Exception, ISaid
 {
     public ClipsMp4Exception(string why) : base(why) { }
 }

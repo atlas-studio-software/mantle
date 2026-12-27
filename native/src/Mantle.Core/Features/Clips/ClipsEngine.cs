@@ -441,7 +441,7 @@ public sealed partial class ClipsEngine
             changed = await LookAsync().ConfigureAwait(true);
         } catch (OperationCanceledException) { }
         catch (Exception e) {
-            string why = IsFile(e) ? $"{Unreadable} ({ClipsWords.Of(e)})" : $"the recording could not be checked ({e.GetType().Name})";
+            string why = IsFile(e) ? $"{Unreadable} ({ClipsWords.Of(e)})" : $"the recording could not be checked ({PlatformWords.Why(e)})";
             if (_recWhy != why) { _recWhy = why; _w.Log("record: " + why); changed = true; }
             if (_pending is { } at && Now - at > StartWaitMs) { _pending = null; changed = true; }
         } finally {

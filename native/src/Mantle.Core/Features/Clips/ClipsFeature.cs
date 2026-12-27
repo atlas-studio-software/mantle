@@ -175,7 +175,7 @@ public sealed class ClipsFeature : IFeature
         catch (OperationCanceledException) { return CommandResult.Fail(StoppedWords); }
         catch (Exception e) {
             _ctx.Log($"clips: a command failed ({e.GetType().Name})");       // never the message: it may hold a clip's name
-            return CommandResult.Fail($"that did not work inside Mantle ({e.GetType().Name})");
+            return CommandResult.Fail("that did not work: " + PlatformWords.Why(e));
         }
     }
 
@@ -191,7 +191,7 @@ public sealed class ClipsFeature : IFeature
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); return null; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) {
-            return e is System.ComponentModel.Win32Exception w ? $"Windows refused it (error {w.NativeErrorCode})" : e.GetType().Name;
+            return e is System.ComponentModel.Win32Exception w ? $"Windows refused it (error {w.NativeErrorCode})" : PlatformWords.Why(e);
         }
     }
 }

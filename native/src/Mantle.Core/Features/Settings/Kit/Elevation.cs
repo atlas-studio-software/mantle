@@ -95,7 +95,7 @@ public static partial class Elevation
         catch (Exception e)
         {
             Say($"elevate: {action} -> error");
-            return AdminStep.No("error", $"the administrator request did not go through ({e.GetType().Name})");
+            return AdminStep.No("error", $"the administrator request did not go through ({PlatformWords.Why(e)})");
         }
         finally { on?.Dispose(); limit?.Dispose(); }
     }

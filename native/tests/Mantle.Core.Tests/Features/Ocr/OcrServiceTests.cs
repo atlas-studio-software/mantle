@@ -264,7 +264,7 @@ public class OcrServiceTests
     {
         var (f, s) = await ReadyService();
         f.Answers["shot.ocr"] = _ => Ok(Rec(("x", 0)));
-        f.ClipThrows = new InvalidOperationException("the clipboard could not be reached: another app is holding the clipboard");
+        f.ClipThrows = new SaidException("the clipboard could not be reached: another app is holding the clipboard");
         var card = await s.CopyTextAsync(5, 3, R, "drag", f.Release);
         Assert.False(card.Copied);
         Assert.Equal("another app was using the clipboard: take it again", card.CopyError);

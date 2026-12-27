@@ -231,7 +231,7 @@ public class CornerRulesTests
         var unread = Run(Every(0, 1000, PT["br"], new X(Btn: new ButtonRead(false, Reason: "no koffi"))));
         Assert.Empty(unread.Fires); Assert.Contains("cannot be read (no koffi)", unread.Out[0].R.Blocked);
         var thrown = Run(Every(0, 1000, PT["br"], new X(BtnThrow: true)));
-        Assert.Empty(thrown.Fires); Assert.Contains("threw: boom", thrown.Out[0].R.Blocked);
+        Assert.Empty(thrown.Fires); Assert.Contains("cannot be read (something went wrong in Mantle)", thrown.Out[0].R.Blocked);
         var recover = Run(Cat(Every(0, 300, PT["br"], new X(Btn: new ButtonRead(false, Reason: "x"))), Every(400, 800, PT["br"])));
         Assert.Equal(new long[] { 700 }, recover.FiredAt);
         var blind = Run(Cat(One(0, PT["br"]), One(100, PT["br"]), One(200, null, new X(CursorWhy: "GetCursorPos failed")), Every(300, 700, PT["br"])));

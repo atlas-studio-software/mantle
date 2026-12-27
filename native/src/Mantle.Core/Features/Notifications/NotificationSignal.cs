@@ -115,7 +115,7 @@ public sealed class NotificationSignal
         Comings++; _lastAt = at;
         var info = new ComingToast(S(ev, "aumid"), ev.ValueKind == JsonValueKind.Object && ev.TryGetProperty("rev", out var r) ? r.GetRawText() : null, at);
         foreach (var fn in _heard.ToArray())
-            try { fn(info); } catch (Exception e) { _log($"an early-signal listener failed ({e.GetType().Name}: {e.Message})"); }
+            try { fn(info); } catch (Exception e) { _log($"an early-signal listener failed ({PlatformWords.Kind(e)})"); }
     }
 
     /// The helper said the list changed: the next list's new toasts should have had an early signal.

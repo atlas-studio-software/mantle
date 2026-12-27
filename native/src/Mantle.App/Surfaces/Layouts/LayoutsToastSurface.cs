@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Layouts;
 
@@ -178,7 +179,7 @@ internal sealed class LayoutsToastSurface : ISurface
                 FrameworkElementAutomationPeer.CreatePeerForElement(_text)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             _ctx.Log.Line($"shown ({(s.Warn ? "warn" : "ok")}, {s.Lines.Count} reason line(s), undo {(s.Undo ? "offered" : "no")}; holds {s.HoldMs} ms)");   // never the text: it names apps
         } catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException or XamlParseException) {
-            _ctx.Log.Line($"the pop-up could not show ({e.GetType().Name}: {e.Message}); the result is still in the log and the Mantle menu");
+            _ctx.Log.Line($"the pop-up could not show ({PlatformWords.Kind(e)}); the result is still in the log and the Mantle menu");
             Drop("it failed to draw");
         }
     }

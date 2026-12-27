@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.IO;
 using Mantle.Core.Data;
@@ -59,7 +60,7 @@ public sealed class ClipHostTests
     public void Item_ids_are_checked_before_they_reach_the_sidecar(string? id, bool ok)
     {
         if (ok) Assert.Equal(id, ClipHost.ItemArg(id));
-        else Assert.Equal("no item was chosen", Assert.Throws<ArgumentException>(() => ClipHost.ItemArg(id)).Message);
+        else Assert.Equal("no item was chosen", Assert.Throws<SaidArgumentException>(() => ClipHost.ItemArg(id)).Message);
     }
 
     [Fact]

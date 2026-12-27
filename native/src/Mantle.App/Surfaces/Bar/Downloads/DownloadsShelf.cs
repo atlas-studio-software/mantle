@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -377,7 +378,7 @@ internal sealed class DownloadsShelf
                     : await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
                 p.E.Data.SetStorageItems(new[] { si });
             } else { p.E.Cancel = true; Note = why ?? ""; }
-        } catch (Exception ex) { p.E.Cancel = true; Note = "the drag could not start: " + ex.GetType().Name; _log("downloads: the drag could not start (" + ex.GetType().Name + ")"); }
+        } catch (Exception ex) { p.E.Cancel = true; Note = "the drag could not start: " + PlatformWords.Why(ex); _log("downloads: the drag could not start (" + ex.GetType().Name + ")"); }
         finally { p.D.Complete(); }
     }
 

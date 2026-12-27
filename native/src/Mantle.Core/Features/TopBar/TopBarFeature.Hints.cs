@@ -62,7 +62,7 @@ public sealed partial class TopBarFeature
         });
         _hints.StartAsync().ContinueWith(t =>
         {
-            if (!t.IsCompletedSuccessfully) _ctx.Log("hints: not listening: " + (t.Exception?.InnerException?.Message ?? "the start was cancelled"));
+            if (!t.IsCompletedSuccessfully) _ctx.Log("hints: not listening: " + (t.Exception == null ? "the start was cancelled" : PlatformWords.Kind(t.Exception)));
             else if (!t.Result.Ok && t.Result.Reason != "stopped") _ctx.Log("hints: not listening: " + t.Result.Reason);
         }, TaskScheduler.Default);
     }
@@ -74,7 +74,7 @@ public sealed partial class TopBarFeature
     {
         PlatformReply r;
         try { r = await _ctx.Platform.CallAsync("winproc", new JsonObject { ["hwnd"] = hwnd }, TimeSpan.FromMilliseconds(2000)).ConfigureAwait(false); }
-        catch (Exception e) { return HintProc.CouldNotAsk(e.Message); }
+        catch (Exception e) { return HintProc.CouldNotAsk(PlatformWords.Why(e)); }
         return ProcFromReply(r);
     }
 
@@ -116,7 +116,7 @@ public sealed partial class TopBarFeature
                         : null;
                 if (why != null) lock (_hintRefused) if (_hintRefused.Add(why)) _ctx.Log($"hints: the sidecar did not take {app} hint: {why}");
             }
-            catch (Exception e) { _ctx.Log("hints: forwarding a hint failed: " + e.Message); }
+            catch (Exception e) { _ctx.Log("hints: forwarding a hint failed: " + PlatformWords.Kind(e)); }
         });
     }
 

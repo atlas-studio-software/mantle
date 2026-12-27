@@ -210,7 +210,7 @@ public sealed class GamePage : TaskPage
     private async Task<string?> SaveAsync(string key, JsonNode value)
     {
         try { return await Shell.Host.Save(key, value).ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return e.Message; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformWords.Why(e); }
     }
 
     private async ValueTask<OpAnswer> SetAutoAsync(bool on)

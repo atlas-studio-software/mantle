@@ -194,6 +194,11 @@ public class SettingsRowsTests
         k.Press("settings.tile.ex.walls.lake");
         k.Turns("settings.tile.ex.walls.lake", true, "a wallpaper");
         Assert.IsFalse(k.On("settings.tile.ex.walls.dunes"), "two wallpapers are marked");
+        // the keyboard: End and Home go to the last and the first picture, not to the page's ends
+        k.Key(VirtualKeyShort.END);
+        k.Focused("settings.tile.ex.walls.tower", "End in the gallery");
+        k.Key(VirtualKeyShort.HOME);
+        k.Focused("settings.tile.ex.walls.dunes", "Home in the gallery");
         k.Press("settings.chip.ex.walls.City");
         Assert.IsTrue(Host.Until(() => k.Try("settings.tile.ex.walls.lake") == null, 4000), "City still shows a Nature picture");
         k.El("settings.tile.ex.walls.tower");

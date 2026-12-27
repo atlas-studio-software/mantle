@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Emoji;
 
@@ -56,7 +57,7 @@ public sealed class EmojiCatalog
     internal static string BundledDataJson()
     {
         using var s = typeof(EmojiCatalog).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException("the emoji data is not embedded in Mantle.Core (" + ResourceName + ")");
+            ?? throw new SaidException("the emoji data is not embedded in Mantle.Core (" + ResourceName + ")");
         using var r = new StreamReader(s, Encoding.UTF8);
         return DataJsonOf(r.ReadToEnd());
     }

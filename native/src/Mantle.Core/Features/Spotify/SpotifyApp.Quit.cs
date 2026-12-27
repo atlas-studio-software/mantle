@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -19,7 +20,7 @@ public sealed partial class SpotifyApp
     {
         IReadOnlyList<int> pids;
         try { pids = await _proc.Running(); }
-        catch (Exception e) { return Unknown($"Mantle could not list Spotify’s processes ({SpotifyRules.Clip(e.Message, 120)})"); }
+        catch (Exception e) { return Unknown($"Mantle could not list Spotify’s processes ({PlatformWords.Why(e)})"); }
         if (pids.Count == 0) return new Tree(true, pids, pids, "", null);
         if (_win is { Pid: > 0 } w)
         {
@@ -28,7 +29,7 @@ public sealed partial class SpotifyApp
         }
         IReadOnlyList<SpotifyProc> rows;
         try { rows = await _proc.List(); }
-        catch (Exception e) { return Unknown($"Mantle could not find its main process ({SpotifyRules.Clip(e.Message, 160)})"); }
+        catch (Exception e) { return Unknown($"Mantle could not find its main process ({PlatformWords.Why(e)})"); }
         var roots = SpotifyRules.Roots(rows).Select(p => p.Pid).ToList();
         if (roots.Count == 0) return Unknown($"Mantle could not find its main process among {SpotifyRules.PidWords(pids.Take(8).ToList())}");
         return new Tree(false, roots, roots.SelectMany(r => SpotifyRules.Tree(rows, r)).ToHashSet(),
@@ -56,7 +57,7 @@ public sealed partial class SpotifyApp
         foreach (var pid in pids)
         {
             string? err;
-            try { err = await act(pid); } catch (Exception e) { err = e.Message; }
+            try { err = await act(pid); } catch (Exception e) { err = PlatformWords.Why(e); }
             if (err != null) errs.Add($"{Pids(pid)}: {SpotifyRules.Clip(err, 100)}");
         }
         return errs.Count == 0 ? "" : ": " + string.Join("; ", errs);
@@ -131,7 +132,7 @@ public sealed partial class SpotifyApp
 
     async Task LookQuietly()
     {
-        try { await Look(); } catch (Exception e) { Detail("the status check failed", e.Message); }
+        try { await Look(); } catch (Exception e) { Detail("the status check failed", PlatformWords.Kind(e)); }
     }
 
     /// Close the running Spotify and start it with the port. Playback stops: the card says so first.
@@ -149,7 +150,7 @@ public sealed partial class SpotifyApp
         {
             bool wasVisible;
             try { wasVisible = await _proc.Visible(); }
-            catch (Exception e) { Detail("the window check failed", e.Message); wasVisible = true; }
+            catch (Exception e) { Detail("the window check failed", PlatformWords.Kind(e)); wasVisible = true; }
             Publish(new Now(false, "starting", "Closing Spotify…"));
             var c = await CloseByPid();
             Log($"restart Spotify: {(c.Ok ? Is(c) : "it is STILL running, so it was not started again")} ({c.Via})");
@@ -170,7 +171,7 @@ public sealed partial class SpotifyApp
         catch (Exception e)
         {
             _starting = false;
-            Detail("the restart threw", e.Message);
+            Detail("the restart threw", PlatformWords.Kind(e));
             return ep == _epoch ? await StatusAfter("Mantle couldn’t restart Spotify. Try again") : No("off", SpotifyRules.TurnedOff);
         }
     }

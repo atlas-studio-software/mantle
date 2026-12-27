@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Switcher;
 
@@ -427,7 +428,7 @@ internal sealed partial class SwitcherSurface
     {
         if (m.Url == null) { TileOf(m.Hwnd)?.Picture(null, m.Reason); return; }
         var (img, bad) = await _pictures.Get(m.Url, Decode);
-        if (bad != null) _ctx.Log.Line($"an app's picture could not be read ({bad.GetType().Name}: {bad.Message}); its letter is shown, and it is tried again at the next Alt+Tab");
+        if (bad != null) _ctx.Log.Line($"an app's picture could not be read ({PlatformWords.Kind(bad)}); its letter is shown, and it is tried again at the next Alt+Tab");
         if (_win != null && m.Seq == _seq) TileOf(m.Hwnd)?.Picture(img, img == null ? "the icon image would not decode" : null);
     }
 

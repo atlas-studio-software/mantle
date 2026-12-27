@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Notifications;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Timers;
 
@@ -122,7 +123,7 @@ public sealed class TimerEngine
     /// Beeps asked for (in --test only counted, never played).
     public int Beeps { get; private set; }
 
-    static string Words(Exception ex) => string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message.Replace('\r', ' ').Replace('\n', ' ');
+    static string Words(Exception ex) => PlatformWords.Why(ex).Replace('\r', ' ').Replace('\n', ' ');
 
     /// <summary>The log names the LENGTH, never the label (a label is free text; the log gets no typed words).</summary>
     public static string Describe(TimerState s, long t) => s.Kind switch {

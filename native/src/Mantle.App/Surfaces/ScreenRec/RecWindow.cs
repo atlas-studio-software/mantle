@@ -9,6 +9,7 @@ using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Osd;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.ScreenRec;
 
@@ -59,7 +60,7 @@ internal static class RecWindow
             using Process? p = Process.Start(psi);
             return null;
         } catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) {
-            return e.Message;
+            return PlatformWords.Why(e);
         }
     }
 }

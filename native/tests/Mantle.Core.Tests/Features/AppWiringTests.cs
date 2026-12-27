@@ -106,8 +106,8 @@ public sealed class AppWiringTests
         var lines = new List<string>();
         Assert.Equal(1, await WakeCalls.RunAsync(bus, WakeCalls.Resume, lines.Add));
         Assert.Equal(new[] {
-            "mantle: the PC woke from sleep, but timer.wake did not run: the bus broke",
-            "mantle: the PC woke from sleep, but gcal.resume did not run: InvalidOperationException",
+            "mantle: the PC woke from sleep, but timer.wake did not run: InvalidOperationException 0x80131509",
+            "mantle: the PC woke from sleep, but gcal.resume did not run: InvalidOperationException 0x80131509",
         }, lines);
     }
 
@@ -238,8 +238,8 @@ public sealed class AppWiringTests
         var paths = DataPaths.Resolve(args, k => k == "APPDATA" ? d.Path : null, Path.GetTempPath());
         Assert.True(paths.IsUserProfile);
         // the "is Electron running?" probe throws, so the gate's check on the user's own pins file throws too
-        var gate = WriteGate.For(paths, args, () => throw new InvalidOperationException("the process list could not be read"));
-        Assert.Throws<InvalidOperationException>(() => ClipHost.PinsFor(paths.DataRoot, gate));
+        var gate = WriteGate.For(paths, args, () => throw new SaidException("the process list could not be read"));
+        Assert.Throws<SaidException>(() => ClipHost.PinsFor(paths.DataRoot, gate));
         var pins = ClipHost.PinsOrRunOnly(paths.DataRoot, gate);
         Assert.Null(pins.PinsFile);
         Assert.Equal("pins are kept for this run only: the pins file's place could not be checked (the process list could not be read)", pins.Why);

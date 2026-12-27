@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Safety;
 
@@ -23,7 +24,7 @@ public sealed record ShellStateNote(bool Exists, bool Readable, bool? Restored, 
             int? pid = r.TryGetProperty("pid", out var p) && p.TryGetInt32(out int pv) ? pv : null;
             return new(true, true, restored, pid, null);
         } catch (Exception e) {
-            return new(true, false, null, null, e.GetType().Name + ": " + e.Message);
+            return new(true, false, null, null, PlatformWords.Why(e));
         }
     }
 }
@@ -64,6 +65,6 @@ public static class DirtyStart
             if (p == null) return (false, "PowerShell did not start");
             if (!p.WaitForExit(ScriptTimeoutMs)) { try { p.Kill(); } catch (Exception) { } return (false, $"it did not finish in {ScriptTimeoutMs / 1000} s"); }
             return p.ExitCode == 0 ? (true, null) : (false, $"it exited with code {p.ExitCode}");
-        } catch (Exception e) { return (false, e.Message); }
+        } catch (Exception e) { return (false, PlatformWords.Why(e)); }
     }
 }

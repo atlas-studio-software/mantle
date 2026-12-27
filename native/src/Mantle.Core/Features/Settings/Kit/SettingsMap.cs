@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Settings.Kit;
 
@@ -84,7 +85,7 @@ public sealed partial class SettingsMap
     {
         down = null;
         try { var d = make(); if (d == null) down = "it gave nothing"; return d; }
-        catch (Exception e) { e = e is TypeInitializationException { InnerException: { } i } ? i : e; down = $"{e.GetType().Name}: {e.Message}"; return null; }
+        catch (Exception e) { e = e is TypeInitializationException { InnerException: { } i } ? i : e; down = PlatformWords.Why(e); return null; }
     }
 
     static string? Wrong(SectionDef d, SectionSource src)

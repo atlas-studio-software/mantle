@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Kit;
 
@@ -46,7 +47,7 @@ public sealed partial class TaskShell
     private static async ValueTask<string?> WhyAsync(Func<ValueTask<string?>> go)
     {
         try { return await go().ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return e.Message; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformWords.Why(e); }
     }
 
     public ValueTask<OpAnswer> WindowsAsync() => OutsideAsync(Outside.Run, TaskMgrFeature.WindowsTaskMgrExe, "Windows Task Manager did not open");

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -61,9 +62,9 @@ public static class GcalAuth
         });
         string url;
         try { url = GcalCore.AuthUrl(o.Client.ClientId, redirectUri, pk.Challenge, state); }
-        catch (GcalError e) { listener.Stop(); throw new GcalError("other", e.Reason ?? e.Message); }
+        catch (GcalError e) { listener.Stop(); throw new GcalError("other", e.Message); }
         try { if (o.OpenExternal(url) is { } why) done.TrySetException(new GcalError("other", "your browser could not be opened (" + GcalCore.Cut(why, 60) + ")")); }
-        catch (Exception e) { done.TrySetException(new GcalError("other", "your browser could not be opened (" + GcalCore.Cut(e.Message, 60) + ")")); }
+        catch (Exception e) { done.TrySetException(new GcalError("other", "your browser could not be opened (" + PlatformWords.Why(e) + ")")); }
         try { return await done.Task.ConfigureAwait(true); }
         finally {
             try { listener.Stop(); } catch (Exception) { }

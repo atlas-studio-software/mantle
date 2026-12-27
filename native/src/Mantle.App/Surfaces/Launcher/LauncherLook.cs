@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Launcher;
 
@@ -79,14 +80,14 @@ internal sealed class LauncherLook
         if (dark) { DarkPicture(pane, screen, scale, seq); return; }
         Backdrop.Shot? shot;
         try { shot = Backdrop.Grab(pane, screen, LightSigma * scale); }
-        catch (Exception e) { shot = null; SetNoPicture("the screen behind could not be read (" + e.Message + ")"); return; }
+        catch (Exception e) { shot = null; SetNoPicture("the screen behind could not be read (" + PlatformWords.Why(e) + ")"); return; }
         if (shot == null) { SetNoPicture("the screen behind could not be read"); return; }
         double sigma = LightSigma * scale;
         _ = Task.Run(() =>
         {
             byte[] px;
             try { px = Backdrop.Blurred(shot, pane, sigma, LightSaturate); }
-            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the picture behind could not be blurred (" + e.Message + ")"); }); return; }
+            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the picture behind could not be blurred (" + PlatformWords.Why(e) + ")"); }); return; }
             _q.PostUi("the launcher picture", () => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
         });
     }
@@ -95,7 +96,7 @@ internal sealed class LauncherLook
     {
         if (seq != _shotSeq) return;
         try { _bdropBmp = Backdrop.ToBitmap(px, w, h, _bdropBmp); }
-        catch (Exception e) { SetNoPicture("the picture could not be drawn (" + e.Message + ")"); return; }
+        catch (Exception e) { SetNoPicture("the picture could not be drawn (" + PlatformWords.Why(e) + ")"); return; }
         _bdropBrush.ImageSource = _bdropBmp;
         SetNoPicture(null);
         Fade(_bdrop, 0, 1, FadeInMs);                                        // .bdrop.on: 150 ms, once
@@ -112,7 +113,7 @@ internal sealed class LauncherLook
         if (path.Length == 0 || !File.Exists(path)) { SetNoPicture(path.Length == 0 ? "Windows has no wallpaper picture (a solid colour or a slideshow between pictures)" : "the wallpaper file is missing: " + path); return; }
         string key;
         try { key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + screen.Left + "," + screen.Top + "," + screen.Right + "," + screen.Bottom; }
-        catch (Exception e) { SetNoPicture("the wallpaper file could not be read (" + e.Message + ")"); return; }
+        catch (Exception e) { SetNoPicture("the wallpaper file could not be read (" + PlatformWords.Why(e) + ")"); return; }
         if (_stillKey != key || _still == null)
         {
             if (_stillKey != key) { _stillKey = key; _still = null; _stillTask = LoadStill(path, screen); }
@@ -135,7 +136,7 @@ internal sealed class LauncherLook
                 px = Backdrop.Blurred(still, pane, sigma, 1);
                 for (int i = 0; i < px.Length; i += 4) { px[i] = (byte)(px[i] * DarkDim); px[i + 1] = (byte)(px[i + 1] * DarkDim); px[i + 2] = (byte)(px[i + 2] * DarkDim); }
             }
-            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the wallpaper could not be blurred (" + e.Message + ")"); }); return; }
+            catch (Exception e) { _q.PostUi("the launcher picture", () => { if (seq == _shotSeq) SetNoPicture("the wallpaper could not be blurred (" + PlatformWords.Why(e) + ")"); }); return; }
             _q.PostUi("the launcher picture", () => Put(seq, px, pane.Right - pane.Left, pane.Bottom - pane.Top));
         });
     }
@@ -165,7 +166,7 @@ internal sealed class LauncherLook
         }
         catch (Exception e)
         {
-            _q.PostUi("the launcher picture", () => SetNoPicture("the wallpaper could not be decoded (" + e.Message + ")"));
+            _q.PostUi("the launcher picture", () => SetNoPicture("the wallpaper could not be decoded (" + PlatformWords.Why(e) + ")"));
         }
     }
 
@@ -199,7 +200,7 @@ internal sealed class LauncherLook
             {
                 if (key != _shadowKey) return;
                 try { _shadow.Source = Backdrop.ToBitmap(px, winW, winH); }
-                catch (Exception e) { _log.Line("the light drop shadow could not be drawn (" + e.Message + ")"); }
+                catch (Exception e) { _log.Line("the light drop shadow could not be drawn (" + PlatformWords.Kind(e) + ")"); }
             });
         });
     }
@@ -273,7 +274,7 @@ internal sealed class LauncherLook
 
     // ------------------------------------------------------------------ the unfold and the fold
 
-    /// The open and the close (Shell/Motion/HingeMotion.cs, shared with Task View). A new open cancels a close.
+    /// The open and the close (Shell/Levitate/HingeMotion.cs, shared with Task View). A new open cancels a close.
     public void Unfold(double paneW) => _hinge.Open(paneW);
     /// done() runs when it has landed: the window hides then.
     public void Fold(double paneW, Action done) => _hinge.Close(paneW, done);

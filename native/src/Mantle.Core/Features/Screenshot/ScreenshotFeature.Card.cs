@@ -112,7 +112,7 @@ public sealed partial class ScreenshotFeature
         if (why == null)
         {
             try { why = await _h.Recorder!.StartAsync(new PickResult(box, ShotReplies.Str(a, "kind") ?? "area", ShotReplies.Handle(a, "hwnd"), via)).ConfigureAwait(true); }
-            catch (Exception e) { why = $"that did not work inside Mantle ({e.GetType().Name})"; }
+            catch (Exception e) { why = "that did not work: " + PlatformWords.Why(e); }
         }
         if (why == null) { _ctx.Log($"#{s.Seq}: handed {box.W}x{box.H} to the screen recorder"); return CommandResult.Success(); }
         why = OcrWords.PlainError(why);
@@ -218,7 +218,7 @@ public sealed partial class ScreenshotFeature
         _ctx.Command(Shot.CardCopyPathCmd, c => FromFile(c, async (h, path) => {
             if (_test) { _ctx.Log($"#{h.Seq}: --test: the path was not put on the clipboard"); return null; }
             try { await _text.WriteTextAsync(path).ConfigureAwait(true); return null; }
-            catch (Exception e) { return e.Message; }
+            catch (Exception e) { return PlatformWords.Why(e); }
         }));
         _ctx.Command(Shot.CardDismissCmd, c => {
             if (HeldFor(c) == null) return Ok(false, ShotWords.NotOnCard);

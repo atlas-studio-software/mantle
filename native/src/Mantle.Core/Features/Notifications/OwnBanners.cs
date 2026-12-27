@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Notifications;
 
@@ -102,7 +103,7 @@ public sealed class OwnBanners
     {
         foreach (var fn in _subs.ToArray())
         {
-            try { fn(ev); } catch (Exception ex) { _log($"a listener for Mantle's own banners threw ({ex.Message})"); }
+            try { fn(ev); } catch (Exception ex) { _log($"a listener for Mantle's own banners threw ({PlatformWords.Kind(ex)})"); }
         }
     }
 
@@ -141,7 +142,7 @@ public sealed class OwnBanners
         {
             if (KeyOf(id) is not { } key || _up[key] is not { Drawn: false } e) continue;
             e.Drawn = true;
-            try { e.OnDrawn?.Invoke(); } catch (Exception ex) { _log($"banner \"{key}\": its poster threw when told it was drawn ({ex.Message})"); }
+            try { e.OnDrawn?.Invoke(); } catch (Exception ex) { _log($"banner \"{key}\": its poster threw when told it was drawn ({PlatformWords.Kind(ex)})"); }
         }
     }
 
@@ -177,9 +178,9 @@ public sealed class OwnBanners
         try { r = await e.OnAction(what); }
         catch (Exception ex)
         {
-            _log($"banner \"{key}\": \"{what}\" failed: {ex.Message}");
+            _log($"banner \"{key}\": \"{what}\" failed: {PlatformWords.Kind(ex)}");
             if (close) Drop(key);
-            return new OwnActResult(false, !close, ex.Message);
+            return new OwnActResult(false, !close, PlatformWords.Why(ex));
         }
         finally { e.Running.Remove(what); }   // the same set an update in place carried over (Post)
         bool keep = r?.Keep ?? !close;

@@ -555,6 +555,8 @@ internal sealed partial class SettingsSurface
         if (!Has(_page)) return;
         if (e.Key == VirtualKey.Escape) { e.Handled = _rows.Values.Any(r => r.Escape()); return; }
         bool typing = f is TextBox or PasswordBox;
+        // Home and End stay inside a gallery that has the focus; anywhere else they are the page's ends
+        if (e.Key is VirtualKey.Home or VirtualKey.End && _rows.Values.OfType<TilesCtl>().Any(r => r.Key(e.Key, f))) { e.Handled = true; return; }
         switch (e.Key)
         {
             case VirtualKey.Down or VirtualKey.Up:

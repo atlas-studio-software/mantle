@@ -88,7 +88,7 @@ public sealed class GcalGoogle : IGcalGoogle
         HttpResponseMessage res;
         try { res = await _send(req, cts.Token).ConfigureAwait(true); }
         catch (OperationCanceledException) { throw GcalError.Network("timed out", "ETIMEDOUT"); }
-        catch (HttpRequestException e) { throw GcalError.Network("fetch failed: " + GcalCore.Cut(e.Message, 60), "ENOTFOUND"); }
+        catch (HttpRequestException e) { throw GcalError.Network("fetch failed (" + e.HttpRequestError + ")", "ENOTFOUND"); }
         using (res) {
             string text;
             try { text = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(true); } catch (Exception) { text = ""; }

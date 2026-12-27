@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -16,7 +17,7 @@ public static class SpotifyPage
 
     static readonly Lazy<string> Src = new(() =>
     {
-        using var s = typeof(SpotifyPage).Assembly.GetManifestResourceStream(Resource) ?? throw new InvalidOperationException("the Spotify page script is missing from this build");
+        using var s = typeof(SpotifyPage).Assembly.GetManifestResourceStream(Resource) ?? throw new SaidException("the Spotify page script is missing from this build");
         using var r = new StreamReader(s);
         return Slice(r.ReadToEnd());
     });
@@ -30,7 +31,7 @@ public static class SpotifyPage
         var t = module.Replace("\r\n", "\n");
         int a = t.IndexOf("\n" + Head, StringComparison.Ordinal);
         int b = a < 0 ? -1 : t.IndexOf("\n}\n", a + 1, StringComparison.Ordinal);
-        if (b < 0) throw new InvalidOperationException("the Spotify page script was not found in _spotify-app.js");
+        if (b < 0) throw new SaidException("the Spotify page script was not found in _spotify-app.js");
         return t.Substring(a + 1, b + 2 - (a + 1));
     }
 

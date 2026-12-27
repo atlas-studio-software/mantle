@@ -210,8 +210,8 @@ public sealed class ScreenRecFeature : IFeature
             RecAnswer a = await f().ConfigureAwait(true);
             return a.Ok ? CommandResult.Success(El(a.Body)) : CommandResult.Fail(a.Why ?? "it did not say why");
         } catch (Exception e) {
-            _ctx.Log($"a command failed ({e.GetType().Name}: {e.Message})");
-            return CommandResult.Fail($"that did not work inside Mantle ({e.GetType().Name})");
+            _ctx.Log($"a command failed ({PlatformWords.Kind(e)})");
+            return CommandResult.Fail("that did not work: " + PlatformWords.Why(e));
         }
     }
 
@@ -219,6 +219,6 @@ public sealed class ScreenRecFeature : IFeature
 
     sealed class NoLauncher : ISidecarLauncher
     {
-        public ISidecarProcess Start(string exe, IReadOnlyList<string> args, ISidecarSink sink) => throw new InvalidOperationException("this Mantle was started without a recorder");
+        public ISidecarProcess Start(string exe, IReadOnlyList<string> args, ISidecarSink sink) => throw new SaidException("this Mantle was started without a recorder");
     }
 }

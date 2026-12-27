@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Mantle.Core.Features.Desktop;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Desktop;
 
@@ -98,7 +99,7 @@ internal sealed partial class CoverWatch : IDisposable
                 if (h == IntPtr.Zero) { fail($"Windows refused a window-event hook (0x{lo:X4}..0x{hi:X4})"); Unhook(); return; }
                 _hooks.Add(h);
             }
-        } catch (Exception e) { fail($"the window watch could not start ({e.Message})"); Unhook(); return; }
+        } catch (Exception e) { fail($"the window watch could not start ({PlatformWords.Why(e)})"); Unhook(); return; }
         finally { ready.Set(); }
         Decide("the watch started");
         while (!_closed && GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) {
@@ -151,7 +152,7 @@ internal sealed partial class CoverWatch : IDisposable
             GetClassNameW(_lastHwnd, sb, sb.Capacity);
             GetWindowThreadProcessId(_lastHwnd, out uint pid);
             return $"event 0x{_lastEv:X4} on {(sb.Length > 0 ? sb.ToString() : "a window that is gone")} of pid {pid}";
-        } catch (Exception e) { return "the window could not be read: " + e.Message; }
+        } catch (Exception e) { return "the window could not be read: " + PlatformWords.Why(e); }
     }
 
     /// Can an event on this window change the answer? Yes if the last check saw it over a widget (it may be leaving: moved,
@@ -195,7 +196,8 @@ internal sealed partial class CoverWatch : IDisposable
             _sig = sig;
             _answer(a, why);
         } catch (Exception e) {
-            if (e.Message != _lastErr) { _lastErr = e.Message; _error(e.Message); }
+            string said = PlatformWords.Why(e);
+            if (said != _lastErr) { _lastErr = said; _error(said); }
         }
     }
 

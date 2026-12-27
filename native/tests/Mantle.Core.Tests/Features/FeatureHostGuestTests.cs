@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -192,7 +193,7 @@ public class FeatureHostGuestTests
     public void ItCannotStart_SaysWhy_GoesOnResting_AndTheNextPressTriesAgain() => T(async r =>
     {
         int made = 0;
-        r.Host.Load(new[] { r.D("clip", f => { bool broken = ++made == 2; f.Install = c => { if (broken) throw new InvalidOperationException("the list is locked"); c.Command("open", _ => new(CommandResult.Success())); return ValueTask.CompletedTask; }; }, rest: true) });
+        r.Host.Load(new[] { r.D("clip", f => { bool broken = ++made == 2; f.Install = c => { if (broken) throw new SaidException("the list is locked"); c.Command("open", _ => new(CommandResult.Success())); return ValueTask.CompletedTask; }; }, rest: true) });
         await r.Host.Installed;
         await r.Host.RestAllAsync(Game);
         var no = await Bar(r, "clip.open", "bar:clip");

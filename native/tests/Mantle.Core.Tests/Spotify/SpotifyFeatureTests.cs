@@ -219,7 +219,7 @@ public class SpotifyFeatureTests
         k.Fake.Proc.ExistsBreaks = "a cause nobody planned for";
         var r = await k.Call("start");
         Assert.Equal((false, "error", SpotifyFeature.Broke), (r.Is("ok"), r.S("state"), r.S("reason")));
-        Assert.True(k.R.Logged("start threw: InvalidOperationException: a cause nobody planned for"));
+        Assert.True(k.R.Logged("start threw: InvalidOperationException 0x80131509"));
         k.Fake.Proc.ExistsBreaks = null;
         Assert.True((await k.Call("start")).Is("ok"));
     });

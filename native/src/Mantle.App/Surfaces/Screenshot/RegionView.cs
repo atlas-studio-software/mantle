@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
@@ -69,7 +70,7 @@ internal sealed partial class RegionView : Grid
         _size.Inlines.Add(_figures);
         // tabular figures go on the Run: the runner refused them on a TextBlock (see TopBarSurface.Tabular). A refusal costs a wobble, never the overlay
         try { Typography.SetNumeralAlignment(_figures, FontNumeralAlignment.Tabular); }
-        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { log($"size readout: tabular figures refused ({e.Message})"); }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { log($"size readout: tabular figures refused ({PlatformWords.Kind(e)})"); }
         AutomationProperties.SetAutomationId(_size, "shot.size");
         AutomationProperties.SetName(_size, "Size");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Padding = new Thickness(12, 0, 12, 0), Height = 28 };

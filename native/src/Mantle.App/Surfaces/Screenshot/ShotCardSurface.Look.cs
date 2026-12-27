@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
@@ -102,7 +103,7 @@ internal sealed partial class ShotCardSurface
         _status.Inlines.Add(_statusRun = new Microsoft.UI.Xaml.Documents.Run());
         // on the Run, not the TextBlock: the runner refused the TextBlock (TopBarSurface.Tabular). A refusal costs even figures, never the card
         try { Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_statusRun, FontNumeralAlignment.Tabular); }
-        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { _ctx.Log.Line($"tabular figures refused ({e.Message})"); }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { _ctx.Log.Line($"tabular figures refused ({PlatformWords.Kind(e)})"); }
         _warnText = Text("shot.card.warn", 12, 16, "LvBarWarn");
         _warnText.TextWrapping = TextWrapping.Wrap; _warnText.MaxLines = 6; _warnText.TextTrimming = TextTrimming.CharacterEllipsis;
         var warnGlyph = Glyph(GlyphWarn, 12, "LvBarWarn");
@@ -156,7 +157,7 @@ internal sealed partial class ShotCardSurface
         _cardEl.Children.Add(_time);
         _cardEl.Children.Add(_close);
         Named(_cardEl, "shot.card", "Screenshot");
-        _cardEl.SizeChanged += (_, _) => { try { Settle(); } catch (Exception e) { _ctx.Log.Line("the card's size could not be followed: " + e.Message); } };
+        _cardEl.SizeChanged += (_, _) => { try { Settle(); } catch (Exception e) { _ctx.Log.Line("the card's size could not be followed: " + PlatformWords.Kind(e)); } };
         _cardEl.PointerEntered += (_, _) => SetHover(true);   // CheckHover looks as well
         _cardEl.PointerExited += (_, _) => SetHover(false);
         _cardEl.GotFocus += OnGotFocus;
@@ -239,7 +240,7 @@ internal sealed partial class ShotCardSurface
         {
             byte[]? px = null; string? bad = null;
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            try { px = ShotCardPicture.Cut(pieces, w, h); } catch (Exception e) { bad = e.GetType().Name; }
+            try { px = ShotCardPicture.Cut(pieces, w, h); } catch (Exception e) { bad = PlatformWords.Why(e); }
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             dq.PostUi("the screenshot card's picture", () =>
             {

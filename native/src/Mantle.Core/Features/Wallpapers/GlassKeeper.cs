@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -181,7 +182,7 @@ public sealed class GlassKeeper(GlassKeeperOptions o)
         long t0 = _asked = o.Clock();
         o.Pool(() => {
             DesktopShot s;
-            try { s = o.Still(w.Pick); } catch (Exception e) { s = DesktopShot.Fail("asking for the wallpaper picture failed (" + e.GetType().Name + ")"); }
+            try { s = o.Still(w.Pick); } catch (Exception e) { s = DesktopShot.Fail("asking for the wallpaper picture failed (" + PlatformWords.Why(e) + ")"); }
             o.Post(() => {
                 if (turn != _turn) return;   // another wallpaper, or nothing dark is open any more
                 _asking = false;

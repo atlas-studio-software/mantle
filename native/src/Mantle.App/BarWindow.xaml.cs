@@ -23,6 +23,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -188,7 +189,7 @@ public sealed partial class BarWindow : Window
                 // one capture, before the window shows, wide enough for either theme's blur
                 _shot = Backdrop.Grab(_pillPx, _monitor, Math.Max(glass.Dark.BlurPx, glass.Light.BlurPx) * _scale);
                 _backdropState = _shot != null ? "captured" : "the screen could not be read";
-            } catch (Exception e) { _backdropState = "capture failed: " + e.Message; }
+            } catch (Exception e) { _backdropState = "capture failed: " + PlatformWords.Why(e); }
         } else _backdropState = "off (--no-backdrop)";
         RenderGlass();
     }
@@ -200,7 +201,7 @@ public sealed partial class BarWindow : Window
         WriteableBitmap? pic = null;
         if (_shot != null) {
             try { pic = Backdrop.Render(_shot, _pillPx, blur * _scale, Saturation(_dark), stripScale: Backdrop.StripFor(_dark)); }
-            catch (Exception e) { _backdropState = "render failed: " + e.Message; }
+            catch (Exception e) { _backdropState = "render failed: " + PlatformWords.Why(e); }
         }
         if (pic != null) {
             GlassImage.ImageSource = pic;
@@ -248,7 +249,7 @@ public sealed partial class BarWindow : Window
         foreach (var md in Application.Current.Resources.MergedDictionaries)
             if (md is not Microsoft.UI.Xaml.Controls.XamlControlsResources && FindThemeToken(md, theme, key, 0) is object v)
                 return v;
-        throw new InvalidOperationException("Tokens.xaml has no " + theme + " " + key);
+        throw new SaidException("Tokens.xaml has no " + theme + " " + key);
     }
 
     static object? FindThemeToken(ResourceDictionary d, string theme, string key, int depth)
@@ -468,6 +469,6 @@ public sealed partial class BarWindow : Window
     void Write(string name, string json)
     {
         try { File.WriteAllText(Path.Combine(_benchOut!, name), json); }
-        catch (Exception e) { Host.Log.Line("write " + name + " failed: " + e.Message); }
+        catch (Exception e) { Host.Log.Line("write " + name + " failed: " + PlatformWords.Kind(e)); }
     }
 }

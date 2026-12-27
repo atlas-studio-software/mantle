@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Mantle.Core;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -43,7 +44,7 @@ public sealed partial class BarWindow
                     default: RaiseBar("Explorer is back"); break;
                 }
             } catch (Exception e) when (e is COMException or InvalidOperationException) {
-                Host.Log.Line($"bar: Explorer is back: {step} failed ({e.Message})");
+                Host.Log.Line($"bar: Explorer is back: {step} failed ({PlatformWords.Kind(e)})");
             }
         }
     }

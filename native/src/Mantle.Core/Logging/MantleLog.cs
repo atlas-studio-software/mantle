@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Logging;
 
@@ -88,7 +89,7 @@ public sealed class MantleLog : ILogSink, IDisposable
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
                 Open();
             } catch (Exception e) {
-                _o.Say($"{Prefix}the log file cannot be written ({e.Message}); logging to stderr only\n");
+                _o.Say($"{Prefix}the log file cannot be written ({PlatformWords.Kind(e)}); logging to stderr only\n");
                 _fs = null;
                 return false;
             }
@@ -164,7 +165,7 @@ public sealed class MantleLog : ILogSink, IDisposable
             AppendFile.Write(_fs, b);
             try { _size = AppendFile.Size(_fs); } catch (IOException) { _size += b.Length; }   // the line is in; count it
         } catch (Exception e) {
-            _o.Say($"{Prefix}a log write failed ({e.Message})\n");
+            _o.Say($"{Prefix}a log write failed ({PlatformWords.Kind(e)})\n");
         }
     }
 
@@ -178,7 +179,7 @@ public sealed class MantleLog : ILogSink, IDisposable
             System.IO.File.AppendAllText(_o.MirrorFile, _o.Now().ToString("HH:mm:ss.fff ", CultureInfo.InvariantCulture) + text + Environment.NewLine);
         } catch (Exception e) {
             _mirrorFailed = true;
-            _o.Say($"{Prefix}the bench copy of the log ({Path.GetFileName(_o.MirrorFile)}) cannot be written ({e.Message}); it stops here\n");
+            _o.Say($"{Prefix}the bench copy of the log ({Path.GetFileName(_o.MirrorFile)}) cannot be written ({PlatformWords.Kind(e)}); it stops here\n");
         }
     }
 
@@ -201,7 +202,7 @@ public sealed class MantleLog : ILogSink, IDisposable
         try { Open(); } catch (Exception e) {
             _fs = null;
             _lost = new Lost { Since = _o.ClockMs(), Tried = _o.ClockMs(), Writes = 0, Reason = e.GetType().Name };
-            _o.Say($"{Prefix}the log file could not be reopened after rotating it ({e.Message}); logging to stderr only, trying again every {_o.ReopenMs / 1000} s\n");
+            _o.Say($"{Prefix}the log file could not be reopened after rotating it ({PlatformWords.Kind(e)}); logging to stderr only, trying again every {_o.ReopenMs / 1000} s\n");
             return;
         }
         double ms = _o.ClockMs() - t0;

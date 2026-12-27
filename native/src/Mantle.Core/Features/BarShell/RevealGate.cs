@@ -1,5 +1,6 @@
 using System;
 using Mantle.Core.Features.GameMode;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.BarShell;
 
@@ -59,7 +60,7 @@ public sealed class RevealGate
         {
             FrontWindow f;
             try { f = _front(); }
-            catch (Exception e) { f = new FrontWindow(0, Error: e.Message); }
+            catch (Exception e) { f = new FrontWindow(0, Error: PlatformWords.Why(e)); }
             _rest = GameQuiet();   // after the read: a rest that began meanwhile counts (BAR-093)
             _asked = true; _at = nowMs; _last = Judge(f, _rest);
         }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Kit;
 
@@ -71,7 +72,7 @@ public sealed partial class TaskShell
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 var title = page?.Title ?? char.ToUpperInvariant(source.Id[0]) + source.Id[1..];
-                _pages.Add(new Entry { Id = source.Id, Page = null, Title = title, Broken = $"The {title} page did not build ({e.Message})." });
+                _pages.Add(new Entry { Id = source.Id, Page = null, Title = title, Broken = $"The {title} page did not build ({PlatformWords.Why(e)})." });
                 host.Log($"task manager: a page did not build ({source.Id}, {e.GetType().Name})");
             }
         }
@@ -305,7 +306,7 @@ public sealed partial class TaskShell
                 _ => Page is { } p ? await p.DoAsync(id, row).ConfigureAwait(true) : OpAnswer.No(TaskCalls.NoCommand(id)),
             };
         }
-        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({e.Message})."); }
+        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({PlatformWords.Why(e)})."); }
         Say(a);
         return a;
     }
@@ -328,7 +329,7 @@ public sealed partial class TaskShell
         if (Page is not { } page) return OpAnswer.Yes;
         OpAnswer a;
         try { a = page.EndTask() is { } end ? await end.ConfigureAwait(true) : OpAnswer.Yes; }
-        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({e.Message})."); }
+        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({PlatformWords.Why(e)})."); }
         Say(a);
         return a;
     }
@@ -339,7 +340,7 @@ public sealed partial class TaskShell
         if (Page is not { Table.Selected: { } row } page) return OpAnswer.Yes;
         OpAnswer a;
         try { a = page.Enter(row) is { } go ? await go.ConfigureAwait(true) : OpAnswer.Yes; }
-        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({e.Message})."); }
+        catch (Exception e) when (e is not OutOfMemoryException) { a = OpAnswer.No($"That did not work ({PlatformWords.Why(e)})."); }
         Say(a);
         return a;
     }
@@ -422,7 +423,7 @@ public sealed partial class TaskShell
     {
         string? why;
         try { why = await Host.Save(key, value).ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; }
+        catch (Exception e) when (e is not OutOfMemoryException) { why = PlatformWords.Why(e); }
         if (why is not null) Say(OpAnswer.No($"not saved: {why}"));
         return why is null;
     }

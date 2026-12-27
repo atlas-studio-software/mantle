@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Downloads;
 
@@ -152,7 +153,7 @@ public sealed class DownloadsFeature : IFeature
     {
         StoreWriteish w;
         try { var r = await _ctx.Settings.SetAsync("seenAt", JsonValue.Create(_seenAt)).ConfigureAwait(true); w = new(r.Ok, r.Reason); }
-        catch (Exception ex) { w = new(false, ex.GetType().Name); }
+        catch (Exception ex) { w = new(false, PlatformWords.Why(ex)); }
         if (w.Ok) _seenNote = null;
         else {
             _seenNote = "Mantle could not save when you last looked here, so the new-download dot may come back after a restart.";
@@ -228,7 +229,7 @@ public sealed class DownloadsFeature : IFeature
                 _again = false;
                 ReadResult r;
                 try { r = await ReadOnce().ConfigureAwait(true); }
-                catch (Exception ex) { r = new(false, "error", "reading the Downloads folder failed inside Mantle: " + Clean(ex.Message), null, 0, Array.Empty<ShelfItem>(), 0, 0, null, null, Now()); }
+                catch (Exception ex) { r = new(false, "error", "reading the Downloads folder failed inside Mantle: " + PlatformWords.Why(ex), null, 0, Array.Empty<ShelfItem>(), 0, 0, null, null, Now()); }
                 if (_stopped) break;
                 Took(r, reason);
                 reason = _againWhy ?? reason;
@@ -409,7 +410,7 @@ public sealed class DownloadsFeature : IFeature
         try { return await fn().ConfigureAwait(true); }
         catch (Exception ex) {
             _ctx.Log($"{verb} threw ({ex.GetType().Name})");
-            return CommandResult.Fail($"{verb} failed inside Mantle: {Clean(ex.Message)}");
+            return CommandResult.Fail($"{verb} failed inside Mantle: {PlatformWords.Why(ex)}");
         }
     }
 
@@ -454,8 +455,8 @@ public sealed class DownloadsFeature : IFeature
     static string? DefaultOpen(string abs)
     {
         try { using var p = Process.Start(new ProcessStartInfo(abs) { UseShellExecute = true }); return null; }
-        catch (Win32Exception ex) { return ex.Message; }
-        catch (Exception ex) { return ex.Message; }
+        catch (Win32Exception ex) { return PlatformWords.Why(ex); }
+        catch (Exception ex) { return PlatformWords.Why(ex); }
     }
 
     static string? DefaultReveal(string abs)
@@ -464,7 +465,7 @@ public sealed class DownloadsFeature : IFeature
             var psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{abs}\"") { UseShellExecute = false };
             using var p = Process.Start(psi);
             return null;
-        } catch (Exception ex) { return ex.Message; }
+        } catch (Exception ex) { return PlatformWords.Why(ex); }
     }
 
     // ------------------------------------------------------------------ Windows' known Downloads folder

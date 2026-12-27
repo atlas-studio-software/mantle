@@ -22,6 +22,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Look;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Glass;
 
@@ -101,7 +102,7 @@ internal static class DesktopGlass
                 try {
                     var s = look.DesktopStill();
                     g = new GlassLook(s.Still, s.Rev, s.Why, look.Wash("dark"), look.Wash("light"), look.Local(), look.DesktopId());
-                } catch (Exception e) { Host.Log.Line("glass: the look could not be read (" + e.Message + ")"); return; }
+                } catch (Exception e) { Host.Log.Line("glass: the look could not be read (" + PlatformWords.Kind(e) + ")"); return; }
                 double read = Ms(t0);
                 int told = Take(g, why);
                 // the UI thread's share of a look change, said when the look moved (a theme or wallpaper change in Quartz or
@@ -156,7 +157,7 @@ internal static class DesktopGlass
                 double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
                 if (r.Status == TaskStatus.RanToCompletion && r.Result != null) Host.Log.Line($"glass: decoded ahead for the primary monitor ({w}x{h} at {scale:0.##}) in {ms:0} ms, before any window asked");
             }, TaskScheduler.Default);
-        } catch (Exception e) { Host.Log.Line("glass: the still could not be decoded ahead (" + e.Message + "); the first window decodes it"); }
+        } catch (Exception e) { Host.Log.Line("glass: the still could not be decoded ahead (" + PlatformWords.Kind(e) + "); the first window decodes it"); }
     }
 
     // ------------------------------------------------------------------ the picture, once per file and monitor size
@@ -234,12 +235,12 @@ internal static class DesktopGlass
                     int y0 = (int)Math.Floor(itemTop * scale);
                     int y1 = (int)Math.Ceiling((band - itemTop) * scale);
                     top = Mantle.Core.Features.TopBar.InkGround.FromBgra(p, w, h, y0, y1);
-                } catch (ArgumentException e) { topWhy = e.Message; }
+                } catch (ArgumentException e) { topWhy = PlatformWords.Why(e); }
                 return (p, a, b, d, l, (Stopwatch.GetTimestamp() - g0) * 1000.0 / Stopwatch.Frequency);
             });
         }
         catch (Exception e) {
-            string why = u.Name + " could not be decoded (" + e.Message + ")" + u.At;
+            string why = u.Name + " could not be decoded (" + PlatformWords.Why(e) + ")" + u.At;
             _failed[key] = why;
             Host.Log.Line("glass: " + why);
             if (u.Path != null) DesktopUnder.RecordFailed();
@@ -304,10 +305,10 @@ internal static class DesktopGlass
             FileSystemEventHandler on = (_, _) => StillMoved();
             w.Changed += on; w.Created += on; w.Deleted += on;
             w.Renamed += (_, _) => StillMoved();
-            w.Error += (_, e) => _ui?.TryEnqueue(() => Host.Log.Line("glass: the still's file watch failed (" + e.GetException().Message + "); a change is heard only through look.json"));
+            w.Error += (_, e) => _ui?.TryEnqueue(() => Host.Log.Line("glass: the still's file watch failed (" + PlatformWords.Kind(e.GetException()) + "); a change is heard only through look.json"));
             w.EnableRaisingEvents = true;
             _watch = w;
-        } catch (Exception e) { Host.Log.Line("glass: the still's file could not be watched (" + e.Message + "); a change is heard only through look.json"); }
+        } catch (Exception e) { Host.Log.Line("glass: the still's file could not be watched (" + PlatformWords.Kind(e) + "); a change is heard only through look.json"); }
     }
 
     /// The still's watcher thread: hand the event to the UI thread, unless the app is leaving its loop (lane quit-exit (c)).

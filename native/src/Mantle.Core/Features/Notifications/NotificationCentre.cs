@@ -129,7 +129,7 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
                 _raw = obj; _fixture = true;
                 Log($"a --test run with MANTLE_TEST_NOTIFS: {((JsonArray)obj["toasts"]!).Count} made-up notifications{(_fixReadFail != null ? " (a list that cannot be read)" : "")}; Windows' own are never read or changed");
             } catch (JsonException e) {
-                Log($"MANTLE_TEST_NOTIFS is not JSON ({e.Message}), so the test list is empty");
+                Log($"MANTLE_TEST_NOTIFS is not JSON ({PlatformWords.Kind(e)}), so the test list is empty");
             }
         }
         if (!_fixture) LoadSeen();
@@ -230,7 +230,7 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
                 Publish(p);
             } while (_again && !_gone);
         } catch (Exception e) {
-            Log($"the notifications push ({why}) threw: {e.GetType().Name}: {e.Message}");
+            Log($"the notifications push ({why}) threw: {PlatformWords.Kind(e)}");
         } finally {
             _reading = null;
             tcs.TrySetResult(_last);
@@ -242,7 +242,7 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
         if (_o.Test) {
             if (_fixture) return _fixReadFail != null ? Shape(null, PlainOr(_fixReadFail, Say.CannotRead)) : Shape(_raw, null);
             string? why;
-            try { why = _o.AccessProblem?.Invoke(); } catch (Exception e) { why = "Windows would not say whether Mantle may read notifications (" + e.GetType().Name + ")"; }
+            try { why = _o.AccessProblem?.Invoke(); } catch (Exception e) { why = "Windows would not say whether Mantle may read notifications (" + PlatformWords.Why(e) + ")"; }
             if (why != null) return Shape(null, PlainOr(why, Say.CannotRead));
             _raw = new JsonObject { ["ok"] = true, ["available"] = true, ["via"] = "test run", ["rev"] = 0, ["toasts"] = new JsonArray() };
             return Shape(_raw, null);
@@ -305,10 +305,10 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
         int count = (int)(Int(p["count"]) ?? 0), unread = (int)(Int(p["unread"]) ?? 0);
         string reason = ok ? $"{count} notification{(count == 1 ? "" : "s")}, {unread} unread ({Str(p["via"]) ?? "no source"})" : Str(p["reason"]) ?? Say.CannotRead;
         try { _o.State?.Set(s => s with { Notifications = new NotificationsPiece(ok, count, unread, reason, _watching ? "Windows tells Mantle about new notifications" : _watchReason) }); }
-        catch (Exception e) { Log($"the notifications state piece could not be set ({e.Message})"); }
-        try { Published?.Invoke(p); } catch (Exception e) { Log($"a listener failed: {e.Message}"); }
+        catch (Exception e) { Log($"the notifications state piece could not be set ({PlatformWords.Kind(e)})"); }
+        try { Published?.Invoke(p); } catch (Exception e) { Log($"a listener failed: {PlatformWords.Kind(e)}"); }
         foreach (var fn in _listeners.ToArray())
-            try { fn(l); } catch (Exception e) { Log($"a listener failed: {e.Message}"); }
+            try { fn(l); } catch (Exception e) { Log($"a listener failed: {PlatformWords.Kind(e)}"); }
     }
 
     // ------------------------------------------------------------------ seen
@@ -327,7 +327,7 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
             }
         } catch (Exception e) {
             _seenNote = Say.SeenRead;
-            Log($"the seen list could not be read ({(e is JsonException ? "it is not whole JSON" : e.GetType().Name + ": " + e.Message)}), so older ones may show as new");
+            Log($"the seen list could not be read ({(e is JsonException ? "it is not whole JSON" : PlatformWords.Kind(e))}), so older ones may show as new");
         }
     }
 

@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.QuickNotes;
 
@@ -198,8 +199,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
-            string w = $"the notes pad's window did not open ({e.GetType().Name})";
-            _ctx.Log.Line(w + ": " + e.Message);
+            string w = $"the notes pad's window did not open ({PlatformWords.Why(e)})";
+            _ctx.Log.Line(w + ": " + PlatformWords.Kind(e));
             _shown = false;
             if (making) DropWindow("it failed while it was made");        // so the next open really makes it again (NOTE-021)
             OnHost(f => f.SurfaceBroke(w), copy: false);                  // NOTE-021: unhealthy, made again on the next open

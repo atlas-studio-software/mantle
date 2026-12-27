@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Mantle.Core.Look;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Wallpapers;
 
@@ -98,7 +99,7 @@ public sealed class WallpaperSource : IDesktopSource
     static DesktopShot Drawn(Func<DesktopShot> draw, string failed)
     {
         DesktopShot s;
-        try { s = draw() ?? DesktopShot.Fail("no reason came back"); } catch (Exception e) { s = DesktopShot.Fail(e.Message); }
+        try { s = draw() ?? DesktopShot.Fail("no reason came back"); } catch (Exception e) { s = DesktopShot.Fail(PlatformWords.Why(e)); }
         if (s.Ok && s.Jpeg is not { Length: > 0 }) s = DesktopShot.Fail("the picture came back empty");
         // the reason goes into the shared record and the log: no paths
         return s.Ok ? s : DesktopShot.Fail(failed + ": " + (string.IsNullOrEmpty(s.Reason) ? "no reason came back" : WallpaperPaths.Scrub(s.Reason)));

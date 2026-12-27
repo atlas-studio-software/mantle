@@ -178,10 +178,10 @@ public sealed class ClipboardFeature : IFeature
     {
         if (_stopped || !_ctx.Enabled) return CommandResult.Fail("clipboard history is switched off in the Mantle tray menu");
         try { return await fn().ConfigureAwait(true); }
-        catch (ArgumentException ex) { return CommandResult.Fail(ex.Message); }
+        catch (ArgumentException ex) { return CommandResult.Fail(PlatformWords.Why(ex)); }
         catch (Exception ex) {
             _ctx.Log($"a panel command threw ({ex.GetType().Name})");
-            return CommandResult.Fail("that did not work inside Mantle (" + ex.GetType().Name + ")");
+            return CommandResult.Fail("that did not work: " + PlatformWords.Why(ex));
         }
     }
 

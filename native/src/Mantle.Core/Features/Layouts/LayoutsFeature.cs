@@ -232,7 +232,7 @@ public sealed class LayoutsFeature : IFeature
     {
         LayoutRestored res;
         try { res = await LayoutsRun.RestoreAsync(l, Deps(dryRun)).ConfigureAwait(true); }
-        catch (Exception e) { res = new LayoutRestored(false, $"it stopped with an error ({e.GetType().Name})"); }
+        catch (Exception e) { res = new LayoutRestored(false, $"it stopped with an error ({PlatformWords.Why(e)})"); }
         _busy = null;
         // a restore that moved nothing keeps the last undo
         if (!_stopped && res is { Ok: true, Undo.Count: > 0 }) _undo = new UndoOf(l.Name, res.Undo, _clock.NowMs);
@@ -262,7 +262,7 @@ public sealed class LayoutsFeature : IFeature
         Publish();
         LayoutUndone res;
         try { res = await LayoutsRun.UndoAsync(u.Name, u.Items, Deps(false)).ConfigureAwait(true); }
-        catch (Exception e) { res = new LayoutUndone(false, $"it stopped with an error ({e.GetType().Name})"); }
+        catch (Exception e) { res = new LayoutUndone(false, $"it stopped with an error ({PlatformWords.Why(e)})"); }
         _busy = null;
         if (!res.Ok && !_stopped) _undo = u;   // no window was touched: it can be tried again
         Publish();

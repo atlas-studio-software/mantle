@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -58,7 +59,7 @@ public sealed class SpotifyFixture
             if (JsonNode.Parse(json) is JsonObject o) return new SpotifyFixture(o, log);
             return Broken("it is not an object", log);
         }
-        catch (JsonException e) { return Broken(e.Message, log); }
+        catch (JsonException e) { return Broken(PlatformWords.Why(e), log); }
     }
     static SpotifyFixture Broken(string why, Action<string> log)
     {

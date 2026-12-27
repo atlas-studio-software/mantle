@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -27,18 +28,21 @@ public static class LastChance
     /// The app log file and its scrubber (Program.Main, once the log exists).
     public static void Arm(string file, Func<string, string>? scrub) { _scrub = scrub; _file = file; }
 
-    /// "exit: last-chance: <kind>[: <type>: <message>; at <frame> | <frame> | <frame>]" (one line, at most 3 frames).
+    /// "exit: last-chance: <kind>[: <type>[: our own words]; at <frame> | <frame> | <frame>]" (one line, at most 3 frames).
     public static string Line(string kind, Exception? e, int frames = 3)
     {
         var sb = new StringBuilder("exit: last-chance: ").Append(kind);
         if (e == null) return sb.ToString();
-        sb.Append(": ").Append(e.GetType().FullName).Append(": ").Append(OneLine(e.Message));
+        sb.Append(": ").Append(e.GetType().FullName).Append(Own(e));
         if (e.HResult != 0) sb.Append(" (0x").Append(e.HResult.ToString("X8", CultureInfo.InvariantCulture)).Append(')');
-        var top = (e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(frames).ToArray();
+        var top = (e.StackTrace ?? "").Split('\n').Select(PlatformWords.Frame).Where(l => l.Length > 0).Take(frames).ToArray();
         sb.Append("; at ").Append(top.Length == 0 ? "(no stack)" : string.Join(" | ", top));
-        if (e.InnerException is { } inner) sb.Append("; inner ").Append(inner.GetType().FullName).Append(": ").Append(OneLine(inner.Message));
+        if (e.InnerException is { } inner) sb.Append("; inner ").Append(inner.GetType().FullName).Append(Own(inner));
         return sb.ToString();
     }
+
+    /// ": <words>" when Mantle wrote them itself (.NET's and Windows' text can hold a path or a name), else nothing.
+    static string Own(Exception e) => PlatformWords.Own(e) is { } w ? ": " + OneLine(w) : "";
 
     static string OneLine(string? s) => (s ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
 

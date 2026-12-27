@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Pinned;
 
@@ -162,7 +163,7 @@ public static class PinnedReader
         if (o.ReadFavorites == null) blobReason = "the taskbar order was not read";
         else {
             try { blob = o.ReadFavorites(); if (blob == null || blob.Length == 0) { blob = null; blobReason = "the Favorites value is empty"; } }
-            catch (Exception e) { blobReason = e.Message; }
+            catch (Exception e) { blobReason = PlatformWords.Why(e); }
         }
 
         JsonElement pinsReply = default;
@@ -176,7 +177,7 @@ public static class PinnedReader
                 if (res.ValueKind != JsonValueKind.Object || TaskJson.IsFalse(res, "ok")) pinsReason = TaskJson.Str(res, "reason") ?? "the sidecar could not read the taskbar pin list";
                 else if (TaskJson.Get(res, "items").ValueKind != JsonValueKind.Array) pinsReason = "the sidecar's pins command returned no items";
                 else { pinsReply = res; havePins = true; }
-            } catch (Exception e) { pinsReason = e.Message; }
+            } catch (Exception e) { pinsReason = PlatformWords.Why(e); }
         }
         if (pinsReason != null) notes.Add("the Store-app pins are not shown: " + pinsReason);
         if (blob == null) notes.Add("taskbar order unavailable: " + blobReason);
@@ -193,7 +194,7 @@ public static class PinnedReader
                 var list = TaskJson.Get(res, "items");
                 if (list.ValueKind != JsonValueKind.Array) sidecarReason = "the sidecar's lnk command returned no items";
                 else foreach (var it in list.EnumerateArray()) if (TaskJson.Str(it, "path") is string pp) resolved[pp] = it;
-            } catch (Exception e) { sidecarReason = e.Message; }
+            } catch (Exception e) { sidecarReason = PlatformWords.Why(e); }
         }
         if (sidecarReason != null && names.Count > 0) notes.Add("shortcuts read without the sidecar (" + sidecarReason + ")");
 
@@ -215,7 +216,7 @@ public static class PinnedReader
                     target = parsed.Target; args = parsed.Args; iconPathRaw = parsed.IconPath; iconIndex = parsed.IconIndex;
                     if (string.IsNullOrEmpty(parsed.Target))
                         reason = sidecarSaid ?? (sidecarReason != null ? "no file target (Store app?) and sidecar lnk unavailable" : "no file target (Store app?)");
-                } catch (Exception e) { reason = sidecarSaid ?? e.Message; }
+                } catch (Exception e) { reason = sidecarSaid ?? PlatformWords.Why(e); }
             }
 
             string? t = !string.IsNullOrEmpty(target) ? ExpandVars(target, o.Env) : null;
@@ -284,7 +285,7 @@ public static class PinnedReader
                         p.IconPng = png;
                         if (TaskJson.Str(r, "name") is string nm && nm.Length > 0) p.Name = nm;
                     } else p.Reason = "no icon for " + p.Name + ": " + (TaskJson.Str(r, "reason") ?? "Windows gave no icon");
-                } catch (Exception e) { p.Reason = "no icon for " + p.Name + ": " + e.Message; }
+                } catch (Exception e) { p.Reason = "no icon for " + p.Name + ": " + PlatformWords.Why(e); }
             }
         }
         for (int i = 0; i < items.Count; i++) items[i].Order = i;

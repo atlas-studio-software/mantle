@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -43,7 +44,7 @@ public sealed class Win32TopBarScreen : ITopBarScreen
             double scale = GetDpiForMonitor(mon, 0, out uint dx, out _) == 0 && dx > 0 ? dx / 96.0 : 1;
             return new TopBarDisplayInfo(mi.rcMonitor.L, mi.rcMonitor.T, mi.rcMonitor.R - mi.rcMonitor.L, mi.rcMonitor.B - mi.rcMonitor.T, mi.rcWork.T, scale);
         }
-        catch (Exception e) { why = "the primary display could not be read: " + e.Message; return null; }
+        catch (Exception e) { why = "the primary display could not be read: " + PlatformWords.Why(e); return null; }
     }
 
     public (int X, int Y)? Cursor(out string? why)
@@ -55,7 +56,7 @@ public sealed class Win32TopBarScreen : ITopBarScreen
             why = $"GetCursorPos failed (error {Marshal.GetLastWin32Error()})";
             return null;
         }
-        catch (Exception e) { why = "GetCursorPos threw: " + e.Message; return null; }
+        catch (Exception e) { why = "the pointer could not be read: " + PlatformWords.Why(e); return null; }
     }
 
     public PeekButtons Buttons()
@@ -66,6 +67,6 @@ public sealed class Win32TopBarScreen : ITopBarScreen
             foreach (var vk in TopBarPeek.VkMouse) { short r = GetAsyncKeyState(vk); if ((r & 0x8000) != 0) held = true; if ((r & 1) != 0) pressed = true; }
             return new(true, held, pressed);
         }
-        catch (Exception e) { return new(false, Reason: "GetAsyncKeyState threw: " + e.Message); }
+        catch (Exception e) { return new(false, Reason: "the mouse buttons could not be read: " + PlatformWords.Why(e)); }
     }
 }

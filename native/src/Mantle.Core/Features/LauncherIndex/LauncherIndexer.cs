@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.LauncherIndex;
 
@@ -131,7 +132,7 @@ public sealed class LauncherIndexer
             if (done == read) r = await read.ConfigureAwait(true);
             else { cts.Cancel(); r = new StoreRead(false, [], "Windows did not list its Store apps in time"); }
         }
-        catch (Exception e) { r = new StoreRead(false, [], "Windows did not list its Store apps: " + e.Message); }
+        catch (Exception e) { r = new StoreRead(false, [], "Windows did not list its Store apps: " + PlatformWords.Why(e)); }
         if (r.Ok) { _storeList = r.List; _storeOk = true; _storeReason = ""; }
         else { _storeOk = false; _storeReason = r.Reason.Length > 0 ? r.Reason : "Windows did not list its Store apps"; }
         _storeAt = Now;
@@ -143,7 +144,7 @@ public sealed class LauncherIndexer
         if (_sleep is { } s && Now - s.At < Ttl) return s.States;
         SleepStates states;
         try { states = await _in.ReadSleep(ct).ConfigureAwait(true); }
-        catch (Exception e) { states = new SleepStates(false, "powercfg /a failed: " + e.Message.Split('\n')[0].TrimEnd('\r')); }
+        catch (Exception e) { states = new SleepStates(false, "powercfg /a failed: " + PlatformWords.Why(e)); }
         _sleep = (Now, states);
         return states;
     }
@@ -231,7 +232,7 @@ public static class WindowsReaders
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = new Process { StartInfo = psi };
         try { p.Start(); }
-        catch (Exception e) { return (false, "", e.Message, false); }
+        catch (Exception e) { return (false, "", PlatformWords.Why(e), false); }
         var outTask = p.StandardOutput.ReadToEndAsync(ct);
         var errTask = p.StandardError.ReadToEndAsync(ct);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

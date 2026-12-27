@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -199,15 +200,9 @@ public static class LookSyncCore
         return new LookParse("ok", doc, skipped, null);
     }
 
-    /// The JSON error in short words. JavaScript's own message (V8's) cannot be reproduced exactly; the
-    /// parenthesis is the only text that differs from Electron's, and only the log and a damaged-file status show it.
-    static string ParseWords(Exception e)
-    {
-        string m = e.Message;
-        int cut = m.IndexOf(" LineNumber", StringComparison.Ordinal);
-        if (cut > 0) m = m[..cut].TrimEnd('.', ' ');
-        return m.Length > 120 ? m[..120] : m;
-    }
+    /// Where the JSON error is. The parenthesis is the only text that differs from Electron's (V8's message quotes the
+    /// file), and only the log and a damaged-file status show it.
+    static string ParseWords(Exception e) => e is JsonException j ? PlatformWords.JsonAt(j) : PlatformWords.Kind(e);
 
     public static string Sha1(byte[] bytes) => Convert.ToHexStringLower(SHA1.HashData(bytes));
 

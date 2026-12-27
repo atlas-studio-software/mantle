@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.State;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Keys;
 
@@ -35,10 +36,10 @@ public static class ShellShortcuts
         var kill = false;
         var launcher = false;
         try { kill = keys.Register(KillSwitch, killSwitch); }
-        catch (Exception e) { problems.Add($"{KillSwitch} threw ({e.Message})"); }
+        catch (Exception e) { problems.Add($"{KillSwitch} threw ({PlatformWords.Why(e)})"); }
         if (!kill && problems.Count == 0) problems.Add($"{KillSwitch} is already taken by another app, so the kill switch is NOT armed");
         try { launcher = keys.Register(Launcher, toggleLauncher); }
-        catch (Exception e) { problems.Add($"{Launcher} threw ({e.Message})"); }
+        catch (Exception e) { problems.Add($"{Launcher} threw ({PlatformWords.Why(e)})"); }
         if (!launcher && !problems.Exists(p => p.Contains(Launcher, StringComparison.Ordinal)))
             problems.Add($"{Launcher} is already taken by another app, so it will not open the launcher");
         return new ShortcutsPiece(kill, launcher, problems.Count > 0
@@ -60,14 +61,14 @@ public static class ShellShortcuts
         {
             if (Interlocked.Exchange(ref running, 1) == 1) { log?.Invoke($"{KillSwitch}: already putting Windows back"); return; }
             log?.Invoke($"{KillSwitch}: standing the supervisor down, putting Windows back, then quitting");
-            try { standDown(Why); } catch (Exception e) { log?.Invoke($"{KillSwitch}: the supervisor did not stand down ({e.Message}); putting Windows back anyway"); }
+            try { standDown(Why); } catch (Exception e) { log?.Invoke($"{KillSwitch}: the supervisor did not stand down ({PlatformWords.Kind(e)}); putting Windows back anyway"); }
             Task t;
             try { t = restore(Why) ?? Task.CompletedTask; }
             catch (Exception e) { t = Task.FromException(e); }
             t.ContinueWith(r =>
             {
-                if (r.IsFaulted) log?.Invoke($"{KillSwitch}: the restore failed ({r.Exception?.GetBaseException().Message}); quitting anyway");
-                try { shutdown(Why); } catch (Exception e) { log?.Invoke($"{KillSwitch}: the quit threw ({e.Message})"); }
+                if (r.IsFaulted) log?.Invoke($"{KillSwitch}: the restore failed ({PlatformWords.Kind(r.Exception)}); quitting anyway");
+                try { shutdown(Why); } catch (Exception e) { log?.Invoke($"{KillSwitch}: the quit threw ({PlatformWords.Kind(e)})"); }
             }, CancellationToken.None, TaskContinuationOptions.None,
                SynchronizationContext.Current != null ? TaskScheduler.FromCurrentSynchronizationContext() : TaskScheduler.Default);
         };

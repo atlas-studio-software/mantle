@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Logging;
 
@@ -41,7 +42,7 @@ public static class AppendFile
         bool ok = false;
         fixed (byte* p = bytes) ok = WriteFile(h, p, bytes.Length, out done, IntPtr.Zero);
         if (!ok) throw Fail("appending to the log", Marshal.GetLastPInvokeError());
-        if (done != bytes.Length) throw new IOException($"appending to the log wrote {done} of {bytes.Length} bytes");
+        if (done != bytes.Length) throw new SaidIOException($"appending to the log wrote {done} of {bytes.Length} bytes");
     }
 
     /// <summary>The file's length now (every writer's bytes included).</summary>

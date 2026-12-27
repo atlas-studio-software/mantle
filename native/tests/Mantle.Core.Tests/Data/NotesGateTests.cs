@@ -180,7 +180,7 @@ public sealed class NotesGateTests : IDisposable
         var g = Live(isLink: _ => throw new UnauthorizedAccessException());
         string? why = g.Refusal(NotesMd);
         Assert.NotNull(why);
-        Assert.Contains("could not be checked (UnauthorizedAccessException)", why, StringComparison.Ordinal);
+        Assert.Contains("could not be checked (Windows refused access)", why, StringComparison.Ordinal);
     }
 
     [Fact]

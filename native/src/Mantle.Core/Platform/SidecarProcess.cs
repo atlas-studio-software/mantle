@@ -69,10 +69,10 @@ public sealed class ProcessSidecarLauncher : ISidecarLauncher
         ContainedChild c;
         try {
             c = ContainedChild.Start(exe, args, Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory, _job, _noJobWhy);
-        } catch (InvalidOperationException) {
+        } catch (Exception e) when (e is ISaid) {
             throw;   // already in plain words (which call failed, Windows' reason, the error number)
         } catch (Exception e) {
-            throw new InvalidOperationException(e.Message, e);
+            throw new SaidException(PlatformWords.Why(e), e);
         }
         var r = new Running(c, _host, sink);
         r.Begin();
@@ -143,7 +143,7 @@ public sealed class ProcessSidecarLauncher : ISidecarLauncher
                     try { w.Write(line); w.Write('\n'); w.Flush(); }
                     catch (Exception e) {
                         _inputEnded = true;
-                        string why = e.Message;
+                        string why = PlatformWords.Why(e);
                         _host.Post(() => failed(why));
                     }
                 }

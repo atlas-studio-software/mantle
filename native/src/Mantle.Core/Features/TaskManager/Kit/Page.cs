@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Kit;
 
@@ -153,7 +154,7 @@ public abstract class TaskPage
     public event Action? Changed;
     protected void Redraw() => Changed?.Invoke();
 
-    protected TaskShell Shell => _shell ?? throw new InvalidOperationException("The page is not in a shell yet.");
+    protected TaskShell Shell => _shell ?? throw new SaidException("The page is not in a shell yet.");
     protected World World => Shell.World;
     protected bool Attached => _shell is not null;
     internal void Attach(TaskShell shell, string id) { Id = id; _shell = shell; Made(); }

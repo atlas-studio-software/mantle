@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.QuickSettings;
 using Mantle.Core.Features.Toasts;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Osd;
 
@@ -109,7 +110,7 @@ public sealed class OsdApps
         int g = ++_gen;
         JsonObject r;
         try { r = await _call("qs.audio.sessions", new JsonObject()); }
-        catch (Exception e) { r = No("the apps playing sound could not be asked for: " + e.Message); }
+        catch (Exception e) { r = No("the apps playing sound could not be asked for: " + PlatformWords.Why(e)); }
         if (g != _gen || !IsOpen) return;
         Take(r);
         _poll = _clock.Later(PollMs, () => { _poll = null; if (IsOpen) _ = ReadAsync(); });
@@ -204,7 +205,7 @@ public sealed class OsdApps
         if (muted is bool m) a["muted"] = m;
         JsonObject r;
         try { r = await _call("qs.audio.session", a); }
-        catch (Exception e) { r = No("the change could not be asked for: " + e.Message); }
+        catch (Exception e) { r = No("the change could not be asked for: " + PlatformWords.Why(e)); }
         if (muted != null) row.MutePending = false;
         bool ok = !QsParts.IsFalse(r["ok"]);
         if (!Alive(row)) return ok;

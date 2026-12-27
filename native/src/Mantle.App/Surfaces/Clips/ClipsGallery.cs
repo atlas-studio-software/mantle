@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -183,7 +184,7 @@ internal sealed partial class ClipsGallery
             _ctx.Log.Line("the gallery is up");
         }
         catch (Exception e) when (Caught(e)) {
-            string why = $"its window could not be made ({e.GetType().Name} 0x{e.HResult:X8})";
+            string why = $"its window could not be made ({PlatformWords.Why(e)})";
             _ctx.Log.Line("the gallery did not open: " + why);
             if (_win is { } w) Gone(w);
             ClipsBridge.It.GalleryFailed(why);

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Logging;
 using Mantle.Core.State;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -68,7 +69,7 @@ public sealed class StateFeed
         Current = s;
         Deliveries++;
         foreach (var (h, who) in _handlers.ToArray()) {
-            try { UiSlice.Run("a new state", who, h, s); } catch (Exception e) { _log($"surfaces: a state handler failed ({e.GetType().Name}: {e.Message})"); }
+            try { UiSlice.Run("a new state", who, h, s); } catch (Exception e) { _log($"surfaces: a state handler failed ({PlatformWords.Kind(e)})"); }
         }
     }
 
@@ -140,13 +141,13 @@ public sealed class SurfaceLink : IDisposable
         {
             CommandResult r;
             try { r = await _w.Bus.CallAsync(name, copy, Name).ConfigureAwait(true); }
-            catch (Exception e) { r = CommandResult.Fail($"{name} failed on the host thread: {e.Message}"); }
+            catch (Exception e) { r = CommandResult.Fail($"{name} failed on the host thread: {PlatformWords.Why(e)}"); }
             Answer(r);
         }
         try {
             _w.PostHost(() => { _ = OnHost(); });
         } catch (Exception e) {
-            tcs.TrySetResult(CommandResult.Fail($"{name} could not be posted to the host thread: {e.Message}"));
+            tcs.TrySetResult(CommandResult.Fail($"{name} could not be posted to the host thread: {PlatformWords.Why(e)}"));
         }
         return new ValueTask<CommandResult>(tcs.Task);
     }
@@ -173,15 +174,15 @@ public sealed class SurfaceLink : IDisposable
                     _w.PostUi(() => {
                         if (sub.Off || _gone) return;
                         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                        try { UiSlice.Run(ev, Name, handler, p); } catch (Exception e) { Log.Line($"its \"{ev}\" handler failed ({e.GetType().Name}: {e.Message})"); }
+                        try { UiSlice.Run(ev, Name, handler, p); } catch (Exception e) { Log.Line($"its \"{ev}\" handler failed ({PlatformWords.Kind(e)})"); }
                         // log-only: a handler that holds the UI thread long enough to be felt is named (look.md, the look.json timing)
                         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                         if (ms >= SlowUiMs) Log.Line(FormattableString.Invariant($"its \"{ev}\" handler held the UI thread {ms:0} ms"));
                     });
                 });
             } catch (Exception e) {
-                Log.Line($"could not subscribe \"{ev}\": {e.Message}");
-                string why = e.Message;
+                Log.Line($"could not subscribe \"{ev}\": {PlatformWords.Kind(e)}");
+                string why = PlatformWords.Why(e);
                 _w.PostUi(() => { if (sub.Off || _gone) return; if (onFail != null) onFail(why); else SubscribeFailed?.Invoke(ev, why); });
             }
         });
@@ -239,9 +240,9 @@ public sealed class SurfaceControl : ISurfaceControl
                 try {
                     var s = _set();
                     tcs.TrySetResult(s == null ? no("the surfaces are not set up yet (Mantle is still starting)") : work(s));
-                } catch (Exception e) { tcs.TrySetResult(no("it threw on the UI thread: " + e.Message)); }
+                } catch (Exception e) { tcs.TrySetResult(no("it threw on the UI thread: " + PlatformWords.Why(e))); }
             });
-        } catch (Exception e) { posted = false; tcs.TrySetResult(no("it could not reach the UI thread: " + e.Message)); }
+        } catch (Exception e) { posted = false; tcs.TrySetResult(no("it could not reach the UI thread: " + PlatformWords.Why(e))); }
         if (!posted) tcs.TrySetResult(no("the UI thread is gone (Mantle is closing)"));
         return tcs.Task;
     }
@@ -260,7 +261,7 @@ public sealed class SurfaceControl : ISurfaceControl
     {
         SurfaceAnswer a;
         try { a = await c.RunAsync("toggle", name, key).ConfigureAwait(true); }
-        catch (Exception e) { log($"mantle: {key}: the {name} toggle threw: {e.Message}"); return; }
+        catch (Exception e) { log($"mantle: {key}: the {name} toggle threw: {PlatformWords.Kind(e)}"); return; }
         if (!a.Ok) log($"mantle: {key}: {a.Said}");
     }
 }

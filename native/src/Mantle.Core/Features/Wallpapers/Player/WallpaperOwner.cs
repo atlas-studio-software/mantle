@@ -98,7 +98,7 @@ public sealed class WallpaperOwner : IDisposable
     {
         Walls = null;
         _front?.Dispose();
-        Reason = $"wallpapers are off: the library {what} ({WallpaperPaths.Scrub(e.Message)})";
+        Reason = $"wallpapers are off: the library {what} ({PlatformWords.Why(e)})";
         _o.Log(Reason);
         Take(new(false, true, Reason, false, false, "", null), false);
         Say();
@@ -115,8 +115,8 @@ public sealed class WallpaperOwner : IDisposable
             try {
                 if (_gone) why = "Mantle is closing";
                 else if (Walls is { } w) { done.TrySetResult(work(w)); return; }
-            } catch (Exception e) { why = "that did not work: " + WallpaperPaths.Scrub(e.Message); _o.Log(why); }
-            if (none != null) done.TrySetResult(none(why)); else done.TrySetException(new InvalidOperationException(why));
+            } catch (Exception e) { why = "that did not work: " + PlatformWords.Why(e); _o.Log(why); }
+            if (none != null) done.TrySetResult(none(why)); else done.TrySetException(new SaidException(why));
         }
         if (_o.Worker is { } now) now(Do);
         else lock (_lock) _tail = _tail.ContinueWith(_ => Do(), TaskScheduler.Default);

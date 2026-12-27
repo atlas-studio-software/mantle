@@ -10,6 +10,7 @@ using Mantle.App.Features.Wallpapers;
 using Mantle.Core.Features.Wallpapers;
 using Mantle.Core.Look;
 using Microsoft.UI.Dispatching;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Glass;
 
@@ -150,6 +151,6 @@ internal static class DesktopUnder
             var fi = new FileInfo(path);
             if (!fi.Exists) return None("the desktop still is missing: " + path);
             return new(path + "|" + fi.LastWriteTimeUtc.Ticks + ":" + fi.Length, path, null, null);
-        } catch (Exception e) { return None("the desktop still could not be read (" + e.Message + "): " + path); }
+        } catch (Exception e) { return None("the desktop still could not be read (" + PlatformWords.Why(e) + "): " + path); }
     }
 }

@@ -12,6 +12,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Switcher;
 
@@ -87,7 +88,7 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
         try { Make(); }
         catch (Exception e)
         {
-            Broke($"the switcher's window could not be made ({e.GetType().Name}: {e.Message})");
+            Broke($"the switcher's window could not be made ({PlatformWords.Why(e)})");
             return;
         }
         SwitcherOverlay.Instance.Attach(_hwnd, Take);
@@ -119,7 +120,7 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
         }
         catch (Exception e) when (e is InvalidOperationException or OperationCanceledException)
         {
-            _ctx.Log.Line("switcher.down was not sent (Core finds no window anyway): " + e.Message);
+            _ctx.Log.Line("switcher.down was not sent (Core finds no window anyway): " + PlatformWords.Kind(e));
         }
     }
 
@@ -149,7 +150,7 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
     void Try(string what, Action work)
     {
         try { work(); }
-        catch (Exception e) { Broke($"{what} failed in the switcher's window ({e.GetType().Name}: {e.Message})"); }
+        catch (Exception e) { Broke($"{what} failed in the switcher's window ({PlatformWords.Why(e)})"); }
     }
 
     /// A step that waits for something: what it throws is this window's failure too, never the app's unhandled exception.
@@ -159,7 +160,7 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
         try { await work(); }
         catch (Exception e)
         {
-            string why = $"{what} failed in the switcher's window ({e.GetType().Name}: {e.Message})";
+            string why = $"{what} failed in the switcher's window ({PlatformWords.Why(e)})";
             if (win != null && ReferenceEquals(win, _win)) Broke(why); else _ctx.Log.Line(why);
         }
     }
@@ -229,7 +230,7 @@ internal sealed partial class SwitcherSurface : Mantle.App.Shell.ISurface
         try { w.Close(); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            _ctx.Log.Line("the switcher's window was already gone: " + e.Message);
+            _ctx.Log.Line("the switcher's window was already gone: " + PlatformWords.Kind(e));
         }
     }
 

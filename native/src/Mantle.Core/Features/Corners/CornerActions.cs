@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -68,7 +69,7 @@ public static class CornerActions
                     return new(false, dry, $"\"{action}\" is not a corner action");
             }
         } catch (Exception e) {
-            return new(false, dry, $"{name} failed: {e.Message}");
+            return new(false, dry, $"{name} failed: {PlatformWords.Why(e)}");
         }
     }
 }

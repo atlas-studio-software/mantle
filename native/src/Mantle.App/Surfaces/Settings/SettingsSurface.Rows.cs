@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.SettingsIsland;
 
@@ -762,7 +763,7 @@ internal sealed partial class SettingsSurface
                     Why(p.Reason);
                     if (p.Path is { Length: > 0 } f) Change(f);
                 }
-                catch (Exception e) { Why("the folder dialog did not open: " + e.Message); }
+                catch (Exception e) { Why("the folder dialog did not open: " + PlatformWords.Why(e)); }
                 finally { _open = false; }
             };
             Side.Children.Add(b);

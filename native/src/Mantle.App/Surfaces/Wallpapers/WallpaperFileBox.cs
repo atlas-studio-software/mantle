@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -43,7 +44,7 @@ internal static unsafe partial class WallpaperFileBox
         var t = new Thread(() =>
         {
             try { done.TrySetResult(Run(owner, title)); }
-            catch (Exception e) { done.TrySetResult(new(Array.Empty<string>(), e.GetType().Name)); }
+            catch (Exception e) { done.TrySetResult(new(Array.Empty<string>(), PlatformWords.Why(e))); }
         }) { IsBackground = true, Name = "wallpaper file box" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();

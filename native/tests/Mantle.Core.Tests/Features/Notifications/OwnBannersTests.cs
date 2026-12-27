@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -72,7 +73,7 @@ public class OwnBannersTests
             {
                 "go" => Task.FromResult<OwnAnswer?>(new OwnAnswer(Keep: false)),
                 "no" => Task.FromResult<OwnAnswer?>(new OwnAnswer(Ok: false)),
-                "boom" => throw new InvalidOperationException("the disk is full"),
+                "boom" => throw new SaidException("the disk is full"),
                 _ => throw new InvalidOperationException("the X failed"),
             });
         Assert.Equal("this banner has no \"nope\" button", (await ob.ActAsync(id, "nope")).Reason);
@@ -114,7 +115,7 @@ public class OwnBannersTests
         ob.OnChange(_ => throw new InvalidOperationException("bad listener"));
         using var off = ob.OnChange(_ => seen++);
         ob.Post("k", new OwnBannerPost("t"));
-        Assert.Equal(1, seen); Assert.Contains(logs, l => l.Contains("bad listener"));
+        Assert.Equal(1, seen); Assert.Contains(logs, l => l.Contains("InvalidOperationException 0x80131509") && !l.Contains("bad listener"));
     }
 
     // ---- alarms (lane n-timer-notes): the timer's done pop-up

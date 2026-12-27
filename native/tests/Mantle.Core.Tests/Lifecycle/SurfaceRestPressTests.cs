@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,7 +21,7 @@ public partial class SurfaceHostTests
         public Folding(List<string> calls) { _calls = calls; }
         public bool Shown { get; private set; }
         public void Create() => _calls.Add("create");
-        public void Show(string why) { _calls.Add($"show({why})"); if (ThrowOnShow) throw new InvalidOperationException("no glass"); Shown = !NeverShown; }
+        public void Show(string why) { _calls.Add($"show({why})"); if (ThrowOnShow) throw new SaidException("no glass"); Shown = !NeverShown; }
         public void Hide(string why) { _calls.Add($"hide({why})"); Shown = false; }
         public void Destroy(string why) { _calls.Add($"destroy({why})"); Shown = false; }
         public bool SaysGone => true;

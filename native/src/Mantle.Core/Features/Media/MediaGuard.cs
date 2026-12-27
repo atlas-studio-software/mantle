@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Media;
 
@@ -58,11 +59,11 @@ public static class MediaGuard
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) {
             return Normalize(null) with { File = file, Found = false, Reason = $"no {FileName}, so no media app is protected" };
         } catch (Exception e) {
-            return Normalize(null) with { File = file, Found = false, Reason = $"{FileName} could not be read ({e.Message}), so no media app is protected" };
+            return Normalize(null) with { File = file, Found = false, Reason = $"{FileName} could not be read ({PlatformWords.Why(e)}), so no media app is protected" };
         }
         JsonNode? parsed;
         try { parsed = JsonNode.Parse(text.TrimStart('﻿')); }
-        catch (JsonException e) { return Normalize(null) with { File = file, Found = true, Reason = $"{FileName} is not valid JSON ({e.Message}), so no media app is protected" }; }
+        catch (JsonException e) { return Normalize(null) with { File = file, Found = true, Reason = $"{FileName} is not valid JSON ({PlatformWords.Why(e)}), so no media app is protected" }; }
         if (parsed is not JsonObject) return Normalize(null) with { File = file, Found = true, Reason = $"{FileName} is not a JSON object, so no media app is protected" };
         return Normalize(parsed) with { File = file, Found = true, Reason = null };
     }

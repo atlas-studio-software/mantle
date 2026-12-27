@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Bar.QuickSettings;
 
@@ -428,8 +429,8 @@ internal sealed partial class QsPanel
             _log($"qs: opened {what} ({target})");
             _room.Close?.Invoke($"{what} opened");   // qs.js toSettings: the panel gives way to what was asked for
         } catch (Exception e) {
-            _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {e.Message}";
-            _log($"qs: {what} did not open ({target}): {e.Message}");
+            _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {PlatformWords.Why(e)}";
+            _log($"qs: {what} did not open ({target}): {PlatformWords.Kind(e)}");
             Paint();
         }
     }

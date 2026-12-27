@@ -150,7 +150,7 @@ public sealed class TaskStripService : IDisposable
     {
         TaskList res;
         try { res = await BuildAsync().ConfigureAwait(true); }
-        catch (Exception e) { res = new TaskList(false, "the pinned list could not be built: " + e.Message, Array.Empty<TaskItem>()); }
+        catch (Exception e) { res = new TaskList(false, "the pinned list could not be built: " + PlatformWords.Why(e), Array.Empty<TaskItem>()); }
         // a push that arrived while it was built: its marks win over the ones the build started from
         if (_lastWindows != null) res = TaskStripBuilder.MarkActive(res, _lastWindows);
         _building = null;
@@ -170,7 +170,7 @@ public sealed class TaskStripService : IDisposable
                 running = RunningWindows.WithoutMantle(r) ?? new List<WinEntry>();
                 _lastWindows ??= running;
             } catch (Exception e) {
-                input.RunningProblem = "the running apps could not be read: " + e.Message;
+                input.RunningProblem = "the running apps could not be read: " + PlatformWords.Why(e);
             }
         }
         input.Running = running;
@@ -187,7 +187,7 @@ public sealed class TaskStripService : IDisposable
         }
         // 3. Mantle's own pin overlay (unreadable = Windows' pins as they are, with the reason)
         try { input.Overlay = PinOverlay.Read(_o.UserData); }
-        catch (Exception e) { input.OverlayProblem = e.Message; }
+        catch (Exception e) { input.OverlayProblem = PlatformWords.Why(e); }
         return await TaskStripBuilder.BuildAsync(input).ConfigureAwait(true);
     }
 
@@ -238,7 +238,7 @@ public sealed class TaskStripService : IDisposable
             FileSystemEventHandler h = (_, _) => _o.Host.Post(PinsChanged);
             w.Created += h; w.Deleted += h; w.Changed += h;
             w.Renamed += (_, _) => _o.Host.Post(PinsChanged);
-            w.Error += (_, e) => _o.Host.Post(() => WatchDied("the pinned shortcuts' folder watch stopped (" + e.GetException().Message + ")"));
+            w.Error += (_, e) => _o.Host.Post(() => WatchDied("the pinned shortcuts' folder watch stopped (" + PlatformWords.Why(e.GetException()) + ")"));
             w.EnableRaisingEvents = true;
             bool cameBack = _watch == null && _watchReason != null;
             _watch = w;
@@ -246,7 +246,7 @@ public sealed class TaskStripService : IDisposable
             if (cameBack) PinsChanged();   // a watch that comes back fires once
         } catch (Exception e) {
             WatchDied("the pinned shortcuts are not being watched, so a new pin only appears when the window list changes (" +
-                      (e is ArgumentException ? "the pins folder is missing" : e.Message) + ")");
+                      (e is ArgumentException ? "the pins folder is missing" : PlatformWords.Why(e)) + ")");
         }
     }
 

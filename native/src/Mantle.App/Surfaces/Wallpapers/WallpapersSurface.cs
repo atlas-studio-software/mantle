@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Mantle.Core.Platform;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Mantle.App.Surfaces.WallpapersIsland;
@@ -123,7 +124,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         catch (Exception x) when (x is COMException or InvalidOperationException or ArgumentException)
         {
             _opening = false;
-            _ctx.Log.Line($"did not open at {step}: {x.GetType().Name} 0x{x.HResult:X8} {x.Message.ReplaceLineEndings(" ")}");
+            _ctx.Log.Line($"did not open at {step}: {PlatformWords.Kind(x)}");
             if (step != "again") LetGo();
             _saysGone?.Invoke();
         }

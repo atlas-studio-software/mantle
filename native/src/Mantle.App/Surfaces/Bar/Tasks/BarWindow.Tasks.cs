@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -274,7 +275,7 @@ public sealed partial class BarWindow
             await bmp.SetSourceAsync(ms);
             img = bmp;
         } catch (Exception e) {
-            Host.Log.Line($"bar tasks: an icon failed to decode ({e.Message}); the letter tile shows instead");
+            Host.Log.Line($"bar tasks: an icon failed to decode ({PlatformWords.Kind(e)}); the letter tile shows instead");
         }
         if (_iconBitmaps.Count > 256) _iconBitmaps.Clear();
         _iconBitmaps[url] = img;

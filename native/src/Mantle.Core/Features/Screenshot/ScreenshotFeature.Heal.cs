@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Ocr;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Screenshot;
 
@@ -111,6 +112,6 @@ public sealed partial class ScreenshotFeature
     {
         if (open == null) return "Mantle was not given a way to open it";
         try { return await open(what).ConfigureAwait(true); }
-        catch (Exception e) { return e.Message.Split('\n')[0].Trim() is { Length: > 0 } m ? m : e.GetType().Name; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 }

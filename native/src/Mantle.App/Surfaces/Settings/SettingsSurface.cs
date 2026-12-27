@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Mantle.Core.Platform;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Mantle.App.Surfaces.SettingsIsland;
@@ -227,7 +228,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         {
             _opening = false;
             if (step != "again") _timing?.Failed();
-            _ctx.Log.Line($"did not open at {step}: {x.GetType().Name} 0x{x.HResult:X8} {x.Message.ReplaceLineEndings(" ")}");
+            _ctx.Log.Line($"did not open at {step}: {PlatformWords.Kind(x)}");
             if (step != "again") LetGo();
             SettingsDesk.Do(m => m.Closed());
             _ = _ctx.CallAsync("settings.closed", new JsonObject { ["failed"] = "Windows did not let Mantle make its window" });

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Data;
 
@@ -313,7 +314,7 @@ public sealed class JsonStore : IStore
             tmp = _spec.PidTmp ? $"{_path}.{Environment.ProcessId}.tmp" : _path + ".tmp";
         }
         string? fail;
-        try { fail = _files.WriteAtomic(_path, bytes, tmp); } catch (Exception e) { fail = e.GetType().Name + ": " + e.Message; }
+        try { fail = _files.WriteAtomic(_path, bytes, tmp); } catch (Exception e) { fail = PlatformWords.Why(e); }
         lock (_lock) {
             _pending--;
             if (fail != null) return StoreWrite.Failed($"{Name} could not be saved ({fail})");
@@ -357,7 +358,7 @@ public sealed class JsonStore : IStore
         Action<IStore>[] hs;
         lock (_lock) hs = _handlers.ToArray();
         foreach (var h in hs) {
-            try { h(this); } catch (Exception e) { _log.Line($"{Name}: a change listener threw: {e.Message}"); }
+            try { h(this); } catch (Exception e) { _log.Line($"{Name}: a change listener threw: {PlatformWords.Kind(e)}"); }
         }
     }
 

@@ -242,19 +242,19 @@ public sealed class LauncherRefreshTests
         rig.Roots.Broken = "the folder list broke";
         await rig.Svc.IndexAsync();
         var bad = Assert.Single(rig.Svc.Current.Sources);
-        Assert.Equal(("apps", 0, "error", "build() failed: the folder list broke"), (bad.Name, bad.Count, bad.Status, bad.Reason));
+        Assert.Equal(("apps", 0, "error", "the app list could not be made: the folder list broke"), (bad.Name, bad.Count, bad.Status, bad.Reason));
         Assert.Empty(rig.Svc.Search("audacity"));
-        Assert.Equal("build() failed: the folder list broke", rig.Svc.Launch("app:none").Reason);
+        Assert.Equal("the app list could not be made: the folder list broke", rig.Svc.Launch("app:none").Reason);
 
         rig.Roots.Broken = null;
         await rig.Svc.IndexAsync();                                // the next open builds again
         Assert.NotNull(rig.Row("Audacity"));
 
         var real = rig.Svc.Searcher;
-        rig.Svc.Searcher = (_, _, _) => throw new InvalidOperationException("the ranking broke");
+        rig.Svc.Searcher = (_, _, _) => throw new Mantle.Core.Platform.SaidException("the ranking broke");
         Assert.Empty(rig.Svc.Search("audacity"));
         bad = Assert.Single(rig.Svc.Current.Sources);
-        Assert.Equal(("error", "search() failed: the ranking broke"), (bad.Status, bad.Reason));
+        Assert.Equal(("error", "the search failed: the ranking broke"), (bad.Status, bad.Reason));
         Assert.DoesNotContain("audacity", rig.Log.All, StringComparison.OrdinalIgnoreCase);
 
         rig.Svc.Searcher = real;

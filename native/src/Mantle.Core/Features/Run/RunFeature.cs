@@ -71,7 +71,7 @@ public sealed partial class RunFeature : IFeature
         {
             string? no;
             try { no = OpenLauncher is { } open ? open(Mode, Chord) : "there is no launcher to open"; }
-            catch (Exception e) { no = "it threw (" + e.GetType().Name + ")"; }
+            catch (Exception e) { no = PlatformWords.Why(e); }
             if (no != null) ctx.Health(false, "Win+R cannot open the launcher: " + no);
         });
         ctx.Health(true, Ready);
@@ -131,7 +131,7 @@ public sealed partial class RunFeature : IFeature
             var r = LauncherLaunch.Launch(new LauncherItem { Id = "run", Kind = kind, Name = name, Subtitle = "", Path = path, MantleApp = mantleApp }, Dry, Seams);
             return new RunOutcome(r.Ok, r.Reason, r.DryRun, r.Pid);
         }
-        catch (Exception e) { return new RunOutcome(false, "It didn't open (" + e.GetType().Name + ")."); }
+        catch (Exception e) { return new RunOutcome(false, "It didn't open (" + PlatformWords.Why(e) + ")."); }
     }
 
     async Task<bool?> StatAsync(string path)

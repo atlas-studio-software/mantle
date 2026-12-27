@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -85,7 +86,7 @@ public sealed class ThemeCore
     WindowsMode ReadWindows()
     {
         WindowsMode r;
-        try { r = _windowsMode(); } catch (Exception e) { r = new WindowsMode(null, "Windows' mode could not be read (" + e.Message + ")"); }
+        try { r = _windowsMode(); } catch (Exception e) { r = new WindowsMode(null, "Windows' mode could not be read (" + PlatformWords.Why(e) + ")"); }
         string? mode = r.Mode is "dark" or "light" ? r.Mode : null;
         return new WindowsMode(mode, mode != null ? null : string.IsNullOrEmpty(r.Why) ? "Windows did not say whether apps are light or dark" : r.Why);
     }
@@ -120,7 +121,7 @@ public sealed class ThemeCore
     {
         var v = Get();
         foreach (var fn in _listeners.ToArray()) {
-            try { fn(Get()); } catch (Exception e) { _log.Line("theme: a listener threw: " + e.Message); }
+            try { fn(Get()); } catch (Exception e) { _log.Line("theme: a listener threw: " + PlatformWords.Kind(e)); }
         }
         return v;
     }
@@ -166,7 +167,7 @@ public sealed class ThemeCore
         int id = ++_saveSeq;
         var done = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         write.ContinueWith(t => {
-            string? err = t.IsFaulted ? t.Exception?.GetBaseException().Message ?? "it failed" : t.Result.Ok ? null : t.Result.Reason;
+            string? err = t.IsFaulted ? PlatformWords.Why(t.Exception) : t.Result.Ok ? null : t.Result.Reason;
             try {
                 _behind!(() => {
                     try {
@@ -175,7 +176,7 @@ public sealed class ThemeCore
                     } finally { done.TrySetResult(); }
                 });
             } catch (Exception e) {
-                _log.Line("theme: the save's outcome could not be passed back (" + e.Message + ")" + (err != null ? "; it failed: " + err : ""));
+                _log.Line("theme: the save's outcome could not be passed back (" + PlatformWords.Kind(e) + ")" + (err != null ? "; it failed: " + err : ""));
                 done.TrySetResult();
             }
         }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskContinuationOptions.None, System.Threading.Tasks.TaskScheduler.Default);

@@ -25,7 +25,7 @@ public class SpotifyProcsTests
     public SpotifyProcsTests()
     {
         _pf.Start();
-        _p = new SpotifyProcs(_pf, Exe) { Rows = () => _rowsFail == null ? _rows : throw new InvalidOperationException(_rowsFail) };
+        _p = new SpotifyProcs(_pf, Exe) { Rows = () => _rowsFail == null ? _rows : throw new SaidException(_rowsFail) };
     }
 
     JsonObject LastArgs => JsonNode.Parse(_pf.Calls[^1].ArgsJson)!.AsObject();

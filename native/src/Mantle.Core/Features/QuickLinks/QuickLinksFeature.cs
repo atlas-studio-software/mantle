@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Run;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.QuickLinks;
 
@@ -186,7 +187,7 @@ public sealed class QuickLinksFeature : IFeature
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            return new LaunchResult(false, s.Name + " didn't open: " + e.Message);
+            return new LaunchResult(false, s.Name + " didn't open: " + PlatformWords.Why(e));
         }
     }
 

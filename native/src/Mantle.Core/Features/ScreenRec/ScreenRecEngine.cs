@@ -40,7 +40,7 @@ public sealed class DiskRecFiles : IRecFiles
     public string? MakeDir(string dir)
     {
         try { Directory.CreateDirectory(dir); return null; }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 
     public bool Exists(string path) => File.Exists(path);
@@ -230,7 +230,7 @@ public sealed class ScreenRecEngine
         DateTimeOffset local = TimeZoneInfo.ConvertTime(_w.Clock.Time.GetUtcNow(), _w.Clock.Time.LocalTimeZone);
         string path = Path.Combine(dir, ScreenRecCore.RecordingName(local));
         try { rec.Proc = _w.Launcher.Start(_w.Exe, new[] { "--record" }, rec); }
-        catch (Exception e) { return Unclaim($"the recorder did not start ({Clip(e.Message, 200)})"); }
+        catch (Exception e) { return Unclaim($"the recorder did not start ({PlatformWords.Why(e)})"); }
         string spec = ScreenRecCore.SpecFor(target, set.Fps, set.Audio, set.Mic, path, _w.Test, _w.StandIn?.Pid ?? 0, _w.TestSecs).ToJsonString();
         if (!rec.Proc.TryWriteLine(spec, w => End(rec, rec.St with { Phase = "failed", Error = $"the recorder did not take its settings ({Clip(w, 160)})" }, kill: true), out string? wrote)) {
             rec.Proc.Kill();

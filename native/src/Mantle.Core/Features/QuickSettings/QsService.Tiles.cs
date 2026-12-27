@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.QuickSettings;
 
@@ -142,7 +143,7 @@ public sealed partial class QsService
                 "airplane" => await SetAirplaneAsync(on).ConfigureAwait(true),
                 _ => on ? await StartFocusAsync().ConfigureAwait(true) : await EndFocusAsync("its tile", cancelTimer: true).ConfigureAwait(true),
             };
-        } catch (Exception e) { r = TileReply(tile, false, Plain(e.Message)); }
+        } catch (Exception e) { r = TileReply(tile, false, Plain(PlatformWords.Why(e))); }
         _tBusy.Remove(tile);
         bool dry = QsParts.IsTrue(r["dryRun"]);
         if (!dry && _fixture == null) _ = TilesRefreshAsync("after a switch");

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Mantle.Core.Features.GameMode;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -176,7 +177,7 @@ public static class CornerRules
         if (!string.IsNullOrEmpty(i.Guard)) { Reset("disarmed", i.Guard, c); return Out(null, null, why); }
         ButtonRead b;
         try { b = i.Buttons != null ? i.Buttons() : new ButtonRead(false, Reason: "there is no mouse button reader"); }
-        catch (Exception e) { b = new ButtonRead(false, Reason: "the reader threw: " + e.Message); }
+        catch (Exception e) { b = new ButtonRead(false, Reason: PlatformWords.Why(e)); }
         if (!b.Ok) {
             Reset();
             return Out(null, null, $"the mouse buttons cannot be read ({(string.IsNullOrEmpty(b.Reason) ? "no reason" : b.Reason)}), so a corner could fire in the middle of a drag");

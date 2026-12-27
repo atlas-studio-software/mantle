@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -158,7 +159,7 @@ public sealed class GcalStore : IGcalStore
 public sealed record GcalSecret(JsonObject? Value, string? Broken);
 
 /// A store write or delete that failed; Code is Node's (ENOENT, EPERM, EBUSY ...) or the gate's words.
-public sealed class GcalStoreError : Exception
+public sealed class GcalStoreError : Exception, ISaid
 {
     public GcalStoreError(string code, string message) : base(message) { Code = code; }
     public string Code { get; }

@@ -99,7 +99,7 @@ public sealed class NotificationArea : IDisposable
             Set(o);
             _log($"tray: a --test run with MANTLE_TEST_TRAY: {((JsonArray)o["items"]!).Count} made-up icons ({o["status"]}); the runner's own tray is never read or clicked");
         } catch (JsonException e) {
-            Set(new JsonObject { ["status"] = "unavailable", ["reason"] = $"MANTLE_TEST_TRAY is not JSON ({e.Message})", ["items"] = new JsonArray() });
+            Set(new JsonObject { ["status"] = "unavailable", ["reason"] = $"MANTLE_TEST_TRAY is not JSON ({PlatformWords.Why(e)})", ["items"] = new JsonArray() });
         }
     }
 

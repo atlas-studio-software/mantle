@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.AutoPause;
 
@@ -106,7 +107,7 @@ public sealed class AutoPauseLink
     IDisposable Later(int ms, Action fn) => _o.Clock.Later(TimeSpan.FromMilliseconds(ms), fn);
 
     /// Fire and forget, but never silently: a fault is logged.
-    void Fire(Task t, string what) => t.ContinueWith(x => Log($"auto-pause link: {what} threw: {x.Exception?.GetBaseException().Message}"),
+    void Fire(Task t, string what) => t.ContinueWith(x => Log($"auto-pause link: {what} threw: {PlatformWords.Kind(x.Exception)}"),
         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     Task Delay(int ms) { var t = new TaskCompletionSource<bool>(); Later(ms, () => t.TrySetResult(true)); return t.Task; }
@@ -144,7 +145,7 @@ public sealed class AutoPauseLink
             {
                 _again = false;
                 try { await ElectOnce(why).ConfigureAwait(true); }
-                catch (Exception e) { Log($"auto-pause link: electing threw: {e.Message}"); }
+                catch (Exception e) { Log($"auto-pause link: electing threw: {PlatformWords.Kind(e)}"); }
             } while (_again && !_stopped);
         }
         finally { _electing = null; done.TrySetResult(_role); }
@@ -295,7 +296,7 @@ public sealed class AutoPauseLink
     {
         var p = _hostPort;
         _gen += 1;
-        try { await _o.Retire(why).ConfigureAwait(true); } catch (Exception e) { Log($"auto-pause link: retiring threw: {e.Message}"); }
+        try { await _o.Retire(why).ConfigureAwait(true); } catch (Exception e) { Log($"auto-pause link: retiring threw: {PlatformWords.Kind(e)}"); }
         _o.HostStop(why);
         Log($"auto-pause link: no longer the host on {(p is int n ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : "no port")} ({why})");
         _role = "off"; _hostPort = null; ClearTimers(); Changed();

@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -95,13 +96,13 @@ public class FeatureCommandsTests
     {
         var rig = new Rig(t);
         Assert.Null(FeatureSeam.Start(rig.Hub, () => { }));
-        Assert.Equal("no feature started: the feature seam threw the catalog is empty",
-            FeatureSeam.Start(rig.Hub, () => throw new InvalidOperationException("the catalog is empty"), rig.Lines.Add));
+        Assert.Equal("no feature started: the features could not start (the catalog is empty)",
+            FeatureSeam.Start(rig.Hub, () => throw new SaidException("the catalog is empty"), rig.Lines.Add));
         var p = rig.Hub.Piece("seam");
         Assert.Equal("Features", p.Label);
         Assert.True(p.On);
         Assert.False(p.Ok);
-        Assert.True(rig.Logged("the feature seam could not start: System.InvalidOperationException: the catalog is empty"));
+        Assert.True(rig.Logged("the feature seam could not start: SaidException: the catalog is empty"));
         await Task.CompletedTask;
     });
 

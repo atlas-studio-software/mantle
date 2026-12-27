@@ -70,7 +70,7 @@ public sealed class MediaService
     {
         _o = o;
         if (o.Test && o.Fixture is { Length: > 0 } fx) {
-            try { _fixture = JsonNode.Parse(fx) as JsonObject; } catch (JsonException e) { o.Log($"media: MANTLE_TEST_MEDIA is not JSON ({e.Message}), so the sidecar is read"); }
+            try { _fixture = JsonNode.Parse(fx) as JsonObject; } catch (JsonException e) { o.Log($"media: MANTLE_TEST_MEDIA is not JSON ({PlatformWords.Kind(e)}), so the sidecar is read"); }
             if (_fixture != null) o.Log("media: a --test run with MANTLE_TEST_MEDIA: the sessions are its made-up ones, never the sidecar's");
         }
         o.Events.Replay(Event, () => El(_last ?? Unread()));
@@ -300,12 +300,12 @@ public sealed class MediaService
                 _last = p;
                 _o.Events.Publish(Event, El(p));
                 foreach (var fn in _listeners.ToArray()) {
-                    try { fn(p); } catch (Exception e) { _o.Log($"mantle: a media listener threw: {e.Message}"); }
+                    try { fn(p); } catch (Exception e) { _o.Log($"mantle: a media listener threw: {PlatformWords.Kind(e)}"); }
                 }
                 PollArm(p);
             } while (_again && !_stopped);
         } catch (Exception e) {
-            _o.Log($"mantle: the media push ({why}) threw: {e}");
+            _o.Log($"mantle: the media push ({why}) threw: {PlatformWords.Trace(e)}");
         } finally {
             _busy = false;
             _reading = null;

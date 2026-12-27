@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Notifications;
 using Mantle.Core.Features.Toasts;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Updates;
 
@@ -125,7 +126,7 @@ public sealed class UpdateBanners(OwnBanners banners, IUpdateLater later, Func<s
         if (link is null || !Regex.IsMatch(link, @"^https://\S+\z", RegexOptions.IgnoreCase))
             why = $"the {(download ? "installer" : "release page")} link is {(string.IsNullOrEmpty(link) ? "missing" : "not a secure web link")}";
         else
-            try { why = await open(link); } catch (Exception e) { why = $"Windows could not open the link ({UpdateCards.NoDot(e.Message)})"; }
+            try { why = await open(link); } catch (Exception e) { why = $"Windows could not open the link ({PlatformWords.Why(e)})"; }
         if (why is null) return await Later();
         _log($"the {(download ? "download" : "release page")} was not opened");
         Post("link-failed", UpdateCards.LinkFailed(download, tag, why, string.IsNullOrEmpty(link) ? _view is { } v ? UpdateCards.Steps(v) : null : link));

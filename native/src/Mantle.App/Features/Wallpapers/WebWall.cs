@@ -22,6 +22,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage.Streams;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Features.Wallpapers;
 
@@ -113,7 +114,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
             _box.Children.Add(v);
             await v.EnsureCoreWebView2Async(_env);
             if (_gone) { Shut(v); return; }                 // changed again while it was being made
-            if (v.CoreWebView2 is not { } c) throw why ?? new InvalidOperationException("no web view came");
+            if (v.CoreWebView2 is not { } c) throw why ?? new SaidException("no web view came");
             _core = c;
             Fence(c);
             _log($"wallpaper {_id}: a web view is open for it, WebView2 {version}" + (Host.Args.Test ? $", process {c.BrowserProcessId}" : ""));
@@ -251,7 +252,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
 
     async Task<byte[]> Shoot()
     {
-        if (_core is not { } c) throw new InvalidOperationException("no page");
+        if (_core is not { } c) throw new SaidException("no page");
         using var mem = new InMemoryRandomAccessStream();
         await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, mem).AsTask().WaitAsync(ShotWait);
         var png = new byte[mem.Size];

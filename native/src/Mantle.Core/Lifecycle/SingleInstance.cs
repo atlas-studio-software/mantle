@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core;
 
@@ -99,14 +100,14 @@ public sealed class SingleInstance : IDisposable
                     if (argv != null) {
                         server.WriteByte(1);   // the ack: the sender may now say "handed off" and exit
                         server.Flush();
-                        try { onArgs(argv); } catch (Exception e) { onError("a hand-off could not be handled: " + e.Message); }
+                        try { onArgs(argv); } catch (Exception e) { onError("a hand-off could not be handled: " + PlatformWords.Kind(e)); }
                     } else onError("a hand-off message could not be read (empty, too long or not a list of arguments)");
                     failures = 0;
                 } catch (OperationCanceledException) {
                     break;
                 } catch (Exception e) {
                     failures++;
-                    onError($"the hand-off pipe failed ({e.GetType().Name}: {e.Message}); retrying in {Math.Min(failures, 10)} s");
+                    onError($"the hand-off pipe failed ({PlatformWords.Kind(e)}); retrying in {Math.Min(failures, 10)} s");
                     try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(failures, 10)), ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                 } finally {
                     server?.Dispose();
@@ -156,7 +157,7 @@ public sealed class SingleInstance : IDisposable
             reason = $"the running instance did not answer on its pipe within {timeout.TotalSeconds:0.#} s";
             return false;
         } catch (Exception e) {
-            reason = $"the hand-off failed ({e.GetType().Name}: {e.Message})";
+            reason = $"the hand-off failed ({PlatformWords.Kind(e)})";
             return false;
         }
     }

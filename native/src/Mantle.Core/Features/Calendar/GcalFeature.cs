@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -188,7 +189,7 @@ public sealed class GcalFeature : IFeature
         if (_host?.PickFile is not { } pick) return Fail("choosing the Google client file is not in the native app yet");
         string? path;
         try { path = await pick("Choose your Google client file", ClientFolder()).ConfigureAwait(true); }
-        catch (Exception e) { return Fail("the file dialog did not open (" + GcalCore.Cut(e.Message, 60) + ")"); }
+        catch (Exception e) { return Fail("the file dialog did not open (" + PlatformWords.Why(e) + ")"); }
         if (string.IsNullOrEmpty(path)) return new JsonObject { ["ok"] = false, ["cancelled"] = true, ["reason"] = "no file was chosen" };
         string text;
         try {
@@ -221,7 +222,7 @@ public sealed class GcalFeature : IFeature
     {
         if (_host?.OpenExternal is { } open) return open(url);
         try { using var p = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); return null; }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 
     IReadOnlyDictionary<string, bool> Choices()

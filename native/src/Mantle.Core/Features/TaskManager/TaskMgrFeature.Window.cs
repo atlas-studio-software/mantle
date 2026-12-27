@@ -24,7 +24,7 @@ public sealed partial class TaskMgrFeature
         if (verb == Pages.GameCore.CarryVerb) return OnHost(() => new ValueTask<PlatformReply>(_stopped ? PlatformReply.Fail(PlatformOutcome.Refused, StoppedWords) : TakeCarry(args)), e => PlatformReply.Fail(PlatformOutcome.Failed, "Mantle failed (" + e.GetType().Name + ")"));
         return OnHost(
             () => _stopped ? new(PlatformReply.Fail(PlatformOutcome.Refused, StoppedWords)) : _ctx.Platform.CallAsync(verb, args, timeout),
-            e => PlatformReply.Fail(PlatformOutcome.Failed, "Mantle failed (" + e.GetType().Name + ")"));
+            e => PlatformReply.Fail(PlatformOutcome.Failed, PlatformWords.Why(e)));
     }
 
     /// A saved choice, or null.
@@ -41,7 +41,7 @@ public sealed partial class TaskMgrFeature
         }
         var w = await _ctx.Settings.SetAsync(key, value).ConfigureAwait(true);
         return w.Ok ? null : w.Reason ?? "the settings file did not take it";
-    }, e => "Mantle failed (" + e.GetType().Name + ")");
+    }, e => PlatformWords.Why(e));
 
     // What the last window saw, for the first look of the next one. In memory only, one copy, and gone with the feature.
     private LastSeen? _lastSeen;
@@ -56,7 +56,7 @@ public sealed partial class TaskMgrFeature
     public ValueTask<string?> IconAsync(string path) => _h.Icon is not { } icon ? new((string?)null) : OnHost(() => icon(path), _ => null);
 
     /// One of Windows' own programs: null when it started, else why not.
-    public ValueTask<string?> StartAsync(string exe) => OnHost(() => new ValueTask<string?>(Start(exe)), e => e.GetType().Name);
+    public ValueTask<string?> StartAsync(string exe) => OnHost(() => new ValueTask<string?>(Start(exe)), e => PlatformWords.Why(e));
 
     /// Pids, counts and states only.
     public void Say(string line) => _clock.Post(() => { if (!_stopped) _ctx.Log(line); });
@@ -64,7 +64,7 @@ public sealed partial class TaskMgrFeature
     private string? Start(string exe)
     {
         try { return (_h.Spawn ?? (x => new Mantle.Core.Features.TopBar.ProcessTopBarShell().Spawn(x, Array.Empty<string>())))(exe); }
-        catch (Exception e) { return e.GetType().Name; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     }
 
     private ValueTask<T> OnHost<T>(Func<ValueTask<T>> work, Func<Exception, T> failed)

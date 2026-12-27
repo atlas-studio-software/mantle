@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -116,7 +117,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         try { run(); return true; }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
-            Broke($"{what} ({e.GetType().Name})");
+            Broke($"{what} ({PlatformWords.Why(e)})");
             return false;
         }
     }

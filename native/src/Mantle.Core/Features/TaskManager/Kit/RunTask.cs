@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Kit;
 
@@ -66,7 +67,7 @@ public sealed class RunTaskBody : AskBody
     {
         Browsed b;
         try { b = await _shell.Host.Browse().ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { b = new Browsed(null, e.Message); }
+        catch (Exception e) when (e is not OutOfMemoryException) { b = new Browsed(null, PlatformWords.Why(e)); }
         if (b.Why is { } why) Failed = OpAnswer.No($"Browse did not open: {why}");
         else if (b.Path is { Length: > 0 } path) { Failed = null; _line = path.Any(char.IsWhiteSpace) ? $"\"{path}\"" : path; }
         return false;

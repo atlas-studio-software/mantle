@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Toasts;
 
@@ -184,7 +185,7 @@ internal sealed class ToastsSurface : ISurface
         _items.Clear();
         WatchEsc();
         var w = _win; _win = null; _more = null; _visible = false; _heldWhy = null; _lastLayout = "";
-        try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + e.Message + ")"); }
+        try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + PlatformWords.Kind(e) + ")"); }
         _ctx.Log.Line("window closed (" + why + ")");
     }
 
@@ -689,7 +690,7 @@ internal sealed class ToastsSurface : ISurface
                 if (text != null)
                 {
                     try { var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(text); global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); SayOn(it, "Copied", false); }
-                    catch (Exception e) { SayOn(it, "Not copied: " + e.Message, true); }
+                    catch (Exception e) { SayOn(it, "Not copied: " + PlatformWords.Why(e), true); }
                 }
                 else SayOn(it, "Not copied: " + (why ?? "no reason came back"), true);
             };

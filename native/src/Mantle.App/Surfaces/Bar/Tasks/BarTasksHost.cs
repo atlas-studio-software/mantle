@@ -81,8 +81,8 @@ internal sealed partial class BarTasksHost : IDisposable
     static byte[] ReadFavorites(string key)
     {
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key)
-            ?? throw new InvalidOperationException(@"HKCU\" + key + " could not be opened (the value is not there)");
-        return k.GetValue("Favorites") as byte[] ?? throw new InvalidOperationException(@"HKCU\" + key + " has no REG_BINARY Favorites value");
+            ?? throw new SaidException(@"HKCU\" + key + " could not be opened (the value is not there)");
+        return k.GetValue("Favorites") as byte[] ?? throw new SaidException(@"HKCU\" + key + " has no REG_BINARY Favorites value");
     }
 
     /// On the host thread, once: start the strip's host side on the platform.
@@ -97,7 +97,7 @@ internal sealed partial class BarTasksHost : IDisposable
         Mantle.Core.Data.IStore? overlay = null;
         string? overlayWhy = null;
         try { _stores = Mantle.Core.Data.Stores.For(Host.Paths, Host.Gate, Host.Log); overlay = _stores.Open(@"features\jumplist.json"); }
-        catch (Exception e) { overlayWhy = e.Message; }
+        catch (Exception e) { overlayWhy = PlatformWords.Why(e); }
         string? orderFail = Host.Args.Test && Host.Env("MANTLE_TEST_ORDER_FAIL") is { Length: > 0 } f ? "a test asked every pin order save to fail (MANTLE_TEST_ORDER_FAIL: " + f + ")" : null;
         if (overlayWhy != null) _log("bar tasks: Mantle's own pin list could not be opened, so a dragged pin order is not saved: " + overlayWhy);
         _svc = new TaskStripService(new TaskStripOptions {
@@ -126,7 +126,7 @@ internal sealed partial class BarTasksHost : IDisposable
         _host.Post(async () => {
             TaskOpenResult r;
             try { r = await svc.OpenAsync(id, fresh, windows).ConfigureAwait(true); }
-            catch (Exception e) { r = new TaskOpenResult(false, "the click failed: " + e.Message); }
+            catch (Exception e) { r = new TaskOpenResult(false, "the click failed: " + PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
     }
@@ -139,7 +139,7 @@ internal sealed partial class BarTasksHost : IDisposable
         _host.Post(async () => {
             TaskOpenResult r;
             try { r = await svc.WindowAsync(hwnd, action).ConfigureAwait(true); }
-            catch (Exception e) { r = new TaskOpenResult(false, "the window action failed: " + e.Message); }
+            catch (Exception e) { r = new TaskOpenResult(false, "the window action failed: " + PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
     }
@@ -153,7 +153,7 @@ internal sealed partial class BarTasksHost : IDisposable
         _host.Post(async () => {
             OrderSaved r;
             try { r = await svc.OrderAsync(group, copy, from, to).ConfigureAwait(true); }
-            catch (Exception e) { r = new OrderSaved(false, "the new order was not saved: " + e.Message); }
+            catch (Exception e) { r = new OrderSaved(false, "the new order was not saved: " + PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
     }
@@ -166,7 +166,7 @@ internal sealed partial class BarTasksHost : IDisposable
         _host.Post(async () => {
             T r;
             try { r = await work().ConfigureAwait(true); }
-            catch (Exception e) { r = fail(e.Message); }
+            catch (Exception e) { r = fail(PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
     }
@@ -218,7 +218,7 @@ internal sealed partial class BarTasksHost : IDisposable
                 string why = t.TryGetProperty("reason", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.String ? " - " + r.GetString() : "";
                 _ui.PostUi("bar tasks work", () => OnTopToast?.Invoke(text + why));
             });
-        } catch (Exception e) { OnTopCant("could not subscribe to the pin state (" + e.Message + ")"); }
+        } catch (Exception e) { OnTopCant("could not subscribe to the pin state (" + PlatformWords.Why(e) + ")"); }
     }
 
     IDisposable? _ontopAsk;
@@ -267,7 +267,7 @@ internal sealed partial class BarTasksHost : IDisposable
                     string did = o.TryGetProperty("did", out var dd) ? dd.ToString() : "";
                     r = new JumpAct(ok, ok ? text : (why != null ? $"{text}: {why}" : text), DryRun: did == "dry", Did: did);
                 }
-            } catch (Exception e) { r = new JumpAct(false, e.Message); }
+            } catch (Exception e) { r = new JumpAct(false, PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
         });
     }
@@ -314,7 +314,7 @@ internal sealed class BarTaskActions : ITaskActions
     public ValueTask<string?> OpenWindowsOwnAsync(string target)
     {
         try { Grant(); using var p = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return ValueTask.FromResult<string?>(null); }
-        catch (Exception e) { return ValueTask.FromResult<string?>(e.Message); }
+        catch (Exception e) { return ValueTask.FromResult<string?>(PlatformWords.Why(e)); }
     }
 
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
@@ -325,7 +325,7 @@ internal sealed class BarTaskActions : ITaskActions
     {
         var tcs = new TaskCompletionSource<string?>();
         // lane quit-capture: dropped by the exit gate after it was queued = answered, never awaited for ever
-        if (!_ui.PostUi("bar tasks work", () => { try { tcs.TrySetResult(work()); } catch (Exception e) { tcs.TrySetResult(e.Message); } }, () => tcs.TrySetResult("Mantle is leaving")))
+        if (!_ui.PostUi("bar tasks work", () => { try { tcs.TrySetResult(work()); } catch (Exception e) { tcs.TrySetResult(PlatformWords.Why(e)); } }, () => tcs.TrySetResult("Mantle is leaving")))
             tcs.TrySetResult("the bar's window thread is gone");
         return tcs.Task;
     }
@@ -372,7 +372,7 @@ internal sealed class BarTaskActions : ITaskActions
                 Grant();
                 using var p = Process.Start(new ProcessStartInfo(lnk) { UseShellExecute = true });
                 return new TaskOpenResult(true, null, "launched");
-            } catch (Exception e) { return new TaskOpenResult(false, $"Windows would not start{again} {item.Name} from {lnk}: {e.Message}"); }
+            } catch (Exception e) { return new TaskOpenResult(false, $"Windows would not start{again} {item.Name} from {lnk}: {PlatformWords.Why(e)}"); }
         }
         if (aumid != null) {
             Grant();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Desktop;
 
@@ -49,6 +50,6 @@ public sealed record DeskFixture(DateTime? Now, DeskStats.View? Stats, string? M
             (int, int)? at = r.TryGetProperty("menuAt", out var ma) && ma.ValueKind == JsonValueKind.Array && ma.GetArrayLength() == 2
                 ? (ma[0].GetInt32(), ma[1].GetInt32()) : null;
             return new DeskFixture(now, stats, mc is null or "ok" ? null : mc, mc is null or "ok", strip, off, at);
-        } catch (Exception e) { error = "MANTLE_TEST_DESKTOP could not be read: " + e.Message; return null; }
+        } catch (Exception e) { error = "MANTLE_TEST_DESKTOP could not be read: " + PlatformWords.Why(e); return null; }
     }
 }

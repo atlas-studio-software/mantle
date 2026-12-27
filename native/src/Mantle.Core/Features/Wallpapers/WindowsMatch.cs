@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Mantle.Core.Look;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Wallpapers;
 
@@ -49,7 +50,7 @@ public sealed class WindowsMatch(bool lockScreen)
         if (read == null) { State = Unchanged($"this Mantle has no way to reach {_name}"); return null; }
         if (Same(_done, target)) return null;
         WindowsPicture now;
-        try { now = read(); } catch (Exception e) { now = new(false, null, "", e.Message); }
+        try { now = read(); } catch (Exception e) { now = new(false, null, "", PlatformWords.Why(e)); }
         if (!now.Ok || !Same(now.Picture, target) || !(lockScreen || now.Fit is "" or "fill")) return target;
         _done = target;
         State = Matches();

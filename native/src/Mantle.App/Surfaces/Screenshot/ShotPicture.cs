@@ -7,11 +7,12 @@ using System.Runtime.Intrinsics;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Screenshot;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
 /// <summary>A frame that is not its screen's. The message is plain words for a person and never names the file.</summary>
-internal sealed class ShotFrameException(string why) : Exception(why);
+internal sealed class ShotFrameException(string why) : Exception(why), ISaid;
 
 /// <summary>
 /// One monitor's frozen picture on its way from the sidecar's BMP to the screen: Offset header bytes, then w x h pixels as

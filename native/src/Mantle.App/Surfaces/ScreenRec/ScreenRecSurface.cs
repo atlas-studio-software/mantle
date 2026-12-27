@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.ScreenRec;
 
@@ -256,7 +257,7 @@ internal sealed class ScreenRecSurface : ISurface
             _ctx.Log.Line($"shown: {show} ({_phase})");
         } catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException or XamlParseException) {
             // the recording goes on without its control: say so, and leave the other ways to stop it
-            _ctx.Log.Line($"the control could not show ({e.GetType().Name}: {e.Message}); Win+Shift+S still stops a recording");
+            _ctx.Log.Line($"the control could not show ({PlatformWords.Kind(e)}); Win+Shift+S still stops a recording");
             Drop("it failed to draw");
         }
     }

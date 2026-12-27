@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -288,7 +289,7 @@ internal sealed partial class ShotCardSurface
         catch (Exception e)
         {
             _ctx.Log.Line($"#{seq}: {cmd} threw ({e.GetType().Name})");
-            return CommandResult.Fail("that did not work inside Mantle (" + e.GetType().Name + ")");
+            return CommandResult.Fail("that did not work: " + PlatformWords.Why(e));
         }
     }
 

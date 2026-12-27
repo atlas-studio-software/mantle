@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -87,7 +88,7 @@ internal sealed class LauncherRig : IDisposable
     internal sealed class BreakableRoots(IReadOnlyList<StartMenuRoot> real) : IReadOnlyList<StartMenuRoot>
     {
         public string? Broken;
-        IReadOnlyList<StartMenuRoot> Now => Broken == null ? real : throw new InvalidOperationException(Broken);
+        IReadOnlyList<StartMenuRoot> Now => Broken == null ? real : throw new SaidException(Broken);
         public StartMenuRoot this[int index] => Now[index];
         public int Count => Now.Count;
         public IEnumerator<StartMenuRoot> GetEnumerator() => Now.GetEnumerator();

@@ -33,9 +33,9 @@ public sealed class JumpListTests
     public void Window_handles_are_numbers_unique_and_at_most_64()
     {
         Assert.Equal(new[] { "12", "0x1F" }, JumpRules.HwndsOf(new[] { "12", "", null, "12", "0x1F" }));
-        Assert.Throws<ArgumentException>(() => JumpRules.HwndsOf(new[] { "12; rm" }));
+        Assert.Throws<SaidArgumentException>(() => JumpRules.HwndsOf(new[] { "12; rm" }));
         var many = Enumerable.Range(1, 65).Select(i => (string?)i.ToString()).ToArray();
-        Assert.Contains("more than 64 windows", Assert.Throws<ArgumentException>(() => JumpRules.HwndsOf(many)).Message);
+        Assert.Contains("more than 64 windows", Assert.Throws<SaidArgumentException>(() => JumpRules.HwndsOf(many)).Message);
     }
 
     [Fact]
@@ -46,11 +46,11 @@ public sealed class JumpListTests
         Assert.Equal(@"C:\Apps\notes.exe", t["exe"]!.ToString());
         Assert.Null(t["app"]);
         Assert.Equal("Some.App!Main", JumpRules.TargetOf(App(exe: null, aumid: "Some.App!Main"))["app"]!.ToString());
-        Assert.Contains("cannot start", Assert.Throws<ArgumentException>(() => JumpRules.TargetOf(App(exe: "https://x.example/a.exe"))).Message);
-        Assert.Throws<ArgumentException>(() => JumpRules.TargetOf(App(exe: @"C:\a\..\b.exe")));
-        Assert.Contains("does not know", Assert.Throws<ArgumentException>(() => JumpRules.TargetOf(App(exe: null, aumid: @"C:\x"))).Message);
+        Assert.Contains("cannot start", Assert.Throws<SaidArgumentException>(() => JumpRules.TargetOf(App(exe: "https://x.example/a.exe"))).Message);
+        Assert.Throws<SaidArgumentException>(() => JumpRules.TargetOf(App(exe: @"C:\a\..\b.exe")));
+        Assert.Contains("does not know", Assert.Throws<SaidArgumentException>(() => JumpRules.TargetOf(App(exe: null, aumid: @"C:\x"))).Message);
         Assert.Equal(JumpRules.ExplorerAppId, JumpRules.TargetOf(App(exe: null, aumid: "Mantle.Files"))["app"]!.ToString());
-        Assert.Contains("does not know which program", Assert.Throws<ArgumentException>(() => JumpRules.TargetOf(App(exe: null))).Message);
+        Assert.Contains("does not know which program", Assert.Throws<SaidArgumentException>(() => JumpRules.TargetOf(App(exe: null))).Message);
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class JumpListTests
         var r = PinOverlayEdit.Pin(o, new PinOverlayEdit.App("y", "Task Manager", @"c:\e\electron.exe", "Mantle.TaskManager"));
         Assert.Equal("added", r.Did);
         Assert.Equal(2, r.Overlay.Add.Count);
-        Assert.Throws<InvalidOperationException>(() => PinOverlayEdit.Pin(PinOverlay.Empty, new PinOverlayEdit.App("z", "Z", null, null)));
+        Assert.Throws<SaidException>(() => PinOverlayEdit.Pin(PinOverlay.Empty, new PinOverlayEdit.App("z", "Z", null, null)));
     }
 
     [Fact]

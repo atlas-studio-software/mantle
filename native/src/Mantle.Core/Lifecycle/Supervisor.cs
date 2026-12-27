@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -186,7 +187,7 @@ public sealed class Supervisor
         try {
             child = _o.Spawn(_o.SidecarExe, args, l => OnLine(run, l), c => OnExit(run, c));
         } catch (Exception e) {
-            _on = false; _offWhy = $"the supervisor would not start ({e.Message})";
+            _on = false; _offWhy = $"the supervisor would not start ({PlatformWords.Why(e)})";
             _o.Log($"crash recovery is OFF: {_offWhy}");
             return;
         }

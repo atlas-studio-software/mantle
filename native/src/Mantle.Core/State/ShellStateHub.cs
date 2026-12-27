@@ -24,12 +24,12 @@ public sealed class ShellStateHub : IShellStateHub
 
     public bool Set(Func<ShellState, ShellState> change)
     {
-        var next = change(Current) ?? throw new InvalidOperationException("a ShellState change returned null");
+        var next = change(Current) ?? throw new SaidException("a ShellState change returned null");
         if (Same(Current, next)) return false;
         Current = next;
         foreach (var h in _handlers.ToArray()) {
             try { h(next); }
-            catch (Exception e) { _log?.Invoke($"mantle-native: a state subscriber failed ({e.GetType().Name}: {e.Message})"); }
+            catch (Exception e) { _log?.Invoke($"mantle-native: a state subscriber failed ({PlatformWords.Kind(e)})"); }
         }
         return true;
     }

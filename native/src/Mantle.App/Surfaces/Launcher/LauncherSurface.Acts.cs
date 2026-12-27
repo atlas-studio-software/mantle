@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Launcher;
 using Mantle.Core.Features.LauncherIndex;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Launcher;
 
@@ -36,13 +37,13 @@ internal sealed partial class LauncherSurface
             var a = await _ctx.CallAsync(name, args);
             return new(a.Ok, a.Result, a.Error, false);
         }
-        catch (Exception e) when (e is not OutOfMemoryException) { return new(false, default, e.Message, true); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return new(false, default, PlatformWords.Why(e), true); }
     }
 
     JsonElement? Faked(string name)
     {
         try { return JsonDocument.Parse(File.ReadAllText(_answers!)).RootElement.TryGetProperty(name, out var v) ? v : null; }
-        catch (Exception e) when (e is IOException or JsonException) { _ctx.Log.Line("the test's answers could not be read: " + e.Message); return null; }
+        catch (Exception e) when (e is IOException or JsonException) { _ctx.Log.Line("the test's answers could not be read: " + PlatformWords.Kind(e)); return null; }
     }
 
     static bool Bool(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;

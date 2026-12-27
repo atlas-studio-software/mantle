@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.Core.Features.Desktop;
 using Mantle.Core.State;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Desktop;
 
@@ -87,8 +88,8 @@ internal sealed partial class DesktopSurface
     {
         try { return await TryAttachAsync(n, make, when); }
         catch (Exception e) {
-            _ctx.Log.Line($"a try to put it under the icons threw ({e.GetType().Name}: {e.Message}); counted as a refused try");
-            return new RemakeTry(false, e.Message);
+            _ctx.Log.Line($"a try to put it under the icons threw ({PlatformWords.Kind(e)}); counted as a refused try");
+            return new RemakeTry(false, PlatformWords.Why(e));
         }
     }
 
@@ -151,7 +152,7 @@ internal sealed partial class DesktopSurface
         Rest("given up on");
         if (_coverOn) CoverHealth(false, WidgetCover.NoLayer);
         System.Threading.Interlocked.Exchange(ref s_attached, 0);
-        try { w?.Close(); } catch (Exception e) { _ctx.Log.Line("its window did not close: " + e.Message); }
+        try { w?.Close(); } catch (Exception e) { _ctx.Log.Line("its window did not close: " + PlatformWords.Kind(e)); }
         SetDesktopPiece(new DesktopPiece(false, null, DesktopLayer.GaveUp(tries, why, when)));
         _ctx.Log.Line($"{(when != null ? $"could not go under the icons {when}" : "made again but could not go under the icons")} after {tries} tries, so it was closed (never shown over the apps): {why ?? "no reason given"}");
     }

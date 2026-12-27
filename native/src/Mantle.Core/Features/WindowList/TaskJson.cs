@@ -57,8 +57,8 @@ internal static class TaskJson
     public static string? Low(string? s) => string.IsNullOrEmpty(s) ? null : s.ToLowerInvariant();
 }
 
-/// A platform call that did not give a result (the words are the reason, as Electron's Error.message).
-public sealed class PlatformCallException : Exception
+/// A platform call that did not give a result (the words are the reason the platform gave, as Electron's Error.message).
+public sealed class PlatformCallException : Exception, ISaid
 {
     public PlatformCallException(string message) : base(message) { }
 }

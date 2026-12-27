@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Hosting;
 
@@ -82,7 +83,7 @@ internal sealed class EarlyClicks
     {
         ButtonBase? b;
         try { b = ButtonAt(x, y); }
-        catch (Exception e) { _log($"{_name}: input: an early click could not be placed ({e.GetType().Name}: {e.Message})"); return; }
+        catch (Exception e) { _log($"{_name}: input: an early click could not be placed ({PlatformWords.Kind(e)})"); return; }
         if (down) {
             _down = b;
             if (b != null) _pressed?.Invoke(b);
@@ -92,7 +93,7 @@ internal sealed class EarlyClicks
         if (d == null || !ReferenceEquals(d, b)) return;
         string who = Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d) is { Length: > 0 } aid ? aid : d.GetType().Name;
         try { Give(d, who); }
-        catch (Exception e) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and pressing it failed ({e.GetType().Name}: {e.Message})"); }
+        catch (Exception e) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and pressing it failed ({PlatformWords.Kind(e)})"); }
     }
 
     void Give(ButtonBase b, string who)

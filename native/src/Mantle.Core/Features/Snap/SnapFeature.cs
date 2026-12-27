@@ -106,7 +106,7 @@ public sealed class SnapFeature : IFeature
     {
         if (Off) return;
         try { await step().ConfigureAwait(true); }
-        catch (Exception ex) { _ctx.Log($"{what}: the snap failed inside Mantle ({ex.GetType().Name}: {ex.Message})"); }
+        catch (Exception ex) { _ctx.Log($"{what}: the snap failed inside Mantle ({PlatformWords.Kind(ex)})"); }
         finally { Settle(); }
     }
 

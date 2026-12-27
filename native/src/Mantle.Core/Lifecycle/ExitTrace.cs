@@ -5,6 +5,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -13,7 +14,7 @@ namespace Mantle.Core.Lifecycle;
 /// 0xC000027B (STATUS_STOWED_EXCEPTION) right after "exit: asked the app loop to end", with no dump, no last-chance line
 /// and no WinUI UnhandledException: WinUI fail-fasts a stowed error during its teardown without raising that event. A
 /// stowed error that started in managed code (a handler XAML called, an awaited continuation) is THROWN first, so from the
-/// moment the exit begins every first-chance exception is written here, with its type, HRESULT, message and the stack
+/// moment the exit begins every first-chance exception is written here, with its type, HRESULT and the stack
 /// that threw it, straight to the log file (LastChance.WriteLine: flushed per line, so a process that dies a millisecond
 /// later still leaves it). At most <see cref="MaxLines"/> lines; no file names, no paths (the stack keeps method names
 /// only; a path in a message becomes &lt;path&gt;); the log's own scrubber runs on top. Any thread; never throws.
@@ -54,13 +55,13 @@ public static class ExitTrace
         finally { _inside = false; }
     }
 
-    /// "exit: thrown #n on thread t: Type (0xHRESULT): message; at frame | frame | ...".
+    /// "exit: thrown #n on thread t: Type (0xHRESULT)[: Mantle's own words]; at frame | frame | ...".
     public static string Line(int n, int thread, Exception ex, string frames)
     {
         var sb = new StringBuilder("exit: thrown #").Append(n).Append(" on thread ").Append(thread).Append(": ").Append(ex.GetType().FullName);
         if (ex.HResult != 0) sb.Append(" (0x").Append(ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)).Append(')');
-        sb.Append(": ").Append(NoPaths(OneLine(ex.Message, MaxMessage)));
-        if (ex.InnerException is { } inner) sb.Append("; inner ").Append(inner.GetType().FullName).Append(": ").Append(NoPaths(OneLine(inner.Message, MaxMessage)));
+        sb.Append(Own(ex));
+        if (ex.InnerException is { } inner) sb.Append("; inner ").Append(inner.GetType().FullName).Append(Own(inner));
         sb.Append("; at ").Append(frames.Length == 0 ? "(no stack)" : frames);
         return sb.ToString();
     }
@@ -82,6 +83,8 @@ public static class ExitTrace
 
     /// Any path-looking word becomes "&lt;path&gt;" (a message can carry a file's full name).
     public static string NoPaths(string s) => PathLike.Replace(s ?? "", "<path>");
+
+    static string Own(Exception e) => PlatformWords.Own(e) is { } w ? ": " + NoPaths(OneLine(w, MaxMessage)) : "";
 
     static string OneLine(string? s, int max)
     {

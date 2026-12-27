@@ -27,6 +27,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 using static Mantle.App.Surfaces.Clips.ClipsUi;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -210,8 +211,8 @@ internal sealed class ClipsPanel
             Watch();
             ClipsBridge.It.PanelMade(true);
         } catch (Exception e) when (Caught(e)) {
-            string why = $"the record panel's window could not be made ({e.GetType().Name})";
-            _ctx.Log.Line(why + ": " + e.Message);
+            string why = $"the record panel's window could not be made ({PlatformWords.Why(e)})";
+            _ctx.Log.Line(why + ": " + PlatformWords.Kind(e));
             Drop(why);
             ClipsBridge.It.PanelMade(false, why);
             _ = _ctx.CallAsync("clips.close", new JsonObject { ["why"] = why });
@@ -230,7 +231,7 @@ internal sealed class ClipsPanel
         try {
             Draw();
             if (Yes(_s, "open")) Painted(_seq);
-        } catch (Exception e) when (Caught(e)) { _ctx.Log.Line($"the record panel could not draw ({e.GetType().Name}: {e.Message})"); }
+        } catch (Exception e) when (Caught(e)) { _ctx.Log.Line($"the record panel could not draw ({PlatformWords.Kind(e)})"); }
     }
 
     /// The first frame after an open is on its way to the screen: say so once (a 250 ms timer when no frame comes).

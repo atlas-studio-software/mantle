@@ -13,6 +13,7 @@ using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
@@ -44,7 +45,7 @@ internal sealed partial class ShotCardSurface
     void Place()
     {
         var area = DisplayArea.Primary;
-        if (area == null || area.WorkArea.Width <= 0) throw new InvalidOperationException("the main screen reports no size");
+        if (area == null || area.WorkArea.Width <= 0) throw new SaidException("the main screen reports no size");
         var w = area.WorkArea; var o = area.OuterBounds;
         _work = new Win32.RECT { Left = w.X, Top = w.Y, Right = w.X + w.Width, Bottom = w.Y + w.Height };
         _screen = new Win32.RECT { Left = o.X, Top = o.Y, Right = o.X + o.Width, Bottom = o.Y + o.Height };

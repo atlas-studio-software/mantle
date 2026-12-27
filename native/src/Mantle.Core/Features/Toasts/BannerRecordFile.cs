@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Toasts;
 
@@ -48,7 +49,7 @@ public sealed class BannerRecordFile : IBannerRecordStore
     {
         var json = record.ToJson(("pid", JsonValue.Create(_pid)), ("at", BannerRecord.Number(Math.Floor(_now())))).ToJsonString();
         var fail = _files.WriteAtomic(Path, Encoding.UTF8.GetBytes(json), Path + ".tmp");
-        if (fail != null) throw new IOException(fail);
+        if (fail != null) throw new SaidIOException(fail);
     }
 
     public BackFiles LoadBack() => ReadBackFiles(Folder);
@@ -64,7 +65,7 @@ public sealed class BannerRecordFile : IBannerRecordStore
             try { text = File.ReadAllText(System.IO.Path.Combine(dir ?? ".", name), Encoding.UTF8); }
             catch (FileNotFoundException) { continue; }
             catch (DirectoryNotFoundException) { continue; }
-            catch (Exception ex) { bad.Add($"{name}: {Words.First(ex.Message)}"); continue; }
+            catch (Exception ex) { bad.Add($"{name}: {PlatformWords.Why(ex)}"); continue; }
             var (list, why) = BackFiles.Parse(name, text);
             if (why != null) bad.Add(why); else entries.AddRange(list);
         }

@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Bar.Notifications;
 
@@ -137,7 +138,7 @@ internal static class BarLook
             await bmp.SetSourceAsync(ms);
             img = bmp;
         } catch (Exception e) {
-            log($"bar look: a picture did not decode ({e.GetType().Name}: {e.Message}); its letter shows instead");
+            log($"bar look: a picture did not decode ({PlatformWords.Kind(e)}); its letter shows instead");
         }
         if (Pics.Count > 64) Pics.Clear();
         Pics[url] = img;
@@ -159,7 +160,7 @@ internal static class BarLook
                 global::Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
             return (data.DetachPixelData(), null);
         } catch (Exception e) {
-            return (null, e.GetType().Name + ": " + e.Message);
+            return (null, PlatformWords.Why(e));
         }
     }
 }

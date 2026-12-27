@@ -1,5 +1,6 @@
 // Chips.cs - the bar's problem list on the native bar. The list itself, its words and its tooltip are Core's
 // (Mantle.Core/Features/BarShell/BarProblems.cs, ui/bar/bar.js chipData / fail / renderChips); only what asks WinRT is here.
+using Mantle.Core.Platform;
 using System;
 using Mantle.Core.Features.BarShell;
 
@@ -21,7 +22,7 @@ internal sealed class Chips : ChipList
         }
         catch (Exception e)
         {
-            return new Chip("notifs", "notifications off", "Windows would not say whether Mantle may read notifications (" + e.GetType().Name + ")", "warn");
+            return new Chip("notifs", "notifications off", "Windows would not say whether Mantle may read notifications (" + PlatformWords.Why(e) + ")", "warn");
         }
     }
 }

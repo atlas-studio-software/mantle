@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -90,6 +91,6 @@ public sealed partial class SettingsFeature
     {
         if (!Directory.Exists(dir)) return "it is not there";
         try { using var _ = Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true }); return null; }
-        catch (Exception e) { return e.GetType().Name; }
+        catch (Exception e) { return PlatformWords.Why(e); }
     });
 }

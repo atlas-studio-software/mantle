@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -68,7 +69,7 @@ public static class TopBarRight
         foreach (var s in steps)
         {
             if (s.Insert) cur.Insert(s.At, s.Key);
-            else { if (cur[s.At] != s.Key) throw new InvalidOperationException($"step remove {s.Key} at {s.At} finds {cur[s.At]}"); cur.RemoveAt(s.At); }
+            else { if (cur[s.At] != s.Key) throw new SaidException($"step remove {s.Key} at {s.At} finds {cur[s.At]}"); cur.RemoveAt(s.At); }
         }
         return cur;
     }

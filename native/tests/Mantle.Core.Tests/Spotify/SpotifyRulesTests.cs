@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +27,7 @@ public sealed class SpotifyRulesTests
         Assert.DoesNotContain("\r", s);
         Assert.Equal(s, SpotifyPage.Slice("// a\n" + s + "\nfunction other() {\n}\n"));
         Assert.Equal(s, SpotifyPage.Slice(("// a\n" + s + "\nconst x = 1;\n").Replace("\n", "\r\n")));
-        Assert.Throws<InvalidOperationException>(() => SpotifyPage.Slice("nothing here"));
+        Assert.Throws<SaidException>(() => SpotifyPage.Slice("nothing here"));
     }
 
     [Fact]

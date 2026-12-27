@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Safety;
 
@@ -51,7 +52,7 @@ public static class LiveLock
         try { m = new Mutex(false, name); }
         catch (Exception e) {
             // fail closed: a lock that cannot be made or opened (access denied: another user's, an elevated one) is not ours
-            refusal = $"the live-shell lock {name} could not be opened ({e.GetType().Name}: {e.Message}), so this Mantle did not go live";
+            refusal = $"the live-shell lock {name} could not be opened ({PlatformWords.Why(e)}), so this Mantle did not go live";
             return null;
         }
         try {

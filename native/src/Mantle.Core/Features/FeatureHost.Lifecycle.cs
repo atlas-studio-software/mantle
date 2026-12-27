@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features;
 
@@ -139,7 +140,7 @@ public sealed partial class FeatureHost
         catch (Exception e)
         {
             DropAll(f);
-            Fail(f, $"it could not start: making it threw {Words(e)}");
+            Fail(f, $"it could not start: {Words(e)}");
             return Task.CompletedTask;
         }
         f.Cts = new CancellationTokenSource();
@@ -149,8 +150,8 @@ public sealed partial class FeatureHost
         catch (Exception e)
         {
             DropAll(f);
-            Fail(f, $"it could not start: install() threw {Words(e)}");
-            Log($"{f.Name}: {e}");
+            Fail(f, $"it could not start: {Words(e)}");
+            Log($"{f.Name}: {PlatformWords.Trace(e)}");
             return Task.CompletedTask;
         }
         if (vt.IsCompleted)
@@ -160,8 +161,8 @@ public sealed partial class FeatureHost
             if (ex != null)
             {
                 DropAll(f);
-                Fail(f, $"it could not start: install() threw {Words(ex)}");
-                Log($"{f.Name}: {ex}");
+                Fail(f, $"it could not start: {Words(ex)}");
+                Log($"{f.Name}: {PlatformWords.Trace(ex)}");
                 return Task.CompletedTask;
             }
             f.Running = true;
@@ -200,7 +201,7 @@ public sealed partial class FeatureHost
                 if (f.Gen == gen && !f.Stopped)
                 {
                     DropAll(f);
-                    Fail(f, $"it could not start: install() failed: {Words(e)}");
+                    Fail(f, $"it could not start: {Words(e)}");
                     ScheduleApply($"{f.Name} failed to start");
                 }
             }
@@ -245,7 +246,7 @@ public sealed partial class FeatureHost
         ValueTask vt;
         f.InStop = true;   // cleared in Done: on time, late (the deadline) or failed
         try { vt = h.StopAsync(new FeatureStop(why, rest)); }
-        catch (Exception e) { Done($"stop() threw: {Words(e)} ({why})"); return done.Task; }
+        catch (Exception e) { Done($"stop() failed: {PlatformWords.Kind(e)} ({why})"); return done.Task; }
         _ = Watch();
         return done.Task;
 

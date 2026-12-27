@@ -13,6 +13,7 @@ using Mantle.Core.Features.Screenshot;
 using Mantle.Core.Look;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Screenshot;
 
@@ -121,7 +122,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
-            _broken = $"the capture overlay could not make its window ({e.GetType().Name} 0x{e.HResult:X8})";
+            _broken = $"the capture overlay could not make its window ({PlatformWords.Why(e)})";
             _ctx.Log.Line(_broken);
             CloseAll();
             changed = true;
@@ -204,7 +205,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
 
         try
         {
-            if (!Reconcile(f.Monitors.Select(m => m.Rect).ToArray())) throw new InvalidOperationException(_broken);
+            if (!Reconcile(f.Monitors.Select(m => m.Rect).ToArray())) throw new SaidException(_broken);
             var hud = Hud();
             var at = ShotNative.Cursor() ?? (f.CursorX, f.CursorY);
             for (int i = 0; i < f.Monitors.Count; i++) _wins[i].Begin(f, f.Monitors[i], hud, at);
@@ -212,7 +213,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
             foreach (var r in reads) if (r != null) _ = DropAsync(r);
-            _broken ??= $"the capture overlay could not be placed ({e.GetType().Name} 0x{e.HResult:X8})";
+            _broken ??= $"the capture overlay could not be placed ({PlatformWords.Why(e)})";
             _ctx.Log.Line($"#{f.Seq}: {_broken}");
             _ = TellAsync();                                    // ends the capture, and the feature opens Windows' own tool next time
             Down("it could not be drawn", 0);
@@ -247,7 +248,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
                 if (!Is(f)) return;
                 // Its own reason is said as it is; never the message of a file error, which carries the path.
                 string? own = (e as ShotFrameException)?.Message;
-                problem = own ?? $"the frozen frame of this screen could not be decoded ({e.GetType().Name} 0x{e.HResult:X8})";
+                problem = own ?? $"the frozen frame of this screen could not be decoded ({PlatformWords.Why(e)})";
                 w.Fail(ShotWords.Unusable(own));
             }
         }

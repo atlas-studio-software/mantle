@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Search;
 
@@ -31,7 +32,7 @@ public static class LauncherCalc
     readonly record struct Token(Kind Kind, double Number, string Text);
 
     /// A calculation, with no answer: the reason is shown.
-    sealed class CalcException(string reason) : Exception(reason);
+    sealed class CalcException(string reason) : Exception(reason), ISaid;
     /// Not a calculation at all: no row.
     sealed class NotMathException : Exception;
 
@@ -82,7 +83,7 @@ public static class LauncherCalc
             if (!p.AtEnd) return null;                       // "2 3", "(2))": not something we read
         }
         catch (NotMathException) { return null; }
-        catch (CalcException e) { return p!.Ops > 0 ? new CalcResult(src, null, null, e.Message, false) : null; }
+        catch (CalcException e) { return p!.Ops > 0 ? new CalcResult(src, null, null, PlatformWords.Why(e), false) : null; }
         if (p.Ops == 0) return null;                         // "42", "(5)", "-3", "pi": nothing to work out
         if (double.IsNaN(v)) return new CalcResult(src, null, null, "that has no real-number answer", false);
         if (double.IsInfinity(v)) return new CalcResult(src, null, null, "the answer is too large to show", false);

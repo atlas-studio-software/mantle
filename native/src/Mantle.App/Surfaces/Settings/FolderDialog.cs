@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Settings;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.SettingsIsland;
 
@@ -48,7 +49,7 @@ internal static unsafe class FolderDialog
         var t = new Thread(() =>
         {
             try { done.TrySetResult(Run(owner, title, start, several)); }
-            catch (Exception e) { done.TrySetResult(new(Array.Empty<string>(), e.GetType().Name + ": " + e.Message)); }
+            catch (Exception e) { done.TrySetResult(new(Array.Empty<string>(), PlatformWords.Why(e))); }
         }) { IsBackground = true, Name = "folder dialog" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();

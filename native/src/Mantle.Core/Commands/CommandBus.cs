@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Commands;
 
@@ -32,9 +33,9 @@ public sealed class CommandBus : ICommandBus
     public IDisposable Register(CommandRegistration command)
     {
         if (command == null) throw new ArgumentNullException(nameof(command));
-        if (string.IsNullOrWhiteSpace(command.Name)) throw new ArgumentException($"{command.Owner} tried to register a command with no name");
+        if (string.IsNullOrWhiteSpace(command.Name)) throw new SaidArgumentException($"{command.Owner} tried to register a command with no name");
         if (_commands.TryGetValue(command.Name, out var taken))
-            throw new InvalidOperationException($"the command \"{command.Name}\" is already registered by {taken.Owner}, so {command.Owner} cannot register it too");
+            throw new SaidException($"the command \"{command.Name}\" is already registered by {taken.Owner}, so {command.Owner} cannot register it too");
         _commands[command.Name] = command;
         return new Unregister(this, command);
     }
@@ -54,7 +55,7 @@ public sealed class CommandBus : ICommandBus
         try { detached = Detach(args); }
         catch (Exception e) {
             var r = CommandResult.Fail("This page asked Mantle for something in a form it cannot send, so nothing was done. The details are in Mantle's log.");
-            _calls?.Threw(name, null, "the arguments could not be read: " + e.Message);
+            _calls?.Threw(name, null, "the arguments could not be read: " + PlatformWords.Kind(e));
             return r;
         }
         CommandResult result;
@@ -63,9 +64,9 @@ public sealed class CommandBus : ICommandBus
         } catch (OperationCanceledException) when (cancel.IsCancellationRequested) {
             result = CommandResult.Fail($"\"{name}\" was cancelled");
         } catch (Exception e) {
-            string words = _plain != null ? _plain(e.Message) : e.Message;
-            _calls?.Threw(name, args, e.GetType().Name + ": " + e.Message);
-            return CommandResult.Fail(string.IsNullOrWhiteSpace(words) ? "command failed: " + e.GetType().Name : words);
+            string words = _plain != null ? _plain(PlatformWords.Why(e)) : PlatformWords.Why(e);
+            _calls?.Threw(name, args, PlatformWords.Kind(e));
+            return CommandResult.Fail(string.IsNullOrWhiteSpace(words) ? PlatformWords.Threw : words);
         }
         _calls?.Result(name, args, result);
         return result;

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.State;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features;
 
@@ -107,14 +108,14 @@ public sealed class FeatureCommands
 public static class FeatureSeam
 {
     /// <summary>Start the feature seam. If the seam itself throws, the state piece <c>features.seam</c> says
-    /// "no feature started: the feature seam threw ..." and Mantle keeps running. Returns the error words, or null.</summary>
+    /// "no feature started: the features could not start (...)" and Mantle keeps running. Returns the error words, or null.</summary>
     public static string? Start(IShellStateHub state, Action start, Action<string>? log = null)
     {
         try { start(); return null; }
         catch (Exception e)
         {
-            log?.Invoke($"the feature seam could not start: {e}");
-            var reason = $"no feature started: the feature seam threw {e.Message}";
+            log?.Invoke($"the feature seam could not start: {PlatformWords.Trace(e)}");
+            var reason = $"no feature started: the features could not start ({PlatformWords.Why(e)})";
             state.Set(s => s with { Features = s.Features.SetItem("seam", new FeaturePiece("Features", true, false, reason, false, "", null, false)) });
             return reason;
         }

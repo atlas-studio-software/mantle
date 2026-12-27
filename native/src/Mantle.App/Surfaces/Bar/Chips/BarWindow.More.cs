@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -372,8 +373,8 @@ public sealed partial class BarWindow
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
             Host.Log.Line($"more: opened {what} ({target})");
         } catch (Exception e) {
-            Host.Log.Line($"more: {what} did not open ({target}): {e.Message}");
-            if (_chips.Fail("open", what + " did not open", e.Message, "warn")) RenderPip(force: true);
+            Host.Log.Line($"more: {what} did not open ({target}): {PlatformWords.Kind(e)}");
+            if (_chips.Fail("open", what + " did not open", PlatformWords.Why(e), "warn")) RenderPip(force: true);
         }
     }
 }

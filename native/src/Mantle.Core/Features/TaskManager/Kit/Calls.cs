@@ -120,7 +120,7 @@ public sealed partial class TaskCalls
         try { r = await send(verb, (JsonObject)args.DeepClone(), timeout).ConfigureAwait(true); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return OpAnswer.No(threw is null ? e.Message : string.Format(System.Globalization.CultureInfo.InvariantCulture, threw, e.Message));
+            return OpAnswer.No(threw is null ? PlatformWords.Why(e) : string.Format(System.Globalization.CultureInfo.InvariantCulture, threw, PlatformWords.Why(e)));
         }
         if (silent is not null && r.Outcome == PlatformOutcome.TimedOut) return OpAnswer.No(silent);
         return Shape(r);

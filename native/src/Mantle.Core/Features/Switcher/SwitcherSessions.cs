@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Switcher;
 
@@ -359,7 +360,7 @@ public sealed partial class SwitcherSessions
     void OpenLine(SwitcherSession s)
     {
         (bool? OnTop, string? Why) j;
-        try { j = _w.OnTop(); } catch (Exception e) { j = (null, e.Message); }
+        try { j = _w.OnTop(); } catch (Exception e) { j = (null, PlatformWords.Why(e)); }
         string K(double? t) => s.KeyAt > 0 && t is double v ? Fmt(R1(v - s.KeyAt)) : "-";
         string heat = s.Warm ? "warm" : "cold";
         string tail = $"key->main {(s.KeyAt > 0 ? Fmt(R1(s.Recv - s.KeyAt)) : "?")} ms, {s.List.Count} window{(s.List.Count == 1 ? "" : "s")}";

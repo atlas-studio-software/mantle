@@ -148,7 +148,7 @@ public class WallpaperOwnerTests
         while (jobs.Count > 0) jobs.Dequeue()();
         Assert.True(set.Result.Ok);
         Assert.Equal("a", t.O.Now.Desk.Item!.Id);
-        var broken = t.O.RunAsync<string>(_ => throw new IOException("no"), why => why);
+        var broken = t.O.RunAsync<string>(_ => throw new SaidIOException("no"), why => why);
         jobs.Dequeue()();
         Assert.Equal("that did not work: no", broken.Result);
     }

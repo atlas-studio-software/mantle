@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Pinned;
 
@@ -30,7 +31,7 @@ public static class PinOverlayEdit
         if (h >= 0) { hide.RemoveAt(h); return new Result(new PinOverlay { Hide = hide, Add = add, Order = o.Order.ToList() }, "unhid"); }
         if (add.Any(x => Match(x, item))) return new Result(o, "already");
         if (item.Exe == null && item.Aumid == null && item.Shortcut == null)
-            throw new InvalidOperationException($"{(item.Name.Length > 0 ? item.Name : "this app")} cannot be pinned: Mantle does not know what program it is");
+            throw new SaidException($"{(item.Name.Length > 0 ? item.Name : "this app")} cannot be pinned: Mantle does not know what program it is") { Named = item.Name.Length > 0 };
         string key = Low(item.Aumid) is { Length: > 0 } k1 ? k1 : Low(item.Exe) is { Length: > 0 } k2 ? k2 : Low(item.Shortcut);
         add.Add(new PinOverlay.Entry("mantle:" + key, item.Name.Length > 0 ? item.Name : key, item.Exe, item.Aumid, item.Shortcut));
         return new Result(new PinOverlay { Hide = hide, Add = add, Order = o.Order.ToList() }, "added");

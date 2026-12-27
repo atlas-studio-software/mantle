@@ -154,7 +154,7 @@ public sealed partial class TaskShell
         try { what(); e.Broken = null; }
         catch (Exception x) when (x is not OutOfMemoryException)
         {
-            e.Broken = $"The {e.Title} page could not draw ({x.Message}).";
+            e.Broken = $"The {e.Title} page could not draw ({PlatformWords.Why(x)}).";
             Host.Log($"task manager: a page failed ({e.Id}, {x.GetType().Name})");
         }
     }
@@ -162,7 +162,7 @@ public sealed partial class TaskShell
     private async ValueTask<PlatformReply> AskedAsync(string verb, JsonObject args, TimeSpan timeout)
     {
         try { return await Host.Call(verb, args, timeout).ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformReply.Fail(PlatformOutcome.Failed, e.Message); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformReply.Fail(PlatformOutcome.Failed, PlatformWords.Why(e)); }
     }
 
     private async Task ListAsync()

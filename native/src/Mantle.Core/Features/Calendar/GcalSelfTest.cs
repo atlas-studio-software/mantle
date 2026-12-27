@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -72,7 +73,7 @@ public static class GcalSelfTest
             var so = await eng.SignOut().ConfigureAwait(true);
             Check("sign out deletes the token AND the cache and revokes", GcalCore.Bool(so["ok"]) && !File.Exists(Path.Combine(dir, "token.bin")) && !File.Exists(Path.Combine(dir, "cache.json")) && google.Revoked.Count == 1, so.ToJsonString());
             eng.Stop();
-        } catch (Exception e) { fails.Add("threw: " + e.GetType().Name + ": " + e.Message); }
+        } catch (Exception e) { fails.Add("threw: " + PlatformWords.Why(e)); }
         try { if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir)) files.Remove(f); } catch (Exception) { /* leave it */ }
         log("SELFTEST " + passed + " passed, " + fails.Count + " failed" + (fails.Count > 0 ? " -- " + string.Join("; ", fails) : ""));
         return (passed, fails);

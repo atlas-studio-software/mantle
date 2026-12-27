@@ -116,7 +116,7 @@ public sealed class LauncherPower
             catch (OperationCanceledException) { return new(null); }
             lock (said) return new(p.ExitCode, said.ToString());
         }
-        catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException) { return new(null, "", e.Message); }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException) { return new(null, "", PlatformWords.Why(e)); }
         finally { p?.Dispose(); }
     }
 }

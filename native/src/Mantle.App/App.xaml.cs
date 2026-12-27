@@ -62,21 +62,22 @@ public partial class MantleApp : Application
             var w = ThemeCore.ReadWindowsMode(ThemeKey);
             RequestedTheme = w.Mode == "dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         }
+        PlatformWords.Unsaid = Host.Log.Line;   // the kind and codes behind a plain on-screen reason
         InitializeComponent();
         UnhandledException += (_, e) => {
             if (Mantle.App.Surfaces.FirstStart.FirstStartRun.Asking is { } asking) { e.Handled = true; asking.Failed(e.Exception); return; }   // lane n-install: only the question runs here
             // lane quit-capture (EM t_21d774): an error after the exit began also gets its last-chance line (straight to the file)
-            if (UiExitGate.App.Closed) Mantle.Core.Lifecycle.LastChance.Write("WinUI unhandled exception after the exit began (" + e.Message + ")", e.Exception);
-            Host.Log.Line("UNHANDLED: " + e.Exception);
+            if (UiExitGate.App.Closed) Mantle.Core.Lifecycle.LastChance.Write("WinUI unhandled exception after the exit began", e.Exception);
+            Host.Log.Line("UNHANDLED: " + PlatformWords.Trace(e.Exception, 14));
             if (_supervisor?.On == true) {
                 // lane r12-crash-restart: ONE rule, ONE counter. The supervisor (sidecar/CrashLoop.cs) writes this crash into
                 // crash.json and decides (3 restarts in 10 minutes), as it does for a crash that never reaches this handler;
                 // writing it here as well would count it twice. Main leaves only the error's words for the record.
-                _supervisor.CrashNote(Crash.What(e.Exception?.Message));
+                _supervisor.CrashNote(Crash.What(PlatformWords.Kind(e.Exception)));
                 Host.Log.Line("mantle: Mantle stopped with an error; the supervisor counts it and decides whether it starts again");
             } else {
                 // SAFE-018: the crash record goes through the ONE write gate; then Windows is put back and we exit 1
-                var plan = Crash.Record(Host.Paths.DataRoot, Host.Files, e.Exception?.Message, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                var plan = Crash.Record(Host.Paths.DataRoot, Host.Files, PlatformWords.Kind(e.Exception), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 Host.Log.Line("mantle: Mantle " + plan.Why + " (no supervisor is watching, so nothing starts it again)");
             }
             e.Handled = true;
@@ -183,7 +184,7 @@ public partial class MantleApp : Application
             var choice = SidecarLocator.Resolve(Host.Args, Host.Env, AppContext.BaseDirectory);
             Host.Log.Line(choice.Line);
             _hostLoop = new HostLoop();
-            _hostLoop.OnError += e => Host.Log.Line("a host-thread job failed: " + e);
+            _hostLoop.OnError += e => Host.Log.Line("a host-thread job failed: " + PlatformWords.Trace(e));
             var opts = new SidecarOptions {
                 ExePath = choice.Path, ExeOverride = choice.Override, Passive = Host.Args.Kind != RunKind.Live,
                 StateFile = Host.StateFile,
@@ -198,7 +199,7 @@ public partial class MantleApp : Application
             if (late > 0) Host.Log.Line($"mantle: test: the host thread starts {late} ms late ({HostLateEnv})");
             _hostLoop.Post(() => { if (late > 0) System.Threading.Thread.Sleep(late); HostStart(opts, choice.Path); });
         } catch (Exception e) {
-            Host.Log.Line("the platform could not be set up: " + e.Message);
+            Host.Log.Line("the platform could not be set up: " + PlatformWords.Kind(e));
         }
     }
 
@@ -592,7 +593,7 @@ public partial class MantleApp : Application
             var done = new System.Threading.Tasks.TaskCompletionSource<Mantle.Core.Features.Corners.CornerFx>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
             if (!bar.DispatcherQueue.PostUi("app work", () => {
                 try { var r = bar.ToggleQuickSettingsFromCorner(dry); done.TrySetResult(new(r.Ok, r.Why, DryRun: dry && r.Ok, Closed: r.Closed)); }
-                catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + e.Message, dry)); }
+                catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + PlatformWords.Why(e), dry)); }
             })) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
             return Mantle.Core.Features.Corners.CornerQs.Within(done.Task, Mantle.Core.Features.Corners.CornerQs.AckMs, dry);
         };
@@ -646,7 +647,7 @@ public partial class MantleApp : Application
                     try {
                         var r = await calPlatform.CallAsync("keys", new System.Text.Json.Nodes.JsonObject { ["combo"] = combo }, TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
                         tcs.TrySetResult(r.Ok ? null : r.Error ?? "the sidecar did not answer");
-                    } catch (Exception e) { tcs.TrySetResult(e.Message); }
+                    } catch (Exception e) { tcs.TrySetResult(PlatformWords.Why(e)); }
                 }
                 loop.Post(() => { _ = Press(); });
                 return tcs.Task;
@@ -664,7 +665,7 @@ public partial class MantleApp : Application
                 string? v = Host.Env(key);
                 if (v is not { Length: > 1 } || v[0] != '@') return v;
                 try { return System.IO.File.ReadAllText(v[1..]); }
-                catch (Exception e) { log($"{key} names the file {v[1..]}, which could not be read ({e.Message}), so the test list is empty"); return null; }
+                catch (Exception e) { log($"{key} names the file {v[1..]}, which could not be read ({PlatformWords.Kind(e)}), so the test list is empty"); return null; }
             }
             var notifs = new Mantle.Core.Features.Notifications.NotificationCentre(new() {
                 Platform = _platform, Events = _events, Clock = clock, Test = test, Log = log, State = _hub,
@@ -836,7 +837,7 @@ public partial class MantleApp : Application
             var made = new System.Threading.Tasks.TaskCompletionSource<string?>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
             if (!surfaces.PostUi(() => {
                 try { made.TrySetResult(surfaces.Set is not { } set ? "Mantle is still starting" : set.Ready(name, "a press on the bar") is { Ok: false } no ? no.Said : null); }
-                catch (Exception e) { made.TrySetResult(e.Message); }
+                catch (Exception e) { made.TrySetResult(PlatformWords.Why(e)); }
             })) made.TrySetResult("Mantle is closing");
             return made.Task;
         };
@@ -857,7 +858,7 @@ public partial class MantleApp : Application
             return null;
         }
         // Windows' own words for the code: the exception's message has the address and the folder in it
-        catch (System.ComponentModel.Win32Exception e) { return new System.ComponentModel.Win32Exception(e.NativeErrorCode).Message; }
+        catch (System.ComponentModel.Win32Exception e) { return PlatformWords.Windows(e.NativeErrorCode); }
         catch (Exception e) { log("settings: a Windows page did not open: " + e.GetType().Name); return "Windows gave no reason"; }
     }
     // ---- end settings window wiring
@@ -926,7 +927,7 @@ public partial class MantleApp : Application
         {
             string? no;
             try { var a = await sc.RunAsync("show", "launcher", via).ConfigureAwait(true); no = a.Ok ? null : a.Said; }
-            catch (Exception e) { no = e.Message; }
+            catch (Exception e) { no = PlatformWords.Why(e); }
             if (no != null) _tray?.Notice("The launcher did not open", no);
         }
     }
@@ -942,7 +943,7 @@ public partial class MantleApp : Application
         {
             string? no;
             try { var a = await sc.RunAsync("show", "wallpapers", via).ConfigureAwait(true); no = a.Ok ? null : a.Said; }
-            catch (Exception e) { no = e.Message; }
+            catch (Exception e) { no = PlatformWords.Why(e); }
             if (no != null) _tray?.Notice("Wallpapers did not open", no);
         }
     }
@@ -1086,7 +1087,7 @@ public partial class MantleApp : Application
     {
         var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, WorkingDirectory = AppContext.BaseDirectory };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("the supervisor launcher did not start");
+        var p = System.Diagnostics.Process.Start(psi) ?? throw new SaidException("the supervisor launcher did not start");
         p.EnableRaisingEvents = true;
         p.OutputDataReceived += (_, e) => { if (e.Data != null) _hostLoop?.Post(() => line(e.Data)); };
         p.Exited += (_, _) => { int? c = null; try { c = p.ExitCode; } catch (Exception) { } _hostLoop?.Post(() => exited(c)); };
@@ -1137,13 +1138,13 @@ public partial class MantleApp : Application
             case SecondAsk.Tray when !string.IsNullOrEmpty(value): Host.Log.Line($"mantle: test-tray: {value}: {((_tray?.Icon as StandInTrayIcon)?.Choose(value!) == true ? "chosen" : "no such row")}"); break;
             case SecondAsk.Tray: Host.Log.Line("mantle: test-tray: " + (_tray?.TestTrayLine() ?? "the tray was never built")); break;
             case SecondAsk.Report:
-                if (_tray != null) _ = _tray.CopyReportAsync("a second instance (test)").ContinueWith(t => { if (t.IsFaulted) Host.Log.Line("mantle: test-report failed: " + t.Exception?.GetBaseException().Message); }, TaskScheduler.Default);
+                if (_tray != null) _ = _tray.CopyReportAsync("a second instance (test)").ContinueWith(t => { if (t.IsFaulted) Host.Log.Line("mantle: test-report failed: " + PlatformWords.Kind(t.Exception)); }, TaskScheduler.Default);
                 break;
             case SecondAsk.Chord: _ = ChordFromSecondAsync(value!); break;
             case SecondAsk.Key: Host.Log.Line($"mantle: {value} from a second instance: {_features?.FireKey(value!, "the command line")}"); break;
             case SecondAsk.Crash:
                 Host.Log.Line("mantle: test-crash: throwing an uncaught exception on the next tick (test mode)");
-                _queue?.PostUi("app work", () => throw new InvalidOperationException("test crash asked for by a second instance"));
+                _queue?.PostUi("app work", () => throw new SaidException("test crash asked for by a second instance"));
                 break;
             case SecondAsk.Memory:
                 if (_memory is { } mem) mem.Write(value ?? "asked");
@@ -1282,7 +1283,7 @@ public partial class MantleApp : Application
     static bool ExitStep(string what, Action step)
     {
         try { step(); return true; }
-        catch (Exception e) { Host.Log.Line($"exit: {what} failed ({e.GetType().Name}: {e.Message}); going on"); return false; }
+        catch (Exception e) { Host.Log.Line($"exit: {what} failed ({PlatformWords.Kind(e)}); going on"); return false; }
     }
 
     [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
@@ -1336,7 +1337,7 @@ public partial class MantleApp : Application
                 if (!WTSRegisterSessionNotification(h, 0 /* NOTIFY_FOR_THIS_SESSION */) && NoLockNotes(Marshal.GetLastWin32Error()))
                     log($"mantle: unlock notices were not registered (error {Marshal.GetLastWin32Error()}); the shared look is still re-read on resume and on every change");
                 return h;
-            } catch (Exception e) { log("mantle: the session-end window failed: " + e.Message); return null; }
+            } catch (Exception e) { log("mantle: the session-end window failed: " + PlatformWords.Kind(e)); return null; }
         }
 
         public static void Destroy(object? h) { if (h is IntPtr p && p != IntPtr.Zero) { WTSUnRegisterSessionNotification(p); DestroyWindow(p); } }

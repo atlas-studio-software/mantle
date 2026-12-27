@@ -1,6 +1,7 @@
 using System;
 using Mantle.App.Surfaces.Bar.Frame;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -40,7 +41,7 @@ public sealed partial class BarWindow
     void TasksRepaint(string what, Action paint)
     {
         try { paint(); }
-        catch (Exception ex) { Host.Log.Line($"bar tasks: {what} could not take the theme ({ex.GetType().Name}: {ex.Message})"); }
+        catch (Exception ex) { Host.Log.Line($"bar tasks: {what} could not take the theme ({PlatformWords.Kind(ex)})"); }
     }
 
     /// A button of these lists in the islands look (look.css .btn: radius 8, hover fill-1, pressed fill-press; the 2 px

@@ -88,7 +88,7 @@ public class LastChanceLogTests
             ExitTrace.ResetForTests();
             log.Dispose();
             var lines = File.ReadAllLines(file);
-            Assert.Contains(lines, l => Regex.IsMatch(l, @" mantle-native: exit: thrown #\d+ on thread " + tid + @": System\.InvalidOperationException \(0x80131509\): the terminal is gone; at "));
+            Assert.Contains(lines, l => Regex.IsMatch(l, @" mantle-native: exit: thrown #\d+ on thread " + tid + @": System\.InvalidOperationException \(0x80131509\); at "));
             Assert.Contains(lines, l => l.EndsWith(" mantle-native: x", StringComparison.Ordinal));
         } finally {
             ExitTrace.ResetForTests();

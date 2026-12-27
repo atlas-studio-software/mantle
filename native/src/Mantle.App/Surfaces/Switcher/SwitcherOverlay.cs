@@ -11,6 +11,7 @@ using Mantle.App.Surfaces.Bar.Tasks;
 using Mantle.Core.Features.Icons;
 using Mantle.Core.Features.Switcher;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Switcher;
 
@@ -70,7 +71,7 @@ internal sealed class SwitcherOverlay : ISwitcherOverlay
         if (size) _asked = ((int)Math.Round(w + 2 * Side * scale), (int)Math.Round(h + Below * scale));
         uint flags = SWP_ASYNCWINDOWPOS | Win32.SWP_NOACTIVATE | (size ? 0 : Win32.SWP_NOSIZE);
         if (!SetWindowPos(s.Hwnd, Win32.HWND_TOPMOST, x - (int)Math.Round(Side * scale), y, _asked.W, _asked.H, flags))
-            return "SetWindowPos: " + new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message;
+            return "SetWindowPos: " + PlatformWords.Windows(Marshal.GetLastWin32Error());
         // Shown by the surface when it was made and never hidden while it is attached (parked off-screen in between):
         // a hidden WinUI window draws nothing, and the first frame would then come after the reveal.
         return show && !Win32.IsWindowVisible(s.Hwnd) ? "the window is hidden" : null;
@@ -223,7 +224,7 @@ internal sealed class SwitcherOverlay : ISwitcherOverlay
                 }
                 catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or OperationCanceledException)
                 {
-                    reason = e.Message;
+                    reason = PlatformWords.Why(e);
                 }
             }
             if (_iconAsked.Count > 500) _iconAsked.Clear();             // handles of windows long gone

@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using Mantle.Core.Features.BarShell;
@@ -66,7 +67,7 @@ public sealed class RevealGateTests
     [Fact]
     public void A_window_that_cannot_be_read_never_blocks_and_the_reason_is_said_once()
     {
-        _front = () => throw new InvalidOperationException("access refused");
+        _front = () => throw new SaidException("access refused");
         const string said = "Mantle could not check for a fullscreen window (access refused), so the bar reveals anyway";
         Assert.Equal(new RevealVerdict(false, said), _gate.Ask(0));
         _front = () => App("a.exe", true) with { Error = "access refused" };
@@ -155,7 +156,7 @@ public sealed class RevealGateTests
     public void A_window_that_cannot_be_read_during_a_rest_never_blocks_but_a_hidden_pointer_does()
     {
         _rest = "VALORANT runs";
-        _front = () => throw new InvalidOperationException("access refused");
+        _front = () => throw new SaidException("access refused");
         var v = _gate.Ask(0);
         Assert.False(v.Blocked);
         Assert.Contains("(access refused), so the bar reveals anyway", v.Reason);

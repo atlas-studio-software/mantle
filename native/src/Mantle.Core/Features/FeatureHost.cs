@@ -128,7 +128,7 @@ public sealed partial class FeatureHost
     static string? Str(JsonElement body, string key) =>
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    static string Words(Exception e) => FeatureRules.OneLine(e is AggregateException a && a.InnerException != null ? a.InnerException.Message : e.Message);
+    static string Words(Exception e) => FeatureRules.OneLine(PlatformWords.Why(e));
 
     // ---- one feature's record ----
 
@@ -336,7 +336,7 @@ public sealed partial class FeatureHost
 
     void HandlerFailed(F f, string what, Exception e)
     {
-        Log($"{f.Name}: its {what} handler threw: {e}");
+        Log($"{f.Name}: its {what} handler threw: {PlatformWords.Trace(e)}");
         // A feature that cannot answer its own key gives the key back to Windows, and the strip says so.
         SetHealth(f, false, $"its {what} handler failed ({Words(e)}), so its keys went back to Windows");
     }
@@ -389,8 +389,8 @@ public sealed partial class FeatureHost
     /// <exception cref="InvalidOperationException">In a live run, or for a name that is not a chord.</exception>
     public KeyDelivery FireChord(string chord, string? via = null)
     {
-        if (!_flags.Test) throw new InvalidOperationException("FireChord is test-only (--test)");
-        if (!ChordTable.IsChord(chord)) throw new InvalidOperationException($"\"{chord}\" is not a chord ({string.Join(", ", ChordTable.Chords)})");
+        if (!_flags.Test) throw new SaidException("FireChord is test-only (--test)");
+        if (!ChordTable.IsChord(chord)) throw new SaidException($"\"{chord}\" is not a chord ({string.Join(", ", ChordTable.Chords)})");
         Log($"features: {chord} fired by {via ?? "a test"} (test mode: the hook never took it)");
         return RouteChord(chord, via ?? "test");
     }
@@ -398,8 +398,8 @@ public sealed partial class FeatureHost
     /// <summary>A --test run only: deliver an observed key (--test-key).</summary>
     public KeyDelivery FireKey(string key, string? via = null)
     {
-        if (!_flags.Test) throw new InvalidOperationException("FireKey is test-only (--test)");
-        if (!ChordTable.IsObservedKey(key)) throw new InvalidOperationException($"\"{key}\" is not an observed key ({string.Join(", ", ChordTable.ObservedKeys)})");
+        if (!_flags.Test) throw new SaidException("FireKey is test-only (--test)");
+        if (!ChordTable.IsObservedKey(key)) throw new SaidException($"\"{key}\" is not an observed key ({string.Join(", ", ChordTable.ObservedKeys)})");
         Log($"features: {key} fired by {via ?? "a test"} (test mode)");
         return RouteKey(key, via ?? "test", null);
     }
@@ -511,7 +511,7 @@ public sealed partial class FeatureHost
             if (Directory.Exists(path)) return null;
             return File.Exists(path) ? "that path is not a folder" : missing;
         }
-        catch (Exception e) { return $"that folder cannot be read ({e.GetType().Name})"; }
+        catch (Exception e) { return $"that folder cannot be read ({PlatformWords.Why(e)})"; }
     }
 
     /// <summary>Mantle Settings' write. JSON null = back to the default. Text and folder values are never logged.</summary>

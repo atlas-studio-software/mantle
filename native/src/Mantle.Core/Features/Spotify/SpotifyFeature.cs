@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -154,7 +155,7 @@ public sealed class SpotifyFeature : IFeature
         try { return CommandResult.Success(El(_fake is { } f && verb is not ("revive" or "gameclose") ? Made(f, verb, c.Args) : await run(c.Args).ConfigureAwait(true))); }
         catch (Exception e)
         {
-            _ctx.Log($"{verb} threw: {e.GetType().Name}: {e.Message}");
+            _ctx.Log($"{verb} threw: {PlatformWords.Kind(e)}");
             return CommandResult.Success(El(new JsonObject { ["ok"] = false, ["state"] = "error", ["reason"] = Broke }));
         }
     });
@@ -187,7 +188,7 @@ public sealed class SpotifyFeature : IFeature
     async Task Safe(string what, Func<Task> run)
     {
         try { await run().ConfigureAwait(true); }
-        catch (Exception e) { _ctx.Log($"{what} threw: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { _ctx.Log($"{what} threw: {PlatformWords.Kind(e)}"); }
     }
 
     JsonObject Shown() => _ctx.Enabled ? _fake?.View(On(Revive), On(CloseForGames)) ?? _app.View() : OffAnswer(true);

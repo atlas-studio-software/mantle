@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Desktop;
 
@@ -60,7 +61,7 @@ internal sealed partial class ShellWatch : IDisposable
             _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
             _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, cls, Title, WS_POPUP, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) { fail($"its window was refused (error {Marshal.GetLastPInvokeError()})"); return; }
-        } catch (Exception e) { fail($"its window could not be made ({e.Message})"); return; }
+        } catch (Exception e) { fail($"its window could not be made ({PlatformWords.Why(e)})"); return; }
         finally { ready.Set(); }
         while (GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessageW(ref m); }
     }
@@ -76,7 +77,7 @@ internal sealed partial class ShellWatch : IDisposable
                 case WM_CLOSE: if (!_closed) return IntPtr.Zero; DestroyWindow(h); return IntPtr.Zero;   // only Dispose closes it
                 case 0x0002 /* WM_DESTROY */: PostQuitMessage(0); return IntPtr.Zero;
             }
-        } catch (Exception e) { _log("shell watch: a message could not be handled: " + e.Message); }
+        } catch (Exception e) { _log("shell watch: a message could not be handled: " + PlatformWords.Kind(e)); }
         return DefWindowProcW(h, msg, wp, lp);
     }
 

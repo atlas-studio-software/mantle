@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Helper;
 
@@ -91,7 +92,7 @@ internal sealed class WindowsAdminHelperOs : IAdminHelperOs
             f.Write(Encoding.UTF8.GetBytes(text));
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return PlatformWords.Why(e); }
     }
 
     public void Delete(string path)
@@ -123,7 +124,7 @@ internal sealed class WindowsAdminHelperOs : IAdminHelperOs
             catch (OperationCanceledException) { return new ProgramEnd(null, $"it did not finish in {run.Limit.TotalSeconds:0} seconds"); }
         }
         catch (Win32Exception e) when (e.NativeErrorCode == DeclinedByUser) { return new ProgramEnd(null, null, Declined: true); }
-        catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException) { return new ProgramEnd(null, e.Message); }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException) { return new ProgramEnd(null, PlatformWords.Why(e)); }
     }
 
     public async ValueTask<IAdminLine?> ConnectAsync(string pipe)
@@ -141,7 +142,7 @@ internal sealed class WindowsAdminHelperOs : IAdminHelperOs
         public async ValueTask<string?> WriteAsync(string line)
         {
             try { await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n")).ConfigureAwait(true); return null; }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { return e.Message; }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { return PlatformWords.Why(e); }
         }
 
         public async ValueTask<string?> ReadAsync()

@@ -236,7 +236,7 @@ public class MediaRowsTests
         using var bad = k.Svc.OnMedia(_ => throw new InvalidOperationException("boom"));
         await k.Svc.Push("second");
         Assert.Equal(3, heard);
-        Assert.Contains("mantle: a media listener threw: boom", k.Lines);
+        Assert.Contains("mantle: a media listener threw: InvalidOperationException 0x80131509", k.Lines);
     });
 
     [Fact]

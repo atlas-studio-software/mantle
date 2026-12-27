@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Data;
 
@@ -146,14 +147,14 @@ public sealed class MantleData : IDisposable
                 w.Renamed += (_, e) => { Poke(e.OldName); Poke(e.Name); };
                 string d = dir;
                 w.Error += (_, e) => {
-                    _log.Line($"data: the watcher on {Path.GetFileName(d)} stopped ({e.GetException().Message}); the poll carries on and it is re-attached");
+                    _log.Line($"data: the watcher on {Path.GetFileName(d)} stopped ({PlatformWords.Kind(e.GetException())}); the poll carries on and it is re-attached");
                     lock (_gate) { if (_watchers.Remove(d, out var dead)) dead.Dispose(); }
                     Poke(null);
                 };
                 w.EnableRaisingEvents = true;
                 _watchers[dir] = w;
             } catch (Exception e) {
-                _log.Line($"data: {Path.GetFileName(dir)} cannot be watched ({e.GetType().Name}: {e.Message}); the poll still sees its changes");
+                _log.Line($"data: {Path.GetFileName(dir)} cannot be watched ({PlatformWords.Kind(e)}); the poll still sees its changes");
             }
         }
     }
@@ -188,7 +189,7 @@ public sealed class MantleData : IDisposable
             }
         }
         foreach (var c in changes) {
-            try { Changed?.Invoke(c); } catch (Exception e) { _log.Line($"data: a change handler failed on {c.File} ({e.GetType().Name}: {e.Message})"); }
+            try { Changed?.Invoke(c); } catch (Exception e) { _log.Line($"data: a change handler failed on {c.File} ({PlatformWords.Kind(e)})"); }
         }
     }
 

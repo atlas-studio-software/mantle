@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -72,7 +73,7 @@ public sealed class FakeStore : IBannerRecordStore
 
     public JsonNode? Load(out bool exists)
     {
-        if (FailLoad) throw new InvalidOperationException("unexpected token in JSON");
+        if (FailLoad) throw new SaidException("unexpected token in JSON");
         exists = File != null;
         return File == null ? null : JsonNode.Parse(File);
     }

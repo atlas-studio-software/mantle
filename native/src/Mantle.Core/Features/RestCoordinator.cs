@@ -112,7 +112,7 @@ public sealed class RestCoordinator : IRestHost
     {
         if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() != "win") return;
         if (_o.Test || _rest != null || _o.Closing()) return;
-        try { _o.OnWinTap?.Invoke(); } catch (Exception e) { _log($"the Win key: the launcher toggle threw ({e.Message})"); }
+        try { _o.OnWinTap?.Invoke(); } catch (Exception e) { _log($"the Win key: the launcher toggle threw ({PlatformWords.Kind(e)})"); }
     }
 
     /// <summary>KEY-003 / LAU-258 (main.js applyLive step 4): on every sidecar start of a live run, ask the sidecar
@@ -157,7 +157,7 @@ public sealed class RestCoordinator : IRestHost
             _log($"the Win key ({why}): {piece.Reason}");
             return new RestAnswer(piece.WinTap, piece.WinTap ? null : piece.Reason, Text: piece.Reason);
         }
-        catch (Exception e) { return new RestAnswer(false, e.Message); }
+        catch (Exception e) { return new RestAnswer(false, PlatformWords.Why(e)); }
     }
 
     const string TestWords = "test mode: the Win key hook was not installed";
@@ -198,8 +198,8 @@ public sealed class RestCoordinator : IRestHost
         try { await prev; } catch { /* the last one answered for itself */ }
         RestAnswer a;
         try { a = on ? await RestNow(why) : await WakeNow(why); }
-        catch (Exception e) { a = new RestAnswer(false, e.Message); }
-        try { _o.Parts?.AfterRest(); } catch (Exception e) { _log($"rest: the hover poll could not be started again ({e.Message})"); }
+        catch (Exception e) { a = new RestAnswer(false, PlatformWords.Why(e)); }
+        try { _o.Parts?.AfterRest(); } catch (Exception e) { _log($"rest: the hover poll could not be started again ({PlatformWords.Kind(e)})"); }
         return a;
     }
 
@@ -304,7 +304,7 @@ public sealed class RestCoordinator : IRestHost
 
     void Part(Action a, string what)
     {
-        try { a(); } catch (Exception e) { _log($"rest: {what} did not follow ({e.Message})"); }
+        try { a(); } catch (Exception e) { _log($"rest: {what} did not follow ({PlatformWords.Kind(e)})"); }
     }
 
     Task Delay(TimeSpan t)
@@ -353,7 +353,7 @@ public sealed class RestCoordinator : IRestHost
                 ? $"trim ({why}): idle pages of {r.Trimmed} Mantle processes handed back to Windows; working set {Mb(before.WorkingSet)} -> {Mb(after.WorkingSet)} (private {Mb(after.Private)}, unchanged by a trim)"
                 : $"trim ({why}): NOT done: {r.Error}";
         }
-        catch (Exception e) { line = $"trim ({why}): NOT done: {e.Message}"; }
+        catch (Exception e) { line = $"trim ({why}): NOT done: {PlatformWords.Why(e)}"; }
         _log(line);
         return line;
     }

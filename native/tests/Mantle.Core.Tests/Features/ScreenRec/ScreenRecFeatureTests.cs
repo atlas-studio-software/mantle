@@ -44,7 +44,7 @@ public sealed class ScreenRecFeatureTests
         public string? Fails, Refuses;
         public ISidecarProcess Start(string exe, IReadOnlyList<string> args, ISidecarSink sink)
         {
-            if (Fails != null) throw new InvalidOperationException(Fails);
+            if (Fails != null) throw new SaidException(Fails);
             Args.Add(string.Join(' ', args));
             var p = new Proc { Sink = sink, Refuse = Refuses };
             Made.Add(p);

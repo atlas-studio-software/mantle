@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,13 +66,13 @@ public class CornerActionsTests
         Assert.Equal("Show desktop did not run: refused: sidecar is passive (test mode)",
             (await CornerActions.RunAsync("desktop", new Fx { DesktopFn = _ => Task.FromResult(new CornerFx(false, "refused: sidecar is passive (test mode)")) }, false)).Said);
         Assert.Equal("Launcher failed: there is no launcher window to open",
-            (await CornerActions.RunAsync("launcher", new Fx { LauncherFn = _ => throw new InvalidOperationException("there is no launcher window to open") }, false)).Said);
+            (await CornerActions.RunAsync("launcher", new Fx { LauncherFn = _ => throw new SaidException("there is no launcher window to open") }, false)).Said);
         Assert.Equal("Quick settings did not open: the bar did not answer within 1500 ms",
             (await CornerActions.RunAsync("qs", new Fx { QsFn = _ => Task.FromResult(new CornerFx(false, "the bar did not answer within 1500 ms")) }, false)).Said);
         Assert.Equal("the screen did not lock: koffi could not bind LockWorkStation (x)",
             (await CornerActions.RunAsync("lock", new Fx { LockFn = _ => new CornerFx(false, "koffi could not bind LockWorkStation (x)") }, false)).Said);
         Assert.Equal("Show desktop failed: sidecar gone",
-            (await CornerActions.RunAsync("desktop", new Fx { DesktopFn = _ => throw new InvalidOperationException("sidecar gone") }, false)).Said);
+            (await CornerActions.RunAsync("desktop", new Fx { DesktopFn = _ => throw new SaidException("sidecar gone") }, false)).Said);
         var unknown = await CornerActions.RunAsync("explode", new Fx(), false);
         Assert.False(unknown.Ok); Assert.Equal("\"explode\" is not a corner action", unknown.Said);
     }

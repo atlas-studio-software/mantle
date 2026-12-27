@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Keys;
 
@@ -83,7 +84,7 @@ public sealed class Win32Hotkeys : IGlobalHotkeys, IDisposable
         _wait = wait ?? TimeSpan.FromSeconds(2);
         _thread = new Thread(Loop) { IsBackground = true, Name = "mantle hotkeys" };
         _thread.Start();
-        if (!_ready.Wait(_wait)) throw new InvalidOperationException("the shortcut thread did not start within 2 s");
+        if (!_ready.Wait(_wait)) throw new SaidException("the shortcut thread did not start within 2 s");
     }
 
     /// The hotkey thread's id (tests post to it).
@@ -99,7 +100,7 @@ public sealed class Win32Hotkeys : IGlobalHotkeys, IDisposable
             if (RegisterHotKey(IntPtr.Zero, id, a.Modifiers | MOD_NOREPEAT, a.Vk)) { _keys[id] = (accelerator, fired); return true; }
             var e = Marshal.GetLastPInvokeError();
             if (e == ERROR_HOTKEY_ALREADY_REGISTERED) return false;
-            throw new InvalidOperationException($"Windows refused {accelerator} (error {e})");
+            throw new SaidException($"Windows refused {accelerator} (error {e})");
         });
     }
 
@@ -120,8 +121,8 @@ public sealed class Win32Hotkeys : IGlobalHotkeys, IDisposable
         using var done = new ManualResetEventSlim();
         _work.Enqueue(() => { try { result = f(); } catch (Exception e) { err = e; } finally { done.Set(); } });
         if (!PostThreadMessageW(_tid, WM_APP_WORK, IntPtr.Zero, IntPtr.Zero))
-            throw new InvalidOperationException($"the shortcut thread could not be reached (error {Marshal.GetLastPInvokeError()})");
-        if (!done.Wait(_wait)) throw new InvalidOperationException($"the shortcut thread did not answer within {_wait.TotalSeconds:0} s");
+            throw new SaidException($"the shortcut thread could not be reached (error {Marshal.GetLastPInvokeError()})");
+        if (!done.Wait(_wait)) throw new SaidException($"the shortcut thread did not answer within {_wait.TotalSeconds:0} s");
         if (err != null) throw err;
         return result;
     }
@@ -141,7 +142,7 @@ public sealed class Win32Hotkeys : IGlobalHotkeys, IDisposable
                 _post(() =>
                 {
                     try { fired(); }
-                    catch (Exception e) { _log($"the {name} shortcut's handler threw: {e.Message}"); }
+                    catch (Exception e) { _log($"the {name} shortcut's handler threw: {PlatformWords.Kind(e)}"); }
                 });
             }
         }
@@ -153,7 +154,7 @@ public sealed class Win32Hotkeys : IGlobalHotkeys, IDisposable
     public void Dispose()
     {
         if (_closed) return;
-        try { UnregisterAll(); } catch (Exception e) { _log($"the shortcuts were not let go cleanly: {e.Message}"); }
+        try { UnregisterAll(); } catch (Exception e) { _log($"the shortcuts were not let go cleanly: {PlatformWords.Kind(e)}"); }
         _closed = true;
         PostThreadMessageW(_tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         _thread.Join(_wait);

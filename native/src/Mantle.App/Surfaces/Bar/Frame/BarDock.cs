@@ -39,7 +39,7 @@ internal sealed class PlatformBarShell : IBarShell
             var rc = new Win32.RECT { Left = a[0].GetInt32(), Top = a[1].GetInt32(), Right = a[2].GetInt32(), Bottom = a[3].GetInt32() };
             return (rc, $"app bar {sizePx} px reserved through Mantle's helper: slot {FrameNative.Rect(rc)}");
         } catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException) {
-            return (null, "Mantle's helper reserved the app bar but its answer had no usable rect (" + e.Message + ")");
+            return (null, "Mantle's helper reserved the app bar but its answer had no usable rect (" + PlatformWords.Why(e) + ")");
         }
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Desktop;
 
@@ -27,7 +28,7 @@ public sealed class SysStats
                 else if (!none) why = "Windows did not say how full the battery is";
             } else why = "Windows did not say whether there is a battery (GetSystemPowerStatus failed)";
             return DeskStats.Of(cpu, m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys, pct, chg, why);
-        } catch (Exception e) { return DeskStats.Failed(e.Message); }
+        } catch (Exception e) { return DeskStats.Failed(PlatformWords.Why(e)); }
     }
 
     /// The CPU share since the last read of either kind; 0 at the first. Never waits.

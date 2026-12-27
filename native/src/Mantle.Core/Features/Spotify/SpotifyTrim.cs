@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -24,7 +25,7 @@ public sealed record SpotifyAudio(IReadOnlyList<int>? Pids, string? Reason = nul
 public sealed record SpotifyTrimmed(int Count, double BeforeMb = 0, double AfterMb = 0, IReadOnlyList<(int Pid, string Why)>? Refused = null);
 
 /// <summary>A failed Spotify call with the short code Electron gives it ("old" = the helper has no such verb).</summary>
-public sealed class SpotifyException : Exception
+public sealed class SpotifyException : Exception, ISaid
 {
     public SpotifyException(string message, string? code = null) : base(message) { Code = code; }
     public string? Code { get; }
@@ -186,7 +187,7 @@ public sealed class SpotifyTrimWatch
     async Task Guarded(int g)
     {
         try { await Tick(g); }
-        catch (Exception e) { _io.Log($"the memory watch threw: {e}"); if (g == _gen) Schedule(_cfg.TickMs, g); }
+        catch (Exception e) { _io.Log($"the memory watch threw: {PlatformWords.Trace(e)}"); if (g == _gen) Schedule(_cfg.TickMs, g); }
     }
 
     /// <summary>Watch this Spotify. <paramref name="created"/> is its start time as the helper writes it, when known;
@@ -236,13 +237,13 @@ public sealed class SpotifyTrimWatch
                 if (e is SpotifyException { Code: "old" })
                 {
                     const string old = "Mantle’s helper is older than this Mantle, so Spotify’s memory isn’t watched. Restart Mantle to update it";
-                    _io.Log($"{old} ({e.Message})");
+                    _io.Log($"{old} ({PlatformWords.Kind(e)})");
                     _gen++;
                     Set(View with { State = "unavailable", Reason = old }, true);
                     _io.Unavailable(old);
                     return;
                 }
-                var msg = $"could not read the hidden Spotify’s memory: {e.Message}";
+                var msg = $"could not read the hidden Spotify’s memory: {PlatformWords.Why(e)}";
                 if (msg != _lastErr) { _lastErr = msg; _io.Log(msg); }
                 Set(View with { Error = "Mantle couldn’t read Spotify’s memory just now; it tries again in 30 s" }, true);
                 Schedule(_cfg.TickMs, g);
@@ -259,7 +260,7 @@ public sealed class SpotifyTrimWatch
             var au = new SpotifyAudio(Array.Empty<int>());
             if (r.Mb > c.AboveMb)
             {
-                try { au = await _io.Audio(); } catch (Exception e) { au = new SpotifyAudio(null, e.Message); }
+                try { au = await _io.Audio(); } catch (Exception e) { au = new SpotifyAudio(null, PlatformWords.Why(e)); }
                 if (g != _gen) return;
             }
             var now = Now;
@@ -304,7 +305,7 @@ public sealed class SpotifyTrimWatch
         _s = SpotifyTrim.AfterTrim(_s, now);
         SpotifyTrimmed? t = null;
         string? err = null;
-        try { t = await _io.Trim(Root, _created, d.Skip); } catch (Exception e) { err = e.Message; }
+        try { t = await _io.Trim(Root, _created, d.Skip); } catch (Exception e) { err = PlatformWords.Why(e); }
         if (g != _gen) return;
         if (err != null || t == null || t.Count == 0)
         {

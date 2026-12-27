@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Data;
 
@@ -28,7 +29,7 @@ public static class Readers
     static JsonDocument? Parse(string text, out string? why)
     {
         try { why = null; return JsonDocument.Parse(text, NodeJson); }
-        catch (JsonException e) { why = "it is not valid JSON (" + e.Message.Split('.')[0] + ")"; return null; }
+        catch (JsonException e) { why = "it is not valid JSON (" + PlatformWords.JsonAt(e) + ")"; return null; }
     }
 
     internal static ReadResult<T> Result<T>(T v, ReadState s, string? why, List<string>? skipped, string name, string stamp) => new(v, s, why, skipped, name, stamp);

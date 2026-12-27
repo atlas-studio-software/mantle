@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -149,7 +150,7 @@ public static class NotesFormat
     }
 
     /// <summary>Plain words for a file-system failure at <paramref name="path"/> (NOTE-069). Paths and codes only, never text.</summary>
-    public static string Why(Exception e, string path) => WhyCode(CodeOf(e), path, e.GetType().Name);
+    public static string Why(Exception e, string path) => WhyCode(CodeOf(e), path, PlatformWords.Why(e));
 
     public static string WhyCode(string code, string path, string? other = null) => code switch {
         "ENOSPC" => "the disk is full",

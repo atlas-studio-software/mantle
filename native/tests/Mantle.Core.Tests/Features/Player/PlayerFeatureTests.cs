@@ -248,7 +248,7 @@ public class PlayerFeatureTests
         await k.Ok("boot"); k.Shell.OnClose = async () => await f.Backend.SavePlaceAsync(b, 50, 900, false);
         await k.R.Host.StopAllAsync("the test"); Assert.Null(PlayerFeature.Current);
         Assert.True(k.Store.TryGet("places", out var p)); Assert.Equal(2, p.EnumerateObject().Count());
-        Assert.Equal(PlayerFeature.StoppedWords, f.Open("x").Error); await Assert.ThrowsAsync<InvalidOperationException>(() => f.Backend.PlaylistsAsync());
+        Assert.Equal(PlayerFeature.StoppedWords, f.Open("x").Error); await Assert.ThrowsAsync<SaidException>(() => f.Backend.PlaylistsAsync());
     });
 
     [Fact]

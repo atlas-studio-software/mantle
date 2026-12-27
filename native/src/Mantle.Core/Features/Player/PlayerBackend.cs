@@ -88,7 +88,7 @@ public sealed class PlayerBackend : IPlayerBackend
         return done.Task;
         async Task Run()
         {
-            if (_stopped) { done.TrySetException(new InvalidOperationException(Stopped)); return; }
+            if (_stopped) { done.TrySetException(new SaidException(Stopped)); return; }
             try { done.TrySetResult(await work().ConfigureAwait(true)); }
             catch (Exception e) when (e is not OutOfMemoryException) { _ctx.Log($"a request failed ({e.GetType().Name})"); done.TrySetException(e); }
         }

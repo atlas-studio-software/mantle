@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Data;
 
@@ -101,9 +102,9 @@ internal static class ReadOnlyFile
         } catch (DirectoryNotFoundException) {
             state = ReadState.Missing; reason = "its folder does not exist"; return null;
         } catch (UnauthorizedAccessException e) {
-            state = ReadState.Unreadable; reason = "access denied (" + e.GetType().Name + ")"; return null;
+            state = ReadState.Unreadable; reason = PlatformWords.Why(e); return null;
         } catch (IOException e) {
-            state = ReadState.Unreadable; reason = "it could not be read (" + e.GetType().Name + ": " + e.Message + ")"; return null;
+            state = ReadState.Unreadable; reason = "it could not be read (" + PlatformWords.Why(e) + ")"; return null;
         }
     }
 }

@@ -87,10 +87,10 @@ public class SettingsMapTests
     {
         var ok = Page("fine", "Fine", new StatusRow("aa.x", "X"));
         var m = new SettingsMap([new SectionSource("aa", () => new SectionDef("aa", "Aa"), [new PageSource("bad", () => throw new InvalidOperationException("made up")), new PageSource("fine", () => ok)])]);
-        Assert.Equal(["aa/bad: InvalidOperationException: made up"], m.Faults);
+        Assert.Equal(["aa/bad: something went wrong in Mantle"], m.Faults);
         Assert.NotNull(m.PageAt(m.Resolve("aa", "fine")));
         var down = m.Resolve("aa", "bad", "aa.gone");
-        Assert.Contains("made up", down.Down);
+        Assert.Contains("something went wrong in Mantle", down.Down);
         Assert.Null(down.Row);
         Assert.Null(m.PageAt(down));
     }

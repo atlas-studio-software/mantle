@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -48,7 +49,7 @@ public class ThemeCoreTests
         var v = r.Make().Get();
         Assert.Equal("light", v.Theme);
         Assert.Equal("no idea, so Match Windows shows light", v.WindowsWhy);
-        var thrower = new ThemeCore(null, () => throw new InvalidOperationException("boom"), null, r.Log);
+        var thrower = new ThemeCore(null, () => throw new SaidException("boom"), null, r.Log);
         Assert.Equal("light", thrower.Theme);
         Assert.Equal("Windows' mode could not be read (boom), so Match Windows shows light", thrower.Get().WindowsWhy);
     }
@@ -171,7 +172,7 @@ public class ThemeCoreTests
         var b = t.On(_ => second++);
         t.Set(JsonValue.Create("dark"));
         Assert.Equal(1, second);
-        Assert.Contains("theme: a listener threw: bad", r.Log.Lines);
+        Assert.Contains("theme: a listener threw: InvalidOperationException 0x80131509", r.Log.Lines);
         b.Dispose();
         t.Set(JsonValue.Create("light"));
         Assert.Equal(1, second);

@@ -82,7 +82,7 @@ public sealed partial class TaskMgrFeature
     async Task<string?> SaveNodeAsync(string key, JsonNode value)
     {
         try { var w = await _ctx.Settings.SetAsync(key, value).ConfigureAwait(true); return w.Ok ? null : w.Reason ?? "the settings file did not take it"; }
-        catch (Exception e) when (e is not OutOfMemoryException) { return e.GetType().Name; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformWords.Why(e); }
     }
 
     // ------------------------------------------------------------------ taskmgr.carry: the window closed apps that are to start again
@@ -260,6 +260,6 @@ public sealed partial class TaskMgrFeature
     string? RunAgain(string exe, IReadOnlyList<string> args)
     {
         try { return Run(exe, args); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return e.GetType().Name; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return PlatformWords.Why(e); }
     }
 }

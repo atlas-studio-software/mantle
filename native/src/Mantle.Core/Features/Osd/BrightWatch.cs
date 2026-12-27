@@ -160,7 +160,7 @@ public sealed class BrightWatch
     async Task<PlatformReply> Send(bool on, int ms)
     {
         try { return await _p.CallAsync("osd.bright", new JsonObject { ["op"] = "watch", ["on"] = on }, TimeSpan.FromMilliseconds(ms)); }
-        catch (Exception e) { return PlatformReply.Fail(PlatformOutcome.Failed, e.Message); }
+        catch (Exception e) { return PlatformReply.Fail(PlatformOutcome.Failed, PlatformWords.Why(e)); }
     }
 
     void Skip(string why)

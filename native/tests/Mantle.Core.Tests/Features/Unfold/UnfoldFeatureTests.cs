@@ -76,7 +76,7 @@ public class UnfoldFeatureTests
         r.Host.Load(new[] { FeatureDescriptor.Of(typeof(UnfoldFeature).GetCustomAttribute<FeatureAttribute>()!, () => new UnfoldFeature(new UnfoldFeature.Host())) });
         await r.Host.Installed;
         Assert.False(r.Hub.Piece("unfold").Ok);
-        Assert.Contains("no windows to draw in", r.Hub.Piece("unfold").Reason);
+        Assert.StartsWith("it could not start: ", r.Hub.Piece("unfold").Reason);
     });
 
     [Fact]

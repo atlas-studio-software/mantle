@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +27,7 @@ public partial class SurfaceHostTests
         public bool ThrowOnCreate;
         public Fake(string name, List<string> calls) { Name = name; Calls = calls; }
         public bool Shown { get; private set; }
-        public void Create() { Calls.Add(Name + ".create"); if (ThrowOnCreate) throw new InvalidOperationException("no window today"); }
+        public void Create() { Calls.Add(Name + ".create"); if (ThrowOnCreate) throw new SaidException("no window today"); }
         public void Show(string why) { Calls.Add($"{Name}.show({why})"); Shown = true; }
         public void Hide(string why) { Calls.Add($"{Name}.hide({why})"); Shown = false; }
         public void Destroy(string why) { Calls.Add($"{Name}.destroy({why})"); Shown = false; }
@@ -293,8 +294,8 @@ public partial class SurfaceHostTests
     sealed class RefusingEvents : IEvents
     {
         public void Publish<T>(string name, T payload) { }
-        public IDisposable Subscribe<T>(string name, Action<T> handler) => throw new InvalidOperationException("the hub is gone");
-        public IDisposable Replay<T>(string name, Func<T> current) => throw new InvalidOperationException("the hub is gone");
+        public IDisposable Subscribe<T>(string name, Action<T> handler) => throw new SaidException("the hub is gone");
+        public IDisposable Replay<T>(string name, Func<T> current) => throw new SaidException("the hub is gone");
     }
 
     [Fact]
@@ -312,8 +313,8 @@ public partial class SurfaceHostTests
         t.Pump();
         Assert.Equal(new[] { "the hub is gone" }, own);
         Assert.Equal(new[] { ("media.state", "the hub is gone", (string?)"ui") }, said);
-        Assert.Contains("bar: could not subscribe \"media.state\": the hub is gone", log.All);
-        Assert.Contains("bar: could not subscribe \"tray\": the hub is gone", log.All);
+        Assert.Contains("bar: could not subscribe \"media.state\": SaidException: the hub is gone", log.All);
+        Assert.Contains("bar: could not subscribe \"tray\": SaidException: the hub is gone", log.All);
         // a disposed subscription says nothing
         said.Clear();
         var sub = link.On<string>("gcal.status", _ => { });

@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -116,7 +117,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
             DropWindow();
-            Broke($"the clipboard panel's window could not be made ({e.GetType().Name})");
+            Broke($"the clipboard panel's window could not be made ({PlatformWords.Why(e)})");
             return false;
         }
     }
@@ -222,7 +223,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         {
             _shown = false;
             DropWindow();
-            Broke($"the clipboard panel's window did not open ({e.GetType().Name})");
+            Broke($"the clipboard panel's window did not open ({PlatformWords.Why(e)})");
         }
     }
 

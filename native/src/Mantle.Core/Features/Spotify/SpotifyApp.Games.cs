@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -41,8 +42,8 @@ public sealed partial class SpotifyApp
         try { list = await _proc.Games(); }
         catch (Exception e)
         {
-            Log($"a game started ({why}), but Mantle could not tell which ({e.Message}); Spotify is left alone");
-            return Act("noscan", null, e.Message, ok: false);
+            Log($"a game started ({why}), but Mantle could not tell which ({PlatformWords.Kind(e)}); Spotify is left alone");
+            return Act("noscan", null, PlatformWords.Why(e), ok: false);
         }
         if (list.Count == 0) return Act("nogame");                    // game mode by hand, no known game
         var s = _revive.Session(list);
@@ -59,7 +60,7 @@ public sealed partial class SpotifyApp
         {
             IReadOnlyList<int> pids;
             try { pids = await _proc.Running(); }
-            catch (Exception e) { return Keep("Mantle couldn’t tell whether Spotify was running", $"the process list failed ({SpotifyRules.Scrub(e.Message, 160)})"); }
+            catch (Exception e) { return Keep("Mantle couldn’t tell whether Spotify was running", $"the process list failed ({PlatformWords.Why(e)})"); }
             if (pids.Count == 0)
             {
                 Log($"{game} started: Spotify is not running, so there is nothing to close");
@@ -70,7 +71,7 @@ public sealed partial class SpotifyApp
         if (_starting || _quitting) return Keep($"Spotify was being started or quit when {game} started");
         var st = await Page("state", null, _t.Eval, quiet: true);
         bool? media;
-        try { media = _p.MediaPlaying(); } catch (Exception e) { Detail("the media session was not read", e.Message); media = null; }
+        try { media = _p.MediaPlaying(); } catch (Exception e) { Detail("the media session was not read", PlatformWords.Kind(e)); media = null; }
         bool? own = Ok(st) && SpotifyRules.At(st, "player") is JsonObject p ? SpotifyRules.Bool(p, "hasItem") && !SpotifyRules.Bool(p, "paused") : null;
         if (own == true || media == true) return Keep($"music was playing when {game} started", $"music was playing (Spotify: {Said(own)}, media session: {Said(media)})");
         if (own == null)

@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -108,8 +109,8 @@ public sealed partial class BarWindow
         // never take the bar down over a menu: a fault is said in the log and the chip strip
         try { OpenJump(vm, b); }
         catch (Exception ex) {
-            Host.Log.Line($"bar tasks: menu: the app menu could not open ({ex.GetType().Name}: {ex.Message})");
-            if (_chips.Fail("menu", "App menu did not open", ex.Message, "warn")) RenderPip(force: true);
+            Host.Log.Line($"bar tasks: menu: the app menu could not open ({PlatformWords.Kind(ex)})");
+            if (_chips.Fail("menu", "App menu did not open", PlatformWords.Why(ex), "warn")) RenderPip(force: true);
         }
     }
 

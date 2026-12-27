@@ -310,7 +310,7 @@ public sealed class SwitcherFeature : IFeature
             if (!r.Ok && stop.Rest) { req = SwitcherHookClient.Request(false, false); r = await Ask().ConfigureAwait(true); }
             if (!r.Ok) _ctx.Log($"Alt+Tab could not be handed back to Windows on the way out ({r.Error}); the sidecar gives it back when it stops");
         }
-        catch (Exception e) { _ctx.Log($"Alt+Tab could not be handed back to Windows on the way out ({e.Message})"); }
+        catch (Exception e) { _ctx.Log($"Alt+Tab could not be handed back to Windows on the way out ({PlatformWords.Kind(e)})"); }
     }
 
     /* ---- the drawing check (better: Electron takes Alt+Tab as soon as its page has LOADED) ------------------- */
@@ -343,7 +343,7 @@ public sealed class SwitcherFeature : IFeature
                 else ProveIn(ProofSoonMs);                                    // a real Alt+Tab pushed the check aside
             });
         }
-        catch (Exception e) { ProofFailed(_sess.Current, $"the switcher window could not be drawn on ({e.Message})"); }
+        catch (Exception e) { ProofFailed(_sess.Current, $"the switcher window could not be drawn on ({PlatformWords.Why(e)})"); }
     }
 
     static JsonElement ProofOpen(long seq, int n)
@@ -392,7 +392,7 @@ public sealed class SwitcherFeature : IFeature
     {
         if (_h.Proof && _page.Ready)
         {
-            PageDown($"drawing the switcher failed ({e.Message})");
+            PageDown($"drawing the switcher failed ({PlatformWords.Why(e)})");
             ProveIn(ProofAgainMs);
         }
         if (ended && _client.PendingApply is { } why) _ = Apply(why);
@@ -535,7 +535,7 @@ public sealed class SwitcherFeature : IFeature
         }
         catch (Exception e)
         {
-            _ctx.Log($"the \"{op}\" event threw: {e.Message}");
+            _ctx.Log($"the \"{op}\" event threw: {PlatformWords.Kind(e)}");
             Threw(e, _sess.Current is null);
         }
         Arm();
@@ -593,7 +593,7 @@ public sealed class SwitcherFeature : IFeature
         }
         catch (Exception e)
         {
-            _ctx.Log($"the switcher's clock tick threw: {e.Message}");
+            _ctx.Log($"the switcher's clock tick threw: {PlatformWords.Kind(e)}");
             Threw(e, _sess.Current is null);
         }
         Arm();
@@ -604,7 +604,7 @@ public sealed class SwitcherFeature : IFeature
     {
         if (_h.PinnedName is not { } find || !m.TryGetProperty("hwnd", out var h)) return null;
         try { return find(h.ValueKind == JsonValueKind.String ? h.GetString()! : h.GetRawText()); }
-        catch (Exception e) { _ctx.Log($"the bar's name for a window could not be read: {e.Message}"); return null; }
+        catch (Exception e) { _ctx.Log($"the bar's name for a window could not be read: {PlatformWords.Kind(e)}"); return null; }
     }
 
     int? Windows() => _h.WindowCount?.Invoke() ?? _windows;
@@ -623,7 +623,7 @@ public sealed class SwitcherFeature : IFeature
                 if (SwitcherSessions.PresizeWanted(_stopped, _hidden, _settings.AltTab && FeatureUp, _resting is not null) && Windows() is int n)
                     _sess.Presize(n, _page.Ready);
             }
-            catch (Exception e) { _ctx.Log($"the switcher's pre-size threw: {e.Message}"); }
+            catch (Exception e) { _ctx.Log($"the switcher's pre-size threw: {PlatformWords.Kind(e)}"); }
         });
     }
 
@@ -669,13 +669,13 @@ public sealed class SwitcherFeature : IFeature
     ValueTask<CommandResult> Guard(Func<CommandResult> body)
     {
         try { return ValueTask.FromResult(body()); }
-        catch (Exception e) { return ValueTask.FromResult(CommandResult.Fail($"the switcher could not do that ({e.Message})")); }
+        catch (Exception e) { return ValueTask.FromResult(CommandResult.Fail($"the switcher could not do that ({PlatformWords.Why(e)})")); }
     }
 
     async ValueTask<CommandResult> Guard(Func<Task<CommandResult>> body)
     {
         try { return await body().ConfigureAwait(true); }
-        catch (Exception e) { return CommandResult.Fail($"the switcher could not do that ({e.Message})"); }
+        catch (Exception e) { return CommandResult.Fail($"the switcher could not do that ({PlatformWords.Why(e)})"); }
     }
 
     /// No surface: nothing is drawn, so the page is never ready and Alt+Tab stays Windows' own.

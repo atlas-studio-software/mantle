@@ -32,7 +32,7 @@ public class CrashProbeTests
             Assert.AreEqual(unchecked((int)0xC000027B), proc.ExitCode, $"the probe did not end with STATUS_STOWED_EXCEPTION:\n{Tail(log)}");
             StringAssert.Contains(log, "crash probe: --test asked for a stowed-error fail-fast", "the probe never said it ran");
             StringAssert.Contains(log, "exit: tracing every error thrown from here on (the crash probe;", "ExitTrace was not armed");
-            StringAssert.Contains(log, "System.InvalidOperationException (0x80131509): crash probe: the managed error before the fail-fast; at ", "ExitTrace did not write the managed error");
+            StringAssert.Contains(log, "System.InvalidOperationException (0x80131509); at ", "ExitTrace did not write the managed error");
             StringAssert.Contains(log, "CrashProbe.RunIfAsked", "the traced error has no stack");
             Assert.IsFalse(log.Contains(":line ", StringComparison.Ordinal), "a traced line names a source file");
         }

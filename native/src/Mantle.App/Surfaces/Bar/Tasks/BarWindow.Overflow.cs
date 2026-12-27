@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Windows.Foundation;
 using Windows.System;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -214,7 +215,7 @@ public sealed partial class BarWindow
             e.Handled = true;
             if (Host.Args.Test) Host.Log.Line($"bar tasks: test: right-click on {"bar.ovf." + vm.Index} ({vm.Title})");
             try { OpenJump(vm, DockMore); }   // the app menu, over "+N", in place of the panel
-            catch (Exception ex) { Host.Log.Line($"bar tasks: menu: the app menu could not open ({ex.GetType().Name}: {ex.Message})"); }
+            catch (Exception ex) { Host.Log.Line($"bar tasks: menu: the app menu could not open ({PlatformWords.Kind(ex)})"); }
         }), true);
         return b;
     }

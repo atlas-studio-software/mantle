@@ -229,7 +229,7 @@ public sealed partial class ScreenshotFeature : IFeature
         try { return await StartCoreAsync(chord, record).ConfigureAwait(true); }
         catch (Exception e)
         {
-            var why = $"that did not work inside Mantle ({e.GetType().Name})";
+            var why = "that did not work: " + PlatformWords.Why(e);
             _ctx.Log($"{chord}: the capture threw ({e.GetType().Name})");
             if (_stopped) return why;
             EndAndRelease("it failed");
@@ -462,7 +462,7 @@ public sealed partial class ScreenshotFeature : IFeature
             catch (Exception e)
             {
                 _ctx.Log($"#{ShotReplies.Int(c.Args, "seq")}: the capture threw ({e.GetType().Name})");
-                var why = $"that did not work inside Mantle ({e.GetType().Name})";
+                var why = "that did not work: " + PlatformWords.Why(e);
                 if (!_stopped) { EndAndRelease("it failed"); ShowNote(ShotReplies.Int(c.Args, "seq"), "Screenshot not taken", ShotWords.Cap(why)); }
                 return Fail(why);
             }

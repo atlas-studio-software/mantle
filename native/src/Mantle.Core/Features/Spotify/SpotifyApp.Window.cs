@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -42,7 +43,7 @@ public sealed partial class SpotifyApp
                 var pids = await RunningOrNull();
                 if (Late()) return Skip(late);
                 return pids is { Count: 0 } ? Skip("Spotify is not running")
-                    : TakeFailed(null, $"Mantle could not check whether the running Spotify is that one ({SpotifyRules.Scrub(e.Message, 160)})");
+                    : TakeFailed(null, $"Mantle could not check whether the running Spotify is that one ({PlatformWords.Why(e)})");
             }
             if (Late()) return Skip(late);
             var pick = SpotifyRules.Pick(list, _p.Exe);
@@ -68,11 +69,11 @@ public sealed partial class SpotifyApp
                     return TakeFailed(m, $"pid {m.Pid} is not the same process it was a moment ago (its start time changed)");
             }
             catch (SpotifyException e) when (e.Code is "old" or "nosidecar") { /* the slower look below */ }
-            catch (Exception e) { return Late() ? Skip(late) : TakeFailed(m, $"its memory and window could not be read ({e.Message})"); }
+            catch (Exception e) { return Late() ? Skip(late) : TakeFailed(m, $"its memory and window could not be read ({PlatformWords.Why(e)})"); }
             if (visible == null)
             {
                 try { visible = await _proc.Visible(); }
-                catch (Exception e) { return Late() ? Skip(late) : TakeFailed(m, e.Message); }
+                catch (Exception e) { return Late() ? Skip(late) : TakeFailed(m, PlatformWords.Why(e)); }
             }
             if (Late()) return Skip(late);
             var shown = visible == true;
@@ -104,7 +105,7 @@ public sealed partial class SpotifyApp
         SpotifySnapshot? mem = null;
         string? memReason = null;
         try { mem = await _proc.Snapshot(); }
-        catch (Exception e) { Detail("the memory read failed", e.Message); memReason = "Mantle couldn’t read Spotify’s memory just now"; }
+        catch (Exception e) { Detail("the memory read failed", PlatformWords.Kind(e)); memReason = "Mantle couldn’t read Spotify’s memory just now"; }
         if (mem != null && _win is { State: "hidden" } && mem.Visible > 0) ShownWhileHidden("the card’s read");
         // A hide that was still being tried, or given up on, may have landed late: the card never says "Not hidden" over a hidden window.
         else if (mem is { Count: > 0, Visible: 0 } && Mine && _win is { } w && (w.State == "hiding" || w is { State: "failed", Own: true }))
@@ -155,7 +156,7 @@ public sealed partial class SpotifyApp
         bool? showing = null;
         string? why = null;
         try { showing = await _proc.Visible(); }
-        catch (Exception e) { why = e.Message; }
+        catch (Exception e) { why = PlatformWords.Why(e); }
         var verified = showing == show;
         var (pid, created, via) = (_win?.Pid ?? 0, _win?.Created, SpotifyRules.Text(v, "via"));
         if (show || verified) _win = new Win(show ? "shown" : "hidden") { How = SpotifyRules.HowCard, Pid = pid, Created = created, Source = "the card", At = Wall };

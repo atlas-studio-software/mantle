@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using Mantle.Core.Logging;
 using Microsoft.UI.Dispatching;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Diagnostics;
 
@@ -96,7 +97,7 @@ internal static class StallMeter
             log($"stall meter: the longest UI-thread stall in the first {WindowMs / 1000} s was {F(longest)} ms (from +{F(longestAt)} ms after Main; its own CPU {F(longestCpu)} ms" +
                 (longest >= SayMs ? "; in: " + longestWhat : "") + $"); {stalls} stall(s) of {SayMs} ms or more in {jobs} queued job(s)");
         } catch (Exception e) {
-            log("stall meter: it failed (" + e.GetType().Name + ": " + e.Message + "); stopped");
+            log("stall meter: it failed (" + PlatformWords.Kind(e) + "); stopped");
         } finally {
             UiSlice.End();
             if (th != IntPtr.Zero) CloseHandle(th);
@@ -149,7 +150,7 @@ internal static class StallMeter
             if (cycle != 0) sb.Append(" (a deadlock cycle)");
             return sb.ToString();
         } catch (Exception e) {
-            return "(the wait chain could not be read: " + e.Message + ")";
+            return "(the wait chain could not be read: " + PlatformWords.Why(e) + ")";
         } finally {
             if (s != IntPtr.Zero) CloseThreadWaitChainSession(s);
         }

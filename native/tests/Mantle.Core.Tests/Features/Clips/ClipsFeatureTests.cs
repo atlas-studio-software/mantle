@@ -773,6 +773,27 @@ public sealed class ClipsFeatureTests
     });
 
     [Fact]
+    public void A_test_Mantles_panel_closes_by_itself_after_the_time_it_was_given_60_s_at_most() => T(async k => {
+        await k.Do("panel", new JsonObject { ["holdMs"] = 1500 });
+        k.R.Time.AdvanceMs(1499);
+        Assert.True(k.E.PanelShown);
+        k.R.Time.AdvanceMs(1);
+        Assert.False(k.E.PanelShown);
+        await k.Do("panel", new JsonObject { ["holdMs"] = 500_000 });
+        k.R.Time.AdvanceMs(59_999);
+        Assert.True(k.E.PanelShown);
+        k.R.Time.AdvanceMs(1);
+        Assert.False(k.E.PanelShown);
+    });
+
+    [Fact]
+    public void A_live_runs_panel_ignores_holdMs() => T(async k => {
+        await k.Do("panel", new JsonObject { ["holdMs"] = 1500 });
+        k.R.Time.AdvanceMs(60_000);
+        Assert.True(k.E.PanelShown);
+    }, test: false);
+
+    [Fact]
     public void A_live_run_ignores_the_test_bin() => T(async k => {
         Ops(k, "files.op", () => "\"ok\":true,\"results\":[{\"ok\":true,\"key\":\"bin-1\"}]");
         Assert.True((await k.Do("delete", new JsonObject { ["name"] = "a.mp4" })).Ok);

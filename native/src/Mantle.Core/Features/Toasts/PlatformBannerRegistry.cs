@@ -31,7 +31,7 @@ public sealed class PlatformBannerRegistry : IBannerRegistry
     async Task<JsonElement> Call(JsonObject args)
     {
         var r = await _p.CallAsync("toasts.banners", args, _timeout);
-        if (!r.Ok) throw new InvalidOperationException(r.Error ?? "toasts.banners did not answer");
+        if (!r.Ok) throw new SaidException(r.Error ?? "toasts.banners did not answer");
         return r.Result;
     }
 

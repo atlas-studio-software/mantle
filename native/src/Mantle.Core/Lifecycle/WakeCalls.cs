@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.Timers;
 using Mantle.Core.Features.Updates;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -53,6 +54,6 @@ public static class WakeCalls
     static async Task<CommandResult> Call(ICommandBus bus, string name)
     {
         try { return await bus.CallAsync(name, null, Caller).ConfigureAwait(true); }
-        catch (Exception e) { return CommandResult.Fail(string.IsNullOrWhiteSpace(e.Message) ? e.GetType().Name : e.Message); }
+        catch (Exception e) { return CommandResult.Fail(PlatformWords.Kind(e)); }   // only the log reads it
     }
 }

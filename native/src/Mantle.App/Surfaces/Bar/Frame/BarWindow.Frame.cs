@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Mantle.Core.Platform;
 
 namespace Mantle.App;
 
@@ -167,7 +168,7 @@ public sealed partial class BarWindow
         _live?.Hide();
         if (FrameMode == "dock" && _shell != null) {
             try { if (!_shell.RemoveAsync(_hwnd).Wait(4000)) Host.Log.Line("dock: removing the app bar took over 4 s (Explorer drops it when the window goes)"); }
-            catch (AggregateException e) { Host.Log.Line("dock: removing the app bar failed: " + e.InnerException?.Message); }
+            catch (AggregateException e) { Host.Log.Line("dock: removing the app bar failed: " + PlatformWords.Kind(e)); }
         }
     }
 
@@ -365,7 +366,7 @@ public sealed partial class BarWindow
         var work = PrepareShot();
         byte[]? px = null; string err = "";
         try { px = work(); if (px == null) err = "the screen behind the bar could not be read"; }
-        catch (Exception e) { err = "the picture failed: " + e.Message; }
+        catch (Exception e) { err = "the picture failed: " + PlatformWords.Why(e); }
         ShowShot(px, err);
     }
 

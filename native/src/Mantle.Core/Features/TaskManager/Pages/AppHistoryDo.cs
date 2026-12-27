@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.TaskManager.Kit;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager.Pages;
 
@@ -84,7 +85,7 @@ public sealed partial class AppHistoryPage
             why = await Shell.Host.Save(AppRecord.SaveKey, fresh.Write()).ConfigureAwait(true);
             if (why is null) _own = fresh;
         }
-        catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; }
+        catch (Exception e) when (e is not OutOfMemoryException) { why = PlatformWords.Why(e); }
         _clearing = false;
         var a = Cleared(why is not null ? new($"Usage history was not deleted: {why.TrimEnd('.')}.", Bad: true)
             : Theirs ? new("Mantle's own usage history deleted. The list shows Windows' history, which Mantle cannot delete.") : new("Usage history deleted."));

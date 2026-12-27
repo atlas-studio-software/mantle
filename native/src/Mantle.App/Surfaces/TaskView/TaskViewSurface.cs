@@ -21,6 +21,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.TaskView;
 
@@ -550,7 +551,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
     internal void Try(string what, Action work)
     {
         try { work(); }
-        catch (Exception e) { Broke($"{what} failed ({e.GetType().Name}: {e.Message})"); }
+        catch (Exception e) { Broke($"{what} failed ({PlatformWords.Why(e)})"); }
     }
 
     async void Go(string what, Func<Task> work)
@@ -559,8 +560,8 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         try { await work(); }
         catch (Exception e)
         {
-            if (ReferenceEquals(win, _win) && win != null) Broke($"{what} failed ({e.GetType().Name}: {e.Message})");
-            else Say($"{what} failed ({e.GetType().Name}: {e.Message})");
+            if (ReferenceEquals(win, _win) && win != null) Broke($"{what} failed ({PlatformWords.Why(e)})");
+            else Say($"{what} failed ({PlatformWords.Kind(e)})");
         }
     }
 }

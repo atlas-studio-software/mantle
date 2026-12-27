@@ -233,7 +233,7 @@ public sealed class TaskViewFeature : IFeature
     async Task OpenSafe(string via)
     {
         try { await Open(via).ConfigureAwait(true); }
-        catch (Exception e) { Failed(_sess, via, $"it stopped with {e.GetType().Name}", "Task View stopped while it was opening"); }
+        catch (Exception e) { Failed(_sess, via, $"it stopped: {PlatformWords.Kind(e)}", "Task View stopped while it was opening"); }
     }
 
     /// <summary>open(): Win+Tab again closes (TV-002), also while it is still opening; off or stopped: nothing. The
@@ -295,7 +295,7 @@ public sealed class TaskViewFeature : IFeature
         _retry = _clock.Later(TimeSpan.FromMilliseconds(TaskViewGuards.RetryMs), () => { if (!_stopped) { _ctx.Health(true); WarmSoon(); } });
         if (_test || _h.OpenWindowsOwn is null) return;
         string? bad;
-        try { bad = _h.OpenWindowsOwn(); } catch (Exception e) { bad = e.GetType().Name; }
+        try { bad = _h.OpenWindowsOwn(); } catch (Exception e) { bad = PlatformWords.Kind(e); }
         _ctx.Log(bad is null ? "Windows' own Task View was opened instead" : $"Windows' own Task View could not be opened either: {bad}");
     }
 
@@ -459,6 +459,6 @@ public sealed class TaskViewFeature : IFeature
     static async ValueTask<CommandResult> Guard(Func<Task<CommandResult>> body)
     {
         try { return await body().ConfigureAwait(true); }
-        catch (Exception e) { return CommandResult.Fail(TaskViewGuards.Plain(e.Message)); }
+        catch (Exception e) { return CommandResult.Fail(TaskViewGuards.Plain(PlatformWords.Why(e))); }
     }
 }

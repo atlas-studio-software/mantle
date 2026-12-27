@@ -369,7 +369,12 @@ internal sealed partial class SettingsSurface
             if (ById(_blocks, "settings.tile." + V.Id + "." + V.Value) is Control c) c.Focus(FocusState.Programmatic);
             else FocusFirst(_blocks);
         }
-        public override bool Key(VirtualKey k, DependencyObject? focused) => S.Has(_blocks) && Steer(k, _blocks);
+        public override bool Key(VirtualKey k, DependencyObject? focused) => S.Has(_blocks) && k switch
+        {
+            VirtualKey.Home => FocusFirst(_blocks),
+            VirtualKey.End => FocusManager.FindLastFocusableElement(_blocks) is Control last && last.Focus(FocusState.Keyboard),
+            _ => Steer(k, _blocks),
+        };
         public override void Gone() => _blocks.Unwatch();
     }
 

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Toasts;
 
@@ -103,7 +104,7 @@ public sealed class BannerOwner
         }
         catch (Exception ex)
         {
-            _recWhy = $"Mantle could not read its record of Windows' original pop-up settings ({Words.First(ex.Message)})";
+            _recWhy = $"Mantle could not read its record of Windows' original pop-up settings ({PlatformWords.Why(ex)})";
             return null;
         }
     }
@@ -118,7 +119,7 @@ public sealed class BannerOwner
         try { b = _store.LoadBack(); }
         catch (Exception ex)
         {
-            NoteBack($"the put-back marker files could not be read ({Words.First(ex.Message)})");
+            NoteBack($"the put-back marker files could not be read ({PlatformWords.Why(ex)})");
             return new List<BackEntry>();
         }
         var bad = b.Unreadable.Count > 0 ? $"a put-back marker file could not be read ({Words.First(string.Join("; ", b.Unreadable))})" : null;
@@ -166,7 +167,7 @@ public sealed class BannerOwner
     {
         BannerRead? r;
         try { r = await _reg.ReadAsync(); }
-        catch (Exception ex) { return new BannerRead(false, $"Windows' notification settings could not be read ({Words.First(ex.Message)})", Array.Empty<BannerApp>()); }
+        catch (Exception ex) { return new BannerRead(false, $"Windows' notification settings could not be read ({PlatformWords.Why(ex)})", Array.Empty<BannerApp>()); }
         if (r == null || !r.Ok || r.Apps == null) return new BannerRead(false, r?.Reason ?? "Windows' notification settings could not be read", Array.Empty<BannerApp>());
         return r;
     }
@@ -178,7 +179,7 @@ public sealed class BannerOwner
             var w = await _reg.WriteAsync(set);
             return w != null && w.Results != null ? w : new BannerWrite(false, w?.Reason ?? "no answer", Array.Empty<BannerWriteResult>());
         }
-        catch (Exception ex) { return new BannerWrite(false, Words.First(ex.Message), Array.Empty<BannerWriteResult>()); }
+        catch (Exception ex) { return new BannerWrite(false, PlatformWords.Why(ex), Array.Empty<BannerWriteResult>()); }
     }
 
     static Dictionary<string, BannerWriteResult> ByAumid(BannerWrite w)
@@ -251,7 +252,7 @@ public sealed class BannerOwner
             catch (Exception ex)
             {
                 // nothing was written yet, so nothing needs undoing; the originals were never at risk
-                return new BannerApply(false, $"Mantle could not save its record of Windows' original pop-up settings, so it changed nothing ({Words.First(ex.Message)})",
+                return new BannerApply(false, $"Mantle could not save its record of Windows' original pop-up settings, so it changed nothing ({PlatformWords.Why(ex)})",
                     0, none, none, released, Array.Empty<BannerFailure>());
             }
         }
@@ -273,7 +274,7 @@ public sealed class BannerOwner
             if (undo)
             {
                 try { Save(r); }
-                catch (Exception ex) { _log($"the record could not be saved after a failed write ({Words.First(ex.Message)}); restore() skips apps that are not 0"); }
+                catch (Exception ex) { _log($"the record could not be saved after a failed write ({PlatformWords.Kind(ex)}); restore() skips apps that are not 0"); }
             }
         }
         int owned = r.Owned.Count;
@@ -336,7 +337,7 @@ public sealed class BannerOwner
         }
         if (!keepReleased) r.Released.Clear();
         string? saveWhy = null;
-        try { Save(r); } catch (Exception ex) { saveWhy = Words.First(ex.Message); _rec = r; }
+        try { Save(r); } catch (Exception ex) { saveWhy = PlatformWords.Why(ex); _rec = r; }
         int restored = set.Count - failed.Count;
         _log($"banners put back ({why}): {restored} app(s) back to Windows' own pop-up{(left > 0 ? $", {left} left as you set them" : "")}{(failed.Count > 0 ? $", {failed.Count} FAILED" : "")}");
         var reason = failed.Count > 0 ? $"Windows did not take the change back for {failed.Count} app(s); tools\\restore-banners.ps1 puts them back"

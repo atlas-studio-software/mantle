@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -101,7 +102,7 @@ public sealed class Shutdown
         string secs = last.Deadline.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
         bool gone;
         try { gone = last.Gone(); }
-        catch (Exception e) { _log($"mantle-native: could not tell whether {last.Who} is still running ({e.GetType().Name}: {e.Message}); asking it anyway"); gone = false; }
+        catch (Exception e) { _log($"mantle-native: could not tell whether {last.Who} is still running ({PlatformWords.Kind(e)}); asking it anyway"); gone = false; }
         if (gone) { _log($"mantle-native: {last.Who} is already gone, so there is nothing to ask"); return; }
         _log($"mantle-native: the restore did not finish in {_hardStop.TotalSeconds:0}s; asking {last.Who} to put Windows back and quit (up to {secs} s)");
         using var cut = new CancellationTokenSource();
@@ -117,7 +118,7 @@ public sealed class Shutdown
             }
         } catch (Exception e) {
             cut.Cancel();
-            _log($"mantle-native: asking {last.Who} to quit failed ({e.GetType().Name}: {e.Message}). If Windows looks wrong, run: {_recovery}");
+            _log($"mantle-native: asking {last.Who} to quit failed ({PlatformWords.Kind(e)}). If Windows looks wrong, run: {_recovery}");
         }
     }
 
@@ -137,7 +138,7 @@ public sealed class Shutdown
             } catch (OperationCanceledException) {
                 outcome = $"timed out after {s.Deadline.TotalSeconds:0.#} s";
             } catch (Exception e) {
-                outcome = $"failed: {e.GetType().Name}: {e.Message}";
+                outcome = $"failed: {PlatformWords.Kind(e)}";
             }
             Ran.Add((s.Name, outcome));
             if (outcome != "ok") _log($"mantle-native: shutdown step \"{s.Name}\" {outcome}; going on with the next");

@@ -313,7 +313,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         CloseMenu(why);
         WallEnd();
         _panes?.GlassRelease();
-        try { _win?.Close(); } catch (Exception e) { _ctx.Log.Line("its window did not close: " + e.Message); }
+        try { _win?.Close(); } catch (Exception e) { _ctx.Log.Line("its window did not close: " + PlatformWords.Kind(e)); }
         _win = null; _root = null; _panes = null; _shown = false;
         if (Current == this) Current = null;
         _ctx.Log.Line($"destroyed ({why})");
@@ -387,7 +387,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         _postHost(async () => {
             PlatformReply r;
             try { r = await p.CallAsync(verb, args, TimeSpan.FromMilliseconds(4000)); }
-            catch (Exception e) { r = PlatformReply.Fail(PlatformOutcome.Refused, e.Message); }
+            catch (Exception e) { r = PlatformReply.Fail(PlatformOutcome.Refused, PlatformWords.Why(e)); }
             if (!q.TryEnqueue(() => tcs.TrySetResult(r))) tcs.TrySetResult(r);
         });
         return tcs.Task;
@@ -482,7 +482,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
             using var r = await Http.GetAsync(McProbe.Origin + "/", HttpCompletionOption.ResponseHeadersRead);
             ok = (int)r.StatusCode < 500;
             if (!ok) reason = $"it answered {(int)r.StatusCode} {r.ReasonPhrase}";
-        } catch (Exception e) { reason = e.InnerException?.Message ?? e.Message; }
+        } catch (Exception e) { reason = PlatformWords.Why(e); }
         if (string.IsNullOrEmpty(reason) && !ok) reason = McProbe.NoReason;
         if (chain != _mcChain) return;   // stopped or restarted while it was out: stale
         _mcFails = ok ? 0 : _mcFails + 1;

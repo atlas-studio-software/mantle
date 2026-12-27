@@ -7,6 +7,7 @@
 //   video    Windows' player, decoded and drawn by the graphics card; no frame passes through here
 //   web      a page in Windows' web view (WallpaperPlayer.Web.cs)
 // Whatever goes wrong the element is empty, and what is seen is Windows' own wallpaper. There is never a fill behind it.
+using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -401,7 +402,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     void Play(Slot s)
     {
         try { s.Player?.Play(); }
-        catch (Exception e) { Broke(s, WallDraw.NotStarted(e.GetType().Name)); }
+        catch (Exception e) { Broke(s, WallDraw.NotStarted(PlatformWords.Why(e))); }
     }
 
     void Rate(Slot s)

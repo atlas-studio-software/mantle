@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -117,7 +118,7 @@ public sealed class LookHost : IDisposable
                 d["accent"] = LookSyncCore.Clone(_accent);
                 d["glass"] = LookSyncCore.Clone(_glass);
             }).AsTask().GetAwaiter().GetResult();
-        } catch (Exception e) { w = StoreWrite.Failed(e.Message); }
+        } catch (Exception e) { w = StoreWrite.Failed(PlatformWords.Why(e)); }
         if (w.Ok) { _localNote = null; return null; }
         _localNote = "Mantle's own copy of the look could not be saved (" + w.Reason + ")";
         Say("look: " + _localNote);
@@ -184,7 +185,7 @@ public sealed class LookHost : IDisposable
         bool moved = sig != _lastVars;
         _lastVars = sig;
         foreach (var fn in _listeners.ToArray()) {
-            try { fn(new LookChange(why, moved, View())); } catch (Exception e) { Say("look: a listener threw: " + e.Message); }
+            try { fn(new LookChange(why, moved, View())); } catch (Exception e) { Say("look: a listener threw: " + PlatformWords.Kind(e)); }
         }
     }
 
@@ -224,7 +225,7 @@ public sealed class LookHost : IDisposable
                 string? no = _theme.Set(mode);
                 if (no != null) Say("look: the shared theme " + mode + " could not be applied: " + no);
                 else did.Add("theme " + mode);
-            } catch (Exception x) { Say("look: applying the shared theme threw: " + x.Message); }
+            } catch (Exception x) { Say("look: applying the shared theme threw: " + PlatformWords.Kind(x)); }
             finally { _applying = false; }
             _lastMode = _theme.Mode();
         }
@@ -331,7 +332,7 @@ public sealed class LookHost : IDisposable
     public (string? Still, double Rev, string? Why) DesktopStill()
     {
         LookDesktop d;
-        try { d = Sync.CurrentDesktop(); } catch (Exception e) { return (null, 0, "the shared look could not be read (" + e.Message + ")"); }
+        try { d = Sync.CurrentDesktop(); } catch (Exception e) { return (null, 0, "the shared look could not be read (" + PlatformWords.Why(e) + ")"); }
         if (d.Record is not JsonObject r) return (null, 0, d.Reason ?? "look.json has no desktop record from Mantle");
         double rev = LookSyncCore.TryNum(r["rev"], out var rv) ? rv : 0;
         if (LookSyncCore.IsBool(r["ok"], out var ok) && !ok)

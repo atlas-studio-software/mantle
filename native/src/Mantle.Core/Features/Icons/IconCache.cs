@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Mantle.Core.Features.WindowList;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Icons;
 
@@ -139,7 +140,7 @@ public sealed class IconResolver
                 }
             } catch (Exception e) {
                 // the ask failed (not "Windows has no icon"): keep the picture it had; asked again next time round
-                icon = hit?.Icon; reason = icon != null ? null : e.Message;
+                icon = hit?.Icon; reason = icon != null ? null : PlatformWords.Why(e);
             }
             _cache[key] = IconFresh.Stamp(icon, reason, p, _now(), _stat);
             if (icon != null) return (icon, null);

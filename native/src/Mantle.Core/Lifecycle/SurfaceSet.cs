@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
 
@@ -191,7 +192,7 @@ public sealed class SurfaceSet
             return true;
         } catch (Exception e) {
             s.It = null; s.Phase = SurfacePhase.Failed;
-            s.Reason = $"could not be made ({how}): {e.Message}";
+            s.Reason = $"could not be made ({how}): {PlatformWords.Why(e)}";
             Log($"surface {s.Spec.Name}: {s.Reason}");
             if (it != null) { try { it.Destroy("it failed to be made"); } catch (Exception) { } }
             return false;
@@ -224,7 +225,7 @@ public sealed class SurfaceSet
         try {
             s.It!.Show(why);
         } catch (Exception e) {
-            string r = $"{name} could not be shown ({why}): {e.Message}";
+            string r = $"{name} could not be shown ({why}): {PlatformWords.Why(e)}";
             Log($"surface {name}: {r}");
             bool left = SafeShown(s);
             Settle(s);
@@ -258,7 +259,7 @@ public sealed class SurfaceSet
     {
         if (s.Pressed == pressed) return;
         s.Pressed = pressed;
-        try { _o.Pressed?.Invoke(s.Spec.Name, pressed); } catch (Exception e) { Log($"surface {s.Spec.Name}: telling that it {(pressed ? "opens" : "closed")} threw: {e.Message}"); }
+        try { _o.Pressed?.Invoke(s.Spec.Name, pressed); } catch (Exception e) { Log($"surface {s.Spec.Name}: telling that it {(pressed ? "opens" : "closed")} threw: {PlatformWords.Kind(e)}"); }
     }
 
     public SurfaceAnswer Hide(string name, string why)
@@ -273,7 +274,7 @@ public sealed class SurfaceSet
         try {
             s.It!.Hide(why);
         } catch (Exception e) {
-            string r = $"{name} could not be hidden ({why}): {e.Message}";
+            string r = $"{name} could not be hidden ({why}): {PlatformWords.Why(e)}";
             Log($"surface {name}: {r}");
             return new(false, name, SafeShown(s), r);
         }
@@ -352,7 +353,7 @@ public sealed class SurfaceSet
         s.Phase = to; s.Reason = reason;
         if (it == null) return false;
         try { it.Destroy(why); Log($"surface {s.Spec.Name}: destroyed ({why})"); }
-        catch (Exception e) { Log($"surface {s.Spec.Name}: destroying it threw ({why}): {e.Message}"); }
+        catch (Exception e) { Log($"surface {s.Spec.Name}: destroying it threw ({why}): {PlatformWords.Kind(e)}"); }
         return true;
     }
 }

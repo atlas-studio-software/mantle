@@ -18,6 +18,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.TaskManagerWindow;
 
@@ -128,7 +129,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             foreach (var line in Details(x)) _ctx.Log.Line("  " + line);
             if (step != "again") LetGo("it failed at " + step);                               // the next open really makes a new window
             _shown = false;
-            Told(false, $"at {step}: {Brief(x)}");
+            Told(false, $"at {step}: {PlatformWords.Why(x)}");
             _ = _ctx.CallAsync("taskmgr.closed");
         }
     }
@@ -163,17 +164,16 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
 
     static string OneLine(string? s) => string.IsNullOrEmpty(s) ? "(no message)" : s.Replace('\r', ' ').Replace('\n', ' ').Trim();
 
-    /// "COMException 0x80004005: message": the type, the HResult in hex and the message.
-    static string Brief(Exception x) => $"{x.GetType().Name} 0x{x.HResult:X8}: {OneLine(x.Message)}";
+    /// "COMException 0x80004005 < ...": the type and the HResult in hex, inner ones too.
+    static string Brief(Exception x) => PlatformWords.Kind(x);
 
-    /// The stack (its first 15 frames) and every inner exception.
+    /// The stack (its first 15 methods, no file names).
     static System.Collections.Generic.IEnumerable<string> Details(Exception x)
     {
         var frames = (x.StackTrace ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (frames.Length == 0) yield return "stack: (none)";
         int n = 0;
-        foreach (var f in frames) { if (++n > 15) { yield return $"... {frames.Length - 15} more frame(s)"; break; } yield return f.Trim(); }
-        for (var i = x.InnerException; i != null; i = i.InnerException) yield return "inner: " + Brief(i);
+        foreach (var f in frames) { if (++n > 15) { yield return $"... {frames.Length - 15} more frame(s)"; break; } yield return PlatformWords.Frame(f); }
     }
 
     void Make()

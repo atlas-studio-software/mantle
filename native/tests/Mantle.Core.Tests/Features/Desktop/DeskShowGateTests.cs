@@ -174,7 +174,7 @@ public class DeskShowGateTests
     {
         var lines = new List<string>();
         DeskShowGate.Observe(Task.FromException(new NullReferenceException("Object reference not set to an instance of an object.")), lines.Add, "showing it under the icons").Wait();
-        Assert.Equal(new[] { "showing it under the icons failed (NullReferenceException: Object reference not set to an instance of an object.); nothing else was changed" }, lines);
+        Assert.Equal(new[] { "showing it under the icons failed (NullReferenceException 0x80004003); nothing else was changed" }, lines);
         var quiet = DeskShowGate.Observe(Task.CompletedTask, lines.Add, "the first try to put it under the icons");
         Assert.True(quiet.IsCanceled);
         Assert.Single(lines);

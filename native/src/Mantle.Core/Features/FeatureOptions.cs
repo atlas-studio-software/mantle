@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features;
 
@@ -34,7 +35,7 @@ public static class FeatureOptions
         int i => Parse(i.ToString(CultureInfo.InvariantCulture)),
         long l => Parse(l.ToString(CultureInfo.InvariantCulture)),
         JsonElement e => e.Clone(),
-        _ => throw new ArgumentException($"an option value must be true/false, text, a number or null, not {v.GetType().Name}"),
+        _ => throw new SaidArgumentException($"an option value must be true/false, text, a number or null, not {v.GetType().Name}"),
     };
 
     public static JsonElement Parse(string json)
@@ -133,7 +134,7 @@ public static class FeatureOptions
             if (opt.Default != null)
             {
                 JsonElement d;
-                try { d = ToElement(opt.Default); } catch (ArgumentException e) { return $"option \"{opt.Key}\": its default is not valid ({e.Message})"; }
+                try { d = ToElement(opt.Default); } catch (ArgumentException e) { return $"option \"{opt.Key}\": its default is not valid ({PlatformWords.Why(e)})"; }
                 var c = Check(opt, d);
                 if (!c.Ok) return $"option \"{opt.Key}\": its default is not valid ({c.Reason})";
             }

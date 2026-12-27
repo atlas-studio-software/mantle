@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.TopBar;
 
@@ -84,8 +85,8 @@ internal sealed partial class TopBarSurface : ISurface
         catch (Exception e)
         {
             // the host logs only the message; the frames say WHERE (a bare "Specified cast is not valid" said nothing)
-            var at = (e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(4);
-            ctx.Log.Line($"made: failed: {e.GetType().Name}: {e.Message} at {string.Join(" < ", at)}");
+            var at = (e.StackTrace ?? "").Split('\n').Select(PlatformWords.Frame).Where(l => l.Length > 0).Take(4);
+            ctx.Log.Line($"made: failed: {PlatformWords.Kind(e)} at {string.Join(" < ", at)}");
             throw;
         }
     }
@@ -235,7 +236,7 @@ internal sealed partial class TopBarSurface : ISurface
         try { a(); }
         catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException or ArgumentException)
         {
-            if (_stepFailed.Add(what)) _ctx.Log.Line($"a strip button's {what} could not be set: {e.GetType().Name}: {e.Message}");
+            if (_stepFailed.Add(what)) _ctx.Log.Line($"a strip button's {what} could not be set: {PlatformWords.Kind(e)}");
         }
     }
     bool IsOpen(Button b) => _openKey != null && (b.Tag as string) == _openKey;
@@ -548,7 +549,7 @@ internal sealed partial class TopBarSurface : ISurface
         try { Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(run, FontNumeralAlignment.Tabular); }
         catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException)
         {
-            if (!_tabularSaid) { _tabularSaid = true; _ctx.Log.Line($"stat figures: tabular numerals could not be set ({e.Message}); the cells keep their fixed widths"); }
+            if (!_tabularSaid) { _tabularSaid = true; _ctx.Log.Line($"stat figures: tabular numerals could not be set ({PlatformWords.Kind(e)}); the cells keep their fixed widths"); }
         }
         return run;
     }

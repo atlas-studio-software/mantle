@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Toasts;
 
@@ -147,7 +148,7 @@ public sealed record BackFiles(IReadOnlyList<BackEntry> Entries, IReadOnlyList<s
             }
             return (list, null);
         }
-        catch (Exception ex) { return (new List<BackEntry>(), $"{name}: {Words.First(ex.Message)}"); }
+        catch (Exception ex) { return (new List<BackEntry>(), $"{name}: {PlatformWords.Why(ex)}"); }
     }
 }
 

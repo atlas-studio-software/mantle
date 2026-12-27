@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Surfaces.Clipboard;
 
@@ -217,7 +218,7 @@ internal sealed partial class ClipboardSurface
             box.Resources[k] = b;
         }
         try { box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0); }
-        catch (Exception e) { _ctx.Log.Line("the filter's focus border could not be turned off (" + e.Message + ")"); }
+        catch (Exception e) { _ctx.Log.Line("the filter's focus border could not be turned off (" + PlatformWords.Kind(e) + ")"); }
     }
 
     void ListTheme()
@@ -507,7 +508,7 @@ internal sealed partial class ClipboardSurface
                 await b.SetSourceAsync(ms);
                 img = b;
             }
-            catch (Exception e) { why = e.GetType().Name; }
+            catch (Exception e) { why = PlatformWords.Why(e); }
         if (!_pics.ContainsKey(it.Id)) return;                             // the item went meanwhile
         _pics[it.Id] = img;
         if (img == null) { _picFailed.Add(it.Id); _ctx.Log.Line("a picture's preview could not be drawn: " + why); }

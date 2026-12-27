@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Data;
 using Mantle.Core.Logging;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Look;
 
@@ -114,14 +115,14 @@ public sealed class LookShell : IDisposable
     {
         JsonObject vars;
         try { vars = Look.VarsJson(v.Theme); }
-        catch (Exception e) { _o.Log.Line("look: the look overrides could not be worked out: " + e.Message); vars = new JsonObject(); }
+        catch (Exception e) { _o.Log.Line("look: the look overrides could not be worked out: " + PlatformWords.Kind(e)); vars = new JsonObject(); }
         return new ThemePayload(v, vars);
     }
 
     /// <summary>Start look sync (read the shared look, seed when missing, watch it). main.js: getLook().start().</summary>
     public LookShell Start()
     {
-        try { Look.Start(); } catch (Exception e) { _o.Log.Line("look: look sync could not start: " + e.Message); }
+        try { Look.Start(); } catch (Exception e) { _o.Log.Line("look: look sync could not start: " + PlatformWords.Kind(e)); }
         _fallback.Status(Look.Sync.CurrentStatus());
         return this;
     }
@@ -137,7 +138,7 @@ public sealed class LookShell : IDisposable
     public bool WindowsChanged()
     {
         try { lock (_theme) return Theme.WindowsChanged(); }
-        catch (Exception e) { _o.Log.Line("theme: Windows' light/dark change could not be followed: " + e.Message); return false; }
+        catch (Exception e) { _o.Log.Line("theme: Windows' light/dark change could not be followed: " + PlatformWords.Kind(e)); return false; }
     }
 
     /// theme.json changed on disk (host thread): the host's theme follows it, so every surface hears it through "theme".
@@ -145,7 +146,7 @@ public sealed class LookShell : IDisposable
     {
         if (_closed) return false;
         try { lock (_theme) return Theme.FileChanged(); }
-        catch (Exception e) { _o.Log.Line("theme: theme.json's change could not be followed: " + e.Message); return false; }
+        catch (Exception e) { _o.Log.Line("theme: theme.json's change could not be followed: " + PlatformWords.Kind(e)); return false; }
     }
 
     /// Re-read the shared look: on resume ("the PC woke from sleep") and on unlock ("the screen was unlocked").
@@ -158,7 +159,7 @@ public sealed class LookShell : IDisposable
         Tell(p);
         // look sync: share a theme the user picked here (look-host never re-shares one it applied from sync)
         string mode; lock (_theme) mode = Theme.Mode;
-        _ = Look.ThemeChangedAsync(mode).ContinueWith(t => _o.Log.Line("look: sharing the theme failed: " + t.Exception?.GetBaseException().Message),
+        _ = Look.ThemeChangedAsync(mode).ContinueWith(t => _o.Log.Line("look: sharing the theme failed: " + PlatformWords.Kind(t.Exception)),
             System.Threading.CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
@@ -180,7 +181,7 @@ public sealed class LookShell : IDisposable
         if (key == _told) return;
         _told = key;
         _o.Events.Publish("theme", p);
-        try { Shown?.Invoke(p); } catch (Exception x) { _o.Log.Line("theme: a surface failed to take the theme: " + x.Message); }
+        try { Shown?.Invoke(p); } catch (Exception x) { _o.Log.Line("theme: a surface failed to take the theme: " + PlatformWords.Kind(x)); }
     }
 
     // ---- the commands (main.js COMMANDS theme.* / look.*), registered by the generated catalog ----------

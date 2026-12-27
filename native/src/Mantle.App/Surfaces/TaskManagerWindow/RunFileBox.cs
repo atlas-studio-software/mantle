@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -33,7 +34,7 @@ internal static unsafe partial class RunFileBox
         var t = new Thread(() =>
         {
             try { done.TrySetResult(Pick(owner)); }
-            catch (Exception e) { done.TrySetResult(new Browsed(null, e.GetType().Name)); }
+            catch (Exception e) { done.TrySetResult(new Browsed(null, PlatformWords.Why(e))); }
         }) { IsBackground = true, Name = "file box" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();

@@ -72,7 +72,7 @@ public sealed partial class QsService
         _icons = new IconResolver(LauncherService.SidecarOf(o.Platform), () => o.Host.NowMs,
             () => o.Platform.Status.Ready ? null : o.Platform.Status.Reason.Length > 0 ? o.Platform.Status.Reason : "it is not running");
         if (o.Test && !string.IsNullOrWhiteSpace(o.Fixture)) {
-            try { _fixture = JsonNode.Parse(o.Fixture!) as JsonObject; } catch (JsonException e) { o.Log($"qs: MANTLE_TEST_QS is not JSON ({e.Message}), so the sidecar is read instead"); }
+            try { _fixture = JsonNode.Parse(o.Fixture!) as JsonObject; } catch (JsonException e) { o.Log($"qs: MANTLE_TEST_QS is not JSON ({PlatformWords.Kind(e)}), so the sidecar is read instead"); }
             if (_fixture != null) {
                 foreach (var p in QsParts.All)
                     if (_fixture[p.Key] is JsonObject f) Store(p.Key, QsParts.Normalize(f, p.Label), 0, publish: false);

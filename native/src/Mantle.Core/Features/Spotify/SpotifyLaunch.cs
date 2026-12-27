@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Pinned;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
@@ -129,7 +130,7 @@ public sealed class SpotifyLauncher
     {
         string? via;
         try { via = Match(item); }
-        catch (Exception e) { return new(false, false, Why: $"the Spotify check failed: {Short(e.Message)}"); }
+        catch (Exception e) { return new(false, false, Why: $"the Spotify check failed: {PlatformWords.Why(e)}"); }
         if (via == null) return new(false, false);
         if (!enabled) return As("the Spotify queue is off in Mantle’s tray menu, so Spotify opens the normal way", quiet: true);
         if (_starting)
@@ -144,7 +145,7 @@ public sealed class SpotifyLauncher
                 return As("Spotify isn’t installed where Mantle starts it from (Spotify.exe in your AppData folder), so it opens the normal way, without Up next");
             IReadOnlyList<int> pids;
             try { pids = await _proc.Running().ConfigureAwait(true); }
-            catch (Exception e) { return As($"could not tell whether Spotify is running ({Short(e.Message)}), so it opens the normal way, without Up next"); }
+            catch (Exception e) { return As($"could not tell whether Spotify is running ({PlatformWords.Why(e)}), so it opens the normal way, without Up next"); }
             if (pids.Count > 0)
             {
                 _bus.Opening(source);
@@ -161,7 +162,7 @@ public sealed class SpotifyLauncher
                 ? "the Spotify feature hides its window once its page is up"
                 : "nothing was listening to hide the window, so Spotify stays minimized");
         }
-        catch (Exception e) { return As($"starting Spotify with Up next failed ({Short(e.Message)}), so it opens the normal way"); }
+        catch (Exception e) { return As($"starting Spotify with Up next failed ({PlatformWords.Why(e)}), so it opens the normal way"); }
         finally { _starting = false; }
     }
 

@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -229,7 +230,7 @@ public sealed class TopRowHints : IDisposable
     public string Pipe => _pipe;
     bool IsDark() { try { return _o.Dark?.Invoke() ?? true; } catch { return false; } }
     void Say(string m) { try { _o.Log?.Invoke("top-row hints: " + m); } catch { /* a log must never break us */ } }
-    void Bug(string where, Exception e) { if (!_bugLogged) { _bugLogged = true; Say($"a bug in {where} was caught ({e.Message}); further ones are not logged"); } }
+    void Bug(string where, Exception e) { if (!_bugLogged) { _bugLogged = true; Say($"a bug in {where} was caught ({PlatformWords.Kind(e)}); further ones are not logged"); } }
     void Count(string why, string? app = null)
     {
         _ignored[why] = _ignored.TryGetValue(why, out var n) ? n + 1 : 1;
@@ -258,12 +259,12 @@ public sealed class TopRowHints : IDisposable
         c.InFlight = true; c.App = app; c.Hwnd = hwnd;
         Task<HintProc> p;
         try { p = _procOf(hwnd) ?? Task.FromResult(HintProc.CouldNotAsk("no answer")); }
-        catch (Exception e) { p = Task.FromResult(HintProc.CouldNotAsk(e.Message)); }
+        catch (Exception e) { p = Task.FromResult(HintProc.CouldNotAsk(PlatformWords.Why(e))); }
         p.ContinueWith(t =>
         {
             Woke("a window check answered");
             var r = t.IsCompletedSuccessfully ? t.Result ?? HintProc.CouldNotAsk("no answer")
-                : HintProc.CouldNotAsk(t.Exception?.InnerException?.Message ?? "the check was cancelled");
+                : HintProc.CouldNotAsk(t.Exception == null ? "the check was cancelled" : PlatformWords.Why(t.Exception));
             lock (_gate)
             {
                 try
@@ -537,7 +538,7 @@ public sealed class TopRowHints : IDisposable
         {
             return (false, $"another program (most likely another Mantle) is already listening on {_pipe}, so this Mantle cannot take the top-row hints; trying again every {_retryMs / 1000.0:0.###} s");
         }
-        catch (Exception e) { return (false, $"the pipe {_pipe} could not listen ({e.Message}); trying again every {_retryMs / 1000.0:0.###} s"); }
+        catch (Exception e) { return (false, $"the pipe {_pipe} could not listen ({PlatformWords.Why(e)}); trying again every {_retryMs / 1000.0:0.###} s"); }
         _ = AcceptLoop(first, ct);
         return (true, null);
     }
@@ -570,8 +571,8 @@ public sealed class TopRowHints : IDisposable
             {
                 server.Dispose();
                 if (ct.IsCancellationRequested) return;   // stopped: not a wake at rest
-                Woke("the connect wait failed: " + e.Message);
-                lock (_gate) { _listening = false; _reason = $"the pipe {_pipe} stopped listening ({e.Message}); trying again every {_retryMs / 1000.0:0.###} s"; Say("the pipe stopped listening: " + _reason); }
+                Woke("the connect wait failed: " + PlatformWords.Why(e));
+                lock (_gate) { _listening = false; _reason = $"the pipe {_pipe} stopped listening ({PlatformWords.Why(e)}); trying again every {_retryMs / 1000.0:0.###} s"; Say("the pipe stopped listening: " + _reason); }
                 _ = RetryLoop(ct);
                 return;
             }
@@ -581,7 +582,7 @@ public sealed class TopRowHints : IDisposable
             try { next = NewServer(false); }
             catch (Exception e)
             {
-                lock (_gate) { _listening = false; _reason = $"the pipe {_pipe} could not take another client ({e.Message}); trying again every {_retryMs / 1000.0:0.###} s"; Say(_reason); }
+                lock (_gate) { _listening = false; _reason = $"the pipe {_pipe} could not take another client ({PlatformWords.Why(e)}); trying again every {_retryMs / 1000.0:0.###} s"; Say(_reason); }
                 _ = Serve(mine, ct);
                 _ = RetryLoop(ct);
                 return;

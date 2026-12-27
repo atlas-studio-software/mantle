@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Keys;
 using Mantle.Core.State;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Tray;
 
@@ -71,7 +72,7 @@ public sealed class TrayController : IDisposable
         _o = o ?? throw new ArgumentNullException(nameof(o));
         _log = o.Log ?? (_ => { });
         _batch = new TrayBatch(o.Clock, Key, UpdateNow,
-            (e, where) => _log($"the tray menu {(where == "key" ? "inputs could not be read" : "could not be rebuilt")}: {e.Message}"), o.Window);
+            (e, where) => _log($"the tray menu {(where == "key" ? "inputs could not be read" : "could not be rebuilt")}: {PlatformWords.Kind(e)}"), o.Window);
     }
 
     /// Paused: Windows was put back from the tray and Mantle stays open (main.js shellPaused).
@@ -92,7 +93,7 @@ public sealed class TrayController : IDisposable
             var i = Inputs();
             err = _o.Icon.Create(TrayModel.Health(i.Problems, i.Test, i.Paused, i.SidecarStatus, i.SidecarGaveUp).Tip);
         }
-        catch (Exception e) { err = e.Message; }
+        catch (Exception e) { err = PlatformWords.Why(e); }
         if (err != null)
         {
             _log($"could not create the tray icon: {err}");
@@ -159,7 +160,7 @@ public sealed class TrayController : IDisposable
     {
         _log($"tray: {title}: {content}");   // the log keeps the exact words
         try { _o.Icon.Balloon(TrayModel.Words(title), TrayModel.Words(content), true); }
-        catch (Exception e) { _log($"tray: the balloon could not be shown ({e.Message})"); }
+        catch (Exception e) { _log($"tray: the balloon could not be shown ({PlatformWords.Kind(e)})"); }
     }
 
     /// <summary>A chosen row (main.js TRAY_ACTIONS; feature rows are lib/features.js trayItems' click).</summary>
@@ -197,7 +198,7 @@ public sealed class TrayController : IDisposable
                     break;
             }
         }
-        catch (Exception e) { Notice("That menu item did not work", e.Message); }
+        catch (Exception e) { Notice("That menu item did not work", PlatformWords.Why(e)); }
     }
 
     static JsonObject Via() => new() { ["via"] = "the tray menu" };
@@ -206,7 +207,7 @@ public sealed class TrayController : IDisposable
     {
         if (action == null) { Notice(title, missing); return; }
         string? why;
-        try { why = action(via); } catch (Exception e) { why = e.Message; }
+        try { why = action(via); } catch (Exception e) { why = PlatformWords.Why(e); }
         if (why != null) Notice(title, why);
     }
 
@@ -215,7 +216,7 @@ public sealed class TrayController : IDisposable
         if (!_o.Commands.Has(command)) { Notice(title, missing); return; }
         CommandResult r;
         try { r = await _o.Commands.CallAsync(command, args, "tray"); }
-        catch (Exception e) { Notice(title, e.Message); return; }
+        catch (Exception e) { Notice(title, PlatformWords.Why(e)); return; }
         if (!r.Ok) { Notice(title, r.Error ?? "no reason was given"); return; }
         // a handler that answers {ok:false, reason} (Electron's shape) failed too
         if (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
@@ -229,7 +230,7 @@ public sealed class TrayController : IDisposable
             var (ok, why) = await CopyReportAsync("the tray menu");
             if (!ok) Notice("The report was not copied", why ?? "no reason was given");
         }
-        catch (Exception e) { Notice("The report was not copied", e.Message); }
+        catch (Exception e) { Notice("The report was not copied", PlatformWords.Why(e)); }
     }
 
     /// <summary>"Copy diagnostic report": onto the clipboard and a balloon that says so. A test run writes it to its
@@ -239,7 +240,7 @@ public sealed class TrayController : IDisposable
         if (_o.Report == null) return (false, "the diagnostic report is not part of this build yet");
         string text;
         try { text = await _o.Report(via); }
-        catch (Exception e) { return (false, $"the report could not be made ({e.Message})"); }
+        catch (Exception e) { return (false, $"the report could not be made ({PlatformWords.Why(e)})"); }
         var lines = text.Split('\n').Length;
         if (_o.Test)
         {
@@ -250,10 +251,10 @@ public sealed class TrayController : IDisposable
         }
         var copy = _o.CopyText ?? Win32TrayIcon.CopyText;
         string? err;
-        try { err = copy(text); } catch (Exception e) { err = e.Message; }
+        try { err = copy(text); } catch (Exception e) { err = PlatformWords.Why(e); }
         if (err != null) return (false, err);
         _log($"diagnostic report copied to the clipboard ({lines} lines, asked from {via})");
-        try { _o.Icon.Balloon(TrayReport.CopiedTitle, TrayReport.CopiedText, false); } catch (Exception e) { _log($"tray: the balloon could not be shown ({e.Message})"); }
+        try { _o.Icon.Balloon(TrayReport.CopiedTitle, TrayReport.CopiedText, false); } catch (Exception e) { _log($"tray: the balloon could not be shown ({PlatformWords.Kind(e)})"); }
         return (true, null);
     }
 
@@ -263,13 +264,13 @@ public sealed class TrayController : IDisposable
     {
         Paused = true;
         try { _o.StandDown?.Invoke("Windows was put back from the tray menu (\"Restore Windows taskbar\")"); }
-        catch (Exception e) { _log($"tray: the supervisor did not stand down ({e.Message}); putting Windows back anyway"); }
+        catch (Exception e) { _log($"tray: the supervisor did not stand down ({PlatformWords.Kind(e)}); putting Windows back anyway"); }
         try
         {
             if (_o.Restore == null) Notice("Windows was not put back", "putting Windows back is not part of this build yet");
             else await _o.Restore("the tray menu asked for it");
         }
-        catch (Exception e) { Notice("Windows was not put back", e.Message); }
+        catch (Exception e) { Notice("Windows was not put back", PlatformWords.Why(e)); }
         finally { Force(); }
     }
 
@@ -277,6 +278,6 @@ public sealed class TrayController : IDisposable
     {
         _batch.Cancel();
         _up = false;
-        try { _o.Icon.Dispose(); } catch (Exception e) { _log($"tray: the icon did not go cleanly ({e.Message})"); }
+        try { _o.Icon.Dispose(); } catch (Exception e) { _log($"tray: the icon did not go cleanly ({PlatformWords.Kind(e)})"); }
     }
 }

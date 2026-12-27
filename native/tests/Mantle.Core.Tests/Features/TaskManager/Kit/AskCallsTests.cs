@@ -146,7 +146,7 @@ public class AskCallsTests
         a = await r.Shell.Calls.AskAsync("taskmgr.close", new JsonObject(), T);
         Assert.Equal((true, false, 1), (a.NeedsAdmin, a.Setup, r.Calls.Count(c => c.Admin)));
 
-        r.Admin["taskmgr.endpid"] = _ => throw new InvalidOperationException("pipe gone");
+        r.Admin["taskmgr.endpid"] = _ => throw new SaidException("pipe gone");
         Assert.Equal("the administrator helper failed (pipe gone)", (await r.Shell.Calls.AskAsync("taskmgr.endpid", new JsonObject(), T)).Reason);
         r.Admin["taskmgr.endpid"] = _ => new(PlatformReply.Fail(PlatformOutcome.TimedOut, "late"));
         Assert.Equal("the administrator helper did not answer", (await r.Shell.Calls.AskAsync("taskmgr.endpid", new JsonObject(), T)).Reason);
@@ -159,7 +159,7 @@ public class AskCallsTests
         r.Answer("taskmgr.priority", """{"ok":false,"reason":"Access is denied"}""");
         var a = await r.Shell.Calls.AskAsync("taskmgr.priority", new JsonObject(), T);
         Assert.Equal((true, true, "needs administrator: Access is denied. " + TaskCalls.Hint), (a.NeedsAdmin, a.Setup, a.Reason));
-        r.Own["taskmgr.priority"] = _ => throw new InvalidOperationException("no pipe");
+        r.Own["taskmgr.priority"] = _ => throw new SaidException("no pipe");
         a = await r.Shell.Calls.AskAsync("taskmgr.priority", new JsonObject(), T);
         Assert.Equal((false, false, "no pipe"), (a.NeedsAdmin, a.Setup, a.Reason));
         a = await r.Shell.Calls.AdminAsync("taskmgr.apphistory", new JsonObject(), T);

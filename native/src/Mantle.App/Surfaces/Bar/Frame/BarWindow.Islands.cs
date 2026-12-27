@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Bar.Frame;
@@ -363,6 +364,6 @@ internal static class IslandPower
             if ((p.BatteryFlag & 128) != 0) return (false, "this machine reports no battery");
             if (p.BatteryFlag == 255) return (false, "Windows does not know whether there is a battery");
             return (true, "ok");
-        } catch (Exception e) { return (false, "the battery could not be read: " + e.GetType().Name); }
+        } catch (Exception e) { return (false, "the battery could not be read: " + PlatformWords.Why(e)); }
     }
 }

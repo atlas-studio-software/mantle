@@ -8,6 +8,7 @@ using Mantle.Core.Lifecycle;
 using Mantle.Core.Logging;
 using Mantle.Core.State;
 using Microsoft.UI.Dispatching;
+using Mantle.Core.Platform;
 
 namespace Mantle.App.Shell.Hosting;
 
@@ -90,7 +91,7 @@ internal sealed class SurfaceHost
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!PostUi(() => {
             try { tcs.TrySetResult(Set is { } s ? work(s) : "the surfaces were never set up"); }
-            catch (Exception e) { tcs.TrySetResult("it threw: " + e.Message); }
+            catch (Exception e) { tcs.TrySetResult("it threw: " + PlatformWords.Why(e)); }
         }, () => tcs.TrySetResult("Mantle is leaving"))) tcs.TrySetResult("the UI thread is gone");
         return tcs.Task;
     }

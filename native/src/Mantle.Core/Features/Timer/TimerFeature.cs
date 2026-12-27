@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Notifications;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Timers;
 
@@ -246,7 +247,7 @@ public sealed class TimerFeature : IFeature
             var late = new TaskCompletionSource<(bool, string?)>();   // completed on the host thread by its own clock
             _chimeT?.Dispose();
             _chimeT = _clock.Later(TimeSpan.FromMilliseconds(ChimeMs), () => late.TrySetResult((false, $"the sound did not finish within {ChimeMs / 1000} seconds")));
-            try { r = await await Task.WhenAny(play(), late.Task); } catch (Exception ex) { r = (false, ex.Message); }
+            try { r = await await Task.WhenAny(play(), late.Task); } catch (Exception ex) { r = (false, PlatformWords.Why(ex)); }
         }
         if (mine != _popup || _stopped) return;
         _chimeT?.Dispose(); _chimeT = null;

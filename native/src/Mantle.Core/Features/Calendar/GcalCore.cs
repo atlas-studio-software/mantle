@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Calendar;
 
@@ -240,7 +241,7 @@ public static class GcalCore
     public static GcalProblem Classify(Exception? err, long nowMs = 0)
     {
         if (err == null) return new GcalProblem("other", "something went wrong and no reason came back");
-        if (err is not GcalError g) return new GcalProblem("other", "Google could not be reached (" + Cut(err.Message, 80) + ")");
+        if (err is not GcalError g) return new GcalProblem("other", "Google could not be reached (" + PlatformWords.Why(err) + ")", LogReason: "Google could not be reached (" + PlatformWords.Kind(err) + ")");
         if (g.Kind != null) return new GcalProblem(g.Kind, g.Reason ?? g.Message, g.RetryAfterMs, g.LogReason);
         int status = g.Status;
         var bo = g.Body as JsonObject;   // Google sends {error: "invalid_grant"} for OAuth and {error: {errors: [...]}} for the API
@@ -249,7 +250,7 @@ public static class GcalCore
         long ra = RetryAfter(g.RetryAfter, nowMs);
         if (status == 0) {
             if (OfflineCode.IsMatch(g.Code ?? "") || OfflineMsg.IsMatch(g.Message)) return new GcalProblem("offline", "no internet connection");
-            return new GcalProblem("other", "Google could not be reached (" + Cut(g.Message.Length > 0 ? g.Message : "no reason", 80) + ")");
+            return new GcalProblem("other", "Google could not be reached (" + (g.Message.Length > 0 ? g.Message : "no reason") + ")");
         }
         if (gerr == "invalid_grant") return new GcalProblem("auth", "Google ended Mantle's sign-in; sign in again in Settings");
         if (gerr is "invalid_client" or "unauthorized_client") return new GcalProblem("denied", "Google did not accept the client file; choose it again in Settings");
@@ -331,8 +332,10 @@ public sealed record GcalProblem(string Kind, string Reason, long RetryAfterMs =
 /// Every failure the calendar code throws: either already in words (Kind + Reason) or a raw HTTP / network failure
 /// (Status, Body, RetryAfter, Code) that <see cref="GcalCore.Classify"/> turns into words. Never carries a token.
 /// </summary>
-public sealed class GcalError : Exception
+public sealed class GcalError : Exception, ISaid
 {
+    string? ISaid.LogWords => LogReason;
+
     public GcalError(string kind, string reason, string? logReason = null) : base(reason) { Kind = kind; Reason = reason; LogReason = logReason; }
     public GcalError(int status, JsonNode? body, string? retryAfter) : base("HTTP " + status.ToString(CultureInfo.InvariantCulture)) { Status = status; Body = body; RetryAfter = retryAfter; }
     GcalError(string message, string? code, bool network) : base(message) { Code = code; }

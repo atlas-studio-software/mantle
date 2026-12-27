@@ -1,3 +1,4 @@
+using Mantle.Core.Platform;
 using System;
 using System.IO;
 using Mantle.Core.Features.Notes;
@@ -110,7 +111,7 @@ public sealed class WriteGate
         if (_never != null) return _never;
         if (fullPath != null && StreamWords(fullPath) is { } stream) return stream;
         string p;
-        try { p = Norm(fullPath!); } catch (Exception e) { return "the path could not be checked (" + e.GetType().Name + ")"; }
+        try { p = Norm(fullPath!); } catch (Exception e) { return "the path could not be checked (" + PlatformWords.Why(e) + ")"; }
         bool inData = Under(p, _dataRoot), inLook = Under(p, _lookDir);
         string name = Path.GetFileName(p);
         if (_notesDir != null) {
@@ -118,7 +119,7 @@ public sealed class WriteGate
             try {
                 if (NotesRule(fullPath!, p, inData || inLook, out notes)) return notes;
             } catch (Exception e) {
-                return "whether " + name + " may be written could not be checked (" + e.GetType().Name + "), so native Mantle did not write it";
+                return "whether " + name + " may be written could not be checked (" + PlatformWords.Why(e) + "), so native Mantle did not write it";
             }
         }
         if (!inData && !inLook) return name + " is outside Mantle's data folders, so native Mantle never writes it";
@@ -138,7 +139,7 @@ public sealed class WriteGate
         string? no = Refusal(fullDir);
         if (no != null || _notesDir == null) return no;
         string p;
-        try { p = Norm(fullDir); } catch (Exception e) { return "the path could not be checked (" + e.GetType().Name + ")"; }
+        try { p = Norm(fullDir); } catch (Exception e) { return "the path could not be checked (" + PlatformWords.Why(e) + ")"; }
         if (Under(p, _notesDir) && !p.Equals(_notesDir, StringComparison.OrdinalIgnoreCase))
             return Path.GetFileName(p) + " would be a folder inside Mantle Notes; Mantle's notes are only files directly in the Mantle Notes folder, so native Mantle never makes it";
         return null;
@@ -221,7 +222,7 @@ public sealed class WriteGate
             if (at == null) continue;
             bool link;
             try { link = _isLink(at); }
-            catch (Exception e) { return "whether " + what + " is a link could not be checked (" + e.GetType().Name + "), so native Mantle did not write " + name; }
+            catch (Exception e) { return "whether " + what + " is a link could not be checked (" + PlatformWords.Why(e) + "), so native Mantle did not write " + name; }
             if (link) return what + " is a link (a junction or symbolic link) to somewhere else, so native Mantle does not write " + name + " through it";
         }
         return null;

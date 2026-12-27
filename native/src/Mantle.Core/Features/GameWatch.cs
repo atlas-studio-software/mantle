@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features;
 
@@ -268,7 +269,7 @@ public sealed class GameWatchFollower
     {
         await Task.Yield();
         try { await _h.Seen(r); }
-        catch (Exception e) { _h.Log($"the game check threw: {e.Message}"); }
+        catch (Exception e) { _h.Log($"the game check threw: {PlatformWords.Kind(e)}"); }
         _h.Gate.Busy = false;
         Flip();
         Drain();
@@ -289,7 +290,7 @@ public sealed class GameWatchFollower
         _t = _h.Clock.Later(TimeSpan.FromMilliseconds(_h.EveryMs), async () =>
         {
             _t = null;
-            try { await CheckAsync(); } catch (Exception e) { _h.Log($"the game check threw: {e.Message}"); }
+            try { await CheckAsync(); } catch (Exception e) { _h.Log($"the game check threw: {PlatformWords.Kind(e)}"); }
             Loop();
         });
     }

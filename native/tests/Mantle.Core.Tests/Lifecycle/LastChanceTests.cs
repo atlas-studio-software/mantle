@@ -13,15 +13,17 @@ public class LastChanceTests
 {
     static Exception Thrown()
     {
-        try { throw new InvalidOperationException("the bar\nwas closing"); }
+        try { throw new InvalidOperationException("the bar\nwas closing: Made Up Title"); }
         catch (Exception e) { return e; }
     }
 
     [Fact]
-    public void The_line_names_the_kind_the_type_the_message_on_one_line_and_the_top_frames()
+    public void The_line_names_the_kind_the_type_the_code_and_the_top_frames_never_the_runtimes_text()
     {
         string l = LastChance.Line("unhandled exception (AppDomain, terminating)", Thrown());
-        Assert.StartsWith("exit: last-chance: unhandled exception (AppDomain, terminating): System.InvalidOperationException: the bar was closing", l);
+        Assert.StartsWith("exit: last-chance: unhandled exception (AppDomain, terminating): System.InvalidOperationException (0x80131509); at ", l);
+        Assert.DoesNotContain("Made Up Title", l);
+        Assert.Contains("Mantle.Core.Platform.SaidException: the bar was closing (0x80131509)", LastChance.Line("x", new Mantle.Core.Platform.SaidException("the bar\nwas closing")));
         Assert.Contains("; at ", l);
         Assert.Contains(nameof(Thrown), l);
         Assert.DoesNotContain("\n", l);
@@ -65,6 +67,6 @@ public class LastChanceTests
         Assert.Contains("AppDomain.CurrentDomain.ProcessExit +=", program);
         Assert.Contains("LastChance.Write(\"unobserved task exception\"", program);
         string app = File.ReadAllText(Path.Combine(NativeDir(), "src", "Mantle.App", "App.xaml.cs"));
-        Assert.Contains("LastChance.Write(\"WinUI unhandled exception after the exit began (\"", app);
+        Assert.Contains("LastChance.Write(\"WinUI unhandled exception after the exit began\"", app);
     }
 }

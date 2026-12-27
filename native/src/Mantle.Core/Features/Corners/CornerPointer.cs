@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Corners;
 
@@ -82,7 +83,7 @@ public sealed class Win32CornerPointer : ICornerPointer
             if (!Monitor(mon, out var r, out double s)) return (null, "the display under the cursor could not be read");
             var o = DipOrigin(r, s);
             return (new DipPoint(o.X + (p.X - r.Left) / s, o.Y + (p.Y - r.Top) / s), null);
-        } catch (Exception e) { return (null, "the cursor read threw: " + e.Message); }
+        } catch (Exception e) { return (null, "the pointer could not be read: " + PlatformWords.Why(e)); }
     }
 
     public ButtonRead Buttons()
@@ -95,7 +96,7 @@ public sealed class Win32CornerPointer : ICornerPointer
                 if ((k & 0x0001) != 0) pressed = true;
             }
             return new ButtonRead(true, held, pressed);
-        } catch (Exception e) { return new ButtonRead(false, Reason: "GetAsyncKeyState threw: " + e.Message); }
+        } catch (Exception e) { return new ButtonRead(false, Reason: "the mouse buttons could not be read: " + PlatformWords.Why(e)); }
     }
 
     public (ICornerWatch? Watch, string? Why) Watch(CornerFilter filter, Action wake)
@@ -157,7 +158,7 @@ public sealed class Win32CornerPointer : ICornerPointer
     public static CornerFx Lock()
     {
         try { return LockWorkStation() ? new CornerFx(true, Called: "LockWorkStation") : new CornerFx(false, "LockWorkStation returned FALSE: Windows would not lock"); }
-        catch (Exception e) { return new CornerFx(false, $"LockWorkStation could not be called ({e.Message})"); }
+        catch (Exception e) { return new CornerFx(false, $"LockWorkStation could not be called ({PlatformWords.Why(e)})"); }
     }
 
     /// The foreground window now (the self-test's "it never changed" check).
