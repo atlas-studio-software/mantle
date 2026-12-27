@@ -224,7 +224,7 @@ internal sealed class GpuDrawing : IUnfoldDrawing
             }
             catch (Exception e)
             {
-                why ??= e is UnfoldCanvasException ? e.Message : UnfoldGpu.NoDraw;
+                why ??= e is UnfoldCanvasException own ? own.Message : UnfoldGpu.NoDraw;
                 _log($"{(software ? "the processor" : "the graphics card")} did not draw the unfold: {UnfoldCanvasException.ForLog(e)}");
             }
             if (run != _run) return (null, null, null);
@@ -238,7 +238,7 @@ internal sealed class GpuDrawing : IUnfoldDrawing
     {
         if (moved.Exception?.InnerException is not { } e) return Stopped;
         _log($"the unfold broke off: {UnfoldCanvasException.ForLog(e)}");
-        return e is UnfoldCanvasException ? e.Message : UnfoldGpu.NoDraw;
+        return e is UnfoldCanvasException own ? own.Message : UnfoldGpu.NoDraw;
     }
 
     /// The frames of the window go on without a picture when the display sleeps: never waited for longer than ShownMs.

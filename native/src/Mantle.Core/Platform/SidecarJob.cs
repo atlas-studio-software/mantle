@@ -201,7 +201,7 @@ internal static partial class Win32Job
     public const int HANDLE_FLAG_INHERIT = 1;
     public static readonly IntPtr PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x20002;
 
-    public static InvalidOperationException Fail(string what)
+    public static SaidException Fail(string what)
     {
         int e = Marshal.GetLastPInvokeError();
         return new($"{what} failed: {PlatformWords.Windows(e)} (error {e})");

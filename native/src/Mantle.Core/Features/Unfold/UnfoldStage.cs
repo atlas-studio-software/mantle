@@ -41,7 +41,7 @@ public sealed class UnfoldStage : IDisposable
     async Task<string?> Shown()
     {
         try { return await Windows.ShowAsync().ConfigureAwait(true); }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return Platform.PlatformWords.Why(e); }
     }
 
     /// <summary>One order to each display, answers within <paramref name="waitMs"/>; a late one is null and nobody waits for it.</summary>
@@ -58,7 +58,7 @@ public sealed class UnfoldStage : IDisposable
     async Task<UnfoldAnswer> One(UnfoldDisplay d, UnfoldOrder o)
     {
         try { return await Windows.SendAsync(d, o).ConfigureAwait(true); }
-        catch (Exception e) { return UnfoldAnswer.Failed(e.Message); }
+        catch (Exception e) { return UnfoldAnswer.Failed(Platform.PlatformWords.Why(e)); }
     }
 
     /// The feature stops: closed now, taken away by force if that does not happen.

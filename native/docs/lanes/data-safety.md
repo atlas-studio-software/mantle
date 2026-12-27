@@ -19,7 +19,7 @@ Checked with made-up files, a made-up registry and dry runs. Your real files wer
 - Unpinned clipboard history: it is only ever in memory, so any restart empties it (DATA-021).
 
 **Not there yet**
-- Mantle Player: its library is scanned again when it arrives, and "open with" entries keep starting the Electron copy until then (DATA-026, 039).
+- Mantle Player is built and uses the same library list, covers and small pictures as Electron. It does not register itself with Windows yet (the button only shows what it would add), so "open with" entries your Electron copy made keep starting that copy (DATA-026, 039).
 - Updating by itself: Mantle says when a newer version is out, and you run its setup by hand (CORE-031, updates.md). Restart Mantle is built, see shell-ends.md.
 - First start: an installed copy shows the warning and asks about starting at sign-in; that window was never seen on a real screen. Any other copy never asks, there the switch script makes the sign-in task (DATA-009, BOOT-009, install.md).
 - An open pop-up now keeps Esc from the app in front (KEY-029); not yet tried by hand with a real app.

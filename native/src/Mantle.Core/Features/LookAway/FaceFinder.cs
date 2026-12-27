@@ -12,7 +12,7 @@ public readonly ref struct LookFrame(int width, int height, ReadOnlySpan<byte> l
 }
 
 /// <summary>The face model or a picture is not what it must be, in Mantle's own words: they may be shown and logged as they are.</summary>
-internal sealed class FaceModelException(string words, Exception? inner = null) : Exception(words, inner);
+internal sealed class FaceModelException(string words, Exception? inner = null) : Exception(words, inner), Platform.ISaid;
 
 /// <summary>What one picture said. Angles are null when there is no face; size is the face's share of the picture's height.</summary>
 internal readonly record struct Sight(bool Face, double Score, double? Yaw, double? Pitch, double Size)

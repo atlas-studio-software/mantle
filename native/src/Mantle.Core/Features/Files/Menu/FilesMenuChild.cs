@@ -28,12 +28,12 @@ public sealed partial class FilesMenuChild : IMenuChild
     internal static FilesMenuChild Start(string exe, IReadOnlyList<string> args, Action<string> line, Action<string> end)
     {
         // Without a job it could outlive a killed Mantle with another program stuck in it: then it does not run at all.
-        var job = SidecarJob.TryCreate(out string why) ?? throw new InvalidOperationException(why);
+        var job = SidecarJob.TryCreate(out string why) ?? throw new SaidException(why);
         ContainedChild? c = null;
         try
         {
             c = ContainedChild.Start(exe, args, Environment.SystemDirectory, job, why);
-            if (!c.InJob) { Win32Job.TerminateProcess(c.Process, 1); throw new InvalidOperationException("it is not in its job"); }
+            if (!c.InJob) { Win32Job.TerminateProcess(c.Process, 1); throw new SaidException("it is not in its job"); }
             return new FilesMenuChild(c, job, line, end);
         }
         catch { Close(c); job.Dispose(); throw; }

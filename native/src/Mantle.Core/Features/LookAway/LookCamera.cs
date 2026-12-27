@@ -14,12 +14,12 @@ public delegate void LookAtPicture(in LookFrame picture);
 
 /// <summary>A camera problem in the user's words.</summary>
 /// <param name="detail">For the log only: the kind and code of the error behind it, never its text.</param>
-public sealed class LookCameraException(string words, string? detail = null) : Exception(words)
+public sealed class LookCameraException(string words, string? detail = null) : Exception(words), ISaid
 {
     public string? Detail { get; } = detail;
 
     /// Any other error becomes <paramref name="words"/>, with the face model's own words behind them; of a foreign one only the kind goes to the log.
-    public static LookCameraException From(string words, Exception e) => e is FaceModelException ? new($"{words}: {e.Message}") : new(words, PlatformWords.Kind(e));
+    public static LookCameraException From(string words, Exception e) => e is FaceModelException own ? new($"{words}: {own.Message}") : new(words, PlatformWords.Kind(e));
 
     public const string Failed = "the camera failed";
     public const string Refused = "Windows or Mantle did not allow the camera (Settings > Privacy & security > Camera)";

@@ -86,7 +86,7 @@ internal sealed class UnfoldWindows : IUnfoldWindows
             catch (Exception e)
             {
                 _lost = true;
-                Gone?.Invoke($"the unfold overlay did not load ({e.Message})");
+                Gone?.Invoke($"the unfold overlay did not load ({Mantle.Core.Platform.PlatformWords.Why(e)})");
                 return;
             }
         }
@@ -122,7 +122,7 @@ internal sealed class UnfoldWindows : IUnfoldWindows
             Clear(h, false);
             TransparentBackdrop.MakeSeeThrough(h);
             if (!FrameNative.SetWindowDisplayAffinity(h, FrameNative.WDA_EXCLUDEFROMCAPTURE))
-                _log($"the overlay could not be excluded from capture ({new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message}): the picture of the screen may contain it");
+                _log($"the overlay could not be excluded from capture (Windows error {Marshal.GetLastWin32Error()}): the picture of the screen may contain it");
             Listen(h);
             win.Closed += (_, _) => { if (!pane.Ours) Lose(pane, "the unfold overlay's window was closed"); };
         }
@@ -166,7 +166,7 @@ internal sealed class UnfoldWindows : IUnfoldWindows
         _panes = _panes.Where(o => o != p).ToArray();
         try { p.Drawing.Park(); } catch (Exception) { /* its window goes now */ }
         Owe(p, NoWindow);
-        try { p.Win.Close(); } catch (Exception e) { _log($"an overlay window did not close ({e.Message}); it is hidden"); }
+        try { p.Win.Close(); } catch (Exception e) { _log($"an overlay window did not close ({Mantle.Core.Platform.PlatformWords.Kind(e)}); it is hidden"); }
     }
 
     void Lose(Pane p, string why)
@@ -263,7 +263,7 @@ internal sealed class UnfoldWindows : IUnfoldWindows
         var owed = new TaskCompletionSource<UnfoldAnswer>();
         p.Owed.Add(owed);
         try { return await await Task.WhenAny(Draw(p.Drawing, order), owed.Task); }
-        catch (Exception e) { return UnfoldAnswer.Failed($"the overlay could not draw it ({e.Message})"); }
+        catch (Exception e) { return UnfoldAnswer.Failed($"the overlay could not draw it ({Mantle.Core.Platform.PlatformWords.Why(e)})"); }
         finally { p.Owed.Remove(owed); }
     }, UnfoldAnswer.Failed(Closing));
 

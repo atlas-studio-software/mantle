@@ -86,7 +86,7 @@ public sealed partial class UnfoldFeature
         catch (Exception e) when (_token == token)
         {
             DropCover("the cover failed");
-            return CoverAnswer.No($"the screen cover failed: {e.Message}");
+            return CoverAnswer.No($"the screen cover failed: {PlatformWords.Why(e)}");
         }
     }
 

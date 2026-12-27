@@ -107,7 +107,7 @@ internal static class Program
             followed = said;
         }
         if (args.BenchOut != null) {
-            try { Directory.CreateDirectory(args.BenchOut); } catch (Exception e) { Console.Error.WriteLine("mantle-native: --bench-out cannot be made (" + e.Message + ")"); }
+            try { Directory.CreateDirectory(args.BenchOut); } catch (Exception e) { Console.Error.WriteLine("mantle-native: --bench-out cannot be made (" + Mantle.Core.Platform.PlatformWords.Why(e) + ")"); }
         }
 
         var paths = DataPaths.Resolve(args, Host.Env, Path.GetTempPath());
@@ -252,7 +252,7 @@ internal static class Program
             code = ExitCode;
         } catch (Exception e) {
             exit.LoopEnded();
-            log.Line("exit: FAILED: " + e);
+            log.Line("exit: FAILED: " + Mantle.Core.Platform.PlatformWords.Trace(e, 14));
             code = 1;
         } finally {
             data.Dispose();

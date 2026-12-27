@@ -43,7 +43,7 @@ internal sealed partial class FilesSurface
         }
         catch (Exception x) when (x is not OutOfMemoryException)            // whatever it was: Files opens fresh, as it does with the switch off
         {
-            _ctx.Log.Line($"could not be made ahead ({x.GetType().Name} 0x{x.HResult:X8}); it opens fresh");
+            _ctx.Log.Line($"could not be made ahead ({Mantle.Core.Platform.PlatformWords.Kind(x)}); it opens fresh");
             w.Drop("it could not be made ahead");
         }
     }

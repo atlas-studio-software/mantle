@@ -78,7 +78,7 @@ public sealed class ScreenCover
         }
         CoverAnswer a;
         try { a = await p.CoverAsync(from).ConfigureAwait(true); }
-        catch (Exception e) { a = CoverAnswer.No($"the screen cover failed: {e.Message}"); }
+        catch (Exception e) { a = CoverAnswer.No($"the screen cover failed: {Platform.PlatformWords.Why(e)}"); }
         if (!p.Covered) { _holder.Dispose(); _holder = default; }   // nothing of this ask is left to end
         return a;
     }
@@ -87,7 +87,7 @@ public sealed class ScreenCover
     {
         if (_provider is not { } p) return CoverAnswer.No(None);
         try { return await p.RevealAsync(from).ConfigureAwait(true); }
-        catch (Exception e) { return CoverAnswer.No($"the screen reveal failed: {e.Message}"); }
+        catch (Exception e) { return CoverAnswer.No($"the screen reveal failed: {Platform.PlatformWords.Why(e)}"); }
     }
 
     /// The provider calls this on every covered or uncovered.

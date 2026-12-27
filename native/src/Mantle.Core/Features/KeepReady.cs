@@ -103,7 +103,7 @@ public sealed class KeepReady
                 foreach (var (key, v) in next) doc[key] = JsonValue.Create(v);
             });
         }
-        catch (Exception e) { w = StoreWrite.Failed(e.Message); }
+        catch (Exception e) { w = StoreWrite.Failed(Platform.PlatformWords.Why(e)); }
         if (!w.Ok) return new(false, $"the switch could not be saved ({w.Reason}), so it stays {(before ? "on" : "off")}", before);
         _problem = null;
         if (before != on)
@@ -111,7 +111,7 @@ public sealed class KeepReady
             Say($"keep ready: {o.Label} {(on ? "kept ready in the background" : "opens fresh (nothing kept)")}");
             foreach (var fn in _fns.ToArray())
             {
-                try { fn(surface, on); } catch (Exception e) { Say($"keep ready: a listener threw ({e.Message})"); }
+                try { fn(surface, on); } catch (Exception e) { Say($"keep ready: a listener threw: {Platform.PlatformWords.Kind(e)}"); }
             }
         }
         return new(true, null, on);

@@ -93,7 +93,7 @@ public sealed class FilesMenuHelper
             l.Child = c;
             c.Send(ask);
         }
-        catch (Exception x) when (x is not OutOfMemoryException) { End(l, "did not start: " + x.GetType().Name, FilesMenu.NoStart); }
+        catch (Exception x) when (x is not OutOfMemoryException) { End(l, "did not start: " + Platform.PlatformWords.Kind(x), FilesMenu.NoStart); }
     }
 
     /// <summary>Runs one listed command. Null when it ran, else why not. Answers when the command is done: with a box of

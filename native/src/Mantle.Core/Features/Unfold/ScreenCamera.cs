@@ -113,7 +113,7 @@ public sealed class ScreenCamera
         }
         catch (Exception e) when (e is OverflowException or OutOfMemoryException or ArgumentException)
         {
-            return new(null, $"the strips of the picture could not be joined ({e.Message})");
+            return new(null, $"the strips of the picture could not be joined ({PlatformWords.Why(e)})");
         }
         finally { foreach (var p in read) p?.Dispose(); }
     }

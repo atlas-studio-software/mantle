@@ -15,7 +15,7 @@ using System.Threading;
 namespace Mantle.Core.Features.Files;
 
 /// A stop with words a person can read.
-public sealed class FilesStopException : Exception { public FilesStopException(string why) : base(why) { } }
+public sealed class FilesStopException : Exception, Platform.ISaid { public FilesStopException(string why) : base(why) { } public bool Named => true; }
 
 public static class FilesZip
 {

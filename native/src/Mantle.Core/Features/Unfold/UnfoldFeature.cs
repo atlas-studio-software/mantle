@@ -89,7 +89,7 @@ public sealed partial class UnfoldFeature : IFeature, ICoverProvider
     public async ValueTask InstallAsync(IFeatureContext ctx)
     {
         _ctx = ctx;
-        if (_host.Windows is not { } windows || _host.Reader is not { } reader) throw new InvalidOperationException("the unfold has no windows to draw in");
+        if (_host.Windows is not { } windows || _host.Reader is not { } reader) throw new SaidException("the unfold has no windows to draw in");
         _clock = _host.Clock ?? new HostClock();
         _session = _host.Session ?? SessionSignals.Shared;
         _cover = _host.Cover ?? ScreenCover.Shared;
@@ -153,8 +153,8 @@ public sealed partial class UnfoldFeature : IFeature, ICoverProvider
         catch (Exception e)
         {
             if (_stopped) return;
-            _ctx.Log($"the unfold failed: {e.Message}");
-            End($"the unfold failed ({e.Message})");
+            _ctx.Log($"the unfold failed: {PlatformWords.Kind(e)}");
+            End($"the unfold failed ({PlatformWords.Why(e)})");
         }
     }
 

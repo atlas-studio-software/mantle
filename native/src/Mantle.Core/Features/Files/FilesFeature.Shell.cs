@@ -179,7 +179,7 @@ public sealed partial class FilesFeature
                 Say(() =>
                 {
                     var o = Found(new JsonArray(), true);
-                    o["count"] = 0; o["ms"] = Environment.TickCount64 - t0; o["error"] = $"the search stopped: {(e is FilesStopException ? e.Message : FilesWords.Of(e))}";
+                    o["count"] = 0; o["ms"] = Environment.TickCount64 - t0; o["error"] = $"the search stopped: {(e is FilesStopException own ? own.Message : FilesWords.Of(e))}";
                     return o;
                 }, true);
             }
@@ -307,7 +307,7 @@ public sealed partial class FilesFeature
             catch (OperationCanceledException) { end = Bad("cancelled", "cancelled", true); }
             catch (Exception e)
             {
-                string why = e is FilesStopException ? e.Message : FilesWords.Of(e);
+                string why = e is FilesStopException said ? said.Message : FilesWords.Of(e);
                 end = Bad($"the {FilesOps.Label(op)} did not finish: {why}", why, false);
             }
             _clock.Post(() => { if (!_stopped) OpDone(j, El(end)); });

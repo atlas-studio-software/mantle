@@ -82,7 +82,7 @@ internal sealed partial class FilesWindow
         }
         catch (Exception x) when (x is not OutOfMemoryException)            // whatever it was: no blank window stays, and Core hears of it
         {
-            string why = $"at {step}: {x.GetType().Name} 0x{x.HResult:X8} {x.Message.Replace('\r', ' ').Replace('\n', ' ').Trim()}";
+            string why = $"at {step}: {Mantle.Core.Platform.PlatformWords.Kind(x)}";
             Log("did not open " + why + (_ctx.Test ? " " + x.StackTrace : ""));
             Drop("it failed " + why);
             TellShown(false, why);
@@ -119,7 +119,7 @@ internal sealed partial class FilesWindow
         try { return await _ctx.CallAsync("files." + name, args); }
         catch (Exception x) when (x is InvalidOperationException or ArgumentException or OperationCanceledException or TimeoutException or JsonException)
         {
-            Log($"files.{name} threw {x.GetType().Name}" + (_ctx.Test ? ": " + x.Message : ""));
+            Log($"files.{name} threw {Mantle.Core.Platform.PlatformWords.Kind(x)}");
             return CommandResult.Fail("Mantle's Files service did not answer. Try again.");
         }
     }

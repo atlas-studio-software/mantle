@@ -81,7 +81,7 @@ internal sealed partial class FilesWindow
         try { await BootAsync(); }
         catch (Exception x) when (x is not OutOfMemoryException)
         {
-            Log($"boot failed: {x.GetType().Name} 0x{x.HResult:X8} {x.Message}" + (_ctx.Test ? " " + x.StackTrace : ""));
+            Log($"boot failed: {Mantle.Core.Platform.PlatformWords.Kind(x)}" + (_ctx.Test ? " " + x.StackTrace : ""));
             if (!_closing) Fail("This window could not finish opening", $"Close it and open Mantle Files again. ({x.GetType().Name})");
         }
     }
@@ -212,7 +212,7 @@ internal sealed partial class FilesWindow
         try { Take(name, e); }
         catch (Exception x) when (x is not OutOfMemoryException)
         {
-            Log($"files.{name} was not taken: {x.GetType().Name} 0x{x.HResult:X8}" + (_ctx.Test ? $" {x.Message} {x.StackTrace}" : ""));
+            Log($"files.{name} was not taken: {Mantle.Core.Platform.PlatformWords.Kind(x)}" + (_ctx.Test ? " " + x.StackTrace : ""));
             if (!_closing) Fail("Part of the window did not update", name == "opdone"
                 ? "The operation itself is over. If the list looks out of date, press F5. The details are in Mantle's log."
                 : "Press F5 to refresh. If it keeps happening, restart Mantle.");

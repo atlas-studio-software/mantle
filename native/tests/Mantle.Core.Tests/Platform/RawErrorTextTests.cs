@@ -15,26 +15,12 @@ namespace Mantle.Core.Tests.Platform;
 /// </summary>
 public class RawErrorTextTests
 {
-    /// File, the most lines it may have, and why. A file that is clean again leaves the list (LATER = its own lane may
-    /// clean it at any time, so a clean one does not fail; take it off then).
+    /// File, the most lines it may have, and why. A file that is clean again leaves the list.
     static readonly (string File, int Most, string Why)[] Allowed = {
         ("Mantle.Core/Platform/PlatformWords.cs", 3, "the one place that decides: Mantle's own words, and Windows' text for a bare error code"),
         ("Mantle.Core/Features/Spotify/SpotifyLink.cs", 1, "a.Message is a field of our own answer record, not an exception"),
         ("Mantle.Core/Features/TopBar/PingTestHistory.cs", 1, "reads only the position out of the parser's text, for the same words Electron Mantle says"),
-        ("Mantle.App/Features/Unfold/UnfoldWindows.cs", 4, Later + "the unfold lane"),
-        ("Mantle.Core/Features/Unfold/ScreenCamera.cs", 1, Later + "the camera lane"),
-        ("Mantle.Core/Features/Unfold/ScreenCover.cs", 2, Later + "the unfold lane"),
-        ("Mantle.Core/Features/Unfold/UnfoldFeature.Cover.cs", 1, Later + "the unfold lane"),
-        ("Mantle.Core/Features/Unfold/UnfoldFeature.cs", 2, Later + "the unfold lane"),
-        ("Mantle.Core/Features/Unfold/UnfoldStage.cs", 2, Later + "the unfold lane"),
-        ("Mantle.App/Program.cs", 2, Later + "the first-start lane"),
-        ("Mantle.App/Surfaces/Files/FilesWindow.Data.cs", 2, Later + "the files lane"),
-        ("Mantle.App/Surfaces/Files/FilesWindow.cs", 2, Later + "the files lane"),
-        ("Mantle.Core/Features/Files/FilesFeature.Shell.cs", 2, "FilesStopException: the search's own words (the files lane may mark it ISaid; LATER)"),
-        ("Mantle.Core/Features/KeepReady.cs", 2, Later + "the files lane"),
     };
-
-    const string Later = "LATER, not cleaned yet, belongs to ";
 
     static readonly RegexOptions O = RegexOptions.CultureInvariant;
     static readonly Regex Said = new(@"\bclass\s+(\w+)[^{;]*?\bISaid\b", O);
@@ -112,7 +98,7 @@ public class RawErrorTextTests
         foreach (var (file, _, why) in Allowed) {
             Assert.NotEmpty(why);
             Assert.True(files.ContainsKey(file), file + " is not there: take it off the list");
-            Assert.True(why.Contains("LATER", StringComparison.Ordinal) || Raw(files[file], said).Count > 0, file + " is clean: take it off the list");
+            Assert.True(Raw(files[file], said).Count > 0, file + " is clean: take it off the list");
         }
     }
 

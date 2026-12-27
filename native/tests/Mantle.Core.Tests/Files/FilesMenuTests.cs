@@ -370,7 +370,7 @@ public sealed class FilesMenuChildTests
 
     [Fact]
     public void A_program_that_is_not_there_throws_and_leaves_nothing() =>
-        Assert.Throws<InvalidOperationException>(() => FilesMenuChild.Start(Sys("mantle-not-there.exe"), new[] { "x" }, _ => { }, _ => { }));
+        Assert.Throws<Mantle.Core.Platform.SaidException>(() => FilesMenuChild.Start(Sys("mantle-not-there.exe"), new[] { "x" }, _ => { }, _ => { }));
 }
 
 /// <summary>Windows' own menu, read by the helper's side in this process, for a made-up kind of file in a made-up folder.

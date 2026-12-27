@@ -21,10 +21,10 @@ public interface IUnfoldCanvas : IDisposable
 }
 
 /// <summary>The canvas could not do it. The message is the whole reason, in words for the screen and the log.</summary>
-public sealed class UnfoldCanvasException : Exception
+public sealed class UnfoldCanvasException : Exception, Platform.ISaid
 {
     public UnfoldCanvasException(string reason, string? detail = null) : base(reason) => Detail = detail;
-    /// What Windows said, for the log.
+    /// Windows' code, or what the shader compiler said of Mantle's own drawing code: for the log.
     public string? Detail { get; }
     /// Any error as the log may hold it: our own words, or only the kind of somebody else's.
     public static string ForLog(Exception e) => e is not UnfoldCanvasException own ? Platform.PlatformWords.Kind(e) : own.Detail is { } d ? $"{own.Message} ({d})" : own.Message;

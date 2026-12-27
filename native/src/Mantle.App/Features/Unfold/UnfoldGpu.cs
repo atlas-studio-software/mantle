@@ -468,7 +468,7 @@ internal sealed unsafe partial class UnfoldGpu : IUnfoldCanvas
         throw new UnfoldCanvasException(hr is Removed or Hung or Reset ? Resetting : why, Words(hr));
     }
 
-    static string Words(int hr) => Marshal.GetExceptionForHR(hr)?.Message.Trim() ?? "no reason given";
+    static string Words(int hr) => $"0x{hr:X8}";
 
     public void Dispose()
     {

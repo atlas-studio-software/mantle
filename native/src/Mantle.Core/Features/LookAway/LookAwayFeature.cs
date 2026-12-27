@@ -484,7 +484,7 @@ public sealed partial class LookAwayFeature : IFeature
     {
         var notes = new List<string>(3);
         if (_fullFails >= 2) notes.Add("a full-screen app does not pause it: Mantle's helper did not answer");
-        if (_useError is { } e) notes.Add($"it cannot tell when another app uses the camera: {e}");
+        if (_useError is { } u) notes.Add($"it cannot tell when another app uses the camera: {u}");
         if (_coverFault is { } c) notes.Add($"the last blur did not work: {c}");
         return notes.Count == 0 ? "" : ". Note: " + string.Join("; ", notes);
     }
