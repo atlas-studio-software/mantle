@@ -67,9 +67,12 @@ public sealed partial class FilesFeature : IFeature
     /// <param name="SysDrive">Windows' drive ("C:"): the only one stat'ed before the drive list is known.</param>
     /// <param name="CopyText">Puts text on the clipboard; null when it is there, else why not. Null = Windows' own.</param>
     /// <param name="StartApp">Starts an app (its file, its arguments, the folder it starts in); null when it started, else why not.</param>
+    /// <param name="Menus">Starts the helper that reads other programs' menu commands; null = there is none.</param>
+    /// <param name="Admin">Whether Mantle runs as administrator (other programs' commands are then refused); null = asked of Windows.</param>
     public sealed record Host(bool Window = false, HostClock? Clock = null, string? DataRoot = null, string? Home = null, IFilesDisk? Disk = null,
         Func<string, Task<string?>>? OpenFile = null, Func<string?>? Explorer = null, string? SysDrive = null, FilesPaths.Sandbox? Sandbox = null,
-        Func<string, string?>? CopyText = null, Func<string, IReadOnlyList<string>, string, string?>? StartApp = null);
+        Func<string, string?>? CopyText = null, Func<string, IReadOnlyList<string>, string, string?>? StartApp = null,
+        Menu.MenuStart? Menus = null, Func<bool>? Admin = null);
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
@@ -91,7 +94,7 @@ public sealed partial class FilesFeature : IFeature
         public List<string> Tabs = new();
         public int Active, TabsSeq;
         public readonly Dictionary<string, long> ListSeq = new(StringComparer.Ordinal);   // by tab: the newest listing asked for
-        public bool Started, Shown, CacheSent, ByChord;
+        public bool Started, Shown, CacheSent, ByChord, Warm;
         public IDisposable? ShownTimer, PaintTimer;
         public string Via = "";
         public long OpenedAt, ShownAfter = -1;
@@ -164,6 +167,8 @@ public sealed partial class FilesFeature : IFeature
             else if (j.Kind != "op") _ = Send("files.cancel", new JsonObject { ["job"] = j.Id }, 3000);
         }
         StopThumbs();
+        _menus?.Stop();
+        ToAll("files.off", new JsonObject());                               // a window kept ready is for a feature that runs
         if (Current == this) Current = null;
     }
 
@@ -224,6 +229,7 @@ public sealed partial class FilesFeature : IFeature
         Cmd("shown", (a, w) =>
         {
             w.ShownTimer?.Dispose(); w.ShownTimer = null;
+            w.Warm |= Is(a, "warm");                                        // it was the one kept ready (KeepReadyWindow)
             if (Str(a, "hwnd") is { } h && ulong.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out _)) w.Hwnd = h;
             if (Is(a, "ok"))
             {
@@ -282,23 +288,23 @@ public sealed partial class FilesFeature : IFeature
         w.PaintTimer = _clock.Later(TimeSpan.FromMilliseconds(PaintWaitMs), () => Painted(w, $"did not paint its first view within {PaintWaitMs / 1000} s"));
         var o = new JsonObject
         {
-            ["path"] = start, ["select"] = select, ["note"] = note, ["warm"] = false, ["via"] = via, ["test"] = _test,
+            ["path"] = start, ["select"] = select, ["note"] = note, ["via"] = via, ["test"] = _test,
             ["cascade"] = cascade, ["bounds"] = Node(Setting("bounds")),
         };
         if (CachedFor(start) is { } L) o["cache"] = L.Json(FilesViews.Get(Setting("views"), start));
         Push(w.Key, "files.window", o);
         _ctx.Log($"window opened ({_wins.Count} open){(_test ? ": test mode" : "")}");
         if (later != null) _ = VerifyStartAsync(w, later);
-        return Yes(new JsonObject { ["win"] = w.Key, ["shown"] = !_test, ["warm"] = false });
+        return Yes(new JsonObject { ["win"] = w.Key, ["shown"] = !_test });
     }
 
-    /// files.js openTimeline: one line for each open, with how long it took, or why it never got there.
+    /// files.js openTimeline: one line for each open, with how long it took, or why it never got there. Warm = the window kept ready.
     void Painted(Win w, string? why)
     {
         if (w.PaintTimer == null) return;                          // said already, or closed before it got there
         w.PaintTimer.Dispose(); w.PaintTimer = null;
         string shown = w.ShownAfter < 0 ? "-" : $"{w.ShownAfter} ms", painted = why == null ? $"{_clock.NowMs - w.OpenedAt} ms" : "-";
-        _ctx.Log($"opened (cold) via {w.Via}: shown {shown}, painted {painted}{(why == null ? "" : "; " + why)}");
+        _ctx.Log($"opened ({(w.Warm ? "warm" : "cold")}) via {w.Via}: shown {shown}, painted {painted}{(why == null ? "" : "; " + why)}");
     }
 
     /// Win+E is taken from Windows, so a window that does not come must not leave the user with nothing.

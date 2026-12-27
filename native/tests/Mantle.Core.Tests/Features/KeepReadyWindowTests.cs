@@ -19,6 +19,11 @@ public class KeepReadyWindowTests
         public readonly KeepReadyWindow Window;
         public double Cpu;
         public string? No;
+        public bool Tight;
+        /// What Windows' low-memory signal would call, while somebody waits for it.
+        public Action? Low;
+
+        sealed class Off(Action a) : IDisposable { public void Dispose() => a(); }
 
         public Pc(bool on, string surface = "settings")
         {
@@ -26,7 +31,8 @@ public class KeepReadyWindowTests
             if (on) store.Put(KeepReady.KeyOf(surface), JsonValue.Create(true));
             Switches = new KeepReady(store);
             Window = new KeepReadyWindow(surface, Switches, HostClock.Inline(Time), new(k => Did.Add(k ? "keep" : "fresh"),
-                () => { Did.Add("make"); return No; }, why => Did.Add("drop: " + why), () => Cpu), Log.Add);
+                () => { Did.Add("make"); return No; }, why => Did.Add("drop: " + why), () => Cpu,
+                () => Tight, low => { Low = low; return new Off(() => Low = null); }), Log.Add);
         }
 
         public void Seconds(double s) => Time.AdvanceMs(s * 1000);
@@ -150,6 +156,82 @@ public class KeepReadyWindowTests
         pc.Window.Rest(false);
         pc.Seconds(62);
         Assert.Equal(1, pc.Made);
+    }
+
+    [Fact]
+    public void Files_its_key_takes_the_window_and_another_is_made_four_seconds_after_the_last_open()
+    {
+        var pc = new Pc(true, "files");
+        pc.Seconds(62);
+        pc.Window.Used();
+        pc.Seconds(3);
+        pc.Window.Used();                                                   // two opens close together: one new window, later
+        pc.Seconds(3);
+        Assert.Equal(1, pc.Made);
+        pc.Seconds(3);
+        Assert.Equal((2, 0), (pc.Made, pc.Time.PendingTimers));
+
+        var off = new Pc(false, "files");
+        off.Window.Used();
+        Assert.Equal(0, off.Time.PendingTimers);
+        pc.Window.Rest(true);
+        pc.Window.Used();
+        pc.Seconds(600);
+        Assert.Equal(2, pc.Made);
+    }
+
+    [Fact]
+    public void A_game_lets_the_window_go_and_so_does_the_end_of_Mantle_stop_the_wait_for_low_memory()
+    {
+        var pc = new Pc(true, "files");
+        pc.Seconds(62);
+        Assert.NotNull(pc.Low);
+        pc.Window.Rest(true);
+        Assert.Equal("drop: a game runs", pc.Did[^1]);
+        Assert.Null(pc.Low);
+        pc.Window.Rest(false);
+        pc.Seconds(62);
+        Assert.Equal(2, pc.Made);
+        pc.Window.Dispose();
+        Assert.Null(pc.Low);
+        Assert.Equal(0, pc.Time.PendingTimers);
+    }
+
+    [Fact]
+    public void Low_memory_lets_the_window_go_and_it_is_made_again_once_there_is_room()
+    {
+        var pc = new Pc(true, "files");
+        pc.Seconds(62);
+        var late = pc.Low!;
+        late();
+        Assert.Equal("drop: this PC is short of memory", pc.Did[^1]);
+        Assert.Null(pc.Low);                                                // Windows' signal stays on while memory is short: nobody listens
+        late();                                                             // one that was already on its way does nothing
+        Assert.Equal(1, pc.Did.Count(d => d.StartsWith("drop")));
+        pc.Tight = true;
+        pc.Seconds(603);
+        Assert.Equal(1, pc.Made);
+        Assert.Contains(pc.Log, l => l.Contains("was not made ahead (this PC is short of memory)"));
+        pc.Tight = false;
+        pc.Seconds(603);
+        Assert.Equal(2, pc.Made);
+        Assert.NotNull(pc.Low);
+    }
+
+    [Theory]
+    [InlineData(0, 0, false)]                                               // Windows did not say
+    [InlineData(511, 4096, true)]
+    [InlineData(512, 4096, false)]
+    [InlineData(800, 32768, true)]
+    [InlineData(1700, 32768, false)]
+    public void Short_of_memory_is_under_half_a_gigabyte_or_a_twentieth(int free, int total, bool is_short) =>
+        Assert.Equal(is_short, Mantle.Core.Features.Desktop.LowMemory.Short(((ulong)free << 20, (ulong)total << 20)));
+
+    [Fact]
+    public void Waiting_for_Windows_low_memory_signal_starts_and_ends_without_a_word()
+    {
+        using var w = Mantle.Core.Features.Desktop.LowMemory.When(() => { });
+        Assert.NotNull(w);
     }
 
     [Fact]

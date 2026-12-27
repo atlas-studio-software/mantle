@@ -74,6 +74,9 @@ public sealed class FilesRig
     public string? CopyFails, StartFails;
     public string? OpenFails;
     public int Explorers;
+    /// The menu helper is played too: no real one is ever started here.
+    public readonly FakeMenus Menus = new();
+    public bool Admin;
     public FilesFeature F => FilesFeature.Current!;
     public ManualTime Time => R.Time;
 
@@ -93,7 +96,8 @@ public sealed class FilesRig
         k.R.Platform.Start();
         var h = new FilesFeature.Host(Window: window, Clock: new HostClock(time), DataRoot: data, Home: Home, Disk: disk ?? k.Disk, SysDrive: "C:", Sandbox: sandbox,
             OpenFile: p => { k.Opened.Add(p); return Task.FromResult(k.OpenFails); }, Explorer: () => { k.Explorers++; return null; },
-            CopyText: t => { k.Copied.Add(t); return k.CopyFails; }, StartApp: (exe, args, dir) => { k.Started.Add((exe, string.Join(' ', args), dir)); return k.StartFails; });
+            CopyText: t => { k.Copied.Add(t); return k.CopyFails; }, StartApp: (exe, args, dir) => { k.Started.Add((exe, string.Join(' ', args), dir)); return k.StartFails; },
+            Menus: k.Menus.Start, Admin: () => k.Admin);
         var a = typeof(FilesFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new FilesFeature(h)) });
         await k.R.Host.Installed;

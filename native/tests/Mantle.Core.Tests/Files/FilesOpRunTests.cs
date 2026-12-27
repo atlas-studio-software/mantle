@@ -459,7 +459,7 @@ public class FilesOpRunTests
         foreach (string verb in new[] { "verbs", "drag" })
             Assert.StartsWith("that is too many items at once (1", (await k.From(w, verb, Many("paths", 1001, "{}"))).Error);
         Assert.True(t.ElapsedMilliseconds < 10000, $"{t.ElapsedMilliseconds} ms");
-        Assert.Equal(0, k.Sent("files.op") + k.Sent("files.clip.set") + k.Sent("files.verbs"));
+        Assert.Equal(0, k.Sent("files.op") + k.Sent("files.clip.set") + k.Menus.All.Count);
     });
 
     [Fact]

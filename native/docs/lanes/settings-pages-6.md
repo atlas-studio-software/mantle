@@ -12,7 +12,7 @@ Core only. The pages are data (`docs/lanes/settings-kit.md`); the Settings windo
 ## What the App passes
 `SettingsFeature.Configure(new(...))` in `Mantle.App/App.xaml.cs` passes `LogFile`, `KeepReady` and `OpenWindows`. `OpenFolder` stays out:
 Windows' shell opens the folder. Without one of them the page says why its control is off.
-Settings and Task Manager obey their keep-ready switch (`KeepReadyWindow`). Files always opens fresh, so it has no switch.
+Settings, Task Manager and Files obey their keep-ready switch (`KeepReadyWindow`; Files: files-last.md).
 
 ## Icons
 Every icon name used here has a glyph in `SettingsLook`; `SettingsLookTests` fails for a name without one.

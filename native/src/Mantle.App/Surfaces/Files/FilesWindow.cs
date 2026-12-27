@@ -43,7 +43,10 @@ internal sealed partial class FilesWindow
     readonly List<DispatcherQueueTimer> _timers = new();
     DispatcherQueueTimer? _placeT;
 
-    public string Id { get; }
+    public string Id { get; private set; }
+
+    /// Made ahead and hidden (FilesSurface.Keep.cs): no tab, no folder, no question to Core, no timer, until it is opened.
+    bool _spare, _spareLoaded;
 
     public FilesWindow(string id, Mantle.App.Shell.ISurfaceContext ctx, bool dark, Action<FilesWindow> gone)
     {
@@ -56,10 +59,14 @@ internal sealed partial class FilesWindow
     public bool Open(JsonElement e)
     {
         string step = "Make";
+        bool warm = _win != null;
         try
         {
-            Build();                                                        // FilesWindow.Chrome.cs
-            Make();
+            if (_win == null)
+            {
+                Build();                                                    // FilesWindow.Chrome.cs
+                Make();
+            }
             step = "Start";
             Start(e);                                                       // FilesWindow.Data.cs: the first tab, its cache
             step = "Place";
@@ -68,8 +75,9 @@ internal sealed partial class FilesWindow
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
             Play(true, null);
             Log("shown (" + (Str(e, "via") ?? "open") + ")");
-            TellShown(true, null);
+            TellShown(true, null, warm);
             _ = BootSafely();
+            if (_spareLoaded) { _spareLoaded = false; DragRegions(); LevPlace(); SideLayout(); Drawn(); }
             return true;
         }
         catch (Exception x) when (x is not OutOfMemoryException)            // whatever it was: no blank window stays, and Core hears of it
@@ -82,10 +90,26 @@ internal sealed partial class FilesWindow
         }
     }
 
+    /// <summary>All of a window that does not depend on what it will show, made and left hidden. It throws when it cannot.</summary>
+    public void MakeAhead()
+    {
+        _spare = true;
+        Build();
+        Make();
+    }
+
+    /// <summary>The hidden window becomes the one Core knows as <paramref name="id"/>; <see cref="Open"/> does the rest.</summary>
+    public void Take(string id)
+    {
+        Id = id;
+        _spare = false;
+        _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;          // the display's scale may have changed while it waited
+    }
+
     static bool Quiet => Mantle.App.Host.Quiet;
 
-    public void TellShown(bool ok, string? error) =>
-        _ = Call("shown", new JsonObject { ["ok"] = ok, ["error"] = error, ["hwnd"] = _hwnd.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) });
+    public void TellShown(bool ok, string? error, bool warm = false) =>
+        _ = Call("shown", new JsonObject { ["ok"] = ok, ["error"] = error, ["warm"] = warm, ["hwnd"] = _hwnd.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) });
 
     /// <summary>One Core command of this window ("files." + name, its win added). Never throws: a failure is a result with its reason.</summary>
     async Task<CommandResult> Call(string name, JsonObject? args = null)
@@ -132,17 +156,20 @@ internal sealed partial class FilesWindow
         {
             if (_closing) return;
             a.Cancel = true;
+            if (_spare) return;
             CloseNow("closed", told: false);
         };
-        _root.SizeChanged += (_, _) => { DragRegions(); LevPlace(); SideLayout(); };
+        _root.SizeChanged += (_, _) => { if (_spare) return; DragRegions(); LevPlace(); SideLayout(); };
         _root.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => KeepFocus()), true);
-        _list.Loaded += (_, _) =>
-        {
-            FocusListSoon();
-            _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => { if (!_closing) _ = Call("painted"); });      // after the first layout; Core counts only the first
-        };
+        _list.Loaded += (_, _) => { if (_spare) _spareLoaded = true; else Drawn(); };
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(_dark);
+    }
+
+    void Drawn()
+    {
+        FocusListSoon();
+        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => { if (!_closing) _ = Call("painted"); });      // after the first layout; Core counts only the first
     }
 
     /// <summary>The remembered place while it is on a display, else centred on the work area with the pointer; each further
@@ -177,7 +204,7 @@ internal sealed partial class FilesWindow
 
     void OnChanged(AppWindow w, AppWindowChangedEventArgs e)
     {
-        if (_fixing || _closing) return;
+        if (_fixing || _closing || _spare) return;
         if (!e.DidPresenterChange && !e.DidSizeChange && !e.DidPositionChange) return;
         if (w.Presenter is OverlappedPresenter p)
         {

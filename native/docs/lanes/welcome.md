@@ -22,15 +22,9 @@ Rows WEL-001..053 (docs/parity/launch.md), SETM-153/162/163/186 (settings-mantle
 - The line about looking for updates appears by itself once a feature named `updates` exists.
 - "Set up" for Mantle Player stays refused until the owner of the PC allows writing to Windows' list of apps.
 
-## Left out, and why
+## Left out here, built later
 
-- **FILES-017/018, a spare Files window.** The brief allows it only if opening is slow without one, and no slow opening has been measured. A spare would hold a whole hidden window in memory all day; how much is not measured either. Measure the opening time and that memory first. Files is therefore not offered under "Keep ready" (`KeepReadyWindowTests`).
-- **FILES-202/203, other apps' right-click entries.** Those entries are other people's code and may hang or crash. The sidecar has `files.verbs` and `files.verb`, but it runs that code inside itself, so a crash would take the sidecar along. A helper would need:
-  1. a process of its own, started when "More" is opened and gone soon after, with one single-threaded apartment that pumps messages;
-  2. the same questions and answers as `sidecar/FilesShell.cs`: a list with tokens good for 60 s, at most 16 menus and 1,000 items of one folder;
-  3. a time limit after which it is killed and the menu says so;
-  4. an owner window, so that an app's own box comes to the front and not behind Files;
-  5. a way to outlive the click, because some entries keep working after they return.
+The spare Files window (FILES-017/018) and other apps' right-click entries (FILES-202/203): files-last.md.
 
 ## Tests
 

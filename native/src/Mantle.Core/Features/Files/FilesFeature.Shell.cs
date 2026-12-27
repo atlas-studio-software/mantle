@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Files.Menu;
 using Mantle.Core.Features.Player;
 using Mantle.Core.Features.Tray;
 using Mantle.Core.Features.WindowList;
@@ -22,12 +23,13 @@ namespace Mantle.Core.Features.Files;
 
 public sealed partial class FilesFeature
 {
-    /// Another app's menu command cannot run: the helper's files.verb reads its command number from "cmd", a name every
-    /// helper call keeps for itself, so the call is refused before it is sent (in Electron too).
-    public const string VerbOff = "Mantle Files cannot run other apps' menu commands yet; right-click it in File Explorer for this one";
     public const string NoPlayer = "this version of Mantle has no player yet; pick another app";
     const string PlayerHandler = "mantle:player";
     static bool Plays(string p) => PlayerFeature.Current is { Ready: true } && PlayerFormats.KindOf(p) is PlayerFormats.Video or PlayerFormats.Audio;
+
+    FilesMenuHelper? _menus;
+    FilesMenuHelper Menus() => _menus ??= new FilesMenuHelper(_clock, _h.Menus ?? ((_, _) => throw new InvalidOperationException("no helper")),
+        _h.Admin ?? (() => Environment.IsPrivilegedProcess), _ctx.Log);
 
     void ShellCommands()
     {
@@ -79,18 +81,22 @@ public sealed partial class FilesFeature
             var r = await Send("files.openwithdialog", new JsonObject { ["path"] = p, ["owner"] = w.Hwnd }, 8000).ConfigureAwait(true);
             return r.Ok ? Yes() : No($"the Open with dialog did not open: {r.Error}");
         });
+        // Other programs' menu commands ("More"): their code runs in a helper process of its own, never in Mantle (Menu/).
         Cmd("verbs", async (a, _) =>
         {
             var (paths, why) = FilesOps.PathList(a, "paths", MaxShellItems);
             if (paths == null) return No(why!);
-            var r = await Send("files.verbs", new JsonObject { ["paths"] = PathsJson(paths) }, 10000).ConfigureAwait(true);
-            if (!r.Ok) return No($"the other apps' commands could not be read: {r.Error}");
-            var o = Node(r.Result) as JsonObject ?? new JsonObject();
-            o["runs"] = false;
-            o["why"] = VerbOff;
-            return Yes(o);
+            var (token, all, no) = await Menus().ListAsync(paths).ConfigureAwait(true);
+            return no != null ? No(no) : Yes(new JsonObject { ["token"] = token, ["verbs"] = FilesMenu.Json(all) });
         });
-        Cmd("verb", (_, _) => V(No(VerbOff)));
+        Cmd("verb", async (a, w) =>
+        {
+            if (Str(a, "token") is not { Length: > 0 and <= 64 } token || !a.TryGetProperty("cmd", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out int cmd)) return No(FilesMenu.Stale);
+            if (_test) { Menus().Closed(token); return DryRun("test mode: would run that app's command"); }
+            _ = long.TryParse(w.Hwnd, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long near);
+            return await Menus().RunAsync(token, cmd, near).ConfigureAwait(true) is { } why ? No(why) : Yes();
+        });
+        Cmd("verbsclosed", (a, _) => { if (Str(a, "token") is { Length: > 0 and <= 64 } token) _menus?.Closed(token); return V(Yes()); });
 
         Cmd("copypath", async (a, _) =>
         {

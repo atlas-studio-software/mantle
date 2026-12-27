@@ -82,6 +82,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] mainArgs)
     {
+        if (mainArgs is [Mantle.Core.Features.Files.Menu.FilesMenu.Switch]) return Mantle.Core.Features.Files.Menu.FilesMenuHost.Run();   // Files' "More": other apps' menu commands, never in Mantle itself
         var argv = Environment.GetCommandLineArgs();
         var args = LaunchArgs.Parse(argv);
         if (!args.Ok) {

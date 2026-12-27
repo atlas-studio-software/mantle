@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Files.Model;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -98,8 +100,9 @@ internal sealed partial class FilesWindow
 
     // ---- what the menus hold ----
 
-    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list in the same place; <see cref="Stay"/>: this list again, changed.</summary>
-    sealed record FilesMenuItem(string Words, Action? Act = null, string? Keys = null, bool On = true, bool Checked = false, bool Warn = false, string? Why = null, Func<Task<List<FilesMenuItem?>>>? Sub = null, bool Stay = false, ImageSource? Pic = null);
+    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list in the same place; <see cref="Stay"/>: this list again, changed;
+    /// <see cref="Asking"/>: what it says while that list is slow to come; <see cref="Wrap"/>: a sentence, read whole.</summary>
+    sealed record FilesMenuItem(string Words, Action? Act = null, string? Keys = null, bool On = true, bool Checked = false, bool Warn = false, string? Why = null, Func<Task<List<FilesMenuItem?>>>? Sub = null, bool Stay = false, ImageSource? Pic = null, string? Asking = null, bool Wrap = false);
 
     static FilesMenuItem Into(string words, Func<List<FilesMenuItem?>> items, bool on = true, string? why = null) => new(words, On: on, Why: why, Sub: () => Task.FromResult(items()));
 
@@ -229,6 +232,7 @@ internal sealed partial class FilesWindow
         if (one && FilesModel.ExtOf(it.N, it.D) == ".zip") o.Add(new("Extract all", () => Unzip(path)));
         if (one && it.D) o.Add(PinItem(path));
         o.Add(null);
+        o.Add(MoreItem(ChosenPaths()));
         o.Add(PropsItem());
         ShowMenu("Commands", x, y, o);
     }
@@ -309,6 +313,53 @@ internal sealed partial class FilesWindow
         return o;
     }
 
+    // ---- other apps' commands: Core asks them in a process of their own (Core/Features/Files/Menu) ----
+
+    string? _moreToken;                                                     // the list on screen; Core keeps its helper only that long
+
+    FilesMenuItem MoreItem(List<string> paths) => new("More", Sub: () => OtherApps(paths), Asking: "Asking the other apps");
+
+    async Task<List<FilesMenuItem?>> OtherApps(List<string> paths)
+    {
+        var r = await Call("verbs", new JsonObject { ["paths"] = Words(paths) });
+        if (!r.Ok) return new() { new(FilesModel.PlainReason(r.Error), On: false, Wrap: true) };
+        if (Str(r.Result, "token") is not { } token) return new() { new(Mantle.Core.Features.Files.Menu.FilesMenu.Nothing, On: false, Wrap: true) };
+        var o = Rows(r.Result, "verbs");
+        if (o.Count == 0) o.Add(new(Mantle.Core.Features.Files.Menu.FilesMenu.Nothing, On: false, Wrap: true));
+        _moreToken = token;
+        MoreGone();                                                         // the menu may have gone while they were asked
+        return o;
+
+        List<FilesMenuItem?> Rows(JsonElement e, string k)
+        {
+            var rows = new List<FilesMenuItem?>();
+            foreach (var v in Each(e, k))
+            {
+                if (Str(v, "label") is not { Length: > 0 } label) continue;
+                var sub = Rows(v, "sub");
+                if (sub.Count > 0) rows.Add(Into(label, () => sub));
+                else if (Num(v, "cmd") is { } cmd) rows.Add(new(label, () =>
+                {
+                    _moreToken = null;                                      // it runs now: Core lets the helper go when it is done
+                    _ = Shell("verb", new JsonObject { ["token"] = token, ["cmd"] = (int)cmd }, $"\"{label}\" did not run");
+                }));
+            }
+            return rows;
+        }
+    }
+
+    /// Once the menu has really gone (a step between two lists closes one and opens the next), its helper is let go too.
+    void MoreGone()
+    {
+        if (_moreToken == null) return;
+        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (_closing || _menu != null || _moreToken is not { } token) return;
+            _moreToken = null;
+            _ = Call("verbsclosed", new JsonObject { ["token"] = token });
+        });
+    }
+
     void Zip()
     {
         if (!Cur.AnyOwn) return;
@@ -372,14 +423,20 @@ internal sealed partial class FilesWindow
             if (!i.On) return;
             if (i.Sub == null) { CloseMenus(); FocusListSoon(); i.Act?.Invoke(); return; }
             int gen = _menuGen;
-            var sub = await i.Sub();
+            var asked = i.Sub();
+            if (i.Asking != null && !ReferenceEquals(await Task.WhenAny(asked, Task.Delay(250)), asked) && gen == _menuGen && !_closing)
+            {
+                ShowMenu(i.Words, x, y, new() { new(i.Asking, On: false) }, back: () => ShowMenu(name, x, y, fresh?.Invoke() ?? items, row, back, fresh));
+                gen = _menuGen;
+            }
+            var sub = await asked;
             if (gen == _menuGen && !_closing) ShowMenu(i.Stay ? name : i.Words, x, y, sub, i.Stay ? row : -1, i.Stay ? back : () => ShowMenu(name, x, y, fresh?.Invoke() ?? items, row, back, fresh));  // still the same menu up
         }
     }
 
     FilesCell MenuRow(FilesMenuItem i, double mark, Action act)
     {
-        var c = new FilesCell(AutomationControlType.MenuItem) { Height = 32, IsEnabled = i.On, Act = act, Opacity = i.On ? 1 : .45 };
+        var c = new FilesCell(AutomationControlType.MenuItem) { Height = i.Wrap ? double.NaN : 32, MinHeight = 32, IsEnabled = i.On, Act = act, Opacity = i.On || i.Wrap ? 1 : .45 };
         var g = new Grid { Padding = new Thickness(10, 0, 10, 0), ColumnSpacing = 10 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(mark) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -387,7 +444,9 @@ internal sealed partial class FilesWindow
         if (mark == 0) g.ColumnSpacing = 0;
         if (i.Checked) g.Children.Add(G("\uE73E", 12, OwnedInk.AccentKey));
         if (i.Pic != null) g.Children.Add(new Image { Source = i.Pic, Width = 16, Height = 16 });
-        g.Children.Add(At(T(i.Words, 13, i.Warn ? "LvBarDown" : "LvBarInk"), 0, 1));
+        var words = T(i.Words, 13, i.Warn ? "LvBarDown" : i.Wrap ? "LvBarInk2" : "LvBarInk");
+        if (i.Wrap) { words.TextWrapping = TextWrapping.Wrap; words.TextTrimming = TextTrimming.None; g.Padding = new Thickness(10, 7, 10, 7); }
+        g.Children.Add(At(words, 0, 1));
         if (i.Sub != null && !i.Stay) g.Children.Add(At(G("\uE76C", 10, "LvBarInk2"), 0, 2));
         else if (i.Keys != null) { var k = At(T(i.Keys, 12, "LvBarInk3"), 0, 2); k.Margin = new Thickness(24, 0, 0, 0); g.Children.Add(k); }
         c.Plate.Child = g;
@@ -411,6 +470,7 @@ internal sealed partial class FilesWindow
         _menuGen++;
         if (_menu is not { } m) return;
         _menu = null;
+        MoreGone();
         _menuSubs.Clear();
         _over.Children.Remove(m.Catch);
         Unfloat(m.Card);

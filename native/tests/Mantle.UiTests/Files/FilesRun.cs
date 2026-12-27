@@ -29,7 +29,8 @@ internal sealed class FilesRun : IDisposable
     /// <param name="open">Open a window with Win+E and go to <see cref="Dir"/>.</param>
     /// <param name="plain">Start the app as the person's own shell runs, without administrator rights: Windows gives an
     /// elevated WinUI app no drag and drop, and a build runner is elevated.</param>
-    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true, bool plain = false)
+    /// <param name="profile">Puts files into the app's own, empty test profile before it starts; it is given that folder.</param>
+    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true, bool plain = false, Action<string>? profile = null)
     {
         _plain = plain;
         Host.Guard();
@@ -40,6 +41,7 @@ internal sealed class FilesRun : IDisposable
         // the last run's folder is not this run's start
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-files-" + name);
         if (Directory.Exists(ud)) Directory.Delete(ud, true);
+        if (profile != null) { Directory.CreateDirectory(ud); profile(ud); }
         App = plain ? FilesPlainStart.Bar("files-" + name, theme, Dir) : BarApp.Launch("files-" + name, theme, env: new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir });
         if (!open) return;
         try { Open(); Go(Dir); }

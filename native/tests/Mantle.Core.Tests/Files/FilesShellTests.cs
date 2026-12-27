@@ -351,17 +351,6 @@ public class FilesShellTests
     });
 
     [Fact]
-    public void Other_apps_menu_commands_are_listed_as_not_runnable_and_never_run() => Play(async k =>
-    {
-        string w = await k.Window();
-        k.R.Platform.Answer("files.verbs", """{"token":"t","items":[{"id":3,"text":"Pack it"}]}""");
-        var r = await k.From(w, "verbs", O("""{"paths":["C:\\Work\\a.txt"]}"""));
-        Assert.Equal((false, FilesFeature.VerbOff, "Pack it"), (Yes(r.Result, "runs"), S(r.Result, "why"), S(r.Result.GetProperty("items")[0], "text")));
-        Assert.Equal(FilesFeature.VerbOff, (await k.From(w, "verb", O("""{"token":"t","cmd":3}"""))).Error);
-        Assert.Equal(0, k.Sent("files.verb"));
-    });
-
-    [Fact]
     public void Copy_path_writes_each_path_in_quotes() => Play(async k =>
     {
         string w = await k.Window();

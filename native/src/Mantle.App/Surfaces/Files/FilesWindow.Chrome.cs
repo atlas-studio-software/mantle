@@ -156,7 +156,7 @@ internal sealed partial class FilesWindow
         _root.Loaded += (_, _) =>
         {
             if (_root.XamlRoot is not { } x) return;
-            x.Changed += (_, _) => { if (_closing || _root.XamlRoot == null || Math.Abs(_scale - _root.XamlRoot.RasterizationScale) < .001) return; _scale = _root.XamlRoot.RasterizationScale; DragRegions(); LevPlace(); _forceFill = true; Render(); };
+            x.Changed += (_, _) => { if (_closing || _spare || _root.XamlRoot == null || Math.Abs(_scale - _root.XamlRoot.RasterizationScale) < .001) return; _scale = _root.XamlRoot.RasterizationScale; DragRegions(); LevPlace(); _forceFill = true; Render(); };
         };
     }
 

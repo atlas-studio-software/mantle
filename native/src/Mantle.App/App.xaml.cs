@@ -420,8 +420,8 @@ public partial class MantleApp : Application
             // ---- settings window wiring (lane n-settings-window)
             Behind: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Behind,
             Glass: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Glass,
-            // the switches name only the windows that can really be kept: Files opens several
-            KeepReady: _keepReady = new KeepReady(_stores.Open(KeepReady.FileName), log, "settings", "taskmgr", "taskview"),
+            // the switches name only the windows that can really be kept
+            KeepReady: _keepReady = new KeepReady(_stores.Open(KeepReady.FileName), log, "settings", "taskmgr", "files", "taskview"),
             LogFile: Host.Paths.LogFile,
             OpenWindows: uri => OpenWindowsPage(uri, test, log),
             Ended: Mantle.App.Surfaces.SettingsIsland.SettingsDesk.Drop));
@@ -480,6 +480,8 @@ public partial class MantleApp : Application
         // ---- files wiring (lane n-files)
         // Mantle's Files window is Surfaces/Files (so Window is true and Win+E is taken while the feature is on and healthy).
         Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot,
+            // "More" in the right-click menu: this program once more, with a hidden switch, only while that menu is in use
+            Menus: Mantle.Core.Features.Files.Menu.FilesMenuChild.Of(Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "MantleNative.exe")),
             // a --test run may write only inside the test's own sandbox folder; without one Core refuses every write
             Sandbox: test ? Mantle.Core.Features.Files.FilesPaths.SandboxRoot(Environment.GetEnvironmentVariable("MANTLE_FILES_SANDBOX"), System.IO.Path.GetTempPath(), System.IO.Directory.Exists) : null));
         // ---- end files wiring
@@ -879,7 +881,7 @@ public partial class MantleApp : Application
             var names = sig.On ? set.Rest(sig.Why ?? "a game runs") : set.Wake(sig.Why ?? "the rest is over");
             Host.Log.Line($"surfaces: {(sig.On ? "rest" : "wake")}: {(names.Count == 0 ? "nothing to " + (sig.On ? "destroy" : "make again") : (sig.On ? "destroyed " : "made again ") + string.Join(", ", names))}");
         })));
-        // ---- keep ready (lane n-settings-app): Settings and the task manager made ahead and hidden, only while their switch is on
+        // ---- keep ready (lane n-settings-app): Settings, the task manager and Files made ahead and hidden, only while their switch is on
         if (_keepReady is { } ready)
         {
             var clock = new HostClock(null, loop);
@@ -887,11 +889,17 @@ public partial class MantleApp : Application
                 Mantle.App.Surfaces.SettingsIsland.SettingsSurface.DropKept, new Mantle.Core.Features.Desktop.SysStats().CpuNow));
             Keep("taskmgr", new(Mantle.App.Surfaces.TaskManagerWindow.TaskMgrSurface.Keep, Mantle.App.Surfaces.TaskManagerWindow.TaskMgrSurface.Ahead,
                 Mantle.App.Surfaces.TaskManagerWindow.TaskMgrSurface.DropKept, new Mantle.Core.Features.Desktop.SysStats().CpuNow));
-            void Keep(string name, KeepReadyWindow.Parts parts)
+            // Files opens several: one more is kept hidden, the next open takes it and asks for another
+            var files = Keep("files", new(Mantle.App.Surfaces.Files.FilesSurface.Keep, Mantle.App.Surfaces.Files.FilesSurface.Ahead,
+                Mantle.App.Surfaces.Files.FilesSurface.DropKept, new Mantle.Core.Features.Desktop.SysStats().CpuNow,
+                Mantle.Core.Features.Desktop.LowMemory.Now, Mantle.Core.Features.Desktop.LowMemory.When));
+            Mantle.App.Surfaces.Files.FilesSurface.Used = () => clock.Post(files.Used);
+            KeepReadyWindow Keep(string name, KeepReadyWindow.Parts parts)
             {
                 var one = new KeepReadyWindow(name, ready, clock, parts, log);
                 _offs.Add(one);
                 _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => one.Rest(sig.On)));
+                return one;
             }
         }
         // ---- end keep ready
