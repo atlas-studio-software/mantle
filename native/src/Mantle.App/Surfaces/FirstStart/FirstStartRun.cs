@@ -33,7 +33,7 @@ internal sealed class FirstStartRun : IFirstStartHost
     readonly string _exe, _liveLog, _version;
     FirstStartWindow? _window;
     FirstOutcome? _outcome;
-    string? _broken;
+    bool _broken;                       // the window failed; the reason is in the log only
 
     public string? Note { get; }
 
@@ -91,8 +91,8 @@ internal sealed class FirstStartRun : IFirstStartHost
                 SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(q));
                 _ = new MantleApp();
             });
-        } catch (Exception e) { ask._broken ??= e.GetType().Name; log.Line("first start: the window could not be shown: " + PlatformWords.Kind(e)); }
-        if (ask._outcome is { } done && ask._broken == null) return done.ExitCode;
+        } catch (Exception e) { ask._broken = true; log.Line("first start: the window could not be shown: " + PlatformWords.Kind(e)); }
+        if (ask._outcome is { } done && !ask._broken) return done.ExitCode;
         return ask._outcome is { } said ? ask.SayPlainly(said) : ask.AskPlainly();
     }
 
@@ -111,7 +111,7 @@ internal sealed class FirstStartRun : IFirstStartHost
     /// An error no one caught, in the question's process: never the live shutdown. The plain box asks instead.
     public void Failed(Exception? e)
     {
-        _broken ??= e?.GetType().Name ?? "unknown";
+        _broken = true;
         _log.Line("first start: the window failed: " + (e == null ? "no reason given" : PlatformWords.Kind(e)));
         Leave();
     }

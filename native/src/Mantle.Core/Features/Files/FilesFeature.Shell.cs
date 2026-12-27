@@ -51,14 +51,14 @@ public sealed partial class FilesFeature
             // a video or song lists Mantle Player first while it can open one; Windows' own list follows, or why there is none
             var o = r.Ok && Node(r.Result) is JsonObject read ? read : new JsonObject();
             var apps = new JsonArray();
-            if (own) apps.Add(new JsonObject { ["name"] = PlayerFeature.Label, ["handler"] = PlayerHandler, ["icon"] = StandIns.IconOf(StandIns.Player).Icon });
+            if (own) apps.Add((JsonNode?)new JsonObject { ["name"] = PlayerFeature.Label, ["handler"] = PlayerHandler, ["icon"] = StandIns.IconOf(StandIns.Player).Icon });
             foreach (var h in (o["handlers"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 if (h["handler"]?.ToString() == PlayerHandler) continue;
                 var app = (JsonObject)h.DeepClone();
                 // the helper gives the picture's bytes alone
                 if (app["icon"]?.ToString() is { Length: > 0 } pic && !pic.StartsWith("data:", StringComparison.Ordinal)) app["icon"] = "data:image/png;base64," + pic;
-                apps.Add(app);
+                apps.Add((JsonNode?)app);
             }
             o["handlers"] = apps;
             if (why is not null) o["reason"] = why;

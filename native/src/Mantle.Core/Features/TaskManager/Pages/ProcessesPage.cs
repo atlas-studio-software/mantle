@@ -86,7 +86,7 @@ public sealed partial class ProcessesPage : TaskPage
         var procs = new JsonArray();
         foreach (var g in World.Built.Groups)
             foreach (var (pid, created) in g.Procs)
-                if (procs.Count < 4096) procs.Add(new JsonObject { ["pid"] = pid, ["created"] = created });
+                if (procs.Count < 4096) procs.Add((JsonNode?)new JsonObject { ["pid"] = pid, ["created"] = created });
         return procs.Count == 0 ? null : new JsonObject { ["procs"] = procs };
     }
 

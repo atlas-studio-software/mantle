@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Mantle.Core.Features.Player;
 
 /// <summary>One entry of the user's half of the registry. Name null = the key's default value; None = REG_NONE (Data is empty).</summary>
 public sealed record RegistryWrite(string Key, string? Name, string Data, bool None = false)
 {
-    static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    // source-generated, so it works under Native AOT; relaxed, so an & or an accent is shown as it is
+    static readonly JsonTypeInfo<string> Plain = new OptionJson(new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).String;
     static string Q(string s) => JsonSerializer.Serialize(s, Plain);
     public string Line => $"HKCU\\{Key} {(Name is null ? "(Default)" : Q(Name))} = {(None ? "(none)" : Q(Data))}";
 }

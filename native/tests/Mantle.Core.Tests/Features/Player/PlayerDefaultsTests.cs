@@ -60,6 +60,13 @@ public class PlayerDefaultsTests
     }
 
     [Fact]
+    public void A_listed_entry_shows_its_text_as_it_is_and_escapes_only_quotes_and_backslashes()
+    {
+        Assert.Equal(@"HKCU\Software\X ""It's + <é>"" = ""\""C:\\Jörg & Zoë's + 日本\\Mantle.exe\"",0""", new RegistryWrite(@"Software\X", "It's + <é>", @"""C:\Jörg & Zoë's + 日本\Mantle.exe"",0").Line);
+        Assert.Equal(@"HKCU\Software\X (Default) = ""a\tb""", new RegistryWrite(@"Software\X", null, "a\tb").Line);
+    }
+
+    [Fact]
     public void Added_then_taken_out_leaves_the_registry_exactly_as_it_was()
     {
         var reg = new FakeRegistry(); string before = reg.Dump(); DefaultsRecord? rec = null; int kept = 0;

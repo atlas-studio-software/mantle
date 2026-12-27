@@ -18,6 +18,8 @@
     <!-- LibraryImport (source-generated P/Invoke, Platform/SidecarJob.cs) emits unsafe stubs -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- the same IL list as Mantle.App.csproj: what the AOT publish refuses, every build of Core refuses too -->
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2046;IL2050;IL2057;IL2059;IL2060;IL2062;IL2065;IL2067;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2088;IL2090;IL2091;IL2092;IL2093;IL2094;IL2095;IL2104;IL2111;IL3050;IL3051;IL3053</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Mantle.Core.Tests" />

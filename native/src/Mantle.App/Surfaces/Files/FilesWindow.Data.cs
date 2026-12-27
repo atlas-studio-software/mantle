@@ -82,7 +82,7 @@ internal sealed partial class FilesWindow
         catch (Exception x) when (x is not OutOfMemoryException)
         {
             Log($"boot failed: {Mantle.Core.Platform.PlatformWords.Kind(x)}" + (_ctx.Test ? " " + x.StackTrace : ""));
-            if (!_closing) Fail("This window could not finish opening", $"Close it and open Mantle Files again. ({x.GetType().Name})");
+            if (!_closing) Fail("This window could not finish opening", FilesModel.PlainReason(Mantle.Core.Platform.PlatformWords.Why(x)) + " Close it and open Mantle Files again.");
         }
     }
 
