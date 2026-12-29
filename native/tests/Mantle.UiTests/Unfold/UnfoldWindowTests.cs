@@ -165,7 +165,7 @@ public class UnfoldWindowTests
     [TestMethod]
     public void The_whole_opening_is_drawn_and_keeps_to_its_time()
     {
-        using var moving = new Moving();
+        using var moving = new WindowsAnimations(true);
         using var run = new Run("drawn");
         run.Draw("gpu");
         var state = run.Open();
@@ -181,7 +181,7 @@ public class UnfoldWindowTests
     [TestMethod]
     public void Each_simpler_drawing_opens_the_screen_too_says_why_and_the_full_one_comes_back()
     {
-        using var moving = new Moving();
+        using var moving = new WindowsAnimations(true);
         using var run = new Run("simpler");
         foreach (string tech in new[] { "software", "fade" })
         {
@@ -225,26 +225,6 @@ public class UnfoldWindowTests
         Assert.IsTrue(Host.Until(() => !had.Any(Win32.IsWindow), 5000, 50), "an overlay window outlived Mantle");
     }
 
-    /// <summary>Windows' "Animation effects" on for one test, then as they were (never saved). The hosted runners have them
-    /// off, and then the short fade is the right answer: no way of drawing is chosen, so there is none to check.</summary>
-    sealed class Moving : IDisposable
-    {
-        const uint Get = 0x1042, Set = 0x1043;   // SPI_GETCLIENTAREAANIMATION, SPI_SETCLIENTAREAANIMATION
-        readonly bool _was;
-
-        public Moving()
-        {
-            Host.Guard();
-            Assert.IsTrue(SystemParametersInfoW(Get, 0, out int on, 0), "Windows did not say whether its animation effects are on");
-            _was = on != 0;
-            if (_was) return;
-            SystemParametersInfoW(Set, 0, new IntPtr(1), 0);
-            Assert.IsTrue(SystemParametersInfoW(Get, 0, out on, 0) && on != 0, "Windows' animation effects could not be switched on for this test");
-        }
-
-        public void Dispose() { if (!_was) SystemParametersInfoW(Set, 0, IntPtr.Zero, 0); }
-    }
-
     /// Shown, not cloaked and not clear.
     static bool OnScreen(IntPtr h) => Win32.IsWindowVisible(h)
         && !(DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0)
@@ -256,8 +236,6 @@ public class UnfoldWindowTests
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint ini);
-    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint param, IntPtr value, uint ini);
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h, out uint affinity);

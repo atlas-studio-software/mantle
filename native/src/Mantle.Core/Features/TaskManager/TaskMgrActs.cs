@@ -147,7 +147,7 @@ public sealed class TaskMgrActs
             var args = new JsonObject { ["pid"] = g.Root, ["created"] = g.Created, ["tree"] = false, ["force"] = action == "force", ["confirmed"] = confirmed, ["dryRun"] = dry };
             var r = await _call("taskmgr.endpid", args).ConfigureAwait(true);
             if (!r.Ok) return No(r.Error == Passive ? "Not ended: this is a test Mantle, which never ends anything" : $"Not ended: {r.Error}");
-            return JsonNode.Parse(r.Result.GetRawText()) as JsonObject ?? No("Not ended: Windows gave no answer");
+            return (r.Result.ValueKind == JsonValueKind.Object ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null) ?? No("Not ended: Windows gave no answer");
         }
         if (action == "trim") return await TrimAsync(g, can, dry).ConfigureAwait(true);
         if (action != "close" && action != "force") return No($"unknown action \"{action}\" (close, force or trim)");
@@ -225,9 +225,9 @@ public sealed class TaskMgrActs
         var r = await _call("taskmgr.trim", new JsonObject { ["procs"] = ProcsJson(g), ["dryRun"] = dry }).ConfigureAwait(true);
         JsonObject out_;
         long before = 0, after = 0;
-        if (!r.Ok)
+        if (!r.Ok || r.Result.ValueKind != JsonValueKind.Object)   // a yes with nothing in it says nothing was trimmed
         {
-            var why = r.Error == Passive ? "Not trimmed: this is a test Mantle, which never trims anything" : $"Not trimmed: {r.Error}";
+            var why = r.Ok ? "Not trimmed: Windows gave no answer" : r.Error == Passive ? "Not trimmed: this is a test Mantle, which never trims anything" : $"Not trimmed: {r.Error}";
             Set(g.Key, new TaskRowState("failed", why));
             out_ = No(why);
         }

@@ -173,7 +173,7 @@ public sealed partial class BarWindow
         _dlAsking--;
         _dl.Loading = false;
         bool any = false;
-        if (r.Ok) {
+        if (r.Ok && r.Result.ValueKind == JsonValueKind.Object) {   // a yes with nothing in it is no list: said below
             _dl.View = r.Result.Clone();
             if (_dl.View.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                 foreach (var it in items.EnumerateArray()) if (it.TryGetProperty("fresh", out var f) && f.ValueKind == JsonValueKind.True && Str(it, "item") is { } k) { _dl.WasFresh.Add(k); any = true; }

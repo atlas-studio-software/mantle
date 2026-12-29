@@ -177,7 +177,7 @@ public sealed class EmojiFeature : IFeature
             });
             return;
         }
-        var arm = a.Ok ? JsonNode.Parse(a.Result.GetRawText()) : new JsonObject { ["hwnd"] = null, ["error"] = a.Error };
+        var arm = a.Ok && a.Result.ValueKind == JsonValueKind.Object ? JsonNode.Parse(a.Result.GetRawText()) : new JsonObject { ["hwnd"] = null, ["error"] = a.Error };
         var show = new JsonObject {
             ["arm"] = arm, ["from"] = from, ["tone"] = _picks.Tone, ["recents"] = Arr(_picks.Recents),
             ["app"] = EmojiPicks.AppName(_app), ["appPicks"] = Arr(_picks.AppPicks(_app)), ["closeAfter"] = _picks.CloseAfterInsert,

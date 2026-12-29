@@ -111,18 +111,14 @@ public partial class LauncherTests
     [TestMethod]   // LAU-043
     public void With_Windows_animations_off_it_opens_closes_and_asks_without_moving()
     {
-        SystemParametersInfoW(0x1043, 0, IntPtr.Zero, 0);                    // SPI_SETCLIENTAREAANIMATION off, not saved
-        try
-        {
-            using var r = Rig.Up("uitest-launcher-still", new() { ["apps.search"] = Found(Restart) });
-            r.Is(() => r.Names.Contains("Restart"), "no rows with the animations off");
-            r.Press(VirtualKeyShort.RETURN);
-            r.Is(() => r.Sel == "Restart now?", "the ask is not there with the animations off");
-            r.Press(VirtualKeyShort.ESCAPE);
-            r.Press(VirtualKeyShort.ESCAPE);
-            r.Is(() => !r.Up_, "it did not close with the animations off", 1500);
-        }
-        finally { SystemParametersInfoW(0x1043, 0, new IntPtr(1), 0); }
+        using var still = new WindowsAnimations(false);
+        using var r = Rig.Up("uitest-launcher-still", new() { ["apps.search"] = Found(Restart) });
+        r.Is(() => r.Names.Contains("Restart"), "no rows with the animations off");
+        r.Press(VirtualKeyShort.RETURN);
+        r.Is(() => r.Sel == "Restart now?", "the ask is not there with the animations off");
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Press(VirtualKeyShort.ESCAPE);
+        r.Is(() => !r.Up_, "it did not close with the animations off", 1500);
     }
 
     [TestMethod]   // LAU-022, 023, 024, 268

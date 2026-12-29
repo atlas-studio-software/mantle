@@ -51,7 +51,8 @@ five data files from the synthetic fixture profile, ids, z-order, live theme cha
 three linked build variants + the sidecar tests).
 
 - A stage subset with the recipe: `cloudtest --recipe mantle-native-public -- "pwsh -NoProfile -File native/tools/ci.ps1 -Stages build,ui,parity"`.
-- Never `--artifacts "native/out/**"`: that downloads the published app (~220 MB). The recipe's list leaves
+- Never `--artifacts "native/out/**"`: that downloads the published app too (its size: the
+  `PUBLISHED-SIZE` line of the build log). The recipe's list leaves
   `native/out/bin` out.
 - Before each GUI stage (smoke, ui, bench, parity) `tools/desk/desk.ps1 -Reset` puts the runner desktop back and
   prints `DESK <stage> before / reset / after`; a watcher logs every taskbar attention request and move, summed up
@@ -78,11 +79,12 @@ three linked build variants + the sidecar tests).
 
 ## Build mode: Native AOT (what CI builds)
 
-Measured on the same runner (`bench/README.md`, modes run 42357655845, app 511a8ff, light theme):
+Measured on the same runner (`bench/README.md`, modes run 42357655845, app 511a8ff, light theme). These are that run's
+numbers, kept to compare the modes; today's folder size is the `PUBLISHED-SIZE` line of the build log:
 
 | mode | folder | first frame (median of 3) | private / working set at 45 s | needs installed |
 |---|---|---|---|---|
-| self-contained + ReadyToRun (`sc`, today's CI default) | 217.7 MB, 495 files | 314 ms | 43.7 / 112.6 MB | nothing |
+| self-contained + ReadyToRun (`sc`, the CI default then) | 217.7 MB, 495 files | 314 ms | 43.7 / 112.6 MB | nothing |
 | self-contained, no ReadyToRun | 173.9 MB | 588 ms | 36.3 / 115.3 MB | nothing |
 | framework-dependent + ReadyToRun (`fd`) | 50.0 MB, 40 files | 406 ms | 38.8 / 116.5 MB | .NET 10 + Windows App Runtime 1.7 (67.9 MB installer), updated outside the app |
 | Native AOT + trimming (`aot`), with the fix below | 105.6 MB, 276 files | 141 ms | 31.0 / 77.1 MB | nothing |

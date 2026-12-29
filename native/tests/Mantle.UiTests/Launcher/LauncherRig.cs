@@ -111,7 +111,6 @@ public partial class LauncherTests
 
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint action, uint param, IntPtr pv, uint ini);
     struct RC { public int L, T, R, B; public readonly int Cx => (L + R) / 2; public readonly int Cy => (T + B) / 2; }
     static RC Rect(IntPtr h) { GetWindowRect(h, out var r); return r; }
     static bool ClickThrough(IntPtr h) => (GetWindowLongPtrW(h, -20).ToInt64() & 0x20) != 0;

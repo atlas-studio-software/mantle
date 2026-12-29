@@ -291,7 +291,7 @@ public class SwitcherSurfaceTests
         var w = run.Up("Alt+Tab");
         var before = Win32.GetForegroundWindow();
         var r = Tile(w, 0)!.BoundingRectangle;
-        Mouse.MoveTo(new Point(r.X + r.Width / 2, r.Y + r.Height - 16));
+        FrameProbe.MoveTo(r.X + r.Width / 2, r.Y + r.Height - 16);   // real input: a tile hears nothing of a SetCursorPos jump
         Thread.Sleep(300);
         Host.Screenshot("switcher-hover");
         Mouse.Click(new Point(r.X + r.Width / 2, r.Y + r.Height - 16));

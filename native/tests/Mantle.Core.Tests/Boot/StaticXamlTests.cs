@@ -132,6 +132,7 @@ public class StaticXamlTests
     [InlineData("static readonly Brush[] Inks = { new SolidColorBrush(), new SolidColorBrush() };")]
     [InlineData("static readonly List<FontFamily> Fonts = [new(\"a\")];")]
     [InlineData("static readonly Geometry Tick = (Geometry)XamlReader.Load(\"x\");")]
+    [InlineData("static readonly Style Flat = (Style)XamlReader.Load(\"x\");")]
     [InlineData("static readonly FontFamily Icons; static Sample() { Icons = new FontFamily(\"x\"); }")]
     [InlineData("public static readonly DependencyProperty P = DependencyProperty.Register(\"P\", typeof(int), typeof(Sample), null);")]
     public void The_check_finds(string bad)
@@ -140,6 +141,7 @@ public class StaticXamlTests
     [Theory]
     [InlineData("static FontFamily? _icons; static FontFamily Icons => _icons ??= new(\"x\");")]
     [InlineData("static FontFamily? _icons = null; static FontFamily Icons { get { return _icons ??= new(\"x\"); } }")]
+    [InlineData("static Style? _flat; static Style Flat() => _flat ??= (Style)XamlReader.Load(\"x\");")]
     [InlineData("static readonly Lazy<FontFamily> Icons = new(() => new FontFamily(\"x\"));")]
     [InlineData("static readonly Func<object> Icons = () => new FontFamily(\"x\");")]
     [InlineData("static readonly Dictionary<string, Brush> Inks = new(StringComparer.Ordinal);")]

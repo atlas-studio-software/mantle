@@ -21,10 +21,12 @@ public class TaskMgrActsTests
         public double Now;
         public string Answer = "{\"done\":true,\"how\":\"wm_close\"}";
         public string? Error;
+        public bool Empty;   // a yes with nothing in it
         public TaskMgrActs Acts(bool test = false) => new((verb, args) =>
         {
             Calls.Add((verb, args.ToJsonString()));
             return new ValueTask<PlatformReply>(Error != null ? PlatformReply.Fail(PlatformOutcome.Failed, Error)
+                : Empty ? PlatformReply.Success(default)
                 : PlatformReply.Success(JsonDocument.Parse(Answer).RootElement.Clone()));
         }, test, () => Now, Log.Add);
     }
@@ -161,5 +163,19 @@ public class TaskMgrActsTests
         Assert.True(t["ok"]!.GetValue<bool>());
         Assert.Equal("trimmed", acts.StateOf(Key(acts, "a.exe"))!.State);
         Assert.Contains(f.Log, l => l == "trim pid 60 (1 processes): 500 -> 100 MB");
+    }
+
+    [Fact]
+    public async Task A_yes_with_nothing_in_it_is_said_as_no_answer_and_never_throws()
+    {
+        var f = new Fake { Empty = true }; var acts = f.Acts();
+        acts.Update(TaskMgrCoreTests.Snap(P(5, 2, "svchost.exe", 1, session: 0, path: null), P(60, 1, "a.exe", 1, mb: 500, windows: 1)));
+        var end = await acts.ActAsync(A(Key(acts, "svchost.exe"), "close"));
+        Assert.False(end["ok"]!.GetValue<bool>());
+        Assert.Equal("Not ended: Windows gave no answer", end["reason"]!.GetValue<string>());
+        var trim = await acts.ActAsync(A(Key(acts, "a.exe"), "trim"));
+        Assert.False(trim["ok"]!.GetValue<bool>());
+        Assert.Equal("Not trimmed: Windows gave no answer", trim["reason"]!.GetValue<string>());
+        Assert.Equal("failed", acts.StateOf(Key(acts, "a.exe"))!.State);
     }
 }

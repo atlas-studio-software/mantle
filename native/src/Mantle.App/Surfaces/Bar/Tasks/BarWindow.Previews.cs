@@ -41,6 +41,7 @@ public sealed partial class BarWindow
         public int N;
         public Button Open = null!, X = null!;
         public TextBlock Title = null!, Why = null!;
+        public Border Box = null!;      // the picture's place; kept, because Why.Parent is null until the window is live
         public Run Prefix = null!, Text = null!;
         public Rectangle Line = null!;
         public Grid Root = null!;
@@ -355,7 +356,7 @@ public sealed partial class BarWindow
         var shot = (Border)sp.Children[1];
         var c = new FlyCard {
             W = w, N = n, Root = root, Open = open, X = (Button)root.Children[1],
-            Title = (TextBlock)head.Children[1], Why = shot.Child as TextBlock ?? throw new SaidException("the card's box has no words"),
+            Title = (TextBlock)head.Children[1], Box = shot, Why = shot.Child as TextBlock ?? throw new SaidException("the card's box has no words"),
             Prefix = new Run(), Text = new Run(), Line = (Rectangle)sp.Children[2],
         };
         c.Title.Inlines.Add(c.Prefix);
@@ -454,7 +455,7 @@ public sealed partial class BarWindow
         var items = new List<Thumbs.Entry>();
         foreach (var c in f.Cards) {
             if (c.Gone || c.Held) continue;
-            var box = (FrameworkElement)c.Why.Parent;
+            var box = c.Box;
             Windows.Foundation.Point p;
             try { p = box.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)); }
             catch (ArgumentException) { SetWhy(c, "fail", "no live picture: the card is not laid out yet", warn: true); continue; }

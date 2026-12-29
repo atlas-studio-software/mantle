@@ -74,8 +74,9 @@ internal static class Host
     }
 
     /// <summary>
-    /// Every UI test profile's app log (%TEMP%\mantle-native-uitest-*\*.log, and the frame tests' native-log.txt) copied to
-    /// native/out/logs/ui-app/, which the CI artifacts already take (native/out/logs/**). After KillAll, so no file is
+    /// Every UI test profile's app log (%TEMP%\mantle-native-uitest-*\**\*.log, and the frame tests' native-log.txt) copied to
+    /// native/out/logs/ui-app/, which the CI artifacts already take (native/out/logs/**). A log in a subfolder keeps the
+    /// subfolder in its name (dir--sub--file.log); a link out of the test's own folder is not followed. After KillAll, so no file is
     /// still being written. A diagnosis aid (r3-all run 46513358930): a failure's whole log comes back, not its last 1500 chars.
     /// </summary>
     public static void CopyAppLogs()
@@ -86,10 +87,12 @@ internal static class Host
             Directory.CreateDirectory(to);
             string tmp = Path.GetTempPath();
             int n = 0;
+            var deep = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };   // IgnoreInaccessible is on by default
             foreach (var dir in Directory.GetDirectories(tmp, "mantle-native-uitest-*").Concat(Directory.GetDirectories(tmp, "mantle-frame-*")))
-                foreach (var f in Directory.GetFiles(dir, "*.log").Concat(Directory.GetFiles(dir, "native-log.txt")))
+                foreach (var f in Directory.GetFiles(dir, "*.log", deep).Concat(Directory.GetFiles(dir, "native-log.txt", deep))
+                    .Where(f => !char.IsAsciiDigit(Path.GetFileName(f)[0])))   // a web view's database files (000003.log) are no logs
                 {
-                    try { File.Copy(f, Path.Combine(to, Path.GetFileName(dir) + "--" + Path.GetFileName(f)), true); n++; }
+                    try { File.Copy(f, Path.Combine(to, Path.GetFileName(dir) + "--" + Path.GetRelativePath(dir, f).Replace(Path.DirectorySeparatorChar.ToString(), "--")), true); n++; }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.WriteLine($"app log not copied: {f}: {e.Message}"); }
                 }
             Console.WriteLine($"app logs: {n} copied to {to}");

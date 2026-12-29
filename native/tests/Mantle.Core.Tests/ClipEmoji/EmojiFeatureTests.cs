@@ -296,6 +296,18 @@ public class EmojiFeatureTests
     }, test: false);
 
     [Fact]
+    public void A_window_check_that_answers_yes_with_nothing_still_opens_the_panel() => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Handle("emoji.arm", _ => PlatformReply.Success(default));
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        Assert.Equal(EmojiFeature.NoWindow, LastOf(r, EmojiFeature.ShowEvent).GetProperty("notice").GetString());
+        Assert.True((await Insert(r)).GetProperty("copy").GetBoolean());
+        Assert.Equal(0, Count(r, "emoji.type"));
+    }, test: false);
+
+    [Fact]
     public void With_no_key_watch_the_panel_is_told_to_take_the_keyboard_and_a_pick_goes_back_and_closes() => T(async r =>
     {
         await Up(r);

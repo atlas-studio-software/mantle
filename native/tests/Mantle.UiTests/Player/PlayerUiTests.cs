@@ -88,7 +88,8 @@ public class PlayerUiTests
         r.Shot("queue");
         r.Click("player.queue.save"); r.El("player.save.name").AsTextBox().Text = "Rainy day"; r.Click("player.save.ok");
         r.Until(() => r.Try("player.save.name") == null, "the name box stayed");
-        Mouse.MoveTo(r.El("player.queue.item.2").GetClickablePoint());
+        var over = r.El("player.queue.item.2").GetClickablePoint();
+        FrameProbe.MoveTo(over.X, over.Y);   // real input: the row shows its tools to a pointer it hears
         r.Click("player.queue.remove.2"); r.Until(() => r.Try("player.queue.item.2") == null, "Remove");
         r.Click("player.toast.action"); r.Until(() => r.Try("player.queue.item.2") != null, "Undo");
         r.Click("player.queue.clear"); r.Until(() => r.Try("player.queue.none") != null && r.Text("player.now.title") == "Nothing playing", "Clear");

@@ -16,7 +16,8 @@ Runtime. Never run it on a work machine.
 
 Everything runs through `cloudtest` from a checkout whose HEAD is pushed (the public repo runs for free in
 committed mode). Each command brings back `native/out/bench/**` only (results.json, summary.md, logs,
-screenshots): never `native/out/**`, which would also pull the published app folders (~220 MB each).
+screenshots): never `native/out/**`, which would also pull the published app folders (their size: the
+`PUBLISHED-SIZE` line of the build log).
 
 ```
 # native only, light + dark, short holds: what CI's bench stage calls (native/tools/ci.ps1 passes its own
@@ -203,7 +204,8 @@ has the bar window's own paint marks in both themes.
 
 Memory first: AOT is the lowest on every measure (private 31 MB vs 36 to 44, working set 77 vs 112 to
 117, private WS 22.9 vs 26.9 to 28.0). Then startup: first frame 141 ms vs 314 (sc-r2r), 406 (fd-r2r) and
-588 (sc), the same order in every repeat. Then size: 105.6 MB, half of today's sc-r2r (217.7 MB), with
+588 (sc), the same order in every repeat. Then size, in that run: 105.6 MB, half of sc-r2r's 217.7 MB (today's size is the
+`PUBLISHED-SIZE` line of the build log), with
 nothing to install. fd-r2r is smaller on disk but needs two runtimes installed and kept up to date
 separately (the Windows App Runtime alone is a 67.9 MB installer) and starts slower. AOT also builds
 faster than sc-r2r (32 to 42 s vs 61 to 70 s). Idle CPU does not separate the modes (all within noise).

@@ -229,7 +229,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             SettingsDesk.Do(m => m.Show(true));                            // a close that crossed this open does not leave it asleep
             _ctx.Log.Line($"shown ({via}{(kept ? ", it was kept ready" : "")}) in {clock.ElapsedMilliseconds} ms");
         }
-        catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception x) when (x is not OutOfMemoryException)       // async void: whatever gets past here takes the whole of Mantle down
         {
             _opening = false;
             if (step != "again") _timing?.Failed();

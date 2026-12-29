@@ -54,7 +54,7 @@ public class SpotifyCardUiTests
     static void Tool(AutomationElement w, string song, string id, string name)
     {
         var r = Row(w, song).BoundingRectangle;
-        Mouse.Position = new System.Drawing.Point(r.Left + 40, r.Top + r.Height / 2);
+        FrameProbe.MoveTo(r.Left + 40, r.Top + r.Height / 2);   // real input: a row hears nothing of a SetCursorPos jump
         Thread.Sleep(350);
         var t = Host.Until(() => w.FindAllDescendants(cf => cf.ByAutomationId("media.spot.row." + id)).FirstOrDefault(b => b.Name == name), 3000);
         Assert.IsNotNull(t, "no tool " + name);

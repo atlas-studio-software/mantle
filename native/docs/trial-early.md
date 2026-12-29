@@ -8,7 +8,8 @@ runs any of it on the owner's desktop, and nothing here starts by itself until t
 
 - What exists today:
   - `native/tools/ci.ps1` (build stage) runs `publish.ps1 -Mode aot`, which writes `native/out/bin/MantleNative/`.
-  - Our runs give MantleNative.exe 24.1 MB, a folder of about 185 MB and 281 files, self-contained win-x64.
+  - Our runs give a self-contained win-x64 folder. Its size and file count are the `PUBLISHED-SIZE`
+    line of that run's build log.
   - native-ci.yml never uploads that folder: its artifact `native-out` leaves the published app out.
 - New in this lane: `ci.ps1 -Zip` (publish.ps1 `-Zip`) packs `native/out/bin/MantleNative-win-x64.zip`, with a
   `.sha256` file beside it. Inside the zip:

@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -27,8 +26,6 @@ public class TaskViewSurfaceTests
 {
     const string Title = "Mantle task view";
     const string D1 = "11111111-1111-1111-1111-111111111111", D2 = "22222222-2222-2222-2222-222222222222", D3 = "33333333-3333-3333-3333-333333333333";
-
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint action, uint p, IntPtr v, uint ini);
 
     /// One app run with its script file.
     sealed class Run : IDisposable
@@ -178,6 +175,8 @@ public class TaskViewSurfaceTests
         Assert.IsTrue(Host.Until(() => ok(last = Text(w, id)), 3500, 50), $"{what}: taskview.{id} says \"{last}\"\n" + run.Tail());
     }
     static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.Left + r.Width / 2, r.Top + r.Height / 2); }
+    /// Real input: a tile hears nothing of a SetCursorPos jump (Mouse.MoveTo).
+    static void Hover(Point p) => FrameProbe.MoveTo(p.X, p.Y);
     static void Click(AutomationElement e) { var p = Mid(e); Mouse.MoveTo(p); Thread.Sleep(80); Mouse.Click(p); }
 
     static void Key(VirtualKeyShort k, int times = 1) { for (int i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(90); } }
@@ -299,7 +298,7 @@ public class TaskViewSurfaceTests
     {
         using var run = new Run("close");
         var w = run.Open("Win+Tab", Five());
-        Mouse.MoveTo(Mid(Need(run, w, "tile.1")));
+        Hover(Mid(Need(run, w, "tile.1")));
         Thread.Sleep(200);
         Click(Need(run, w, "close.1"));
         WaitText(run, w, "toast", s => s.StartsWith("Could not do that.", StringComparison.Ordinal) && s.Contains("never closes your windows", StringComparison.Ordinal), "the refusal");
@@ -355,7 +354,7 @@ public class TaskViewSurfaceTests
         run.WaitAsked("desktops.move", 1, "a drop on a desktop");
         Assert.AreEqual(0, run.Asked("taskview.activate"), "a drag switched to the window");
 
-        Mouse.MoveTo(card);
+        Hover(card);
         Thread.Sleep(200);
         Click(Need(run, w, "remove.1"));
         run.WaitAsked("desktops.remove", 1, "a desktop's X");
@@ -422,16 +421,12 @@ public class TaskViewSurfaceTests
     [TestMethod]
     public void With_animations_off_it_opens_and_closes()
     {
-        SystemParametersInfoW(0x1043, 0, IntPtr.Zero, 0);                           // SPI_SETCLIENTAREAANIMATION off, not saved
-        try
-        {
-            using var run = new Run("reduced");
-            var w = run.Open("Win+Tab", Five());
-            Assert.AreEqual(5, Names(w, "tile").Count, "the tiles");
-            Key(VirtualKeyShort.ESCAPE);
-            run.Gone("Esc");
-        }
-        finally { SystemParametersInfoW(0x1043, 0, new IntPtr(1), 0); }
+        using var still = new WindowsAnimations(false);
+        using var run = new Run("reduced");
+        var w = run.Open("Win+Tab", Five());
+        Assert.AreEqual(5, Names(w, "tile").Count, "the tiles");
+        Key(VirtualKeyShort.ESCAPE);
+        run.Gone("Esc");
     }
 
     /// TV-027, TV-042, UNF-104: a Win+Tab right behind the one that closed it (inside the way out) leaves it open and

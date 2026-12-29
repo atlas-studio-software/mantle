@@ -137,7 +137,7 @@ internal sealed partial class TopBarSurface
         var args = new JsonObject { ["hwnd"] = src["hwnd"]?.DeepClone(), ["init"] = new JsonArray(lv.Path.Select(p => (JsonNode)JsonValue.Create(p)).ToArray()) };
         var r = await _ctx.CallAsync("topbar.menus", args);
         if (_open != o || level >= o.Stack.Count || o.Stack[level] != lv) return;
-        var reply = r.Ok ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : new JsonObject { ["ok"] = false, ["reason"] = r.Error };
+        var reply = r.Ok ? (r.Result.ValueKind == JsonValueKind.Object ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null) : new JsonObject { ["ok"] = false, ["reason"] = r.Error };
         TopBarMenu.Refreshed(lv, reply);
         RenderMenus();
     }
