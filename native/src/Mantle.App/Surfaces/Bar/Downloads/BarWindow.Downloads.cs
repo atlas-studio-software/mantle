@@ -80,7 +80,7 @@ public sealed partial class BarWindow
             _dl.Busy.Clear();
             Host.Log.Line($"downloads: the shelf closed ({why})");
         };
-        Popups.KeyboardLost += key => { if (key == DlKey && Popups.OpenKey == DlKey) Popups.Close("another window took focus"); };   // BAR-401
+        Popups.KeyboardLost += key => { if (key == DlKey) Popups.CloseOnKeyboardLost(key); };   // BAR-401
     }
 
     /// From the host thread's wiring (App.xaml.cs, block "media wiring"), posted here.

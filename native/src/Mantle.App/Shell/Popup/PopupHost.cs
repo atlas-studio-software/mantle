@@ -225,8 +225,32 @@ internal sealed class PopupHost
         if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
         bool own = fg != IntPtr.Zero && pid == (uint)Environment.ProcessId;
         if (!own) _kbPrev = IntPtr.Zero;
+        _kbToApp = fg != IntPtr.Zero && !own;
         Host.Log.Line($"pop-up {w.LogName}: " + (own ? "Mantle's own window took the keyboard; the window that had it gets it back on the close" : "another window took the keyboard; it is not dragged back"));
         KeyboardLost?.Invoke(w.Key);
+    }
+
+    bool _kbToApp;   // KeyboardLost: another app's window took it, not one of Mantle's own (or none yet)
+
+    /// <summary>
+    /// BAR-401: a pop-up that closes when it loses the keyboard, asked from <see cref="KeyboardLost"/>. Another app has it:
+    /// closed now. The bar has it: a press on the bar took it, and that press decides (<see cref="Toggle"/> on its button,
+    /// <see cref="BarPressed"/> elsewhere). Closed on the way down, the pop-up was already gone when the same press reached its
+    /// button on the way up, which opened it again: the button could never close it. Which window has it is only settled
+    /// after this turn, so it is looked at then; another Mantle window, or none, closes the pop-up.
+    /// </summary>
+    public void CloseOnKeyboardLost(string key)
+    {
+        const string why = "another window took focus";
+        if (_st == St.Hidden || _kind?.Key != key) return;
+        if (_kbToApp) { Close(why); return; }
+        int seq = _seq;
+        bool queued = _q.PostUi("pop-up keyboard", () => {
+            if (_st == St.Hidden || seq != _seq || _kbWin != null) return;   // closed, replaced or typing again since
+            if (Win32.GetForegroundWindow() == _bar.Hwnd) { Host.Log.Line($"pop-up {_kind?.LogName ?? "?"}: a press on the bar took the keyboard; the press decides"); return; }
+            Close(why);
+        });
+        if (!queued) Close(why);
     }
 
     public void Toggle(PopupKind kind, FrameworkElement anchor)

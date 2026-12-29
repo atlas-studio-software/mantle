@@ -174,7 +174,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         };
         _win.Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated) { KeyboardArrived(); LineTakesKeys("the window was activated"); }
+            if (e.WindowActivationState != WindowActivationState.Deactivated) { KeyboardArrived(); LineTakesKeysOnActivated(); }
             // LAU-025: focus lost to another window closes it (a --test launcher that takes no keyboard is never active)
             if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && (!_ctx.Test || _keys)) Blurred();
         };
@@ -417,7 +417,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         ClearRoom();                                                       // LauncherSurface.Clear.cs
         _shown = true;
         _timing?.Shown();
-        if (takeKeys) _q.Focus(FocusState.Programmatic);                   // LAU-046
+        if (takeKeys) { _q.Focus(FocusState.Programmatic); KeysToTheLine("on the show"); }   // LAU-046
         _q.SelectAll();
         _ctx.Log.Line("shown (" + why + ")");
         if (_lv) LvIn();                                                   // the islands look: the pop-over in

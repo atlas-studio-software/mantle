@@ -123,7 +123,10 @@ public class TimerTests
         rig.Says("muted in --test", "a finished timer asked for no sound");
         Host.Screenshot("timer-done");
         Answer(rig, pop, 1, "again");
-        Assert.AreEqual(2, rig.Count("timer: a 3 s timer started"), "Restart did not start the same timer again:\n" + rig.Tail());
+        // TimerEngine says a restart in its own words ("again: a 3 s timer started"), so it is no second plain start
+        rig.Says("timer: again: a 3 s timer started", "Restart did not start the same timer again");
+        Assert.AreEqual(1, rig.Count("timer: again: a 3 s timer started"), "one press on Restart started more than one timer:\n" + rig.Tail());
+        Assert.AreEqual(1, rig.Count("timer: a 3 s timer started"), "Restart also started a new timer of its own:\n" + rig.Tail());
 
         // +5 min and +1 min run on from here
         pop = Popped(rig, 2);

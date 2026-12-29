@@ -72,7 +72,7 @@ public sealed partial class BarWindow
                 Host.Log.Line($"media: the card closed ({why})");
                 if (_mediaIdle) PaintMediaChip();   // an idle Spotify was kept only while its card was open
             };
-            Popups.KeyboardLost += key => { if (key == "media" && Popups.OpenKey == "media") Popups.Close("another window took focus"); };
+            Popups.KeyboardLost += key => { if (key == "media") { _spotKeys = false; Popups.CloseOnKeyboardLost(key); } };   // BAR-401; the search box asks again
         }
     }
 

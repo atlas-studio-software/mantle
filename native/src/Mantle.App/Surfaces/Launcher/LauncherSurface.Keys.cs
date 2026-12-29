@@ -42,6 +42,7 @@ internal sealed partial class LauncherSurface
             if (Win32.GetForegroundWindow() == _hwnd) { LineTakesKeys("80 ms after the show"); return; }
             bool refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
             string how = refused ? "Windows refused the foreground change" : Focus.Raise(_hwnd);
+            if (!refused) LineTakesKeys("the second ask");                 // in this turn: the next key already finds the line
             _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
             {
                 _kbTimer = null;
@@ -52,16 +53,54 @@ internal sealed partial class LauncherSurface
         });
     }
 
-    /// The search line has the cursor whenever the launcher has the keyboard (LAU-046). Show asks for it in the same turn as
-    /// the window's first activation: on a launcher made by that very press the line is not in a loaded tree yet, so XAML
-    /// refuses, and with a game in front Windows gives the keyboard only on the second ask. Nothing asked again, so the window
-    /// was in front and neither a letter nor Escape reached it. Asked again when the window is activated, when the line is
-    /// loaded, and at both looks at the keyboard; nothing is done while the line has the cursor.
+    /// The search line has the keyboard whenever the launcher is in front (LAU-046). That takes two things: the cursor (XAML's
+    /// focus) and Windows' own keyboard focus on the window XAML reads its keys from (<see cref="KeysToTheLine"/>). With a
+    /// game in front Windows gives the front only on the second ask, long after XAML gave the line its cursor, so the
+    /// cursor alone says nothing: the window was in front, the line had its cursor, and neither a letter nor Escape reached
+    /// it. Looked at on the show, when the line is loaded, when the window is activated, at both looks at the keyboard and
+    /// when it arrives late; nothing is done, or said, while both are right.
     void LineTakesKeys(string when)
     {
-        if (!_shown || (_ctx.Test && !_keys) || _q.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused) return;
-        if (!_q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic)) { _ctx.Log.Line("the search line cannot take the cursor yet (" + when + ")"); return; }
-        _ctx.Log.Line("the search line took the cursor (" + when + ")");
+        if (!_shown || (_ctx.Test && !_keys)) return;
+        if (_q.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused)
+        {
+            if (!_q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic)) { _ctx.Log.Line("the search line cannot take the cursor yet (" + when + ")"); return; }
+            _ctx.Log.Line("the search line took the cursor (" + when + ")");
+        }
+        KeysToTheLine(when);
+    }
+
+    /// The window was activated: the cursor now, Windows' focus once this turn is over (Windows is still handing the focus
+    /// round while it tells the window so).
+    void LineTakesKeysOnActivated()
+    {
+        if (!_shown || (_ctx.Test && !_keys)) return;
+        if (_q.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused) _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        long open = _openTs;
+        _ctx.Dispatcher.PostUi("launcher keys", () => { if (open == _openTs) LineTakesKeys("the window was activated"); });
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetFocus();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
+    const string InputClass = "InputSiteWindowClass";                      // the window under the content's site that gets its keys
+
+    /// In front, Windows sends the keys to the window of this thread that has its focus. On the content's input window they
+    /// reach the line; on any other (the frame round it, or none) they are lost. Read, and moved there only when it is not.
+    void KeysToTheLine(string when)
+    {
+        if (Win32.GetForegroundWindow() != _hwnd) return;                   // not in front: the keys are another app's
+        IntPtr site = FindWindowExW(_hwnd, IntPtr.Zero, Mantle.App.Shell.Hosting.EarlyClicks.SiteClass, null);
+        IntPtr input = site == IntPtr.Zero ? IntPtr.Zero : FindWindowExW(site, IntPtr.Zero, InputClass, null);
+        IntPtr to = input != IntPtr.Zero ? input : site, had = GetFocus();
+        if (to == IntPtr.Zero) { _ctx.Log.Line("the window has no input window yet, so its keys have nowhere to go (" + when + ")"); return; }
+        if (had == to || IsChild(to, had)) return;
+        SetFocus(to);
+        if (_q.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused) _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        IntPtr now = GetFocus();
+        string was = had == IntPtr.Zero ? "no window" : had == _hwnd ? "the launcher's frame" : "a " + Win32.ClassName(had);
+        _ctx.Log.Line((now == to || IsChild(to, now) ? "the keys now go to the search line" : "the keys could not be sent to the search line") + "; " + was + " had them (" + when + ")");
     }
 
     /// The window lost the front (LAU-025). Another app's window has it: close. One of Mantle's own, or none: look again when
@@ -93,7 +132,7 @@ internal sealed partial class LauncherSurface
         _kbPoll.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); return; }   // a click can bring it in front with no Activated: it was already its thread's active window
+            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); LineTakesKeys("it came in front late"); return; }   // a click can bring it in front with no Activated: it was already its thread's active window
             FrameNative.GetCursorPos(out var c);
             FrameNative.GetWindowRect(_hwnd, out var w);
             bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;

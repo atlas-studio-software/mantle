@@ -132,7 +132,7 @@ public class DownloadsKeysTests
             Host.Screenshot("downloads-resting-light");
             // changed for native only (the user, 2026-11-16): a press on the button during the rest reads and lists the folder
             Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
-            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the paused shelf");
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the paused shelf; the log's end:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(25)));
             Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
             w = Shelf(app, dir);
             Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "a press during the rest did not list the folder");

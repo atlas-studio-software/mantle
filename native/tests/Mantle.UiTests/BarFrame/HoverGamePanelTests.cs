@@ -61,7 +61,8 @@ public sealed partial class HoverTests
         Assert.IsNotNull(q, "no search line in the launcher");
         guard.Require(Host.Until(() => Win32.GetForegroundWindow() == l, 3000), "the launcher did not get the keyboard. Log:\n" + Tail(dir));
         Keyboard.Type("zephyr");
-        guard.Require(Host.Until(() => q!.AsTextBox().Text == "zephyr", 3000), $"the search line has \"{q!.AsTextBox().Text}\", not what was typed");
+        guard.Require(Host.Until(() => q!.AsTextBox().Text == "zephyr", 3000), $"the search line has \"{q!.AsTextBox().Text}\", not what was typed. The launcher's lines:\n"
+            + string.Join("\n", FrameProbe.Log(dir).Split('\n').Where(x => x.Contains("launcher: ", StringComparison.Ordinal)).TakeLast(12)) + "\nLog:\n" + Tail(dir));
         Assert.AreEqual(0, fx.Keys.Count(k => k == 0x5A), "the game got the keys typed into the launcher");
         Host.Screenshot("frame-game-launcher");
 
