@@ -41,6 +41,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 public static class MantleCi {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public RECT rc; public IntPtr lParam; }
@@ -59,6 +61,56 @@ public static class MantleCi {
     return String.Format("tray={0} visible={1} abm={2} clip={3},{4},{5},{6} workarea={7},{8},{9},{10} screen={11}x{12}",
       tray != IntPtr.Zero, tray != IntPtr.Zero && IsWindowVisible(tray), Abm(), clip.L, clip.T, clip.R, clip.B,
       wa.L, wa.T, wa.R, wa.B, GetSystemMetrics(0), GetSystemMetrics(1));
+  }
+
+  // The buttons of Windows' own dialogs (Press-InDialog). Nothing here waits on the other program for longer than 2 s.
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  delegate bool EachWindow(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EachWindow each, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder text, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint how, uint ms, out UIntPtr result);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
+  public static IntPtr Top(IntPtr h) { return GetAncestor(h, 2); }                       // GA_ROOT
+  public static bool Alive(IntPtr h) { return IsWindow(h) && IsWindowVisible(h); }
+  static bool IsButton(IntPtr h) { StringBuilder c = new StringBuilder(64); GetClassName(h, c, c.Capacity); return c.ToString() == "Button"; }
+  static string TextOf(IntPtr h) {
+    StringBuilder t = new StringBuilder(256); UIntPtr r;
+    SendMessageTimeout(h, 0x000D, new IntPtr(t.Capacity), t, 2, 2000, out r);             // WM_GETTEXT, SMTO_ABORTIFHUNG
+    return t.ToString().Replace("&", "").Trim();
+  }
+  // The button's own window: the one given when it is a Button, else the visible Button with this text inside it.
+  public static IntPtr ButtonIn(IntPtr h, string text) {
+    if (h == IntPtr.Zero) return h;
+    if (IsButton(h)) return h;
+    IntPtr hit = IntPtr.Zero;
+    EnumChildWindows(h, delegate(IntPtr c, IntPtr l) {
+      if (!IsButton(c) || !IsWindowVisible(c) || TextOf(c) != text) return true;
+      hit = c; return false;
+    }, IntPtr.Zero);
+    return hit;
+  }
+  public static void Front(IntPtr dialog) {
+    SetWindowPos(dialog, new IntPtr(-1), 0, 0, 0, 0, 0x4003);                              // HWND_TOPMOST; no size, no move, async
+    SetForegroundWindow(dialog);
+    Thread.Sleep(300);
+  }
+  // Posted, not sent: a press that opens the next dialog must not hold this test.
+  public static bool Click(IntPtr button) { return PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); }   // BM_CLICK
+  // A real click, only when the dialog is what lies under that point. '' = clicked, else why not.
+  public static string MouseClick(int x, int y, IntPtr dialog) {
+    POINT p = new POINT(); p.X = x; p.Y = y;
+    if (Top(WindowFromPoint(p)) != dialog) return "another window lies over it";
+    if (!SetCursorPos(x, y)) return "the mouse could not be moved there";
+    Thread.Sleep(100);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);   // left down, up
+    return "";
   }
 }
 '@
@@ -168,7 +220,9 @@ function Prop($property, $value) { New-Object System.Windows.Automation.Property
 $canPress = $element::IsInvokePatternAvailableProperty
 $canTick = $element::IsTogglePatternAvailableProperty
 # The element of process $procId that has this automation id (native) or this name (Electron), or $null. With $can, only
-# one that can do that: in Windows' own message box something around a button can carry the button's name.
+# one that can do that: in Windows' own message box something around a button can carry the button's name. Not for a
+# button of a task dialog (what Electron's questions are): there the button itself is a pane that can do nothing, so it is
+# looked for by name alone and pressed with Press-InDialog.
 function Find-In([int]$procId, $property, [string]$value, [int]$seconds, $can = $null) {
   $wanted = Prop $property $value
   if ($can) { $wanted = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($wanted, (Prop $can $true))) }
@@ -204,23 +258,76 @@ function What-Is($e) {
     return "$($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') '$name' [$can]"
   } catch { return 'something that is gone' }
 }
-# For the check of an element that should be there: nothing when it is, else what the program shows instead.
-function Why-Not($e, [int]$procId) {
-  if ($e) { return '' }
+# Everything the program shows, in words.
+function What-Shows([int]$procId) {
   $seen = @()
   try {
     foreach ($w in $element::RootElement.FindAll($tree::Children, (Prop $element::ProcessIdProperty $procId))) {
       foreach ($x in $w.FindAll($tree::Subtree, [System.Windows.Automation.Condition]::TrueCondition)) { $seen += What-Is $x }
     }
   } catch { $seen += "the rest could not be read: $($_.Exception.Message)" }
-  if (-not $seen.Count) { return 'not found; the program shows no window' }
-  return "not found; it shows $($seen.Count): $(($seen | Select-Object -First 40) -join ' | ')"
+  if (-not $seen.Count) { return 'the program shows no window' }
+  return "it shows $($seen.Count): $(($seen | Select-Object -First 40) -join ' | ')"
 }
+# For the check of an element that should be there: nothing when it is, else what the program shows instead.
+function Why-Not($e, [int]$procId) { if ($e) { return '' }; return "not found; $(What-Shows $procId)" }
 # A press or a tick that does not work is a failed check or a state that says why. It never ends the whole test.
 function Press($e, [string]$what) {
   $why = ''
   try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { $why = "$($_.Exception.Message) $(What-Is $e)" }
   Check "$what can be pressed" ($why -eq '') $why
+}
+# The top window an element is in, or zero.
+function Window-Of($e) {
+  $at = $e
+  while ($at) {
+    $h = $at.Current.NativeWindowHandle
+    if ($h) { return [MantleCi]::Top([IntPtr]$h) }
+    $at = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($at)
+  }
+  return [IntPtr]::Zero
+}
+# Presses a button of one of Windows' own dialogs, whatever kind of element it is, and gives $true when the dialog is gone.
+# Three ways, the plainest first; the log names the one used. One the button does not have is said and passed over. One
+# that was used and left the dialog standing is a failed check, and then the next is tried.
+function Press-InDialog($e, [int]$procId, [string]$what) {
+  $dialog = [IntPtr]::Zero; $name = ''; $why = ''; $tried = 0
+  try { $name = "$($e.Current.Name)"; $dialog = Window-Of $e } catch { $why = $_.Exception.Message }
+  if ($dialog -eq [IntPtr]::Zero) { Check "$what can be pressed" $false "the dialog's window was not found. $why $(What-Is $e)"; return $false }
+  foreach ($way in 'Invoke', 'BM_CLICK on its own window', 'a mouse click') {
+    if (-not [MantleCi]::Alive($dialog)) { Say "$what - the dialog went after all, before another way was needed"; return $true }
+    $no = ''; $used = $false; $why = ''
+    try {
+      if ($way -eq 'Invoke') {
+        $pattern = $null
+        if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $used = $true; $pattern.Invoke() }
+        else { $no = "it cannot do that: $(What-Is $e)" }
+      } elseif ($way -like 'BM_CLICK*') {
+        $button = [MantleCi]::ButtonIn([IntPtr]$e.Current.NativeWindowHandle, $name)
+        if ($button -eq [IntPtr]::Zero) { $button = [MantleCi]::ButtonIn($dialog, $name) }
+        if ($button -eq [IntPtr]::Zero) { $no = 'the dialog has no Button window with its name' }
+        else {
+          [MantleCi]::Front($dialog)
+          if ([MantleCi]::Click($button)) { $used = $true } else { $no = 'Windows did not take the message' }
+        }
+      } else {
+        $r = $e.Current.BoundingRectangle
+        if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { $no = 'it has no place on the screen' }
+        else {
+          [MantleCi]::Front($dialog)
+          $no = [MantleCi]::MouseClick([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $dialog)
+          $used = $no -eq ''
+        }
+      }
+    } catch { $why = $_.Exception.Message; if (-not $used) { $no = $why } }   # used, then an error: the dialog tells
+    if (-not $used) { Say "$what - not by ${way}: $no"; continue }
+    $tried++
+    $gone = Wait-Until 10 { -not [MantleCi]::Alive($dialog) }
+    Check "$what - pressed by $way, and the dialog is gone" $gone "$why $(if (-not $gone) { What-Shows $procId })"
+    if ($gone) { return $true }
+  }
+  if (-not $tried) { Check "$what can be pressed" $false "no way fits. $(What-Shows $procId)" }
+  return $false
 }
 function Toggle-State($e) {
   if (-not $e) { return 'there is no box' }
@@ -579,17 +686,30 @@ try {
   $entries = @(Apps-Entries)
   Check 'the Electron Mantle is in the same folder, under the same key in Settings > Apps' ((Test-Path -LiteralPath $electronExe) -and $entries.Count -eq 1 -and $entries[0].PSChildName -eq $appGuid) (($entries | ForEach-Object { $_.PSChildName }) -join ', ')
   $p = Open-Mantle $electronExe
-  $start = By-Name $p.Id 'Start Mantle' 90 $canPress
+  $start = By-Name $p.Id 'Start Mantle' 90   # by name alone: a task dialog's button is a pane that can do nothing
   Check 'the Electron Mantle asks its question' ($null -ne $start) (Why-Not $start $p.Id)
   if ($start) {
     $box = By-Name $p.Id 'Also start Mantle when I sign in' 20 $canTick
     Toggle $box
+    [void](Wait-Until 5 { (Toggle-State $box) -eq 'On' })
     $is = Toggle-State $box
     Check 'the Electron Mantle: its start at sign-in can be ticked' ($is -eq 'On') "$is $(Why-Not $box $p.Id)"
-    Press $start 'the Electron Mantle: Start Mantle'
+    if (Press-InDialog $start $p.Id 'the Electron Mantle: Start Mantle') {
+      # It makes its start at sign-in first (it gives that 60 s), then starts the live Mantle and ends. When something of
+      # that fails it says so in a second dialog and waits for its OK, before it goes live.
+      $script:second = $null
+      [void](Wait-Until 90 { $p.HasExited -or ($script:second = By-Name $p.Id 'OK' 0) })
+      if ($script:second) {
+        Check 'the Electron Mantle has nothing to complain about after its question' $false (What-Shows $p.Id)
+        [void](Press-InDialog $script:second $p.Id 'the Electron Mantle: OK')
+      }
+      $ended = Wait-Until 30 { $p.HasExited }
+      Check 'the Electron Mantle: the question ends after its answer' $ended (What-Shows $p.Id)
+    }
   }
   $live = Wait-Until 150 { (Text-From $electronLog 0) -match 'features: (started|none started)' }
   Check 'the Electron Mantle is live' $live
+  if (-not $live) { Tail $electronLog 'mantle.log' }
   # A question nobody answered would stand in the way of the setup below, and hide what that one does.
   if (-not $live -and -not (Test-Path -LiteralPath $consent)) { Say 'its question got no answer: it is ended here'; End-Leftovers }
   $starts = Task-Starts (Get-LogonTask 'Mantle')
