@@ -215,6 +215,29 @@ public class SettingsRowsTests
         Host.Screenshot("settings-pictures-3-dark");
     }
 
+    /// Home is a real page: its cards are on no made-up one. Nothing opened it once, and it stood empty with a reason in the log.
+    [TestMethod]
+    public void Home_shows_its_six_cards_side_by_side_and_each_opens_its_page()
+    {
+        using var k = new SettingsRig("settings-home", "light");
+        k.Open();
+        k.Press("settings.side.home");
+        k.Heading("Home");
+        k.El("settings.row.home.tiles", 8000);
+        for (int i = 0; i < 6; i++) Assert.IsTrue(k.Name("settings.tile.home.tiles." + i).Length > 0, $"card {i} has no words");
+        Assert.IsNull(k.Try("settings.tile.home.tiles.6"), "a seventh card");
+        Assert.IsFalse(k.Log.Contains("could not be drawn", StringComparison.Ordinal), k.Tail());
+        Host.Screenshot("settings-home-light");
+        var (a, b) = (k.El("settings.tile.home.tiles.0").BoundingRectangle, k.El("settings.tile.home.tiles.1").BoundingRectangle);
+        Assert.IsTrue(b.Left >= a.Right || b.Top >= a.Bottom, $"two cards lie on each other: {a} and {b}");
+        k.El("settings.tile.home.tiles.0").Focus();
+        k.Focused("settings.tile.home.tiles.0", "the first card");
+        k.Key(VirtualKeyShort.RIGHT);
+        k.Focused("settings.tile.home.tiles.1", "Right in the cards");
+        k.Press("settings.tile.home.tiles.0");
+        k.Heading("Sound");
+    }
+
     [TestMethod]
     public void A_read_that_fails_says_why_and_Try_again_brings_it_back()
     {

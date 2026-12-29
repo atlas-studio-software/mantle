@@ -32,7 +32,7 @@ public class SettingsMapTests
     public void The_list_the_app_gets_is_the_real_one()
     {
         Assert.Same(SettingsCatalog.All, SettingsMap.Real);
-        Assert.Superset(new HashSet<string> { "home", "system", "network", "mantle", "about", "update" }, new SettingsMap(SettingsMap.Real).Sections.Select(s => s.Id).ToHashSet());
+        Assert.Superset(new HashSet<string> { "home", "system", "devices", "internet", "personalization", "mantle", "about", "update" }, new SettingsMap(SettingsMap.Real).Sections.Select(s => s.Id).ToHashSet());
     }
 
     [Fact]

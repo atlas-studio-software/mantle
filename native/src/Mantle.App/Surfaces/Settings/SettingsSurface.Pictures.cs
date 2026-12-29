@@ -4,9 +4,11 @@ using System.Globalization;
 using System.Linq;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Bar.Media;
+using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Settings.Kit;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -467,7 +469,7 @@ internal sealed partial class SettingsSurface
     sealed class HomeCtl : RowCtl
     {
         const double Min = 216, Gap = 10;
-        readonly Grid _grid = new() { ColumnSpacing = Gap, RowSpacing = Gap };
+        readonly LauncherGrid _grid = new(AutomationControlType.Group) { ColumnSpacing = Gap, RowSpacing = Gap };
         readonly List<Card> _cards = new();
         int _cols;
 
@@ -475,7 +477,7 @@ internal sealed partial class SettingsSurface
         {
             Named(_grid, "settings.row." + v.Id, v.Label);
             _grid.Margin = new Thickness(16, 4, 16, 8);
-            Stack.Children.Add(_grid); Stack.Children.Add(Text);
+            WordsUnder(_grid);
             Text.Margin = new Thickness(16, 0, 16, 0);
             Name.Visibility = Visibility.Collapsed;
             Root.SizeChanged += (_, _) => Sized();

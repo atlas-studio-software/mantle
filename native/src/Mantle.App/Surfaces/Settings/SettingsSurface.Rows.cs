@@ -119,8 +119,16 @@ internal sealed partial class SettingsSurface
                 Main.Children.Add(x);
             }
             if (v.Def.Icon == null) Text.Margin = new Thickness(-16, 0, 0, 0);     // no icon: the empty column's gap is taken back
-            if (!whole) Stack.Children.Add(Main);
+            if (!whole) Stack.Children.Add(Main);     // whole: the row places Main itself, or takes the words out of it (WordsUnder)
             Root.Children.Add(Mark); Root.Children.Add(Stack);
+        }
+
+        /// The row is one thing over its whole width, with its words under it. An element has one parent, so the words leave
+        /// Main first: adding them somewhere else while they are in there throws, and the page stays empty.
+        protected void WordsUnder(FrameworkElement what)
+        {
+            Main.Children.Remove(Text);
+            Stack.Children.Add(what); Stack.Children.Add(Text);
         }
 
         /// The newest view of the row. The same object = nothing to do.
