@@ -69,6 +69,137 @@ public class DeskMenuFeatureTests
         await r.Host.StopAllAsync("the test ended");
     });
 
+    /// A real live start: the features are installed about 1.5 s before the helper is ready.
+    static Rig LoadBeforeTheHelper(ManualTime time)
+    {
+        var r = new Rig(time, test: false);
+        r.Platform.Answer("deskmenu.arm", "{\"ok\":true}");
+        var a = typeof(DeskMenuFeature).GetCustomAttribute<FeatureAttribute>()!;
+        r.Host.Load(new[] { FeatureDescriptor.Of(a, () => new DeskMenuFeature(time)) });
+        return r;
+    }
+
+    static async Task Settle() { for (int i = 0; i < 4; i++) await Task.Yield(); }
+
+    const string OffWords = "switched off: a right-click on the desktop gives Windows' menu";
+    const string NoHelperWords = "a right-click on the desktop gives Windows' menu until Mantle's helper runs";
+
+    [Fact]
+    public void A_helper_that_is_ready_after_the_features_is_asked_then_and_nothing_is_called_broken_before_it() => HostLoop.Run(async (_, time) =>
+    {
+        var r = LoadBeforeTheHelper(time);
+        await r.Host.Installed;
+        await Settle();
+        Assert.Empty(Arms(r));                                              // not asked of a helper that cannot hear it
+        Assert.True(r.Hub.Piece("deskmenu").Ok, r.Hub.Piece("deskmenu").Reason);   // only still starting: no fault row
+
+        r.Platform.Start();
+        await Settle();
+        Assert.Equal(new[] { "on" }, Arms(r));
+        Assert.True(r.Hub.Piece("deskmenu").Ok, r.Hub.Piece("deskmenu").Reason);
+        Assert.True(r.Logged("the desktop right-click hook is armed (the helper is ready)"));
+
+        await r.Host.StopAllAsync("the test ended");
+        Assert.Equal(new[] { "on", "off" }, Arms(r));
+    });
+
+    [Fact]
+    public void A_helper_that_starts_again_is_asked_again_and_its_absence_is_said() => HostLoop.Run(async (_, time) =>
+    {
+        var r = LoadBeforeTheHelper(time);
+        await r.Host.Installed;
+        r.Platform.Start();
+        await Settle();
+        r.Platform.SetStatus(PlatformState.Down, "the helper ended");
+        await Settle();
+        Assert.False(r.Hub.Piece("deskmenu").Ok);
+        Assert.Equal(NoHelperWords, r.Hub.Piece("deskmenu").Reason);
+        Assert.Equal(new[] { "on" }, Arms(r));
+
+        r.Platform.Start();
+        await Settle();
+        Assert.Equal(new[] { "on", "on" }, Arms(r));
+        Assert.True(r.Hub.Piece("deskmenu").Ok, r.Hub.Piece("deskmenu").Reason);
+
+        // one that ends while Mantle does: nothing is held any more, so nothing is asked back
+        r.Platform.SetStatus(PlatformState.Down, "the helper ended");
+        await r.Host.StopAllAsync("the test ended");
+        Assert.Equal(new[] { "on", "on" }, Arms(r));
+    });
+
+    [Fact]
+    public void Switched_off_before_the_helper_is_ready_it_stays_off_through_every_start_of_it() => HostLoop.Run(async (_, time) =>
+    {
+        var r = LoadBeforeTheHelper(time);
+        await r.Host.Installed;
+        r.Host.SetEnabled("deskmenu", false, "the tray");
+        await Settle();
+        r.Platform.Start();
+        await Settle();
+        r.Platform.SetStatus(PlatformState.Down, "the helper ended");
+        await Settle();
+        Assert.Equal(OffWords, r.Hub.Piece("deskmenu").Reason);             // off is not "until the helper runs"
+        r.Platform.Start();
+        await Settle();
+        Assert.DoesNotContain("on", Arms(r));
+        Assert.Equal(OffWords, r.Hub.Piece("deskmenu").Reason);
+
+        r.Host.SetEnabled("deskmenu", true, "the tray");
+        await Settle();
+        Assert.Equal(new[] { "on" }, Arms(r));
+        Assert.True(r.Hub.Piece("deskmenu").Ok);
+        await r.Host.StopAllAsync("the test ended");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_arm_still_on_its_way_ends_off_when_it_is_switched_off_or_stopped(bool stop) => HostLoop.Run(async (_, time) =>
+    {
+        var r = LoadBeforeTheHelper(time);
+        await r.Host.Installed;
+        var release = r.Platform.Hold("deskmenu.arm");
+        r.Platform.Start();
+        await Settle();
+        Assert.Equal(new[] { "on" }, Arms(r));
+        r.Host.SetEnabled("deskmenu", true, "the tray");                    // on again: not asked twice at once
+        await Settle();
+        Assert.Equal(new[] { "on" }, Arms(r));
+
+        var ended = Task.CompletedTask;
+        if (stop) ended = r.Host.StopAllAsync("the test ended");
+        else r.Host.SetEnabled("deskmenu", false, "the tray");
+        await Settle();
+        Assert.Equal(new[] { "on", "off" }, Arms(r));                       // the helper answers in order: the last word is off
+        release();
+        await Settle();
+        await ended;
+        Assert.Equal(new[] { "on", "off" }, Arms(r));
+        if (stop) return;
+        Assert.Equal(OffWords, r.Hub.Piece("deskmenu").Reason);             // the late "armed" does not write over it
+        await r.Host.StopAllAsync("the test ended");
+    });
+
+    [Fact]
+    public void A_new_helper_during_the_wait_after_a_stand_down_is_asked_once() => HostLoop.Run(async (_, time) =>
+    {
+        var r = LoadBeforeTheHelper(time);
+        await r.Host.Installed;
+        r.Platform.Start();
+        await Settle();
+        r.Platform.Raise("deskmenu", "{\"op\":\"fallback\",\"why\":\"Mantle did not answer within 1000 ms\",\"replayed\":true,\"standDown\":true,\"standWhy\":\"two misses in a row\"}");
+        await Settle();
+        r.Platform.SetStatus(PlatformState.Down, "the helper ended");
+        r.Platform.Start();
+        await Settle();
+        Assert.Equal(new[] { "on", "on" }, Arms(r));
+        time.AdvanceMs(60_000);
+        await Settle();
+        Assert.Equal(new[] { "on", "on" }, Arms(r));                        // the old wait asks nothing of the new helper
+        Assert.True(r.Hub.Piece("deskmenu").Ok);
+        await r.Host.StopAllAsync("the test ended");
+    });
+
     [Fact]
     public void A_right_click_on_the_empty_desktop_opens_the_menu_at_its_point_and_the_answer_goes_back_to_the_helper() => HostLoop.Run(async (_, time) =>
     {

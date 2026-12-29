@@ -102,6 +102,91 @@ public class NotificationAreaTests
         b.Dispose();
     }
 
+    static (NotificationArea A, FakePlatform P, ManualTime Time, List<JsonElement> Pushed) Live()
+    {
+        var p = new FakePlatform();
+        var time = new ManualTime();
+        var ev = new EventHub(_ => { });
+        var pushed = new List<JsonElement>();
+        ev.Subscribe<TrayPayload>(NotificationArea.Event, x => pushed.Add(x.Body));
+        return (new NotificationArea(new NotificationAreaOptions { Platform = p, Events = ev, Clock = HostClock.Inline(time) }), p, time, pushed);
+    }
+
+    static int Reads(FakePlatform p) => p.Calls.Count(c => c.Verb == "tray");
+
+    /// A real live start: the features are there about 1.5 s before the helper is, and the strip was empty for the first minute.
+    [Fact]
+    public void The_first_read_waits_for_the_helper_and_comes_with_it_not_a_minute_later()
+    {
+        var (a, p, time, pushed) = Live();
+        p.Answer("tray", Tray);
+        a.Start();
+        time.AdvanceMs(1500);
+        Assert.Equal(0, Reads(p));
+        Assert.DoesNotContain(pushed, x => x.GetProperty("status").GetString() == "unavailable");   // only still starting: not a fault
+        p.Start();
+        Assert.Equal(1, Reads(p));
+        Assert.Equal("ok", pushed.Last().GetProperty("status").GetString());
+        Assert.True(pushed.Last().GetProperty("items").GetArrayLength() > 0);
+        time.AdvanceMs(NotificationArea.PollMs);
+        Assert.Equal(2, Reads(p));                                          // one poll, not two side by side
+        time.AdvanceMs(NotificationArea.BackoffMs);
+        Assert.Equal(2 + NotificationArea.BackoffMs / NotificationArea.PollMs, Reads(p));
+        a.Dispose();
+        p.Start();
+        time.AdvanceMs(NotificationArea.BackoffMs);
+        Assert.Equal(2 + NotificationArea.BackoffMs / NotificationArea.PollMs, Reads(p));
+    }
+
+    [Fact]
+    public void A_helper_that_never_gets_ready_is_said_after_the_wait()
+    {
+        var (a, p, time, pushed) = Live();
+        a.Start();
+        time.AdvanceMs(NotificationArea.BackoffMs);
+        Assert.Equal("unavailable", pushed.Last().GetProperty("status").GetString());
+        a.Dispose();
+    }
+
+    [Fact]
+    public void A_read_that_really_fails_waits_a_minute_and_a_helper_that_starts_again_is_read_at_once()
+    {
+        var (a, p, time, pushed) = Live();
+        p.Handle("tray", _ => PlatformReply.Fail(PlatformOutcome.Failed, "UI Automation could not find the notification area"));
+        a.Start();
+        p.Start();
+        Assert.Equal(1, Reads(p));
+        time.AdvanceMs(NotificationArea.BackoffMs - 1);
+        Assert.Equal(1, Reads(p));                                          // the wait of a real failure stays
+        time.AdvanceMs(1);
+        Assert.Equal(2, Reads(p));
+        p.SetStatus(PlatformState.Down, "the helper ended");
+        p.Answer("tray", Tray);
+        p.Start();
+        Assert.Equal(3, Reads(p));
+        Assert.Equal("ok", pushed.Last().GetProperty("status").GetString());
+        a.Dispose();
+    }
+
+    [Fact]
+    public void A_helper_that_starts_again_during_a_read_is_read_after_it_never_beside_it()
+    {
+        var (a, p, time, pushed) = Live();
+        p.Handle("tray", _ => PlatformReply.Fail(PlatformOutcome.Refused, "the helper ended"));
+        var release = p.Hold("tray");
+        a.Start();
+        p.Start();
+        Assert.Equal(1, Reads(p));
+        p.Answer("tray", Tray);
+        p.Start();
+        Assert.Equal(1, Reads(p));
+        release();
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => Reads(p) == 2, 5000));
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => pushed.Count > 0 && pushed[^1].GetProperty("status").GetString() == "ok", 5000));
+        Assert.DoesNotContain(pushed.ToArray(), x => x.GetProperty("status").GetString() == "unavailable");
+        a.Dispose();
+    }
+
     [Fact]
     public async Task Sys_keys_presses_only_three_combos_and_never_in_a_test_run()
     {

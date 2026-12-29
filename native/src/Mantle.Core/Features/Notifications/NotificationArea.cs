@@ -52,7 +52,7 @@ public sealed class NotificationArea : IDisposable
     JsonObject _now;
     string _sig = "";
     IDisposable? _timer;
-    bool _gone, _started;
+    bool _gone, _started, _reading, _again;
 
     public NotificationArea(NotificationAreaOptions o)
     {
@@ -80,7 +80,20 @@ public sealed class NotificationArea : IDisposable
         _started = true;
         _offs.Add(_o.Events.Replay<TrayPayload?>(Event, () => new TrayPayload(NotificationCentre.El(_now))));
         if (_o.Test) { _o.Clock.Post(TestList); return; }
-        _o.Clock.Post(() => _ = Tick());
+        // A helper that is only still starting is not a tray that cannot be read: its ready reads at once. The wait is for one that never gets there.
+        if (_o.Platform.Status.State == PlatformState.Starting) _timer = _o.Clock.Later(TimeSpan.FromMilliseconds(BackoffMs), () => _ = Tick());
+        else if (!_o.Platform.Status.Ready) _o.Clock.Post(() => _ = Tick());
+        _offs.Add(_o.Platform.OnReady(() => _o.Clock.Post(ReadNow)));
+    }
+
+    /// The helper is ready (again): read now instead of after the wait a failed read began.
+    void ReadNow()
+    {
+        if (_gone) return;
+        if (_reading) { _again = true; return; }
+        _timer?.Dispose();
+        _timer = null;
+        _ = Tick();
     }
 
     void TestList()
@@ -105,10 +118,15 @@ public sealed class NotificationArea : IDisposable
 
     async Task Tick()
     {
-        if (_gone) return;
+        if (_gone || _reading) return;
         int delay = PollMs;
-        var r = await _o.Platform.CallAsync("tray", null, TimeSpan.FromSeconds(8)).ConfigureAwait(true);
+        _reading = true;
+        _again = false;
+        PlatformReply r;
+        try { r = await _o.Platform.CallAsync("tray", null, TimeSpan.FromSeconds(8)).ConfigureAwait(true); }
+        finally { _reading = false; }
         if (_gone) return;
+        if (!r.Ok && _again) { _ = Tick(); return; }   // it was asked of the helper that went away
         if (r.Ok) {
             var items = ForBar(r.Result.ValueKind == JsonValueKind.Array ? JsonNode.Parse(r.Result.GetRawText()) : null, _o.OwnExe);
             Set(new JsonObject { ["status"] = "ok", ["reason"] = $"{items.Count} notification-area items", ["items"] = items });

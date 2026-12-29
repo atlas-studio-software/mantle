@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Desktop;
 
@@ -27,8 +28,12 @@ public sealed record DeskWidgets(bool On);
 public sealed class DeskMenuFeature : IFeature
 {
     IFeatureContext _ctx = null!;
-    bool _armed, _widgetsOn = true;
-    int _standGen;
+    bool _widgetsOn = true;
+    /// The helper that runs now has been asked to watch the clicks and has not been asked to stop: a stop must take it back.
+    bool _mayHold;
+    /// An arm is on its way: a second one says nothing new.
+    bool _arming;
+    int _seq, _standGen;
     readonly TimeProvider _time;
 
     public DeskMenuFeature() : this(null) { }
@@ -46,16 +51,31 @@ public sealed class DeskMenuFeature : IFeature
         ctx.Replay("deskmenu.widgets", () => new DeskWidgets(_widgetsOn));
         ctx.Platform.On("deskmenu", e => OnHelper(e.Body));
         ctx.OnEnabled(on => _ = ArmAsync(on, on ? "switched on in the tray" : "switched off in the tray"));
-        _ = ArmAsync(ctx.Enabled, "Mantle started");
+        if (ctx.Flags.Test || !ctx.Enabled) _ = ArmAsync(ctx.Enabled, "Mantle started");
+        if (ctx.Flags.Test) return ValueTask.CompletedTask;
+        // Features start before the helper does, and a helper that starts again watches nothing: every ready one is asked.
+        ctx.Platform.OnReady(() => { Forget(); if (_ctx.Enabled) _ = ArmAsync(true, "the helper is ready"); });
+        ctx.Platform.OnStatus(st => {
+            if (st.State != PlatformState.Down) return;
+            Forget();
+            if (_ctx.Enabled) _ctx.Health(false, NoHelper);
+        });
+        if (ctx.Enabled && ctx.Platform.Status.State == PlatformState.Down) ctx.Health(false, NoHelper);
         return ValueTask.CompletedTask;
     }
 
     public async ValueTask StopAsync(FeatureStop stop)
     {
         try { _ctx.Broadcast("deskmenu.hide", new DeskMenuHide(stop.Reason)); } catch { /* stopped */ }
-        if (_armed) await ArmAsync(false, stop.Reason).ConfigureAwait(true);
+        if (_mayHold) await ArmAsync(false, stop.Reason).ConfigureAwait(true);
     }
 
+    const string NoHelper = "a right-click on the desktop gives Windows' menu until Mantle's helper runs";
+
+    /// The helper went away or a new one came: nothing is held, and an answer still on its way is about the old one.
+    void Forget() { _seq++; _standGen++; _mayHold = _arming = false; }
+
+    /// The helper answers these in the order they were sent, so an "off" sent during an arm still ends disarmed.
     async Task ArmAsync(bool on, string why)
     {
         if (!on) _ctx.Health(true, "switched off: a right-click on the desktop gives Windows' menu");
@@ -63,8 +83,19 @@ public sealed class DeskMenuFeature : IFeature
             _ctx.Log($"dry run (--test): would {(on ? "arm" : "disarm")} the desktop right-click hook (deskmenu.arm {{on:{(on ? "true" : "false")}}}); nothing was sent ({why})");
             return;
         }
+        if (on ? _arming : !_mayHold) return;
+        var helper = _ctx.Platform.Status;
+        if (!helper.Ready) {   // OnReady arms; a helper that is only still starting is not a fault
+            if (on && helper.State == PlatformState.Down) _ctx.Health(false, NoHelper);
+            return;
+        }
+        int my = ++_seq;
+        _standGen++;   // this one answers for a try that still waits
+        _arming = _mayHold = on;
         var r = await _ctx.Platform.CallAsync("deskmenu.arm", new JsonObject { ["on"] = on }, TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
-        _armed = on && r.Ok;
+        if (my != _seq) return;   // a newer ask, or a new helper, answers for this one
+        _arming = false;
+        _mayHold = on && r.Ok || r.Outcome == PlatformOutcome.TimedOut;   // unanswered: it may still have been done
         if (on && !r.Ok) _ctx.Health(false, $"a right-click on the desktop gives Windows' menu: the helper could not watch it ({r.Error})");
         else if (on) _ctx.Health(true);
         _ctx.Log($"the desktop right-click hook is {(on ? (r.Ok ? "armed" : "NOT armed: " + r.Error) : r.Ok ? "disarmed" : "not known to be disarmed: " + r.Error)} ({why})");
