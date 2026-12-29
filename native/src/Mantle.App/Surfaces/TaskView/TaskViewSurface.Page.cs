@@ -218,7 +218,6 @@ internal sealed partial class TaskViewSurface
         _content.Children.Add(_emptyCol);
 
         _footCol = new StackPanel { Spacing = 3, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 10), IsHitTestVisible = false };
-        AutomationProperties.SetAutomationId(_footCol, "taskview.foot");
         _content.Children.Add(_footCol);
 
         _toastWords = Line(13, "LvBarInk");
@@ -359,17 +358,19 @@ internal sealed partial class TaskViewSurface
         if (all == _footSaid && _footCol.Children.Count > 0 == (warn.Count > 0 || scroll.Length > 0)) return;
         _footSaid = all;
         _footCol.Children.Clear();
-        void Add(string words, bool bad)
+        void Add(string words, bool bad, string id)                                // the id is on the words: a plain panel has no automation peer
         {
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             if (bad) { var m = new Grid { VerticalAlignment = VerticalAlignment.Center }; LauncherGlyphs.Warn(m, B("LvBarWarn")); line.Children.Add(m); }
             var t = Line(12, bad ? "LvBarWarn" : "LvBarInk3");
             t.Text = words; t.MaxWidth = 880;
+            AutomationProperties.SetAutomationId(t, id);
             line.Children.Add(t);
             _footCol.Children.Add(line);
         }
-        foreach (var w in warn) Add(w, true);
-        if (scroll.Length > 0) Add(scroll, false);
+        int n = 0;
+        foreach (var w in warn) Add(w, true, "taskview.foot.warning." + n++);
+        if (scroll.Length > 0) Add(scroll, false, "taskview.foot");
     }
 
     Point _pointer;
@@ -598,6 +599,9 @@ internal sealed partial class TaskViewSurface
         _root.ReleasePointerCapture(e.Pointer);
         if (_s == null) return;
         _pointer = e.GetCurrentPoint(_root).Position;
+        var on = Under(_pointer);
+        // the release is the drag's last move: one let go far from its press is no click, even if no move was heard between
+        _page.DragTo(_pointer.X, _pointer.Y, (on as DeskView)?.Card?.Id, ReferenceEquals(on, _add));
         bool dragged = _page.Dragging;
         var drop = _page.Release();
         _dragHwnd = null;
@@ -609,7 +613,6 @@ internal sealed partial class TaskViewSurface
             Do(drop);
             return;
         }
-        var on = Under(_pointer);
         if (!ReferenceEquals(on, from)) return;
         switch (on)
         {

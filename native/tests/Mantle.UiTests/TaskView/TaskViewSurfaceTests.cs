@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -18,8 +19,8 @@ namespace Mantle.UiTests.TaskView;
 /// <para>Contract: a top-level window titled "Mantle task view" that is on the monitor only while Task View is open; ids
 /// taskview.list, taskview.tile.&lt;n&gt; (a selectable list item, Name = the title), taskview.close.&lt;n&gt;,
 /// taskview.desktop.&lt;n&gt; (ItemStatus "Current desktop"), taskview.remove.&lt;n&gt;, taskview.add, taskview.rename,
-/// taskview.filter, taskview.count, taskview.empty, taskview.foot and taskview.toast. The real key, the real close and
-/// real desktops are not covered here.</para>
+/// taskview.filter, taskview.count, taskview.empty, taskview.foot (which rows), taskview.foot.warning.&lt;n&gt; and
+/// taskview.toast. The real key, the real close and real desktops are not covered here.</para>
 /// </summary>
 [TestClass]
 public class TaskViewSurfaceTests
@@ -117,7 +118,8 @@ public class TaskViewSurfaceTests
 
     static JsonObject Win(string hwnd, string title, bool min = false, bool hung = false, string desk = D1) =>
         new() { ["hwnd"] = hwnd, ["title"] = title, ["minimized"] = min, ["hung"] = hung, ["desktop"] = desk };
-    static JsonObject Win(Host.Fixture f) => Win(f.Hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), f.Title);
+    static JsonObject Win(Host.Fixture f, bool min = false) => Win(f.Hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), f.Title, min);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
     static JsonObject Desks(bool write = true, params (string Id, string Name)[] d)
     {
@@ -204,8 +206,12 @@ public class TaskViewSurfaceTests
     {
         using var a = new Host.Fixture("Quarterly plan", 40, 60, exe: Host.Fixture.Native);
         using var b = new Host.Fixture("Team notes", 480, 60, exe: Host.Fixture.NativeB);
+        // a real minimised window: a made-up handle has no picture, and its tile says that instead of "Minimized"
+        using var c = new Host.Fixture("Photo library", 260, 300, exe: Host.Fixture.Native);
+        ShowWindow(c.Hwnd, 6);                                                     // SW_MINIMIZE
+        Assert.IsTrue(Host.Until(() => Win32.IsIconic(c.Hwnd), 3000, 30), "the stand-in window did not minimise");
         using var run = new Run("main-" + theme, theme);
-        var w = run.Open("Win+Tab", Made(null, Win(a), Win(b), Win("7003", "Photo library", min: true), Win("7004", "Music", hung: true)));
+        var w = run.Open("Win+Tab", Made(null, Win(a), Win(b), Win(c, min: true), Win("7004", "Music", hung: true)));
         Host.Screenshot("taskview-" + theme);
 
         var mon = Win32.MonitorRect(run.App.Hwnd);
@@ -218,6 +224,7 @@ public class TaskViewSurfaceTests
         Assert.AreEqual("Current desktop", Need(run, w, "desktop.0").Properties.ItemStatus.ValueOrDefault, "the desktop in use is not marked");
         Assert.AreNotEqual("Current desktop", Need(run, w, "desktop.1").Properties.ItemStatus.ValueOrDefault, "a second desktop is marked as in use");
         Assert.AreEqual("Not responding", Need(run, w, "tile.3").Properties.ItemStatus.ValueOrDefault, "the hung window's words");
+        Assert.AreEqual("Minimized", Need(run, w, "tile.2").Properties.ItemStatus.ValueOrDefault, "the minimised window's words");
         Assert.IsTrue(w.FindFirstDescendant(cf => cf.ByName("Minimized")) != null, "the minimised window does not say so");
         double lit = 0;
         Assert.IsTrue(Host.Until(() => (lit = Light(Need(run, w, "tile.0"))) > 150, 3000, 80), $"tile 0 shows no live picture of its light window (mean {lit:0})\n" + run.Tail());
@@ -365,13 +372,14 @@ public class TaskViewSurfaceTests
         run.WaitAsked("desktops.switch", 1, "a click on a desktop");
     }
 
+    /// Real moves between press and release: the page hears no SetCursorPos jump, so with those nothing is dragged.
     static void Drag(Point a, Point b, string? shot)
     {
-        Mouse.MoveTo(a);
+        Hover(a);
         Mouse.Down(MouseButton.Left);
         try
         {
-            for (int i = 1; i <= 8; i++) { Mouse.Position = new Point(a.X + (b.X - a.X) * i / 8, a.Y + (b.Y - a.Y) * i / 8); Thread.Sleep(30); }
+            Hover(b);
             Thread.Sleep(150);
             if (shot != null) Host.Screenshot(shot);
         }
@@ -404,12 +412,14 @@ public class TaskViewSurfaceTests
         WaitText(run, w, "count", s => s == "60 windows", "the count");
         WaitText(run, w, "foot", s => s.StartsWith("Rows 1-", StringComparison.Ordinal), "the rows");
         Host.Screenshot("taskview-sixty");
-        Mouse.MoveTo(Mid(Need(run, w, "tile.0")));
-        Mouse.Scroll(-1);
+        Hover(Mid(Need(run, w, "tile.0")));
+        FrameProbe.Wheel(-1);                                                      // FlaUI's Mouse.Scroll sends nothing for a scroll down
         WaitText(run, w, "foot", s => s.StartsWith("Rows 2-", StringComparison.Ordinal), "one notch is one row");
         Key(VirtualKeyShort.END);
         WaitText(run, w, "foot", s => Regex.Match(s, @"^Rows \d+-(\d+) of (\d+)") is { Success: true } m && m.Groups[1].Value == m.Groups[2].Value, "End shows the last row");
-        var last = Need(run, w, "tile.59").BoundingRectangle;
+        List<string> shown = new();                                                // tile ids count the tiles on screen, not the windows
+        Assert.IsTrue(Host.Until(() => (shown = Names(w, "tile")).LastOrDefault() == "Window 60", 3000, 60), $"End does not show the last window: tiles [{string.Join(" | ", shown)}]\n" + run.Tail());
+        var last = Need(run, w, "tile." + (shown.Count - 1)).BoundingRectangle;
         Assert.IsTrue(last.Bottom < w.BoundingRectangle.Bottom, "the last window is cut off");
         Key(VirtualKeyShort.HOME);
         WaitText(run, w, "foot", s => s.StartsWith("Rows 1-", StringComparison.Ordinal), "Home");
