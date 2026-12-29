@@ -78,8 +78,8 @@ public class TaskSystemPagesTests
         r.Until(() => r.Text("taskmgr.extra").StartsWith("Last BIOS time: "), "no BIOS time", 15000);
         foreach (var c in new[] { "name", "publisher", "status", "impact" }) Assert.IsTrue(r.Has("taskmgr.head." + c), "no heading " + c);
         r.Pick(0);
-        string todo = r.Has("taskmgr.cmd.disable") ? "disable" : "enable";
-        r.Until(() => Can(r, "taskmgr.cmd." + todo), "the switch is off for a chosen entry");
+        string todo = "";                                                     // the bar changes a moment after the choice: read each time
+        r.Until(() => { todo = r.Has("taskmgr.cmd.disable") ? "disable" : "enable"; return Can(r, "taskmgr.cmd." + todo); }, "the switch is off for a chosen entry");
         r.Click("taskmgr.cmd." + todo);
         r.Until(() => r.Text("taskmgr.row.note") is { } n && (n.StartsWith("Test Mantle: ") || n.StartsWith("Not " + todo)), "the row says nothing about it", 10000);
     }

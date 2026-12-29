@@ -1,5 +1,6 @@
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -11,6 +12,21 @@ public class TaskSettingsTests
 {
     static bool On(TaskRun r, string key) => r.El("taskmgr.settings." + key).Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On;
 
+    /// Turns the wheel until the setting is in the part of the page that shows: a click lands on the screen, not on the element.
+    static void See(TaskRun r, string id)
+    {
+        var page = r.El("taskmgr.settings").BoundingRectangle;
+        Mouse.Position = new System.Drawing.Point(page.X + page.Width / 2, page.Y + page.Height / 2);
+        r.Until(() =>
+        {
+            var b = r.El(id).BoundingRectangle;
+            if (b.Height > 0 && b.Top >= page.Top && b.Bottom <= page.Bottom) return true;
+            Mantle.UiTests.FrameProbe.Wheel(b.Top < page.Top ? 1 : -1);
+            System.Threading.Thread.Sleep(350);                              // the page glides to its new place
+            return false;
+        }, id + " never came into view", 10000);
+    }
+
     [TestMethod]
     public void The_switches_turn_and_a_choice_shows_what_was_picked()
     {
@@ -21,10 +37,12 @@ public class TaskSettingsTests
         foreach (var key in new[] { "alwaysOnTop", "minimizeOnUse", "hideWhenMinimized", "askBeforeEfficiency" })
         {
             bool was = On(r, key);
+            See(r, "taskmgr.settings." + key);
             r.Click("taskmgr.settings." + key);
             r.Until(() => On(r, key) != was, "the switch " + key + " did not turn");
         }
 
+        See(r, "taskmgr.settings.updateSpeed");
         r.Click("taskmgr.settings.updateSpeed");
         r.El("taskmgr.menu");
         r.Click("taskmgr.menu.set:updateSpeed=low");

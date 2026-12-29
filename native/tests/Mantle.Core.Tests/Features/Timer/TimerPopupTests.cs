@@ -134,6 +134,31 @@ public class TimerPopupTests
         Assert.False((await w.Own.ActAsync(id, action)).Ok);                 // a second click reaches nothing
     });
 
+    // a cloud run's TimerTests waited for a second pop-up under a new id and never saw it: it comes, under the first one's id
+    [Fact]
+    public void A_restarted_timer_ends_in_a_new_pop_up_of_the_same_id_with_its_own_sound() => T(async (r, w) =>
+    {
+        var seen = new List<OwnBannerEvent>();
+        using var sub = w.Own.OnChange(seen.Add);
+        await Finish(r);
+        long id = w.Card!.Id;
+        for (int n = 1; n <= 3; n++)
+        {
+            w.Own.Drew(new[] { id }); await Yields();
+            Assert.Equal(n, w.Chimes);                                       // every end is heard, not only the first
+            Assert.True((await w.Own.ActAsync(id, "again")).Ok);
+            await Yields();
+            Assert.Null(w.Card);
+            r.Time.AdvanceMs(60_000); await Yields();
+            Assert.Equal(id, w.Card!.Id);
+            Assert.Equal("shown", Done(r, "popup"));
+            var last = seen.Last(e => e.Type == OwnChange.Post);
+            Assert.False(last.Update);                                       // an arrival, not a quiet change of the old card
+            Assert.Equal(n, seen.Count(e => e.Type == OwnChange.Drop));
+            Assert.Equal(n + 1, seen.Count(e => e.Type == OwnChange.Post && !e.Update));
+        }
+    });
+
     [Theory]
     [InlineData("dismiss")]
     [InlineData("esc")]

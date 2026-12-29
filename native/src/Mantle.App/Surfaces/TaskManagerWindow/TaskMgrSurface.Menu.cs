@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.TaskManager.Kit;
 using Mantle.Core.Look.Levitate;
@@ -35,6 +37,8 @@ internal sealed partial class TaskMgrSurface
     ShellMenu? _menu;
     FrameworkElement? _back;
     DispatcherQueueTimer? _subT;
+    /// Where the pointer was at the last key: a menu that opens under a pointer that only rests there stays with the keys.
+    Win32.POINT? _restsAt;
 
     // ---- cards ----
 
@@ -168,7 +172,8 @@ internal sealed partial class TaskMgrSurface
         if (it.Items is { Count: > 0 }) b.Opened = () => _menus.Count > depth + 1 && _menus[depth].Lines[at]?.HasKeys?.Invoke() == true;
         bool lit = false;
         b.HasKeys = () => _menus.Count > depth && (_menus.Count - 1 == depth ? _menu?.Model.At == at : lit);
-        b.PointerEntered += (_, _) => { lit = true; PointMenu(depth, at); };
+        b.PointerEntered += (_, _) => { if (Rests()) return; _restsAt = null; lit = true; PointMenu(depth, at); };
+        b.PointerMoved += (_, _) => { if (_restsAt == null || Rests()) return; _restsAt = null; lit = true; PointMenu(depth, at); };
         b.GotFocus += (_, _) => lit = true;
         b.LostFocus += (_, _) => { if (_menus.Count - 1 == depth) lit = false; };
         b.Act = () => { if (OutTo(depth)) { _menu!.Model.Point(at); _ = _shell?.PressMenuAsync(); } };
@@ -187,7 +192,11 @@ internal sealed partial class TaskMgrSurface
         return m.Model.Depth == depth;
     }
 
-    /// The pointer is on a line: it is lit, a submenu opens after 180 ms, and another line's submenu closes.
+    /// The pointer has not moved since the last key.
+    bool Rests() => _restsAt is { } was && FrameNative.GetCursorPos(out var now) && now.X == was.X && now.Y == was.Y;
+
+    /// The pointer is on a line: it is lit, a submenu opens after 180 ms, and another line's submenu closes when the pointer has
+    /// stayed for 300 ms: the straight way from a line to its submenu crosses the lines beside it.
     void PointMenu(int depth, int at)
     {
         if (_menu is not { } m) return;
@@ -196,19 +205,33 @@ internal sealed partial class TaskMgrSurface
         {
             // back on the line whose submenu is open: it stays
             if (_menus[depth].Items[at].Items is { Count: > 0 } sub && ReferenceEquals(sub, _menus[depth + 1].Items)) return;
-            OutTo(depth);
+            MenuLater(300, m, () =>
+            {
+                if (m.Model.Depth <= depth || _menus[depth].Lines[at] is not { Over: true } || !OutTo(depth)) return;
+                m.Model.Point(at);
+                if (_menus[depth].Items[at] is { CanPress: true, Items.Count: > 0 }) m.Model.In();
+                while (_menus.Count > depth + 1) PopMenu();                  // the old submenu goes even when another comes in its place
+                DrawMenu();
+            });
+            return;
         }
         if (m.Model.Depth != depth) return;
         m.Model.Point(at);
         DrawMenu();
         if (_menus[depth].Items[at] is not { CanPress: true, Items.Count: > 0 }) return;
+        MenuLater(180, m, () => { if (m.Model.Depth == depth && m.Model.At == at && m.Model.In()) DrawMenu(); });
+    }
+
+    /// Once, after a moment, if this menu is still the open one and the pointer went on no other line.
+    void MenuLater(int ms, ShellMenu m, Action then)
+    {
         _subT = _ctx.Dispatcher.CreateTimer();
-        _subT.Interval = TimeSpan.FromMilliseconds(180); _subT.IsRepeating = false;
+        _subT.Interval = TimeSpan.FromMilliseconds(ms); _subT.IsRepeating = false;
         _subT.Tick += (t, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             t.Stop();
-            if (_menu is { } n && ReferenceEquals(n, m) && n.Model.Depth == depth && n.Model.At == at && n.Model.In()) DrawMenu();
+            if (ReferenceEquals(_menu, m)) then();
         };
         _subT.Start();
     }

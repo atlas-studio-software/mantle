@@ -126,7 +126,7 @@ public class TaskWindowTests
     {
         using var r = new TaskRun("run");
         r.Pick(0);
-        r.Key(VirtualKeyShort.KEY_N, TaskRun.Ctrl);
+        r.Click("taskmgr.cmd.run");                                           // no key for it, as in Electron's
         var ask = r.El("taskmgr.ask");
         Assert.AreEqual("Create new task", TaskRun.NameOf(ask));
         r.Until(() => r.FocusedId() == "taskmgr.run.line", "the box does not have the keyboard");

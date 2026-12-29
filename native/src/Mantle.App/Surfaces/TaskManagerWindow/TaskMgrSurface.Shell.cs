@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Files;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.TaskManager;
@@ -224,7 +225,9 @@ internal sealed partial class TaskMgrSurface
         var words = _ui.T(e.Title, 13);
         words.VerticalAlignment = VerticalAlignment.Center; words.Margin = new Thickness(12, 0, 0, 0);
         var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), Children = { icon, words } };
-        var b = new TaskButton(_ui, 8, AutomationControlType.ListItem) { Height = 36, Act = () => { _shell?.Go(e.Id); } };
+        var b = new TaskButton(_ui, 8, AutomationControlType.ListItem) { Height = 36 };
+        // a click leaves the keys on the entry, so Up and Down go on from it (a XAML control takes no focus from a click by itself)
+        b.Act = () => { _shell?.Go(e.Id); if (b.FocusState == FocusState.Unfocused) b.Focus(FocusState.Pointer); };
         b.Plate.Child = new Grid { Children = { mark, line } };
         TaskUi.Named(b, e.Title, "taskmgr.rail." + e.Id);
         _railRows.Add((e.Id, b, words, mark));
@@ -616,7 +619,8 @@ internal sealed partial class TaskMgrSurface
         if (_shell is not { } s) return;
         bool ctrl = TaskTableView.Down(VirtualKey.Control), shift = TaskTableView.Down(VirtualKey.Shift), alt = TaskTableView.Down(VirtualKey.Menu);
         if (s.Asks.Now is { } ask) { AskKeys(ask, e, alt); return; }
-        if (s.Menu != null) { if (MenuKeys(e)) e.Handled = true; return; }
+        _restsAt = FrameNative.GetCursorPos(out var pt) ? pt : null;
+        if (s.Menu != null) { _subT?.Stop(); if (MenuKeys(e)) e.Handled = true; return; }
         bool typing = e.OriginalSource is TextBox;
         if (ReferenceEquals(e.OriginalSource, _find) && !ctrl && !alt)
         {

@@ -48,6 +48,7 @@ public class TaskPerformanceTests
     {
         using var r = At("perf-live");
         r.El(Mem).Focus();
+        r.Until(() => r.FocusedId() == Mem, "the card did not take the focus it was given");
         var up = r.Text("taskmgr.perf.big.Up time");
         r.Until(() => r.Text("taskmgr.perf.big.Up time") != up, "the numbers stand still", 8000);
         Assert.AreEqual(Mem, r.FocusedId(), "a new number took the focus away");
@@ -58,6 +59,7 @@ public class TaskPerformanceTests
     {
         using var r = At("perf-keys");
         r.Click(Cpu);
+        r.Until(() => Chosen(r, Cpu) && r.FocusedId() == Cpu, "a click on the CPU did not give its card the keys");
         r.Key(VirtualKeyShort.DOWN);
         r.Until(() => Chosen(r, Mem) && r.FocusedId() == Mem, "Down did not choose Memory");
         r.Key(VirtualKeyShort.HOME);

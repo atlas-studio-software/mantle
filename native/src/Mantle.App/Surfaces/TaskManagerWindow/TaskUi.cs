@@ -232,6 +232,10 @@ internal sealed partial class TaskButton : ContentControl
     public Action? CheckedMoved;
     /// For a menu line or a rail entry: the keys are on it although the focus is elsewhere.
     public Func<bool>? HasKeys;
+    /// For an entry of a list that is one stop for Tab: how it takes the keys when a screen reader puts them on it.
+    public Action? TakeKeys;
+    /// The pointer is on it.
+    public bool Over => _in;
     /// It opens a menu: whether the menu is open.
     public Func<bool>? Opened;
     string _rest = "", _over = "LvBarFillHover";
@@ -314,6 +318,9 @@ internal sealed partial class TaskButtonPeer : FrameworkElementAutomationPeer, I
     protected override bool IsContentElementCore() => true;
     protected override bool IsEnabledCore() => !_b.Off;
     protected override bool HasKeyboardFocusCore() => _b.HasKeys?.Invoke() ?? base.HasKeyboardFocusCore();
+    // XAML refuses the focus to what is no stop for Tab, and says nothing: the entry makes itself one first
+    protected override bool IsKeyboardFocusableCore() => _b.TakeKeys != null || base.IsKeyboardFocusableCore();
+    protected override void SetFocusCore() { if (_b.TakeKeys is { } take) take(); else base.SetFocusCore(); }
     protected override object? GetPatternCore(PatternInterface p) => p switch
     {
         PatternInterface.Invoke when _b.Act != null => this,

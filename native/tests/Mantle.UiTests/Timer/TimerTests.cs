@@ -162,22 +162,22 @@ public class TimerTests
         Custom(rig, "3s");
     }
 
-    /// The nth pop-up, on the screen.
+    /// The nth pop-up, on the screen. A timer's pop-ups all have the id -1 (OwnBanners keeps one per key), so they are counted.
     static AutomationElement Popped(ToolRig rig, int n)
     {
-        rig.Says($"toasts: card -{n} arrived (Mantle's own", $"pop-up {n} never came", 12000);
+        Assert.IsTrue(Host.Until(() => rig.Count("toasts: card -1 arrived (Mantle's own") >= n, 12000), $"pop-up {n} never came:\n{rig.Tail()}");
         Assert.IsTrue(Host.Until(() => rig.Shown(ToolRig.ToastTitle), 4000), $"the window of pop-up {n} is not on the screen:\n{rig.Tail()}");
         var win = Host.Uia.FromHandle(rig.Window(ToolRig.ToastTitle));
-        rig.Find(win, $"toast--{n}");
+        rig.Find(win, "toast--1");
         return win;
     }
 
     /// Presses one of its buttons; the pop-up leaves.
     static void Answer(ToolRig rig, AutomationElement pop, int n, string action)
     {
-        rig.Press(pop, $"act--{n}-{action}");
-        rig.Says($"toasts: card -{n}: \"{action}\" answered ok=true", $"\"{action}\" was not answered");
-        rig.Says($"toasts: card -{n} left (", $"the pop-up stayed after \"{action}\"");
+        rig.Press(pop, "act--1-" + action);
+        rig.Says($"toasts: card -1: \"{action}\" answered ok=true", $"\"{action}\" was not answered");
+        Assert.IsTrue(Host.Until(() => rig.Count("toasts: card -1 left (") >= n, 8000), $"pop-up {n} stayed after \"{action}\":\n{rig.Tail()}");
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);

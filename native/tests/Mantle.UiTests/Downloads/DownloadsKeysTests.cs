@@ -139,6 +139,13 @@ public class DownloadsKeysTests
             // and a shelf that was opened before a game started lists the folder by itself once the game is over
             Second(profile, "--test-rest=off:uitest-game exited");
             Assert.IsTrue(Host.Until(() => Status(btn) != "resting", 10000), "the button is still resting after the game");
+            // a shelf the user opened during a game stays awake for as long as it is open, the next game too: close it, open it anew
+            Has(dir, "downloads: stays up; its rest is over", "the shelf opened during the game did not outlast its rest");
+            Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the shelf after the game");
+            Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
+            w = Shelf(app, dir);
+            Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the shelf opened after the game did not list the folder");
             Second(profile, "--test-rest=on:uitest-game runs");
             Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 10000), "the open shelf does not say it is paused");
             Second(profile, "--test-rest=off:uitest-game exited");

@@ -113,7 +113,8 @@ public class ThemeFlipTests
                 Assert.IsTrue(Win32.IsWindow(h), $"the {w.Name}'s window 0x{h.ToInt64():X} is gone at the {mode} step ({step})");
                 Assert.IsTrue(Win32.IsWindowVisible(h), $"the {w.Name}'s window is not visible at the {mode} step ({step})");
                 Assert.AreEqual(h, Win32.WindowsOf(app.Proc.Id, w.Title).FirstOrDefault(), $"the {w.Name} is not the same window any more at the {mode} step ({step})");
-                string prefix = w.Line[..w.Line.IndexOf(':')] + ": ";
+                // the window's own lines only: the helper's "quick settings: the volume read failed" (a PC with no sound card) is not Settings'
+                string prefix = "mantle-native: " + w.Line[..w.Line.IndexOf(':')] + ": ";
                 var bad = app.Log.Split('\n').Where(l => l.Contains(prefix, StringComparison.Ordinal)
                     && (l.Contains("did not open", StringComparison.Ordinal) || l.Contains("Exception", StringComparison.Ordinal) || l.Contains("was not dressed again", StringComparison.Ordinal))).ToArray();
                 Assert.AreEqual(0, bad.Length, $"the {w.Name} logged a failure:\n" + string.Join("\n", bad));

@@ -162,6 +162,8 @@ internal sealed class PerformanceView : TaskPageView
             if (AutomationProperties.GetName(v.Button) != name) AutomationProperties.SetName(v.Button, name);
             var seen = p.HideGraphs ? Visibility.Collapsed : Visibility.Visible;
             if (v.Spark.Root.Visibility != seen) v.Spark.Root.Visibility = seen;
+            double low = p.HideGraphs ? 0 : CardLow;                         // without its graph a card is as low as its words
+            if (v.Button.MinHeight != low) v.Button.MinHeight = low;
             if (!p.HideGraphs) v.Spark.Show(c.Spark);
         }
         var chosen = p.Here?.Key ?? "";
@@ -171,10 +173,12 @@ internal sealed class PerformanceView : TaskPageView
         {
             bool on = v.Key == chosen;
             v.Button.Fills(on ? "LvBarFillOn" : "", on ? "LvBarFillOn" : "LvBarFillHover");
-            v.Button.IsTabStop = on;                                         // one stop for Tab; the arrows go on from there
+            v.Button.IsTabStop = on || v.Button.FocusState != FocusState.Unfocused;   // one stop for Tab; the arrows go on from there
             AutomationProperties.SetItemStatus(v.Button, on ? "chosen" : "");
         }
     }
+
+    double CardLow => _narrow ? 52 : 62;
 
     Card MakeCard(PerfCard c)
     {
@@ -187,12 +191,14 @@ internal sealed class PerformanceView : TaskPageView
         AutomationProperties.SetAccessibilityView(spark.Root, AccessibilityView.Raw);
         spark.Root.Width = _narrow ? 46 : 66; spark.Root.Height = _narrow ? 34 : 46;
         spark.Root.VerticalAlignment = VerticalAlignment.Center;
-        var b = new TaskButton(Ui, 8, AutomationControlType.ListItem) { MinHeight = _narrow ? 52 : 62, Act = () => { P.Select(key); FocusChosen(); } };
+        var b = new TaskButton(Ui, 8, AutomationControlType.ListItem) { MinHeight = CardLow, Act = () => { P.Select(key); FocusChosen(); } };
         b.Plate.Child = new Grid
         {
             ColumnSpacing = _narrow ? 8 : 12, Padding = new Thickness(8, 6, 6, 6), ColumnDefinitions = { new() { Width = GridLength.Auto }, new() },
             Children = { spark.Root, TaskUi.At(words, 0, 1) },
         };
+        b.TakeKeys = () => { b.IsTabStop = true; b.Focus(FocusState.Programmatic); };
+        b.LostFocus += (_, _) => { if (_chosen != key) b.IsTabStop = false; };   // one that had the keys without being chosen
         b.IsDoubleTapEnabled = true;
         b.DoubleTapped += (_, e) => { e.Handled = true; Do("sumv"); };
         b.RightTapped += (_, e) => { e.Handled = true; P.Select(key); Menu(ListOwner, P.ListMenu(), e.GetPosition(_root)); };
