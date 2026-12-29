@@ -31,6 +31,7 @@ internal sealed partial class TopBarSurface
     bool _overGames, _peeking, _cropped, _focusDirty;
     DispatcherQueueTimer? _waitT, _hoverT;
     TextBox? _editBox;
+    string _editHeard = "";   // the name box's text as the menu last had it (TakeBox)
     sealed class Dd { public Border Box = null!; public FrameworkElement? Shadow, Lip; public ScrollViewer Sv = null!; public StackPanel Rows = null!; public MenuLevel Lv = null!; public double Bottom, Grow; public List<Button?> Btns = new(); }
     readonly List<Dd> _dds = new();
 
@@ -278,14 +279,26 @@ internal sealed partial class TopBarSurface
         if (PingKey(e, name)) return;   // TOP-091: the ping test's name box first (TopBarSurface.PingTest.cs)
         if (_open.Edit != null && _editBox != null && e.OriginalSource == _editBox && name is not ("Enter" or "Escape")) return;   // typing into the box
         if (name == null) return;
+        TakeBox();
         _ctx.Log.Line($"key: {(name == " " ? "Space" : name)}");
         Do(_open.Key(name, NowMs, _focus, MenuSource()));
         e.Handled = true;
     }
 
+    /// WinUI raises TextChanged some time after the text has changed, so an Enter (or a redraw) that comes straight after the
+    /// last letter would still have the text before it: a quick typist's name was saved short, or refused as empty. The
+    /// menu takes the box's own text first; not when the menu changed it itself since (Key's digits), which stands.
+    void TakeBox()
+    {
+        if (_editBox is not { } box || _open?.Edit is not { } ed || !ReferenceEquals(box.Tag, ed.Item) || ed.Value != _editHeard) return;
+        _editHeard = box.Text;
+        _open.Edit = (ed.Item, _editHeard);
+    }
+
     // ------------------------------------------------------------------ drawing
     void RenderMenus()
     {
+        TakeBox();
         var o = _open;
         if (o?.Stat != null) { RenderStatMenu(o); return; }   // TopBarSurface.Stats.cs
         _statView = null; AppsClosed();
@@ -402,9 +415,10 @@ internal sealed partial class TopBarSurface
             AutomationProperties.SetName(box, it.Act == "timerCustom" ? "Timer length" : "Layout name");
             AutomationProperties.SetAutomationId(box, "topbar.menu.namebox");
             NoClearButton(box);
-            box.TextChanged += (_, _) => { if (_open?.Edit is { } e2) _open.Edit = (e2.Item, box.Text); };
+            box.Tag = it;
+            box.TextChanged += (_, _) => { if (_editBox == box) TakeBox(); };   // a box of an earlier drawing says nothing any more
             Grid.SetColumn(box, 1); g.Children.Add(box);
-            _editBox = box;
+            _editBox = box; _editHeard = o.Edit!.Value.Value;
         }
         else T(label, 1, ink, _dark ? 13 : 12.5);
         T(key, 2, "LgInk3", _dark ? 12 : 11.5).Margin = new Thickness(18, 0, 0, 0);

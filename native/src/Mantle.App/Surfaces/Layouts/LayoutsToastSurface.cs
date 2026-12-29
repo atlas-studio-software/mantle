@@ -257,10 +257,11 @@ internal sealed class LayoutsToastSurface : ISurface
         _pane!.VerticalAlignment = _at.Find(_pt, LayoutsToast.WindowW, LayoutsToast.WindowH).Spot.Below ? VerticalAlignment.Top : VerticalAlignment.Bottom;   // next to the bar, however tall
         _at.Put(_hwnd);
         IntPtr over = Win32.GetForegroundWindow();
+        if (over == _hwnd) over = IntPtr.Zero;
         if (!_activated) {
-            // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back (OsdSurface)
+            // shown without being activated: the pop-up never takes the keyboard (the line after it is for a Windows that gives it anyway)
             _activated = true;
-            _win!.Activate();
+            _win!.AppWindow.Show(false);
             if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
         } else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         WindowKinds.StripFrame(_hwnd);

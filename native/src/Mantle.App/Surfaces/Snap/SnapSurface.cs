@@ -62,6 +62,8 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
     bool _revealed, _hasKeys, _picking, _ending, _hooked;
     Win32.WinEventProc? _onFront;                                          // kept alive: Windows calls it
     IntPtr _frontHook;                                                     // up only while a face has the keyboard's turn
+    readonly SnapFront _front = new((uint)Environment.ProcessId);          // which window in front is a click-away
+    bool _saidPassing;
     int _frames, _nudges;
     SnapSpot? _spot;
     (int X, int Y) _cursorAt;
@@ -251,7 +253,7 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         _letGo?.Stop();
         (_mode, _seq, _spot) = (mode, seq, spot);
         _face++;
-        _revealed = _hasKeys = _picking = _ending = _pointerMoved = false;
+        _revealed = _hasKeys = _picking = _ending = _pointerMoved = _saidPassing = false;
         _nudges = 0;
         _picker.Visibility = mode == "picker" ? Visibility.Visible : Visibility.Collapsed;
         _assist.Visibility = mode == "assist" ? Visibility.Visible : Visibility.Collapsed;
@@ -349,10 +351,11 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
     void Keyboard()
     {
         CanActivate(true);
+        WatchFront();                                                      // before the asking: whoever comes to the front meanwhile is heard
+        _front.Open(_hwnd.ToInt64(), Win32.GetForegroundWindow().ToInt64());
         if (!_activated) { _activated = true; _win!.Activate(); }
         if (Win32.GetForegroundWindow() != _hwnd) Focus.Raise(_hwnd);
-        _hasKeys = Win32.GetForegroundWindow() == _hwnd;
-        WatchFront();
+        _hasKeys = _front.Asked(Win32.GetForegroundWindow().ToInt64());
         FocusChosen();
     }
 
@@ -363,12 +366,26 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         if (_frontHook != IntPtr.Zero) return;
         _onFront ??= (_, _, _, _, _, _, _) =>
         {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _win == null || !_revealed || !_hasKeys || _picking) return;
-            if (_mode is not ("picker" or "assist")) return;
-            IntPtr front = Win32.GetForegroundWindow();
-            if (front != IntPtr.Zero && front != _hwnd) Try("losing the front", () => Dismiss("away"));
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _win == null) return;
+            Try("losing the front", FrontChanged);
         };
         _frontHook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _onFront, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
+    }
+
+    /// Both roads (Windows' event and WinUI's) end here, and neither is believed: the window really in front now decides
+    /// (Core's SnapFront). When Windows refuses the panel's first ask for the keyboard, WinUI says Deactivated while the
+    /// window from before still has the front; taken for a click elsewhere, that closed the panel as it opened.
+    void FrontChanged()
+    {
+        if (!_revealed || _mode is not ("picker" or "assist")) return;
+        IntPtr front = Win32.GetForegroundWindow();
+        if (_front.Holds(front.ToInt64())) { _hasKeys = true; return; }
+        uint pid = 0;
+        if (front != IntPtr.Zero) Win32.GetWindowThreadProcessId(front, out pid);
+        if (_front.ClickedAway(front.ToInt64(), pid)) { if (!_picking) Dismiss("away"); return; }
+        if (_saidPassing || front == IntPtr.Zero) return;
+        _saidPassing = true;
+        _ctx.Log.Line($"{_mode} {_seq}: " + (pid == (uint)Environment.ProcessId ? "another of Mantle's windows has the front" : "the window from before still has the front") + "; it stays");
     }
 
     void UnwatchFront()
@@ -386,7 +403,7 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         if (!r.Ok) { _ctx.Log.Line("snap.shown did not go through: " + r.Error); return; }
         if (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String && t.GetString() is { Length: > 0 } text)
             Foot(SnapPages.NoKeysFoot(text), warn: true);
-        else if (Win32.GetForegroundWindow() == _hwnd) { _hasKeys = true; FocusChosen(); }
+        else if (_front.Holds(Win32.GetForegroundWindow().ToInt64())) { _hasKeys = true; FocusChosen(); }
     }
 
     /// The user closed it: Core decides what that means (Esc gives the keyboard back to the window it was for).
@@ -410,6 +427,7 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         _thumbs.Clear(why);
         StopWaiting();
         UnwatchFront();
+        _front.Closed();
         _over?.Stop();
         EmptyFaces();
         _ctx.Log.Line($"{_mode} {_seq} closed: {why}");
@@ -467,11 +485,10 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         }
         win.Closed += (_, _) => Gone("the snap window was closed");
         win.AppWindow.Destroying += (_, _) => Gone("the snap window was destroyed");
-        win.Activated += (_, e) =>
+        win.Activated += (_, _) =>
         {
             if (!ReferenceEquals(win, _win)) return;
-            if (e.WindowActivationState != WindowActivationState.Deactivated) { if (_revealed) _hasKeys = true; return; }
-            if (_revealed && _hasKeys && !_picking && _mode is "picker" or "assist") Dismiss("away");   // SNAP-072, 086: clicked elsewhere
+            FrontChanged();                                                // SNAP-072, 086: clicked elsewhere, or not
         };
         ApplyTheme();
         var far = Mantle.App.Surfaces.Snap.SnapOverlay.Desk().Park(new SnapDisplay(default, default, 1), 520, 400);

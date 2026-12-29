@@ -254,12 +254,16 @@ public sealed class LayoutsTests
         CollectionAssert.AreEqual(new[] { "Desk", "Work" }, Names(app));
         Assert.IsFalse(Read(app.LayoutsFile).Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase), "a window title was written to layouts.json");
 
-        // the name is taken now: a second save under it is refused with the reason, and the file is as it was
+        // the name is taken now: a second save under it is refused, the bar says why (the log holds no words about a layout,
+        // only that it was refused), and the file is as it was
         string kept = Read(app.LayoutsFile);
         OpenMenu(app);
         Sub(app, SaveMenu, "Save layout…", 1, 4);
         Press(app, "topbar.menu.1.0");
-        Then(app, () => Name(app, guard, "", "work"), "there is already a layout with that name", "a second layout with the same name was not refused");
+        Then(app, () => Name(app, guard, "", "work"), "-> layouts.save: refused", "a second layout with the same name was not refused");
+        const string Taken = "Save layout: there is already a layout with that name: pick it under Save layout > Replace to overwrite it";
+        string said = "";
+        Assert.IsTrue(Host.Until(() => (said = Find(app, "topbar.note").Name) == Taken, 4000), $"the bar does not say why the save was refused; it says \"{said}\"");
         Assert.AreEqual(kept, Read(app.LayoutsFile), "a refused save changed layouts.json");
 
         // restore puts it back; Undo in the pop-up returns it to where it stood

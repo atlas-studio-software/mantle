@@ -28,7 +28,9 @@ public class CornersRowTests
     }
 
     /// The thing by its id once it lies still inside the panel. An open Details pushes the corners out of the scrolling view:
-    /// the wheel over the panel brings them back, as a person would.
+    /// the wheel over the panel brings them back, as a person would. The pointer goes there by a real move (WinUI hears nothing
+    /// of a SetCursorPos jump) and rests on the scrolling view's own left edge, under the back arrow's: the panel's middle is
+    /// the open Details' list, which scrolls by itself.
     static AutomationElement Reach(AutomationElement w, string id)
     {
         var e = El(w, id);
@@ -40,9 +42,12 @@ public class CornersRowTests
         bool Still() { var a = e.BoundingRectangle; Thread.Sleep(200); return a == e.BoundingRectangle; }
         Host.Until(Still, 3000);   // Details has unfolded
         var pop = w.BoundingRectangle;
-        Mouse.Position = new System.Drawing.Point(pop.Left + pop.Width / 2, pop.Top + pop.Height / 2);
+        var at = new System.Drawing.Point((pop.Left + El(w, "qs.more.back").BoundingRectangle.Left) / 2, pop.Top + pop.Height / 2);
+        QsClick.Clear(at, w.Properties.ProcessId.ValueOrDefault, "the left edge of More settings");
+        FrameProbe.MoveTo(at.X, at.Y);
+        Thread.Sleep(150);
         for (int i = 0; i < 20 && !In(); i++) { FrameProbe.Wheel(-1); Thread.Sleep(200); }
-        Assert.IsTrue(In(), $"{id} cannot be scrolled into view (it is at {e.BoundingRectangle}, the panel at {w.BoundingRectangle})");
+        Assert.IsTrue(In(), $"{id} cannot be scrolled into view (it is at {e.BoundingRectangle}, the panel at {w.BoundingRectangle}, the pointer at {Mouse.Position})");
         Host.Until(Still, 3000);
         return e;
     }
