@@ -227,7 +227,7 @@ internal sealed partial class TaskButton : ContentControl
     /// The words in it, when it is a pill.
     public TextBlock? Words;
     /// The ink of its one glyph at rest and under the pointer, when the two differ.
-    public (string Rest, string Over)? Inks;
+    public (string Calm, string Over)? Inks;
     /// After <see cref="Checked"/> changed.
     public Action? CheckedMoved;
     /// For a menu line or a rail entry: the keys are on it although the focus is elsewhere.
@@ -296,7 +296,7 @@ internal sealed partial class TaskButton : ContentControl
         var b = _ui.B(_off ? _rest : _down ? "LvBarFillPressed" : _in ? _over : on ? "LvBarFillOn" : _rest);
         if (!ReferenceEquals(Plate.Background, b)) Plate.Background = b;
         if (Inks is not { } i || Plate.Child is not TextBlock t) return;
-        var ink = _ui.B(_in && !_off ? i.Over : i.Rest);
+        var ink = _ui.B(_in && !_off ? i.Over : i.Calm);
         if (!ReferenceEquals(t.Foreground, ink)) t.Foreground = ink;
     }
 
