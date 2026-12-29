@@ -136,7 +136,7 @@ internal sealed class ToolRig : IDisposable
     }
 
     /// The names of the open dropdown's rows, in order.
-    public List<string> Rows() => Bar.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button))
+    public List<string> Rows() => Bar.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.MenuItem))   // what a menu's row is to a screen reader
         .Where(b => (b.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("topbar.menu.0.", StringComparison.Ordinal)).Select(b => b.Name).ToList();
 
     public AutomationElement Row(string name)

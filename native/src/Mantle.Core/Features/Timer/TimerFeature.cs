@@ -241,7 +241,11 @@ public sealed class TimerFeature : IFeature
     async Task PlayChime(OwnBanners banners, TimerDoneNotice n, int mine)
     {
         (bool Ok, string? Reason) r;
-        if (_ctx.Flags.Test) { _engine.Chime(true, true, "muted in --test"); return; }   // a test run never makes a sound
+        if (_ctx.Flags.Test) {   // a test run never makes a sound; the line says that it would have (as the beep's does)
+            _ctx.Log("would play the chime (muted in --test)");
+            _engine.Chime(true, true, "muted in --test");
+            return;
+        }
         if (_h.Chime is not { } play) r = (false, NoChime);
         else {
             var late = new TaskCompletionSource<(bool, string?)>();   // completed on the host thread by its own clock

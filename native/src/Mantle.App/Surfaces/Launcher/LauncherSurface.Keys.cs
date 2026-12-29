@@ -38,17 +38,50 @@ internal sealed partial class LauncherSurface
         _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardCheckMs, () =>
         {
             _kbTimer = null;
-            if (!_shown || open != _openTs || Win32.GetForegroundWindow() == _hwnd) return;
+            if (!_shown || open != _openTs) return;
+            if (Win32.GetForegroundWindow() == _hwnd) { LineTakesKeys("80 ms after the show"); return; }
             bool refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
             string how = refused ? "Windows refused the foreground change" : Focus.Raise(_hwnd);
             _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
             {
                 _kbTimer = null;
                 if (!_shown || open != _openTs) return;
-                if (Win32.GetForegroundWindow() == _hwnd) { _ctx.Log.Line("got the keyboard on the second ask"); return; }
+                if (Win32.GetForegroundWindow() == _hwnd) { _ctx.Log.Line("got the keyboard on the second ask"); LineTakesKeys("the second ask"); return; }
                 KeyboardRefused(how.StartsWith("Windows", StringComparison.Ordinal) ? how : null);
             });
         });
+    }
+
+    /// The search line has the cursor whenever the launcher has the keyboard (LAU-046). Show asks for it in the same turn as
+    /// the window's first activation: on a launcher made by that very press the line is not in a loaded tree yet, so XAML
+    /// refuses, and with a game in front Windows gives the keyboard only on the second ask. Nothing asked again, so the window
+    /// was in front and neither a letter nor Escape reached it. Asked again when the window is activated, when the line is
+    /// loaded, and at both looks at the keyboard; nothing is done while the line has the cursor.
+    void LineTakesKeys(string when)
+    {
+        if (!_shown || (_ctx.Test && !_keys) || _q.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused) return;
+        if (!_q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic)) { _ctx.Log.Line("the search line cannot take the cursor yet (" + when + ")"); return; }
+        _ctx.Log.Line("the search line took the cursor (" + when + ")");
+    }
+
+    /// The window lost the front (LAU-025). Another app's window has it: close. One of Mantle's own, or none: look again when
+    /// this turn is over. A window Mantle makes takes the front for a moment and gives it back in the same call (the top bar,
+    /// made again when a game ends, closed the launcher that way and left the user's typing to the game).
+    void Blurred()
+    {
+        IntPtr fg = Win32.GetForegroundWindow();
+        uint pid = 0;
+        if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
+        if (fg != IntPtr.Zero && fg != _hwnd && pid != (uint)Environment.ProcessId) { Hide("blur"); return; }
+        long open = _openTs;
+        bool queued = _ctx.Dispatcher.PostUi("launcher focus", () =>
+        {
+            if (!_shown || open != _openTs) return;
+            if (Win32.GetForegroundWindow() != _hwnd) { Hide("blur"); return; }
+            _ctx.Log.Line("another of Mantle's windows took the front and gave it back: it stays");
+            LineTakesKeys("the front came back");
+        });
+        if (!queued) Hide("blur");
     }
 
     void KeyboardRefused(string? why)

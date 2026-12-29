@@ -10,6 +10,19 @@ public class DownloadsWordsTests
 {
     static JsonElement J(string s) => JsonDocument.Parse(s).RootElement.Clone();
 
+    [Theory]
+    [InlineData("{\"ok\":true,\"state\":\"resting\",\"count\":0}", true, "Paused while you play")]   // pushed as the feature goes to rest: the open shelf says so
+    [InlineData("{\"ok\":false,\"state\":\"resting\"}", true, "Paused while you play")]                // asked for during the rest
+    [InlineData("{\"ok\":true,\"state\":\"stopped\"}", true, "Downloads unavailable")]
+    [InlineData("{\"ok\":false,\"state\":\"missing\"}", true, "Your Downloads folder is missing")]
+    [InlineData("{\"ok\":true,\"state\":\"ok\",\"items\":[]}", false, null)]                          // an empty folder is a list
+    [InlineData("null", false, null)]
+    public void BAR_897_a_shelf_that_rests_is_never_read_as_an_empty_folder(string view, bool noList, string? big)
+    {
+        Assert.Equal(noList, DownloadsWords.NoList(J(view)));
+        if (big != null) Assert.Equal(big, DownloadsWords.Heading(J(view).GetProperty("state").GetString()!));
+    }
+
     [Fact]
     public void BAR_866_the_button_is_hidden_only_while_the_feature_is_off()
     {

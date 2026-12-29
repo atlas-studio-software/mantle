@@ -76,14 +76,14 @@ public class ToastsCardTests : ClipsKit
         using BarApp app = Up("toastscard-hover", "light", Step("""{"cmd":"testShow","n":1,"app":"Harbor Notes","title":"Read me slowly"}"""));
         using var front = new Host.Fixture("Notes - Harbor", 120, 120, "pwsh.exe");
         Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the test's own app could not be put in front");
-        Mouse.Position = new Point(5, 5);
+        BarFrame.FrameProbe.MoveTo(5, 5);
         Next(app, 990001);
         Rectangle c = Still(app, "toast-990001");
-        Mouse.MoveTo(new Point(c.Left + c.Width / 2, c.Top + c.Height / 2));
+        BarFrame.FrameProbe.MoveTo(c.Left + c.Width / 2, c.Top + c.Height / 2);   // real input: a card hears nothing of a SetCursorPos jump
         Thread.Sleep(9000);   // longer than a banner's 6 s
         Assert.IsNotNull(Find(app, "toast-990001"), "the card left while the pointer was on it:\n" + Said(app));
         Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "the banner took the keyboard from the app in front");
-        Mouse.MoveTo(new Point(5, 5));
+        BarFrame.FrameProbe.MoveTo(5, 5);
         Says(app, "card 990001 left (its time was up)", 9000);
     }
 

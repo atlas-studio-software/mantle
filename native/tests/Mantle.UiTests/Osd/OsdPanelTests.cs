@@ -88,8 +88,20 @@ public class OsdPanelTests
         Mouse.RightClick(at);
         Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, "app volumes: opened by a right click on the speaker") > before, 4000), "the right click did not open the app volumes. Log:\n" + Tail(dir));
         var w = Shown(app, dir);
+        Over(app);   // the open panel goes after 1.5 s like the pill unless the pointer is on it (osd.js fader), as a user's would be
         Part(w, "panel", dir);
         return w;
+    }
+
+    /// The pointer onto the pop-up's level row: its lower edge stays where it is while the panel grows above it. No UI
+    /// Automation here: the pop-up is up for 1.5 s, and a slow first search would use them.
+    static void Over(BarApp app)
+    {
+        IntPtr h = Hwnd(app);
+        var r = Rect(h);
+        var at = new Point((r.Left + r.Right) / 2, r.Bottom - (int)(41 * Scale(h)));   // 18 of room for the shadow, then half the pill's row
+        QsClick.Clear(at, app.Proc.Id, "the pop-up");
+        FrameProbe.MoveTo(at.X, at.Y);
     }
 
     static AutomationElement App(AutomationElement w, string key, string dir) => Part(w, "app:" + key, dir);
@@ -134,26 +146,26 @@ public class OsdPanelTests
         Assert.IsTrue(Host.Until(() => Part(w, "glyph", dir).Name == "Unmute (mute key)", 3000), "the glyph does not say Unmute after the click. Log:\n" + Tail(dir));
         Assert.IsTrue(FrameProbe.LogHas(dir, "glyph clicked (volume)", 1000), "no click line. Log:\n" + Tail(dir));
         Host.Screenshot("osd-pill-muted-light");
-        Assert.IsFalse(ZOrder.Foreground(Hwnd(app)), "using the pill took the foreground");
+        // read, not set: ZOrder.Foreground gives a window the foreground
+        Assert.AreNotEqual(Hwnd(app), Win32.GetForegroundWindow(), "using the pill took the foreground");
     }
 
     /// The pointer over the pill holds it well past its time; leaving lets it go. The pointer never on it: it goes by itself.
     [TestMethod]
     public void The_pointer_over_the_pill_holds_it_and_leaving_lets_it_go()
     {
-        var (app, dir) = Launch("osd-hold");
+        // the real show (osd.show), not the made-up one: that is held up and taken down on its own clock, pointer or not
+        var (app, dir) = Launch("osd-hold", osd: "");
         using var _ = app;
         Pill(app, dir);
         Assert.IsTrue(Gone(app, 5000), "the pill did not go by itself. Log:\n" + Tail(dir));
         Assert.IsTrue(FrameProbe.LogHas(dir, "osd: faded and hidden (seq 1)", 2000), "no fade line. Log:\n" + Tail(dir));
 
-        var w = Pill(app, dir);
-        var at = Mid(Part(w, "num", dir));
-        QsClick.Clear(at, app.Proc.Id, "num");
-        FrameProbe.MoveTo(at.X, at.Y);
+        Pill(app, dir);
+        Over(app);
         Thread.Sleep(4500);
         Assert.IsTrue(FrameProbe.Showing(Hwnd(app)), "the pill went with the pointer on it. Log:\n" + Tail(dir));
-        FrameProbe.CursorAway();
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);   // a real move: a set cursor position gives the pill no leave
         Assert.IsTrue(Gone(app, 5000), "the pill stayed after the pointer left. Log:\n" + Tail(dir));
     }
 

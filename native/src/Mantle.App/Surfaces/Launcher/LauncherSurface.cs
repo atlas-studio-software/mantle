@@ -154,7 +154,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         _q.PreviewKeyDown += OnKey;
         _q.GotFocus += (_, _) => FocusLine();                             // .slot:focus-within::after
         _q.LostFocus += (_, _) => FocusLine();
-        _q.Loaded += (_, _) => HideClearButton();
+        _q.Loaded += (_, _) => { HideClearButton(); if (Win32.GetForegroundWindow() == _hwnd) LineTakesKeys("it was loaded"); };
         // the query keeps the keyboard while the launcher is up: a press on a row or the list is no reason to lose it (LAU-046)
         _q.LosingFocus += (_, e) => { if (_shown && e.NewFocusedElement != null) e.TryCancel(); };
         // lane r16-trial-fixes: the window is larger than the pane (the shadow's room round it: ShadowRoom in the islands
@@ -174,9 +174,9 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         };
         _win.Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated) KeyboardArrived();
+            if (e.WindowActivationState != WindowActivationState.Deactivated) { KeyboardArrived(); LineTakesKeys("the window was activated"); }
             // LAU-025: focus lost to another window closes it (a --test launcher that takes no keyboard is never active)
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && (!_ctx.Test || _keys)) Hide("blur");
+            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && (!_ctx.Test || _keys)) Blurred();
         };
         ApplyTheme(dark: false);
         _themeSub = ctx.On<ThemePayload>("theme", t =>

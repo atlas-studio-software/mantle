@@ -127,7 +127,7 @@ public class DownloadsKeysTests
             w = Shelf(app, dir);
             Second(profile, "--test-rest=on:uitest-game runs");
             Assert.IsTrue(Host.Until(() => Status(btn) == "resting", 10000), $"the button did not go resting ({Status(btn)})");
-            Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 5000), "the shelf does not say it is paused");
+            Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 5000), $"the shelf does not say it is paused but \"{El(w, "dl.empty.big").Name}\". Log:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(25)));
             Assert.AreEqual("resting", Status(El(w, "dl.empty")));
             Host.Screenshot("downloads-resting-light");
             // changed for native only (the user, 2026-11-16): a press on the button during the rest reads and lists the folder

@@ -21,6 +21,11 @@ public static class DownloadsWords
     public static bool Bad(JsonElement s) => s.ValueKind == JsonValueKind.Object
         && (s.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False || Str(s, "state") is "missing" or "unreadable" or "unresolved" or "error");
 
+    /// <summary>The state carries no list to show: the folder could not be read, or the feature rests or is stopped (what it
+    /// pushes as it goes says ok, and an open shelf must not read that as an empty folder).</summary>
+    public static bool NoList(JsonElement s) => s.ValueKind == JsonValueKind.Object
+        && (s.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.False || Str(s, "state") is "resting" or "stopped");
+
     /// <summary>The button is drawn muted: the folder cannot be read, or the feature was stopped. Changed for native only (the
     /// user, 2026-11-16): not while it rests for a game, since a press opens the panel then too; the open shelf says what it could not read.</summary>
     public static bool Muted(JsonElement s) => Bad(s) || Str(s, "state") == "stopped";

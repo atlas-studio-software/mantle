@@ -28,6 +28,25 @@ public sealed partial class GlassTests
         return (c.N, c.Worst);
     }
 
+    /// The dark dropdown's lip: the first row inside its hairline is the still under the window's tint with white at #12 over it.
+    static void LipIs(string dir, string name, IntPtr h, System.Drawing.Rectangle rows, int pad)
+    {
+        const double White = 0x12 / 255.0;
+        double a = TintOf(dir, name, true);
+        int x0 = rows.Left + 8, x1 = rows.Right - 8, y = rows.Top - pad, n = 0;
+        Assert.IsTrue(x1 > x0, $"{name}: no room for its lip ({rows})");
+        var px = Win32.Grab(x0, y, x1 - x0, 1);
+        for (int x = x0; x < x1; x += 3) {
+            if (Expected(x, y, Monitor(h), true, a, outer: true) is not { } e) continue;
+            int i = (x - x0) * 4;
+            double r = e.R + (255 - e.R) * White, g = e.G + (255 - e.G) * White, b = e.B + (255 - e.B) * White;
+            n++;
+            Assert.IsTrue(Math.Abs(px[i + 2] - r) <= Tol && Math.Abs(px[i + 1] - g) <= Tol && Math.Abs(px[i] - b) <= Tol,
+                $"{name}: its lip at ({x},{y}) is {px[i + 2]},{px[i + 1]},{px[i]}, want {r:0},{g:0},{b:0}\n{Tail(dir)}");
+        }
+        Assert.IsTrue(n >= 12, $"{name}: only {n} sample points on its lip");
+    }
+
     static AutomationElement El(IntPtr h, string id)
     {
         var win = Host.Uia.FromHandle(h);
@@ -55,7 +74,10 @@ public sealed partial class GlassTests
         string lookDir = Fixture("top-" + theme, still);
         // MANTLE_TEST_HOVER=1: the bottom bar hides at rest (the cursor stays away; the menus are opened through UI
         // Automation), so the at-rest CPU below is the top bar's and not the shown bottom bar's (HoverTests measures that)
-        var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = lookDir, ["MANTLE_TEST_GLASS"] = "", ["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok", ["MANTLE_TEST_HOVER"] = "1" };
+        var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = lookDir, ["MANTLE_TEST_GLASS"] = "", ["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok", ["MANTLE_TEST_HOVER"] = "1",
+            // no background recompiling (HoverTests' idle test says why): it runs through the first minutes, so it landed on
+            // the first reading below (with the still) and not on the second (without), and the build that ships has none
+            ["DOTNET_TieredCompilation"] = "0" };
         using var app = BarApp.Launch("glass-top-" + theme + "-" + Guid.NewGuid().ToString("N")[..4], theme: theme, wait: false, env: env, extra: new[] { "--bench-out=" + dir });
         int pid = app.Proc.Id;
         Host.Started(() => FrameProbe.Log(dir));
@@ -97,12 +119,16 @@ public sealed partial class GlassTests
         StringAssert.Matches(FrameProbe.Log(dir), new Regex(@"glass top bar menu 0: painted the desktop still [^\r\n]*tint " + theme + AutoWords));
         Thread.Sleep(450);   // its slide has landed
         int pad = (int)Math.Floor((dark ? 4 : 5) * s);
+        // dark: the box's top row inside the hairline is its lip (topbar.css's dark .dd: --lg-lip-up, white at .07; the app's
+        // LgLip #12), not the bare still. It is checked on its own below
+        int lip = dark ? (int)Math.Ceiling(s) : 0;
         (int, int, int, int)[] Pads()
         {
             var r = El(bar, "topbar.menu.0").BoundingRectangle;
-            return new[] { (r.Left + 8, r.Right - 8, r.Top - pad, r.Top), (r.Left + 8, r.Right - 8, r.Bottom, r.Bottom + pad) };
+            return new[] { (r.Left + 8, r.Right - 8, r.Top - pad + lip, r.Top), (r.Left + 8, r.Right - 8, r.Bottom, r.Bottom + pad) };
         }
         var menu = Strict(dir, "top bar menu 0", bar, Pads, dark, theme + "-topbar-menu", outer: true);
+        if (dark) LipIs(dir, "top bar menu 0", bar, El(bar, "topbar.menu.0").BoundingRectangle, pad);
         Assert.AreEqual(1, Count(FrameProbe.Log(dir), "glass: the desktop still 1600x900 cover-fit"), "the dropdown decoded the still again (it is shared):\n" + Tail(dir));
         El(bar, "topbar.title.mantle").AsButton().Invoke();
         Host.LogContains(() => FrameProbe.Log(dir), "topbar: menu closed", "the Mantle menu did not close", 4000);
@@ -116,7 +142,9 @@ public sealed partial class GlassTests
         Thread.Sleep(1500);
         int said = Count(FrameProbe.Log(dir), "glass top bar");
         double perMs = CyclesPerMs();
+        var before = ThreadCpu.Take(pid);
         var withStill = (A: Rest(app.Proc, 6000, perMs), B: Rest(app.Proc, 6000, perMs));
+        string busy = "\nthe threads over both readings with the still:\n" + ThreadCpu.Diff(before, ThreadCpu.Take(pid)).Table();
         Assert.AreEqual(said, Count(FrameProbe.Log(dir), "glass top bar"), "the top bar's look did work at rest:\n" + Tail(dir));
 
         // the same window without a still: look.json's desktop record says there is no picture (another rev, as Mantle writes it)
@@ -137,9 +165,9 @@ public sealed partial class GlassTests
         Console.WriteLine(line);
         File.AppendAllLines(Path.Combine(Host.OutDir, "glass-idle.txt"), new[] { line });
         // the top bar alone, painting the still, at rest: under 1 % of a core in both themes (the idle limit)
-        Assert.IsTrue(tickWith < 1.0, "the top bar painting the still costs 1 % of a core or more at rest: " + line);
+        Assert.IsTrue(tickWith < 1.0, "the top bar painting the still costs 1 % of a core or more at rest: " + line + busy);
         // and the still itself adds ~0: no timer, no redraw, one static brush the compositor draws
-        Assert.IsTrue(cyWith - cyWithout < StillAddsPoints, "the still costs the top bar CPU at rest: " + line);
+        Assert.IsTrue(cyWith - cyWithout < StillAddsPoints, "the still costs the top bar CPU at rest: " + line + busy);
     }
 
     /// How much more of one core the top bar at rest may use with the still than without it, in percentage points of the

@@ -173,7 +173,11 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
         _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
         _inkT = _ink.Of("LgInk"); _inkT2 = _ink.Of("LgInk2"); _inkWarn = _ink.Of("LgWarn"); _fill0 = _ink.Of("LgFill0");
         _root = new Grid { Background = B("LgFill0") };
+        // the pane's row is as tall as the pane (Arrange), the window's rest is the other row: in one row the pane could never
+        // measure taller than the window it is in, so the window never grew with the open panel and cut its rows off
+        _root.RowDefinitions.Add(new RowDefinition()); _root.RowDefinitions.Add(new RowDefinition());
         _shadowHost = new Grid { IsHitTestVisible = false };
+        Grid.SetRowSpan(_shadowHost, 2);
         _root.Children.Add(_shadowHost);
 
         // the pill: glyph | level | number | chevron (grid-template-columns: 28px 1fr 30px 26px; gap 8; padding 0 9 0 8)
@@ -207,8 +211,10 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
         _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
         BuildApps();
-        _panel = new StackPanel { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };
+        // a plain StackPanel has no automation peer: its id and name would reach no screen reader (LauncherUia.cs)
+        _panel = new Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_panel, "panel");
+        AutomationProperties.SetName(_panel, "App volumes");
 
         _stack = new StackPanel();
         _lip = new Border { IsHitTestVisible = false, BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -261,6 +267,11 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
         if (_below) { _stack.Children.Add(_pillLine); _stack.Children.Add(_panel); _stack.Children.Add(_why); }
         else { _stack.Children.Add(_panel); _stack.Children.Add(_pillLine); _stack.Children.Add(_why); }
         _pane.VerticalAlignment = _below ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        // the free row is on the side away from the bar
+        var rest = new GridLength(1, GridUnitType.Star);
+        _root.RowDefinitions[0].Height = _below ? GridLength.Auto : rest;
+        _root.RowDefinitions[1].Height = _below ? rest : GridLength.Auto;
+        Grid.SetRow(_pane, _below ? 0 : 1);
     }
 
     static Viewbox WarnGlyph()

@@ -136,7 +136,7 @@ internal sealed class DownloadsShelf
         var v = View;
         bool has = v.ValueKind == JsonValueKind.Object;
         var items = has && v.TryGetProperty("items", out var it) && it.ValueKind == JsonValueKind.Array ? it.EnumerateArray().ToList() : new List<JsonElement>();
-        bool bad = has && v.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False;
+        bool bad = DownloadsWords.NoList(v);
         string state = Str(v, "state") ?? "";
         int partial = Int(v, "partial") is int p and > 0 ? p : Int(State, "partial") ?? 0;
         _sub.Text = partial > 0 ? $"{partial} still downloading…" : "";
@@ -228,7 +228,8 @@ internal sealed class DownloadsShelf
     {
         // the one Mantle empty-state recipe (panels/downloads.css .dl-empty): padding 32 16, a 40 DIP tile at radius 12 for
         // "nothing yet", the line 14 / 600, the sentence 12 in text-2, 4 apart
-        var u = new StackPanel { Padding = new Thickness(16, 32, 16, 32), Spacing = 4 };
+        // a plain panel has no automation peer: neither its name nor its state would reach a screen reader
+        var u = new Mantle.App.Surfaces.Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(16, 32, 16, 32), Spacing = 4 };
         Uia(u, "dl.empty", big);
         AutomationProperties.SetItemStatus(u, status);
         if (status == "empty")

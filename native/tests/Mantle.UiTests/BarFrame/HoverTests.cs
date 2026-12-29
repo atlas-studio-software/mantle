@@ -133,11 +133,14 @@ public sealed partial class HoverTests
         guard.Require(Host.Until(() => fx.Keys.Count(k => k == vk) > before, 2000), when + ": the key did not reach the game");
     }
 
-    static void ClockIsRight(BarApp app)
+    /// Read off the window's handle: these runs start with no window to wait for, so <see cref="BarApp.Window"/> is never set.
+    static void ClockIsRight(IntPtr h)
     {
         string[] Now() => new[] { DateTime.Now.AddSeconds(-2), DateTime.Now }.SelectMany(t => new[] { t.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture), t.ToString("H:mm", System.Globalization.CultureInfo.InvariantCulture) }).ToArray();
+        var t = Host.Until(() => Host.Uia.FromHandle(h).FindFirstDescendant(cf => cf.ByAutomationId("bar.clock.time")), 5000);
+        Assert.IsNotNull(t, "no bar.clock.time on the bar");
         string shown = "";
-        Assert.IsTrue(Host.Until(() => Now().Contains(shown = app.Find("bar.clock.time").Name ?? "", StringComparer.OrdinalIgnoreCase), 1500), $"the bar's clock says '{shown}' at {DateTime.Now:HH:mm:ss}");
+        Assert.IsTrue(Host.Until(() => Now().Contains(shown = t!.Properties.Name.ValueOrDefault ?? "", StringComparer.OrdinalIgnoreCase), 1500), $"the bar's clock says '{shown}' at {DateTime.Now:HH:mm:ss}");
     }
 
     /// BAR-091, 092, 094, 725, 726, 804: a full-screen game that Mantle rests for. The edge brings the bar up over it, the game
@@ -169,7 +172,7 @@ public sealed partial class HoverTests
         guard.Require(Win32.IsWindowVisible(h), "the bar hid with the cursor resting on the pill. Log:\n" + Tail(dir));
         guard.Require(FrameProbe.TopAt(px, py) == h, "the bar is up but the game covers it");
         GameHasTheKeys(guard, fx, 0x4B, "with the bar up");
-        ClockIsRight(app);
+        ClockIsRight(h);
         Host.Screenshot("frame-game-revealed");
         FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);
         Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 2000), "the bar did not hide within 2 s of the cursor leaving. Log:\n" + Tail(dir));
@@ -327,7 +330,14 @@ public sealed partial class HoverTests
         {
             string run = electron ? "electron " + theme : theme;
             // the app's own idle probe counts the same window from inside (UI-thread messages, timers, sidecar lines)
-            var env = new Dictionary<string, string> { ["MANTLE_TEST_IDLE_PROBE"] = $"3000,{HiddenMs}" };
+            var env = new Dictionary<string, string>
+            {
+                ["MANTLE_TEST_IDLE_PROBE"] = $"3000,{HiddenMs}",
+                // The self-contained build recompiles its busy methods in the background for the first minutes of a run (tiered
+                // compilation): 802 of the 1,028 cycle-ms in run f918e3 were that one thread. The build that ships is compiled
+                // ahead of time and has no such thread, so it is off here and what is left is Mantle's own work.
+                ["DOTNET_TieredCompilation"] = "0",
+            };
             if (electron) env["MANTLE_TEST_GLASS"] = "electron";
             var (app, h, dir) = Hover("cpu-" + (electron ? "electron-" : "") + theme, theme, env);
             using var _ = app;

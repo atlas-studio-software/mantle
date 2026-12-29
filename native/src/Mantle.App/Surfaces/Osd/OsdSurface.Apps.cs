@@ -8,6 +8,7 @@ using Mantle.App.Surfaces.Bar.Media;
 using Mantle.Core.Features.Osd;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
@@ -83,7 +84,7 @@ internal sealed partial class OsdSurface
 
     StackPanel StateBlock(string title, string text, bool bad)
     {
-        var block = new StackPanel { Padding = new Thickness(2, 12, 2, 10) };
+        var block = new Launcher.LauncherStack(AutomationControlType.Group) { Padding = new Thickness(2, 12, 2, 10) };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 2) };
         if (bad) head.Children.Add(WarnGlyph());
         head.Children.Add(new TextBlock { Text = title, FontFamily = TextFont, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = B(bad ? "LgWarn" : "LgInk"), FontSize = Small });
@@ -111,7 +112,7 @@ internal sealed partial class OsdSurface
     {
         readonly OsdSurface _o;
         readonly OsdAppRow _r;
-        public readonly Grid Root = new() { ColumnSpacing = 9, RowSpacing = 2, Padding = new Thickness(0, 6, 0, 6) };
+        public readonly Launcher.LauncherGrid Root = new(AutomationControlType.Group) { ColumnSpacing = 9, RowSpacing = 2, Padding = new Thickness(0, 6, 0, 6) };
         public bool First;
         readonly Border _tile = new() { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         readonly TextBlock _letter = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -185,6 +186,7 @@ internal sealed partial class OsdSurface
 
             PaintIcon();
             Say(_nameRun, _r.Name);
+            Name(Root, _r.Name);
             Say(_stopped, _r.Active ? "" : "  ·  stopped");
             _name.FontFamily = _val.FontFamily = _errText.FontFamily = _letter.FontFamily = TextFont;
             _name.FontSize = _val.FontSize = _letter.FontSize = _o.Small;

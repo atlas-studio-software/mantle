@@ -157,13 +157,24 @@ public class OsdSurfaceTests
         StringAssert.StartsWith(why!.Name, "Mute did not take: ");
         Assert.AreEqual("62", num.Name, "a refused mute changed the number");
 
-        // the chevron: the panel opens over the pill, wider, with the apps (here the "can't be read" block)
+        // the chevron: the panel opens over the pill, wider, with this machine's own reading: its apps, or the words in their
+        // place (a runner without a playback device answers with no apps, which is not a failed reading)
         GetWindowRect(osd, out r);
         pillY = (int)num.BoundingRectangle.Top + (int)(num.BoundingRectangle.Height / 2);
         Press(win, "more");
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByName("Sound")) != null, 4000), "the chevron did not open the panel:\n" + Tail(app.Log));
         Assert.IsTrue(Host.Until(() => app.Log.Contains("(panel open)") && app.Log.Contains("osd: page drew 384x"), 4000), "the open panel did not report its size:\n" + Tail(app.Log));
-        Assert.IsNotNull(Host.Until(() => win.FindFirstDescendant(cf => cf.ByName("The apps can’t be read")), 4000), "the panel shows no apps and no state block");
+        const string says = "osd: app volumes: ";
+        string Said() => app.Log.Split('\n').LastOrDefault(l => l.Contains(says, StringComparison.Ordinal)) is { } line ? line[(line.IndexOf(says, StringComparison.Ordinal) + says.Length)..].Trim() : "";
+        Assert.IsTrue(Host.Until(() => Said().Length > 0, 4000), "the panel never said what it lists:\n" + Tail(app.Log));
+        string said = Said();
+        if (said.EndsWith(" listed", StringComparison.Ordinal))
+            Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("aname")) != null, 4000), "the panel lists apps (" + said + ") and shows none:\n" + Tail(app.Log));
+        else
+        {
+            StringAssert.Matches(said, new System.Text.RegularExpressions.Regex("^(The apps can’t be read|No apps are playing sound)$"));
+            Assert.IsNotNull(Host.Until(() => win.FindFirstDescendant(cf => cf.ByName(said)), 4000), "the panel says \"" + said + "\" in the log and not on screen:\n" + Tail(app.Log));
+        }
         Host.Screenshot("osd-light-panel");
 
         // dark: the face follows the host's theme event

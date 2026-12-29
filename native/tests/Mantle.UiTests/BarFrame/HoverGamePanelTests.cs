@@ -102,7 +102,7 @@ public sealed partial class HoverTests
         SecondStart("frame-gamestay", GameOff);
         Assert.IsTrue(FrameProbe.LogHas(dir, "back to full speed", 5000), "the rest did not end. Log:\n" + Tail(dir));
         Thread.Sleep(1000);
-        guard.Require(FrameProbe.Showing(l), "the end of the game closed the launcher. Log:\n" + Tail(dir));
+        guard.Require(FrameProbe.Showing(l), "the end of the game closed the launcher. What it said:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').Where(x => x.Contains("launcher: ", StringComparison.Ordinal)).TakeLast(12)) + "\nLog:\n" + Tail(dir));
         Assert.AreEqual(1, Windows(app, LauncherTitle), "the end of the game made a second launcher");
         FrameProbe.CursorAway();
     }

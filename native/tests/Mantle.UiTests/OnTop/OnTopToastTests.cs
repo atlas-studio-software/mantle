@@ -91,13 +91,15 @@ public class OnTopToastTests
     {
         var (app, dir) = Launch("ontop-again", Stopped);
         using var _ = app;
-        int raised = FrameProbe.Count(dir, "raised: on top of everything");
+        int raised = FrameProbe.Count(dir, "ontop: raised: on top of everything");
         var (h, pane) = Show(app, dir);
         Assert.AreEqual("No longer on top: Notes", pane.Name);
         Assert.AreEqual("", pane.Properties.HelpText.ValueOrDefault ?? "", "an unpin has a second line");
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Hwnd(app)), 5000), "the pop-up stayed. Log:\n" + Tail(dir));
         Assert.AreEqual(h, Show(app, dir).H, "a second result within 30 s made a new window");
-        Assert.IsTrue(FrameProbe.Count(dir, "raised: on top of everything") >= raised + 2, "it was not raised at each show. Log:\n" + Tail(dir));
+        // Windows is asked 60 ms after each raise whether it worked, and only then is the line written
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, "ontop: raised: on top of everything") >= raised + 2, 3000),
+            $"it was not raised at each show ({FrameProbe.Count(dir, "ontop: raised: on top of everything") - raised} of 2). Log:\n" + Tail(dir));
         Assert.IsTrue(FrameProbe.LogHas(dir, "the pop-up window was destroyed (30 s unused)", 40000), "an unused window stayed. Log:\n" + Tail(dir));
         Assert.AreEqual(IntPtr.Zero, Hwnd(app));
     }

@@ -68,9 +68,11 @@ public class TimerPopupTests
     public void A_test_run_never_asks_for_the_chime() => T(async (r, w) =>
     {
         await Finish(r);
+        Assert.False(r.Logged("would play the chime"));   // only once the card is drawn
         w.Own.Drew(new[] { w.Card!.Id });
         await Yields();
         Assert.Equal(0, w.Chimes); Assert.Empty(w.Beeps); Assert.Equal("muted", Done(r, "sound"));
+        Assert.True(r.Logged("would play the chime (muted in --test)"));
     }, test: true);
 
     [Fact]

@@ -62,7 +62,8 @@ internal sealed class ToastsSurface : ISurface
     sealed class Item
     {
         public ToastCard B = null!;
-        public BannerBox El = null!;
+        public Grid El = null!;       // the card with its ring and soft shadow: what is laid out, slides and fades
+        public BannerBox Box = null!;   // the card itself: what a screen reader is told about, so its rectangle holds no shadow
         public Border Face = null!, Ring = null!, Lip = null!;
         public Mantle.App.Shell.Glass.GlassLayer? Glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
         public bool GlassUp;                               // the picture is painted, so the face's own fill is off
@@ -341,7 +342,7 @@ internal sealed class ToastsSurface : ISurface
         var o = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(reduced ? 120 : InMs * .4) };
         Storyboard.SetTarget(o, it.El); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
         sb.Begin();
-        it.El.Announce();
+        it.Box.Announce();
     }
 
     void Arm(Item it)
@@ -567,21 +568,23 @@ internal sealed class ToastsSurface : ISurface
     void Build(Item it)
     {
         var b = it.B;
-        it.El = new BannerBox { Width = CardW, RenderTransform = new TranslateTransform(), Opacity = 0, Press = b.Own ? null : () => Click(it) };
-        AutomationProperties.SetLiveSetting(it.El, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        AutomationProperties.SetAutomationId(it.El, "toast-" + b.Id);
+        it.El = new Grid { Width = CardW, RenderTransform = new TranslateTransform(), Opacity = 0 };
+        it.Box = new BannerBox { Press = b.Own ? null : () => Click(it) };
+        AutomationProperties.SetLiveSetting(it.Box, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(it.Box, "toast-" + b.Id);
         it.Shadow = new Image { IsHitTestVisible = false, Stretch = Stretch.Fill, Margin = new Thickness(-ShadowPad), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
         it.Ring = new Border { BorderThickness = new Thickness(1), Margin = new Thickness(-1), IsHitTestVisible = false };
         it.Face = new Border { Padding = Old ? new Thickness(12, 10, 12, 12) : new Thickness(16, 12, 12, 16) };
         it.Lip = new Border { BorderThickness = new Thickness(0, 1, 0, 0), IsHitTestVisible = false };
-        it.El.Children.Add(it.Shadow); it.El.Children.Add(it.Ring); it.El.Children.Add(it.Face); it.El.Children.Add(it.Lip);
+        it.Box.Children.Add(it.Face); it.Box.Children.Add(it.Lip);
+        it.El.Children.Add(it.Shadow); it.El.Children.Add(it.Ring); it.El.Children.Add(it.Box);
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
             // the card paints the desktop still lined up with the screen under its own rows' tint; no still: its own face
             Mantle.App.Shell.Glass.GlassLayer? gl = null;
             gl = it.Glass = new Mantle.App.Shell.Glass.GlassLayer("toast " + it.B.Id, _hwnd, new CornerRadius(D("LgRPop")), Mantle.App.Shell.Glass.GlassLayer.At(_hwnd, () => gl!.Picture),
                 plain => { it.GlassUp = !plain; it.Face.Background = plain ? Face() : null; });
-            it.El.Children.Insert(1, gl.Tint);
-            it.El.Children.Insert(1, gl.Picture);
+            it.Box.Children.Insert(0, gl.Tint);
+            it.Box.Children.Insert(0, gl.Picture);
         }
         it.El.SizeChanged += (_, _) => Shade(it);
         it.El.PointerEntered += (_, _) => it.X.Opacity = 1;   // each card shows its own X
@@ -645,7 +648,7 @@ internal sealed class ToastsSurface : ISurface
         if (BannerPicture.Of(b.Image, () => ib.Visibility = Visibility.Collapsed) is { } pic) { ib.Child = new Image { Source = pic, Stretch = Stretch.UniformToFill }; col.Children.Add(ib); }
         if (b.Own) OwnBox(it, col);
         it.Face.Child = col;
-        AutomationProperties.SetName(it.El, BannerWords.Name(b));
+        AutomationProperties.SetName(it.Box, BannerWords.Name(b));
         ToolTipService.SetToolTip(it.Face, BannerWords.Card(b));
     }
 

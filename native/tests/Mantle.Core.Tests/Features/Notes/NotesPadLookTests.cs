@@ -30,6 +30,7 @@ public class NotesPadLookTests
 
         var bad = NotesPadLook.FootOf(V(dirty: true, savedOk: false, reason: "the disk is full", due: 9_000), 10_000, true, Clock);
         Assert.Equal(("Not saved: the disk is full", true, true, false), (bad.Words, bad.Warn, bad.NotSavedLine, bad.Undo));   // over Undo and Saving
+        Assert.False(bad.TryAgain);   // it retries by itself; Try again reads the file, so it is only for notes that did not open
         Assert.EndsWith("notes.md", bad.Tip);
 
         var undo = NotesPadLook.FootOf(V(savedAt: 1), 10_000, true, Clock);

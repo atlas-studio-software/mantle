@@ -40,11 +40,13 @@ internal static class ZOrder
     public static bool IsTopmost(IntPtr h) => (GetWindowLongPtr(h, -20).ToInt64() & 0x8) != 0;
 
     /// Give `h` the foreground from the test process: an injected Alt tap makes this process the last
-    /// input's owner, which lifts Windows' foreground lock for one SetForegroundWindow.
+    /// input's owner, which lifts Windows' foreground lock for one SetForegroundWindow. A window that is in front already
+    /// gets no tap: a lone Alt opens the menu state of a window with a system menu, and that state eats the next key.
     public static bool Foreground(IntPtr h)
     {
         for (int i = 0; i < 5; i++)
         {
+            if (Win32.GetForegroundWindow() == h) return true;
             var inp = new INPUT[2];
             inp[0].type = 1; inp[0].u.ki = new KEYBDINPUT { vk = 0x12 };
             inp[1].type = 1; inp[1].u.ki = new KEYBDINPUT { vk = 0x12, flags = 0x2 };

@@ -162,14 +162,16 @@ public class NotesTests
         Thread.Sleep(500);   // the pad's first copy of the notes
         Write(rig, pad, "Keep these words");
         rig.NameIs(pad, "notes.status", s => s.StartsWith("Not saved: ", StringComparison.Ordinal) && s.Contains("in the way", StringComparison.Ordinal), "a refused save is not said in the foot", 10000);
-        rig.Find(pad, "notes.retry");
+        // a refused save is tried again by itself (every 5 s, and at the next key): "Try again" is only for notes that could
+        // not be OPENED, and what it does is read the file, so it must not stand here beside words that are not saved
+        Assert.IsNull(ToolRig.Peek(pad, "notes.retry"), "Try again (which reads the file) is offered for a refused save");
+        rig.Find(pad, "notes.delete");   // the foot keeps its usual button
         Assert.AreEqual("Keep these words", Text(pad), "the words left the pad after a refused save");
         Host.Screenshot("notes-not-saved");
 
         File.Delete(rig.NotesDir);
-        if (ToolRig.Peek(pad, "notes.retry") is { } again) try { again.AsButton().Invoke(); } catch (Exception) { /* the pad's own retry was first */ }
         Saved(rig, "Keep these words", "the words were not saved once the folder was free");
         rig.NameIs(pad, "notes.status", s => s.StartsWith("1 note · Saved ", StringComparison.Ordinal), "the foot still says not saved");
-        Assert.IsTrue(Host.Until(() => ToolRig.Peek(pad, "notes.retry") == null, 3000), "Try again stayed after the save worked");
+        Assert.AreEqual("Keep these words", Text(pad), "the words left the pad after the save worked");
     }
 }
