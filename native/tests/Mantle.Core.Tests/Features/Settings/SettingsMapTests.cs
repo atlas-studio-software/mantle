@@ -25,7 +25,23 @@ public class SettingsMapTests
     ]);
 
     /// Every page lane relies on this one: a wrong id, a double row id, a throw in a page's class shows here and not on screen.
-    [Fact] public void Every_real_section_and_page_loads() => Assert.Empty(new SettingsMap(SettingsCatalog.All).Faults);
+    [Fact] public void Every_real_section_and_page_loads() => Assert.Empty(new SettingsMap(SettingsMap.Real).Faults);
+
+    /// The app reads this list; it once read an empty one of its own, and Settings opened with an empty sidebar.
+    [Fact]
+    public void The_list_the_app_gets_is_the_real_one()
+    {
+        Assert.Same(SettingsCatalog.All, SettingsMap.Real);
+        Assert.Superset(new HashSet<string> { "home", "system", "network", "mantle", "about", "update" }, new SettingsMap(SettingsMap.Real).Sections.Select(s => s.Id).ToHashSet());
+    }
+
+    [Fact]
+    public void Not_one_section_is_a_fault_and_a_log_line()
+    {
+        var lines = new List<string>();
+        Assert.Equal(["settings: " + SettingsMap.Nothing], new SettingsMap([], lines.Add).Faults);
+        Assert.Equal(["settings: there is not one section to show"], lines);
+    }
 
     [Fact]
     public void Home_first_then_windows_then_mantle_each_by_order()

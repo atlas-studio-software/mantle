@@ -47,7 +47,13 @@ public sealed partial class SettingsMap
     /// Everything that is down, "id: why". A test holds this empty for the real pages.
     public IReadOnlyList<string> Faults { get; }
 
-    /// <param name="sources"><c>Mantle.Generated.SettingsCatalog.All</c>.</param>
+    /// <summary>Every section and page of Mantle Settings. The generated catalog is internal to this assembly, so this is how
+    /// the app gets it.</summary>
+    public static IReadOnlyList<SectionSource> Real => Mantle.Generated.SettingsCatalog.All;
+    /// Why Settings has nothing to show, when there is not one section.
+    public const string Nothing = "Mantle did not find its settings pages";
+
+    /// <param name="sources"><see cref="Real"/>.</param>
     public SettingsMap(IReadOnlyList<SectionSource> sources, Action<string>? log = null)
     {
         var faults = new List<string>();
@@ -76,6 +82,7 @@ public sealed partial class SettingsMap
             }
         }
         Sections = list.OrderBy(s => s.Def.Group).ThenBy(s => s.Def.Order).ToArray();   // OrderBy keeps the id order of equals
+        if (list.Count == 0) { faults.Add("settings: " + Nothing); log?.Invoke("settings: there is not one section to show"); }
         Faults = faults;
     }
 

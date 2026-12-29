@@ -23,6 +23,7 @@ public class UnfoldWindowTests
         public readonly BarApp App;
         readonly string _script = Path.Combine(Path.GetTempPath(), "mantle-unfold-uitest-" + Guid.NewGuid().ToString("N")[..8] + ".json");
         int _n;
+        System.Diagnostics.Stopwatch? _unlocked;                           // since the app answered the last unlock
 
         public Run(string profile)
         {
@@ -51,16 +52,22 @@ public class UnfoldWindowTests
         /// How the next opening or cover is drawn: "gpu", "software" or "fade"; null = the best there is.
         public void Draw(string? tech) => Send("tech", tech: tech);
 
-        /// One opening, from the lock to the hidden window: what the log keeps of it.
+        /// The app's own rule (UNF-017, UnfoldTimes.Debounce): an unlock within 3 s of the last one shows nothing, on purpose.
+        const int Debounce = 3000;
+
+        /// One opening, from the lock to the hidden window: what the log keeps of it. A second one is locked only once the rule
+        /// above is over, so each is an opening the app owes.
         public JsonObject Open()
         {
+            if (_unlocked is { } since && since.ElapsedMilliseconds <= Debounce) Thread.Sleep(Debounce + 50 - (int)since.ElapsedMilliseconds);
             int had = (int)Send("state")["plays"]!;
             Send("fire", "lock");
             Assert.IsTrue(Host.Until(Seen, 5000, 20), "the lock did not put the overlay up\n" + Tail());
             Send("fire", "unlock");
+            _unlocked = System.Diagnostics.Stopwatch.StartNew();
             Assert.IsTrue(Host.Until(() => !Seen(), 8000, 30), "the overlay stayed on the screen after the unlock\n" + Tail());
             var state = Send("state");
-            Assert.AreEqual(("idle", had + 1), ((string?)state["phase"], (int)state["plays"]!), "the unlock was not a play\n" + Tail());
+            Assert.AreEqual(("idle", had + 1), ((string?)state["phase"], (int)state["plays"]!), "the unlock was not a play; what the unfold did: " + state["history"]?.ToJsonString() + "\n" + Tail());
             return state;
         }
 

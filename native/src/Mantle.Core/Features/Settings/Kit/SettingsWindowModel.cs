@@ -72,7 +72,7 @@ public sealed class SettingsWindowModel : IDisposable
     bool _wasSearching, _shown, _dead, _asking, _askAgain, _quiet;
     int _turn;
 
-    /// <param name="make">Makes the map (<c>new SettingsMap(SettingsCatalog.All)</c>); asked again by "Try again" on a section that is down.</param>
+    /// <param name="make">Makes the map (<c>new SettingsMap(SettingsMap.Real, log)</c>); asked again by "Try again" on a section that is down.</param>
     /// <param name="windows">Windows Settings' own pages for the search (<c>SettingsTable.Pages</c>).</param>
     public SettingsWindowModel(Func<SettingsMap> make, ISettingsRoad road, HostClock clock, IReadOnlyList<string[]> windows, Action<string>? log = null)
     {
@@ -262,7 +262,7 @@ public sealed class SettingsWindowModel : IDisposable
         var at = _nav.At;
         var s = _map.Section(at.Section);
         var def = _map.PageAt(at);
-        var why = at.Down ?? _broken;
+        var why = at.Down ?? _broken ?? (_map.Sections.Count == 0 ? SettingsMap.Nothing : null);
         var turned = _turn != View.Turn;
         var v = new WindowView
         {

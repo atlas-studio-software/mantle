@@ -5,6 +5,7 @@ using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Features.Settings.Kit;
+using Mantle.Core.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -34,7 +35,10 @@ internal sealed partial class SettingsSurface
     TextBox _q = null!;
     Button _back = null!, _clear = null!, _retry = null!;
     TextBlock _help = null!, _downWords = null!, _saidWords = null!, _notSearched = null!;
-    Border _said = null!;
+    Border _said = null!, _fault = null!;
+    TextBlock _faultWords = null!;
+    string? _faultPart, _faultWhy, _faultLogged;                           // the first part the newest drawing could not draw, and why
+    bool _mended;                                                          // a test's made-up fault ends with "Try again"
     StackPanel _down = null!;
     Blocks _found = null!;
     StackPanel _foundNone = null!;
@@ -105,8 +109,20 @@ internal sealed partial class SettingsSurface
         Grid.SetColumn(_saidWords, 1); Grid.SetColumn(hush, 2);
         saidGrid.Children.Add(Glyph("\uE7BA", 14, "LvBarWarn")); saidGrid.Children.Add(_saidWords); saidGrid.Children.Add(hush);
         _said = new Border { Background = B("LvBarFillOn"), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 6, 6, 6), Margin = new Thickness(24, 0, 24, 8), MaxWidth = PageDip, Child = saidGrid, Visibility = Visibility.Collapsed };
-        Grid.SetColumn(_said, 1); Grid.SetRow(_said, 1);
-        g.Children.Add(_said);
+        // ---- and one for a part Mantle could not draw ----
+        _faultWords = Words("", 12, "LvBarWarn");
+        AutomationProperties.SetAutomationId(_faultWords, "settings.broken");
+        var again = Pill("Try again", "settings.broken.again");
+        again.Click += (_, _) => { _mended = true; Draw(); };                                   // the part was forgotten when it failed, so this makes it anew
+        var faultGrid = new Grid { ColumnSpacing = 10 };
+        faultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        faultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(again, 1);
+        faultGrid.Children.Add(_faultWords); faultGrid.Children.Add(again);
+        _fault = new Border { Background = B("LvBarFillOn"), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 6, 6, 6), Margin = new Thickness(24, 0, 24, 8), MaxWidth = PageDip, Child = faultGrid, Visibility = Visibility.Collapsed };
+        var lines = new StackPanel { Children = { _said, _fault } };
+        Grid.SetColumn(lines, 1); Grid.SetRow(lines, 1);
+        g.Children.Add(lines);
 
         // ---- the page ----
         _help = Words("", 12, "LvBarInk2");
@@ -208,20 +224,58 @@ internal sealed partial class SettingsSurface
             _late = false;
             _slow?.Stop();
         }
-        DrawSide(v);
-        DrawHead(v);
-        DrawSaid(v.Said);
         bool search = v.Found != null;
-        Text(_help, search ? "" : v.Help);
-        if (search) DrawFound(v); else NoFound();
-        DrawDown(v);
-        DrawLinks(search ? Array.Empty<PageLink>() : v.Links);
-        DrawCards(search || v.Down != null ? null : v.Page, turned);
-        DrawFoot(search ? Array.Empty<MoreLink>() : v.More);
-        ScrollBack(turned);
-        MarkRow();
-        if (search || v.Down != null || (v.Page is { Cards.Count: > 0 } && !_waits)) _timing?.Rows();   // NOTE-907
-        if (had && !Has(_page) && _mark == null) (FocusManager.FindFirstFocusableElement(_page) as Control ?? _back).Focus(FocusState.Programmatic);
+        _faultPart = _faultWhy = null;
+        Part("The sidebar", () => DrawSide(v), () => { _sideDrawn = null; _sideAt = null; });
+        Part("The header", () => DrawHead(v), () => _crumbDrawn = null);
+        Part("A message", () => { DrawSaid(v.Said); Text(_help, search ? "" : v.Help); DrawDown(v); }, () => { _saidWords.Text = ""; _downWords.Text = ""; });
+        Part("What was found", () => { if (search) DrawFound(v); else NoFound(); }, () =>
+        {
+            _foundDrawn = null;
+            _found.Set(Array.Empty<Blocks.Cell>());
+            _foundNone.Children.Clear();
+            _found.Visibility = _foundNone.Visibility = Visibility.Collapsed;
+        });
+        Part("The list of pages", () => DrawLinks(search ? Array.Empty<PageLink>() : v.Links), () => _linksDrawn = null);
+        Part("The settings of this page", () => DrawCards(search || v.Down != null ? null : v.Page, turned), () => { _slow?.Stop(); _cards.Children.Clear(); ForgetRows(); });
+        Part("The links under the page", () => DrawFoot(search ? Array.Empty<MoreLink>() : v.More), () => _moreDrawn = null);
+        Part("The place you were at", () =>
+        {
+            ScrollBack(turned);
+            MarkRow();
+            if (had && !Has(_page) && _mark == null) (FocusManager.FindFirstFocusableElement(_page) as Control ?? _back).Focus(FocusState.Programmatic);
+        }, () => { _wantScroll = null; _mark = null; });
+        DrawFault();
+        if (_faultPart == null && (search || v.Down != null || (v.Page is { } p ? p.Cards.Count > 0 && !_waits : v.Links.Count > 0))) _timing?.Rows();   // NOTE-907; a section that opens on its list of pages has that list as its rows
+    }
+
+    /// <summary>One part of the window. One that throws is logged with its name, says so on screen, and is forgotten so that
+    /// the next drawing makes it anew; the other parts are drawn all the same.</summary>
+    void Part(string name, Action draw, Action forget)
+    {
+        try
+        {
+            if (_ctx.Test && !_mended && Environment.GetEnvironmentVariable("MANTLE_TEST_SETTINGS_DRAWFAIL") == name) throw new SaidException("a made-up fault");
+            draw();
+            return;
+        }
+        catch (Exception x) when (x is not OutOfMemoryException)
+        {
+            string line = $"{name} could not be drawn: {PlatformWords.Kind(x)}";
+            if (_faultLogged != line) { _faultLogged = line; _ctx.Log.Line($"{name} could not be drawn: {PlatformWords.Trace(x)}"); }   // not once per drawing
+            if (_faultPart == null) (_faultPart, _faultWhy) = (name, PlatformWords.Why(x));
+        }
+        try { forget(); }
+        catch (Exception x) when (x is not OutOfMemoryException) { _ctx.Log.Line($"{name} could not be cleared: {PlatformWords.Kind(x)}"); }
+    }
+
+    void DrawFault()
+    {
+        string words = _faultPart == null ? "" : $"{_faultPart} could not be shown: {_faultWhy}";
+        if (_faultWords.Text == words) return;
+        _faultWords.Text = words;
+        _fault.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (words.Length > 0) Announce(_faultWords); else { _faultLogged = null; _ctx.Log.Line("everything is drawn again"); }
     }
 
     static void Text(TextBlock t, string? s)
@@ -434,6 +488,7 @@ internal sealed partial class SettingsSurface
         _brushes.Clear();
         _sideBtns.Clear();
         _sideDrawn = null; _crumbDrawn = null; _linksDrawn = null; _moreDrawn = null; _foundDrawn = null; _sideAt = null;
+        _faultLogged = null;
         _turn = -1;
     }
 

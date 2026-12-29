@@ -21,8 +21,10 @@ namespace Mantle.Generators;
 ///   [Section] / [PageOf("section")] on a class -> Mantle.Generated.SettingsCatalog.All: every Settings section
 ///                                      with its pages, each made on demand from the class's Section / Page member.
 ///
-/// Every catalog is emitted (empty when nothing is marked) wherever its attribute type is known, so a
-/// caller never depends on a feature or surface existing yet. A malformed mark is a build ERROR in plain
+/// The first three catalogs are emitted (empty when nothing is marked) wherever their attribute type is known, so a
+/// caller never depends on a feature or surface existing yet. SettingsCatalog is emitted only where the attribute is
+/// declared or used: the app once read its own empty copy instead of Mantle.Core's, and Settings opened with no
+/// sections; now that does not compile (the app asks SettingsMap.Real). A malformed mark is a build ERROR in plain
 /// words: a bad name, a name used twice, a handler with the wrong shape, a class that cannot be made.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
@@ -101,9 +103,9 @@ public sealed class CatalogGenerator : IIncrementalGenerator
             if (k.Features) spc.AddSource("Mantle.FeatureCatalog.g.cs", Features(spc, feat));
             if (k.Surfaces) spc.AddSource("Mantle.SurfaceCatalog.g.cs", Surfaces(spc, surf));
         });
-        var hasKit = context.CompilationProvider.Select(static (c, _) => c.GetTypeByMetadataName(SectionAttr) != null);
+        var hasKit = context.CompilationProvider.Select(static (c, _) => c.Assembly.GetTypeByMetadataName(SectionAttr) != null);   // this assembly's own, not a reference's
         context.RegisterSourceOutput(sections.Combine(pages).Combine(hasKit), static (spc, x) => {
-            if (x.Right) spc.AddSource("Mantle.SettingsCatalog.g.cs", Settings(spc, x.Left.Left, x.Left.Right));
+            if (x.Right || x.Left.Left.Length > 0 || x.Left.Right.Length > 0) spc.AddSource("Mantle.SettingsCatalog.g.cs", Settings(spc, x.Left.Left, x.Left.Right));
         });
     }
 

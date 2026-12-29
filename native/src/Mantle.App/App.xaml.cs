@@ -475,13 +475,13 @@ public partial class MantleApp : Application
             {
                 if (Mantle.Core.Features.Settings.SettingsFeature.Current is not { } f) return null;
                 Mantle.Core.Features.Settings.Kit.ISettingsRoad road = f.Road(settingsBus, settingsEvents, Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Owner);
-                System.Collections.Generic.IReadOnlyList<Mantle.Core.Features.Settings.Kit.SectionSource> all = Mantle.Generated.SettingsCatalog.All;
+                System.Collections.Generic.IReadOnlyList<Mantle.Core.Features.Settings.Kit.SectionSource> all = Mantle.Core.Features.Settings.Kit.SettingsMap.Real;
                 if (settingsTestPages)
                 {
                     road = new Mantle.Core.Features.Settings.SettingsTestPages.Road(road, () => clock.NowMs);
                     all = [.. all, Mantle.Core.Features.Settings.SettingsTestPages.Source];
                 }
-                return new Mantle.Core.Features.Settings.Kit.SettingsWindowModel(() => new Mantle.Core.Features.Settings.Kit.SettingsMap(all), road, clock,
+                return new Mantle.Core.Features.Settings.Kit.SettingsWindowModel(() => new Mantle.Core.Features.Settings.Kit.SettingsMap(all, log), road, clock,
                     Mantle.Core.Features.LauncherIndex.SettingsTable.Pages, log);
             }, a => settingsLoop.Post(a));
         });

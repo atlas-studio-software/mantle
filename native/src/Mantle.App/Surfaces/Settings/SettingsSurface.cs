@@ -104,9 +104,9 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             StopTimers();
             _ctx.Log.Line("made ahead and kept hidden: keep ready is on");
         }
-        catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception x) when (x is not OutOfMemoryException)
         {
-            _ctx.Log.Line($"could not be made ahead ({x.GetType().Name} 0x{x.HResult:X8}); it opens fresh");
+            _ctx.Log.Line($"could not be made ahead ({PlatformWords.Kind(x)}); it opens fresh");
             LetGo();
         }
     }

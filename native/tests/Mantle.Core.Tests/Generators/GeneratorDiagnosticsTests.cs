@@ -110,6 +110,14 @@ public class GeneratorDiagnosticsTests
     }
 
     [Fact]
+    public void Settings_an_assembly_that_only_refers_to_the_attributes_gets_no_catalog_of_its_own()
+    {
+        var (d, cat) = RunKit("public static class Plain { }");
+        Assert.DoesNotContain(d, x => x.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("", cat);   // an empty one there hides the real one: whoever reads it sees Settings without sections
+    }
+
+    [Fact]
     public void Settings_a_bad_id_or_one_used_twice_is_a_build_error()
     {
         Assert.Contains("[Section] \"Not Good\"", One(RunKit("[Section] public static class C { public static SectionDef Section { get; } = new(\"Not Good\", \"C\"); }").Diags, "MANTLE001").GetMessage());

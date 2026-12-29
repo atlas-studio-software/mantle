@@ -142,7 +142,7 @@ sealed class SettingsRig : IDisposable
             r = El(id).BoundingRectangle;
             bool under = r.IsEmpty || r.Bottom > box.Bottom - 4, over = !r.IsEmpty && r.Top < box.Top + 4;
             if (!under && !over) { Thread.Sleep(150); if (El(id).BoundingRectangle == r) return El(id); continue; }
-            Mouse.Scroll(under ? -1 : 1);
+            FrameProbe.Wheel(under ? -1 : 1);                               // FlaUI's own Mouse.Scroll(-1) sends nothing on .NET 9 and later
             Thread.Sleep(140);
         }
         Assert.Fail($"the wheel never brought {id} into view: it is at {r}, between {box.Top} and {box.Bottom}\n{Tail()}");

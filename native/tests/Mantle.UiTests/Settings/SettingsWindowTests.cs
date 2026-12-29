@@ -17,6 +17,7 @@ public class SettingsWindowTests
         Assert.IsFalse(k.Up, "a Settings window is there before anyone asked");
         k.Open();
         k.Heading("Home");
+        RowsCame(1);
         foreach (var id in new[] { "settings.island", "settings.title", "settings.find", "settings.min", "settings.close", "settings.back", "settings.side.mantle", "settings.side.kinds" }) k.El(id);
         Assert.IsTrue(k.On("settings.side.home"), "Home is not the marked section");
         Assert.IsFalse(k.El("settings.back").IsEnabled, "Back is on with nowhere to go back to");
@@ -48,6 +49,7 @@ public class SettingsWindowTests
         k.Open();                                                          // from nothing again
         Assert.AreNotEqual(was, k.Hwnd);
         k.Heading("Home");
+        RowsCame(2);
 
         // the size it was left at comes back; Win+I on the window in front closes it
         Assert.IsTrue(Math.Abs(k.Bounds.Width - 760 * s) <= 4, $"it was left {760 * s} wide and came back {k.Bounds.Width}");
@@ -55,6 +57,11 @@ public class SettingsWindowTests
         k.WinI();
         Assert.IsTrue(Host.Until(() => !k.Up, 6000), "Win+I on the window in front did not close it:\n" + k.Tail());
         Assert.IsFalse(k.App.Proc.HasExited, "closing Settings took Mantle with it");
+
+        // NOTE-907: the open's own line has a time for its first rows (it said "rows not drawn" while Settings had no sections)
+        void RowsCame(int opens)
+            => Assert.IsTrue(Host.Until(() => System.Text.RegularExpressions.Regex.Matches(k.Log, @"settings: opened \(.*, interactive \d+ ms").Count == opens, 5000),
+                $"open {opens} has no time for its first rows:\n{k.Tail()}");
     }
 
     [TestMethod]
@@ -195,6 +202,23 @@ public class SettingsWindowTests
         k.Key(VirtualKeyShort.ESCAPE);
         Assert.IsTrue(Host.Until(() => k.Try("settings.options.ex.many") is null or { IsOffscreen: true }, 3000), "Esc left the list open");
         Assert.IsTrue(k.Up, "Esc in a dropdown closed the window");
+    }
+
+    [TestMethod]
+    public void A_part_that_cannot_be_drawn_says_so_leaves_the_rest_and_Try_again_draws_it()
+    {
+        const string part = "The links under the page";
+        using var k = new SettingsRig("settings-drawfail", "dark", env: new Dictionary<string, string> { ["MANTLE_TEST_SETTINGS_DRAWFAIL"] = part });
+        k.Open();                                                          // the sidebar is there all the same
+        k.Heading("Home");
+        k.El("settings.broken");
+        Assert.AreEqual(part + " could not be shown: a made-up fault", k.Name("settings.broken"));
+        Assert.IsNull(k.Try("settings.more.0"), "the part that failed is there after all");
+        StringAssert.Contains(k.Log, part + " could not be drawn: ", k.Tail());
+        Host.Screenshot("settings-drawfail-dark");
+        k.Press("settings.broken.again", scroll: false);
+        k.El("settings.more.0");
+        Assert.IsTrue(Host.Until(() => k.Try("settings.broken") == null, 3000), "the line stays after the part was drawn\n" + k.Tail());
     }
 
     [TestMethod]

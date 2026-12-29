@@ -233,6 +233,20 @@ public class SettingsWindowModelTests
     }
 
     [Fact]
+    public void A_window_that_got_no_sections_says_so_and_try_again_brings_them()
+    {
+        using var w = new W(() => []);
+        w.M.Show(true);
+        Assert.Empty(w.V.Side);
+        Assert.Contains(SettingsMap.Nothing, w.V.Down);
+        w.Sources = Usual;
+        w.M.Retry();
+        Assert.Equal(["home", "system", "mantle"], w.V.Side.Select(s => s.Id));
+        Assert.Equal("home", w.V.At.Section);
+        Assert.Null(w.V.Down);
+    }
+
+    [Fact]
     public void A_read_that_failed_offers_try_again_and_that_reads_it_once_more()
     {
         using var w = new W();
