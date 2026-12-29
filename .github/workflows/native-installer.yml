@@ -3,8 +3,10 @@
 # Started by hand only. It never touches a release, a draft or a tag: the token can only read, and the file is kept as
 # an artifact of the run. The Electron installer has its own workflow, installer.yml.
 #
-# What it proves is in native/installer/ci-install-test.ps1: installs, asks, starts live, quits, updates over a live
-# copy, takes the place of the published Electron Mantle, refuses when Windows is not confirmed back, and removes.
+# All of it is native/installer/ci-installer.ps1, and this calls that script and nothing else: the pinned programs, the
+# build and native/installer/ci-install-test.ps1 (installs, asks, starts, quits, updates over a live copy, takes the
+# place of the published Electron Mantle, refuses when Windows is not confirmed back, and removes). Judge a run by the
+# script's last line, "INSTALLER-CI: ok" or "INSTALLER-CI: FAILED (step, reason)".
 # The version is native/VERSION, read by native/installer/build-installer.ps1; none is typed here.
 # The file is unsigned.
 name: native-installer
@@ -26,12 +28,6 @@ jobs:
     env:
       DOTNET_NOLOGO: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      # Pinned, and checked before it is run. The sum is the one winget's public manifest for this file carries.
-      NSIS_VERSION: '3.12'
-      NSIS_SHA256: 3bc2b06253a7e4957111be152ac6a536e0c7478a706e19da814038db5d706495
-      # The published Electron Mantle the native one takes the place of in the test.
-      ELECTRON_MANTLE_TAG: v0.1.1
-      ELECTRON_MANTLE_SHA256: 9f2c42693daf0978d1beb8522591c688806f81008652ef1819cd584862ceb5c6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,43 +37,11 @@ jobs:
         with:
           node-version: 24
 
-      - name: NSIS and the published Electron Mantle, each checked before use
+      - name: native/installer/ci-installer.ps1
         shell: pwsh
-        run: |
-          function Get-Checked([string]$url, [string]$file, [string]$sha256) {
-            curl.exe -fsSL --retry 3 -o $file $url
-            if ($LASTEXITCODE -ne 0) { throw "could not download $url (curl ended with $LASTEXITCODE)" }
-            $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
-            if ($got -ne $sha256) { throw "$url is not the pinned file: sha256 $got, wanted $sha256" }
-          }
-          $nsis = Join-Path $env:RUNNER_TEMP 'nsis-setup.exe'
-          Get-Checked "https://sourceforge.net/projects/nsis/files/NSIS%203/$env:NSIS_VERSION/nsis-$env:NSIS_VERSION-setup.exe/download" $nsis $env:NSIS_SHA256
-          $p = Start-Process -FilePath $nsis -ArgumentList '/S', '/D=C:\nsis-pinned' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "the NSIS setup ended with $($p.ExitCode)" }
-          $is = & C:\nsis-pinned\makensis.exe /VERSION
-          if ($is -ne "v$env:NSIS_VERSION") { throw "makensis says it is $is, not v$env:NSIS_VERSION" }
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\electron-mantle" | Out-Null
-          Get-Checked "https://github.com/atlas-studio-software/mantle/releases/download/$env:ELECTRON_MANTLE_TAG/Mantle-Setup.exe" "$env:RUNNER_TEMP\electron-mantle\Mantle-Setup.exe" $env:ELECTRON_MANTLE_SHA256
+        run: pwsh -NoProfile -File native/installer/ci-installer.ps1
 
-      - name: native/installer/build-installer.ps1
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File native/installer/build-installer.ps1 -MakeNsis C:\nsis-pinned\makensis.exe -Out native/out/installer | Tee-Object -Variable said
-          $code = $LASTEXITCODE
-          $line = @($said | Where-Object { $_ -match '^INSTALLER:' }) | Select-Object -Last 1
-          "$line" >> $env:GITHUB_STEP_SUMMARY
-          if ($code -ne 0 -or $line -notmatch '^INSTALLER: ok') { throw "no installer: $line (exit $code)" }
-
-      - name: native/installer/ci-install-test.ps1
-        shell: pwsh
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File native/installer/ci-install-test.ps1 -Setup native/out/installer/Mantle-Setup.exe -ElectronSetup "$env:RUNNER_TEMP\electron-mantle\Mantle-Setup.exe" -Out native/out/install-test | Tee-Object -Variable said
-          $code = $LASTEXITCODE
-          $line = @($said | Where-Object { $_ -match '^INSTALL TEST:' }) | Select-Object -Last 1
-          "$line" >> $env:GITHUB_STEP_SUMMARY
-          if ($code -ne 0 -or $line -notmatch ', 0 failed$') { throw "the install test failed: $line (exit $code)" }
-
-      - name: Keep the installer (unsigned) and what the test wrote
+      - name: Keep the installer (unsigned) and the logs of the build and the test
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -86,6 +50,5 @@ jobs:
             native/out/installer/Mantle-Setup.exe
             native/out/installer/Mantle-Setup.exe.sha256
             native/out/install-test/**
-            native/out/**/publish*.log
           retention-days: 5
           if-no-files-found: warn

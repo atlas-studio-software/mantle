@@ -354,6 +354,19 @@ Section "Uninstall"
   RMDir "${MENU}"
   DeleteRegKey HKCU "${APPS_ENTRY}"
   DeleteRegKey HKCU "${INSTALL_ENTRY}"
+  ; Mantle Player's entries in Windows' lists of apps, only those that start THIS copy: they would open nothing now. Here
+  ; and not earlier: a removal that is refused changes nothing. The setup never does this, so an update keeps them.
+  File "/oname=$PLUGINSDIR\take-out-player.ps1" "take-out-player.ps1"
+  nsExec::ExecToStack /OEM /TIMEOUT=60000 '"$PowerShell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\take-out-player.ps1" -InstallDir "$INSTDIR"'
+  Pop $R8
+  Pop $R9
+  ${If} $R8 != "0"
+    ${If} $R8 != "1"
+    ${OrIf} $R9 == ""
+      StrCpy $R9 "Mantle was removed. Whether Mantle Player is still in Windows' Open with list could not be checked ($R8). If it is there, it opens nothing."
+    ${EndIf}
+    Call un.sayLeft
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR.old\*.*"
     StrCpy $R9 "Mantle was removed. Some of its files could not be deleted: $INSTDIR.old can be deleted by hand."
     Call un.sayLeft

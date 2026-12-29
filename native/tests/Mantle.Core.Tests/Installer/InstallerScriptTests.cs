@@ -71,7 +71,7 @@ public class InstallerScriptTests
     [Fact]
     public void INST012_the_installer_ends_no_process_and_asks_for_no_administrator()
     {
-        foreach (var file in new[] { "mantle.nsi", "put-windows-back-native.ps1", "take-over-autostart.ps1" }) {
+        foreach (var file in new[] { "mantle.nsi", "put-windows-back-native.ps1", "take-over-autostart.ps1", "take-out-player.ps1" }) {
             string code = Regex.Replace(InstallerFiles.Read("native", "installer", file), @"(?m)^\s*[;#].*$", "");
             Assert.DoesNotMatch(new Regex(@"taskkill|Stop-Process|TerminateProcess|KillProc|\.Kill\(|RunAs|ExecShell", RegexOptions.IgnoreCase), code);
         }
@@ -189,7 +189,7 @@ public class InstallerScriptTests
     // ---- the cloud run
 
     /// A cloud test run of a snapshot carries no workflow files (they are taken out so that they do not start), so there the
-    /// two tests that read the workflow are skipped and say why. On a PC a missing workflow stays a failure.
+    /// test that reads the workflow is skipped and says why. On a PC a missing workflow stays a failure.
     sealed class WorkflowFactAttribute : FactAttribute
     {
         public WorkflowFactAttribute()
@@ -209,21 +209,59 @@ public class InstallerScriptTests
         Assert.Equal("workflow_dispatch:", Between(yml, "on:\n", "concurrency:")["on:\n".Length..].Trim());
         Assert.Equal("contents: read", Assert.Single(Regex.Matches(yml, @"(?m)^\s*permissions:\s*\n\s*(.+)$")).Groups[1].Value);
         Assert.DoesNotMatch(new Regex(@"\bwrite\b|\bgh \w|git (tag|push)|action-gh-release|secrets\.|GITHUB_TOKEN|github\.token", RegexOptions.IgnoreCase), yml);
-        // a program from elsewhere is checked before it is run
-        Assert.Equal(2, Regex.Matches(yml, @"_SHA256: [0-9a-f]{64}\n").Count);
-        Assert.True(yml.IndexOf("$nsis $env:NSIS_SHA256", StringComparison.Ordinal) is var check && check > 0 && check < yml.IndexOf("Start-Process -FilePath $nsis", StringComparison.Ordinal));
-        Assert.Contains("ELECTRON_MANTLE_TAG/Mantle-Setup.exe\" \"$env:RUNNER_TEMP\\electron-mantle\\Mantle-Setup.exe\" $env:ELECTRON_MANTLE_SHA256", yml);
+        // it runs the one script, so what a hand-started run and a cloud run prove is the same
+        Assert.Equal("run: pwsh -NoProfile -File native/installer/ci-installer.ps1", Assert.Single(Regex.Matches(yml, @"\brun:.*")).Value.Trim());
     }
 
-    [WorkflowFact]
+    /// The script without its comments (a line of its own starting with #).
+    static string CiInstaller() => Regex.Replace(InstallerFiles.Read("native", "installer", "ci-installer.ps1"), @"(?m)^\s*#.*\n", "");
+
+    [Fact]
+    public void A_program_from_elsewhere_is_checked_against_its_pin_before_it_is_started()
+    {
+        string s = CiInstaller();
+        Assert.Equal(2, Regex.Matches(s, @"(?m)^\$\w+Sha256 = '[0-9a-f]{64}'$").Count);
+        Assert.Contains("if ($got -ne $sha256) { throw", Between(s, "function Get-Checked", "\n}\n"));
+        // the only download there is, called twice, each time with a pin
+        Assert.Single(Regex.Matches(s, @"curl\.exe|Invoke-WebRequest|Invoke-RestMethod|DownloadFile"));
+        Assert.Equal(new[] { "$NsisSha256", "$ElectronSha256" }, Regex.Matches(s, @"(?m)^\s*Get-Checked "".+"" \S+ (\S+)$").Select(m => m.Groups[1].Value).ToArray());
+        string nsis = Between(s, "Invoke-Step 'nsis'", "Invoke-Step 'electron'");
+        Assert.True(nsis.IndexOf("Get-Checked", StringComparison.Ordinal) is var check && check > 0 && check < nsis.IndexOf("Start-Process -FilePath $exe", StringComparison.Ordinal));
+        Assert.DoesNotMatch(new Regex(@"\bgh \w|git (tag|push)|GITHUB_TOKEN", RegexOptions.IgnoreCase), s);
+    }
+
+    [Fact]
     public void The_workflow_builds_with_the_script_that_reads_the_one_version_and_types_none()
     {
-        string yml = Workflow();
-        Assert.Contains("native/installer/build-installer.ps1 -MakeNsis", yml);
-        Assert.DoesNotMatch(@"-Version\b|/DVERSION|-p:Version|makensis\.exe [^/\-]", yml);
-        Assert.DoesNotContain(InstallerFiles.Read("native", "VERSION").Trim(), yml);
+        string s = CiInstaller();
+        Assert.Contains("'build-installer.ps1'), '-MakeNsis'", s);
+        Assert.DoesNotMatch(@"-Version\b|/DVERSION|-p:Version", s);
+        Assert.DoesNotContain("'" + InstallerFiles.Read("native", "VERSION").Trim() + "'", s);
         // and the test compares what was installed with the same file
         Assert.Contains("Join-Path $native 'VERSION'", InstallerFiles.Read("native", "installer", "ci-install-test.ps1"));
+    }
+
+    [Fact]
+    public void The_whole_run_refuses_at_once_on_a_PC_and_makes_nothing()
+    {
+        // only the parameter stands before the refusal
+        Assert.Matches(@"^param\(\[string\]\$Out = ''\)\s+if \(\$env:GITHUB_ACTIONS -ne 'true'\) \{\n  Write-Output 'INSTALLER-CI: refused: [^']+'\n  exit 2\n\}\n", CiInstaller().TrimStart());
+        using var d = new TestDir("refusal");
+        string to = Path.Combine(d.Path, "never-made");
+        var env = new Dictionary<string, string?> { ["GITHUB_ACTIONS"] = null, ["RUNNER_ENVIRONMENT"] = null, ["CI"] = null };
+        if (InstallerFiles.Run(Path.Combine(InstallerFiles.Dir(), "ci-installer.ps1"), env, "-Out", to) is not { } r) return;
+        Assert.Equal(2, r.Code);
+        Assert.StartsWith("INSTALLER-CI: refused: ", Assert.Single(r.Lines));
+        Assert.False(Directory.Exists(to));
+    }
+
+    [Fact]
+    public void INST033_the_installed_copy_is_started_in_test_mode_and_must_have_its_helper()
+    {
+        string step = Between(InstallerFiles.Read("native", "installer", "ci-install-test.ps1"), "Step 'the installed copy starts in test mode, and quits'", "Wait-Baseline 'after the test-mode start'");
+        foreach (string want in new[] { "Start-Process -FilePath $exe", "--test ", "'ready.json'", "mantle: the start job finished", "parts that failed", " sidecar ok: ", "'Mantle.Sidecar.exe'", "--quit", "Check-NoneRuns" })
+            Assert.Contains(want, step);
+        Assert.DoesNotContain("--live", step);
     }
 
     [Fact]

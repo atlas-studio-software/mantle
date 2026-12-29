@@ -2,7 +2,7 @@
 
 **The rule above all others:** Mantle changes Windows' shell. Its files are never replaced or removed while Windows is not confirmed back, and Mantle is never killed first: it is asked to quit, then the restore script runs, then its answer must start with `verified`. If that fails nothing is changed, the reason is shown, and a silent run exits 3.
 
-**State:** the installer script was never compiled and the installer never ran. Core tests check what the text of the scripts can prove, and play `put-windows-back-native.ps1` and `take-over-autostart.ps1` with made-up answers. The rest needs one run of the `native-installer` workflow (below).
+**State:** the installer script was never compiled and the installer never ran. Core tests check what the text of the scripts can prove, and play `put-windows-back-native.ps1`, `take-over-autostart.ps1` and `take-out-player.ps1` with made-up answers. The rest needs one run of `ci-installer.ps1` on a GitHub runner (below).
 
 ## The pieces
 
@@ -13,8 +13,10 @@
 | `native/installer/mantle.nsi` | the setup and `Uninstall Mantle.exe` |
 | `native/installer/put-windows-back-native.ps1` | the rule above: ask, restore, check the answer, check that nothing still runs |
 | `native/installer/take-over-autostart.ps1` | carries the start at sign-in from an Electron copy over to native |
+| `native/installer/take-out-player.ps1` | takes Mantle Player out of Windows' lists of apps when Mantle is removed |
+| `native/installer/ci-installer.ps1` | the whole cloud run: pinned NSIS and Electron installer, build, install test; refuses to run on a PC |
 | `native/installer/ci-install-test.ps1` | the install test; refuses to run anywhere but on a throwaway GitHub runner |
-| `.github/workflows/native-installer.yml` | builds, tests and keeps the file as an artifact; started by hand only |
+| `.github/workflows/native-installer.yml` | calls `ci-installer.ps1` and keeps the file as an artifact; started by hand only |
 | `Core/Boot/FirstStart.cs`, `App/Surfaces/FirstStart/` | the question at the first start |
 
 ## The first start
@@ -33,6 +35,7 @@
 - After a refusal Mantle stays closed, because it was already asked to quit. The box says so.
 - `%APPDATA%\mantle` is never touched, by the setup or by the uninstaller.
 - The uninstaller refuses to run from a copied folder.
+- The uninstaller takes Mantle Player out of Windows' Open with and Default apps lists, by the same rules as Undo in Settings, and only entries that start the copy being removed. A failure is said and stops nothing. An update keeps them.
 
 ### Over an installed Electron Mantle
 
@@ -53,7 +56,9 @@ electron-builder also keeps a copy of its installer in `%LOCALAPPDATA%\mantle-up
 
 ## The cloud run
 
-GitHub > Actions > `native-installer` > Run workflow. The token can only read, so the run cannot touch a release, a draft or a tag. `Mantle-Setup.exe` is kept for 5 days as an artifact. Judge it by the last line, `INSTALL TEST: n passed, m failed`.
+The run is `pwsh -NoProfile -File native/installer/ci-installer.ps1`, on a Windows runner with the .NET SDK and node. GitHub starts a workflow by hand only when it is on the default branch; until then a cloud run calls the script itself. Judge it by the last line, `INSTALLER-CI: ok` or `INSTALLER-CI: FAILED (step, reason)`. The logs are in `native/out/install-test` and again in `native/out/logs/install-test`.
+
+As a workflow: GitHub > Actions > `native-installer` > Run workflow. The token can only read, so the run cannot touch a release, a draft or a tag. `Mantle-Setup.exe` is kept for 5 days as an artifact.
 
 NSIS is 3.12, sha256 `3BC2B06253A7E4957111BE152AC6A536E0C7478A706E19DA814038DB5D706495`, checked before it runs. The sum comes from winget's public manifest for that file, not from a download made here. The Electron installer used in the test is v0.1.1, with the sum GitHub gives for it.
 

@@ -8,7 +8,7 @@
   -p:Version=) and to mantle.nsi (/DVERSION=: the setup's own properties and the entry in Settings > Apps). The release
   tag is "v" + the same number. Nothing here takes a version as a parameter, so the three cannot differ.
 
-  Run on a throwaway runner (.github/workflows/native-installer.yml), which has NSIS from a pinned, checked file.
+  Run on a throwaway runner by ci-installer.ps1, which gets NSIS from a pinned, checked file.
   Last line: "INSTALLER: ok (...)" or "INSTALLER: FAILED (<why>)"; exit 0 / 1.
 #>
 param(

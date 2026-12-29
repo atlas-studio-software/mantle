@@ -1,6 +1,6 @@
 # native/installer/ci-install-test.ps1 - the install test of native Mantle's Mantle-Setup.exe. Lane n-install.
 #
-# RUNS ON A THROWAWAY GITHUB RUNNER ONLY (.github/workflows/native-installer.yml). It installs Mantle, starts it live,
+# RUNS ON A THROWAWAY GITHUB RUNNER ONLY (native/installer/ci-installer.ps1 builds the installer and calls this). It installs Mantle, starts it live,
 # quits, updates and removes it, and changes the machine's script policy. Anywhere else it refuses at once: the refusal
 # below is the first thing that runs, before anything is read or changed, and a Core test plays it.
 #
@@ -113,7 +113,7 @@ function Run-Program([string]$file, [string]$arguments, [int]$seconds) {
   return $p.ExitCode
 }
 function Wait-Baseline([string]$why) {
-  $same = Wait-Until 15 { [MantleCi]::State() -eq $script:baseline }
+  $same = Wait-Until 45 { [MantleCi]::State() -eq $script:baseline }
   Check "Windows' taskbar and work area are as before Mantle ($why)" $same "now: $([MantleCi]::State()) | before: $script:baseline"
 }
 function Get-LogonTask([string]$name) {
@@ -151,7 +151,7 @@ function Hash-Folder([string]$folder) {
   return $sum
 }
 function Same-Folder($a, $b) {
-  if ($a.Count -ne $b.Count) { return $false }
+  if ($a.Count -lt 20 -or $a.Count -ne $b.Count) { return $false }   # two empty folders prove nothing
   foreach ($k in $a.Keys) { if ($a[$k] -ne $b[$k]) { return $false } }
   return $true
 }
@@ -218,10 +218,11 @@ function Run-Setup([string]$file, [string]$why, [int]$expect) {
   Check "${why}: the silent setup ends with $expect" ($code -eq $expect) "it ended with $code"
   $said = Setup-Log 'install'
   if ($said) { $said | Set-Content -LiteralPath (Join-Path $Out ("setup-" + ($why -replace '[^a-z]', '-') + '.log')) -Encoding UTF8 }
-  $left = Setup-Log 'left'
-  if ($left) { Say "the setup said something is left: $($left.Trim())" }
+  Say-Left $why
 }
-function Check-NoneRuns([string]$why) { Check "$why`: nothing runs from Mantle's folder" (Wait-Gone 30) ((From-Install | ForEach-Object { $_.Name }) -join ', ') }
+# What a setup or a removal told the person it could not do. It ends well all the same, so it is a line and not a check.
+function Say-Left([string]$why) { $left = Setup-Log 'left'; if ($left) { Say "$why, said to be left: $($left.Trim())" } }
+function Check-NoneRuns([string]$why) { Check "$why`: nothing runs from Mantle's folder" (Wait-Gone 60) ((From-Install | ForEach-Object { $_.Name }) -join ', ') }
 function Remove-Mantle([string]$why) {
   Clear-SetupLogs
   # The uninstaller copies itself to a temporary folder and goes on there: the first process ends at once with 0. So the
@@ -236,9 +237,50 @@ function Remove-Mantle([string]$why) {
   Check "${why}: Settings > Apps no longer lists Mantle" (@(Apps-Entries).Count -eq 0 -and -not (Test-Path -LiteralPath "HKCU:\Software\$appGuid"))
   Check "${why}: no start at sign-in is left" ($null -eq (Get-LogonTask 'Mantle Native') -and $null -eq (Get-LogonTask 'Mantle'))
   Check "${why}: Mantle was asked to quit and did, and Windows was confirmed back first" (($said -match 'Mantle quit and put Windows back') -and ($said -match 'Windows is back, and nothing runs from'))
-  if (-not $gone) { Say $said; Say (Setup-Log 'left') }
+  if (-not $gone) { Say $said }
+  Say-Left $why
   Check-NoneRuns $why
   Wait-Baseline $why
+}
+
+# The entries Settings > "Use Mantle Player for video and music" makes, for the installed copy, by the list in
+# PlayerDefaults.cs (Plan), and another app's name beside Mantle Player's for one type. Written here because that button
+# is the app's; what is tested is who takes them out.
+$playerTypes = @{ 'MantlePlayer.Video' = @('.mp4', '.m4v', '.mov', '.mkv', '.webm'); 'MantlePlayer.Audio' = @('.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.oga', '.opus', '.weba') }
+$hkcu = [Microsoft.Win32.Registry]::CurrentUser
+function Set-Reg([string]$key, [string]$name, [string]$data, [switch]$none) {
+  $nothing = [byte[]]@()
+  $k = $hkcu.CreateSubKey($key)            # never New-Item -Force: that empties a key that is there
+  try { if ($none) { $k.SetValue($name, $nothing, 'None') } else { $k.SetValue($name, $data, 'String') } } finally { $k.Dispose() }
+}
+function Has-Reg([string]$key, [string]$name) {
+  $k = $hkcu.OpenSubKey($key)
+  if (-not $k) { return $false }
+  try { return (@($k.GetValueNames()) -contains $name) } finally { $k.Dispose() }
+}
+function Add-Player {
+  $caps = 'Software\Mantle\Player\Capabilities'
+  foreach ($id in $playerTypes.Keys) {
+    Set-Reg "Software\Classes\$id" '' 'Mantle Player'
+    Set-Reg "Software\Classes\$id\DefaultIcon" '' "`"$exe`",0"
+    Set-Reg "Software\Classes\$id\shell\open\command" '' "`"$exe`" --open=player `"--play=%1`""
+    foreach ($t in $playerTypes[$id]) {
+      Set-Reg "$caps\FileAssociations" $t $id
+      Set-Reg "Software\Classes\$t\OpenWithProgids" $id '' -none
+    }
+  }
+  Set-Reg $caps 'ApplicationName' 'Mantle Player'
+  Set-Reg 'Software\RegisteredApplications' 'Mantle Player' $caps
+  Set-Reg 'Software\Classes\.mp4\OpenWithProgids' 'CiOther.Video' '' -none
+}
+# Every entry that is there, by name. 14 types, two kinds, the name in the list and Mantle Player's own key = 18.
+function Player-Entries {
+  foreach ($id in $playerTypes.Keys) {
+    if (Has-Reg "Software\Classes\$id\shell\open\command" '') { $id }
+    foreach ($t in $playerTypes[$id]) { if (Has-Reg "Software\Classes\$t\OpenWithProgids" $id) { "$t $id" } }
+  }
+  if (Has-Reg 'Software\RegisteredApplications' 'Mantle Player') { 'RegisteredApplications' }
+  if (Has-Reg 'Software\Mantle\Player\Capabilities' 'ApplicationName') { 'Capabilities' }
 }
 
 $script:baseline = [MantleCi]::State()
@@ -287,6 +329,43 @@ try {
   Check 'installing writes nothing in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
   Wait-Baseline 'after the install'
 
+  # -------------------------------------------------------------- 1b. the installed copy starts, in test mode (INST-033)
+  # As the smoke stage of native/tools/ci.ps1 does with the published folder: a profile of its own, windows kept off the
+  # screen, nothing of Windows changed. Here a helper that is not there is a failure too.
+  Step 'the installed copy starts in test mode, and quits'
+  $dir = Join-Path $Out 'test-start'
+  $ud = Join-Path $dir 'profile'
+  $bench = Join-Path $dir 'bench'
+  New-Item -ItemType Directory -Force -Path $ud, $bench | Out-Null
+  $common = "--test --profile-name=ci-install --user-data=`"$ud`""
+  $testLog = Join-Path $ud 'mantle-native.log'
+  $readyFile = Join-Path $bench 'ready.json'
+  $script:ready = $null
+  $p = Start-Process -FilePath $exe -ArgumentList "$common --bench-out=`"$bench`"" -WorkingDirectory $inst -PassThru
+  $null = $p.Handle
+  [void](Wait-Until 120 {
+    if (Test-Path -LiteralPath $readyFile) { try { $script:ready = Get-Content -LiteralPath $readyFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { } }   # it may be half written
+    $null -ne $script:ready -or $p.HasExited
+  })
+  Check 'test mode: the bar is drawn and ready.json is written' ($null -ne $script:ready -and $script:ready.title -eq 'Mantle bar') "title '$($script:ready.title)'; ended by itself: $($p.HasExited)"
+  Check 'test mode: its window stays off the screen' ($null -ne $script:ready -and $script:ready.quiet -eq $true)
+  [void](Wait-Until 90 { $t = Text-From $testLog 0; ($t -match 'mantle: the start job finished' -and $t -match ' sidecar ok: ') -or $p.HasExited })
+  $lines = @((Text-From $testLog 0) -split '\r?\n')
+  $end = "$($lines | Where-Object { $_ -match 'mantle: the start job finished' } | Select-Object -Last 1)"
+  Check 'test mode: the start job reached its end and no part failed' ($end -ne '' -and $end -notmatch 'parts that failed') $(if ($end) { $end } else { 'the log has no such line' })
+  $bad = @($lines | Where-Object { $_ -match 'a host-thread job failed' })
+  Check 'test mode: no job on the host thread failed' ($lines.Count -gt 5 -and $bad.Count -eq 0) "$($lines.Count) log lines; $($bad | Select-Object -First 1)"
+  Check 'test mode: the installed helper runs and answers' (@($lines | Where-Object { $_ -match ' sidecar ok: ' }).Count -ge 1 -and @(Running 'Mantle.Sidecar.exe').Count -ge 1) "$($lines | Where-Object { $_ -match 'sidecar' } | Select-Object -Last 1)"
+  Check 'test mode: it is still running when it is asked to quit' (-not $p.HasExited)
+  $code = Run-Program $exe "$common --quit" 120
+  Check 'test mode: --quit reaches it' ($code -eq 0) "it ended with $code"
+  Check 'test mode: it ends' $p.WaitForExit(60000)
+  if ($script:failed.Count) { Tail $testLog 'the log of the test-mode start' }
+  Check-NoneRuns 'after the test-mode start'
+  End-Leftovers
+  Check 'test mode: nothing is written in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
+  Wait-Baseline 'after the test-mode start'
+
   # -------------------------------------------------------------- 2. the question, Not now
   Step 'the first start asks, and Not now changes nothing'
   $p = Open-Mantle $exe
@@ -298,15 +377,18 @@ try {
     $text | Set-Content -LiteralPath (Join-Path $Out 'question.txt') -Encoding UTF8
     Check 'the question says at your own risk' ($text -match 'at your own risk')
     Check 'the question names the way back in the Start menu' ($text -match 'Restore Windows taskbar')
-    $box = By-Id $p.Id 'first.autostart' 5
+    $box = By-Id $p.Id 'first.autostart' 20
     Check 'start at sign-in is offered, and not ticked' ($null -ne $box -and (Toggle-State $box) -eq 'Off')
     Start-Sleep -Seconds 3
     Check 'while it asks: no helper runs' (@(Running 'Mantle.Sidecar.exe').Count -eq 0)
     Check 'while it asks: the taskbar is untouched' ([MantleCi]::State() -eq $script:baseline) ([MantleCi]::State())
     Check 'while it asks: nothing is written in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
-    Press (By-Id $p.Id 'first.notnow' 5)
+    $no = By-Id $p.Id 'first.notnow' 20
+    Check 'Not now is offered' ($null -ne $no)
+    if ($no) { Press $no }
   }
-  Check 'Not now: Mantle ends' $p.WaitForExit(30000)
+  Check 'Not now: Mantle ends' $p.WaitForExit(60000)
+  Check 'the question keeps a log (later it tells that nothing was asked)' ((Length-Of $askLog) -gt 0)
   End-Leftovers
   Check 'Not now: no answer is kept and no start at sign-in is made' (-not (Test-Path -LiteralPath $profileDir) -and $null -eq (Get-LogonTask 'Mantle Native'))
   Wait-Baseline 'after Not now'
@@ -318,9 +400,9 @@ try {
   $start = By-Id $p.Id 'first.start' 90
   Check 'it asks again, because nothing was kept' ($null -ne $start)
   if ($start) {
-    $box = By-Id $p.Id 'first.autostart' 5
-    Toggle $box
-    Check 'the box can be ticked' ((Toggle-State $box) -eq 'On')
+    $box = By-Id $p.Id 'first.autostart' 20
+    if ($box) { Toggle $box }
+    Check 'the box can be ticked' ($null -ne $box -and (Toggle-State $box) -eq 'On')
     Press $start
   }
   $ended = Wait-Until 90 { $p.HasExited -or $null -ne (By-Id $p.Id 'first.ok' 0) }
@@ -329,7 +411,7 @@ try {
     $ok = By-Id $p.Id 'first.ok' 1
     if ($ok) { Press $ok }
   }
-  Check 'the question hands over and ends' $p.WaitForExit(30000)
+  Check 'the question hands over and ends' $p.WaitForExit(60000)
   Check 'Mantle comes up live' (Wait-Live $from)
   Check 'live: one Mantle, started with --live' (@(Running 'MantleNative.exe' | Where-Object { $_.CommandLine -match '--live' }).Count -eq 1)
   Check "live: Windows' taskbar is on auto-hide (so putting it back proves something)" (Wait-Until 30 { [MantleCi]::AutoHide() }) ([MantleCi]::State())
@@ -340,7 +422,7 @@ try {
   Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii
 
   Step 'Quit'
-  $code = Run-Program $exe '--quit' 60
+  $code = Run-Program $exe '--quit' 120
   Check 'MantleNative.exe --quit reaches the running Mantle' ($code -eq 0) "it ended with $code"
   Check-NoneRuns 'after Quit'
   Check 'after Quit: the shell record says restored' ((Shell-Restored) -eq $true)
@@ -351,7 +433,7 @@ try {
   $asked = Length-Of $askLog
   Start-Process -FilePath $menuMantle | Out-Null
   Check 'the Start menu entry starts Mantle live' (Wait-Live $from)
-  Check 'it did not ask again' ((Length-Of $askLog) -eq $asked)
+  Check 'it did not ask again' ($asked -gt 0 -and (Length-Of $askLog) -eq $asked)
 
   # -------------------------------------------------------------- 4. the way back that needs no Mantle
   Step 'Start menu > Restore Windows taskbar, Mantle live, with scripts forbidden and marked as downloaded'
@@ -378,12 +460,15 @@ try {
   # -------------------------------------------------------------- 5. the setup over a live copy
   Step 'the setup over a live Mantle, silent'
   Go-Live 'before the update'
+  Add-Player
+  Check "Mantle Player's entries are in Windows' lists (made by this test)" (@(Player-Entries).Count -eq 18) "$(@(Player-Entries).Count) of 18"
   Run-Setup $Setup 'update while live' 0
   Check 'update: Mantle was asked to quit and did' ((Setup-Log 'install') -match 'Mantle quit and put Windows back')
   Check 'update: Windows was confirmed back' ((Setup-Log 'install') -match 'Windows is back, and nothing runs from')
   Check-NoneRuns 'after a silent update'
   Wait-Baseline 'after the update'
   Check 'update: the answer, the settings and the start at sign-in are kept' ((Test-Path -LiteralPath $consent) -and (Test-Path -LiteralPath $keep) -and $null -ne (Get-LogonTask 'Mantle Native'))
+  Check "update: Mantle Player's entries are kept" (@(Player-Entries).Count -eq 18) "$(@(Player-Entries).Count) of 18"
   Check 'update: one entry in Settings > Apps, nothing left beside the folder' (@(Apps-Entries).Count -eq 1 -and -not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
 
   Step 'the setup with its window: one click, no question, and Mantle starts'
@@ -392,10 +477,13 @@ try {
   $code = Run-Program $Setup '' 300
   Check 'the setup with its window closes by itself' ($code -eq 0) "it ended with $code"
   Check 'Mantle starts after it' (Wait-Live $from)
+  Setup-Log 'install' | Set-Content -LiteralPath (Join-Path $Out 'setup-with-its-window.log') -Encoding UTF8
+  Say-Left 'the setup with its window'
 
   # -------------------------------------------------------------- 6. THE RULE: not confirmed back = nothing touched
   Step 'Windows is not confirmed back: nothing is replaced or removed'
-  [void](Run-Program $exe '--quit' 60)
+  $code = Run-Program $exe '--quit' 120
+  Check 'the Mantle the setup started can be asked to quit' ($code -eq 0) "it ended with $code"
   Check-NoneRuns 'before the refusals'
   $good = [System.IO.File]::ReadAllBytes($restoreScript)
   Set-Content -LiteralPath $restoreScript -Value "Write-Output 'NOT verified: the install test says no'", 'exit 1' -Encoding ascii
@@ -409,6 +497,7 @@ try {
   Check 'refused removal: the uninstaller ends with 3' ($code -eq 3) "it ended with $code"
   Check 'refused removal: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
   Check 'refused removal: the Start menu, the Apps entry and the start at sign-in are still there' ((Test-Path -LiteralPath $menuRestore) -and @(Apps-Entries).Count -eq 1 -and $null -ne (Get-LogonTask 'Mantle Native'))
+  Check "refused removal: Mantle Player's entries are still there" (@(Player-Entries).Count -eq 18) "$(@(Player-Entries).Count) of 18"
   [System.IO.File]::WriteAllBytes($restoreScript, $good)
 
   Step 'a file of Mantle is in use: the old copy stays whole'
@@ -423,6 +512,12 @@ try {
   Step 'removed while live'
   Go-Live 'before it is removed'
   Remove-Mantle 'removed while live'
+  # The last thing the uninstaller does, so it can come after the folder is gone.
+  $clean = Wait-Until 60 { @(Player-Entries).Count -eq 0 }
+  Check "removed: Mantle Player is out of Windows' lists of apps" $clean ((Player-Entries) -join ', ')
+  $own = @('Software\Classes\MantlePlayer.Video', 'Software\Classes\MantlePlayer.Audio', 'Software\Mantle\Player' | Where-Object { Test-Path -LiteralPath "HKCU:\$_" })
+  Check "removed: nothing is left of Mantle Player's own keys" ($own.Count -eq 0) ($own -join ', ')
+  Check "removed: another app's entry beside them stays" (Has-Reg 'Software\Classes\.mp4\OpenWithProgids' 'CiOther.Video')
   Check 'the settings are kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
 
   # -------------------------------------------------------------- 8. over the published Electron Mantle
@@ -436,7 +531,7 @@ try {
   $start = By-Name $p.Id 'Start Mantle' 90
   Check 'the Electron Mantle asks its question' ($null -ne $start)
   if ($start) {
-    $box = By-Name $p.Id 'Also start Mantle when I sign in' 5
+    $box = By-Name $p.Id 'Also start Mantle when I sign in' 20
     if ($box) { Toggle $box }
     Press $start
   }
@@ -468,7 +563,7 @@ try {
   Say "other folders with its name: $((@(Get-ChildItem -LiteralPath $env:LOCALAPPDATA, $env:APPDATA -Directory -Filter '*mantle*' | ForEach-Object { $_.Name })) -join ', ')"
   $asked = Length-Of $askLog
   Go-Live 'the first native start after Electron'
-  Check 'the answer given to the Electron Mantle counts: native did not ask' ((Length-Of $askLog) -eq $asked)
+  Check 'the answer given to the Electron Mantle counts: native did not ask' ($asked -gt 0 -and (Length-Of $askLog) -eq $asked)
 
   Step 'and removed again'
   Remove-Mantle 'removed after electron'
@@ -477,6 +572,8 @@ try {
   Check 'the test ran to its end' $false "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 } finally {
   if (@(From-Install).Count) { End-Leftovers }
+  # the last setup's or removal's own transcripts, as they are
+  Copy-Item -Path (Join-Path $env:TEMP 'mantle-setup-*.log') -Destination $Out -Force -ErrorAction SilentlyContinue
   foreach ($f in @($log, $electronLog, $askLog)) {
     if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $Out ((Split-Path -Leaf (Split-Path -Parent $f)) + '-' + (Split-Path -Leaf $f))) -Force -ErrorAction SilentlyContinue }
   }
