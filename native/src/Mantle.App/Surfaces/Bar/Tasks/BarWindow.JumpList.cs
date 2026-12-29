@@ -364,7 +364,7 @@ public sealed partial class BarWindow
             JlRun(m, "Starting " + name, done => _tasks!.Open(m.Item.Id, true, r => done(new JumpAct(r.Ok, r.Reason, DryRun: r.DryRun))));
             return;
         }
-        JlRun(m, "Starting " + name, done => _tasks!.JumpOpen(m.App, "app", null, done));
+        JlRun(m, "Starting " + name, done => _tasks!.JumpOpen(m.App, "app", null, null, done));
     }
 
     void JlFill(JlMenu m, JumpListReply r)
@@ -406,7 +406,7 @@ public sealed partial class BarWindow
     Button JlItemRow(JlMenu m, JumpItem x, JumpSection sec, int n)
     {
         var b = JlRow(x.Title, x.Icon == null ? GTask : null, x.Icon, null, "bar.jl.item." + n,
-            _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, done)));
+            _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, x.Tip, done)));
         string tip = x.Tip ?? x.Title;
         ToolTipService.SetToolTip(b, tip);
         AutomationProperties.SetHelpText(b, tip);
@@ -425,7 +425,7 @@ public sealed partial class BarWindow
         if (m.Sub != null) { m.List.Children.Remove(m.Sub); m.Sub = null; }
         if (wasOpen) { b.Focus(FocusState.Programmatic); JlResize(m); return; }
         var sub = new StackPanel();
-        sub.Children.Add(JlRow("Open", GTask, null, null, "bar.jl.sub.open", _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, done)), sub: true));
+        sub.Children.Add(JlRow("Open", GTask, null, null, "bar.jl.sub.open", _ => JlRun(m, "Opening " + x.Title, done => _tasks!.JumpOpen(m.App, x.Item, x.Title, x.Tip, done)), sub: true));
         if (x.CanRemove)
             sub.Children.Add(JlRow("Remove from this list", GClose, null, null, "bar.jl.sub.remove",
                 _ => JlRun(m, "Removing " + x.Title, done => _tasks!.JumpRemove(m.App, x.Item, x.Title, done)), sub: true));

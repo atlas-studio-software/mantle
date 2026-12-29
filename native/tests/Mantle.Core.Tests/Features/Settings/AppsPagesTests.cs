@@ -174,21 +174,37 @@ public class AppsPagesTests
     }
 
     [Fact]
-    public void Default_apps_shows_what_setting_up_the_player_would_add_and_adds_nothing()
+    public void Default_apps_says_what_setting_up_the_player_adds_and_changes_only_on_a_press()
     {
-        var road = new FakeRoad().Answer("apps.defaults", """{"ok":true}""").Answer("player.defaults", """{"ok":true,"dryRun":true,"registered":false,"types":14}""");
+        static string State(bool there, bool current, bool undo, string? note = null) => new JsonObject { ["ok"] = true, ["registered"] = there, ["current"] = current, ["undo"] = undo, ["note"] = note, ["lines"] = new JsonArray("HKCU one", "HKCU two") }.ToJsonString();
+        string now = State(false, false, false);
+        var road = new FakeRoad().Answer("apps.defaults", """{"ok":true}""").Answer("player.defaults", a =>
+        {
+            switch ((string?)a?["op"])
+            {
+                case "use": now = State(true, true, true); return """{"ok":true,"note":"Pick it there"}""";
+                case "undo": now = State(false, false, false); return """{"ok":true}""";
+                default: return now;
+            }
+        });
         using var t = Open(DefaultAppsPage.Page, road);
         Assert.Equal("Not set up", t[De + ".player"].Value.Text);
-        var adds = t[De + ".player.adds"].Items.Select(i => i.Item).ToArray();
-        Assert.Equal(string.Join(" ", PlayerDefaults.Video), adds[0].Help); Assert.Equal(string.Join(" ", PlayerDefaults.Audio), adds[1].Help);
-        Assert.StartsWith(new PlayerDefaults("made-up.exe").Plan().Count + " entries", adds[2].Label);
-        foreach (var row in new[] { ".player.use", ".player.undo" })
-        {
-            Assert.True(t[De + row].Disabled); Assert.False(string.IsNullOrWhiteSpace(t[De + row].Reason));
-            t.Page.Press(De + row);
-        }
-        Assert.Contains("nothing is written", t[De + ".player.use"].Reason);
-        Assert.Equal(["""player.defaults {"op":"status"}"""], road.Calls.Where(c => c.StartsWith("player.")));   // never "use" or "undo"
+        var adds = t[De + ".player.adds"].Items.Select(i => i.Item).ToArray(); string count = new PlayerDefaults("made-up.exe").Plan().Count + " entries";
+        Assert.Equal(string.Join(" ", PlayerDefaults.Video), adds[0].Help); Assert.Equal(string.Join(" ", PlayerDefaults.Audio), adds[1].Help); Assert.StartsWith(count, adds[2].Label);
+        t.Page.Change(De + ".player.all", true); Assert.Equal(["HKCU one", "HKCU two"], t[De + ".player.lines"].Items.Select(i => i.Item.Label));
+        Assert.Equal("Set up", t[De + ".player.use"].Text); Assert.Contains(count, t[De + ".player.use"].Info);
+        Assert.True(t[De + ".player.undo"].Disabled); t.Page.Press(De + ".player.undo");
+        Assert.DoesNotContain(road.Calls, c => c.Contains("undo") || c.Contains("\"use\""));
+
+        t.Page.Press(De + ".player.use"); Assert.Equal(1, road.Calls.Count(c => c.Contains("\"use\"")));
+        Assert.Equal("In Windows' list", t[De + ".player"].Value.Text); Assert.Equal("Open Default apps", t[De + ".player.use"].Text); Assert.Contains("Pick it there", t[De + ".player.use"].Info);
+        Assert.False(t[De + ".player.undo"].Disabled); t.Page.Press(De + ".player.undo"); Assert.Equal("Not set up", t[De + ".player"].Value.Text);
+
+        // entries another copy of Mantle made: said, and Set up is offered again
+        now = State(true, false, true, PlayerDefaults.OtherCopy);
+        using var old = Open(DefaultAppsPage.Page, road); Assert.Equal(PlayerDefaults.OtherCopy, old[De + ".player"].Info); Assert.Equal("Set up", old[De + ".player.use"].Text);
+        now = """{"ok":true,"dryRun":true,"registered":false}""";
+        using var test = Open(DefaultAppsPage.Page, road); Assert.Equal("Test run: Set up and Undo change nothing", test[De + ".player"].Info);
 
         using var bad = Open(DefaultAppsPage.Page, new FakeRoad().Answer("apps.defaults", """{"ok":true}""").Answer("player.defaults", """{"ok":false,"reason":"the default-apps step is not set up in this copy of Mantle"}"""));
         Assert.Equal("Mantle Player's setup could not be read: the default-apps step is not set up in this copy of Mantle", bad[De + ".player"].Reason);

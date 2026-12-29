@@ -38,10 +38,12 @@ public sealed partial class PlayerFeature : IFeature
     /// <param name="ShowInFiles">Shows a file in Mantle Files. Null answer = done, else why not (then File Explorer does it).</param>
     /// <param name="Explorer">Shows a file in File Explorer. Null answer = done.</param>
     /// <param name="Owner">The player window's handle, for Windows' Open with dialog.</param>
-    /// <param name="Defaults">What the default-apps preview needs (this copy's exe and folder). Null = there is no preview.</param>
+    /// <param name="Defaults">What the default-apps step needs (this copy's exe). Null = there is no such step.</param>
+    /// <param name="Registry">The user's registry, for the default-apps step: a live run only. Null = every step only says what it would do.</param>
+    /// <param name="OpenPage">Opens a page of Windows' Settings. Null answer = done, else why not.</param>
     public sealed record Host(IPlayerShell? Shell = null, HostClock? Clock = null, string? DataRoot = null, SafeFile? Files = null, IReadOnlyList<LibraryRoot>? Roots = null,
         IPlayerWindows? Codecs = null, Func<string, ValueTask<string?>>? ShowInFiles = null, Func<string, ValueTask<string?>>? Explorer = null, Func<string>? Owner = null,
-        PlayerDefaults? Defaults = null);
+        PlayerDefaults? Defaults = null, IPlayerRegistry? Registry = null, Func<string, string?>? OpenPage = null);
 
     static Host? _configured;
     public static void Configure(Host host) => _configured = host;
@@ -249,7 +251,7 @@ public sealed partial class PlayerFeature : IFeature
             if (N("x") is not { } x || N("y") is not { } y || N("w") is not { } w || N("h") is not { } h) return CommandResult.Fail("the window's place was not readable");
             return await _back.Saved.SetPlaceAsync(new(x, y, w, h)).ConfigureAwait(true) ? Yes() : CommandResult.Fail("the window's place could not be saved");
         });
-        Cmd("defaults", a => new(DefaultApps(Str(a, "op") ?? "status")));
+        Cmd("defaults", async a => await DefaultAppsAsync(Str(a, "op") ?? "status").ConfigureAwait(true));
         Cmd("teststate", _ => new(!_ctx.Flags.Test ? CommandResult.Fail(TestOnly) : Yes(new() {
             ["hasWindow"] = _h.Shell is not null, ["open"] = _back.WindowOpen, ["booted"] = _back.Booted, ["opens"] = _opens, ["pending"] = _back.Pending.Count,
             ["resumeKeys"] = _back.Saved.PlaceCount, ["libraryRoots"] = _back.RootCount })));
@@ -271,12 +273,52 @@ public sealed partial class PlayerFeature : IFeature
         return !_back.WindowOpen ? CommandResult.Fail(NotOpen) : Done(w.Do(op));
     }
 
-    CommandResult DefaultApps(string op)
+    bool _setting;
+
+    async ValueTask<CommandResult> DefaultAppsAsync(string op)
     {
         if (op is not ("status" or "use" or "undo")) return CommandResult.Fail("no such default-apps step \"" + (op.Length > 20 ? op[..20] : op) + "\"");
         if (_h.Defaults is not { } d) return CommandResult.Fail(PlayerDefaults.NotSetUp);
-        if (op == "status") return Yes(new() { ["dryRun"] = true, ["registered"] = false, ["types"] = PlayerDefaults.Types.Count });
-        var a = op == "use" ? d.WouldUse() : d.WouldUndo();
-        return Yes(new() { ["dryRun"] = true, ["note"] = a.Note, ["lines"] = Arr(a.Lines) });
+        JsonArray lines = Arr(d.Plan().Select(w => w.Line));
+        if (_h.Registry is not { } reg || _ctx.Flags.Test) {
+            if (op == "status") return Yes(new() { ["dryRun"] = true, ["registered"] = false, ["current"] = false, ["undo"] = false, ["types"] = PlayerDefaults.Types.Count, ["lines"] = lines });
+            var a = op == "use" ? d.WouldUse() : d.WouldUndo();
+            return Yes(new() { ["dryRun"] = true, ["note"] = a.Note, ["reason"] = a.Note, ["lines"] = lines });
+        }
+        try {
+            if (op == "status") {
+                var s = d.Status(reg, Added());
+                return Yes(new() { ["dryRun"] = false, ["registered"] = s.Registered, ["current"] = s.Current, ["undo"] = s.CanUndo, ["note"] = s.Note, ["types"] = PlayerDefaults.Types.Count, ["lines"] = lines });
+            }
+            if (_setting) return CommandResult.Fail("Mantle Player's entries are being changed already");
+            _setting = true;
+            try {
+                var did = op == "use" ? await d.UseAsync(reg, Added(), KeepAdded).ConfigureAwait(true) : await d.UndoAsync(reg, Added(), KeepAdded).ConfigureAwait(true);
+                _ctx.Log($"default apps: {op} {(did.Ok ? did.Already ? "changed nothing" : "done" : "failed")}");
+                if (!did.Ok) return CommandResult.Fail(did.Note!);
+                return Yes(new() { ["dryRun"] = false, ["already"] = did.Already, ["note"] = op == "use" ? OpenDefaults() : did.Note });
+            }
+            finally { _setting = false; }
+        }
+        catch (Exception e) when (PlayerDefaults.Refused(e)) { return CommandResult.Fail("Windows would not say what is in its list of apps (" + RamReclaim.RamWords.Of(e) + ")"); }
+    }
+
+    /// The user picks the default there; no program can do it for him.
+    string OpenDefaults()
+    {
+        string? why = _h.OpenPage is { } open ? open(PlayerDefaults.SettingsUri) : "this copy of Mantle cannot open it";
+        return why is null ? "Pick Mantle Player in the Default apps window that just opened"
+            : $"Mantle Player is ready to pick, but Windows' Default apps did not open ({why.TrimEnd('.')}): open Settings > Apps > Default apps";
+    }
+
+    /// What Set up added, under the key Electron Mantle keeps it in.
+    const string AddedKey = "assoc";
+    DefaultsRecord? Added() => _ctx.Settings.TryGet(AddedKey, out var e) ? DefaultsRecord.Of(e) : null;
+    async ValueTask<string?> KeepAdded(DefaultsRecord? r)
+    {
+        StoreWrite w;
+        if (r is null) w = await _ctx.Settings.RemoveAsync(AddedKey).ConfigureAwait(true);
+        else { var o = r.ToJson(); o["at"] = _clock.Time.GetUtcNow().ToUnixTimeMilliseconds(); w = await _ctx.Settings.SetAsync(AddedKey, o).ConfigureAwait(true); }
+        return w.Ok ? null : w.Reason;
     }
 }

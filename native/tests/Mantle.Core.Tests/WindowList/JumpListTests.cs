@@ -123,6 +123,57 @@ public sealed class JumpListTests
         Assert.Equal(2, p.Calls.Count(c => c.Verb == "jumplist.get"));
     }
 
+    static JumpListService FilesMenu(FakePlatform p, List<string> log, Func<bool> on, Func<string, string?> open, bool test = false, Func<string, bool>? folder = null) =>
+        new(new JumpListOptions { Platform = p, Test = test, Log = log.Add, Files = new(on, open), IsFolder = folder ?? (x => x.StartsWith(@"D:\Work", StringComparison.Ordinal)) });
+
+    [Fact]
+    public async Task A_folder_of_the_Files_menu_opens_in_Mantle_Files_and_everything_else_stays_with_Windows()
+    {
+        var p = Ready().Answer("jumplist.open", "{\"ok\":true,\"route\":\"link default command\"}");
+        var log = new List<string>(); var opened = new List<string>(); bool on = true; string? why = null;
+        var s = FilesMenu(p, log, () => on, f => { opened.Add(f); return why; });
+        var files = App("mantle.files", "mantle", null, "Mantle.Files");
+
+        var r = await s.OpenAsync(files, "a:1", "Work", @" D:\Work ");
+        Assert.Equal((true, "Mantle Files", null), (r.Ok, r.Route, r.Reason));
+        Assert.Equal(new[] { @"D:\Work" }, opened);
+        Assert.Empty(p.Calls);
+
+        // a file, a shell item, no path at all, a new window, another app's folder, Files switched off
+        await s.OpenAsync(files, "a:2", "notes", @"D:\notes.txt");
+        await s.OpenAsync(files, "a:3", "This PC", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
+        await s.OpenAsync(files, "a:4", "x", null);
+        await s.OpenAsync(files, "app", null, @"D:\Work");
+        await s.OpenAsync(App(), "a:5", "Work", @"D:\Work");
+        on = false;
+        Assert.Equal("link default command", (await s.OpenAsync(files, "a:1", "Work", @"D:\Work")).Route);
+        Assert.Equal(6, p.Calls.Count(c => c.Verb == "jumplist.open"));
+        Assert.Single(opened);
+
+        on = true; why = "too many windows";
+        r = await s.OpenAsync(files, "a:1", "Work", @"D:\Work");
+        Assert.Equal((false, "Mantle Files did not open that folder: too many windows"), (r.Ok, r.Reason));
+        Assert.Equal(6, p.Calls.Count);   // on, but it would not: said, not opened twice
+        Assert.DoesNotContain(log, l => l.Contains("Work"));
+    }
+
+    [Fact]
+    public async Task A_test_run_opens_no_folder_and_a_dead_network_folder_does_not_hang_the_menu()
+    {
+        var p = Ready().Answer("jumplist.open", "{\"ok\":true,\"route\":\"link default command\"}");
+        var log = new List<string>(); int opened = 0;
+        var files = App("mantle.files", "mantle", null, "mantle.files");
+        var r = await FilesMenu(p, log, () => true, _ => { opened++; return null; }, test: true).OpenAsync(files, "a:1", "Work", @"D:\Work");
+        Assert.Equal((true, true, "Mantle Files", "dry run: would open that folder in Mantle Files"), (r.Ok, r.DryRun, r.Route, r.Reason));
+
+        using var never = new System.Threading.ManualResetEventSlim();
+        try {
+            r = await FilesMenu(p, log, () => true, _ => { opened++; return null; }, folder: _ => { never.Wait(); return true; }).OpenAsync(files, "a:1", "Work", @"\\gone\share");
+            Assert.Equal("link default command", r.Route);
+        } finally { never.Set(); }
+        Assert.Equal(0, opened);
+    }
+
     [Fact]
     public async Task An_old_helper_is_said_in_words()
     {

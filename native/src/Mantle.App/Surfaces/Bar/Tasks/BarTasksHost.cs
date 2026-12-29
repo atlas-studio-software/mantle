@@ -111,7 +111,7 @@ internal sealed partial class BarTasksHost : IDisposable
         });
         // the right-click menu (lib/features/jumplist.js): its pin rows write the same store as the dragged order
         string? jlFixture = Host.Args.Test ? Host.Env("MANTLE_TEST_JUMPLIST") : null;
-        _jl = new JumpListService(new JumpListOptions { Platform = platform, Overlay = overlay, On = () => JumpListFeature.On(System.Threading.Volatile.Read(ref _features)), Test = Host.Args.Test, Fixture = jlFixture, Log = _log });
+        _jl = new JumpListService(new JumpListOptions { Platform = platform, Overlay = overlay, On = () => JumpListFeature.On(System.Threading.Volatile.Read(ref _features)), Test = Host.Args.Test, Fixture = jlFixture, Log = _log, Files = JumpFiles.ThisRun });
         _bus = bus;
         AttachOnTop(events);
         _log($"bar tasks: the strip reads the running apps from the platform's windows push; pins: {(dir != null ? (Host.Args.Kind == RunKind.Live ? "Windows' taskbar pins" : "the scratch folder MANTLE_TEST_PINS_DIR") : note)}");
@@ -175,7 +175,7 @@ internal sealed partial class BarTasksHost : IDisposable
 
     public void JumpGet(JumpApp app, Action<JumpListReply> done) =>
         OnHost(() => _jl!.GetAsync(app), w => new JumpListReply(false, false, w, Array.Empty<JumpSection>(), null, null, null, 0), done);
-    public void JumpOpen(JumpApp app, string item, string? title, Action<JumpAct> done) => OnHost(() => _jl!.OpenAsync(app, item, title), Failed, done);
+    public void JumpOpen(JumpApp app, string item, string? title, string? tip, Action<JumpAct> done) => OnHost(() => _jl!.OpenAsync(app, item, title, tip), Failed, done);
     public void JumpRemove(JumpApp app, string item, string? title, Action<JumpAct> done) => OnHost(() => _jl!.RemoveAsync(app, item, title), Failed, done);
     public void JumpClose(IReadOnlyList<string> hwnds, Action<JumpAct> done) => OnHost(() => _jl!.CloseAsync(hwnds), Failed, done);
 

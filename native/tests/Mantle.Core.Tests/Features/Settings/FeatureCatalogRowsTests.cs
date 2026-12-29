@@ -75,6 +75,8 @@ public class FeatureCatalogRowsTests
     [InlineData("screenrec", "mic", "Record the microphone too", false)]
     [InlineData("screenshot", "autoSave", "Also save every screenshot automatically", false)]
     [InlineData("spotify", "closeForGames", "Close Spotify while I game", true)]
+    [InlineData("player", "folderQueue", "Opening one file queues the rest of its folder", true)]
+    [InlineData("player", "resume", "Resume videos where you left off", true)]
     [InlineData("spotify", "reviveAfterGames", "Restart Spotify after games", true)]
     [InlineData("topbar", "hidden", "Hide the top bar", false)]
     [InlineData("topbar", "overGames", "Keep the top bar over full-screen games", false)]

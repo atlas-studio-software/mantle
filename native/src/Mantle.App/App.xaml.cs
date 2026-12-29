@@ -542,7 +542,9 @@ public partial class MantleApp : Application
                     Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)),
                 ShowInFiles: p => new(Mantle.Core.Features.Files.FilesFeature.Current is { } files ? files.Open(p, null, "Mantle Player") is { Ok: false } no ? no.Error : null : "Mantle Files is not running"),
                 Explorer: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
-                Defaults: new(Environment.ProcessPath ?? "")));
+                // lane n-todo: the real registry only in a live run; Settings > Apps > Default apps reads it, and only its two buttons change it
+                Defaults: new(Environment.ProcessPath ?? ""), OpenPage: uri => OpenWindowsPage(uri, test, log),
+                Registry: Host.Args.Kind == RunKind.Live && !test && !string.IsNullOrEmpty(Environment.ProcessPath) ? new Mantle.App.Surfaces.Player.PlayerRegistry() : null));
         });
         // ---- end player wiring
         // ---- layouts wiring (lane n-layouts): the launcher's "Layout: <name>" rows, filled by the feature; made here because

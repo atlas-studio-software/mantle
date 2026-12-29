@@ -66,7 +66,6 @@ public static class AdvancedAppsPage
 public static class DefaultAppsPage
 {
     const string P = "apps.defaults", Lead = "The default apps";
-    const string Closed = "Adding an app to Windows' list is not switched on in Mantle yet, so nothing is written";
     static readonly int Entries = new PlayerDefaults("").Plan().Count;
 
     public static PageDef Page => new("defaults", "Default apps")
@@ -78,7 +77,11 @@ public static class DefaultAppsPage
                 new StatusRow(P + ".player", "Mantle Player") 
                 {
                     From = "player", ReadLead = "Mantle Player's setup", Help = "Mantle's video and music player",
-                    Show = r => new Look { Value = r["player"].Yes("registered") ? "In Windows' list" : "Not set up" },
+                    Show = r => new Look
+                    {
+                        Value = r["player"].Yes("registered") ? "In Windows' list" : "Not set up", Tone = r["player"].Yes("registered") ? Tone.Ok : null,
+                        Info = r["player"].Yes("dryRun") ? "Test run: Set up and Undo change nothing" : r["player"].Text("note"),
+                    },
                 },
                 new ListRow(P + ".player.adds", "What Set up would add")
                 {
@@ -93,14 +96,27 @@ public static class DefaultAppsPage
                         ],
                     },
                 },
+                new ToggleRow(P + ".player.all", "Show every entry") { Help = "The exact lines Set up writes", Write = Write.Keep(), Keywords = "registry hkcu" },
+                new ListRow(P + ".player.lines", "Every entry")
+                {
+                    From = "player", ReadLead = "The entries",
+                    Show = r => !r.ValueOf(P + ".player.all").On ? Look.Hide : new Look { Items = [.. r["player"].List("lines").Select(l => l.Text("") ?? "").Select((l, i) => new ListItem("e" + i, l) { Mono = true })] },
+                },
+                // one button for both, so what it said stays under it when the words change
                 new ButtonRow(P + ".player.use", "Use Mantle Player for video and music")
                 {
+                    From = "player", ReadLead = "Mantle Player's setup",
                     Text = "Set up", Tone = Tone.Info, Help = "Adds Mantle Player to Windows' list of apps, then opens Default apps so you can pick it",
-                    Show = _ => Look.Off(Closed),
+                    Show = r => r["player"].Yes("current") ? new Look { Text = "Open Default apps", Help = "Mantle Player is in Windows' list. Pick it there for the files it should open" }
+                        : new Look { Info = $"Writes the {Entries} entries listed above, for your account only. Undo takes them out again" },
+                    Write = Write.Command("player.defaults", _ => new JsonObject { ["op"] = "use" }),
                 },
                 new ButtonRow(P + ".player.undo", "Take Mantle Player out of Windows' list")
                 {
-                    Text = "Undo", Help = "Removes exactly what Set up added. Files you set to open in it go back to Windows' choice", Show = _ => Look.Off("This Mantle has added nothing, so there is nothing to take out"),
+                    From = "player", ReadLead = "Mantle Player's setup",
+                    Text = "Undo", Help = "Removes exactly what Set up added. Files you set to open in it go back to Windows' choice",
+                    Show = r => r["player"].Yes("undo") ? new Look() : Look.Off("Mantle Player is not in Windows' list, so there is nothing to take out"),
+                    Write = Write.Command("player.defaults", _ => new JsonObject { ["op"] = "undo" }),
                 }),
             new((string?)null,
                 new StatusRow(P, "Default apps")

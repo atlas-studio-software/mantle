@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mantle.Core.Data;
 using Mantle.Core.Platform;
+using FilesFeature = Mantle.Core.Features.Files.FilesFeature;
 
 namespace Mantle.Core.Features.Player;
 
@@ -40,7 +41,7 @@ public sealed class PlayerBackend : IPlayerBackend
     public const string FileGone = "the file is not there any more", OneGone = "that file is not there any more (or it is a folder)",
         AllGone = "none of those files are there any more", QueueNotSaved = "the queue could not be saved", StateNotSaved = "the player settings could not be saved",
         PlaceNotSaved = "your place in the video could not be saved", TestReveal = "Test run: would show it in Mantle Files", TestOpenWith = "Test run: would show Windows' Open with",
-        FilesOff = "opened in File Explorer: Mantle Files is off", NoLibrary = "the library is not set up in this copy of Mantle", Stopped = "Mantle Player is stopped";
+        FilesOff = "opened in File Explorer: Mantle Files is off", NoFiles = "Mantle Files is not running", NoLibrary = "the library is not set up in this copy of Mantle", Stopped = "Mantle Player is stopped";
 
     readonly PlayerFeature.Host _h;
     readonly HostClock _clock;
@@ -312,11 +313,15 @@ public sealed class PlayerBackend : IPlayerBackend
         string? p = await Task.Run(() => RealFile(path)).ConfigureAwait(true);
         if (p is null) return new ShellAnswer(false, FileGone);
         if (_ctx.Flags.Test) return new(true, TestReveal);
-        string? why = _h.ShowInFiles is null ? "Mantle Files is not set up" : await _h.ShowInFiles(p).ConfigureAwait(true);
+        string? why = _h.ShowInFiles is null ? NoFiles : await _h.ShowInFiles(p).ConfigureAwait(true);
         if (why is null) return new(true, null);
         string? bad = _h.Explorer is null ? "File Explorer is not set up" : await _h.Explorer(p).ConfigureAwait(true);
-        return bad is null ? new(true, FilesOff) : new(false, "the folder did not open: " + bad);
+        return bad is null ? new(true, FilesWords(why)) : new(false, "the folder did not open: " + bad);
     });
+
+    /// What the player says when File Explorer stood in: Files is off, or it would not and why.
+    public static string FilesWords(string why) => why is FilesFeature.OffWords or FilesFeature.StoppedWords or NoFiles ? FilesOff
+        : "opened in File Explorer: Mantle Files did not open" + (why.Length > 0 ? $" ({why})" : "");
 
     public Task<ShellAnswer> OpenWithAsync(string path) => On(async () => {
         string? p = await Task.Run(() => RealFile(path)).ConfigureAwait(true);

@@ -10,6 +10,7 @@ using Mantle.Core.Features.Player;
 using Mantle.Core.Features.Run;
 using Mantle.Core.Platform;
 using Xunit;
+using FilesFeature = Mantle.Core.Features.Files.FilesFeature;
 using static Mantle.Core.Tests.PlayerRig;
 
 namespace Mantle.Core.Tests;
@@ -209,10 +210,11 @@ public class PlayerFeatureTests
     [Fact]
     public void Show_in_folder_falls_back_to_File_Explorer_and_a_test_run_does_neither()
     {
-        using var d = new TestDir("play"); string a = d.Write("a.mp4", "x"), files = "off"; string? explorer = null; int shown = 0;
+        using var d = new TestDir("play"); string a = d.Write("a.mp4", "x"), files = FilesFeature.OffWords; string? explorer = null; int shown = 0;
         PlayerFeature.Host H(PlayerFeature.Host h) => h with { ShowInFiles = _ => { shown++; return new(files.Length > 0 ? files : null); }, Explorer = _ => { shown++; return new(explorer); }, Owner = () => "77" };
         Play(async k => {
             Assert.Equal(PlayerBackend.FilesOff, S(await k.Ok("reveal", J(("path", a))), "note")); explorer = "refused"; Assert.Contains("refused", await k.No("reveal", J(("path", a))));
+            files = FilesFeature.FullWords; explorer = null; Assert.Equal("opened in File Explorer: Mantle Files did not open (" + FilesFeature.FullWords + ")", S(await k.Ok("reveal", J(("path", a))), "note"));   // on, but it would not: never "off"
             files = ""; Assert.Equal(JsonValueKind.Null, (await k.Ok("reveal", J(("path", a)))).GetProperty("note").ValueKind); Assert.Equal(PlayerBackend.FileGone, await k.No("reveal", J(("path", d.File("no")))));
             k.R.Platform.Answer("files.openwithdialog", "{}"); await k.Ok("openwith", J(("path", a))); Assert.Contains("77", k.R.Platform.Calls.Single(c => c.Verb == "files.openwithdialog").ArgsJson);
             k.R.Platform.Handle("files.openwithdialog", _ => PlatformReply.Fail(PlatformOutcome.Failed, "refused")); Assert.Contains("refused", await k.No("openwith", J(("path", a))));
@@ -235,6 +237,27 @@ public class PlayerFeatureTests
         var u = await k.Ok("defaults", J(("op", "use"))); Assert.True(u.GetProperty("dryRun").GetBoolean()); Assert.Contains("nothing was written", S(u, "note")); Assert.NotEmpty(Items(u.GetProperty("lines")));
         Assert.Equal(PlayerDefaults.Nothing, S(await k.Ok("defaults", J(("op", "undo"))), "note")); Assert.False((await k.Ok("defaults")).GetProperty("registered").GetBoolean()); Assert.Contains("\"wipe\"", await k.No("defaults", J(("op", "wipe"))));
     }, host: h => h with { Defaults = new(@"C:\m\Mantle.exe") });
+
+    [Fact]
+    public void Set_up_and_undo_for_the_default_apps_change_the_registry_they_are_given_and_keep_the_record()
+    {
+        var reg = new PlayerDefaultsTests.FakeRegistry(); string before = reg.Dump(); string? page = null, refuse = null;
+        PlayerFeature.Host With(PlayerFeature.Host h) => h with { Defaults = new(@"C:\m\Mantle.exe"), Registry = reg, OpenPage = u => { page = u; return refuse; } };
+        Play(async k =>
+        {
+            var s = await k.Ok("defaults"); Assert.False(s.GetProperty("registered").GetBoolean()); Assert.False(s.GetProperty("undo").GetBoolean()); Assert.NotEmpty(Items(s.GetProperty("lines"))); Assert.Equal(0, reg.Changes);
+            Assert.Equal("Pick Mantle Player in the Default apps window that just opened", S(await k.Ok("defaults", J(("op", "use"))), "note")); Assert.Equal(PlayerDefaults.SettingsUri, page);
+            Assert.True(k.Store.TryGet("assoc", out var rec) && rec.GetProperty("done").GetBoolean() && rec.GetProperty("at").GetInt64() > 0);
+            s = await k.Ok("defaults"); Assert.True(s.GetProperty("current").GetBoolean() && s.GetProperty("undo").GetBoolean());
+            int changes = reg.Changes; refuse = "Access is denied."; Assert.Contains("did not open (Access is denied): open Settings", S(await k.Ok("defaults", J(("op", "use"))), "note")); Assert.Equal(changes, reg.Changes);
+            reg.Blind = true; Assert.Equal("Windows would not say what is in its list of apps (access is denied)", await k.No("defaults")); reg.Blind = false;
+            await k.Ok("defaults", J(("op", "undo"))); Assert.Equal(before, reg.Dump()); Assert.False(k.Store.TryGet("assoc", out _));
+        }, host: With);
+        // a test run given the same registry only says what it would do
+        int was = reg.Changes; page = null;
+        Play(async k => { foreach (string op in new[] { "status", "use", "undo" }) Assert.True((await k.Ok("defaults", J(("op", op)))).GetProperty("dryRun").GetBoolean()); }, test: true, host: With);
+        Assert.Equal(was, reg.Changes); Assert.Null(page);
+    }
 
     // ---- closing
 

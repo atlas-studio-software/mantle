@@ -11,6 +11,7 @@ using Mantle.Core.Data;
 using Mantle.Core.Features.Pinned;
 using Mantle.Core.Features.WindowList;
 using Mantle.Core.Platform;
+using FilesFeature = Mantle.Core.Features.Files.FilesFeature;
 using PinOverlay = Mantle.Core.Features.Pinned.PinOverlay;
 
 namespace Mantle.Core.Features.JumpList;
@@ -71,6 +72,14 @@ public static class JumpRules
 
     /// A token jumplist.get gave out (app / c:N:N / a:N); "app" is never removable.
     public static bool ItemOk(string? item, bool remove = false) => item != null && ItemRe.IsMatch(item) && !(remove && item == "app");
+
+    /// An item's tip when it is a full path (C:\... or \\server\...), else null: shell items (::{...}) stay with Windows.
+    public static string? FolderPath(string? tip)
+    {
+        string p = (tip ?? "").Trim();
+        bool drive = p.Length >= 3 && char.IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '\\';
+        return drive || (p.Length >= 3 && p.StartsWith(@"\\", StringComparison.Ordinal) && p[2] != '\\') ? p : null;
+    }
 
     /// The sidecar's words made fit for the menu (BAR-318): no hex codes, no "error 5", no internal names.
     public static string? Plain(string? s)
@@ -157,6 +166,18 @@ public sealed class JumpListOptions
     public string? Fixture;
     public Action<string> Log = _ => { };
     public Func<long> Now = () => Environment.TickCount64;
+    /// Mantle Files, for the folders of its own menu (File Explorer's list); null = this run has none.
+    public JumpFiles? Files;
+    /// Is this path a folder that is there now? Asked off the host thread.
+    public Func<string, bool> IsFolder = Directory.Exists;
+}
+
+/// Mantle Files as the menu needs it: is it on, and open a folder in it (null = done, else why not).
+public sealed record JumpFiles(Func<bool> On, Func<string, string?> Open)
+{
+    /// The Files feature of this run.
+    public static readonly JumpFiles ThisRun = new(() => FilesFeature.Current is { Takes: true },
+        p => FilesFeature.Current is not { } f ? FilesFeature.StoppedWords : f.Open(p, null, "the jump list") is { Ok: false } no ? no.Error ?? "" : null);
 }
 
 /// <summary>
@@ -168,6 +189,9 @@ public sealed class JumpListOptions
 public sealed class JumpListService
 {
     public const int ReadMs = 6000;
+    /// How long a folder may take to answer before Windows opens it instead (jumplist.js STAT_MS).
+    public const int FolderMs = 1500;
+    public const string FilesRoute = "Mantle Files";
     public static readonly TimeSpan UndoFor = TimeSpan.FromMinutes(10);
     public const int UndoMax = 20;
 
@@ -262,8 +286,31 @@ public sealed class JumpListService
         return new JumpAct(true, null, Route: via);
     }
 
-    /// Run a task / open a recent item; <c>item "app"</c> = a new window of the app (BAR-319, BAR-322).
-    public ValueTask<JumpAct> OpenAsync(JumpApp app, string? item, string? title) => Run("open", app, item, title, item == "app" ? "start a new window of" : "open");
+    /// Run a task / open a recent item; <c>item "app"</c> = a new window of the app (BAR-319, BAR-322). <paramref name="tip"/>
+    /// = the item's own path: a folder of File Explorer's list opens in Mantle Files while Files is on (FILES-005).
+    public async ValueTask<JumpAct> OpenAsync(JumpApp app, string? item, string? title, string? tip = null) =>
+        await FilesAsync(app, item, tip).ConfigureAwait(true)
+        ?? await Run("open", app, item, title, item == "app" ? "start a new window of" : "open").ConfigureAwait(true);
+
+    /// openInFiles of lib/features/jumplist.js: null = not a folder, or Files is off, so Windows opens the item as before.
+    async ValueTask<JumpAct?> FilesAsync(JumpApp app, string? item, string? tip)
+    {
+        if (_o.Files is not { } files || !JumpRules.IsFiles(app) || item == "app" || !JumpRules.ItemOk(item) || !files.On()) return null;
+        if (JumpRules.FolderPath(tip) is not { } path) return null;
+        // a dead network folder must not hang the menu: the look at the disk is off this thread, and bounded
+        var look = Task.Run(() => _o.IsFolder(path));
+        if (await Task.WhenAny(look, Task.Delay(FolderMs)).ConfigureAwait(true) != look) { _o.Log("bar tasks: jump list: the folder did not answer in time, so Windows opens it"); return null; }
+        if (!look.IsCompletedSuccessfully || !look.Result) return null;
+        if (_o.Test) {
+            _o.Log("bar tasks: jump list: dry run (--test): would open a folder from File Explorer's list in Mantle Files");
+            return new JumpAct(true, "dry run: would open that folder in Mantle Files", DryRun: true, Route: FilesRoute);
+        }
+        string? why;
+        try { why = files.Open(path); } catch (Exception e) { why = PlatformWords.Why(e); }
+        if (why != null) return new JumpAct(false, "Mantle Files did not open that folder: " + (why.Length > 0 ? why : "it did not say why"));
+        _o.Log("bar tasks: jump list: opened a folder from File Explorer's list in Mantle Files");
+        return new JumpAct(true, null, Route: FilesRoute);
+    }
 
     /// "Remove from this list" (Recent / Frequent only; never "app"), BAR-321.
     public ValueTask<JumpAct> RemoveAsync(JumpApp app, string? item, string? title) => Run("remove", app, item, title, "remove from the list");

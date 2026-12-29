@@ -254,6 +254,9 @@ public sealed partial class FilesFeature : IFeature
         });
     }
 
+    /// Files is on and has its window, so a folder may be sent here (Electron's listenerCount('mantle-open:files')).
+    public bool Takes => !_stopped && _ctx.Enabled && _h.Window;
+
     /// <summary>files.js openWindow (:562-612): decides whether a window may open and where it starts, then asks the App for it.</summary>
     public CommandResult Open(string? path, string? select, string via, bool chord = false)
     {
