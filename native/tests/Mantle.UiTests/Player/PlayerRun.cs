@@ -23,7 +23,7 @@ internal sealed class PlayerRun : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _top;
 
-    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark")
+    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark", bool hover = false)
     {
         Host.Guard();
         _top = Path.Combine(Path.GetTempPath(), "mantle-player-uitest-" + Guid.NewGuid().ToString("N")[..8]);
@@ -32,10 +32,12 @@ internal sealed class PlayerRun : IDisposable
         make?.Invoke(this);
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-player-" + name);
         if (Directory.Exists(ud)) Directory.Delete(ud, true);                 // the last run's playlists are not this run's
-        App = BarApp.Launch("player-" + name, theme, env: new Dictionary<string, string>
-        {
-            ["MANTLE_FILES_SANDBOX"] = Dir, ["MANTLE_PLAYER_TEST_ROOTS"] = $"music={Music};videos={Videos}",
-        });
+        var env = new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir, ["MANTLE_PLAYER_TEST_ROOTS"] = $"music={Music};videos={Videos}" };
+        // hover: the bar as a live run has it, hidden until the pointer is on the bottom edge. A test run's bar is up for good.
+        if (hover) { env["MANTLE_TEST_HOVER"] = "1"; FrameProbe.CursorAway(); }
+        long before = BarApp.LogLength("player-" + name);
+        App = BarApp.Launch("player-" + name, theme, wait: !hover, env: env);
+        if (hover) Host.Started(() => BarApp.LogSince("player-" + name, before));
     }
 
     // ---- made-up media ----

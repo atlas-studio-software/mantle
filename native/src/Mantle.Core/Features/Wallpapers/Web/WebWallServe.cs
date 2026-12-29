@@ -71,7 +71,7 @@ public sealed partial class WebWallServe(string id, string dir, string entry)
         try {
             if (WebWallAddress.IsHost(uri)) return Text(200, "text/html; charset=utf-8", WebWallHost.Page(PageUrl), ("Content-Security-Policy", WebWallHost.Policy));
             if (WebWallAddress.Split(uri) is not { } u || !WebWallAddress.Of(id, uri)) return Say(404, NotOurs);
-            if (u.Path.TrimStart('/') == ShimPath[1..]) return Text(200, "text/javascript", Shim);
+            if (u.Path.TrimStart('/') == ShimPath[1..]) return Text(200, "text/javascript", Shim + WebWallHost.Stay);
             if (Decode(u.Path) is not string rel) return Say(500, "Mantle could not serve that: URI malformed");
             string home = Path.GetFullPath(dir);
             string page = WallpaperPaths.Resolve(home, entry) ?? "";
@@ -271,7 +271,7 @@ public static class WebWallHost
             if (passed++ >= MOST) return;
             if (m.kind === 'ready') painted(function () { tell({ kind: 'ready', listener: m.listener === true, sysinfo: m.sysinfo === true }); });
             else if (m.kind === 'error') tell({ kind: 'error', reason: typeof m.reason === 'string' ? m.reason.slice(0, 500) : '' });
-            else tell({ kind: 'other' });
+            else tell({ kind: m.kind === 'leave' ? 'leave' : 'other' });
           });
           view.addEventListener('message', function (e) {
             var m = e.data;
@@ -282,6 +282,27 @@ public static class WebWallHost
           document.body.appendChild(frame);
         })();
         """.Replace("\r", "").Replace("MOST", MostPerLoad.ToString(CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Sent behind the bridge, so it runs before the wallpaper's own scripts. A page that wants to go somewhere else is stopped before it
+    /// starts: refused later (<see cref="WebWallGuard.MayFrame"/> and the policy below, which both still stand), the web view puts an
+    /// empty white page in its place. Only a page that is not in our frame, or a web view without this, is left to those two.
+    /// </summary>
+    public static string Stay { get; } = """
+
+        (function () {
+          'use strict';
+          var nav = window.navigation, up = window.parent, own = location.protocol + '//' + location.host + '/', said = false;
+          if (!nav || !location.host || up === window) return;
+          nav.addEventListener('navigate', function (e) {
+            if (!e.cancelable || e.destination.url.indexOf(own) === 0) return;
+            e.preventDefault();
+            if (said) return;
+            said = true;
+            up.postMessage({ mantle: 'wp', kind: 'leave' }, '*');
+          });
+        })();
+        """.Replace("\r", "");
 
     static readonly string Style = "html,body,iframe{margin:0;padding:0;border:0;width:100%;height:100%;overflow:hidden;display:block;background:transparent}";
 

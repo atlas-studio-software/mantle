@@ -100,6 +100,20 @@ public class WebWallTalkTests
         Assert.Empty(_log);
     }
 
+    [Fact]
+    public void A_page_that_was_stopped_from_leaving_is_a_refusal_and_nothing_else()
+    {
+        int left = 0;
+        using var t = new WebWallTalk(Item(), false, j => _posted.Add(Short(j)), _h.Delay, () => _h.NowMs, new WebWallFeeds(_h.Delay, () => "", () => _at),
+            () => _said.Add("drawn"), why => _said.Add("failed " + why), n => _said.Add("note " + n), _log.Add, () => left++);
+        t.Heard("""{"kind":"leave","url":"https://example.com"}""");
+        Assert.Equal(1, left);
+        Assert.Empty(Said().Concat(Posted()).Concat(_log));     // no word on its card, and where it wanted to go is not kept
+        t.Dispose();
+        t.Heard("""{"kind":"leave"}""");
+        Assert.Equal(1, left);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

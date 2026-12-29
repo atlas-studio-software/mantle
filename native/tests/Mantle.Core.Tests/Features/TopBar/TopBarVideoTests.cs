@@ -97,6 +97,15 @@ public sealed class TopBarVideoTests
     }
 
     [Fact]
+    public void Mantle_Players_own_full_screen_counts_while_a_window_of_Mantles_is_in_front()
+    {
+        Assert.Equal(("Mantle Player", TopBarVideo.OwnHow), (TopBarVideo.Own(full: true, selfInFront: true)!.App, TopBarVideo.Own(true, true)!.How));
+        Assert.Null(TopBarVideo.Own(full: true, selfInFront: false));    // another app is in front: the bar is back
+        Assert.Null(TopBarVideo.Own(full: false, selfInFront: true));    // Settings, the launcher and the rest never move it
+        Assert.Same(TopBarVideo.Own(true, true), TopBarVideo.Own(true, true));
+    }
+
+    [Fact]
     public void Never_the_lock_screen_Mantle_itself_the_desktop_or_no_window_at_all_TOP_280()
     {
         Assert.Null(For(null));

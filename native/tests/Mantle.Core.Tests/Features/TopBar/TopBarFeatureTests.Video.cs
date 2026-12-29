@@ -66,6 +66,33 @@ public sealed partial class TopBarFeatureTests
     }, test: false);
 
     [Fact]
+    public void Mantle_Players_full_screen_picture_has_the_screen_to_itself_until_it_ends_or_another_app_comes_in_front() => T(async (r, s) =>
+    {
+        async Task Own() { r.Platform.Raise("topbar", """{"kind":"focus","hwnd":"40","exe":"C:\\x\\mantle.exe","desc":"Mantle","self":true,"fullscreen":true}"""); await Tick(r, 100); }
+        var f = await Up(r, s);
+        await Front(r, "41", "sample.exe", full: false);
+        int rel = Calls(r, "topbar.release");
+        await Own();
+        Assert.False(f.StepAside);                      // a window of Mantle's in front moves nothing by itself
+        TopBarFeature.PlayerFull(true); await Tick(r, 100);
+        Assert.Equal("video", f.Kind);
+        Assert.False(Vis(r)[^1].Show);
+        Assert.True(r.Logged("stepped aside (Mantle Player): a full-screen window is playing video (matched by its own word); the top bar stepped aside until it leaves full screen"), string.Join("\n", r.Lines));
+
+        await Front(r, "41", "sample.exe", full: false);
+        Assert.False(f.StepAside);
+        Assert.True(Vis(r)[^1].Show);
+        Assert.True(r.Logged("back (focus): the video lost the foreground"), string.Join("\n", r.Lines));
+        await Own();
+        Assert.Equal("video", f.Kind);                  // back to the picture, which is still full screen
+
+        TopBarFeature.PlayerFull(false); await Tick(r, 100);
+        Assert.False(f.StepAside);
+        Assert.True(r.Logged("back (Mantle Player): the video left full screen"), string.Join("\n", r.Lines));
+        Assert.Equal(rel, Calls(r, "topbar.release"));  // the strip was never let go
+    }, test: false);
+
+    [Fact]
     public void Another_window_in_front_ends_the_video_and_a_new_full_screen_one_is_still_aside_for_a_new_reason_TOP_263_276() => T(async (r, s) =>
     {
         var f = await Up(r, s);

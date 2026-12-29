@@ -356,7 +356,13 @@ public sealed partial class TopBarFeature : IFeature
         o.Remove("ev");
         if (kind == "focus")
         {
-            if (!B(o, "self")) { _focus = o; UiaFor(o); _ = Run(async () => { await Refresh("focus"); return null; }, "focus"); }
+            bool self = B(o, "self");
+            if (self != _selfFront)
+            {
+                _selfFront = self;
+                if (self && _ownFull) _ = Run(async () => { await Refresh("focus"); return null; }, "focus");
+            }
+            if (!self) { _focus = o; UiaFor(o); _ = Run(async () => { await Refresh("focus"); return null; }, "focus"); }
         }
         else if (kind == "title" && _focus != null && S(_focus, "hwnd") == S(o, "hwnd"))
         {
@@ -575,7 +581,8 @@ public sealed partial class TopBarFeature : IFeature
         if (w.Ok && _fixture == null && w.Result.ValueKind == JsonValueKind.Object && w.Result.TryGetProperty("focus", out var fo) && fo.ValueKind == JsonValueKind.Object)
         {
             var o = JsonNode.Parse(fo.GetRawText()) as JsonObject;
-            if (o != null && !B(o, "self")) { _focus = o; UiaFor(o); Broadcast("topbar.focus", FocusPayload()); }
+            if (o != null) _selfFront = B(o, "self");
+            if (o != null && !_selfFront) { _focus = o; UiaFor(o); Broadcast("topbar.focus", FocusPayload()); }
         }
         await GameCheck();   // TOP-272: a game already running (Mantle restarted mid-game): the strip is not taken at all
         await Refresh(why);
@@ -673,7 +680,7 @@ public sealed partial class TopBarFeature : IFeature
         string? lockExe = f == null ? null : TopBarRules.LockScreen(S(f, "exe"), S(f, "desc"), B(f, "self"));
         var guard = TopBarPeek.Blocker(new PeekGuard(_hidden, _ctx.Enabled, _stopped, _run != null ? GameWord(_run.All) : null, lockExe,
             B(f?["game"] as JsonObject, "stepAside") && !_overGames ? "the sidecar said so" : null,
-            f != null && B(f, "fullscreen") && !B(f, "self") && !B(f, "shell") ? TopBarModel.AppName(f) : null));
+            TopBarVideo.Own(_ownFull, _selfFront)?.App ?? (f != null && B(f, "fullscreen") && !B(f, "self") && !B(f, "shell") ? TopBarModel.AppName(f) : null)));
         var r = TopBarPeek.Step(_peekSt, new PeekInput(Now, pt, cwhy, bounds, new PeekRect(bounds.X, bounds.Y, bounds.W, _menuOpen ? _menuH : TopBarRules.BarDip),
             _menuOpen, guard, pt is { } cp && Corners.Claims(new DipPoint(cp.X, cp.Y), new DipRect(bounds.X, bounds.Y, bounds.W, bounds.H)) != null,
             () => { var b = _fakeSource ? new PeekButtons(true) : _screen.Buttons(); read = b; return b; }));

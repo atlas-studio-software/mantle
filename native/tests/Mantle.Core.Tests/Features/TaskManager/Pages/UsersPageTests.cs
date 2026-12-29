@@ -315,6 +315,24 @@ public sealed class UsersPageTests
     });
 
     [Fact]
+    public void The_row_says_that_Windows_is_asked_until_the_question_comes() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(time);
+        var reply = new TaskCompletionSource<PlatformReply>();
+        r.Own["taskmgr.userop"] = _ => new(reply.Task);
+        var going = Do(r, "disconnect", Alex);
+        await r.Settle();
+        Assert.Null(r.Shell.Asks.Now);
+        Assert.Equal(("Asking Windows...", NoteLook.Busy), (Said(r, Alex), Row(r, Alex).Note!.Look));
+        reply.SetResult(ShellRig.Ok(Done));
+        await r.Settle();
+        Assert.Equal(("Disconnect user", ""), (r.Shell.Asks.Now!.Title, Said(r, Alex)));
+        r.Shell.Asks.Now.Cancel();
+        await going;
+        Assert.Equal("", Said(r, Alex));
+    });
+
+    [Fact]
     public void Connect_asks_nothing_and_says_why_it_did_not() => HostLoop.Run(async (loop, time) =>
     {
         var r = await Open(time);

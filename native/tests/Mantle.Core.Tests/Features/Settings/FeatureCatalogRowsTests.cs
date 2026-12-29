@@ -133,6 +133,10 @@ public class FeatureCatalogRowsTests
         pc[feature] = pc[feature] with { Options = pc[feature].Options.Select(o => o.Key == "saveDir" ? picked : o).ToArray() };
         pc.Road.Push("settings.changed"); t.AdvanceMs(1000);
         Assert.Equal(("D:\\Media", "Back to " + usual), (t[$"mantle.option.{feature}.saveDir"].Value.ToString(), t[$"mantle.option.{feature}.saveDir.reset"].Label));
+        // the row keeps what it was made with, so its words for "nothing picked" are never the folder that was picked
+        Assert.Equal(usual, ((FolderRow)t[$"mantle.option.{feature}.saveDir"].Def).Empty);
+        t.Page.Press($"mantle.option.{feature}.saveDir.reset");
+        Assert.Equal((true, usual), (t[$"mantle.option.{feature}.saveDir"].Value.IsNone, ((FolderRow)t[$"mantle.option.{feature}.saveDir"].Def).Empty));
     }
 
     [Fact]

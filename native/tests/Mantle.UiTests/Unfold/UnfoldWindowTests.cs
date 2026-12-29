@@ -176,12 +176,17 @@ public class UnfoldWindowTests
         using var run = new Run("drawn");
         run.Draw("gpu");
         var state = run.Open();
+        // the time the card is given is a promise to a real PC; where the processor does the card's work, missing it says nothing
+        if (((string?)state["drawnReason"] ?? "").StartsWith("the graphics card took too long", StringComparison.Ordinal) && Wallpapers.Walls.NoCard() is { Length: > 0 } none)
+            Assert.Inconclusive($"{none}, so the full opening was not proven: the simpler one played in its place\n" + run.Tail());
         Assert.AreEqual(("gpu", (string?)null), ((string?)state["drawnBy"], (string?)state["drawnReason"]), "the full opening was not drawn\n" + run.Tail());
         var stats = state["last"]!["stats"]!;
         Assert.IsTrue((int)stats["frames"]! * (int)stats["every"]! > 20, "it hardly moved: " + stats.ToJsonString());
 
         // and once more: what the first one left behind is not in the way
         state = run.Open();
+        if (((string?)state["drawnReason"] ?? "").StartsWith("the graphics card took too long", StringComparison.Ordinal) && Wallpapers.Walls.NoCard() is { Length: > 0 } still)
+            Assert.Inconclusive($"{still}; the first full opening was drawn, the second was not proven: {state["drawnReason"]}\n" + run.Tail());
         Assert.AreEqual("gpu", (string?)state["drawnBy"], "the second opening\n" + run.Tail());
     }
 

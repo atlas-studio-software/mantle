@@ -183,9 +183,12 @@ public static partial class Say
         var (type, v) = (o.Text("type"), o.Value("value"));
         if (type == "bool") return OnOff(v.On);
         if (type == "choice") return o.List("choices").FirstOrDefault(c => c.Value("value") == v)?.Text("label") ?? v.ToString();
-        if (v.ToString().Length == 0) return Words(o, "defaultLabel") ?? (o.Value("default") is { IsNone: false } d ? d.ToString() : "Not set");
+        if (v.ToString().Length == 0) return OptionEmpty(o);
         return v + (type == "number" && Words(o, "unit") is { } unit ? " " + unit : "");
     }
+
+    /// What an option says while nothing is set, whatever it is set to now.
+    public static string OptionEmpty(Reading o) => Words(o, "defaultLabel") ?? (o.Value("default") is { IsNone: false } d ? d.ToString() : "Not set");
 
     /// One screen of <c>settings.displays</c>: what and how much.
     public static IReadOnlyList<(string Name, string Value)> Display(Reading d) => new[]

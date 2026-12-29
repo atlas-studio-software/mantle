@@ -103,6 +103,8 @@ public class PlayerUiTests
 
         r.Click("player.nav.playlists"); r.Click("player.playlist.0"); r.Until(() => r.Try("player.playlist.item.2") != null, "the playlist's songs");
         r.Click("player.playlists.play"); r.Plays(A, "Play on the playlist");
+        r.Until(() => r.Try("player.playlists.play") == null, "a playlist that plays shows what is playing");   // as in the Electron player
+        r.Click("player.nav.playlists"); r.Until(() => r.Try("player.playlist.item.2") != null, "the way back to the open playlist");
         r.Click("player.playlists.delete"); r.Until(() => r.Try("player.playlists.none") != null, "Delete");
         r.Click("player.toast.action"); r.Until(() => r.Try("player.playlist.0") != null, "Undo of the delete");
     }
@@ -110,7 +112,7 @@ public class PlayerUiTests
     [TestMethod]
     public void A_video_full_screen_mini_and_a_narrow_window()
     {
-        using var r = new PlayerRun("video", x => x.Film("Zephyr film.mp4"));
+        using var r = new PlayerRun("video", x => x.Film("Zephyr film.mp4"), hover: true);
         r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
         r.Click("player.play"); r.Until(() => r.Try("player.big") != null, "no big Play over a paused picture");
         var s = r.El("player.stage").BoundingRectangle;
@@ -120,9 +122,17 @@ public class PlayerUiTests
 
         var before = r.Box(); var screen = Win32.MonitorRect(r.Hwnd);
         r.Click("player.full"); r.Until(() => r.Box().Width == screen.Right - screen.Left && r.Box().Height == screen.Bottom - screen.Top, "full screen does not fill the screen");
-        Thread.Sleep(800);
-        Assert.IsFalse(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle).Any(b => Over(b, new Point(before.X + before.Width / 2, screen.Bottom - 8), r.Hwnd)), "Mantle's bar stands over a full-screen picture");
+        IntPtr bar = FrameProbe.Find(r.App.Proc.Id, BarApp.WindowTitle);
+        Assert.AreNotEqual(IntPtr.Zero, bar, "no bar window, hidden or not");
+        int midX = (screen.Left + screen.Right) / 2, midY = (screen.Top + screen.Bottom) / 2;
+        FrameProbe.SetCursorPos(midX, midY);
+        r.Until(() => !FrameProbe.Showing(bar), "Mantle's bar stands over a full-screen picture");
         r.Shot("full");
+        FrameProbe.SetCursorPos(midX, screen.Bottom - 1);
+        r.Until(() => FrameProbe.Showing(bar), "the pointer on the bottom edge did not bring the bar up over the picture");
+        r.Until(() => { FrameProbe.GetWindowRect(bar, out var b); return Enumerable.Range(1, 40).Any(i => Over(bar, new Point(b.Left + (b.Right - b.Left) * i / 41, (b.Top + b.Bottom) / 2), r.Hwnd)); }, "the bar came up under the picture, not over it");
+        FrameProbe.SetCursorPos(midX, midY);
+        r.Until(() => !FrameProbe.Showing(bar), "the bar stayed over the picture once the pointer had left it");
         r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Box() == before, "Esc did not give the window its place back");
 
         r.Click("player.mini"); r.Until(() => r.Box().Width < before.Width / 2, "Mini is not small"); r.Shot("mini");

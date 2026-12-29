@@ -166,7 +166,7 @@ public static class MantlePage
                 break;
             case "number": row = new NumberRow(id, label) { Min = o.Num("min"), Max = o.Num("max"), Step = o.Num("step") ?? 1, Unit = Say.Words(o, "unit") }; break;
             case "text": row = new TextRow(id, label) { Placeholder = Say.Words(o, "placeholder") ?? Say.Words(o, "defaultLabel") }; break;
-            case "folder": row = new FolderRow(id, label) { Empty = Say.OptionValue(o) }; break;
+            case "folder": row = new FolderRow(id, label) { Empty = Say.OptionEmpty(o) }; break;
             default:
                 yield return new StatusRow(id, label) { Help = help, Show = _ => new() { Reason = $"This page cannot edit a \"{type ?? "?"}\" option yet" } };
                 yield break;

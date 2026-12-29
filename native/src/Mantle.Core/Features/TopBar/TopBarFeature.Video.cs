@@ -75,8 +75,20 @@ public sealed partial class TopBarFeature
     void VideoCheck()
     {
         var was = _video;
-        _video = TopBarVideo.VideoFor(_focus, _sessions, was);
-        if (was != null && _video == null) _videoEnd = TopBarVideo.EndWord(_focus, was.Hwnd);
+        _video = TopBarVideo.Own(_ownFull, _selfFront) ?? TopBarVideo.VideoFor(_focus, _sessions, was);
+        if (was != null && _video == null) _videoEnd = was.How == TopBarVideo.OwnHow && !_ownFull ? "left full screen" : TopBarVideo.EndWord(_focus, was.Hwnd);
+    }
+
+    /// Mantle Player has the whole screen; a window of Mantle's is the one in front.
+    bool _ownFull, _selfFront;
+
+    /// <summary>Mantle Player went to full screen or left it (or its window closed). Host thread.</summary>
+    public static void PlayerFull(bool on) => _current?.OwnFull(on);
+    public void OwnFull(bool on)
+    {
+        if (_stopped || on == _ownFull) return;
+        _ownFull = on;
+        _ = Run(async () => { await Refresh("Mantle Player"); return null; }, "Mantle Player");
     }
     void FullCheck()
     {

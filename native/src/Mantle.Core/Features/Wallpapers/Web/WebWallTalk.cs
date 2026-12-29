@@ -25,6 +25,7 @@ public sealed class WebWallTalk : IDisposable
     readonly Func<double> _nowMs;
     readonly WebWallFeeds _feeds;
     readonly Action _drawn;
+    readonly Action? _leaving;
     readonly Queue<double> _loads = new();
     DeskItem _item;
     bool _held, _ready, _gone, _oddSaid;
@@ -35,9 +36,10 @@ public sealed class WebWallTalk : IDisposable
     /// <param name="drawn">it is there, once</param>
     /// <param name="failed">it cannot be shown, and why</param>
     /// <param name="note">a complaint for its card: the page's own words, so not for the log</param>
+    /// <param name="leaving">it wanted to go somewhere else and was stopped (<see cref="WebWallHost.Stay"/>)</param>
     public WebWallTalk(DeskItem item, bool held, Action<string> post, Func<TimeSpan, Action, IDisposable> after, Func<double> nowMs, WebWallFeeds feeds,
-        Action drawn, Action<string> failed, Action<string> note, Action<string> log)
-        => (_item, _held, _post, _after, _nowMs, _feeds, _drawn, _failed, _note, _log) = (item, held, post, after, nowMs, feeds, drawn, failed, note, log);
+        Action drawn, Action<string> failed, Action<string> note, Action<string> log, Action? leaving = null)
+        => (_leaving, _item, _held, _post, _after, _nowMs, _feeds, _drawn, _failed, _note, _log) = (leaving, item, held, post, after, nowMs, feeds, drawn, failed, note, log);
 
     /// <summary>A message out of the web view. The caller has checked that Mantle's own page sent it.</summary>
     public void Heard(string? json)
@@ -50,6 +52,7 @@ public sealed class WebWallTalk : IDisposable
             case "loaded": Loaded(); break;
             case "ready": Ready(Yes(m, "listener"), Yes(m, "sysinfo")); break;
             case "error": Complain(Text(m, "reason")); break;
+            case "leave": _leaving?.Invoke(); break;
             default:
                 if (!_oddSaid) { _oddSaid = true; _log("a message that is not one of the bridge's was left alone"); }
                 break;

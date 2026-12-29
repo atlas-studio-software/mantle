@@ -324,9 +324,20 @@ internal sealed partial class SettingsSurface
         string at = v.Found != null ? "" : v.At.Section;
         if (at == _sideAt) return;
         _sideAt = at;
-        foreach (var (id, (b, _)) in _sideBtns) { b.IsChecked = id == at; b.IsTabStop = id == at; }
-        if (_sideBtns.TryGetValue(at, out var cur)) cur.Button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
-        else if (_sideBtns.Count > 0) _sideBtns[v.Side[0].Id].Button.IsTabStop = true;
+        foreach (var (id, (b, _)) in _sideBtns) b.IsChecked = id == at;
+        bool on = _sideBtns.TryGetValue(at, out var cur);
+        if (on) SideStop(cur.Button, _sideBtns.Values.FirstOrDefault(x => x.Button.FocusState != FocusState.Unfocused).Button?.FocusState);
+        else if (_sideBtns.Count > 0) SideStop(_sideBtns[v.Side[0].Id].Button, null);
+        if (on) cur.Button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+    }
+
+    /// <summary>The sidebar is one stop of Tab. XAML refuses the focus to a button that is not a stop, without a word, so a
+    /// button is the stop first, then has the focus, and only then the others are none.</summary>
+    void SideStop(ToggleButton to, FocusState? focus)
+    {
+        to.IsTabStop = true;
+        if (focus is { } f && to.FocusState == FocusState.Unfocused) to.Focus(f);
+        foreach (var (b, _) in _sideBtns.Values) if (!ReferenceEquals(b, to)) b.IsTabStop = false;
     }
 
     ToggleButton SideButton(SideItem s)
@@ -659,6 +670,6 @@ internal sealed partial class SettingsSurface
         int to = e.Key switch { VirtualKey.Down => i + 1, VirtualKey.Up => i - 1, VirtualKey.Home => 0, VirtualKey.End => all.Count - 1, _ => -2 };
         if (to == -2) { if (e.Key == VirtualKey.Right) e.Handled = FocusFirst(_page); return; }
         e.Handled = true;
-        if (to >= 0 && to < all.Count) { all[to].Focus(FocusState.Keyboard); all[to].StartBringIntoView(); }
+        if (to >= 0 && to < all.Count) { SideStop(all[to], FocusState.Keyboard); all[to].StartBringIntoView(); }
     }
 }

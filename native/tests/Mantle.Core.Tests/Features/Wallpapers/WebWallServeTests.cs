@@ -243,7 +243,7 @@ public class WebWallServeTests
         string own = File.ReadAllText(Path.Combine(WallKit.RepoRoot(), "ui", "wallpapers", "lively-shim.js"));
         var a = s.Answer("mantle-wp://rain1.wp/__mantle__/lively-shim.js");
         Assert.Equal("text/javascript", a.Header("Content-Type"));
-        Assert.Equal((200, own), Said(a));
+        Assert.Equal((200, own + WebWallHost.Stay), Said(a));      // Electron's bridge as it is, and the stop behind it
         Assert.Contains("mantle", own);
     }
 

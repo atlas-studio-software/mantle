@@ -79,7 +79,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
     CoreWebView2? _core;
     Image? _cover;
     byte[]? _still;
-    bool _held, _there, _taken, _gone;
+    bool _held, _there, _taken, _making, _gone;
     int _turn, _asked;
 
     /// <param name="dir">the wallpaper's own folder: all it can read</param>
@@ -94,7 +94,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
         _guard = new WebWallGuard(item.Id, log);
         _nap = new WebWallNap(this, after);
         _talk = new WebWallTalk(item, held, Post, after, () => Environment.TickCount64, new WebWallFeeds(after, () => (_machine ??= new WebWallMachine()).Read(), Pointer),
-            () => { _there = true; drawn(); _nap.Rest(_held); }, failed, note, line => log($"wallpaper {_id}: {line}"));
+            () => { _there = true; drawn(); _nap.Rest(_held); }, failed, note, line => log($"wallpaper {_id}: {line}"), () => _guard.Refuse("leaving its page"));
     }
 
     // ---- making it
@@ -117,8 +117,10 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
             AutomationProperties.SetAccessibilityView(v, AccessibilityView.Raw);
             v.CoreWebView2Initialized += (_, a) => why = a.Exception;
             _box.Children.Add(v);
-            await v.EnsureCoreWebView2Async(_env);
-            if (_gone) { Shut(v); return; }                 // changed again while it was being made
+            _making = true;
+            try { await v.EnsureCoreWebView2Async(_env); }
+            finally { _making = false; if (_gone) End(v); }  // changed again while it was being made: there is something to close only now
+            if (_gone) return;
             if (v.CoreWebView2 is not { } c) throw why ?? new SaidException("no web view came");
             _core = c;
             Fence(c);
@@ -346,6 +348,12 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
         try { v.Close(); } catch (Exception e) { _log($"wallpaper {_id}: its web view did not close cleanly ({Kind(e)})"); }
     }
 
+    void End(WebView2? v)
+    {
+        if (v != null) { Shut(v); _log($"wallpaper {_id}: its web view is closed"); }
+        if (_taken) WebWallEnvironment.Give();
+    }
+
     public void Dispose()
     {
         if (_gone) return;
@@ -354,10 +362,12 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
         _talk.Dispose();
         _nap.Dispose();
         Bare();
-        if (_view is { } v) { Shut(v); _log($"wallpaper {_id}: its web view is closed"); }
+        var v = _view;
+        // closed while it is being made, the control has nothing to close yet and never looks again: its processes would stay
+        if (_making) _box.Children.Remove(v);
         (_view, _core, _env) = (null, null, null);
         foreach (var w in _open) if (w.TryGetTarget(out var s)) try { s.Dispose(); } catch (Exception) { }
         _open.Clear();
-        if (_taken) WebWallEnvironment.Give();
+        if (!_making) End(v);
     }
 }

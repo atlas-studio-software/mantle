@@ -94,6 +94,7 @@ internal sealed partial class PlayerSlider : ContentControl
         PointerPressed += (_, e) => {
             if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
             _drag = true; e.Handled = true; Knob();
+            Focus(FocusState.Pointer);   // the arrows then belong to the bar that was clicked, as in the Electron player
             Down?.Invoke(At(e.GetCurrentPoint(this).Position.X));
         };
         PointerMoved += (_, e) => {

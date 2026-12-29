@@ -137,16 +137,32 @@ sealed class SettingsRig : IDisposable
         // the page's left edge is bare: no slider or list there takes the wheel
         ShotApp.MoveTo(new Point(side ? box.Left + box.Width / 2 : box.Left + 6, box.Top + box.Height / 2));
         Rectangle r = default;
+        // what is scrolled out of view has no place at all, whether it is above or below: down to the end first, then up
+        bool down = true;
         for (int i = 0; i < 120; i++)
         {
             r = El(id).BoundingRectangle;
-            bool under = r.IsEmpty || r.Bottom > box.Bottom - 4, over = !r.IsEmpty && r.Top < box.Top + 4;
+            if (r.IsEmpty && AtEnd(id, down)) down = !down;
+            bool under = r.IsEmpty ? down : r.Bottom > box.Bottom - 4, over = r.IsEmpty ? !down : r.Top < box.Top + 4;
             if (!under && !over) { Thread.Sleep(150); if (El(id).BoundingRectangle == r) return El(id); continue; }
             FrameProbe.Wheel(under ? -1 : 1);                               // FlaUI's own Mouse.Scroll(-1) sends nothing on .NET 9 and later
             Thread.Sleep(140);
         }
         Assert.Fail($"the wheel never brought {id} into view: it is at {r}, between {box.Top} and {box.Bottom}\n{Tail()}");
         return null!;
+    }
+
+    /// Is what scrolls it at its lower (or upper) end? Nothing round it that scrolls = no.
+    bool AtEnd(string id, bool lower)
+    {
+        try
+        {
+            for (var e = Try(id)?.Parent; e != null; e = e.Parent)
+                if (e.Patterns.Scroll.PatternOrDefault is { } s && s.VerticallyScrollable.ValueOrDefault)
+                    return lower ? s.VerticalScrollPercent.ValueOrDefault >= 99.5 : s.VerticalScrollPercent.ValueOrDefault <= .5;
+        }
+        catch (Exception x) when (BarApp.Gone(x)) { }
+        return false;
     }
 
     /// A real press in the middle of it, scrolled into view first when it is in the page or the sidebar.

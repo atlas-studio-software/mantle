@@ -6,6 +6,7 @@ using System.Linq;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.TaskManagerWindow;
 using Mantle.Core.Features.Wallpapers.Window;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -174,7 +175,14 @@ internal sealed partial class WallpapersSurface
         if (!LevitateMotion.Reduced()) b.Plate.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(120) };
         var t = new Tile { Button = b, Thumb = thumb, Photo = photo, Ring = ring, Mark = mark, Wait = wait, Title = title, Chip = chip, Line = line, Sign = sign };
         b.Tag = t;
-        b.Act = () => { if (t.Shown is { } c) { b.Focus(FocusState.Pointer); _model?.Pick(c.Id); } };
+        b.Act = () => { if (t.Shown is { } c) Take(t, c.Id); };
+        // The mouse picks a card as it goes down: a key pressed right after the click is about this card, never about the one before it.
+        // A finger may only be scrolling, so that waits for the tap.
+        b.PointerPressed += (_, e) =>
+        {
+            var at = e.GetCurrentPoint(b);
+            if (at.PointerDeviceType != PointerDeviceType.Touch && at.Properties.IsLeftButtonPressed && t.Shown is { } c) Take(t, c.Id);
+        };
         b.DoubleTapped += (_, e) => { e.Handled = true; if (t.Shown is { } c) _model?.Set(c.Id); };
         b.GotFocus += (_, _) => { if (t.Shown is { } c && b.FocusState == FocusState.Keyboard) _model?.Pick(c.Id); };
         b.ContextRequested += (_, e) =>
@@ -184,6 +192,14 @@ internal sealed partial class WallpapersSurface
         };
         _canvas.Children.Add(b);
         return t;
+    }
+
+    /// The card gets the keys and the details. XAML refuses the focus to what is no stop for Tab, so it is made one first.
+    void Take(Tile t, string id)
+    {
+        t.Button.IsTabStop = true;
+        t.Button.Focus(FocusState.Pointer);
+        _model?.Pick(id);
     }
 
     void Fill(Tile t, WallpaperTile c, int i, double photo)
@@ -246,7 +262,7 @@ internal sealed partial class WallpapersSurface
         ScrollToCard(id);
         if (!_live.TryGetValue(id, out var t)) { Realise(); if (!_live.TryGetValue(id, out t)) return false; }
         if (!t.Button.Focus(FocusState.Keyboard))
-            t.Button.DispatcherQueue.TryEnqueue(() => { if (t.Shown?.Id == id && _shown) t.Button.Focus(FocusState.Keyboard); });
+            t.Button.DispatcherQueue.TryEnqueue(() => { if (t.Shown?.Id == id && _shown && _model?.Focused == id) t.Button.Focus(FocusState.Keyboard); });
         return true;
     }
 

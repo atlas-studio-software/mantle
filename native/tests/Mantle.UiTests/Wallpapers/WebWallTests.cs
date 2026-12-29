@@ -87,7 +87,7 @@ public class WebWallTests
     }
     static int[] Browsers(Walls w) => Regex.Matches(w.Log, @"a web view is open for it, WebView2 [^,\r\n]*, process (\d+)").Select(m => int.Parse(m.Groups[1].Value)).Distinct().ToArray();
 
-    static void NoWebs(Walls w, string why) => Assert.IsTrue(Host.Until(() => Webs(w).Count == 0, 20000), $"{why}: {Webs(w).Count} web view processes are left:\n{w.Tail()}");
+    static void NoWebs(Walls w, string why) => Assert.IsTrue(Host.Until(() => Webs(w).Count == 0, 20000), $"{why}: {Webs(w).Count} web view processes are left ({Regex.Matches(w.Log, "a web view is open for it").Count} opened, {Regex.Matches(w.Log, "its web view is closed").Count} closed):\n{w.Tail()}");
 
     static void End(int pid) { try { using var p = Process.GetProcessById(pid); p.Kill(); p.WaitForExit(5000); } catch (ArgumentException) { } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
 

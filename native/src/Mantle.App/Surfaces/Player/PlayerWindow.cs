@@ -316,6 +316,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             Corners(!on);
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"full screen: {e.GetType().Name} 0x{e.HResult:X8}"); return "Windows did not change the window to full screen"; }
+        PlayerFeature.Current?.WindowFull(on);
         return null;
     }
 

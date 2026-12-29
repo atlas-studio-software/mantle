@@ -404,7 +404,8 @@ public partial class ClipboardPanelTests
         Again();
         Partial("the fifth open");
         PointTo(Rig.Mid(r.Get("clip.row.1")));
-        for (int i = 0; i < 40 && !InView("clip.row." + Math.Min(24, r.Rows.Count - 1)); i++) { Notch(-1); Thread.Sleep(60); }
+        // until the last of ALL the rows is seen: the last one drawn early may be whole on the screen before the first notch
+        for (int i = 0; i < 40 && !(r.El("clip.row.24") != null && InView("clip.row.24")); i++) { Notch(-1); Thread.Sleep(60); }
         Whole("the wheel down");
         r.Is(() => InView("clip.row.24"), "the wheel does not reach the last row");
         Assert.AreEqual(0, r.Times("dry-run paste"));

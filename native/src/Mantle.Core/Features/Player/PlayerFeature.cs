@@ -99,6 +99,7 @@ public sealed partial class PlayerFeature : IFeature
         if (_stopped) return;
         _stopped = true;
         if (Current == this) Current = null;
+        TopBar.TopBarFeature.PlayerFull(false);
         if (_h.Shell is { } w && _back.WindowOpen) {
             // the window gives its last place first; one that hangs does not hold Mantle up
             var late = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -121,10 +122,14 @@ public sealed partial class PlayerFeature : IFeature
         _back.DropPending();                                  // he switched the player off: nothing waits for the next one
     }
 
+    /// <summary>The window has the whole screen, or gave it back: Mantle's top bar leaves the picture alone meanwhile.</summary>
+    public void WindowFull(bool on) => _clock.Post(() => TopBar.TopBarFeature.PlayerFull(on && !_stopped && _back.WindowOpen));
+
     /// <summary>The window has gone, by any road: the places are written, and the next start of a window is a new one.</summary>
     /// <param name="left">Files it had been given and had not taken.</param>
     /// <param name="again">It was asked for once more while it was closing.</param>
     public void WindowClosed(string why, IReadOnlyList<PlayerLoad>? left = null, bool again = false) => _clock.Post(async () => {
+        TopBar.TopBarFeature.PlayerFull(false);
         if (_stopped || !_back.WindowOpen) return;
         _ctx.Log("window closed: " + why);
         bool booted = _back.Booted;

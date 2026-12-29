@@ -115,8 +115,9 @@ public sealed partial class UsersPage
         if (!_busy.Add((u.Key, "session"))) return OpAnswer.No(StillMaking);
         try
         {
-            Unwrite(u);
+            Write(u, new RowNote("Asking Windows..."), stays: true);     // up to 8 s before the question comes
             var first = await Send(dry: true, yes: false).ConfigureAwait(true);
+            Unwrite(u);
             var asked = first.NeedsConfirm;
             if (!first.Ok && !asked) return Tell(u, Headed(first));
             var q = asked

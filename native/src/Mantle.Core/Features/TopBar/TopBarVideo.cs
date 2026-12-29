@@ -78,6 +78,13 @@ public static class TopBarVideo
         return stem.Length >= 3 && !Generic.Contains(stem) && NotWord.Split(id.ToLowerInvariant()).Contains(stem) ? "name" : null;
     }
 
+    /// Mantle Player's own full-screen picture (better: Electron's top bar stays over it). The focus events leave Mantle's windows
+    /// out, so the player says it is full screen, and it counts while a window of Mantle's is in front: another app, or the
+    /// player leaving full screen, brings the bar back.
+    public static TopBarVideoHit? Own(bool full, bool selfInFront) => full && selfInFront ? OwnHit : null;
+    public const string OwnHow = "its own word";
+    static readonly TopBarVideoHit OwnHit = new("own", "Mantle Player", OwnHow, null, "Mantle Player is full screen");
+
     /// TOP-273..276, 280: the video in front, or null. A held one stays while its window is still full screen (a paused video,
     /// an ad between two sessions): only leaving full screen or the foreground ends it.
     public static TopBarVideoHit? VideoFor(JsonObject? f, IEnumerable<JsonObject> sessions, TopBarVideoHit? held)
