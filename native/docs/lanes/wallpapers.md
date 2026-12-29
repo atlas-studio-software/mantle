@@ -50,6 +50,8 @@ frame the player shows now. `Files` must be the App's one `SafeFile`: a run whos
 - Tell it back what happens: `walls.Status(id, "loading" | "playing" | "ready" | "error" | "note", reason)`. Without
   "playing" a video is waited for 20 s before it is shared.
 - `DeskItem.Look` holds fit, speed and colours, ready to use. `Unload` means let go of the file and the decoder.
+- A video with changed colours is drawn by `WallColours`: the player hands over its frames (`IsVideoFrameServerEnabled`), because no
+  composition brush can read a video that Windows draws itself. Without changed colours no frame passes through Mantle.
 - A web wallpaper is a page (`wallpapers-web.md`); its `StillFile` is shown when the page cannot be. If `Ok` is false, show nothing of it and leave Windows' wallpaper.
 - Do not show the file's own error text: `Status` takes paths out, the page does not.
 

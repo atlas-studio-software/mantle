@@ -35,20 +35,25 @@ static class WebWallEnvironment
     /// Its own data folder: not Electron Mantle's, not Edge's, and in a test run inside the test's folder.
     public static string Folder => Path.Combine(Host.Paths.DataRoot, "wallpapers-webview");
 
-    public static Task<CoreWebView2Environment> Take()
+    public static Task<CoreWebView2Environment> Take(Action<string> log)
     {
         _users++;
-        return _env ??= Make();
+        return _env ??= Make(log);
     }
 
     public static void Give() { if (--_users == 0) _env = null; }
     /// It broke: whoever comes next starts a new one.
     public static void Forget() => _env = null;
 
-    static async Task<CoreWebView2Environment> Make()
+    static async Task<CoreWebView2Environment> Make(Action<string> log)
     {
         var o = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required" };   // a wallpaper is never clicked
-        o.CustomSchemeRegistrations.Add(new CoreWebView2CustomSchemeRegistration(WebWallAddress.Scheme) { TreatAsSecure = 1, HasAuthorityComponent = true });
+        // WinRT hands out a copy of this list: one that is only added to never reaches the web view, which then takes `mantle-wp:` for a
+        // link of another app and ends the first page with ConnectionAborted. So the list goes back in.
+        var schemes = o.CustomSchemeRegistrations;
+        schemes.Add(new CoreWebView2CustomSchemeRegistration(WebWallAddress.Scheme) { TreatAsSecure = 1, HasAuthorityComponent = true });
+        if (o.CustomSchemeRegistrations.Count == 0) o.CustomSchemeRegistrations = schemes;
+        if (o.CustomSchemeRegistrations.Count == 0) log("wallpaper: the web view did not take Mantle's own address, so no web wallpaper can load");
         return await CoreWebView2Environment.CreateWithOptionsAsync("", Folder, o);
     }
 }
@@ -75,7 +80,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
     Image? _cover;
     byte[]? _still;
     bool _held, _there, _taken, _gone;
-    int _turn;
+    int _turn, _asked;
 
     /// <param name="dir">the wallpaper's own folder: all it can read</param>
     /// <param name="drawn">it is on the screen, once</param>
@@ -104,7 +109,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
             if (sysInfo && _machine == null) { var m = await Task.Run(() => new WebWallMachine()); _machine ??= m; if (_gone) return; }
 
             _taken = true;
-            _env = await WebWallEnvironment.Take();
+            _env = await WebWallEnvironment.Take(_log);
             if (_gone) return;
             Exception? why = null;
             var v = _view = new WebView2 { IsHitTestVisible = false, IsTabStop = false };
@@ -153,7 +158,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
         c.WebResourceRequested += Asked;
         c.WebMessageReceived += Heard;
         c.NavigationStarting += (_, a) => a.Cancel = !_guard.MayOpen(a.Uri);
-        c.NavigationCompleted += (_, a) => { if (!a.IsSuccess && !_gone) { _log($"wallpaper {_id}: Mantle's page round it did not load ({a.WebErrorStatus})"); _failed(WebWallWords.NoPage); } };
+        c.NavigationCompleted += (_, a) => { if (!a.IsSuccess && !_gone) { _log($"wallpaper {_id}: Mantle's page round it did not load ({a.WebErrorStatus}; files asked for: {_asked})"); _failed(WebWallWords.NoPage); } };
         c.FrameCreated += (_, a) => a.Frame.NavigationStarting += (_, n) => n.Cancel = !_guard.MayFrame(n.Uri);
         c.NewWindowRequested += (_, a) => { a.Handled = true; _guard.Refuse("a new window"); };
         c.PermissionRequested += (_, a) => {
@@ -176,6 +181,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
 
     async void Asked(CoreWebView2 c, CoreWebView2WebResourceRequestedEventArgs a)
     {
+        _asked++;
         var wait = a.GetDeferral();
         try {
             string uri = a.Request.Uri;

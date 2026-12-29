@@ -32,7 +32,8 @@ namespace Mantle.App.Surfaces.WallpapersIsland;
 /// <item>.Details.cs and .Editor.cs: the side about one wallpaper and its controls.</item>
 /// <item>.Acts.cs: Windows' file box, dropped files, the menu, a photo's page.</item>
 /// </list>
-/// Closing destroys the window, its model and every picture. In --test it follows TestQuiet (never activated).
+/// Closing destroys the window, its model and every picture. In --test it follows TestQuiet: never activated, unless
+/// the PC shows its tests; then it takes the keyboard as it does for him.
 /// </summary>
 [Mantle.App.Shell.Surface(WallpaperWindowCommands.Surface)]
 internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Mantle.App.Shell.ISurfaceSaysGone
@@ -45,6 +46,9 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
     /// Called with the reason when the window could not be made: the App sets it once and tells the person, since there is no window to say it in.
     public static Action<string>? DidNotOpen;
     static JsonElement? _place;                                            // the saved place, read once (UI thread)
+
+    /// Never activated, invisible and click-through: a test nobody watches. A test the PC shows takes the keyboard.
+    static bool Quiet => Mantle.App.Host.Quiet;
 
     Action? _saysGone;
     Action? Mantle.App.Shell.ISurfaceSaysGone.Gone { get => _saysGone; set => _saysGone = value; }
@@ -93,7 +97,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             if (_win != null && !_closing)
             {
                 if (_win.AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized) op.Restore();
-                if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
+                if (!Quiet) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
                 _ctx.Log.Line("brought to the front (" + via + ")");
                 return;
             }
@@ -118,7 +122,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             Join();
             if (Commands is { } c) c.Buttons = act => _ctx.Dispatcher.TryEnqueue(() => Button(act));
             step = "Show";
-            if (_ctx.Test) _win!.AppWindow.Show(false);
+            if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             Play(true, null);
             _ctx.Log.Line($"shown ({via}) in {clock.ElapsedMilliseconds} ms");
@@ -170,7 +174,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         m.CloseAsked += () => CloseNow("Esc");
         m.ThumbWanted += job => _ = FrameAsync(job, m);
         Redraw();
-        if (_ctx.Test) return;
+        if (Quiet) return;
         _ctx.Dispatcher.TryEnqueue(() => { if (ReferenceEquals(root, _root) && _shown) KeyboardTo(new WallpaperGoTo(null, _model?.View ?? WallpaperView.Library)); });
     }
 
@@ -215,7 +219,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         else ToggleMax();
     }
 
-    void MinimizeWindow() { if (_win?.AppWindow.Presenter is OverlappedPresenter p) p.Minimize(!_ctx.Test); }
+    void MinimizeWindow() { if (_win?.AppWindow.Presenter is OverlappedPresenter p) p.Minimize(!Quiet); }
     void ToggleMax() { if (_win?.AppWindow.Presenter is OverlappedPresenter p) p.Maximize(); }   // OnChanged turns it into the work area less 12, or back
 
     /// The keyboard goes to the window; when Windows says no, the log says what to do about it.
@@ -261,10 +265,10 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
-        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
-        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
+        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
@@ -289,7 +293,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             };
         };
         ApplyTheme();
-        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");
     }
 
     /// <summary>The theme pass: every brush this window owns takes its token's colour in place; nothing is made again.</summary>

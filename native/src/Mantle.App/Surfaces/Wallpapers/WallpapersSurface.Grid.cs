@@ -158,6 +158,7 @@ internal sealed partial class WallpapersSurface
         var chip = _ui.T("", 11, "LvBarInk3");
         var line = _ui.T("", 12, "LvBarInk2");
         var sign = _ui.G(GlyphWarn, 11, "LvBarWarn");
+        sign.Margin = new Thickness(0, 0, 6, 0);                             // its own, not the column's: hidden, it leaves no gap before the line
         var words = new Grid
         {
             Margin = new Thickness(2, 8, 2, 0), ColumnSpacing = 8,
@@ -165,7 +166,7 @@ internal sealed partial class WallpapersSurface
         };
         words.Children.Add(title);
         words.Children.Add(TaskUi.At(chip, 0, 1));
-        var under = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() }, Children = { sign, TaskUi.At(line, 0, 1) } };
+        var under = new Grid { ColumnDefinitions = { new() { Width = GridLength.Auto }, new() }, Children = { sign, TaskUi.At(line, 0, 1) } };
         Grid.SetColumnSpan(under, 2);
         words.Children.Add(TaskUi.At(under, 1));
         b.Plate.Padding = new Thickness(CardPad, CardPad, CardPad, 0);

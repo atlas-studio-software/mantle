@@ -137,7 +137,7 @@ internal sealed partial class WallpapersSurface
         {
             are = all;
             host.Children.Clear();
-            foreach (var w in said) host.Children.Add(warn ? WarnLine(w) : _ui.T(w, 12, "LvBarInk2", wrap: true));
+            foreach (var w in said) host.Children.Add(warn ? WarnLine(w, id: "walls.trouble." + host.Children.Count) : _ui.T(w, 12, "LvBarInk2", wrap: true));
         }
         Seen(host, said.Count > 0);
     }

@@ -33,7 +33,9 @@ internal sealed partial class WallpapersSurface
 
     void BuildEditor(WallpaperEditor? ed)
     {
-        CloseMenu(false);                                                   // a list or a colour of the last wallpaper
+        // A list or a colour of the last wallpaper closes. The menu of the card this editor is about stays: a right click picks
+        // the card first, and its editor is read from the disk and comes a moment after the menu.
+        if (_menu?.About is not { } about || about != _model?.Focused) CloseMenu(false);
         ForgetEditor();
         _editor.Children.Clear();
         _built = ed;
@@ -51,7 +53,7 @@ internal sealed partial class WallpapersSurface
             head.Children.Add(_reset);
         }
         _editor.Children.Add(head);
-        if (ed.Trouble != "") _editor.Children.Add(TaskUi.Named(WarnLine(ed.Trouble), ed.Trouble, "walls.editor.trouble"));
+        if (ed.Trouble != "") _editor.Children.Add(WarnLine(ed.Trouble, id: "walls.editor.trouble"));
         for (int i = 0; i < ed.Fields.Count; i++) _editor.Children.Add(Field(ed.Fields[i], "walls.field." + i));
         DrawEditor();
     }

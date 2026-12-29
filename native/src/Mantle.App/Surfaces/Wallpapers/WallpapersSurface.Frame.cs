@@ -124,14 +124,17 @@ internal sealed partial class WallpapersSurface
     static void Seen(UIElement e, bool on) { var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
 
     /// A line with a warning sign before it: warn ink, never a coloured bar (WALL-015).
-    Grid WarnLine(string words, double size = 12)
+    /// <param name="id">Goes on the words: UI Automation never sees an id on a plain Grid.</param>
+    Grid WarnLine(string words, double size = 12, string id = "")
     {
         var g = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() } };
         var sign = _ui.G(GlyphWarn, 12, "LvBarWarn");
         sign.VerticalAlignment = VerticalAlignment.Top;
         sign.Margin = new Thickness(0, 2, 0, 0);
         g.Children.Add(sign);
-        g.Children.Add(TaskUi.At(_ui.T(words, size, "LvBarWarn", wrap: true), 0, 1));
+        var said = _ui.T(words, size, "LvBarWarn", wrap: true);
+        if (id != "") TaskUi.Named(said, words, id);
+        g.Children.Add(TaskUi.At(said, 0, 1));
         return g;
     }
 

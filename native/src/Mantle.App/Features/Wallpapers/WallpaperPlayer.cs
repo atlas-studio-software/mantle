@@ -4,7 +4,8 @@
 // how a picture, a GIF and a video are drawn with what Windows has:
 //   picture  decoded once at the size it is shown, off the UI thread; then a still brush, nothing runs
 //   GIF      Windows' own animated picture, stopped while paused
-//   video    Windows' player, decoded and drawn by the graphics card; no frame passes through here
+//   video    Windows' player, decoded and drawn by the graphics card; no frame passes through here, unless its colours were
+//            changed: then WallColours draws them, still on the graphics card
 //   web      a page in Windows' web view (WallpaperPlayer.Web.cs)
 // Whatever goes wrong the element is empty, and what is seen is Windows' own wallpaper. There is never a fill behind it.
 using Mantle.Core.Platform;
@@ -39,6 +40,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
 {
     const string NoColours = "this PC would not draw the wallpaper's colours, so the video plays without them";
     static readonly TimeSpan Settled = TimeSpan.FromMilliseconds(100);
+    /// A video whose colours were changed has a frame on the screen by then, or it plays without them.
+    static readonly TimeSpan ColoursDue = TimeSpan.FromSeconds(3);
 
     sealed class Slot
     {
@@ -48,7 +51,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         public ImageBrush? Picture;
         public BitmapImage? Gif; public Image? GifEl; public InMemoryRandomAccessStream? GifData;
         public MediaPlayer? Player; public MediaPlayerElement? PlayerEl; public bool Opened;
-        public Border? ColourEl; public WallColours? Colours;
+        public bool Moved;                              // Windows' player has something to show
+        public Border? ColourEl; public WallColours? Colours; public IDisposable? ColoursWait; public bool NoColours;
         public WebWall? Web;
     }
 
@@ -183,6 +187,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     public void Look(int n, WallpaperLook look)
     {
         if (Live(n) is not { } s) return;
+        bool fits = s.Item.Look.Fit == look.Fit;
         s.Item = s.Item with { Look = look };
         if (s.GifEl != null) s.GifEl.Stretch = Fit(look);
         if (s.Picture != null) s.Picture.Stretch = Fit(look);
@@ -190,6 +195,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         if (s.Player == null) return;
         Rate(s);
         Colour(s);
+        if (!fits && s.Held && s.Colours != null) Again(s);     // its frame may be needed at another size
     }
 
     public void Hold(int n, bool held)
@@ -200,7 +206,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         s.Web?.Hold(held);
         if (s.Player != null) {
             if (held) s.Player.Pause();
-            else if (s.Opened) Play(s);
+            else if (s.Opened) { Play(s); if (s.Colours == null) Colour(s); else Due(s); }
         }
         Status();
     }
@@ -254,6 +260,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         s.Web?.Dispose();
         s.Web = null;
         Element.Children.Remove(s.Box);
+        s.ColoursWait?.Dispose();
+        s.ColoursWait = null;
         s.Colours?.Dispose();
         s.Colours = null;
         if (s.Picture != null) s.Picture.ImageSource = null;
@@ -390,12 +398,13 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         if (ses.NaturalVideoWidth == 0) { _player.Failed(s.N, WallDraw.VideoError(4)); return; }   // sound only: there is nothing to see
         _log($"wallpaper {s.Item.Id}: a video of {ses.NaturalVideoWidth}x{ses.NaturalVideoHeight}, {ses.NaturalDuration.TotalSeconds:0.#} s");
         Rate(s);
-        if (s.Held) { _player.Drawn(s.N); return; }     // Windows shows the first frame of one that stands still
+        Due(s);
+        if (s.Held) { s.Moved = true; Seen(s); return; }     // Windows shows the first frame of one that stands still
         void First(MediaPlaybackSession x, object _)
         {
             if (x.Position <= TimeSpan.Zero) return;
             x.PositionChanged -= First;                 // asked once: a playing video tells nobody anything
-            Back(s, "moves", () => _player.Drawn(s.N));
+            Back(s, "moves", () => { s.Moved = true; Seen(s); });
         }
         ses.PositionChanged += First;
         Play(s);
@@ -413,27 +422,75 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         if (Math.Abs(p.PlaybackSession.PlaybackRate - s.Item.Look.Rate) > 0.001) p.PlaybackSession.PlaybackRate = s.Item.Look.Rate;
     }
 
-    /// The colour layer is there only for a wallpaper whose colours were changed.
+    /// There is something of it to see: the player has a frame and, when its colours were changed, one with those is drawn.
+    void Seen(Slot s)
+    {
+        if (s.Moved && s.Colours is not { Shown: false }) _player.Drawn(s.N);
+    }
+
+    // ---- a video's colours
+
+    /// Changed colours are drawn by WallColours. Once it draws, it stays until the wallpaper goes, also when the colours are put back.
     void Colour(Slot s)
     {
-        var look = s.Item.Look;
-        if (!look.HasFilter) {
-            s.Colours?.Dispose();
-            s.Colours = null;
-            if (s.ColourEl is { } was) s.Box.Children.Remove(was);
-            s.ColourEl = null;
-            return;
-        }
+        if (s.Player is not { } p) return;
         try {
-            if (s.Colours is { } c) { c.Set(look); return; }
+            if (s.Colours is { } c) { c.Set(s.Item.Look); return; }
+            if (!s.Item.Look.HasFilter || s.NoColours) return;
             var on = new Border { IsHitTestVisible = false };
-            s.Colours = new WallColours(on, look);
+            s.Colours = new WallColours(_ui, p, on, s.Item.Look, () => Coloured(s), e => NotColoured(s, e));
             s.ColourEl = on;
             s.Box.Children.Add(on);
+            if (s.Opened) Due(s);
         }
-        catch (Exception e) {
-            _log($"wallpaper {s.Item.Id}: no colours ({e.GetType().Name} 0x{e.HResult:X8})");
-            Back(s, "has no colours", () => Said(s.Item.Id, "note", NoColours));
-        }
+        catch (Exception e) { NotColoured(s, e); }
+    }
+
+    /// From here on a frame with the colours is due.
+    void Due(Slot s)
+    {
+        s.ColoursWait?.Dispose();
+        s.ColoursWait = null;
+        if (s.Colours is not { Shown: false }) return;
+        s.ColoursWait = After(ColoursDue, () => { if (!s.Gone && s.Colours is { Shown: false }) NotColoured(s, null); });
+        if (s.Held) Again(s);
+    }
+
+    /// One that stands still hands over no frame by itself; going to where it already is makes it do so.
+    void Again(Slot s)
+    {
+        if (!s.Opened || s.Player is not { } p) return;
+        try { p.PlaybackSession.Position = p.PlaybackSession.Position; }
+        catch (Exception e) { _log($"wallpaper {s.Item.Id}: its frame was not drawn again ({e.GetType().Name} 0x{e.HResult:X8})"); }
+    }
+
+    void Coloured(Slot s)
+    {
+        if (_gone || s.Gone) return;
+        s.ColoursWait?.Dispose();
+        s.ColoursWait = null;
+        if (s.PlayerEl != null) s.PlayerEl.Visibility = Visibility.Collapsed;   // it has nothing to draw any more
+        _log($"wallpaper {s.Item.Id}: drawn with its colours");
+        Seen(s);
+    }
+
+    /// The colours are not to be had: the video goes on as it is, and its card says so. One that only stands still is tried again when it moves.
+    void NotColoured(Slot s, Exception? e)
+    {
+        if (_gone || s.Gone) return;
+        bool later = e == null && s.Held;
+        _log($"wallpaper {s.Item.Id}: no colours ({(e == null ? later ? "no frame while it stands still" : "no frame came" : $"{e.GetType().Name} 0x{e.HResult:X8}")})");
+        s.ColoursWait?.Dispose();
+        s.ColoursWait = null;
+        s.Colours?.Dispose();
+        s.Colours = null;
+        if (s.ColourEl is { } was) s.Box.Children.Remove(was);
+        s.ColourEl = null;
+        try { if (s.Player is { IsVideoFrameServerEnabled: true } p) p.IsVideoFrameServerEnabled = false; }
+        catch (Exception x) { _log($"wallpaper {s.Item.Id}: Windows' player did not take its frames back ({x.GetType().Name} 0x{x.HResult:X8})"); }
+        if (s.PlayerEl != null) s.PlayerEl.Visibility = Visibility.Visible;
+        if (s.Held) Again(s);
+        if (!later) s.NoColours = true;
+        Back(s, "has no colours", () => { if (!later) Said(s.Item.Id, "note", NoColours); Seen(s); });
     }
 }

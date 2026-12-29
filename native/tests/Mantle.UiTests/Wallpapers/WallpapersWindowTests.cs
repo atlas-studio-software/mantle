@@ -19,8 +19,10 @@ public class WallpapersWindowTests
     {
         using var r = new WallsWindow("open-" + theme, theme, items: WallsWindow.Pictures(8));
         r.Until(() => r.Cards().Count == 8, "eight pictures are not eight cards");
-        foreach (var id in new[] { "walls.side", "walls.tab.library", "walls.tab.builtin", "walls.add", "walls.minimise", "walls.maximise", "walls.close", "walls.hint" })
+        foreach (var id in new[] { "walls.side", "walls.tab.library", "walls.tab.builtin", "walls.add", "walls.minimise", "walls.maximise", "walls.close", "walls.set" })
             Assert.IsTrue(r.Has(id), "no " + id + "; ids: " + string.Join(", ", r.Ids()));
+        Assert.AreEqual("Made up p1", r.Text("walls.name"), "it opens on its first card, and the side is about that one");
+        Assert.IsFalse(r.Has("walls.hint"), "the side says to pick a wallpaper although one is picked");
         for (int i = 0; i < 8; i += 3)
         {
             var c = r.Cards()[i].BoundingRectangle;
@@ -180,7 +182,7 @@ public class WallpapersWindowTests
         using var r = new WallsWindow("gone", before: w => File.Delete(Path.Combine(w.Library, "p2", "p2.png")), items: WallsWindow.Pictures(3));
         r.Until(() => FilesRun.NameOf(r.Card("Made up p2")).Contains(", "), "the card does not say that its file is gone");
         r.ClickCard("Made up p2");
-        r.Until(() => r.Text("walls.name") == "Made up p2" && r.Has("walls.state"), "the details do not say it");
+        r.Until(() => r.Text("walls.name") == "Made up p2" && r.Text("walls.trouble.0").Contains("is missing"), "the details do not say it");
         r.Shot("gone");
         r.DoubleClickCard("Made up p2");
         r.Until(() => r.Text("walls.news").Contains("Made up p2"), "nothing says why it cannot be used");
@@ -193,6 +195,8 @@ public class WallpapersWindowTests
         using var r = new WallsWindow("menu", items: WallsWindow.Pictures(4));
         r.RightClickCard("Made up p2");
         r.Until(() => r.Has("walls.menu.set") && r.Has("walls.menu.remove"), "no menu at the card");
+        r.Until(() => r.Has("walls.field.0"), "the settings of the card did not come to the side");
+        Assert.IsTrue(r.Has("walls.menu.set") && r.Has("walls.menu.remove"), "the menu went away when the card's settings came");
         r.Shot("menu");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => !r.Has("walls.menu"), "Esc did not close the menu");
@@ -225,7 +229,7 @@ public class WallpapersWindowTests
     {
         byte[] one = WallsWindow.Scene(0);
         using var r = new WallsWindow("many", items: Enumerable.Range(1, 300).Select(i => ("n" + i, "picture", "n.png", one)).ToArray());
-        int ms = int.Parse(Regex.Match(r.Up.Log, @"wallpapers: shown \([^)]*\) in (\d+) ms").Groups[1].Value);
+        int ms = int.Parse(Regex.Match(r.Up.Log, @"wallpapers: shown \(.*\) in (\d+) ms").Groups[1].Value);
         Console.WriteLine($"300 pictures: the window was up in {ms} ms");
         Assert.IsTrue(ms < 3000, $"the window took {ms} ms to open");
         var grid = r.El("walls.grid").BoundingRectangle;

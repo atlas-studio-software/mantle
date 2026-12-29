@@ -34,6 +34,8 @@ internal sealed partial class WallpapersSurface
         public required IReadOnlyList<TaskButton> Lines;
         public Point? At;
         public Action? Closed;
+        /// The wallpaper it is the menu of; null for a list or a colour of the editor.
+        public string? About;
     }
 
     OpenMenuState? _menu;
@@ -84,7 +86,9 @@ internal sealed partial class WallpapersSurface
         if (d.Pause is { } p) lines.Add(new(p.Text, "", null, p.Enabled, () => _model?.TogglePause(), "walls.menu.pause"));
         if (d.Credit?.Id is { } credit) lines.Add(new("Open the photo's page", "", null, true, () => _model?.OpenCredit(credit), "walls.menu.credit"));
         if (d.Remove is { } r) lines.Add(new(r.Text, "Delete", null, r.Enabled, () => _model?.Remove(id, keyboardInGrid: true), "walls.menu.remove"));
-        if (lines.Count > 0) OpenMenu("walls.menu", d.Title, by, at, lines);
+        if (lines.Count == 0) return;
+        OpenMenu("walls.menu", d.Title, by, at, lines);
+        if (_menu is { } menu && ReferenceEquals(menu.By, by)) menu.About = id;
     }
 
     void OpenMenu(string id, string title, TaskButton by, Point? at, IReadOnlyList<MenuLine> items)

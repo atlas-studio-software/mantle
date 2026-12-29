@@ -54,9 +54,10 @@ internal sealed class Walls : IDisposable
         var w = new Walls(name, theme, env);
         var list = new JsonArray();
         foreach (var (id, type, entry, bytes) in items) {
+            string? thumb = type is "picture" or "gif" ? entry : null;            // as WallpaperAdd writes it: a picture is its own thumbnail
             Directory.CreateDirectory(Path.Combine(w.Library, id));
             File.WriteAllBytes(Path.Combine(w.Library, id, entry), bytes);
-            list.Add((JsonNode)new JsonObject { ["id"] = id, ["title"] = "Made up " + id, ["type"] = type, ["entry"] = entry, ["thumb"] = null, ["addedAt"] = "2026-03-04T12:00:00.000Z" });
+            list.Add((JsonNode)new JsonObject { ["id"] = id, ["title"] = "Made up " + id, ["type"] = type, ["entry"] = entry, ["thumb"] = thumb, ["addedAt"] = "2026-03-04T12:00:00.000Z" });
         }
         more?.Invoke(w.Library, list);
         File.WriteAllText(Path.Combine(w.Library, "library.json"), new JsonObject { ["version"] = 1, ["selected"] = null, ["items"] = list, ["removed"] = new JsonArray(),
