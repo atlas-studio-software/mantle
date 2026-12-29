@@ -53,6 +53,7 @@ public partial class TopBarSurfaceTests
         _current = app;
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Bar(app) is var b && b != IntPtr.Zero ? (object)b : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its top bar was made" : "no '" + Title + "' window in 30 s:\n" + Tail(app.Log));
+        Host.Started(() => app.Log);
         return app;
     }
 

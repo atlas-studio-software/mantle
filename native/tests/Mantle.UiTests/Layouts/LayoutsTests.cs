@@ -87,7 +87,9 @@ public sealed class LayoutsTests
         app.Proc = Host.Track(Process.Start(psi)!);
         Assert.IsTrue(Host.Until(() => (app.Bar = FrameProbe.Find(app.Proc.Id, BarTitle)) != IntPtr.Zero || app.Proc.HasExited, 30000) && !app.Proc.HasExited,
             "no '" + BarTitle + "' window:\n" + Tail(app.Log));
-        Host.LogContains(() => app.Log, "topbar: shown (sidecar ready)", "the top bar never showed, or Mantle's helper never got ready", 20000);
+        Host.Started(() => app.Log);
+        Host.LogContains(() => app.Log, "sidecar ok: ", "Mantle's helper never got ready", 20000);
+        Host.LogContains(() => app.Log, "topbar: shown (", "the top bar never showed", 20000);   // "sidecar ready" or "the window is ready": whichever of the two came last
         Host.LogContains(() => app.Log, "focus: Notepad++, ", "the made-up app's focus never reached the strip", 6000);
         app.Win = Host.Uia.FromHandle(app.Bar);
         return app;

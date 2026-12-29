@@ -86,8 +86,12 @@ public partial class TopBarSurfaceTests
         Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open;", "a real click on CPU did not open its dropdown", 4000);
         if (Win32.GetForegroundWindow() != bar) { wasFront = false; guard.Front(bar, "the bar never took the foreground, so it cannot get keys"); }
         if (!wasFront) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
+        Host.LogContains(() => app.Log, "topbar: drag armed: topbar.stat.cpu (focus ", "the pressed cell never said it has the keyboard focus", 4000);
         FrameProbe.Tap(0x27);
-        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowRight", StringComparison.Ordinal), 4000), "ArrowRight never arrived");
+        // the log's end says where the key went (the key trace, or a menu closed before it came)
+        bool arrived = Host.Until(() => app.Log.Contains("topbar: key: ArrowRight", StringComparison.Ordinal), 4000);
+        string end = app.Log;
+        guard.Require(arrived, "ArrowRight never arrived; the log's end: " + end[Math.Max(0, end.Length - 2500)..]);
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0"))?.Name == "app", 3000), "ArrowRight from CPU did not walk to the app's menu");
         FrameProbe.Tap(0x1B);
         Host.LogContains(() => app.Log, "topbar: menu closed (Escape; refocus yes)", "Escape did not close the menu", 4000);

@@ -45,8 +45,10 @@ public class GameModeOptionsTests
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 3000), "quick settings did not open");
         Has(dir, "pop-up Quick settings: shown at", "quick settings never said it was on screen");
         var w = Host.Uia.FromHandle(h);
-        ClickEl(El(w, "qs.more.row"));
-        Has(dir, "qs: the More settings view opened", "More settings did not open", 3000);
+        var row = El(w, "qs.more.row");
+        Host.Until(() => { var a = row.BoundingRectangle; Thread.Sleep(150); return a == row.BoundingRectangle; }, 3000);   // the entrance has ended
+        QsClick.Until(row, () => FrameProbe.Log(dir).Contains("qs: the More settings view opened", StringComparison.Ordinal), 3000);
+        Has(dir, "qs: the More settings view opened", "More settings did not open", 500);   // the failure, with the log's end
         Assert.IsTrue(Host.Until(() => El(w, "qs.gamemode.switch").Name == "Game mode: Turn on", 5000), "the row never heard the feature");
         ClickEl(El(w, "qs.gamemode.more"));
         Has(dir, "qs: game mode row: details open", "Details did not open");

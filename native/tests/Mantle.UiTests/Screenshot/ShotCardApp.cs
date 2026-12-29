@@ -44,6 +44,7 @@ internal sealed class ShotCardApp : IDisposable
         if (env != null) foreach (var kv in env) e[kv.Key] = kv.Value;
         Away();
         App = BarApp.Launch(profile, theme, wait: wait, env: e);
+        if (!wait) Host.Started(() => Log);   // the bar is hidden at rest, so there is no window to wait for first
         Says("screenshot-card: listening; the window is made on the first card", "the card's surface did not start", 20000);
         Assert.IsTrue(Host.Until(() => Regex.IsMatch(Log, @"features: started [^;\r\n]*\bscreenshot\b"), 15000), "the screenshot feature did not start:\n" + Tail());
     }

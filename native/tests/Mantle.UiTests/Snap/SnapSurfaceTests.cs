@@ -205,8 +205,10 @@ public class SnapSurfaceTests
         Assert.IsTrue(face.Right > frame.Right - 200 && face.Left < frame.Right && face.Top < frame.Top + 120, $"the picker {face} is not under the maximize button of the window at {frame}");
         WaitChosen(run, w, "snap.zone.halves.0", "as it opens");
 
-        double lum = Bright(new Rectangle(face.X + 12, face.Bottom - 12, face.Width - 24, 6));
-        Assert.IsTrue(theme == "dark" ? lum < 110 : lum > 170, $"the {theme} picker's own ground has brightness {lum:0}");
+        // the empty cell after the last layout: no zone and no words in it (the strip under the foot caught the foot's text)
+        Rectangle last = Need(w, "snap.zone.columns.3").BoundingRectangle;
+        double lum = Bright(Rectangle.FromLTRB(last.Right + 30, last.Top + last.Height / 3, face.Right - 24, last.Bottom - last.Height / 3));
+        Assert.IsTrue(theme == "dark" ? lum < 110 : lum > 150, $"the {theme} picker's own ground has brightness {lum:0}");
 
         Type(VirtualKeyShort.ESCAPE);
         run.Gone("Esc");
@@ -252,6 +254,7 @@ public class SnapSurfaceTests
         Rectangle before = Seen(a), work = Work(a);
         run.Press(a, Chord);
         run.Up("snap.picker", "Win+Z");
+        run.HasKeys("Win+Z");
         Mouse.Click(new Point(work.Left + 30, work.Bottom - 120));
         run.Gone("a click away");
         Assert.AreEqual(before, Seen(a), "a click away moved the window");

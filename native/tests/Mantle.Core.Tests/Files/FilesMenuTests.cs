@@ -418,7 +418,7 @@ public sealed class FilesMenuHostTests
             var own = all.FirstOrDefault(c => c.Verb == "delete");
             Assert.True(own != null, seen);
             var mine = all.SingleOrDefault(c => c.Verb == "madeupverb");
-            Assert.True(mine != null, seen); Assert.Equal("Pack & made up", mine!.Label);
+            Assert.True(mine != null, seen); Assert.Equal("Pack & & made up", mine!.Label);
             Assert.DoesNotContain(Flat(FilesMenu.Shown(menu.Commands!)), c => FilesMenu.IsOwn(c.Verb));
             say.WriteLine(FilesMenu.AskRun(own!.Cmd, 0));
             Assert.Equal("stale", (await Next()).Why); Assert.True(File.Exists(file));

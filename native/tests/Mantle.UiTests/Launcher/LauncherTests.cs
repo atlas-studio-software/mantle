@@ -84,6 +84,7 @@ public partial class LauncherTests
         Assert.IsTrue(Host.Until(() => app.Log.Contains("surface launcher: made at start") || app.Log.Contains("surface launcher: could not be made"), 15000),
             "the host never made (or tried to make) the launcher:\n" + Tail(app.Log));
         Assert.IsFalse(app.Log.Contains("surface launcher: could not be made"), "the launcher could not be made at start:\n" + Tail(app.Log));
+        Host.Started(() => app.Log);
         return app;
     }
 

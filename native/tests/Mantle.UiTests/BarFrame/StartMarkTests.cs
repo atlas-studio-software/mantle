@@ -31,7 +31,7 @@ public class StartMarkTests
     public void The_mark_opens_the_launcher_and_a_second_click_closes_it()
     {
         string dir = FrameProbe.NewDir("start-mark");
-        using var app = BarApp.Launch("start-mark", "dark", env: Env(), extra: new[] { "--bench-out=" + dir });
+        using var app = BarApp.Launch("start-mark", "dark", env: Env(), extra: new[] { "--bench-out=" + dir }, started: false);
         Host.LogContains(() => FrameProbe.Log(dir), "surface launcher: made at start", "the launcher was never made", 15000);
         var mark = app.Find("bar.start");
         Assert.AreEqual("Open the Mantle launcher", mark.Name);
@@ -49,7 +49,7 @@ public class StartMarkTests
     public void A_click_before_Mantle_is_up_says_so_and_the_next_one_that_works_clears_it()
     {
         string dir = FrameProbe.NewDir("start-early");
-        using var app = BarApp.Launch("start-early", "light", env: Env(("MANTLE_TEST_HOST_LATE", "4000")), extra: new[] { "--bench-out=" + dir });
+        using var app = BarApp.Launch("start-early", "light", env: Env(("MANTLE_TEST_HOST_LATE", "4000")), extra: new[] { "--bench-out=" + dir }, started: false);
         Host.LogContains(() => FrameProbe.Log(dir), "mantle: test: the host thread starts 4000 ms late (MANTLE_TEST_HOST_LATE)", "the host was not held");
         ClickEl(app.Find("bar.start"));
         Host.LogContains(() => FrameProbe.Log(dir), "bar: surface.toggle failed: Mantle is still starting; try again in a moment", "the early click was swallowed", 3000);

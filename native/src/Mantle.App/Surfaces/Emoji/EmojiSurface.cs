@@ -297,10 +297,24 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         string got = Focus.Raise(_hwnd);
         _panelGrid.IsTabStop = true;
-        _panelGrid.Focus(FocusState.Programmatic);
+        if (_panelGrid.IsLoaded) { Keys(got); return; }
+        // the first open: a window whose content is not loaded yet has the foreground but no element takes the focus, so the keys went nowhere
+        int seq = _seq;
+        void Loaded(object s, RoutedEventArgs e)
+        {
+            _panelGrid.Loaded -= Loaded;
+            if (_kbSelf && _shown && _win != null && seq == _seq) Guarded("could not take the keyboard", () => Keys(got));
+        }
+        _panelGrid.Loaded += Loaded;
+    }
+
+    /// The panel takes the keys it now has. "Has the keyboard" is only said when both the window and the element have it.
+    void Keys(string got)
+    {
+        bool took = _panelGrid.Focus(FocusState.Programmatic);
         bool has = Win32.GetForegroundWindow() == _hwnd;
-        _ctx.Log.Line(has ? "the panel has the keyboard itself" : "the panel did not get the keyboard: " + got);
-        if (!has) Say("Windows did not give this the keyboard. Click an emoji to type it.", NoticeMs);
+        _ctx.Log.Line(has && took ? "the panel has the keyboard itself" : "the panel did not get the keyboard: " + (has ? "nothing in it took the focus" : got));
+        if (!has || !took) Say("Windows did not give this the keyboard. Click an emoji to type it.", NoticeMs);
     }
 
     void KeyboardOff()

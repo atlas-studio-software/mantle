@@ -108,6 +108,7 @@ public class GcThemeTests
         {
             var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle) is { Count: > 0 } w ? w[0] : null, 30000);
             if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its bar appeared" : "no bar window in 30 s");
+            Host.Started(() => app.Log);
             Assert.IsTrue(Host.Until(() => app.Log.Contains("theme: Mantle is dark"), 8000), "the host never said its theme:\n" + Tail(app.Log));
             Thread.Sleep(1500);   // first frame + backdrop
             Answers(app, "at start (dark)", 1);

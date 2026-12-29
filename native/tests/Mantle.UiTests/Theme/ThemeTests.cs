@@ -50,6 +50,7 @@ public class ThemeTests
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle) is { Count: > 0 } w ? w[0] : null, 30000);
         if (h is not IntPtr hwnd) { Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its bar appeared" : "no bar window in 30 s"); return app; }
         app.Window = Host.Uia.FromHandle(hwnd);
+        Host.Started(() => app.Log);
         return app;
     }
 

@@ -18,6 +18,7 @@ public sealed partial class HoverTests
         if (env != null) foreach (var kv in env) e[kv.Key] = kv.Value;
         var app = BarApp.Launch("frame-" + tag, theme, wait: false, env: e, extra: new[] { "--bench-out=" + dir }.Concat(extra));
         Assert.IsTrue(FrameProbe.LogHas(dir, "bar hidden: at rest", 20000), "the hover bar never said it was hidden at rest. Log:\n" + Tail(dir));
+        Host.Started(() => FrameProbe.Log(dir));
         IntPtr h = FrameProbe.Find(app.Proc.Id, BarApp.WindowTitle);
         Assert.AreNotEqual(IntPtr.Zero, h, "no \"Mantle bar\" window, hidden or not");
         return (app, h, dir);

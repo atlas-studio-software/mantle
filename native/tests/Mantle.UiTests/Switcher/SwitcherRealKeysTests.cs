@@ -274,7 +274,7 @@ public class SwitcherRealKeysTests
         Focus(a); Focus(b);
         Hold(hook, out int from);
         Tap(Escape);
-        Assert.AreEqual("esc", (string?)hook.Op(from, "cancel", "Escape did not close it")["why"]);
+        Assert.AreEqual("Esc", (string?)hook.Op(from, "cancel", "Escape did not close it")["why"]);
         Key(Alt, false);
         Thread.Sleep(400);
         InFront(b, "after Escape");

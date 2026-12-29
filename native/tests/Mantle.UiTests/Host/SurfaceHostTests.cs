@@ -46,6 +46,7 @@ public class SurfaceHostTests
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = profile };
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle) is { Count: > 0 } w ? w[0] : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its bar appeared" : "no bar window in 30 s");
+        Host.Started(() => app.Log);
         return app;
     }
 

@@ -27,6 +27,26 @@ public class CornersRowTests
         return e!;
     }
 
+    /// The thing by its id once it lies still inside the panel. An open Details pushes the corners out of the scrolling view:
+    /// the wheel over the panel brings them back, as a person would.
+    static AutomationElement Reach(AutomationElement w, string id)
+    {
+        var e = El(w, id);
+        bool In()
+        {
+            var r = e.BoundingRectangle; var p = w.BoundingRectangle;
+            return r.Width > 0 && r.Height > 0 && r.Top >= p.Top && r.Bottom <= p.Bottom && !e.IsOffscreen;
+        }
+        bool Still() { var a = e.BoundingRectangle; Thread.Sleep(200); return a == e.BoundingRectangle; }
+        Host.Until(Still, 3000);   // Details has unfolded
+        var pop = w.BoundingRectangle;
+        Mouse.Position = new System.Drawing.Point(pop.Left + pop.Width / 2, pop.Top + pop.Height / 2);
+        for (int i = 0; i < 20 && !In(); i++) { FrameProbe.Wheel(-1); Thread.Sleep(200); }
+        Assert.IsTrue(In(), $"{id} cannot be scrolled into view (it is at {e.BoundingRectangle}, the panel at {w.BoundingRectangle})");
+        Host.Until(Still, 3000);
+        return e;
+    }
+
     static bool Gone(AutomationElement w, string id) => w.FindFirstDescendant(cf => cf.ByAutomationId(id)) is not { IsOffscreen: false };
 
     [TestMethod]
@@ -108,7 +128,7 @@ public class CornersRowTests
         Assert.IsTrue(Host.Until(() => El(w, "qs.corners.tile.tr").IsEnabled, 6000), "the corners were never read");
         ClickEl(El(w, "qs.gamemode.more"));
         Has(dir, "qs: game mode row: details open", "Details did not open");
-        ClickEl(El(w, "qs.corners.tile.tr"));
+        ClickEl(Reach(w, "qs.corners.tile.tr"));
         Has(dir, "qs: hot corners row: tr open", "the top-right tile did not open");
 
         Keyboard.Type(VirtualKeyShort.ESCAPE);

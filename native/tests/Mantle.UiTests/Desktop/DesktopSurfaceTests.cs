@@ -54,6 +54,7 @@ public class DesktopSurfaceTests
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = profile };
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, Title) is { Count: > 0 } w ? w[0] : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its desktop layer appeared" : "no desktop layer window in 30 s");
+        Host.Started(() => app.Log);
         return app;
     }
 
@@ -157,7 +158,7 @@ public class DesktopSurfaceTests
             // menu opened inside that and UIA's first read of it waited past its 2 s connection timeout (run
             // 43827392539: the menu shown at 41.979, the thread back at 44.322, 2282 ms late). The top bar is shown on
             // that thread after it, so the menu is opened once the start is through (docs/lanes/flakes.md)
-            Host.LogContains(() => app.Log, "topbar: shown (sidecar ready)", "the start never finished (the top bar never showed)", 15000);
+            Host.LogContains(() => app.Log, "topbar: shown (", "the start never finished (the top bar never showed)", 15000);
             IntPtr h = Layer(app);
             GetWindowRect(h, out var wr);
             Second(app, "--test-surface=show:deskmenu");

@@ -58,6 +58,7 @@ public class StatePiecesTests
         var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud };
         var h = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, Title) is { Count: > 0 } w ? w[0] : null, 30000);
         if (h is not IntPtr) Assert.Fail(h is string ? $"the app exited (code {app.Proc.ExitCode}) before its desktop layer appeared" : "no desktop layer window in 30 s");
+        Host.Started(() => app.Log);
         return app;
     }
 

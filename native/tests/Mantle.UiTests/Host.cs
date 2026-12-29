@@ -153,6 +153,32 @@ internal static class Host
         throw new AssertFailedException($"{why ?? "the log is missing a line"}: in {ms} ms the log never said \"{needle}\"; its end:\n{tail}");
     }
 
+    // the app's own words (StartParts.Done, FeatureHost.StartedLine / NotStartedLine): this project does not reference Mantle.Core
+    const string StartJobDone = "mantle: the start job finished", SurfacesMade = "mantle: the surfaces are made, so a press opens at once",
+        SurfacesNotMade = "mantle: the start did not make the surfaces";
+
+    /// <summary>
+    /// Waits until the app under test has finished starting, so that the first press or read meets a whole Mantle (lane
+    /// n-uifix1). The start goes in parts: the bar is on the screen BEFORE the start job is over and before the windows of
+    /// Task View, the snap picker, the launcher... are made (run 20261229-203206: Win+Tab 0.1 s too early, 14 Task View
+    /// tests). Every way the UI tests start the app ends here, except the tests that are about the start itself.
+    /// </summary>
+    /// <param name="log">the app's log of THIS run (a profile's log file outlives a run, see BarApp.LogSince)</param>
+    public static void Started(Func<string> log, int ms = 30000)
+    {
+        string last = "";
+        bool over = Until(() => {
+            last = log() ?? "";
+            return last.Contains(SurfacesNotMade, StringComparison.Ordinal)
+                || last.Contains(StartJobDone, StringComparison.Ordinal) && last.Contains(SurfacesMade, StringComparison.Ordinal);
+        }, ms, 50);
+        if (over && !last.Contains(SurfacesNotMade, StringComparison.Ordinal)) return;
+        string tail = last.Length > 2500 ? last[^2500..] : last;
+        throw new AssertFailedException(over
+            ? $"Mantle's start failed; the log's end:\n{tail}"
+            : $"Mantle had not finished starting in {ms} ms (start job over: {last.Contains(StartJobDone, StringComparison.Ordinal)}, surfaces made: {last.Contains(SurfacesMade, StringComparison.Ordinal)}); the log's end:\n{tail}");
+    }
+
     /// <summary>A plain window owned by a process the test controls: a stand-in for "a running app".
     /// <para>Contract (lane strip-rows-flake, FixtureContractTests): the fixture writes "HWND &lt;n&gt;" to its standard output
     /// once its window is shown, and Host.Fixture takes the window from that line. A fixture that exits first fails

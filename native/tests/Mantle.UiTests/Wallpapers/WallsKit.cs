@@ -64,6 +64,7 @@ internal sealed class Walls : IDisposable
         w.Proc = Host.Track(Process.Start(w.Psi(false))!);
         object? h = Host.Until(() => w.Proc.HasExited ? "exited" : w.Layer() is var l && l != IntPtr.Zero ? (object)l : null, 30000);
         if (h is not IntPtr layer) { Assert.Fail(h is string ? $"the app exited (code {w.Proc.ExitCode}) before its desktop layer appeared" : "no desktop layer window in 30 s"); return w; }
+        Host.Started(() => w.Log);
         Host.LogContains(() => w.Log, "wallpapers: the test road is open", "the road for this test", 15000);
         Host.LogContains(() => w.Log, "desktop: panes (physical px on screen): clock=", "the panes are up", 15000);
         SetWindowPos(layer, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // over whatever the runner has open; not activated

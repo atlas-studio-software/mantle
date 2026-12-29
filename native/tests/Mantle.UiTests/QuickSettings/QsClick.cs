@@ -79,9 +79,13 @@ internal static class QsClick
 
     static (Point At, int Pid, string Name) Aim(AutomationElement e, string? what)
     {
-        var r = e.BoundingRectangle;
         int pid = e.Properties.ProcessId.ValueOrDefault;
         string name = what ?? (e.Properties.AutomationId.ValueOrDefault is { Length: > 0 } id ? id : e.Name);
+        // something scrolled out of view has no place: its "centre" is the screen's top left corner, and a click there is
+        // a click outside the panel
+        Rectangle r = default;
+        if (!Host.Until(() => (r = e.BoundingRectangle) is { Width: > 0, Height: > 0 }, 3000))
+            Assert.Fail($"{name} has no place on the screen (is it scrolled out of view?): a click would land somewhere else");
         return (new Point(r.Left + r.Width / 2, r.Top + r.Height / 2), pid, name);
     }
 

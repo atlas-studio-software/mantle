@@ -30,13 +30,15 @@ public class QuickSettingsViewsTests
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static string Help(AutomationElement e) => e.Properties.HelpText.ValueOrDefault ?? "";
 
-    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys, Action? beforeOpen = null)
+    static (BarApp App, string Dir, AutomationElement Pop) Open(string profile, bool keys, Action? beforeOpen = null, bool watch = false)
     {
         string dir = FrameProbe.NewDir(profile);
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = Fixture };
         if (keys) env["MANTLE_TEST_QS_KEYS"] = "1";
-        var app = BarApp.Launch(profile, "light", env: env, extra: new[] { "--bench-out=" + dir });
+        // a test run hears clicks outside a pop-up only when asked to (--test-popwatch)
+        var app = BarApp.Launch(profile, "light", env: env, extra: watch ? new[] { "--bench-out=" + dir, "--test-popwatch" } : new[] { "--bench-out=" + dir });
         Host.LogContains(() => FrameProbe.Log(dir), "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken", 15000);
+        if (watch) Has(dir, "pop-ups: the outside watch arms while one is open", "--test-popwatch did not arm the watch");
         beforeOpen?.Invoke();
         ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;
@@ -262,7 +264,7 @@ public class QuickSettingsViewsTests
     [TestMethod]
     public void A_row_opens_and_closes_one_at_a_time_and_a_right_click_outside_closes_the_panel()
     {
-        var (app, dir, w) = Open("qs-rows", keys: true);
+        var (app, dir, w) = Open("qs-rows", keys: true, watch: true);
         using var _ = app;
         bool Gone(string id) => Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId(id)) == null, 3000);
         Press(w, "qs.more.wifi");

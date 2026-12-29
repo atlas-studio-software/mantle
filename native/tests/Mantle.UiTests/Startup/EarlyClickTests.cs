@@ -24,7 +24,7 @@ public class EarlyClickTests
     {
         string dir = FrameProbe.NewDir("early-qs");
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = QuickSettingsTests.Fixture, ["MANTLE_TEST_HOST_LATE"] = "3000" };
-        using var app = BarApp.Launch("early-qs", "light", env: env, extra: new[] { "--bench-out=" + dir });
+        using var app = BarApp.Launch("early-qs", "light", env: env, extra: new[] { "--bench-out=" + dir }, started: false);
         Host.LogContains(() => FrameProbe.Log(dir), "mantle: test: the host thread starts 3000 ms late (MANTLE_TEST_HOST_LATE)", "the host was not held");
         ClickEl(app.Find("bar.volume"));
         IntPtr h = IntPtr.Zero;

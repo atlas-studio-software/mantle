@@ -1,5 +1,6 @@
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
+using Mantle.UiTests.QuickSettings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.TopBar;
@@ -101,9 +102,9 @@ public partial class TopBarSurfaceTests
         IntPtr bar = Up(app);
         Host.LogContains(() => app.Log, "focus: Notepad++, ", "the made-up app's focus never reached the strip", 6000);
         var win = Host.Uia.FromHandle(bar);
-        var cell = Find(win, "topbar.stat.cpu").BoundingRectangle;
-        ZOrder.Click(cell.Left + cell.Width / 2, cell.Top + cell.Height / 2);   // a real press: the bar has the keyboard
-        Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open", "the CPU dropdown did not open", 4000);
+        // a real press: the bar has the keyboard (the guarded one: it says what lay over the cell when it is not heard)
+        QsClick.Until(Find(win, "topbar.stat.cpu"), () => app.Log.Contains("topbar: stat pressed: cpu (open", StringComparison.Ordinal), 4000);
+        Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open", "the CPU dropdown did not open", 500);
         Find(win, "topbar.apps");
         string Focused() => Host.Uia.FocusedElement()?.Properties.AutomationId.ValueOrDefault ?? "";
         void Press(FlaUI.Core.WindowsAPI.VirtualKeyShort k, string want, string why)

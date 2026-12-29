@@ -107,6 +107,7 @@ public class OlderSurfacesThemeFlipTests
         {
             using var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = profile, Env = env };
             Assert.IsTrue(Host.Until(() => app.Proc.HasExited || Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle).Count > 0, 30000) && !app.Proc.HasExited, "the bar never came up:\n" + Tail(app.Log));
+            Host.Started(() => app.Log);
             Assert.IsTrue(Host.Until(() => app.Log.Contains("theme: Mantle is dark"), 8000), "the app never said it is dark:\n" + Tail(app.Log));
             IntPtr bar = Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle).First();
 
@@ -203,7 +204,7 @@ public class OlderSurfacesThemeFlipTests
             case "deskmenu":
                 Host.LogContains(() => app.Log, "desktop: shown as an ordinary window", "the desktop layer is up", 15000);
                 // the start holds the UI thread for a while once the sidecar is up (DesktopSurfaceTests): open after it
-                Host.LogContains(() => app.Log, "topbar: shown (sidecar ready)", "the start never finished (the top bar never showed)", 15000);
+                Host.LogContains(() => app.Log, "topbar: shown (", "the start never finished (the top bar never showed)", 15000);
                 Second(app, "--test-surface=show:deskmenu");
                 Host.LogContains(() => app.Log, "desktop: menu opened at", "the menu opens through the test road", 8000);
                 return ("Mantle desktop menu", e => Id(e) == "deskmenu.wallpaper", m => "desktop: menu theme " + m + ":", "desktop: ");

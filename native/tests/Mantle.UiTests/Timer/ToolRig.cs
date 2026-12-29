@@ -58,6 +58,7 @@ internal sealed class ToolRig : IDisposable
         rig.Proc = Host.Track(Process.Start(psi)!);
         try
         {
+            Host.Started(() => rig.Log, 40000);
             Host.LogContains(() => rig.Log, "topbar: shown (", "the top bar never showed", 40000);
             Host.LogContains(() => rig.Log, "topbar: the feature knows the window", "the bar's place never reached the feature", 8000);
             rig.BarHwnd = rig.Window(BarTitle);

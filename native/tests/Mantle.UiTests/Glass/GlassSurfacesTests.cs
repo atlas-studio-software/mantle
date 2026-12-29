@@ -58,6 +58,7 @@ public sealed partial class GlassTests
         var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = lookDir, ["MANTLE_TEST_GLASS"] = "", ["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok", ["MANTLE_TEST_HOVER"] = "1" };
         using var app = BarApp.Launch("glass-top-" + theme + "-" + Guid.NewGuid().ToString("N")[..4], theme: theme, wait: false, env: env, extra: new[] { "--bench-out=" + dir });
         int pid = app.Proc.Id;
+        Host.Started(() => FrameProbe.Log(dir));
         Host.LogContains(() => FrameProbe.Log(dir), "topbar: shown (", "the top bar was never shown", 20000);
         IntPtr bar = Host.Until(() => FrameProbe.Find(pid, "Mantle top bar") is var h && FrameProbe.Showing(h) ? (object)h : null, 5000) is IntPtr b ? b : IntPtr.Zero;
         Assert.AreNotEqual(IntPtr.Zero, bar, "no top bar window:\n" + Tail(dir));

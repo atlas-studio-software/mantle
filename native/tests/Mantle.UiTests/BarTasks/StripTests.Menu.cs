@@ -124,7 +124,8 @@ public partial class StripTests
         Host.LogContains(log, "would keep window " + a.Hwnd.ToInt64() + " on top; nothing in Windows changed", "keep on top did not reach the made-up Windows", 5000);
         Assert.IsTrue(Host.Until(() => Named(Cells(app), a.Title)?.Status.Contains("kept on top", StringComparison.Ordinal) == true, 5000),
             "the cell does not say it is kept on top: " + Describe(Cells(app)));
-        // BAR-341: the result pop-up: its own window at the volume pop-up's place, 396 x 80 DIP, topmost, click-through, never
+        // BAR-341: the result pop-up: its own window at the volume pop-up's place, 396 x 80 DIP (taller only
+        // when its words need it: a reason is never cut), topmost, click-through, never
         // focused, saying how to undo the pin; hidden by 4.3 s whatever happens
         IntPtr tw = IntPtr.Zero;
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(tw = FrameProbe.Find(app.Proc.Id, "Mantle keep on top")), 3000), $"the keep-on-top pop-up did not show; log: {Tail(log())}");
@@ -136,7 +137,7 @@ public partial class StripTests
         Assert.AreNotEqual(tw, Win32.GetForegroundWindow(), "the pop-up took the foreground");
         FrameProbe.GetWindowRect(tw, out var trc);
         double ts = GetDpiForWindow(tw) / 96.0;
-        Assert.IsTrue(Math.Abs(trc.Right - trc.Left - 396 * ts) <= 2 && Math.Abs(trc.Bottom - trc.Top - 80 * ts) <= 2, $"the pop-up is {trc.Right - trc.Left}x{trc.Bottom - trc.Top} px, not 396x80 DIP at {ts:0.##}");
+        Assert.IsTrue(Math.Abs(trc.Right - trc.Left - 396 * ts) <= 2 && trc.Bottom - trc.Top >= 80 * ts - 2 && trc.Bottom - trc.Top <= 100 * ts, $"the pop-up is {trc.Right - trc.Left}x{trc.Bottom - trc.Top} px, not 396 wide and 80 to 100 high (DIP) at {ts:0.##}");
         var pill = app.Window.FindFirstDescendant(cf => cf.ByAutomationId("bar.pill")).BoundingRectangle;
         Assert.IsTrue(trc.Bottom <= pill.Top + 2 && trc.Bottom >= pill.Top - 40 * ts, $"the pop-up (bottom {trc.Bottom}) is not just above the bar (pill top {pill.Top})");
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle keep on top")), 4800), "the pop-up was still up after 4.3 s");

@@ -66,6 +66,7 @@ public class ThemeFlipTests
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";   // visible, so the windows' real pixels can be read
         using var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud };
         Assert.IsTrue(Host.Until(() => app.Proc.HasExited || Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle).Count > 0, 30000) && !app.Proc.HasExited, "the bar never came up:\n" + Tail(app.Log));
+        Host.Started(() => app.Log);
         Assert.IsTrue(Host.Until(() => app.Log.Contains("theme: Mantle is dark"), 8000), "the app never said it is dark:\n" + Tail(app.Log));
 
         // all three open, each the way a user opens it (surface.show -> its feature's open)

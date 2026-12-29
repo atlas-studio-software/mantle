@@ -25,8 +25,9 @@ internal static class FilesPlainStart
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         psi.Environment["MANTLE_FILES_SANDBOX"] = sandbox;
         var make = typeof(BarApp).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(Process), typeof(string) })!;
+        long before = BarApp.LogLength(profile);
         var app = (BarApp)make.Invoke(new object[] { Host.Track(Start(psi)), profile });
-        try { app.WaitWindow(30000); }
+        try { app.WaitWindow(30000); Host.Started(() => BarApp.LogSince(profile, before)); }
         catch { app.Dispose(); throw; }
         return app;
     }

@@ -198,7 +198,11 @@ public partial class MantleApp : Application
             // bar before the host has handed it its roads (the start-up ordering a quick first click meets)
             int late = Host.Args.Test && int.TryParse(Host.Env(HostLateEnv), out int l) ? Math.Clamp(l, 0, 5000) : 0;
             if (late > 0) Host.Log.Line($"mantle: test: the host thread starts {late} ms late ({HostLateEnv})");
-            _hostLoop.Post(() => { if (late > 0) System.Threading.Thread.Sleep(late); HostStart(opts, choice.Path); });
+            _hostLoop.Post(() => {
+                if (late > 0) System.Threading.Thread.Sleep(late);
+                try { HostStart(opts, choice.Path); }
+                catch (Exception e) { _features?.SurfacesMade("the start job failed: " + PlatformWords.Kind(e)); throw; }   // a press that waits opens nothing
+            });
         } catch (Exception e) {
             Host.Log.Line("the platform could not be set up: " + PlatformWords.Kind(e));
         }
@@ -559,6 +563,7 @@ public partial class MantleApp : Application
             Flags = new FeatureFlags(test, live), Platform = _platform, Commands = _bus, Events = _events, Stores = _stores,
             State = _hub, Log = log, Clock = clock,
         });
+        _features.HoldPresses();        // until StartSurfaces' surfaces are made (lane n-uifix1)
         PressesDuringRest(_features);   // lane n-bar-panels
         // features.list always; features.fire only in a --test run (its [Command] When = TestRun), both generated
         _offs.Add(Catalogs.Register(_bus, new FeatureCommands(_features)));
@@ -569,7 +574,7 @@ public partial class MantleApp : Application
         // the tray and the shell shortcuts (feature-host-2)
         _hotkeys = Mantle.App.Shell.Tray.ShellTray.MakeHotkeys(test, loop.Post, log);
         Mantle.App.Shell.Tray.ShellTray.RegisterShortcuts(_hub, test, _hotkeys, why => _supervisor?.StandDown(why), RestoreAsync, why => Quit(why, 0),
-            () => _ = SurfaceControl.ToggleFromKey(_surfaceControl!, "launcher", ShellShortcutsKey, log), log);   // main.js toggleLauncher('Alt+Space')
+            () => { _features?.NewerPress(ShellShortcutsKey); _ = SurfaceControl.ToggleFromKey(_surfaceControl!, "launcher", ShellShortcutsKey, log); }, log);   // main.js toggleLauncher('Alt+Space')
         _tray = new TrayController(new TrayOptions {
             Icon = Mantle.App.Shell.Tray.ShellTray.MakeIcon(test, loop.Post, log), Clock = clock, Commands = _bus, Test = test, State = _hub,
             Features = _features, Log = log, Switcher = () => _switcherTray,   // switcher wiring (lane n-switch-audit): SWI-128
@@ -671,6 +676,7 @@ public partial class MantleApp : Application
             Mantle.Core.Features.Corners.CornersFeature.OpenLauncher = dry => {
                 if (_surfaceControl is not { } sc) return new Mantle.Core.Features.Corners.CornerFx(false, "this Mantle has no launcher to open", dry);
                 if (dry) return new Mantle.Core.Features.Corners.CornerFx(true, DryRun: true);
+                _features?.NewerPress("a hot corner");
                 _ = sc.RunAsync("show", "launcher", "a hot corner");
                 return new Mantle.Core.Features.Corners.CornerFx(true);
             };
@@ -966,7 +972,7 @@ public partial class MantleApp : Application
     void StartSurfaces(Action<string> log)
     {
         var hub = _hub!; var loop = _hostLoop!; var surfaces = _surfaces;
-        if (surfaces == null) { log("surfaces: the surface host was never made, so no surface is made"); return; }
+        if (surfaces == null) { log("surfaces: the surface host was never made, so no surface is made"); _features?.SurfacesMade("there is no surface host"); return; }
         var feed = _feed = new StateFeed(hub.Current, surfaces.PostUi, log);
         _offs.Add(hub.OnChange(feed.Push));
         // a rest while a game runs ("mantle.rest" from the rest coordinator): every surface destroyed; the AtStart ones made
@@ -999,7 +1005,13 @@ public partial class MantleApp : Application
         });
         // ---- end keep ready
         var wires = new SurfaceWires { PostUi = surfaces.PostUi, PostHost = loop.Post, Bus = _bus!, Events = _events!, Feed = feed, Log = Host.Log };
-        if (!surfaces.PostUi(() => surfaces.Start(wires, "start"))) log("surfaces: the UI thread is gone, so no surface was made");
+        // the answer comes back to the host thread, which is still in its start job: a press waits until both are over (lane n-uifix1)
+        void Made(string? failed) => loop.Post(() => _features?.SurfacesMade(failed));
+        if (!surfaces.PostUi(() => {
+            try { surfaces.Start(wires, "start"); }
+            catch (Exception e) { Made("making them threw " + PlatformWords.Kind(e)); throw; }
+            Made(null);
+        })) { log("surfaces: the UI thread is gone, so no surface was made"); Made("the UI thread is gone"); }
     }
 
     /// --open=&lt;target&gt; from a second start (main.js 'second-instance'): the allow-list again, then the surface of
@@ -1049,6 +1061,7 @@ public partial class MantleApp : Application
     string? LauncherFromTray(string via)
     {
         if (_surfaceControl is not { } sc) return "Mantle is still starting";
+        _features?.NewerPress(via);
         _ = Ask();
         return null;
         async Task Ask()
@@ -1065,6 +1078,7 @@ public partial class MantleApp : Application
     string? WallpapersFromTray(string via)
     {
         if (_surfaceControl is not { } sc) return "Mantle is still starting";
+        _features?.NewerPress(via);
         _ = Ask();
         return null;
         async Task Ask()

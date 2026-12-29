@@ -68,14 +68,15 @@ internal static class Win32
         return b.ToString();
     }
 
-    /// <summary>Visible top-level windows of a process, optionally only those with this exact title.</summary>
-    public static List<IntPtr> WindowsOf(int pid, string? title = null)
+    /// <summary>Visible top-level windows of a process, optionally only those with this exact title. <paramref name="hidden"/>: the
+    /// hidden ones too (a panel that is kept after its close).</summary>
+    public static List<IntPtr> WindowsOf(int pid, string? title = null, bool hidden = false)
     {
         var list = new List<IntPtr>();
         EnumWindows((h, _) =>
         {
             GetWindowThreadProcessId(h, out uint p);
-            if (p == (uint)pid && IsWindowVisible(h) && (title == null || Title(h) == title)) list.Add(h);
+            if (p == (uint)pid && (hidden || IsWindowVisible(h)) && (title == null || Title(h) == title)) list.Add(h);
             return true;
         }, IntPtr.Zero);
         return list;

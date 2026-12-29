@@ -43,8 +43,10 @@ public partial class StripTests
                 $"in 20 s no \"+N\" button showed for {total} pins; log: {Tail(log())}");
             int hidden = int.Parse(more!.Name.Split(' ')[0]);
             var cs = Cells(app);
-            Assert.AreEqual("Ovb 01", cs[0].Name, "the first pin is not first on the strip");
+            // its count is part of its name (as in Electron), and may be there already
+            Assert.IsTrue(cs[0].Name == "Ovb 01" || cs[0].Name.StartsWith("Ovb 01, ", StringComparison.Ordinal), $"the first pin is not first on the strip: \"{cs[0].Name}\"");
             Assert.IsTrue(Host.Until(() => cs.Count > 0 && Cells(app)[0].Status.EndsWith("; badge 5", StringComparison.Ordinal), 15000), "the first pin on the strip did not get its own count: " + Describe(Cells(app)));
+            Assert.AreEqual("Ovb 01, 5 need you: 5 waiting", Cells(app)[0].Name, "the first pin's name does not say who needs the user");
 
             // only the hidden app's count rides on "+N" (the strip's own icons show theirs)
             Host.LogContains(log, $"bar tasks: overflow: \"+{hidden}\" carries the count 2", "\"+N\" did not carry the hidden app's count", 15000);

@@ -41,7 +41,10 @@ internal sealed class BarApp : IDisposable
 
     BarApp(Process p, string profile) { Proc = p; Profile = profile; }
 
-    public static BarApp Launch(string profile, string theme = "light", bool wait = true, IDictionary<string, string>? env = null, IEnumerable<string>? extra = null)
+    /// <param name="wait">wait for the bar's window</param>
+    /// <param name="started">with <paramref name="wait"/>: wait until the whole start is over too (Host.Started). False only
+    /// in a test about the start itself.</param>
+    public static BarApp Launch(string profile, string theme = "light", bool wait = true, IDictionary<string, string>? env = null, IEnumerable<string>? extra = null, bool started = true)
     {
         Host.Guard();
         if (!File.Exists(Host.ExePath))
@@ -53,9 +56,29 @@ internal sealed class BarApp : IDisposable
         if (extra != null) foreach (var a in extra) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         if (env != null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
+        long before = LogLength(profile);
         var app = new BarApp(Host.Track(Process.Start(psi)!), profile);
         if (wait) app.WaitWindow(30000);
+        if (wait && started) Host.Started(() => LogSince(profile, before));
         return app;
+    }
+
+    static string LogPath(string profile) => Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile, "mantle-native.log");
+
+    /// <summary>How long the profile's log is now: read before a start, its folder may hold an earlier run's lines.</summary>
+    public static long LogLength(string profile) => File.Exists(LogPath(profile)) ? new FileInfo(LogPath(profile)).Length : 0;
+
+    /// <summary>The profile's log from <paramref name="from"/> on (all of it when the app has started a new file since).</summary>
+    public static string LogSince(string profile, long from)
+    {
+        try
+        {
+            using var f = new FileStream(LogPath(profile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (f.Length >= from) f.Seek(from, SeekOrigin.Begin);
+            using var r = new StreamReader(f, System.Text.Encoding.UTF8);
+            return r.ReadToEnd();
+        }
+        catch (IOException) { return ""; }   // not there yet
     }
 
     public void WaitWindow(int ms)

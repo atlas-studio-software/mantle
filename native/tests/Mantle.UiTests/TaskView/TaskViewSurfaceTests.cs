@@ -235,7 +235,8 @@ public class TaskViewSurfaceTests
     {
         using var run = new Run("filter");
         using var a = new Host.Fixture("Alpha", 300, 200, exe: Host.Fixture.Native);
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == a.Hwnd, 3000, 50), "the stand-in window is not in front, so nothing can be handed back to it");
+        // put in front, not waited for: Windows keeps a window started after the app behind the one in front
+        Assert.IsTrue(ZOrder.Foreground(a.Hwnd), "the stand-in window is not in front, so nothing can be handed back to it");
         var w = run.Open("Win+Tab", Five());
         Key(VirtualKeyShort.SPACE);                                                 // a leading space is not a filter
         Type("notes");

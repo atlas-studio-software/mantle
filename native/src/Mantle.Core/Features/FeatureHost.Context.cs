@@ -63,6 +63,8 @@ public sealed partial class FeatureHost
             var label = f.Label;
             async ValueTask<CommandResult> Wrapped(CommandCall call)
             {
+                if (_h.HoldsPresses && f.Resting == null && !f.Stopped && _h.OpensOwnWindow(f, call)
+                    && await _h.HoldCall(full) is { } dropped) return CommandResult.Fail($"{label} did not open: {dropped}");
                 if (f.Resting != null) return await _h.RestingCall(f, full, call);
                 if (f.Stopped) return CommandResult.Fail($"{label} is stopped (Mantle put Windows back)");
                 try { return await handler(call); }

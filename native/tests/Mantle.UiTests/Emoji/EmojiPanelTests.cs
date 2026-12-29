@@ -58,6 +58,20 @@ public class EmojiPanelTests
     static AutomationElement? Try(AutomationElement w, string id) => w.FindFirstDescendant(cf => cf.ByAutomationId(id));
     static AutomationElement El(AutomationElement w, string id) =>
         Host.Until(() => Try(w, id), 3000) ?? throw new AssertFailedException($"no {id} in the emoji panel");
+    /// The element once it stands still: a place read while the panel or the row is still coming in is a click beside it.
+    static AutomationElement Still(AutomationElement w, string id)
+    {
+        Rectangle last = default;
+        return Host.Until(() =>
+        {
+            if (Try(w, id) is not { } e) return null;
+            var now = e.BoundingRectangle;
+            bool still = now.Width > 0 && now == last;
+            last = now;
+            if (!still) Thread.Sleep(80);
+            return still ? e : null;
+        }, 5000) ?? throw new AssertFailedException($"{id} never stood still in the emoji panel; last at {last}");
+    }
     static string Status(AutomationElement e) => e.Properties.ItemStatus.ValueOrDefault ?? "";
     static void Click(AutomationElement e)
     {
@@ -123,9 +137,9 @@ public class EmojiPanelTests
         r.Chord();
         r.Gone("Win+. did not close the open panel");
         Thread.Sleep(60_000);
-        Assert.AreNotEqual(IntPtr.Zero, Win32.WindowsOf(r.App.Proc.Id, Title).FirstOrDefault(), "the window went after one minute, so the next open is a cold one");
+        Assert.AreNotEqual(0, Win32.WindowsOf(r.App.Proc.Id, Title, hidden: true).Count, "the window went after one minute, so the next open is a cold one");
         r.Has("its window is gone (2 min unused)", "the window was kept past two idle minutes", 75_000);
-        Assert.IsTrue(Host.Until(() => Win32.WindowsOf(r.App.Proc.Id, Title).Count == 0, 5000), "the log says the window is gone, Windows still has it");
+        Assert.IsTrue(Host.Until(() => Win32.WindowsOf(r.App.Proc.Id, Title, hidden: true).Count == 0, 5000), "the log says the window is gone, Windows still has it");
         Thread.Sleep(1500);
         Console.WriteLine($"EMOJIMEM private MB: {before:N1} before the first open, {open:N1} open, {Mb():N1} after its window went");
         Assert.IsFalse(r.App.Proc.HasExited, "the app exited during the test");
@@ -137,8 +151,8 @@ public class EmojiPanelTests
     {
         using var r = Rig.Up("uitest-emoji-tone");
         var w = r.Open();
-        Click(El(w, "emoji.tone"));
-        Click(El(w, "emoji.tone.3"));
+        Click(Still(w, "emoji.tone"));
+        Click(Still(w, "emoji.tone.3"));   // the row comes in one hand after the other
         Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.tone")) == "Medium", 3000), "the tone button does not say Medium: " + Status(El(w, "emoji.tone")));
     }
 

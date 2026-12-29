@@ -57,6 +57,7 @@ public class RestTests
         using var app = new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = "uitest-rest" };
         var bar = Host.Until(() => app.Proc.HasExited ? (object)"exited" : Win32.WindowsOf(app.Proc.Id, BarApp.WindowTitle) is { Count: > 0 } w ? w[0] : null, 30000);
         if (bar is not IntPtr) Assert.Fail(bar is string ? $"the app exited (code {app.Proc.ExitCode}) before its bar appeared" : "no bar window in 30 s");
+        Host.Started(() => app.Log);
         Assert.IsTrue(Host.Until(() => app.Log.Contains("surface test-parked: made at start, hidden and parked"), 15000), "the AtStart stand-in was not made at start:\n" + Tail(app.Log));
         bool launcher = app.Log.Contains("surface launcher: made at start");
         Assert.AreEqual(0, Second(app, "--open=test-lazy").Code);

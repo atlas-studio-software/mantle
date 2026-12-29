@@ -363,6 +363,7 @@ public sealed partial class FeatureHost
             Log($"{f.Name}: {chord} arrived ({via}) and it has no OnChord handler for it");
             return new(false, f.Name, "the feature has no handler for it");
         }
+        if (KeepChord(chord, f.Name, () => RouteChord(chord, via)) is { } waits) return waits;   // the first moments of a start
         foreach (var fn in hs.ToArray()) RunHandler(f, chord, () => fn(chord));
         // A taken volume key never reaches the hook's observe check (the chord swallowed it), so the
         // features that only OBSERVE that key hear it from here: observing stays "every keydown".
@@ -415,6 +416,7 @@ public sealed partial class FeatureHost
         if (why != null) return new(false, g?.Name, why);
         if (!g!.ChordHandlers.TryGetValue(chord, out var hs) || hs.Count == 0) return new(false, g.Name, $"{g.Label} has no handler for {chord}");
         if (dryRun) return new(false, g.Name, null, 0, true);
+        if (KeepChord(chord, g.Name, () => RunChordFor(asker, chord, via, false)) is { } waits) return waits;
         Log($"{g.Name}: {chord} run by {asker.Name} ({via})");
         foreach (var fn in hs.ToArray()) RunHandler(g, chord, () => fn(chord));
         return new(true, g.Name, null, hs.Count);

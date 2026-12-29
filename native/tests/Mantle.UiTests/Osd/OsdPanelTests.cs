@@ -33,6 +33,7 @@ public class OsdPanelTests
         var env = new Dictionary<string, string> { ["MANTLE_TEST_QS"] = qs ?? With(Apps), ["MANTLE_TEST_OSD"] = osd };
         if (hover) env["MANTLE_TEST_HOVER"] = "1";
         var app = BarApp.Launch(profile, "light", wait: !hover, env: env, extra: extra.Append("--bench-out=" + dir).ToArray());
+        Host.Started(() => FrameProbe.Log(dir));
         Assert.IsTrue(FrameProbe.LogHas(dir, "surface osd: made at start, hidden and parked", 20000), "the pop-up was not made at start. Log:\n" + Tail(dir));
         FrameProbe.CursorAway();
         return (app, dir);

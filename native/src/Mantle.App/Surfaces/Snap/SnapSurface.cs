@@ -60,6 +60,8 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
     int _seq;                                                              // Core's number; 0 for the notice and for nothing
     int _face;                                                             // counts every face, for what comes back late
     bool _revealed, _hasKeys, _picking, _ending, _hooked;
+    Win32.WinEventProc? _onFront;                                          // kept alive: Windows calls it
+    IntPtr _frontHook;                                                     // up only while a face has the keyboard's turn
     int _frames, _nudges;
     SnapSpot? _spot;
     (int X, int Y) _cursorAt;
@@ -350,7 +352,29 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         if (!_activated) { _activated = true; _win!.Activate(); }
         if (Win32.GetForegroundWindow() != _hwnd) Focus.Raise(_hwnd);
         _hasKeys = Win32.GetForegroundWindow() == _hwnd;
+        WatchFront();
         FocusChosen();
+    }
+
+    /// SNAP-072, 086: another window came to the front, so the panel goes. WinUI's own Deactivated says the same, but a
+    /// front taken 0.1 s after the panel got it was never reported by it (run 20261229-203206), and the panel stayed up.
+    void WatchFront()
+    {
+        if (_frontHook != IntPtr.Zero) return;
+        _onFront ??= (_, _, _, _, _, _, _) =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _win == null || !_revealed || !_hasKeys || _picking) return;
+            if (_mode is not ("picker" or "assist")) return;
+            IntPtr front = Win32.GetForegroundWindow();
+            if (front != IntPtr.Zero && front != _hwnd) Try("losing the front", () => Dismiss("away"));
+        };
+        _frontHook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _onFront, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
+    }
+
+    void UnwatchFront()
+    {
+        if (_frontHook != IntPtr.Zero) Win32.UnhookWinEvent(_frontHook);
+        _frontHook = IntPtr.Zero;
     }
 
     /// SNAP-077: Core asks Windows for the keyboard once more if it is elsewhere, and says so when Windows kept it.
@@ -385,6 +409,7 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
     {
         _thumbs.Clear(why);
         StopWaiting();
+        UnwatchFront();
         _over?.Stop();
         EmptyFaces();
         _ctx.Log.Line($"{_mode} {_seq} closed: {why}");
