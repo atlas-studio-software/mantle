@@ -8,6 +8,7 @@ using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.TaskManager;
 using Mantle.Core.Features.TaskManager.Kit;
 using Mantle.Core.Look.Levitate;
+using Mantle.Core.Platform;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
