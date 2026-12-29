@@ -62,6 +62,11 @@ Limit 250 ms: with the OSD out of the start the longest stall was 75 ms (and 13 
 leaves over 3x room for a slow runner and still fails the 600 to 2300 ms freeze. After the fix: 26 ms (run
 43858590584).
 
+Later (lane n-tools2) the surfaces made at start had grown to 24, all made in ONE UI job, and the test measured 276 ms
+(the snap surface 73 ms and the top bar 58 ms of it). The limit stayed; `SurfaceSet` now makes them one per UI job
+(`SurfaceSetOptions.Post`, filled by `SurfaceHost.Start` with its own `PostUi`), so input and drawing get in between.
+"The surfaces are made" is told after the last of them. A single surface that takes over 250 ms still fails the test.
+
 ### Not changed (other users of CssShadow)
 
 - The desktop menu (`DeskMenuWindow.Shadow`) and the toast cards (`ToastsSurface.Shade`) still draw it on the UI

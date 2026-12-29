@@ -70,6 +70,10 @@ namespace Mantle.Sidecar.Tests {
         }
         Assert.AreEqual(2, burners.Count, "the program and the one child it starts");
         var all = burners.ToArray();
+        // what each one has before the first rule: a runner's processes can start below normal, and this is what must come back
+        var had = all.Select(b => { b.Refresh(); return b.PriorityClass; }).ToArray();
+        Shape.Note("inproc.txt", "apppower: the burners start as " + string.Join(", ", had));
+        foreach (var p in had) Assert.AreNotEqual(ProcessPriorityClass.Idle, p, "a burner starts idle already, so efficiency mode and its end would prove nothing");
         // well below ONE core, so neither one busy core nor a limit for each of the two would pass for it
         int cap = Math.Clamp((int)(100.0 / Environment.ProcessorCount / 2.5), 1, 10);
         Thread.Sleep(1000);
@@ -98,9 +102,10 @@ namespace Mantle.Sidecar.Tests {
 
         // taking the rule away gives everything back
         Call("apppower.rules", "rules", new object[0]);
-        foreach (var b in all) {
+        for (int i = 0; i < all.Length; i++) {
+          var b = all[i];
           b.Refresh();
-          Assert.AreEqual(ProcessPriorityClass.Normal, b.PriorityClass);
+          Assert.AreEqual(had[i], b.PriorityClass, "not the priority the process had before the first rule");
           Assert.AreEqual(0u, Of(b).Control & ExecutionSpeed, "the throttling was left behind");
         }
         double after = Share(all, 3000);

@@ -1005,12 +1005,12 @@ public partial class MantleApp : Application
         });
         // ---- end keep ready
         var wires = new SurfaceWires { PostUi = surfaces.PostUi, PostHost = loop.Post, Bus = _bus!, Events = _events!, Feed = feed, Log = Host.Log };
-        // the answer comes back to the host thread, which is still in its start job: a press waits until both are over (lane n-uifix1)
+        // The answer comes back to the host thread, which is still in its start job: a press waits until both are over (lane
+        // n-uifix1). The surfaces are made one per UI job (lane n-tools2), so it is given by the last of those, not by this one.
         void Made(string? failed) => loop.Post(() => _features?.SurfacesMade(failed));
         if (!surfaces.PostUi(() => {
-            try { surfaces.Start(wires, "start"); }
+            try { surfaces.Start(wires, "start", Made); }
             catch (Exception e) { Made("making them threw " + PlatformWords.Kind(e)); throw; }
-            Made(null);
         })) { log("surfaces: the UI thread is gone, so no surface was made"); Made("the UI thread is gone"); }
     }
 

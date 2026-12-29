@@ -92,11 +92,15 @@ public sealed class SurfaceSetOptions
     /// A surface that a press on the bar woke during a rest is about to open (true), or is closed again (false). What it asks of
     /// resting features is let through between the two (FeatureHost.PressedOpen). UI thread.
     public Action<string, bool>? Pressed { get; init; }
+    /// How the start's next step gets onto the UI thread's queue, behind what already waits there: one AtStart surface is made
+    /// per UI job, so input and drawing get in between. False = the queue is gone. Null = all of them in one go.
+    public Func<Action, bool>? Post { get; init; }
 }
 
 /// <summary>
 /// Every surface of the build: the AtStart ones made at start, hidden and parked (Electron keeps the launcher
-/// made and hidden so it opens at once); the others made on first use. All but the KeepOnRest ones destroyed on a
+/// made and hidden so it opens at once), one per UI job when the host gives <see cref="SurfaceSetOptions.Post"/>; the
+/// others made on first use. All but the KeepOnRest ones destroyed on a
 /// rest (made again on the wake when they are AtStart), and all at quit. During a rest only a press on the bar opens one
 /// (<see cref="RestRule"/>), and it is destroyed again when it closes. A name nobody built answers in words, never a silent no-op.
 /// UI thread only.
@@ -127,6 +131,7 @@ public sealed class SurfaceSet
     readonly SurfaceSetOptions _o;
     string? _rest;
     bool _started;
+    Action<string?>? _startDone;
 
     public SurfaceSet(IEnumerable<SurfaceSpec> specs, SurfaceSetOptions o)
     {
@@ -170,14 +175,47 @@ public sealed class SurfaceSet
                (skipped.Length > 0 ? $"; test stand-ins not made in this run: {Of(skipped)}" : "");
     }
 
-    /// Make every AtStart surface, hidden and parked. Once; a second call says so.
-    public void Start(string why)
+    /// Make every AtStart surface, hidden and parked. Once; a second call says so. With <see cref="SurfaceSetOptions.Post"/>
+    /// the first one is made here and each other one in a UI job of its own; one that was asked for before its turn is made
+    /// there and then, and its turn passes it by.
+    /// <param name="done">told once, when the start has nothing left to make: null, or why it ended before that. A surface that
+    /// could not be made does not count (its own line says why, and the next show tries again).</param>
+    public void Start(string why, Action<string?>? done = null)
     {
         if (_started) { Log($"surfaces: already started; {why} changes nothing"); return; }
         _started = true;
+        _startDone = done;
         Log(Describe());
-        if (Closed) return;
-        foreach (var s in _slots) if (s.Spec.AtStart && s.Phase == SurfacePhase.NotMade) Make(s, "at start, hidden and parked");
+        StartStep();
+    }
+
+    /// The start ended outside a step: its posted step was dropped, because Mantle is leaving.
+    public void StartEnded(string why) => EndStart(why);
+
+    void StartStep()
+    {
+        while (true) {
+            if (Closed) { EndStart("Mantle is quitting"); return; }
+            if (NextAtStart() is not { } s) { EndStart(null); return; }
+            Make(s, "at start, hidden and parked");
+            if (_o.Post is not { } post || NextAtStart() == null) continue;
+            bool queued;
+            try { queued = post(StartStep); }
+            catch (Exception e) { Log($"surfaces: posting the start's next step threw: {PlatformWords.Kind(e)}"); queued = false; }
+            if (!queued) EndStart("the UI thread takes no more work");
+            return;
+        }
+    }
+
+    /// The next one the start has to make. While a game rests Mantle only the KeepOnRest ones are (a rest leaves those usable);
+    /// the wake makes the others.
+    Slot? NextAtStart() => _slots.FirstOrDefault(s => s.Spec.AtStart && s.Phase == SurfacePhase.NotMade && (_rest == null || s.Spec.KeepOnRest));
+
+    void EndStart(string? why)
+    {
+        var done = _startDone;
+        _startDone = null;
+        try { done?.Invoke(why); } catch (Exception e) { Log($"surfaces: telling that the start is over threw: {PlatformWords.Kind(e)}"); }
     }
 
     bool Make(Slot s, string how)

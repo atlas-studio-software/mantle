@@ -14,8 +14,8 @@ namespace Mantle.App.Shell.Hosting;
 
 /// <summary>
 /// The surface host (PLAN.md 3.5, ISurface.cs): every entry of Mantle.Generated.SurfaceCatalog.All, made through one
-/// SurfaceSet on the shell UI thread. AtStart surfaces are made at start, hidden and parked; the others on first use;
-/// all destroyed on a rest and at quit. Each surface gets its own SurfaceContext. The bar is not one of them yet
+/// SurfaceSet on the shell UI thread. AtStart surfaces are made at start, hidden and parked, one per UI job; the others on
+/// first use; all destroyed on a rest and at quit. Each surface gets its own SurfaceContext. The bar is not one of them yet
 /// (BarWindow keeps its own creation path this round). UI thread, except <see cref="PostUi"/>.
 /// </summary>
 internal sealed class SurfaceHost
@@ -73,15 +73,19 @@ internal sealed class SurfaceHost
     public static IReadOnlyCollection<string> TestTargets()
         => Mantle.Generated.SurfaceCatalog.All.Select(d => d.Name).Where(SurfaceSet.IsTestOnly).ToArray();
 
-    /// Make the set from the catalog and the AtStart surfaces (UI thread, once the host's bus, events and state exist).
-    public void Start(SurfaceWires wires, string why)
+    /// Make the set from the catalog and the AtStart surfaces (UI thread, once the host's bus, events and state exist). The
+    /// first one is made before this returns, each other one in a UI job of its own (<see cref="PostUi(Action)"/>: its gate and
+    /// its list hold for each). <paramref name="done"/>: told once, on the UI thread, when the start has nothing left to make
+    /// (null) or ended before that (why).
+    public void Start(SurfaceWires wires, string why, Action<string?> done)
     {
         if (Set != null) { _log.Line("surfaces: the host was started twice; the second start is ignored"); return; }
         var specs = Mantle.Generated.SurfaceCatalog.All
             .Select(d => new SurfaceSpec(d.Name, d.AtStart, () => new Slot(d, wires, _q, _test, work => PostUi(work)), d.KeepOnRest))
             .ToArray();
-        Set = new SurfaceSet(specs, new SurfaceSetOptions { Test = _test, TestSurfaces = _testSurfaces, Log = _log.Line, Pressed = (name, open) => PressedOpen?.Invoke(name, open) });
-        Set.Start(why);
+        Set = new SurfaceSet(specs, new SurfaceSetOptions { Test = _test, TestSurfaces = _testSurfaces, Log = _log.Line, Pressed = (name, open) => PressedOpen?.Invoke(name, open),
+            Post = step => PostUi(step, () => Set?.StartEnded("Mantle is leaving")) });
+        Set.Start(why, done);
     }
 
     /// Post <paramref name="work"/> on the set to the UI thread and finish when it has run (for the shutdown and the

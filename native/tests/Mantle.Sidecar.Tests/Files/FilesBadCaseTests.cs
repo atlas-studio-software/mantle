@@ -4,9 +4,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
+using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using static Mantle.Sidecar.Tests.Files.FilesEngineTests;
 
@@ -67,6 +69,28 @@ namespace Mantle.Sidecar.Tests.Files {
       }
     }
 
+    /// How many files are under the folder: 0 when it is gone, -1 when it changed while it was read.
+    static int CountIn(string dir) {
+      if (!Directory.Exists(dir)) return 0;
+      try { return Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; }
+      catch (IOException) { return -1; }
+      catch (UnauthorizedAccessException) { return -1; }   // a folder that is just going
+    }
+    /// A delete stopped inside a folder is told as over while Windows' engine still has a file in flight: one that is listed can
+    /// be gone when it is read. Wait until the number of files has held still, and say how many still went.
+    static void HoldsStill(string dir) {
+      const int stillMs = 500, limitMs = 10000;
+      int first = CountIn(dir), last = first;
+      Stopwatch all = Stopwatch.StartNew(), still = Stopwatch.StartNew();
+      while (last < 0 || still.ElapsedMilliseconds < stillMs) {
+        if (all.ElapsedMilliseconds > limitMs) Assert.Fail("files still went " + limitMs / 1000 + " s after the delete was told as over: " + first + " then, " + last + " now (-1: it changed while it was read)");
+        Thread.Sleep(50);
+        int now = CountIn(dir);
+        if (now != last) { last = now; still.Restart(); }
+      }
+      if (last != first) Say("after it was told as over the files went from " + first + " to " + last);
+    }
+
     /// One folder with much in it. On one drive the Bin and a move take it whole or not at all; a permanent delete stops where it is.
     [TestMethod]
     [DataRow("delete"), DataRow("recycle"), DataRow("move")]
@@ -82,6 +106,7 @@ namespace Mantle.Sidecar.Tests.Files {
         };
         bool told = false;
         var e = Quiet(() => Go(b, op, One(f), to, (job, m) => { if (!told && begun()) { told = true; FilesBox.Cancel(job); } }), op);
+        if (op == "delete") HoldsStill(f);
         var src = b.Tree(f);
         foreach (var kv in src) Assert.AreEqual(was[kv.Key], kv.Value, "changed: " + kv.Key);
         Say("stopped with " + src.Count + " of " + was.Count + " still there");

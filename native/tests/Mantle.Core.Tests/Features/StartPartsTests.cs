@@ -79,7 +79,7 @@ public class StartPartsTests
         int done = app.IndexOf("\n        log(parts.Finished);", StringComparison.Ordinal);
         Assert.True(start > 0 && done > start, "HostStart ends with _platform.Start() and then the finished line");
         // the hand-over of the surfaces to the window thread stands there too: eight spaces again, whatever the block inside grows to
-        Assert.Contains("\n        if (!surfaces.PostUi(() => {\n            try { surfaces.Start(wires, \"start\"); }\n", app);
+        Assert.Contains("\n        if (!surfaces.PostUi(() => {\n            try { surfaces.Start(wires, \"start\", Made); }\n", app);
     }
 
     [Fact]

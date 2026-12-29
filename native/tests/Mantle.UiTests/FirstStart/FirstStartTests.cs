@@ -3,6 +3,7 @@ using System.Drawing;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.QuickSettings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.FirstStart;
@@ -22,10 +23,26 @@ public class FirstStartTests
         public AutomationElement? Find(string id) => Window.FindFirstDescendant(c => c.ByAutomationId(id));
         public AutomationElement Get(string id) => Host.Until(() => Find(id), 5000) ?? throw new AssertFailedException(id + " is not in the first-start window");
         public string ConsentFile => Path.Combine(Folder, Consent);
+
+        /// One real click, aimed only once the window is ready for it: the app has said the question is shown (its last step of
+        /// opening), and the element lies whole inside the window with both rectangles still for 150 ms, under no other app's
+        /// window. Never a second click: a click that landed on the settled window and did nothing is the app's fault and must fail.
         public void Press(string id)
         {
-            var r = Get(id).BoundingRectangle;
-            Mouse.Click(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
+            Host.LogContains(Log, "first start: the question is shown", "the first-start window did not finish opening", 10000);
+            var e = Get(id);
+            Rectangle at = default, win = default;
+            var still = Stopwatch.StartNew();
+            bool settled = Host.Until(() => {
+                Rectangle r = e.BoundingRectangle, w = Window.BoundingRectangle;
+                if (r != at || w != win) { at = r; win = w; still.Restart(); }
+                return at.Width > 0 && at.Height > 0 && win.Contains(at) && still.ElapsedMilliseconds >= 150;
+            }, 5000, 30);
+            if (!settled) Assert.Fail($"{id} did not come to rest inside the first-start window in 5 s: it is at {at}, the window at {win}\n{Log()}");
+            var p = new Point(at.X + at.Width / 2, at.Y + at.Height / 2);
+            QsClick.Clear(p, Proc.Id, id);
+            Console.WriteLine($"first start: one click on {id} at {p} ({at} in the window at {win})");
+            Mouse.Click(p);
         }
     }
 
