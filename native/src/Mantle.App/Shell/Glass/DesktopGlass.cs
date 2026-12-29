@@ -126,7 +126,7 @@ internal static class DesktopGlass
         if (!stillMoved && !tintMoved) return -1;
         if (stillMoved) {
             // the cache key carries the file's stamp: a new file decodes anew, a rev bump over the same file does not
-            Host.Log.Line(g.Still != null ? $"glass: the desktop still is {g.Still} (record rev {g.Rev}; {why})" : "glass: no desktop still: " + g.Why);
+            Host.Log.Line(g.Still != null ? $"glass: the desktop still is {UnderGlass.Place} (record rev {g.Rev}; {why})" : "glass: no desktop still: " + g.Why);
             Watch(g.Still);
             DesktopUnder.RecordMoved(why);
             Trim();
@@ -299,7 +299,7 @@ internal static class DesktopGlass
         if (path == null) return;
         try {
             string? dir = Path.GetDirectoryName(path);
-            if (dir == null || !Directory.Exists(dir)) { Host.Log.Line("glass: the still's folder is missing, so a change of the picture is heard only through look.json: " + path); return; }
+            if (dir == null || !Directory.Exists(dir)) { Host.Log.Line("glass: the still's folder is missing, so a change of the picture is heard only through look.json"); return; }
             var w = new FileSystemWatcher(dir, Path.GetFileName(path)) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
             // lane quit-exit (c): a still that changes while the app leaves its loop is not read onto closing windows
             FileSystemEventHandler on = (_, _) => StillMoved();

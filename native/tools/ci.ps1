@@ -122,12 +122,33 @@ function Trx([string]$path) {
   if (-not (Test-Path $path)) { return $null }
   [xml]$x = Get-Content $path -Raw
   $c = $x.TestRun.ResultSummary.Counters
-  $failed = @($x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' } | ForEach-Object { $_.testName })
+  $fails = @($x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' } | ForEach-Object {
+      [pscustomobject]@{ Name = [string]$_.testName; Why = [string]$_.Output.ErrorInfo.Message; Stack = [string]$_.Output.ErrorInfo.StackTrace } })
+  $failed = @($fails | ForEach-Object { $_.Name })
   # lane flake-explain (step 2): MSTest writes an Assert.Inconclusive as outcome NotExecuted (counters: executed < total,
   # inconclusive 0), its reason in the result's Message. Kept with the reason, so an Inconclusive is never a silent pass.
   $inc = @($x.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'NotExecuted' -or $_.outcome -eq 'Inconclusive' } | ForEach-Object {
       [pscustomobject]@{ Name = [string]$_.testName; Why = ([string]$_.Output.ErrorInfo.Message -replace '\s+', ' ').Trim() } })
-  return [pscustomobject]@{ Total = [int]$c.total; Passed = [int]$c.passed; Failed = [int]$c.failed; Names = $failed; Inconclusive = $inc.Count; Inc = $inc }
+  return [pscustomobject]@{ Total = [int]$c.total; Passed = [int]$c.passed; Failed = [int]$c.failed; Names = $failed; Fails = $fails; Inconclusive = $inc.Count; Inc = $inc }
+}
+
+function Cut([string]$s, [int]$n) { if ($s.Length -gt $n) { $s.Substring(0, $n) + '...' } else { $s } }
+
+# Why each failed test of a trx failed, so a red run says it by itself: the name, the message on one line, and the first
+# two stack lines in Mantle's own code. About 400 characters a test; 25 tests in full, the rest by name only.
+function Say-Failed($t) {
+  if ($null -eq $t) { return }
+  foreach ($f in @($t.Fails | Select-Object -First 25)) {
+    $own = @($f.Stack -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^at (async )?Mantle\.' } | Select-Object -First 2 |
+      ForEach-Object { Cut ((Short $_) -replace '\(.*?\)( in |$)', '()$1') 160 })
+    $why = (Short ($f.Why -replace '\s+', ' ')).Trim()
+    if (-not $why) { $why = '(no message in the trx)' }
+    Say ('    FAILED TEST: ' + (Short $f.Name))
+    Say ('      ' + (Cut $why ([math]::Max(120, 400 - ($own -join '').Length))))
+    foreach ($l in $own) { Say ('      ' + $l) }
+  }
+  $more = @($t.Fails | Select-Object -Skip 25)
+  if ($more.Count) { Say ("    and $($more.Count) more: " + (Cut (@($more | ForEach-Object { $_.Name }) -join ', ') 2000)) }
 }
 
 # lane flake-explain (step 2): one "INCONCLUSIVE: <test>: <reason>" line per Inconclusive test of a trx
@@ -143,7 +164,7 @@ $uiLogger = @('--logger', 'console;verbosity=normal')
 function Say-Tests($t) {
   if ($null -eq $t) { Say '    UI-TESTS: no results file'; return }
   Say "    UI-TESTS: $($t.Total) total, $($t.Passed) passed, $($t.Failed) failed, $($t.Inconclusive) inconclusive"
-  foreach ($n in $t.Names) { Say ('    FAILED TEST: ' + $n) }
+  Say-Failed $t
   Say-Inconclusive $t
 }
 
@@ -158,6 +179,7 @@ function Stage-build {
   $pubCode = $LASTEXITCODE
   $pubLine = (Get-Content $pub | Where-Object { $_ -like 'PUBLISH *' } | Select-Object -Last 1)
   Say ("  " + (Short $pubLine))
+  Get-Content $pub | Where-Object { $_ -like 'PUBLISHED-SIZE:*' } | ForEach-Object { Say ("  " + $_) }
   if (Test-Path "$bin.publish.log") { Move-Item -Force "$bin.publish.log" (Join-Path $logs "publish-$BuildMode.log") }
   $code = Run 'build' 'dotnet' @('build', (Join-Path $native 'Mantle.Native.sln'), '-c', 'Release', '-p:Platform=x64', '-nologo', '-clp:Summary;ErrorsOnly')
   $warn = @(Select-String -Path (Join-Path $logs 'build.log') -Pattern 'warning [A-Z]+[0-9]+' -ErrorAction SilentlyContinue).Count
@@ -178,6 +200,7 @@ function Stage-unit {
   $code = Run 'unit' 'dotnet' @('test', (Join-Path $native 'tests\Mantle.Core.Tests\Mantle.Core.Tests.csproj'), '-c', 'Release', '-nologo',
     '--logger', 'trx;LogFileName=core.trx', '--results-directory', $dir)
   $t = Trx $trx
+  Say-Failed $t
   # the launcher lane's golden: Electron's own ranking (lib/launcher-index.js, plain node, ~2 s) vs the checked-in table
   $golden = Join-Path $native 'tools\parity\launcher\make-golden.cjs'
   $gold = 'launcher golden skipped (no make-golden.cjs)'; $goldBad = $false
@@ -842,8 +865,12 @@ function Stage-sidecar {
   # ending with one SIDECAR-LINK line (output in <Out>/sidecar). Plain build if the script is gone.
   $check = Join-Path $native 'src\Mantle.Sidecar\check.ps1'
   if (Test-Path $check) {
+    $began = Get-Date
     $code = Run 'sidecar' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot '..\src\Mantle.Sidecar\check.ps1'))
     $last = Get-Content (Join-Path $logs 'sidecar.log') -Tail 1
+    # check.ps1 always writes under native\out\sidecar, whatever -Out says; only this run's results
+    Get-ChildItem (Join-Path $native 'out\sidecar') -Recurse -Filter '*.trx' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $began } |
+      ForEach-Object { Say-Failed (Trx $_.FullName) }
     if ($code -ne 0) { return "FAILED (exit $code; $(Short $last))" }
     return "ok ($(Short $last))"
   }

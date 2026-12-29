@@ -305,6 +305,33 @@ public class ProcessPlatformTests
         var p = Make();
         p.Start();
         Assert.Equal("sidecar would not start: Access is denied", p.Status.Reason);
+        Assert.Contains(_logs, l => l.StartsWith("error: the sidecar would not start: SaidException"));
+    }
+
+    [Fact]
+    public void A_start_that_breaks_says_why_in_plain_words_and_the_log_has_its_kind_never_its_text()
+    {
+        _launch.Throw = new System.IO.IOException(@"X:\made\up.exe is busy");
+        var p = Make();
+        p.Start();
+        Assert.Equal(PlatformState.Down, p.Status.State);
+        Assert.Equal("sidecar would not start: " + PlatformWords.Why(_launch.Throw), p.Status.Reason);
+        Assert.Contains(_logs, l => l.StartsWith("error: the sidecar would not start: IOException 0x"));
+        Assert.DoesNotContain(_logs, l => l.Contains("made"));
+        Assert.DoesNotContain("made", p.Status.Reason);
+    }
+
+    [Fact]
+    public void Output_that_cannot_be_read_any_more_is_a_log_line_and_not_the_sidecars_last_words()
+    {
+        var p = Make();
+        p.Start();
+        var side = _launch.Last;
+        side.Ready();
+        side.Sink.Stderr(side, "its own last words\n");
+        side.Sink.ReadBroke(side, "its output could not be read any more: IOException 0x8007006D");
+        Assert.Contains("error: the sidecar: its output could not be read any more: IOException 0x8007006D", _logs);
+        Assert.Equal("its own last words", p.LastLog);
     }
 
     [Fact]

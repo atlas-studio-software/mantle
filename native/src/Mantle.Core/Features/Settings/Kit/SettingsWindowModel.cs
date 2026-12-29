@@ -156,7 +156,7 @@ public sealed class SettingsWindowModel : IDisposable
         if (_map.ClaimOf(uri) is { } own) { Go(own); return; }
         Reading r;
         try { r = await _road.CommandAsync("settings.openWindows", new JsonObject { ["uri"] = uri }).ConfigureAwait(false); }
-        catch (Exception e) { r = Reading.Fail(PlainWords.Broken); _log?.Invoke($"settings: a Windows page did not open: {e.GetType().Name}"); }
+        catch (Exception e) { r = Reading.Fail(PlainWords.Broken); _log?.Invoke($"settings: a Windows page did not open: {Mantle.Core.Platform.PlatformWords.Kind(e)}"); }
         _clock.Post(() => { if (!_dead) Say(r.Ok ? null : Words.WindowsDidNotOpen(r.Reason)); });
     }
 

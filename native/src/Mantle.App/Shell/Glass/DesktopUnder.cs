@@ -18,8 +18,10 @@ namespace Mantle.App.Shell.Glass;
 internal sealed record UnderGlass(string Key, string? Path, byte[]? Jpeg, string? Why)
 {
     public string Name => Jpeg != null ? "the wallpaper's still" : "the desktop still";
+    /// Stands for the file in the log and in a reason: its path has the user's name in it.
+    public const string Place = "<path>";
     /// What the log adds about the file; a picture of the library has none to say.
-    public string At => Path != null ? ": " + Path : "";
+    public string At => Path != null ? ": " + Place : "";
 
     /// Pool thread.
     public Windows.Storage.Streams.IRandomAccessStream Open() => Jpeg != null
@@ -82,7 +84,7 @@ internal static class DesktopUnder
                 lock (_reading) {   // two looks never hand over the older answer last
                     GlassWall? wall;
                     try { wall = host.Owner.Walls == null ? null : GlassWall.Of(walls, source); }
-                    catch (Exception e) { Host.Log.Line("glass: what the wallpaper library plays could not be read (" + e.GetType().Name + ")"); return; }
+                    catch (Exception e) { Host.Log.Line("glass: what the wallpaper library plays could not be read (" + PlatformWords.Kind(e) + ")"); return; }
                     ui(() => { _wall = wall; Tell(why, quiet: false); });
                 }
             }
@@ -94,7 +96,7 @@ internal static class DesktopUnder
                 Run(() => Look("the wallpaper library stopped"));
             };
             Run(() => Look("the wallpaper library is there"));
-        } catch (Exception e) { Host.Log.Line("glass: the wallpaper library could not be followed (" + e.GetType().Name + "): the glass keeps the shared still"); }
+        } catch (Exception e) { Host.Log.Line("glass: the wallpaper library could not be followed (" + PlatformWords.Kind(e) + "): the glass keeps the shared still"); }
     }
 
     /// <summary>look.json's still moved. The caller tells every layer itself, so <see cref="Changed"/> keeps quiet.</summary>
@@ -119,7 +121,12 @@ internal static class DesktopUnder
     public static void Down(object layer) { _light.Remove(layer); _keeper?.Down(layer); }
 
     /// <summary>look.json's still would not decode: the dark glass goes on without it.</summary>
-    public static void RecordFailed() => _keeper?.SharedFailed();
+    public static void RecordFailed()
+    {
+        // a decode that fails after the exit began comes back here: the layers it would tell are closing
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        _keeper?.SharedFailed();
+    }
 
     /// <summary>The picture under the glass now. Known: the task is done already.</summary>
     public static Task<UnderGlass> Get(bool dark)
@@ -149,8 +156,8 @@ internal static class DesktopUnder
         if (g?.Still is not { } path) return None(g == null ? "the look has not been read yet" : g.Why ?? "no desktop still");
         try {
             var fi = new FileInfo(path);
-            if (!fi.Exists) return None("the desktop still is missing: " + path);
+            if (!fi.Exists) return None("the desktop still is missing");
             return new(path + "|" + fi.LastWriteTimeUtc.Ticks + ":" + fi.Length, path, null, null);
-        } catch (Exception e) { return None("the desktop still could not be read (" + PlatformWords.Why(e) + "): " + path); }
+        } catch (Exception e) { return None("the desktop still could not be read (" + PlatformWords.Why(e) + ")"); }
     }
 }

@@ -15,6 +15,8 @@ public interface ISidecarSink
     void Stdout(ISidecarProcess from, string chunk);
     /// A piece of stderr, in order.
     void Stderr(ISidecarProcess from, string chunk);
+    /// Its output (or its error output) could not be read any more, in words for the log. Before Exited when it was the output.
+    void ReadBroke(ISidecarProcess from, string words) => Stderr(from, words + "\n");
     /// The process ended. Arrives after the last Stdout piece. Null code: the exit code could not be read.
     void Exited(ISidecarProcess from, int? code);
 }
@@ -111,7 +113,10 @@ public sealed class ProcessSidecarLauncher : ISidecarLauncher
                     string chunk = new string(buf, 0, n);
                     _host.Post(() => _sink.Stdout(this, chunk));
                 }
-            } catch (Exception) { /* the pipe broke: the exit below says what happened */ }
+            } catch (Exception e) {   // the exit below says how it ended; this says why nothing more was heard
+                string words = "its output could not be read any more: " + PlatformWords.Kind(e);
+                _host.Post(() => _sink.ReadBroke(this, words));
+            }
             int? code = null;
             try {
                 if (Win32Job.WaitForSingleObject(_c.Process, 0xFFFFFFFF) == 0 && Win32Job.GetExitCodeProcess(_c.Process, out uint x)) code = unchecked((int)x);
@@ -131,7 +136,10 @@ public sealed class ProcessSidecarLauncher : ISidecarLauncher
                     string chunk = new string(buf, 0, n);
                     _host.Post(() => _sink.Stderr(this, chunk));
                 }
-            } catch (Exception) { }
+            } catch (Exception e) {
+                string words = "its error output could not be read any more: " + PlatformWords.Kind(e);
+                _host.Post(() => _sink.ReadBroke(this, words));
+            }
         }
 
         void WriteIn()

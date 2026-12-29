@@ -398,7 +398,7 @@ public sealed partial class SettingsFeature : IFeature
         if (_h.OpenWindows == null) return Plain(false, NoWindowsOpener);
         string? why;
         try { why = _h.OpenWindows(uri); }   // the reason alone; who asked adds what did not happen
-        catch (Exception e) { _ctx.Log("a Windows page did not open: " + e.GetType().Name); why = Kit.PlainWords.Broken; }
+        catch (Exception e) { _ctx.Log("a Windows page did not open: " + PlatformWords.Kind(e)); why = Kit.PlainWords.Broken; }
         return Plain(why == null, why);
     }
 

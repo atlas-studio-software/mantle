@@ -213,7 +213,7 @@ public sealed partial class BarWindow
                 }
                 Volatile.Write(ref _tickPending, 1);
                 Mantle.Core.Lifecycle.IdleTally.Hit("ui post (hover poll)");
-                DispatcherQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, reveal); });
+                _uiQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, reveal); });
             }
             _park.Up();
         }) { IsBackground = true, Name = "bar hover poll" }.Start();
@@ -233,7 +233,7 @@ public sealed partial class BarWindow
     internal void RestChanged()
     {
         WakePoll();
-        if (_gate != null) DispatcherQueue.PostUi("bar frame work", Tick);
+        if (_gate != null) _uiQueue.PostUi("bar frame work", Tick);
     }
 
     /// The bar is down while a game runs: its clock does not tick (every reveal sets the time first).

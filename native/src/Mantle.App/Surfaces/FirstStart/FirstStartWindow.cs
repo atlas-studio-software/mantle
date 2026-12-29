@@ -29,6 +29,8 @@ internal sealed class FirstStartWindow
     readonly FirstStartRun _run;
     readonly Action<string> _log;
     readonly Window _win;
+    /// Taken on the UI thread, which builds this: Window.DispatcherQueue may be read there only.
+    readonly Microsoft.UI.Dispatching.DispatcherQueue _queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
     readonly IntPtr _hwnd;
     readonly OwnedInk _ink;
     readonly bool _test, _quiet;
@@ -122,7 +124,7 @@ internal sealed class FirstStartWindow
     }
 
     /// Mantle was opened again while the question is open (any thread).
-    public void ToFront() => _win.DispatcherQueue.TryEnqueue(() => {
+    public void ToFront() => _queue.TryEnqueue(() => {
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing || _quiet) return;
         if (_win.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore();
         _win.Activate();

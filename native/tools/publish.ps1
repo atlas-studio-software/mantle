@@ -13,6 +13,9 @@
   or "PUBLISH <mode>: FAILED (<the first compiler/linker errors>)". Exit code 0 / 1.
   The full output goes to <Out>.publish.log beside the output folder.
   The folder also gets the administrator helper's set-up kit ($helperKit below), its exe built here first.
+  The debug symbols (*.pdb) are moved to <Out>.symbols beside the folder: crash-events.ps1 reads them there, and the
+  folder that is zipped or installed does not carry them. (sc and fd: a stack trace then has no line numbers.)
+  After the PUBLISH line come "PUBLISHED-SIZE:" lines: the folder and the symbols apart, then its 15 largest files.
 #>
 param(
   [Parameter(Mandatory = $true)][ValidateSet('sc', 'fd', 'aot')][string]$Mode,
@@ -35,6 +38,31 @@ $Out = [System.IO.Path]::GetFullPath($Out)
 $log = $Out.TrimEnd('\', '/') + '.publish.log'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+$symbols = $Out.TrimEnd('\', '/') + '.symbols'
+if (Test-Path -LiteralPath $symbols) { Remove-Item -Recurse -Force -LiteralPath $symbols }   # never an older build's
+
+# A size as text with a point, whatever the machine's language
+function Mb([long]$bytes) { return ([math]::Round($bytes / 1MB, 2)).ToString([Globalization.CultureInfo]::InvariantCulture) }
+# Every .pdb under $from to the same place under $to; the bytes moved
+function Move-Symbols([string]$from, [string]$to) {
+  $sum = [long]0
+  foreach ($p in @(Get-ChildItem -LiteralPath $from -Recurse -File -Filter '*.pdb')) {
+    $dest = Join-Path $to $p.FullName.Substring($from.TrimEnd('\', '/').Length + 1)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+    $sum += $p.Length
+    Move-Item -LiteralPath $p.FullName -Destination $dest -Force
+  }
+  return $sum
+}
+# What the folder weighs and its largest files, one line each (never starting with "PUBLISH ": callers take the last such line)
+function Size-Lines([string]$dir, [long]$symbolBytes) {
+  $all = @(Get-ChildItem -LiteralPath $dir -Recurse -File)
+  $sum = [long]0; foreach ($f in $all) { $sum += $f.Length }
+  "PUBLISHED-SIZE: $(Mb $sum) MB without symbols, $($all.Count) files; symbols beside it $(Mb $symbolBytes) MB"
+  foreach ($f in @($all | Sort-Object Length -Descending | Select-Object -First 15)) {
+    "PUBLISHED-SIZE:   $(Mb $f.Length) MB  $($f.FullName.Substring($dir.TrimEnd('\', '/').Length + 1))"
+  }
+}
 
 # The administrator helper's set-up kit, at the places AdminHelperPaths looks for it beside MantleNative.exe (the same
 # places as in this checkout; mantle-elevated-setup.ps1 finds the other two from its own folder). A folder without it
@@ -101,10 +129,16 @@ try {
   Write-Host "PUBLISH ${Mode}: FAILED (the administrator helper's $k was not put next to MantleNative.exe: $($_.Exception.Message))"
   exit 1
 }
+$symbolBytes = [long]0
+try { $symbolBytes = Move-Symbols $Out $symbols } catch {
+  Write-Host "PUBLISH ${Mode}: FAILED (the debug symbols were not moved out of the folder: $($_.Exception.GetType().Name))"
+  exit 1
+}
 $files = @(Get-ChildItem -Recurse -File $Out)
 $mb = [math]::Round((($files | Measure-Object -Sum Length).Sum) / 1MB, 1)
 $exeMb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
 Write-Host "PUBLISH ${Mode}: ok (MantleNative.exe $exeMb MB; folder $mb MB, $($files.Count) files; ${secs}s)"
+Size-Lines $Out $symbolBytes | ForEach-Object { Write-Host $_ }
 if ($Zip) {
   # the switch scripts look for MantleNative.exe one folder up and for install-autostart.ps1 beside themselves
   foreach ($s in @('switch-to-native.ps1', 'switch-back.ps1', 'install-autostart.ps1')) {

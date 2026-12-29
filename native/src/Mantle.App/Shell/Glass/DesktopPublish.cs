@@ -124,7 +124,7 @@ internal static class DesktopPublish
             };
             Check("start");   // a library that loaded before this has said so already; else its first word is the first share
         } catch (Exception e) {
-            Host.Log.Line("desktop: the wallpaper library could not be followed (" + e.GetType().Name + "), so Windows' own wallpaper is shared");
+            Host.Log.Line("desktop: the wallpaper library could not be followed (" + PlatformWords.Kind(e) + "), so Windows' own wallpaper is shared");
             _source.Now = windows;
             Windows(pub, "start");
         }

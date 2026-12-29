@@ -661,7 +661,8 @@ public partial class MantleApp : Application
             Mantle.Core.Features.Corners.CornersFeature.ToggleQs = dry => {
                 if (_window is not { } bar) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
                 var done = new System.Threading.Tasks.TaskCompletionSource<Mantle.Core.Features.Corners.CornerFx>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-                if (!bar.DispatcherQueue.PostUi("app work", () => {
+                // on the corners' own thread: the queue taken at the start, never the window's (only the UI thread may read that)
+                if (!_queue.PostUi("app work", () => {
                     try { var r = bar.ToggleQuickSettingsFromCorner(dry); done.TrySetResult(new(r.Ok, r.Why, DryRun: dry && r.Ok, Closed: r.Closed)); }
                     catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + PlatformWords.Why(e), dry)); }
                 })) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
@@ -955,7 +956,7 @@ public partial class MantleApp : Application
         }
         // Windows' own words for the code: the exception's message has the address and the folder in it
         catch (System.ComponentModel.Win32Exception e) { return PlatformWords.Windows(e.NativeErrorCode); }
-        catch (Exception e) { log("settings: a Windows page did not open: " + e.GetType().Name); return "Windows gave no reason"; }
+        catch (Exception e) { log("settings: a Windows page did not open: " + PlatformWords.Kind(e)); return PlatformWords.Why(e); }
     }
     // ---- end settings window wiring
 

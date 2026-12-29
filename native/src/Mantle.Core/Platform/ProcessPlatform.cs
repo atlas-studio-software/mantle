@@ -163,7 +163,11 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
         if (_o.Passive) args.Add("--passive");
         ISidecarProcess p;
         try { p = _launcher.Start(_o.ExePath, args, this); }
-        catch (Exception e) { SetStatus(PlatformState.Down, "sidecar would not start: " + PlatformWords.Why(e)); return; }
+        catch (Exception e) {
+            _o.Log("error", "the sidecar would not start: " + PlatformWords.Kind(e));
+            SetStatus(PlatformState.Down, "sidecar would not start: " + PlatformWords.Why(e));
+            return;
+        }
         SpawnCount++;
         _proc = p;
         // the pid and its job, every start and every restart (lane native-r7-sidecar; the UI test reads this line)
@@ -283,6 +287,12 @@ public sealed class ProcessPlatform : IPlatformControl, ISidecarSink
             _stderr.Used++;
             _o.Log("error", LastLog);
         }
+    }
+
+    /// For the log alone: it is Mantle's own word, so it never stands as the last thing the sidecar said (<see cref="LastLog"/>).
+    public void ReadBroke(ISidecarProcess from, string words)
+    {
+        if (_proc == from) _o.Log("error", "the sidecar: " + words);
     }
 
     void FlushStderrHeld()

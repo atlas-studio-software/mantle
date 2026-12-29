@@ -92,9 +92,12 @@ public sealed class FakeLauncher : ISidecarLauncher
     public readonly List<FakeSidecar> Started = new();
     public List<IReadOnlyList<string>> Args = new();
     public string? Refuse;
+    /// A fault that is not in Mantle's own words.
+    public Exception? Throw;
     public FakeSidecar Last => Started[^1];
     public ISidecarProcess Start(string exe, IReadOnlyList<string> args, ISidecarSink sink)
     {
+        if (Throw != null) throw Throw;
         if (Refuse != null) throw new SaidException(Refuse);
         var p = new FakeSidecar { Sink = sink };
         Started.Add(p); Args.Add(args);

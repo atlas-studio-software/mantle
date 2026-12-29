@@ -86,7 +86,11 @@ if ($dumpFiles.Count -and $Stacks -gt 0 -and (Test-Path -LiteralPath $cdb -PathT
   $cache = Join-Path $env:TEMP 'mantle-crash-sym'   # never in the dumps folder: the artifacts would carry the symbols
   New-Item -ItemType Directory -Force -Path $cache | Out-Null
   $symPath = 'srv*' + $cache + '*https://msdl.microsoft.com/download/symbols'
-  if ($ExeDir) { $symPath = $ExeDir + ';' + $symPath }
+  if ($ExeDir) {
+    $symPath = $ExeDir + ';' + $symPath
+    $pdbDir = $ExeDir.TrimEnd('\', '/') + '.symbols'   # publish.ps1 puts the .pdb files there, beside the folder
+    if (Test-Path -LiteralPath $pdbDir -PathType Container) { $symPath = $pdbDir + ';' + $symPath }
+  }
   foreach ($d in @($dumpFiles | Select-Object -Last $Stacks)) {
     $out = Join-Path $Dumps ($d.BaseName + '.analyze.txt')
     $argv = @('-z', ('"' + $d.FullName + '"'), '-y', ('"' + $symPath + '"'), '-logo', ('"' + $out + '"'), '-c', '"!analyze -v; .ecxr; kc 40; q"')

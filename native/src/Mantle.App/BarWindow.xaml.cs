@@ -49,6 +49,8 @@ public sealed partial class BarWindow : Window
     const double ShadowTop = 56, ShadowSide = 28;   // room in the window for the light drop shadow
 
     readonly IntPtr _hwnd;
+    /// The UI thread's queue, taken on it: Window.DispatcherQueue may be read on the UI thread only, and other threads post here.
+    readonly Microsoft.UI.Dispatching.DispatcherQueue _uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
     // the current geometry (Surfaces/Bar/Frame/BarGeometry.cs), re-read on display changes and every reveal
     double _scale;
     Win32.RECT _monitor;
@@ -165,7 +167,7 @@ public sealed partial class BarWindow : Window
         {
             var n = Surfaces.Bar.Frame.Chips.NotificationAccess();   // a WinRT call: off the UI thread
             // once the notification centre has a list, its health() owns the "notifs" chip (lane native-r7-notif)
-            DispatcherQueue.PostUi("bar work", () => { if (n != null && _notifs?.Data == null) _chips.Fail(n.Key, n.Label, n.Reason, n.Tone); RenderPip(); });
+            _uiQueue.PostUi("bar work", () => { if (n != null && _notifs?.Data == null) _chips.Fail(n.Key, n.Label, n.Reason, n.Tone); RenderPip(); });
         });
         Tick();
         StartFrame();
