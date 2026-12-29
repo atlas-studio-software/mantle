@@ -19,6 +19,8 @@ public class GamePageTests
     static readonly string PDraw = ShellRig.Proc(20, "draw.exe", 300, windows: 1, desc: "Fabrikam Draw"), PNotes = ShellRig.Proc(30, "notes.exe", 50, desc: "Contoso Notes"),
         PSpotify = ShellRig.Proc(40, "Spotify.exe", 200, windows: 1), PMantle = ShellRig.Proc(100, "MantleNative.exe", 70, windows: 1), PDwm = ShellRig.Proc(70, "dwm.exe", 90);
 
+    static readonly string Twice = ShellRig.Snap(1000, PDraw, ShellRig.Proc(21, "draw.exe", 100, windows: 1, desc: "Fabrikam Draw"), PNotes, PMantle);
+
     static void T(Func<ShellRig, GamePage, Task> body, Action<ShellRig>? first = null, bool test = false, bool exists = true) => HostLoop.Run(async (_, time) =>
     {
         var r = new ShellRig(time) { MantlePid = 100 };
@@ -126,6 +128,28 @@ public class GamePageTests
         await Later(r);
         Assert.Equal((1, 1), (asked, r.Count(GameCore.CmdlineVerb)));   // once for each run of the app
     }, r => r.Own[GameCore.CmdlineVerb] = _ => new(ShellRig.Ok("""{"path":"C:\\Program Files\\WindowsApps\\X\\draw.exe","cmdline":"x"}""")));
+
+    // Two runs of one program are two groups with one path. Two rows of the same name broke the page (step 90).
+    [Fact]
+    public void An_app_that_runs_twice_is_one_row_with_one_tick_that_frees_and_closes_both() => T(async (r, p) =>
+    {
+        Assert.Equal(new[] { "draw.exe", "notes.exe" }, p.Rows.Select(x => x.File));
+        Assert.Equal("400 MB", Row(p, Draw).Frees);
+        await Do(r, GamePage.TickPrefix + Draw);
+        Assert.Equal("400 MB ticked", p.Extra);
+        Assert.Equal("Close the ticked app now", Free(p).Tip);
+        await Do(r, GamePage.Free);
+        await Later(r);
+        Assert.Equal(2, Closes(r));
+    }, r => r.Answer("taskmgr.snapshot", Twice));
+
+    [Fact]
+    public void An_app_that_runs_twice_is_asked_once_how_it_starts_again() => T(async (r, p) =>
+    {
+        Assert.True(Row(p, Draw).Reopen);
+        await Later(r);
+        Assert.Equal(1, r.Count(GameCore.CmdlineVerb));                 // not each run in turn, again and again
+    }, r => { r.Answer("taskmgr.snapshot", Twice); Ticked(true)(r); });
 
     [Fact]
     public void An_app_that_can_start_again_has_no_warning_and_one_whose_program_moved_has()

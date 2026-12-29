@@ -20,6 +20,7 @@ public class TaskWindowTests
             Assert.IsTrue(r.Has(id), "no " + id + "; ids: " + string.Join(", ", r.Ids()));
         Assert.AreEqual("open", TaskRun.Status(r.El("taskmgr.rail.processes")), "the rail does not say which page is open");
         r.Shot("processes-" + theme);
+        Corners(r, theme);
         // TaskRun.Front saw Windows give this window the keyboard; this is where in the window it went
         r.Until(() => r.Log().Contains("the keys are on taskmgr.list"), "the first list did not get the keyboard when it came");
 
@@ -30,6 +31,21 @@ public class TaskWindowTests
         r.Click("taskmgr.close");
         Assert.IsTrue(Host.Until(() => !r.Up(), 5000), "the window stayed after its close button");
         r.Open();                                                             // and it comes back
+    }
+
+    /// Outside the island's round corners there is nothing of the window's own: no white corner on a dark theme (step 90). Only
+    /// dark, and a PC with something white behind the window says nothing either way, so that is read next to the window first.
+    static void Corners(TaskRun r, string theme)
+    {
+        if (theme != "dark") return;
+        var b = r.Win.BoundingRectangle;
+        using var bmp = new System.Drawing.Bitmap(b.Width + 24, b.Height + 24);
+        using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Left - 12, b.Top - 12, 0, 0, bmp.Size);
+        var white = System.Drawing.Color.White.ToArgb();
+        int l = 12, t = 12, rt = 12 + b.Width - 1, bt = 12 + b.Height - 1;
+        foreach (var (where, x, y, ox, oy) in new[] { ("top left", l, t, 0, 0), ("top right", rt, t, bmp.Width - 1, 0), ("bottom left", l, bt, 0, bmp.Height - 1), ("bottom right", rt, bt, bmp.Width - 1, bmp.Height - 1) })
+            if (bmp.GetPixel(ox, oy).ToArgb() != white)
+                Assert.AreNotEqual(white, bmp.GetPixel(x, y).ToArgb(), $"the window's {where} corner is white outside the island");
     }
 
     [TestMethod]

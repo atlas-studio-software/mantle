@@ -10,14 +10,12 @@ public class TaskGameTests
 {
     const string Tick = "taskmgr.game.tick.", Reopen = "taskmgr.game.reopen.", Free = "taskmgr.cmd.free";
 
-    static TaskRun At(string name, string theme = "dark")
+    static TaskRun At(string name, string theme = "dark") => new TaskRun(name, theme).Then(r =>
     {
-        var r = new TaskRun(name, theme);
         r.Click("taskmgr.rail.game");
         r.El("taskmgr.game");
         r.Until(() => Boxes(r).Count > 0 || r.Has("taskmgr.game.blank"), "neither a list nor the words for none", 10000);
-        return r;
-    }
+    });
     static List<string> Boxes(TaskRun r) => r.Ids().Where(i => i.StartsWith(Tick) && r.El(i).IsEnabled).ToList();
     static bool On(TaskRun r, string id) => r.Try(id)?.Patterns.Toggle.PatternOrDefault?.ToggleState.ValueOrDefault == ToggleState.On;
 

@@ -18,13 +18,11 @@ public class TaskPeopleTests
         r.Until(() => TaskRun.Status(r.El("taskmgr.rail." + page)) == "open", "the rail did not open " + title);
     }
     /// Users with the first person's row in it.
-    static TaskRun Users(string name, string theme = "dark")
+    static TaskRun Users(string name, string theme = "dark") => new TaskRun(name, theme).Then(r =>
     {
-        var r = new TaskRun(name, theme);
         Go(r, "users", "Users");
         r.Until(() => r.Names().Any(n => Regex.IsMatch(n, @" \(\d+\)$")), "nobody signed in was listed", 15000);
-        return r;
-    }
+    });
     /// Everything the list shows of its headings stays inside the window.
     static void Fits(TaskRun r)
     {

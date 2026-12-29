@@ -58,9 +58,13 @@ internal sealed class BarApp : IDisposable
         if (env != null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
         long before = LogLength(profile);
         var app = new BarApp(Host.Track(Process.Start(psi)!), profile);
-        if (wait) app.WaitWindow(30000);
-        if (wait && started) Host.Started(() => LogSince(profile, before));
-        return app;
+        try
+        {
+            if (wait) app.WaitWindow(30000);
+            if (wait && started) Host.Started(() => LogSince(profile, before));
+            return app;
+        }
+        catch { app.Dispose(); throw; }                                      // no caller has it yet, so no caller can end it
     }
 
     static string LogPath(string profile) => Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile, "mantle-native.log");

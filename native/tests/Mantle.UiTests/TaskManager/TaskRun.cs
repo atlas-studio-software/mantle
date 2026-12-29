@@ -27,7 +27,14 @@ internal sealed class TaskRun : IDisposable
         if (Directory.Exists(_ud)) Directory.Delete(_ud, true);              // the last run's choices are not this run's
         App = BarApp.Launch("taskmgr-" + name, theme);
         try { Open(); }
-        catch { Host.Screenshot("taskmgr-" + name + "-did-not-open"); Dispose(); throw; }
+        catch { try { Host.Screenshot("taskmgr-" + name + "-did-not-open"); } finally { Dispose(); } throw; }
+    }
+    /// The first steps of a test, before its own "using" holds the run: one that fails ends this Mantle, or it stays in
+    /// front of every later test.
+    public TaskRun Then(Action<TaskRun> steps)
+    {
+        try { steps(this); return this; }
+        catch { Dispose(); throw; }
     }
 
     public string Log()
@@ -46,7 +53,9 @@ internal sealed class TaskRun : IDisposable
         foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={_ud}", arg }) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         using var p = Process.Start(psi)!;
-        Assert.IsTrue(p.WaitForExit(15000), "the second start (" + arg + ") did not exit in 15 s");
+        if (p.WaitForExit(15000)) return;
+        Host.Kill(p);                                                        // not left behind for the next test
+        Assert.Fail("the second start (" + arg + ") did not exit in 15 s");
     }
 
     public void Open()
@@ -67,7 +76,7 @@ internal sealed class TaskRun : IDisposable
     public void Front()
     {
         if (!Host.Until(() => Win32.GetForegroundWindow() == Hwnd, 1500)) Mouse.Click(Mid(El("taskmgr.count")));
-        Until(() => Win32.GetForegroundWindow() == Hwnd, "the task manager did not come to the front");
+        Until(() => Win32.GetForegroundWindow() == Hwnd, () => "the task manager did not come to the front (" + Host.InFront(App.Proc) + ")");
         Until(HasKeys, "nothing in the task manager has the keyboard");
     }
     /// What the app itself said last that bears on a failure (counts, ids and states only), and whether it still runs.
@@ -133,11 +142,14 @@ internal sealed class TaskRun : IDisposable
 
     // ---- doing things ----
 
-    public void Until(Func<bool> f, string why, int ms = 5000)
+    public void Until(Func<bool> f, string why, int ms = 5000) => Until(f, () => why, ms);
+    /// <param name="why">asked only when it failed, so it can say what was there then</param>
+    public void Until(Func<bool> f, Func<string> why, int ms = 5000)
     {
         if (Host.Until(() => { try { return f(); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.ElementNotAvailableException) { return false; } }, ms, 50)) return;
+        string said = why();                                                 // before the picture, which takes a moment
         Host.Screenshot(App.Profile + "-failed");
-        throw new AssertFailedException($"{why}; page \"{Text("taskmgr.title")}\", {Rows().Count} rows, state \"{Text("taskmgr.state")}\", keys on \"{FocusedId()}\", ids: {string.Join(", ", Ids())}{Tail()}");
+        throw new AssertFailedException($"{said}; page \"{Text("taskmgr.title")}\", {Rows().Count} rows, state \"{Text("taskmgr.state")}\", keys on \"{FocusedId()}\", ids: {string.Join(", ", Ids())}{Tail()}");
     }
     public static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
     /// A point on a row's name, clear of the buttons and the empty end.

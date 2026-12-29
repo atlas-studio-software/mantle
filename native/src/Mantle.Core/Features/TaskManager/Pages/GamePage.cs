@@ -116,16 +116,20 @@ public sealed class GamePage : TaskPage
         var running = new HashSet<string>(StringComparer.Ordinal);
         var ask = new List<TaskGroup>();
         (_tickedMem, _tickedRunning, _tickedAll) = (0, 0, _ticks.Values.Count(t => t.On));
-        foreach (var g in GameCore.Listed(World.Built.Groups))
+        // one row for each app, however often it runs: a tick is kept by its path and closes every run of it
+        foreach (var app in GameCore.Listed(World.Built.Groups).GroupBy(g => g.Identity, StringComparer.Ordinal).Select(Runs).OrderByDescending(a => a.Sum(g => g.Mem)))
         {
+            // the run that was asked how it starts again stays the one that speaks for the app
+            var g = _back.TryGetValue(app[0].Identity, out var b) && app.FirstOrDefault(x => x.Key == b.Key) is { } same ? same : app[0];
+            var mem = app.Sum(x => Math.Max(0, x.Mem));
             running.Add(g.Identity);
             var why = GameCore.TickWhy(g);
             var t = why is null ? _ticks.GetValueOrDefault(g.Identity) : null;
             var on = t?.On == true;
-            if (on) { _tickedMem += Math.Max(0, g.Mem); _tickedRunning++; }
+            if (on) { _tickedMem += mem; _tickedRunning++; }
             var back = on && t!.Reopen ? Look(g, ask) : null;
-            var note = why ?? back?.Text ?? (g.Elevated ? "Runs as administrator: Mantle may not be allowed to close it" : null);
-            all.Add(new GameRow(g.Identity, g.Key, g.Name, g.File, g.Path, g.Mem, on, t?.Reopen == true, true, why, note, back?.Text is not null && back.Bad));
+            var note = why ?? back?.Text ?? (app.Any(x => x.Elevated) ? "Runs as administrator: Mantle may not be allowed to close it" : null);
+            all.Add(new GameRow(g.Identity, g.Key, g.Name, g.File, g.Path, mem, on, t?.Reopen == true, true, why, note, back?.Text is not null && back.Bad));
         }
         foreach (var (id, t) in _ticks)
             if (t.On && !running.Contains(id))
@@ -136,6 +140,14 @@ public sealed class GamePage : TaskPage
         (_all, _rowsFor) = (all, null);
         Lines = Said().ToList();
         foreach (var g in ask) _ = AskAsync(g.Identity, g.Key, g.Root, g.Created);   // last: an answer that is there at once makes the rows again
+    }
+
+    /// The runs of one app that a tick would close; all of them when none can be.
+    private static TaskGroup[] Runs(IEnumerable<TaskGroup> app)
+    {
+        var all = app.ToArray();
+        var free = all.Where(g => GameCore.TickWhy(g) is null).ToArray();
+        return free.Length > 0 ? free : all;
     }
 
     /// Can it start again? Asked once for each run of the app.
@@ -224,7 +236,7 @@ public sealed class GamePage : TaskPage
     private async ValueTask<OpAnswer> TickAsync(string identity, bool reopen)
     {
         if (identity.Length is 0 or > GameCore.IdentityMax) return Refused("that app is not in the list");
-        var g = World.Built.Groups.FirstOrDefault(x => x.Identity == identity);
+        var g = Runs(World.Built.Groups.Where(x => x.Identity == identity)).FirstOrDefault();
         if (g is not null && GameCore.TickWhy(g) is { } no) return Refused(no);
         _ticks.TryGetValue(identity, out var was);
         if (g is null && was is null) return Refused("that app is not running and was never ticked");

@@ -61,6 +61,15 @@ internal static class Win32
 
     public static void DpiAware() => SetProcessDpiAwarenessContext(new IntPtr(-4));   // per-monitor v2: physical px
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder b, int n);
+    public static string ClassOf(IntPtr h)
+    {
+        var b = new StringBuilder(256);
+        GetClassNameW(h, b, b.Capacity);
+        return b.ToString();
+    }
+    public static int PidOf(IntPtr h) { GetWindowThreadProcessId(h, out uint pid); return (int)pid; }
+
     public static string Title(IntPtr h)
     {
         var b = new StringBuilder(512);

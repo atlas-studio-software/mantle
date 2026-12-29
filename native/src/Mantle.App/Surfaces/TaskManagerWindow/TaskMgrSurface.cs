@@ -213,6 +213,12 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         Crumb("make: TransparentBackdrop.MakeSeeThrough");
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        // The four corners outside the island were solid white on a PC where Windows does not round the window (cloud run, step
+        // 90): taken to be the title bar's colour, which the frame spread over the whole window is drawn in. None is asked for.
+        // Windows documents "none" for the border only, so TaskWindowTests looks at the corners and the log has the answer.
+        Crumb("make: DwmSetWindowAttribute caption colour");
+        int cap = Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_CAPTION_COLOR, ref none, 4);
+        if (cap < 0) _ctx.Log.Line($"no caption colour: refused (0x{cap:X8}), the window's corners may show white");
         Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Crumb("make: WindowIdentity.Set (icon, taskbar group)");

@@ -88,11 +88,12 @@ internal sealed class TaskUi
         return box;
     }
 
-    /// A round button with one glyph.
-    public TaskButton Round(string glyph, string name, string id, Action act, double size = 32, double font = 12)
+    /// A round button with one glyph. hoverInk = the glyph's ink while the pointer is on it, "" = the same.
+    public TaskButton Round(string glyph, string name, string id, Action act, double size = 32, double font = 12, string ink = "LvBarInk", string hoverInk = "")
     {
         var b = new TaskButton(this, size / 2) { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Act = act };
-        b.Plate.Child = G(glyph, font);
+        b.Plate.Child = G(glyph, font, ink);
+        if (hoverInk.Length > 0) b.Inks = (ink, hoverInk);
         return Named(b, name, id, name);
     }
 
@@ -225,6 +226,8 @@ internal sealed partial class TaskButton : ContentControl
     public Action? Act;
     /// The words in it, when it is a pill.
     public TextBlock? Words;
+    /// The ink of its one glyph at rest and under the pointer, when the two differ.
+    public (string Rest, string Over)? Inks;
     /// After <see cref="Checked"/> changed.
     public Action? CheckedMoved;
     /// For a menu line or a rail entry: the keys are on it although the focus is elsewhere.
@@ -292,6 +295,9 @@ internal sealed partial class TaskButton : ContentControl
         var on = _checked == true && _type == AutomationControlType.Button && CheckedMoved == null;   // a tick or a switch draws its own
         var b = _ui.B(_off ? _rest : _down ? "LvBarFillPressed" : _in ? _over : on ? "LvBarFillOn" : _rest);
         if (!ReferenceEquals(Plate.Background, b)) Plate.Background = b;
+        if (Inks is not { } i || Plate.Child is not TextBlock t) return;
+        var ink = _ui.B(_in && !_off ? i.Over : i.Rest);
+        if (!ReferenceEquals(t.Foreground, ink)) t.Foreground = ink;
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new TaskButtonPeer(this, _type);

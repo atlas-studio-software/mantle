@@ -12,19 +12,13 @@ namespace Mantle.UiTests.TaskManager;
 [TestClass]
 public class TaskSystemPagesTests
 {
-    static TaskRun On(string page, string title, string run, string theme = "dark")
+    static TaskRun On(string page, string title, string run, string theme = "dark") => new TaskRun(run, theme).Then(r =>
     {
-        var r = new TaskRun(run, theme);
         r.Click("taskmgr.rail." + page);
         r.Until(() => r.On(page), "the rail did not open " + title);
-        return r;
-    }
-    static TaskRun Services(string run, string theme = "dark")
-    {
-        var r = On("services", "Services", run, theme);
-        r.Until(() => r.Rows().Count > 3, "no services came", 15000);
-        return r;
-    }
+    });
+    static TaskRun Services(string run, string theme = "dark") =>
+        On("services", "Services", run, theme).Then(r => r.Until(() => r.Rows().Count > 3, "no services came", 15000));
     static bool Can(TaskRun r, string id) => r.El(id).IsEnabled;
     static void Fits(TaskRun r, params string[] ids)
     {

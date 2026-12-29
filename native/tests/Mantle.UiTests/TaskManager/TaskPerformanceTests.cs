@@ -12,14 +12,12 @@ public class TaskPerformanceTests
 {
     const string Card = "taskmgr.perf.card.", Cpu = Card + "cpu", Mem = Card + "mem";
 
-    static TaskRun At(string name, string theme = "dark")
+    static TaskRun At(string name, string theme = "dark") => new TaskRun(name, theme).Then(r =>
     {
-        var r = new TaskRun(name, theme);
         r.Click("taskmgr.rail.performance");
         r.El(Cpu, 15000);
         r.Until(() => r.Text("taskmgr.perf.title").StartsWith("CPU"), "the page does not open on the CPU");
-        return r;
-    }
+    });
     static bool Chosen(TaskRun r, string id) => TaskRun.Status(r.Try(id)) == "chosen";
     static int Graphs(TaskRun r) => r.Ids().Count(i => i.StartsWith("taskmgr.perf.graph."));
     static void MenuOf(TaskRun r, string id) { Mouse.RightClick(TaskRun.Mid(r.El(id))); r.El("taskmgr.menu"); }

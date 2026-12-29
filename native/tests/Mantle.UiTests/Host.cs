@@ -68,6 +68,46 @@ internal static class Host
         try { if (!p.HasExited) { lock (Alive) KilledByTest.Add(p.Id); p.Kill(); p.WaitForExit(5000); } } catch { /* already gone */ }
     }
 
+    /// <summary>What is in front right now, for a failure's own words: the kind of window, its program, and whether the tests
+    /// started it. Never a title: it may be another program's.</summary>
+    /// <param name="mine">the app under test, so another Mantle in front of it is told apart</param>
+    public static string InFront(Process? mine = null)
+    {
+        var h = Win32.GetForegroundWindow();
+        if (h == IntPtr.Zero) return "no window is in front";
+        int pid = Win32.PidOf(h);
+        string exe;
+        try { using var p = Process.GetProcessById(pid); exe = p.ProcessName; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { exe = "(gone)"; }
+        bool ours = false;
+        lock (Alive)
+            foreach (var (p, _) in Ever)
+                try { ours |= p.Id == pid && !p.HasExited; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* let go of already */ }
+        int me = -1;
+        try { me = mine?.Id ?? -1; } catch (InvalidOperationException) { }
+        return $"in front: a window of class {Win32.ClassOf(h)} of {exe}, "
+            + (pid == me ? "another window of the app under test" : ours ? "another program these tests started and that is still running" : "not started by these tests");
+    }
+
+    /// <summary>How many processes the tests have started so far: what <see cref="EndSince"/> goes by. Not Alive, which KillAll
+    /// empties in the middle of a test.</summary>
+    public static int Mark() { lock (Alive) return Ever.Count; }
+
+    /// <summary>Ends every process started since <paramref name="mark"/> that still runs, by PID. How many there were.</summary>
+    public static int EndSince(int mark)
+    {
+        List<Process> since;
+        lock (Alive) since = Ever.Skip(mark).Select(e => e.P).ToList();
+        int n = 0;
+        foreach (var p in since)
+        {
+            try { if (p.HasExited) continue; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { continue; }
+            Kill(p);
+            n++;
+        }
+        return n;
+    }
+
     public static void KillAll()
     {
         lock (Alive) { foreach (var p in Alive) Kill(p); Alive.Clear(); }

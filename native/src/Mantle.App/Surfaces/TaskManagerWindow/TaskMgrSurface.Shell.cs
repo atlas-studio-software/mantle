@@ -126,10 +126,10 @@ internal sealed partial class TaskMgrSurface
         g.Children.Add(_findPlate);
 
         _caption = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Spacing = 2 };
-        _maxBtn = _ui.Round(TaskUi.GlyphMax, "Maximise", "taskmgr.maximise", ToggleMax, font: 10);
-        _caption.Children.Add(_ui.Round(TaskUi.GlyphMin, TaskMgrLook.Minimise, "taskmgr.minimise", MinimizeWindow, font: 10));
+        _maxBtn = _ui.Round(TaskUi.GlyphMax, "Maximise", "taskmgr.maximise", ToggleMax, font: 10, ink: "LvBarInk2");
+        _caption.Children.Add(_ui.Round(TaskUi.GlyphMin, TaskMgrLook.Minimise, "taskmgr.minimise", MinimizeWindow, font: 10, ink: "LvBarInk2"));
         _caption.Children.Add(_maxBtn);
-        _caption.Children.Add(_ui.Round(TaskUi.GlyphClose, TaskMgrLook.CloseWindow, "taskmgr.close", () => CloseNow("its close button", told: false), font: 10));
+        _caption.Children.Add(_ui.Round(TaskUi.GlyphClose, TaskMgrLook.CloseWindow, "taskmgr.close", () => CloseNow("its close button", told: false), font: 10, ink: "LvBarInk2", hoverInk: "LvBarDown"));
         g.Children.Add(_caption);
         return g;
     }
@@ -620,6 +620,8 @@ internal sealed partial class TaskMgrSurface
         bool typing = e.OriginalSource is TextBox;
         if (ReferenceEquals(e.OriginalSource, _find) && !ctrl && !alt)
         {
+            // the box tells of a change a moment later (TextChanged): a key pressed right after typing is for what is in it
+            if (e.Key is VirtualKey.Down or VirtualKey.Enter or VirtualKey.Escape && _find.Text != s.Search) s.SetSearch(_find.Text);
             ShellAsk? did = e.Key switch { VirtualKey.Down or VirtualKey.Enter => s.SearchDown(), VirtualKey.Escape => s.SearchEscape(), _ => null };
             if (did is { } a) { e.Handled = true; Answer(a); return; }
         }

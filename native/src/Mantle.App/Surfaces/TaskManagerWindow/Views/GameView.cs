@@ -36,7 +36,7 @@ internal sealed class GameView : TaskPageView
 
     ScrollViewer _scroll = null!;
     TaskButton _auto = null!;
-    StackPanel _lines = null!;
+    LauncherStack _lines = null!;
     LauncherStack _list = null!;
     Grid _heads = null!;
     TextBlock _blank = null!;
@@ -55,7 +55,7 @@ internal sealed class GameView : TaskPageView
         _auto = Ui.Switch(GamePage.AutoLabel, "taskmgr.game.auto", P.AutoOn, _ => Do(GamePage.Auto));
         var auto = Card(new Grid { MinHeight = 48, ColumnSpacing = 16, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { words, TaskUi.At(_auto, 0, 1) } });
 
-        _lines = new StackPanel { Spacing = 4, Margin = new Thickness(4, 0, 4, 0), Visibility = Visibility.Collapsed };
+        _lines = new LauncherStack(AutomationControlType.Group) { Spacing = 4, Margin = new Thickness(4, 0, 4, 0), Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(_lines, AutomationLiveSetting.Polite);
         TaskUi.Named(_lines, "What happened", "taskmgr.game.lines");
 
@@ -129,7 +129,8 @@ internal sealed class GameView : TaskPageView
         {
             if (!_rows.TryGetValue(r.Identity, out var row)) continue;
             int now = _list.Children.IndexOf(row.Root);
-            if (now >= 0 && now != at) _list.Children.Move((uint)now, (uint)at);
+            if (now < at) continue;                                          // not there, or placed already: a move past the end throws
+            if (now > at) _list.Children.Move((uint)now, (uint)at);
             at++;
         }
     }
