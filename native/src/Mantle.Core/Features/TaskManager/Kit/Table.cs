@@ -22,6 +22,9 @@ public sealed record RowNote(string Text, NoteLook Look = NoteLook.Busy, string?
     /// A second button, for a question asked on the row: it has the keys first, and Escape presses it.
     public string? No { get; init; }
     public string? NoLabel { get; init; }
+    /// It has a line of its own under the row. Only a short word on what is being done now ("Ending...") stands beside the name:
+    /// a sentence would be cut off by the name's column, and push the name out of it.
+    public bool Under => No != null || Do != null || Look == NoteLook.Bad || Text.Length > 24 || !Text.EndsWith("...", System.StringComparison.Ordinal);
 }
 
 /// <summary>One line of the list. The same object stays with the same key from tick to tick, so a drawing keeps its

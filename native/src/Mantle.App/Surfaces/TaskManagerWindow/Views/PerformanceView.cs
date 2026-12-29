@@ -83,7 +83,7 @@ internal sealed class PerformanceView : TaskPageView
             IsTabStop = true, UseSystemFocusVisuals = true, FocusVisualPrimaryBrush = Ui.B(OwnedInk.AccentKey), FocusVisualSecondaryThickness = new Thickness(0), FocusVisualMargin = new Thickness(-1), CornerRadius = new CornerRadius(8),
         };
         TaskUi.Named(_pane, "The chosen device. The menu key for options; double-click the graph for the graph summary view.", "taskmgr.perf.pane");
-        _pane.SizeChanged += (_, _) => Fill();
+        _pane.SizeChanged += (_, _) => Safely(Fill);
         _pane.KeyDown += (_, e) => { if (MenuKey(e.Key)) { e.Handled = true; Menu(GraphOwner, P.GraphMenu(), At(_graphs, 24, 24)); } };
         _pane.RightTapped += (_, e) => { e.Handled = true; Menu(GraphOwner, P.GraphMenu(), e.GetPosition(_root)); };
 
@@ -94,7 +94,7 @@ internal sealed class PerformanceView : TaskPageView
             ColumnDefinitions = { _listCol, _paneCol },
             Children = { _side, TaskUi.At(_pane, 0, 1), Over(new Canvas { IsHitTestVisible = false, Children = { _spot } }) },
         };
-        _root.SizeChanged += (_, e) => Fold(e.NewSize.Width);
+        _root.SizeChanged += (_, e) => Safely(() => Fold(e.NewSize.Width));
         return _root;
     }
 

@@ -507,6 +507,7 @@ internal sealed class TaskRow
         _name = ui.T("");
         _note = ui.T("", 12, "LvBarInk2");
         AutomationProperties.SetLiveSetting(_note, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(_note, "taskmgr.row.note");       // the same words' other place is under the row
         foreach (var w in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto }) _first.ColumnDefinitions.Add(new() { Width = w });
         _first.Children.Add(TaskUi.At(_open, 0, 0)); _first.Children.Add(TaskUi.At(_pic, 0, 1)); _first.Children.Add(TaskUi.At(_name, 0, 2));
         _first.Children.Add(TaskUi.At(_note, 0, 3)); _first.Children.Add(TaskUi.At(_marks, 0, 4)); _first.Children.Add(TaskUi.At(_tools, 0, 5));
@@ -661,7 +662,7 @@ internal sealed class TaskRow
     void NoteOf(TableItem item)
     {
         var n = item.Note;
-        bool wide = n != null && (n.No != null || n.Do != null || n.Look == NoteLook.Bad);
+        bool wide = n?.Under == true;
         string inline = n != null && !wide ? n.Text : "";
         if (_note.Text != inline)
         {

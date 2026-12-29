@@ -45,7 +45,9 @@ internal sealed class PerfGraphView
         _ui = ui; _cols = cols; _rows = rows;
         _squares = new Path { Stroke = ui.B(OwnedInk.AccentKey, .16), StrokeThickness = 1, IsHitTestVisible = false };
         Root = new LauncherGrid(AutomationControlType.Image) { Background = ui.B("LvBarSunk"), CornerRadius = new CornerRadius(3) };
-        Root.Children.Add(_squares); Root.Children.Add(_areas); Root.Children.Add(_lines);
+        // On a canvas, like the lines: a path in the grid asks for the size of what is drawn in it. The squares are as tall as the graph,
+        // and the page scrolls, so nothing holds the height: each drawing asked for a little more than the last, without an end.
+        Root.Children.Add(new Canvas { IsHitTestVisible = false, Children = { _squares } }); Root.Children.Add(_areas); Root.Children.Add(_lines);
         Root.Children.Add(new Border { BorderThickness = new Thickness(1), BorderBrush = ui.B(OwnedInk.AccentKey, .45), CornerRadius = new CornerRadius(3), IsHitTestVisible = false });
         Root.SizeChanged += (_, e) => { _w = e.NewSize.Width; _h = e.NewSize.Height; Root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, _w, _h) }; Squares(); Draw(); };
     }

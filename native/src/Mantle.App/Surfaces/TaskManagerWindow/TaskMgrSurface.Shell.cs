@@ -48,7 +48,12 @@ internal sealed partial class TaskMgrSurface
     string _barSaid = "", _noteSaid = "", _stateSaid = "", _countFor = "";
     bool _keysWait;                                                         // the keys were meant for a list that is still being read
 
-    sealed class PageHold { public required Grid Root; public TaskPageView? View; public TaskTableView? Table; }
+    sealed class PageHold
+    {
+        public required Grid Root; public TaskPageView? View; public TaskTableView? Table;
+        public bool Drew;                                                   // its drawing came out at least once
+        public int Missed;                                                  // times in a row it did not
+    }
 
     /// Something lies over the header: the rail, a menu, a question.
     bool Covered => _over.Visibility == Visibility.Visible || _railLev != null;
@@ -164,6 +169,7 @@ internal sealed partial class TaskMgrSurface
         _pageTitle = _ui.T("", 16, semi: true);
         _pageTitle.FontFamily = TaskUi.Display;
         AutomationProperties.SetHeadingLevel(_pageTitle, AutomationHeadingLevel.Level1);
+        AutomationProperties.SetAutomationId(_pageTitle, "taskmgr.page.title");
         _extra = _ui.T("", 12, "LvBarInk2");
         _extra.VerticalAlignment = VerticalAlignment.Center;
         TaskUi.Named(_extra, "", "taskmgr.extra");
@@ -267,11 +273,61 @@ internal sealed partial class TaskMgrSurface
         if (_pages.TryGetValue(page.Id, out var had)) return had;
         var root = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
         var hold = new PageHold { Root = root };
+        try { Fill(hold, page); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Broken(hold, page.Id, "made", e); }
+        _area.Children.Add(root);
+        _pages[page.Id] = hold;
+        return hold;
+    }
+
+    /// <summary>A page that could not be made or drawn says so in its own place, with the reason and a way to try again; the
+    /// rail and every other page go on working. The log gets the kind of failure and where, never what was on the page.</summary>
+    void Broken(PageHold hold, string id, string at, Exception e)
+    {
+        _ctx.Log.Line($"page {id} could not be {at}: {Brief(e)}");
+        foreach (var line in Details(e)) _ctx.Log.Line("  " + line);
+        var view = hold.View;
+        hold.View = null; hold.Table = null;
+        if (view != null) { view.Broke = null; try { view.Hidden(); } catch (Exception x) when (x is not OutOfMemoryException) { _ctx.Log.Line($"page {id} did not stop: {Brief(x)}"); } }
+        hold.Root.Children.Clear();
+        var said = "This page could not be shown: " + PlatformWords.Why(e);
+        var words = _ui.T(said, 13, "LvBarInk2", wrap: true);
+        words.TextAlignment = TextAlignment.Center;
+        AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
+        TaskUi.Named(words, said, "taskmgr.page.broken");
+        var again = _ui.Pill("Try again", "taskmgr.page.again", () => _root.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing || !_pages.Remove(id)) return;
+            _area.Children.Remove(hold.Root);
+            if (ReferenceEquals(_here, hold)) _here = null;
+            _stateSaid = "";                                                // the new page is shown or held back by the state again
+            OnShell(ShellPart.All);
+        }));
+        again.HorizontalAlignment = HorizontalAlignment.Center;
+        hold.Root.Children.Add(TaskUi.At(new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420, Margin = new Thickness(16), Children = { words, again } }, 1));
+    }
+
+    /// What moved, drawn by the page itself. One miss on a page that was drawn before keeps what it shows; a third in a row, or a first, is said on it.
+    void DrawView(ShellPart what)
+    {
+        if (_here is not { View: { } v } hold || _shell is not { } s) return;
+        try { v.Draw(what); hold.Drew = true; hold.Missed = 0; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            if (hold.Drew && ++hold.Missed < 3) _ctx.Log.Line($"page {s.PageId} could not be drawn ({what}): {Brief(e)}");
+            else Broken(hold, s.PageId, "drawn", e);
+        }
+    }
+
+    void Fill(PageHold hold, TaskPage page)
+    {
+        var root = hold.Root;
         FrameworkElement? drawn = null;
         foreach (var v in Mantle.Generated.TaskPageViewCatalog.All)
             if (v.Id == page.Id)
             {
                 hold.View = v.Make();
+                hold.View.Broke = e => Broken(hold, page.Id, "drawn at its new size", e);
                 drawn = hold.View.Attach(_ui, _shell!, page);
                 break;
             }
@@ -283,9 +339,6 @@ internal sealed partial class TaskMgrSurface
         else if (drawn != null) Grid.SetRowSpan(drawn, 2);
         if (drawn != null) root.Children.Add(drawn);
         else if (page.Table == null) _ctx.Log.Line($"the page {page.Id} has no list and no drawing: it shows nothing");
-        _area.Children.Add(root);
-        _pages[page.Id] = hold;
-        return hold;
     }
 
     void DrawPage()
@@ -326,11 +379,11 @@ internal sealed partial class TaskMgrSurface
             if (Has(ShellPart.Numbers) || Has(ShellPart.Search) || Has(ShellPart.Settings) || Has(ShellPart.Page)) DrawFoot();
             DrawAlone();
             if (Has(ShellPart.Numbers)) _here?.Table?.Pictures();
-            _here?.View?.Draw(what);
+            DrawView(what);
             if (Has(ShellPart.Menu)) DrawMenu();
             if (_shown) RowsSeen();
         }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception e) when (e is not OutOfMemoryException)            // any other kind would end all of Mantle over one window
         {
             // said, never silent: the page keeps what it showed
             _ctx.Log.Line($"page {s.PageId} could not be drawn ({what}): {Brief(e)}");
@@ -443,8 +496,11 @@ internal sealed partial class TaskMgrSurface
         bool ready = st.Kind == StateKind.Ready;
         _state.Children.Clear();
         _state.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        if (_here != null) { _here.Root.Opacity = ready ? 1 : 0; _here.Root.IsHitTestVisible = ready; }
-        if (_here?.Table is { } t) t.Root.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;   // no keys go to a list that is not there
+        // a list that was read and has nothing to show keeps its headings and the lines above them (taskmgr.js table(): .thead, then .tstate)
+        bool read = ready || st.Kind is StateKind.Empty or StateKind.NoResults;
+        if (_here != null) { _here.Root.Opacity = read ? 1 : 0; _here.Root.IsHitTestVisible = read; }
+        if (_here?.Table is { } t) t.Root.Visibility = read ? Visibility.Visible : Visibility.Collapsed;   // no keys go to a list that is not there
+        _state.Padding = new Thickness(0, read ? 64 : 0, 0, 0);               // the words stand clear of those headings in a low window
         if (ready && _keysWait) _root.DispatcherQueue.TryEnqueue(() =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing || !_keysWait || _over.Visibility == Visibility.Visible) return;
@@ -549,7 +605,7 @@ internal sealed partial class TaskMgrSurface
     void FocusPage()
     {
         _keysWait = false;
-        if (_here?.Table is { } t) { if (t.Root.Visibility == Visibility.Visible) t.Focus(); else _keysWait = true; }
+        if (_here?.Table is { } t) { if (t.Root.Visibility == Visibility.Visible && _shell?.State.Kind == StateKind.Ready) t.Focus(); else _keysWait = true; }
         else if (_here?.View is { } v && _here.Table == null) v.Focus();
     }
 

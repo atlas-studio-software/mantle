@@ -41,8 +41,7 @@ internal sealed class TaskUi
         return b;
     }
 
-    static FontFamily? _display;
-    public static FontFamily Display => _display ??= Font("LvFontDisplay");   // a XAML object: made at its first use, on the UI thread
+    public static FontFamily Display => Font("LvFontDisplay");               // a XAML object: looked up at each use, never kept in a static field
     static FontFamily Font(string key) =>
         Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Display, Segoe UI");
 
@@ -195,6 +194,10 @@ internal sealed class TaskUi
     }
 
     public static T At<T>(T e, int row, int col = 0) where T : FrameworkElement { Grid.SetRow(e, row); Grid.SetColumn(e, col); return e; }
+
+    /// <summary>What a page scrolls, when it has a <c>MaxWidth</c>. Straight inside a ScrollViewer such an element is moved right by
+    /// half the room its own words leave, and its right end (the switches) is cut off; inside a plain Grid it is not.</summary>
+    public static Grid Scrolled(FrameworkElement e) => new() { Children = { e } };
 
     /// Says new words to a screen reader, once it has finished what it is saying.
     public static void Live(FrameworkElement e, string words)

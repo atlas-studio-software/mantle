@@ -19,17 +19,26 @@ public class TaskListTests
         double n = double.Parse(m.Groups[1].Value.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture);
         return m.Groups[2].Value switch { "GB" => n * 1024, "KB" => n / 1024, _ => n };
     }
-    static bool Falls(List<AutomationElement> rows)
+    /// The biggest first inside each group (Apps, Background processes, Windows processes): the groups stand in their own
+    /// order and are sorted inside themselves, as in ui/taskmgr/pages/processes.js. More than three rows must have been compared.
+    static bool Falls(TaskRun r)
     {
-        var v = rows.Select(Mb).Where(x => x >= 0).ToList();
-        return v.Count > 3 && v.Zip(v.Skip(1)).All(p => p.First >= p.Second);
+        var heads = r.El("taskmgr.list").FindAllDescendants(cf => cf.ByAutomationId("taskmgr.group")).Select(h => h.BoundingRectangle).Where(b => !b.IsEmpty).Select(b => b.Top).ToList();
+        int compared = 0;
+        foreach (var group in r.Rows().Select(x => (Mb: Mb(x), x.BoundingRectangle.Top)).Where(x => x.Mb >= 0).GroupBy(x => heads.Count(h => h <= x.Top)))
+        {
+            var v = group.Select(x => x.Mb).ToList();
+            if (!v.Zip(v.Skip(1)).All(p => p.First >= p.Second)) return false;
+            if (v.Count > 1) compared += v.Count;
+        }
+        return heads.Count > 0 && compared > 3;
     }
 
     [TestMethod]
     public void It_opens_with_the_most_memory_first_and_a_heading_sorts()
     {
         using var r = new TaskRun("sort");
-        r.Until(() => Falls(r.Rows()), "the list is not sorted by memory", 10000);
+        r.Until(() => Falls(r), "the list is not sorted by memory inside its groups", 10000);
         Assert.IsTrue(TaskRun.NameOf(r.El("taskmgr.head.mem")).EndsWith("sorted down"), "the heading does not say so");
         r.Click("taskmgr.head.name");
         r.Until(() => TaskRun.NameOf(r.El("taskmgr.head.name")).EndsWith("sorted up"), "a click on Name did not sort by it");

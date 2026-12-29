@@ -48,6 +48,15 @@ internal abstract class TaskPageView
     /// The page left the screen: stop anything that moves.
     public virtual void Hidden() { }
 
+    /// Set by the window: the page could not be drawn, and says so in its own place.
+    internal Action<Exception>? Broke;
+    /// Drawing begun by the layout (a new size), not by the shell: a failure there would end Mantle, so it is the page's own.
+    protected void Safely(Action draw)
+    {
+        try { draw(); }
+        catch (Exception e) when (e is not OutOfMemoryException && Broke != null) { Broke(e); }
+    }
+
     /// Where the keyboard goes when the page opens and it has no table.
     public virtual void Focus() { }
 }

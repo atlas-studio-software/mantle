@@ -100,7 +100,10 @@ public class TaskSystemPagesTests
         r.Shot("services-smallest");
         r.Click("taskmgr.rail.startup");
         r.Until(() => r.On("startup") && (r.Rows().Count > 0 || r.Text("taskmgr.state").Length > 0), "Startup apps did not come", 15000);
-        Fits(r, "taskmgr.cmd.props", "taskmgr.title");
+        // the app's own name gives its room to the search box in a small window (taskmgr.css, max-width 700); the page's name stays
+        Fits(r, "taskmgr.cmd.props", "taskmgr.page.title", "taskmgr.find");
+        Assert.AreEqual("Startup apps", r.Text("taskmgr.page.title"));
+        Assert.IsFalse(r.Has("taskmgr.title"), "the app's name still takes the search box's room");
         r.Shot("startup-smallest-light");
         r.Second("--test-theme=dark");
         Host.LogContains(r.Log, "taskmgr: theme dark", "the window did not follow the theme", 8000);

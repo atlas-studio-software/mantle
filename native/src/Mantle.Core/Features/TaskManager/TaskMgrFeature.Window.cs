@@ -13,10 +13,11 @@ namespace Mantle.Core.Features.TaskManager;
 // icons belong to the host's, so each of these crosses over and back. Any thread may call them.
 public sealed partial class TaskMgrFeature
 {
-    /// The sidecar's verbs the task manager may use: its own, and the three that list windows and bring one up ("Switch to",
-    /// minimise, maximise), each by its whole name.
+    /// The sidecar's verbs the task manager may use: its own, the three that list windows and bring one up ("Switch to",
+    /// minimise, maximise), and the two of Startup apps (what starts with Windows, and one of them on or off), each by its whole name.
     const string Verbs = "taskmgr.";
-    static bool Allowed(string verb) => verb.StartsWith(Verbs, StringComparison.Ordinal) || verb is "layouts.windows" or "topbar.window" or "taskview.activate";
+    static bool Allowed(string verb) => verb.StartsWith(Verbs, StringComparison.Ordinal)
+        || verb is "layouts.windows" or "topbar.window" or "taskview.activate" or "startup.list" or "startup.set";
 
     public ValueTask<PlatformReply> CallAsync(string verb, JsonObject args, TimeSpan timeout)
     {

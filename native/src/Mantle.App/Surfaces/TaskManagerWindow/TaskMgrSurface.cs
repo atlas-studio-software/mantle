@@ -35,8 +35,8 @@ namespace Mantle.App.Surfaces.TaskManagerWindow;
 /// <item>It tells the feature what it is (taskmgr.view: visible, focused, minimised); the feature samples only while visible.</item>
 /// </list>
 /// What it holds is TaskMgrSurface.Shell.cs (header, rail, bar, notes, states, foot, keys), .Menu.cs, .Ask.cs and .Host.cs (what
-/// the shell may use of this PC). In --test it follows TestQuiet (never activated; quiet:
-/// alpha 0, click-through; out of the app lists).
+/// the shell may use of this PC). In --test it is out of the app lists, and
+/// quiet (TestQuiet) means never activated, alpha 0, click-through.
 /// </summary>
 [Mantle.App.Shell.Surface("taskmgr", AtStart = true)]
 internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle.App.Shell.ISurfaceSaysGone
@@ -60,6 +60,8 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
     DispatcherQueueTimer? _placeT;
 
     public bool Shown => _shown;
+    /// An invisible test. A test the PC shows takes the keyboard like the real window, or no key test can reach it (as Files does).
+    static bool Quiet => Mantle.App.Host.Quiet;
     Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // NOTE-906..911: how long an open takes, one log line
 
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
@@ -91,7 +93,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             {
                 // again: to the front, restored if minimised
                 if (_win.AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized) op.Restore();
-                if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
+                if (!Quiet) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
                 if (Str(e, "view") is { Length: > 0 } go) _shell?.Go(go);
                 _ctx.Log.Line("brought to the front");
                 Told(true, null);
@@ -104,9 +106,10 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
             step = "Show";
-            Crumb(_ctx.Test ? "show: AppWindow.Show(false)" : "show: Activate");
-            if (_ctx.Test) _win!.AppWindow.Show(false);
-            else { _win!.Activate(); if (kept) Win32.SetForegroundWindow(_hwnd); }
+            Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
+            if (Quiet) _win!.AppWindow.Show(false);
+            // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it
+            else { _win!.Activate(); Win32.SetForegroundWindow(_hwnd); }
             step = "after Show";
             _timing?.Shown();
             _shown = true;
@@ -122,7 +125,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             _ctx.Log.Line("shown (" + (Str(e, "via") ?? "open") + (kept ? ", it was kept ready" : "") + ")");
             Told(true, null);
         }
-        catch (Exception x) when (x is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception x) when (x is not OutOfMemoryException)
         {
             if (step != "again") _timing?.Failed();
             _ctx.Log.Line($"did not open at {step}: {Brief(x)}");
@@ -204,10 +207,10 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         Crumb("make: ex-style (GetWindowLongPtr, SetWindowLongPtr)");
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
-        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
-        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
+        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         Crumb("make: TransparentBackdrop.MakeSeeThrough");
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         Crumb("make: GetDpiForWindow");
@@ -229,7 +232,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         OnTop();
         Crumb("make: ApplyTheme");
         ApplyTheme();
-        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");
     }
 
     /// <summary>The saved place if it still fits a work area, else 1000 x 700 centred on the work area with the pointer.</summary>

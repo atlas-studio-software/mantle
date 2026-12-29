@@ -295,13 +295,18 @@ public sealed partial class TaskMgrFeatureTests : IDisposable
         var wait = TimeSpan.FromSeconds(5);
         Assert.True((await f.CallAsync("taskmgr.snapshot", new JsonObject(), wait)).Ok);
         Assert.Equal(1, k.Snaps);
-        // "Switch to" (TM-419, Processes): the three that list windows and bring one up, by their whole names
-        foreach (string v in new[] { "layouts.windows", "topbar.window", "taskview.activate" })
+        // "Switch to" (TM-419, Processes): the three that list windows and bring one up, and Startup apps' two, by their whole names
+        foreach (string v in new[] { "layouts.windows", "topbar.window", "taskview.activate", "startup.list", "startup.set" })
         {
             await f.CallAsync(v, new JsonObject(), wait);
             Assert.Single(k.R.Platform.Calls, c => c.Verb == v);
         }
-        foreach (string v in new[] { "files.list", "layouts.place", "layouts.windowsx", "topbar.windows", "taskview.close", "taskview.activate.now", "Layouts.windows", "" })
+        // whatever a page reads, the feature lets through: a page that asks for more must be let in here first
+        var reads = Mantle.Generated.TaskPageCatalog.All.SelectMany(p => p.Make().Reads).Select(r => r.Verb).Distinct().ToList();
+        Assert.Contains("startup.list", reads);
+        foreach (string v in reads)
+            Assert.NotEqual("that is not the task manager's to ask for", (await f.CallAsync(v, new JsonObject(), wait)).Error);
+        foreach (string v in new[] { "files.list", "layouts.place", "layouts.windowsx", "topbar.windows", "taskview.close", "taskview.activate.now", "Layouts.windows", "startup.lists", "startup.remove", "startup.", "" })
         {
             var no = await f.CallAsync(v, new JsonObject(), wait);
             Assert.Equal((false, "that is not the task manager's to ask for"), (no.Ok, no.Error));

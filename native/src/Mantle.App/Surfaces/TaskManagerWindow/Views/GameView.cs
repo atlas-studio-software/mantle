@@ -78,11 +78,11 @@ internal sealed class GameView : TaskPageView
 
         _scroll = new ScrollViewer
         {
-            Content = new StackPanel
+            Content = TaskUi.Scrolled(new StackPanel
             {
                 Spacing = 12, Margin = new Thickness(8, 4, 12, 16), MaxWidth = 760,
                 Children = { intro, auto, _lines, Card(new StackPanel { Children = { _heads, _blank, _list } }) },
-            },
+            }),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false,
         };
         return TaskUi.Named(_scroll, "Get ready to game", "taskmgr.game");

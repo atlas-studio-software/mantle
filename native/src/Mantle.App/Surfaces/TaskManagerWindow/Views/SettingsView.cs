@@ -25,7 +25,7 @@ internal sealed class SettingsView : TaskPageView
     {
         _cards = new StackPanel { Spacing = 12, Margin = new Thickness(8, 4, 12, 16), MaxWidth = 760 };
         Build();
-        var s = new ScrollViewer { Content = _cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
+        var s = new ScrollViewer { Content = TaskUi.Scrolled(_cards), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
         return TaskUi.Named(s, "Settings", "taskmgr.settings");
     }
 

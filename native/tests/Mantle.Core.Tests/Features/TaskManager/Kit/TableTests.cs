@@ -369,6 +369,22 @@ public class TableTests
         Assert.Equal("a", Names(t));
     }
 
+    // A note beside the name is cut off by the name's column and pushes the name out: only a short "being done" word goes there.
+    [Fact]
+    public void Only_a_short_word_on_what_is_being_done_stands_beside_the_name()
+    {
+        foreach (var beside in new[] { "Ending...", "Trimming memory...", "Setting affinity..." }) Assert.False(new RowNote(beside).Under, beside);
+        foreach (var under in new[]
+        {
+            new RowNote("Test Mantle: SampleSvc would be started.", NoteLook.Good),
+            new RowNote("Opening Sample Application Suite..."),
+            new RowNote("Ending... it is still saving"),
+            new RowNote("Not ended", NoteLook.Bad),
+            new RowNote("Ending...", Do: "force", DoLabel: "Force close"),
+            new RowNote("Ending...") { No = "keep", NoLabel = "Keep" },
+        }) Assert.True(under.Under, under.Text);
+    }
+
     // The budget is 400 rows under 4 ms on the laptop. Milliseconds depend on what else runs, so this counts the work instead:
     // each cell read once, only the changed ones written out again, and no full sort when nothing moved.
     [Fact]

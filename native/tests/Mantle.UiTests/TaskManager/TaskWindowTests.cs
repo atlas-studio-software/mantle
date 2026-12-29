@@ -20,7 +20,7 @@ public class TaskWindowTests
             Assert.IsTrue(r.Has(id), "no " + id + "; ids: " + string.Join(", ", r.Ids()));
         Assert.AreEqual("open", TaskRun.Status(r.El("taskmgr.rail.processes")), "the rail does not say which page is open");
         r.Shot("processes-" + theme);
-        // the window is never activated in a test, so what it says of its own focus is read, not Windows' focus
+        // TaskRun.Front saw Windows give this window the keyboard; this is where in the window it went
         r.Until(() => r.Log().Contains("the keys are on taskmgr.list"), "the first list did not get the keyboard when it came");
 
         r.Click("taskmgr.maximise");

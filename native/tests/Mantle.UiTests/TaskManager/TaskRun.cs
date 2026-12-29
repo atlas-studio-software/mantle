@@ -60,6 +60,29 @@ internal sealed class TaskRun : IDisposable
         Win = Host.Uia.FromHandle(Hwnd);
         El("taskmgr.island", 8000);
         Until(() => Rows().Count > 3, "the list of processes never came", 20000);
+        Front();
+    }
+    bool HasKeys() { try { return Host.Uia.FocusedElement()?.Properties.ProcessId.ValueOrDefault == App.Proc.Id; } catch (Exception) { return false; } }
+    /// The window is in front with the keyboard in it, as in Files' tests: by itself, or by a click on its foot, where nothing is pressed.
+    public void Front()
+    {
+        if (!Host.Until(() => Win32.GetForegroundWindow() == Hwnd, 1500)) Mouse.Click(Mid(El("taskmgr.count")));
+        Until(() => Win32.GetForegroundWindow() == Hwnd, "the task manager did not come to the front");
+        Until(HasKeys, "nothing in the task manager has the keyboard");
+    }
+    /// What the app itself said last that bears on a failure (counts, ids and states only), and whether it still runs.
+    string Tail()
+    {
+        string gone = "";
+        try { if (App.Proc.HasExited) gone = "Mantle has ENDED (" + App.Proc.ExitCode + "); "; } catch (InvalidOperationException) { }
+        try
+        {
+            var all = Log().Split('\n').Select(l => l.Trim()).ToList();
+            var keep = all.Where(l => l.Contains("taskmgr") || l.Contains("exit") || l.Contains("UNHANDLED")).TakeLast(12).ToList();
+            if (all.FirstOrDefault(l => l.Contains("UNHANDLED")) is { } u && !keep.Contains(u)) keep.Insert(0, u);
+            return "; " + gone + "log: " + string.Join(" / ", keep);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "; " + gone + "log: could not be read"; }
     }
     public bool Up() => Win32.WindowsOf(App.Proc.Id, Title).Count > 0;
 
@@ -70,7 +93,12 @@ internal sealed class TaskRun : IDisposable
         AutomationElement? F() { try { return Win.FindFirstDescendant(cf => cf.ByAutomationId(id)); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or TimeoutException) { return null; } }
         return ms <= 0 ? F() : Host.Until(F, ms, 50);
     }
-    public AutomationElement El(string id, int ms = 4000) => Try(id, ms) ?? throw new AssertFailedException($"no {id} in the task manager; ids: {string.Join(", ", Ids())}");
+    public AutomationElement El(string id, int ms = 4000)
+    {
+        if (Try(id, ms) is { } e) return e;
+        Host.Screenshot(App.Profile + "-failed");
+        throw new AssertFailedException($"no {id} in the task manager; ids: {string.Join(", ", Ids())}{Tail()}");
+    }
     public bool Has(string id) => Try(id) is { } e && Shown(e);
     public static bool Shown(AutomationElement e) { try { return !e.BoundingRectangle.IsEmpty; } catch (Exception) { return false; } }
     public IEnumerable<string> Ids()
@@ -109,7 +137,7 @@ internal sealed class TaskRun : IDisposable
     {
         if (Host.Until(() => { try { return f(); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.ElementNotAvailableException) { return false; } }, ms, 50)) return;
         Host.Screenshot(App.Profile + "-failed");
-        throw new AssertFailedException($"{why}; page \"{Text("taskmgr.title")}\", {Rows().Count} rows, state \"{Text("taskmgr.state")}\", keys on \"{FocusedId()}\", ids: {string.Join(", ", Ids())}");
+        throw new AssertFailedException($"{why}; page \"{Text("taskmgr.title")}\", {Rows().Count} rows, state \"{Text("taskmgr.state")}\", keys on \"{FocusedId()}\", ids: {string.Join(", ", Ids())}{Tail()}");
     }
     public static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
     /// A point on a row's name, clear of the buttons and the empty end.
