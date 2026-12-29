@@ -79,7 +79,7 @@ $native = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $native
 # "-Stages build,unit" through pwsh -File arrives as one string: split on commas either way
 $Stages = @($Stages | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
-$known = @('build', 'unit', 'smoke', 'ui', 'bench', 'parity', 'launcher', 'osd', 'strip', 'qs', 'previews', 'sidecar', 'cal', 'notifs', 'media', 'topbar', 'desktop', 'switch')   # 'switch': asked for only (not in the default -Stages)
+$known = @('build', 'unit', 'smoke', 'ui', 'bench', 'parity', 'launcher', 'osd', 'strip', 'qs', 'previews', 'sidecar', 'cal', 'notifs', 'media', 'topbar', 'desktop', 'switch', 'opens')   # 'switch', 'opens': asked for only (not in the default -Stages)
 $bad = @($Stages | Where-Object { $known -notcontains $_ })
 if ($bad.Count -gt 0) { Write-Host "NATIVE-CI: FAILED (unknown stage(s): $($bad -join ', '); known: $($known -join ', '))"; exit 1 }
 $Stages = @($known | Where-Object { $Stages -contains $_ })   # always in the documented order
@@ -996,7 +996,7 @@ function Stage-switch {
 # ---------------------------------------------------------------------------------------------- the runner desktop
 # Before each GUI stage the desktop is put back (desk.ps1 -Reset); a watcher logs taskbar attention requests
 # and taskbar moves for the whole run, summarized per stage. Runner only (desk.ps1 refuses elsewhere).
-$guiStages = @('smoke', 'ui', 'bench', 'parity', 'launcher', 'osd', 'strip', 'qs', 'previews', 'cal', 'notifs', 'media', 'topbar', 'desktop', 'switch')
+$guiStages = @('smoke', 'ui', 'bench', 'parity', 'launcher', 'osd', 'strip', 'qs', 'previews', 'cal', 'notifs', 'media', 'topbar', 'desktop', 'switch', 'opens')
 $deskPs = Join-Path $PSScriptRoot 'desk\desk.ps1'
 $onRunner = [bool]($env:CI -or $env:GITHUB_ACTIONS)
 $watchLog = Join-Path $Out 'desk-watch.log'
@@ -1052,6 +1052,7 @@ foreach ($s in $Stages) {
       'topbar'  { Stage-topbar }   # lane native-r7-topbar
       'desktop' { Stage-desktop }   # lane native-r7-desktop-2
       'switch'  { Stage-switch }    # lane r16-trial: switch-to-native then switch-back, runner only
+      'opens'   { $env:MANTLE_NATIVE_EXE = $exe; $c = Run 'opens' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'opens.ps1'), '-Out', (Join-Path $Out 'opens')); Select-String -Path (Join-Path $logs 'opens.log') -Pattern '^OPENS ' | ForEach-Object { Say ('    ' + $_.Line) }; Stage-tail 'opens' $c }   # lane n-speed: open times
     }
     $r = @($r)[-1]   # a stage's own stray output never becomes its result
   } catch {

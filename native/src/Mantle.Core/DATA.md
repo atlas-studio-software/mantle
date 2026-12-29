@@ -72,9 +72,11 @@ follow as `; not used: ...`. A missing file is said too (a fresh profile has non
 ## Watching
 
 `MantleData.StartWatching()` puts a FileSystemWatcher on the root, `<root>\features` and the look
-folder (each that exists), and checks the five files' stamps (last write + length) every 2 s. The
-poll attaches watchers to folders that appear later and catches anything a watcher drops (buffer
-overflow, folder deleted). A changed stamp re-reads that file and raises `Changed` once.
+folder (each that exists). A watcher's event leads to one check of the five files' stamps (last
+write + length) 120 ms after the last event. A safety check runs once a minute and catches an event
+a watcher dropped (buffer overflow, sleep). While a needed folder has no watcher (it is missing, or
+its watcher died) the check runs every 5 s and attaches the watcher when the folder is back. A
+changed stamp re-reads that file and raises `Changed` once.
 
 ## Everything else Electron keeps under the root
 

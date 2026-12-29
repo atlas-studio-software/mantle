@@ -193,6 +193,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
                 if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
                 _ctx.Log.Line("brought to the front (" + via + ")");
                 Draw();
+                _ = _ctx.CallAsync("settings.shown");
                 return;
             }
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -219,6 +220,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             if (_ctx.Test) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             _timing?.Shown();
+            _ = _ctx.CallAsync("settings.shown");                          // PKG-048: without this word Win+I opens Windows Settings after 1 s
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
             Play(true, null);
             SettingsDesk.Do(m => m.Show(true));                            // a close that crossed this open does not leave it asleep

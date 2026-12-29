@@ -42,6 +42,21 @@ public class DesktopRulesTests
     }
 
     [Fact]
+    public void The_date_line_is_worked_out_once_a_day_and_not_once_a_second()
+    {
+        var cache = new DeskClock.DateLineCache();
+        var us = new CultureInfo("en-US");
+        var t = new DateTime(2026, 11, 6, 23, 0, 0);
+        for (int s = 0; s < 3599; s++) Assert.Equal("Friday, November 6", cache.Of(t.AddSeconds(s), us));
+        Assert.Equal(1, cache.Made);
+        Assert.Equal("Saturday, November 7", cache.Of(t.AddSeconds(3600), us));      // midnight: at once
+        Assert.Equal(2, cache.Made);
+        var gb = new CultureInfo("en-GB");
+        Assert.Contains("7 November", cache.Of(t.AddSeconds(3601), gb));             // another language: at once
+        Assert.Equal(3, cache.Made);
+    }
+
+    [Fact]
     public void Stats_words_battery_and_failures()
     {
         var v = DeskStats.Of(7, 19.4 * 1024 * 1024 * 1024, 32.0 * 1024 * 1024 * 1024, 81, true, "ok");

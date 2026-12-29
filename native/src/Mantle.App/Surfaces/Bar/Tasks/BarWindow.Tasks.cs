@@ -145,7 +145,9 @@ public sealed partial class BarWindow
         Dock.LayoutUpdated += (_, _) => { if (_cellsDirty && _benchOut != null && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) WriteCells(); };
         HookDrag();   // drag to reorder (BarWindow.Drag.cs)
         HookOverflow();   // the fit and "+N" (BarWindow.Overflow.cs)
-        if (Host.Args.Test) {
+        if (Host.Args.Test && Host.Env("MANTLE_TEST_NO_BEAT") == "1")
+            Host.Log.Line("bar tasks: test: no UI beat (MANTLE_TEST_NO_BEAT=1: a measuring run)");
+        else if (Host.Args.Test) {
             // the beat watches for a stalled UI thread while the strip can be clicked; hidden, nothing can be, and
             // the beat would be the one periodic waker in a hidden-at-rest idle reading (a cost real users never pay)
             Hiding += _ => StopUiBeat("the bar is hiding");

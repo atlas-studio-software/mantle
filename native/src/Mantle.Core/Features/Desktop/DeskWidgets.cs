@@ -41,6 +41,24 @@ public static class DeskClock
         string s = t.ToString(p, c);
         return Regex.Replace(s, @"\s{2,}", " ").Trim();
     }
+
+    /// <summary>The date line for a clock that paints once a second: worked out again only when the day or the
+    /// culture changes, not 86 400 times a day.</summary>
+    public sealed class DateLineCache
+    {
+        DateTime _day; CultureInfo? _culture; string? _line;
+        /// How often the line was really worked out (the tests read it).
+        internal int Made { get; private set; }
+
+        public string Of(DateTime now, CultureInfo? culture = null)
+        {
+            var c = culture ?? CultureInfo.CurrentCulture;
+            if (_line != null && _day == now.Date && ReferenceEquals(_culture, c)) return _line;
+            (_day, _culture) = (now.Date, c);
+            Made++;
+            return _line = DateLine(now, c);
+        }
+    }
 }
 
 /// <summary>The System tile's words (sys.stats every 5 s).</summary>

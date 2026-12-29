@@ -34,7 +34,7 @@ public sealed partial class FilesFeature : IFeature
     public const string Chord = "Win+E";
     public const int W0 = 1100, H0 = 700, MinW = 560, MinH = 380, MaxWins = 40, MaxTabs = 100, MaxPins = 100, MaxItems = 100000,
         MaxShellItems = 1000, QueryMax = 260, CacheMax = 4000, LastKeep = 400, LastLists = 3, SearchMax = 5000, WatchMax = 16,
-        CascadePx = 28, SaveMs = 800, LastWriteMs = 1000, WatchMs = 250, RootsWaitMs = 150, RootsKeepMs = 3000, VerifyMs = 3000, ShownWaitMs = 5000, PaintWaitMs = 20000;
+        CascadePx = 28, SaveMs = 800, LastWriteMs = 1000, WatchMs = 250, RootsWaitMs = 150, RootsKeepMs = 3000, VerifyMs = 3000, ShownWaitMs = 1000, TestShownWaitMs = 5000, PaintWaitMs = 20000;
     public const string LastFile = "files-last.json";
     public const string Healthy = "Win+E opens Mantle Files";
     public const string NoWindow = "the Mantle Files window is not set up, so Win+E stays File Explorer's";
@@ -281,7 +281,7 @@ public sealed partial class FilesFeature : IFeature
         w.Tabs.Add(start);
         int cascade = _wins.Count;
         _wins[w.Key] = w;
-        if (chord) w.ShownTimer = _clock.Later(TimeSpan.FromMilliseconds(ShownWaitMs), () =>
+        if (chord) w.ShownTimer = _clock.Later(TimeSpan.FromMilliseconds(_test ? TestShownWaitMs : ShownWaitMs), () =>   // PKG-048; a slow test machine keeps its window
         {
             w.ShownTimer = null;
             if (_stopped || w.Shown || !_wins.ContainsKey(w.Key)) return;

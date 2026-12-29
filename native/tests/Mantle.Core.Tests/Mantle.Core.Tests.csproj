@@ -56,5 +56,8 @@
     <!-- lane n-unfold-draw: the unfold's Direct3D drawing (no WinUI) is linked here so the unit stage draws made-up pictures
          off screen, in software, and compares them with Core's numbers (UnfoldGpuTests) -->
     <Compile Include="..\..\src\Mantle.App\Features\Unfold\UnfoldGpu.cs" Link="Features\Unfold\UnfoldGpu.linked.cs" />
+    <!-- lane n-speed: the `opens` stage's reading and judging of the open-time lines (pure; tools/opens.ps1 loads the same
+         file with Add-Type) is linked here so the unit stage checks it (OpenTimesTests) -->
+    <Compile Include="..\..\tools\opens\OpenTimes.cs" Link="Logging\OpenTimes.linked.cs" />
   </ItemGroup>
 </Project>

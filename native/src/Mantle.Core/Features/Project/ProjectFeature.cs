@@ -29,7 +29,7 @@ public sealed class ProjectFeature : IFeature
     public const string StoppedWords = "the Project pop-up is stopped";
     public const string CouldNotOpen = "the Project pop-up could not open";
     public const string Starting = "Mantle's helper is starting";
-    public const int FirstReadMs = 2500, TickMs = 1000, DoneMs = 1600, PaintMs = 8000, SettleMs = 4000, HandoverMs = 250;
+    public const int FirstReadMs = 2500, TickMs = 1000, DoneMs = 1600, PaintMs = 1000, TestPaintMs = 8000, SlowBackMs = 5000, SettleMs = 4000, HandoverMs = 250;
 
     /// <param name="TestDisplays">--test only: a made-up <c>sysdisplay.project</c> answer (else MANTLE_TEST_PROJECT), so the
     /// whole pop-up can be tested on a machine with one display. With it, nothing here asks the helper anything.</param>
@@ -198,7 +198,7 @@ public sealed class ProjectFeature : IFeature
         _st = _st with { Phase = asking ? "confirm" : "choose", Confirm = asking ? _st.Confirm : null, Sel = ProjectCore.StartSel(_st.Read), Note = null, NoteWarn = false };
         if (asking) Tick();
         int id = _id;
-        _paint = _clock.Later(TimeSpan.FromMilliseconds(PaintMs), () => { if (_up && !_painted && id == _id) Failed("did not come up in time"); });
+        _paint = _clock.Later(TimeSpan.FromMilliseconds(_test ? TestPaintMs : PaintMs), () => { if (_up && !_painted && id == _id) Late(); });
         Emit();
         return Done();
     }
@@ -224,6 +224,20 @@ public sealed class ProjectFeature : IFeature
         Judge();
         // the press that asked for it must not end in nothing; the chord is handed back first
         if (asked) _clock.Later(TimeSpan.FromMilliseconds(HandoverMs), () => Windows("win+p"));
+    }
+
+    /// <summary>Not painted within <see cref="PaintMs"/> (PKG-048): the pop-up goes and Windows' own opens, as after a failure.
+    /// Being late once is no fault that lasts, so the next Win+P after <see cref="SlowBackMs"/> is Mantle's again.</summary>
+    void Late()
+    {
+        Failed("did not come up in time");
+        string? why = _popupWhy;
+        _clock.Later(TimeSpan.FromMilliseconds(SlowBackMs), () => {
+            if (_stopped || !ReferenceEquals(_popupWhy, why)) return;   // something else is wrong by now, or it was switched off and on
+            _popupWhy = null;
+            _ctx.Log("Win+P is Mantle's again");
+            Judge(); Emit();
+        });
     }
 
     void Windows(string combo)

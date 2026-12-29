@@ -95,6 +95,24 @@ public class ProjectFeatureTests
         Assert.False(k.B("open"));
         Assert.Single(k.Sent("keys"));
         Assert.Contains("did not come up in time", k.Health.Why);
+        Assert.Equal(1000, ProjectFeature.PaintMs);                 // PKG-048: nothing is waited for longer than this
+        // late once is no lasting fault: a little later Win+P is Mantle's again
+        k.Pass(ProjectFeature.SlowBackMs);
+        await Yield();
+        Assert.True(k.Health.Ok);
+        Assert.DoesNotContain("in time", k.Health.Why ?? "");
+        k.Chord();
+        Assert.True(k.B("open"));
+        Assert.Single(k.Sent("keys"));
+    });
+
+    [Fact]
+    public void A_pop_up_that_failed_for_good_does_not_come_back_by_itself() => T(async k => {
+        k.Chord();
+        await k.Do("failed", new JsonObject { ["why"] = "did not load" });
+        k.Pass(ProjectFeature.SlowBackMs * 2);
+        await Yield();
+        Assert.Contains("did not load", k.Health.Why);
     });
 
     [Fact]

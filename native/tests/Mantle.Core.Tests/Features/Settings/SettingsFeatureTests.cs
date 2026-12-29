@@ -318,6 +318,68 @@ public class SettingsFeatureTests
     });
 
     [Fact]
+    public void Win_I_whose_window_does_not_show_in_1_s_opens_Windows_Settings_and_never_both() => T(async k =>
+    {
+        await k.R.Host.ApplyLiveAsync();
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");
+        k.R.Time.AdvanceMs(999);
+        Assert.Empty(k.Opened);
+        k.R.Time.AdvanceMs(1);
+        Assert.Equal(new[] { "ms-settings:" }, k.Opened);
+        Assert.Single(k.Hidden);                              // Mantle's own is told to go
+        Assert.True(k.R.Logged("Win+I: it did not show within 1000 ms; Windows Settings was opened instead"));
+        await Call(k, "shown");                               // and a window that still comes goes again
+        Assert.Equal(2, k.Hidden.Count);
+        k.R.Time.AdvanceMs(10000);
+        Assert.Single(k.Opened);                              // once per press
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");    // the next press is an ordinary one
+        Assert.Equal(2, k.Shown.Count);
+        await Call(k, "shown");
+        k.R.Time.AdvanceMs(10000);
+        Assert.Equal(2, k.Hidden.Count);
+        Assert.Single(k.Opened);
+    }, test: false);
+
+    [Fact]
+    public void Win_I_whose_window_shows_or_closes_in_time_opens_nothing_of_Windows() => T(async k =>
+    {
+        await k.R.Host.ApplyLiveAsync();
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");
+        k.R.Time.AdvanceMs(800);
+        await Call(k, "shown");
+        k.R.Time.AdvanceMs(5000);
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");    // closed
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");    // open,
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");    // and closed before it was up
+        k.R.Time.AdvanceMs(5000);
+        await Call(k, "open", new JsonObject { ["via"] = "the tray" });   // only the key hands over
+        k.R.Time.AdvanceMs(5000);
+        Assert.Empty(k.Opened);
+    }, test: false);
+
+    [Fact]
+    public void Win_I_whose_window_could_not_be_made_opens_Windows_Settings_at_once() => T(async k =>
+    {
+        await k.R.Host.ApplyLiveAsync();
+        k.R.Host.RouteChord(SettingsModel.Chord, "a test");
+        await Call(k, "closed", new JsonObject { ["failed"] = "no room" });
+        Assert.Equal(new[] { "ms-settings:" }, k.Opened);
+        k.R.Time.AdvanceMs(5000);
+        Assert.Single(k.Opened);
+    }, test: false);
+
+    [Fact]
+    public void A_test_run_only_says_that_Windows_Settings_would_open_and_keeps_its_window() => T(async k =>
+    {
+        k.R.Host.FireChord(SettingsModel.Chord, "a test");
+        k.R.Time.AdvanceMs(5000);
+        Assert.Empty(k.Opened);
+        Assert.Empty(k.Hidden);
+        Assert.True(k.R.Logged("test mode: would open Windows Settings"));
+        await Task.CompletedTask;
+    });
+
+    [Fact]
     public void Closed_by_the_island_itself_means_the_next_Win_I_opens_it() => T(async k =>
     {
         await Call(k, "open", new JsonObject { ["section"] = "mantle", ["row"] = "corners", ["via"] = "a link" });

@@ -125,16 +125,21 @@ public sealed partial class TaskMgrFeatureTests : IDisposable
     static int WindowsTaskMgrLaunches(K k) => k.Spawned.Count(e => e.EndsWith(@"\System32\Taskmgr.exe", StringComparison.OrdinalIgnoreCase));
 
     [Fact]
-    public void The_chord_with_no_word_from_the_window_in_1_5_s_opens_Windows_Task_Manager_by_its_exe_once() => T(async k =>
+    public void The_chord_with_no_word_from_the_window_in_1_s_opens_Windows_Task_Manager_by_its_exe_once() => T(async k =>
     {
         Assert.True(Hook(k).Delivered);
-        k.R.Time.AdvanceMs(1499);
+        k.R.Time.AdvanceMs(999);
         await Task.Yield();
         Assert.Equal(0, WindowsTaskMgrLaunches(k));
+        Assert.True(k.F.IsOpen);
         k.R.Time.AdvanceMs(1);
         await Task.Yield();
         Assert.Equal(1, WindowsTaskMgrLaunches(k));                // a stuck window or UI thread: Windows' Task Manager instead
         Assert.Equal(TaskMgrFeature.WindowsTaskMgrExe, k.Spawned.Single());
+        Assert.False(k.F.IsOpen);                                  // never both: Mantle's own is told to go, also when it still comes
+        Assert.Single(k.R.Events.Published, e => e.Name == TaskMgrFeature.CloseEvent);
+        await k.R.Bus.CallAsync("taskmgr.shown", new JsonObject { ["ok"] = true });
+        Assert.False(k.F.IsOpen);
         Assert.DoesNotContain(k.R.Platform.Calls, c => c.Verb == "launch");   // not the Apps folder (no such id there)
         k.R.Time.AdvanceMs(10000);
         await Task.Yield();

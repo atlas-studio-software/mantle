@@ -73,5 +73,5 @@ visible top bar and desktop and the test-only beat.
   periodic waker; stopping it while the bar is hidden (the frame's `Hiding` / `Revealed` events) would take 4 UI
   wakes and 4 thread-pool wakes a second out of every hidden-at-rest reading.
 - The hover poll could wait for the cursor to move instead of polling (EVENT_OBJECT_LOCATIONCHANGE on OBJID_CURSOR,
-  or raw input as a wake-up, polling only while the cursor moves). Not attempted: it changes BAR-027's timing for
+  or raw input as a wake-up, polling only while the cursor moves). Done since by lane n-speed (idle-compare.md); then it was not attempted: it changes BAR-027's timing for
   0.02 % of a core.

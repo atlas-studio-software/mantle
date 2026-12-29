@@ -442,8 +442,9 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     void PaintClock()
     {
         var now = _fx?.Now ?? DateTime.Now;
-        _panes?.SetClock(DeskClock.Of(now), DeskClock.DateLine(now));
+        _panes?.SetClock(DeskClock.Of(now), _dateLine.Of(now));
     }
+    readonly DeskClock.DateLineCache _dateLine = new();
 
     void StartStats()
     {

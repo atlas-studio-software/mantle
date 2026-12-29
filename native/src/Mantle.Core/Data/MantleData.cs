@@ -21,8 +21,10 @@ public sealed record DataChange(DataFile File, string Description);
 /// that does not give a clean value is logged with its reason, and the defaults are used.
 ///
 /// Watching: a FileSystemWatcher on each folder that exists (the data root, its features folder,
-/// the shared look folder) for a quick reaction, plus a slow poll of the five files' stamps that
-/// also attaches watchers to folders that appear later and covers any event a watcher drops.
+/// the shared look folder) carries the changes. A slow check of the five files' stamps covers an event a
+/// watcher drops (a full buffer, sleep), once a minute; while one of the folders is not watched (missing, or
+/// its watcher died) it runs every 5 s, and attaches the watcher when the folder is back. So a hidden bar at
+/// rest is woken once a minute by this class, not every 2 s (docs/lanes/idle-compare.md).
 /// Changed is raised on a thread-pool thread, once per file whose stamp moved.
 /// </summary>
 public sealed class MantleData : IDisposable
@@ -31,10 +33,25 @@ public sealed class MantleData : IDisposable
     readonly object _gate = new();
     readonly Dictionary<DataFile, string> _files;
     readonly Dictionary<DataFile, string> _stamps = new();
-    readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
-    Timer? _poll;
-    Timer? _debounce;
+    readonly Dictionary<string, IDisposable> _watchers = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _refused = new(StringComparer.OrdinalIgnoreCase);   // said once, not at every check
+    ITimer? _poll;
+    ITimer? _debounce;
+    TimeSpan _safety, _armed;
     bool _disposed;
+
+    /// The check behind watchers that work: nothing is late when it is, unless a watcher dropped an event.
+    public static readonly TimeSpan SafetyEvery = TimeSpan.FromSeconds(60);
+    /// The check while a folder has no watcher: this is what sees its files then.
+    public static readonly TimeSpan UnwatchedEvery = TimeSpan.FromSeconds(5);
+    static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(120);
+
+    /// Tests: a stand-in for the folder watch (folder, a file's name or null for "look again", the watch died).
+    internal Func<string, Action<string?>, Action<Exception?>, IDisposable>? WatchFolder { get; init; }
+    /// How often the check ran (the unit tests' at-rest number).
+    internal int Checks { get; private set; }
+    /// What the check is armed with now.
+    internal TimeSpan CheckEvery { get { lock (_gate) return _armed; } }
 
     public DataPaths Paths { get; }
     public ReadResult<ThemeSettings> Theme { get; private set; }
@@ -119,54 +136,93 @@ public sealed class MantleData : IDisposable
         }
     }
 
-    /// Start watching. poll = how often the stamps are compared (default 2 s).
-    public void StartWatching(TimeSpan? poll = null)
+    /// Start watching. <paramref name="poll"/>: the safety check's period (default <see cref="SafetyEvery"/>).
+    public void StartWatching(TimeSpan? poll = null, TimeProvider? time = null)
     {
         lock (_gate) {
             if (_disposed || _poll != null) return;
+            var clock = time ?? TimeProvider.System;
+            _safety = poll ?? SafetyEvery;
+            _debounce = clock.CreateTimer(_ => Look(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _poll = clock.CreateTimer(_ => Look(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             EnsureWatchers();
-            var every = poll ?? TimeSpan.FromSeconds(2);
-            _debounce = new Timer(_ => CheckNow(), null, Timeout.Infinite, Timeout.Infinite);
-            _poll = new Timer(_ => { lock (_gate) { if (!_disposed) EnsureWatchers(); } CheckNow(); }, null, every, every);
-            _log.Line($"data: watching {_watchers.Count} folder(s) for Electron's changes, and checking every {every.TotalSeconds:0.#} s");
+            Arm();
+            _log.Line($"data: watching {_watchers.Count} of {Folders.Length} folders for Electron's changes, and checking every {_armed.TotalSeconds:0.#} s");
         }
+    }
+
+    string[] Folders => [Paths.DataRoot, Path.Combine(Paths.DataRoot, "features"), Paths.LookSyncDir];
+
+    /// The folders that need a watcher and have none. A missing features folder is not one: the root's watcher sees it made.
+    bool Unwatched()
+    {
+        string features = Path.Combine(Paths.DataRoot, "features");
+        foreach (var dir in Folders)
+            if (!_watchers.ContainsKey(dir) && !(dir == features && _watchers.ContainsKey(Paths.DataRoot) && !Directory.Exists(dir))) return true;
+        return false;
+    }
+
+    /// The next check, once. Under _gate.
+    void Arm()
+    {
+        _armed = Unwatched() && UnwatchedEvery < _safety ? UnwatchedEvery : _safety;
+        _poll?.Change(_armed, Timeout.InfiniteTimeSpan);
+    }
+
+    /// One look: folders that came back get their watcher, files that moved are read, the next check is armed.
+    void Look()
+    {
+        lock (_gate) { if (_disposed) return; Checks++; EnsureWatchers(); }
+        try { CheckNow(); }
+        finally { lock (_gate) { if (!_disposed) Arm(); } }
     }
 
     void EnsureWatchers()
     {
-        foreach (var dir in new[] { Paths.DataRoot, Path.Combine(Paths.DataRoot, "features"), Paths.LookSyncDir }) {
+        foreach (var dir in Folders) {
             if (_watchers.ContainsKey(dir) || !Directory.Exists(dir)) continue;
-            try {
-                var w = new FileSystemWatcher(dir) {
-                    IncludeSubdirectories = false,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
-                    InternalBufferSize = 16 * 1024,
-                };
-                FileSystemEventHandler on = (_, e) => Poke(e.Name);
-                w.Changed += on; w.Created += on; w.Deleted += on;
-                w.Renamed += (_, e) => { Poke(e.OldName); Poke(e.Name); };
-                string d = dir;
-                w.Error += (_, e) => {
-                    _log.Line($"data: the watcher on {Path.GetFileName(d)} stopped ({PlatformWords.Kind(e.GetException())}); the poll carries on and it is re-attached");
-                    lock (_gate) { if (_watchers.Remove(d, out var dead)) dead.Dispose(); }
-                    Poke(null);
-                };
-                w.EnableRaisingEvents = true;
-                _watchers[dir] = w;
-            } catch (Exception e) {
-                _log.Line($"data: {Path.GetFileName(dir)} cannot be watched ({PlatformWords.Kind(e)}); the poll still sees its changes");
+            string d = dir;
+            try { _watchers[dir] = (WatchFolder ?? Watch)(dir, Poke, e => Lost(d, e)); _refused.Remove(dir); }
+            catch (Exception e) {
+                if (_refused.Add(dir)) _log.Line($"data: {Path.GetFileName(dir)} cannot be watched ({PlatformWords.Kind(e)}); the check every {UnwatchedEvery.TotalSeconds:0} s still sees its changes");
             }
         }
     }
 
+    static FileSystemWatcher Watch(string dir, Action<string?> on, Action<Exception?> lost)
+    {
+        var w = new FileSystemWatcher(dir) {
+            IncludeSubdirectories = false,
+            // DirectoryName: the features folder made after the start
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
+            InternalBufferSize = 16 * 1024,
+        };
+        FileSystemEventHandler h = (_, e) => on(e.Name);
+        w.Changed += h; w.Created += h; w.Deleted += h;
+        w.Renamed += (_, e) => { on(e.OldName); on(e.Name); };
+        w.Error += (_, e) => lost(e.GetException());
+        try { w.EnableRaisingEvents = true; } catch { w.Dispose(); throw; }
+        return w;
+    }
+
+    void Lost(string dir, Exception? e)
+    {
+        lock (_gate) {
+            if (_disposed || !_watchers.Remove(dir, out var dead)) return;
+            dead.Dispose();
+        }
+        _log.Line($"data: the watcher on {Path.GetFileName(dir)} stopped ({(e == null ? "no reason given" : PlatformWords.Kind(e))}); it is attached again at the next check");
+        Poke(null);
+    }
+
     static readonly HashSet<string> Interesting = new(StringComparer.OrdinalIgnoreCase) {
-        Readers.ThemeFile, Readers.LocalLookFile, Readers.FeaturesFile, "jumplist.json", Readers.SharedLookFile,
+        Readers.ThemeFile, Readers.LocalLookFile, Readers.FeaturesFile, "jumplist.json", Readers.SharedLookFile, "features",
     };
 
     void Poke(string? name)
     {
         if (name != null && !Interesting.Contains(Path.GetFileName(name))) return;   // tmp files, logs, other files
-        lock (_gate) { if (!_disposed) _debounce?.Change(120, Timeout.Infinite); }
+        lock (_gate) { if (!_disposed) _debounce?.Change(Debounce, Timeout.InfiniteTimeSpan); }
     }
 
     /// Compare every file's stamp with the last read, re-read the ones that moved, raise Changed.

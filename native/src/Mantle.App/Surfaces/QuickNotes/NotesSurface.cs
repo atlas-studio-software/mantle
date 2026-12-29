@@ -89,6 +89,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     string _shadowKey = "";
 
     public bool Shown => _shown;
+    Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // PKG-047: how long an open takes, one log line
 
     Brush Lv(string key) => IslandsInk.Token(_dark, key, _ctx.Log.Line);
 
@@ -104,7 +105,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         });
         // notes.state is replayed, so the current state arrives at once; it is pushed after every save, open and close
         _stateSub = ctx.On<JsonElement>(NotesFeature.StateEvent, OnState);
-        _openSub = ctx.On<JsonElement>(NotesFeature.OpenEvent, _ => Open("notes.open"));
+        _timing = new(ctx.Dispatcher, ctx.Log.Line, () => _hwnd, ctx.Test);
+        _openSub = ctx.On<JsonElement>(NotesFeature.OpenEvent, e => Open("notes.open", e));
         _newSub = ctx.On<JsonElement>(NotesFeature.NewEvent, _ => { _focusText = true; OnHost(null); });
         _live = this;
         ctx.Log.Line("listening for Win+Alt+N and the notes button; no window until the first open");
@@ -172,12 +174,15 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
 
     // ---- open, place, close ----
 
-    void Open(string why)
+    void Open(string why, JsonElement ask)
     {
         if (_shown) { _focusText = true; OnHost(null); return; }          // opening again re-pushes focus (NOTE-010)
         bool making = _win == null;
         try
         {
+            bool obj = ask.ValueKind == JsonValueKind.Object;
+            _timing?.Start(obj && ask.TryGetProperty("at", out var at) && at.TryGetInt64(out long ticks) ? ticks : System.Diagnostics.Stopwatch.GetTimestamp(), !making,
+                obj && ask.TryGetProperty("via", out var via) && via.ValueKind == JsonValueKind.String ? via.GetString()! : why);
             if (making) { Make(); making = false; }
             IntPtr fg = Win32.GetForegroundWindow();
             _back = fg != _hwnd ? fg : IntPtr.Zero;                        // NOTE-009: the app to give the keyboard back to
@@ -188,6 +193,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             _activated = true;
             WindowKinds.StripFrame(_hwnd);
             _shown = true;
+            _timing?.Shown();
             int seq = ++_seq;
             WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "the notes pad", _back);   // over every other window, checked (NOTE-016)
             Keyboard(seq);
@@ -202,6 +208,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             string w = $"the notes pad's window did not open ({PlatformWords.Why(e)})";
             _ctx.Log.Line(w + ": " + PlatformWords.Kind(e));
             _shown = false;
+            _timing?.Failed();
             if (making) DropWindow("it failed while it was made");        // so the next open really makes it again (NOTE-021)
             OnHost(f => f.SurfaceBroke(w), copy: false);                  // NOTE-021: unhealthy, made again on the next open
         }
@@ -293,6 +300,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     {
         if (!_shown) return;
         _shown = false;
+        _timing?.Gone();
         int seq = ++_seq;
         KeepSpot();                                                        // NOTE-034: opened again, you are where you were
         if (_lost != null) SendText();                                     // one more try for text that did not reach the notes

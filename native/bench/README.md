@@ -35,6 +35,21 @@ project's `AssemblyName`, asked of MSBuild), `-Exe <path>` (skip the build in fu
 (default `native/out/bench`), `-Res WxH` (default `$env:MANTLE_CLOUD_RES`; the runner desktop starts at
 1024x768), `-BuildModes sc-r2r,sc,fd-r2r,aot,aot-partial`, `-Themes light,dark`.
 
+## Open times: the `opens` stage
+
+Not part of this harness, but the other half of the speed numbers: how long each surface takes from the key or the click
+to its first drawn frame. It is a gate of its own (`native/tools/opens.ps1`, reader `native/tools/opens/OpenTimes.cs`):
+
+```
+pwsh -NoProfile -File native/tools/ci.ps1 -Stages build,opens
+```
+
+It starts `--test` copies, opens each surface several times (mostly through `--test-surface=show:<name>`), once with "keep
+ready" off and once with it on, and reads the app's own line for each open; cold or warm is the app's own word. It prints one line per surface, cold and warm, with p50 and p95 against
+Electron's limits (PERF.md), then `OPENS: ok (...)` or `OPENS: FAILED (...)`. A runner has no GPU, so a limit that is
+over is told, not failed. It fails when an open takes more than 1 s, does not come, or has no time. It refuses to run off
+a runner (`OPENS: NOT MEASURED`, exit 2). `out/opens/opens.txt` keeps the lines.
+
 ## What each number means
 
 - **private MB**: private bytes (commit charge) of every process of the app, summed.

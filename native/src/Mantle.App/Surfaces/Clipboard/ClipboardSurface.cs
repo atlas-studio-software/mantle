@@ -166,6 +166,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     // ---- open, place, close ----
 
     System.Diagnostics.Stopwatch _openWatch = new();
+    Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // PKG-047: how long an open takes, one log line
     string? _openLine;                                                     // this open's log line until its verdict is in
     bool _opening;                                                         // OnShow is drawing: only what the panel can show
     string _phases = "";                                                   // where this open's time went, for that line
@@ -182,10 +183,13 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     /// clipboard.show {list, arm, error?}: draw the list, place the island where arm says, show it, take the keyboard.
     void OnShow(JsonElement p)
     {
+        long asked = System.Diagnostics.Stopwatch.GetTimestamp();
         _openWatch = System.Diagnostics.Stopwatch.StartNew();
         _phases = ""; _phaseAt = 0; _gcs = GC.CollectionCount(0);
         bool cold = _win == null;
         if (!EnsureWindow()) return;
+        _timing ??= new(_ctx.Dispatcher, _ctx.Log.Line, () => _hwnd, _ctx.Test);
+        if (!_shown) _timing.Start(asked, !cold, Str(p, "from") ?? "clipboard.show");
         NoticeOff();
         _forNotice = _pasting = false;
         Mantle.App.Surfaces.Bar.Frame.FrameNative.GetCursorPos(out var at);
@@ -209,6 +213,8 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);   // on top every time: Windows can let one sink
             bool again = _shown;
             _shown = true;
+            _timing.Rows();                                                // drawn before the window shows (SetList above)
+            _timing.Shown();
             int open = ++_seq;
             _scroll.ChangeView(null, 0, null, true);
             Phase("top");
@@ -222,6 +228,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
             _shown = false;
+            _timing.Failed();
             DropWindow();
             Broke($"the clipboard panel's window did not open ({PlatformWords.Why(e)})");
         }
@@ -319,6 +326,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         int seq = ++_seq;
         RestOff();                                                         // ClipboardSurface.List.cs
         Opened("closed before the keyboard check");
+        _timing?.Gone();
         KeyboardBack(why);                                                 // ClipboardSurface.Notice.cs
         NoticeOff();
         _forNotice = false;

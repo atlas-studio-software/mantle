@@ -217,8 +217,10 @@ function Run-App([string]$app, [string]$theme, [int]$round) {
     $ud = Join-Path ([IO.Path]::GetTempPath()) "mantle-native-$prof"; New-Item -ItemType Directory -Force -Path $ud | Out-Null
     $env:MANTLE_TEST_HOVER = '1'   # the hover bar, hidden at rest (as the native idle UI test runs it)
     $argv = @('--test', "--profile-name=$prof", "--user-data=$ud", "--theme=$theme", "--bench-out=$dir")
+    $env:MANTLE_TEST_NO_BEAT = '1'   # a real run has no UI beat (it watches for stalls in UI tests only)
     $p = Start-Process -FilePath $Exe -ArgumentList $argv -PassThru
     $env:MANTLE_TEST_HOVER = $null
+    $env:MANTLE_TEST_NO_BEAT = $null
     $quit = @('--test', "--profile-name=$prof", "--user-data=$ud", '--quit')
     $quitExe = $Exe
   }

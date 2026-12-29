@@ -101,6 +101,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
     LauncherLook? _look;
 
     public bool Shown => _shown;
+    Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // PKG-047: how long an open takes, one log line
 
     /// For the bench and the UI tests: ms from Show() to the first frame with rows, and from a keystroke to its rows on screen.
     public static double LastOpenMs { get; private set; } = -1;
@@ -111,6 +112,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
     {
         _ctx = ctx;
+        _timing = new(ctx.Dispatcher, ctx.Log.Line, () => _hwnd, ctx.Test);
         _tok = new LauncherTokens(ctx.Log);
         _answers = ctx.Test ? Environment.GetEnvironmentVariable(AnswersEnv) : null;
         _keys = ctx.Test && !Mantle.App.Host.Quiet && Environment.GetEnvironmentVariable(KeysEnv) == "1";
@@ -401,6 +403,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         if (_shown) return;                                                 // LAU-009/011: an open over an open launcher does nothing
         _openTs = Stopwatch.GetTimestamp();
         LastOpenMs = -1;
+        _timing?.Start(_openTs, _activated, why);                           // the window is made at the start: cold = its first open
         StartOpen();
         FrameNative.GetCursorPos(out _cursor);
         bool takeKeys = !_ctx.Test || _keys, refused = takeKeys && KeyboardBefore();
@@ -413,6 +416,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         WindowKinds.StripFrame(_hwnd);
         ClearRoom();                                                       // LauncherSurface.Clear.cs
         _shown = true;
+        _timing?.Shown();
         if (takeKeys) _q.Focus(FocusState.Programmatic);                   // LAU-046
         _q.SelectAll();
         _ctx.Log.Line("shown (" + why + ")");
@@ -420,7 +424,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         else _look?.Unfold(WidthDip - 2 * InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
         if (takeKeys) KeyboardCheck();                                       // LAU-268: looked at 80 ms from now
         CheckIndex();                                                       // LAU-018: re-checked on every open
-        if (!QuickOpening() && !RunOpening()) { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
+        if (QuickOpening() || RunOpening()) _timing?.Rows();                // drawn at once from what is known; a search says it in Apply
+        else { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }
     }
 
     /// The launcher's own state is asked for on every open, and no open waits for it (LAU-080: a failure is said in the foot).
@@ -462,6 +467,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         }
         FlushSearch();
         _shown = false;
+        _timing?.Gone();
         if (why is "blur" or "a click outside") ClickedAwayAt = Environment.TickCount64;
         KeyboardBack(why, rest);                                            // first, before the way out is drawn (LAU-271)
         string mode = _mode;
@@ -501,6 +507,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
     public void Destroy(string why)
     {
         _shown = false;
+        _timing?.Gone();
         _debounce?.Stop(); _fileTimer?.Stop(); _getting?.Stop();
         QuickDestroy();
         RunDestroy();
@@ -620,6 +627,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
             });
         if (opening && _shown)
         {
+            _timing?.Rows();
             double rowsMs = Ms(_openTs);
             NextFrame(() =>
             {

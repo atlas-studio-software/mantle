@@ -228,6 +228,7 @@ public sealed class NotesFeature : IFeature
 
     CommandResult Open(JsonElement a, string via)
     {
+        long asked = System.Diagnostics.Stopwatch.GetTimestamp();   // the open-time line counts from here, the file's read included (PKG-047)
         if (_stopped) return CommandResult.Fail(StoppedWords);
         if (!_ctx.Enabled) return CommandResult.Fail(OffWords);
         if (!_h.Surface) return CommandResult.Fail(NoSurface);
@@ -241,7 +242,7 @@ public sealed class NotesFeature : IFeature
         _windowUp = true;                                    // the surface makes (or shows) its window on this push
         _idle?.Dispose(); _idle = null;
         if (_broke != null) { _broke = null; _ctx.Health(true, Healthy); }   // a fresh window: healthy again (NOTE-021)
-        _ctx.Broadcast(OpenEvent, El(new JsonObject { ["focus"] = true }));   // opening again just re-pushes focus (NOTE-010)
+        _ctx.Broadcast(OpenEvent, El(new JsonObject { ["focus"] = true, ["at"] = asked, ["via"] = via }));   // opening again just re-pushes focus (NOTE-010)
         _ctx.Log($"opened ({via}): {NotesPad.Plural(Pad.Notes.Count, "note")}");
         Push();
         return Answer(true);

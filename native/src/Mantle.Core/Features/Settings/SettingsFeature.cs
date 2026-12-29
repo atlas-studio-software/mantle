@@ -38,6 +38,9 @@ public sealed partial class SettingsFeature : IFeature
     public const string NoDialogInTest = "a test run never opens a folder dialog";
     public const string NotOpen = "the Settings window is not open";
     public const string OnMustBeBool = "on must be true or false";
+    /// <summary>PKG-048: Win+I whose window has not said it is up (settings.shown) after this long opens Windows Settings instead,
+    /// and Mantle's own is closed, also when it still comes later. Only the key does this; a test run only says it.</summary>
+    public const int ShownWaitMs = 1000;
     public const string NoWindowsOpener = "this build cannot open Windows Settings yet";
 
     /// <summary>What the feature is given. <paramref name="Show"/> opens or fronts the window at a place (null = it is up,
@@ -79,7 +82,8 @@ public sealed partial class SettingsFeature : IFeature
 
     IFeatureContext _ctx = null!;
     IFeatureDirectory? _features;
-    IDisposable? _changeTimer;
+    IDisposable? _changeTimer, _lateTimer;   // _lateTimer: Win+I waits for the window's word
+    bool _handedOver;                        // Windows Settings was opened instead: a window that still comes goes again
     HostClock _clock = null!;
     bool _stopped, _windowUp, _failed;
     const string Ready = "Win+I opens Mantle Settings";
@@ -119,11 +123,18 @@ public sealed partial class SettingsFeature : IFeature
         // open from the tray, the desktop or the bar works
         ctx.Command("closed", Sync(c =>
         {
+            bool asked = _lateTimer != null;   // the key still waits for this window
+            NoLate();
             WindowUp(false);
             _h.Gone?.Invoke();
-            if (Str(c.Args, "failed") is { } why) { _failed = true; ctx.Health(false, DidNotOpen(why)); }
+            if (Str(c.Args, "failed") is { } why)
+            {
+                _failed = true; ctx.Health(false, DidNotOpen(why));
+                if (asked) WindowsInstead("it did not open");
+            }
             return Plain(true, null);
         }));
+        ctx.Command("shown", Sync(_ => { CameUp(); return Plain(true, null); }));   // the island is on the screen
         // where the window was left: {x,y,w,h} in DIP after a move or resize; nothing = the saved place
         ctx.Command("place", c => Guard(() => PlaceAsync(c.Args)));
         ctx.OnChord(SettingsModel.Chord, _ => Toggle(SettingsModel.Chord));
@@ -138,6 +149,7 @@ public sealed partial class SettingsFeature : IFeature
         Close(stop.Rest ? "a game started" : "Mantle Settings stopped");   // the island closes with it (Electron's rest rule)
         Ended();         // now, not when the window has gone: after this method Windows is asked for nothing more
         _stopped = true;
+        NoLate();
         _changeTimer?.Dispose(); _changeTimer = null;
         _windowUp = false;   // a rest, a crash or a quit destroys the window (SETM-009)
         if (ReferenceEquals(Current, this)) Current = null;
@@ -161,12 +173,45 @@ public sealed partial class SettingsFeature : IFeature
     {
         if (_windowUp && _h.Behind?.Invoke() != true) { Close(via); return; }
         var r = Open(default, via);
-        if (!r.Ok) _ctx.Log($"{via}: {r.Error}");
+        if (!r.Ok) { _ctx.Log($"{via}: {r.Error}"); return; }
+        _lateTimer = _clock.Later(TimeSpan.FromMilliseconds(ShownWaitMs), () =>
+        {
+            _lateTimer = null;
+            if (_stopped || !_windowUp) return;
+            if (_ctx.Flags.Test) { WindowsInstead($"it did not show within {ShownWaitMs} ms"); return; }
+            _handedOver = true;
+            Close($"it did not show within {ShownWaitMs} ms");
+            WindowsInstead($"it did not show within {ShownWaitMs} ms");
+        });
+    }
+
+    void NoLate() { _lateTimer?.Dispose(); _lateTimer = null; }
+
+    /// The island says it is up. One whose key was already answered by Windows Settings goes again: never both.
+    void CameUp()
+    {
+        NoLate();
+        if (!_handedOver) return;
+        _handedOver = false;
+        if (_stopped) return;
+        try { _h.Hide?.Invoke("Windows Settings was opened instead"); }
+        catch (Exception e) { _ctx.Log($"the late window did not close ({PlatformWords.Why(e)})"); }
+        _ctx.Log("the window came after Windows Settings was opened, so it was closed");
+    }
+
+    void WindowsInstead(string because)
+    {
+        if (_ctx.Flags.Test) { _ctx.Log($"{SettingsModel.Chord}: {because}; test mode: would open Windows Settings"); return; }
+        string? no;
+        try { no = _h.OpenWindows == null ? NoWindowsOpener : _h.OpenWindows("ms-settings:"); }
+        catch (Exception e) { no = PlatformWords.Why(e); }
+        _ctx.Log($"{SettingsModel.Chord}: {because}; " + (no == null ? "Windows Settings was opened instead" : $"Windows Settings did not open either ({no})"));
     }
 
     /// The island goes (a toggle, a rest, the switch going off). Nothing to do while it is not up.
     void Close(string why)
     {
+        NoLate();
         if (!_windowUp) return;
         _windowUp = false;
         _changeTimer?.Dispose(); _changeTimer = null;
@@ -208,6 +253,8 @@ public sealed partial class SettingsFeature : IFeature
         else if (!_windowUp) _nav = SettingsModel.Home(_seq);
         if (_h.Show == null) return CommandResult.Fail(NoSurface);
         var where = _nav["section"] is JsonNode sec ? $" at {sec.GetValue<string>()}" : "";
+        NoLate();
+        _handedOver = false;                                                  // asked for again: the window that comes is wanted
         string? why;
         var go = (JsonObject)_nav.DeepClone();
         go["via"] = via;                                                     // for the window's log lines only

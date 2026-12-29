@@ -97,6 +97,20 @@ public static class AutoPauseCoexist
     public sealed record Reads(Func<byte[]> ReadTaskFile, Func<Task<(bool Failed, string? Output, string? Error)>> Schtasks,
         Func<int, Task<JsonObject?>> Ping, IReadOnlyList<int>? Ports = null);
 
+    /// <summary>
+    /// The ping, asked only of a port something listens on. A port nobody listens on can only refuse, and four refused
+    /// connections every 15 s are work an idle Mantle has no use for; Windows' own list of listening ports answers the
+    /// same question in one read. The list is read once per check, on the first ping. A list that cannot be read
+    /// changes nothing: every port is asked, as before.
+    /// </summary>
+    public static Func<int, Task<JsonObject?>> OnlyListening(Func<IReadOnlyCollection<int>> listening, Func<int, Task<JsonObject?>> ping)
+    {
+        var ports = new Lazy<IReadOnlyCollection<int>?>(() => { try { return listening(); } catch (Exception) { return null; } });
+        return port => ports.Value is { } open && !open.Contains(port)
+            ? System.Threading.Tasks.Task.FromResult<JsonObject?>(null)
+            : ping(port);
+    }
+
     /// <summary>The task's state: the file, else schtasks.</summary>
     public static async Task<string> ReadTask(Reads r)
     {

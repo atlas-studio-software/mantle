@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Mantle.Core.Logging;
 
 /// <summary>
-/// One truthful log line for each open of Settings or Task Manager (NOTE-906..911; Electron: lib/features/_open-timing.js):
+/// One truthful log line for each open of Settings, Task Manager, Notes, Clips, the clipboard and the launcher (NOTE-906..911; Electron: lib/features/_open-timing.js):
 /// <c>opened (cold|warm) via &lt;trigger&gt;&lt;where&gt;: shown X, painted Y, interactive Z ms</c>. All three are ms from the trigger.
 /// Native has no page to ask, so the points are the window's own: shown = Windows was asked to show it and came back;
 /// painted = the second frame of the UI thread after that (the first one has then been handed to the screen);

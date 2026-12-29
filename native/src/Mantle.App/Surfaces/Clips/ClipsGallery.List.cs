@@ -135,6 +135,7 @@ internal sealed partial class ClipsGallery
         if (!r.Ok) {
             string why = Why(r);
             _want = "";
+            _timing?.Rows();                                                // the reason is what there is to see
             Banner(Sentence(why == "no reason given" ? "the Captures folder could not be read" : why));
             _empty.Visibility = Visibility.Collapsed;
             return;
@@ -172,6 +173,7 @@ internal sealed partial class ClipsGallery
         Realize(top ? 0 : null);
         _rose |= _cards.Count > 0;
         DrawEmpty();
+        _timing?.Rows();                                                    // the first cards, or the words that there are none
 
         if (want.Length > 0) {
             if (_index.ContainsKey(want)) { Select(want, focus: false); OpenView(want, null); }

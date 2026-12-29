@@ -163,7 +163,7 @@ public sealed partial class BarWindow
     {
         BarMotion.Gone();
         _stopPoll = true;
-        _restMoved.Set();
+        WakePoll();
         DisarmWatch();
         _live?.Hide();
         if (FrameMode == "dock" && _shell != null) {
@@ -175,6 +175,8 @@ public sealed partial class BarWindow
     // ------------------------------------------------------------------ the hover poll (BAR-027)
     /// A plain background thread: one GetCursorPos per 80 ms hidden, 60 ms shown. The UI thread is woken only when the
     /// edge may bring the bar up or the bar is up, so a hidden bar costs one cursor read per beat and nothing else.
+    /// Hidden and with a still pointer away from the edge it waits for the pointer's next move instead (HoverRest,
+    /// PointerPark), with a look every 500 ms behind it.
     /// While Mantle rests for a game and the bar is down the beat is 250 ms: the edge still brings the bar up over the game
     /// (BAR-094). Whether it may is asked here, not on the UI thread, so a refusal wakes nothing.
     void StartPoll()
@@ -182,6 +184,8 @@ public sealed partial class BarWindow
         var gate = _gate = new RevealGate(() => RestingWhy?.Invoke(), BarFront.Read, Host.Log.Line, FrameNative.PointerHidden);
         new Thread(() => {
             string? slow = null;
+            var rest = new HoverRest();
+            Func<bool> called = () => _stopPoll || _restMoved.IsSet;
             while (!_stopPoll) {
                 _restMoved.Reset();   // before the reads: a change after them sets the event again
                 string? game = gate.GameQuiet();
@@ -191,10 +195,14 @@ public sealed partial class BarWindow
                     slow = game;
                 }
                 if (game != null && !_revealed) _restMoved.Wait(BarIntent.PollRestMs);
+                else if (!_revealed && rest.MayPark(Environment.TickCount64)) {
+                    if (rest.Woke(_park.Wait(called, HoverRest.SafetyMs), Environment.TickCount64) is { } said) Host.Log.Line(said);
+                }
                 else Thread.Sleep(_revealed ? BarIntent.PollShownMs : BarIntent.PollHiddenMs);
                 if (_stopPoll) break;
                 if (!FrameNative.GetCursorPos(out var pt)) continue;
                 bool inBand = BarIntent.InBand(_g.Place(), pt.X, pt.Y, CornerClaims.Live);
+                if (rest.Look(pt.X, pt.Y, _revealed || inBand, Environment.TickCount64) is { } missed) Host.Log.Line(missed);
                 if (!_revealed && !inBand) continue;
                 if (Volatile.Read(ref _tickPending) == 1) continue;   // one tick queued at a time
                 string? reveal = null;
@@ -207,11 +215,16 @@ public sealed partial class BarWindow
                 Mantle.Core.Lifecycle.IdleTally.Hit("ui post (hover poll)");
                 DispatcherQueue.PostUi("bar frame work", () => { Volatile.Write(ref _tickPending, 0); HoverTick(pt, reveal); });
             }
+            _park.Up();
         }) { IsBackground = true, Name = "bar hover poll" }.Start();
     }
 
     RevealGate? _gate;
     readonly ManualResetEventSlim _restMoved = new(false, 0);   // 0: it never spins before it waits
+    readonly PointerPark _park = new();
+
+    /// The poll looks again now, however it waits. Any thread.
+    void WakePoll() { _restMoved.Set(); _park.Call(); }
 
     /// Why Mantle rests now, or null (RestCoordinator.RestingWhy). Read on the poll thread and the UI thread.
     internal volatile Func<string?>? RestingWhy;
@@ -219,7 +232,7 @@ public sealed partial class BarWindow
     /// The rest began or ended: the hover poll takes its new beat, and a hidden bar's clock stops or starts. Any thread.
     internal void RestChanged()
     {
-        _restMoved.Set();
+        WakePoll();
         if (_gate != null) DispatcherQueue.PostUi("bar frame work", Tick);
     }
 
@@ -254,7 +267,7 @@ public sealed partial class BarWindow
         if (!g.SameAs(_g)) ApplyGeometry(g, "reveal: the display changed while the bar was hidden");
         if (!wasHiding) PictureBeforeShow();   // BAR-030: one picture while the window is still hidden
         _revealed = true; _reveals++;
-        _restMoved.Set();   // a pop-up can bring the bar up during a rest: its hide rules need the poll
+        WakePoll();   // a pop-up can bring the bar up during a rest: its hide rules need the poll
         Move(FrameNative.SWP_SHOWWINDOW);
         BarMotion.Go(true, RevealMs);   // before the pill moves: the banners lead it up
         Animate(true);

@@ -161,9 +161,12 @@ internal sealed partial class ClipsGallery
 
     // ---- open and close --------------------------------------------------------------------------------------------------------
 
+    Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // PKG-047: how long an open takes, one log line
+
     /// clips.open: a new window, or the one there is, restored and in front.
     public void Open()
     {
+        long asked = System.Diagnostics.Stopwatch.GetTimestamp();
         try {
             if (_win != null && !_closing) {
                 if (_win.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } op) op.Restore();
@@ -173,11 +176,14 @@ internal sealed partial class ClipsGallery
             }
             if (_win != null) Gone(_win);                       // still sinking out: let that one go now, then a new one
             _closing = false; _ownMax = false;
+            _timing ??= new(_ctx.Dispatcher, _ctx.Log.Line, () => _hwnd, _ctx.Test);
+            _timing.Start(asked, warm: false, "clips.open");   // a new window every time
             Make();
             Spot();
             if (_ctx.Test) _win!.AppWindow.Show(false); else _win!.Activate();
             Front();
             _shown = true;
+            _timing.Shown();
             Play(true, null);
             Tell();
             _ = LoadAsync();
@@ -185,6 +191,7 @@ internal sealed partial class ClipsGallery
         }
         catch (Exception e) when (Caught(e)) {
             string why = $"its window could not be made ({PlatformWords.Why(e)})";
+            _timing?.Failed();
             _ctx.Log.Line("the gallery did not open: " + why);
             if (_win is { } w) Gone(w);
             ClipsBridge.It.GalleryFailed(why);
@@ -310,6 +317,7 @@ internal sealed partial class ClipsGallery
     {
         if (_win == null || _closing) return;
         _closing = true; _shown = false;
+        _timing?.Gone();
         _ctx.Log.Line("the gallery closes (" + why + ")");
         StopView(); StopList();
         Window win = _win;

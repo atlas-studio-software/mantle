@@ -67,6 +67,27 @@ public class AutoPauseSafetyTests
     });
 
     [Fact]
+    public void A_port_nothing_listens_on_is_not_asked_and_a_list_that_cannot_be_read_asks_them_all() => HostLoop.Run(async (loop, time) =>
+    {
+        var asked = new List<int>(); int lists = 0;
+        var old = new JsonObject { ["ok"] = true, ["app"] = "spotify-autopause", ["version"] = "1.5.3" };
+        Task<JsonObject?> Ping(int p) { asked.Add(p); return Task.FromResult<JsonObject?>(p == Ap.Ports[2] ? (JsonObject)old.DeepClone() : null); }
+        AutoPauseCoexist.Reads With(Func<IReadOnlyCollection<int>> listening) => Reads(() => throw new FileNotFoundException()) with { Ping = AutoPauseCoexist.OnlyListening(listening, Ping) };
+
+        var none = await AutoPauseCoexist.Check(With(() => { lists++; return new HashSet<int> { 1, 2, 3 }; }));
+        Assert.Equal((false, 0, 1), (none.InCharge, asked.Count, lists));        // nothing listens: no connection, one read of the list
+
+        var one = await AutoPauseCoexist.Check(With(() => new HashSet<int> { Ap.Ports[2] }));
+        Assert.Equal((true, (int?)Ap.Ports[2]), (one.InCharge, one.BridgePort)); // the old bridge is still found at the first check
+        Assert.Equal(new[] { Ap.Ports[2] }, asked);
+
+        asked.Clear();
+        var blind = await AutoPauseCoexist.Check(With(() => throw new InvalidOperationException()));
+        Assert.True(blind.InCharge);
+        Assert.Equal(Ap.Ports.OrderBy(p => p), asked.OrderBy(p => p));           // the list failed: all four, as before
+    });
+
+    [Fact]
     public void An_unreadable_task_file_asks_schtasks_with_a_read_only_query() => HostLoop.Run(async (loop, time) =>
     {
         var v = await AutoPauseCoexist.Check(Reads(() => throw new UnauthorizedAccessException(), schtasks: (false, "\"\\SpotifyAutoPause\",\"N/A\",\"Disabled\"", null)));

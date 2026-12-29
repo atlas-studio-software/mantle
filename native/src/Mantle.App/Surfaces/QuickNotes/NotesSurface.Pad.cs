@@ -387,6 +387,7 @@ internal sealed partial class NotesSurface
             _focusText = false;
             if (_findRow.Visibility != Visibility.Visible) _text.Focus(FocusState.Programmatic);   // the caret stays where it was in this note
         }
+        if (_shown) _timing?.Rows();                                       // the notes, or the notice that says why there are none
         if (scroll is { } to) ScrollText(_ => to.Y);                       // after the focus, which would scroll to the caret
     }
 

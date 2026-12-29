@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -64,11 +65,19 @@ public static class AutoPauseNet
     public static AutoPauseCoexist.Reads Reads() => new(
         () => File.ReadAllBytes(AutoPauseCoexist.TaskFile(Environment.GetEnvironmentVariable("SystemRoot"))),
         Schtasks,
-        async port =>
+        AutoPauseCoexist.OnlyListening(Listening, async port =>
         {
             var r = await Fetch(port, "/ping", AutoPauseCoexist.PingTimeoutMs, CancellationToken.None, ("X-Mantle", "coexist")).ConfigureAwait(false);
             return r.Json;
-        });
+        }));
+
+    /// The TCP ports something on this PC listens on, from Windows' own table: no connection, no process.
+    static HashSet<int> Listening()
+    {
+        var ports = new HashSet<int>();
+        foreach (var e in System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()) ports.Add(e.Port);
+        return ports;
+    }
 
     /// <summary>`schtasks.exe /query /tn SpotifyAutoPause /fo csv /nh`: a plain exe, a read-only query, no window, 4 s.</summary>
     public static async Task<(bool Failed, string? Output, string? Error)> Schtasks()

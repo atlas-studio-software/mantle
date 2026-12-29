@@ -80,3 +80,63 @@ test's sequence by hand with per-thread cycles. It kept the test's own app logs.
 Conclusion: no dark-only burner was found, and the glass is ruled out for this test. The high dark readings fit
 the charged-tick method's scatter. One thing is not ruled out: an intermittent cause that this run did not hit. No
 Shell/Glass change was made.
+
+## What wakes a hidden Mantle (lane n-speed)
+
+Read from the code, not measured: every timer, poll, wait with a timeout and pushed message that can run while the bar
+is hidden and nothing happens. The measured column is from native/docs/lanes/idle.md (45 s, per thread, before these
+changes). **The new numbers are not known yet: nothing here was built or run on the machine it was written on.** An
+idle-compare run settles them (`native/tools/bench/idle-compare/run.ps1`).
+
+The last numbers before these changes (a cloud runner, 2026-12-29, the published build, the start finished, 15 s with
+the bar **up**, app and sidecar together): 0.833 % of one core in the light look (125 ms) and 0.521 % in the dark (78 ms),
+private working set 154 and 157 MB (app 117 and 118, sidecar 37 and 39). CPU is counted in steps of 15.6 ms, so 15 s is
+good to about 0.1 %. The hidden bar was not measured in that run: these are no "after", and no reading of the promise.
+
+### In the app, biggest first
+
+| What | Where | Period before | Needed while hidden? | Now |
+|---|---|---|---|---|
+| Hover poll (the pointer at the bottom edge) | `Surfaces/Bar/Frame/BarWindow.Frame.cs` StartPoll, `PointerPark.cs`, Core `Features/BarShell/HoverRest.cs` | 80 ms: 12.5 wakes/s, measured 10 to 12.5 ms per 45 s | Yes, but only when the pointer moves | The thread sleeps until Windows says the pointer moved (an event hook on that thread), after 1 s without a move. The first move is looked at at once, then 80 ms again. A safety look every 500 ms. A move no event told of puts the 80 ms poll back for 60 s; a refused hook puts it back for good, with one log line. Shown (60 ms) and game rest (250 ms, no hook) are unchanged, so the edge works over a full-screen game as before |
+| The test-only UI beat | `Surfaces/Bar/Tasks/BarWindow.Tasks.cs` | 250 ms, a UI-thread and a pool-thread wake each; `--test` only, already stopped while hidden | No: a real run has none | `MANTLE_TEST_NO_BEAT=1` leaves it out for the whole run; `idle-compare/run.ps1` sets it for native, so shown figures are honest too |
+| Electron's data files ("checking every 2 s") | Core `Data/MantleData.cs` | 2 s | A change must be seen | A file watcher (120 ms after the last event), a safety check every 60 s; every 5 s only while a folder is missing or cannot be watched |
+| Top bar numbers | `sidecar/TopbarStats.cs`, held by Core `TopBarStatsGate` | 1 s, pushed | Only by the top bar, which is visible | No change: an unchanged sample ends at the gate and draws nothing (one heartbeat in 5 s); off for a game or a full-screen video |
+| Desktop clock | `Surfaces/Desktop/DesktopSurface.cs` StartClock | 1 s, on the second | It shows seconds; stopped when windows cover it | Same beat, less work: the date line (three regular expressions) is worked out once a day, not once a second |
+| Desktop tile numbers | same file, `_statsT` | 5 s | Stopped when covered | No change |
+| Game mode's look at running programs | Core `Features/GameMode/GameModeFeature.cs` | 12 s while window events arrive (3 s without them) | Yes: it is the backstop for a game that starts without a window event | No change |
+| Is the old auto-pause helper back? | Core `Features/AutoPause/AutoPauseFeature.cs` ArmCoexist, `AutoPauseNet.cs` | 15 s: one file read and four connections that are refused | Yes, two programs must not fight over Spotify | Still 15 s, but only a port something listens on is asked (one read of Windows' own list). On an ordinary PC: no connection at all |
+| Is the sidecar alive? | Core `Platform/ProcessPlatform.cs` | 15 s | Yes | No change |
+| Google Calendar | Core `Features/Calendar/GcalFeature.cs` | one-shot waits, minutes | Only when connected | No change |
+| The bar's clock | `Surfaces/Bar` `_clock` | once a minute while hidden | Keeps the first frame of a reveal right | No change |
+| Memory line in the log | the app's `MemoryLine` | 30 s after the start, then 30 min | Barely | No change |
+
+Checked, and at rest they do not run at all while the bar is hidden: live glass, the notification panel's 30 s ticker,
+the calendar panel, downloads and media ticks, quick settings (2 s, only while open), the auto-pause meter (250 ms, only
+while media plays), window previews, snap, on-top (only while a window is pinned), the keyboard helpers of open
+pop-ups, corners, the look and theme followers (events), the exit watch (only at the end), the crash watcher's 10 s look
+(only one adopted from an earlier start; otherwise it waits on a handle).
+
+Not a timer, and still a cost: Windows' compositor thread inside the process (2.7 to 3.2 wakes/s, 32 to 41 ms per
+45 s) draws the frames of the visible top bar and desktop clock. It follows their one change a second.
+
+### In the sidecar (shared with Electron Mantle, not changed here)
+
+Both apps pay for these, so they do not separate the two in a comparison; they do count toward the total.
+
+| What | Where | Period | Remark |
+|---|---|---|---|
+| **New Windows notifications** | `sidecar/Notifications.cs:221` (PollMs), loop at 292 | **100 ms: 10 wakes/s, all day** | The most frequent waker left. Its own remark says about 0.06 ms a look, which is about 0.06 % of one core: most of the 0.1 % promise by itself. The cloud log of 2026-12-29 shows it running there: Windows refuses Mantle its own change notices (access denied; the file says because Mantle is not a packaged app), so an ordinary install polls too. By that remark it is about 9 of the 78 to 125 ms above; not measured by itself. The period is a constant with no command to change it. Only making it slower would make banners late (100 ms is what lets them start early); a change notice on the notification database's log file plus a slow check would end it |
+| Top bar numbers | `sidecar/TopbarStats.cs:182` | 1 s | see above |
+| Pointer clip at the edge, taskbar kept hidden | `sidecar/EdgeClip.cs:62`, `sidecar/TaskbarHide.cs:311` | 1 s each | live run only; a safety net |
+| Window list | `sidecar/Windows.cs:52` | 2 s | a safety net behind window events |
+| Is Explorer still the same process? | `sidecar/Osd.cs:394` | 5 s | |
+| Desktop clicks | `sidecar/DeskClick.cs:77` | 20 s | |
+
+A test run does not start the live-only ones, so a comparison on a runner reads lower than a real day by those.
+
+### What holds it (Core tests, fake clock)
+
+`BarShell/HoverRestTests.cs` (7), `WatcherTests.cs` (7 new, `At_rest_the_files_are_checked_once_a_minute` among them),
+`Features/Desktop/DesktopRulesTests.cs#The_date_line_is_worked_out_once_a_day_and_not_once_a_second`,
+`Features/AutoPause/AutoPauseSafetyTests.cs#A_port_nothing_listens_on_is_not_asked_and_a_list_that_cannot_be_read_asks_them_all`.
+The event hook itself (`PointerPark.cs`) has no unit test: it needs a real pointer.
