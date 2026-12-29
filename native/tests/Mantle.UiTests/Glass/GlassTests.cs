@@ -189,7 +189,7 @@ public sealed partial class GlassTests
         var env = new Dictionary<string, string> { ["MANTLE_TEST_POPUPS"] = "1", ["LOOK_SYNC_DIR"] = Fixture(theme, still), ["MANTLE_TEST_GLASS"] = "" };
         using var app = BarApp.Launch("glass-" + theme + "-" + Guid.NewGuid().ToString("N")[..4], theme: theme, env: env, extra: new[] { "--bench-out=" + dir });
         int pid = app.Proc.Id;
-        Host.LogContains(() => FrameProbe.Log(dir), Path.GetFileName(dir) + "\\still.png (record rev 3", "the look's still reached the backdrop (the log writes the profile folder as %USERPROFILE%)", 10000);
+        Host.LogContains(() => FrameProbe.Log(dir), "glass: the desktop still is <path> (record rev 3", "the look's still reached the backdrop (the log names no path)", 10000);
 
         // the instant kind, open
         ClickEl(app, "bar.more");
@@ -236,7 +236,7 @@ public sealed partial class GlassTests
         using var app = BarApp.Launch("glass-missing-" + Guid.NewGuid().ToString("N")[..4], theme: "dark", env: env, extra: new[] { "--bench-out=" + dir });
         int pid = app.Proc.Id;
         ClickEl(app, "bar.more");
-        Host.LogContains(() => FrameProbe.Log(dir), "glass pop-up More: no picture, a plain fill: the desktop still is missing: ", "a missing still says so", 8000);
+        Host.LogContains(() => FrameProbe.Log(dir), "glass pop-up More: no picture, a plain fill: the desktop still is missing", "a missing still says so", 8000);
         ClickEl(app, "bar.more");
 
         File.WriteAllBytes(still, Encoding.ASCII.GetBytes("this is not a picture"));
@@ -314,7 +314,7 @@ public sealed partial class GlassTests
         var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = Fixture("osd", still), ["MANTLE_TEST_GLASS"] = "", ["MANTLE_TEST_OSD"] = "{\"level\":62}", ["MANTLE_TEST_LAUNCHER_DIR"] = apps };
         using var app = BarApp.Launch("glass-osd-" + Guid.NewGuid().ToString("N")[..4], theme: "dark", env: env, extra: new[] { "--bench-out=" + dir });
         int pid = app.Proc.Id;
-        Host.LogContains(() => FrameProbe.Log(dir), "still.png (record rev 3", "the look's still reached the backdrop", 10000);
+        Host.LogContains(() => FrameProbe.Log(dir), "glass: the desktop still is <path> (record rev 3", "the look's still reached the backdrop", 10000);
         // decoded ahead (item 5): the still and its guard are ready before any window asks
         Host.LogContains(() => FrameProbe.Log(dir), "glass: decoded ahead for the primary monitor", "the still is decoded ahead at start", 10000);
 

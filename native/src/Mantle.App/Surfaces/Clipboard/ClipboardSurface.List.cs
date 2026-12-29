@@ -293,6 +293,7 @@ internal sealed partial class ClipboardSurface
     /// The rows in the history's order (newest first, as the sidecar keeps it), filtered by the box; or the empty state.
     void Render()
     {
+        if (_q.Text != _query) _sel = 0;                                   // drawn for a filter the box has not told of yet (a pin's answer came first): its first match all the same
         string query = _query = _q.Text;
         _visible = ClipModel.Filter(_items, query);
         int n = _items.Count, pins = _items.Count(x => x.Pinned);
@@ -542,7 +543,9 @@ internal sealed partial class ClipboardSurface
             if (on && !was && _shown && AutomationPeer.ListenerExists(AutomationEvents.SelectionItemPatternOnElementSelected))
                 FrameworkElementAutomationPeer.CreatePeerForElement(_rows[k])?.RaiseAutomationEvent(AutomationEvents.SelectionItemPatternOnElementSelected);
         }
-        if (scroll && _sel >= 0 && _sel < _rows.Count) _rows[_sel].StartBringIntoView();
+        if (!scroll || _sel < 0 || _sel >= _rows.Count) return;
+        if (_sel > 0 && _rows[_sel].ActualHeight == 0) _list.UpdateLayout();   // a row made this moment has no place yet, and the list would not scroll to it
+        _rows[_sel].StartBringIntoView();
     }
 
     void Choose(int i, bool scroll = true)

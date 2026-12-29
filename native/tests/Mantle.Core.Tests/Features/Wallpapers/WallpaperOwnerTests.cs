@@ -62,6 +62,24 @@ public class WallpaperOwnerTests
     }
 
     [Fact]
+    public void The_folder_of_a_wallpaper_is_the_one_its_files_are_in()
+    {
+        using var t = new Kit();
+        t.K.Seed(("a", "video", "a.mp4"), ("w", "web", "index.html"));
+        t.O.Start();
+        t.H.Advance(100);
+        string folder = t.O.FolderOf("w")!;
+        Assert.Equal(Path.Combine(t.K.LibDir, "w"), folder);
+        Assert.True(File.Exists(Path.Combine(folder, "index.html")), "the page is not in the folder the library names");
+        Assert.True(t.O.Walls!.Set("w").Ok);
+        t.H.Advance(100);
+        Assert.StartsWith(folder + Path.DirectorySeparatorChar, t.O.Now.Desk.Item!.File!);
+
+        using var off = new Kit(off: "wallpapers are off in this run");
+        Assert.Null(off.O.FolderOf("w"));
+    }
+
+    [Fact]
     public void A_pause_changes_the_desk_and_is_not_a_new_pick()
     {
         using var t = new Kit();

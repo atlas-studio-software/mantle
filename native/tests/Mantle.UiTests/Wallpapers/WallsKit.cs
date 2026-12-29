@@ -25,7 +25,7 @@ internal sealed class Walls : IDisposable
 
     public Process Proc { get; private set; } = null!;
     public string Ud { get; }
-    public string Library => Path.Combine(Ud, "wallpapers", "library");
+    public string Library => Path.Combine(Ud, "wallpapers");
     public string Log { get { try { using var fs = new FileStream(Path.Combine(Ud, "mantle-native.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return new StreamReader(fs, Encoding.UTF8).ReadToEnd(); } catch (IOException) { return ""; } } }
 
     readonly string _profile, _theme;

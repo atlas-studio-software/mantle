@@ -21,7 +21,8 @@ internal sealed partial class DesktopSurface
     void WallMake()
     {
         WallGone();
-        var w = _wall = new WallpaperPlayer(_ctx.Dispatcher, _ctx.Log.Line, (id, state, reason) => _wallHost?.Owner.Played(id, state, reason));
+        var w = _wall = new WallpaperPlayer(_ctx.Dispatcher, _ctx.Log.Line, (id, state, reason) => _wallHost?.Owner.Played(id, state, reason),
+            id => _wallHost?.Owner.FolderOf(id));
         _root!.Children.Insert(0, w.Element);
         w.Changed += () => { if (_wall == w) WallChanged(); };
         if (_wallNow is { } n) w.Apply(n.Desk, n.Pick);

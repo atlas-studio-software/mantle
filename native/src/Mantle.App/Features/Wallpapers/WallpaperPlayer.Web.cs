@@ -10,12 +10,11 @@ namespace Mantle.App.Features.Wallpapers;
 
 internal sealed partial class WallpaperPlayer
 {
-    /// The wallpaper's own folder in the library; its page may lie deeper.
-    static string FolderOf(DeskItem item) => Path.Combine(Host.Paths.DataRoot, "wallpapers", "library", item.Id);
-
     Task LoadWeb(Slot s)
     {
-        var w = s.Web = new WebWall(_ui, s.Box, s.Item, FolderOf(s.Item), s.Held, After,
+        // the library's own word for the wallpaper's folder; its page may lie deeper
+        if (_folderOf(s.Item.Id) is not { } folder) { Broke(s, "the wallpaper library is not there, so its page could not be found"); return Task.CompletedTask; }
+        var w = s.Web = new WebWall(_ui, s.Box, s.Item, folder, s.Held, After,
             () => Back(s, "is drawn", () => _player.Drawn(s.N)), reason => Broke(s, reason),
             text => Back(s, "says something", () => Note(s, text)), _log);
         return w.Open(s.Item.SysInfo);

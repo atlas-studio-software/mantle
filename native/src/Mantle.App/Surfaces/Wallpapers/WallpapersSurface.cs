@@ -42,6 +42,8 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
 
     /// The window's commands: the App sets it once, and the open window lends them its buttons.
     public static WallpaperWindowCommands? Commands;
+    /// Called with the reason when the window could not be made: the App sets it once and tells the person, since there is no window to say it in.
+    public static Action<string>? DidNotOpen;
     static JsonElement? _place;                                            // the saved place, read once (UI thread)
 
     Action? _saysGone;
@@ -121,12 +123,13 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             Play(true, null);
             _ctx.Log.Line($"shown ({via}) in {clock.ElapsedMilliseconds} ms");
         }
-        catch (Exception x) when (x is COMException or InvalidOperationException or ArgumentException)
+        catch (Exception x) when (x is not OutOfMemoryException)       // async void: whatever gets past here takes the whole of Mantle down
         {
             _opening = false;
             _ctx.Log.Line($"did not open at {step}: {PlatformWords.Kind(x)}");
             if (step != "again") LetGo();
             _saysGone?.Invoke();
+            DidNotOpen?.Invoke(PlatformWords.Why(x));
         }
     }
 

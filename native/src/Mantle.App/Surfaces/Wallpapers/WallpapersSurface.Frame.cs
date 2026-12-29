@@ -29,7 +29,7 @@ internal sealed partial class WallpapersSurface
     TextBlock _subtitle = null!, _viewNote = null!, _creditWords = null!, _emptyTitle = null!, _emptyText = null!, _newsWords = null!, _newsGlyph = null!;
     StackPanel _adds = null!, _news = null!, _newsLines = null!, _warnings = null!, _empty = null!;
     Border _newsPlate = null!, _paneHair = null!;
-    Grid _body = null!, _views = null!, _left = null!, _over = null!;
+    Grid _body = null!, _views = null!, _left = null!, _over = null!, _foot = null!;
     Wrap _chips = null!;
     TaskButton _maxBtn = null!, _shuffle = null!, _undo = null!, _emptyAdd = null!, _emptyLink = null!, _creditLink = null!;
     readonly TaskButton[] _tabs = new TaskButton[2];
@@ -266,8 +266,8 @@ internal sealed partial class WallpapersSurface
         _creditWords.VerticalAlignment = VerticalAlignment.Center;
         _creditLink = LinkButton("walls.credit");
         _creditLink.Margin = new Thickness(-4, 0, 0, 0);
-        var foot = new Grid { Height = 36, Margin = new Thickness(0, 0, Gutter, 0), Children = { _creditWords, _creditLink } };
-        _left.Children.Add(TaskUi.At(foot, 4));
+        _foot = new Grid { Height = 36, Margin = new Thickness(0, 0, Gutter, 0), Children = { _creditWords, _creditLink } };
+        _left.Children.Add(TaskUi.At(_foot, 4));
         return _left;
     }
 
@@ -330,8 +330,7 @@ internal sealed partial class WallpapersSurface
 
     void DrawFoot(WallpapersShow v)
     {
-        var foot = (Grid)_creditLink.Parent;
-        Seen(foot, v.Credit != null && !_stacked);
+        Seen(_foot, v.Credit != null && !_stacked);                         // kept, never asked of the link: its Parent is null until the window is laid out
         if (v.Credit is not { } c) return;
         Seen(_creditLink, c.Id != null);
         Seen(_creditWords, c.Id == null);
@@ -374,7 +373,7 @@ internal sealed partial class WallpapersSurface
         why = char.ToUpperInvariant(why[0]) + why[1..].TrimEnd('.') + ".";
         DrawEmpty(new WallpaperEmpty("The wallpapers are not here yet", why));
         Seen(_views, false);
-        Seen((Grid)_creditLink.Parent, false);
+        Seen(_foot, false);
         DrawSide(new WallpapersShow());
         _ctx.Log.Line("no library to show yet: " + why);
     }

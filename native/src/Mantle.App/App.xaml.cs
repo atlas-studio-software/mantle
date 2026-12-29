@@ -844,6 +844,7 @@ public partial class MantleApp : Application
                 () => _walls?.Owner.Reason ?? "the wallpaper library is not open yet", Host.Files, Host.Paths.DataRoot, () => Mantle.App.Shell.Glass.DesktopPublish.Follow) {
                     Browser = page => test ? "Test run, nothing opened" : Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.InBrowser(page, log),   // lane n-welcome
                 }));
+            Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.DidNotOpen = why => _hostLoop?.Post(() => _tray?.Notice("Wallpapers did not open", why));
         });
         // ---- end wallpapers wiring
         // ---- unfold wiring (lane n-unfold): the lock and the unlock, from the same window that tells the wallpapers
@@ -1006,16 +1007,41 @@ public partial class MantleApp : Application
     async Task OpenAsync(string[] argv)
     {
         var req = OpenRequest.From(argv, Host.Args.Test ? SurfaceHost.TestTargets() : null);
-        if (req == null) return;
+        if (req == null) { Host.Log.Line("mantle: a second start asked for a window, but it did not say which one"); return; }
         if (!req.Ok) { Host.Log.Line(req.Line); return; }
-        if (req.Target == "player" && Mantle.Core.Features.Player.PlayerFeature.Current is { Ready: true } player) {
-            var p = await player.OpenAsync(req.Files, "the command line").ConfigureAwait(true);
-            Host.Log.Line(p.Ok ? req.Line : $"mantle: a second start asked for {req.Label} (--open={req.Target}), but it did not open: {p.Error}");
-            return;
+        string? no;
+        try {
+            if (req.Target == "player") no = await PlayerFromSecondAsync(req.Files).ConfigureAwait(true);
+            else if (_surfaceControl is { } sc) no = await sc.RunAsync("show", req.Target!, $"a second start (--open={req.Target})").ConfigureAwait(true) is { Ok: false } a ? a.Said : null;
+            else no = "the surfaces are not set up";
         }
-        if (_surfaceControl == null) { Host.Log.Line($"mantle: a second start asked for {req.Label} (--open={req.Target}), but it did not open: the surfaces are not set up"); return; }
-        var a = await _surfaceControl.RunAsync("show", req.Target!, $"a second start (--open={req.Target})").ConfigureAwait(true);
-        Host.Log.Line(a.Ok ? req.Line : $"mantle: a second start asked for {req.Label} (--open={req.Target}), but it did not open: {a.Said}");
+        catch (Exception e) {
+            Host.Log.Line($"mantle: opening {req.Label} for a second start failed: {PlatformWords.Kind(e)}");
+            no = PlatformWords.Why(e);
+        }
+        Host.Log.Line(no == null ? req.Line : $"mantle: a second start asked for {req.Label} (--open={req.Target}), but it did not open: {no}");
+        if (no != null) _tray?.Notice(req.Label + " did not open", no);
+    }
+
+    /// How long a file opened with Mantle Player waits for a Mantle that is still starting.
+    const int PlayerWaitMs = 20000;
+
+    /// <summary>Files for Mantle Player from a second start; null = opened, else why not. Only the feature opens that window (the
+    /// surface alone has nothing to show), and a file opened while Mantle is still starting comes before the feature or the
+    /// surface is there, so it waits for both. Host thread.</summary>
+    async Task<string?> PlayerFromSecondAsync(IReadOnlyList<string> files)
+    {
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        bool said = false;
+        while (true) {
+            if (_shutdown.Started) return "Mantle is closing";
+            // its own answer says when it is switched off or has no window; only "not there yet" is waited for
+            if (Mantle.Core.Features.Player.PlayerFeature.Current is { } player && (!player.Ready || Mantle.App.Surfaces.Player.PlayerShell.IsUp))
+                return await player.OpenAsync(files, "the command line").ConfigureAwait(true) is { Ok: false } r ? r.Error ?? "it gave no reason" : null;
+            if (took.ElapsedMilliseconds > PlayerWaitMs) return "Mantle Player did not start. Open the file again, or restart Mantle";
+            if (!said) { said = true; Host.Log.Line("mantle: Mantle Player is not up yet (Mantle is still starting), so the ask waits for it"); }
+            await Task.Delay(100).ConfigureAwait(true);
+        }
     }
 
     // ---- launcher wiring (lane native-launcher)

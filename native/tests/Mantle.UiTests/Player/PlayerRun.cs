@@ -56,6 +56,7 @@ internal sealed class PlayerRun : IDisposable
     /// <summary>One flat colour as an MP4, made by Windows' own media code in a Windows PowerShell of its own.</summary>
     public string Picture(string name, int seconds = 12)
     {
+        // Windows.UI.Color is not a WinRT type here: .NET keeps it in System.Runtime.WindowsRuntime, so it is there after the Add-Type
         const string script = """
             $ErrorActionPreference = 'Stop'
             Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -74,7 +75,7 @@ internal sealed class PlayerRun : IDisposable
             if ("$r" -ne 'None') { throw "the picture was not made: $r" }
             """;
         var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes("[void][Windows.UI.Color,Windows.UI,ContentType=WindowsRuntime]\n" + script)) }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) }) psi.ArgumentList.Add(a);
         psi.Environment["PIC_DIR"] = Videos; psi.Environment["PIC_NAME"] = name; psi.Environment["PIC_SECONDS"] = seconds.ToString();
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();

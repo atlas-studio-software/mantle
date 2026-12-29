@@ -69,12 +69,13 @@ public class SpotifyCardUiTests
         Assert.IsFalse(El(w, id).IsOffscreen, id + " cannot be scrolled into view");
     }
 
-    static (BarApp App, string Dir) Launch(string profile, string spotify, string media = Playing, string theme = "light", bool keys = false)
+    static (BarApp App, string Dir) Launch(string profile, string spotify, string media = Playing, string theme = "light", bool keys = false, bool esc = false)
     {
         string dir = FrameProbe.NewDir(profile);
         var env = new Dictionary<string, string> { ["MANTLE_TEST_MEDIA"] = media, ["MANTLE_TEST_SPOTIFY"] = "{" + spotify + "}" };
         if (keys) env["MANTLE_TEST_SPOT_KEYS"] = "1";
-        var app = BarApp.Launch(profile, theme, env: env, extra: new[] { "--bench-out=" + dir });
+        // the card hears Esc from the pop-up watch (it is not a window with keys of its own), and a test run arms that only when asked
+        var app = BarApp.Launch(profile, theme, env: env, extra: esc ? new[] { "--bench-out=" + dir, "--test-popwatch" } : new[] { "--bench-out=" + dir });
         return (app, dir);
     }
 
@@ -249,7 +250,7 @@ public class SpotifyCardUiTests
     [TestMethod]
     public void Esc_undoes_one_thing_at_a_time_and_only_then_closes_the_card()
     {
-        var (app, dir) = Launch("spot-esc", Lists, keys: true);
+        var (app, dir) = Launch("spot-esc", Lists, keys: true, esc: true);
         using var _ = app;
         var w = Opened(app, dir);
         SongsAre(w, "One,Two,Three", "the queue");

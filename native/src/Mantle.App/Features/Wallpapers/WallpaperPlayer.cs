@@ -55,6 +55,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     readonly DispatcherQueue _ui;
     readonly Action<string> _log;
     readonly Action<string, string, string> _said;
+    readonly Func<string, string?> _folderOf;
     readonly Dictionary<int, Slot> _slots = new();
     readonly SemaphoreSlim _decode = new(1);   // quick switches wait their turn, and most are gone by then
     readonly WallPlayer _player;
@@ -65,9 +66,10 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     public Grid Element { get; } = new() { IsHitTestVisible = false };
 
     /// <param name="said">id, state, reason: to the owner of the library</param>
-    public WallpaperPlayer(DispatcherQueue ui, Action<string> log, Action<string, string, string> said)
+    /// <param name="folderOf">the folder of a wallpaper by its id, from the owner of the library (WallpaperOwner.FolderOf)</param>
+    public WallpaperPlayer(DispatcherQueue ui, Action<string> log, Action<string, string, string> said, Func<string, string?> folderOf)
     {
-        (_ui, _log, _said) = (ui, log, said);
+        (_ui, _log, _said, _folderOf) = (ui, log, said, folderOf);
         _player = new WallPlayer(this, After, () => Environment.TickCount64, Said);
         _player.Changed += () => { Status(); Changed?.Invoke(); };
         AutomationProperties.SetAutomationId(Element, "desktop.wall");

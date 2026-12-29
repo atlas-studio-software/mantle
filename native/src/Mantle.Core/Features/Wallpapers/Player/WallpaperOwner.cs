@@ -62,6 +62,9 @@ public sealed class WallpaperOwner : IDisposable
 
     /// The library, or null and <see cref="Reason"/> says why.
     public Wallpapers? Walls { get; private set; }
+    /// <summary>The folder a wallpaper's own files are in, as the library keeps it; null while there is no library.
+    /// Whoever needs that folder asks here, so there is one place that knows how the library is laid out.</summary>
+    public string? FolderOf(string id) => Walls?.Library.ItemDir(id);
     /// "" or why there are no wallpapers.
     public string Reason { get; private set; }
 

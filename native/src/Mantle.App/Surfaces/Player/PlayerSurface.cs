@@ -79,6 +79,8 @@ internal sealed class PlayerShell : IPlayerShell
     static long _hwnd;
 
     internal static void Up(PlayerSurface s, Microsoft.UI.Dispatching.DispatcherQueue ui) => _seat = new(s, ui);
+    /// The surface is made, so a window can be opened. Any thread.
+    internal static bool IsUp => _seat != null;
     internal static void Down(PlayerSurface s) { if (ReferenceEquals(_seat?.Surface, s)) _seat = null; }
     /// The window's handle, "0" when there is none, for Windows' own dialogs over it.
     internal static void Handle(IntPtr h) => System.Threading.Interlocked.Exchange(ref _hwnd, h.ToInt64());
