@@ -23,9 +23,11 @@ namespace Mantle.App.Surfaces.Desktop;
 internal sealed class DeskMenuWindow
 {
     const double IconSize = 14;
-    static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    static FontFamily? _icons;
+    static FontFamily Icons => _icons ??= new("Segoe Fluent Icons, Segoe MDL2 Assets");   // a XAML object: made at its first use, on the UI thread
     // tokens.css --ui-font, which deskmenu.css .dm-body uses (not the panes' Segoe UI Variable): Bahnschrift first
-    static readonly FontFamily TextFont = new("Bahnschrift, Segoe UI Variable, Segoe UI");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Bahnschrift, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
 
     /// deskmenu.css --dm-shadow: ends within the 20 DIP clear margin (8 offset + 18 blur - 6 spread), Windows' own menu
     /// shadow size; drawn by CssShadow (the CSS formula into a bitmap), nothing under the panel itself.

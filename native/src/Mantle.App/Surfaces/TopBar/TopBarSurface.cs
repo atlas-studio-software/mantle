@@ -50,7 +50,8 @@ internal sealed partial class TopBarSurface : ISurface
 {
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
     const double Pad = 8, Gap = 10;
-    static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
     const string GlyphPath = "M4.5,2.5 H11.5 A2.5,2.5 0 0 1 14,5 V11 A2.5,2.5 0 0 1 11.5,13.5 H4.5 A2.5,2.5 0 0 1 2,11 V5 A2.5,2.5 0 0 1 4.5,2.5 Z M2,6 H14";
     const string TimerPath = "M13.25,9.25 A5.25,5.25 0 1 1 2.75,9.25 A5.25,5.25 0 1 1 13.25,9.25 Z M8,9.25 V6.5 M6.25,1.75 H9.75 M12.3,4.45 L13.25,3.5";
     const string NotePath = "M3.25,2.25 H9.75 L12.75,5.25 V13.75 H3.25 Z M9.5,2.5 V5.5 H12.5 M5.75,8.25 H10.25 M5.75,11 H8.75";

@@ -3,7 +3,7 @@
 # (STATUS_STOWED_EXCEPTION) with WER LocalDumps on and left no dump; this says what WER did instead, every time.
 #
 # Usage: crash-events.ps1 -Since <DateTime> -Dumps <folder> [-ProbePidFile <file>] [-AvProbePidFile <file>]
-#                         [-ModesFile <file>] [-ExeDir <folder>] [-RequireDump] [-Stacks <n>, default 3]
+#                         [-ModesFile <file>] [-ExeDir <folder>] [-RequireDump] [-Filtered] [-Stacks <n>, default 3]
 # Prints "CRASH: ..." lines only, never a path or a file's full name (module names are leaf names), and always exits 0:
 #   CRASH: event 1000 HH:mm:ss.fff: pid <n>, code 0x..., module <name> <version>, offset 0x...
 #   CRASH: event 1001 HH:mm:ss.fff: <event name>: P1..P8 (the WER bucket's own words)
@@ -15,6 +15,7 @@
 #   CRASH: error modes: <line>         (crash-probe-modes.txt: the test host's own, then each probe's reading)
 #   CRASH: WerSvc after the stage: <status>;   CRASH: the event log could not be read: <message> (only on an error)
 #   CRASH-CAPTURE: ok|FAILED (...)     ONLY with -RequireDump: ok when every probe that ran has a dump of its pid
+#   No probe at all is a failure, except with -Filtered (ci.ps1 -UiFilter: a part of the tests may leave the probes out).
 # Windows PowerShell 5.1 on purpose (no ternary, no '&&', no '?.').
 param(
   [Parameter(Mandatory = $true)][DateTime]$Since,
@@ -23,6 +24,7 @@ param(
   [string]$AvProbePidFile = '',
   [string]$ModesFile = '',
   [switch]$RequireDump,
+  [switch]$Filtered,
   [string]$ExeDir = '',
   [int]$Stacks = 3   # lane flake-explain: how many of the newest dumps cdb reads (0 = none; ci.ps1 -UiRepeat's passes)
 )
@@ -110,7 +112,8 @@ else { 'CRASH: ' + $n1000 + ' crash event(s) (1000), ' + $n1001 + ' report event
 # lane crash-capture: only with -RequireDump (ci.ps1 -RequireDump), so no other run gains a FAILED line
 if ($RequireDump) {
   $missing = @($probes | Where-Object { -not $_[2] } | ForEach-Object { $_[0] + ' pid ' + $_[1] })
-  if ($probes.Count -eq 0) { 'CRASH-CAPTURE: FAILED (no crash probe ran: no crash-probe pid file)' }
+  if ($probes.Count -eq 0 -and $Filtered) { 'CRASH-CAPTURE: ok (not checked: the filter left the crash probes out)' }
+  elseif ($probes.Count -eq 0) { 'CRASH-CAPTURE: FAILED (no crash probe ran: no crash-probe pid file)' }
   elseif ($missing.Count) { 'CRASH-CAPTURE: FAILED (' + $missing.Count + ' of ' + $probes.Count + ' probe(s) left no dump: ' + ($missing -join ', ') + ')' }
   else { 'CRASH-CAPTURE: ok (' + $probes.Count + ' of ' + $probes.Count + ' probe(s) left a dump)' }
 }

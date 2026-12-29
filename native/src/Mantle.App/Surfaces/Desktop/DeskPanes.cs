@@ -20,8 +20,10 @@ namespace Mantle.App.Surfaces.Desktop;
 /// </summary>
 internal sealed class DeskPanes
 {
-    static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
-    static readonly FontFamily DisplayFont = new("Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
+    static FontFamily? _displayFont;
+    static FontFamily DisplayFont => _displayFont ??= new("Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
 
     readonly Func<string, Brush> _b;
     public readonly StackPanel Cluster = new() { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };

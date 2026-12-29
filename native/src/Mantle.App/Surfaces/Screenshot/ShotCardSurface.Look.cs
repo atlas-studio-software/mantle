@@ -25,8 +25,10 @@ namespace Mantle.App.Surfaces.Screenshot;
 // the sizes of ui/screenshot/card.css. Built once per window; a card only changes words and what is shown.
 internal sealed partial class ShotCardSurface
 {
-    static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
-    static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
+    static FontFamily? _icons;
+    static FontFamily Icons => _icons ??= new("Segoe Fluent Icons, Segoe MDL2 Assets");   // a XAML object: made at its first use, on the UI thread
     const string GlyphClose = "\uE8BB", GlyphWarn = "\uE7BA", GlyphCheck = "\uE73E", GlyphOpen = "\uE8A7";
     const int SlideInMs = 260, SlideOutMs = 160, FadeInMs = 160, ReducedMs = 120;
     const double SlidePx = 8;

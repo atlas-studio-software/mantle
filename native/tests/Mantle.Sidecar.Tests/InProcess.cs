@@ -17,6 +17,9 @@ namespace Mantle.Sidecar.Tests {
     /// lanes make for every request. Passive is set first, so nothing can touch the live shell.
     internal static string Run(string cmd, Dictionary<string, object> req, out object result) {
       ProgramType.GetField("Passive", BindingFlags.Public | BindingFlags.Static).SetValue(null, true);
+      // Main sets it before anything else and never runs here. Left at 0, "my own session" is process 0's, session 0, so on a
+      // runner every process of the signed-in session counts as another session's ("system") and its app cap is refused.
+      ProgramType.GetField("OwnPid", BindingFlags.Public | BindingFlags.Static).SetValue(null, Process.GetCurrentProcess().Id);
       var run = ProgramType.GetMethod("Run", BindingFlags.NonPublic | BindingFlags.Static, null,
         new[] { typeof(string), typeof(Dictionary<string, object>), typeof(object).MakeByRefType() }, null);
       Assert.IsNotNull(run, "Mantle.Program.Run(string, Dictionary, ref object) was not found");

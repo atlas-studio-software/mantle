@@ -170,6 +170,7 @@ public partial class MantleApp : Application
     Mantle.Core.Features.QuickSettings.BarReadouts? _readouts;   // lane n-bar-qs, host thread
     Mantle.App.Features.Wallpapers.WallpaperHost? _walls;   // lane n-wall-player, host thread
     KeepReady? _keepReady;   // lane n-settings-app, host thread
+    StartParts? _parts;   // the start job, one part at a time (Core/Features/StartParts.cs), host thread
     string? _dirtyNote;
     int _readies;
     Mantle.Core.Args.FirstPing? _firstPing;   // CORE-018
@@ -210,6 +211,9 @@ public partial class MantleApp : Application
         var log = new Action<string>(Host.Log.Line);
         _hub = new ShellStateHub(ShellState.Initial(live ? ShellMode.Live : ShellMode.Test, Host.Args.Has("bar-edge") && Host.Args.ValueOf("bar-edge") == "top" ? BarEdge.Top : BarEdge.Bottom), log);
         _offs.Add(_hub.OnChange(s => _recent.Problems(ShellStateHub.Problems(s).Select(p => new TrayProblem(p.Piece, p.Reason)))));
+        // an optional part that fails is said as a problem, and the start goes on; the rest of this method (the hub, the guard, the
+        // features, the tray, the kill switch, crash recovery) is not optional: without it Mantle must not take the shell
+        var parts = _parts = new StartParts(_hub, log);
         _bus = new CommandBus(new CallLog(log));
         _events = new EventHub(log);
         _broadcast = new StateBroadcast(_hub, _events, log, () => _tray?.Request());
@@ -226,7 +230,9 @@ public partial class MantleApp : Application
         _platform = new ProcessPlatform(opts, new ProcessSidecarLauncher(loop), loop);
         // --- lane native-bar-tasks: the bar's task strip (pins + running apps) reads through the platform's sidecar.
         // The bar was made in OnLaunched before StartHost, so its strip host already exists; this is the host thread.
-        _window?.Tasks?.AttachOnHost(_platform, loop, _bus, _events);   // r7-strip: the bus for ontop.set, the events for ontop.state
+        parts.Run("bartasks", "The bar's apps", () => {
+            _window?.Tasks?.AttachOnHost(_platform, loop, _bus, _events);   // r7-strip: the bus for ontop.set, the events for ontop.state
+        });
         // --- end native-bar-tasks
         // the bar's dock (--dock only; hover is the live default) reserves its app bar through the platform. A test or
         // scratch run's sidecar is passive, so it refuses and nothing is reserved in Windows (the dock line says so).
@@ -271,38 +277,48 @@ public partial class MantleApp : Application
 
         // ---- toasts wiring (lane native-osd-toasts): where a --live run keeps the banner record (notif-banners.json, through
         // the ONE write gate) and finds tools/restore-banners.ps1. ToastsFeature makes its owner only in a --live run.
-        Mantle.Core.Features.Toasts.ToastsFeature.Configure(new(Host.Paths.DataRoot, Host.Files,
-            System.IO.Path.Combine(AppContext.BaseDirectory, "tools", "restore-banners.ps1")));
-        // lane n-toasts: what a click opens (the app's window as the bar lists it, else the bell's list), and who puts Windows'
-        // banners back when Mantle leaves with its helper down
-        Mantle.Core.Features.Toasts.ToastsFeature.Lend(new(
-            Supervised: () => _supervisor?.On == true,
-            Quitting: () => _shutdown.Started || _guard?.Quitting == true,
-            WindowOf: aumid => Mantle.Core.Features.WindowList.RunningWindows.WindowOf(Mantle.App.Surfaces.Bar.Tasks.BarTasksHost.Newest, aumid),
-            Focus: hwnd => {
-                var done = new System.Threading.Tasks.TaskCompletionSource<string?>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-                if (_window?.Tasks is not { } tasks) return System.Threading.Tasks.Task.FromResult<string?>("the bar is not up");
-                tasks.Window(hwnd, "focus", r => done.TrySetResult(r.Ok ? null : r.Reason ?? "no reason"));
-                return done.Task;
-            },
-            OpenList: () => {
-                if (_events == null || _window == null) return "the bar is not up";
-                _events.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask("n", onlyOpen: true));
-                return null;
-            }));
+        parts.Run("toasts", "Banners", () => {
+            Mantle.Core.Features.Toasts.ToastsFeature.Configure(new(Host.Paths.DataRoot, Host.Files,
+                System.IO.Path.Combine(AppContext.BaseDirectory, "tools", "restore-banners.ps1")));
+            // lane n-toasts: what a click opens (the app's window as the bar lists it, else the bell's list), and who puts Windows'
+            // banners back when Mantle leaves with its helper down
+            Mantle.Core.Features.Toasts.ToastsFeature.Lend(new(
+                Supervised: () => _supervisor?.On == true,
+                Quitting: () => _shutdown.Started || _guard?.Quitting == true,
+                WindowOf: aumid => Mantle.Core.Features.WindowList.RunningWindows.WindowOf(Mantle.App.Surfaces.Bar.Tasks.BarTasksHost.Newest, aumid),
+                Focus: hwnd => {
+                    var done = new System.Threading.Tasks.TaskCompletionSource<string?>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (_window?.Tasks is not { } tasks) return System.Threading.Tasks.Task.FromResult<string?>("the bar is not up");
+                    tasks.Window(hwnd, "focus", r => done.TrySetResult(r.Ok ? null : r.Reason ?? "no reason"));
+                    return done.Task;
+                },
+                OpenList: () => {
+                    if (_events == null || _window == null) return "the bar is not up";
+                    _events.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask("n", onlyOpen: true));
+                    return null;
+                }));
+        });
         // ---- calendar wiring, part 1 (lane native-r7-calendar): [Feature("gcal")] keeps its files in <userData>\gcal (token.bin,
         // client.bin, cache.json) through the ONE write gate; a --test run never sends anything to Google (GcalFeature).
-        Mantle.Core.Features.Calendar.GcalFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
+        parts.Run("gcal", "Google Calendar", () => {
+            Mantle.Core.Features.Calendar.GcalFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
+        });
         // ---- top bar wiring (lane native-r7-topbar): the ping test history (ping-tests.json) in the data root, through the ONE write gate
-        Mantle.Core.Features.TopBar.TopBarFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
-        // the top-row hints keep a hint in dark only (the look made below; until then, light: nothing kept)
-        Mantle.Core.Features.TopBar.TopBarFeature.ConfigureHints(new(() => _look?.Now == "dark"));
+        parts.Run("topbar", "Top bar", () => {
+            Mantle.Core.Features.TopBar.TopBarFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
+            // the top-row hints keep a hint in dark only (the look made below; until then, light: nothing kept)
+            Mantle.Core.Features.TopBar.TopBarFeature.ConfigureHints(new(() => _look?.Now == "dark"));
+        });
         // ---- game mode wiring (lane native-r7-media3): [Feature("gamemode")] keeps gamemode-restore.json in <userData> through
         // the ONE write gate; a --test run is a dry run (nothing sent) and reads only the test profile's record.
-        Mantle.Core.Features.GameMode.GameModeFeature.Configure(new(Host.Paths.DataRoot, OwnPids: () => new[] { Environment.ProcessId }, Files: Host.Files,
-            WallpaperHold: why => _walls?.Owner.Game(why) ?? false));   // lane n-wall-player: in a game nothing of it runs
+        parts.Run("gamemode", "Game mode", () => {
+            Mantle.Core.Features.GameMode.GameModeFeature.Configure(new(Host.Paths.DataRoot, OwnPids: () => new[] { Environment.ProcessId }, Files: Host.Files,
+                WallpaperHold: why => _walls?.Owner.Game(why) ?? false));   // lane n-wall-player: in a game nothing of it runs
+        });
         // ---- windows pieces wiring (lane n-win-pieces): the undo record beside Electron's settings, through the ONE write gate
-        Mantle.Core.Features.RamReclaim.RamReclaimFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
+        parts.Run("ramreclaim", "Memory clean-up", () => {
+            Mantle.Core.Features.RamReclaim.RamReclaimFeature.Configure(new(Host.Paths.DataRoot, Host.Files));
+        });
 
         // the feature host on the ONE write gate's stores
         _stores = Stores.For(Host.Paths, Host.Gate, Host.Log);
@@ -314,12 +330,14 @@ public partial class MantleApp : Application
         // feature's 10 min idle drop closes the pad's window through NotesSurface.Drop. The pad is read and changed only on
         // the host thread (NotesSurface.HostPost = this loop's Post).
         // Its timers (the 400 ms autosave, the 3 s cap) run on the host's own clock, like every other feature's (stage 11).
-        Mantle.App.Surfaces.QuickNotes.NotesSurface.HostPost = loop.Post;
-        Mantle.Core.Features.Notes.NotesFeature.Configure(new(Safe: Host.Files, Clock: clock, RescueDir: Host.Paths.DataRoot,
-            UserProfile: Host.Gate.NotesProfile, DataRoot: Host.Paths.DataRoot, Surface: true,
-            DropPad: Mantle.App.Surfaces.QuickNotes.NotesSurface.Drop));
-        if (Mantle.Core.Features.Notes.NotesPaths.DocumentsNote(Host.Gate.NotesProfile, Mantle.Core.Features.Notes.NotesPaths.KnownDocuments()) is { } docsNote)
-            log(docsNote);   // once per run: Windows' Documents was moved (OneDrive); the notes stay in the literal one
+        parts.Run("notes", "Notes", () => {
+            Mantle.App.Surfaces.QuickNotes.NotesSurface.HostPost = loop.Post;
+            Mantle.Core.Features.Notes.NotesFeature.Configure(new(Safe: Host.Files, Clock: clock, RescueDir: Host.Paths.DataRoot,
+                UserProfile: Host.Gate.NotesProfile, DataRoot: Host.Paths.DataRoot, Surface: true,
+                DropPad: Mantle.App.Surfaces.QuickNotes.NotesSurface.Drop));
+            if (Mantle.Core.Features.Notes.NotesPaths.DocumentsNote(Host.Gate.NotesProfile, Mantle.Core.Features.Notes.NotesPaths.KnownDocuments()) is { } docsNote)
+                log(docsNote);   // once per run: Windows' Documents was moved (OneDrive); the notes stay in the literal one
+        });
         // ---- stage 10 feature wiring (lane r11-app-wiring), before the host loads its features (FeatureSeam.Start below).
         // Each Host only says where things are; every feature still decides its own health, and with no surface (the
         // clipboard panel, the emoji picker, the switcher overlay, Task View) each stays unhealthy or asks nothing, so its
@@ -327,24 +345,34 @@ public partial class MantleApp : Application
         // clipboard: the pins file only where the ONE write gate lets native write it (and its .tmp / .unreadable);
         // anywhere else pins are kept for this run and Electron's file is never touched (ClipHost.PinsFor). A failed check
         // is said in words and keeps pins for the run (ClipHost.PinsOrRunOnly, tested in AppWiringTests).
-        Mantle.Core.Features.Clipboard.ClipboardFeature.Configure(new(
-            () => Mantle.Core.Features.Clipboard.ClipHost.PinsOrRunOnly(Host.Paths.DataRoot, Host.Gate), clock));
-        Mantle.Core.Features.Emoji.EmojiFeature.Configure(new(clock));
-        Mantle.Core.Features.Project.ProjectFeature.Configure(new(clock));
+        parts.Run("clipboard", "Clipboard history", () => {
+            Mantle.Core.Features.Clipboard.ClipboardFeature.Configure(new(
+                () => Mantle.Core.Features.Clipboard.ClipHost.PinsOrRunOnly(Host.Paths.DataRoot, Host.Gate), clock));
+        });
+        parts.Run("emoji", "Emoji picker", () => {
+            Mantle.Core.Features.Emoji.EmojiFeature.Configure(new(clock));
+        });
+        parts.Run("project", "Project screen", () => {
+            Mantle.Core.Features.Project.ProjectFeature.Configure(new(clock));
+        });
         // timer: the game state is Mantle's one rest (RestCoordinator, driven by game mode; made further down, so it is read
         // at each ask, and "unknown" until it exists).
         // ---- timer pop-up wiring (lane n-timer-notes): the done pop-up is one of Mantle's own banners, drawn by ToastsSurface;
         // the chime and the plain beep are Windows' own calls (Surfaces/Toasts/TimerSound.cs), never asked for in a --test run.
-        Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock, Resting: Mantle.Core.Features.Timers.TimerFeature.RestingFrom(() => _rest),
-            Beep: why => Mantle.App.Surfaces.Toasts.TimerSound.Beep(why, log), Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
-            Chime: Mantle.App.Surfaces.Toasts.TimerSound.Chime));
+        parts.Run("timer", "Timer", () => {
+            Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock, Resting: Mantle.Core.Features.Timers.TimerFeature.RestingFrom(() => _rest),
+                Beep: why => Mantle.App.Surfaces.Toasts.TimerSound.Beep(why, log), Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
+                Chime: Mantle.App.Surfaces.Toasts.TimerSound.Chime));
+        });
         // ---- updates wiring (lane n-updates): the offer is one of Mantle's own banners and a tray row. A link opens in the
         // browser, off the host thread; a --test run opens nothing and asks only the pretend GitHub its own test runs.
-        var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
-        Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
-            Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
-            Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
-            TestFile: Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable)));
+        parts.Run("updates", "Updates", () => {
+            var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
+            Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
+                Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
+                Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
+                TestFile: Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable)));
+        });
         // ---- end updates wiring
         // ---- switcher wiring (lane n-switcher)
         // The stop/rest hand-back goes through the UNSCOPED platform (the feature's own refuses calls once its stop began), so a
@@ -352,151 +380,177 @@ public partial class MantleApp : Application
         // given back when it stops drawing. The window's app pictures come over
         // the same sidecar road as the launcher's. Only a VISIBLE test run may show it, for the events its test writes.
         var swPlatform = _platform;
-        var swOverlay = Mantle.App.Surfaces.Switcher.SwitcherOverlay.Instance;
-        bool swLab = test && !Host.Quiet;
-        swOverlay.IconSource = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(swPlatform), () => loop.NowMs,
-            () => swPlatform.Status.Ready ? null : (swPlatform.Status.Reason.Length > 0 ? swPlatform.Status.Reason : "it is not running"));
-        _offs.Add(swPlatform.On("windows", ev => swOverlay.Windows(ev.Body)));
-        Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Overlay: swOverlay, Clock: clock,
-            HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(swPlatform), Proof: true, ShowInTest: swLab,
-            AltDown: swLab ? null : Mantle.App.Surfaces.Switcher.SwitcherOverlay.AltDown,
-            AllowForeground: Mantle.App.Surfaces.Switcher.SwitcherOverlay.AllowForeground,
-            // ---- switcher wiring (lane n-switch-audit): a pinned app's own name in the "could not switch" notice
-            PinnedName: hwnd => Mantle.Core.Features.Switcher.SwitcherWords.PinnedName(Mantle.App.Surfaces.Bar.Tasks.BarTasksHost.Newest, hwnd),
-            OnState: s => { _switcherTray = s; _tray?.Request(); },   // the tray menu's two switches (SWI-128)
-            // ---- Win+N / Win+A wiring (lane n-bar): the bar opens its own notification centre and quick settings for them
-            OnWinKey: key => _events?.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask(key))));
-            // ---- end Win+N / Win+A wiring
-        if (swLab) Mantle.App.Surfaces.Switcher.SwitcherScript.Watch(Host.Env("MANTLE_TEST_SWITCHER"), clock, _bus!, log);
+        parts.Run("switcher", "Alt+Tab", () => {
+            var swOverlay = Mantle.App.Surfaces.Switcher.SwitcherOverlay.Instance;
+            bool swLab = test && !Host.Quiet;
+            swOverlay.IconSource = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(swPlatform), () => loop.NowMs,
+                () => swPlatform.Status.Ready ? null : (swPlatform.Status.Reason.Length > 0 ? swPlatform.Status.Reason : "it is not running"));
+            _offs.Add(swPlatform.On("windows", ev => swOverlay.Windows(ev.Body)));
+            Mantle.Core.Features.Switcher.SwitcherFeature.Configure(new(Overlay: swOverlay, Clock: clock,
+                HandBack: Mantle.Core.Features.Switcher.SwitcherFeature.HandBackVia(swPlatform), Proof: true, ShowInTest: swLab,
+                AltDown: swLab ? null : Mantle.App.Surfaces.Switcher.SwitcherOverlay.AltDown,
+                AllowForeground: Mantle.App.Surfaces.Switcher.SwitcherOverlay.AllowForeground,
+                // ---- switcher wiring (lane n-switch-audit): a pinned app's own name in the "could not switch" notice
+                PinnedName: hwnd => Mantle.Core.Features.Switcher.SwitcherWords.PinnedName(Mantle.App.Surfaces.Bar.Tasks.BarTasksHost.Newest, hwnd),
+                OnState: s => { _switcherTray = s; _tray?.Request(); },   // the tray menu's two switches (SWI-128)
+                // ---- Win+N / Win+A wiring (lane n-bar): the bar opens its own notification centre and quick settings for them
+                OnWinKey: key => _events?.Publish(Mantle.Core.Features.BarShell.WinKeyPanels.Event, Mantle.Core.Features.BarShell.WinKeyPanels.Ask(key))));
+                // ---- end Win+N / Win+A wiring
+            if (swLab) Mantle.App.Surfaces.Switcher.SwitcherScript.Watch(Host.Env("MANTLE_TEST_SWITCHER"), clock, _bus!, log);
+        });
         // ---- end switcher wiring
         // ---- snap wiring (lane n-snap)
         // The snap panel's window (Win+Z, Snap Assist, the notice). Only a VISIBLE test run takes its keys from a test's file.
-        bool snapLab = test && !Host.Quiet;
-        Mantle.Core.Features.Snap.SnapFeature.Configure(new(Mantle.App.Surfaces.Snap.SnapOverlay.Instance, snapLab));
-        if (snapLab) Mantle.App.Surfaces.Snap.SnapScript.Watch(Host.Env("MANTLE_TEST_SNAP"), clock, _bus!, log);
+        parts.Run("snap", "Snap", () => {
+            bool snapLab = test && !Host.Quiet;
+            Mantle.Core.Features.Snap.SnapFeature.Configure(new(Mantle.App.Surfaces.Snap.SnapOverlay.Instance, snapLab));
+            if (snapLab) Mantle.App.Surfaces.Snap.SnapScript.Watch(Host.Env("MANTLE_TEST_SNAP"), clock, _bus!, log);
+        });
         // ---- end snap wiring
         // ---- Task View wiring (lane n-taskview)
         // Win+Tab is taken while the feature is on and healthy. When its window cannot be made or opened in Electron's time,
         // Windows' own Task View opens for that press (the shell folder below is its own shortcut) and the key is Windows' for
         // a minute. A game rest, the switch and Mantle's end give the key back. Only a VISIBLE test run takes a made-up list.
-        var tvOverlay = Mantle.App.Surfaces.TaskView.TaskViewOverlay.Instance;
-        tvOverlay.Clock = clock;
-        _offs.Add(swPlatform.On("windows", ev => tvOverlay.Windows(ev.Body)));
-        bool tvLab = test && !Host.Quiet;
-        Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Surface: tvOverlay, Clock: clock,
-            KeepReady: () => _keepReady?.Get("taskview") ?? false,
-            OpenWindowsOwn: () => OpenWindowsPage("shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}", test, log), Lab: tvLab));
-        if (tvLab) Mantle.App.Surfaces.TaskView.TaskViewScript.Watch(Host.Env("MANTLE_TEST_TASKVIEW"), clock, _bus!, log);
+        parts.Run("taskview", "Task View", () => {
+            var tvOverlay = Mantle.App.Surfaces.TaskView.TaskViewOverlay.Instance;
+            tvOverlay.Clock = clock;
+            _offs.Add(swPlatform.On("windows", ev => tvOverlay.Windows(ev.Body)));
+            bool tvLab = test && !Host.Quiet;
+            Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Surface: tvOverlay, Clock: clock,
+                KeepReady: () => _keepReady?.Get("taskview") ?? false,
+                OpenWindowsOwn: () => OpenWindowsPage("shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}", test, log), Lab: tvLab));
+            if (tvLab) Mantle.App.Surfaces.TaskView.TaskViewScript.Watch(Host.Env("MANTLE_TEST_TASKVIEW"), clock, _bus!, log);
+        });
         // ---- end Task View wiring
         // ---- unfold wiring (lane n-unfold)
         // The overlay windows, the picture's decoder, and what Windows says of the lock and the last input. A test run asks
         // Windows neither: its lock is the one a test sends. Only a VISIBLE test run takes its signals from a test's file.
-        Mantle.Core.Features.Unfold.UnfoldFeature.Configure(new(
-            Windows: Mantle.App.Features.Unfold.UnfoldWindows.Instance.Use(_queue!, l => log("unfold: " + l)), Reader: new Mantle.App.Features.Unfold.UnfoldPictures(), Clock: clock,
-            Locked: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.Locked, SinceInputMs: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.SinceInputMs,
-            Reduced: Mantle.App.Shell.Levitate.LevitateMotion.Reduced));
-        if (test && !Host.Quiet) Mantle.App.Features.Unfold.UnfoldScript.Watch(Host.Env("MANTLE_TEST_UNFOLD"), clock, _bus!, log);
+        parts.Run("unfold", "Unfold", () => {
+            Mantle.Core.Features.Unfold.UnfoldFeature.Configure(new(
+                Windows: Mantle.App.Features.Unfold.UnfoldWindows.Instance.Use(_queue!, l => log("unfold: " + l)), Reader: new Mantle.App.Features.Unfold.UnfoldPictures(), Clock: clock,
+                Locked: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.Locked, SinceInputMs: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.SinceInputMs,
+                Reduced: Mantle.App.Shell.Levitate.LevitateMotion.Reduced));
+            if (test && !Host.Quiet) Mantle.App.Features.Unfold.UnfoldScript.Watch(Host.Env("MANTLE_TEST_UNFOLD"), clock, _bus!, log);
+        });
         // ---- end unfold wiring
         // ---- look-away wiring (lane n-lookaway)
         // A test run never opens the camera and asks Windows nothing: its pictures come from the folder a test names.
-        var stills = Host.Env(Mantle.Core.Features.LookAway.LookStills.Variable);
-        Mantle.Core.Features.LookAway.LookAwayFeature.Configure(new(
-            Camera: !test ? () => new Mantle.App.Features.LookAway.WindowsCamera(test) : stills != null ? () => new Mantle.App.Features.LookAway.StillsCamera(stills) : null,
-            NoCamera: "in a test the camera only opens with made-up pictures (" + Mantle.Core.Features.LookAway.LookStills.Variable + " is not set)", Clock: clock,
-            Locked: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.Locked, SinceInputMs: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.SinceInputMs,
-            OthersUse: test ? null : Mantle.Core.Features.LookAway.CameraUse.Read));
+        parts.Run("lookaway", "Look away", () => {
+            var stills = Host.Env(Mantle.Core.Features.LookAway.LookStills.Variable);
+            Mantle.Core.Features.LookAway.LookAwayFeature.Configure(new(
+                Camera: !test ? () => new Mantle.App.Features.LookAway.WindowsCamera(test) : stills != null ? () => new Mantle.App.Features.LookAway.StillsCamera(stills) : null,
+                NoCamera: "in a test the camera only opens with made-up pictures (" + Mantle.Core.Features.LookAway.LookStills.Variable + " is not set)", Clock: clock,
+                Locked: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.Locked, SinceInputMs: test ? null : Mantle.App.Features.Unfold.UnfoldSystem.SinceInputMs,
+                OthersUse: test ? null : Mantle.Core.Features.LookAway.CameraUse.Read));
+        });
         // ---- end look-away wiring
         // ---- Mantle Settings wiring (round 3a): [Feature("settings")] opens and closes the island (Surfaces/Settings) on its UI
         // thread; until that surface is made (StartSurfaces, below) an open is refused in words. The switcher's settings go
         // through the bus (caller "settings"). Win+I is taken only while the feature is on and healthy.
-        var settingsBus = _bus!;
-        Mantle.Core.Features.Settings.SettingsFeature.Configure(new(
-            Show: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Ask,
-            Call: (name, args) => settingsBus.CallAsync(name, args, "settings"),
-            Clock: clock,
-            Hide: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Close,
-            // ---- settings options wiring (lane n-join): Windows' own folder dialog for a folder setting; never in a --test run
-            PickFolder: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Pick,
-            // ---- settings window wiring (lane n-settings-window)
-            Behind: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Behind,
-            Glass: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Glass,
-            // the switches name only the windows that can really be kept
-            KeepReady: _keepReady = new KeepReady(_stores.Open(KeepReady.FileName), log, "settings", "taskmgr", "files", "taskview"),
-            LogFile: Host.Paths.LogFile,
-            OpenWindows: uri => OpenWindowsPage(uri, test, log),
-            Ended: Mantle.App.Surfaces.SettingsIsland.SettingsDesk.Drop));
-        var settingsEvents = _events!; var settingsLoop = _hostLoop!;
-        // the window's own tests add a section with every kind of row, over made-up answers; never outside --test
-        bool settingsTestPages = test && Host.Env("MANTLE_SETTINGS_TEST_PAGES") == "1";
-        Mantle.App.Surfaces.SettingsIsland.SettingsDesk.Configure(() =>
-        {
-            if (Mantle.Core.Features.Settings.SettingsFeature.Current is not { } f) return null;
-            Mantle.Core.Features.Settings.Kit.ISettingsRoad road = f.Road(settingsBus, settingsEvents, Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Owner);
-            System.Collections.Generic.IReadOnlyList<Mantle.Core.Features.Settings.Kit.SectionSource> all = Mantle.Generated.SettingsCatalog.All;
-            if (settingsTestPages)
+        parts.Run("settings", "Mantle Settings", () => {
+            var settingsBus = _bus!;
+            Mantle.Core.Features.Settings.SettingsFeature.Configure(new(
+                Show: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Ask,
+                Call: (name, args) => settingsBus.CallAsync(name, args, "settings"),
+                Clock: clock,
+                Hide: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Close,
+                // ---- settings options wiring (lane n-join): Windows' own folder dialog for a folder setting; never in a --test run
+                PickFolder: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Pick,
+                // ---- settings window wiring (lane n-settings-window)
+                Behind: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Behind,
+                Glass: Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Glass,
+                // the switches name only the windows that can really be kept
+                KeepReady: _keepReady = new KeepReady(_stores.Open(KeepReady.FileName), log, "settings", "taskmgr", "files", "taskview"),
+                LogFile: Host.Paths.LogFile,
+                OpenWindows: uri => OpenWindowsPage(uri, test, log),
+                Ended: Mantle.App.Surfaces.SettingsIsland.SettingsDesk.Drop));
+            var settingsEvents = _events!; var settingsLoop = _hostLoop!;
+            // the window's own tests add a section with every kind of row, over made-up answers; never outside --test
+            bool settingsTestPages = test && Host.Env("MANTLE_SETTINGS_TEST_PAGES") == "1";
+            Mantle.App.Surfaces.SettingsIsland.SettingsDesk.Configure(() =>
             {
-                road = new Mantle.Core.Features.Settings.SettingsTestPages.Road(road, () => clock.NowMs);
-                all = [.. all, Mantle.Core.Features.Settings.SettingsTestPages.Source];
-            }
-            return new Mantle.Core.Features.Settings.Kit.SettingsWindowModel(() => new Mantle.Core.Features.Settings.Kit.SettingsMap(all), road, clock,
-                Mantle.Core.Features.LauncherIndex.SettingsTable.Pages, log);
-        }, a => settingsLoop.Post(a));
+                if (Mantle.Core.Features.Settings.SettingsFeature.Current is not { } f) return null;
+                Mantle.Core.Features.Settings.Kit.ISettingsRoad road = f.Road(settingsBus, settingsEvents, Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Owner);
+                System.Collections.Generic.IReadOnlyList<Mantle.Core.Features.Settings.Kit.SectionSource> all = Mantle.Generated.SettingsCatalog.All;
+                if (settingsTestPages)
+                {
+                    road = new Mantle.Core.Features.Settings.SettingsTestPages.Road(road, () => clock.NowMs);
+                    all = [.. all, Mantle.Core.Features.Settings.SettingsTestPages.Source];
+                }
+                return new Mantle.Core.Features.Settings.Kit.SettingsWindowModel(() => new Mantle.Core.Features.Settings.Kit.SettingsMap(all), road, clock,
+                    Mantle.Core.Features.LauncherIndex.SettingsTable.Pages, log);
+            }, a => settingsLoop.Post(a));
+        });
         // ---- end settings window wiring
         // ---- round 3c: Mantle's task manager. The window is Surfaces/TaskManagerWindow/TaskMgrSurface (so Window is true and
         // Ctrl+Shift+Esc is taken while the feature is on, healthy and no game runs). Its icons come through the shared
         // IconResolver class on the sidecar's "icon" verb (the launcher's and the bar's road), a few per sample, on the host thread.
-        var tmPlatform = _platform;
-        var tmIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(tmPlatform), () => loop.NowMs,
-            () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
-        Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
-            Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        parts.Run("taskmgr", "Task Manager", () => {
+            var tmPlatform = _platform;
+            var tmIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(tmPlatform), () => loop.NowMs,
+                () => tmPlatform.Status.Ready ? null : (tmPlatform.Status.Reason.Length > 0 ? tmPlatform.Status.Reason : "it is not running"));
+            Mantle.Core.Features.TaskManager.TaskMgrFeature.Configure(new(Window: true, Clock: clock,
+                Icon: async path => (await tmIcons.ForAsync(new[] { path }).ConfigureAwait(true)).Icon, MantlePid: Environment.ProcessId));
+        });
         // ---- screen recording wiring (lane rec-1221)
         // One recorder process per recording, and NOT in the kill-on-close job: when Mantle dies its stdin closes and it finishes
         // the file itself. In a --test run it records only the stand-in window the test names.
-        Mantle.Core.Features.ScreenRec.ScreenRecFeature.Configure(new(
-            Launcher: new ProcessSidecarLauncher(loop, null, "a recorder outlives Mantle just long enough to finish its file"),
-            Exe: sidecarExe, Clock: clock,
-            Pick: () => Mantle.Core.Features.ScreenRec.RegionRecorder.PickAsync(_bus!), Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
-            StandIn: test ? Host.Env("MANTLE_REC_TEST_STANDIN") : null));
+        parts.Run("screenrec", "Screen recording", () => {
+            Mantle.Core.Features.ScreenRec.ScreenRecFeature.Configure(new(
+                Launcher: new ProcessSidecarLauncher(loop, null, "a recorder outlives Mantle just long enough to finish its file"),
+                Exe: sidecarExe, Clock: clock,
+                Pick: () => Mantle.Core.Features.ScreenRec.RegionRecorder.PickAsync(_bus!), Shell: Mantle.App.Surfaces.ScreenRec.RecWindow.Open,
+                StandIn: test ? Host.Env("MANTLE_REC_TEST_STANDIN") : null));
+        });
         // ---- end screen recording wiring
         // ---- clips wiring (lane rec-1221)
         // A --test run lists only the folder its test names (else an empty one under %TEMP%), never sends a key, and puts deleted
         // clips in the folder its test names, never in the Recycle Bin.
-        Mantle.Core.Features.Clips.ClipsFeature.Configure(new(Surface: Mantle.App.Surfaces.Clips.ClipsBridge.It.On(loop.Post),
-            DataRoot: Host.Paths.DataRoot, Clock: clock, Folder: test ? Host.Env("MANTLE_CLIPS_TEST_FOLDER") : null,
-            FakeRecorder: test && Host.Env("MANTLE_CLIPS_TEST_FAKEREC") == "1", TestBin: test ? Host.Env("MANTLE_CLIPS_TEST_BIN") : null));
+        parts.Run("clips", "Clips", () => {
+            Mantle.Core.Features.Clips.ClipsFeature.Configure(new(Surface: Mantle.App.Surfaces.Clips.ClipsBridge.It.On(loop.Post),
+                DataRoot: Host.Paths.DataRoot, Clock: clock, Folder: test ? Host.Env("MANTLE_CLIPS_TEST_FOLDER") : null,
+                FakeRecorder: test && Host.Env("MANTLE_CLIPS_TEST_FAKEREC") == "1", TestBin: test ? Host.Env("MANTLE_CLIPS_TEST_BIN") : null));
+        });
         // ---- end clips wiring
         // ---- screenshot wiring (lane n-shot-overlay): what [Feature("screenshot")] cannot do itself: plain text on the clipboard
         // (Copy text, Copy path) on the UI thread, Windows' own snip when Mantle's overlay fails, the saved picture and its folder.
         // A --test run is a dry run in the feature: nothing is written or opened.
         // Record in the overlay is the screen recorder above, over its own commands (a UI test may ask for one that records nothing).
-        Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
-            Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
-            OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
-            ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
-            Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)
-                ?? new Mantle.Core.Features.ScreenRec.RegionRecorder(_bus, _events, m => log("[screenrec] " + m))));
+        parts.Run("screenshot", "Screenshots", () => {
+            Mantle.Core.Features.Screenshot.ScreenshotFeature.Configure(new(Clock: clock,
+                Clipboard: new Mantle.App.Surfaces.Screenshot.ShotClipboard(work => _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("screenshot text")) work(); }) ?? false),
+                OpenUri: Mantle.App.Surfaces.Screenshot.ShotOpen.Uri, OpenFile: Mantle.App.Surfaces.Screenshot.ShotOpen.File,
+                ShowInFolder: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
+                Recorder: Mantle.App.Surfaces.Screenshot.ShotTestRecorder.For(test)
+                    ?? new Mantle.Core.Features.ScreenRec.RegionRecorder(_bus, _events, m => log("[screenrec] " + m))));
+        });
         // ---- end screenshot wiring ----
         // ---- files wiring (lane n-files)
         // Mantle's Files window is Surfaces/Files (so Window is true and Win+E is taken while the feature is on and healthy).
-        Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot,
-            // "More" in the right-click menu: this program once more, with a hidden switch, only while that menu is in use
-            Menus: Mantle.Core.Features.Files.Menu.FilesMenuChild.Of(Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "MantleNative.exe")),
-            // a --test run may write only inside the test's own sandbox folder; without one Core refuses every write
-            Sandbox: test ? Mantle.Core.Features.Files.FilesPaths.SandboxRoot(Environment.GetEnvironmentVariable("MANTLE_FILES_SANDBOX"), System.IO.Path.GetTempPath(), System.IO.Directory.Exists) : null));
+        parts.Run("files", "Mantle Files", () => {
+            Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot,
+                // "More" in the right-click menu: this program once more, with a hidden switch, only while that menu is in use
+                Menus: Mantle.Core.Features.Files.Menu.FilesMenuChild.Of(Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "MantleNative.exe")),
+                // a --test run may write only inside the test's own sandbox folder; without one Core refuses every write
+                Sandbox: test ? Mantle.Core.Features.Files.FilesPaths.SandboxRoot(Environment.GetEnvironmentVariable("MANTLE_FILES_SANDBOX"), System.IO.Path.GetTempPath(), System.IO.Directory.Exists) : null));
+        });
         // ---- end files wiring
         // ---- player wiring (lane n-player2). The window is Surfaces/Player
-        Mantle.Core.Features.Player.PlayerFeature.Configure(new(Shell: Mantle.App.Surfaces.Player.PlayerShell.Instance, Owner: Mantle.App.Surfaces.Player.PlayerShell.Owner, Clock: clock, DataRoot: Host.Paths.DataRoot, Files: Host.Files,
-            Roots: Mantle.Core.Features.Player.PlayerFeature.RootsFor(test, Host.Env("MANTLE_PLAYER_TEST_ROOTS"),
-                Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)),
-            ShowInFiles: p => new(Mantle.Core.Features.Files.FilesFeature.Current is { } files ? files.Open(p, null, "Mantle Player") is { Ok: false } no ? no.Error : null : "Mantle Files is not running"),
-            Explorer: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
-            Defaults: new(Environment.ProcessPath ?? "")));
+        parts.Run("player", "Mantle Player", () => {
+            Mantle.Core.Features.Player.PlayerFeature.Configure(new(Shell: Mantle.App.Surfaces.Player.PlayerShell.Instance, Owner: Mantle.App.Surfaces.Player.PlayerShell.Owner, Clock: clock, DataRoot: Host.Paths.DataRoot, Files: Host.Files,
+                Roots: Mantle.Core.Features.Player.PlayerFeature.RootsFor(test, Host.Env("MANTLE_PLAYER_TEST_ROOTS"),
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)),
+                ShowInFiles: p => new(Mantle.Core.Features.Files.FilesFeature.Current is { } files ? files.Open(p, null, "Mantle Player") is { Ok: false } no ? no.Error : null : "Mantle Files is not running"),
+                Explorer: Mantle.App.Surfaces.Screenshot.ShotOpen.InFolder,
+                Defaults: new(Environment.ProcessPath ?? "")));
+        });
         // ---- end player wiring
         // ---- layouts wiring (lane n-layouts): the launcher's "Layout: <name>" rows, filled by the feature; made here because
         // the features load before the launcher does. An unreadable or partly bad layouts.json is copied aside, not lost.
         var layoutRows = new Mantle.Core.Features.Run.LauncherLayouts();
-        Mantle.Core.Features.Layouts.LayoutsFeature.Configure(new(Clock: clock, Launcher: layoutRows));
+        parts.Run("layouts", "Layouts", () => {
+            Mantle.Core.Features.Layouts.LayoutsFeature.Configure(new(Clock: clock, Launcher: layoutRows));
+        });
         // ---- end layouts wiring
         // ---- end stage 10 feature wiring
         _features = new FeatureHost(new FeatureHostOptions {
@@ -532,112 +586,131 @@ public partial class MantleApp : Application
         // the look (main.js getTheme + getLook): theme.json and look-sync.json through the ONE gate's stores, look.json
         // through its writer (only a --live sole shell writes the user's own; test and scratch runs their own folder)
         string themeKey = ThemeKey;
-        if (themeKey != ThemeCore.PersonalizeKey) log($"theme: this test run follows Windows' mode from HKCU\\{themeKey} (MANTLE_TEST_THEME_KEY), never the user's own");
-        _look = new LookShell(new LookShellOptions {
-            Stores = _stores, Files = Host.Files, LookDir = Host.Paths.LookSyncDir, WindowsMode = () => ThemeCore.ReadWindowsMode(themeKey),
-            Post = loop.Post, Events = _events, Log = Host.Log, PinnedTheme = Host.Args.Theme, Test = Host.Args.Test,
-            Busy = () => ToastQueue.Busy(Mantle.App.Surfaces.Bar.Frame.BarFront.Read(), _rest?.RestingWhy), Later = (after, run) => loop.Delay(after, run),
+        parts.Run("look", "Colours and theme", () => {
+            if (themeKey != ThemeCore.PersonalizeKey) log($"theme: this test run follows Windows' mode from HKCU\\{themeKey} (MANTLE_TEST_THEME_KEY), never the user's own");
+            _look = new LookShell(new LookShellOptions {
+                Stores = _stores, Files = Host.Files, LookDir = Host.Paths.LookSyncDir, WindowsMode = () => ThemeCore.ReadWindowsMode(themeKey),
+                Post = loop.Post, Events = _events, Log = Host.Log, PinnedTheme = Host.Args.Theme, Test = Host.Args.Test,
+                Busy = () => ToastQueue.Busy(Mantle.App.Surfaces.Bar.Frame.BarFront.Read(), _rest?.RestingWhy), Later = (after, run) => loop.Delay(after, run),
+            });
+            _offs.Add(Catalogs.Register(_bus, _look));
+            _look.Shown += p => {
+                ThemeNow = p;
+                if (!UiExitGate.App.Pass("a theme change")) return;   // lane quit-exit (c): not onto windows that are closing
+                _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("a theme change")) Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p))); });
+            };
+            ThemeNow = _look.Payload();
+            _look.Start();
         });
-        _offs.Add(Catalogs.Register(_bus, _look));
-        _look.Shown += p => {
-            ThemeNow = p;
-            if (!UiExitGate.App.Pass("a theme change")) return;   // lane quit-exit (c): not onto windows that are closing
-            _queue?.PostUi("app work", () => { if (UiExitGate.App.Pass("a theme change")) Mantle.Core.Logging.UiSlice.Run("the host's theme", null, () => UiTimed("theme: the bar taking the host's theme", () => ThemeShown?.Invoke(p))); });
-        };
-        ThemeNow = _look.Payload();
-        _look.Start();
-        if (_queue != null) Mantle.App.Shell.Glass.DesktopGlass.Feed(_look.Look, _queue);   // the see-through look's still and tint (look.md)
-        // lane r10-look: Mantle publishes look.json `desktop` (Windows' wallpaper and its still; no top band on v2, lane
-        // r13-desktop-record), even with sync off; a game rest keeps the last record
-        Mantle.App.Shell.Glass.DesktopPublish.Start(_look.Look, Host.Files, () => _rest?.RestingWhy);
-        _look.FollowWindows(themeKey);   // Match Windows follows a change at once (RegNotifyChangeKeyValue), not by polling
-        log($"theme: Mantle is {_look.Now}; the host's theme reaches {ThemeShown?.GetInvocationList().Length ?? 0} surface(s) directly" +
-            (ThemeShown == null ? " (the bar still follows theme.json itself)" : ""));
-        // main.js replayAnswer('theme'): a surface that subscribes gets the theme now, so its first frame is right
-        var look = _look;
-        _offs.Add(_events.Replay("theme", () => look.Payload()));
+        if (_look is { } look) {
+            parts.Run("glass", "The see-through look", () => {
+                if (_queue != null) Mantle.App.Shell.Glass.DesktopGlass.Feed(look.Look, _queue);   // the see-through look's still and tint (look.md)
+                // lane r10-look: Mantle publishes look.json `desktop` (Windows' wallpaper and its still; no top band on v2, lane
+                // r13-desktop-record), even with sync off; a game rest keeps the last record
+                Mantle.App.Shell.Glass.DesktopPublish.Start(look.Look, Host.Files, () => _rest?.RestingWhy);
+            });
+            parts.Run("theme", "Following the theme", () => {
+                look.FollowWindows(themeKey);   // Match Windows follows a change at once (RegNotifyChangeKeyValue), not by polling
+                log($"theme: Mantle is {look.Now}; the host's theme reaches {ThemeShown?.GetInvocationList().Length ?? 0} surface(s) directly" +
+                    (ThemeShown == null ? " (the bar still follows theme.json itself)" : ""));
+                // main.js replayAnswer('theme'): a surface that subscribes gets the theme now, so its first frame is right
+                _offs.Add(_events.Replay("theme", () => look.Payload()));
+            });
+        }
         // ---- launcher wiring (lane native-launcher): apps.index / apps.search / apps.launch, the index warmed at start (LAU-017).
         // A --test run indexes only the scratch fixture MANTLE_TEST_LAUNCHER_DIR names, never the machine's Start Menu.
-        string launcherWhy = "";
-        var launcherInputs = test ? Mantle.Core.Features.LauncherIndex.IndexInputs.ForTestRun(Host.Env(Mantle.Core.Features.LauncherIndex.IndexInputs.TestDirEnv), out launcherWhy)
-            : Mantle.Core.Features.LauncherIndex.IndexInputs.ForWindows();
-        if (test) log("launcher: " + launcherWhy);
-        var launcher = new Mantle.Core.Features.Run.LauncherService(launcherInputs, test, Host.Log) { Layouts = layoutRows };   // lane n-layouts
-        _offs.Add(Mantle.Core.Features.Run.LauncherCommands.Register(_bus, new Mantle.Core.Features.Run.LauncherCommands(launcher)));
-        // the rows' icons: the sidecar's "icon" / "app" through the shared IconResolver (main.js makeIconResolver); its own cache
-        var launcherPlatform = _platform;
-        var launcherIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(launcherPlatform), () => loop.NowMs,
-            () => launcherPlatform.Status.Ready ? null : (launcherPlatform.Status.Reason.Length > 0 ? launcherPlatform.Status.Reason : "it is not running"));
-        launcher.IconSource = path => launcherIcons.ForAsync(new[] { path });
-        // round 3a: the "Mantle Settings" row opens Mantle's island (host thread, where apps.launch runs); else Windows' own
-        launcher.OpenSettings = via => Mantle.Core.Features.Settings.SettingsFeature.Current is { } st
-            ? (st.Open(default, via) is { Ok: false } no ? no.Error ?? "it did not open" : null)
-            : "Mantle Settings is not running";
-        launcher.OpenForPress = _features.OpenPressed;   // a row pressed during a game wakes that one window, as the bar's icon does
-        // Lock, Sleep and the window actions go to the sidecar through the platform (LauncherPower), on the host thread
-        launcher.Platform = launcherPlatform;
-        // LAU-080: the launcher says when the helper (its icons) is not answering, and stops saying it when it is back
-        Mantle.App.Surfaces.Launcher.LauncherSurface.Helper = () => launcherPlatform.Status;
-        _offs.Add(launcherPlatform.OnStatus(_ => _queue?.PostUi("app work", Mantle.App.Surfaces.Launcher.LauncherSurface.HelperChanged)));
-        // LAU-004 / LAU-260: the bar's Start button toggles the launcher by itself (Surfaces/Bar/Frame/BarWindow.Start.cs)
-        // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
-        Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
-        _ = launcher.IndexAsync();
+        parts.Run("launcher", "The launcher", () => {
+            string launcherWhy = "";
+            var launcherInputs = test ? Mantle.Core.Features.LauncherIndex.IndexInputs.ForTestRun(Host.Env(Mantle.Core.Features.LauncherIndex.IndexInputs.TestDirEnv), out launcherWhy)
+                : Mantle.Core.Features.LauncherIndex.IndexInputs.ForWindows();
+            if (test) log("launcher: " + launcherWhy);
+            var launcher = new Mantle.Core.Features.Run.LauncherService(launcherInputs, test, Host.Log) { Layouts = layoutRows };   // lane n-layouts
+            _offs.Add(Mantle.Core.Features.Run.LauncherCommands.Register(_bus, new Mantle.Core.Features.Run.LauncherCommands(launcher)));
+            // the rows' icons: the sidecar's "icon" / "app" through the shared IconResolver (main.js makeIconResolver); its own cache
+            var launcherPlatform = _platform;
+            var launcherIcons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(launcherPlatform), () => loop.NowMs,
+                () => launcherPlatform.Status.Ready ? null : (launcherPlatform.Status.Reason.Length > 0 ? launcherPlatform.Status.Reason : "it is not running"));
+            launcher.IconSource = path => launcherIcons.ForAsync(new[] { path });
+            // round 3a: the "Mantle Settings" row opens Mantle's island (host thread, where apps.launch runs); else Windows' own
+            launcher.OpenSettings = via => Mantle.Core.Features.Settings.SettingsFeature.Current is { } st
+                ? (st.Open(default, via) is { Ok: false } no ? no.Error ?? "it did not open" : null)
+                : "Mantle Settings is not running";
+            launcher.OpenForPress = _features.OpenPressed;   // a row pressed during a game wakes that one window, as the bar's icon does
+            // Lock, Sleep and the window actions go to the sidecar through the platform (LauncherPower), on the host thread
+            launcher.Platform = launcherPlatform;
+            // LAU-080: the launcher says when the helper (its icons) is not answering, and stops saying it when it is back
+            Mantle.App.Surfaces.Launcher.LauncherSurface.Helper = () => launcherPlatform.Status;
+            _offs.Add(launcherPlatform.OnStatus(_ => _queue?.PostUi("app work", Mantle.App.Surfaces.Launcher.LauncherSurface.HelperChanged)));
+            // LAU-004 / LAU-260: the bar's Start button toggles the launcher by itself (Surfaces/Bar/Frame/BarWindow.Start.cs)
+            // the launcher searches the host's snapshot on its own thread (no bus hop per keystroke: LAU-016 latency)
+            Mantle.App.Surfaces.Launcher.LauncherSurface.Service = launcher;
+            _ = launcher.IndexAsync();
+        });
         // ---- end launcher wiring
         // ---- desktop wiring (lane native-r7-desktop): the desktop layer's live attach / recheck use the sidecar's desktop
         // verb on the host thread (never sent in --test) and set the "desktop" state piece there; a hot corner opens the
         // launcher through the surface host (a --test run only looks for it). Before StartSurfaces: the layer is AtStart.
-        Mantle.App.Surfaces.Desktop.DesktopSurface.Wire(_platform, loop.Post, change => _hub!.Set(change), () => _tray?.Paused == true);
+        parts.Run("desktop", "The desktop layer", () => {
+            Mantle.App.Surfaces.Desktop.DesktopSurface.Wire(_platform, loop.Post, change => _hub!.Set(change), () => _tray?.Paused == true);
+        });
         // a hot corner set to Quick settings toggles the bar's panel on its right cluster (CORN-053/054): run on the bar's
         // thread, answered within 1500 ms or said in words; a --test run only looks for the panel
-        Mantle.Core.Features.Corners.CornersFeature.ToggleQs = dry => {
-            if (_window is not { } bar) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
-            var done = new System.Threading.Tasks.TaskCompletionSource<Mantle.Core.Features.Corners.CornerFx>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!bar.DispatcherQueue.PostUi("app work", () => {
-                try { var r = bar.ToggleQuickSettingsFromCorner(dry); done.TrySetResult(new(r.Ok, r.Why, DryRun: dry && r.Ok, Closed: r.Closed)); }
-                catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + PlatformWords.Why(e), dry)); }
-            })) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
-            return Mantle.Core.Features.Corners.CornerQs.Within(done.Task, Mantle.Core.Features.Corners.CornerQs.AckMs, dry);
-        };
-        Mantle.Core.Features.Corners.CornersFeature.OpenLauncher = dry => {
-            if (_surfaceControl is not { } sc) return new Mantle.Core.Features.Corners.CornerFx(false, "this Mantle has no launcher to open", dry);
-            if (dry) return new Mantle.Core.Features.Corners.CornerFx(true, DryRun: true);
-            _ = sc.RunAsync("show", "launcher", "a hot corner");
-            return new Mantle.Core.Features.Corners.CornerFx(true);
-        };
+        parts.Run("corners", "Hot corners", () => {
+            Mantle.Core.Features.Corners.CornersFeature.ToggleQs = dry => {
+                if (_window is not { } bar) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
+                var done = new System.Threading.Tasks.TaskCompletionSource<Mantle.Core.Features.Corners.CornerFx>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!bar.DispatcherQueue.PostUi("app work", () => {
+                    try { var r = bar.ToggleQuickSettingsFromCorner(dry); done.TrySetResult(new(r.Ok, r.Why, DryRun: dry && r.Ok, Closed: r.Closed)); }
+                    catch (Exception e) { done.TrySetResult(new(false, "the bar could not open it: " + PlatformWords.Why(e), dry)); }
+                })) return System.Threading.Tasks.Task.FromResult(new Mantle.Core.Features.Corners.CornerFx(false, "there is no bar to open it on", dry));
+                return Mantle.Core.Features.Corners.CornerQs.Within(done.Task, Mantle.Core.Features.Corners.CornerQs.AckMs, dry);
+            };
+            Mantle.Core.Features.Corners.CornersFeature.OpenLauncher = dry => {
+                if (_surfaceControl is not { } sc) return new Mantle.Core.Features.Corners.CornerFx(false, "this Mantle has no launcher to open", dry);
+                if (dry) return new Mantle.Core.Features.Corners.CornerFx(true, DryRun: true);
+                _ = sc.RunAsync("show", "launcher", "a hot corner");
+                return new Mantle.Core.Features.Corners.CornerFx(true);
+            };
+        });
         // ---- end desktop wiring
         StartSurfaces(log);
         // ---- quick settings wiring (lane native-bar-qs): qs.get / qs.set / qs.watch / qs.audio.sessions / qs.audio.session
         // from the generated catalog, on the sidecar's own verbs; a --test run's sets are dry runs (QsService), and
         // MANTLE_TEST_QS (test only) replaces the sidecar's readings with made-up ones. The bar's panel reaches them through
         // its own SurfaceLink (caller "bar"), handed to the UI thread. The power mode row is [Feature("powermode")].
-        var qs = new Mantle.Core.Features.QuickSettings.QsService(new Mantle.Core.Features.QuickSettings.QsOptions {
-            Platform = _platform, Events = _events, Host = loop, Test = test, Log = log, Fixture = test ? Host.Env("MANTLE_TEST_QS") : null,
-            Commands = _bus,   // n-bar-qs: Focus starts and cancels its timer through the bus
+        Mantle.Core.Features.QuickSettings.QsService? made = null;
+        parts.Run("qs", "Quick settings", () => {
+            var qs = new Mantle.Core.Features.QuickSettings.QsService(new Mantle.Core.Features.QuickSettings.QsOptions {
+                Platform = _platform, Events = _events, Host = loop, Test = test, Log = log, Fixture = test ? Host.Env("MANTLE_TEST_QS") : null,
+                Commands = _bus,   // n-bar-qs: Focus starts and cancels its timer through the bus
+            });
+            made = qs;
+            _offs.Add(Mantle.Core.Features.QuickSettings.QsCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.QsCommands(qs)));
+            // ---- quick settings tiles wiring (lane n-bar-qs): the tray switch "qstiles" and Focus's record
+            Mantle.Core.Features.QuickSettings.QsTilesFeature.Attach(qs);
+            // ---- end quick settings tiles wiring
+            {
+                Func<Action, bool> postUi = PostBarLink;
+                var qsLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
+                if (!postUi(() => _window?.AttachQuickSettings(qsLink))) log("qs: the UI thread is gone, so the bar's panel was not attached");
+            }
         });
-        _offs.Add(Mantle.Core.Features.QuickSettings.QsCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.QsCommands(qs)));
-        // ---- quick settings tiles wiring (lane n-bar-qs): the tray switch "qstiles" and Focus's record
-        Mantle.Core.Features.QuickSettings.QsTilesFeature.Attach(qs);
-        // ---- end quick settings tiles wiring
-        {
-            Func<Action, bool> postUi = PostBarLink;
-            var qsLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
-            if (!postUi(() => _window?.AttachQuickSettings(qsLink))) log("qs: the UI thread is gone, so the bar's panel was not attached");
-        }
         // ---- end quick settings wiring
         // ---- bar readouts wiring (lane n-bar-qs): the speaker, network and battery readings of the bar ("volume", "net" and
         // "battery", with volume.get / volume.set / net.get / battery.get), on the sidecar's watches; the bar hears them on the
         // quick settings link above
-        _readouts = new Mantle.Core.Features.QuickSettings.BarReadouts(new Mantle.Core.Features.QuickSettings.ReadoutOptions {
-            Platform = _platform, Events = _events, Host = loop, Qs = qs, Log = log, Quitting = () => _shutdown.Started,
+        if (made is { } readQs) parts.Run("readouts", "Volume, network and battery on the bar", () => {
+            _readouts = new Mantle.Core.Features.QuickSettings.BarReadouts(new Mantle.Core.Features.QuickSettings.ReadoutOptions {
+                Platform = _platform, Events = _events, Host = loop, Qs = readQs, Log = log, Quitting = () => _shutdown.Started,
+            });
+            _offs.Add(_readouts);
+            _offs.Add(Mantle.Core.Features.QuickSettings.ReadoutCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.ReadoutCommands(_readouts)));
         });
-        _offs.Add(_readouts);
-        _offs.Add(Mantle.Core.Features.QuickSettings.ReadoutCommands.Register(_bus, new Mantle.Core.Features.QuickSettings.ReadoutCommands(_readouts)));
         // ---- end bar readouts wiring
         // ---- calendar wiring, part 2 (lane native-r7-calendar): the clock's flyout hears gcal.status / gcal.events and calls
         // gcal.* through its own SurfaceLink (caller "bar"); "Notifications" presses win+n through the sidecar until Mantle's
         // own centre is native (a --test run logs a dry run and presses nothing).
-        {
+        parts.Run("calendar", "The bar's calendar", () => {
             Func<Action, bool> postUi = PostBarLink;
             var calLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
             var calPlatform = _platform!;
@@ -655,12 +728,12 @@ public partial class MantleApp : Application
                 return tcs.Task;
             };
             if (!postUi(() => _window?.AttachCalendar(calLink, keys))) log("cal: the UI thread is gone, so the bar's calendar was not attached");
-        }
+        });
         // ---- notifications wiring (lane native-r7-notif): notifs.get / seen / remove / clear / open, tray.list, tray.click and
         // sys.keys (Features/Notifications), and the "notifications" and "tray" events (replayed). A --test run never reads or
         // changes Windows' notifications or tray: MANTLE_TEST_NOTIFS and MANTLE_TEST_TRAY are the lists, and every dismiss,
         // open, click and key press is a dry run (logged, nothing sent).
-        {
+        parts.Run("notifs", "The notification centre", () => {
             // "@<file>": the list is read from that file (a parity run's lists, with pictures, outgrow an environment variable)
             string? FixtureOf(string key)
             {
@@ -690,101 +763,117 @@ public partial class MantleApp : Application
             _offs.Add(_hub.OnChange(r7Feed.Push));
             var r7Link = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = r7Feed, Log = Host.Log });
             if (!postUi(() => _window?.AttachNotifications(r7Link))) log("notifs: the UI thread is gone, so the bar's centre was not attached");
-        }
+        });
         // ---- end notifications wiring
         // ---- media wiring (lane native-r7-media): media.get / media.select / media.control / media.card and the replayed "media"
         // payload (main.js mediaRead/mediaPush). A --test run's controls are dry runs; MANTLE_TEST_MEDIA (test only) replaces
         // the sidecar's sessions with made-up ones. The bar's chip and card reach it through their own SurfaceLink.
-        var media = new Mantle.Core.Features.Media.MediaService(new Mantle.Core.Features.Media.MediaOptions {
-            Platform = _platform, Events = _events, Host = loop, Test = test, Log = log, DataDir = Host.Paths.DataRoot,
-            FlagGuard = Host.Args.Has("media-guard"), FlagControls = Host.Args.Has("media-controls"),
-            Fixture = test ? Host.Env("MANTLE_TEST_MEDIA") : null,
+        parts.Run("media", "Media controls", () => {
+            var media = new Mantle.Core.Features.Media.MediaService(new Mantle.Core.Features.Media.MediaOptions {
+                Platform = _platform, Events = _events, Host = loop, Test = test, Log = log, DataDir = Host.Paths.DataRoot,
+                FlagGuard = Host.Args.Has("media-guard"), FlagControls = Host.Args.Has("media-controls"),
+                Fixture = test ? Host.Env("MANTLE_TEST_MEDIA") : null,
+            });
+            _offs.Add(Mantle.Core.Features.Media.MediaCommands.Register(_bus, new Mantle.Core.Features.Media.MediaCommands(media)));
+            // lane r10-autopause: [Feature("autopause")] reads NOW PLAYING through this MediaService (its newest payload and its
+            // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
+            Mantle.Core.Features.AutoPause.AutoPauseFeature.ConfigureMedia(new(() => media.Last, fn => media.OnMedia(fn)));
+            // end lane r10-autopause
+            // ---- Spotify wiring (lane n-bar-media): its feature never closes a Spotify for a game while a song plays in it
+            Mantle.Core.Features.Spotify.SpotifyFeature.ConfigureMedia(() => media.Last);
+            // ---- end Spotify wiring
+            // the top bar steps aside for a full-screen video whose own media session plays (lane n-topbar)
+            Mantle.Core.Features.TopBar.TopBarFeature.ConfigureMedia(() => media.Last, fn => media.OnMedia(fn));
         });
-        _offs.Add(Mantle.Core.Features.Media.MediaCommands.Register(_bus, new Mantle.Core.Features.Media.MediaCommands(media)));
-        // lane r10-autopause: [Feature("autopause")] reads NOW PLAYING through this MediaService (its newest payload and its
-        // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
-        Mantle.Core.Features.AutoPause.AutoPauseFeature.ConfigureMedia(new(() => media.Last, fn => media.OnMedia(fn)));
-        // end lane r10-autopause
-        // ---- Spotify wiring (lane n-bar-media): its feature never closes a Spotify for a game while a song plays in it
-        Mantle.Core.Features.Spotify.SpotifyFeature.ConfigureMedia(() => media.Last);
-        // ---- end Spotify wiring
-        // the top bar steps aside for a full-screen video whose own media session plays (lane n-topbar)
-        Mantle.Core.Features.TopBar.TopBarFeature.ConfigureMedia(() => media.Last, fn => media.OnMedia(fn));
-        {
+        parts.Run("barlinks", "The bar's music, downloads and chat count", () => {
             Func<Action, bool> postUi = PostBarLink;
             var mediaLink = new SurfaceLink("bar", new SurfaceWires { PostUi = postUi, PostHost = loop.Post, Bus = _bus, Events = _events, Feed = _feed ?? new StateFeed(_hub!.Current, postUi, log), Log = Host.Log });
             if (!postUi(() => _window?.AttachMedia(mediaLink))) log("media: the UI thread is gone, so the bar's chip was not attached");
             // lane native-r7-media4: the Downloads shelf ([Feature("downloads")]) on the same link
             if (!postUi(() => _window?.AttachDownloads(mediaLink))) log("downloads: the UI thread is gone, so the bar's shelf was not attached");
             if (!postUi(() => _window?.AttachHelmBadge(mediaLink))) log("helmbadge: the UI thread is gone, so the bar's count discs were not attached");
-        }
+        });
         // ---- end media wiring
         // main.js restMantle: game mode's host.rest(on, why) destroys the surfaces (the surface host hears "mantle.rest"),
         // hands the Win key to Windows' Start and trims; the wake makes the AtStart surfaces again. The bar and its app bar
         // are kept, as Electron keeps them.
-        var surfaces = _surfaces;
-        _rest = new RestCoordinator(new RestOptions {
-            Platform = _platform, Events = _events, State = _hub, Clock = clock, Features = _features, Test = test,
-            NoLauncher = Host.Env("MANTLE_NO_LAUNCHER") == "1" || !SurfaceHost.Builds(ShellRestParts.Launcher),
-            Closing = () => _shutdown.Started, Log = l => log("mantle: " + l),
-            // lane r17-wintap: the same gate as ShellGuard's Blocked, and the hook's solo Win tap toggles the launcher
-            // (main.js toggleLauncher('the Win key'); the Alt+Space road)
-            Blocked = () => _platform!.BlockedReason(),
-            OnWinTap = () => { if (_surfaceControl is { } sc) _ = SurfaceControl.ToggleFromKey(sc, "launcher", "the Win key", log); else log("mantle: the Win key: the surfaces are not set up, so the launcher did not open"); },
-            Parts = new ShellRestParts(new ShellRestPartsOptions {
-                Made = () => surfaces?.Made ?? Array.Empty<string>(),
-                BarOpen = () => _barOpen,
-                HideLauncher = why => surfaces?.PostUi(() => surfaces.Set?.HideForRest(ShellRestParts.Launcher, why)),
-                Wallpaper = why => _walls?.Owner.Rest(why) ?? false,   // lane n-wall-player
-            }),
+        parts.Run("rest", "Resting while a game runs", () => {
+            var surfaces = _surfaces;
+            _rest = new RestCoordinator(new RestOptions {
+                Platform = _platform, Events = _events, State = _hub, Clock = clock, Features = _features, Test = test,
+                NoLauncher = Host.Env("MANTLE_NO_LAUNCHER") == "1" || !SurfaceHost.Builds(ShellRestParts.Launcher),
+                Closing = () => _shutdown.Started, Log = l => log("mantle: " + l),
+                // lane r17-wintap: the same gate as ShellGuard's Blocked, and the hook's solo Win tap toggles the launcher
+                // (main.js toggleLauncher('the Win key'); the Alt+Space road)
+                Blocked = () => _platform!.BlockedReason(),
+                OnWinTap = () => { if (_surfaceControl is { } sc) _ = SurfaceControl.ToggleFromKey(sc, "launcher", "the Win key", log); else log("mantle: the Win key: the surfaces are not set up, so the launcher did not open"); },
+                Parts = new ShellRestParts(new ShellRestPartsOptions {
+                    Made = () => surfaces?.Made ?? Array.Empty<string>(),
+                    BarOpen = () => _barOpen,
+                    HideLauncher = why => surfaces?.PostUi(() => surfaces.Set?.HideForRest(ShellRestParts.Launcher, why)),
+                    Wallpaper = why => _walls?.Owner.Rest(why) ?? false,   // lane n-wall-player
+                }),
+            });
+            _rest.TrimSoon("60 s after start");
         });
-        _rest.TrimSoon("60 s after start");
         // ---- bar shell wiring (lane n-bar): the hover poll reads why Mantle rests: it slows down while a game runs and the edge
         // still brings the bar up over it; a rest that begins or ends is heard at once (Bar/Frame/BarWindow.Frame.cs, RevealGate)
-        if (_window is { } restBar) {
-            restBar.RestingWhy = () => _rest?.RestingWhy;
-            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => restBar.RestChanged()));
-        }
+        parts.Run("barrest", "The bar while a game runs", () => {
+            if (_window is { } restBar) {
+                restBar.RestingWhy = () => _rest?.RestingWhy;
+                _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => restBar.RestChanged()));
+            }
+        });
         // ---- end bar shell wiring
         // ---- wallpapers wiring (lane n-wall-player): the one owner of the wallpaper library; the desktop layer plays what it
         // says. It hears battery, lock and sleep from what already watches them, a game and a rest from the two holds above.
-        _walls = new Mantle.App.Features.Wallpapers.WallpaperHost(_platform, loop, change => _hub!.Set(change), live, l => log("wallpapers: " + l));
-        _offs.Add(_walls);
-        _offs.Add(_events!.Subscribe<Mantle.Core.Features.QuickSettings.Readout>(Mantle.Core.Features.QuickSettings.BarReadouts.BatteryEvent, r => _walls?.Owner.Battery(r.Json())));
-        if (_readouts?.Battery is { } power) _walls.Owner.Battery(power);
-        SessionWindow.Power = what => _hostLoop?.Post(() => _walls?.Power(what));
-        if (SessionWindow.NoLock != "") _walls.Power(new(null, null, SessionWindow.NoLock));
-        _walls.Owner.Start();
-        // the window that shows it (lane n-wall-window): the tray, the launcher, the desktop's menu and Settings all send wallpaper.open
-        _offs.Add(Catalogs.Register(_bus, Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.Commands = new Mantle.Core.Features.Wallpapers.Window.WallpaperWindowCommands(
-            _surfaceControl, () => _walls?.Owner.Walls is { } w ? new Mantle.Core.Features.Wallpapers.Window.LibraryShelf(w, test) : null,
-            () => _walls?.Owner.Reason ?? "the wallpaper library is not open yet", Host.Files, Host.Paths.DataRoot, () => Mantle.App.Shell.Glass.DesktopPublish.Follow) {
-                Browser = page => test ? "Test run, nothing opened" : Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.InBrowser(page, log),   // lane n-welcome
-            }));
+        parts.Run("wallpapers", "Wallpapers", () => {
+            _walls = new Mantle.App.Features.Wallpapers.WallpaperHost(_platform, loop, change => _hub!.Set(change), live, l => log("wallpapers: " + l));
+            _offs.Add(_walls);
+            _offs.Add(_events!.Subscribe<Mantle.Core.Features.QuickSettings.Readout>(Mantle.Core.Features.QuickSettings.BarReadouts.BatteryEvent, r => _walls?.Owner.Battery(r.Json())));
+            if (_readouts?.Battery is { } power) _walls.Owner.Battery(power);
+            SessionWindow.Power = what => _hostLoop?.Post(() => _walls?.Power(what));
+            if (SessionWindow.NoLock != "") _walls.Power(new(null, null, SessionWindow.NoLock));
+            _walls.Owner.Start();
+            // the window that shows it (lane n-wall-window): the tray, the launcher, the desktop's menu and Settings all send wallpaper.open
+            _offs.Add(Catalogs.Register(_bus, Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.Commands = new Mantle.Core.Features.Wallpapers.Window.WallpaperWindowCommands(
+                _surfaceControl, () => _walls?.Owner.Walls is { } w ? new Mantle.Core.Features.Wallpapers.Window.LibraryShelf(w, test) : null,
+                () => _walls?.Owner.Reason ?? "the wallpaper library is not open yet", Host.Files, Host.Paths.DataRoot, () => Mantle.App.Shell.Glass.DesktopPublish.Follow) {
+                    Browser = page => test ? "Test run, nothing opened" : Mantle.App.Surfaces.WallpapersIsland.WallpapersSurface.InBrowser(page, log),   // lane n-welcome
+                }));
+        });
         // ---- end wallpapers wiring
         // ---- unfold wiring (lane n-unfold): the lock and the unlock, from the same window that tells the wallpapers
-        if (!test) SessionWindow.Power += what => { if (what.Locked is { } locked) _hostLoop?.Post(() => Mantle.Core.Features.Unfold.SessionSignals.Shared.Raise(locked)); };
+        parts.Run("unfoldlock", "Unfold at the lock", () => {
+            if (!test) SessionWindow.Power += what => { if (what.Locked is { } locked) _hostLoop?.Post(() => Mantle.Core.Features.Unfold.SessionSignals.Shared.Raise(locked)); };
+        });
         // ---- end unfold wiring
         // ---- welcome wiring (lane n-welcome): 1.2 s after the bar's first frame a due welcome opens; a game, a pause or a lock
         // holds it, and the end of one is heard here. Nothing of it runs before the bar is drawn.
-        var welcome = new Mantle.Core.Features.Welcome.WelcomeCommands(new() {
-            Host = Host.Welcome, Surfaces = _surfaceControl!, Clock = clock, Log = l => log("welcome: " + l),
-            Busy = () => _rest?.RestingWhy
-                ?? (!test && Mantle.App.Features.Unfold.UnfoldSystem.Locked() == true ? "the PC is locked" : _tray?.Paused == true ? "Windows' taskbar was put back" : null),
+        parts.Run("welcome", "The welcome", () => {
+            var welcome = new Mantle.Core.Features.Welcome.WelcomeCommands(new() {
+                Host = Host.Welcome, Surfaces = _surfaceControl!, Clock = clock, Log = l => log("welcome: " + l),
+                Busy = () => _rest?.RestingWhy
+                    ?? (!test && Mantle.App.Features.Unfold.UnfoldSystem.Locked() == true ? "the PC is locked" : _tray?.Paused == true ? "Windows' taskbar was put back" : null),
+            });
+            _offs.Add(welcome); _offs.Add(Catalogs.Register(_bus, welcome));
+            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => welcome.Changed()));
+            Mantle.Core.Features.Unfold.SessionSignals.Shared.Locked += _ => welcome.Changed();
+            Host.BarReady += () => _hostLoop?.Post(welcome.BarReady);
+            if (Host.BarDrawn) welcome.BarReady();
         });
-        _offs.Add(welcome); _offs.Add(Catalogs.Register(_bus, welcome));
-        _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => welcome.Changed()));
-        Mantle.Core.Features.Unfold.SessionSignals.Shared.Locked += _ => welcome.Changed();
-        Host.BarReady += () => _hostLoop?.Post(welcome.BarReady);
-        if (Host.BarDrawn) welcome.BarReady();
         // ---- end welcome wiring
         // SC-126 (lane r17-wintap): every wake and unlock asks the sidecar to put its hooks back; a failed re-install is the
         // Win key piece until a later one works
-        _hookHealth = new HookHealth(_platform, _hub, l => log("mantle: " + l), () => _platform!.BlockedReason());
+        parts.Run("hooks", "The check of the Win key", () => {
+            _hookHealth = new HookHealth(_platform, _hub, l => log("mantle: " + l), () => _platform!.BlockedReason());
+        });
 
         // KEY-029: Esc for an open pop-up stays out of the app in front; as every outside watch, only live or when a test asks
-        if (live || Host.Args.Has("test-popwatch"))
-            Mantle.App.Shell.Popups.EscKeep.Wire(loop, new Mantle.Core.Keys.EscLease(_platform, loop, Mantle.App.Shell.Popups.EscKeep.Front, l => log("mantle: " + l)));
+        parts.Run("esc", "Esc in pop-ups", () => {
+            if (live || Host.Args.Has("test-popwatch"))
+                Mantle.App.Shell.Popups.EscKeep.Wire(loop, new Mantle.Core.Keys.EscLease(_platform, loop, Mantle.App.Shell.Popups.EscKeep.Front, l => log("mantle: " + l)));
+        });
 
         // SAFE-020..024: crash recovery with the native record (MantleNative.exe, never Electron)
         _supervisor = new Supervisor(new SupervisorOptions {
@@ -805,10 +894,12 @@ public partial class MantleApp : Application
         }
 
         // CORE-020, LOG-019: Mantle's memory and its helper programs', 30 s after start and every 30 min; none while it rests
-        _memory = new MemoryLine(loop, () => new (string, int?)[] { ("sidecar", _platform!.Status is { Ready: true } st ? st.Info?.Pid : null), ("crash watcher", _supervisor?.WatcherPid) }, log);
-        _offs.Add(_memory);
-        _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => _memory?.Rest(sig.On)));
-        _memory.Start();
+        parts.Run("memory", "The memory record", () => {
+            _memory = new MemoryLine(loop, () => new (string, int?)[] { ("sidecar", _platform!.Status is { Ready: true } st ? st.Info?.Pid : null), ("crash watcher", _supervisor?.WatcherPid) }, log);
+            _offs.Add(_memory);
+            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => _memory?.Rest(sig.On)));
+            _memory.Start();
+        });
 
         // SAFE-017: the dirty-start guard runs BEFORE the sidecar records a new "original"
         var dirty = DirtyStart.Judge(live, ShellStateNote.Read(Host.StateFile));
@@ -820,6 +911,7 @@ public partial class MantleApp : Application
         // CORE-023/SAFE-002: every ready asks the protocol age first (with retries), then takes the shell (live only)
         _platform.OnReady(() => _ = OnReadyAsync());
         _platform.Start();
+        log(parts.Finished);   // tools/ci.ps1 looks for it: anything thrown above ends the job without it
     }
 
     /// Alt+Space (ShellShortcuts.Launcher): it toggles the "launcher" surface.
@@ -882,8 +974,7 @@ public partial class MantleApp : Application
             Host.Log.Line($"surfaces: {(sig.On ? "rest" : "wake")}: {(names.Count == 0 ? "nothing to " + (sig.On ? "destroy" : "make again") : (sig.On ? "destroyed " : "made again ") + string.Join(", ", names))}");
         })));
         // ---- keep ready (lane n-settings-app): Settings, the task manager and Files made ahead and hidden, only while their switch is on
-        if (_keepReady is { } ready)
-        {
+        if (_keepReady is { } ready) _parts!.Run("keepready", "Windows kept ready", () => {
             var clock = new HostClock(null, loop);
             Keep("settings", new(Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Keep, Mantle.App.Surfaces.SettingsIsland.SettingsSurface.Ahead,
                 Mantle.App.Surfaces.SettingsIsland.SettingsSurface.DropKept, new Mantle.Core.Features.Desktop.SysStats().CpuNow));
@@ -901,7 +992,7 @@ public partial class MantleApp : Application
                 _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => one.Rest(sig.On)));
                 return one;
             }
-        }
+        });
         // ---- end keep ready
         var wires = new SurfaceWires { PostUi = surfaces.PostUi, PostHost = loop.Post, Bus = _bus!, Events = _events!, Feed = feed, Log = Host.Log };
         if (!surfaces.PostUi(() => surfaces.Start(wires, "start"))) log("surfaces: the UI thread is gone, so no surface was made");

@@ -54,7 +54,8 @@ internal sealed partial class ShotHud : Grid
         public bool Over, Down, On, Dead;
     }
 
-    static readonly SolidColorBrush Clear = new(default(global::Windows.UI.Color));
+    static SolidColorBrush? _clear;
+    static SolidColorBrush Clear => _clear ??= new(default(global::Windows.UI.Color));   // a XAML object: made at its first use, on the UI thread
 
     readonly OwnedInk _ink;
     readonly ShotIsland _bar, _hint, _failed;

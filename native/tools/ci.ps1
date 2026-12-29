@@ -12,7 +12,8 @@
              fallback if AOT breaks something; also env NATIVE_CI_BUILD_MODE=sc). Every later stage tests
              that one exe.
     unit     dotnet test tests/Mantle.Core.Tests (trx in <Out>/test)
-    smoke    the published exe on this desktop: ready.json, the log, the UI Automation ids
+    smoke    the published exe on this desktop: ready.json, the log, the start job (its "finished" line with no
+             failed part, no failed host-thread job, the sidecar ready when there is one), the UI Automation ids
              (src/Mantle.App/AUTOMATION.md), a live theme.json change, the single-instance hand-off,
              --quit, a quiet (--test without MANTLE_TEST_VISIBLE) window drawing nothing, the
              1 px frame-line measurement, the bar above an app window (z-order), and the five Electron
@@ -66,7 +67,7 @@ param(
   [string[]]$Stages = @('build', 'unit', 'smoke', 'ui', 'bench', 'parity', 'launcher', 'osd', 'strip', 'qs', 'previews', 'sidecar', 'cal', 'notifs', 'media', 'topbar', 'desktop'),
   [string]$Out = 'native/out',
   [ValidateSet('aot', 'sc', '')] [string]$BuildMode = '',
-  [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks (a flake loop: -Stages ui, run again and again)
+  [string]$UiFilter = '',   # the ui stage runs only the tests this dotnet test --filter picks, several joined with | (one part of the suite, or a flake loop)
   [int]$QuitCycles = 0,     # QuitExitTests' cycles per test (MANTLE_QUIT_CYCLES, 1-60; 0 = the tests' own 3): a crash-rate run
   [switch]$RequireDump = $true,   # the ui stage fails unless every crash probe that ran left a WER dump (on by default; -RequireDump:$false)
   [ValidateRange(1, 50)][int]$UiRepeat = 1,   # the ui stage's tests run this many times; it passes only if every pass does
@@ -96,14 +97,20 @@ function Say([string]$s) { Write-Host $s }
 function Short([string]$s) { ($s -replace [regex]::Escape($repo), '<repo>') }
 
 # Run a command, its output to <logs>/<name>.log. On failure, print the error lines and the tail.
-function Run([string]$name, [string]$file, [string[]]$argv) {
+# -Show: lines that match it are printed as they come too, so a run that is cut off still says how far it got.
+function Run([string]$name, [string]$file, [string[]]$argv, [string]$Show = '') {
   $log = Join-Path $logs "$name.log"
   # a script path written from $PSScriptRoot with '..' (bench, sidecar: outside tools\) is shown and passed in full,
   # as the old Join-Path $native form gave it (no argument held '\..\' before, so nothing else changes)
   $argv = @($argv | ForEach-Object { if ("$_" -like '*\..\*' -and [System.IO.Path]::IsPathRooted("$_")) { [System.IO.Path]::GetFullPath("$_") } else { $_ } })
   Say ("  > $file " + (Short ($argv -join ' ')))
   Push-Location $native   # native/global.json pins the SDK line
-  try { & $file @argv *>> $log; $code = $LASTEXITCODE } finally { Pop-Location }
+  try {
+    if ($Show) {
+      $w = New-Object System.IO.StreamWriter($log, $true); $w.AutoFlush = $true
+      try { & $file @argv 2>&1 | ForEach-Object { $w.WriteLine([string]$_); if ([string]$_ -match $Show) { Say ('    ' + (Short ([string]$_).Trim())) } }; $code = $LASTEXITCODE } finally { $w.Dispose() }
+    } else { & $file @argv *>> $log; $code = $LASTEXITCODE }
+  } finally { Pop-Location }
   if ($code -ne 0) {
     $errs = @(Select-String -Path $log -Pattern ': error |error [A-Z]+[0-9]+:|\[FAIL\]|Failed [A-Za-z]' -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { '    ' + (Short $_.Line.Trim()) })
     if ($errs.Count) { $errs | ForEach-Object { Say $_ } } else { Get-Content $log -Tail 25 | ForEach-Object { Say ('    ' + (Short $_)) } }
@@ -127,6 +134,17 @@ function Trx([string]$path) {
 function Say-Inconclusive($t) {
   if ($null -eq $t) { return }
   foreach ($i in $t.Inc) { Say ('    INCONCLUSIVE: ' + $i.Name + ': ' + $(if ($i.Why) { $i.Why } else { '(no reason in the trx)' })) }
+}
+
+# The ui tests: one line per test as it ends (dotnet test's console logger), then the totals and every failed and
+# Inconclusive test by name, printed before the crash and quit checks, which can take minutes.
+$uiLines = '^\s+(Passed|Failed|Skipped) \S.*\[[^\]]*\]\s*$'
+$uiLogger = @('--logger', 'console;verbosity=normal')
+function Say-Tests($t) {
+  if ($null -eq $t) { Say '    UI-TESTS: no results file'; return }
+  Say "    UI-TESTS: $($t.Total) total, $($t.Passed) passed, $($t.Failed) failed, $($t.Inconclusive) inconclusive"
+  foreach ($n in $t.Names) { Say ('    FAILED TEST: ' + $n) }
+  Say-Inconclusive $t
 }
 
 # ---------------------------------------------------------------------------------------------- build
@@ -187,6 +205,36 @@ function Wait-For([scriptblock]$cond, [int]$seconds) {
   $until = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $until) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 250 }
   return [bool](& $cond)
+}
+
+# lane n-startfix: did the app's start job reach its end? A part that threw used to take every surface down while the bar
+# was drawn and this stage passed. Words for each fault (none = good). What it reads in the run's own log:
+#   "a host-thread job failed"                        a job on the host thread threw
+#   "mantle: the start job finished[; parts that failed: a, b]"   App.HostStart's last line (Core/Features/StartParts.cs)
+#   "sidecar ok: ..."                                 the platform's ready line (App, OnStatus). A --test run starts its
+#     sidecar too, a passive one, so it is asked for unless the app itself logged that there is no exe to start.
+function Start-Faults([string]$log, [string]$who) {
+  $done = 'mantle: the start job finished'
+  $noExe = '(not there: the platform will say so)'
+  $text = { if (Test-Path -LiteralPath $log) { [string](Get-Content -LiteralPath $log -Raw) } else { '' } }
+  [void](Wait-For { $x = & $text; $x.Contains($done) -and ($x.Contains($noExe) -or $x -match ' sidecar ok: ') } 20)
+  $x = & $text
+  $lines = @($x -split '\r?\n')
+  $failed = @($lines | Where-Object { $_.Contains('a host-thread job failed') })
+  if ($failed.Count) { "${who}: $($failed.Count) host-thread job(s) failed; the first: $($failed[0])" }
+  $end = @($lines | Where-Object { $_.Contains($done) }) | Select-Object -Last 1
+  if (-not $end) { "${who}: the log has no '$done' (the start job stopped part way)" }
+  elseif ($end.Contains('parts that failed')) { "${who}: $($end.Substring($end.IndexOf($done)))" }
+  if (-not $x.Contains($noExe) -and $x -notmatch ' sidecar ok: ') {
+    $last = @($lines | Where-Object { $_ -match ' sidecar (starting|down): ' }) | Select-Object -Last 1
+    "${who}: the sidecar never became ready ($(if ($last) { $last } else { 'the log has no word from it' }))"
+  }
+}
+function Start-Note([string]$log, [string]$who) {
+  $x = if (Test-Path -LiteralPath $log) { [string](Get-Content -LiteralPath $log -Raw) } else { '' }
+  if ($x.Contains('(not there: the platform will say so)')) { return "${who}: no Mantle.Sidecar.exe in this checkout, so 'sidecar ready' was not checked" }
+  if ($x -match ' sidecar ok: ') { return "${who}: sidecar ready" }
+  return "${who}: sidecar not ready"
 }
 
 function Stage-smoke {
@@ -266,6 +314,8 @@ function Stage-smoke {
       } else { $fails.Add('the fixture profile tests/Mantle.Core.Tests/Fixtures/profile is missing') }
       $unstamped = @(Get-Content $nativeLog | Where-Object { $_ -ne '' -and $_ -notmatch '^(\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}\.\d{3} ' })
       if ($unstamped.Count) { $fails.Add("$($unstamped.Count) log line(s) without the time stamp") }
+      foreach ($w in @(Start-Faults $nativeLog 'start')) { $fails.Add($w) }
+      $notes.Add((Start-Note $nativeLog 'start'))
     }
 
     # UI Automation contract (AUTOMATION.md)
@@ -347,6 +397,9 @@ function Stage-smoke {
       if (-not [double]::TryParse(($dq -as [string]).Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$dqn)) { $fails.Add("quiet: the pixel comparison gave no number ('$dq')") }
       elseif ($dqn -gt 1.0) { $fails.Add("quiet: the quiet window changed the screen (mean $dq)") }
     }
+    $quietLog = Join-Path $ud2 'mantle-native.log'
+    foreach ($w in @(Start-Faults $quietLog 'quiet start')) { $fails.Add($w) }
+    $notes.Add((Start-Note $quietLog 'quiet start'))
     & $exe '--test' '--profile-name=ci-quiet' "--user-data=$ud2" '--quit' | Out-Null
     if (-not $q.WaitForExit(10000)) { $fails.Add('quiet: --quit did not close it') }
   } finally {
@@ -357,7 +410,7 @@ function Stage-smoke {
     foreach ($f in @('profile\mantle-native.log', 'profile-quiet\mantle-native.log')) { $src = Join-Path $dir $f; if (Test-Path $src) { Copy-Item $src (Join-Path $logs ('smoke-' + ($f -replace '\\', '-'))) } }
   }
   if ($fails.Count) { $fails | ForEach-Object { Say ('    FAIL ' + $_) }; return "FAILED ($($fails.Count) check(s): $($fails[0]))" }
-  return "ok ($BuildMode exe: ready, log, data files, UI Automation ids, z-order, live theme, hand-off, --quit, quiet window)"
+  return "ok ($BuildMode exe: ready, log, start job finished, data files, UI Automation ids, z-order, live theme, hand-off, --quit, quiet window)"
 }
 
 # lane quit-capture: WER LocalDumps (a minidump) for MantleNative.exe, on a CI runner only. HKCU always, HKLM too when
@@ -449,6 +502,8 @@ function Stage-ui {
   if (-not (Test-Path $exe)) { return 'FAILED (the published exe is missing; the build stage makes it)' }
   $dir = Join-Path $Out 'ui'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  # an earlier run's probes are not this run's
+  Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $dir 'crash-probe-pid.txt'), (Join-Path $dir 'crash-probe-av-pid.txt'), (Join-Path $dir 'crash-probe-modes.txt')
   $env:MANTLE_NATIVE_EXE = $exe; $env:MANTLE_TEST_VISIBLE = '1'
   if ($UiRepeat -gt 1) { return (Stage-ui-repeat $proj[0].FullName $dir) }
   # lane quit-capture (EM t_21d774): a MantleNative.exe that dies during the ui stage leaves a WER minidump in
@@ -459,17 +514,19 @@ function Stage-ui {
   $uiStart = Get-Date
   if ($QuitCycles -gt 0) { $env:MANTLE_QUIT_CYCLES = [string]$QuitCycles; Say ('    QUIT-RATE: QuitExitTests run ' + $QuitCycles + ' cycle(s) per test (MANTLE_QUIT_CYCLES)') }
   try {
-    $code = Run 'ui' 'dotnet' (@('test', $proj[0].FullName, '-c', 'Release', '-nologo', '--logger', 'trx;LogFileName=ui.trx', '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
+    $code = Run 'ui' 'dotnet' (@('test', $proj[0].FullName, '-c', 'Release', '-nologo', '--logger', 'trx;LogFileName=ui.trx', '--results-directory', $dir) + $uiLogger + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() })) -Show $uiLines
+    $t = Trx (Join-Path $dir 'ui.trx')
+    Say-Tests $t
   } finally { $env:MANTLE_TEST_VISIBLE = $null; $env:MANTLE_QUIT_CYCLES = $null; Wer-Dumps-Off $werKeys; Wer-ErrorMode-Off $oldErrMode }
   # lane quit-stowed (EM t_65616e): what Windows Error Reporting saw of MantleNative.exe during this stage (events 1000
   # and 1001, dumps, the crash probe's pid) and, when a debugger is on the runner, each dump's stowed error and stack
   # lane crash-capture (EM t_750085): plus the av probe's pid, the error modes down the chain, and with -RequireDump one
   # "CRASH-CAPTURE: ok|FAILED" line that this stage turns into its result
-  $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump)
+  $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump -Filtered:([bool]$UiFilter))
   $ce | ForEach-Object { Say ('    ' + (Short $_)) }
   $capture = @($ce | Where-Object { ([string]$_).StartsWith('CRASH-CAPTURE: ') }) | Select-Object -Last 1
-  $t = Trx (Join-Path $dir 'ui.trx')
   if ($null -eq $t) { return "FAILED (no test results; dotnet test exit $code)" }
+  if ($t.Total -eq 0) { return 'FAILED (no test ran' + $(if ($UiFilter) { ': the filter picks none' } else { '' }) + ')' }
   # lane quit-exit: every app run the tests shut down must also have ended its app loop by itself (the tests copied the
   # app logs to logs\ui-app at their assembly cleanup); a literal script path, as every script this file runs
   $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app') -Dumps (Join-Path $logs 'dumps'))
@@ -479,9 +536,8 @@ function Stage-ui {
   # runner? Parsed, never launched; one log line, never a failure (the probe always exits 0)
   @(& "$PSScriptRoot\taskmgr-appsfolder-probe.ps1") | ForEach-Object { Say ('    ' + (Short $_)) }
   $qeLast = if ($qe.Count) { [string]$qe[-1] } else { 'QUIT-EXIT: no output' }
-  # lane flake-explain (step 2): the Inconclusive tests are named with their reasons, and their count is APPENDED at the
-  # end of the result (never inserted); an Inconclusive does not turn the stage red
-  Say-Inconclusive $t
+  # lane flake-explain (step 2): the count of the Inconclusive tests (Say-Tests named them) is APPENDED at the end of
+  # the result (never inserted); an Inconclusive does not turn the stage red
   $incN = "; $($t.Inconclusive) inconclusive"
   if ($t.Failed -gt 0 -or $code -ne 0) { return "FAILED ($($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', '); $qeLast$incN)" }
   if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast$incN)" }
@@ -513,13 +569,14 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
       $nn = $k.ToString('00')
       $trxName = 'ui-pass-' + $nn + '.trx'
       $passStart = Get-Date
-      $code = Run ('ui-pass-' + $nn) 'dotnet' (@('test', $projFile, '-c', 'Release', '-nologo', '--logger', ('trx;LogFileName=' + $trxName), '--results-directory', $dir) + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() }))
+      $code = Run ('ui-pass-' + $nn) 'dotnet' (@('test', $projFile, '-c', 'Release', '-nologo', '--logger', ('trx;LogFileName=' + $trxName), '--results-directory', $dir) + $uiLogger + $(if ($UiFilter) { @('--filter', $UiFilter) } else { @() })) -Show $uiLines
       $trx = Join-Path $dir $trxName
       if (Test-Path $trx) { Copy-Item $trx (Join-Path $passDir $trxName) -Force; Copy-Item $trx (Join-Path $dir 'ui.trx') -Force }
       $t = Trx $trx
-      $testsBad = ($null -eq $t) -or ($t.Failed -gt 0) -or ($code -ne 0)
+      Say-Tests $t
+      $testsBad = ($null -eq $t) -or ($t.Total -eq 0) -or ($t.Failed -gt 0) -or ($code -ne 0)
       $stacks = if ($testsBad -or $k -eq $UiRepeat) { 3 } else { 0 }
-      $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $passStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump -Stacks $stacks)
+      $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $passStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump -Filtered:([bool]$UiFilter) -Stacks $stacks)
       $ce | ForEach-Object { Say ('    ' + (Short $_)) }
       $capture = @($ce | Where-Object { ([string]$_).StartsWith('CRASH-CAPTURE: ') }) | Select-Object -Last 1
       $qe = @(& "$PSScriptRoot\quit-exit-check.ps1" -Logs (Join-Path $logs 'ui-app') -Dumps (Join-Path $logs 'dumps'))
@@ -530,6 +587,7 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
       $qeWords += $qeWord
       $why = @()
       if ($null -eq $t) { $why += "no test results; dotnet test exit $code" }
+      elseif ($t.Total -eq 0) { $why += 'no test ran' }
       elseif ($t.Failed -gt 0 -or $code -ne 0) { $why += "$($t.Failed) of $($t.Total) failed: $(($t.Names | Select-Object -First 6) -join ', ')" }
       if ($qeCode -ne 0) { $why += $qeLast }
       if ($RequireDump) {
@@ -540,7 +598,6 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
       $tc = if ($null -eq $t) { 'no trx' } else { "$($t.Total)/$($t.Passed)/$($t.Failed)/$($t.Inconclusive)" }
       if ($null -ne $t) { $incAll += $t.Inconclusive }
       $counts += $tc
-      Say-Inconclusive $t
       if ($why.Count -eq 0) {
         $good++
         Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed/inconclusive" + $(if ($RequireDump) { '; CRASH-CAPTURE ok' } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')

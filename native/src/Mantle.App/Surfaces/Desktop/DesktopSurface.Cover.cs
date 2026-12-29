@@ -19,7 +19,8 @@ internal sealed partial class DesktopSurface
     IReadOnlyList<CoverArea> _areas = Array.Empty<CoverArea>();
     bool _coverOn = true, _clockParked, _statsParked, _coverTestSaid;
     string _coverSaid = "", _coverIdleSaid = "", _coverHealth = "";
-    static readonly bool Reduced = !new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+    static bool? _reduced;   // read at its first use: the host thread is the first to touch this class
+    static bool Reduced => _reduced ??= !new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
 
     /// Start, re-aim or stop the watch to match the layer's state (the one place that decides it).
     void CoverSync(string why)

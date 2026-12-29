@@ -146,18 +146,20 @@ public class PlayerLibraryTests
         using var d = new TestDir(); Directory.CreateDirectory(d.File("v")); Put(d, "m/a.wav", PlayerBytes.Wav(1)); Put(d, "m/shut/b.wav", PlayerBytes.Wav(1));
         d.Write("data/player-library.json", "{\"version\":1}"); Assert.Equal("the library list was from an older Mantle Player, so it is read again", Of(d).Load().Reason);
         System.IO.File.Delete(d.File("data/player-library.json")); Directory.CreateDirectory(d.File("data/player-library.json"));      // a folder stands where the list goes
-        // The test's own folder is closed to listing for a moment, and opened again whatever happens.
-        var shut = new DirectoryInfo(d.File("m/shut")); var closed = shut.GetAccessControl();
-        closed.AddAccessRule(new(System.Security.Principal.WindowsIdentity.GetCurrent().User!, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny));
-        shut.SetAccessControl(closed);
-        try
+        // The test's own folder is held open and shared with no one, so listing it is refused for a moment, whatever rights the
+        // test runs with (a rule on the folder does not hold for an administrator who may back files up).
+        using (var held = CreateFileW(d.File("m/shut"), ListDirectory, 0, 0, OpenExisting, BackupSemantics, 0))
         {
+            Assert.False(held.IsInvalid, "the test could not hold its own folder open");
             var lib = Of(d); var s = await lib.ScanAsync();
             Assert.StartsWith("1 folder could not be read; the library list could not be saved (", s.Reason); Assert.Equal("a", Assert.Single(lib.View().Songs).Title);
         }
-        finally { closed.RemoveAccessRuleAll(new(System.Security.Principal.WindowsIdentity.GetCurrent().User!, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny)); shut.SetAccessControl(closed); }
-        Assert.Single(shut.GetFiles());
+        Assert.Single(Directory.GetFiles(d.File("m/shut")));
     }
+
+    const uint ListDirectory = 1, OpenExisting = 3, BackupSemantics = 0x02000000;   // the last: a folder may be opened
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
 
     [Fact]
     public async Task Search_needs_every_word_in_any_of_a_songs_fields()

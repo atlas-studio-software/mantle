@@ -53,8 +53,10 @@ internal sealed class ToastsSurface : ISurface
     const int LifeMs = BannerStack.LifeMs, OutMs = BannerStack.OutMs, InMs = BannerStack.InMs, IdleCloseMs = 30000, CopiedMs = 2500, LifeSlackMs = 5000;
     /// The approved look (atlas-studio mantle-bar toasts.css); the Electron screenshot pairs keep Electron's sizes.
     static bool Old => Mantle.App.Shell.Glass.DesktopGlass.ElectronLook;
-    static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
-    static readonly FontFamily MonoFont = new("Consolas");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
+    static FontFamily? _monoFont;
+    static FontFamily MonoFont => _monoFont ??= new("Consolas");   // a XAML object: made at its first use, on the UI thread
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
 
     sealed class Item

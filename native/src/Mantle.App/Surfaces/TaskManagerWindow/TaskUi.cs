@@ -41,7 +41,8 @@ internal sealed class TaskUi
         return b;
     }
 
-    public static FontFamily Display { get; } = Font("LvFontDisplay");
+    static FontFamily? _display;
+    public static FontFamily Display => _display ??= Font("LvFontDisplay");   // a XAML object: made at its first use, on the UI thread
     static FontFamily Font(string key) =>
         Application.Current.Resources.TryGetValue(key, out var v) && v is FontFamily f ? f : new FontFamily("Segoe UI Variable Display, Segoe UI");
 

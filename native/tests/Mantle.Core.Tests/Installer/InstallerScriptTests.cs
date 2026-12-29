@@ -188,9 +188,21 @@ public class InstallerScriptTests
 
     // ---- the cloud run
 
+    /// A cloud test run of a snapshot carries no workflow files (they are taken out so that they do not start), so there the
+    /// two tests that read the workflow are skipped and say why. On a PC a missing workflow stays a failure.
+    sealed class WorkflowFactAttribute : FactAttribute
+    {
+        public WorkflowFactAttribute()
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"))) return;
+            if (!File.Exists(Path.Combine(InstallerFiles.Repo(), ".github", "workflows", "native-installer.yml")))
+                Skip = "this cloud run's snapshot carries no workflow files, so native-installer.yml is not here to read; it is checked on a PC";
+        }
+    }
+
     static string Workflow() => Regex.Replace(InstallerFiles.Read(".github", "workflows", "native-installer.yml"), @"(?m)^\s*#.*\n", "");
 
-    [Fact]
+    [WorkflowFact]
     public void INST030_the_workflow_is_started_by_hand_and_can_change_no_release()
     {
         string yml = Workflow();
@@ -203,7 +215,7 @@ public class InstallerScriptTests
         Assert.Contains("ELECTRON_MANTLE_TAG/Mantle-Setup.exe\" \"$env:RUNNER_TEMP\\electron-mantle\\Mantle-Setup.exe\" $env:ELECTRON_MANTLE_SHA256", yml);
     }
 
-    [Fact]
+    [WorkflowFact]
     public void The_workflow_builds_with_the_script_that_reads_the_one_version_and_types_none()
     {
         string yml = Workflow();

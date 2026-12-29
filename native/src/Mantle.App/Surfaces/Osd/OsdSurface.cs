@@ -49,7 +49,8 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
     const double M = 18, PillW = 288, OpenW = 348, RowH = 44;
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
     // osd.css font-family: 'Segoe UI Variable Text' first, as the page names it (the run-osd-parity pairs measure the choice)
-    static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");
+    static FontFamily? _textFont;
+    static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
     const string Warn = "M8 2.2l6.2 10.9H1.8z M8 6.4v3M8 11.2v.01";
 
     ISurfaceContext _ctx = null!;

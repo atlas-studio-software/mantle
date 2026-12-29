@@ -24,7 +24,8 @@ internal sealed partial class SettingsSurface
 {
     OwnedInk _ink = null!;
     readonly Dictionary<(string, double), SolidColorBrush> _brushes = new();
-    static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    static FontFamily? _icons;
+    static FontFamily Icons => _icons ??= new("Segoe Fluent Icons, Segoe MDL2 Assets");   // a XAML object: made at its first use, on the UI thread
     static readonly string[] ToggleKinds = { "Background", "BorderBrush", "Foreground" };
     static readonly string[] ToggleStates = { "", "PointerOver", "Pressed", "Disabled", "Checked", "CheckedPointerOver", "CheckedPressed", "CheckedDisabled" };
 
