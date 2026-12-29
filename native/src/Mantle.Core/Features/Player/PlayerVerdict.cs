@@ -29,6 +29,10 @@ public readonly record struct Verdict(PlayState State, string? Reason, string? W
 public static partial class PlayerVerdict
 {
     public const string Way = "Open it with another app, or skip to the next item";
+    /// <summary>Our own number beside Windows' four: nothing is wrong with the file, the PC has nothing to play sound on.</summary>
+    public const int NoSoundDevice = 5;
+    /// <summary>What helps after an error with this number.</summary>
+    public static string WayOut(int code) => code == NoSoundDevice ? "Plug some in, or turn a sound device on in Windows' Sound settings, then open it again" : Way;
 
     /// <param name="builtInText">The window can show subtitles that are inside the file, so they are not named as missing.</param>
     public static Verdict Of(MediaProbe p, IPlayerWindows windows, bool builtInText = false)
@@ -63,7 +67,7 @@ public static partial class PlayerVerdict
 
     /// <summary>
     /// An error while playing, in words with what the probe saw. <paramref name="code"/> is Windows' MediaPlayerError, which counts as the web's
-    /// does: 1 stopped, 2 reading, 3 decoding, 4 not supported.
+    /// does: 1 stopped, 2 reading, 3 decoding, 4 not supported; or <see cref="NoSoundDevice"/>.
     /// </summary>
     public static string ErrorWords(int code, string? message, MediaProbe? p)
     {
@@ -71,6 +75,7 @@ public static partial class PlayerVerdict
         var tr = p?.Tracks.Where(t => t.Type != TrackType.Text).Select(t => t.Label).ToList();
         string inside = tr is { Count: > 0 } ? " (" + string.Join(", ", tr) + ")" : "";
         string file = p is null ? "this file" : "this " + c + " file";
+        if (code == NoSoundDevice) return "No speakers or headphones are connected";
         if (code == 2) return "The file could not be read to the end (it may be on a drive that went away)";
         if (code == 3) return "Part of " + file + " is damaged or uses a variant this PC can't decode" + inside;
         if (code == 4) return p?.Container == MediaProbe.Unknown

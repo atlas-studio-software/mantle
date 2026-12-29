@@ -40,7 +40,7 @@ internal sealed class PlayerRun : IDisposable
 
     // ---- made-up media ----
 
-    /// <summary>A quiet tone as a plain WAV file.</summary>
+    /// <summary>A quiet tone as a plain WAV file. It needs a sound device to play, so only the test about that uses it.</summary>
     public string Tone(string name, double seconds = 20, int hz = 330)
     {
         const int rate = 8000;
@@ -53,37 +53,14 @@ internal sealed class PlayerRun : IDisposable
         return path;
     }
 
-    /// <summary>One flat colour as an MP4, made by Windows' own media code in a Windows PowerShell of its own.</summary>
-    public string Picture(string name, int seconds = 12)
-    {
-        // Windows.UI.Color is not a WinRT type here: .NET keeps it in System.Runtime.WindowsRuntime, so it is there after the Add-Type
-        const string script = """
-            $ErrorActionPreference = 'Stop'
-            Add-Type -AssemblyName System.Runtime.WindowsRuntime
-            [void][Windows.Media.Editing.MediaComposition,Windows.Media.Editing,ContentType=WindowsRuntime]
-            [void][Windows.Media.Editing.MediaClip,Windows.Media.Editing,ContentType=WindowsRuntime]
-            [void][Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime]
-            [void][Windows.Media.Transcoding.TranscodeFailureReason,Windows.Media.Transcoding,ContentType=WindowsRuntime]
-            $all = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }
-            function Wait-One($op, $type) { $m = $all | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1; $t = $m.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(); $t.Result }
-            function Wait-Long($op, $a, $b) { $m = $all | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperationWithProgress`2' } | Select-Object -First 1; $t = $m.MakeGenericMethod($a, $b).Invoke($null, @($op)); $t.Wait(); $t.Result }
-            $c = New-Object Windows.Media.Editing.MediaComposition
-            $c.Clips.Add([Windows.Media.Editing.MediaClip]::CreateFromColor([Windows.UI.Color]::FromArgb(255, 40, 120, 200), [TimeSpan]::FromSeconds([int]$env:PIC_SECONDS)))
-            $d = Wait-One ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:PIC_DIR)) ([Windows.Storage.StorageFolder])
-            $f = Wait-One ($d.CreateFileAsync($env:PIC_NAME)) ([Windows.Storage.StorageFile])
-            $r = Wait-Long ($c.RenderToFileAsync($f)) ([Windows.Media.Transcoding.TranscodeFailureReason]) ([double])
-            if ("$r" -ne 'None') { throw "the picture was not made: $r" }
-            """;
-        var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) }) psi.ArgumentList.Add(a);
-        psi.Environment["PIC_DIR"] = Videos; psi.Environment["PIC_NAME"] = name; psi.Environment["PIC_SECONDS"] = seconds.ToString();
-        using var p = Process.Start(psi)!;
-        var err = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(60000)) { p.Kill(); Assert.Fail("making the test picture took over a minute"); }
-        string path = Path.Combine(Videos, name);
-        Assert.IsTrue(p.ExitCode == 0 && new FileInfo(path) is { Exists: true, Length: > 0 }, "the test picture was not made: " + err.Result);
-        return path;
-    }
+    /// <summary>
+    /// A film with no sound track: the walls' stand-in movie, blue for its first half and sand for its second. It is half a second over
+    /// twenty, so its length reads 0:20 whether or not the encoder writes the last picture.
+    /// </summary>
+    public string Film(string name) => Put(Videos, name);
+    /// <summary>The same film under a song's ending: a song to the player, and the test runner, which has no sound device, can play it.</summary>
+    public string Song(string name) => Put(Music, name);
+    static string Put(string dir, string name) { string p = Path.Combine(dir, name); File.WriteAllBytes(p, Wallpapers.Walls.Movie(20500)); return p; }
 
     // ---- opening and closing ----
 
@@ -99,13 +76,18 @@ internal sealed class PlayerRun : IDisposable
         Assert.AreEqual(0, p.ExitCode, "the running Mantle did not take it");
     }
 
-    public List<IntPtr> Windows() => Win32.WindowsOf(App.Proc.Id, Title);
+    /// <summary>The player's windows. Once something is loaded its name is the title, so the names this test made count too.</summary>
+    public List<IntPtr> Windows()
+    {
+        var names = Directory.EnumerateFiles(Dir, "*", SearchOption.AllDirectories).Select(f => Path.GetFileNameWithoutExtension(f)).Append(Title).ToHashSet(StringComparer.Ordinal);
+        return Win32.WindowsOf(App.Proc.Id).Where(h => names.Contains(Win32.Title(h))).ToList();
+    }
 
     public void Open(params string[] files)
     {
         Send(files);
         var h = Host.Until(() => Windows() is { Count: > 0 } w ? (object)w[0] : null, 12000);
-        if (h == null) { Host.Screenshot(App.Profile + "-did-not-open"); Assert.Fail("no \"" + Title + "\" window; log:\n" + Tail()); }
+        if (h == null) { Host.Screenshot(App.Profile + "-did-not-open"); Assert.Fail("no window of Mantle Player; log:\n" + Tail()); }
         Hwnd = (IntPtr)h!;
         Win = Host.Uia.FromHandle(Hwnd);
         El("player.transport", 8000);
@@ -150,7 +132,9 @@ internal sealed class PlayerRun : IDisposable
         return new($"{why}; playing \"{Text("player.now.title")}\" at {Text("player.position")}, ids: {ids}\nlog:\n{Tail()}");
     }
     public void Until(Func<bool> f, string why, int ms = 6000) { if (!Host.Until(f, ms, 50)) throw Failed(why); }
-    public void Plays(string title, string why = "it is not what plays") => Until(() => Text("player.now.title") == title && Text("player.play") == "Pause", $"{why}: wanted \"{title}\"", 10000);
+    /// <summary>It is loaded and it plays. The button says Pause from the moment something is asked for; a length is only there once the file opened.</summary>
+    public void Plays(string title, string why = "it is not what plays") =>
+        Until(() => Text("player.now.title") == title && Text("player.play") == "Pause" && Text("player.duration") is { Length: > 0 } and not "--:--", $"{why}: wanted \"{title}\"", 10000);
 
     static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.X + r.Width / 2, r.Y + r.Height / 2); }
     public void Click(string id)

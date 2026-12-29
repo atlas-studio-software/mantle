@@ -11,16 +11,18 @@ namespace Mantle.UiTests.Player;
 public class PlayerUiTests
 {
     const string A = "Zephyr one", B = "Zephyr three", C = "Zephyr two";      // in the order a folder shows them
-    static void Tones(PlayerRun r) { foreach (var n in new[] { A, B, C }) r.Tone(n + ".wav"); }
-    static string Song(PlayerRun r, string n) => Path.Combine(r.Music, n + ".wav");
+    static void Songs(PlayerRun r) { foreach (var n in new[] { A, B, C }) r.Song(n + ".m4a"); }
+    static void Films(PlayerRun r) { foreach (var n in new[] { A, B, C }) r.Film(n + ".mp4"); }
+    static string Song(PlayerRun r, string n) => Path.Combine(r.Music, n + ".m4a");
 
     [TestMethod]
     public void It_is_made_when_a_file_is_opened_plays_it_and_closing_leaves_nothing_behind()
     {
-        using var r = new PlayerRun("open", Tones);
+        using var r = new PlayerRun("open", Songs);
         Assert.AreEqual(0, r.Windows().Count, "a player window stood there before anything was opened");
-        r.Open();
-        r.Until(() => r.Try("player.nothing") != null, "an empty player says nothing about it");
+        r.Open();                                                              // with no file: the library, as nothing was left in the queue
+        r.El("player.songs.list");
+        r.Click("player.nav.now"); r.Until(() => r.Try("player.nothing") != null, "an empty player says nothing about it");
         Assert.AreEqual("Nothing playing", r.Text("player.now.title"));
         r.Shot("empty");
         r.Close();
@@ -44,12 +46,12 @@ public class PlayerUiTests
     [TestMethod]
     public void Every_button_under_the_picture_does_its_job()
     {
-        using var r = new PlayerRun("transport", Tones);
-        r.Open(Song(r, A)); r.Plays(A);
+        using var r = new PlayerRun("transport", Films);
+        r.Open(Path.Combine(r.Videos, A + ".mp4")); r.Plays(A);
         r.Click("player.next"); r.Plays(B, "Next");
         r.Click("player.previous"); r.Plays(A, "Previous");
         r.Click("player.play"); r.Until(() => r.Text("player.play") == "Play", "Pause did not pause");
-        string at = r.Text("player.position"); Thread.Sleep(1500); Assert.AreEqual(at, r.Text("player.position"), "a paused song went on");
+        string at = r.Text("player.position"); Thread.Sleep(1500); Assert.AreEqual(at, r.Text("player.position"), "a paused film went on");
         r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: on"), "Shuffle");
         r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: off"), "Shuffle again");
         foreach (var to in new[] { "all", "this one", "off" }) { r.Click("player.repeat"); r.Until(() => r.Text("player.repeat").StartsWith("Repeat: " + to), "Repeat to " + to); }
@@ -58,7 +60,7 @@ public class PlayerUiTests
 
         r.Click("player.volume"); r.Until(() => Math.Abs(r.Value("player.volume") - 50) <= 4, "a click in the middle of the volume");
         r.Key(VirtualKeyShort.LEFT); r.Until(() => r.Value("player.volume") is > 40 and < 50, "Left on the volume");
-        r.Click("player.seek"); r.Until(() => r.Text("player.position") is "0:09" or "0:10" or "0:11", "a click in the middle of the song");
+        r.Click("player.seek"); r.Until(() => r.Text("player.position") is "0:09" or "0:10" or "0:11", "a click in the middle of the film");
         r.Key(VirtualKeyShort.HOME); r.Until(() => r.Text("player.position") == "0:00", "Home on the seek bar");
         StringAssert.Contains(r.Help("player.seek"), " of ");
 
@@ -72,13 +74,18 @@ public class PlayerUiTests
     [TestMethod]
     public void Music_the_search_the_queue_and_a_playlist()
     {
-        using var r = new PlayerRun("library", Tones);
+        using var r = new PlayerRun("library", Songs);
         r.Open();
         r.Click("player.nav.songs"); r.Until(() => r.Try("player.song.2") != null, "the songs of the test's Music folder", 15000);
         r.Shot("music");
+        int gap = r.El("player.song.0").BoundingRectangle.Top - r.El("player.songs.list").BoundingRectangle.Top;
+        Assert.IsTrue(gap is >= 0 and <= 4, $"the first song stands {gap} px below the top of its list");
         r.Click("player.search"); Keyboard.Type("three");
         r.Until(() => r.Try("player.song.0") != null && r.Try("player.song.1") == null, "the search");
-        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.song.2") != null, "Esc in the search");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => !r.El("player.search").Properties.HasKeyboardFocus.ValueOrDefault, "Esc did not leave the search");
+        Assert.AreEqual("three", r.El("player.search").AsTextBox().Text, "Esc took the words too");   // it only leaves the box, as in the Electron player
+        r.Click("player.search"); r.Key(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL); r.Key(VirtualKeyShort.BACK);
+        r.Until(() => r.Try("player.song.2") != null, "an emptied search does not give the songs back");
         r.Click("player.tab.artists"); r.Until(() => r.Try("player.artist.0") != null, "Artists");
         r.Click("player.tab.albums"); r.Until(() => r.Try("player.albums.list") != null, "Albums");
         r.Click("player.tab.songs");
@@ -103,7 +110,7 @@ public class PlayerUiTests
     [TestMethod]
     public void A_video_full_screen_mini_and_a_narrow_window()
     {
-        using var r = new PlayerRun("video", x => x.Picture("Zephyr film.mp4"));
+        using var r = new PlayerRun("video", x => x.Film("Zephyr film.mp4"));
         r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
         r.Click("player.play"); r.Until(() => r.Try("player.big") != null, "no big Play over a paused picture");
         var s = r.El("player.stage").BoundingRectangle;
@@ -136,7 +143,7 @@ public class PlayerUiTests
     [TestMethod]
     public void A_file_it_cannot_play_says_why_and_the_queue_goes_on()
     {
-        using var r = new PlayerRun("cant", x => { File.WriteAllText(Path.Combine(x.Videos, "Zephyr broken.avi"), "RIFF0000AVI LIST"); Tones(x); }, "light");
+        using var r = new PlayerRun("cant", x => { File.WriteAllText(Path.Combine(x.Videos, "Zephyr broken.avi"), "RIFF0000AVI LIST"); Songs(x); }, "light");
         r.Open(Path.Combine(r.Videos, "Zephyr broken.avi"), Song(r, A));
         r.Until(() => r.Text("player.cant.reason").Length > 10, "no reason on the card"); r.Shot("cant");
         Assert.IsNotNull(r.Try("player.cant.openwith")); Assert.IsNotNull(r.Try("player.cant.show"));
@@ -145,7 +152,19 @@ public class PlayerUiTests
         File.Delete(Path.Combine(r.Videos, "Zephyr broken.avi"));
     }
 
-    static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA of the made-up colour (40, 120, 200)
+    [TestMethod]
+    public void A_song_on_a_pc_without_a_sound_device_says_that_and_not_that_the_file_is_bad()
+    {
+        using var r = new PlayerRun("mute", x => x.Tone("Zephyr tone.wav"));
+        r.Open(Path.Combine(r.Music, "Zephyr tone.wav"));
+        r.Until(() => r.Text("player.cant.reason").Length > 0 || r.Text("player.position") is "0:01" or "0:02", "it neither plays nor says why", 12000);
+        string why = r.Text("player.cant.reason"); r.Shot("no-sound");
+        if (why.Length == 0) Assert.Inconclusive("this PC has a sound device and plays the song, so the words for a PC without one were not seen");
+        StringAssert.StartsWith(why, "No speakers or headphones are connected. ");
+        Assert.IsFalse(why.Contains("can't play this"), "it blames the file: " + why);
+    }
+
+    static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA; the film's first half is Walls.MovieA (70, 110, 160)
     static bool Over(IntPtr bar, Point p, IntPtr player) { var h = GetAncestor(WindowFromPoint(p), 2); return h == bar && h != player; }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);

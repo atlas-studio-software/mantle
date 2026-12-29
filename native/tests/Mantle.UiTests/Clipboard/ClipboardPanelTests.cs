@@ -387,8 +387,9 @@ public partial class ClipboardPanelTests
 
         Again();
         Partial("the third open");
-        Keyboard.Type("papa");
+        Keyboard.Type("/papa");                                            // "/" first: a P by itself is the Pin key (CLIP-067)
         r.Is(() => r.Names.SequenceEqual(new[] { "papa 23" }), "an early filter does not find a row that was not drawn");
+        Assert.AreEqual("25 items, 1 pinned", r.Name("clip.count"), "a filter typed early pinned something");
         r.Press(VirtualKeyShort.BACK, 4);
         Whole("the emptied filter");
 

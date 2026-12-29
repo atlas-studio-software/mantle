@@ -86,11 +86,12 @@ internal sealed class EarlyClicks
         catch (Exception e) { _log($"{_name}: input: an early click could not be placed ({PlatformWords.Kind(e)})"); return; }
         if (down) {
             _down = b;
-            if (b != null) _pressed?.Invoke(b);
+            if (b != null) _pressed?.Invoke(b); else _log($"{_name}: input: a press at {x},{y} came before the window took the pointer itself and there was no button under it");
             return;
         }
         var d = _down; _down = null;
-        if (d == null || !ReferenceEquals(d, b)) return;
+        if (d == null) return;                     // said at the press
+        if (!ReferenceEquals(d, b)) { _log($"{_name}: input: a click at {x},{y} came before the window took the pointer itself and was not passed on (its button had moved away, or the pointer had, before the button was let go)"); return; }
         string who = Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d) is { Length: > 0 } aid ? aid : d.GetType().Name;
         try { Give(d, who); }
         catch (Exception e) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and pressing it failed ({PlatformWords.Kind(e)})"); }

@@ -7,6 +7,7 @@ using Mantle.App.Shell;
 using Mantle.Core.Features.Player;
 using Microsoft.UI.Dispatching;
 using Windows.Media.Core;
+using Windows.Media.Devices;
 using Windows.Media.Playback;
 using Windows.Storage;
 
@@ -89,6 +90,7 @@ internal sealed class PlayerEngine : IPlayerEngine
         p.MediaFailed += (_, a) => {
             int code = a.Error switch { MediaPlayerError.Aborted => 1, MediaPlayerError.NetworkError => 2, MediaPlayerError.SourceNotSupported => 4, _ => 3 };
             int hr = a.ExtendedErrorCode?.HResult ?? 0;
+            if (NoSoundDevice(hr)) code = PlayerVerdict.NoSoundDevice;
             Tell(d, "failed", () => {
                 _log($"engine: failed ({code}, 0x{hr:X8})");
                 Model.EngineFailed(d.Token, code, null);
@@ -118,6 +120,15 @@ internal sealed class PlayerEngine : IPlayerEngine
             try { say(); }
             catch (Exception e) when (e is COMException or ObjectDisposedException) { _log($"engine: {what} was not read ({e.GetType().Name} 0x{e.HResult:X8})"); }
         });
+    }
+
+    /// Windows calls a PC with nothing to play sound on "not supported", as if the file were at fault. These are its errors for an output
+    /// that could not be made (0xC00D36FA, said for a picture too), found (0xC00D4E84) or kept (0xC00D4E86), so the devices are asked as well.
+    bool NoSoundDevice(int hr)
+    {
+        if ((uint)hr is not (0xC00D36FA or 0xC00D4E84 or 0xC00D4E86)) return false;
+        try { return string.IsNullOrEmpty(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default)); }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException or InvalidOperationException) { _log($"engine: the sound devices were not read ({e.GetType().Name} 0x{e.HResult:X8})"); return false; }
     }
 
     static double Seconds(TimeSpan t) => t <= TimeSpan.Zero || t == TimeSpan.MaxValue ? 0 : t.TotalSeconds;

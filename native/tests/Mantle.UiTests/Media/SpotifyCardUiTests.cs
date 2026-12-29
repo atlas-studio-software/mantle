@@ -83,9 +83,13 @@ public class SpotifyCardUiTests
     {
         Logged(dir, "a --test run with MANTLE_TEST_SPOTIFY: its Spotify is made up", "the made-up Spotify was not taken", 15000);
         Logged(dir, $"media: the chip shows Spotify ({chip})", "the chip did not paint", 15000);
-        ClickEl(app.Find("bar.media.chip"));
+        // the line is written before the bar has laid the chip out, and the bar's start still moves things: a person clicks what stands still
+        var chipEl = app.Find("bar.media.chip");
+        var at = System.Drawing.Rectangle.Empty; int still = 0;
+        Assert.IsTrue(Host.Until(() => { var b = chipEl.BoundingRectangle; still = b == at && b.Width > 0 ? still + 1 : 0; at = b; return still >= 4; }, 8000), $"the chip never stood still: {at}");
+        ClickEl(chipEl);
         IntPtr h = IntPtr.Zero;
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), 4000), "the media card did not open. Log:\n" + Tail(dir));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Now playing")), 4000), $"the media card did not open; clicked the chip at {at}, it is now at {chipEl.BoundingRectangle}. Log:\n" + Tail(dir));
         var w = Host.Uia.FromHandle(h);
         El(w, "media.spot.head");
         return w;

@@ -277,12 +277,12 @@ public sealed partial class PlayerModel
         Next(true);
     }
 
-    /// <summary>Code: Windows' MediaPlayerError number (1 stopped, 2 network, 3 decode, 4 not supported).</summary>
+    /// <summary>Code: Windows' MediaPlayerError number (1 stopped, 2 network, 3 decode, 4 not supported), or PlayerVerdict.NoSoundDevice.</summary>
     public void EngineFailed(int token, int code, string? message)
     {
         if (!Mine(token)) return;
         SavePlace(true);
-        Fail(Current!.Name, PlayerVerdict.ErrorWords(code, message, Current.Probe), true, PlayerVerdict.Way);
+        Fail(Current!.Name, PlayerVerdict.ErrorWords(code, message, Current.Probe), true, PlayerVerdict.WayOut(code));
     }
 
     // ---- ways out of a file that can't play -----------------------------------------------------------------------------

@@ -138,6 +138,9 @@ public class PlayerProbeTests
         Assert.Equal("It stopped with an error: something", PlayerVerdict.ErrorWords(0, "PIPELINE_ERROR_X: something (HRESULT: 0x80004005)", null));
         Assert.Equal("It stopped with an error", PlayerVerdict.ErrorWords(0, "The text associated with this error code could not be found. 0xC00D36C4", null));
         Assert.Contains("went away", PlayerVerdict.ErrorWords(2, null, null));
+        Assert.Equal("No speakers or headphones are connected", PlayerVerdict.ErrorWords(PlayerVerdict.NoSoundDevice, null, mp4));   // the file is not blamed
+        Assert.Contains("Sound settings", PlayerVerdict.WayOut(PlayerVerdict.NoSoundDevice));
+        Assert.All(new[] { 0, 1, 2, 3, 4 }, c => Assert.Equal(PlayerVerdict.Way, PlayerVerdict.WayOut(c)));
     }
 
     [Fact]

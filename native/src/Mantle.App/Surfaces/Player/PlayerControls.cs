@@ -153,7 +153,7 @@ internal sealed class PlayerTiles
 {
     public ScrollViewer View { get; }
     readonly LauncherGrid _list = new(AutomationControlType.List);
-    readonly Canvas _canvas = new();
+    readonly Canvas _canvas = new() { VerticalAlignment = VerticalAlignment.Top };   // it has a height of its own, and a stretched child with one is centred: a short list hung half way down
     readonly Func<TaskButton> _make;
     readonly Action<TaskButton, int> _bind;
     readonly double _min, _gapX, _gapY;

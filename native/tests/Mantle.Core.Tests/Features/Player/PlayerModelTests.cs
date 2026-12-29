@@ -130,6 +130,17 @@ public class PlayerModelTests
     }
 
     [Fact]
+    public async Task Without_a_sound_device_the_card_says_that_and_opening_it_again_tries_again()
+    {
+        var k = await new PlayerKit().Start(V("a"));
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null);
+        Assert.Equal("No speakers or headphones are connected. Plug some in, or turn a sound device on in Windows' Sound settings, then open it again.", k.M.Cant!.Reason);
+        k.Opened = new(new([V("a")]), null);
+        await k.M.OpenAsync([V("a")], false); k.Open(100);
+        Assert.Null(k.M.Cant); Assert.True(k.M.Playing);
+    }
+
+    [Fact]
     public async Task A_partial_file_plays_with_a_line_that_can_be_closed()
     {
         var k = new PlayerKit();
