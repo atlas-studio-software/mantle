@@ -31,6 +31,13 @@ public class FilesLastTests
         Assert.AreEqual(at, Helpers(r), "a helper runs before anybody asked");
         Mouse.RightClick(r.On("one.txt"));
         r.Click("files-menu-more");
+        if (FilesPlainStart.Elevated(r.App.Proc)) {
+            // This PC gives even the plain start administrator rights, and then the list is refused on purpose. Check that much; the list stays unproven.
+            r.Until(() => MenuText(r).Contains("Not available while Mantle runs as administrator: other apps' commands would run with those rights too"), "no reason in the menu: " + MenuText(r));
+            Assert.IsFalse(r.AppLog().Contains("menu helper: "), "a helper was started all the same");
+            Assert.AreEqual(at, Helpers(r), "a helper runs although the list was refused");
+            Assert.Inconclusive("the list itself was not tested: this PC started the app with administrator rights although it was started plain");
+        }
         r.Until(() => Regex.IsMatch(r.AppLog(), @"menu helper: \d+ rows in \d+ ms"), "the other apps were never read: " + MenuText(r), 15000);
         r.Until(() => r.Try("files-menu-copy") == null && MenuText(r).Length > 0, "More opened no list");
         string words = MenuText(r);

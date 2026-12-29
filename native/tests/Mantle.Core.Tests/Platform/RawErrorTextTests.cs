@@ -17,7 +17,7 @@ public class RawErrorTextTests
 {
     /// File, the most lines it may have, and why. A file that is clean again leaves the list.
     static readonly (string File, int Most, string Why)[] Allowed = {
-        ("Mantle.Core/Platform/PlatformWords.cs", 3, "the one place that decides: Mantle's own words, and Windows' text for a bare error code"),
+        ("Mantle.Core/Platform/PlatformWords.cs", 4, "the one place that decides: Mantle's own words, Windows' text for a bare error code, and a fault's text that can name nothing (Harmless)"),
         ("Mantle.Core/Features/Spotify/SpotifyLink.cs", 1, "a.Message is a field of our own answer record, not an exception"),
         ("Mantle.Core/Features/TopBar/PingTestHistory.cs", 1, "reads only the position out of the parser's text, for the same words Electron Mantle says"),
     };

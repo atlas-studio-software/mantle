@@ -83,12 +83,22 @@ sealed class SettingsRig : IDisposable
         W = Host.Uia.FromHandle(Hwnd);
         El("settings.side.home", 8000);
         Thread.Sleep(700);                                                 // the open motion ends
+        Front();
     }
 
-    /// The keyboard for the window. A test window is never activated by itself, so Windows is asked for it here.
+    /// The window is in front with the keyboard in it: by itself, as the real one is, or asked of Windows here. Without it every
+    /// key a test presses goes elsewhere, so that ends the test here with its reason.
     public void Front()
     {
-        if (!ZOrder.Foreground(Hwnd)) Assert.Inconclusive("Windows would not give the test's settings window the keyboard");
+        if (!Host.Until(() => Win32.GetForegroundWindow() == Hwnd, 1500) && !ZOrder.Foreground(Hwnd))
+            Assert.Fail("Mantle Settings did not come to the front, so no key reaches it\n" + Tail());
+        if (!Host.Until(HasKeys, 4000)) Assert.Fail("Mantle Settings is in front, but nothing in it has the keyboard\n" + Tail());
+    }
+
+    bool HasKeys()
+    {
+        try { return Host.Uia.FocusedElement()?.Properties.ProcessId.ValueOrDefault == App.Proc.Id; }
+        catch (Exception e) when (BarApp.Gone(e)) { return false; }
     }
 
     public AutomationElement? Try(string id)

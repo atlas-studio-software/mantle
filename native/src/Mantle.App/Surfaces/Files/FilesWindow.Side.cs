@@ -40,6 +40,7 @@ internal sealed partial class FilesWindow
     bool _sideQueued;
     DispatcherQueueTimer? _sideT;
     Image? _paneIcon;
+    UIElement? _paneGlyph;              // the drawn icon under it, hidden once Windows' own is there
     FileItem? _paneIconOf;
     Action? _moreText;
     string? _sizeJob;
@@ -130,7 +131,7 @@ internal sealed partial class FilesWindow
         _sideRun++;
         _sideSig = "";
         if (_sizeJob is { } j && !_closing) _ = Call("cancel", new JsonObject { ["job"] = j });
-        _sizeJob = null; _sizeText = _holdsText = null; _moreText = null; _paneIcon = null; _paneIconOf = null;
+        _sizeJob = null; _sizeText = _holdsText = null; _moreText = null; _paneIcon = null; _paneGlyph = null; _paneIconOf = null;
         StopMedia();
         _paneBody?.Children.Clear();
     }
@@ -175,12 +176,13 @@ internal sealed partial class FilesWindow
     {
         double size = 64;
         var box = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 4) };
-        box.Children.Add(G(it.D ? GlyphOf(it.P ?? "") : "\uE8A5", 40, "LvBarInk3"));
+        var glyph = G(it.D ? GlyphOf(it.P ?? "") : "\uE8A5", 40, "LvBarInk3");
+        box.Children.Add(glyph);
         var img = new Image { Width = size, Height = size, Stretch = Stretch.Uniform };
         AutomationProperties.SetAccessibilityView(img, AccessibilityView.Raw);
         box.Children.Add(img);
         _paneBody.Children.Add(box);
-        _paneIcon = img; _paneIconOf = it;
+        _paneIcon = img; _paneGlyph = glyph; _paneIconOf = it;
         PaneIcon();
     }
 
@@ -188,7 +190,7 @@ internal sealed partial class FilesWindow
     void PaneIcon()
     {
         if (_paneIcon == null || _paneIconOf == null || DriveOf(_paneIconOf.P) != null || FilesModel.IsVirtual(_paneIconOf.P)) return;
-        if (_paneIcon.Source == null && IconOf(_paneIconOf, IconPx(64)) is { } src) { _paneIcon.Source = src; ((Grid)_paneIcon.Parent).Children[0].Visibility = Visibility.Collapsed; }
+        if (_paneIcon.Source == null && IconOf(_paneIconOf, IconPx(64)) is { } src) { _paneIcon.Source = src; if (_paneGlyph != null) _paneGlyph.Visibility = Visibility.Collapsed; }
     }
 
     Drive? DriveOf(string? path) => path == null ? null : _drives.Find(d => FilesModel.SamePath(d.Path, path));

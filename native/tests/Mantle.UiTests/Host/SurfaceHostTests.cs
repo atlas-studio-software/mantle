@@ -94,11 +94,15 @@ public class SurfaceHostTests
         Assert.IsTrue(Host.Until(() => Win32.WindowsOf(app.Proc.Id, Prefix + "test-parked").Count == 0, 3000), "the hidden stand-in is still on screen");
         Assert.AreEqual(1, Windows(app.Proc.Id, Prefix + "test-parked").Count, "hide destroyed the parked window instead of keeping it");
 
-        // a name nobody built, and an allowed --open with no surface yet: words, never a silent no-op
+        // a name nobody built: words, never a silent no-op
         Second(app, true, "--test-surface=show:nothing-here");
         Assert.IsTrue(Host.Until(() => app.Log.Contains("mantle: test-surface show:nothing-here: NOT ok: there is no nothing-here surface in this build, so nothing was shown"), 8000), "an unknown surface was not answered in words:\n" + Tail(app.Log));
+
+        // a real window of the build, opened the way Helm and Quartz ask for it
         Assert.AreEqual(0, Second(app, true, "--open=wallpapers").Code);
-        Assert.IsTrue(Host.Until(() => app.Log.Contains("mantle: a second start asked for Wallpapers (--open=wallpapers), but it did not open: there is no wallpapers surface in this build"), 8000), "--open=wallpapers was not answered:\n" + Tail(app.Log));
+        Assert.IsTrue(Host.Until(() => app.Log.Contains("mantle: opened Wallpapers for a second start (--open=wallpapers)"), 8000), "--open=wallpapers did not open it:\n" + Tail(app.Log));
+        Host.LogContains(() => app.Log, "surface wallpapers: made on first use (a second start (--open=wallpapers))");
+        Assert.IsTrue(Host.Until(() => Win32.WindowsOf(app.Proc.Id, "Mantle wallpapers").Count == 1, 10000), "the opened wallpapers window is not on screen:\n" + Tail(app.Log));
 
         // quit: the ONE shutdown destroys every surface
         var quit = Second(app, true, "--quit");
@@ -108,6 +112,7 @@ public class SurfaceHostTests
         StringAssert.Contains(log, "surface test-parked: destroyed (");
         StringAssert.Contains(log, "surface test-lazy: destroyed (");
         StringAssert.Contains(log, "test-lazy: destroyed (");
+        StringAssert.Contains(log, "surface wallpapers: destroyed (");
         Assert.IsFalse(log.Contains("UNHANDLED"), "an unhandled error in the run:\n" + Tail(log));
         Settle(app);
     }

@@ -165,9 +165,10 @@ public class UpdatesTests
         int had = Count(k.Log);
         Second(k, "--test-tray");
         Assert.IsTrue(Host.Until(() => Count(k.Log) > had, 5000), "the tray's rows were not said:\n" + k.Tail());
-        return k.Log.Split('\n').Last(x => x.Contains(TrayLine, StringComparison.Ordinal));
+        return Regex.Matches(k.Log, TrayLine)[^1].Value;
     }
-    const string TrayLine = "test-tray: Mantle";
+    /// The rows joined by " | ". The first one is Mantle's health, whose words are the machine's own: a runner may have something to look at.
+    const string TrayLine = @"test-tray: [^\r\n]* \| [^\r\n]*";
     static int Count(string log) => Regex.Matches(log, TrayLine).Count;
 
     static string Help(SettingsRig k, string id)

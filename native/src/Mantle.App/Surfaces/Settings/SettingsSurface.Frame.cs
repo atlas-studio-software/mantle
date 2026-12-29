@@ -128,7 +128,8 @@ internal sealed partial class SettingsSurface
         Named(_found, "settings.list", "Results");
         _foundNone = new StackPanel { Spacing = 10, Margin = new Thickness(16, 12, 16, 12), Visibility = Visibility.Collapsed };
         _page = new StackPanel { MaxWidth = PageDip, Padding = new Thickness(0, 4, 0, 32), Children = { _help, _down, _links, _cards, _notSearched, _foundNone, _found, _foot } };
-        _scroll = new ScrollViewer { Content = _page, Padding = new Thickness(24, 0, 24, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
+        // the grid between: directly in a ScrollViewer a MaxWidth panel is moved right in a window wider than the page, and its switches are cut off
+        _scroll = new ScrollViewer { Content = new Grid { Children = { _page } }, Padding = new Thickness(24, 0, 24, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
         AutomationProperties.SetAutomationId(_scroll, "settings.page");
         _found.Watch(_scroll);
         _scroll.ViewChanged += (_, e) =>

@@ -70,6 +70,20 @@ public class PlatformWordsTests
         }
     }
 
+    [Theory]
+    [InlineData("An item with the same key\r\n has already been added.", "it says: An item with the same key has already been added.")]
+    [InlineData("Exception from HRESULT: 0x800F0902", "it says: Exception from HRESULT: 0x800F0902")]
+    [InlineData("", "it gave no text")]
+    [InlineData(Secret, "its text may hold a name and was left out")]
+    [InlineData("Could not find 'Holiday plans'", "its text may hold a name and was left out")]
+    [InlineData("The pc MADEUP-PC did not answer", "its text may hold a name and was left out")]
+    public void A_faults_own_text_is_logged_only_when_it_can_name_nothing(string text, string said)
+        => Assert.Equal(said, PlatformWords.Harmless(new COMException(text, unchecked((int)0x800F0902)), "Madeup-Pc", "x"));
+
+    [Fact]
+    public void A_faults_long_text_is_cut()
+        => Assert.Equal("it says: " + new string('a', 200) + "...", PlatformWords.Harmless(new InvalidOperationException(new string('a', 500))));
+
     [Fact]
     public void A_json_fault_says_its_line_and_never_quotes_the_text()
     {

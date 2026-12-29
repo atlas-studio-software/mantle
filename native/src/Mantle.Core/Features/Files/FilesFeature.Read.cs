@@ -126,6 +126,7 @@ public sealed partial class FilesFeature
     {
         var r = await Send("files.roots", new JsonObject(), 8000).ConfigureAwait(true);
         if (!r.Ok) return (false, r.Error);
+        if (r.Result.ValueKind != JsonValueKind.Object) return (false, "Windows gave no list of drives and folders");   // yes with nothing in it
         _roots = r.Result.Clone();
         _rootsAt = Now();
         var names = new Dictionary<string, string>(StringComparer.Ordinal);

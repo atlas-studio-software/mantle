@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Mantle.Core.Commands;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Pinned;
 using Mantle.Core.Features.WindowList;
@@ -274,14 +275,14 @@ public sealed class JumpListService
                 target["dry"] = true;
                 var d = await Send("jumplist." + verb, target).ConfigureAwait(true);
                 if (!d.Ok) return new JumpAct(false, JumpRules.Plain(Said(d)));
-                route = d.Result.TryGetProperty("route", out var rt) ? rt.ToString() : "the sidecar";
+                route = d.Result.Has("route", out var rt) ? rt.ToString() : "the sidecar";
             }
             _o.Log($"bar tasks: jump list: dry run (--test): would {what} {item} via {route}");
             return new JumpAct(true, $"dry run: would {what} it via {route}", DryRun: true, Route: route);
         }
         var r = await Send("jumplist." + verb, target).ConfigureAwait(true);
         if (!r.Ok) return new JumpAct(false, JumpRules.Plain(Said(r)));
-        string via = r.Result.TryGetProperty("route", out var rr) ? rr.ToString() : "?";
+        string via = r.Result.Has("route", out var rr) ? rr.ToString() : "?";
         _o.Log($"bar tasks: jump list: {what} {item} via {via}");
         return new JumpAct(true, null, Route: via);
     }

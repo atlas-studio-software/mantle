@@ -18,13 +18,7 @@ public class FirstStartTests
 
     sealed record Asked(Process Proc, string Folder, IntPtr Hwnd, AutomationElement Window)
     {
-        public string Log()
-        {
-            string f = Path.Combine(Folder, "first-start", "mantle-native.log");
-            if (!File.Exists(f)) return "";
-            using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return new StreamReader(s).ReadToEnd();
-        }
+        public string Log() => LogOf(Folder);
         public AutomationElement? Find(string id) => Window.FindFirstDescendant(c => c.ByAutomationId(id));
         public AutomationElement Get(string id) => Host.Until(() => Find(id), 5000) ?? throw new AssertFailedException(id + " is not in the first-start window");
         public string ConsentFile => Path.Combine(Folder, Consent);
@@ -33,6 +27,22 @@ public class FirstStartTests
             var r = Get(id).BoundingRectangle;
             Mouse.Click(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
         }
+    }
+
+    static string LogOf(string folder)
+    {
+        string f = Path.Combine(folder, "first-start", "mantle-native.log");
+        if (!File.Exists(f)) return "";
+        using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return new StreamReader(s).ReadToEnd();
+    }
+
+    /// Everything a failed run needs to say why: the process's end (or that it still runs) and the app's own words.
+    static string Why(Process p, string folder)
+    {
+        string end = p.HasExited ? "the process ended with code " + p.ExitCode : "the process is still running";
+        string log = LogOf(folder);
+        return end + "\n" + (log.Length > 0 ? log : "(the app wrote no log)");
     }
 
     static Asked Open(string profile, string theme = "light", string flag = "--test-first-start")
@@ -46,7 +56,9 @@ public class FirstStartTests
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         var p = Host.Track(Process.Start(psi)!);
         IntPtr h = IntPtr.Zero;
-        Assert.IsTrue(Host.Until(() => { var w = Win32.WindowsOf(p.Id, Title); if (w.Count > 0) h = w[0]; return h != IntPtr.Zero; }, 30000), "the first-start question was not shown in 30 s");
+        // A process that ended will never show it: stop waiting then, and say its code and its log.
+        Host.Until(() => { var w = Win32.WindowsOf(p.Id, Title); if (w.Count > 0) h = w[0]; return h != IntPtr.Zero || p.HasExited; }, 30000);
+        if (h == IntPtr.Zero) Assert.Fail("the first-start question was not shown (up to 30 s): " + Why(p, ud));
         var asked = new Asked(p, ud, h, Host.Uia.FromHandle(h));
         asked.Get("first.start");
         return asked;

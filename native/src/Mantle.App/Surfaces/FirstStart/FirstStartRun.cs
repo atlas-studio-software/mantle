@@ -36,6 +36,8 @@ internal sealed class FirstStartRun : IFirstStartHost
     bool _broken;                       // the window failed; the reason is in the log only
 
     public string? Note { get; }
+    /// What the window is doing right now, for the log line when it throws.
+    public string Step { get; set; } = "being made";
 
     FirstStartRun(LaunchArgs args, DataPaths paths, MantleLog log, string exe, string? note)
     {
@@ -91,7 +93,7 @@ internal sealed class FirstStartRun : IFirstStartHost
                 SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(q));
                 _ = new MantleApp();
             });
-        } catch (Exception e) { ask._broken = true; log.Line("first start: the window could not be shown: " + PlatformWords.Kind(e)); }
+        } catch (Exception e) { ask._broken = true; log.Line("first start: the window could not be shown (it was " + ask.Step + "): " + PlatformWords.Trace(e, 10)); }
         if (ask._outcome is { } done && !ask._broken) return done.ExitCode;
         return ask._outcome is { } said ? ask.SayPlainly(said) : ask.AskPlainly();
     }
@@ -104,6 +106,7 @@ internal sealed class FirstStartRun : IFirstStartHost
         try {
             _window = new FirstStartWindow(this, _args.Test, Host.Quiet, _log.Line);
             _window.Show();
+            Step = "open";
             Host.Instance.Listen(_ => _window.ToFront(), err => _log.Line("first start: " + err));
         } catch (Exception e) { Failed(e); }
     }
@@ -112,7 +115,8 @@ internal sealed class FirstStartRun : IFirstStartHost
     public void Failed(Exception? e)
     {
         _broken = true;
-        _log.Line("first start: the window failed: " + (e == null ? "no reason given" : PlatformWords.Kind(e)));
+        _log.Line("first start: the window failed while it was " + Step + ": " + (e == null ? "no reason given"
+            : PlatformWords.Trace(e, 10) + "; " + PlatformWords.Harmless(e, Environment.UserName, Environment.MachineName)));
         Leave();
     }
 

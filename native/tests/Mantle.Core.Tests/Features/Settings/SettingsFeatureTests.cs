@@ -538,6 +538,14 @@ public class SettingsFeatureTests
     });
 
     [Fact]
+    public void A_first_open_has_no_saved_place_and_the_window_can_keep_that_answer() => T(async k =>
+    {
+        var r = await k.R.Bus.CallAsync("settings.place");   // as SettingsSurface asks before it is made
+        Assert.True(r.Ok, r.Error);
+        Assert.NotEqual(JsonValueKind.Object, r.Result.Copied().ValueKind);
+    });
+
+    [Fact]
     public void The_windows_place_is_kept_and_a_bad_one_is_refused() => T(async k =>
     {
         await Call(k, "place", new JsonObject { ["x"] = 10.4, ["y"] = 20, ["w"] = 900, ["h"] = 640 });

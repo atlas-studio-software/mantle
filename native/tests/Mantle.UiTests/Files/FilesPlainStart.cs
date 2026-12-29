@@ -65,6 +65,19 @@ internal static class FilesPlainStart
         }
     }
 
+    /// Whether Windows says this process holds administrator rights: the same question the app asks about itself. A "normal
+    /// user" token made from an administrator's still says yes on a runner where UAC is off.
+    public static bool Elevated(Process p)
+    {
+        if (!OpenProcessToken(p.Handle, 0x8, out var token)) throw new AssertFailedException("the app's rights could not be read: OpenProcessToken: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+        try
+        {
+            if (!GetTokenInformation(token, 20, out int on, 4, out _)) throw new AssertFailedException("the app's rights could not be read: GetTokenInformation: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+            return on != 0;
+        }
+        finally { CloseHandle(token); }
+    }
+
     static void Ok(bool ok, string what)
     {
         if (!ok) throw new AssertFailedException($"the app could not be started without administrator rights: {what}: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
@@ -85,6 +98,8 @@ internal static class FilesPlainStart
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSidToSidW(string s, out IntPtr sid);
     [DllImport("advapi32.dll")] static extern int GetLengthSid(IntPtr sid);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int what, in Label info, int length);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int what, out int value, int length, out int needed);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateProcessAsUserW(IntPtr token, string? app, StringBuilder line, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string? dir, ref Startup si, out Started pi);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);

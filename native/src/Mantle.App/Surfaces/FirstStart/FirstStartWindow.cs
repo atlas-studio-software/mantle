@@ -47,6 +47,7 @@ internal sealed class FirstStartWindow
         _ink = new OwnedInk(Application.Current.RequestedTheme == ApplicationTheme.Dark, log);
 
         // ---- the question ----
+        run.Step = "being made (the question's words)";
         _page.Children.Add(Text(Words.Question, 20, "LgInk", "first.question", strong: true));
         if (run.Note is { } note) _page.Children.Add(Text(note, 13, "LgWarn", "first.note"));
         for (int i = 0; i < Words.Paragraphs.Count; i++) _page.Children.Add(Text(Words.Paragraphs[i], 13, "LgInk2", "first.words." + i));
@@ -64,6 +65,7 @@ internal sealed class FirstStartWindow
             back.Children.Add(line);
         }
         _page.Children.Add(back);
+        run.Step = "being made (the tick box)";
         _auto = new CheckBox { Content = new TextBlock { Text = Words.Autostart, FontSize = 13 }, IsChecked = false, MinHeight = 32, Foreground = _ink.Of("LgInk") };
         QsLook.Tick(_auto, k => _ink.Of(k));
         AutomationProperties.SetAutomationId(_auto, "first.autostart");
@@ -73,13 +75,16 @@ internal sealed class FirstStartWindow
         _busy = Text(Words.Nothing, 12.5, "LgInk2", "first.status");
         _busy.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetLiveSetting(_busy, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        run.Step = "being made (Not now)";
         _not = Press(Words.NotNow, "first.notnow", false);
+        run.Step = "being made (Start Mantle)";
         _start = Press(Words.Start, "first.start", true);
         _not.Click += (_, _) => NotNow();
         _start.Click += async (_, _) => await YesAsync();
         _page.Children.Add(Foot(_busy, _not, _start));
 
         // ---- the one thing to say afterwards ----
+        run.Step = "being made (the answer's page)";
         _saidTitle = Text("", 20, "LgInk", "first.said.title", strong: true);
         _saidText = Text("", 13, "LgInk2", "first.said.text");
         _ok = Press(Words.Ok, "first.ok", true);
@@ -94,7 +99,9 @@ internal sealed class FirstStartWindow
         root.Children.Add(_said);
         root.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; if (_said.Visibility == Visibility.Visible) Close(); else NotNow(); } };
 
+        run.Step = "being made (the window itself)";
         _win = new Window { Title = Words.Title, Content = root };
+        run.Step = "being made (the window's frame)";
         var p = OverlappedPresenter.Create();
         p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = true;
         p.SetBorderAndTitleBar(true, false);
@@ -116,9 +123,12 @@ internal sealed class FirstStartWindow
 
     public void Show()
     {
+        _run.Step = "being placed";
         Place(_page);
+        _run.Step = "being shown";
         if (_quiet) { _win.AppWindow.Show(false); return; }
         _win.Activate();
+        _run.Step = "given the focus";
         _start.Focus(FocusState.Programmatic);
         _log("first start: the question is shown");
     }
@@ -194,9 +204,8 @@ internal sealed class FirstStartWindow
     Button Press(string label, string id, bool main)
     {
         var b = new Button { Content = new TextBlock { Text = label, FontSize = 13 }, MinWidth = 96, MinHeight = 34, Padding = new Thickness(16, 6, 16, 6), CornerRadius = new CornerRadius(8) };
-        if (main) _ink.Dress(b, "LgAcc", "LgAccOn", true, hover: "LgAccStrong", pressed: "LgAccStrong", disabled: true);
+        if (main) _ink.Dress(b, "LgAcc", "LgAccOn", true, hover: "LgAccStrong", pressed: "LgAccStrong", disabled: true, disabledFill: "LgTile", disabledInk: "LgInk3");
         else _ink.Dress(b, "LgTile", "LgInk", true, hover: "LgHover", pressed: "LgPress", disabled: true);
-        if (main) { b.Resources["ButtonBackgroundDisabled"] = _ink.Of("LgTile"); b.Resources["ButtonForegroundDisabled"] = _ink.Of("LgInk3"); }
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, label);
         return b;

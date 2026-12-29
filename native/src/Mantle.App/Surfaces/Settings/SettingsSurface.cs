@@ -7,6 +7,7 @@ using System.Threading;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
+using Mantle.Core.Commands;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Input;
@@ -32,7 +33,7 @@ namespace Mantle.App.Surfaces.SettingsIsland;
 /// </list>
 /// Every page is data (Mantle.Core/Features/Settings/Kit); nothing here knows a page by name. Close destroys the window
 /// (with "Keep Mantle Settings ready" on it only hides it, and one is made ahead: <see cref="Ahead"/>); the
-/// model and what it last knew stay, so the next open draws at once. In --test it follows TestQuiet (never activated).
+/// model and what it last knew stay, so the next open draws at once. In an invisible test it follows TestQuiet (never activated); a test the PC shows takes the keyboard.
 /// </summary>
 [Mantle.App.Shell.Surface("settings", AtStart = true)]
 internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantle.App.Shell.ISurfaceSaysGone
@@ -111,7 +112,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
     }
 
     /// It is open, but minimised or behind another window: Win+I brings it forward instead of closing it.
-    public static bool Behind() => _live is { _shown: true } s && (s._minimized || (!s._ctx.Test && !s._focused));
+    public static bool Behind() => _live is { _shown: true } s && (s._minimized || (!Quiet && !s._focused));
 
     /// What the window is painted with, in its panel's own words (About says it); null = there is no window. Any thread: two reads.
     public static string? Glass() => _live?._lev?.State;
@@ -153,6 +154,8 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
     DispatcherQueueTimer? _placeT;
 
     public bool Shown => _shown;
+    /// An invisible test. A test the PC shows takes the keyboard like the real window, or no key test can reach it (as Files does).
+    static bool Quiet => Mantle.App.Host.Quiet;
     Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // NOTE-906..911: how long an open takes, one log line
 
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
@@ -190,7 +193,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             if (_win != null && !_closing && _shown)
             {
                 if (_win.AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized) op.Restore();
-                if (!_ctx.Test) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
+                if (!Quiet) { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Raise(); }
                 _ctx.Log.Line("brought to the front (" + via + ")");
                 Draw();
                 _ = _ctx.CallAsync("settings.shown");
@@ -204,7 +207,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
                 var r = await _ctx.CallAsync("settings.place");
                 _opening = false;
                 if (!r.Ok) _ctx.Log.Line("the saved place could not be read (" + r.Error + "); centred instead");
-                _place = r.Ok ? r.Result.Clone() : default(JsonElement);
+                _place = r.Ok ? r.Result.Copied() : default(JsonElement);   // a first open has no saved place: an empty answer, which centres it
             }
             step = "Make";
             bool kept = Kept;
@@ -217,7 +220,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             _closing = false;
             Draw();
             step = "Show";
-            if (_ctx.Test) _win!.AppWindow.Show(false);
+            if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             _timing?.Shown();
             _ = _ctx.CallAsync("settings.shown");                          // PKG-048: without this word Win+I opens Windows Settings after 1 s
@@ -287,10 +290,10 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
-        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
-        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
+        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
@@ -316,7 +319,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             };
         };
         ApplyTheme();
-        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+        _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");
     }
 
     /// <summary>The theme pass: every brush this window owns takes its token's colour in place, so nothing is made again and no

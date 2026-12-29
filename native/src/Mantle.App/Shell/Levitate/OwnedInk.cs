@@ -72,10 +72,13 @@ internal sealed class OwnedInk
     /// <summary>A Button's lightweight-styling keys, written ONCE while the button is not yet in a live tree: its rest fill
     /// (<paramref name="fill"/>, "" = clear), the hover and pressed fills, a clear border, and its ink (its hover ink
     /// <paramref name="hoverInk"/> and pressed ink <paramref name="pressedInk"/> when given). <paramref name="keep"/>: the brushes are repainted on a theme change
-    /// (a control that lives as long as its window); else Loose (a control made again on a theme change). A button
+    /// (a control that lives as long as its window); else Loose (a control made again on a theme change). <paramref name="disabled"/>:
+    /// the disabled keys too, clear with the rest ink unless <paramref name="disabledFill"/> / <paramref name="disabledInk"/> say
+    /// otherwise (say them here, never by writing the key again afterwards). A button
     /// already in a live tree is left as it is and said, never written.</summary>
     public bool Dress(Button b, string fill, string ink, bool keep, string hover = "LvBarFillHover", string pressed = "LvBarFillPressed",
-        string? hoverInk = null, string? pressedInk = null, double fillOpacity = 1, bool disabled = false)
+        string? hoverInk = null, string? pressedInk = null, double fillOpacity = 1, bool disabled = false,
+        string? disabledFill = null, string? disabledInk = null)
     {
         if (b.XamlRoot != null)
         {
@@ -95,9 +98,9 @@ internal sealed class OwnedInk
         r["ButtonForegroundPressed"] = mk(pressedInk ?? ink, 1);
         if (disabled)
         {
-            r["ButtonBackgroundDisabled"] = clear;
+            r["ButtonBackgroundDisabled"] = disabledFill == null ? clear : mk(disabledFill, 1);
             r["ButtonBorderBrushDisabled"] = clear;
-            r["ButtonForegroundDisabled"] = mk(ink, 1);
+            r["ButtonForegroundDisabled"] = mk(disabledInk ?? ink, 1);
         }
         b.Background = rest;
         if (b.Content is TextBlock t) t.ClearValue(TextBlock.ForegroundProperty);   // the button's own foreground drives the text

@@ -106,6 +106,22 @@ public static class PlatformWords
         return where.Length == 0 ? Kind(e) : Kind(e) + " at " + where;
     }
 
+    /// <summary>
+    /// Windows' or WinUI's own sentence for a fault, for the log only and only when it can name nothing: no path, no quoted
+    /// name, no address and none of <paramref name="names"/>. Else it says that the sentence was left out. For a process that
+    /// has nothing of the user's open, such as the first-start question.
+    /// </summary>
+    public static string Harmless(Exception? e, params string[] names)
+    {
+        string text = string.Join(' ', (Bare(e)?.Message ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (text.Length == 0) return "it gave no text";
+        bool named = text.IndexOfAny(new[] { '\\', '/', '%', '@', '\'', '"', '\u2018', '\u2019', '\u201C', '\u201D' }) >= 0
+            || names.Any(n => n.Length > 1 && text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        return named ? "its text may hold a name and was left out" : "it says: " + (text.Length > HarmlessMax ? text[..HarmlessMax] + "..." : text);
+    }
+
+    const int HarmlessMax = 200;
+
     /// One line of a stack trace without its "at", its arguments and its source file.
     public static string Frame(string line)
     {
