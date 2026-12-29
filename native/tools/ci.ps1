@@ -7,7 +7,8 @@
 
   Stages (default: all, in this order):
     build    publish.ps1 -Mode <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln
-             and of tests/Mantle.Sidecar.Tests (not in the solution).
+             and of tests/Mantle.Sidecar.Tests and tests/Mantle.UiTests (not in the solution): the stage
+             fails when any of the three does not compile, and names it.
              BuildMode aot (Native AOT, what ships; the default) or sc (self-contained + ReadyToRun: the
              fallback if AOT breaks something; also env NATIVE_CI_BUILD_MODE=sc). Every later stage tests
              that one exe.
@@ -169,6 +170,11 @@ function Say-Tests($t) {
 }
 
 # ---------------------------------------------------------------------------------------------- build
+# How many different lines of <logs>/<name>.log hold a compiler or MSBuild code of this kind (the summary repeats a line).
+function Coded([string]$name, [string]$kind) {
+  @(Select-String -Path (Join-Path $logs "$name.log") -Pattern "$kind [A-Z]+[0-9]+" -ErrorAction SilentlyContinue | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique).Count
+}
+
 function Stage-build {
   $bin = Join-Path $Out 'bin\MantleNative'
   $pub = Join-Path $logs "publish-$BuildMode.txt"
@@ -182,13 +188,26 @@ function Stage-build {
   Get-Content $pub | Where-Object { $_ -like 'PUBLISHED-SIZE:*' } | ForEach-Object { Say ("  " + $_) }
   if (Test-Path "$bin.publish.log") { Move-Item -Force "$bin.publish.log" (Join-Path $logs "publish-$BuildMode.log") }
   $code = Run 'build' 'dotnet' @('build', (Join-Path $native 'Mantle.Native.sln'), '-c', 'Release', '-p:Platform=x64', '-nologo', '-clp:Summary;ErrorsOnly')
-  $warn = @(Select-String -Path (Join-Path $logs 'build.log') -Pattern 'warning [A-Z]+[0-9]+' -ErrorAction SilentlyContinue).Count
-  if ($pubCode -ne 0) { return "FAILED (publish ${BuildMode}: $(Short $pubLine))" }
-  if ($code -ne 0) { return "FAILED (dotnet build of Mantle.Native.sln, exit $code)" }
+  $warn = Coded 'build' 'warning'
+  # every project is built even when an earlier one failed: one run then names all that do not compile
+  $bad = @()
+  if ($pubCode -ne 0) { $bad += "publish ${BuildMode}: $(Short $pubLine)" }
+  if ($code -ne 0) { $bad += "dotnet build of Mantle.Native.sln, exit $code, $(Coded 'build' 'error') error line(s)" }
   # Not in the solution, so nothing else here compiles them; the sidecar stage builds and runs them.
   $code = Run 'build-sidecar-tests' 'dotnet' @('build', (Join-Path $native 'tests\Mantle.Sidecar.Tests\Mantle.Sidecar.Tests.csproj'), '-c', 'Release', '-nologo', '-clp:Summary;ErrorsOnly')
-  if ($code -ne 0) { return "FAILED (dotnet build of Mantle.Sidecar.Tests, exit $code)" }
-  return "ok ($BuildMode`: published $(($pubLine -replace '^PUBLISH \w+: ok \(', '' -replace '\)$', '')); solution built, $warn warning line(s))"
+  if ($code -ne 0) { $bad += "dotnet build of Mantle.Sidecar.Tests, exit $code, $(Coded 'build-sidecar-tests' 'error') error line(s)" }
+  # Not in the solution either. Built with the ui stage's own settings (Release, no platform), so its dotnet test finds this
+  # output and builds nothing a second time.
+  $uiBuilt = 'no ui tests here'
+  $uiProj = Get-ChildItem (Join-Path $native 'tests\Mantle.UiTests') -Filter *.csproj -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($uiProj) {
+    $code = Run 'build-ui-tests' 'dotnet' @('build', $uiProj.FullName, '-c', 'Release', '-nologo', '-clp:Summary;ErrorsOnly')
+    if ($code -ne 0) { $bad += "dotnet build of Mantle.UiTests, exit $code, $(Coded 'build-ui-tests' 'error') error line(s)" }
+    $warn += Coded 'build-ui-tests' 'warning'
+    $uiBuilt = 'ui tests built'
+  }
+  if ($bad.Count) { return "FAILED ($($bad -join '; '); $warn warning line(s))" }
+  return "ok ($BuildMode`: published $(($pubLine -replace '^PUBLISH \w+: ok \(', '' -replace '\)$', '')); solution built, $uiBuilt, 0 errors, $warn warning line(s))"
 }
 
 # ---------------------------------------------------------------------------------------------- unit

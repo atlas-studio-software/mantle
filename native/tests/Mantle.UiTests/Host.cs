@@ -49,7 +49,7 @@ internal static class Host
 
     public static readonly UIA3Automation Uia = new();
 
-    static readonly List<Process> Started = new();
+    static readonly List<Process> Alive = new();
     // lane quit-capture (EM t_21d774): every process ever started and the ones a test killed, so CopyAppLogs can write each
     // app run's exit code next to the app logs (exit-codes.csv) and the QUIT-EXIT scan can name it per pid
     static readonly List<(Process P, string Exe)> Ever = new();
@@ -58,19 +58,19 @@ internal static class Host
     {
         string exe = "";
         try { exe = Path.GetFileName(p.StartInfo.FileName); } catch { /* no start info */ }
-        lock (Started) { Started.Add(p); Ever.Add((p, exe)); }
+        lock (Alive) { Alive.Add(p); Ever.Add((p, exe)); }
         return p;
     }
 
     public static void Kill(Process? p)
     {
         if (p == null) return;
-        try { if (!p.HasExited) { lock (Started) KilledByTest.Add(p.Id); p.Kill(); p.WaitForExit(5000); } } catch { /* already gone */ }
+        try { if (!p.HasExited) { lock (Alive) KilledByTest.Add(p.Id); p.Kill(); p.WaitForExit(5000); } } catch { /* already gone */ }
     }
 
     public static void KillAll()
     {
-        lock (Started) { foreach (var p in Started) Kill(p); Started.Clear(); }
+        lock (Alive) { foreach (var p in Alive) Kill(p); Alive.Clear(); }
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ internal static class Host
         try
         {
             var sb = new System.Text.StringBuilder("pid,exe,exit\n");
-            lock (Started)
+            lock (Alive)
                 foreach (var (p, exe) in Ever)
                 {
                     string exit;
