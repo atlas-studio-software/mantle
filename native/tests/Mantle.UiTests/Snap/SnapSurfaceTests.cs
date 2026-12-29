@@ -14,6 +14,11 @@ namespace Mantle.UiTests.Snap;
 /// shortcut, so each test names its own windows and the chord in the file MANTLE_TEST_SNAP names; the app hands them to
 /// snap.lab, which can move, offer or focus no other window (SNAP-109). From there on everything is real: the panel, the
 /// keys typed at it, the clicks, and the sidecar's move of the test's window.
+/// <para>The sidecar of a test run is passive: it moves a window only when Mantle itself started that window's process, and
+/// gives the keyboard to none. So a window that is to be moved is a stand-in the app starts for the test (Run.Start,
+/// SnapStandIns in Core), and where the keyboard would go back to a window the test checks that Core asked for it, was
+/// refused in plain words, and that the panel nobody sees does not keep it. That the window then really has the keyboard
+/// is not provable here.</para>
 /// <para>Contract: a top-level window titled "Mantle snap", on a monitor only while a panel is up; ids snap.picker with
 /// snap.zone.&lt;layout&gt;.&lt;n&gt;, snap.assist with snap.list and snap.tile.&lt;n&gt;, snap.foot, snap.notice. The real chord, a second
 /// monitor and a window running as administrator are not provable here.</para>
@@ -23,17 +28,26 @@ public class SnapSurfaceTests
 {
     const string Title = "Mantle snap", Chord = "Win+Z";
 
+    /// A window the app under test started for the test: it ends with the app, and with the test run.
+    sealed record StandIn(System.Diagnostics.Process Proc, IntPtr Hwnd, string Title);
+
     /// One app run with its script file.
     sealed class Run : IDisposable
     {
         public readonly BarApp App;
         readonly string _script;
         readonly JsonArray _windows;
+        readonly List<StandIn> _started = new();
+        readonly string _kit;
         int _n;
 
+        /// <param name="mine">windows the test made itself: they can be asked about, but the sidecar will not move them.</param>
         public Run(string profile, string theme, params Host.Fixture[] mine)
         {
-            _windows = new JsonArray(mine.Select(f => (JsonNode)Id(f)).ToArray());
+            _windows = new JsonArray(mine.Select(f => (JsonNode)Id(f.Hwnd)).ToArray());
+            _kit = Path.Combine(Path.GetTempPath(), "mantle-snap-fixture", Guid.NewGuid().ToString("N")[..8]);
+            string old = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-uitest-snap-" + profile);   // an earlier run's lines prove nothing
+            foreach (var f in Directory.Exists(old) ? Directory.GetFiles(old, "*log*") : Array.Empty<string>()) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             _script = Path.Combine(Path.GetTempPath(), "mantle-snap-uitest-" + Guid.NewGuid().ToString("N")[..8] + ".json");
             App = BarApp.Launch("uitest-snap-" + profile, theme, env: new Dictionary<string, string> { ["MANTLE_TEST_SNAP"] = _script });
             Host.LogContains(Log, "the snap feature was told", "the snap window was never made", 30000);
@@ -50,10 +64,31 @@ public class SnapSurfaceTests
 
         public string Tail() { var l = Log(); return l.Length > 2500 ? l[^2500..] : l; }
 
-        /// Presses a chord for one of the test's windows (null chord = only asks) and returns what is open after it.
-        public JsonObject Press(Host.Fixture? target, string? chord)
+        /// Has the app start a window of the test's own, from a copy of the UI fixture in the one folder it may start one from.
+        public StandIn Start(string title, int x, int y, string exe = Host.Fixture.Native)
         {
-            string text = new JsonObject { ["n"] = ++_n, ["windows"] = _windows.DeepClone(), ["target"] = target == null ? null : Id(target), ["chord"] = chord }.ToJsonString();
+            if (!Directory.Exists(_kit))
+            {
+                Directory.CreateDirectory(_kit);
+                foreach (var f in Directory.GetFiles(Path.GetDirectoryName(Host.Fixture.NativePath(Host.Fixture.NativeB))!, "Mantle.UiFixture*")) File.Copy(f, Path.Combine(_kit, Path.GetFileName(f)));
+            }
+            var got = Ask(new JsonObject { ["start"] = new JsonObject { ["exe"] = Path.Combine(_kit, exe), ["title"] = title, ["x"] = x, ["y"] = y } }, "the app did not start a window for the test", 25000);
+            var one = new StandIn(Host.Track(System.Diagnostics.Process.GetProcessById((int)got["pid"]!)), new IntPtr((long)got["hwnd"]!), title);
+            _started.Add(one);
+            _windows.Add((JsonNode)Id(one.Hwnd));
+            Assert.AreEqual(title, Win32.Title(one.Hwnd), "the window the app started");
+            Thread.Sleep(250);   // its own coming to the front is over before a panel is up
+            return one;
+        }
+
+        /// Presses a chord for one of the test's windows (null chord = only asks) and returns what is open after it.
+        public JsonObject Press(IntPtr? target, string? chord) =>
+            Ask(new JsonObject { ["windows"] = _windows.DeepClone(), ["target"] = target is { } t ? Id(t) : null, ["chord"] = chord }, "the app did not take the chord", 15000);
+
+        JsonObject Ask(JsonObject o, string bad, int ms)
+        {
+            o["n"] = ++_n;
+            string text = o.ToJsonString();
             string ans = _script + ".out", tmp = _script + ".tmp";
             File.Delete(ans);
             File.WriteAllText(tmp, text);
@@ -64,8 +99,8 @@ public class SnapSurfaceTests
                 try { got = File.Exists(ans) ? JsonNode.Parse(File.ReadAllText(ans)) as JsonObject : null; }
                 catch (Exception e) when (e is IOException or JsonException) { got = null; }
                 return got != null && (bool?)got["ok"] == true;
-            }, 15000, 40);
-            Assert.IsTrue(got != null && (bool?)got["ok"] == true, "the app did not take the chord: " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());
+            }, ms, 40);
+            Assert.IsTrue(got != null && (bool?)got["ok"] == true, bad + ": " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());
             return got!;
         }
 
@@ -96,9 +131,20 @@ public class SnapSurfaceTests
         public void HasKeys(string what) =>
             Assert.IsTrue(Host.Until(() => Shown() is var h && h != IntPtr.Zero && Win32.GetForegroundWindow() == h, 3000, 30), what + ": the panel did not get the keyboard\n" + Tail());
 
+        /// Core asked for the keyboard for a window (nobody but the passive sidecar can say no here), took the refusal, and
+        /// the panel that went does not keep the keyboard.
+        public void AskedForKeys(string after, IntPtr panel)
+        {
+            string said = "could not give the focus back after " + after + ": refused: sidecar is passive (test mode)";
+            Host.LogContains(Log, said, "the window was never to get the keyboard back", 3000);
+            Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() != panel, 3000, 30), after + ": the closed panel kept the keyboard\n" + Tail());
+        }
+
         public void Dispose()
         {
             App.Dispose();
+            foreach (var s in _started) Host.Kill(s.Proc);
+            Host.Until(() => { try { if (Directory.Exists(_kit)) Directory.Delete(_kit, true); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }, 3000, 100);
             try { File.WriteAllText(Path.Combine(Host.OutDir, $"snap-log-{App.Profile}.txt"), Log()); } catch (IOException) { }
             foreach (var f in new[] { _script, _script + ".out", _script + ".tmp" }) try { File.Delete(f); } catch (IOException) { }
         }
@@ -115,30 +161,30 @@ public class SnapSurfaceTests
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out R r, int cb);
 
-    static string Id(Host.Fixture f) => f.Hwnd.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string Id(IntPtr h) => h.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    static Rectangle Work(Host.Fixture f)
+    static Rectangle Work(IntPtr h)
     {
         var mi = new MI { cb = Marshal.SizeOf<MI>() };
-        Assert.IsTrue(GetMonitorInfo(MonitorFromWindow(f.Hwnd, 2), ref mi), "the monitor of a test window");
+        Assert.IsTrue(GetMonitorInfo(MonitorFromWindow(h, 2), ref mi), "the monitor of a test window");
         return Rectangle.FromLTRB(mi.Work.Left, mi.Work.Top, mi.Work.Right, mi.Work.Bottom);
     }
 
     /// The window as it is seen (without Windows' invisible resize edge).
-    static Rectangle Seen(Host.Fixture f)
+    static Rectangle Seen(IntPtr h)
     {
-        Assert.AreEqual(0, DwmGetWindowAttribute(f.Hwnd, 9, out R r, Marshal.SizeOf<R>()), "the frame of a test window");
+        Assert.AreEqual(0, DwmGetWindowAttribute(h, 9, out R r, Marshal.SizeOf<R>()), "the frame of a test window");
         return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
     /// The fixture fills a cell of its monitor's work area, given in parts of it (the gap between windows is let through).
-    static void Fills(Run run, Host.Fixture f, double x, double y, double w, double h, string what)
+    static void Fills(Run run, StandIn f, double x, double y, double w, double h, string what)
     {
         const int Slack = 40;
-        Rectangle work = Work(f), at = default;
+        Rectangle work = Work(f.Hwnd), at = default;
         var want = new Rectangle((int)(work.X + x * work.Width), (int)(work.Y + y * work.Height), (int)(w * work.Width), (int)(h * work.Height));
         bool Near(int a, int b) => Math.Abs(a - b) <= Slack;
-        bool ok = Host.Until(() => { at = Seen(f); return Near(at.Left, want.Left) && Near(at.Top, want.Top) && Near(at.Right, want.Right) && Near(at.Bottom, want.Bottom); }, 4000, 50);
+        bool ok = Host.Until(() => { at = Seen(f.Hwnd); return Near(at.Left, want.Left) && Near(at.Top, want.Top) && Near(at.Right, want.Right) && Near(at.Bottom, want.Bottom); }, 4000, 50);
         Assert.IsTrue(ok, $"{what}: the window is at {at}, not near {want}\n" + run.Tail());
     }
 
@@ -185,9 +231,9 @@ public class SnapSurfaceTests
 
     void PickerPicture(string theme)
     {
-        using var a = new Host.Fixture("Quarterly plan", 200, 160, exe: Host.Fixture.Native);
-        using var run = new Run("picker-" + theme, theme, a);
-        Assert.AreEqual("picker", (string?)run.Press(a, Chord)["mode"], "Win+Z\n" + run.Tail());
+        using var run = new Run("picker-" + theme, theme);
+        var a = run.Start("Quarterly plan", 200, 160);
+        Assert.AreEqual("picker", (string?)run.Press(a.Hwnd, Chord)["mode"], "Win+Z\n" + run.Tail());
         var w = run.Up("snap.picker", "Win+Z");
         run.HasKeys("Win+Z");
         Thread.Sleep(300);
@@ -200,7 +246,7 @@ public class SnapSurfaceTests
             Assert.IsNull(Part(w, $"snap.zone.{layout}.{zones}"), $"{layout} has one zone too many");
         }
         Assert.AreEqual("Quarters, top-left quarter", Need(w, "snap.zone.quarters.0").Name, "a zone's name for a screen reader");
-        Rectangle face = Need(w, "snap.picker").BoundingRectangle, frame = Seen(a), work = Work(a);
+        Rectangle face = Need(w, "snap.picker").BoundingRectangle, frame = Seen(a.Hwnd), work = Work(a.Hwnd);
         Assert.IsTrue(work.Contains(face), $"the picker {face} is not inside the work area {work}");
         Assert.IsTrue(face.Right > frame.Right - 200 && face.Left < frame.Right && face.Top < frame.Top + 120, $"the picker {face} is not under the maximize button of the window at {frame}");
         WaitChosen(run, w, "snap.zone.halves.0", "as it opens");
@@ -210,10 +256,11 @@ public class SnapSurfaceTests
         double lum = Bright(Rectangle.FromLTRB(last.Right + 30, last.Top + last.Height / 3, face.Right - 24, last.Bottom - last.Height / 3));
         Assert.IsTrue(theme == "dark" ? lum < 110 : lum > 150, $"the {theme} picker's own ground has brightness {lum:0}");
 
+        IntPtr panel = run.Shown();
         Type(VirtualKeyShort.ESCAPE);
         run.Gone("Esc");
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == a.Hwnd, 3000, 30), "Esc gives the keyboard back to the window the picker was for\n" + run.Tail());
-        Assert.AreEqual(frame, Seen(a), "Esc moved the window");
+        run.AskedForKeys("Esc", panel);
+        Assert.AreEqual(frame, Seen(a.Hwnd), "Esc moved the window");
     }
 
     [TestMethod] public void Picker_opens_under_the_windows_maximize_button_and_Esc_gives_the_keyboard_back() => PickerPicture("dark");
@@ -222,9 +269,9 @@ public class SnapSurfaceTests
     [TestMethod]
     public void Digits_and_arrows_choose_a_zone_and_Enter_puts_the_window_there()
     {
-        using var a = new Host.Fixture("Quarterly plan", 200, 160, exe: Host.Fixture.Native);
-        using var run = new Run("keys", "dark", a);
-        run.Press(a, Chord);
+        using var run = new Run("keys", "dark");
+        var a = run.Start("Quarterly plan", 200, 160);
+        run.Press(a.Hwnd, Chord);
         var w = run.Up("snap.picker", "Win+Z");
         run.HasKeys("Win+Z");
 
@@ -249,22 +296,22 @@ public class SnapSurfaceTests
     [TestMethod]
     public void A_click_on_a_zone_snaps_and_a_click_away_only_closes()
     {
-        using var a = new Host.Fixture("Quarterly plan", 200, 160, exe: Host.Fixture.Native);
-        using var run = new Run("mouse", "dark", a);
-        Rectangle before = Seen(a), work = Work(a);
-        run.Press(a, Chord);
+        using var run = new Run("mouse", "dark");
+        var a = run.Start("Quarterly plan", 200, 160);
+        Rectangle before = Seen(a.Hwnd), work = Work(a.Hwnd);
+        run.Press(a.Hwnd, Chord);
         run.Up("snap.picker", "Win+Z");
         run.HasKeys("Win+Z");
         Mouse.Click(new Point(work.Left + 30, work.Bottom - 120));
         run.Gone("a click away");
-        Assert.AreEqual(before, Seen(a), "a click away moved the window");
+        Assert.AreEqual(before, Seen(a.Hwnd), "a click away moved the window");
 
-        run.Press(a, Chord);
+        run.Press(a.Hwnd, Chord);
         run.Up("snap.picker", "Win+Z");
-        run.Press(a, Chord);
+        run.Press(a.Hwnd, Chord);
         run.Gone("Win+Z again");
 
-        run.Press(a, Chord);
+        run.Press(a.Hwnd, Chord);
         var w = run.Up("snap.picker", "Win+Z the third time");
         Click(Need(w, "snap.zone.halves.1"));
         Fills(run, a, 0.5, 0, 0.5, 1, "a click on the right half");
@@ -274,16 +321,18 @@ public class SnapSurfaceTests
 
     void AssistFills(string theme)
     {
-        using var a = new Host.Fixture("Quarterly plan", 60, 80, exe: Host.Fixture.Native);
-        using var b = new Host.Fixture("Team notes", 500, 80, exe: Host.Fixture.NativeB);
-        using var c = new Host.Fixture("Photo library", 60, 380, exe: Host.Fixture.Native);
+        // the test's own, not the app's, and not in the list: nothing here may touch it
         using var stranger = new Host.Fixture("Not in this test", 500, 380, exe: Host.Fixture.NativeB);
+        using var run = new Run("assist-" + theme, theme);
+        var a = run.Start("Quarterly plan", 60, 80);
+        var b = run.Start("Team notes", 500, 80, Host.Fixture.NativeB);
+        var c = run.Start("Photo library", 60, 380);
         ShowWindow(c.Hwnd, 6);
         Assert.IsTrue(Host.Until(() => Win32.IsIconic(c.Hwnd), 3000, 30), "the third window is minimized");
-        using var run = new Run("assist-" + theme, theme, a, b, c);
-        Rectangle strangerAt = Seen(stranger);
+        Thread.Sleep(300);   // Windows has given the front to another window before a panel is up
+        Rectangle strangerAt = Seen(stranger.Hwnd);
 
-        run.Press(a, Chord);
+        run.Press(a.Hwnd, Chord);
         var w = run.Up("snap.picker", "Win+Z");
         run.HasKeys("Win+Z");
         Type(VirtualKeyShort.KEY_4);
@@ -294,7 +343,7 @@ public class SnapSurfaceTests
         run.HasKeys("Snap Assist");
         var names = Tiles(w);
         CollectionAssert.AreEquivalent(new[] { b.Title, c.Title + ", minimized" }, names, "the other windows, and only the ones this test made\n" + run.Tail());
-        Rectangle area = Need(w, "snap.assist").BoundingRectangle, work = Work(a);
+        Rectangle area = Need(w, "snap.assist").BoundingRectangle, work = Work(a.Hwnd);
         Assert.IsTrue(area.Left >= work.Left + work.Width / 2 - 40 && area.Bottom <= work.Top + work.Height / 2 + 40, $"Snap Assist {area} is not in the empty top-right quarter of {work}");
         int bi = names.IndexOf(b.Title);
         Host.LogContains(run.Log, "live pictures: ", "the pictures were never asked for", 4000);
@@ -316,10 +365,12 @@ public class SnapSurfaceTests
         Assert.IsTrue(Host.Until(() => Tiles(Host.Uia.FromHandle(run.Shown() is var h && h != IntPtr.Zero ? h : run.App.Hwnd)) is [var one] && one.StartsWith(c.Title, StringComparison.Ordinal), 6000, 60),
             "Snap Assist did not go on to the next zone with the last window\n" + run.Tail());
         run.HasKeys("Snap Assist for the third zone");
+        IntPtr panel = run.Shown();
         Type(VirtualKeyShort.RETURN);
         Fills(run, c, 0, 0.5, 0.5, 0.5, "the minimized window, back and in the bottom-left quarter");
         Assert.IsFalse(Win32.IsIconic(c.Hwnd), "the window placed is still minimized");
-        Assert.AreEqual(strangerAt, Seen(stranger), "a window outside the test's list was moved");
+        run.AskedForKeys("Snap Assist", panel);
+        Assert.AreEqual(strangerAt, Seen(stranger.Hwnd), "a window outside the test's list was moved");
     }
 
     [TestMethod] public void Assist_offers_the_other_windows_and_goes_on_to_the_next_empty_zone() => AssistFills("dark");
@@ -328,18 +379,20 @@ public class SnapSurfaceTests
     [TestMethod]
     public void An_arrow_snap_opens_Assist_and_Esc_leaves_the_rest_as_it_is()
     {
-        using var a = new Host.Fixture("Quarterly plan", 60, 80, exe: Host.Fixture.Native);
-        using var b = new Host.Fixture("Team notes", 500, 80, exe: Host.Fixture.NativeB);
-        using var run = new Run("arrow", "dark", a, b);
-        Rectangle other = Seen(b);
-        run.Press(a, "Win+Left");
+        using var run = new Run("arrow", "dark");
+        var a = run.Start("Quarterly plan", 60, 80);
+        var b = run.Start("Team notes", 500, 80, Host.Fixture.NativeB);
+        Rectangle other = Seen(b.Hwnd);
+        run.Press(a.Hwnd, "Win+Left");
         Fills(run, a, 0, 0, 0.5, 1, "Win+Left");
         run.Up("snap.assist", "after Win+Left");
         run.HasKeys("Snap Assist");
+        IntPtr panel = run.Shown();
         Type(VirtualKeyShort.ESCAPE);
         run.Gone("Esc");
-        Assert.AreEqual(other, Seen(b), "Esc moved the other window");
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == a.Hwnd, 3000, 30), "Esc gives the keyboard back to the snapped window\n" + run.Tail());
+        Assert.AreEqual(other, Seen(b.Hwnd), "Esc moved the other window");
+        run.AskedForKeys("Esc", panel);
+        Fills(run, a, 0, 0, 0.5, 1, "after Esc, still where Win+Left put it");
     }
 
     // ------------------------------------------------------------ the notice
@@ -354,9 +407,9 @@ public class SnapSurfaceTests
         using var run = new Run("notice", "dark", a, b);
         Host.Uia.FromHandle(b.Hwnd).AsWindow().SetForeground();
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == b.Hwnd, 3000, 30), "the window being typed in is in front");
-        Rectangle before = Seen(a);
+        Rectangle before = Seen(a.Hwnd);
 
-        var r = run.Press(a, Chord);
+        var r = run.Press(a.Hwnd, Chord);
         Assert.IsNull((string?)r["mode"], "a picker opened for a window that cannot be resized");
         var w = run.Up("snap.notice", "a refused snap");
         string said = Need(w, "snap.notice").Name;
@@ -368,7 +421,7 @@ public class SnapSurfaceTests
         Host.Screenshot("snap-notice-dark");
 
         Assert.IsTrue(Host.Until(() => run.Shown() == IntPtr.Zero, 11000, 60), "the notice did not go by itself\n" + run.Tail());
-        Assert.AreEqual(before, Seen(a), "a refused window was moved");
+        Assert.AreEqual(before, Seen(a.Hwnd), "a refused window was moved");
         Assert.AreEqual(b.Hwnd, Win32.GetForegroundWindow(), "the keyboard moved as the notice went");
     }
 
@@ -377,12 +430,12 @@ public class SnapSurfaceTests
     {
         using var a = new Host.Fixture("Quarterly plan", 200, 160, exe: Host.Fixture.Native);
         using var run = new Run("notice-light", "light", a);
-        Rectangle before = Seen(a);
+        Rectangle before = Seen(a.Hwnd);
         Host.Uia.FromHandle(a.Hwnd).AsWindow().SetForeground();
         Assert.IsNull((string?)run.Press(null, Chord)["mode"], "a picker opened for the window in front, which the test did not name");
         run.Up("snap.notice", "a test run without a window");
         Thread.Sleep(300);
         Host.Screenshot("snap-notice-light");
-        Assert.AreEqual(before, Seen(a), "the window in front was moved");
+        Assert.AreEqual(before, Seen(a.Hwnd), "the window in front was moved");
     }
 }

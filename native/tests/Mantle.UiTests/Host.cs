@@ -239,14 +239,19 @@ internal static class Host
             Assert.Fail($"the fixture window '{title}' ({exe}) was not shown in 20 s; its error output: {Said()}");
         }
 
-        static ProcessStartInfo NativeStart(string exe, string title, int x, int y, string? failWith)
+        /// The newest build of one of the two native fixtures.
+        internal static string NativePath(string exe)
         {
             var bin = Path.Combine(RepoRoot, "native", "tests", "Mantle.UiFixture", "bin");
-            string path = (Directory.Exists(bin)
+            return (Directory.Exists(bin)
                     ? Directory.GetFiles(bin, exe, SearchOption.AllDirectories).OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault()
                     : null)
                 ?? throw new AssertFailedException($"no {exe} under native/tests/Mantle.UiFixture/bin (the UI test project references it, so dotnet test builds it)");
-            var psi = new ProcessStartInfo(path);
+        }
+
+        static ProcessStartInfo NativeStart(string exe, string title, int x, int y, string? failWith)
+        {
+            var psi = new ProcessStartInfo(NativePath(exe));
             psi.ArgumentList.Add(title);
             psi.ArgumentList.Add(x.ToString(System.Globalization.CultureInfo.InvariantCulture));
             psi.ArgumentList.Add(y.ToString(System.Globalization.CultureInfo.InvariantCulture));

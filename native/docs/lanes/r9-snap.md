@@ -200,6 +200,10 @@ blur of what is behind. No entrance motion; the ring slides between choices and 
 - Passed here: `Mantle.Core.Tests/Features/Snap/{SnapDeskTests,SnapSeatTests,SnapSpotTests,SnapFeatureTests}.cs`.
 - Not run: `Mantle.UiTests/Snap/SnapSurfaceTests.cs` (9 tests, 6 screenshots, own fixture windows only) and
   `Mantle.Sidecar.Tests/Snap/SnapChordsTests.cs` (exact modifiers, one snap per press, Win+Z given back).
+- The windows a UI test snaps are stand-ins the Mantle under test starts (`SnapStandIns.cs`, asked for in the script file),
+  because the sidecar of a test run moves only a window whose process Mantle started. A live run starts none; a visible
+  test run starts only the two UI fixtures, copied to `%TEMP%\mantle-snap-fixture`. `focus` stays refused in a test run,
+  so the tests check that Core asked for it and that the closed panel lets the keyboard go.
 - No test can show: the real Win+Z and whether Windows then hands over the keyboard, a second display, an elevated window.
 
 ### Rows (n-snap), SNAP-001..117
