@@ -26,7 +26,8 @@ public static class OpenTimes
 {
     public const double WarmPaintedP50 = 50, WarmPaintedP95 = 100, WarmUsableP95 = 150, ColdPaintedP95 = 400, Ceiling = 1000;
 
-    static readonly Regex Head = new Regex(@"^(?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d\.\d{3} (?<name>[a-z]+): (?:#\d+: )?opened \((?<heat>cold|warm)[^)]*\) via ", RegexOptions.CultureInvariant);
+    // the time, then MantleLog.Prefix (every line of the file has it), then the surface's name
+    static readonly Regex Head = new Regex(@"^(?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d\.\d{3} mantle-native: (?<name>[a-z]+): (?:#\d+: )?opened \((?<heat>cold|warm)[^)]*\) via ", RegexOptions.CultureInvariant);
     static readonly Regex PaintedAt = new Regex(@"\bpainted (\d+(?:\.\d+)?)\b", RegexOptions.CultureInvariant);
     static readonly Regex UsableAt = new Regex(@"\binteractive (\d+(?:\.\d+)?)\b", RegexOptions.CultureInvariant);
 

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using Mantle.Core.Features.TaskView;
+using Mantle.Core.Lifecycle;
 using Mantle.Core.Logging;
 using Xunit;
 
@@ -10,7 +13,58 @@ namespace Mantle.Core.Tests.Logging;
 /// <summary>PKG-049: the cloud stage `opens` (native/tools/opens.ps1) reads the app's own "opened" lines and judges them.</summary>
 public class OpenTimesTests
 {
-    const string T = "12:00:00.123 ";
+    const string T = "12:00:00.123 " + MantleLog.Prefix;
+
+    // one open told by OpenTiming, on a clock this moves: shown 12, painted 40, rows 95 (or none within the wait)
+    static void Timed(ILogSink log, bool warm, bool loading = false, bool rows = true)
+    {
+        long now = 0;
+        var t = new OpenTiming(log.Line, () => now);
+        void At(double ms) => now = (long)(ms * Stopwatch.Frequency / 1000);
+        t.Start(0, warm, "a second instance (test)", loading: loading, test: true);
+        At(12); t.Shown();
+        At(20); t.Frame(() => true);
+        At(40); t.Frame(() => true);
+        At(95); if (rows) t.Rows(); else t.TimedOut(() => true);
+    }
+
+    /// <summary>The first cloud run read none of 115 opens: the log puts its own prefix before the surface's name, and the
+    /// lines of these tests had none. So here every surface's line goes through the real log, and its file is what is read.</summary>
+    [Fact]
+    public void Every_surface_s_open_is_read_from_the_file_the_app_s_log_writes()
+    {
+        using var d = new TestDir("opens");
+        string file = d.File("mantle-native.log");
+        using (var log = new MantleLog(file, new LogOptions { Say = _ => { } }))
+        {
+            Assert.True(log.Start("===== mantle-native start x pid 1: --test"));
+            ILogSink Of(string surface) => new PrefixedLog(log, surface);
+            foreach (string s in new[] { "settings", "taskmgr", "notes", "launcher", "clipboard", "clips" }) Timed(Of(s), warm: false);
+            Timed(Of("settings"), warm: true, loading: true);
+            // these two features make their line in place; ProjectFeatureTests and FilesOpenTests hold its words
+            Of("files").Line("opened (warm) via a second instance (test): shown 12 ms, painted 40 ms");
+            Of("project").Line("opened (cold) via a second instance (test): shown 12, painted 40, interactive 95 ms");
+            Of("taskview").Line(TaskViewRules.OpenedLine(new TaskViewSession(3, "Win+Tab") { Cold = true, PaintedMs = 40, ShownMs = 42, KeyboardMs = 12, ListFrom = "read in 4 ms" }));
+            // an open that has no time is still an open
+            Timed(Of("notes"), warm: true, rows: false);
+            Of("taskview").Line(TaskViewRules.OpenedLine(new TaskViewSession(4, "Win+Tab")));
+            // the other lines near an open are none
+            Of("clips").Line("opened (clips.open)");
+            Of("taskmgr").Line("opened (taskmgr.open)");
+            Of("files").Line("window opened (1 open): test mode");
+            log.Line("mantle: test-surface show:settings: ok: ");
+        }
+
+        var read = File.ReadAllLines(file).Select(OpenTimes.Parse).OfType<OpenLine>().ToArray();
+        var good = read.Where(o => o.Problem == null).Select(o => (o.Surface, o.Warm, o.Painted, o.Usable)).ToArray();
+        Assert.Equal(new (string, bool, double?, double?)[] {
+            ("settings", false, 40, 95), ("taskmgr", false, 40, 95), ("notes", false, 40, 95), ("launcher", false, 40, 95),
+            ("clipboard", false, 40, 95), ("clips", false, 40, 95), ("settings", true, 40, 95),
+            ("files", true, 40, null), ("project", false, 40, 95), ("taskview", false, 40, null),
+        }, good);
+        Assert.Equal(new[] { ("notes", true, "its first rows have no time"), ("taskview", true, "its first frame has no time") },
+            read.Where(o => o.Problem != null).Select(o => (o.Surface, o.Warm, o.Problem!)).ToArray());
+    }
 
     [Theory]
     [InlineData("settings: opened (cold) via a test: shown 12, painted 40, interactive 95 ms", "settings", false, 40d, 95d)]

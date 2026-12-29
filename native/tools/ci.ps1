@@ -1039,6 +1039,23 @@ function Stage-switch {
   return "ok ($(Short $line))"
 }
 
+# ---------------------------------------------------------------------------------------------- opens (lane n-speed)
+# Open times. The copies' own logs and the opens' lines go to the logs folder whatever the stage's end (a cloud run saves
+# only that folder); "log| " lines are the end of a copy's log, printed when it brought no open at all.
+function Stage-opens {
+  $env:MANTLE_NATIVE_EXE = $exe
+  $dir = Join-Path $Out 'opens'
+  try {
+    $code = Run 'opens' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'opens.ps1'), '-Out', $dir)
+    Select-String -Path (Join-Path $logs 'opens.log') -Pattern '^(OPENS |log\| )' | ForEach-Object { Say ('    ' + (Short $_.Line)) }
+    return (Stage-tail 'opens' $code)
+  } finally {
+    foreach ($f in @(Get-ChildItem -Path (Join-Path $dir 'app-*.log') -File -ErrorAction SilentlyContinue)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $logs ('opens-' + $f.Name)) -Force }
+    $lines = Join-Path $dir 'opens.txt'
+    if (Test-Path -LiteralPath $lines) { Copy-Item -LiteralPath $lines -Destination (Join-Path $logs 'opens.txt') -Force }
+  }
+}
+
 # ---------------------------------------------------------------------------------------------- the runner desktop
 # Before each GUI stage the desktop is put back (desk.ps1 -Reset); a watcher logs taskbar attention requests
 # and taskbar moves for the whole run, summarized per stage. Runner only (desk.ps1 refuses elsewhere).
@@ -1098,7 +1115,7 @@ foreach ($s in $Stages) {
       'topbar'  { Stage-topbar }   # lane native-r7-topbar
       'desktop' { Stage-desktop }   # lane native-r7-desktop-2
       'switch'  { Stage-switch }    # lane r16-trial: switch-to-native then switch-back, runner only
-      'opens'   { $env:MANTLE_NATIVE_EXE = $exe; $c = Run 'opens' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'opens.ps1'), '-Out', (Join-Path $Out 'opens')); Select-String -Path (Join-Path $logs 'opens.log') -Pattern '^OPENS ' | ForEach-Object { Say ('    ' + $_.Line) }; Stage-tail 'opens' $c }   # lane n-speed: open times
+      'opens'   { Stage-opens }     # lane n-speed: open times
     }
     $r = @($r)[-1]   # a stage's own stray output never becomes its result
   } catch {

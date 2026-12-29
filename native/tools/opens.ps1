@@ -10,6 +10,8 @@
 #
 # It prints one "OPENS <surface> <cold|warm>: ..." line each and ends with "OPENS: ok|FAILED (...)". Exit 0 / 1; 2 = it could
 # not run. Only the ceiling of 1 s fails (or a surface that never came); a runner has no GPU, so the tighter limits are told.
+# It stops early when it cannot work: a copy whose first two surfaces bring no open at all (or that ends before any open) ends
+# the run, with the last 40 lines of that copy's log. Every copy's log is kept as app-<copy>.log beside opens.txt.
 # Runner only: it shows test windows. It never ends a process it did not start.
 param(
   [string]$Exe,
@@ -64,6 +66,7 @@ function Start-Copy([string]$tag, [bool]$keepReady) {
       MANTLE_TEST_PROJECT = '{"current":"internal","available":["internal"],"unavailable":{"clone":"needs two displays","extend":"needs two displays","external":"needs two displays"},"connected":1}'
     }
   }
+  $script:copy = $c      # from here on it is stopped and its log is kept, also when it never comes up
   $c.Proc = Start-App $c @("--bench-out=$bench", '--theme=dark')
   $end = [DateTime]::UtcNow.AddSeconds(45)
   while (-not (Test-Path -LiteralPath (Join-Path $bench 'ready.json'))) {
@@ -141,9 +144,18 @@ function Close-It($c, [string]$name) {
   }
 }
 function Stop-Copy($c) {
-  try { Ask-App $c '--quit' } catch { Say "quit: $($_.Exception.Message)" }
-  if (-not $c.Proc.WaitForExit(15000)) { Say 'the copy did not end by itself; ending the one process this script started'; try { $c.Proc.Kill() } catch { } }
+  if ($c.Proc -and -not $c.Proc.HasExited) {
+    try { Ask-App $c '--quit' } catch { Say "quit: $($_.Exception.Message)" }
+    if (-not $c.Proc.WaitForExit(15000)) { Say 'the copy did not end by itself; ending the one process this script started'; try { $c.Proc.Kill() } catch { } }
+  }
   if (Test-Path -LiteralPath $c.Log) { Copy-Item -LiteralPath $c.Log -Destination (Join-Path $Out "app-$($c.Tag).log") -Force }
+}
+# the end of a copy's own log (the app took names and paths out as it wrote it); "log| " is what ci.ps1 looks for
+function Show-LogEnd($c, [int]$lines) {
+  $c.Pos = 0L; $c.Rest = ''
+  $end = @(Read-New $c | Select-Object -Last $lines)
+  Say "the last $($end.Count) lines of copy $($c.Tag)'s log:"
+  $end | ForEach-Object { Write-Host "log| $_" }
 }
 
 # ---------------------------------------------------------------- the opens of one surface in one copy
@@ -169,6 +181,7 @@ function Measure-Surface($c, [string]$name, [int]$rounds) {
       if ($c.Proc.HasExited) { throw 'the app ended while it was measured' }
     } else {
       $warm = $o.Warm
+      $script:came++
       $opens.Add($o)
       Say ("{0} #{1}: {2}" -f $name, $i, ($script:lineOf -replace '^.*? opened ', 'opened '))
     }
@@ -184,17 +197,25 @@ $plan = @(1..$Starts | ForEach-Object { @{ Tag = "cold$_"; Keep = $false; Names 
 $ready = @($asked | Where-Object { $kept -contains $_ })
 if ($ready.Count) { $plan += @{ Tag = 'ready'; Keep = $true; Names = $ready } }
 foreach ($p in $plan) {
-  $c = $null
+  $script:copy = $null; $script:came = 0      # came = the opens this copy wrote a line for
+  $first = @($p.Names | Select-Object -First 2); $done = 0
   try {
     Say "copy $($p.Tag): $($p.Names -join ', ')"
     $c = Start-Copy $p.Tag $p.Keep
     # the start's own work ends first; with "keep ready" the windows are made ahead once the PC is quiet
     Start-Sleep -Seconds $(if ($p.Keep) { 30 } else { 8 })
-    foreach ($n in $p.Names) { Measure-Surface $c $n $Rounds }
+    foreach ($n in $p.Names) {
+      Measure-Surface $c $n $Rounds
+      $done++
+      if ($done -eq $first.Count -and $script:came -eq 0) { throw "no open at all of $($first -join ' and '), so the run stopped here" }
+    }
   } catch {
     $fatal = "copy $($p.Tag): $($_.Exception.Message)"
     Say $fatal
-  } finally { if ($c) { Stop-Copy $c } }
+    if ($script:copy -and $script:came -eq 0) { Show-LogEnd $script:copy 40 }      # before its quit adds lines of its own
+  } finally { if ($script:copy) { Stop-Copy $script:copy } }
+  # a copy that brought nothing: the next ones would take most of an hour to say the same
+  if ($fatal -and $script:came -eq 0) { break }
 }
 if ($opens.Count -eq 0) { Write-Host "OPENS: NOT MEASURED ($(if ($fatal) { $fatal } else { 'no open was seen' }))"; exit 2 }
 $report = [OpenTimes]::Report([string[]]$asked, $opens.ToArray())

@@ -50,6 +50,8 @@ ready" off and once with it on, and reads the app's own line for each open; cold
 Electron's limits (PERF.md), then `OPENS: ok (...)` or `OPENS: FAILED (...)`. A runner has no GPU, so a limit that is
 over is told, not failed. It fails when an open takes more than 1 s, does not come, or has no time. It refuses to run off
 a runner (`OPENS: NOT MEASURED`, exit 2). `out/opens/opens.txt` keeps the lines.
+A copy whose first two surfaces bring no open at all ends the run early, with the last 40 lines of its log. The logs
+folder gets `opens.txt` and each copy's log (`opens-app-<copy>.log`), also when the stage fails.
 
 ## What each number means
 
