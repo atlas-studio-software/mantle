@@ -3,7 +3,8 @@
 // may hang or die at any moment; Mantle only ever reads lines from it.
 //
 // It asks for one menu, runs at most one command of it and goes. It stays only while a window that command opened is
-// open, or while Windows says the command still works in the background. It writes no log and no file.
+// open, or while Windows says the command still works in the background; neither can keep it for good (Stays, MustEnd).
+// It writes no log and no file.
 // COM is called through its tables by hand: the shipped program is ahead-of-time compiled and has no built-in marshalling.
 using System;
 using System.Collections.Concurrent;
@@ -40,17 +41,35 @@ public static unsafe class FilesMenuHost
 
     /// <summary>Serves until the questions end and nothing a command opened is open. <c>stuck</c> is called when it should
     /// be over and another program's code still holds the thread.</summary>
-    internal static void Serve(Stream input, Stream output, Action stuck)
+    internal static void Serve(Stream input, Stream output, Action stuck, MenuProbe? probe = null)
     {
         var s = new Session(input, output, stuck);
+        if (probe != null) probe.Say = s.Holding;
         var t = new Thread(s.Main) { IsBackground = true, Name = "files menu" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         t.Join();
     }
 
-    /// Longest life without a command, and how long a command may still open its window after it returned.
-    const int NoRunMs = 90_000, LingerMs = 1_500, StuckMs = 4_000;
+    /// Longest life without a command, how long a command may still open its window after it returned, and how long the
+    /// menu's thread may take to end once nothing is left to wait for.
+    internal const int NoRunMs = 90_000, LingerMs = 1_500, StuckMs = 4_000;
+    /// How long "it still works in the background" counts with no window open: some code never gives that word back, and
+    /// Mantle ends such a helper after the same time (FilesMenu.AfterLimit).
+    internal static readonly long HoldMs = (long)FilesMenu.AfterLimit.TotalMilliseconds;
+    /// How long a window may stay open without ever being in front. The PC's sleep does not count.
+    internal const long BoxMs = 24L * 60 * 60 * 1000;
+
+    /// Whether something the command left keeps the helper: a window for as long as it is open, a background reference only
+    /// until nothing was open for HoldMs.
+    internal static bool Stays(bool window, bool held, long quietMs) => window || held && quietMs < HoldMs;
+
+    /// Whether the helper must end now, whatever holds the menu's thread.
+    internal static bool MustEnd(bool eof, bool ran, long ageMs, long idleMs, long unseenMs) =>
+        eof && idleMs > StuckMs || !ran && ageMs > NoRunMs || unseenMs > BoxMs;
+
+    /// <summary>For the tests: what holds a helper now, in plain words, without a path or a name.</summary>
+    internal sealed class MenuProbe { public Func<string> Say = () => "it did not start"; }
 
     sealed class Session(Stream input, Stream output, Action stuck)
     {
@@ -58,8 +77,9 @@ public static unsafe class FilesMenuHost
         readonly AutoResetEvent _wake = new(false);
         readonly object _out = new();
         readonly long _born = Environment.TickCount64;
-        volatile bool _eof, _ran, _over, _boxes;
-        long _lastBusy = Environment.TickCount64;
+        volatile bool _eof, _ran, _returned, _over, _boxes, _hadBox;
+        volatile string _at = "starting";
+        long _lastBusy = Environment.TickCount64, _quiet;
         nint _owner;
         int* _refs; int _refs0; void* _ref;
 
@@ -84,18 +104,22 @@ public static unsafe class FilesMenuHost
                     while (_asked.TryDequeue(out var line)) if (!Answer(menu, line)) return;
                     if (_eof && _asked.IsEmpty && (!_ran || !Busy() && Environment.TickCount64 - Volatile.Read(ref _lastBusy) > LingerMs)) return;
                     nint h = _wake.SafeWaitHandle.DangerousGetHandle();
+                    _at = "waiting";
                     MsgWaitForMultipleObjectsEx(1, &h, 250, 0x4FF, 0x4);
                     MSG m;
+                    _at = "in a message";
                     while (PeekMessageW(&m, 0, 0, 0, 1) != 0) { TranslateMessage(&m); DispatchMessageW(&m); }
                 }
             }
             finally
             {
+                _at = "ending";
                 menu.Dispose();
                 if (_ran) OleFlushClipboard();                                      // what a command copied stays on the clipboard
                 if (_ref != null) { SHSetInstanceExplorer(null); SHSetThreadRef(null); Free(_ref); }
                 if (_owner != 0) DestroyWindow(_owner);
                 if (ole >= 0) OleUninitialize();
+                _at = "over";
                 _over = true;
             }
         }
@@ -116,7 +140,8 @@ public static unsafe class FilesMenuHost
             catch (Exception x) when (x is JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { return false; }
             if (ask == "menu")
             {
-                string? no = menu.Open(_owner, paths);
+                _at = "reading the menu";
+                string? no = _ran ? "menu" : menu.Open(_owner, paths);            // one command only: after it there is no second menu
                 if (no != null) { Say(FilesMenu.SayNo(no)); return true; }
                 var all = menu.Commands;
                 string say = FilesMenu.SayMenu(all);
@@ -126,10 +151,15 @@ public static unsafe class FilesMenuHost
             }
             if (_ran || !menu.Has(pick)) { Say(FilesMenu.SayNo("stale")); return true; }
             _ran = true;
+            _at = "running the command";
             Front(near);
             bool ok = menu.Invoke(_owner, pick);
+            _returned = true;
             Volatile.Write(ref _lastBusy, Environment.TickCount64);
             Say(ok ? FilesMenu.SayDone() : FilesMenu.SayNo("failed"));
+            // the menu is let go as soon as its command returned: what it still held must not look like work in the background
+            _at = "letting go of the menu";
+            menu.Dispose();
             return true;
         }
 
@@ -170,21 +200,42 @@ public static unsafe class FilesMenuHost
             finally { _eof = true; _wake.Set(); }
         }
 
-        bool Busy() => _boxes || _ref != null && Volatile.Read(ref *_refs) > _refs0;
+        bool Held() => _ref != null && Volatile.Read(ref *_refs) > _refs0;
+        bool Busy() => Stays(_boxes, Held(), Volatile.Read(ref _quiet));
+
+        internal string Holding() =>
+            $"a window is open now: {_boxes}, was ever open: {_hadBox}, references: {(_refs == null ? -1 : Volatile.Read(ref *_refs))} (at the start {_refs0}), "
+            + $"nothing open for {Volatile.Read(ref _quiet)} ms, the menu's thread: {_at}, the questions ended: {_eof}, a command was run: {_ran}, it returned: {_returned}";
 
         /// Beside the menu's thread, which another program may hold: says whether a window is open, and ends a stuck helper.
         void Watch()
         {
+            long last = Environment.TickCount64, unseen = 0;
+            bool back = false;
             while (!_over)
             {
                 Thread.Sleep(250);
-                long now = Environment.TickCount64;
-                bool open = _ran && AnyWindow();
+                long now = Environment.TickCount64, step = Math.Min(now - last, 1000);     // a PC that slept did not wait
+                last = now;
+                bool open = _ran && AnyWindow(), returned = _returned;
+                Volatile.Write(ref _quiet, !_ran || open || returned != back ? 0 : _quiet + step);
+                back = returned;
+                if (open) unseen = InFront() ? 0 : unseen + step;
+                if (open) _hadBox = true;
                 if (open != _boxes) { _boxes = open; Volatile.Write(ref _lastBusy, now); Say(FilesMenu.SayBox(open)); }
                 if (Busy()) Volatile.Write(ref _lastBusy, now);
                 if (_over) return;
-                if (_eof && now - Volatile.Read(ref _lastBusy) > StuckMs || !_ran && now - _born > NoRunMs) { stuck(); return; }
+                if (MustEnd(_eof, _ran, now - _born, now - Volatile.Read(ref _lastBusy), unseen)) { stuck(); return; }
             }
+        }
+
+        /// One of the command's windows is the one the person works in.
+        bool InFront()
+        {
+            nint h = GetForegroundWindow();
+            uint pid = 0;
+            if (h != 0) GetWindowThreadProcessId(h, &pid);
+            return h != 0 && h != _owner && pid == (uint)Environment.ProcessId;
         }
 
         bool AnyWindow()
@@ -203,6 +254,8 @@ public static unsafe class FilesMenuHost
         uint pid = 0;
         GetWindowThreadProcessId(hwnd, &pid);
         if (pid != f->Pid || hwnd == f->Owner || IsWindowVisible(hwnd) == 0) return 1;
+        RECT r;                                                                     // like the owner here: "visible", with nothing to see
+        if (GetWindowRect(hwnd, &r) != 0 && (r.R - r.L <= 1 || r.B - r.T <= 1)) return 1;
         f->Found = 1;
         return 0;
     }
@@ -362,6 +415,7 @@ public static unsafe class FilesMenuHost
     [DllImport("user32.dll")] static extern int SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] static extern int SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern int GetWindowRect(nint hwnd, RECT* r);
     [DllImport("user32.dll")] static extern int IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, uint* pid);

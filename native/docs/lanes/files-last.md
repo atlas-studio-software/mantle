@@ -14,6 +14,9 @@ crash, so they are never loaded into Mantle or its sidecar.
   `FilesMenuHost` is the inside of the helper.
 - **One helper for each opened menu.** It starts with "More", answers, and is ended when the menu closes, when its command is
   done, or after 60 s. The next "More" ends an idle one. At most four may still have a box open.
+- **It also ends by itself.** "Still working in the background" keeps it for at most 60 s with nothing open (some programs
+  never take that word back; Mantle's own limit is the same). An open box keeps it, but not one that was never in front for
+  24 hours of the PC being awake.
 - Mantle talks to it over its own standard streams, so nothing else can connect. Lines are limited, an answer that cannot be
   used ends the helper, and other programs' words are cut and stripped to plain text.
 - **It dies with Mantle**, also when Mantle crashes (a job object). A box another program still has open from that menu closes

@@ -373,8 +373,14 @@ public sealed class FilesMenuChildTests
         Assert.Throws<Mantle.Core.Platform.SaidException>(() => FilesMenuChild.Start(Sys("mantle-not-there.exe"), new[] { "x" }, _ => { }, _ => { }));
 }
 
+/// <summary>The helper asks Windows for the windows of its own process, and here that is the test run's: no other test may
+/// have one open meanwhile.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class FilesMenuAlone { public const string Name = "files menu alone"; }
+
 /// <summary>Windows' own menu, read by the helper's side in this process, for a made-up kind of file in a made-up folder.
 /// It loads the shell's menu code, so it runs on the cloud machine only.</summary>
+[Collection(FilesMenuAlone.Name)]
 public sealed class FilesMenuHostTests
 {
     const string Ext = ".mantlemadeup", Prog = "Mantle.MadeUp.Test";
@@ -396,15 +402,18 @@ public sealed class FilesMenuHostTests
             using var hostIn = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, toHost.ClientSafePipeHandle);
             using var hostOut = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, fromHost.ClientSafePipeHandle);
             bool stuck = false;
-            var life = Task.Run(() => FilesMenuHost.Serve(hostIn, hostOut, () => stuck = true));
+            var probe = new FilesMenuHost.MenuProbe();
+            var life = Task.Run(() => FilesMenuHost.Serve(hostIn, hostOut, () => stuck = true, probe));
             using var say = new StreamWriter(toHost) { AutoFlush = true, NewLine = "\n" };
             using var hear = new StreamReader(fromHost);
             async Task<MenuAnswer> Next()
             {
                 while (true)
                 {
-                    string? l = await hear.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
-                    var a = FilesMenu.Read(l ?? ""); Assert.True(a != null, l ?? "(ended)");
+                    string? l = null;
+                    try { l = await hear.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+                    catch (TimeoutException) { Assert.Fail($"no answer in 30 s: stuck {stuck}, {probe.Say()}"); }
+                    var a = FilesMenu.Read(l ?? ""); Assert.True(a != null, $"{l ?? "(ended)"}: stuck {stuck}, {probe.Say()}");
                     if (a!.Kind != "box") return a;
                 }
             }
@@ -426,14 +435,42 @@ public sealed class FilesMenuHostTests
             Assert.Equal("done", (await Next()).Kind);
             for (int i = 0; i < 200 && !File.Exists(proof); i++) await Task.Delay(50);
             Assert.True(File.Exists(proof), "the made-up command did not run");
-            toHost.Dispose();
-            await life.WaitAsync(TimeSpan.FromSeconds(20)); Assert.False(stuck);
+            say.Dispose();   // ends the questions: the writer closes its pipe (closing the pipe under it makes the writer's own end throw)
+            try { await life.WaitAsync(TimeSpan.FromSeconds(20)); }
+            catch (TimeoutException) { Assert.Fail($"the helper did not end within 20 s of the last question: stuck {stuck}, {probe.Say()}"); }
+            Assert.False(stuck, probe.Say());
         }
         finally
         {
             root.DeleteSubKeyTree(Ext, false); root.DeleteSubKeyTree(Prog, false);
-            for (int i = 0; ; i++) try { Directory.Delete(dir, true); break; } catch (IOException) when (i < 20) { await Task.Delay(100); }
+            // a folder that stays behind must not hide why the test failed
+            for (int i = 0; i < 20 && Directory.Exists(dir); i++)
+                try { Directory.Delete(dir, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { await Task.Delay(100); }
         }
+    }
+
+    /// What may keep a helper, and when it ends whatever holds it. Mantle's own limit for one with nothing open is the same.
+    [Fact]
+    public void Nothing_a_command_leaves_keeps_the_helper_for_good()
+    {
+        long hold = FilesMenuHost.HoldMs, day = FilesMenuHost.BoxMs;
+        Assert.Equal((long)FilesMenu.AfterLimit.TotalMilliseconds, hold);
+        Assert.True(FilesMenuHost.Stays(window: true, held: false, quietMs: 0));             // an open box keeps it
+        Assert.True(FilesMenuHost.Stays(window: true, held: true, quietMs: hold * 10));
+        Assert.True(FilesMenuHost.Stays(window: false, held: true, quietMs: hold - 1));      // work in the background, for a while
+        Assert.False(FilesMenuHost.Stays(window: false, held: true, quietMs: hold));
+        Assert.False(FilesMenuHost.Stays(window: false, held: false, quietMs: 0));
+
+        bool Ends(bool eof = true, bool ran = true, long age = 0, long idle = 0, long unseen = 0) => FilesMenuHost.MustEnd(eof, ran, age, idle, unseen);
+        Assert.False(Ends(age: day * 3));                                                    // a box in use, or work that goes on: idle stays 0
+        Assert.False(Ends(unseen: day));
+        Assert.True(Ends(unseen: day + 1));
+        Assert.True(Ends(eof: false, unseen: day + 1));
+        Assert.False(Ends(idle: FilesMenuHost.StuckMs));
+        Assert.True(Ends(idle: FilesMenuHost.StuckMs + 1));                                  // over, and its thread does not come back
+        Assert.False(Ends(eof: false, idle: day));                                           // Mantle may still ask
+        Assert.False(Ends(eof: false, ran: false, age: FilesMenuHost.NoRunMs));
+        Assert.True(Ends(eof: false, ran: false, age: FilesMenuHost.NoRunMs + 1));           // no command was picked
     }
 
     static IEnumerable<MenuCommand> Flat(IEnumerable<MenuCommand> l) => l.SelectMany(c => c.Sub.Count > 0 ? Flat(c.Sub) : new[] { c });

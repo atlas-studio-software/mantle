@@ -99,7 +99,11 @@ function End-Leftovers {
       $p = [System.Diagnostics.Process]::GetProcessById([int]$found.ProcessId)
       $null = $p.Handle
       if ($p.MainModule.FileName.ToLowerInvariant().StartsWith($prefix)) { $p.Kill(); [void]$p.WaitForExit(10000) }
-    } catch { Say "a leftover could not be ended: $($_.Exception.Message)" }
+    } catch {
+      # gone between the list and here (a program's own helpers end with it): that is what was wanted
+      $why = $_.Exception.Message
+      if (Get-Process -Id $found.ProcessId -ErrorAction SilentlyContinue) { Say "a leftover could not be ended: $($found.Name): $why" }
+    }
     finally { if ($p) { $p.Dispose() } }
   }
 }
@@ -160,13 +164,19 @@ function Same-Folder($a, $b) {
 $tree = [System.Windows.Automation.TreeScope]
 $element = [System.Windows.Automation.AutomationElement]
 function Prop($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
-# The element of process $procId that has this automation id (native) or this name (Electron), or $null.
-function Find-In([int]$procId, $property, [string]$value, [int]$seconds) {
+# What an element must be able to do to be the one that is pressed or ticked.
+$canPress = $element::IsInvokePatternAvailableProperty
+$canTick = $element::IsTogglePatternAvailableProperty
+# The element of process $procId that has this automation id (native) or this name (Electron), or $null. With $can, only
+# one that can do that: in Windows' own message box something around a button can carry the button's name.
+function Find-In([int]$procId, $property, [string]$value, [int]$seconds, $can = $null) {
+  $wanted = Prop $property $value
+  if ($can) { $wanted = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($wanted, (Prop $can $true))) }
   $end = (Get-Date).AddSeconds($seconds)
   do {
     try {
       foreach ($w in $element::RootElement.FindAll($tree::Children, (Prop $element::ProcessIdProperty $procId))) {
-        $hit = $w.FindFirst($tree::Subtree, (Prop $property $value))
+        $hit = $w.FindFirst($tree::Subtree, $wanted)
         if ($hit) { return $hit }
       }
     } catch { }                            # a window that closes while it is read
@@ -174,8 +184,8 @@ function Find-In([int]$procId, $property, [string]$value, [int]$seconds) {
   } while ((Get-Date) -lt $end)
   return $null
 }
-function By-Id([int]$procId, [string]$id, [int]$seconds) { Find-In $procId $element::AutomationIdProperty $id $seconds }
-function By-Name([int]$procId, [string]$name, [int]$seconds) { Find-In $procId $element::NameProperty $name $seconds }
+function By-Id([int]$procId, [string]$id, [int]$seconds, $can = $null) { Find-In $procId $element::AutomationIdProperty $id $seconds $can }
+function By-Name([int]$procId, [string]$name, [int]$seconds, $can = $null) { Find-In $procId $element::NameProperty $name $seconds $can }
 function All-Text([int]$procId) {
   $said = @()
   try {
@@ -185,9 +195,47 @@ function All-Text([int]$procId) {
   } catch { }
   return ($said -join "`n")
 }
-function Press($e) { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-function Toggle-State($e) { "$($e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }
-function Toggle($e) { $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+# One element in words: its kind, its name and what can be done with it.
+function What-Is($e) {
+  try {
+    $name = "$($e.Current.Name)" -replace '\s+', ' '
+    if ($name.Length -gt 60) { $name = $name.Substring(0, 60) + '...' }
+    $can = @($e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers\.Pattern$', '' }) -join ','
+    return "$($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') '$name' [$can]"
+  } catch { return 'something that is gone' }
+}
+# For the check of an element that should be there: nothing when it is, else what the program shows instead.
+function Why-Not($e, [int]$procId) {
+  if ($e) { return '' }
+  $seen = @()
+  try {
+    foreach ($w in $element::RootElement.FindAll($tree::Children, (Prop $element::ProcessIdProperty $procId))) {
+      foreach ($x in $w.FindAll($tree::Subtree, [System.Windows.Automation.Condition]::TrueCondition)) { $seen += What-Is $x }
+    }
+  } catch { $seen += "the rest could not be read: $($_.Exception.Message)" }
+  if (-not $seen.Count) { return 'not found; the program shows no window' }
+  return "not found; it shows $($seen.Count): $(($seen | Select-Object -First 40) -join ' | ')"
+}
+# A press or a tick that does not work is a failed check or a state that says why. It never ends the whole test.
+function Press($e, [string]$what) {
+  $why = ''
+  try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { $why = "$($_.Exception.Message) $(What-Is $e)" }
+  Check "$what can be pressed" ($why -eq '') $why
+}
+function Toggle-State($e) {
+  if (-not $e) { return 'there is no box' }
+  try { return "$($e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" } catch { return "unknown: $($_.Exception.Message) $(What-Is $e)" }
+}
+function Toggle($e) {
+  if (-not $e) { return }
+  try { $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() } catch { Say "could not be ticked: $($_.Exception.Message) $(What-Is $e)" }
+}
+# A file of ours in the settings folder, which must outlive every setup and removal from here on.
+function Leave-Mark {
+  if (Test-Path -LiteralPath $profileDir) { Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii }
+  else { Say 'there is no settings folder to leave a file in, so the checks that look for that file will fail' }
+}
+function Answer-Hash { if (Test-Path -LiteralPath $consent) { return (Get-FileHash -LiteralPath $consent -Algorithm SHA256).Hash }; return '' }
 
 # ---------------------------------------------------------------- steps used more than once
 # Opened the way a person does: the exe with no flags. The process comes back so its window can be found.
@@ -202,6 +250,7 @@ function Wait-Live([long]$from) {
   return $up
 }
 function Go-Live([string]$why) {
+  if (-not (Test-Path -LiteralPath $exe)) { Check "live again ($why)" $false 'native Mantle is not installed'; return }
   $from = Length-Of $log
   [void](Open-Mantle $exe)
   Check "live again ($why)" (Wait-Live $from)
@@ -369,23 +418,24 @@ try {
   # -------------------------------------------------------------- 2. the question, Not now
   Step 'the first start asks, and Not now changes nothing'
   $p = Open-Mantle $exe
-  $start = By-Id $p.Id 'first.start' 90
-  Check 'the first start shows the question' ($null -ne $start)
+  $start = By-Id $p.Id 'first.start' 90 $canPress
+  Check 'the first start shows the question' ($null -ne $start) (Why-Not $start $p.Id)
   if (-not $start) { Tail $askLog "the first-start question's log" }
   else {
     $text = All-Text $p.Id
     $text | Set-Content -LiteralPath (Join-Path $Out 'question.txt') -Encoding UTF8
     Check 'the question says at your own risk' ($text -match 'at your own risk')
     Check 'the question names the way back in the Start menu' ($text -match 'Restore Windows taskbar')
-    $box = By-Id $p.Id 'first.autostart' 20
-    Check 'start at sign-in is offered, and not ticked' ($null -ne $box -and (Toggle-State $box) -eq 'Off')
+    $box = By-Id $p.Id 'first.autostart' 20 $canTick
+    $is = Toggle-State $box
+    Check 'start at sign-in is offered, and not ticked' ($is -eq 'Off') "$is $(Why-Not $box $p.Id)"
     Start-Sleep -Seconds 3
     Check 'while it asks: no helper runs' (@(Running 'Mantle.Sidecar.exe').Count -eq 0)
     Check 'while it asks: the taskbar is untouched' ([MantleCi]::State() -eq $script:baseline) ([MantleCi]::State())
     Check 'while it asks: nothing is written in the settings folder' (-not (Test-Path -LiteralPath $profileDir))
-    $no = By-Id $p.Id 'first.notnow' 20
-    Check 'Not now is offered' ($null -ne $no)
-    if ($no) { Press $no }
+    $no = By-Id $p.Id 'first.notnow' 20 $canPress
+    Check 'Not now is offered' ($null -ne $no) (Why-Not $no $p.Id)
+    if ($no) { Press $no 'Not now' }
   }
   Check 'Not now: Mantle ends' $p.WaitForExit(60000)
   Check 'the question keeps a log (later it tells that nothing was asked)' ((Length-Of $askLog) -gt 0)
@@ -397,19 +447,20 @@ try {
   Step 'Start Mantle, with start at sign-in ticked'
   $from = Length-Of $log
   $p = Open-Mantle $exe
-  $start = By-Id $p.Id 'first.start' 90
-  Check 'it asks again, because nothing was kept' ($null -ne $start)
+  $start = By-Id $p.Id 'first.start' 90 $canPress
+  Check 'it asks again, because nothing was kept' ($null -ne $start) (Why-Not $start $p.Id)
   if ($start) {
-    $box = By-Id $p.Id 'first.autostart' 20
-    if ($box) { Toggle $box }
-    Check 'the box can be ticked' ($null -ne $box -and (Toggle-State $box) -eq 'On')
-    Press $start
+    $box = By-Id $p.Id 'first.autostart' 20 $canTick
+    Toggle $box
+    $is = Toggle-State $box
+    Check 'the box can be ticked' ($is -eq 'On') "$is $(Why-Not $box $p.Id)"
+    Press $start 'Start Mantle'
   }
   $ended = Wait-Until 90 { $p.HasExited -or $null -ne (By-Id $p.Id 'first.ok' 0) }
   if ($ended -and -not $p.HasExited) {
     Check 'the start at sign-in was made without a complaint' $false ((All-Text $p.Id) -replace "`n", ' | ')
-    $ok = By-Id $p.Id 'first.ok' 1
-    if ($ok) { Press $ok }
+    $ok = By-Id $p.Id 'first.ok' 1 $canPress
+    if ($ok) { Press $ok 'OK' }
   }
   Check 'the question hands over and ends' $p.WaitForExit(60000)
   Check 'Mantle comes up live' (Wait-Live $from)
@@ -419,7 +470,7 @@ try {
   Check "the answer is on record, with version $want" ($null -ne $yes -and $yes.accepted -eq $true -and $yes.version -eq $want -and $yes.autostart -eq $true) "$yes"
   $starts = Task-Starts (Get-LogonTask 'Mantle Native')
   Check 'the start at sign-in starts this copy, live' ($starts -match [regex]::Escape($exe) -and $starts -match '--live') $starts
-  Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii
+  Leave-Mark
 
   Step 'Quit'
   $code = Run-Program $exe '--quit' 120
@@ -528,19 +579,25 @@ try {
   $entries = @(Apps-Entries)
   Check 'the Electron Mantle is in the same folder, under the same key in Settings > Apps' ((Test-Path -LiteralPath $electronExe) -and $entries.Count -eq 1 -and $entries[0].PSChildName -eq $appGuid) (($entries | ForEach-Object { $_.PSChildName }) -join ', ')
   $p = Open-Mantle $electronExe
-  $start = By-Name $p.Id 'Start Mantle' 90
-  Check 'the Electron Mantle asks its question' ($null -ne $start)
+  $start = By-Name $p.Id 'Start Mantle' 90 $canPress
+  Check 'the Electron Mantle asks its question' ($null -ne $start) (Why-Not $start $p.Id)
   if ($start) {
-    $box = By-Name $p.Id 'Also start Mantle when I sign in' 20
-    if ($box) { Toggle $box }
-    Press $start
+    $box = By-Name $p.Id 'Also start Mantle when I sign in' 20 $canTick
+    Toggle $box
+    $is = Toggle-State $box
+    Check 'the Electron Mantle: its start at sign-in can be ticked' ($is -eq 'On') "$is $(Why-Not $box $p.Id)"
+    Press $start 'the Electron Mantle: Start Mantle'
   }
-  Check 'the Electron Mantle is live' (Wait-Until 150 { (Text-From $electronLog 0) -match 'features: (started|none started)' })
+  $live = Wait-Until 150 { (Text-From $electronLog 0) -match 'features: (started|none started)' }
+  Check 'the Electron Mantle is live' $live
+  # A question nobody answered would stand in the way of the setup below, and hide what that one does.
+  if (-not $live -and -not (Test-Path -LiteralPath $consent)) { Say 'its question got no answer: it is ended here'; End-Leftovers }
   $starts = Task-Starts (Get-LogonTask 'Mantle')
   Check 'the Electron Mantle starts at sign-in' ($starts -match [regex]::Escape($electronExe)) $starts
   Say "the installer electron-builder keeps: $(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'mantle-updater\installer.exe'))"
-  Set-Content -LiteralPath $keep -Value 'made by the install test: must still be here at the end' -Encoding ascii
-  $answer = (Get-FileHash -LiteralPath $consent -Algorithm SHA256).Hash
+  Leave-Mark
+  $answer = Answer-Hash
+  Check 'the Electron Mantle kept the answer' ($answer -ne '')
 
   Step 'native takes its place'
   Run-Setup $Setup 'over the electron mantle' 0
@@ -557,8 +614,8 @@ try {
   Check 'over Electron: its start at sign-in is gone' ($null -eq (Get-LogonTask 'Mantle'))
   $starts = Task-Starts (Get-LogonTask 'Mantle Native')
   Check 'over Electron: native starts at sign-in instead, because it was on' ($starts -match [regex]::Escape($exe)) $starts
-  Check 'over Electron: the Start menu holds the two native entries only' ((@(Get-ChildItem -LiteralPath $menu | ForEach-Object { $_.Name } | Sort-Object) -join '|') -eq 'Mantle.lnk|Restore Windows taskbar.lnk') ((Get-ChildItem -LiteralPath $menu | ForEach-Object { $_.Name }) -join ', ')
-  Check 'over Electron: the settings and the answer are untouched' ((Test-Path -LiteralPath $keep) -and (Get-FileHash -LiteralPath $consent -Algorithm SHA256).Hash -eq $answer)
+  Check 'over Electron: the Start menu holds the two native entries only' ((@(Get-ChildItem -LiteralPath $menu -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object) -join '|') -eq 'Mantle.lnk|Restore Windows taskbar.lnk') ((Get-ChildItem -LiteralPath $menu -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')
+  Check 'over Electron: the settings and the answer are untouched' ((Test-Path -LiteralPath $keep) -and $answer -ne '' -and (Answer-Hash) -eq $answer)
   Check 'over Electron: the kept copy of its installer is gone' (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'mantle-updater')))
   Say "other folders with its name: $((@(Get-ChildItem -LiteralPath $env:LOCALAPPDATA, $env:APPDATA -Directory -Filter '*mantle*' | ForEach-Object { $_.Name })) -join ', ')"
   $asked = Length-Of $askLog
