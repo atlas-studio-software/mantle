@@ -116,7 +116,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     {
         if (st.ValueKind != JsonValueKind.Object) return;
         bool open = st.TryGetProperty("open", out var o) && o.ValueKind == JsonValueKind.True;
-        if (open && !_shown) Open("notes.state");
+        if (open && !_shown) Open("notes.state", default);   // a replayed state carries no request: no press time, no "via"
         else if (!open && _shown) HideNow("the feature closed it");
         else if (_shown) OnHost(null);   // a save, an outside change: the foot follows
     }
