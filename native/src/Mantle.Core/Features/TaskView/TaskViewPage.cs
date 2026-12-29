@@ -92,7 +92,7 @@ public sealed class TaskViewPage
         if (Renaming is { } r && DeskList.All(d => d.Id != r)) Renaming = null;
         if (InStrip) DeskSelected = Math.Max(0, Math.Min(DeskSelected, LastStop));
         if (InStrip && DeskList.Count == 0) InStrip = false;
-        if (_drag is { } g && list.Windows.All(w => w.Hwnd != g.Hwnd)) _drag = null;
+        if (_drag is { } g && list.Windows.All(w => w.Hwnd != g.Hwnd)) { if (g.On) DragEnd = "its window left the list"; _drag = null; }
         Lay(keep);
     }
 
@@ -335,9 +335,12 @@ public sealed class TaskViewPage
         return id is null || !commit ? null : Desk("rename", id, name: (text ?? "").Trim());
     }
 
+    /// <summary>How the last drag ended, for the log: no title and no desktop's name.</summary>
+    public string DragEnd { get; private set; } = "";
+
     public void Press(int i, double x, double y)
     {
-        _justDragged = false;
+        _justDragged = false; DragEnd = "";
         _drag = At(i) is { } w ? (w.Hwnd, x, y, false, null, false) : null;
     }
 
@@ -366,9 +369,15 @@ public sealed class TaskViewPage
         _drag = null;
         if (!d.On) return null;
         _justDragged = true;
-        return d.OverAdd ? Desk("create", thenMove: d.Hwnd) : d.Over is { } to ? Desk("move", to, d.Hwnd) : null;
+        string on = d.OverAdd ? "let go on the +" : d.Over is not null ? "let go on another desktop" : "let go on nothing";
+        var ask = d.OverAdd ? Desk("create", thenMove: d.Hwnd) : d.Over is { } to ? Desk("move", to, d.Hwnd) : null;
+        DragEnd = ask is null && (d.OverAdd || d.Over is not null) ? on + ", refused: " + DropBusy : on;
+        return ask;
     }
 
+    /// <summary>Why a drop on a desktop moved nothing: one change of the desktops at a time.</summary>
+    public const string DropBusy = "the last change to the desktops is not finished yet";
+
     /// The mouse was taken away mid-drag: nothing moves.
-    public void CancelDrag() { _drag = null; _justDragged = false; }
+    public void CancelDrag() { if (_drag is { On: true }) DragEnd = "called off"; _drag = null; _justDragged = false; }
 }

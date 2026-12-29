@@ -429,6 +429,14 @@ public sealed class TopBarMenu
     public static string LogNote(string note, bool test, bool namesLayout = false)
         => test && !namesLayout ? note : $"{note.Length} characters";
 
+    /// TOP-175: a note's words on the one-line strip, cut at 60 characters with "…" (never inside a character of two halves).
+    public static string NoteShort(string note)
+        => note.Length <= 60 ? note : note[..(char.IsHighSurrogate(note[56]) ? 56 : 57)].TrimEnd() + "…";
+    /// The strip cannot hold the note: the whole sentence opens by itself under it. A menu that is open keeps its room,
+    /// and a hidden strip opens nothing.
+    public static bool NoteOpensWhole(string? note, bool trimmed, bool shown, bool menuOpen)
+        => note != null && shown && !menuOpen && (trimmed || NoteShort(note) != note);
+
     /// TOP-076: the strip's words when the window never grew to the menu.
     public static string CutOff(double need, double have) => $"The menu is cut off: it needs {Math.Round(need)} px and the bar's window stayed {Math.Round(have)} px tall";
     /// TOP-074: the strip's words when main refused the taller window.

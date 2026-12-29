@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.Osd;
@@ -147,8 +148,11 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         _win.Activated += (_, e) =>
         {
             // the keyboard went to another window: unsaved text saves at once, and a click elsewhere closes the pad with
-            // no refocus (NotesFeature.Blurred; NOTE-007, NOTE-042). A --test pad is never active.
-            if (e.WindowActivationState == WindowActivationState.Deactivated && _shown && !_ctx.Test) OnHost(f => f.Blurred(closes: true), copy: false);
+            // no refocus (NotesFeature.Blurred; NOTE-007, NOTE-042). The window really in front decides (FrontWatch): with none
+            // there the text still saves and the pad stays. A --test pad is never active.
+            if (!_shown || _ctx.Test || _front == null) return;
+            if (e.WindowActivationState != WindowActivationState.Deactivated) _front.Look();
+            else if (!_front.Deactivated()) OnHost(f => f.Blurred(closes: false), copy: false);
         };
         _win.AppWindow.Closing += (w, a) =>
         {
@@ -174,6 +178,10 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
 
     // ---- open, place, close ----
 
+    FrontWatch? _front;   // live only, while the pad is up
+
+    void Away() { if (_shown) OnHost(f => f.Blurred(closes: true), copy: false); }
+
     void Open(string why, JsonElement ask)
     {
         if (_shown) { _focusText = true; OnHost(null); return; }          // opening again re-pushes focus (NOTE-010)
@@ -187,12 +195,14 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             IntPtr fg = Win32.GetForegroundWindow();
             _back = fg != _hwnd ? fg : IntPtr.Zero;                        // NOTE-009: the app to give the keyboard back to
             Place();
+            if (!_ctx.Test) (_front ??= new FrontWatch("the pad", _ctx.Log.Line, Away)).Open(_hwnd);
             if (_ctx.Test) _win!.AppWindow.Show(false);                    // TestQuiet: never activated
             else if (!_activated) _win!.Activate();
             else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
             _activated = true;
             WindowKinds.StripFrame(_hwnd);
             _shown = true;
+            _front?.Asked();
             _timing?.Shown();
             int seq = ++_seq;
             WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "the notes pad", _back);   // over every other window, checked (NOTE-016)
@@ -208,6 +218,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             string w = $"the notes pad's window did not open ({PlatformWords.Why(e)})";
             _ctx.Log.Line(w + ": " + PlatformWords.Kind(e));
             _shown = false;
+            _front?.Close();
             _timing?.Failed();
             if (making) DropWindow("it failed while it was made");        // so the next open really makes it again (NOTE-021)
             OnHost(f => f.SurfaceBroke(w), copy: false);                  // NOTE-021: unhealthy, made again on the next open
@@ -300,6 +311,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     {
         if (!_shown) return;
         _shown = false;
+        _front?.Close();                                                   // before the keyboard goes back
         _timing?.Gone();
         int seq = ++_seq;
         KeepSpot();                                                        // NOTE-034: opened again, you are where you were
@@ -346,6 +358,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void Forget()
     {
         StopTimers();
+        _front?.Close();
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false;
     }
@@ -355,6 +368,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         _dropping = true;
         if (ReferenceEquals(_live, this)) _live = null;
         _shown = false;
+        _front?.Close();
         StopTimers();
         _themeSub?.Dispose(); _stateSub?.Dispose(); _openSub?.Dispose(); _newSub?.Dispose();
         _lev?.Release();

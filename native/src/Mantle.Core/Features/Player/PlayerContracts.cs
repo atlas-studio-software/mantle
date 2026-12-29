@@ -74,6 +74,8 @@ public interface IPlayerEngine
 {
     /// <summary>Open the file, paused. Answer with EngineOpened or EngineFailed.</summary>
     void Load(int token, string path);
+    /// <summary>The same file again on a PC with no sound device: only its picture (<paramref name="picture"/>), or a song that runs unheard. Same answers.</summary>
+    void LoadSilent(int token, string path, bool picture);
     void Unload();
     void Play();
     void Pause();

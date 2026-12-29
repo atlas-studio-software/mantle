@@ -153,15 +153,19 @@ public class PlayerUiTests
     }
 
     [TestMethod]
-    public void A_song_on_a_pc_without_a_sound_device_says_that_and_not_that_the_file_is_bad()
+    public void A_song_on_a_pc_without_a_sound_device_runs_silent_and_says_why()
     {
         using var r = new PlayerRun("mute", x => x.Tone("Zephyr tone.wav"));
         r.Open(Path.Combine(r.Music, "Zephyr tone.wav"));
-        r.Until(() => r.Text("player.cant.reason").Length > 0 || r.Text("player.position") is "0:01" or "0:02", "it neither plays nor says why", 12000);
-        string why = r.Text("player.cant.reason"); r.Shot("no-sound");
+        r.Until(() => r.Text("player.position") is "0:02" or "0:03" or "0:04", "it does not run: " + r.Text("player.cant.reason"), 15000);
+        Assert.IsNull(r.Try("player.cant"), "the card is there as well");
+        string why = r.Text("player.notice.words"); r.Shot("no-sound");
         if (why.Length == 0) Assert.Inconclusive("this PC has a sound device and plays the song, so the words for a PC without one were not seen");
-        StringAssert.StartsWith(why, "No speakers or headphones are connected. ");
-        Assert.IsFalse(why.Contains("can't play this"), "it blames the file: " + why);
+        StringAssert.StartsWith(why, "There is no sound: no speakers or headphones are connected. ");
+        r.Click("player.play"); r.Until(() => r.Text("player.play") == "Play", "it did not pause");
+        string at = r.Text("player.position"); System.Threading.Thread.Sleep(1500);
+        Assert.AreEqual(at, r.Text("player.position"), "it ran on while paused");
+        r.Click("player.play"); r.Until(() => r.Text("player.position") != at, "it did not go on");
     }
 
     static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA; the film's first half is Walls.MovieA (70, 110, 160)

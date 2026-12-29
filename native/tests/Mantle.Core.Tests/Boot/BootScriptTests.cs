@@ -210,7 +210,9 @@ public class BootScriptTests
         + "\",\"CommandLine\":\"" + ("\"" + path + "\" " + args).Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
         + (began == null ? "" : ",\"CreationDate\":\"" + began + "\"") + (live == null ? "" : ",\"Live\":" + live) + "}";
 
-    static string Live(string name, string? start) => "{\"Name\":\"" + name + "\",\"StartTime\":" + (start == null ? "null" : "\"" + start + "\"") + "}";
+    /// `looks`: what each look says while the script waits for a process it could not check (ended, running, unreadable).
+    static string Live(string name, string? start, params string[] looks) => "{\"Name\":\"" + name + "\",\"StartTime\":" + (start == null ? "null" : "\"" + start + "\"")
+        + (looks.Length == 0 ? "" : ",\"Looks\":[" + string.Join(",", looks.Select(l => "\"" + l + "\"")) + "]") + "}";
 
     // A MADE-UP process list: the script never reads this PC's in a dry run.
     [Fact]
@@ -273,7 +275,8 @@ public class BootScriptTests
         Assert.DoesNotContain("taskkill", src);
         Assert.Equal(1, src.Split(".Kill()").Length - 1);
         InOrder(src.Replace("\r\n", "\n").Split('\n').ToList(), "$live = Get-Process -Id $id", "$live.Handle) { $start = $live.StartTime }",
-            "$verdict = StillTheListed $p $name $start", "if ($verdict -ne 'same') { Problem", "$live.Kill()");
+            "$verdict = StillTheListed $p $name $start", "if ($verdict -eq 'unknown' -and (EndsByItself $live $now $id))", "if ($verdict -ne 'same') { Problem", "$live.Kill()");
+        Assert.Contains("if ($live.WaitForExit(250)) { return 'ended' } else { return 'running' }", src);   // "gone" is never a guess
         Assert.DoesNotContain("explorer.exe\"", src);
         string cmd = File.ReadAllText(Path.Combine(ToolsDir()!, "restore-windows-native.cmd"));
         Assert.Contains("\"%~dp0restore-windows-native.ps1\" %*", cmd);
@@ -313,6 +316,33 @@ public class BootScriptTests
         Assert.DoesNotContain(r.Value.Lines, l => l.StartsWith("  would end", StringComparison.Ordinal));
         InOrder(r.Value.Lines, "PROBLEM  native Mantle pid 100 was not ended: Windows does not say when it started", "PROBLEM  sidecar pid 101 was not ended",
             "NOT VERIFIED", "  - native Mantle pid 100", "  - sidecar pid 101", "dry run done; nothing was changed");
+    }
+
+    // The installer trial of 12-29: the sidecar ended by itself once native was gone, Windows did not tell its start time
+    // any more, and a rescue that had worked said NOT VERIFIED.
+    [Fact]
+    public void The_native_rescue_waits_for_a_sidecar_that_is_just_ending_and_still_reports_one_that_stays()
+    {
+        using var d = new TestDir("rescue");
+        const string dir = @"X:\Apps\Mantle Native", exe = dir + @"\MantleNative.exe", side = dir + @"\Mantle.Sidecar.exe";
+        string ending = Proc(101, 100, side, live: Live("Mantle.Sidecar", null, "ended"));
+        string slower = Proc(102, 100, side, live: Live("Mantle.Sidecar", null, "unreadable", "running", "ended"));
+        string stays = Proc(103, 100, side, live: Live("Mantle.Sidecar", null, "unreadable", "running"));
+        string another = Proc(104, 100, side, live: Live("notepad", null, "running"));
+        (int Code, List<string> Lines)? Run(string file, params string[] procs) =>
+            DryRun("restore-windows-native.ps1", "-Exe", exe, "-StateFile", @"X:\p\s.json", "-ProcessList", d.Write(file, "[" + Proc(100, 4, exe, "--live") + "," + string.Join(",", procs) + "]"));
+
+        var gone = Run("ending.json", ending, slower, another);
+        if (gone == null) return;
+        Assert.Contains("  sidecar pid 101 is already gone", gone.Value.Lines);
+        Assert.Contains("  sidecar pid 102 is already gone", gone.Value.Lines);
+        Assert.Contains(gone.Value.Lines, l => l.StartsWith("  sidecar pid 104 is already gone (another program", StringComparison.Ordinal));
+        Assert.DoesNotContain(gone.Value.Lines, l => l.Contains("PROBLEM", StringComparison.Ordinal) || l.Contains("NOT VERIFIED", StringComparison.Ordinal));
+
+        var left = Run("stays.json", ending, stays)!.Value;
+        InOrder(left.Lines, "sidecar pid 101 is already gone", "PROBLEM  sidecar pid 103 was not ended: Windows does not say when it started", "NOT VERIFIED", "  - sidecar pid 103");
+        foreach (var lines in new[] { gone.Value.Lines, left.Lines })
+            Assert.Equal(new[] { "  would end native Mantle pid 100" }, lines.Where(l => l.StartsWith("  would end", StringComparison.Ordinal)).ToArray());
     }
 
     [Fact]

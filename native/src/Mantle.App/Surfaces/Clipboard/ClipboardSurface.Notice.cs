@@ -117,10 +117,12 @@ internal sealed partial class ClipboardSurface
     void ShowForNotice()
     {
         if (_shadowKey.Length == 0) Place(default);
+        if (_takeKeys) WatchFront();                                       // it has no keyboard to lose until the user clicks into it
         _win!.AppWindow.Show(false);
         WindowKinds.StripFrame(_hwnd);
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);
         _shown = _forNotice = true;
+        _front?.Asked();
         _pasting = false;                                                  // it was not pasted: a row can be chosen again
         ++_seq;
         RestNow("a notice");                                               // the open it comes back from may have been closed before its last rows

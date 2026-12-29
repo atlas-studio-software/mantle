@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.Osd;
@@ -122,6 +123,8 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         }
     }
 
+    FrontWatch? _front;   // only when the pop-up takes the keyboard, while it is up
+
     // ---- open: a new window each time ----
 
     void Open(int id)
@@ -137,11 +140,13 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
             Measure();
             Place();
             KeyboardBefore();                                              // ProjectSurface.Keys.cs
+            if (_takeKeys) (_front ??= new FrontWatch("the pop-up", _ctx.Log.Line, () => { if (_shown) Close("blur"); })).Open(_hwnd);   // the feature keeps a question or a switch open
             if (!_takeKeys || _refuseKeys) _win!.AppWindow.Show(false);    // TestQuiet: never activated by Mantle
             else _win!.Activate();
             WindowKinds.StripFrame(_hwnd);
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);
             _shown = true;
+            _front?.Asked();
             _shownMs = _openWatch.ElapsedMilliseconds;
             Play(true, null);
             CompositionTarget.Rendering += Frame;
@@ -189,8 +194,8 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         _win.Activated += (_, e) =>
         {
             if (!_shown || made != _win) return;
-            if (e.WindowActivationState != WindowActivationState.Deactivated) KeyboardArrived();
-            else if (_takeKeys) Close("blur");                             // the feature keeps a question or a switch open
+            if (e.WindowActivationState != WindowActivationState.Deactivated) { KeyboardArrived(); _front?.Look(); }
+            else if (_takeKeys) _front?.Deactivated();                     // the window really in front decides
         };
         _win.AppWindow.Closing += (_, e) => { e.Cancel = true; Close("esc"); };   // Alt+F4: as Esc, so a question is put back
         _win.Closed += (_, _) => { if (made == _win && !_closing) { _win = null; Broke("closed by itself"); } };
@@ -314,6 +319,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
     {
         _shown = false; _closing = true;
         int seq = ++_seq;
+        _front?.Close();                                                   // before the keyboard goes back
         KeyboardBack();                                                    // ProjectSurface.Keys.cs
         void Gone() { if (seq == _seq) DropWindow(); }
         _goneTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, GoneByMs, Gone);
@@ -326,6 +332,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         CompositionTarget.Rendering -= Frame;
         _paintTimer?.Stop(); _paintTimer = null;
         _goneTimer?.Stop(); _goneTimer = null;
+        _front?.Close();
         KeyboardDone();
         _lev?.Release(); _lev = null;
         Window? w = _win;

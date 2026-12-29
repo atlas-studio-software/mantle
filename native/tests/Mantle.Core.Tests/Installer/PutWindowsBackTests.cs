@@ -182,7 +182,12 @@ public class PutWindowsBackTests
         var other = new[] { new Proc(41, "MantleNative.exe", Path.Combine(d.Path, "app2", "MantleNative.exe"), "--live"), new Proc(42, "Mantle.exe", @"X:\clone\Mantle.exe", "--live") };
         if (Play(d, other, afterRestore: other) is not { } r) return;
         Is(0, ["Mantle is not running", "Windows is back"], r);
-        Assert.DoesNotContain(r.Lines, l => l.Contains("41") || l.Contains("--quit"));
+        // The test's own folder is taken out first: its random name can hold any two digits. What is left never names a
+        // process of the other folder, and never has the words for asking, waiting for or counting one.
+        foreach (var line in r.Lines) {
+            string said = line.Replace(d.Path, "", StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch(@"(?i)\b4[12]\b|--quit|asking Mantle|did not finish quitting|these are, from its folder|still run from|app2|X:\\clone", said);
+        }
     }
 
     [Fact]

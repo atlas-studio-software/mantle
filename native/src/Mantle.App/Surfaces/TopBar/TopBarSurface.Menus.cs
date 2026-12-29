@@ -180,6 +180,7 @@ internal sealed partial class TopBarSurface
         _ = _ctx.CallAsync("topbar.menuState", new JsonObject { ["open"] = false, ["refocus"] = refocus });
         _ctx.Log.Line($"menu closed ({why}; refocus {(refocus ? "yes" : "no")})");
         if (_focusDirty) { _focusDirty = false; Render(); } else Fit();
+        NoteWholeSoon();   // a note said while the menu was open
     }
 
     void PaintTitles()
@@ -300,6 +301,7 @@ internal sealed partial class TopBarSurface
     {
         TakeBox();
         var o = _open;
+        if (o != null) NoteWholeDown();   // the menu needs the room under the strip
         if (o?.Stat != null) { RenderStatMenu(o); return; }   // TopBarSurface.Stats.cs
         _statView = null; AppsClosed();
         foreach (var d in _dds) d.Lv.Scroll = d.Sv.VerticalOffset;   // TOP-079: each level keeps its scroll

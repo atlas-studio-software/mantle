@@ -229,7 +229,7 @@ Rows by prefix: TOP 382, DESK 127, WALL 320, CORN 108, LOOK 131
 
 | ID | Area | Function | Electron source | Electron test | Native |
 |---|---|---|---|---|---|
-| TOP-175 | Top bar / Note | A note (`topbar.note` or any page failure) shows on the right before the stats: warn glyph + ink words, one line, cut at 60 chars with "…", full text as tooltip; it clears itself after 8 s if unchanged | ui/topbar/topbar.js#setNote, #renderStats, ui/topbar/topbar.css (.warn) | ui/topbar/shoot.js | ported:5e0704ab |
+| TOP-175 | Top bar / Note | A note (`topbar.note` or any page failure) shows on the right before the stats: warn glyph + ink words, one line, cut at 60 chars with "…", full text as tooltip; it clears itself after 8 s if unchanged. Native, better: a note the strip cuts opens whole under it by itself for those 8 s, wrapped, with no hover needed; not while a menu is open or the strip is hidden | ui/topbar/topbar.js#setNote, #renderStats, ui/topbar/topbar.css (.warn) | ui/topbar/shoot.js | ported:uncommitted (the rule: Mantle.Core.Tests/Features/TopBar/TopBarMenuTests.cs#A_note_the_strip_cuts_opens_whole_under_it_unless_a_menu_is_open_or_the_strip_is_hidden_TOP_175; no window test sees the sentence open) |
 
 
 ## Top bar / Glass

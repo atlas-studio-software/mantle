@@ -608,11 +608,14 @@ internal sealed partial class TaskViewSurface
         if (dragged)
         {
             _page.ClickEmpty();                                                    // the end of a drag is not a click
+            Say("drag ended: " + _page.DragEnd);
             Draw();
             SyncPictures(false);
+            if (_page.DragEnd.EndsWith(TaskViewPage.DropBusy, StringComparison.Ordinal)) Toast(TaskViewPage.CouldNot + " " + TaskViewPage.DropBusy, info: false);
             Do(drop);
             return;
         }
+        if (from is TileView && _page.DragEnd.Length > 0) Say("drag ended: " + _page.DragEnd);         // before the button came up
         if (!ReferenceEquals(on, from)) return;
         switch (on)
         {
@@ -629,7 +632,7 @@ internal sealed partial class TaskViewSurface
         _pressed = false; _downOn = null; _dragHwnd = null;
         bool was = _page.Dragging;
         _page.CancelDrag();
-        if (was) { Draw(); SyncPictures(false); }
+        if (was) { Say("drag ended: Windows took the mouse away"); Draw(); SyncPictures(false); }
     }
 
     void DeskClicked(string id)

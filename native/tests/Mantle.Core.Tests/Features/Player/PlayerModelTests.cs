@@ -130,10 +130,53 @@ public class PlayerModelTests
     }
 
     [Fact]
-    public async Task Without_a_sound_device_the_card_says_that_and_opening_it_again_tries_again()
+    public async Task Without_a_sound_device_a_file_opens_once_more_without_sound_and_a_line_says_why()
+    {
+        var k = await new PlayerKit().Start(V("a"), A("b"));
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null);
+        Assert.Null(k.M.Cant); Assert.True(k.M.Loading); Assert.True(k.M.ShowsPause); Assert.Equal("silent a picture", k.Calls[^1]);
+        k.Open(100, new SoundTrack("One", null), new SoundTrack("Two", null));
+        Assert.True(k.M.Playing); Assert.Equal(PlayerVerdict.RunsSilent, k.M.Notice); Assert.True(k.Seen.HasFlag(PlayerPart.Notice));
+        Assert.False(k.M.CanSound); Assert.Equal("No speakers or headphones are connected", k.M.SoundTitle);
+        k.M.DismissNotice(); Assert.Null(k.M.Notice);
+        k.M.Next();
+        Assert.Equal(1, k.Count("load b"));                         // the next one is tried with its sound first
+        k.Open(50); Assert.Null(k.M.Notice); Assert.Equal("This file has one sound track", k.M.SoundTitle);
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null);
+        Assert.Equal(1, k.Count("silent b")); Assert.Equal(0, k.Count("silent b picture")); Assert.Equal(1, k.Count("silent a"));
+    }
+
+    [Fact]
+    public async Task A_sound_device_that_goes_while_it_plays_leaves_the_file_at_its_place()
+    {
+        var k = await new PlayerKit().Start(V("a")); k.Open(100).At(40);
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null);
+        Assert.Contains("place a 40/100 now", k.Calls); Assert.False(k.M.CanSeek);
+        k.Open(100);
+        Assert.Equal(40, k.M.Position); Assert.Equal("seek 40", k.Last("seek")); Assert.True(k.M.Playing); Assert.Null(k.M.Toast);
+        // paused meanwhile: it stays paused
+        k = await new PlayerKit().Start(V("a")); k.Open(100).At(40);
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null); k.M.PlayPause(false); k.Open(100);
+        Assert.False(k.M.Playing); Assert.Equal(40, k.M.Position);
+    }
+
+    [Fact]
+    public async Task The_line_about_no_sound_keeps_what_was_already_said_about_the_file()
+    {
+        var k = new PlayerKit();
+        k.Put(File(V("mute"), verdict: new(PlayState.Partial, "Its sound (X) can't be played here", null)));
+        await k.Start(V("mute"));
+        k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null); k.Open();
+        Assert.Equal("Its sound (X) can't be played here. " + PlayerVerdict.RunsSilent, k.M.Notice);
+    }
+
+    [Fact]
+    public async Task When_it_does_not_open_without_sound_either_the_card_says_so_and_opening_it_again_tries_again()
     {
         var k = await new PlayerKit().Start(V("a"));
         k.M.EngineFailed(k.Token, PlayerVerdict.NoSoundDevice, null);
+        k.M.EngineFailed(k.Token, 4, null);
+        Assert.Equal(1, k.Count("silent")); Assert.False(k.M.Loading); Assert.Null(k.M.Notice);
         Assert.Equal("No speakers or headphones are connected. Plug some in, or turn a sound device on in Windows' Sound settings, then open it again.", k.M.Cant!.Reason);
         k.Opened = new(new([V("a")]), null);
         await k.M.OpenAsync([V("a")], false); k.Open(100);

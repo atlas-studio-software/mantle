@@ -31,6 +31,8 @@ public static partial class PlayerVerdict
     public const string Way = "Open it with another app, or skip to the next item";
     /// <summary>Our own number beside Windows' four: nothing is wrong with the file, the PC has nothing to play sound on.</summary>
     public const int NoSoundDevice = 5;
+    /// <summary>The line over a file that runs without sound because the PC has nothing to play it on.</summary>
+    public const string RunsSilent = "There is no sound: no speakers or headphones are connected. It comes back with the next file you open after you plug some in";
     /// <summary>What helps after an error with this number.</summary>
     public static string WayOut(int code) => code == NoSoundDevice ? "Plug some in, or turn a sound device on in Windows' Sound settings, then open it again" : Way;
 

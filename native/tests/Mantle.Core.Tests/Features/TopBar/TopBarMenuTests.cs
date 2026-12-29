@@ -287,6 +287,22 @@ public sealed class TopBarMenuTests
     }
 
     [Fact]
+    public void A_note_the_strip_cuts_opens_whole_under_it_unless_a_menu_is_open_or_the_strip_is_hidden_TOP_175()
+    {
+        string fits = new('a', 60), cut = new('a', 61);
+        Assert.Equal(fits, TopBarMenu.NoteShort(fits));
+        Assert.Equal(new string('a', 57) + "…", TopBarMenu.NoteShort(cut));
+        Assert.Equal(new string('a', 56) + "…", TopBarMenu.NoteShort(new string('a', 56) + "\U0001F426" + "bird"));   // not half a character
+        Assert.Equal(new string('a', 56) + "…", TopBarMenu.NoteShort(new string('a', 56) + " and more"));             // no gap before the …
+        Assert.True(TopBarMenu.NoteOpensWhole(cut, false, true, false));
+        Assert.True(TopBarMenu.NoteOpensWhole("short", true, true, false));     // a narrow screen's strip cut it
+        Assert.False(TopBarMenu.NoteOpensWhole(fits, false, true, false));
+        Assert.False(TopBarMenu.NoteOpensWhole(null, true, true, false));
+        Assert.False(TopBarMenu.NoteOpensWhole(cut, true, false, false));
+        Assert.False(TopBarMenu.NoteOpensWhole(cut, true, true, true));
+    }
+
+    [Fact]
     public void Layout_menus_restore_rename_delete_save_and_the_name_box_TOP_037_038_039_040_041_042_043_044_082()
     {
         Assert.Equal("Window layouts are not running", Mantle().Top.Items[6].Items!.Single().Label);

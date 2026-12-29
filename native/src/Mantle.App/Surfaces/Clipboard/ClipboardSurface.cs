@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Features.Clipboard;
@@ -154,10 +155,10 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         _win.Activated += (_, e) =>
         {
             // a click elsewhere closes it (through the feature, which sends the hide); a --test panel is left to the test
-            // unless the test asked for the keyboard
+            // unless the test asked for the keyboard. The window really in front decides (FrontWatch), not Deactivated
             if (!_shown) return;
-            if (e.WindowActivationState != WindowActivationState.Deactivated) KeyboardArrived();
-            else if (_takeKeys) _ = _ctx.CallAsync("clipboard.close");
+            if (e.WindowActivationState != WindowActivationState.Deactivated) { KeyboardArrived(); _front?.Look(); }
+            else if (_takeKeys) _front?.Deactivated();
         };
         ApplyTheme();
         _ctx.Log.Line("made the panel's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: shown inactive") + ")");
@@ -203,7 +204,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         {
             Place(p.ValueKind == JsonValueKind.Object && p.TryGetProperty("arm", out var a) ? a : default);
             Phase("place");
-            if (_takeKeys) KeyboardBefore();
+            if (_takeKeys) { KeyboardBefore(); WatchFront(); }
             if (!_takeKeys || _refuseKeys) _win!.AppWindow.Show(false);    // TestQuiet: never activated by Mantle
             else if (!_activated) _win!.Activate();
             else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
@@ -213,6 +214,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);   // on top every time: Windows can let one sink
             bool again = _shown;
             _shown = true;
+            _front?.Asked();
             _timing.Rows();                                                // drawn before the window shows (SetList above)
             _timing.Shown();
             int open = ++_seq;
@@ -318,11 +320,17 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     /// surface.hide clipboard: through the feature (clipboard.close), which sends the hide.
     public void Hide(string why) => _ = _ctx.CallAsync("clipboard.close");
 
+    FrontWatch? _front;   // only when the panel takes the keyboard, while it is up
+
+    void WatchFront() => (_front ??= new FrontWatch("the panel", _ctx.Log.Line,
+        () => { if (_shown) _ = _ctx.CallAsync("clipboard.close"); })).Open(_hwnd);
+
     /// clipboard.hide: the island pops out, then the window hides (parked for the next open).
     void HideNow(string why)
     {
         if (!_shown) return;
         _shown = false;
+        _front?.Close();                                                   // before the keyboard goes back
         int seq = ++_seq;
         RestOff();                                                         // ClipboardSurface.List.cs
         Opened("closed before the keyboard check");
@@ -343,6 +351,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     void DropWindow()
     {
         KeyboardDone(); NoticeOff(); RestOff();
+        _front?.Close();
         _lev?.Release(); _lev = null;
         try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = "";

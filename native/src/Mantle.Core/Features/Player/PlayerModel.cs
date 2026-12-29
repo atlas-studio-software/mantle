@@ -188,6 +188,7 @@ public sealed partial class PlayerModel
         Current = null; Cant = null; Notice = null; Loading = false;
         _opened = false; _failed = false; _wantPlay = false; Playing = false; Ended = false; Position = 0; Duration = 0;
         Sounds = []; Sound = 0;
+        _silent = false; _rejoin = null;
         _subs.Clear(); SubtitleChoice = -1; SubtitleLine = null;
         CloseMenu();
         if (had) _engine.Unload();
@@ -216,15 +217,23 @@ public sealed partial class PlayerModel
 
     // ---- the engine answers -------------------------------------------------------------------------------------------
 
+    bool _silent;            // this file was opened again without sound: once per file, never a second time
+    double? _rejoin;         // where it was when the sound device went
+
     bool Mine(int token) => !_closed && token == _gen && Current is not null && !_failed;
 
     public void EngineOpened(int token, double duration, IReadOnlyList<SoundTrack> sounds)
     {
         if (!Mine(token) || _opened) return;
         _opened = true; Loading = false;
-        Duration = Real(duration); Sounds = sounds; Sound = 0;
+        Duration = Real(duration); Sounds = _silent ? [] : sounds; Sound = 0;
+        if (_silent) Notice = Notice is null ? PlayerVerdict.RunsSilent : Notice + ". " + PlayerVerdict.RunsSilent;
         _engine.SetSpeed(State.Speed);
-        if (Current!.Resume is { } r && r.At > 0 && Duration > r.At) {
+        if (_rejoin is { } at) {
+            Position = at > 0 && Duration > at ? at : 0;
+            if (Position > 0) _engine.Seek(Position);
+        }
+        else if (Current!.Resume is { } r && r.At > 0 && Duration > r.At) {
             string path = Current.Path;
             Position = r.At;
             _engine.Seek(r.At);
@@ -236,7 +245,7 @@ public sealed partial class PlayerModel
         }
         _placeAt = _clock.NowMs;
         if (_wantPlay) _engine.Play();
-        Raise(PlayerPart.Now | PlayerPart.Transport | PlayerPart.Position | PlayerPart.Session);
+        Raise(PlayerPart.Now | PlayerPart.Transport | PlayerPart.Position | PlayerPart.Session | (_silent ? PlayerPart.Notice : PlayerPart.None));
     }
 
     static double Real(double d) => double.IsFinite(d) && d > 0 ? d : 0;
@@ -282,7 +291,22 @@ public sealed partial class PlayerModel
     {
         if (!Mine(token)) return;
         SavePlace(true);
+        if (code == PlayerVerdict.NoSoundDevice && !_silent) { WithoutSound(token); return; }
+        // it did not open without sound either: what is missing is still the device, unless the file itself went away
+        if (_silent && !_opened && code != 2) code = PlayerVerdict.NoSoundDevice;
         Fail(Current!.Name, PlayerVerdict.ErrorWords(code, message, Current.Probe), true, PlayerVerdict.WayOut(code));
+    }
+
+    /// Nothing is wrong with the file, so it opens once more without its sound, at the place it had, and starts if it was playing.
+    void WithoutSound(int token)
+    {
+        _rejoin = _opened ? Position : null;
+        _silent = true; _opened = false; Loading = true; Playing = false; Ended = false;
+        CloseMenu();
+        var probe = Current!.Probe;
+        _engine.LoadSilent(token, Current.Path, Current.IsVideo && (probe.HasVideo || probe.Tracks.Count == 0));
+        IdleArm();
+        Raise(PlayerPart.Now | PlayerPart.Transport | PlayerPart.Session);
     }
 
     // ---- ways out of a file that can't play -----------------------------------------------------------------------------

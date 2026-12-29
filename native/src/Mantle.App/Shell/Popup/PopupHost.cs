@@ -4,6 +4,7 @@ using Mantle.App.Native;
 using Mantle.App.Shell.Glass;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -238,6 +239,9 @@ internal sealed class PopupHost
     /// <see cref="BarPressed"/> elsewhere). Closed on the way down, the pop-up was already gone when the same press reached its
     /// button on the way up, which opened it again: the button could never close it. Which window has it is only settled
     /// after this turn, so it is looked at then; another Mantle window, or none, closes the pop-up.
+    /// The bar can also come to the front without a press (a screen reader or UI Automation puts the focus on one of its
+    /// buttons, Alt+Esc, or Windows picks it when a window goes): no press will decide then, and the pop-up would stay with
+    /// nobody's keyboard. So with no press seen it is looked at once more a moment later, and closed.
     /// </summary>
     public void CloseOnKeyboardLost(string key)
     {
@@ -247,10 +251,28 @@ internal sealed class PopupHost
         int seq = _seq;
         bool queued = _q.PostUi("pop-up keyboard", () => {
             if (_st == St.Hidden || seq != _seq || _kbWin != null) return;   // closed, replaced or typing again since
-            if (Win32.GetForegroundWindow() == _bar.Hwnd) { Host.Log.Line($"pop-up {_kind?.LogName ?? "?"}: a press on the bar took the keyboard; the press decides"); return; }
-            Close(why);
+            if (Win32.GetForegroundWindow() != _bar.Hwnd) { Close(why); return; }
+            if (PressDecides()) return;
+            _barLook?.Stop();
+            _barLook = DispatcherQueueTimerLike.After(_q, BarPressLateMs, () => {
+                _barLook = null;
+                if (_st == St.Hidden || seq != _seq || _kbWin != null || PressDecides()) return;
+                if (_win != null && Win32.GetForegroundWindow() == _win.Hwnd) return;   // the user is back in it
+                Close("the bar took the keyboard without a press");
+            });
         });
         if (!queued) Close(why);
+    }
+
+    const int BarPressMs = 1000, BarPressLateMs = 300;   // a press this fresh took the keyboard; how long one may still be on its way
+    long _barPressAt = -BarPressMs;                      // the last press seen on the bar (OnClick, BarPressed)
+    DispatcherQueueTimerLike? _barLook;
+
+    bool PressDecides()
+    {
+        if (Environment.TickCount64 - _barPressAt >= BarPressMs) return false;
+        Host.Log.Line($"pop-up {_kind?.LogName ?? "?"}: a press on the bar took the keyboard; the press decides");
+        return true;
     }
 
     public void Toggle(PopupKind kind, FrameworkElement anchor)
@@ -274,6 +296,7 @@ internal sealed class PopupHost
         if (_st != St.Hidden) CloseNow($"replaced by {kind.LogName}", motion: false);   // BAR-375/389: no exit, the room handed on
         if (!_bar.IsUp) _bar.Reveal("a pop-up opened");
         int seq = ++_seq;
+        _barPressAt = Environment.TickCount64 - BarPressMs;   // the press that opens a pop-up is not one that decides about it
         _kind = kind; _st = St.Opening;
         _fgAtOpen = Win32.GetForegroundWindow();
         bool reused = _parked.TryGetValue(kind.Key, out var w);
@@ -398,6 +421,7 @@ internal sealed class PopupHost
         else if (_kbPrev != IntPtr.Zero) HandBackFromOwn("the pop-up closed");
         _watch?.Disarm();
         DisarmAway();
+        _barLook?.Stop(); _barLook = null;
         string fate = w?.Instant == true ? "parked" : "closed", end = fate;
         if (w != null) {
             if (motion && painted && Win32.IsWindowVisible(w.Hwnd)) {
@@ -420,6 +444,7 @@ internal sealed class PopupHost
     /// The bar's own presses (BAR-392): one inside the bar but outside the pop-up's anchor closes it.
     public void BarPressed(DependencyObject? source, FrameworkElement? anchorOfOpen)
     {
+        _barPressAt = Environment.TickCount64;                                 // before all else: an anchor's press counts too (BAR-401)
         if (_st == St.Hidden) return;
         // BAR-392: no anchor counts as outside, not only the open one's: each toggles itself, and another
         // pop-up's anchor opens its pop-up in place of this one (BAR-375: replaced, no exit)
@@ -436,7 +461,7 @@ internal sealed class PopupHost
     {
         if (_st == St.Hidden || _win == null) return;
         if (FrameNative.Contains(_win.Rect, pt.X, pt.Y)) return;
-        if (FrameNative.Contains(_bar.Geometry.Pill, pt.X, pt.Y)) return;   // the bar handles its own presses
+        if (FrameNative.Contains(_bar.Geometry.Pill, pt.X, pt.Y)) { _barPressAt = Environment.TickCount64; return; }   // the bar handles its own presses
         _outsideKey = _kind?.Key; _outsideAt = Environment.TickCount64; _outsidePt = pt;
         Close($"a {what} click outside");
     }

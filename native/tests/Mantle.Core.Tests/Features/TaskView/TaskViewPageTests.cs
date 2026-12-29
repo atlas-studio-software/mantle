@@ -272,6 +272,34 @@ public class TaskViewPageTests
         Assert.NotNull(off.ClickTile(0));                           // still a click
     }
 
+    /// Each end of a drag has its own words for the log; none holds a title or a desktop's name.
+    [Fact]
+    public void How_a_drag_ended_is_known_and_a_drop_during_another_change_is_refused_in_words()
+    {
+        var p = Page(L(3));
+        p.Press(0, 0, 0); p.DragTo(50, 0, null, false); p.Release();
+        Assert.Equal("let go on nothing", p.DragEnd);
+        p.Press(0, 0, 0); p.DragTo(50, 0, D2, false); p.CancelDrag();
+        Assert.Equal("called off", p.DragEnd);
+        p.Press(0, 0, 0);
+        Assert.Equal("", p.DragEnd);                                // a press that never became a drag has no end
+        p.CancelDrag();
+        Assert.Equal("", p.DragEnd);
+        p.Press(2, 0, 0); p.DragTo(50, 0, D2, false); p.Update(L(2));
+        Assert.Equal("its window left the list", p.DragEnd);
+        Assert.Null(p.Release());
+        p.Press(0, 0, 0); p.DragTo(50, 0, D2, false);
+        var ask = p.Release()!;
+        Assert.Equal("let go on another desktop", p.DragEnd);
+        p.Press(0, 0, 0); p.DragTo(50, 0, D2, false);
+        Assert.Null(p.Release());                                   // the first move is still on its way
+        Assert.Equal("let go on another desktop, refused: " + TaskViewPage.DropBusy, p.DragEnd);
+        p.Answered(ask, true, L(2), null);
+        p.Press(0, 0, 0); p.DragTo(50, 0, null, true);
+        Assert.Equal("create", p.Release()!.Op);
+        Assert.Equal("let go on the +", p.DragEnd);
+    }
+
     /* ---- many windows, pictures ------------------------------------------------------------------ */
 
     [Fact]

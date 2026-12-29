@@ -244,7 +244,7 @@ public sealed partial class PlayerModel
     public IReadOnlyList<SoundTrack> Sounds { get; private set; } = [];
     public int Sound { get; private set; }
     public bool CanSound => Sounds.Count > 1;
-    public string SoundTitle => CanSound ? "Sound track (" + Sounds.Count + ")" : "This file has one sound track";
+    public string SoundTitle => CanSound ? "Sound track (" + Sounds.Count + ")" : _silent ? "No speakers or headphones are connected" : "This file has one sound track";
     public static string SoundName(SoundTrack t, int i) =>
         !string.IsNullOrWhiteSpace(t.Label) ? t.Label.Trim() : !string.IsNullOrWhiteSpace(t.Language) ? t.Language.Trim().ToUpperInvariant() : "Track " + (i + 1);
     public void PickSound(int i)

@@ -15,7 +15,8 @@
 #   3. ends the Mantle.Sidecar.exe processes that belonged to it: its children, or those run from its own folder
 #   4. runs restore-windows.ps1 -NoKill, whose verdict (its "verified:" line and exit code) is this script's own
 # Each is ended only while it is still the listed one (name and start time): a pid that has gone to another program is left
-# alone, and what cannot be checked is not ended and makes the verdict NOT VERIFIED.
+# alone, and what cannot be checked is not ended and makes the verdict NOT VERIFIED, unless it ends by itself in 5 s
+# (a sidecar does once its native is gone, and Windows does not tell the start time of a process that is just ending).
 # Windows PowerShell 5.1 only, like the script it runs. Clean ways to stop native: its tray menu, --quit.
 [CmdletBinding()]
 param(
@@ -93,11 +94,24 @@ function StillTheListed($listed, [string]$liveName, $liveStart) {
   return 'another'
 }
 function Ended($live) { try { return $live.WaitForExit(5000) } catch { return $false } }
+# One look at a process that could not be checked: 'ended', 'running' or 'unreadable' (Windows refuses one that is just
+# ending). WaitForExit says true only for a process that has really ended. The made-up list's "Looks" answer in a dry run.
+function Look($live, $made, [int]$n) {
+  if ($DryRun) { return "$(@($made.Looks)[$n])" }
+  try { if ($live.WaitForExit(250)) { return 'ended' } else { return 'running' } } catch { Start-Sleep -Milliseconds 250; return 'unreadable' }
+}
+function EndsByItself($live, $made, [int]$id) {
+  for ($n = 0; $n -lt 20; $n++) {
+    if ((Look $live $made $n) -eq 'ended') { return $true }
+    if (-not $DryRun -and $null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return $true }
+  }
+  return $false
+}
 
 function EndThem([string]$what, $list) {
   foreach ($p in $list) {
     $id = $p.ProcessId
-    $live = $null; $name = ''; $start = $null
+    $live = $null; $now = $null; $name = ''; $start = $null
     try {
       if ($DryRun) {
         # the made-up list's own "Live" says what has the pid by now: nothing (null) or a Name and a StartTime
@@ -111,10 +125,10 @@ function EndThem([string]$what, $list) {
         $name = $live.ProcessName
         # While this handle is open Windows cannot give the pid to another program, so what is compared is what is ended.
         try { if ($null -ne $live.Handle) { $start = $live.StartTime } } catch { $start = $null }
-        if ($null -eq $start -and $null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) { Say "  $what pid $id is already gone"; continue }
       }
       $verdict = StillTheListed $p $name $start
       if ($verdict -eq 'another') { Say "  $what pid $id is already gone (another program has that number now; it is left alone)"; continue }
+      if ($verdict -eq 'unknown' -and (EndsByItself $live $now $id)) { Say "  $what pid $id is already gone"; continue }
       if ($verdict -ne 'same') { Problem "$what pid $id was not ended: Windows does not say when it started, so it could be another program by now"; continue }
       if ($DryRun) { Say "  would end $what pid $id"; continue }
       try { $live.Kill() } catch { if (Ended $live) { Say "  $what pid $id is already gone"; continue }; throw }

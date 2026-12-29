@@ -647,30 +647,55 @@ internal sealed partial class TopBarSurface : ISurface
         if (string.IsNullOrEmpty(text) && _note == null) return;   // the replay of "no note" at subscribe
         _note = string.IsNullOrEmpty(text) ? null : text;
         _noteT?.Stop();
+        NoteWholeDown();
         RenderRight(); Fit();
         _ctx.Log.Line(_note == null ? "note cleared" : "note: " + TopBarMenu.LogNote(_note, _test, namesLayout));
         if (_note == null) return;
         string shown = _note;
         _noteT = _ctx.Dispatcher.CreateTimer();
         _noteT.Interval = TimeSpan.FromSeconds(8); _noteT.IsRepeating = false;
-        _noteT.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_note == shown) { _note = null; RenderRight(); Fit(); _ctx.Log.Line("note cleared after 8 s"); } };
+        _noteT.Tick += (t, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_note == shown) { _note = null; NoteWholeDown(); RenderRight(); Fit(); _ctx.Log.Line("note cleared after 8 s"); } };
         _noteT.Start();
     }
+
+    /// The whole sentence of a note the strip cuts (native; Electron needs a hover): the note's own tooltip, opened by
+    /// itself under it for as long as the note stands. It is the row's tooltip, so the words wrap and wear the theme.
+    ToolTip? _noteTip; FrameworkElement? _noteRow; TextBlock? _noteWords;
+
+    /// Asked again after everything that may have changed the answer; Low: the row has its width by then.
+    void NoteWholeSoon()
+    {
+        if (_note != null) _ctx.Dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, NoteWhole);
+    }
+    void NoteWhole()
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _noteTip is not { IsOpen: false } tip || _noteRow is not { IsLoaded: true }) return;
+        if (!TopBarMenu.NoteOpensWhole(_note, _noteWords?.IsTextTrimmed == true, _shown, _open != null)) return;
+        if (Host.Quiet) { _ctx.Log.Line("note: too long for the strip; the whole sentence is not opened in a quiet run"); return; }
+        tip.IsOpen = true;
+        _ctx.Log.Line("note: too long for the strip; the whole sentence is open under it");   // never the words
+    }
+    void NoteWholeDown() { if (_noteTip is { IsOpen: true } tip) tip.IsOpen = false; }
 
     /// The warn glyph and the words in ink, one line, cut at 60 characters with "…", the whole text as the tooltip
     /// (.warn: max-width min(360px, 28vw)).
     FrameworkElement NoteView(string text)
     {
+        NoteWholeDown();   // a redraw makes a new row: the old row's tooltip goes with it
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(7, 2, 7, 2), VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(Glyph(WarnPath, 12, Ib("topbar.note", "LgWarn"), 1.3));
         double vw = _root.ActualWidth > 0 ? _root.ActualWidth : 1280;
-        row.Children.Add(new TextBlock
+        var words = new TextBlock
         {
-            Text = text.Length > 60 ? text[..57] + "…" : text, FontFamily = TextFont, FontSize = TopBarIslands.WordsFs(_dark), Foreground = Ib("topbar.note", "LgInk"),
+            Text = TopBarMenu.NoteShort(text), FontFamily = TextFont, FontSize = TopBarIslands.WordsFs(_dark), Foreground = Ib("topbar.note", "LgInk"),
             TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Min(360, vw * 0.28) - 30,
             VerticalAlignment = VerticalAlignment.Center,
-        });
-        ToolTipService.SetToolTip(row, text);
+        };
+        row.Children.Add(words);
+        var tip = new ToolTip { Content = text, Placement = Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Bottom };
+        ToolTipService.SetToolTip(row, tip);
+        _noteTip = tip; _noteRow = row; _noteWords = words;
+        row.Loaded += (_, _) => NoteWholeSoon();
         AutomationProperties.SetAutomationId(row, "topbar.note");
         AutomationProperties.SetName(row, text);
         return row;
@@ -778,6 +803,7 @@ internal sealed partial class TopBarSurface : ISurface
         // (a full-screen backdrop hid it), so the strip goes to the top of the plain z-order, still not topmost or active
         else Win32.SetWindowPos(_hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         _shown = true;
+        NoteWholeSoon();
         Retick();   // TOP-163: a timer that ran before the first show starts ticking now (TopBarSurface.Timer.cs)
         _glass?.Up(_dark);   // placed already: the still for its monitor, lined up, in this theme
         SayLayout("shown");   // where the three groups are (TopBarSurface.Islands.cs)
@@ -789,6 +815,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (!_shown && !Win32.IsWindowVisible(_hwnd)) return;
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
+        NoteWholeDown();
         _glass?.Down();
         CloseAll(false, "the bar was hidden");
         _ = _ctx.CallAsync("topbar.shown", new JsonObject { ["on"] = false });
@@ -894,7 +921,7 @@ internal sealed partial class TopBarSurface : ISurface
         NotesGone();   // TopBarSurface.Notes.cs: the notes pad stops reading this bar's button
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
-        _noteT?.Stop(); _noteT = null;
+        _noteT?.Stop(); _noteT = null; NoteWholeDown();
         _glass?.Release(); _menuGlass?.Down();   // the see-through look: no look change reaches a closed window
         try { _win?.Close(); } catch (Exception) { /* already gone */ }
         _shown = false;

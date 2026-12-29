@@ -81,6 +81,17 @@ public class TaskViewSurfaceTests
             Assert.IsTrue(Host.Until(() => (last = Asked(verb)) == n, 4000, 100), $"{what}: {verb} was asked for {last} times, want {n}\n" + Tail());
         }
 
+        const string DragEnded = "drag ended: ";
+        public int DragEnds() => Log().Split(DragEnded).Length - 1;
+        /// The n-th drag of this run ended as wanted. Apart from what was asked for, so a failure says which half broke:
+        /// the page never heard the button come up, or it heard it somewhere else.
+        public void WaitDragEnd(int n, string want)
+        {
+            Assert.IsTrue(Host.Until(() => DragEnds() >= n, 8000, 100), $"the page never said how drag {n} ended (want: {want})\n" + Tail());
+            string how = Log().Split(DragEnded)[n].Split('\n')[0].Trim();
+            Assert.AreEqual(want, how, $"drag {n} ended another way\n" + Tail());
+        }
+
         /// The Task View window while it is on the bar's monitor, else zero.
         public IntPtr Shown()
         {
@@ -354,10 +365,13 @@ public class TaskViewSurfaceTests
 
         // a window dragged onto another desktop; one dropped on nothing goes nowhere and does not count as a click
         var from = Mid(Need(run, w, "tile.1"));
+        int ends = run.DragEnds();
         Drag(from, new Point(from.X + 60, from.Y + 30), null);
+        run.WaitDragEnd(ends + 1, "let go on nothing");
         Assert.AreNotEqual(IntPtr.Zero, run.Shown(), "a drag that was dropped on nothing closed Task View");
         Assert.AreEqual(0, run.Asked("desktops.move"), "a drop on nothing moved the window");
         Drag(from, Mid(Need(run, w, "desktop.2")), "taskview-drag");
+        run.WaitDragEnd(ends + 2, "let go on another desktop");
         run.WaitAsked("desktops.move", 1, "a drop on a desktop");
         Assert.AreEqual(0, run.Asked("taskview.activate"), "a drag switched to the window");
 
@@ -380,6 +394,8 @@ public class TaskViewSurfaceTests
         try
         {
             Hover(b);
+            // a slow PC draws the first moves late: a few more over the target, as a hand does before it lets go
+            for (int i = 0; i < 4; i++) { Thread.Sleep(100); Hover(new Point(b.X + (i % 2 == 0 ? 2 : 0), b.Y)); }
             Thread.Sleep(150);
             if (shot != null) Host.Screenshot(shot);
         }

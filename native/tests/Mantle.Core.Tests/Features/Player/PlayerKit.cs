@@ -68,6 +68,7 @@ sealed class PlayerKit : IPlayerBackend, IPlayerEngine, IPlayerWindow
 
     // engine: it obeys at once and says so
     public void Load(int token, string path) { Token = token; Path = path; Did("load " + PlayerModel.Stem(path)); }
+    public void LoadSilent(int token, string path, bool picture) { Token = token; Path = path; Did("silent " + PlayerModel.Stem(path) + (picture ? " picture" : "")); }
     public void Unload() { Path = null; Did("unload"); }
     public void Play() { Did("play"); M.EnginePlaying(Token, true); }
     public void Pause() { Did("pause"); M.EnginePlaying(Token, false); }
