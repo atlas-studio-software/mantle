@@ -401,7 +401,28 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
     /// No pointer over a film that fills the screen while the mouse rests, and only while this window is the one in use.
-    void Pointer() => _root.Pointer(!(_front && _m.Full && _m.ControlsHidden));
+    void Pointer()
+    {
+        bool rests = _front && _m.Full && _m.ControlsHidden, other = rests && UnderAnother();
+        _root.Pointer(!rests || other);
+        if (other == _other) return;
+        _other = other;
+        if (!other) return;
+        // A window that comes up under a resting mouse isn't always asked for its pointer, so ours, which draws nothing, stays over it.
+        // The mouse put where it already is has Windows ask. Once per window that comes, never per look.
+        if (Bar.Frame.FrameNative.GetCursorPos(out var at)) SetCursorPos(at.X, at.Y);
+        Log("another window is over the film where the mouse rests: the pointer is back");
+    }
+    bool _other;
+
+    /// Is the window under the mouse another one than this? Asked as the film's place moves on (about four times a second), and only while the pointer is hidden.
+    bool UnderAnother()
+    {
+        if (!Bar.Frame.FrameNative.GetCursorPos(out var at)) return false;
+        IntPtr w = Bar.Frame.FrameNative.WindowFromPoint(at);
+        return w != IntPtr.Zero && Win32.GetAncestor(w, 2 /* GA_ROOT */) != _hwnd;
+    }
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
 }
 
 /// <summary>

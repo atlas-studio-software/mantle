@@ -225,6 +225,7 @@ internal sealed partial class PlayerWindow
         // the window itself stays "Mantle Player": Alt+Tab and the bar know it by its exact title (what plays is said in the bar at its top)
         if (_minimized) { _owed |= p; return; }
         if ((p & (PlayerPart.Window | PlayerPart.Now | PlayerPart.View)) != 0) Layout();
+        if ((p & PlayerPart.Position) != 0 && _m.ControlsHidden) Pointer();   // another window may have come up under the resting mouse
         if ((p & (PlayerPart.Now | PlayerPart.Window)) != 0) Put(_titleT, _m.WindowTitle);
         if ((p & (PlayerPart.View | PlayerPart.Queue | PlayerPart.Playlists)) != 0) DrawNav();
         DrawViews(p);
