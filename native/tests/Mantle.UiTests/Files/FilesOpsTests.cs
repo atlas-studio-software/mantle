@@ -152,7 +152,7 @@ public class FilesOpsTests
             r.El("files-dialog", 8000);
         }
         Again();
-        Assert.IsTrue(r.Text("files-dialog-title").Contains("one.txt"), "the question does not name the file: " + r.Text("files-dialog-title"));
+        r.Until(() => r.Text("files-dialog-title").Contains("one.txt"), "the question does not name the file");
         Assert.IsTrue(r.Text("files-clash-coming").Length > 0 && r.Text("files-clash-there").Length > 0, "the question does not compare the two files");
         r.Shot2("dark-clash");
         r.Key(VirtualKeyShort.ESCAPE);
@@ -193,7 +193,7 @@ public class FilesOpsTests
         r.ClickRow("two.txt");
         r.Key(VirtualKeyShort.DELETE, Shift);
         r.El("files-dialog");
-        Assert.AreEqual("Delete \"two.txt\" permanently?", r.Text("files-dialog-title"));
+        Asked(r, "Delete \"two.txt\" permanently?");
         r.Until(() => r.El("files-dialog-cancel").Properties.HasKeyboardFocus.ValueOrDefault, "Cancel does not have the keys");
         r.Shot2("light-delete-permanently");
         r.Key(VirtualKeyShort.RETURN);                                       // Enter lands on Cancel
@@ -218,7 +218,7 @@ public class FilesOpsTests
         r.ClickRow("Alpha");
         r.Key(VirtualKeyShort.DELETE);
         r.El("files-dialog", 16000);
-        Assert.AreEqual("Nothing was deleted", r.Text("files-dialog-title"));
+        Asked(r, "Nothing was deleted");
         Assert.IsTrue(r.Text("files-dialog-body").Contains("too long for the Recycle Bin"), "the reason: " + r.Text("files-dialog-body"));
         r.Shot2("dark-bin-cannot");
         r.Click("files-dialog-cancel");
@@ -361,6 +361,12 @@ public class FilesOpsTests
         r.Key(VirtualKeyShort.KEY_Z, Ctrl, Shift); OnDisk(r, "Ctrl+Shift+Z", "Beta/moved.txt");
     }
 
+    /// The question is there before its words are: they stand in a scroll area, whose contents come with the first layout.
+    static void Asked(FilesRun r, string title)
+    {
+        if (!Host.Until(() => r.Text("files-dialog-title") == title, 4000)) Assert.Fail($"asked \"{r.Text("files-dialog-title")}\", not \"{title}\"");
+    }
+
     [TestMethod]
     public void The_Recycle_Bin_puts_back_and_asks_before_it_deletes_for_good_and_a_test_never_empties_it()
     {
@@ -379,7 +385,7 @@ public class FilesOpsTests
         foreach (string id in new[] { "view", "sort-by", "group-by", "restore-all-items", "refresh" }) r.El("files-menu-" + id);
         r.Click("files-menu-empty-recycle-bin");
         r.El("files-dialog");
-        Assert.AreEqual("Empty the Recycle Bin?", r.Text("files-dialog-title"));
+        Asked(r, "Empty the Recycle Bin?");
         r.Until(() => r.El("files-dialog-cancel").Properties.HasKeyboardFocus.ValueOrDefault, "Cancel does not have the keys");
         r.Click("files-dialog-yes");
         Says(r, "Emptying the Recycle Bin did not start", "emptying in a test");
@@ -405,7 +411,7 @@ public class FilesOpsTests
         r.ClickRow(b);
         r.Key(VirtualKeyShort.DELETE);
         r.El("files-dialog");
-        Assert.AreEqual($"Delete \"{b}\" for good?", r.Text("files-dialog-title"));
+        Asked(r, $"Delete \"{b}\" for good?");
         r.Until(() => r.El("files-dialog-cancel").Properties.HasKeyboardFocus.ValueOrDefault, "Cancel does not have the keys");
         r.Key(VirtualKeyShort.RETURN);
         r.Until(() => r.Try("files-dialog") == null, "Enter on Cancel did not close the question");
