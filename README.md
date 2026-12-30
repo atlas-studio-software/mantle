@@ -148,7 +148,9 @@ Most parts have their own switch in the tray menu under **Features** and in Mant
 Besides the taskbar, one feature is on from the start and changes two Windows settings for your user
 only: **Turn off Windows pieces Mantle replaces (saves memory)**. It stops Windows from loading its
 Widgets board at sign-in, and turns off the pictures and trending searches in Windows' search. You
-can switch off either one, or the whole feature, in Mantle.
+can switch off either one, or the whole feature, in Mantle. Mantle puts both back when it quits or
+when you switch the feature off. When you sign out or shut down, it leaves them as they are, so that
+the next sign-in saves the memory.
 
 ## Settings
 
@@ -175,6 +177,9 @@ ends the sign-in after 7 days.
 The Spotify controls use the Spotify desktop app through its local debugging port and Spotify's own
 internal web API. That is unofficial and can break when Spotify updates. Mantle is not affiliated
 with Spotify, Google or Microsoft.
+
+For auto-pause, Mantle listens on `127.0.0.1` (one of the ports 8787 to 8790), so that other apps on
+your PC can say when they play something. Other computers can't reach it.
 
 ## The tray menu
 
@@ -230,8 +235,8 @@ reporting. It does connect to other companies' servers, and the first two items 
   out** deletes the sign-in and the copy of your events from your PC and asks Google to end Mantle's
   access.
   [Google's privacy policy](https://policies.google.com/privacy).
-- **Spotify pictures.** With the Spotify controls in use, album and artist pictures load from
-  Spotify's picture servers (`*.scdn.co`, `*.spotifycdn.com`).
+- **Spotify pictures.** While the now-playing card is open and Spotify is running, album and artist
+  pictures load from Spotify's picture servers (`*.scdn.co`, `*.spotifycdn.com`).
   [Spotify's privacy policy](https://www.spotify.com/legal/privacy-policy/).
 - **The ping test**, when you run it from the ping menu: `speed.cloudflare.com`, the ping servers
   above and other Linode speed test servers, and your own router.
@@ -257,7 +262,15 @@ goes to Google:
   seen
 - log files and a note about the last crash
 
-Quick notes are plain files in `Documents\Mantle Notes`.
+Quick notes are plain files in `Documents\Mantle Notes`. Screenshots you save go to
+`Pictures\Screenshots`; screen recordings and clips go to `Videos\Captures`. If you moved those
+folders in Windows or chose another one in Mantle Settings, they go there.
+
+Mantle, [Helm](https://github.com/atlas-studio-software/helm) and
+[Quartz](https://github.com/atlas-studio-software/quartz) share their look through files in
+`%APPDATA%\look-sync`. With **Sync look with Helm and Quartz** on, Mantle writes the theme and
+look there. It also saves a picture of the wallpaper there each time that changes, and keeps the last
+three.
 
 ### The camera
 
@@ -317,10 +330,11 @@ A copy you built yourself does nothing when you start it plainly. It wants to be
 
 ## Code signing policy
 
-**Status: pending.** SignPath Foundation has not approved this project yet, so no Mantle release is
-signed today, which is why SmartScreen warns. Once the project is approved, the Windows installer
-`Mantle-Setup.exe` on the [Releases](https://github.com/atlas-studio-software/mantle/releases) page will
-be signed, and this applies to those releases:
+**Status: not signed yet.** Mantle plans to use SignPath Foundation, which has not approved this
+project, so no Mantle release is signed today. That is why SmartScreen warns. If the project is
+approved, the Windows installer `Mantle-Setup.exe` on the
+[Releases](https://github.com/atlas-studio-software/mantle/releases) page will be signed, and only from
+then on, for those signed releases, this applies:
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
