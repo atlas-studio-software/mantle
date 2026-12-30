@@ -39,7 +39,7 @@ public partial class FilesHandTests
     [TestMethod]   // FILES-213
     public void Files_copied_in_another_program_are_pasted_and_with_none_it_says_so()
     {
-        using var r = new FilesRun("hand-clip", make: x => { x.File(@"from\alpha.txt", "alpha text"); x.File(@"from\beta.txt"); x.Folder("to"); });
+        using var r = new FilesRun("hand-clip", make: x => { x.File(@"from\alpha.txt", "alpha text"); x.File(@"from\beta.txt"); x.File(@"from\gamma.txt"); x.Folder("to"); }, clip: true);
         r.Go(r.In("to"));
         OnClipboard();
         r.Key(VirtualKeyShort.KEY_V, VirtualKeyShort.CONTROL);
@@ -51,6 +51,20 @@ public partial class FilesHandTests
         r.Until(() => r.Names().Contains("alpha.txt", StringComparison.Ordinal), "the pasted files are not in the list");
         Assert.AreEqual("alpha text", File.ReadAllText(r.In("to", "alpha.txt")));
         Assert.IsTrue(File.Exists(r.In("from", "alpha.txt")), "a copy took the first file away");
+        // another program holds the clipboard for a moment: Paste waits for it. It never lets go: Paste says that, not "nothing"
+        OnClipboard(r.In("from", "gamma.txt"));
+        Assert.IsTrue(Host.Until(() => OpenClipboard(IntPtr.Zero), 3000), "the clipboard is held by another program");
+        try { r.Key(VirtualKeyShort.KEY_V, VirtualKeyShort.CONTROL); Thread.Sleep(700); Assert.IsFalse(File.Exists(r.In("to", "gamma.txt")), "the clipboard was not held"); }
+        finally { CloseClipboard(); }
+        r.Until(() => File.Exists(r.In("to", "gamma.txt")), "Paste did not wait for a clipboard that was busy for a moment", 10000);
+        Assert.IsTrue(Host.Until(() => OpenClipboard(IntPtr.Zero), 3000), "the clipboard is held by another program");
+        try
+        {
+            r.Key(VirtualKeyShort.KEY_V, VirtualKeyShort.CONTROL);
+            r.Until(() => r.Text("files-toast-sub").StartsWith("Another app is using Windows' clipboard", StringComparison.Ordinal), "a clipboard that can't be read is not said", 25000);
+            r.Shot("dark-clipboard-busy");
+        }
+        finally { CloseClipboard(); }
         OnClipboard();
     }
 

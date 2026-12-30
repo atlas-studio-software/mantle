@@ -77,6 +77,7 @@ public sealed class FilesRig
     /// The menu helper is played too: no real one is ever started here.
     public readonly FakeMenus Menus = new();
     public bool Admin;
+    public Func<bool>? ClipHolds;
     public FilesFeature F => FilesFeature.Current!;
     public ManualTime Time => R.Time;
 
@@ -97,7 +98,7 @@ public sealed class FilesRig
         var h = new FilesFeature.Host(Window: window, Clock: new HostClock(time), DataRoot: data, Home: Home, Disk: disk ?? k.Disk, SysDrive: "C:", Sandbox: sandbox,
             OpenFile: p => { k.Opened.Add(p); return Task.FromResult(k.OpenFails); }, Explorer: () => { k.Explorers++; return null; },
             CopyText: t => { k.Copied.Add(t); return k.CopyFails; }, StartApp: (exe, args, dir) => { k.Started.Add((exe, string.Join(' ', args), dir)); return k.StartFails; },
-            Menus: k.Menus.Start, Admin: () => k.Admin);
+            Menus: k.Menus.Start, Admin: () => k.Admin, ClipHolds: k.ClipHolds);
         var a = typeof(FilesFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => new FilesFeature(h)) });
         await k.R.Host.Installed;

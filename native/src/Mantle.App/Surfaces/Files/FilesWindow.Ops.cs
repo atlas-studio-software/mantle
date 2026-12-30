@@ -90,9 +90,9 @@ internal sealed partial class FilesWindow
             if (why != null && why.StartsWith("nothing to", StringComparison.OrdinalIgnoreCase)) Toast(none);
             else Fail(cmd == "undo" ? "Not undone" : "Not redone", FilesModel.PlainReason(why));
         }
+        else if (cmd == "paste" && why != null && why.Contains("no files", StringComparison.OrdinalIgnoreCase)) Toast("Nothing to paste", "Copy or cut some files first.");
         else if (!r.Ok) Fail($"{j.Label} did not start", FilesModel.PlainReason(why));
         else if (Flag(x, "dryRun")) Toast(Str(x, "reason") ?? "test mode: nothing was done");
-        else if (cmd == "paste" && why != null && why.Contains("no files", StringComparison.OrdinalIgnoreCase)) Toast("Nothing to paste", "Copy or cut some files first.");
         else Fail(cmd == "paste" ? "Nothing was pasted" : "Nothing was done", why == null ? null : FilesModel.PlainReason(why));
         return false;
     }

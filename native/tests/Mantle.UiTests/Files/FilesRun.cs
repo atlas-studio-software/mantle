@@ -30,7 +30,8 @@ internal sealed class FilesRun : IDisposable
     /// <param name="plain">Start the app as the person's own shell runs, without administrator rights: Windows gives an
     /// elevated WinUI app no drag and drop, and a build runner is elevated.</param>
     /// <param name="profile">Puts files into the app's own, empty test profile before it starts; it is given that folder.</param>
-    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true, bool plain = false, Action<string>? profile = null)
+    /// <param name="clip">Paste reads the runner's Windows clipboard too; a test run otherwise leaves it alone.</param>
+    public FilesRun(string name, string theme = "dark", Action<FilesRun>? make = null, bool open = true, bool plain = false, Action<string>? profile = null, bool clip = false)
     {
         _plain = plain;
         Host.Guard();
@@ -42,7 +43,7 @@ internal sealed class FilesRun : IDisposable
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-files-" + name);
         if (Directory.Exists(ud)) Directory.Delete(ud, true);
         if (profile != null) { Directory.CreateDirectory(ud); profile(ud); }
-        App = plain ? FilesPlainStart.Bar("files-" + name, theme, Dir) : BarApp.Launch("files-" + name, theme, env: new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir });
+        App = plain ? FilesPlainStart.Bar("files-" + name, theme, Dir) : BarApp.Launch("files-" + name, theme, env: new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir, ["MANTLE_FILES_CLIPBOARD"] = clip ? "1" : "" });
         if (!open) return;
         try { Open(); Go(Dir); }
         catch { Host.Screenshot("files-" + name + "-did-not-open"); Dispose(); throw; }

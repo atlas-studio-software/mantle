@@ -532,6 +532,8 @@ public partial class MantleApp : Application
             Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot,
                 // "More" in the right-click menu: this program once more, with a hidden switch, only while that menu is in use
                 Menus: Mantle.Core.Features.Files.Menu.FilesMenuChild.Of(Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "MantleNative.exe")),
+                // a --test run reads Windows' clipboard only when the test put the files there itself; it never writes it
+                ClipHolds: !test || Environment.GetEnvironmentVariable("MANTLE_FILES_CLIPBOARD") == "1" ? Mantle.Core.Features.Files.FilesFeature.ClipHoldsFiles : null,
                 // a --test run may write only inside the test's own sandbox folder; without one Core refuses every write
                 Sandbox: test ? Mantle.Core.Features.Files.FilesPaths.SandboxRoot(Environment.GetEnvironmentVariable("MANTLE_FILES_SANDBOX"), System.IO.Path.GetTempPath(), System.IO.Directory.Exists) : null));
         });
