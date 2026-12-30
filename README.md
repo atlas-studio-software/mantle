@@ -1,568 +1,333 @@
 # Mantle
 
-A shell layer for Windows 11: its own bar, launcher, desktop, notifications and system pop-ups,
-drawn in Electron, with Explorer still running underneath so one keystroke, one tray click or one
-crash puts Windows back exactly as it was.
+A shell layer for Windows 11. Mantle draws its own bar, launcher, desktop, notifications and
+system pop-ups. Windows' own Explorer keeps running underneath, so you can put Windows back at any
+time.
 
-![Mantle's bar along the bottom of the screen with its quick settings panel open: Wi-Fi, Bluetooth, brightness, volume, power mode, game mode and hot corners, over a dark water wallpaper](docs/screenshot.png)
+Mantle is a native Windows app, written in C# with WinUI 3. Versions up to 0.1.1 were built on
+Electron: see [The older Electron version](#the-older-electron-version).
 
-*The bar and its quick settings panel, rendered headless from the repo's own UI page and its mock data (placeholder app icons, a sample Wi-Fi name) over one of the bundled wallpapers. Not a capture of a real desktop.*
+![A bar along the bottom of the screen with a quick settings panel open over a dark water wallpaper](docs/screenshot.png)
+
+*This picture was made from the older Electron version, with made-up data. It is not a capture of a
+real desktop.*
+
+> **At your own risk.** Mantle takes over parts of the Windows shell: the taskbar, the Win key and
+> other shortcuts, Alt+Tab, notification banners and the desktop. Read
+> [If the Windows taskbar disappears](#if-the-windows-taskbar-disappears) before you start it for the
+> first time, and keep it to hand.
 
 ## Download
 
-**Windows installer:** [Mantle-Setup.exe](https://github.com/Owen-Silva/mantle/releases/latest/download/Mantle-Setup.exe)
-(see [Install](#install) for what it does, the SmartScreen warning and how to uninstall;
-[Code signing policy](#code-signing-policy) for how releases are signed).
+**[Mantle-Setup.exe](https://github.com/atlas-studio-software/mantle/releases/latest/download/Mantle-Setup.exe)**
+from the [Releases](https://github.com/atlas-studio-software/mantle/releases) page.
 
-**From source:**
-
-```
-git clone https://github.com/Owen-Silva/mantle.git
-cd mantle
-npm install
-npm run build:sidecar
-npm test
-```
-
-From source, Mantle runs from the folder you clone. `npm test` is a safe first run (three
-ordinary windows, Windows untouched). You need Windows 11, Git, Node.js 24 and the .NET Framework
-that ships with Windows ([Requirements](#requirements)); going live and starting at sign-in are
-under [Install from source](#install-from-source).
-
-> **At your own risk.** Mantle takes over parts of the Windows shell (the taskbar, the Win key,
-> Alt+Tab, notification banners, the desktop layer). It has been built and tested on one
-> Windows 11 machine. Read the next section before your first live run, and keep it to hand.
+The file is **not code-signed**. Windows SmartScreen says *Windows protected your PC*. If you trust
+the download, choose **More info**, then **Run anyway**. The
+[code signing policy](#code-signing-policy) says what is planned.
 
 ## If the Windows taskbar disappears
 
-Run this. It needs no Node, no Electron and no Mantle running:
+Try these in order:
 
-```
-powershell -NoProfile -ExecutionPolicy Bypass -File "<path to your Mantle checkout>\tools\restore-windows.ps1"
-```
-
-(or `npm run restore` from the repo). With the installer: **Start > All apps > Mantle > Restore Windows
-taskbar** runs the same script (from `%LOCALAPPDATA%\Programs\Mantle\resources\app\tools`). It stops Mantle — and only Mantle, never
-another Electron app — puts the taskbar's auto-hide flag back to whatever it was
-before Mantle started, resets the work area, checks that the taskbar is really
-there, and prints `verified` before exiting 0. If it is still wrong, run it again
-with `-RestartExplorer`.
-
-**It is safe to run when nothing is wrong**: every step reads the current state
-first and only writes when it differs.
-
-If even that will not run: **Ctrl+Shift+Esc → find "Windows Explorer" → Restart**.
-
-To stop a running Mantle cleanly from a script or another terminal:
-`npm run quit` (`electron . --quit`) — it asks the running instance to put
-Windows back and exit, and needs no keystroke and no tray click.
-
-`electron .` on its own does **nothing** now. Live mode has to be asked for by
-name: `npm run live`, or `electron . --live`. Live mode prints the recovery
-command above, and the path of the file holding your original shell state, three
-seconds before it touches anything.
-
-### Why all of this exists
-
-2026-09-21, the first live run: Mantle hid the `Shell_TrayWnd` window with
-`ShowWindow(SW_HIDE)`. The user's taskbar is set to **auto-hide**, and hiding the
-window of an auto-hiding taskbar wedges explorer's own show/hide state machine —
-`SW_SHOW` on the way out did not bring it back, and the PC had to be
-**rebooted**.
-
-Everything above follows from the rule that came out of it: **a killed Mantle
-must leave Windows exactly as usable as before.** No shell state may need a
-living process to undo. So Mantle now flips only the OS-managed auto-hide flag
-(`ABM_SETSTATE`), which Windows itself owns; its bar is a **real app bar**, which
-Explorer drops by itself the moment the window dies, instead of an
-`SPI_SETWORKAREA` call that would outlive the process; the original state is
-written to a file *before* anything changes; and the recovery script above reads
-that file from outside.
-
----
-
-A shell **layer** over Windows 11. explorer.exe keeps running underneath: Mantle
-puts the Windows taskbar on auto-hide and puts its own bar, launcher and desktop
-layer on screen in the instrument-glass look the browser uses. One keystroke, one
-tray menu item or one crash puts Windows back exactly as it was.
-
-Electron draws every pixel. One C# sidecar makes every Win32 call. Nothing else
-talks to Windows.
-
-```
-  Electron (main.js)                        C# sidecar
-  ├── bar        ui/bar/        44px        JSON lines over stdin/stdout
-  ├── launcher   ui/launcher/   680x460     ├── window list / focus / close
-  ├── desktop    ui/desktop/    full screen ├── the taskbar's auto-hide flag
-  └── preload.js -> window.mantle           ├── the bar's app-bar registration
-                                            ├── reparent the desktop under the wallpaper
-                                            ├── the solo-Win-tap hook
-                                            ├── volume + the notification area
-                                            └── the shell-state file, written first
-```
-
-## Requirements
-
-With the installer, only the first line applies. From source, all of them:
-
-- **Windows 11** (developed on 25H2). Windows 10 is not supported.
-- **Git**, to clone the repo.
-- **Node.js 24** and npm. `npm install` brings Electron 44 and koffi.
-- **.NET Framework 4.x**, which ships with Windows: the sidecar is compiled by the in-box
-  `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`. No .NET SDK and no Visual Studio needed.
-- Optional: the Spotify desktop app (for the bar's Spotify controls), a Google Cloud project (for
-  Google Calendar in the clock, see below), and playwright-core with its Chromium (only for the
-  page tests and screenshot tools).
-
-## Install
-
-**[Mantle-Setup.exe](https://github.com/Owen-Silva/mantle/releases/latest/download/Mantle-Setup.exe)** installs
-Mantle for your Windows user only, with no admin prompt, into `%LOCALAPPDATA%\Programs\Mantle`, and adds
-**Start > All apps > Mantle** with two entries: **Mantle**, and **Restore Windows taskbar** (the restore
-script above, through `tools\restore-windows.cmd`, which passes `-ExecutionPolicy Bypass` so neither the
-execution policy nor a downloaded-file mark can stop it).
-
-1. **SmartScreen.** The installer is not code-signed, so Windows says *Windows protected your PC*. Choose
-   **More info**, then **Run anyway**.
-2. **Nothing goes live by itself.** The installer starts Mantle once at the end, and Mantle's first start
-   is a warning: what it changes, at your own risk, every way to get Windows back. **Start Mantle** goes
-   live; **Not now** changes nothing. **Also start Mantle when I sign in** is off unless you tick it (it
-   registers the same "Mantle" logon task as `npm run autostart`, for the installed `Mantle.exe`). After you
-   accept once, the Start menu entry starts Mantle live directly.
-3. **Updates.** An installed copy checks the same GitHub releases as a clone. When a newer one is out, the
-   banner links its `Mantle-Setup.exe`; run it. Like any install over a running Mantle, it asks Mantle to
-   put Windows back and quit, checks that the taskbar is back, replaces Mantle and starts it again.
-4. **Uninstall** in Settings > Apps > Installed apps > Mantle. Before it removes a file, the uninstaller asks
-   a running Mantle to put Windows back and quit, runs `tools\restore-windows.ps1` (which stops anything that
-   did not quit and reads the taskbar back), and removes the logon task if it starts this copy. If Windows
-   cannot be confirmed back, it says why and removes nothing. Your settings in `%APPDATA%\mantle` stay.
-
-The installer holds the built sidecar, Electron and every file Mantle runs; it needs nothing else on the
-machine. It is built and install-tested on GitHub Actions (`.github/workflows/installer.yml`): installed,
-run in test mode, run live on the throwaway runner, quit, restored, updated and uninstalled while live,
-with the taskbar read back after each.
-
-## Install from source
-```
-git clone https://github.com/Owen-Silva/mantle.git
-cd mantle
-npm install
-npm run build:sidecar     # compiles sidecar\*.cs into sidecar\bin\Mantle.Sidecar.exe
-npm test                  # test mode: the sidecar refuses every shell change, Windows untouched
-npm run live              # the real thing: prints the recovery command, waits 3 s, then starts
-```
-
-To start Mantle at sign-in, `npm run autostart` registers a "Mantle" logon task
-(`tools/mantle-logon-task.xml`) and starts it. To remove Mantle: `npm run autostart:remove`, then
-`npm run quit` (or `npm run restore` if it is not running).
-
-### Updating
-
-(This is a clone. An installed copy updates by running the new `Mantle-Setup.exe`: see [Install](#install).)
-
-When a new release is published, Mantle shows its own banner, *Mantle vX is out*, with **Update** and
-**Later**. It asks GitHub's releases API (`releases/latest`, no account) two minutes after it starts
-and then every 6 hours. A release counts only when its tag's commit is not already in your checkout, so a
-folder at or ahead of the release is never asked.
-
-**Update** fetches the release's tag and fast-forwards your clone to it (`git merge --ff-only`), runs
-`npm install --no-save` only if `package.json` or `package-lock.json` changed (`--no-save` keeps both files
-exactly as the release has them, so your clone stays clean for the next update), rebuilds the sidecar only if its
-sources changed, then restarts Mantle the way *Restart Mantle* does, with the same flags: Windows is put
-back first, then the new version starts. The banner shows each step. If a step fails, Mantle goes back to
-the commit it was on (`git reset --keep`), runs `npm install` again if it had run, keeps the old version
-running, and shows the reason and the log (`update.log` in `%APPDATA%\mantle`). If the new version has not
-started within three minutes, a small watcher runs `tools/restore-windows.ps1` and tells you how to start
-Mantle again.
-
-Mantle remembers a version that did not start. If it is offered again, the banner says so first, with the
-reason, and gives two choices: **Try again** or **Skip this version**. A skipped version is not offered
-again; a newer release, or that version starting fine, clears the record (`update-failed-release.json` in
-`%APPDATA%\mantle`).
-
-The button is offered only when the folder is a plain `git clone` (not a linked worktree) whose `origin`
-is this repo, on its default branch, with no uncommitted changes to tracked files, a fast-forward is
-possible, and the release does not change Electron or koffi (the running Mantle has them loaded, so npm
-cannot replace them). Otherwise the banner says which of these failed and shows the commands to update by
-hand.
-
-**Later** hides that release's banner for a day; the tray menu keeps an *Update Mantle to vX…* row. A
-check that fails (*Couldn't check for updates: no internet connection*) shows in the tray and the
-desktop's *Needs attention* strip. To stop checking, turn off **Check for Mantle updates** in tray >
-Features or Mantle Settings. To turn the updater off for one folder entirely, put a file named
-`no-updates.local` in it (any contents; `*.local` is gitignored). A `--test` run and a linked worktree
-never check.
-
-## Configure
-
-Mantle's own settings live in its Settings window and in `%APPDATA%\mantle`. Nothing personal is
-read from the repo.
-
-**Google Calendar (optional): bring your own OAuth client.** Mantle shows your calendar in the
-clock's flyout, read-only. It ships with no Google client ID, so each user registers their own:
-
-1. In Google Cloud Console, create a project and enable the **Google Calendar API**.
-2. Configure the OAuth consent screen with your own app name and **your own privacy-policy URL**,
-   and add the scope `https://www.googleapis.com/auth/calendar.readonly`.
-3. Create an OAuth client of type **Desktop app** and download its JSON file.
-4. In Mantle Settings, Date & time, Google Calendar: **Choose Google client file…** (it opens
-   Downloads), then **Sign in with Google**. The sign-in is a PKCE loopback flow in your browser.
-
-While the consent screen is in **Testing** mode, only the test users you list can sign in, and
-Google expires their sign-in after 7 days. Publishing it for anyone means Google's verification
-for `calendar.readonly`, a sensitive scope; until then users see the "unverified app" screen. The
-client file and the sign-in token are stored encrypted with Windows DPAPI (Electron safeStorage) in
-`%APPDATA%\mantle\gcal`; signing out revokes the token and deletes it and the cache.
-
-**Links.** http(s) links open in an Electron browser checked out at `%USERPROFILE%\browser` (the
-author's Quartz) when that folder exists; set `MANTLE_BROWSER_DIR` to use another folder. Without
-one, links go to the Windows default browser.
-
-**Tests and tools.** The page tests and screenshot tools need playwright-core; other machine
-paths (an optional CPU-cap module, ffmpeg/ffprobe, a scratch folder) come from environment
-variables or `%USERPROFILE%\.mantle-dev.json`. See `tools/dev-env.js` for the keys.
-
-**Spotify.** The bar's Spotify controls drive the Spotify desktop app through its local debugging
-port and Spotify's own internal web API. That is unofficial and can break whenever Spotify
-updates. Mantle is not affiliated with Spotify or Microsoft.
-
-## How it works, and why it is built this way
-
-- **A layer, not a replacement.** Mantle never replaces `explorer.exe` as the shell. It sets the
-  taskbar's own auto-hide flag (`ABM_SETSTATE`), registers its bar as a real app bar and parents
-  its desktop under the wallpaper window. Each of those is state Windows itself owns and cleans up
-  when the window dies, so a crashed or killed Mantle cannot leave the PC unusable. The original
-  state is written to a file *before* anything changes, and `tools/restore-windows.ps1` can put it
-  back with no Node, no Electron and no Mantle.
-- **Two processes, one job each.** Electron draws every pixel: HTML and CSS make the glass look,
-  the animations and the many small surfaces quick to build. One C# sidecar makes every Win32 and
-  WinRT call (window lists, focus, keyboard hooks, audio, media sessions, notifications) and talks
-  to Electron in JSON lines over stdin/stdout. A slow or hung system call stalls the sidecar, not
-  the UI; the sidecar can be restarted without restarting the shell, and a supervisor brings Mantle
-  back after a crash (three crashes in two minutes and it gives up and restores Windows).
-- **No toolchain to install.** The sidecar compiles with the C# compiler that ships with Windows,
-  and reaches WinRT through the system's own metadata files, so a clone builds on a stock PC.
-- **Nothing fails silently.** Every fallback shows its state and the reason on screen, and raw
-  error codes become plain sentences (see "Nothing fails silently" below).
-- **RAM first.** Settings, Task Manager, Files and the other windows open cold by default; nothing
-  sits pre-loaded in the background unless you ask for it per surface.
-- **Testable without touching Windows.** `--test` runs invisible windows against a passive sidecar
-  that refuses every shell change. Features have plain-Node unit tests, page tests in headless
-  Chromium, and Electron end-to-end tests; `node tools/run-suite.js` runs them all and judges each
-  file by its summary line.
-
-## Running it
-
-```
-npm install
-npm run live              # LIVE: taskbar to auto-hide, bar becomes an app bar
-npm start                 # prints how to run it and exits 2, touching nothing
-npm test                  # test mode: three ordinary windows, Windows untouched
-npm run shots             # test mode, capture the three windows, quit
-npm run quit              # ask a running Mantle to put Windows back and stop
-npm run restore           # put Windows back with no Mantle running at all
-npm run check             # node --check everything + which lane files exist
-npm run build:sidecar     # compile the sidecar with the in-box csc.exe
-```
-
-`npm start` is deliberately the safe one. Typing `electron .` to check that the
-app still boots used to reach into the live shell; that is what cost a reboot.
-
-Flags (`electron . <flags>`):
-
-| flag | what it does |
-| --- | --- |
-| `--live` | **required** to run live. Without it and without `--test`, Mantle prints one line and exits 2 having touched nothing. With it, it prints the recovery command and the state-file path and waits 3 seconds before starting |
-| `--quit` | ask the running instance to run its verified restore path and exit, then exit 0. Creates no window, spawns no sidecar, changes nothing. Exits 1 with a plain message when no instance is running |
-| `--test` | test mode: the sidecar runs `--passive` and refuses every shell change; the three windows are plain resizable windows; nothing is hidden, hooked or reparented |
-| `--profile-name=<x>` | **required with `--test`.** userData goes to `%TEMP%\mantle-test-<x>`, which also keys the single-instance lock, so a test run can never collide with the live shell. `tools/toback.ps1` and `tools/kill-test.ps1` match this flag |
-| `--screenshot=<dir>` | test mode only: 4s after the windows load, capture `bar.png`, `launcher.png`, `desktop.png` into `<dir>`, then quit |
-| `--bar-edge=top\|bottom` | which edge the bar sits on (default `bottom`) |
-| `--no-desktop` | skip the desktop layer entirely |
-| `--no-acrylic` | no blur-behind glass on the bar and launcher: plain transparent windows with whatever the pages paint in CSS |
-| `--theme=dark\|light\|system` | test mode only: this instance's appearance over the saved setting (`lib/theme.js`), which it never reads for the mode or writes; `theme.set` still switches it live until it quits. `--theme=dark` is how a lane checks a surface in dark |
-
-### Glass
-
-The bar and the launcher are transparent windows that get a **Windows
-blur-behind backdrop** from the sidecar's `glass` command
-(`SetWindowCompositionAttribute`), so they blur what is genuinely behind them on
-the desktop — something `backdrop-filter` cannot do, because CSS can only sample
-pixels the page itself composites. It touches nothing but Mantle's own two
-windows, so it is allowed in passive mode and runs in `--test` too.
-
-**Do not "simplify" this to Electron's `backgroundMaterial: 'acrylic'`.** That
-was tried first and reverted the same day. `backgroundMaterial` is DWM's *system
-backdrop*, and Windows draws a system backdrop **only on the active window**. The
-bar is `focusable: false` and is never active by design; the launcher is inactive
-most of the time. Both showed the solid fallback nearly always. The API was doing
-exactly what it documents, on two windows that can never satisfy it.
-
-The desktop layer gets no glass — it sits *under* the wallpaper, so there is
-nothing behind it to blur.
-
-Which path was taken is in `state.glass` — `{ material: 'acrylic-blur-behind' |
-'none', reason }` — and the desktop's *Needs attention* strip shows it whenever
-it is not glass, whether that was `--no-acrylic`, a sidecar too old for the
-command, or a refusal.
+1. Press **Ctrl+Alt+Shift+Backspace**. Mantle puts Windows back and quits.
+2. Open **Start > All apps > Mantle > Restore Windows taskbar**. This runs a script that does not
+   need Mantle to be running or working.
+3. Press **Ctrl+Shift+Esc**, select **Windows Explorer**, and choose **Restart**.
 
 ## Getting Windows back
 
-Six ways. The first five run the same verified restore path — **app bar removed,
-then the taskbar's auto-hide flag back to its original, then read back to
-confirm** — and print one line saying so, or the failure and the recovery
-command. The sixth needs nothing of Mantle to be working at all.
+You can stop using Mantle at any moment:
 
-1. **Ctrl+Alt+Shift+Backspace** — the kill switch. Restores, then quits.
-2. The **tray menu** (left or right click the icon) — *Put Windows back (keep Mantle open)*, or *Quit Mantle*.
-   After *Put Windows back* Mantle is paused: it changes nothing of Windows' again, even if its
-   link to Windows restarts, until *Restart Mantle to resume*.
-3. `electron . --quit` / `npm run quit` from any terminal or script.
-4. `mantle.call('shell.restore')` from any Mantle page (Mantle keeps running).
-5. **Killing Mantle.** The sidecar watches its parent pid and its own stdin; when
-   either goes away it restores everything itself before exiting, and says so
-   with a `restore` event. If it exits without confirming, Mantle says *that*
-   rather than assuming.
-6. **`npm run restore`** — the standalone script at the top of this file. No
-   Node, no Electron, no Mantle. This is the one that matters: nothing about
-   getting Windows back depends on Mantle being alive or correct.
+- **Ctrl+Alt+Shift+Backspace** puts Windows back and quits Mantle.
+- **Quit Mantle** in the tray menu does the same.
+- **Put Windows back (keep Mantle open)** in the tray menu gives you Windows' own taskbar back and
+  leaves Mantle running, paused.
+- **Restore Windows taskbar** in the Start menu works without Mantle.
 
-The restore path is idempotent and swallows every error. If a step fails it says
-so in the state (see below) *and* prints the recovery command, rather than
-throwing.
+What makes this possible:
 
-If Mantle starts and finds the state file marked `restored: false` — a previous
-run died without putting Windows back — it runs the recovery script first,
-synchronously, before it touches anything, and every reason in the state says
-that it happened.
+- Mantle never replaces `explorer.exe`. It turns on the taskbar's own auto-hide setting and
+  registers its bar with Windows as an app bar. It does not hide the taskbar's window.
+- The state Windows was in is written to a file before Mantle changes it. The restore script reads
+  that file.
+- If Mantle crashes, it starts itself again, at most 3 times in 10 minutes. After that it stays
+  closed.
 
-## Privacy: the camera
+## Requirements
 
-Mantle uses the camera for one feature only, **Blur the screen when I look away**. It is off until
-you switch it on (the tray, or Mantle Settings > Mantle). No other part of Mantle asks for the camera.
+- **Windows 11.** Windows 10 is not supported.
+- Nothing else for the normal install. The setup brings what Mantle needs.
+- Optional: the Spotify desktop app, for the Spotify controls on the bar.
+- Optional: a Google Cloud project of your own, for [Google Calendar](#google-calendar).
 
-- **When the camera is on.** Only while that switch is on and the feature is watching, and Windows'
-  camera light is on the whole time. Mantle stops every camera track, so the light goes off, while
-  the screen is locked or the PC sleeps, while a game runs, while another app is using the camera,
-  while a full-screen app is in front, while the screen cover it needs is not running, and as soon
-  as you switch it off. The feature's status line says which.
-- **What it looks at.** It asks the camera for small frames (320x240, about 10 a second) and looks
-  at 1 to 4 of them a second (every frame, about 10 a second, while the screen is blurred, so looking
-  back clears it at once) with a face detector that runs on your PC: MediaPipe's BlazeFace model,
-  shipped inside Mantle (`ui/lookaway/models/`). Each frame is closed as soon as the detector is
-  done with it. The only thing that leaves the hidden page is a few numbers: whether a face was
-  found, which way the head points, how big the face is, the detector's confidence and how long it
-  took.
-- **What is never done.** No frame is saved, shown, logged or sent anywhere. Nothing about the
-  camera goes over the network: the page's Content-Security-Policy allows no network request, its
-  own browser session is kept in memory only and cancels every web request, and the model and its
-  runtime load from Mantle's own files. In that session the camera permission is given to that one
-  page only, for video only; the microphone is never asked for. Mantle's log records decisions and
-  timings ("cover: away for 1600 ms (no face)"), never pictures.
-- **Noticing a video call.** To pause while another app uses the camera, Mantle reads Windows' own
-  camera-usage record (what Settings > Privacy & security > Camera shows as in use). It only counts
-  the entries that are in use right now; it keeps and logs no app names and writes nothing.
-- **Turning it off.** Switch it off and the camera stops at once and the hidden page is closed.
-  Windows can also block it: Settings > Privacy & security > Camera > "Let desktop apps access your
-  camera". The feature then says the camera was not allowed or would not start.
+## Install
 
-## Nothing fails silently
+1. Run `Mantle-Setup.exe`. It installs for your Windows user only, without an administrator prompt,
+   into `%LOCALAPPDATA%\Programs\Mantle`. It adds **Mantle** and **Restore Windows taskbar** to
+   Start > All apps > Mantle.
+2. The first time Mantle starts, it asks before it changes anything. The window says what Mantle
+   changes and how to get Windows back. **Not now** changes nothing.
+3. **Also start Mantle when I sign in** is off unless you tick it.
 
-Every helper, poller and fallback carries a **reason in plain words**, and the
-desktop layer prints every unhappy one in its *Needs attention* strip. A log line
-does not count; if it is not on screen it did not happen.
+### Updating
 
-The shape, pushed to every window on every change and readable with
-`mantle.call('state.get')`:
+Mantle tells you when a new version is out. It does not download or install anything by itself.
 
-```js
-{
-  mode:      'live' | 'test',
-  edge:      'bottom' | 'top',                  // from --bar-edge; the bar flips its popovers on it
-  sidecar:   { status: 'ok'|'starting'|'down', reason },
-  taskbar:   { autohide, wasAutohide, hidden, reason },   // hidden mirrors autohide
-  workarea:  { reserved, reason },                        // "the bar is a real app bar"
-  desktop:   { attached, mode, reason },
-  hotkey:    { winTap,   reason },
-  tray:      { status: 'ok'|'unavailable', reason },
-  glass:     { material: 'acrylic-blur-behind'|'none', reason },
-  shortcuts: { killSwitch, launcher, reason }   // globalShortcut registration
-}
-```
+- The banner offers the download, the release page, and **Later**, which hides it for 24 hours. The
+  tray menu keeps an *Update Mantle to vX…* row.
+- Run the new `Mantle-Setup.exe`. It asks a running Mantle to put Windows back and quit, checks that
+  Windows is back, and only then replaces the files. If it cannot confirm that, it replaces nothing
+  and says why.
+- Your settings stay.
 
-A missing `ui/bar/index.html` or `ui/launcher/index.html` loads a placeholder
-naming the file; a missing `lib/launcher-index.js` makes `apps.index` answer with
-an empty list and a source row that says which lane owns it; a missing sidecar
-exe is built once from `sidecar/build.ps1` and, if it still is not there, becomes
-`sidecar: down` with the path in the reason while everything else keeps running.
+To stop the check, switch off **Check for Mantle updates** in the tray menu under Features, or in
+Mantle Settings.
+
+### Uninstall
+
+Use Settings > Apps > Installed apps > Mantle. The uninstaller asks Mantle to put Windows back and
+quit, and removes nothing until Windows is confirmed back.
+
+Two things stay on your PC:
+
+- **Your settings and data** in `%APPDATA%\mantle`. Delete that folder if you don't want them.
+- **The administrator helper**, but only if you installed it from Mantle. Removing it needs an
+  administrator prompt. The uninstaller says so when it finds it.
+
+## What it does
+
+Every part below can be switched off in the tray menu under **Features** or in Mantle Settings,
+except the bar, the launcher and the desktop.
+
+**The bar and the desktop**
+
+- **Bar:** your pinned and running apps, the notification area, volume, network and battery.
+- **Jump lists:** right-click an app on the bar.
+- **Quick settings:** Wi-Fi, Bluetooth, brightness, volume, power mode, game mode and more.
+- **Top menu bar:** PC stats, a timer and stopwatch, and a ping readout. The ping goes to the
+  internet: see [Privacy](#privacy).
+- **Downloads shelf** on the bar.
+- **Desktop:** widgets, and a right-click menu. Shift+right-click opens Windows' own.
+- **Wallpapers:** pictures, videos and web wallpapers.
+- **Hot corners.**
+
+**Finding and opening things**
+
+- **Launcher:** press the Win key or Alt+Space.
+- **Search** (Win+S), **Run** (Win+R) and **Quick links** (Win+X).
+- **Mantle Files** (Win+E): a file manager.
+- **Mantle Player:** plays music and video files.
+
+**Windows**
+
+- **Alt+Tab switcher** and **Task View** (Win+Tab).
+- **Snapping** (Win+arrows, Win+Z), and saved **window layouts**.
+- **Keep a window on top** (Win+Ctrl+T).
+- **Project** to another display (Win+P).
+
+**Tools**
+
+- **Screenshots** (Win+Shift+S, PrintScreen), with text recognition.
+- **Screen recording** and **clips** (Win+G).
+- **Clipboard history** (Win+V) and an **emoji picker** (Win+.).
+- **Quick notes** (Win+Alt+N).
+- **Task Manager**, with limits per app and a way to free memory before a game.
+- **Game mode.**
+
+**Notifications and system pop-ups**
+
+- **Notifications** in Mantle's style, with a notification panel.
+- **Volume and brightness pop-up.**
+- **Google Calendar** in the clock's calendar, read only.
+- **Spotify:** the queue on the now-playing card, and auto-pause when something else plays.
+- **Blur the screen when I look away:** uses the camera and is off by default. See
+  [the camera](#the-camera).
+
+### Windows settings Mantle changes
+
+Besides the taskbar, one feature is on from the start and changes two Windows settings for your user
+only: **Turn off Windows pieces Mantle replaces (saves memory)**. It stops Windows from loading its
+Widgets board at sign-in, and turns off the pictures and trending searches in Windows' search. You
+can switch off either one, or the whole feature, in Mantle.
+
+## Settings
+
+Press **Win+I** for Mantle Settings, or choose it in the tray menu. Mantle has a light and a dark
+look and can follow Windows. Settings are kept in `%APPDATA%\mantle`.
+
+### Google Calendar
+
+Mantle can show your calendar in the clock's calendar. It only reads. It ships without a Google
+client ID, so you make your own:
+
+1. In Google Cloud Console, create a project and enable the **Google Calendar API**.
+2. Set up the OAuth consent screen with the scope
+   `https://www.googleapis.com/auth/calendar.readonly`.
+3. Create an OAuth client of type **Desktop app** and download its JSON file.
+4. In Mantle Settings, under Google Calendar, choose that file and sign in. The sign-in opens in
+   your browser.
+
+While the consent screen is in **Testing** mode, only the test users you list can sign in, and Google
+ends the sign-in after 7 days.
+
+### Spotify
+
+The Spotify controls use the Spotify desktop app through its local debugging port and Spotify's own
+internal web API. That is unofficial and can break when Spotify updates. Mantle is not affiliated
+with Spotify, Google or Microsoft.
 
 ## The tray menu
 
-The first row says how Mantle is (*running normally*, *N things need a look*, *Paused*), with one
-short line per cause under it; a link to Windows that gave up restarting gets *Reconnect Mantle to
-Windows* right there. Then *Open launcher* (Alt+Space), *Open Mantle Settings* (Win+I), *Wallpapers…*,
-*Features ▸* (every switch), *Copy diagnostic report*, *Restart Mantle*, *Put Windows back*, *Quit Mantle*
-(Ctrl+Alt+Shift+Backspace).
+Click Mantle's icon in the notification area:
 
-**Copy diagnostic report** puts one paste on the clipboard: build, uptime, displays and scale,
-memory, what Mantle says is wrong, the link to Windows, features, and the last 15 warnings. The user
-name, PC name and home folder are left out (the same scrubber `--log` files get).
+- The first row says how Mantle is doing, with the reason when something needs a look.
+- **Open launcher** (Alt+Space), **Open Mantle Settings** (Win+I), **Wallpapers…**
+- **Features:** a switch for every feature.
+- **Copy diagnostic report:** puts a text on the clipboard that you can paste into an issue. Read it
+  before you post it.
+- **Restart Mantle**, **Put Windows back (keep Mantle open)** and **Quit Mantle**
+  (Ctrl+Alt+Shift+Backspace).
 
-**After a crash** Mantle puts Windows back, writes `<userData>/crash.json`, and starts itself again the
-way *Restart Mantle* does, at most 3 times in 10 minutes; it exits with code 1 so the logon task
-records the failure. The next start says *Restarted by itself after an error at HH:MM* for an hour.
+Two more rows show only when they are needed: **Reconnect Mantle to Windows** and **Update Mantle**.
 
-## The bridge
+## When something fails
 
-Pages run with `contextIsolation` and `sandbox` on — no `require`, no node.
-`preload.js` exposes exactly one object, and main answers it only for pages loaded from `ui/`: no
-Mantle window can navigate away from `ui/` or open a window of its own, `open` takes Windows Settings
-pages and web links only, and a failed call's log line never repeats the caller's own words.
+Mantle is built to say when something does not work, and why. A feature that cannot run shows its
+reason in Mantle Settings, and the tray menu's first row counts what needs a look. If you see
+something fail without a reason, please open an issue.
 
-```js
-mantle.call(name, args) -> Promise<result>   // rejects with an Error in plain words
-mantle.on(event, cb)    -> unsubscribe()
+## Privacy
+
+Mantle has no servers of its own, no account, and no analytics, telemetry, advertising or crash
+reporting. It does connect to other companies' servers, and the first two items below happen
+**without you asking**.
+
+### On its own, with the default settings
+
+- **The ping readout in the top bar: Amazon Web Services and Akamai (Linode).** To show how fast your
+  connection answers, Mantle contacts one server every 2 seconds, and compares all of them every 10
+  minutes. The servers are `dynamodb.us-east-1.amazonaws.com`, `dynamodb.us-west-1.amazonaws.com`,
+  `dynamodb.us-west-2.amazonaws.com`, `speedtest.atlanta.linode.com`, `speedtest.chicago.linode.com`
+  and `speedtest.dallas.linode.com`. It sends a ping, or opens a connection to port 443 and closes
+  it. It sends nothing about you, but the servers see your IP address. To stop it, switch off **Top
+  menu bar** in the tray menu under Features.
+  [AWS privacy notice](https://aws.amazon.com/privacy/),
+  [Akamai privacy statement](https://www.akamai.com/legal/privacy-statement).
+- **The update check: GitHub.** Two minutes after it starts, and then every 6 hours, Mantle asks
+  `api.github.com` for its latest release. GitHub sees your IP address and the name
+  `mantle-updater`. To stop it, switch off **Check for Mantle updates**.
+  [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+
+### Only when you use the feature
+
+- **Web wallpapers.** A web wallpaper you add is a web page. It may load things from the internet
+  while it shows, from servers its maker chose. Mantle refuses it the camera, the microphone, your
+  location, downloads and pictures of your screen. Only add web wallpapers you trust.
+- **Google Calendar.** After you sign in: `accounts.google.com`, `oauth2.googleapis.com` and
+  `www.googleapis.com`. Mantle asks for your events every 10 minutes, and can only read them.
+  [Google's privacy policy](https://policies.google.com/privacy).
+- **Spotify pictures.** Album and artist pictures load from Spotify's picture servers
+  (`*.scdn.co`, `*.spotifycdn.com`).
+  [Spotify's privacy policy](https://www.spotify.com/legal/privacy-policy/).
+- **The ping test**, when you run it from the ping menu: `speed.cloudflare.com`, the ping servers
+  above and other Linode speed test servers, and your own router.
+  [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
+- **Searching the web.** The launcher's web search opens Google in your browser. Task Manager's
+  *Search online* opens Bing in your browser.
+
+Mantle shows web wallpapers with Microsoft's WebView2, a part of Windows 11. What WebView2 sends to
+Microsoft by itself is up to Microsoft.
+
+### What Mantle keeps on your PC
+
+These stay in `%APPDATA%\mantle` and are not sent anywhere:
+
+- your settings, wallpapers, and the list and covers of Mantle Player
+- the clipboard entries you **pin**, encrypted for your Windows user. The rest of the clipboard
+  history is kept in memory only
+- Google Calendar: the client file, the sign-in and a copy of your events
+- Task Manager's history of what each app used
+- results of ping tests, small preview pictures of files and clips, and which notifications you have
+  seen
+- log files and a note about the last crash
+
+Quick notes are plain files in `Documents\Mantle Notes`.
+
+### The camera
+
+Mantle uses the camera for one feature, **Blur the screen when I look away**. It is off until you
+switch it on. It asks for video only, never sound. The pictures are looked at on your PC: none is
+saved, and none is sent anywhere.
+
+### The microphone
+
+The microphone is used only for sound in screen recordings, where it is off until you turn it on; in
+clips, where it follows Windows' own capture setting; and in the microphone test in Mantle Settings
+under Sound.
+
+## The older Electron version
+
+Mantle 0.1.1 and older were built on Electron. That code is still in this repository (`main.js`,
+`lib/`, `ui/`, `sidecar/`), but it gets no new features. The release page still has the
+[0.1.1 setup](https://github.com/atlas-studio-software/mantle/releases/tag/v0.1.1).
+
+To run it from a clone you need Git, Node.js 24 and the .NET Framework that comes with Windows:
+
+```
+git clone https://github.com/atlas-studio-software/mantle.git
+cd mantle
+npm install
+npm run build:sidecar
+npm test                  # test mode: ordinary windows, Windows untouched
+npm run live              # the real thing
+npm run quit              # put Windows back and quit
+npm run restore           # put Windows back when Mantle is not running
 ```
 
-| call | |
+To go back to 0.1.1 from the native version: uninstall Mantle, then run 0.1.1's `Mantle-Setup.exe`.
+
+## Build from source
+
+| path | what |
 | --- | --- |
-| `state.get` | the object above |
-| `windows.list` | `[{hwnd, title, exe, pid, minimized, foreground, icon}]` |
-| `win.focus` `win.minimize` `win.close` `win.toggle` | `{hwnd}` |
-| `launcher.show` `launcher.hide` | |
-| `bar.popover` | `{open, height, key}`: borrow up to 320px of extra window height so a popover is not clipped by the 44px bar. Grows away from the bar's screen edge; `{open:false}` gives it back |
-| `apps.index` `apps.search` `apps.launch` | the launcher's index (`lib/launcher-index.js`) |
-| `volume.get` `volume.set` | `{level, muted}` |
-| `open` | `{target}`: `ms-settings:*` (Mantle Settings when it has the page), `ms-availablenetworks:`, or an http(s) link (see Links under Configure); anything else is refused. A --test run opens nothing |
-| `sys.stats` | `{cpu, memUsed, memTotal, battery}` |
-| `tray.list` `tray.click` | the Windows notification area, mirrored |
-| `shell.restore` `shell.quit` `shell.restart` | restore pauses Mantle until a restart |
-| `shell.reconnect` | start the link to Windows again after it gave up restarting |
-| `diag.report` | `{text}`: the diagnostic report the tray copies |
-| `net.probe` | `{url}` → `{ok, reason}`, loopback only (the desktop uses it for Mission Control) |
-| `theme.get` | Mantle's own appearance: `{mode: 'system'\|'light'\|'dark', theme: 'light'\|'dark', windows, windowsWhy, pinned, note}`. `mode` is the setting (default `system` = Match Windows), `theme` what shows now, `windows` Windows' own app mode (null + `windowsWhy` when unknown), `pinned` set by `--theme` |
-| `theme.set` | `{mode}`: switches every Mantle window at once, no reload, and saves it in `<userData>/theme.json`; answers as `theme.get` plus `value`, or `{ok:false, reason}` for anything that is not a mode. Fires the `theme` event |
+| `native/src/Mantle.App/` | the WinUI 3 app, `MantleNative.exe` |
+| `native/src/Mantle.Core/` | everything without a window: features, settings, safety rules |
+| `native/src/Mantle.Sidecar/` | the helper process that makes many of the calls into Windows |
+| `native/tests/` | unit tests, helper tests and tests of the real app |
+| `native/installer/` | the setup, the uninstaller and their test |
+| `native/docs/` | how each part works |
+| `main.js`, `lib/`, `ui/`, `tools/`, `installer/` | the older Electron version |
+| `sidecar/` | the helper's source, shared by both versions |
 
-Events: `windows`, `state`, `launcher:visible`, `tray`, `theme`. `windows`, `state` and `theme`
-also fire once immediately on subscribe, so no page renders an empty first frame.
+You need Windows 11, the .NET SDK named in `native/global.json`, and PowerShell 7. The commands, and
+how the same build runs on a GitHub runner, are in [`native/README.md`](native/README.md).
 
-## Layout
+A copy you built yourself does nothing when you start it plainly. It wants to be told what to do:
 
-```
-main.js              flags, windows, IPC, sidecar lifetime, tray, kill switch, restore
-preload.js           window.mantle, and nothing else
-lib/args.js          flag parsing; refuses to boot on a flag that would be dangerous
-lib/state.js         the state object above
-lib/theme.js         Mantle's light / dark / Match Windows: the setting, Windows' app mode, the resolved theme
-lib/sidecar.js       spawn, JSON lines, timeouts, restarts, the build-once attempt
-lib/windows.js       the three windows, live shape and test shape
-lib/apps.js          lane D's index module, wrapped so a missing one is a visible state
-lib/sys-stats.js     cpu from os.cpus() deltas, memory, battery via one WMI probe
-lib/tray-icon.js     the tray icon, drawn in code so the accent colour has one home
-lib/placeholder.js   the "this file does not exist yet" page
-lib/open-target.js   http(s) -> ~/browser or default, scheme: -> shell, path -> shell
-lib/net-probe.js     loopback reachability with a real reason
-ui/shared/tokens.css the palette. Every colour in Mantle comes from here
-ui/bar/              the bar
-ui/launcher/         the launcher
-ui/desktop/          the desktop layer: clock, stats, Mission Control, state strip
-sidecar/             the C# sidecar and its build script
-tools/toback.ps1     send a test instance's windows to the back without activating them
-tools/kill-test.ps1  stop ONE test instance by profile name (never `taskkill electron.exe`)
-tools/restore-windows.ps1  put Windows back with no Node, no Electron, no Mantle
-tools/check.js       node --check everything + a present/missing list of the lane files
-lib/updater.js       the in-app updater: the latest release, the git checks, Update and its rollback
-lib/update-watch.js  after an update's restart: the new Mantle said it is up, or Windows is put back
-lib/features/updates.js  when it checks, the banner, the tray row
-lib/own-banners.js   Mantle's own banners (the update one), drawn by lib/features/toasts.js
-```
-
-## Testing rules
-
-Test instances only, and always this way:
-
-```
-npx electron . --test --profile-name=mainlane [--screenshot=<dir>]
-powershell -NoProfile -File tools/toback.ps1 -Match mainlane      # immediately after
-powershell -NoProfile -File tools/kill-test.ps1 -Match mainlane   # to stop it
-```
-
-`--profile-name` is what both scripts match, as the whole flag. Never
-`taskkill electron.exe`: other apps (browsers, editors) are Electron apps too.
-
-## Releases
-
-A release is a tag `v<version in package.json>` on the default branch with a GitHub release on it. The
-updater reads `releases/latest`, which never returns a draft or a pre-release.
-
-```
-# set "version" in package.json (here 0.2.0), commit it on master, then:
-git tag v0.2.0
-git push origin master v0.2.0
-gh release create v0.2.0 --verify-tag --title "Mantle 0.2.0" --notes "What changed, in a few lines"
-```
+- `MantleNative.exe --test --profile-name=<name>` runs without touching Windows. Its windows are
+  invisible; it is meant for automatic tests.
+- `MantleNative.exe --live` is the real thing.
+- `MantleNative.exe --quit` asks a running Mantle to put Windows back and quit.
 
 ## Code signing policy
 
 **Status: pending.** SignPath Foundation has not approved this project yet, so no Mantle release is
-signed today: v0.1.1 and every release before it are unsigned, which is why SmartScreen warns. Once the
-project is approved, the Windows installer `Mantle-Setup.exe` on the
-[Releases](https://github.com/Owen-Silva/mantle/releases) page will be signed, and this applies to those
-releases:
+signed today, which is why SmartScreen warns. Once the project is approved, the Windows installer
+`Mantle-Setup.exe` on the [Releases](https://github.com/atlas-studio-software/mantle/releases) page will
+be signed, and this applies to those releases:
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
 - **What is signed:** `Mantle-Setup.exe` only, built from this repository's `master` branch by
-  [`.github/workflows/installer.yml`](.github/workflows/installer.yml) on GitHub-hosted runners. Nothing
-  built on a personal machine is signed. The files inside the installer (`Mantle.exe`, the sidecar
-  `Mantle.Sidecar.exe`) are not signed one by one.
+  [`.github/workflows/native-installer.yml`](.github/workflows/native-installer.yml) on GitHub-hosted
+  runners. Nothing built on a personal machine is signed. The files inside the installer are not signed
+  one by one.
 - **Committers and reviewers:** [@Owen-Silva](https://github.com/Owen-Silva) (the only committer; pull
   requests are not accepted right now, see [Contributing](#contributing)).
 - **Approvers:** [@Owen-Silva](https://github.com/Owen-Silva). Every signing request is approved by hand in
   SignPath before anything is signed.
-
-### Privacy
-
-Mantle has no servers of its own and no analytics, telemetry, advertising or crash reporting. The
-template sentence "This program will not transfer any information to other networked systems unless
-specifically requested by the user" is **not** true for Mantle, because of the first two items below.
-
-**On its own, with the default settings:**
-
-- **Update check: GitHub.** Two minutes after Mantle starts and then every 6 hours, Mantle asks
-  `api.github.com` for this repository's latest release (`GET /repos/Owen-Silva/mantle/releases/latest`,
-  no account, no token, no data about you or your PC beyond what any web request carries: your IP address
-  and the user agent `mantle-updater`). A copy run from a `git clone` also fetches that release's tag from
-  `github.com`. To stop it: turn off **Check for Mantle updates** in tray > Features or Mantle Settings
-  (see [Updating](#updating)). [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
-- **The top bar's PING readout: AWS and Akamai/Linode.** While the top bar is showing its stats, the
-  sidecar sends an ICMP echo (or, for a host that does not answer one, a TCP connect to port 443, closed at
-  once) every 2 seconds to whichever of the hosts in `sidecar/ping-targets.json`
-  (`dynamodb.us-west-1`, `us-west-2` and `us-east-1.amazonaws.com`; `speedtest.dallas`, `chicago` and
-  `atlanta.linode.com`) answered fastest, and re-measures all of them every 10 minutes. These packets carry no data about
-  you; the hosts see your IP address. To stop it: turn off the top bar in tray > Features.
-  [AWS privacy notice](https://aws.amazon.com/privacy/), [Akamai privacy statement](https://www.akamai.com/legal/privacy-statement).
-
-**Only when you ask for it:**
-
-- **Google Calendar**, after you sign in to Google in Mantle's Settings: `accounts.google.com`,
-  `oauth2.googleapis.com` and `www.googleapis.com`, read-only (`calendar.readonly`). Once signed in, Mantle
-  syncs a few seconds after it starts and every 10 minutes; **Sign out** deletes the token and the cached
-  events and revokes Mantle's access at Google. Details:
-  [Mantle's Google Calendar privacy policy](https://owen-silva.github.io/mantle/privacy.html);
-  [Google's privacy policy](https://policies.google.com/privacy).
-- **Spotify artwork**: when you open Spotify's queue, search or library in Mantle, the album and artist
-  images Spotify names are loaded from Spotify's image servers (`i.scdn.co`, `*.spotifycdn.com`).
-  [Spotify's privacy policy](https://www.spotify.com/legal/privacy-policy/).
-- **The ping test** in the PING menu: `speed.cloudflare.com` (download and upload test), the same
-  ping hosts and your router, with Akamai/Linode speed-test files as the download fallback.
-  [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
-- **Searching the web**: the launcher's web search and Task Manager's *Search online* open your default
-  browser at Google or Bing. Mantle itself sends nothing; your browser does.
-
-Everything else stays on your PC: the camera for the look-away blur (see
-[Privacy: the camera](#privacy-the-camera)), the bundled wallpapers, the face-detection model, settings and
-caches. Mantle's local checks (Mission Control and similar) only ever talk to `127.0.0.1`.
+- **Privacy:** see [Privacy](#privacy) for every connection Mantle makes.
 
 ## Licence
 
