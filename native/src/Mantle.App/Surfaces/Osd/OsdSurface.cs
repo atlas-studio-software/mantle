@@ -56,7 +56,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     ISurfaceContext _ctx = null!;
     Window? _win;
     IntPtr _hwnd;
-    Grid _root = null!, _shadowHost = null!, _pill = null!;
+    Grid _root = null!, _pill = null!;
     OsdRange _level = null!;
     Border _pane = null!, _lip = null!, _pillLine = null!;
     Grid _inner = null!;
@@ -119,6 +119,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     {
         try { if (_shown) _hud.Hide(); else { _hud.LetGo(); LetGo(); } } catch (Exception e) when (e is InvalidOperationException or COMException) { }
         _glass?.Release(); _glass = null; _glassUp = false;
+        DropShade();
         _views.Clear(); _block = null;
         _shadowKey = ""; _glyphDrawn = _chevDrawn = null;
         var w = _win; _win = null;
@@ -155,6 +156,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         NeverFront.Keep(_win, _hwnd, "the volume pill", _ctx.Log.Line);
+        MakeShade();
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
             // the pane paints the desktop still lined up with the screen under one tint, under its 1 px edge too; no still:
             // its own face (and the log says why)
@@ -174,9 +176,6 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         // the pane's row is as tall as the pane (Arrange), the window's rest is the other row: in one row the pane could never
         // measure taller than the window it is in, so the window never grew with the open panel and cut its rows off
         _root.RowDefinitions.Add(new RowDefinition()); _root.RowDefinitions.Add(new RowDefinition());
-        _shadowHost = new Grid { IsHitTestVisible = false };
-        Grid.SetRowSpan(_shadowHost, 2);
-        _root.Children.Add(_shadowHost);
 
         // the pill: glyph | level | number | chevron (grid-template-columns: 28px 1fr 30px 26px; gap 8; padding 0 9 0 8)
         _pill = new Grid { Height = RowH, Padding = new Thickness(8, 0, 9, 0), ColumnSpacing = 8 };
@@ -511,28 +510,34 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
 
     void OnLevel(OsdLevel p)
     {
-        if (_hud.Changed(p)) WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd");
+        if (!_hud.Changed(p)) return;
+        WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd");
+        _shade?.Under(_hwnd);
     }
 
     void IOsdHudView.Full()
     {
         _fade?.Stop(); _fade = null;
-        if (_pane != null) _pane.Opacity = 1;
+        StopShadeFade();
+        if (_pane != null) { _pane.Opacity = 1; PutShade(); }
     }
 
     void IOsdHudView.Out(int ms)
     {
-        if (ms <= 0 || _dark) { _pane.Opacity = 0; return; }   // dark: no transition (osd.css); the window still goes after ms
+        if (ms <= 0 || _dark) { _pane.Opacity = 0; PutShade(); return; }   // dark: no transition (osd.css); the window still goes after ms
         var a = new DoubleAnimationUsingKeyFrames();
         a.KeyFrames.Add(new SplineDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Value = 0, KeySpline = new KeySpline { ControlPoint1 = new global::Windows.Foundation.Point(.22, .68), ControlPoint2 = new global::Windows.Foundation.Point(.30, 1) } });
         Storyboard.SetTarget(a, _pane); Storyboard.SetTargetProperty(a, "Opacity");
         _fade = new Storyboard(); _fade.Children.Add(a); _fade.Begin();
+        FadeShade(ms);
     }
 
     void IOsdHudView.Gone(int seq, bool faded)
     {
         LetGo();
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
+        StopShadeFade();
+        _shade?.Hide();
         _glass?.Down();
         if (_ctx.Test) _ctx.Log.Line($"faded and hidden (seq {seq})");
         _saysGone?.Invoke();
@@ -551,12 +556,14 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
 
     // ------------------------------------------------------------------ the light drop shadow (--lg-shadow; dark has none)
 
-    /// The light drop shadow: --lg-shadow drawn by CssShadow (the CSS formula into a bitmap) behind the pane, nothing in dark
+    /// The light drop shadow: --lg-shadow drawn by CssShadow (the CSS formula into a bitmap) round the pane (PutShade), nothing in dark
     /// (the lip only). Composition's DropShadow drew it as a hard dark band (see CssShadow), so it is not used here.
     string _shadowKey = "";
     void Shadow()
     {
-        if (_dark || _pane.ActualWidth <= 0 || _root.ActualWidth <= 0) { _shadowHost.Children.Clear(); _shadowKey = ""; return; }
+        Shape();
+        if (_shade == null) return;
+        if (_dark || _pane.ActualWidth <= 0 || _root.ActualWidth <= 0) { _shadeDrawn = false; _shade.Hide(); _shadowKey = ""; return; }
         double scale = _root.XamlRoot?.RasterizationScale ?? 1;
         var o = _pane.TransformToVisual(_root).TransformPoint(new global::Windows.Foundation.Point(0, 0));
         int w = (int)Math.Ceiling(_root.ActualWidth * scale), h = (int)Math.Ceiling(_root.ActualHeight * scale);
@@ -574,13 +581,13 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         var px = _shadowPx; var q = _ctx!.Dispatcher;
         System.Threading.Tasks.Task.Run(() => CssShadow.Into(px, w, h, scale, new[] { box }, CssShadow.LightLg)).ContinueWith(t => q.PostUi("the OSD's light shadow", () => {
             _shadowBusy = false;
-            if (_shadowGone) return;
+            if (_shadowGone || _shade == null) return;
             if (t.IsFaulted) { _ctx?.Log.Line("the light shadow could not be drawn: " + PlatformWords.Kind(t.Exception)); _shadowKey = ""; return; }
             if (key != _shadowKey) { _shadowKey = ""; Shadow(); return; }
-            var img = new Image { Source = CssShadow.FromPixels(px, w, h), Width = w / scale, Height = h / scale,
-                Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-            _shadowHost.Children.Clear();
-            _shadowHost.Children.Add(img);
+            _shadeDrawn = _shade.Picture(px, w, h);
+            (_shadeW, _shadeH) = (w, h);
+            if (!_shadeDrawn) ShadeFailed("the light shadow could not be made into a picture");
+            PutShade();
         }), System.Threading.Tasks.TaskScheduler.Default);
     }
     bool _shadowBusy, _shadowGone;
