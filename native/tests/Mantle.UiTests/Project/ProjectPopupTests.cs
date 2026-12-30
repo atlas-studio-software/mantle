@@ -226,7 +226,8 @@ public class ProjectPopupTests
 
         w = r.Open();
         Front();
-        // the pop-up gives its chosen row the keyboard once more when it has been drawn, so one ask right after the open can be undone
+        // the opening is over (its last look at the keyboard comes before this line), so nothing moves the keyboard after the ask
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(r.Dir, "project: opened (") >= 2, 5000), "the second opening is not logged");
         Assert.IsTrue(Host.Until(() => { El(w, "project.cast").Focus(); return Try(w, "project.cast")?.Properties.HasKeyboardFocus.ValueOrDefault == true; }, 3000), "the Cast button cannot take the keyboard");
         Keyboard.Type(VirtualKeyShort.ENTER);
         r.Has("would open Windows' Cast panel (Win+K)", "Enter on the Cast button did not ask for Windows' own panel");
