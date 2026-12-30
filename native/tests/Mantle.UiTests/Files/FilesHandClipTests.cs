@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
