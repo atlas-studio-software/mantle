@@ -501,7 +501,14 @@ public sealed class MaxFoldHandTests
         {
             Host.Until(() => !s.State().GetProperty("playing").GetBoolean(), 5000, 20);
             if (what == ends[^1].What) { f.Dispose(); f = Window(g); }
-            else { ShowWindow(f.Hwnd, Restore); Host.Until(() => !FrameProbe.IsZoomed(f.Hwnd) && !IsIconic(f.Hwnd), 2000, 20); }
+            else
+            {
+                ShowWindow(f.Hwnd, Restore);
+                Host.Until(() => !IsIconic(f.Hwnd), 2000, 20);
+                if (FrameProbe.IsZoomed(f.Hwnd)) ShowWindow(f.Hwnd, Restore);   // minimized while maximized, it comes back maximized first
+                Assert.IsTrue(Host.Until(() => !FrameProbe.IsZoomed(f.Hwnd) && !IsIconic(f.Hwnd), 2000, 20), what + ": the test window did not go back to its size first");
+                Thread.Sleep(200);   // that restore's own unfold has started by now, and is waited for below
+            }
             Host.Until(() => !s.State().GetProperty("playing").GetBoolean(), 5000, 20);
             Thread.Sleep(200);
             int had = s.Done;
@@ -735,12 +742,13 @@ public sealed class MaxFoldHandTests
         Up(s);
         s.Dispose();
         Assert.IsTrue(File.Exists(Record), "after a crash nothing says what to put back");
+        // The neighbour in front first, or the new one would take the window again at once. In its test mode it looks for the record when it is switched on.
+        g.Front(other.Hwnd, "the neighbour is in front");
         s = new Side();
+        s.On(240, windows: null, reduced: null);
         Assert.IsTrue(Host.Until(() => s.Events("log").Any(e => Text(e, "message").Contains("stopped unexpectedly last time", StringComparison.Ordinal)), 5000, 20), "the crash is not in the log");
         Assert.IsFalse(File.Exists(Record), "the record is still there");
-        s.On(240, windows: null, reduced: null);
         Assert.IsTrue(Host.Until(() => s.Kinds("restored-stale").Count == 1, 3000, 20), "the app was not told: " + Said(s));
-        g.Front(other.Hwnd, "the neighbour is in front");
         Moves(MinimizePictures(f.Hwnd), "after a crash the window is still without Windows' animation");
 
         // Mantle quits while it holds the window: put back and said.
