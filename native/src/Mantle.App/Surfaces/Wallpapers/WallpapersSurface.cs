@@ -450,7 +450,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             if (_adds is { ActualWidth: > 0 }) to = _adds.TransformToVisual(_root).TransformPoint(default).X;
             var strips = _over.Visibility == Visibility.Visible ? Array.Empty<RectInt32>()
                 : new[] { new RectInt32(0, 0, (int)Math.Round(Math.Max(0, to - 8) * _scale), (int)Math.Round(HeaderDip * _scale)) };
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, strips);
+            _edges?.Drags(_root, strips);
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {

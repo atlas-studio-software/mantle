@@ -298,7 +298,7 @@ internal sealed partial class ClipsGallery
             double At(FrameworkElement el) => el.TransformToVisual(_panel).TransformPoint(default).X;
             RectInt32 Rect(double from, double to) => new((int)Math.Round(from * s), 0, (int)Math.Round(Math.Max(0, to - from) * s), (int)Math.Round(HeaderDip * s));
             double tabs = At(_tabs) - 2, folder = At(_folder);
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption,
+            _edges?.Drags(_panel,
                 new[] { Rect(0, tabs), Rect(tabs + _tabs.ActualWidth + 4, folder), Rect(folder + _folder.ActualWidth, At(_winBtns)) });
         }
         catch (Exception e) when (Caught(e)) { _ctx.Log.Line($"the header could not be made the drag area ({e.GetType().Name}); the window moves only by keyboard (Alt+Space)"); }

@@ -311,7 +311,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             }
             if (!_minimized && (e.DidSizeChange || e.DidPositionChange))
             {
-                if (_ownMax && !TaskMgrPlace.StillGrown(_ownMax, _grownAt, BoxOf(w))) { _ownMax = false; DrawMax(); }   // dragged or resized by hand
+                if (_ownMax && !TaskMgrPlace.StillGrown(_ownMax, _grownAt, BoxOf(w))) { _ownMax = false; DrawMax(); DragRegions(); }   // dragged or resized by hand
                 SavePlaceSoon(); LevPlace();
             }
         }
@@ -393,7 +393,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
                     at = x + e.ActualWidth;
                 }
             if (!Covered) To(w);
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, strips.ToArray());
+            _edges?.Drags(_root, strips.ToArray());
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {

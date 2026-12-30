@@ -299,7 +299,6 @@ internal sealed partial class PlayerWindow
         DrawPlay();
     }
 
-    RectInt32[]? _drag;
     void Drags()
     {
         if (_win == null || _root.ActualWidth <= 0) return;
@@ -309,8 +308,7 @@ internal sealed partial class PlayerWindow
             : !_m.Mini ? new[] { R(0, 0, w - 4 * 46, TitleH) }
             : IsVideo ? new[] { R(0, 0, w - 44, 44), R(0, 44, w, h - 44 - MiniBarH) }
             : new[] { R(0, 0, w - 44, 40) };
-        if (_drag != null && _drag.AsSpan().SequenceEqual(rects)) return;
-        try { InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, rects); _drag = rects; }
+        try { _edges?.Drags(_root, rects); }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"the part it is dragged by: {e.GetType().Name} 0x{e.HResult:X8}"); }
     }
 

@@ -29,6 +29,14 @@ public class WindowEdgesTests : ClipsKit
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int c, uint flags);
 
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Ask(uint what, uint n, out int on, uint how);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Tell(uint what, uint n, IntPtr p, uint how);
+
+    // A build runner shows an outline while a window is sized; a person's Windows shows the window. The tests size it as a person's does.
+    static int _wasFull;
+    [TestInitialize] public void WholeWindows() { Host.Guard(); Ask(0x26, 0, out _wasFull, 0); Tell(0x25, 1, IntPtr.Zero, 0); }
+    [TestCleanup] public void AsItWas() => Tell(0x25, (uint)_wasFull, IntPtr.Zero, 0);
+
     /// One window: what it is called in the pictures, its smallest size (DIP), and how it is reached, closed and opened again.
     sealed record One(string Name, int MinW, int MinH, Func<IntPtr> Hwnd, Func<string, AutomationElement> El, string Close, string? Max, Action Open, Func<string> Log, bool Remembers = true);
 
@@ -56,6 +64,37 @@ public class WindowEdgesTests : ClipsKit
         Assert.IsTrue(shown, what + ": the pointer did not turn into the arrow for it");
     }
 
+    /// The window is drawn while it is sized: no moment of a slow pull at the corner shows a bare white band along the edge that moves.
+    static void Drawn(One o, IntPtr h)
+    {
+        var a = At(h);
+        var from = new Point(a.Right - 3, a.Bottom - 3);
+        FilesRun.MoveTo(from);
+        Thread.Sleep(150);
+        double worst = 0; int sizes = 0, w = a.Width;
+        Mouse.Down(MouseButton.Left);
+        try
+        {
+            for (int i = 1; i <= 24; i++)
+            {
+                FilesRun.MoveTo(new Point(from.X + i * 6, from.Y + i * 4), 1);
+                Thread.Sleep(16);
+                var n = At(h);
+                if (n.Width != w) { sizes++; w = n.Width; }
+                var strip = Win32.Grab(n.Right - 60, n.Top + 60, 48, n.Height - 80);
+                int white = 0;
+                for (int k = 0; k + 3 < strip.Length; k += 4) if (strip[k] == 255 && strip[k + 1] == 255 && strip[k + 2] == 255) white++;
+                worst = Math.Max(worst, white / (strip.Length / 4.0));
+                if (i == 12) Host.Screenshot("edges-" + o.Name + "-while-sizing");
+            }
+        }
+        finally { Mouse.Up(MouseButton.Left); }
+        Console.WriteLine($"{o.Name}, while it is sized: {sizes} sizes seen, at most {worst:P0} white along the edge");
+        Assert.IsTrue(sizes >= 6, $"{o.Name}: the window was not drawn while it was sized ({sizes} sizes seen)");
+        Assert.IsTrue(worst < .9, $"{o.Name}: a bare white band along the edge while it is sized ({worst:P0})");
+        Thread.Sleep(300);
+    }
+
     void Walk(One o)
     {
         IntPtr h = o.Hwnd();
@@ -65,6 +104,10 @@ public class WindowEdgesTests : ClipsKit
         Thread.Sleep(500);
         var a = At(h);
         Is(new Rectangle(120, 80, Px(o.MinW + 160), Px(o.MinH + 120)), a, o.Name + " at the start");
+
+        Drawn(o, h);
+        SetWindowPos(h, IntPtr.Zero, a.X, a.Y, a.Width, a.Height, 0x0014);
+        Thread.Sleep(400);
 
         // the bottom right corner, out
         Pull(o.Name + ", the bottom right corner", new Point(a.Right - 3, a.Bottom - 3), 90, 70, ArrowNwse);
@@ -122,6 +165,16 @@ public class WindowEdgesTests : ClipsKit
         Pull(o.Name + ", full", new Point(full.Right - 3, full.Bottom - 3), -120, -90, 0);
         Thread.Sleep(300);
         Assert.AreEqual(full, At(h), o.Name + ": it fills the screen, and an edge still changed its size");
+
+        // and back: the edges are there again
+        if (o.Max != null) Mouse.Click(Middle(o.El(o.Max)));
+        else Mouse.DoubleClick(new Point(full.X + Px(130), full.Y + Px(28)));
+        Assert.IsTrue(Host.Until(() => At(h).Width < full.Width - 200, 4000), o.Name + " did not come back from filling the screen");
+        Thread.Sleep(500);
+        var back = At(h);
+        Pull(o.Name + ", back from filling the screen", new Point(back.Right - 3, back.Bottom - 3), 40, 30, ArrowNwse);
+        Thread.Sleep(300);
+        Is(Rectangle.FromLTRB(back.Left, back.Top, back.Right + 40, back.Bottom + 30), At(h), o.Name + ", sized after filling the screen");
         Said(o);
     }
 
@@ -219,8 +272,7 @@ public class WindowEdgesTests : ClipsKit
         var o = new One("player", 420, 300, () => r.Hwnd, id => r.El(id), "player.close", "player.maximize", () => r.Open(film), r.Log);
         Walk(o);
 
-        // back from filling the screen, then the small player: by its edge it is moved, never sized
-        r.Click("player.maximize");
+        // the small player: by its edge it is moved, never sized
         Assert.IsTrue(Host.Until(() => At(r.Hwnd).Width < Px(420 + 300), 4000), "the player did not come back from filling the screen");
         r.Key(VirtualKeyShort.KEY_M, VirtualKeyShort.CONTROL);
         Assert.IsTrue(Host.Until(() => At(r.Hwnd).Width < Px(420), 4000), "the small player is no smaller than the window's smallest size: " + At(r.Hwnd));

@@ -480,7 +480,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             double w = _root.ActualWidth, right = w - Air - 2 * 32 - 4, find = right - Air - FindW(w), back = SideDip + 8 + 32 + 4;
             if (_crumb.Children.OfType<Button>().LastOrDefault() is { ActualWidth: > 0 } up) back = up.TransformToVisual(_root).TransformPoint(new Windows.Foundation.Point(up.ActualWidth, 0)).X + 4;
             RectInt32 r(double x, double to) => new((int)Math.Round(x * _scale), 0, (int)Math.Round(Math.Max(0, to - x) * _scale), (int)Math.Round(HeaderDip * _scale));
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, new[] { r(0, SideDip + 4), r(back, find - 4) });
+            _edges?.Drags(_root, new[] { r(0, SideDip + 4), r(back, find - 4) });
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
