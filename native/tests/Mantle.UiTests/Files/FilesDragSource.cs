@@ -26,17 +26,28 @@ internal sealed class FilesDragSource : IDisposable
     string Said { get { try { using var s = new FileStream(Path.Combine(_dir, "said"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(s).ReadToEnd(); } catch (IOException) { return ""; } } }
     string[]? Ended => Said.Split('\n').FirstOrDefault(l => l.StartsWith("ended ") && l.EndsWith(';'))?.TrimEnd(';').Split(' ');
 
-    public FilesDragSource(FilesRun run, params string[] names)
-    {
-        Host.Guard();
+    public FilesDragSource(FilesRun run, params string[] names) : this(names.Select(n => run.In(n)).ToArray()) =>
         run.Note = () => $"drag: source said [{Said.Replace("\n", " ").Trim()}], under the pointer {_under}, app says: "
             + string.Join(" / ", run.AppLog().Split('\n').Where(l => l.Contains(" drag ")).TakeLast(3).Select(l => l.Trim()));
+
+    /// <summary>For another window's test: whole paths, every one inside that test's own folder in the temp folder.</summary>
+    public static FilesDragSource From(string folder, params string[] paths)
+    {
+        string temp = Path.GetFullPath(Path.GetTempPath()), mine = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        Assert.IsTrue(mine.StartsWith(temp, StringComparison.OrdinalIgnoreCase) && mine.Length > temp.Length + 1, "the test's folder is not in the temp folder");
+        foreach (string p in paths) Assert.IsTrue(Path.GetFullPath(p).StartsWith(mine, StringComparison.OrdinalIgnoreCase), "a dragged path is not in the test's own folder");
+        return new(paths);
+    }
+
+    FilesDragSource(string[] paths)
+    {
+        Host.Guard();
         _dir = Path.Combine(Path.GetTempPath(), "mantle-files-dragsource-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(_dir);
         string script = Path.Combine(_dir, "source.ps1");
         File.WriteAllText(script, "Add-Type -IgnoreWarnings -TypeDefinition @'\n" + Code + "\n'@\n[DragSource]::Run($args)\n");
         var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe")) { UseShellExecute = false };
-        foreach (string a in new[] { "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", script, Path.Combine(_dir, "said"), $"{At.X},{At.Y},{At.Width},{At.Height}" }.Concat(names.Select(n => run.In(n))))
+        foreach (string a in new[] { "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", script, Path.Combine(_dir, "said"), $"{At.X},{At.Y},{At.Width},{At.Height}" }.Concat(paths))
             psi.ArgumentList.Add(a);
         _proc = Host.Track(FilesPlainStart.Start(psi));
         if (Host.Until(() => Said.Contains("up"), 30000)) return;

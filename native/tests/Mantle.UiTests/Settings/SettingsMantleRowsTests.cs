@@ -217,11 +217,11 @@ public class SettingsMantleRowsTests
         return Enumerable.Range(0, w * h).Select(i => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3).ToArray();
     }
 
-    /// What Windows groups the window's taskbar button by (PKEY_AppUserModel_ID), read from outside the app.
-    static string AppId(IntPtr hwnd)
+    /// What Windows groups the window's taskbar button by (PKEY_AppUserModel_ID; 4: what a pin of it is called), read from outside the app.
+    internal static string AppId(IntPtr hwnd, uint id = 5)
     {
         Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(hwnd, new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), out IPropertyStore store));
-        var key = new PropKey { Set = new Guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), Id = 5 };
+        var key = new PropKey { Set = new Guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), Id = id };
         try
         {
             Marshal.ThrowExceptionForHR(store.GetValue(ref key, out var v));
@@ -230,7 +230,7 @@ public class SettingsMantleRowsTests
         finally { Marshal.ReleaseComObject(store); }
     }
 
-    static IntPtr Icon(IntPtr hwnd)
+    internal static IntPtr Icon(IntPtr hwnd)
     {
         for (int size = 0; size <= 2; size++)
             if (SendMessageTimeoutW(hwnd, 0x007F, size, 0, 2, 2000, out var icon) != 0 && icon != 0) return icon;   // WM_GETICON
