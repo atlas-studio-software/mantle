@@ -670,7 +670,7 @@ public class ShellTests
         await Open(r);
         for (var i = 0; i < 29; i++) await r.Pass(1000);
         Assert.Equal((1, "Windows is busy"), (r.Count("taskmgr.netsample"), r.Shell.World.NetWhy));
-        await r.Pass(1000);
+        await r.Pass(1300);                         // the beat runs from the early second sample
         Assert.Equal(2, r.Count("taskmgr.netsample"));
     });
 

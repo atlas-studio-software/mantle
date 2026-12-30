@@ -183,7 +183,7 @@ public class ServicesPageTests
         var row = Row(r, "WuSync");
         Choose(r, "WuSync");
         r.Answer(Verb, List(Few.Skip(1).Append(Svc("WuSync", "Contoso Update", "Running", 3300, group: "netsvcs")).ToArray()));
-        await r.Pass(3100);
+        await r.Pass(3400);                                                   // 3 s, at the beat that runs from the early second sample
         Assert.Same(row, Row(r, "WuSync"));
         Assert.Equal(("Running", "3300"), (Cell(r, "WuSync", "status").Text, Cell(r, "WuSync", "pid").Text));
         Assert.Equal("(Start) / Stop / Restart / Open services", Bar(r));
