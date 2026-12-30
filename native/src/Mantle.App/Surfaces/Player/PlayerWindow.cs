@@ -427,7 +427,6 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     void Pointer()
     {
         bool rests = _front && _m.Full && _m.ControlsHidden, other = rests && UnderAnother();
-        Diag();
         if (!_root.Pointer(!rests || other) || rests && !other) return;
         // The page has its usual pointer again. Over the film WinUI draws it. Over a window that came up under the resting mouse nobody
         // may ask for that window's pointer, so ours, which draws nothing, stays there, whatever ended the rest. The mouse put where it
@@ -436,17 +435,6 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         if (Bar.Frame.FrameNative.GetCursorPos(out var at)) SetCursorPos(at.X, at.Y);
         string why = other ? "it came up where the mouse rests" : !_front ? "the film lost the front" : !_m.Full ? "the film left full screen" : "the controls came back";
         Log($"another window is over the film under the mouse ({why}): the pointer is back");
-    }
-
-    string _diag = ""; int _diagN;
-    void Diag()
-    {
-        bool got = Bar.Frame.FrameNative.GetCursorPos(out var at);
-        IntPtr w = got ? Bar.Frame.FrameNative.WindowFromPoint(at) : IntPtr.Zero, top = w == IntPtr.Zero ? w : Win32.GetAncestor(w, 2);
-        string now = $"front {_front} full {_m.Full} hidden {_m.ControlsHidden} at {got} {at.X},{at.Y} top {(top == _hwnd ? "film" : top.ToString("X"))}";
-        _diagN++;
-        if (now == _diag) return;
-        _diag = now; Log($"PTR-DIAG look {_diagN}: {now}");
     }
 
     /// Is the window under the mouse another one than this? Asked as the film's place moves on (about four times a second), and once when the hidden pointer comes back.
