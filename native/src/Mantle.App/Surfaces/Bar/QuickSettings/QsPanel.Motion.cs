@@ -1,5 +1,6 @@
 using System;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Mantle.Core.Features.QuickSettings;
 
@@ -23,6 +24,31 @@ internal sealed partial class QsPanel
         // a tile still being read has no state to have moved from: its first reading is drawn, not settled
         t.WasOn = v.Reading || v.Sub is "Unknown" or "Checking…" ? null : on;
         if (moved && Open) Settle(t, v.Key);
+    }
+
+    const double ScanTurnMs = 960;
+    const int ScanSteps = 8;
+    Storyboard? _spin;
+
+    /// The scan button's arrow turns in eight steps while Mantle scans (qs-more.css .qsx-spin) and stops with it. Reduced
+    /// motion: the word "Scanning…" and the dimmed button say it alone.
+    void SpinScan()
+    {
+        bool want = _wScanning && !Still;
+        if (want == (_spin != null)) return;
+        if (!want) { _spin!.Stop(); _spin = null; return; }
+        var turn = new RotateTransform();
+        var icon = (FrameworkElement)_vScan.Content;
+        icon.RenderTransformOrigin = new Windows.Foundation.Point(.5, .5);
+        icon.RenderTransform = turn;
+        var a = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        for (int i = 0; i <= ScanSteps; i++)
+            a.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ScanTurnMs * i / ScanSteps)), Value = 360.0 * i / ScanSteps });
+        Storyboard.SetTarget(a, turn);
+        Storyboard.SetTargetProperty(a, "Angle");
+        _spin = new Storyboard();
+        _spin.Children.Add(a);
+        _spin.Begin();
     }
 
     void Settle(Tile t, string key)

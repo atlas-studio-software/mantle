@@ -47,6 +47,7 @@ public partial class StripTests
     }
 
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
     static IntPtr Flyout(BarApp app, string name) => FrameProbe.Find(app.Proc.Id, "Mantle pop-up: " + name + " windows");
     static AutomationElement? ById(IntPtr pop, string id) => pop == IntPtr.Zero ? null : Host.Uia.FromHandle(pop).FindFirstDescendant(cf => cf.ByAutomationId(id));
@@ -325,6 +326,31 @@ public partial class StripTests
         Host.Screenshot("preview-too-many");
         FlipTheme(app, "dark", "bar previews: the list took the dark theme", "preview-too-many-dark");
         Assert.IsNotNull(ById(Pop(), "bar.winlist." + (n - 1)), "the list lost its rows when the theme changed");
+        // BAR-234: the rows say which window is in front and which is minimized; a click brings its window up, the X closes it
+        IntPtr low = forms.Hwnds[1], front = forms.Hwnds[2];
+        void Reopen()
+        {
+            if (FrameProbe.Showing(Pop())) { Click(Alpha()!, app: app); Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000, 50), "a click on its icon did not close the list"); }
+            Click(cs.First(c => c.Pinned), app: app);
+            Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()) && ById(Pop(), "bar.winlist.0") != null, 4000), $"the list did not open again; log: {ClickLines(profile)}");
+        }
+        AutomationElement? Row(int form) => Enumerable.Range(0, n).Select(i => ById(Pop(), "bar.winlist." + i)).FirstOrDefault(e => e?.Name == forms.Titles[form]);
+        ShowWindow(low, 6 /* MINIMIZE */);
+        Assert.IsTrue(ZOrder.Foreground(front), "the third window could not take the foreground");
+        long since = LogLength(profile);
+        Assert.IsTrue(Host.Until(() => { Reopen(); return StatusOf(Row(1)) == "minimized" && StatusOf(Row(2)) == "active"; }, 8000, 200),
+            $"the rows do not say which window is minimized and which is in front: [{StatusOf(Row(1))}] [{StatusOf(Row(2))}]");
+        Assert.AreEqual("", StatusOf(Row(0)), "a window that is neither is marked");
+        Row(1)!.Patterns.Invoke.Pattern.Invoke();
+        Assert.IsTrue(Host.Until(() => !Win32.IsIconic(low) && Win32.GetForegroundWindow() == low, 4000, 50), "a click on the minimized window's row did not bring it up in front");
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000, 50), "the list stayed open after a row was clicked");
+        Reopen();
+        int gone = Enumerable.Range(0, n).First(i => ById(Pop(), "bar.winlist." + i)?.Name == forms.Titles[2]);
+        ById(Pop(), "bar.winlist." + gone + ".close")!.Patterns.Invoke.Pattern.Invoke();
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(front), 4000, 50), "the row's X did not close its window");
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000, 50), "the list stayed open after its X closed a window");
+        Assert.IsTrue(Win32.IsWindowVisible(low), "the X closed another window too");
+        Host.LogContains(() => LogSince(profile, since), "bar tasks: window close: ok", "the close was not answered", 4000);
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 }

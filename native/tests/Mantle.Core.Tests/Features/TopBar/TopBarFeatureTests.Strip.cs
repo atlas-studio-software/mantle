@@ -198,6 +198,66 @@ public sealed partial class TopBarFeatureTests
         Assert.DoesNotContain(r.Lines, l => l.Contains("made up") || l.Contains("Sample App"));
     });
 
+    static TopBarFocus FocusNow(Rig r) => (TopBarFocus)r.Events.Published.Last(p => p.Name == "topbar.focus").Payload!;
+
+    [Fact]
+    public void A_title_that_brings_new_menus_replaces_them_and_a_plain_title_keeps_them_TOP_014() => T(async (r, s) =>
+    {
+        await Up(r, s);
+        r.Platform.Raise("topbar", "{\"kind\":\"focus\",\"hwnd\":\"80\",\"title\":\"one\",\"menu\":{\"items\":[{\"label\":\"File\"}]}}");
+        await Tick(r, 50);
+        r.Platform.Raise("topbar", "{\"kind\":\"title\",\"hwnd\":\"80\",\"title\":\"two\",\"menu\":{\"items\":[{\"label\":\"Not said\"}]}}");   // no menuChanged: the menus stay
+        await Tick(r, 50);
+        Assert.Equal(("two", "File"), Now());
+        r.Platform.Raise("topbar", "{\"kind\":\"title\",\"hwnd\":\"80\",\"title\":\"three\",\"menuChanged\":true,\"menu\":{\"items\":[{\"label\":\"Window\"}]}}");
+        await Tick(r, 50);
+        Assert.Equal(("three", "Window"), Now());
+        r.Platform.Raise("topbar", "{\"kind\":\"title\",\"hwnd\":\"80\",\"title\":\"four\",\"menuChanged\":true}");                          // its menus are gone
+        await Tick(r, 50);
+        Assert.Null(FocusNow(r).MenuJson);
+
+        (string, string) Now()
+        {
+            var f = FocusNow(r);
+            return ((string)JsonNode.Parse(f.Json!)!["title"]!, (string)JsonNode.Parse(f.MenuJson!)!["items"]![0]!["label"]!);
+        }
+    });
+
+    [Fact]
+    public void Geometry_turns_Zoom_into_Restore_size_and_back_TOP_015() => T(async (r, s) =>
+    {
+        await Up(r, s);
+        await Front(r, "80", "sample.exe", full: false);
+        Assert.Equal("Zoom", SizeRow());
+        r.Platform.Raise("topbar", "{\"kind\":\"geometry\",\"hwnd\":\"80\",\"zoomed\":true}");
+        await Tick(r, 50);
+        Assert.Equal("Restore size", SizeRow());
+        r.Platform.Raise("topbar", "{\"kind\":\"geometry\",\"hwnd\":\"81\",\"zoomed\":false}");   // another window's
+        await Tick(r, 50);
+        Assert.Equal("Restore size", SizeRow());
+        r.Platform.Raise("topbar", "{\"kind\":\"geometry\",\"hwnd\":\"80\",\"zoomed\":false}");
+        await Tick(r, 50);
+        Assert.Equal("Zoom", SizeRow());
+
+        string SizeRow() => TopBarModel.AppMenu((JsonObject)JsonNode.Parse(FocusNow(r).Json!)!).Single(i => i.Act == "zoom").Label!;
+    });
+
+    [Fact]
+    public void Stepping_aside_closes_an_open_menu_and_coming_back_does_not_TOP_017() => T(async (r, s) =>
+    {
+        var f = await Up(r, s);
+        await Front(r, "80", "sample.exe", full: false);
+        Assert.Empty(Closes());
+        await Front(r, "80", "sample.exe", full: true, kind: "geometry");
+        Assert.True(f.StepAside);
+        Assert.Equal(new[] { "stepped aside" }, Closes());
+        await Front(r, "80", "sample.exe", full: false, kind: "geometry");
+        Assert.False(f.StepAside);
+        Assert.Single(Closes());
+
+        string[] Closes() => r.Events.Published.Where(p => p.Name == "topbar.close").Select(p => ((TopBarClose)p.Payload!).Why).ToArray();
+    });
+
     [Fact]
     public void A_focus_watch_that_fails_is_the_bars_health_TOP_322() => T(async (r, s) =>
     {

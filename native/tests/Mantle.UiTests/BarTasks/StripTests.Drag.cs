@@ -154,4 +154,50 @@ public partial class StripTests
         Assert.IsFalse(LogSince(profile, at).Contains("launch dry run", StringComparison.Ordinal), "the drop opened the app");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
+
+    [TestMethod]
+    public void A_drag_closes_what_is_open_opens_nothing_and_a_save_that_fails_puts_the_icons_back_and_says_so()
+    {
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        var pins = PinFolder("drag3-" + tag, ("Alpha Shell", PowerShellExe), ("Beta Map", CharmapExe), ("Gamma Reg", RegeditExe));
+        const string profile = "uitest-strip-drag3";
+        _profile = profile;
+        if (File.Exists(Overlay(profile))) File.Delete(Overlay(profile));
+        using var app = BarApp.Launch(profile, env: new Dictionary<string, string> { ["MANTLE_TEST_PINS_DIR"] = pins, ["MANTLE_TEST_ORDER_FAIL"] = "made up" });
+        using var win = new Host.Fixture($"Strip drag open {tag}", 520, 60);   // Alpha Shell's own window: at rest its icon would open a preview
+        string[] first = { "Alpha", "Beta", "Gamma" };
+        var cs = new List<Cell>();
+        Assert.IsTrue(Host.Until(() => { cs = Cells(app); return PinOrder(cs).SequenceEqual(first) && cs[0].Open; }, 20000, 250),
+            $"in 20 s the strip did not show the three pins with a window on the first; cells: {Describe(cs)}");
+        List<string> OpenPops() => FrameProbe.All(app.Proc.Id).Where(w => w.Title.StartsWith("Mantle pop-up", StringComparison.Ordinal) && FrameProbe.Showing(w.Hwnd)).Select(w => w.Title).ToList();
+        string Pip() { try { return app.TryFind("bar.more.pip", 300)?.Properties.HelpText.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }
+        Assert.IsFalse(Pip().Contains("order not saved", StringComparison.Ordinal), "the bar says a save failed before any drag");
+
+        // BAR-247: a pop-up is open; the lift closes it, and held still over a slot for three dwells the icon opens nothing
+        app.Find("bar.more").Patterns.Invoke.Pattern.Invoke();
+        Assert.IsTrue(Host.Until(() => OpenPops().Contains("Mantle pop-up: More"), 4000, 50), "the More menu did not open");
+        cs = Cells(app);
+        long at = LogLength(profile);
+        var held = new List<string>();
+        bool gone = false;
+        DragTo(app, Centre(cs[0].Rect), Centre(cs[2].Rect), () => {
+            gone = Host.Until(() => OpenPops().Count == 0, 3000, 50);
+            var until = DateTime.UtcNow.AddMilliseconds(1200);
+            while (DateTime.UtcNow < until) { held.AddRange(OpenPops()); Thread.Sleep(60); }
+        });
+        Host.LogContains(() => LogSince(profile, at), "bar tasks: drag: lifted a pinned app at 1 of 3", "the press and move never lifted the icon", 4000);
+        Assert.IsTrue(gone, "the More menu stayed open over a drag");
+        Assert.AreEqual(0, held.Count, $"something opened during the drag: {string.Join(", ", held.Distinct())}");
+
+        // BAR-244: the save fails: the icons go back, the bar says so in words
+        Host.LogContains(() => LogSince(profile, at), "bar tasks: drag: The pinned apps' new order was not saved, so they went back: ", "the failed save was not told", 6000);
+        cs = WaitPins(app, first, 4000, "after a save that failed");
+        CollectionAssert.AreEqual(cs.OrderBy(c => c.Rect.X).Select(c => c.Index).ToArray(), cs.Select(c => c.Index).ToArray(), $"the icons did not go back on screen: {Describe(cs)}");
+        string pip = "";
+        Assert.IsTrue(Host.Until(() => (pip = Pip()).Contains("order not saved: The pinned apps' new order was not saved, so they went back: ", StringComparison.Ordinal), 4000, 100),
+            $"the bar's More button does not say the order was not saved: '{pip}'");
+        StringAssert.StartsWith(pip, "warn: ", "the failed save is not a warning");
+        Assert.IsFalse(LogSince(profile, at).Contains("launch dry run", StringComparison.Ordinal), "the drop opened the app");
+        Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
+    }
 }

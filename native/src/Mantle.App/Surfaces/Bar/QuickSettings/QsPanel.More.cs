@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Features.BarShell;
 using Mantle.Core.Features.QuickSettings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -26,8 +27,10 @@ namespace Mantle.App.Surfaces.Bar.QuickSettings;
 internal sealed partial class QsPanel
 {
     /// The pop-up's room: its height re-asked, the keyboard taken and given back for the password field, and the close
-    /// (a way out that opened Windows' own panel closes quick settings, as qs-tiles.js's ctx.close does).
-    public sealed record Room(Func<double, double, bool> Resize, Func<(bool Ok, string Words)> TakeKeys, Action<string> GiveKeys, Action<string>? Close = null, Func<bool>? Reduced = null);
+    /// (a way out that opened something closes quick settings, as qs-tiles.js's ctx.close does), and the settings links
+    /// (address, who asks), which open Mantle Settings (BarWindow.SettingsLink.cs).
+    public sealed record Room(Func<double, double, bool> Resize, Func<(bool Ok, string Words)> TakeKeys, Action<string> GiveKeys, Action<string>? Close = null, Func<bool>? Reduced = null,
+        Func<string, string, System.Threading.Tasks.Task<SettingsLink.Said>>? Open = null);
 
     public const double SubHeightDip = QsMoreView.ViewHeightDip + 2 * PadY + 2;
 
@@ -38,8 +41,11 @@ internal sealed partial class QsPanel
     StackPanel _vList = null!, _vNotes = null!;
     ScrollViewer _vScroll = null!;
     readonly Dictionary<string, string> _vNote = new(StringComparer.Ordinal);
-    string? _view, _moreTarget, _moreWhat;
-    int _gen;
+    /// Which list is open and what is under way in it: leaving the list ends it all (QsWork).
+    readonly QsWork _work = new();
+    string? _view => _work.View;
+    int _gen => _work.Gen;
+    string? _moreTarget, _moreWhat;
     bool _kbd;
     double _fitted;
 
@@ -47,22 +53,23 @@ internal sealed partial class QsPanel
     JsonObject? _wifiData, _devData, _mixData, _btData;
 
     string? _wOpen, _wPwFor;
-    (string Key, string What)? _wBusy;
+    (string Key, string What)? _wBusy { get => _work.Wifi; set => _work.Wifi = value; }
     readonly Dictionary<string, QsRowFail> _wFail = new(StringComparer.Ordinal);
     readonly Dictionary<string, bool> _wAuto = new(StringComparer.Ordinal);
-    bool _wScanning;
+    bool _wScanning { get => _work.Scanning; set => _work.Scanning = value; }
     string _wSig = "";
     PasswordBox? _pw;
     TextBlock? _pwProblem;
 
     string? _bOpen;
-    (string Id, string What)? _bBusy;
+    (string Id, string What)? _bBusy { get => _work.Bt; set => _work.Bt = value; }
     readonly Dictionary<string, QsRowFail> _bFail = new(StringComparer.Ordinal);
     bool _bWatch;
     int _bTick;
     string _bSig = "";
 
-    string? _aBusyDev, _aDevErr;
+    string? _aBusyDev { get => _work.Output; set => _work.Output = value; }
+    string? _aDevErr;
     string _aDevSig = "", _aKeys = "";
     int _aTick;
     StackPanel _aDevs = null!, _aMix = null!;
@@ -74,7 +81,7 @@ internal sealed partial class QsPanel
         public string Key = ""; public JsonObject S = null!;
         public Slider Range = null!; public Border? Track; public TextBlock Name = null!, Val = null!, Err = null!; public Button Mute = null!; public Canvas Glyph = null!;
         public UIElement? Ico;   // the bell or the app's letter, re-inked on a theme change (ThemeView)
-        public bool Drag, InFlight, Painting; public double? Waiting; public long DragUntil; public string? Error;
+        public bool Painting; public HeldSlider Hold = null!; public long DragUntil; public string? Error;
     }
 
     static readonly string[] ChevR = { "c|M6.2 3.6L10.6 8l-4.4 4.4" }, ChevL = { "c|M9.8 3.6L5.4 8l4.4 4.4" };
@@ -154,8 +161,7 @@ internal sealed partial class QsPanel
             _log($"qs: the {kind} view did not open: " + (!Open ? "the panel is not open" : $"the {_view} view is open"));
             return;
         }
-        _gen++;
-        _view = kind;
+        _work.Enter(kind);
         if (kind == "more") { EnterMore(); return; }   // the sparse layout's more-settings view (QsPanel.MoreSettings.cs)
         _vNote.Clear();
         Swap(MainView, _sub);   // the islands look: sink and lift (QsPanel.Islands.cs)
@@ -192,13 +198,14 @@ internal sealed partial class QsPanel
     /// Back to the main view (the back arrow), or the view left because the pop-up closed (<paramref name="closing"/>).
     void Back(string why, bool closing = false)
     {
-        if (_view == null) return;
-        _gen++;
+        if (_view is not { } left) return;
+        _work.Leave();
+        SpinScan();
         if (_kbd) ReleaseKeys(closing ? "the panel closed" : "the view was left");
-        if (_view == "more") { BackMore(why, closing); return; }
-        if (_view == "bt") _ = Call("qs.bt.watch", new JsonObject { ["on"] = false });   // always sent: a stop is idempotent
+        if (left == "more") { BackMore(why, closing); return; }
+        if (left == "bt") _ = Call("qs.bt.watch", new JsonObject { ["on"] = false });   // always sent: a stop is idempotent
         _log($"qs: the {_vTitle.Text} view closed ({why})");
-        _view = null; _wPwFor = null; _pw = null; _pwProblem = null; _wSig = ""; _bSig = ""; _aDevSig = ""; _aKeys = "";
+        _wPwFor = null; _pw = null; _pwProblem = null; _wSig = ""; _bSig = ""; _aDevSig = ""; _aKeys = "";
         _aRows.Clear();
         Swap(_sub, MainView, closing);   // a close jumps (the pop-up's own exit is the motion)
         if (closing) return;
@@ -262,7 +269,7 @@ internal sealed partial class QsPanel
         if (y > 0) Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.PostUi("bar quicksettings work", () => { if (_view != null) _vScroll.ChangeView(null, y, null, true); });
     }
 
-    bool Alive(int g, string view) => Open && g == _gen && _view == view;
+    bool Alive(int g, string view) => Open && _work.Alive(g, view);
 
     /// One chain per open view: the next step only after the last one answered.
     async Task Loop(int g, string view, Func<int> ms, Func<Task> step)
@@ -449,6 +456,7 @@ internal sealed partial class QsPanel
         _vStatus.Text = _wScanning ? "Scanning…" : _wBusy is { } b ? (b.What == "connect" ? "Connecting…" : "Disconnecting…") : "";
         _vScan.IsEnabled = !_wScanning;
         _vScan.Opacity = _wScanning ? .55 : 1;
+        SpinScan();
     }
 
     /// force: redraw even if nothing changed. A poll never redraws over an open password field (it would wipe it).
@@ -501,16 +509,16 @@ internal sealed partial class QsPanel
     UIElement NetBody(JsonObject n, string key)
     {
         var body = Body();
-        bool busy = _wBusy is { } b && b.Key == key, other = _wBusy is { } o && o.Key != key;
-        string? otherWhy = other ? "Mantle is busy with another network; wait for it to finish" : null;
+        bool busy = _wBusy is { } b && b.Key == key;
         bool connected = QsParts.IsTrue(n["connected"]);
         _wFail.TryGetValue(key, out var f);
         if (f != null && f.Shows(connected)) Error(body, f.Lead, f.Reason, "qs.wifi.error");
-        string act = QsParts.Str(n["action"]) ?? "";
+        var way = QsMoreView.WifiAction(n, _wBusy?.Key, f);
+        string act = way.Kind;
+        if (way.Hint != null) body.Children.Add(Hint(way.Hint));
         if (act == "disconnect") {
-            body.Children.Add(Buttons(Act("qs.wifi.disconnect", busy ? "Disconnecting…" : "Disconnect", false, !busy && !other, otherWhy, () => _ = Disconnect(key))));
-        } else if (act is "connect" or "open" or "password") {
-            if (act == "open") body.Children.Add(Hint("An open network: other people nearby might be able to see what you send over it."));
+            body.Children.Add(Buttons(Act("qs.wifi.disconnect", way.Label, false, way.Enabled, way.Why, () => _ = Disconnect(key))));
+        } else if (act != "windows") {
             if (act != "connect") {
                 var box = new CheckBox { Content = new TextBlock { Text = "Connect automatically", FontSize = 12.5 }, IsChecked = !_wAuto.TryGetValue(key, out var au) || au, MinHeight = 28 };
                 QsLook.Tick(box, B);
@@ -522,18 +530,16 @@ internal sealed partial class QsPanel
             if (_wPwFor == key) body.Children.Add(PasswordForm(n, key, busy));
             else {
                 var list = new List<Button>();
-                if (f != null && !connected && (act == "connect" || f.Op == "kbd"))
-                    list.Add(Act("qs.wifi.windows", "Windows Wi-Fi list", false, true,
-                        f.Op == "kbd" ? "Type the password in Windows’ own Wi-Fi list" : "Windows can update a saved password there",
+                if (way.ListTip != null)
+                    list.Add(Act("qs.wifi.windows", "Windows Wi-Fi list", false, true, way.ListTip,
                         () => OpenSettings("ms-availablenetworks:", "the Windows Wi-Fi list")));
-                list.Add(Act("qs.wifi.connect", busy ? "Connecting…" : "Connect", true, !busy && !other, otherWhy, () => {
+                list.Add(Act("qs.wifi.connect", way.Label, true, way.Enabled, way.Why, () => {
                     if (act == "password") AskPassword(key); else _ = Connect(n, key, null);
                 }));
                 body.Children.Add(Buttons(list.ToArray()));
             }
         } else {
-            body.Children.Add(Hint("Mantle can’t connect this one: " + (QsParts.Str(n["why"]) ?? "Windows handles this kind of network") + "."));
-            body.Children.Add(Buttons(Act("qs.wifi.windows", "Open Windows Wi-Fi settings", true, true, null, () => OpenSettings("ms-availablenetworks:", "the Windows Wi-Fi list"))));
+            body.Children.Add(Buttons(Act("qs.wifi.windows", way.Label, true, way.Enabled, way.Why, () => OpenSettings("ms-availablenetworks:", "the Windows Wi-Fi list"))));
         }
         return body;
     }
@@ -682,9 +688,9 @@ internal sealed partial class QsPanel
         await RenewBt(g);
         _bTick = 0;
         _ = Loop(g, "bt", () => _bWatch ? QsMoreView.BtRenewMs : QsMoreView.BtPollMs, async () => {
-            _bTick++;
-            if (_bWatch) await RenewBt(g);
-            else { if (_bTick % (QsMoreView.BtRenewMs / QsMoreView.BtPollMs) == 0) await RenewBt(g); await ReadBt(g); }
+            var (renew, read) = QsMoreView.BtStep(_bWatch, ++_bTick);
+            if (renew) await RenewBt(g);
+            if (read) await ReadBt(g);
         });
     }
 
@@ -739,7 +745,7 @@ internal sealed partial class QsPanel
             case "empty": StateBlock(_vList, v.Title!, v.Why, "Add device", AddDevice, false, accent: true); return;
         }
         for (int i = 0; i < list.Count; i++) _vList.Children.Add(BtRow(list[i], i, busy));
-        var add = RowHead("qs.bt.add", "Add device", "Pair it in Windows’ Settings", PlusPaths, "Pair a new device in Settings › Bluetooth & devices", false, false);
+        var add = RowHead("qs.bt.add", "Add device", "Pair it in Settings", PlusPaths, "Pair a new device in Settings › Bluetooth & devices", false, false);
         add.Click += (_, _) => AddDevice();
         _vList.Children.Add(add);
     }
@@ -953,15 +959,16 @@ internal sealed partial class QsPanel
         row.Err = Hint("", warn: true); row.Err.Visibility = Visibility.Collapsed;
         wrap.Children.Add(top); wrap.Children.Add(line); wrap.Children.Add(row.Err);
         _aMix.Children.Add(wrap);
-        row.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Drag = true), true);
-        row.Range.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Drag = false), true);
-        row.Range.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Drag = false), true);
+        row.Hold = new HeldSlider(v => SetApp(row, v, null), Gap, () => Environment.TickCount64, () => { if (_view == "sound") PaintApp(row, row.S); });
+        row.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Hold.Press()), true);
+        row.Range.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Hold.LetGo()), true);
+        row.Range.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => row.Hold.LetGo()), true);
         row.Range.ValueChanged += (_, e) => {
             if (row.Painting) return;
             int v = (int)Math.Round(e.NewValue);
             row.DragUntil = Environment.TickCount64 + 700;
             row.Val.Text = v + "%";
-            PushApp(row, v);
+            row.Hold.Push(v);
         };
         row.Mute.Click += (_, _) => _ = SetApp(row, null, !QsParts.IsTrue(row.S["muted"]));
         return row;
@@ -984,7 +991,7 @@ internal sealed partial class QsPanel
         row.Name.Text = QsMoreView.AppName(s);
         ToolTipService.SetToolTip(row.Name, QsMoreView.AppTip(s));
         row.Name.Foreground = QsParts.IsTrue(s["active"]) ? B("LgInk") : B("LgInk3");
-        bool dragging = row.Drag || Environment.TickCount64 < row.DragUntil || row.InFlight;
+        bool dragging = row.Hold.Held || Environment.TickCount64 < row.DragUntil;
         if (!dragging && QsParts.Num(s["level"]) is double lv) {
             row.Painting = true;
             try { row.Range.Value = Math.Round(lv); } finally { row.Painting = false; }
@@ -1008,34 +1015,14 @@ internal sealed partial class QsPanel
         row.Err.Visibility = row.Error != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// qs-send.js: one set in flight, only the newest level waiting, the level the pointer stops on always sent.
-    void PushApp(AppRow row, double v)
-    {
-        if (row.InFlight) { row.Waiting = v; return; }
-        row.InFlight = true;
-        _ = SendApp(row, v);
-    }
-
-    async Task SendApp(AppRow row, double v)
-    {
-        double? next = v;
-        while (next is double n) {
-            row.Waiting = null;
-            await SetApp(row, n, null);
-            next = row.Waiting;
-        }
-        row.InFlight = false;
-        if (_view == "sound") PaintApp(row, row.S);
-    }
-
-    async Task SetApp(AppRow row, double? level, bool? muted)
+    async Task<bool> SetApp(AppRow row, double? level, bool? muted)
     {
         int g = _gen;
         var args = new JsonObject { ["key"] = row.Key };
         if (level is double l) args["level"] = (int)l;
         if (muted is bool m) { args["muted"] = m; row.Mute.Opacity = .6; }
         var r = await Call("qs.audio.session", args);
-        if (!Alive(g, "sound")) return;
+        if (!Alive(g, "sound")) return QsParts.IsOk(r);
         row.Mute.Opacity = 1;
         bool dry = QsParts.IsTrue(r["dryRun"]);
         row.Error = QsParts.IsOk(r) ? (dry ? "A test run: " + (QsParts.Str(r["reason"]) ?? "nothing was sent") : null) : QsParts.Str(r["reason"]) ?? "no reason given";
@@ -1045,5 +1032,6 @@ internal sealed partial class QsPanel
             else PaintApp(row, row.S);
             if (!QsParts.IsOk(r)) _ = ReadSessions(g);
         }
+        return QsParts.IsOk(r);
     }
 }

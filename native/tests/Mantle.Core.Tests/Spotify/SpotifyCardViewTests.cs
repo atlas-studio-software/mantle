@@ -217,6 +217,10 @@ public sealed class SpotifyCardViewTests
         var rows = l.Where(i => i.Row != null).Select(i => i.Row!).ToList();
         Assert.Equal(new[] { "One", "Two", "Three" }, rows.Select(r => r.Name));
         Assert.Contains(rows[0].Tools, t => t.Id == "remove");
+        Assert.Equal(new[] { "up:False", "down:True", "remove:True" }, rows[0].Tools.Select(t => t.Id + ":" + t.Enabled));   // disabled at the ends
+        Assert.Equal(new[] { "up:True", "down:False", "remove:True" }, rows[1].Tools.Select(t => t.Id + ":" + t.Enabled));
+        Assert.Equal(new[] { "remove" }, rows[2].Tools.Select(t => t.Id));                                                  // not queued by hand: it cannot move
+        Assert.Equal(new[] { "Move up (Alt+Up)", "Move down (Alt+Down)", "Remove from queue (Delete)" }, rows[0].Tools.Select(t => t.Tip));
         Assert.Contains("(the song before it are skipped)", rows[1].Tip);
         Assert.Contains("(the 2 songs before it are skipped)", rows[2].Tip);
     }
@@ -252,6 +256,43 @@ public sealed class SpotifyCardViewTests
         Assert.True(l[3].Row!.Round);
         Assert.True(SpotifyCardView.Results(r, null, "se", "", new HashSet<string> { Track(7) })[1].Row!.Tools.Single() is { Text: "Added", Enabled: false });
         Assert.Equal("No results for “zz”", SpotifyCardView.Results(J("{}"), null, "zz", "", None)[0].Block?.Head);
+        Assert.Equal("Check the spelling, or try fewer words.", SpotifyCardView.Results(J("{}"), null, "zz", "", None)[0].Block?.Line);
+        var bad = SpotifyCardView.Results(r, "it timed out", "se", "", None).Single().Block;
+        Assert.Equal(("Search didn’t work", "again:search", "Try again", "it timed out"), (bad?.Head, bad?.Act?.Id, bad?.Act?.Text, bad?.Raw));
+    }
+
+    [Fact]
+    public void The_lists_keys_walk_move_remove_and_add_and_leave_the_rest_to_the_row()
+    {
+        var q = J("{\"caps\":{\"move\":true,\"remove\":true},\"queued\":[" +
+            "{\"uri\":\"" + Track(1) + "\",\"uid\":\"a1\",\"name\":\"One\"},{\"uri\":\"" + Track(2) + "\",\"uid\":\"a2\",\"name\":\"Two\"}]," +
+            "\"nextUp\":[{\"uri\":\"" + Track(3) + "\",\"uid\":\"a3\",\"name\":\"Three\"}]}");
+        var rows = SpotifyCardView.Queue(q, null, false, "").Where(i => i.Row != null).Select(i => i.Row!).ToList();
+        SpotifyCardView.SpotKey Press(string key, int at, bool alt = false, bool shift = false, bool typed = false, SpotRow? row = null) =>
+            SpotifyCardView.ListKey(key, alt, shift, row ?? rows[at], at, rows.Count, typed);
+
+        Assert.Equal((1, 0, 2, 0), (Press("Down", 0).To, Press("Up", 1).To, Press("End", 0).To, Press("Home", 2).To));
+        Assert.Equal(new(true), Press("Down", 2));                                                // it stops at the last row
+        Assert.Equal((false, true), (Press("Up", 0).Box, Press("Up", 0, typed: true).Box));       // up from the first result is the search box
+        Assert.Equal(("down", "up", "", ""), (Press("Down", 0, alt: true).Tool, Press("Up", 1, alt: true).Tool, Press("Up", 0, alt: true).Tool, Press("Down", 2, alt: true).Tool));
+        Assert.Equal(("remove", "remove"), (Press("Delete", 2).Tool, Press("Back", 0).Tool));
+
+        var found = SpotifyCardView.Results(J("{\"tracks\":[{\"uri\":\"" + Track(7) + "\",\"kind\":\"track\",\"name\":\"Seven\"}],\"artists\":[{\"uri\":\"spotify:artist:0000000000000000000002\",\"kind\":\"artist\",\"name\":\"Band\"}]}"), null, "se", "", None);
+        Assert.Equal("add", Press("Enter", 0, shift: true, row: found[1].Row).Tool);
+        Assert.False(Press("Enter", 0, row: found[1].Row).Handled);                               // Enter alone plays
+        Assert.False(Press("Enter", 1, shift: true, row: found[3].Row).Handled);                  // an artist has no "+": the row plays
+        Assert.False(Press("Delete", 1, row: found[3].Row).Handled);
+    }
+
+    [Fact]
+    public void After_a_repaint_the_focus_is_on_the_same_song_or_on_the_one_in_its_place()
+    {
+        string[] now = { "a", "b", "c" };
+        Assert.Equal(2, SpotifyCardView.FocusAfter(now, "c", 0));     // it moved down
+        Assert.Equal(1, SpotifyCardView.FocusAfter(now, "gone", 1));  // removed: the next one
+        Assert.Equal(2, SpotifyCardView.FocusAfter(now, "gone", 3));  // the last one was removed
+        Assert.Equal(-1, SpotifyCardView.FocusAfter(now, "a", -1));   // the focus was not in the list
+        Assert.Equal(-1, SpotifyCardView.FocusAfter(Array.Empty<string>(), "a", 0));
     }
 
     [Fact]

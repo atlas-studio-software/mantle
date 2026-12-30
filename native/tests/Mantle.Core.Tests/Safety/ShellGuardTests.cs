@@ -30,11 +30,11 @@ public class ShellGuardTests
         public int ScriptRuns;
         public string? Blocked;
         public ShellGuard G;
-        public Rig(bool test = false, bool tbhide = true)
+        public Rig(bool test = false, bool tbhide = true, bool edgeclip = true, bool pill = true)
         {
             P.SetStatus(PlatformState.Ok, "sidecar 0.3.0 running");
             G = new ShellGuard(new ShellGuardOptions {
-                Platform = P, State = Hub, Host = Host, Test = test, TbHide = tbhide, RecoveryCommand = "RECOVER",
+                Platform = P, State = Hub, Host = Host, Test = test, TbHide = tbhide, EdgeClip = edgeclip, Pill = pill, RecoveryCommand = "RECOVER",
                 Log = Log.Add, Blocked = () => Blocked, StopFeatures = w => { Stopped.Add(w); return Task.CompletedTask; },
                 RunScript = () => { ScriptRuns++; return ScriptOk ? (true, null) : (false, "exit 1"); },
             });
@@ -56,6 +56,31 @@ public class ShellGuardTests
         Assert.Contains("2 px short of the bottom row", r.S.EdgeClip.Reason);
         Assert.Equal(new[] { "taskbar", "edgeclip", "tbhide" }, r.P.Calls.Select(c => c.Verb).ToArray());
         Assert.DoesNotContain(r.P.Calls, c => c.Verb is "move" or "hide" or "show");   // never moves or hides an Explorer window
+    }
+
+    [Fact]
+    public async Task BAR_167_an_edge_clip_that_is_not_used_says_why_and_asks_nothing_when_it_is_off()
+    {
+        // turned off by the switch: the cursor is left alone and the sidecar is never asked
+        var off = new Rig(edgeclip: false);
+        await off.G.ApplyEdgeClipAsync();
+        Assert.Empty(off.P.Calls);
+        Assert.Equal((false, false), (off.S.EdgeClip.On, off.S.EdgeClip.Applied));
+        Assert.Equal("--no-edgeclip: the cursor can reach the bottom row, so the Windows taskbar may slide up through the island's gaps", off.S.EdgeClip.Reason);
+
+        // the full-width bar covers the edge itself, so a refusal is no fault of the shell
+        var flush = new Rig(pill: false);
+        flush.P.Handle("edgeclip", _ => PlatformReply.Fail(PlatformOutcome.Failed, "more than one monitor"));
+        await flush.G.ApplyEdgeClipAsync();
+        Assert.False(flush.S.EdgeClip.On);
+        Assert.Equal("not used: the full-width bar covers the bottom edge itself, and the clip was unavailable anyway (more than one monitor)", flush.S.EdgeClip.Reason);
+
+        // the island: the same refusal is a gap the user is told about, and an old exe says what to do
+        var island = new Rig();
+        island.P.Handle("edgeclip", _ => PlatformReply.Fail(PlatformOutcome.Failed, "unknown command: edgeclip"));
+        await island.G.ApplyEdgeClipAsync();
+        Assert.Equal((true, false), (island.S.EdgeClip.On, island.S.EdgeClip.Applied));
+        Assert.StartsWith("the Windows taskbar can slide up through the island's gaps: the sidecar exe has no \"edgeclip\" command yet: ", island.S.EdgeClip.Reason);
     }
 
     [Fact]

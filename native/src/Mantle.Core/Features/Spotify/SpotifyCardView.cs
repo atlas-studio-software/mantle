@@ -313,6 +313,41 @@ public static class SpotifyCardView
         return l;
     }
 
+    /// <summary>What a key does on a row of the list: its tool, a walk to another row, or back to the search box. Not
+    /// handled: the row's own button gets the key.</summary>
+    public readonly record struct SpotKey(bool Handled, string Tool = "", int To = -1, bool Box = false);
+
+    /// <summary>The list's keys. <paramref name="key"/>: Up, Down, Home, End, Delete, Back or Enter.</summary>
+    public static SpotKey ListKey(string key, bool alt, bool shift, SpotRow row, int at, int count, bool typed)
+    {
+        SpotKey Does(string tool, bool always)
+        {
+            var t = row.Tools.FirstOrDefault(t => t.Id == tool);
+            return t == null ? new(always) : new(true, t.Enabled ? tool : "");
+        }
+        return key switch
+        {
+            "Up" when alt => Does("up", true),
+            "Down" when alt => Does("down", true),
+            "Delete" or "Back" => Does("remove", false),
+            "Enter" when shift => Does("add", false),
+            "Up" when at == 0 => new(true, Box: typed),
+            "Up" => new(true, To: at - 1),
+            "Down" => new(true, To: at + 1 < count ? at + 1 : -1),
+            "Home" => new(true, To: 0),
+            "End" => new(true, To: count - 1),
+            _ => default,
+        };
+    }
+
+    /// <summary>The row that has the focus after a repaint: the same one, or the one that took a removed one's place.</summary>
+    public static int FocusAfter(IReadOnlyList<string> keys, string key, int at)
+    {
+        if (at < 0 || keys.Count == 0) return -1;
+        for (var i = 0; i < keys.Count; i++) if (keys[i] == key) return i;
+        return Math.Min(at, keys.Count - 1);
+    }
+
     static readonly (string Key, string Head)[] Groups = { ("tracks", "Songs"), ("artists", "Artists"), ("albums", "Albums"), ("playlists", "Playlists") };
     public static List<SpotItem> Results(JsonNode? r, string? err, string query, string busy, IReadOnlySet<string> added)
     {

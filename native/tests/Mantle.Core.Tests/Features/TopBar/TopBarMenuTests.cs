@@ -344,6 +344,9 @@ public sealed class TopBarMenuTests
         var rename = r.Commit()!;
         Assert.Equal("layouts.rename {\"from\":\"Work\",\"to\":\"Office\"}", A(rename));
         Assert.Equal("Rename Work: another layout is already called Office", TopBarMenu.ResultNote(rename.Label, false, "another layout is already called Office", false));
+        Assert.Equal("layouts.rename {\"from\":\"Work\",\"to\":\"Office\"}", A(r.Commit()!));
+        r.Activate(2, 0, 0, Npp, null); r.Edit = (r.Edit!.Value.Item, "Office");
+        Assert.Equal("Rename Work: a layout called Office is there already", TopBarMenu.ResultNote(r.Commit()!.Label, false, "a layout called Office is there already", false));   // TOP-045
         // Save layout… > New layout…: an empty box; Enter saves; Replace <name> is confirmed
         var s = Mantle(layouts: st);
         s.PushSub(0, 7, 8, 230, 100, null);
@@ -352,6 +355,7 @@ public sealed class TopBarMenuTests
         s.Edit = (s.Edit!.Value.Item, "Home");
         var save = s.Commit()!;
         Assert.Equal(("layouts.save {\"name\":\"Home\"}", "Save layout"), (A(save), save.Label));
+        Assert.Equal("Save layout: the disk is full", TopBarMenu.ResultNote(save.Label, false, "the disk is full", false));
         Assert.Equal(MenuDo.Armed, s.Activate(1, 2, 0, Npp, null).Do);
         Assert.Equal("layouts.save {\"name\":\"Work\",\"replace\":true}", A(s.Activate(1, 2, 400, Npp, null).Call!));
     }

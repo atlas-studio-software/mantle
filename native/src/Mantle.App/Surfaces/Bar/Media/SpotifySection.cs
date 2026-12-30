@@ -283,7 +283,8 @@ internal sealed class SpotifySection
         }
         Rove(_rows.Find(r => r.Row.Key == _rove) ?? _rows.FirstOrDefault());
         // a removed row hands the focus to the one that took its place
-        if (at >= 0 && _rows.Count > 0) Take((_rows.Find(r => r.Row.Key == key) ?? _rows[Math.Min(at, _rows.Count - 1)]).Main, FocusState.Programmatic);
+        int now = SpotifyCardView.FocusAfter(_rows.ConvertAll(r => r.Row.Key), key, at);
+        if (now >= 0) Take(_rows[now].Main, FocusState.Programmatic);
     }
 
     TextBlock Words(string text, double size, string ink, Thickness pad, bool strong)
@@ -434,25 +435,12 @@ internal sealed class SpotifySection
         int i = _rows.FindIndex(r => ReferenceEquals(r.Main, e.OriginalSource));
         if (i < 0) return;
         var row = _rows[i].Row;
-        string tool = e.Key switch
-        {
-            VirtualKey.Up when e.KeyStatus.IsMenuKeyDown => "up",
-            VirtualKey.Down when e.KeyStatus.IsMenuKeyDown => "down",
-            VirtualKey.Delete or VirtualKey.Back => "remove",
-            VirtualKey.Enter when Shift() => "add",
-            _ => "",
-        };
-        if (tool != "")
-        {
-            e.Handled = true;
-            if (row.Tools.Any(t => t.Id == tool && t.Enabled)) _card.Tool(row, tool);
-            return;
-        }
-        int to = e.Key switch { VirtualKey.Up => i - 1, VirtualKey.Down => i + 1, VirtualKey.Home => 0, VirtualKey.End => _rows.Count - 1, _ => int.MinValue };
-        if (to == int.MinValue) return;
+        var does = SpotifyCardView.ListKey(e.Key.ToString(), e.KeyStatus.IsMenuKeyDown, Shift(), row, i, _rows.Count, _typed != "");
+        if (!does.Handled) return;
         e.Handled = true;
-        if (to < 0) { if (_typed != "") _q.Focus(FocusState.Keyboard); return; }
-        GoTo(Math.Min(to, _rows.Count - 1));
+        if (does.Tool != "") _card.Tool(row, does.Tool);
+        else if (does.Box) _q.Focus(FocusState.Keyboard);
+        else GoTo(does.To);
     }
     void GoTo(int i)
     {

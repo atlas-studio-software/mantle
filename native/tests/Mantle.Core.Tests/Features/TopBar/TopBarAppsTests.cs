@@ -27,6 +27,7 @@ public class TopBarAppsTests
         public JsonObject Freed = new() { ["ok"] = true, ["freed"] = 210 * MB };
         public JsonObject Caps = new() { ["gpus"] = 1, ["gpuLow"] = true, ["gpuLowWhy"] = null, ["gpuPref"] = false };
         public bool Hold, Silent, Throws, Test, Off;
+        public string? Quiet;
         public int Draws;
         readonly List<Action> _held = new();
         static readonly (string K, string L, int N, bool? Shared, string? Why, string? Deny, double Cpu, double Mem, double Gpu)[] Apps =
@@ -76,7 +77,7 @@ public class TopBarAppsTests
                 case "apppower.trim": return (JsonObject)Freed.DeepClone();
                 case "apppower.reset": s["set"] = AppPowerSet.Default.ToJson(); s["remembered"] = false; break;
             }
-            return new JsonObject { ["ok"] = true, ["row"] = Row(k) };
+            return new JsonObject { ["ok"] = true, ["row"] = Row(k), ["reason"] = Quiet };
         }
         public JsonObject Json(string kinds = "k1 k2 k3 k4 k5")
         {
@@ -249,6 +250,23 @@ public class TopBarAppsTests
             Assert.Equal((false, "Mantle didn’t answer, so nothing changed"), (b.At("k1").Set.Eco, b.At("k1").Lines[0].Text));
         }
         Assert.True(b.Draws > 0);
+    }
+
+    [Fact]
+    public void A_change_that_took_but_was_not_saved_says_so_quietly_and_a_rows_note_goes_after_20_seconds_TOP_131()
+    {
+        var b = new Bench().Show("cpu");
+        b.Quiet = "It is not kept for next time: the disk is full";
+        b.M.Toggle("k:k1"); b.Press("k1", "eco"); b.Quiet = null;
+        Assert.True(b.At("k1").Set.Eco);                                          // it took
+        var l = Assert.Single(b.At("k1").Lines);
+        Assert.Equal((false, true, "It is not kept for next time: the disk is full"), (l.Bad, l.Status, l.Text));
+        // a failed press whose panel is folded before the answer: the words stay on the row for 20 s
+        b.Hold = true; b.Fail.Add("k1"); b.Press("k1", "cpuCap", "25"); b.M.Toggle("k:k1"); b.Answer();
+        Assert.True(Assert.Single(b.At("k1").Lines).Bad);
+        b.Now += TopBarApps.NoteMs; Assert.Single(b.At("k1").Lines);
+        b.Now += 1; Assert.Empty(b.At("k1").Lines);
+        Assert.Equal(20000, TopBarApps.NoteMs);
     }
 
     [Fact]

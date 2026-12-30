@@ -34,7 +34,8 @@ public sealed partial class BarWindow
                 : (false, "a test instance never takes the keyboard from whoever is at the machine, so a password cannot be typed here"),
             GiveKeys: why => popups.GiveBackKeyboard(why),
             Close: why => { if (popups.OpenKey == "qs") popups.Close(why); },
-            Reduced: () => ReducedMotion));
+            Reduced: () => ReducedMotion,
+            Open: OpenSettingsLink));
         if (Host.Args.Test && keys) Host.Log.Line($"qs: {QsKeysEnv}=1: this test panel may take the keyboard for the password field");
         foreach (var b in new[] { VolumeBtn, NetworkBtn, BatteryBtn }) {
             var anchor = b;

@@ -7,6 +7,12 @@ using System.Text.RegularExpressions;
 
 namespace Mantle.Core.Features.QuickSettings;
 
+/// <summary>What an open network's row offers.</summary>
+/// <param name="Kind">connect | open | password | disconnect | windows (only Windows can connect it).</param>
+/// <param name="Why">Why the button cannot be pressed now.</param>
+/// <param name="ListTip">Set: Windows' own Wi-Fi list is offered next to the button, and why.</param>
+public sealed record QsNetAction(string Kind, string Label, bool Enabled, string? Why, string? Hint, string? ListTip);
+
 /// <summary>What a whole view shows when it is not a list: a title, why, and its one way forward.</summary>
 public sealed record QsViewState(string State, string? Title, string? Why);
 
@@ -104,6 +110,23 @@ public static class QsMoreView
         if (QsParts.IsTrue(n["connected"])) return secure ? "Connected, secured" : "Connected, open";
         if (fail != null) return fail.Short;
         return (QsParts.IsTrue(n["known"]) ? "Saved · " : "") + (secure ? QsParts.Str(n["security"]) ?? "Secured" : "Open");
+    }
+
+    /// The open network row's way on (qs-more.js netBody): what its button does, whether it may be pressed now and why not.
+    /// <paramref name="busyKey"/> is the network Mantle is at work on, if any.
+    public static QsNetAction WifiAction(JsonObject n, string? busyKey, QsRowFail? fail)
+    {
+        string key = NetKey(n), act = QsParts.Str(n["action"]) ?? "";
+        bool busy = busyKey == key, other = busyKey != null && !busy;
+        string? why = other ? "Mantle is busy with another network; wait for it to finish" : null;
+        if (act == "disconnect") return new(act, busy ? "Disconnecting…" : "Disconnect", !busy && !other, why, null, null);
+        if (act is "connect" or "open" or "password")
+            return new(act, busy ? "Connecting…" : "Connect", !busy && !other, why,
+                act == "open" ? "An open network: other people nearby might be able to see what you send over it." : null,
+                fail == null || QsParts.IsTrue(n["connected"]) || (act != "connect" && fail.Op != "kbd") ? null
+                    : fail.Op == "kbd" ? "Type the password in Windows’ own Wi-Fi list" : "Windows can update a saved password there");
+        return new("windows", "Open Windows Wi-Fi settings", true, null,
+            "Mantle can’t connect this one: " + (QsParts.Str(n["why"]) ?? "Windows handles this kind of network") + ".", null);
     }
 
     public static string WifiName(JsonObject n) => QsParts.IsTrue(n["hidden"]) ? "Hidden network" : QsParts.Str(n["ssid"]) ?? "";
@@ -211,6 +234,10 @@ public static class QsMoreView
         string? op = QsParts.Str(b["op"]);
         return op is "connect" or "disconnect" ? (dev, op) : null;
     }
+
+    /// What the open Bluetooth view does next (bt.js btLoop): with the live watch it only renews it; without, it reads the
+    /// list itself every time and asks for the watch again each <see cref="BtRenewMs"/>. <paramref name="tick"/> counts from 1.
+    public static (bool Renew, bool Read) BtStep(bool watching, int tick) => watching ? (true, false) : (tick % (BtRenewMs / BtPollMs) == 0, true);
 
     public static string BtFallbackNote(string why) => "Re-reading every " + BtPollMs / 1000 + " s, because the live watch is off: " + Sentence(why);
 

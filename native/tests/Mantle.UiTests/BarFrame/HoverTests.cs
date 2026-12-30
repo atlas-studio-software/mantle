@@ -26,6 +26,26 @@ public sealed partial class HoverTests
 
     static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 25))); }
 
+    /// WIN-019, BAR-024: a pop-up is part of the bar while it is open: the bar stays up under it with the cursor far away,
+    /// and only when it has closed does the bar go down.
+    [TestMethod]
+    public void An_open_pop_up_holds_the_bar_up_and_goes_with_it()
+    {
+        var (app, h, dir) = Hover("popholds", extra: new[] { "--test-popwatch-away" });
+        using var _ = app;
+        using var fx = new Host.Fixture("Mantle hold fixture", 300, 150);
+        using var guard = new ForegroundGuard("hover-popholds", app.Proc.Id, fx.Proc.Id);
+        guard.Front(fx.Hwnd, "the fixture could not take the foreground");
+        BarOverGame(guard, h, dir);
+        Press(guard, h, "bar.more", dir);
+        IntPtr more = Opened(app, guard, "Mantle pop-up: More", dir);
+        FrameProbe.CursorAway();
+        Assert.IsFalse(Host.Until(() => !Win32.IsWindowVisible(h) || !FrameProbe.Showing(more), 1500), "the bar or its pop-up went away while the pop-up was open. Log:\n" + Tail(dir));
+        FrameProbe.Tap(0x1B /* Esc */);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(more), 2000), "Esc did not close the pop-up. Log:\n" + Tail(dir));
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 2000), "the bar stayed up after its pop-up closed. Log:\n" + Tail(dir));
+    }
+
     /// BAR-009, BAR-010, BAR-026, BAR-095, BAR-097, BAR-017/020 (the window side of the motion), BAR-025/417 (clock gear).
     [TestMethod]
     public void Hover_bar_hides_at_rest_reveals_at_the_edge_stays_on_the_pill_and_hides_when_left()

@@ -80,6 +80,24 @@ public sealed class PingTestPanelTests
     }
 
     [Fact]
+    public void Each_failure_of_the_router_the_list_or_a_place_is_a_warn_line_TOP_152()
+    {
+        var m = new Main(); var f = new PingTestFake();
+        f.Start(1000);
+        var run = f.Step(2000);
+        var s = (JsonObject)JsonNode.Parse(run!.ToJsonString())!;
+        s["routerWhy"] = "No router was found"; s["listWhy"] = "The list of places could not be read";
+        s["rows"] = new JsonArray(
+            new JsonObject { ["kind"] = "router", ["name"] = "192.0.2.1", ["got"] = 0, ["why"] = "it does not answer pings", ["gaveUp"] = true },
+            new JsonObject { ["kind"] = "server", ["name"] = "US East (Georgia)", ["got"] = 0, ["why"] = "no reply came back", ["gaveUp"] = true },
+            new JsonObject { ["kind"] = "server", ["name"] = "US West (Oregon)", ["got"] = 0, ["why"] = "still trying" },          // not given up yet: no line
+            new JsonObject { ["kind"] = "server", ["name"] = "US Central (Texas)", ["got"] = 3, ["avg"] = 56.0, ["why"] = "17 were lost", ["gaveUp"] = true });
+        m.Panel.OnRun(s);
+        var bad = m.Panel.Rows().Where(r => r.Kind == PtKind.Info && r.Cls == "bad").Select(r => r.Text).ToArray();
+        Assert.Equal(new[] { "No router was found", "The list of places could not be read", "Your router: it does not answer pings", "US East (Georgia): no reply came back" }, bad);
+    }
+
+    [Fact]
     public void Running_shows_progress_steps_and_Cancel_TOP_142()
     {
         var m = new Main(); var f = new PingTestFake();

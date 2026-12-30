@@ -12,7 +12,7 @@ public sealed class WinKeyTests
 
     static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 25))); }
 
-    static (BarApp App, string Dir) Launch(string tag)
+    static (BarApp App, string Dir) Launch(string tag, bool hover = false)
     {
         string dir = FrameProbe.NewDir(tag);
         var env = new Dictionary<string, string>
@@ -20,7 +20,8 @@ public sealed class WinKeyTests
             ["MANTLE_TEST_NOTIFS"] = Notifications.NotificationsTests.Toasts(),
             ["MANTLE_TEST_QS"] = QuickSettings.QuickSettingsTests.Fixture,
         };
-        var app = BarApp.Launch(tag, "light", env: env, extra: new[] { "--bench-out=" + dir });
+        if (hover) env["MANTLE_TEST_HOVER"] = "1";
+        var app = BarApp.Launch(tag, "light", wait: !hover, env: env, extra: new[] { "--bench-out=" + dir });
         // the window is up before the host is: a key asked for sooner has nobody to hear it
         Assert.IsTrue(FrameProbe.LogHas(dir, "notifs: the bar listens for Win+N and Win+A", 15000), "the bar never listened for the two keys. Log:\n" + Tail(dir));
         return (app, dir);
@@ -61,5 +62,21 @@ public sealed class WinKeyTests
         Assert.IsTrue(Host.Until(() => Up(app, "Quick settings") && !Up(app, "Notifications"), 5000), "Win+A did not swap the centre for quick settings. Log:\n" + Tail(dir));
         Press(app, "Win+A");
         Assert.IsTrue(Host.Until(() => !Up(app, "Quick settings"), 5000), "a second Win+A did not close quick settings. Log:\n" + Tail(dir));
+    }
+
+    /// BAR-406: the bar is down in hover mode; a pop-up asked for by its key brings the bar up with it, and it goes down with it.
+    [TestMethod]
+    public void Win_A_on_a_hidden_bar_brings_the_bar_up_with_quick_settings()
+    {
+        FrameProbe.CursorAway();
+        var (app, dir) = Launch("winkey-hidden", hover: true);
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "bar hidden: at rest", 15000), "the hover bar never said it was hidden at rest. Log:\n" + Tail(dir));
+        IntPtr bar = FrameProbe.Find(app.Proc.Id, BarApp.WindowTitle);
+        Assert.IsTrue(bar != IntPtr.Zero && !Win32.IsWindowVisible(bar), "the bar is up before the key");
+        Press(app, "Win+A");
+        Assert.IsTrue(Host.Until(() => Up(app, "Quick settings") && Win32.IsWindowVisible(bar), 5000), "Win+A did not bring up the hidden bar with quick settings. Log:\n" + Tail(dir));
+        Press(app, "Win+A");
+        Assert.IsTrue(Host.Until(() => !Up(app, "Quick settings") && !Win32.IsWindowVisible(bar), 5000), "the bar did not go down again with quick settings. Log:\n" + Tail(dir));
     }
 }

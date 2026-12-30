@@ -95,6 +95,31 @@ public class WallpaperPauseTests
         Assert.Equal(new[] { "paused (rest)", "playing again" }, log);
     }
 
+    /// <summary>The log has one line when it stops and one when it goes on, however many reasons come and go in between.</summary>
+    [Fact]
+    public void The_log_has_one_line_per_change_with_the_kinds_of_reasons_only()
+    {
+        var (p, log) = Pauser(D with { Battery = "pause" });
+        p.OnBattery(true);
+        p.OnBattery(false);
+        p.Front(FrontCheck.Answered, Game, (0, 0, 1920, 1032));
+        p.OnBattery(true);     // still paused: another reason, no other line
+        p.Rest("VALORANT runs");
+        p.Rest(null);
+        p.Front(FrontCheck.Answered, null);
+        p.OnBattery(false);
+        Assert.Equal(new[] { "paused (battery)", "playing again", "paused (full screen)", "playing again" }, log);
+        p.Locked(true);
+        p.Rest("VALORANT runs");
+        p.Locked(false);
+        p.Rest(null);
+        Assert.Equal(new[] { "paused (locked)", "playing again" }, log.GetRange(4, log.Count - 4));
+        var (q, both) = Pauser(D with { Battery = "pause" });
+        q.Pick(false);
+        q.OnBattery(true);
+        Assert.Equal(new[] { "paused (battery)" }, both);
+    }
+
     [Fact]
     public void Sleep_ends_even_when_nothing_is_picked_and_the_log_names_no_window()
     {

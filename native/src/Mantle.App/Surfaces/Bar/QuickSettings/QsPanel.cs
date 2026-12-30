@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Features.BarShell;
 using Mantle.Core.Features.PowerMode;
 using Mantle.Core.Features.QuickSettings;
 using Mantle.Core.Lifecycle;
@@ -42,9 +43,8 @@ internal sealed partial class QsPanel
     readonly bool _test;
     SurfaceLink? _link;
     readonly List<IDisposable> _subs = new();
-    readonly Dictionary<string, JsonObject> _parts = new(StringComparer.Ordinal);
-    readonly Dictionary<string, int> _busy = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _note = new(StringComparer.Ordinal);
+    readonly QsPanelState _state = new();   // the parts, the sets on their way, the lines that say why (Core)
+    Dictionary<string, string> _note => _state.Notes;
     bool _dark, _painting;
     readonly HashSet<string> _missing = new();
 
@@ -70,7 +70,7 @@ internal sealed partial class QsPanel
     sealed class SliderRow
     {
         public StackPanel Wrap = null!; public TextBlock Name = null!, Val = null!; public Slider Range = null!; public Grid Line = null!, Head = null!; public Border Track = null!;
-        public bool Dragging; public bool InFlight; public double? Waiting;
+        public HeldSlider Hold = null!;
     }
 
     public QsPanel(Action<string> log, bool test, Room room)
@@ -138,7 +138,7 @@ internal sealed partial class QsPanel
         _soundMore.Click += (_, _) => Enter("sound");
         _vol.Line.Children.Add(_soundMore);
         _mute.Click += (_, _) => {
-            if (_busy.ContainsKey("mute")) return;
+            if (_state.Busy("mute")) return;
             bool want = !QsParts.IsTrue(Part("volume")?["muted"]);
             _ = Set("mute", JsonValue.Create(want), p => p["muted"] = want);
         };
@@ -226,9 +226,9 @@ internal sealed partial class QsPanel
         _toWin.Content = Text("Windows quick settings", 12.5);
         ToolTipService.SetToolTip(_toWin, "Open Windows' own quick settings (Win+A)");
         _toWin.Click += (_, _) => OpenSettings("ms-actioncenter:controlcenter/&showFooter=true", "Windows quick settings");
-        _gear = Btn("qs.gear", "Open Windows Settings", 26, 26);
+        _gear = Btn("qs.gear", "Open Mantle Settings", 26, 26);
         _gear.Content = _gearGlyph;
-        ToolTipService.SetToolTip(_gear, "Open Windows Settings");
+        ToolTipService.SetToolTip(_gear, "Open Mantle Settings");
         _gear.Click += (_, _) => OpenSettings("ms-settings:", "settings");
         acts.Children.Add(_toWin); acts.Children.Add(_gear);
         Grid.SetColumn(acts, 1);
@@ -331,24 +331,16 @@ internal sealed partial class QsPanel
         if (_link == null) return;
         var r = await _link.CallAsync("qs.get");
         if (r.Ok) Take(r.Result);
-        else _note["qs"] = "Quick Settings not reading: the settings could not be read, so the panel may show old values: " + r.Error;
+        else _state.Unread(r.Error);
         if (Open) Paint();
     }
 
     void Take(JsonElement snap)
     {
-        if (snap.ValueKind != JsonValueKind.Object) return;
-        _note.Remove("qs");
-        foreach (var p in QsParts.All) {
-            if (!snap.TryGetProperty(p.Key, out var v) || Obj(v) is not JsonObject o) continue;
-            if (_busy.ContainsKey(p.Key) || (p.Key == "volume" && _busy.ContainsKey("mute"))) continue;   // a set in flight: its read-back decides
-            if (Held(p.Key) && Part(p.Key)?["level"] is JsonNode lv) o["level"] = lv.DeepClone();         // a held slider keeps the pointer's value
-            _parts[p.Key] = o;
-        }
-        WifiChanged?.Invoke();
+        if (_state.Take(snap, Held)) WifiChanged?.Invoke();
     }
 
-    JsonObject? Part(string k) => _parts.TryGetValue(k, out var v) ? v : null;
+    JsonObject? Part(string k) => _state.Part(k);
 
     /// Lane r13-bar-islands: the Wi-Fi part as the bar's network button reads it (read-only): both null while it is not
     /// read, could not be read or there is no adapter; else whether it is on and connected (null when the part does not say).
@@ -376,35 +368,27 @@ internal sealed partial class QsPanel
     /// A line under the tiles from the bar itself (why the app volumes did not open); gone when the panel closes.
     public void Say(string key, string text) { _note[key] = text; Paint(); }
 
-    bool Held(string part) => part == "volume" ? _vol.Dragging || _vol.InFlight : part == "brightness" && (_bright.Dragging || _bright.InFlight);
+    bool Held(string part) => part == "volume" ? _vol.Hold.Held : part == "brightness" && _bright.Hold.Held;
 
     /// qsSet: the guess drawn at once (pending), the read-back has the last word, a refusal springs back and says why.
     async System.Threading.Tasks.Task<bool> Set(string part, JsonNode value, Action<JsonObject>? guess)
     {
-        string key = part == "mute" ? "volume" : part;
-        if (guess != null && Part(key) is JsonObject cur) { var g = (JsonObject)cur.DeepClone(); guess(g); _parts[key] = g; }
-        _busy[part] = (_busy.TryGetValue(part, out var n) ? n : 0) + 1;
-        _note.Remove(key);
+        _state.Begin(part, guess);
         Paint();
-        if (_link == null) { _busy.Remove(part); _note[key] = QsView.SetNote(part, "Quick settings is still starting"); Paint(); return false; }
+        if (_link == null) { _state.End(part, value, default, "Quick settings is still starting"); Paint(); return false; }
         var r = await _link.CallAsync("qs.set", new JsonObject { ["part"] = part, ["value"] = value.DeepClone() });
-        if (--_busy[part] <= 0) _busy.Remove(part);
-        if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("state", out var st) && Obj(st) is JsonObject s) { _parts[key] = s; if (key == "wifi") WifiChanged?.Invoke(); }
-        if (!r.Ok) {
-            _note[key] = part == "bluetooth" ? QsView.BluetoothRefused(r.Error, QsParts.IsTrue(value)) : QsView.SetNote(part, r.Error);
-            _ = Snapshot();   // what the system says, again: the guess is undone
-        }
+        if (_state.End(part, value, r.Result, r.Ok ? null : r.Error ?? "no reason given")) _ = Snapshot();   // what the system says, again: the guess is undone
+        else if (part == "wifi") WifiChanged?.Invoke();
         Paint();
         return r.Ok;
     }
 
     void Toggle(string key)
     {
-        var p = Part(key);
-        if (p == null) { _note[key] = $"{Label(key)} is still being read, so it cannot be switched yet"; Paint(); _ = Snapshot(); return; }
-        if (!QsParts.IsOk(p) || QsParts.IsFalse(p["present"]) || _busy.ContainsKey(key)) return;
-        bool want = !QsParts.IsTrue(p["on"]);
-        _ = Set(key, JsonValue.Create(want), g => { g["on"] = want; if (key == "wifi" && !want) g["connected"] = false; });
+        switch (_state.Click(key, Label(key), out bool want)) {
+            case QsPanelState.Press.ReadFirst: Paint(); _ = Snapshot(); break;
+            case QsPanelState.Press.Switch: _ = Set(key, JsonValue.Create(want), g => { g["on"] = want; if (key == "wifi" && !want) g["connected"] = false; }); break;
+        }
     }
 
     void BluetoothClick()
@@ -412,12 +396,13 @@ internal sealed partial class QsPanel
         var p = Part("bluetooth");
         var t = QsView.Bluetooth(p);
         if (!t.Live && t.Opens != null) { OpenSettings(t.Opens, t.OpensWhat ?? "Bluetooth settings"); return; }
-        if (p != null && !t.Live && !_busy.ContainsKey("bluetooth")) { _note["bluetooth"] = t.Tip.Split('\n')[0]; Paint(); return; }
+        if (p != null && !t.Live && !_state.Busy("bluetooth")) { _note["bluetooth"] = t.Tip.Split('\n')[0]; Paint(); return; }
         Toggle("bluetooth");
     }
 
-    /// The panel's ways out to Windows' own pages. A --test run opens nothing on the runner: it says what it would open.
-    void OpenSettings(string target, string what)
+    /// The panel's ways out: Mantle Settings at the page asked for, Windows' own when Mantle has none (SettingsLink). A
+    /// --test run opens nothing on the runner: it says what it would open.
+    async void OpenSettings(string target, string what)
     {
         if (_test) {
             _log($"qs: dry run (--test): would open {what} ({target}); nothing was opened");
@@ -425,15 +410,12 @@ internal sealed partial class QsPanel
             Paint();
             return;
         }
-        try {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-            _log($"qs: opened {what} ({target})");
-            _room.Close?.Invoke($"{what} opened");   // qs.js toSettings: the panel gives way to what was asked for
-        } catch (Exception e) {
-            _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {PlatformWords.Why(e)}";
-            _log($"qs: {what} did not open ({target}): {PlatformWords.Kind(e)}");
-            Paint();
-        }
+        SettingsLink.Said said;
+        try { said = _room.Open == null ? new(Failed: BarAnswer.NoRoad) : await _room.Open(target, "quick settings"); }
+        catch (Exception e) { said = new(Failed: PlatformWords.Why(e)); }
+        if (said.Ok) { _room.Close?.Invoke($"{what} opened"); return; }   // qs.js toSettings: the panel gives way to what was asked for
+        _note["open"] = $"{char.ToUpperInvariant(what[0])}{what[1..]} did not open: {said.Failed}";
+        Paint();
     }
 
     // ------------------------------------------------------------------ paint
@@ -457,7 +439,7 @@ internal sealed partial class QsPanel
             int waves = VolumeView.Waves(lvl, muted);   // the bar's speaker draws the same
             Fill(_muteGlyph, VolumePaths(waves, muted), muted ? "LgAccOn" : "LgInk");
             _mute.Background = muted ? B("LgAcc") : B("LgTile");
-            _mute.Opacity = _busy.ContainsKey("mute") ? .6 : 1;
+            _mute.Opacity = _state.Busy("mute") ? .6 : 1;
             AutomationProperties.SetName(_mute, muted ? "Unmute" : "Mute");
             AutomationProperties.SetItemStatus(_mute, muted ? "muted" : "unmuted");
             ToolTipService.SetToolTip(_mute, muted ? "Unmute" : "Mute");
@@ -470,7 +452,7 @@ internal sealed partial class QsPanel
             ToolTipService.SetToolTip(_power, bd.Tip);
             _foot.BorderBrush = B("LgEdgeOut");
             var notes = new List<string>(_note.Values);
-            PaintNotes(QsView.Problems(_parts, notes));
+            PaintNotes(QsView.Problems(_state.Parts, notes));
             foreach (var t in new[] { _toWin, _gear }) t.Foreground = B("LgInk2");
             ((TextBlock)_toWin.Content).Foreground = B("LgInk2");   // its own TextBlock (Text() inks it at build time)
             Fill(_gearGlyph, GearPaths, "LgInk2");
@@ -486,7 +468,7 @@ internal sealed partial class QsPanel
         var t = _tiles[v.Key];
         t.View = v;
         Moved(t, v);   // QsPanel.Motion.cs
-        pending = pending || _busy.ContainsKey(v.Key);
+        pending = pending || _state.Busy(v.Key);
         // dark (bar.css, Helm's look): a dead tile is a card, not the input well
         t.B.Background = v.On ? B("LgAcc") : v.Dead ? (_dark ? B("LgCard") : B("LgSunk")) : B("LgTile");
         string inkKey = v.On ? "LgAccOn" : v.Dead ? "LgInk3" : "LgInk";
@@ -636,39 +618,24 @@ internal sealed partial class QsPanel
         s.Line.Children.Add(s.Range);
         s.Wrap.Children.Add(head); s.Wrap.Children.Add(s.Line);
         _stack.Children.Add(s.Wrap);
-        s.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => s.Dragging = true), true);
-        void LetGo() { if (!s.Dragging) return; s.Dragging = false; if (!s.InFlight) { Paint(); if (s == _vol) VolumeFree?.Invoke(); } }
+        s.Hold = new HeldSlider(v => Set(key, JsonValue.Create(v), p => p["level"] = v), Gap, () => Environment.TickCount64, () => { Paint(); if (s == _vol) VolumeFree?.Invoke(); });
+        s.Range.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => s.Hold.Press()), true);
+        void LetGo() => s.Hold.LetGo();
         s.Range.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => LetGo()), true);
         s.Range.ValueChanged += (_, e) => {
             if (_painting) return;
             int v = (int)Math.Round(e.NewValue);
             s.Val.Text = v + "%";
-            Push(s, key, v);
+            s.Hold.Push(v);
             if (key == "volume") VolumeMoved?.Invoke(v);
         };
         return s;
     }
 
-    /// qs-send.js: one set in flight, only the newest value waiting, the last one always sent.
-    void Push(SliderRow s, string part, double v)
-    {
-        if (s.InFlight) { s.Waiting = v; return; }
-        s.InFlight = true;
-        _ = SendLoop(s, part, v);
-    }
-
-    async System.Threading.Tasks.Task SendLoop(SliderRow s, string part, double v)
-    {
-        double? next = v;
-        while (next is double n) {
-            s.Waiting = null;
-            await Set(part, JsonValue.Create((int)n), p => p["level"] = n);
-            next = s.Waiting;
-        }
-        s.InFlight = false;
-        if (!s.Dragging) { Paint(); if (s == _vol) VolumeFree?.Invoke(); }
-    }
+    /// The wait between two sets of one slider, on the panel's own thread.
+    static void Gap(TimeSpan t, Action then) =>
+        _ = new Mantle.App.Surfaces.Osd.DispatcherQueueTimerHandle(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), (int)Math.Ceiling(t.TotalMilliseconds), then);
 
     Button Btn(string id, string name, double w, double h)
     {

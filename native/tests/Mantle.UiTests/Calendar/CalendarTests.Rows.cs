@@ -244,7 +244,7 @@ public partial class CalendarTests
         Assert.IsFalse(FrameProbe.Log(dir).Contains("eid=b"), "an event's link reached the log");
     }
 
-    /// BAR-509, BAR-512: with no account the one row under the month is Connect.
+    /// BAR-509, BAR-512, BAR-502: with no account the one row under the month is Connect, and it opens Mantle Settings.
     [TestMethod]
     public void Signed_out_Enter_goes_to_Connect_and_Down_stays_there()
     {
@@ -260,5 +260,9 @@ public partial class CalendarTests
         Thread.Sleep(300);
         WantFocus(w, "cal.connect", "Down left the only row");
         Assert.AreEqual(0, Times(dir, "cal: asked gcal.want"), "signed out, a month was asked for");
+
+        // BAR-502: the row opens Mantle Settings, and the calendar goes once it did
+        Keyboard.Type(VirtualKeyShort.RETURN);
+        Has(dir, "pop-up Calendar: closed (Settings opened)", "Connect did not open Mantle Settings and close the calendar", 8000);
     }
 }

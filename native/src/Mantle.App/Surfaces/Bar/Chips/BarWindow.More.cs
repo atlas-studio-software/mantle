@@ -157,7 +157,7 @@ public sealed partial class BarWindow
             var tbs = MoreItem("more.taskbar", "Open taskbar settings", null, false, fs, MoreLv ? null : new Thickness(7, 5, 7, 5), IcoGear);
             if (!MoreLv) { tbs.HorizontalAlignment = HorizontalAlignment.Left; tbs.Margin = new Thickness(0, -4, 0, 8); }
             ToolTipService.SetToolTip(tbs, "Settings › Personalization › Taskbar › Other system tray icons");
-            tbs.Click += (_, _) => { Popups?.Close("taskbar settings was chosen"); OpenUri("ms-settings:taskbar", "taskbar settings"); };
+            tbs.Click += (_, _) => { Popups?.Close("taskbar settings was chosen"); OpenTaskbarSettings(); };
             s.Children.Add(tbs);
         }
         else if (MoreLv && probs.Count > 0) MoreHair(s);
@@ -364,6 +364,15 @@ public sealed partial class BarWindow
         AutomationProperties.SetName(b, t.Text);
         AutomationProperties.SetItemStatus(b, words != null ? "armed" : "");
         ResizeMore();
+    }
+
+    /// The hidden icons' link: Mantle Settings at its taskbar page, Windows' own when that does not open.
+    async void OpenTaskbarSettings()
+    {
+        const string target = "ms-settings:taskbar", what = "taskbar settings";
+        if (Host.Args.Test) { OpenUri(target, what); return; }   // a dry run: it is only logged
+        var said = await OpenSettingsLink(target, "the bar's More menu");
+        if (!said.Ok && _chips.Fail("open", what + " did not open", said.Failed!, "warn")) RenderPip(force: true);
     }
 
     void OpenUri(string target, string what)

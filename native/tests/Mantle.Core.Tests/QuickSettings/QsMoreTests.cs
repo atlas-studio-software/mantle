@@ -44,6 +44,56 @@ public class QsMoreTests
     [InlineData("pässwörd1", "A Wi-Fi password can only use letters, digits, spaces and the usual symbols.")]
     public void The_password_rule_is_the_sidecars(string pw, string? problem) => Assert.Equal(problem, QsMoreView.PasswordProblem(pw));
 
+    [Theory]
+    [InlineData("{\"ssid\":\"Work\",\"why\":\"it signs in with a work account\"}", "it signs in with a work account")]
+    [InlineData("{\"ssid\":\"Work\"}", "Windows handles this kind of network")]
+    public void BAR_624_a_network_mantle_cannot_connect_says_why_and_leads_to_windows(string n, string why)
+    {
+        // even while Mantle is busy with another network: this way out is Windows' own
+        var a = QsMoreView.WifiAction(O(n), "ssid:Other", null);
+        Assert.Equal(("windows", "Open Windows Wi-Fi settings", true, "Mantle can’t connect this one: " + why + "."), (a.Kind, a.Label, a.Enabled, a.Hint));
+    }
+
+    [Theory]
+    [InlineData("connect", "Connect", "Connecting…")]
+    [InlineData("open", "Connect", "Connecting…")]
+    [InlineData("password", "Connect", "Connecting…")]
+    [InlineData("disconnect", "Disconnect", "Disconnecting…")]
+    public void BAR_625_one_network_at_a_time_and_the_others_say_why_they_wait(string action, string rest, string working)
+    {
+        var n = O("{\"ssid\":\"Cafe\",\"action\":\"" + action + "\"}");
+        var free = QsMoreView.WifiAction(n, null, null);
+        var own = QsMoreView.WifiAction(n, "ssid:Cafe", null);
+        var other = QsMoreView.WifiAction(n, "ssid:Other", null);
+        Assert.Equal((rest, true, null), (free.Label, free.Enabled, free.Why));
+        Assert.Equal((working, false, null), (own.Label, own.Enabled, own.Why));
+        Assert.Equal((rest, false, "Mantle is busy with another network; wait for it to finish"), (other.Label, other.Enabled, other.Why));
+        Assert.Equal(action == "open", free.Hint != null);
+    }
+
+    [Fact]
+    public void BAR_636_without_the_live_watch_the_list_is_read_every_time_and_the_watch_asked_for_again_every_30_s()
+    {
+        Assert.Equal((true, false), QsMoreView.BtStep(watching: true, 1));
+        var steps = Enumerable.Range(1, 20).Select(t => QsMoreView.BtStep(watching: false, t)).ToList();
+        Assert.All(steps, s => Assert.True(s.Read));
+        Assert.Equal(new[] { 10, 20 }, Enumerable.Range(1, 20).Where(t => steps[t - 1].Renew));
+        Assert.Equal((3000, 30_000), (QsMoreView.BtPollMs, QsMoreView.BtRenewMs));
+        Assert.StartsWith("Re-reading every 3 s, because the live watch is off: ", QsMoreView.BtFallbackNote("it stopped"));
+    }
+
+    [Fact]
+    public void Windows_own_list_is_offered_where_it_can_help_after_a_failure()
+    {
+        string? Tip(string action, string? op, bool on = false) => QsMoreView.WifiAction(O("{\"ssid\":\"Cafe\",\"connected\":" + (on ? "true" : "false") + ",\"action\":\"" + action + "\"}"),
+            null, op == null ? null : new QsRowFail(op, "x", "y")).ListTip;
+        Assert.Equal("Windows can update a saved password there", Tip("connect", "connect"));
+        Assert.Equal("Type the password in Windows’ own Wi-Fi list", Tip("password", "kbd"));
+        Assert.Null(Tip("password", "connect"));
+        Assert.Null(Tip("connect", null));
+        Assert.Null(Tip("connect", "connect", on: true));
+    }
+
     [Fact]
     public void Wifi_rows_and_states_say_what_qs_more_says()
     {

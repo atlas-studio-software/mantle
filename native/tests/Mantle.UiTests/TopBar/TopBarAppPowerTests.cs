@@ -95,6 +95,51 @@ public partial class TopBarSurfaceTests
         }
     }
 
+    /// The memory dropdown's own panel, pressed (TOP-113, TOP-122, TOP-123, TOP-124, TOP-128, TOP-129), and a row Mantle
+    /// leaves alone (TOP-112). The marks are read by their words and by the row's own status, which lists every setting.
+    [TestMethod]
+    public void The_memory_panel_presses_its_limits_marks_the_row_and_goes_back_to_normal()
+    {
+        using var app = Launch("topbar-apps-memory");
+        IntPtr bar = Up(app);
+        Host.LogContains(() => app.Log, "focus: Notepad++, ", "the made-up app's focus never reached the strip", 6000);
+        var win = Host.Uia.FromHandle(bar);
+        Invoke(win, "topbar.stat.mem");
+        AutomationElement[] Rows() => Find(win, "topbar.apps").FindAllDescendants(cf => cf.ByControlType(ControlType.MenuItem));
+        ExpandCollapseState State(AutomationElement m) => m.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value;
+        bool Shows(string text) => Find(win, "topbar.apps").FindFirstDescendant(cf => cf.ByName(text)) is not null;
+
+        // a protected row: no state to open, its reason in its name and on the line under it
+        var shut = Host.Until(() => Rows().FirstOrDefault(m => State(m) == ExpandCollapseState.LeafNode), 6000);
+        Assert.IsNotNull(shut, "no row in the memory dropdown says that Mantle leaves it alone");
+        int colon = shut!.Name.IndexOf(": ", StringComparison.Ordinal);
+        Assert.IsTrue(colon > 0, $"a row that cannot be changed does not say why ({shut.Name.Length} characters)");
+        Assert.IsTrue(Shows(shut.Name[(colon + 2)..]), "the reason is not on a line under the row");
+
+        var row = Rows().First(m => State(m) == ExpandCollapseState.Collapsed);
+        row.Patterns.ExpandCollapse.Pattern.Expand();
+        Host.LogContains(() => app.Log, "topbar: app row opened: mem row ", "the memory row did not open", 4000);
+        string Status() => row.Properties.ItemStatus.ValueOrDefault ?? "";
+        Assert.AreEqual("", Status());
+        Assert.IsTrue(Picked(win, "topbar.app.memCap.0"), "Off is not the picked memory limit");
+
+        Find(win, "topbar.app.memLow").Patterns.Toggle.Pattern.Toggle();
+        Assert.IsTrue(Host.Until(() => IsOn(win, "topbar.app.memLow") && Status() == "Lower memory priority" && Shows("RAM ↓"), 4000), $"the switch did not mark the row: '{Status()}'");
+        Find(win, "topbar.app.memCap.536870912").Patterns.SelectionItem.Pattern.Select();
+        Assert.IsTrue(Host.Until(() => Picked(win, "topbar.app.memCap.536870912") && Status() == "Lower memory priority · Memory limit 512 MB" && Shows("RAM 512 MB"), 4000), $"the limit did not mark the row: '{Status()}'");
+
+        // Free up memory answers beside the button, and the button can be pressed again
+        Invoke(win, "topbar.app.trim");
+        Assert.IsTrue(Host.Until(() => Find(win, "topbar.app.trim.result").Name.Length > 0 && NameOf(win, "topbar.app.trim") == "Free up memory", 8000), "Free up memory gave no answer");
+
+        // Remember is a box with two states once a rule exists; Back to normal takes the marks away
+        Find(win, "topbar.app.remember").Patterns.Toggle.Pattern.Toggle();
+        Assert.IsTrue(Host.Until(() => !IsOn(win, "topbar.app.remember"), 4000), "Remember did not go off");
+        Invoke(win, "topbar.app.reset");
+        Assert.IsTrue(Host.Until(() => Status() == "" && !IsOn(win, "topbar.app.memLow") && Picked(win, "topbar.app.memCap.0") && !Shows("RAM ↓"), 4000), $"Back to normal left the row marked: '{Status()}'");
+        Assert.AreEqual(ExpandCollapseState.Expanded, State(row), "Back to normal folded the panel");
+    }
+
     [TestMethod]
     public void The_keyboard_opens_an_apps_panel_walks_it_and_folds_it()
     {

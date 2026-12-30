@@ -93,7 +93,7 @@ internal sealed partial class QsPanel
     /// Enter("more"): the main view sinks, the more-settings view lifts; the box keeps its size.
     void EnterMore()
     {
-        if (_sys == null) { _view = null; _log("qs: the More settings view did not open: this look keeps every row in the main view"); return; }
+        if (_sys == null) { _work.Leave(); _log("qs: the More settings view did not open: this look keeps every row in the main view"); return; }
         Swap(MainView, _sys);
         Paint();
         _log("qs: the More settings view opened");
@@ -103,7 +103,6 @@ internal sealed partial class QsPanel
     void BackMore(string why, bool closing)
     {
         _log($"qs: the More settings view closed ({why})");
-        _view = null;
         if (_sys != null) Swap(_sys, MainView, closing);
         if (closing) return;
         Paint();

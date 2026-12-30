@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -193,6 +194,47 @@ public class BarTests
         Assert.IsTrue(Math.Abs(mon.Bottom - r.Bottom - wantGap) <= 2, $"gap to the bottom edge {mon.Bottom - r.Bottom}, want {wantGap}: {got}");
         Assert.IsTrue(Math.Abs((r.Left + r.Right) / 2 - (mon.Left + mon.Right) / 2) <= 2, $"not centred: {got}");
     }
+
+    // CORE-022, BAR-154: Windows may have moved the bar while the PC woke, so it is put back 1.5 s after the wake, and the log
+    // says how long the PC slept (here: a sleep notice that only came at the wake, so nothing is known).
+    [TestMethod]
+    public void A_wake_puts_a_bar_that_Windows_moved_back_in_its_place()
+    {
+        using var app = BarApp.Launch("uitest-barwake");
+        long from = BarApp.LogLength("uitest-barwake");
+        string Said() => BarApp.LogSince("uitest-barwake", from);
+        Assert.IsTrue(GetWindowRect(app.Hwnd, out var home));
+        Assert.IsTrue(SetWindowPos(app.Hwnd, IntPtr.Zero, home.Left, home.Top - 150, 0, 0, 0x0001 | 0x0004 | 0x0010 /* size, order and front kept */));
+        Win32.RECT at = default;
+        Assert.IsTrue(Host.Until(() => GetWindowRect(app.Hwnd, out at) && at.Top == home.Top - 150, 2000), "the bar did not move for the test");
+        Assert.IsTrue(Win32.PostMessageW(app.Hwnd, 0x0218 /* WM_POWERBROADCAST */, (IntPtr)0x4 /* PBT_APMSUSPEND */, IntPtr.Zero));
+        Assert.IsTrue(Win32.PostMessageW(app.Hwnd, 0x0218, (IntPtr)0x12 /* PBT_APMRESUMEAUTOMATIC */, IntPtr.Zero));
+        Host.LogContains(Said, "bar: the PC is going to sleep", "the sleep is said");
+        Host.LogContains(Said, "bar: the PC woke up (Windows sent its sleep notice only now, so how long it slept is not known)", "the wake is said");
+        Assert.IsTrue(Host.Until(() => GetWindowRect(app.Hwnd, out at) && at.Top == home.Top && at.Left == home.Left, 5000),
+            $"the bar stayed at {at.Left},{at.Top} after the wake; its place is {home.Left},{home.Top}");
+    }
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr WindowLong(IntPtr h, int index);
+
+    // WIN-001, BAR-078, BAR-080: the bar is above every ordinary window, takes no focus on a click, is in no taskbar or Alt+Tab
+    // list, and has no frame that Windows would draw or let anyone drag.
+    [TestMethod]
+    public void The_bar_window_is_on_top_takes_no_focus_and_has_no_frame()
+    {
+        using var app = BarApp.Launch("uitest-barstyles");
+        app.Find("bar.pill");
+        long style = 0, ex = 0;
+        // the last strip runs just after the show, so the end state is waited for
+        Host.Until(() => { style = WindowLong(app.Hwnd, -16).ToInt64(); ex = WindowLong(app.Hwnd, -20).ToInt64(); return (ex & 0x08000088) == 0x08000088 && (style & 0x00CF0000) == 0; }, 3000);
+        Assert.AreNotEqual(0L, ex & 0x8, $"not topmost: ex 0x{ex:X}");
+        Assert.AreNotEqual(0L, ex & 0x08000000, $"a click would take the focus (no WS_EX_NOACTIVATE): ex 0x{ex:X}");
+        Assert.AreNotEqual(0L, ex & 0x80, $"in the taskbar and Alt+Tab (no WS_EX_TOOLWINDOW): ex 0x{ex:X}");
+        Assert.AreEqual(0L, ex & 0x40000, $"asks for a taskbar button (WS_EX_APPWINDOW): ex 0x{ex:X}");
+        Assert.AreEqual(0L, style & 0x00CF0000, $"has a caption, a system menu, a sizing frame or min/max boxes: style 0x{style:X}");
+    }
+
 
     [TestMethod]
     public void Clock_shows_the_system_time_and_date()

@@ -663,6 +663,28 @@ public class FeatureHostTests
     // ---- FEAT-016 / FEAT-017: rest and wake (the host's half) ----
 
     [Fact]
+    public void BAR_722_a_feature_that_throws_when_told_of_a_rest_holds_nothing_up() => T(async r =>
+    {
+        r.HookTakesAll();
+        r.Platform.Start();
+        var told = new System.Collections.Generic.List<RestSignal>();
+        r.Host.Load(new[]
+        {
+            r.D("clip", rest: true),
+            r.D("shelf", f => f.Install = c => { ((IFeatureHostAccess)c).OnRest(_ => throw new InvalidOperationException("the shelf is gone")); return ValueTask.CompletedTask; }),
+            r.D("files", f => f.Install = c => { ((IFeatureHostAccess)c).OnRest(told.Add); return ValueTask.CompletedTask; }),
+        });
+        await r.Host.Installed;
+        Assert.Equal(new[] { "clip" }, await r.Host.RestAllAsync("VALORANT runs"));
+        Assert.True(r.Hub.Piece("clip").Resting);
+        Assert.Equal(new[] { new RestSignal(true, "VALORANT runs") }, told);   // the one after the broken one was told
+        Assert.Contains(r.Lines, l => l.Contains("shelf: its OnRest handler threw"));
+        Assert.Equal(new[] { "clip" }, await r.Host.WakeAllAsync("VALORANT exited"));
+        Assert.Equal(2, told.Count);
+        Assert.Contains("its OnRest handler failed", r.Hub.Piece("shelf").Reason);
+    });
+
+    [Fact]
     public void Rest_StopsOnlyRestFeatures_TellsTheOthers_AndWakeInstallsThemAgain() => T(async r =>
     {
         r.HookTakesAll();
