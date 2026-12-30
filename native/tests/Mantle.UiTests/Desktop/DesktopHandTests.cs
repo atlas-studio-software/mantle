@@ -16,7 +16,7 @@ public class DesktopHandTests
 {
     const string Title = "Mantle desktop", MenuTitle = "Mantle desktop menu";
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 
     sealed class App : IDisposable
     {
@@ -76,38 +76,28 @@ public class DesktopHandTests
     }
 
     /// Puts a window of the test's own right under the layer and waits until it stays there: a new window is brought to the
-    /// front by Windows a moment after it is shown, which can come after the first call here.
+    /// front by Windows a moment after it is shown, which can come after the first call here. Now and then Windows sizes it
+    /// but leaves it over the layer, call after call: then the layer (an ordinary window in a test run) goes to the top first.
     static void PutUnder(IntPtr plate, IntPtr layer, Rectangle at)
     {
+        const int Plain = 10;
         int calls = 0, steady = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (steady < 6 && sw.ElapsedMilliseconds < 8000)
         {
             if (Above(layer, plate) && calls > 0) steady++;
-            else { SetWindowPos(plate, layer, at.X, at.Y, at.Width, at.Height, 0x10); calls++; steady = 0; }
+            else
+            {
+                if (calls == Plain) Console.WriteLine($"PLATE refused {calls} times, from the top: {Order(plate, layer)}");
+                if (calls >= Plain) SetWindowPos(layer, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x13);
+                SetWindowPos(plate, layer, at.X, at.Y, at.Width, at.Height, 0x10);
+                calls++; steady = 0;
+            }
             Thread.Sleep(100);
         }
-        if (steady < 6)
-        {
-            Console.WriteLine($"PLATE refused; plate topmost {ZOrder.IsTopmost(plate)}, layer topmost {ZOrder.IsTopmost(layer)}, layer visible {Win32.IsWindowVisible(layer)}, from the top: {Order(plate, layer)}");
-            void Try(string what, IntPtr h, IntPtr after)
-            {
-                bool ok = SetWindowPos(h, after, 0, 0, 0, 0, 0x13);
-                int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-                bool now = Above(layer, plate); Thread.Sleep(300);
-                Console.WriteLine($"PLATE {what}: returned {ok}, error {err}; under at once {now}, 300 ms later {Above(layer, plate)}; from the top: {Order(plate, layer)}");
-            }
-            Try("after the layer", plate, layer);
-            Try("plate not topmost", plate, -2);
-            Try("after the layer again", plate, layer);
-            Try("layer to the top", layer, IntPtr.Zero);
-            Try("after the layer again", plate, layer);
-            Try("plate to the bottom", plate, 1);
-            Try("layer topmost", layer, -1);
-            Try("layer not topmost", layer, -2);
-        }
-        Console.WriteLine($"PLATE under the layer after {calls} call(s), {sw.ElapsedMilliseconds} ms");
-        Assert.IsTrue(steady >= 6, $"the test's plain window does not stay under the layer ({calls} calls in {sw.ElapsedMilliseconds} ms)");
+        string way = calls > Plain ? "with the layer put to the top first" : "put after the layer";
+        Console.WriteLine($"PLATE {(steady >= 6 ? "under" : "NOT under")} the layer, {way}, after {calls} call(s), {sw.ElapsedMilliseconds} ms");
+        Assert.IsTrue(steady >= 6, $"the test's plain window does not stay under the layer ({calls} calls in {sw.ElapsedMilliseconds} ms); from the top: {Order(plate, layer)}");
     }
 
     /// Windows' order from the top down to the lower of the two: class names, never titles.

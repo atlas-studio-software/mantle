@@ -19,6 +19,7 @@ namespace Mantle.App.Shell.Hosting;
 /// fallen-through left click (down and up on the same button) is caught on the input site and given to that button,
 /// so a click made the moment the window shows still works. WinUI never makes those legacy messages for a press it
 /// took, so nothing is clicked twice; and once XAML has heard a press itself, the watch is taken off.
+/// A surface whose clickable parts are not Buttons says itself what a click on one does (Watch's <c>also</c>).
 /// UI thread only.
 /// </summary>
 internal sealed class EarlyClicks
@@ -38,15 +39,16 @@ internal sealed class EarlyClicks
     readonly string _name;
     readonly Action<string> _log;
     readonly Action<DependencyObject>? _pressed;
+    readonly Func<DependencyObject, Action?>? _also;
     readonly SubclassProc _proc;   // kept alive as long as the subclass is on
     readonly PointerEventHandler _heard;
-    ButtonBase? _down;
-    bool _on;
+    DependencyObject? _down;
+    bool _on, _stopped;
     int _given;
 
-    EarlyClicks(IntPtr site, UIElement root, string name, Action<string> log, Action<DependencyObject>? pressed)
+    EarlyClicks(IntPtr site, UIElement root, string name, Action<string> log, Action<DependencyObject>? pressed, Func<DependencyObject, Action?>? also)
     {
-        _site = site; _root = root; _name = name; _log = log; _pressed = pressed;
+        _site = site; _root = root; _name = name; _log = log; _pressed = pressed; _also = also;
         _proc = Proc;
         _heard = (_, _) => Off();
         _root.AddHandler(UIElement.PointerPressedEvent, _heard, true);
@@ -56,11 +58,13 @@ internal sealed class EarlyClicks
 
     /// Watch <paramref name="hwnd"/>'s input site from now until XAML hears a press itself. Null (and said) when the
     /// window has no input site. <paramref name="pressed"/> hears a caught press, as a PointerPressed would.
-    public static EarlyClicks? Watch(IntPtr hwnd, UIElement root, string name, Action<string> log, Action<DependencyObject>? pressed = null)
+    /// <paramref name="also"/>: for an element that is no button, what a click on it does (null = nothing).
+    public static EarlyClicks? Watch(IntPtr hwnd, UIElement root, string name, Action<string> log, Action<DependencyObject>? pressed = null,
+        Func<DependencyObject, Action?>? also = null)
     {
         IntPtr site = FindWindowExW(hwnd, IntPtr.Zero, SiteClass, null);
         if (site == IntPtr.Zero) { log($"{name}: input: no input site ({SiteClass}) under the window yet, so a click in the first moments after it shows may be lost"); return null; }
-        var w = new EarlyClicks(site, root, name, log, pressed);
+        var w = new EarlyClicks(site, root, name, log, pressed, also);
         return w._on ? w : null;
     }
 
@@ -81,8 +85,9 @@ internal sealed class EarlyClicks
 
     void Fell(bool down, int x, int y)
     {
-        ButtonBase? b;
-        try { b = ButtonAt(x, y); }
+        if (_stopped) return;                     // its window is gone
+        DependencyObject? b; Action? run;
+        try { (b, run) = Under(x, y); }
         catch (Exception e) { _log($"{_name}: input: an early click could not be placed ({PlatformWords.Kind(e)})"); return; }
         if (down) {
             _down = b;
@@ -93,35 +98,52 @@ internal sealed class EarlyClicks
         if (d == null) return;                     // said at the press
         if (!ReferenceEquals(d, b)) { _log($"{_name}: input: a click at {x},{y} came before the window took the pointer itself and was not passed on (its button had moved away, or the pointer had, before the button was let go)"); return; }
         string who = Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d) is { Length: > 0 } aid ? aid : d.GetType().Name;
-        try { Give(d, who); }
+        try { Give(d, run, who); }
         catch (Exception e) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and pressing it failed ({PlatformWords.Kind(e)})"); }
     }
 
-    void Give(ButtonBase b, string who)
+    void Give(DependencyObject b, Action? run, string who)
     {
         // a peer of our own: the element's own peer comes back typed as FrameworkElementAutomationPeer in the AOT
         // build (CI run 42382341244), so it cannot be told from a button by its type
-        if (b is not Button button) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and was not passed on ({b.GetType().Name} is not a plain button)"); return; }
+        var button = b as Button;
+        if (run == null && button == null) { _log($"{_name}: input: a click on {who} came before the window took the pointer itself and was not passed on ({b.GetType().Name} is not a plain button)"); return; }
         _given++;
         _log($"{_name}: input: a click on {who} came before the window took the pointer itself (its first moments), so Mantle pressed {who} for it");
-        new ButtonAutomationPeer(button).Invoke();
+        if (run != null) run(); else new ButtonAutomationPeer(button!).Invoke();
     }
 
-    ButtonBase? ButtonAt(int x, int y)
+    /// The first element under the point that a click does something on: an enabled button, or one <c>also</c> has an action for.
+    (DependencyObject? At, Action? Run) Under(int x, int y)
     {
         double s = _root.XamlRoot is { } xr && xr.RasterizationScale > 0 ? xr.RasterizationScale : 1.0;
         foreach (var e in VisualTreeHelper.FindElementsInHostCoordinates(new Windows.Foundation.Point(x / s, y / s), _root))
-            if (e is ButtonBase { IsEnabled: true } bb) return bb;
-        return null;
+        {
+            if (e is ButtonBase { IsEnabled: true }) return (e, null);
+            if (_also?.Invoke(e) is { } run) return (e, run);
+        }
+        return (null, null);
     }
 
     /// XAML heard a press itself: the island takes the pointer, so the watch comes off.
     void Off()
     {
         if (!_on) return;
+        TakeOff();
+        if (_given > 0) _log($"{_name}: input: the window takes the pointer itself now; {_given} early click(s) were passed to their buttons");
+    }
+
+    /// The window goes: the watch comes off, and a click still on its way is dropped with it.
+    public void Stop()
+    {
+        _stopped = true;
+        if (_on) TakeOff();
+    }
+
+    void TakeOff()
+    {
         _on = false;
         _root.RemoveHandler(UIElement.PointerPressedEvent, _heard);
         RemoveWindowSubclass(_site, _proc, Id);
-        if (_given > 0) _log($"{_name}: input: the window takes the pointer itself now; {_given} early click(s) were passed to their buttons");
     }
 }

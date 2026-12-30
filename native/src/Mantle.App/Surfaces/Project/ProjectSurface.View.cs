@@ -360,6 +360,9 @@ internal sealed partial class ProjectSurface
 
     // ---- what a press does: one command at a time; a refusal is said in the note ----
 
+    /// What a click on this element does, for the clicks of the window's first moments (EarlyClicks): the same as its Tapped.
+    static Action? Pressable(DependencyObject e) => e switch { ProjectRowView r => r.Pick, ClipButton b => b.Run, _ => null };
+
     void Pick(string id) => Ask("project.pick", new JsonObject { ["mode"] = id });
     void Finish(bool keep) => Ask(keep ? "project.keep" : "project.revert", new JsonObject());
     void CastNow() => Ask("project.cast", new JsonObject());

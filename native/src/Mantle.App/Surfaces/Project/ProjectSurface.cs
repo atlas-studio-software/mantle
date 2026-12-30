@@ -50,6 +50,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
     IntPtr _hwnd;
     Image _shadow = null!;
     LevitatePanel? _lev;
+    Mantle.App.Shell.Hosting.EarlyClicks? _early;                          // this window's first moments
     bool _dark = true, _shown, _askedReady, _closing, _painted;
     int _id = -1, _seq, _frames;
     string _shadowKey = "", _placeKey = "";
@@ -146,6 +147,8 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
             else _win!.Activate();
             WindowKinds.StripFrame(_hwnd);
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);
+            // a click made before the window takes the pointer itself still counts (Shell/Host/EarlyClicks)
+            _early = Mantle.App.Shell.Hosting.EarlyClicks.Watch(_hwnd, _root, "project", Mantle.App.Host.Log.Line, also: Pressable);
             _shown = true;
             _front?.Asked();
             _shownMs = _openWatch.ElapsedMilliseconds;
@@ -337,6 +340,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         _goneTimer?.Stop(); _goneTimer = null;
         _front?.Close();
         KeyboardDone();
+        _early?.Stop(); _early = null;
         Window? w = _win;
         _win = null;                                                       // first: its Closed is then ours
         _focusAtOpen = null;
