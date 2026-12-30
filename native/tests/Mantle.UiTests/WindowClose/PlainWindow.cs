@@ -30,6 +30,7 @@ internal sealed class PlainWindow : IDisposable
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr h, int i, IntPtr v);
     [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint bgr);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(IntPtr name);
@@ -103,6 +104,18 @@ internal sealed class PlainWindow : IDisposable
                     if (up) w.Show();
                     Console.WriteLine($"CLOSE-PROBE z-order: always-on-top asked from {(own ? "the window's own thread" : "another thread")}, {(up ? "window already up" : "shown by the same call")}: {w.Move(new IntPtr(-1), own)}");
                 }
+            using (var made = new PlainWindow(Color.Gray, new Rectangle(8, 8, 1, 1), topmost: true))
+            {
+                using var behind = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
+                behind.Show();
+                Console.WriteLine($"CLOSE-PROBE z-order: put behind a window made always-on-top: {behind.Move(made._hwnd, own: true)}");
+                using var owned = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
+                owned.Show();
+                SetWindowLongPtrW(owned._hwnd, -8 /* GWLP_HWNDPARENT */, made._hwnd);
+                string own = owned.Extended(), top = owned.Move(IntPtr.Zero, own: true);
+                SetWindowLongPtrW(owned._hwnd, -8, IntPtr.Zero);
+                Console.WriteLine($"CLOSE-PROBE z-order: owned by a window made always-on-top: extended style {own}; then asked to the top: {top}; with no owner again {owned.Extended()}");
+            }
             using var older = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
             using var newer = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
             older.Show();
