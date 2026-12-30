@@ -221,13 +221,13 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             _closing = false;
             Draw();
             step = "Show";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             _timing?.Shown();
             _ = _ctx.CallAsync("settings.shown");                          // PKG-048: without this word Win+I opens Windows Settings after 1 s
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel);
             SettingsDesk.Do(m => m.Show(true));                            // a close that crossed this open does not leave it asleep
             _ctx.Log.Line($"shown ({via}{(kept ? ", it was kept ready" : "")}) in {clock.ElapsedMilliseconds} ms");
         }
@@ -293,10 +293,9 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
-        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         var win = _win;
@@ -504,16 +503,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         _lev.Place(o.Width / s, o.Height / s, (a.Position.X - o.X) / s, (a.Position.Y - o.Y) / s, _root.ActualWidth, _root.ActualHeight, _dark);
     }
 
-    /// LiftIn on open, SinkOut on close; reduced motion: a 120 ms fade only.
-    void Play(bool inward, Action? done)
-    {
-        Track[] tracks = LevitateMotion.Reduced()
-            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
-            : inward ? Motion.LiftIn : Motion.SinkOut;
-        LevitateMotion.Play(_panel, tracks, done, 0.5, 0.5);
-    }
-
-    /// Close (its button, Alt+F4, the bar): it sinks out, then the window is destroyed, or hidden while it is kept ready. <paramref name="told"/> = the feature asked.
+    /// Close (its button, Alt+F4, the bar): it fades out, then the window is destroyed, or hidden while it is kept ready. <paramref name="told"/> = the feature asked.
     void CloseNow(string why, bool told)
     {
         if (_win == null || _closing || !_shown) return;
@@ -528,8 +518,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         var win = _win;
         var lev = _lev;
         IntPtr h = _hwnd;
-        WindowFrame.Off(h);                                                 // nothing but the island sinks out
-        Play(false, () =>
+        WindowFrame.Leave(h, () =>
         {
             if (_keep && ReferenceEquals(_win, win))
             {

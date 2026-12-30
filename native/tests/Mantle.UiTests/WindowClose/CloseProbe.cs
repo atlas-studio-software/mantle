@@ -49,9 +49,6 @@ internal sealed class CloseProbe : IDisposable
     [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr parent);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder b, int n);
-    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
-    static string TitleOf(IntPtr h) { var b = new System.Text.StringBuilder(200); GetWindowTextW(h, b, 200); return b.ToString(); }
     readonly IntPtr _h;
     readonly string _what;
     readonly Rectangle _r;
@@ -188,7 +185,7 @@ internal sealed class CloseProbe : IDisposable
             int pid = Win32.PidOf(w);
             string whose = w == _h ? "the window under test" : w == _behind.Hwnd ? "the colour behind" : pid == Environment.ProcessId ? "the test's" : pid == app ? "the app's" : "another program's";
             bool cloaked = FrameProbe.Cloaked(w);
-            l.Add(new(w, $"{Win32.ClassOf(w)} ({whose}{(cloaked ? ", cloaked" : "")})" + (pid == app ? $" FLASHLAB[{TitleOf(w)} {ShotApp.RectOf(w)} style {GetWindowLongPtrW(w, -16):X} ex {GetWindowLongPtrW(w, -20):X}]" : ""), cloaked));
+            l.Add(new(w, $"{Win32.ClassOf(w)} ({whose}{(cloaked ? ", cloaked" : "")})", cloaked));
             wanted.Remove(w);
         }
         return l;

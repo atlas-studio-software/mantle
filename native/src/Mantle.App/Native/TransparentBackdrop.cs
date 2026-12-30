@@ -53,6 +53,40 @@ internal sealed partial class TransparentBackdrop : SystemBackdrop
     {
         var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
         int hr = DwmExtendFrameIntoClientArea(hwnd, ref m);
+        return $"frame extended (hr 0x{hr:X8}), erase subclass {(Subclass(hwnd, IntPtr.Zero) ? "on" : "FAILED")}";
+    }
+
+    /// <summary>The same for a window that keeps the system's border (resize grips, shadow, round corners). The frame spread over the
+    /// client area is no way there: for a window with a frame Windows draws it, one solid sheet in the caption's colour, and that
+    /// was a white or black rectangle wherever the island was not (measured: a caption asked to be magenta made the sheet magenta).
+    /// With no frame under it the window's own surface shows, and Windows takes that as solid too. So: the smallest frame that
+    /// keeps the shadow, and "see-through by its own alpha" for a region outside the window, which is what makes Windows read the
+    /// surface's alpha (0, from the black erase) without blurring anything. False = refused, with Windows' answer.</summary>
+    public static bool MakeFramedSeeThrough(IntPtr hwnd, out int hr)
+    {
+        hr = ClearGround(hwnd);
+        return Subclass(hwnd, new IntPtr(1)) && hr >= 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct BLURBEHIND { public uint flags; public int enable; public IntPtr region; public int onMaximized; }
+    [DllImport("dwmapi.dll")] static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref BLURBEHIND b);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+
+    static int ClearGround(IntPtr hwnd)
+    {
+        var m = new MARGINS { l = 1, r = 1, t = 1, b = 1 };
+        int hr = DwmExtendFrameIntoClientArea(hwnd, ref m);
+        IntPtr outside = CreateRectRgn(-2, -2, -1, -1);
+        var b = new BLURBEHIND { flags = 1 | 2 /* DWM_BB_ENABLE | DWM_BB_BLURREGION */, enable = 1, region = outside };
+        int hr2 = DwmEnableBlurBehindWindow(hwnd, ref b);
+        DeleteObject(outside);                                              // Windows keeps its own copy
+        return hr < 0 ? hr : hr2;
+    }
+
+    /// <paramref name="framed"/>: 1 = ClearGround is this window's, and is done again when Windows forgets it.
+    static bool Subclass(IntPtr hwnd, IntPtr framed)
+    {
         s_subclass ??= (h, msg, wp, lp, id, data) => {
             // No non-client area at all: the client is the whole window. The presenter keeps putting
             // WS_DLGFRAME back (CI runs 1-2), which left a 3 px frame: the pill sat 3 px right and low
@@ -62,10 +96,10 @@ internal sealed partial class TransparentBackdrop : SystemBackdrop
                 if (GetClientRect(h, out var rc)) FillRect(wp, ref rc, GetStockObject(4 /* BLACK_BRUSH */));
                 return new IntPtr(1);
             }
+            if (msg == 0x031E /* WM_DWMCOMPOSITIONCHANGED */ && data != IntPtr.Zero) ClearGround(h);   // Windows forgets both then
             return DefSubclassProc(h, msg, wp, lp);
         };
-        bool sub = SetWindowSubclass(hwnd, s_subclass, new UIntPtr(1), IntPtr.Zero);
-        return $"frame extended (hr 0x{hr:X8}), erase subclass {(sub ? "on" : "FAILED")}";
+        return SetWindowSubclass(hwnd, s_subclass, new UIntPtr(1), framed);
     }
 
     // Windows.UI.Composition needs a Windows.System dispatcher queue on this thread; WinUI 3 only

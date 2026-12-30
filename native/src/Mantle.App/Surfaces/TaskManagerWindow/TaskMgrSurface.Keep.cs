@@ -59,7 +59,7 @@ internal sealed partial class TaskMgrSurface
         }
     }
 
-    /// The close of a kept window, before it sinks out: menus and questions go, and nothing is read any more.
+    /// The close of a kept window, before it fades out: menus and questions go, and nothing is read any more.
     void Sleep()
     {
         _readingT?.Stop(); _subT?.Stop();
@@ -69,7 +69,7 @@ internal sealed partial class TaskMgrSurface
         s.View(false, false);
     }
 
-    /// It has sunk out: hidden, its page tucked away so the next open shows the page it is asked for.
+    /// It has faded out: hidden, its page tucked away so the next open shows the page it is asked for.
     void HideKept(Window win)
     {
         WindowFrame.Keep(WinRT.Interop.WindowNative.GetWindowHandle(win));
