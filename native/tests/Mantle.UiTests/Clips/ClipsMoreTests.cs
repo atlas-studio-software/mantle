@@ -6,6 +6,7 @@ using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32.SafeHandles;
 
 namespace Mantle.UiTests.Clips;
 
@@ -197,10 +198,19 @@ public class ClipsMoreTests : ClipsKit
         Assert.IsTrue(up.ElapsedMilliseconds is > 3000 and < 7000, $"a plain toast stayed {up.ElapsedMilliseconds} ms, not about 4.5 s");
     }
 
-    static bool Held(string file)
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string f, uint access, uint share, IntPtr sec, uint make, uint flags, IntPtr like);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationFile(SafeFileHandle f, IntPtr[] io, byte[] info, int size, int kind);
+
+    /// Whether a process has the file open. Windows is asked for the file's users: a try at opening it alone tells nothing, since the
+    /// player's stream stands aside for it (an oplock: its own handle is closed, the try succeeds) and the clip has lost its file.
+    static bool Uses(int pid, string file)
     {
-        try { using var f = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
-        catch (IOException) { return true; }
+        using SafeFileHandle f = CreateFileW(file, 0x80 /* FILE_READ_ATTRIBUTES */, 7 /* shared with everyone */, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
+        Assert.IsFalse(f.IsInvalid, "the clip's file cannot be asked about: " + Marshal.GetLastWin32Error());
+        var info = new byte[4096];                              // a count, then that many process ids, each 8 bytes
+        int r = NtQueryInformationFile(f, new IntPtr[2], info, info.Length, 47 /* FileProcessIdsUsingFileInformation */);
+        Assert.AreEqual(0, r, $"Windows did not say who uses the clip's file (0x{r:X8})");
+        return Enumerable.Range(0, BitConverter.ToInt32(info, 0)).Any(i => BitConverter.ToInt64(info, 8 + 8 * i) == pid);
     }
 
     [TestMethod]
@@ -229,12 +239,11 @@ public class ClipsMoreTests : ClipsKit
         FrameProbe.MoveTo(line.X + line.Width / 3, y - 200);
         Thread.Sleep(300);
         Assert.AreEqual(9000, Head(), 250, "the play head still follows the mouse after its button was let go");
-        bool held = Held(file);
+        Assert.IsTrue(Uses(app.Proc.Id, file), "Mantle does not have the open clip's file open, so letting it go would prove nothing");
         Key(VirtualKeyShort.ESCAPE);
         Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "Esc did not close the clip\n" + Tail(app));
-        Assert.IsTrue(Host.Until(() => !Held(file), 8000), "the closed clip's file is still held");
+        Assert.IsTrue(Host.Until(() => !Uses(app.Proc.Id, file), 8000), "Mantle still has the closed clip's file open");
         Assert.IsTrue(Host.Until(() => Focused() == "clips.gal.card.0", 3000), $"the keys are not back on its card: \"{Focused()}\"");
-        if (!held) Assert.Inconclusive("the steps and the drag are right, but the open clip did not hold its file, so letting it go is not proven");
     }
 
     [TestMethod]

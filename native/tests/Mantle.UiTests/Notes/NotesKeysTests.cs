@@ -320,7 +320,6 @@ public class NotesKeysTests
         using var app = new Host.Fixture("Notes look app", 40, 260, Host.Fixture.Native);
         using var guard = new ForegroundGuard("notes-keys-look", rig.Proc.Id, app.Proc.Id);
         guard.Front(app.Hwnd, "the app the pad opens over is not in front");
-        int lost = app.LostFront;
         var pad = OpenByButton(rig);
         IntPtr h = rig.Window(ToolRig.PadTitle);
         Host.Screenshot("notes-keys-look");
@@ -354,12 +353,17 @@ public class NotesKeysTests
         Assert.AreEqual(1, Tabs(pad).Length, "an empty pad does not have one blank note");
         Assert.IsFalse(rig.Find(pad, "notes.delete").IsEnabled, "Delete is on with one blank note");
 
-        // sunk by Windows, the next open lifts it again; the app in use keeps the keyboard through all of it
+        // sunk by Windows, the next open lifts it again. That open is by the shortcut: a press on the top bar brings the top bar
+        // itself to the front (it is a window that can be used by key, in the Electron app too), which says nothing about the pad.
+        // By the shortcut nothing but the pad could take the front, so the app in use must keep it without a break.
         rig.Press(rig.Bar, "topbar.tool.notes");
         Closed(rig, "the notes button did not close the pad");
         SetWindowPos(h, new IntPtr(-2) /* NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
         Assert.IsFalse(ZOrder.IsTopmost(h), "the pad could not be sunk, so the next check would prove nothing");
-        OpenByButton(rig);
+        guard.Front(app.Hwnd, "the app the pad opens over is not in front again");
+        int lost = app.LostFront;
+        rig.Second("--test-chord=Win+Alt+N");
+        Opened(rig);
         Assert.AreEqual(h, rig.Window(ToolRig.PadTitle), "the second open made another window");
         Assert.IsTrue(Host.Until(() => ZOrder.IsTopmost(h) && ZOrder.IsAbove(h, app.Hwnd), 3000), $"the pad was not lifted again: topmost {ZOrder.IsTopmost(h)}, above the app {ZOrder.IsAbove(h, app.Hwnd)}\n{rig.Tail()}");
         guard.Require(Win32.GetForegroundWindow() == app.Hwnd && app.LostFront == lost, $"a --test pad took the front (the app lost it {app.LostFront - lost} times)");
