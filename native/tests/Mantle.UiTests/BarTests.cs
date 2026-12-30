@@ -45,7 +45,8 @@ internal sealed class BarApp : IDisposable
     /// <param name="wait">wait for the bar's window</param>
     /// <param name="started">with <paramref name="wait"/>: wait until the whole start is over too (Host.Started). False only
     /// in a test about the start itself.</param>
-    public static BarApp Launch(string profile, string theme = "light", bool wait = true, IDictionary<string, string>? env = null, IEnumerable<string>? extra = null, bool started = true)
+    /// <param name="plain">without administrator rights, as a person runs it: Windows gives an elevated window no drag and drop</param>
+    public static BarApp Launch(string profile, string theme = "light", bool wait = true, IDictionary<string, string>? env = null, IEnumerable<string>? extra = null, bool started = true, bool plain = false)
     {
         Host.Guard();
         Win32.TaskbarAutoHide(true);   // else Windows' own taskbar lies over Mantle's bar on a test PC
@@ -59,7 +60,7 @@ internal sealed class BarApp : IDisposable
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         if (env != null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
         long before = LogLength(profile);
-        var app = new BarApp(Host.Track(Process.Start(psi)!), profile);
+        var app = new BarApp(Host.Track(plain ? Files.FilesPlainStart.Start(psi) : Process.Start(psi)!), profile);
         try
         {
             if (wait) app.WaitWindow(30000);

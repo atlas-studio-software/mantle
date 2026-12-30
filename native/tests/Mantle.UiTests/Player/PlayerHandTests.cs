@@ -17,13 +17,25 @@ public class PlayerHandTests
     [TestMethod]
     public void Songs_dragged_over_the_window_say_what_letting_go_does_and_do_it()
     {
-        using var r = new PlayerRun("hand-drop", x => { foreach (var n in new[] { A, B, C }) x.Song(n + ".m4a"); });
+        using var r = new PlayerRun("hand-drop", x => { foreach (var n in new[] { A, B, C }) x.Song(n + ".m4a"); }, plain: true);   // as a person runs it: an elevated window is given no drops
         r.Open(Song(r, A)); r.Plays(A);
         r.Click("player.nav.playlists");
         r.Until(() => r.On("player.nav.playlists"), "the playlists did not open");
         int queue = Queue(r);
         var box = r.Box();
         var mid = new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
+
+        using (var d = FilesDragSource.Words())
+        {
+            d.CarryTo(mid);
+            r.Until(() => Drags(r).Length == 1, "words dragged over the window: " + string.Join(" / ", Drags(r)));
+            StringAssert.Contains(Drags(r)[0], "(no files; ");
+            Assert.IsFalse(Drags(r)[0].Contains("Zephyr"), "the log says what is carried: " + Drags(r)[0]);
+            Assert.IsNull(r.Try("player.drop"), "a drag without files is offered a drop");
+            d.Drop();
+            Assert.AreEqual(0u, d.Effect, "a drag without files was taken");
+        }
+        Assert.IsNull(r.Try("player.toast"), "something was said about a drag that is not the player's");
 
         using (var d = FilesDragSource.From(r.Dir, Song(r, B), Song(r, C)))
         {
@@ -42,6 +54,8 @@ public class PlayerHandTests
             }
             finally { Keyboard.Release(VirtualKeyShort.SHIFT); }
             Assert.AreEqual(1u, d.Effect, "a drop here copies nothing away and moves nothing");
+            Assert.AreEqual(2, Drags(r).Length, "one line for each drag: " + string.Join(" / ", Drags(r)));
+            StringAssert.EndsWith(Drags(r)[1], "a drag came in (files)");
         }
         r.Until(() => r.Try("player.toast") != null && r.Text("player.toast") == "Added 2 to the play queue", "the words after it: \"" + r.Text("player.toast") + "\"");
         r.Shot("hand-drop-added");
@@ -67,6 +81,7 @@ public class PlayerHandTests
     }
 
     /// The number beside "Play queue" in the rail; it has none while the queue is empty.
+    static string[] Drags(PlayerRun r) => r.Log().Split('\n').Where(l => l.Contains("a drag came in (")).Select(l => l.Trim()).ToArray();
     static int Queue(PlayerRun r) => r.Words("player.nav.queue").Select(w => int.TryParse(w, out int n) ? n : 0).DefaultIfEmpty(0).Max();
 
     [TestMethod]

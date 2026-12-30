@@ -20,10 +20,10 @@ internal sealed class WallsWindow : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _name;
 
-    public WallsWindow(string name, string theme = "dark", IReadOnlyDictionary<string, string>? env = null, Action<Walls>? before = null, params (string Id, string Type, string Entry, byte[] Bytes)[] items)
+    public WallsWindow(string name, string theme = "dark", IReadOnlyDictionary<string, string>? env = null, Action<Walls>? before = null, bool plain = false, params (string Id, string Type, string Entry, byte[] Bytes)[] items)
     {
         _name = "walls-" + name;
-        Up = Walls.Up("win-" + name, theme, env, items);
+        Up = Walls.Up("win-" + name, theme, env, null, plain, items);
         try { before?.Invoke(Up); Open(); }
         catch { Host.Screenshot(_name + "-did-not-open"); Up.Dispose(); throw; }
     }

@@ -260,34 +260,19 @@ internal sealed partial class WallpapersSurface
     }
 
     /// Files over the window say so; dropped, they are added. Nothing dropped here ever opens (WALL-246).
-    void TakeDrops(UIElement on)
+    void TakeDrops(UIElement on) => new DragIn
     {
-        on.AllowDrop = true;
-        on.DragEnter += (_, e) => { Offer(e); _model?.DragEnter(Files(e)); };
-        on.DragOver += (_, e) => Offer(e);
-        on.DragLeave += (_, _) => _model?.DragLeave();
-        on.Drop += async (_, e) =>
+        Over = _ =>
         {
-            e.Handled = true;
-            bool files = Files(e);
-            var paths = new List<string?>();
-            var wait = e.GetDeferral();
-            try { if (files) foreach (var it in await e.DataView.GetStorageItemsAsync()) paths.Add(it.Path); }
-            catch (Exception x) { _ctx.Log.Line("what was dropped could not be read (" + x.GetType().Name + ")"); }
-            finally { wait.Complete(); }
-            _model?.Drop(paths, files);
-        };
-    }
-
-    static bool Files(DragEventArgs e) => e.DataView.Contains(StandardDataFormats.StorageItems);
-
-    void Offer(DragEventArgs e)
-    {
-        e.Handled = true;
-        bool yes = _model != null && Files(e);
-        e.AcceptedOperation = yes ? DataPackageOperation.Copy : DataPackageOperation.None;
-        if (yes) { e.DragUIOverride.IsCaptionVisible = false; e.DragUIOverride.IsGlyphVisible = false; }
-    }
+            if (_model is not { } m) return false;
+            if (_dragOver != m) { _dragOver = m; m.DragEnter(true); }        // the window counts the parts entered; here it is one
+            return true;
+        },
+        Left = () => { var m = _dragOver; _dragOver = null; m?.DragLeave(); },
+        Dropped = (paths, _) => { _dragOver = null; _model?.Drop(paths, true); return Task.CompletedTask; },
+        Log = _ctx.Log.Line,
+    }.Take(on);
+    WallpapersWindow? _dragOver;                                             // the window that has been told of files over it
 
     void DrawDrop(bool on)
     {
