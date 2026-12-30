@@ -259,7 +259,7 @@ public class OsdPanelTests
         var (app, dir) = Launch("osd-apps-refused", qs: With("\"sessionsError\":\"Windows gave no answer\""));
         using var _ = app;
         var w = OpenApps(app, dir);
-        Assert.IsNotNull(Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("The apps can't be read")), 4000), "the panel does not say that the apps can't be read. Log:\n" + Tail(dir));
+        Assert.IsNotNull(Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("The apps can’t be read")), 4000), "the panel does not say that the apps can't be read. Log:\n" + Tail(dir));
         StringAssert.Contains(Part(w, "stateText", dir).Name, "Windows gave no answer");
         var again = Mid(Part(w, "retry", dir));
         QsClick.Clear(again, app.Proc.Id, "retry");

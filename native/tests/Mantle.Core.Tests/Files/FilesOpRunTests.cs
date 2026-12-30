@@ -145,6 +145,21 @@ public class FilesOpRunTests
         Assert.Equal("Undo move (1 item)", Text(k.Last("files.undo"), "label"));
     });
 
+    /// Windows calls an operation "aborted" when its items fail with nobody asked, too. That is a failure with names, not the user's cancel.
+    [Theory]
+    [InlineData("-2147024864", "5 of 6 items failed", false)]    // in use by another program
+    [InlineData("-2144927744", "5 of 6 items failed", true)]     // 0x80270000: cancelled in Windows' own window
+    [InlineData("0", "5 of 6 items failed", true)]               // never reached
+    [InlineData("-2147024864", "cancelled", true)]
+    public void Items_that_fail_are_not_a_cancel(string hr, string reason, bool aborted) => Go(async k =>
+    {
+        string w = await k.Window();
+        string job = Job(await k.From(w, "op", O("""{"op":"copy","items":["C:\\Work\\a","C:\\Work\\b"],"dest":"D:\\Pics"}""")));
+        k.R.Platform.Raise("files.opdone", $$"""{"job":"{{job}}","ok":false,"aborted":true,"reason":"{{reason}}","results":[{"src":"C:\\Work\\a","dst":"D:\\Pics\\a","ok":true,"hr":0},{"src":"C:\\Work\\b","ok":false,"hr":{{hr}},"why":"in use"}]}""");
+        var d = k.Last("files.opdone");
+        Assert.Equal((false, aborted, reason), (d.GetProperty("ok").GetBoolean(), d.GetProperty("aborted").GetBoolean(), S(d, "reason")));
+    });
+
     [Fact]
     public void A_helper_that_dies_in_the_middle_ends_the_operation_in_words() => Go(async k =>
     {

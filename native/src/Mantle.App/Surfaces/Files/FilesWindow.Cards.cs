@@ -333,7 +333,8 @@ internal sealed partial class FilesWindow
 
     /// Before another tab or folder comes forward: what was typed is kept, as by Enter, and a menu goes, because its rows
     /// act on what is chosen then (Back chooses the folder it came out of, so an open "Delete" would have meant that one).
-    void Leaving() { CloseMenus(); EndRename(true, left: true); _renameNext = null; KeepScroll(); }
+    /// So does a path being typed: it was this folder's, and would stand over the next one's.
+    void Leaving() { CloseMenus(); EndAddress(true); EndRename(true, left: true); _renameNext = null; KeepScroll(); }
 
     void EndRename(bool keep, bool left = false)
     {

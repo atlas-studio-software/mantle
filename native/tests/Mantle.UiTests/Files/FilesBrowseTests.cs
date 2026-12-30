@@ -324,6 +324,12 @@ public class FilesBrowseTests
         Mouse.RightClick(r.Mid(C()));
         r.Click("files-menu-open-in-new-window");
         r.Until(() => r.Windows().Count == 2, "no second window", 8000);
+        // it lies over the first one's places and is at the drive already: a click there would say nothing about the first
+        var second = Host.Uia.FromHandle(r.Windows().Single(h => h != r.Hwnd));
+        var close = Host.Until(() => second.FindFirstDescendant(cf => cf.ByAutomationId("files-close")), 8000);
+        Assert.IsNotNull(close, "the second window has no close button");
+        Mouse.Click(r.Mid(close));
+        r.Until(() => r.Windows().Count == 1, "the second window did not close");
         r.Front();
         Mouse.Click(r.Mid(C()));
         r.Until(() => r.Crumbs().EndsWith("(C:)"), "a click does not open the drive");
@@ -337,7 +343,8 @@ public class FilesBrowseTests
         using var r = new FilesRun("mouseback", make: Tree);
         r.Sees(All, "the test's folder");
         const string beta = "Inner,inside one.txt,inside two.txt";
-        Assert.IsFalse(r.El("files-back").IsEnabled || r.El("files-forward").IsEnabled, "Back or Forward with nowhere to go");
+        // The window opened on Home and the test went from there to its own folder, so there is one step back and none forward.
+        Assert.IsTrue(r.El("files-back").IsEnabled && !r.El("files-forward").IsEnabled, "Back to Home, or Forward with nowhere to go");
         r.Open("Beta"); r.Sees(beta, "Beta");
         Assert.IsTrue(r.El("files-back").IsEnabled && !r.El("files-forward").IsEnabled, "Back after opening a folder");
         Mouse.Click(r.Mid(r.El("files-status")), MouseButton.XButton1);

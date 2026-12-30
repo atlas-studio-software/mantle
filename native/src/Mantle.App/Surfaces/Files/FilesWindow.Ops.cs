@@ -150,7 +150,8 @@ internal sealed partial class FilesWindow
         if (Flag(e, "aborted"))
         {
             int n = res.Count(x => x.Ok);
-            Toast($"{j.Label}: cancelled" + (n > 0 ? " after " + ItemsOf(n) : ""), note);
+            string? why = Str(e, "reason") is { } w && w != "cancelled" ? FilesModel.PlainReason(w) : null;      // the helper ended in the middle of it
+            Toast($"{j.Label}: cancelled" + (n > 0 ? " after " + ItemsOf(n) : ""), note ?? why);
         }
         else if (!Flag(e, "ok"))
         {
