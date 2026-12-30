@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Surfaces.Switcher;
 using Mantle.Core.Features.Icons;

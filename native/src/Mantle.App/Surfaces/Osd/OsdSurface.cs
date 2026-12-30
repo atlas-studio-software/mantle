@@ -7,6 +7,7 @@ using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Osd;
 using Mantle.Core.Features.QuickSettings;
 using Mantle.Core.Features.Toasts;
