@@ -47,8 +47,8 @@ internal sealed partial class DesktopSurface
         if (_destroyed || _win != win) return;   // our own Destroy, or a window already replaced
         _win = null; _shown = false; _held = false;
         _gate.Closed();   // a show still on its way for this window is dropped (DeskShowGate)
-        WallGone();
-        _panes?.GlassRelease();   // its window is gone: the panes made with the next one get their own
+        LetGo(WallGone, "its wallpaper");
+        LetGo(() => _panes?.GlassRelease(), "its panes' glass");   // its window is gone: the panes made with the next one get their own
         System.Threading.Interlocked.Exchange(ref s_attached, 0);
         _recheckT?.Stop();
         Rest("its window closed");
@@ -59,6 +59,21 @@ internal sealed partial class DesktopSurface
         SetDesktopPiece(new DesktopPiece(false, null, v.Reason));
         _ctx.Log.Line($"it closed while Mantle runs ({how}): {(v.Again ? $"making a new one ({v.At.Count} of {DesktopLayer.RemakeMax} in ten minutes)" : v.Reason)}");
         if (v.Again) ScheduleAttach(0, true, null);
+    }
+
+    /// Letting go of what hung on a window that is no longer there may be refused; the next layer is made all the same.
+    void LetGo(Action what, string name)
+    {
+        try { what(); } catch (Exception e) { _ctx.Log.Line($"{name} did not close with its window: {PlatformWords.Kind(e)}"); }
+    }
+
+    /// Explorer's end takes its child windows with it, and a XAML window whose window was taken is never told: no Closed
+    /// came for the layer, and nothing made it again.
+    bool Vanished(string how)
+    {
+        if (_win is not { } win || _hwnd == IntPtr.Zero || Win32.IsWindow(_hwnd)) return false;
+        Gone(win, how);
+        return true;
     }
 
     /// The back-off, the retries and the give-up are Core's RemakeLadder (unit-tested on a hand-moved clock); this
@@ -176,6 +191,7 @@ internal sealed partial class DesktopSurface
         _shellBackAt = now;
         _shellBackCount++;
         _ctx.Log.Line(DesktopLayer.ShellBackLine(how, _shellBackCount, _ctx.Test));
+        Vanished("Explorer took it along");   // the new one then waits for its next try, which goes now
         switch (DesktopLayer.ShellBack(_ctx.Test, _destroyed, Paused(), _ladder?.Pending == true, _win != null, _held)) {
             case "none": return;
             case "wait": _ctx.Log.Line("Explorer is back and a try to put it under the icons is already on its way"); return;
@@ -219,6 +235,7 @@ internal sealed partial class DesktopSurface
     bool _fitting;
     async Task FitAsync(string why, bool attached)
     {
+        if (Vanished("it was gone when the display changed")) return;   // the next one is made at the display's size
         var (act, reason) = DesktopLayer.FitVerdict(_win != null, _ctx.Test, Paused(), _held && !attached);
         if (act == "later") { _fitPending = why; _ctx.Log.Line($"not sized yet ({why}): {reason}"); return; }
         if (act == "skip") { _ctx.Log.Line($"not sized ({why}): {reason}"); return; }

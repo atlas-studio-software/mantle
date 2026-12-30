@@ -371,6 +371,7 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     bool _recheckBad;
     async Task RecheckAsync()
     {
+        if (Vanished("it was gone at a look at its place")) return;
         var r = await Sidecar("desktop", new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["recheck"] = true });
         if (!r.Ok) { _recheckBad = true; SetDesktopPiece(new DesktopPiece(false, "progman-front", DesktopLayer.RecheckFailed(r.Error ?? "no reason came back"))); return; }
         if (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("moved", out var mv) && mv.ValueKind == JsonValueKind.True)
