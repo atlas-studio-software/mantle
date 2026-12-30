@@ -76,7 +76,8 @@ namespace Mantle.Sidecar.Tests {
     string _dir;
     [TestInitialize]
     public void Open() {
-      _dir = Path.Combine(Path.GetTempPath(), "mantle-safety-end", Guid.NewGuid().ToString("N").Substring(0, 12));
+      // GetFullPath writes a short %TEMP% (RUNNER~1) out in full, as the helper does when it asks whether a program lies in it.
+      _dir = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "mantle-safety-end", Guid.NewGuid().ToString("N").Substring(0, 12));
       Directory.CreateDirectory(_dir);
     }
     [TestCleanup]
