@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mantle.Core.Features.Updates;
 
 /// <summary>Where releases are asked for: Mantle's own public repository, as the Electron Mantle has it. A test run may point it at 127.0.0.1.</summary>
-public sealed record UpdateSource(string Owner = "Owen-Silva", string Repo = "mantle", string Api = "https://api.github.com", string Web = "https://github.com")
+public sealed record UpdateSource(string Owner = "atlas-studio-software", string Repo = "mantle", string Api = "https://api.github.com", string Web = "https://github.com")
 {
     /// The installer's file name on a release.
     public const string Installer = "Mantle-Setup.exe";

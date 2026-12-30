@@ -331,6 +331,20 @@ public class InstallerScriptTests
         Assert.False(Directory.Exists(to));
     }
 
+    [Fact]
+    public void The_install_test_goes_back_to_the_pinned_Electron_release_last_and_never_starts_it_there()
+    {
+        string script = InstallerFiles.Read("native", "installer", "ci-install-test.ps1");
+        Match tag = Regex.Match(CiInstaller(), @"(?m)^\$ElectronTag = 'v([\d.]+)'");
+        Assert.True(tag.Success);
+        Assert.Contains("$electronWant = '" + tag.Groups[1].Value + "'", script);
+        string step = Between(script, "Step 'going back: ", "\n} catch {");
+        Assert.InRange(script.IndexOf("Remove-Mantle 'removed after electron'", StringComparison.Ordinal), 1, script.IndexOf(step, StringComparison.Ordinal));
+        foreach (string want in new[] { "Run-Program $ElectronSetup '/S'", "$electronExe -PathType Leaf", "-not (Test-Path -LiteralPath $exe)", "-eq $electronWant", "Get-LogonTask 'Mantle Native'", "Remove-Mantle 'going back, removed' -notStarted" })
+            Assert.Contains(want, step);
+        Assert.DoesNotMatch(@"Open-Mantle|Go-Live|\bStep '(?!going back)", step);
+    }
+
     // ---- the start at sign-in, taken over from an Electron copy
 
     static (int Code, List<string> Lines)? TakeOver(string assume, bool autostart = true, params string[] more)
