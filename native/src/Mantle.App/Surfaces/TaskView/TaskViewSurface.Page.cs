@@ -40,6 +40,8 @@ internal sealed partial class TaskViewSurface
     Border? _shade;
     HingeMotion? _hinge;
     StackPanel _desks = null!, _footCol = null!;
+    Canvas _deskRow = null!;
+    double _deskLeft; long _deskSeq;
     Grid _stripNote = null!, _stripGlyph = null!;
     TextBlock _stripWords = null!, _query = null!, _count = null!, _empty = null!, _toastWords = null!, _chipTitle = null!;
     Border _caret = null!, _pill = null!, _toast = null!, _chip = null!;
@@ -148,9 +150,11 @@ internal sealed partial class TaskViewSurface
         }
 
         // the desktops
-        _desks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        _desks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = TaskViewLayout.DeskGap };
+        _deskRow = new Canvas { Height = 84 };
+        _deskRow.Children.Add(_desks);
         AutomationProperties.SetAutomationId(_desks, "taskview.desktops");
-        _add = new HitBox(AutomationControlType.Button, () => Do(_page.Create()), () => false) { Width = 56, Height = 84, CornerRadius = new CornerRadius(8), Background = B("LvBarFillStrong"), BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(1) };
+        _add = new HitBox(AutomationControlType.Button, () => Do(_page.Create()), () => false) { Width = TaskViewLayout.AddW, Height = 84, CornerRadius = new CornerRadius(8), Background = B("LvBarFillStrong"), BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(1) };
         _addOutline = Outline(12); _addDrop = Drop();
         _add.Children.Add(_addDrop);
         _add.Children.Add(Glyph(Plus, B("LvBarInk"), 16));
@@ -173,7 +177,7 @@ internal sealed partial class TaskViewSurface
         _stripNote.Children.Add(_stripGlyph);
         _stripNote.Children.Add(_stripWords);
         var strip = new StackPanel { Height = TaskViewLayout.StripH, Padding = new Thickness(48, 24, 48, 0), Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
-        strip.Children.Add(_desks);
+        strip.Children.Add(_deskRow);
         strip.Children.Add(_stripNote);
         _content.Children.Add(strip);
 
@@ -337,6 +341,7 @@ internal sealed partial class TaskViewSurface
         Show(_add, _page.ShowAdd);
         Show(_addOutline, _page.AddFocused);
         Show(_addDrop, _page.AddDropTarget);
+        PlaceDesks(desks);
         string words = _page.Seq != 0 ? _page.StripWords : "";
         Put(_stripWords, words);
         Show(_stripNote, words.Length > 0);
@@ -348,6 +353,23 @@ internal sealed partial class TaskViewSurface
             _rename = null;
             if (box.Parent is Panel p) p.Children.Remove(box);
         }
+    }
+
+    /// The row is centred while it fits. Past that it is cut off at both ends (4 DIP out, so a card's outline is whole) and
+    /// follows the card the keyboard is on, else the desktop in use: that one is never the one cut off.
+    void PlaceDesks(IReadOnlyList<TaskViewDeskCard> desks)
+    {
+        int want = _page.AddFocused ? desks.Count : -1, now = -1;
+        for (int i = 0; i < desks.Count; i++)
+        {
+            if (desks[i].Focused || desks[i].Renaming) want = i;
+            if (desks[i].Current) now = i;
+        }
+        if (_deskSeq != _page.Seq) { _deskSeq = _page.Seq; _deskLeft = 0; }                // another opening starts at the first desktop
+        double room = Math.Max(0, W - 2 * TaskViewLayout.PadX);
+        _deskLeft = TaskViewLayout.StripLeft(desks.Count, _page.ShowAdd, room, want >= 0 ? want : now, _deskLeft);
+        if (Canvas.GetLeft(_desks) != _deskLeft) Canvas.SetLeft(_desks, _deskLeft);
+        if (_deskRow.Clip is not { } c || c.Rect.Width != room + 8) _deskRow.Clip = new RectangleGeometry { Rect = new(-4, -4, room + 8, 92) };
     }
 
     string _footSaid = "";
@@ -871,7 +893,7 @@ internal sealed partial class TaskViewSurface
         {
             me[0] = this;
             _v = v;
-            Width = 168; Height = 84; CornerRadius = new CornerRadius(8);
+            Width = TaskViewLayout.DeskW; Height = 84; CornerRadius = new CornerRadius(8);
             Background = v.B("LvBarFillStrong"); BorderBrush = v.B("LvBarHair"); BorderThickness = new Thickness(1);
             AutomationProperties.SetAutomationId(this, "taskview.desktop." + at);
             _sunk = new Border { Background = v.B("LvBarFillHover"), IsHitTestVisible = false, Visibility = Visibility.Collapsed };

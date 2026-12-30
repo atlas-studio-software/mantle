@@ -127,7 +127,11 @@ internal sealed class ShotOverlayWindow
         _page.PointerPressed += (_, e) => Pressed(e);
         _page.PointerReleased += (_, e) => Released(e);
         _page.PointerCaptureLost += (_, _) => { if (Pick is { Selecting: true, Done: false } s) { s.LostPointer(); Draw(); } };
-        _page.PointerExited += (_, _) => Leave();
+        // The bar's buttons mark their own events as handled; the pointer they let go of is looked at all the same.
+        _page.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => LetGo()), true);
+        // A pressed button of the bar lets go of the pointer it held, which XAML tells as the pointer leaving the page: the
+        // ring and the size went although it never left the screen. Only a pointer that is somewhere else has left.
+        _page.PointerExited += (_, _) => { if (!OverScreen()) Leave(); else LetGo(); };
         _page.KeyDown += Key;
         _hud.ModePressed += m => _host.Pressed(this, m);
         _hud.RecordPressed += _host.PressedRecord;
@@ -267,6 +271,17 @@ internal sealed class ShotOverlayWindow
         _here = m.Rect.Holds(x, y);
         if (_here) { var r = RegionGeometry.ToView(new PxRect(x, y, 0, 0), m.Rect, View); s.Move(new ViewPoint(r.X, r.Y)); }
         Draw();
+    }
+
+    bool OverScreen() => ShotNative.Cursor() is { } c && Monitor is { } m && m.Rect.Holds(c.X, c.Y);
+
+    /// A pointer held by a button of the bar was let go of over the page: nothing tells the page so until it moves again,
+    /// and until then neither the ring nor the size would be there.
+    void LetGo()
+    {
+        if (_here || !Up || Problem != null || ShotNative.Cursor() is not { } c || Monitor is not { } m || !m.Rect.Holds(c.X, c.Y)) return;
+        var at = RegionGeometry.ToView(new PxRect(c.X, c.Y, 0, 0), m.Rect, View);
+        if (!_hud.OnBar(_page, at.X, at.Y)) Point(c.X, c.Y);
     }
 
     /// The pointer is on another screen now.

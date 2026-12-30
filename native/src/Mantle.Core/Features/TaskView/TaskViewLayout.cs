@@ -144,6 +144,25 @@ public static class TaskViewLayout
         return Math.Max(0, Math.Min(first, lay.Rows - lay.VisibleRows));
     }
 
+    public const int DeskW = 168, DeskGap = 12, AddW = 56;
+
+    /// <summary>Where the row of desktop cards starts in <paramref name="room"/> (DIP, 0 or less once it does not fit). A row that
+    /// fits is centred. A longer one is cut off at the ends and stands so that card <paramref name="want"/> (the plus card is
+    /// <paramref name="desks"/>, -1 is none) is whole, moved from <paramref name="left"/> by as little as that takes.</summary>
+    public static double StripLeft(int desks, bool add, double room, int want, double left)
+    {
+        int cards = desks + (add ? 1 : 0);
+        double all = desks * DeskW + (add ? AddW : 0) + Math.Max(0, cards - 1) * DeskGap;
+        if (all <= room) return Math.Floor((room - all) / 2);
+        if (want >= 0 && want < cards)
+        {
+            double a = want * (DeskW + DeskGap), b = a + (want == desks ? AddW : DeskW);
+            if (left + b > room) left = room - b;
+            if (left + a < 0) left = -a;
+        }
+        return Math.Clamp(left, room - all, 0);
+    }
+
     /// <summary>Type to filter: the indexes whose "title app" holds every word of the query, any case, list order kept.</summary>
     public static IReadOnlyList<int> Filter(IReadOnlyList<(string? Title, string? App)> items, string? query)
     {

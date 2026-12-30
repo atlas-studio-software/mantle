@@ -288,12 +288,20 @@ public class WallpapersWindowTests
         r.Until(() => r.Has("walls.chip.city"), "the built-in photos did not come");
         var chips = r.Ids().Where(i => i.StartsWith("walls.chip.")).Select(i => r.El(i).BoundingRectangle).ToArray();
         Assert.IsTrue(chips.All(win.Contains), "a kind of photo is cut off");
-        Assert.IsTrue(chips.Select(c => c.Top).Distinct().Count() > 1, "the kinds do not wrap");
         Assert.IsFalse(r.Has("walls.credit"), "the line under the photos is still there");
         r.Resize(200, 200);
         win = r.Win.BoundingRectangle;
         Assert.IsTrue(win.Width >= 760 * pct / 100 - 2 && win.Height >= 480 * pct / 100 - 2, $"the window went under its smallest size: {win.Width} x {win.Height}");
         r.Shot("smallest");
+        // Under the pictures the details take no width, so all eleven kinds fit on one line even at 800. Beside them they do not
+        // fit, and that is where the last ones have to go to a second line instead of out of sight.
+        r.Resize(1000 * pct / 100, 640 * pct / 100);
+        r.Until(() => r.El("walls.side").BoundingRectangle.Left >= r.El("walls.grid").BoundingRectangle.Right - 2, "the details did not come back beside the pictures");
+        Rectangle[] Kinds() => r.Ids().Where(i => i.StartsWith("walls.chip.")).Select(i => r.El(i).BoundingRectangle).ToArray();
+        r.Until(() => Kinds().Select(c => c.Top).Distinct().Count() > 1, "the kinds do not wrap");
+        var side = r.El("walls.side").BoundingRectangle;
+        Assert.IsTrue(Kinds().All(c => c.Width > 0 && c.Right <= side.Left), "a kind of photo is cut off beside the details: " + string.Join(" ", Kinds()));
+        r.Shot("kinds-wrap");
     }
 
     [TestMethod]

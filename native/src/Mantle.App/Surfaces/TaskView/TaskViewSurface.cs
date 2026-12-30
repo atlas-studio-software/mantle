@@ -285,6 +285,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         if (!painted) Say("the page was not drawn in time; it is shown as it is");
 
         Raise();
+        HearFront();
         if (kb != null) kb = TakeKeyboard();
         if (kb == null) s.KeyboardMs ??= Ms();
         else
@@ -321,6 +322,10 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         {
             string got = Focus.Raise(_hwnd);
             if (!got.StartsWith("focused", StringComparison.Ordinal)) return got;
+            // Windows can say yes and leave the other window in front (a window that has just opened). No front window at all is
+            // the change on its way.
+            var now = Win32.GetForegroundWindow();
+            if (now != _hwnd && now != IntPtr.Zero) return "Windows said yes and kept the other window in front";
         }
         _holder.Focus(FocusState.Programmatic);
         return null;
@@ -431,6 +436,29 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
 
     /* ---- losing the front -------------------------------------------------------------------------------- */
 
+    IntPtr _frontHook;
+    Win32.WinEventProc? _onFront;   // kept: Windows holds only the pointer
+
+    /// WinUI's Deactivated alone misses a loss now and then, and one look can come while the front is ours for a moment. So
+    /// Windows' own word for every change of the front asks for a look too, from the open to the close.
+    void HearFront()
+    {
+        if (!Takes || _frontHook != IntPtr.Zero) return;
+        _onFront ??= (_, _, hwnd, _, _, _, _) =>
+        {
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+            if (hwnd != _hwnd) Try("losing the front", Deactivated);
+        };
+        _frontHook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _onFront, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
+        if (_frontHook == IntPtr.Zero) Say("Windows does not tell which window comes to the front; a loss of the keyboard can be missed");
+    }
+
+    void StopHearing()
+    {
+        if (_frontHook != IntPtr.Zero) Win32.UnhookWinEvent(_frontHook);
+        _frontHook = IntPtr.Zero;
+    }
+
     void Deactivated()
     {
         if (_s == null || !_up || !Takes) return;
@@ -456,8 +484,12 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             case TaskViewBlur.TakeBack:
                 _retook = true;
                 if (TakeKeyboard() is { } why) { Say($"the keyboard could not be taken back ({why})"); Typing(TaskViewRules.TypingTaken); }
+                else { Say("another window took the keyboard; it was taken back"); Deactivated(); }   // looked at once more: without the front, no other loss is ever told
                 break;
-            case TaskViewBlur.StayWithout: Typing(TaskViewRules.TypingTaken); break;
+            case TaskViewBlur.StayWithout:
+                Say("another window took the keyboard again; the page stays without it");
+                Typing(TaskViewRules.TypingTaken);
+                break;
         }
     }
 
@@ -545,6 +577,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         foreach (var t in _timers) t.Stop();
         _timers.Clear();
         _blur = null;
+        StopHearing();
         StopPageTimers();
     }
 

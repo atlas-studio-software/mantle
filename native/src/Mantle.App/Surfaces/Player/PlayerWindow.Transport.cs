@@ -114,6 +114,9 @@ internal sealed partial class PlayerWindow
         _tip.Margin = new Thickness(Math.Clamp(at.X - w / 2, 4, Math.Max(4, _body.ActualWidth - w - 4)), Math.Max(0, at.Y - 28), 0, 0);
     }
 
+    /// What the buttons right of the seek bar need: four of 32, the speed (up to "1.75x"), the volume's 92, and the gaps.
+    const double RightW = 290;
+
     /// The transport's place and which of its parts there is room for.
     void LayBar(bool over)
     {
@@ -130,11 +133,12 @@ internal sealed partial class PlayerWindow
         bool some = !mini && !_tight;
         Vis(_shuf, some); Vis(_rep, some);
         Vis(_t0, !mini); Vis(_t1, !mini);
-        Vis(_vol, !_narrow); Vis(_speedB, !_narrow); Vis(_soundB, !_narrow && _m.CanSound);
+        Vis(_vol, !_narrow); Vis(_speedB, !_narrow); Vis(_soundB, !_narrow);
         var c = _bar.ColumnDefinitions;
         c[0].Width = mini && over ? new GridLength(0) : _tight && !mini ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         c[1].Width = new GridLength(mini ? 1.4 : 2.2, GridUnitType.Star);
         c[2].Width = mini ? new GridLength(0) : _narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        c[2].MinWidth = mini || _narrow ? 0 : RightW;
         _bar.ColumnSpacing = mini && over ? 0 : 16;
         bool hidden = over && _m.ControlsHidden;
         _bar.Opacity = hidden ? 0 : 1; _bar.IsHitTestVisible = !hidden;
@@ -177,7 +181,7 @@ internal sealed partial class PlayerWindow
             bool rep = _m.State.Repeat != RepeatMode.Off;
             _rep.Checked = rep; Say(_rep, _m.RepeatTitle); Swap(_rep, ref _repIcon, _m.State.Repeat == RepeatMode.One ? "repeat1" : "repeat");
             _ccB.Off = !_m.CanSubtitles; _ccB.Checked = _m.SubtitlesOn; Say(_ccB, _m.SubtitlesTitle);
-            Vis(_soundB, _m.CanSound && !_narrow); Say(_soundB, _m.SoundTitle);
+            _soundB.Off = !_m.CanSound; Say(_soundB, _m.SoundTitle);
             Put(_speedT, _m.SpeedText);
             Swap(_muteB, ref _muteIcon, _m.VolumeIcon); Say(_muteB, _m.MuteTitle);
             _vol.Value = _m.ShownVolume; AutomationProperties.SetHelpText(_vol, _m.VolumeText);

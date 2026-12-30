@@ -123,6 +123,14 @@ internal sealed partial class ShotHud : Grid
         foreach (var i in _all) Paint(i);
     }
 
+    /// Is this place of the page on the bar?
+    public bool OnBar(UIElement page, double x, double y)
+    {
+        if (_bar.ActualWidth <= 0) return false;
+        var p = _bar.TransformToVisual(page).TransformPoint(default);
+        return x >= p.X && x < p.X + _bar.ActualWidth && y >= p.Y && y < p.Y + _bar.ActualHeight;
+    }
+
     TextBlock Glyph(double size) => new()
     {
         Text = "\uE7BA", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size,
