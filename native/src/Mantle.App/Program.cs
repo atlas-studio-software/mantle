@@ -85,6 +85,7 @@ internal static class Program
     static int Main(string[] mainArgs)
     {
         if (mainArgs is [Mantle.Core.Features.Files.Menu.FilesMenu.Switch]) return Mantle.Core.Features.Files.Menu.FilesMenuHost.Run();   // Files' "More": other apps' menu commands, never in Mantle itself
+        System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Highest;   // PROBE, never merge
         var argv = Environment.GetCommandLineArgs();
         var args = LaunchArgs.Parse(argv);
         if (!args.Ok) {
