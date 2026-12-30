@@ -17,6 +17,7 @@ public class DesktopLiveTests
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc f, IntPtr l);
@@ -36,7 +37,7 @@ public class DesktopLiveTests
     static IntPtr Layer(LiveShell m)
     {
         IntPtr found = IntPtr.Zero;
-        EnumChildWindows(IntPtr.Zero, (h, _) => {
+        EnumChildWindows(GetDesktopWindow(), (h, _) => {
             if (Win32.PidOf(h) == m.Proc.Id && Win32.Title(h) == "Mantle desktop") { found = h; return false; }
             return true;
         }, IntPtr.Zero);
@@ -270,11 +271,20 @@ public class DesktopLiveTests
             });
 
             parts.Do("explorer", () => {
-                int old = Win32.PidOf(GetShellWindow());
+                int old = Win32.PidOf(GetShellWindow()), panes = Count(m, "desktop: panes (");
+                IntPtr was = Layer(m);
                 using (var p = Process.GetProcessById(old)) { p.Kill(); p.WaitForExit(5000); }
                 if (!Host.Until(() => GetShellWindow() != IntPtr.Zero, 20000)) Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true })?.Dispose();
                 Assert.IsTrue(Host.Until(() => GetShellWindow() is var s && s != IntPtr.Zero && Win32.PidOf(s) != old, 30000), "Windows Explorer did not come back");
                 Assert.IsTrue(Host.Until(() => Layer(m) is var l && l != IntPtr.Zero && GetAncestor(l, 2) == GetShellWindow(), 40000), "the layer did not go under the new desktop: " + Tail(m));
+                IntPtr now = Layer(m);
+                Assert.AreNotEqual(was, now, "the layer is a new one");
+                Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(now), 10000), "the new layer is not shown: " + Tail(m));
+                Assert.IsTrue(Host.Until(() => Count(m, "desktop: panes (") > panes, 10000), "the new layer's widgets were not laid out: " + Tail(m));
+                Assert.IsTrue(Host.Until(() => Host.Uia.FromHandle(now).FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(t => Regex.IsMatch(t.Name, @"^\d{1,2}:\d\d")), 10000), "the new layer has no clock");
+                var clock = Pane(m, "clock");
+                FrameProbe.GetWindowRect(now, out var nr);
+                Assert.IsTrue(Rectangle.FromLTRB(nr.Left, nr.Top, nr.Right, nr.Bottom).Contains(clock) && clock.Width > 60, $"the new layer's clock is at {clock}");
                 Host.Until(() => View() != IntPtr.Zero && Icons() != IntPtr.Zero, 10000);
                 Thread.Sleep(3000);
                 if (IconsShown()) ShowIcons(false);
@@ -315,6 +325,11 @@ public class DesktopLiveTests
             m.Dispose();
             try { ShowIcons(iconsBefore); } catch (AssertFailedException e) { Console.WriteLine(e.Message); }
         }
+        // ended the way a person ends it, after Explorer was started again under it: no crash on the way out
+        parts.Do("quit", () => {
+            Assert.IsTrue(m.Proc.HasExited, "Mantle still runs after --quit");
+            Assert.AreEqual("0x00000000", "0x" + m.Proc.ExitCode.ToString("X8"), "Mantle's exit code after --quit (0xFFFFFFFF: it had to be ended by force)");
+        });
         parts.Judge();
     }
 
