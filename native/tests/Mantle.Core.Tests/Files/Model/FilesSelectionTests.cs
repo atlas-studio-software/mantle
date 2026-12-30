@@ -188,6 +188,21 @@ public sealed class FilesSelectionTests
     }
 
     [Fact]
+    public void The_last_row_is_out_of_view_in_a_smaller_window_until_it_is_shown_again()
+    {
+        var l = Details(120);
+        double big = 500, small = 190, end = l.Reveal(119, 0, big);
+        Assert.True(l.Sees(119, end, big));
+        Assert.True(l.Sees(110, end, big));
+        Assert.False(l.Sees(0, end, big));
+        Assert.False(l.Sees(-1, end, big)); Assert.False(l.Sees(120, end, big));
+        Assert.False(l.Sees(119, end, small));                  // the same place in a smaller window
+        double back = l.Reveal(119, end, small);
+        Assert.True(back > end && l.Sees(119, back, small));
+        Assert.False(l.Sees(119, end - 20, big));               // half a row is not in view
+    }
+
+    [Fact]
     public void New_rows_keep_the_selection_by_identity()
     {
         var s = Sel();

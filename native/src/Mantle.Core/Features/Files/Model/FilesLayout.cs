@@ -128,6 +128,8 @@ public sealed class FilesLayout
         if (y - head < scroll) return Math.Max(0, y - head - TopGap);
         return y + CellH > scroll + height ? y + CellH - height + Pad : scroll;
     }
+    /// <summary>Whether item i is wholly in view.</summary>
+    public bool Sees(int i, double scroll, double height) => i >= 0 && i < Count && Reveal(i, scroll, height) == scroll;
     /// <summary>The item d lines up or down in the same column, over headings; the same item at the ends.</summary>
     public int StepLine(int i, int d)
     {

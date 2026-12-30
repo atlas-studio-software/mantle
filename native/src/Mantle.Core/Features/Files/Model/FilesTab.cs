@@ -104,6 +104,9 @@ public sealed class FilesTab
     public long DueAt { get; private set; }
     /// <summary>How far the list is scrolled; the window keeps it up to date.</summary>
     public double Scroll { get; set; }
+    /// <summary>The chosen row was in view when the window last went to another tab: on the way back it is in view again, also when the
+    /// window has become smaller in between.</summary>
+    public bool PickSeen { get; set; }
     double? _scrollTo;
     int _reveal = -1;
     string? _notice;
