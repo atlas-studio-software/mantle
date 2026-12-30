@@ -148,11 +148,13 @@ internal sealed partial class ProjectSurface
         if (!Win32.SetForegroundWindow(prev)) _ctx.Log.Line("Windows refused to hand the keyboard back to the window that had it");
     }
 
+    object? _focusAtOpen;   // a button that has the focus as the pop-up opens (its first FocusNow was refused) is not the user's choice
+
     /// Once the window has the keyboard: not when the user is on one of its buttons already (Cast, Revert), whose place an
     /// Enter would then miss. Only the chosen row is a tab stop, so a row never counts as moved on.
     void FocusUnlessMoved()
     {
-        if (_win != null && _root.XamlRoot is { } xr && FocusManager.GetFocusedElement(xr) is ClipButton) return;
+        if (_win != null && _root.XamlRoot is { } xr && FocusManager.GetFocusedElement(xr) is ClipButton on && !ReferenceEquals(on, _focusAtOpen)) return;
         FocusNow();
     }
 
