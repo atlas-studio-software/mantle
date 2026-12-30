@@ -142,7 +142,13 @@ internal sealed partial class FilesWindow
         if (at == null) FocusListSoon();
     }
 
-    void KeepScroll() { if (!_held) Cur.Scroll = _y; }
+    void KeepScroll()
+    {
+        if (_held) return;
+        var t = Cur;
+        t.Scroll = _y;
+        t.PickSeen = _lay.Count == t.Arr.Shown.Count && t.Sel.Has(t.Sel.Focus) && _lay.Sees(t.Sel.Focus, _y, _scroll.ActualHeight);
+    }
     void Reveal(int i) { _pendReveal = i; ListRender(); }
     void IconsArrived() { _gen++; if (!_held) FillRows(); PaneIcon(); }
 
@@ -200,7 +206,8 @@ internal sealed partial class FilesWindow
         // where to stand: a new place at its top (or where it was left), a chosen row in view, else exactly where it was
         double y = fresh ? 0 : _y;
         if (t.TakeScroll() is { } to) _pendScroll = to;
-        if (_scrollBack) { _scrollBack = false; _pendScroll ??= t.Scroll; }
+        bool pick = false;
+        if (_scrollBack) { _scrollBack = false; _pendScroll ??= t.Scroll; pick = t.PickSeen; }
         if (_pendScroll is { } p && t.Arr.Shown.Count > 0)
         {
             y = p;
@@ -208,6 +215,7 @@ internal sealed partial class FilesWindow
         }
         int r = t.TakeReveal();
         if (r < 0) r = _pendReveal;
+        if (r < 0 && pick) r = t.Sel.Focus;
         _pendReveal = -1;
         if (r >= 0) y = _lay.Reveal(r, y, h);
         y = Math.Max(0, Math.Min(y, Math.Max(0, _canvas.Height - h)));
