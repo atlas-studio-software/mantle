@@ -26,14 +26,24 @@ public sealed class BarOnTopTests
     [TestMethod]
     public void The_Windows_taskbar_in_front_does_not_stay_over_the_bar_and_the_bar_never_takes_the_front()
     {
+        Host.Guard();   // it moves the Windows taskbar
         Win32.DpiAware();
         IntPtr tray = FindWindowW("Shell_TrayWnd", null);
         if (tray == IntPtr.Zero) Assert.Inconclusive("this PC has no Windows taskbar (Shell_TrayWnd), so nothing can cover the bar");
         FrameProbe.CursorAway();
         using var guard = new ForegroundGuard("bar-on-top", Win32.PidOf(tray));
         guard.Front(tray, "the Windows taskbar could not be put in front");
-        // an auto-hidden taskbar (Win32.TaskbarAutoHide) comes up and stays up while it holds the front
-        if (!Host.Until(Win32.TaskbarUp, 5000)) Assert.Inconclusive("the Windows taskbar holds the front and stays off the screen, so it cannot cover the bar");
+        // an auto-hidden taskbar (Win32.TaskbarAutoHide) comes up and stays up while it holds the front; when it
+        // did not come up by itself (run 20261230-051108-d6ee1e) it is brought up: auto-hide off, and on again while it has the front
+        if (!Host.Until(Win32.TaskbarUp, 3000))
+        {
+            Win32.TaskbarAutoHide(false);
+            bool shown = Host.Until(Win32.TaskbarUp, 5000);
+            guard.Front(tray, "the Windows taskbar could not be put in front after it came up");
+            Win32.TaskbarAutoHide(true, handOff: false);
+            Console.WriteLine("bar on top: the taskbar did not come up by itself; with auto-hide off it " + (shown ? "came up" : "did not come up"));
+        }
+        if (!Host.Until(Win32.TaskbarUp, 3000)) Assert.Inconclusive("the Windows taskbar holds the front and stays off the screen, so it cannot cover the bar");
         string dir = FrameProbe.NewDir("bar-on-top");
         using var app = BarApp.Launch("bar-on-top", extra: new[] { "--bench-out=" + dir });
         guard.Own(app.Proc.Id);
