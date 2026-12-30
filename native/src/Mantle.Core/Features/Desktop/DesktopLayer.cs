@@ -114,6 +114,19 @@ public static class DesktopLayer
         return (false, $"the desktop layer is {S(w)}x{S(h)} at scale {(scale > 0 ? S(scale) : "?")} but the main display is {S(bw)}x{S(bh)} at scale {S(sf)}{(fills ? " (it fills the screen but draws at the old scale)" : "")}");
     }
 
+    /// Is the layer made anew for the display's scale? Windows keeps a window that is a child of Explorer's at the scale it
+    /// was made with, so no resize helps. Once per scale: madeFor is the scale it was last made anew for (0 = none), so a
+    /// layer that is still wrong after that is said in words, never made for ever. A scale nobody told (0) changes nothing.
+    public static bool Anew(bool child, double own, double display, double madeFor) =>
+        child && own > 0 && display > 0 && Math.Abs(own - display) >= 0.01 && Math.Abs(madeFor - display) >= 0.01;
+
+    /// What is said while it is made anew, in the log and in the desktop piece.
+    public static string AnewWhy(double own, double display)
+    {
+        string S(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        return $"the scale changed from {S(own)} to {S(display)}: Windows keeps a window inside its desktop at the scale it was made with, so the desktop layer is made anew";
+    }
+
     // ---- type: Chromium's line-height:normal vs WinUI's ----
 
     /// How many DIP a WinUI TextBlock's natural line is taller than Chromium's line-height:normal for the same Segoe UI
