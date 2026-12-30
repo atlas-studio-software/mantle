@@ -54,30 +54,33 @@ public class TaskHandTests
             using var r = new TaskRun(keep ? "hand-kept" : "hand-cold", profile: d => { if (keep) File.WriteAllText(Path.Combine(d, "keep-ready.json"), "{\"keepReady.taskmgr\":true}"); });
             for (int i = 0; i < 2; i++)
             {
+                GetWindowRect(Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title)[0], out var w);
+                var list = Rectangle.FromLTRB(w.Left + (w.Right - w.Left) * 2 / 5, w.Top + (w.Bottom - w.Top) * 2 / 5, w.Right - 40, w.Bottom - 80);
                 r.Click("taskmgr.close");
                 r.Until(() => !r.Up(), "the window stayed after its close button");
                 Thread.Sleep(800);
+                var bare = Take(list).Px;                                      // the desktop has lines too: only what differs from it is the window
                 // the first picture in which the window can be seen already holds the list: many colours, not one sheet
                 var chord = Task.Run(() => r.Second("--test-chord=Ctrl+Shift+Esc"));
                 Assert.IsTrue(Host.Until(r.Up, 15000), "Ctrl+Shift+Esc did not open it");
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                GetWindowRect(Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title)[0], out var w);
-                var list = Rectangle.FromLTRB(w.Left + (w.Right - w.Left) * 2 / 5, w.Top + (w.Bottom - w.Top) * 2 / 5, w.Right - 40, w.Bottom - 80);
-                var kept = new List<(long At, int Ink)>();
+                var kept = new List<(long At, int Ink, bool There)>();
                 while (sw.ElapsedMilliseconds < 1500)
                 {
                     long at = sw.ElapsedMilliseconds;
                     var (px, _, _) = Take(list);
                     int ink = 0;
                     for (int p = 4; p < px.Length; p += 4) if (Off(px, p, p - 4) > 60) ink++;
-                    kept.Add((at, ink));
+                    kept.Add((at, ink, Frames.Apart(px, bare) > 2));
                     Thread.Sleep(15);
                 }
                 int full = kept[^1].Ink;
                 Assert.IsTrue(full > 300, "no list after a second and a half: " + full);
-                var first = kept.First(k => k.Ink > full / 2);
-                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: list drawn {first.At} ms after the window could be seen; " + string.Join(" ", kept.Take(12).Select(k => k.At + ":" + k.Ink)));
-                Assert.IsTrue(first.At <= (keep ? 250 : 700), $"the list came only {first.At} ms after the window");
+                Assert.IsTrue(kept[^1].There, "the window is not where it was before");
+                var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Ink > full / 2);
+                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms; " + string.Join(" ", kept.Take(12).Select(k => k.At + ":" + k.Ink)));
+                Assert.IsTrue(first.At == seen.At, $"the window stood empty for {first.At - seen.At} ms before its list came");
+                Assert.IsTrue(first.At <= (keep ? 250 : 700), $"the list came only {first.At} ms after the window opened");
                 chord.Wait();
                 r.Again();
             }
