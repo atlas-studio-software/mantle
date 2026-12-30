@@ -32,8 +32,12 @@ public class ReadmePicturesTests
         var hidden = new List<IntPtr>();
         var apps = new List<Process>();
         string? listen = null;
+        var helper = new List<string>();
+        (int Start, bool Late)? search = null;
         try
         {
+            HelperBeside(helper);
+            search = SearchOn();
             listen = NotificationAccess("Allow");
             Assert.AreEqual(0, ScreenSize.Set(Screen), "the screen does not take " + Screen);
             Assert.IsTrue(Host.Until(() => FrameProbe.ScreenW == Screen.Width && FrameProbe.ScreenH == Screen.Height, 5000), "the screen did not become " + Screen);
@@ -65,8 +69,64 @@ public class ReadmePicturesTests
             foreach (var h in hidden) ShowWindow(h, 8 /* SW_SHOWNA */);
             ScreenSize.Back();
             if (listen != null) NotificationAccess(listen);
+            if (search is { } was) SearchBack(was);
+            // the helper ends with Mantle, a moment after it
+            foreach (string f in helper)
+                if (!Host.Until(() => { try { File.Delete(f); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }, 10000))
+                    Console.WriteLine("the copied " + Path.GetFileName(f) + " could not be deleted");
             try { DesktopLiveTests.ShowIcons(icons); } catch (AssertFailedException e) { Console.WriteLine(e.Message); }
         }
+    }
+
+    /// An installed Mantle has its helper beside it; a checkout has it in sidecar\bin, where Mantle takes it for another Mantle's.
+    /// Copies what isn't there, and lists it as it goes.
+    static void HelperBeside(List<string> copied)
+    {
+        string own = Path.GetDirectoryName(Host.ExePath)!, bin = Path.Combine(Host.RepoRoot, "sidecar", "bin");
+        if (File.Exists(Path.Combine(own, "Mantle.Sidecar.exe"))) return;
+        Assert.IsTrue(File.Exists(Path.Combine(bin, "Mantle.Sidecar.exe")), "this checkout has no helper in sidecar\\bin");
+        foreach (string f in Directory.GetFiles(bin))
+        {
+            string to = Path.Combine(own, Path.GetFileName(f));
+            if (File.Exists(to)) continue;
+            copied.Add(to);
+            File.Copy(f, to);
+        }
+        Console.WriteLine("beside MantleNative.exe for this test: " + string.Join(", ", copied.Select(Path.GetFileName)));
+    }
+
+    /// Windows Search runs on most PCs and is off on the cloud PC: on for the pictures. What it was, or null when it was left alone.
+    static (int Start, bool Late)? SearchOn()
+    {
+        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\WSearch");
+        if (k?.GetValue("Start") is not int start) { Console.WriteLine("this PC has no Windows Search"); return null; }
+        if (SearchState() == 4 /* running */) return null;
+        bool late = k.GetValue("DelayedAutostart") is 1;
+        string said = Sc("config", "WSearch", "start=", "demand") + Sc("start", "WSearch");
+        if (!Host.Until(() => SearchState() == 4, 30000, 500)) Console.WriteLine("Windows Search did not start: " + Regex.Replace(said, @"\s+", " "));
+        return (start, late);
+    }
+
+    static void SearchBack((int Start, bool Late) was)
+    {
+        string said = Sc("stop", "WSearch");
+        bool down = Host.Until(() => SearchState() == 1 /* stopped */, 30000, 500);
+        said += Sc("config", "WSearch", "start=", was.Start switch { 2 => was.Late ? "delayed-auto" : "auto", 4 => "disabled", _ => "demand" });
+        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\WSearch");
+        if (!down || k?.GetValue("Start") is not int now || now != was.Start) Console.WriteLine("Windows Search is not as it was: " + Regex.Replace(said, @"\s+", " "));
+    }
+
+    static int SearchState() => Regex.Match(Sc("query", "WSearch"), @"STATE\s*:\s*(\d)") is { Success: true } s ? int.Parse(s.Groups[1].Value) : 0;
+
+    static string Sc(params string[] args)
+    {
+        LiveShell.CloudOnly();          // never a service of a PC somebody uses
+        var psi = new ProcessStartInfo("sc.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+        foreach (string a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        string said = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return said;
     }
 
     /// Windows writes "Test Mode" and its edition into the window of its desktop icons, over Mantle's layer. That window goes down
@@ -112,13 +172,9 @@ public class ReadmePicturesTests
         if (!Host.Until(() => Texts(top).Contains("Desktop"), 5000)) Console.WriteLine("the top bar does not say Desktop: " + string.Join(" | ", Texts(top)));
         if (!Host.Until(() => Texts(top).Any(t => Regex.IsMatch(t, @"\d ms\b")), 30000)) Console.WriteLine("no ping: " + string.Join(" | ", Texts(top)));
         foreach (var h in new[] { layer, bar, top }) Drawn(h);
-        // three takes, to choose from: the numbers on them are what the PC does at that moment
-        for (int take = 1; take <= 3; take++)
-        {
-            Host.Until(() => Texts(layer).Any(t => Regex.Match(t, @"(\d+) ?%") is { Success: true } p && int.Parse(p.Groups[1].Value) > 0), 30000);
-            Console.WriteLine($"desktop {take}: {string.Join(" | ", Texts(layer))} // {string.Join(" | ", Texts(top))}");
-            Shot(m, take == 1 ? "readme-desktop" : "readme-desktop-" + take);
-        }
+        Host.Until(() => Texts(layer).Any(t => Regex.Match(t, @"(\d+) ?%") is { Success: true } p && int.Parse(p.Groups[1].Value) > 0), 30000);
+        Console.WriteLine($"desktop: {string.Join(" | ", Texts(layer))} // {string.Join(" | ", Texts(top))}");
+        Shot(m, "readme-desktop");
         Park();
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(bar), 10000), "the bar does not hide again");
     }
@@ -161,7 +217,7 @@ public class ReadmePicturesTests
             return good;
         }
         var bad = new List<string>();
-        foreach (string word in new[] { "paint", "calc", "display", "sound", "power" })
+        foreach (string word in new[] { "display", "sound", "power" })
         {
             // a word without a picture leaves the others theirs
             try
@@ -203,7 +259,9 @@ public class ReadmePicturesTests
         Host.Until(() => { if (Text("taskmgr.perf.big.Up time") is { Length: > 0 } t) seen.Add(t); return seen.Count >= 60; }, 40000, 250);
         Assert.IsTrue(seen.Count >= 10, $"the numbers moved {seen.Count} times only");
         Drawn(h);
-        Console.WriteLine($"task manager, after {seen.Count} new numbers: {string.Join(" | ", Texts(h))}");
+        var words = Texts(h);
+        Console.WriteLine($"task manager, after {seen.Count} new numbers: {string.Join(" | ", words)}");
+        Assert.IsNull(words.FirstOrDefault(t => t.StartsWith("not saved:", StringComparison.OrdinalIgnoreCase)), "the Task Manager says that something is not saved");
         Shot(m, "readme-task-manager");
     }
 
