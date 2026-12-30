@@ -38,7 +38,7 @@ internal sealed partial class ShotCardSurface
     Grid _root = null!, _slide = null!, _picBox = null!;
     LauncherGrid _cardEl = null!;
     Image _img = null!;
-    Border _glyphOpen = null!, _check = null!, _time = null!;
+    Border _picShade = null!, _glyphOpen = null!, _check = null!, _time = null!;
     ScaleTransform _timeScale = null!;
     TextBlock _title = null!, _preview = null!, _status = null!, _warnText = null!;
     Microsoft.UI.Xaml.Documents.Run _statusRun = null!;
@@ -65,11 +65,16 @@ internal sealed partial class ShotCardSurface
             Background = _ink.Of(OwnedInk.AccentKey), OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) },
             Child = Glyph(GlyphOpen, 10, OwnedInk.AccentOnKey),
         };
-        _img.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) };
+        // Black over the picture, not a picture let through: on a light card a see-through picture gets lighter, not darker.
+        _picShade = new Border
+        {
+            Width = 104, Height = 66, Opacity = 0, IsHitTestVisible = false, Background = (Brush)Application.Current.Resources["LgUnfoldBlack"],
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) },
+        };
         _pic = new Button
         {
             Width = 104, Height = 66, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8), Content = new Grid { Width = 104, Height = 66, CornerRadius = new CornerRadius(8), Children = { _img, _glyphOpen } },
+            CornerRadius = new CornerRadius(8), Content = new Grid { Width = 104, Height = 66, CornerRadius = new CornerRadius(8), Children = { _img, _picShade, _glyphOpen } },
         };
         _ink.Dress(_pic, "", "LvBarInk", keep: true, hover: "", pressed: "", disabled: true);
         Named(_pic, "shot.card.picture", "The screenshot");
@@ -201,8 +206,9 @@ internal sealed partial class ShotCardSurface
 
         _save.Visibility = Vis(c.CanSave && !c.Saved);
         _save.IsEnabled = !_saving;
-        ((TextBlock)_save.Content).Text = _saving ? "Saving…" : c.SaveLabel;
-        AutomationProperties.SetName(_save, _saving ? "Saving…" : c.SaveLabel);
+        string save = _saving ? "Saving…" : !c.Saved && _warnHere != null ? "Try again" : c.SaveLabel;
+        ((TextBlock)_save.Content).Text = save;
+        AutomationProperties.SetName(_save, save);
         ToolTipService.SetToolTip(_save, "Save it as a PNG in your screenshots folder (Ctrl+S)");
         _folder.Visibility = _copy.Visibility = Vis(c.Saved);
         ToolTipService.SetToolTip(_folder, "Show the file in its folder");
@@ -219,13 +225,14 @@ internal sealed partial class ShotCardSurface
         if (ink == null) _copyText.ClearValue(TextBlock.ForegroundProperty);
         else _copyText.Foreground = ink == "LvBarWarn" ? _warnText.Foreground : _time.Background;
         ToolTipService.SetToolTip(_copy, tip);
+        AutomationProperties.SetHelpText(_copy, tip);       // why it was not copied is said to a screen reader too
     }
 
     /// Hover or keyboard focus on a picture that opens: it dims a little and shows the open mark. Never a scale (SHOT-100).
     void PictureLook()
     {
         bool on = _pic.IsEnabled && (_pic.IsPointerOver || _pic.FocusState == FocusState.Keyboard);
-        _img.Opacity = !on ? 1 : _pic.IsPressed ? .8 : .9;
+        _picShade.Opacity = !on ? 0 : _pic.IsPressed ? .2 : .1;
         _glyphOpen.Opacity = on ? 1 : 0;
     }
 

@@ -697,6 +697,16 @@ public class TaskViewSurfaceTests
         Assert.IsTrue(cards.All(c => c.Y == cards[0].Y && c.X >= page.X && c.X < page.Right), "the desktops wrap or run out of the page: " + string.Join(" ", cards));
         Assert.AreEqual("Current desktop", Need(run, w, "desktop.0").Properties.ItemStatus.ValueOrDefault, "the desktop in use is the one cut off");
         Host.Screenshot("taskview-cards-many");
+
+        // The one in use far to the right: the row stands so that it is whole on the page, wherever it is in it.
+        Key(VirtualKeyShort.ESCAPE); run.Gone("Escape");
+        var far = Desks(true, many); far["current"] = many[14].Item1;
+        w = run.Open("the fifteenth of twenty", Made(far, Win("7001", "Quarterly plan")));
+        page = w.BoundingRectangle;
+        var used = Need(run, w, "desktop.14");
+        Assert.AreEqual("Current desktop", used.Properties.ItemStatus.ValueOrDefault, "the fifteenth is not the desktop in use");
+        Assert.IsTrue(used.BoundingRectangle is { Width: > 0 } u && page.Contains(u), $"the desktop in use is cut off ({used.BoundingRectangle} in {page})");
+        Host.Screenshot("taskview-cards-far");
     }
 
     /// TV-030: a window that takes the keyboard a second time leaves Task View up, and the page says what that means.
@@ -706,12 +716,14 @@ public class TaskViewSurfaceTests
         using var run = new Run("stolen2");
         var w = run.Open("Win+Tab", Five());
         var h = run.Shown();
+        // Each window is a new one, which comes in front as it opens: Windows refused to put one that had already been there
+        // in front again, so nothing was taken the second time. Each taking is checked before what it leads to is.
         using var a = new Host.Fixture("Alpha", 300, 200, exe: Host.Fixture.Native);
-        for (int i = 0; i < 2 && Text(w, "toast").Length == 0; i++)
-        {
-            ZOrder.Foreground(a.Hwnd);
-            Host.Until(() => Text(w, "toast").Length > 0 || Win32.GetForegroundWindow() == h, 2000, 40);
-        }
+        Assert.IsTrue(Host.Until(() => a.LostFront > 0, 1500, 20) || ZOrder.Foreground(a.Hwnd) || a.LostFront > 0, "the first window never had the keyboard\n" + run.Tail());
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000, 30), "Task View did not take the keyboard back the first time\n" + run.Tail());
+        Assert.AreEqual("", Text(w, "toast"), "it speaks of a keyboard it has taken back");
+        using var b = new Host.Fixture("Beta", 360, 260, exe: Host.Fixture.NativeB);
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == b.Hwnd, 1500, 20) || ZOrder.Foreground(b.Hwnd), "the second window never had the keyboard\n" + run.Tail());
         WaitText(run, w, "toast", s => s.StartsWith("Another window took the keyboard, so typing won't reach Task View.", StringComparison.Ordinal), "the second time");
         Assert.AreEqual(h, run.Shown(), "it closed");
     }
