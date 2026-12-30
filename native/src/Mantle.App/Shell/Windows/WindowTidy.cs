@@ -14,7 +14,7 @@ namespace Mantle.App.Shell.Windowing;
 /// Gives back what closed windows held. A window's controls, pictures and drawing surfaces are Windows' own objects, held by
 /// small managed ones; the runtime clears those only when it has made many more of them, which a resting shell never does, so
 /// what the last window held would stay for hours. Windows tells when a window of Mantle's comes or goes; a moment after the
-/// last one (<see cref="TidyPlan"/>) the unused objects are cleared once, beside the UI thread, and the empty memory goes back.
+/// last one (<see cref="TidyPlan"/>), and never while a listed game is in front, the unused objects are cleared once, beside the UI thread, and the empty memory goes back.
 /// </summary>
 internal static partial class WindowTidy
 {
@@ -38,7 +38,7 @@ internal static partial class WindowTidy
         _wait.IsRepeating = false;
         _wait.Tick += (_, _) => {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            int more = Plan.Due(Environment.TickCount64);
+            if (Plan.Due(Environment.TickCount64) is not { } more) return;   // a game is in front: Game sets the next wait
             if (more > 0) Set(more); else _ = TidyAsync();
         };
         _on = (_, ev, h, what, child, _, _) => {
@@ -50,6 +50,9 @@ internal static partial class WindowTidy
         _cloaked = Win32.SetWinEventHook(Cloaked, Uncloaked, IntPtr.Zero, _on, me, 0, Win32.WINEVENT_OUTOFCONTEXT);
         if (_shown == IntPtr.Zero || _cloaked == IntPtr.Zero) Host.Log.Line("tidy: Windows does not tell when a window of Mantle's closes; what it held is given back later, when the runtime clears up by itself");
     }
+
+    /// Any thread: a listed game came to the front, or it is there no more.
+    public static void Game(bool front) => _ui.PostUi("a game and the tidy", () => { if (!UiExitGate.App.Closed && Plan.Game(front, Environment.TickCount64) is { } wait) Set(wait); });
 
     static void Set(int ms) { _wait!.Interval = TimeSpan.FromMilliseconds(Math.Max(ms, 50)); _wait.Start(); }
 

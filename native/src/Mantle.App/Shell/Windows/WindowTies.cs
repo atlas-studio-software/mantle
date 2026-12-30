@@ -3,7 +3,8 @@
 // Windows' own objects behind a window (its AppWindow, its XamlRoot) are outside the garbage collector's sight: a handler on one of
 // them holds what the handler holds, and that holds the window again, so a closed window stayed in memory for good with
 // everything drawn in it (about 35 handles and 2 to 14 MB each time). Handlers put on through here come off when the window
-// closes, and then the window lets go of its content and its backdrop too. WindowFrame.Close has hidden it by then, so nothing is seen.
+// closes, and then the window lets go of its content and its backdrop too, off the screen: WindowFrame.Close has hidden it by then,
+// and a window that something else closes (a second Alt+F4 while it fades) is hidden here first, or its bare frame would flash.
 // UI thread only.
 using System;
 using System.Collections.Generic;
@@ -18,12 +19,13 @@ internal sealed class WindowTies
 {
     readonly Window _win;
     readonly string _kind;
+    readonly IntPtr _hwnd;
     readonly List<Action> _off = new();
 
     /// <summary>Follows a window that was just made, until it closes.</summary>
     public WindowTies(Window win, string kind)
     {
-        (_win, _kind) = (win, kind);
+        (_win, _kind, _hwnd) = (win, kind, WinRT.Interop.WindowNative.GetWindowHandle(win));
         Diagnostics.MemoryMeter.Made(kind, win);
         win.Closed += OnClosed;
     }
@@ -48,6 +50,7 @@ internal sealed class WindowTies
         _win.Closed -= OnClosed;
         foreach (var off in _off) Try(off);
         _off.Clear();
+        Try(() => WindowFrame.Hide(_hwnd));
         // A window with the system's border and no title bar gets a hidden child window for its caption buttons, and that one outlives it
         // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again.
         Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });

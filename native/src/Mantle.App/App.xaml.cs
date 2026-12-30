@@ -884,6 +884,13 @@ public partial class MantleApp : Application
             _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => games.Rest(sig.On)));
         });
 
+        // the clear-up after closed windows stops every thread for a moment: not while a listed game is in front
+        parts.Run("tidy", "The clear-up of closed windows", () => {
+            var games = new GameOrRest(_features?.GameWatch, Mantle.App.Shell.Windowing.WindowTidy.Game);
+            _offs.Add(games);
+            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => games.Rest(sig.On)));
+        });
+
         // SAFE-020..024: crash recovery with the native record (MantleNative.exe, never Electron)
         _supervisor = new Supervisor(new SupervisorOptions {
             DataRoot = Host.Paths.DataRoot, Files = Host.Files, Host = loop, SidecarExe = sidecarExe,
