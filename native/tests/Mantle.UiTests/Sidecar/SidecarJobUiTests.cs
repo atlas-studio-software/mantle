@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -91,5 +92,160 @@ public class SidecarJobUiTests
             try { if (side is { HasExited: false }) { side.Kill(entireProcessTree: false); side.WaitForExit(5000); } } catch (Exception) { }
             side?.Dispose();
         }
+    }
+
+    // ---- the real helper program, always --passive (it can read, never change the shell), spoken to over its own pipes
+
+    sealed class Helper : IDisposable
+    {
+        public readonly Process P;
+        readonly StringBuilder _said = new();
+        readonly Task _reader;
+        public Helper(params string[] args)
+        {
+            var psi = new ProcessStartInfo(BuiltSidecar.Path)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+                StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.Latin1,   // Latin1: a byte order mark would show
+            };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            P = Process.Start(psi)!;
+            _reader = Task.Run(() => { var b = new char[4096]; int n; while ((n = P.StandardOutput.Read(b, 0, b.Length)) > 0) lock (_said) _said.Append(b, 0, n); });
+        }
+        public string Said { get { lock (_said) return _said.ToString(); } }
+        /// <summary>every whole line so far, each parsed: a line that is not one JSON object fails the test here</summary>
+        public List<JsonElement> Lines()
+        {
+            string s = Said;
+            return s[..(s.LastIndexOf('\n') + 1)].Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        }
+        public void Send(string line) { P.StandardInput.Write(line + "\n"); P.StandardInput.Flush(); }
+        public JsonElement? Answer(int id)
+        {
+            foreach (var l in Lines()) if (l.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.Number && i.GetInt32() == id) return l;
+            return null;
+        }
+        public JsonElement Ask(int id, string cmdAndArgs)
+        {
+            Send("{\"id\":" + id + "," + cmdAndArgs + "}");
+            Assert.IsTrue(Host.Until(() => Answer(id) != null, 15000, 20), $"no answer to {cmdAndArgs} within 15 s");
+            return Answer(id)!.Value;
+        }
+        public int Nameless() => Lines().Count(l => l.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.Null);
+        public bool Ready() => Host.Until(() => Said.Contains("\"ready\""), 20000, 20);
+        /// <summary>the exit code, with everything it said read to the end</summary>
+        public int End(int ms = 10000)
+        {
+            Assert.IsTrue(P.WaitForExit(ms), $"the helper was still running {ms} ms later; it said:\n" + Tail(Said));
+            _reader.Wait(5000);
+            return P.ExitCode;
+        }
+        public void Dispose() { try { if (!P.HasExited) { P.Kill(); P.WaitForExit(5000); } } catch (Exception) { } P.Dispose(); }
+    }
+
+    [TestMethod]
+    public void The_helper_answers_every_line_even_a_broken_one_and_a_parked_lane_holds_nothing_up()
+    {
+        Host.Guard();
+        using var h = new Helper("--passive");
+        Assert.IsTrue(h.Ready(), "the helper never said it was ready");
+        Assert.AreEqual('{', h.Said[0], "something stands before the first message (a byte order mark?)");
+        var first = h.Lines()[0];
+        Assert.AreEqual("ready", first.GetProperty("ev").GetString());
+        Assert.AreEqual(h.P.Id, first.GetProperty("pid").GetInt32());
+        Assert.IsTrue(first.GetProperty("passive").GetBoolean());
+        Assert.IsFalse(string.IsNullOrEmpty(first.GetProperty("version").GetString()));
+
+        int id = 1;
+        foreach (var bad in new[] { "{\"id\":", "[1]", "{\"a\":1} {\"b\":2}", "{\"a\":1}", new string('[', 200000), new string('x', 17 * 1024 * 1024) })
+        {
+            int before = h.Nameless();
+            h.Send(bad);
+            Assert.IsTrue(Host.Until(() => h.Nameless() > before, 20000, 20), $"a broken line ({bad[..Math.Min(12, bad.Length)]}..., {bad.Length} characters) got no answer");
+            Assert.IsTrue(h.Ask(++id, "\"cmd\":\"ping\"").GetProperty("ok").GetBoolean(), "the helper stopped answering after a broken line");
+        }
+        StringAssert.Contains(h.Said, "over the 16 MB line cap");
+        Assert.AreEqual("unknown command: no-such-thing", h.Ask(++id, "\"cmd\":\"no-such-thing\"").GetProperty("error").GetString());
+
+        // one lane asleep for 20 s: a question on another is answered long before that
+        int parked = ++id;
+        h.Send("{\"id\":" + parked + ",\"cmd\":\"sleep\",\"lane\":\"slow\",\"ms\":20000}");
+        var ping = h.Ask(++id, "\"cmd\":\"ping\"").GetProperty("result");
+        Assert.IsNull(h.Answer(parked), "the parked lane was not parked, so this proves nothing");
+        foreach (var k in new[] { "version", "dpiMode", "commands", "load", "caches", "watches", "features" }) Assert.IsTrue(ping.TryGetProperty(k, out _), "ping has no " + k);
+        Assert.IsTrue(ping.GetProperty("dpiAware").GetBoolean(), "the helper is not DPI aware: every size it reads would be wrong on a scaled screen");
+        Assert.AreNotEqual("0", ping.GetProperty("selfHwnd").ToString());
+        Assert.AreEqual("refused: sidecar is passive (test mode)", h.Ask(++id, "\"cmd\":\"taskbar\",\"mode\":\"autohide\"").GetProperty("error").GetString());
+        h.P.StandardInput.Close();   // with a lane still asleep, the end is not held up either
+        Assert.AreEqual(0, h.End());
+    }
+
+    [TestMethod]
+    public void However_its_owner_goes_the_helper_puts_things_back_and_ends()
+    {
+        Host.Guard();
+        var dir = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-helper-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var how in new[] { "quit", "closed", "owner killed" })
+            {
+                string note = Path.Combine(dir, how.Replace(' ', '-') + ".json");
+                using var owner = how == "owner killed" ? new Helper("--passive") : null;
+                if (owner != null) Assert.IsTrue(owner.Ready(), "the stand-in owner did not start");
+                using var h = new Helper(owner == null ? ["--passive", "--state-file=" + note] : ["--passive", "--state-file=" + note, "--parent-pid=" + owner.P.Id]);
+                Assert.IsTrue(h.Ready(), how + ": the helper never said it was ready");
+                Assert.IsTrue(Host.Until(() => File.Exists(note), 10000, 20), how + ": no recovery note was written at start");
+                h.Ask(1, "\"cmd\":\"ping\"");
+                Assert.IsFalse(Restored(note), how + ": the note says restored while the helper runs");
+                if (how == "quit") h.Send("{\"id\":2,\"cmd\":\"quit\"}");
+                else if (how == "closed") h.P.StandardInput.Close();
+                else owner!.P.Kill();
+                Assert.AreEqual(0, h.End(5000), how + ": exit code");
+                var said = h.Lines();
+                if (how == "quit") Assert.IsTrue(h.Answer(2)!.Value.GetProperty("ok").GetBoolean(), "quit was not answered before the end");
+                Assert.IsTrue(said.Any(l => l.TryGetProperty("message", out var m) && m.GetString()!.StartsWith("sidecar shutting down: ")), how + ": it never said why it ended");
+                var last = said.Last(l => l.TryGetProperty("ev", out var e) && e.GetString() == "restore");
+                Assert.IsTrue(last.GetProperty("done").GetBoolean(), how + ": " + last.GetRawText());
+                string detail = last.GetProperty("detail").GetString()!;
+                int at = -1;
+                foreach (var step in new[] { "cursor clip: ", "morphs: stopped", "tray watch: unhooked", "keyboard hook: uninstalled", "state file: restored:true written", "loop thread: hooks off, parked" })
+                {
+                    int here = detail.IndexOf(step, StringComparison.Ordinal);
+                    Assert.IsTrue(here > at, $"{how}: \"{step}\" is missing or out of order: {detail}");
+                    at = here;
+                }
+                Assert.IsTrue(Restored(note), how + ": the recovery note does not say restored");
+            }
+            using var orphan = new Helper("--passive", "--parent-pid=2147483600");
+            Assert.AreEqual(0, orphan.End(20000));
+            StringAssert.Contains(orphan.Said, "parent pid 2147483600 is not running; exiting rather than outliving it");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+
+        static bool Restored(string note) => JsonDocument.Parse(File.ReadAllText(note)).RootElement.GetProperty("restored").GetBoolean();
+    }
+
+    [TestMethod]
+    public void The_taskbar_guard_waits_for_its_helper_and_leaves_a_line_about_what_it_found()
+    {
+        Host.Guard();
+        var note = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-guard-" + Guid.NewGuid().ToString("N")[..6] + ".log");
+        try
+        {
+            using (var none = new Helper("--taskbar-guard=0", "--guard-dry-run", "--guard-note=" + note)) Assert.AreEqual(2, none.End());
+            StringAssert.Contains(File.ReadAllText(note), "no --taskbar-guard=<pid> to watch");
+            using (var gone = new Helper("--taskbar-guard=2147483600", "--guard-dry-run", "--guard-note=" + note)) Assert.AreEqual(2, gone.End());
+            StringAssert.Contains(File.ReadAllText(note), "was not running, so there was nothing to guard");
+
+            using var h = new Helper("--passive");
+            Assert.IsTrue(h.Ready(), "the helper never said it was ready");
+            using var guard = new Helper("--taskbar-guard=" + h.P.Id, "--guard-dry-run", "--guard-note=" + note);
+            Assert.IsFalse(guard.P.WaitForExit(1500), "the guard left while its helper was still running");
+            h.P.Kill();   // no goodbye: nothing of the helper's own can put anything back
+            Assert.AreEqual(0, guard.End());
+            StringAssert.Contains(File.ReadAllText(note), $"taskbar guard (dry run): sidecar {h.P.Id} exited (code ");
+        }
+        finally { try { File.Delete(note); } catch (IOException) { } }
     }
 }

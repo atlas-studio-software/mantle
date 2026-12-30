@@ -18,6 +18,10 @@ namespace Mantle.Core.Data;
 /// <c>&lt;name&gt;.unreadable</c> (or <c>.unreadable-&lt;ms&gt;</c> when that exists), never over it. When the move is
 /// refused, nothing is saved over it. A file over native's safety ceiling where Electron has no limit is left
 /// alone and every write refused (Electron itself would still read it).
+/// A file another program holds just now (a virus scan, a backup, a sync program) is NOT unusable: it is read again
+/// for a moment, then left in place, nothing is saved over it, and <see cref="Stores.CheckNow"/> reads it as soon as it
+/// is free. A change made by another program since the last read is read before a change of ours is saved, so the
+/// one does not wipe the other.
 /// Writes are synchronous and serialised per file; the returned task is already complete.
 /// </summary>
 public sealed class JsonStore : IStore
@@ -28,11 +32,15 @@ public sealed class JsonStore : IStore
     readonly SafeFile _files;
     readonly ILogSink _log;
     readonly Func<long> _nowMs;
+    readonly Action<int> _pause;
     readonly List<Action<IStore>> _handlers = new();
     JsonObject _doc = new();
     bool _needsAside;
     string? _noWrite;
     string _stamp = "";
+    bool _busy;         // held by another program at the last read; _stamp is "" then, so the next check reads it again
+    bool _unsaved;      // the last save failed: the in-memory document is newer than the file
+    bool _untold;       // a change from disk was read inside a write of ours; the next check tells the listeners
 
     public string Name { get; }
     public ReadState State { get; private set; }
@@ -40,7 +48,7 @@ public sealed class JsonStore : IStore
     public string FullPath => _path;
     public DataFileSpec Spec => _spec;
 
-    public JsonStore(string root, DataFileSpec spec, SafeFile files, ILogSink log, Func<long>? nowMs = null)
+    public JsonStore(string root, DataFileSpec spec, SafeFile files, ILogSink log, Func<long>? nowMs = null, Action<int>? pause = null)
     {
         _spec = spec;
         Name = spec.Name;
@@ -48,6 +56,7 @@ public sealed class JsonStore : IStore
         _files = files;
         _log = log;
         _nowMs = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        _pause = pause ?? System.Threading.Thread.Sleep;
         Load();
     }
 
@@ -57,9 +66,8 @@ public sealed class JsonStore : IStore
         lock (_lock) {
             // a write behind is on its way: the in-memory document is newer than the disk, and that write lands it
             if (_pending > 0) return false;
-            string stamp = ReadOnlyFile.StampOf(_path);
-            bool moved = stamp != _stamp;
-            _stamp = stamp;
+            string before = _stamp;
+            _stamp = ReadOnlyFile.StampOf(_path);
             _needsAside = false;
             _noWrite = null;
             _problem = null;
@@ -83,28 +91,64 @@ public sealed class JsonStore : IStore
                     _noWrite = $"{Name} is {fi.Length / 1048576} MB, more than native Mantle reads, so it is left as it is and nothing is saved over it";
                     Reason = _noWrite;
                 } else {
-                    byte[] bytes;
-                    using (var fs = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-                        bytes = new byte[fs.Length];
-                        fs.ReadExactly(bytes);
+                    JsonNode? v = null;
+                    for (int left = TornTries; ; left--) {
+                        why = null;
+                        try { v = JsJson.Parse(JsJson.DecodeUtf8(ReadWhole(_path))); } catch (Exception e) when (e is JsonException or InvalidOperationException) { why = "is not valid JSON"; }
+                        if (why == null || left == 0) break;
+                        _pause(BusyWaitMs);                             // an editor may be half way through writing it
+                        _stamp = ReadOnlyFile.StampOf(_path);           // always taken before the read, so a later change is seen
                     }
-                    JsonNode? v;
-                    try { v = JsJson.Parse(JsJson.DecodeUtf8(bytes)); } catch (JsonException) { v = null; why = "is not valid JSON"; }
-                    catch (InvalidOperationException) { v = null; why = "is not valid JSON"; }
                     if (why == null) {
                         if (v is JsonObject o) doc = o;
                         else why = "does not hold settings (not a JSON object)";
                     }
                     if (why != null) state = ReadState.Corrupt;
                 }
+            } catch (IOException e) when (Busy(e)) {
+                if (!_busy) _log.Line($"{Name}: another program holds it; it is left in place and read again when it is free");
+                _busy = true;
+                _stamp = "";
+                State = ReadState.Unreadable;       // what was read before stays in use
+                Reason = _noWrite = $"{Name} is held by another program right now, so nothing is saved over it; Mantle reads it again when it is free";
+                return false;
             } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
                 why = "could not be read (" + (e is UnauthorizedAccessException ? "EPERM" : "EIO") + ")";
                 state = ReadState.Unreadable;
             }
+            _busy = _unsaved = false;
             State = state;
             _doc = doc;
             if (why != null) Unusable(why);
-            return moved;
+            return _stamp != before;
+        }
+    }
+
+    const int BusyTries = 4, TornTries = 2, BusyWaitMs = 40;
+
+    /// The whole file, waiting a moment for a program that holds it. Throws what the last try threw.
+    byte[] ReadWhole(string path)
+    {
+        for (int left = BusyTries; ; left--) {
+            try {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var bytes = new byte[fs.Length];
+                fs.ReadExactly(bytes);
+                return bytes;
+            } catch (IOException e) when (left > 0 && Busy(e)) { _pause(BusyWaitMs); }
+        }
+    }
+
+    /// Held by another program (a sharing or lock violation), or cut shorter while it was read.
+    static bool Busy(IOException e) => e is EndOfStreamException || (e.HResult & 0xFFFF) is 32 or 33;
+
+    /// What a check does: read the file again when it is not the one last read. True = the listeners are to be told.
+    internal bool Recheck()
+    {
+        lock (_lock) {
+            bool told = _untold;
+            _untold = false;
+            return (DiskStamp != _stamp && Load()) | told;
         }
     }
 
@@ -254,6 +298,7 @@ public sealed class JsonStore : IStore
     ValueTask<StoreWrite> Change(Action<JsonObject> edit)
     {
         lock (_lock) {
+            if (!_unsaved && _pending == 0 && DiskStamp != _stamp && Load()) _untold = true;
             Apply(edit);
             // a write behind is still on its way: this one goes behind it, so the file never goes back in time
             if (_pending > 0) return Precheck() is { } no ? ValueTask.FromResult(no) : new ValueTask<StoreWrite>(Queue());
@@ -317,6 +362,7 @@ public sealed class JsonStore : IStore
         try { fail = _files.WriteAtomic(_path, bytes, tmp); } catch (Exception e) { fail = PlatformWords.Why(e); }
         lock (_lock) {
             _pending--;
+            _unsaved = fail != null;
             if (fail != null) return StoreWrite.Failed($"{Name} could not be saved ({fail})");
             _stamp = ReadOnlyFile.StampOf(_path);
             if (State != ReadState.Ok) State = ReadState.Ok;
@@ -340,6 +386,7 @@ public sealed class JsonStore : IStore
         if (Precheck() is { } no) return no;
         string tmp = _spec.PidTmp ? $"{_path}.{Environment.ProcessId}.tmp" : _path + ".tmp";
         string? fail = _files.WriteAtomic(_path, JsJson.ToFileBytes(_doc, _spec.Indent, _spec.TrailingNewline), tmp);
+        _unsaved = fail != null;
         if (fail != null) return StoreWrite.Failed($"{Name} could not be saved ({fail})");
         _stamp = ReadOnlyFile.StampOf(_path);
         if (State != ReadState.Ok) State = ReadState.Ok;

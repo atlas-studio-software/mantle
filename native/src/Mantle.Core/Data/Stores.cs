@@ -49,7 +49,7 @@ public sealed class Stores : IStores, IDisposable
         JsonStore[] all;
         lock (_open) all = new List<JsonStore>(_open.Values).ToArray();
         foreach (var s in all)
-            if (s.DiskStamp != s.LoadedStamp && s.Load()) { if (post != null) post(s.Tell); else s.Tell(); }
+            if (s.Recheck()) { if (post != null) post(s.Tell); else s.Tell(); }
     }
 
     /// Poll every <paramref name="every"/> (default 1 s). Electron writes by rename, which a folder watch can
