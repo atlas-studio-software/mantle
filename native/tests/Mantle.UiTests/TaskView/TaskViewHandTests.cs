@@ -33,7 +33,7 @@ public class TaskViewHandTests
         public void Press(JsonObject? list = null)
         {
             var o = new JsonObject { ["n"] = ++_n, ["press"] = true };
-            if (list != null) o["list"] = list;
+            if (list != null) o["list"] = list.DeepClone();
             ScriptFile.Put(File, o.ToJsonString());
             JsonObject? got = null;
             Host.Until(() => (got = ScriptFile.Answer(File)) != null && (bool?)got["ok"] == true, 20000, 30);
