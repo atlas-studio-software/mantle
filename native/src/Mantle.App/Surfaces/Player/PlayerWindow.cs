@@ -40,6 +40,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     OverlappedPresenter? _frame;
     IntPtr _hwnd;
     bool _dark, _fixing, _minimized, _ownMax, _started, _noCursor;
+    WindowEdges? _edges;
     double _scale = 1;
     RectInt32? _beforeMax, _beforeMini;
     PlayerPart _owed;
@@ -122,6 +123,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, PlayerWindowRules.MinWidth, PlayerWindowRules.MinHeight, () => _ownMax || _m.Full || _beforeMini != null, Log);
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
         PlayerShell.Handle(_hwnd);
         _session = new PlayerSession(_hwnd, _ctx.Dispatcher, _m, Log);
@@ -182,8 +184,6 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         if (!_m.Full && !_m.Mini)
         {
-            int w = (int)(PlayerWindowRules.MinWidth * _scale), h = (int)(PlayerWindowRules.MinHeight * _scale);
-            if (e.DidSizeChange && (a.Size.Width < w || a.Size.Height < h)) MoveTo(new(a.Position.X, a.Position.Y, Math.Max(w, a.Size.Width), Math.Max(h, a.Size.Height)));
             if (_ownMax && _beforeMax is { } b && (a.Size.Width != _maxed.Width || a.Size.Height != _maxed.Height)) { _ownMax = false; _beforeMax = null; _m.SetMaximized(false); }
             if (!_ownMax) Again(ref _saveT, PlayerWindowRules.SaveAfter.TotalMilliseconds, SavePlace);
         }

@@ -40,7 +40,7 @@ internal sealed partial class FilesWindow
     OwnedInk _ink = null!;
     bool _dark, _closing, _ownMax, _fixing, _minimized, _focused;
     RectInt32 _beforeMax;
-    FilesEdges? _edges;
+    WindowEdges? _edges;
     double _scale = 1;
     readonly List<DispatcherQueueTimer> _timers = new();
     DispatcherQueueTimer? _placeT;
@@ -146,7 +146,7 @@ internal sealed partial class FilesWindow
         WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
-        _edges = FilesEdges.Give(_hwnd, MinW, MinH, () => _scale, () => _ownMax, Log);
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, Log);
         Identity();                                                         // FilesWindow.Drag.cs
         _win.Activated += (_, a) =>
         {
@@ -214,12 +214,6 @@ internal sealed partial class FilesWindow
         {
             _minimized = p.State == OverlappedPresenterState.Minimized;
             if (p.State == OverlappedPresenterState.Maximized) { ToggleMax(w, p); return; }
-        }
-        int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-        if (!_minimized && e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-        {
-            _fixing = true;
-            try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
         }
         if (!_minimized) { SavePlaceSoon(); LevPlace(); }
     }

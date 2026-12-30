@@ -149,6 +149,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
     Border _panel = null!;
     LevitatePanel? _lev;
     bool _dark, _closing, _ownMax, _fixing, _opening;
+    WindowEdges? _edges;
     int _drawQueued;
     RectInt32 _beforeMax;
     double _scale = 1;
@@ -298,6 +299,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         var win = _win;
         win.Activated += (_, a) => { if (ReferenceEquals(win, _win)) _focused = a.WindowActivationState != WindowActivationState.Deactivated; };   // not an old window's last word
         _win.AppWindow.Changed += OnChanged;
@@ -441,12 +443,6 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
                     return;
                 }
             }
-            int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-            if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-            {
-                _fixing = true;
-                try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
-            }
             if (!_minimized && (e.DidSizeChange || e.DidPositionChange)) { SavePlaceSoon(); LevPlace(); }
         }
     }
@@ -485,6 +481,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             if (_crumb.Children.OfType<Button>().LastOrDefault() is { ActualWidth: > 0 } up) back = up.TransformToVisual(_root).TransformPoint(new Windows.Foundation.Point(up.ActualWidth, 0)).X + 4;
             RectInt32 r(double x, double to) => new((int)Math.Round(x * _scale), 0, (int)Math.Round(Math.Max(0, to - x) * _scale), (int)Math.Round(HeaderDip * _scale));
             InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, new[] { r(0, SideDip + 4), r(back, find - 4) });
+            _edges?.Cover();
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
