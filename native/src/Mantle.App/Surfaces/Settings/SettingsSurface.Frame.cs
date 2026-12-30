@@ -447,6 +447,7 @@ internal sealed partial class SettingsSurface
         {
             if (turned || _cardsSig == null || !_cardsSig.StartsWith(page.Section + "/" + page.Page + "\n", StringComparison.Ordinal)) ForgetRows();
             string? at = _rows.FirstOrDefault(p => Has(p.Value.Root)).Key;
+            var keys = Keys();
             _cardsSig = sig;
             foreach (var c in _cards.Children.OfType<Panel>()) c.Children.Clear();
             _cards.Children.Clear();
@@ -463,7 +464,7 @@ internal sealed partial class SettingsSurface
                 _cards.Children.Add(stack);
             }
             foreach (var id in _rows.Keys.Where(k => !used.Contains(k)).ToList()) { _rows[id].Gone(); _rows.Remove(id); }
-            if (at != null && _rows.TryGetValue(at, out var keep)) keep.Focus();
+            if (at != null && _rows.TryGetValue(at, out var keep)) KeysBack(keep, keys);
         }
         foreach (var r in page.Cards.SelectMany(c => c.Rows)) _rows[r.Id].Put(r);
         // placeholder bars only when the first answers take over 300 ms (one timer, running only while something waits)
@@ -474,6 +475,18 @@ internal sealed partial class SettingsSurface
         _slow.IsRepeating = false;
         _slow.Tick -= OnSlow; _slow.Tick += OnSlow;
         _slow.Start();
+    }
+
+    /// The control that has the keys, and how it got them: asked before the rows leave their cards, because leaving takes them away.
+    (Control? On, FocusState How) Keys() => Focused() is Control c ? (c, c.FocusState) : (null, FocusState.Unfocused);
+
+    /// The keys go back to the very control that had them. A row's own Focus() goes to its chosen option, which loses an arrow
+    /// press made while a setting was being saved (saving one can add its Reset row, and that places the rows anew).
+    void KeysBack(RowCtl row, (Control? On, FocusState How) was)
+    {
+        for (DependencyObject? p = was.On; p != null; p = VisualTreeHelper.GetParent(p))
+            if (ReferenceEquals(p, row.Root) && was.On!.Focus(was.How == FocusState.Unfocused ? FocusState.Programmatic : was.How)) return;
+        row.Focus();
     }
 
     void OnSlow(DispatcherQueueTimer t, object o)

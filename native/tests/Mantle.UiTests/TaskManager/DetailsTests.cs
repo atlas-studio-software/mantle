@@ -223,7 +223,9 @@ public class DetailsTests
         r.Resize(200, 200);                                                   // the smallest window: only a few rows fit, so the list has to scroll
         r.Search(Own);
         r.Until(() => r.Rows().Count is > 0 and < 4, () => "the search did not leave only the app the test's own process is in; in view: " + string.Join(", ", r.Names()), 10000);
-        r.Pick(0);
+        r.Pick(0);                                                            // a click on the name chooses it: no Close comes up under the pointer in so narrow a column
+        Assert.IsFalse(r.Has("taskmgr.row.close") || r.Has("taskmgr.row.force"), "Close or Force is in the place of the name");
+        Assert.AreEqual("", r.Text("taskmgr.row.note"), "the click on the name did something to the app");
         bool Mine() => r.Picked() is { } p && TaskRun.Called(p).StartsWith(Own, StringComparison.OrdinalIgnoreCase);
         if (!Mine())
         {

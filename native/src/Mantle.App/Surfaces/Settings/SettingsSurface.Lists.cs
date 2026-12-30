@@ -355,12 +355,13 @@ internal sealed partial class SettingsSurface
                 {
                     _rowSig = sig;
                     string? at = Rows.FirstOrDefault(p => S.Has(p.Value.Root)).Key;
+                    var keys = S.Keys();
                     Under.Children.Clear();
                     foreach (var r in v.Rows) Under.Children.Add(S.RowFor(r, Rows).Root);
                     foreach (var id in Rows.Keys.Where(k => v.Rows.All(r => r.Id != k)).ToList()) { Rows[id].Gone(); Rows.Remove(id); }
                     Under.Visibility = v.Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                     foreach (var r in v.Rows) Rows[r.Id].Put(r);
-                    if (at != null && Rows.TryGetValue(at, out var keep)) keep.Focus();
+                    if (at != null && Rows.TryGetValue(at, out var keep)) S.KeysBack(keep, keys);
                     else if (opened && v.Rows.Count > 0) { Under.UpdateLayout(); FocusFirst(Under); Under.StartBringIntoView(); }
                     return;
                 }
