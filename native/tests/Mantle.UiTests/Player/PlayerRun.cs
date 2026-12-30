@@ -121,12 +121,8 @@ internal sealed class PlayerRun : IDisposable
     }
     int Told(string mode) => Log().Split($"mantle: test-theme {mode}: ok").Length - 1;
 
-    /// <summary>The player's windows. Once something is loaded its name is the title, so the names this test made count too.</summary>
-    public List<IntPtr> Windows()
-    {
-        var names = Directory.EnumerateFiles(Dir, "*", SearchOption.AllDirectories).Select(f => Path.GetFileNameWithoutExtension(f)).Append(Title).ToHashSet(StringComparer.Ordinal);
-        return Win32.WindowsOf(App.Proc.Id).Where(h => names.Contains(Win32.Title(h))).ToList();
-    }
+    /// <summary>The player's windows. The window keeps its name whatever plays; the song's name is only in the strip at its top.</summary>
+    public List<IntPtr> Windows() => Win32.WindowsOf(App.Proc.Id, Title);
 
     public void Open(params string[] files)
     {
