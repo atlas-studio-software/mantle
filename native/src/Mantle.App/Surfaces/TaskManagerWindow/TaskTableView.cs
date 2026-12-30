@@ -40,6 +40,7 @@ internal sealed partial class TaskTableView
     readonly Grid _heads = new() { HorizontalAlignment = HorizontalAlignment.Left };
     readonly TranslateTransform _headShift = new();
     readonly ItemsRepeater _rep;
+    readonly TaskRowFactory _maker;
     readonly ScrollViewer _scroll;
     readonly TaskList _list;
     readonly List<HeadView> _headViews = new();
@@ -73,7 +74,8 @@ internal sealed partial class TaskTableView
         headBox.SizeChanged += (_, _) => headBox.Clip = new RectangleGeometry { Rect = new(0, 0, headBox.ActualWidth, headBox.ActualHeight) };
         headBox.RightTapped += (_, e) => { e.Handled = true; MenuAt = e.GetPosition(null); _shell.ShowHeadMenu(); };
 
-        _rep = new ItemsRepeater { ItemsSource = _places, ItemTemplate = new TaskRowFactory(this), Layout = new StackLayout(), HorizontalAlignment = HorizontalAlignment.Left, VerticalCacheLength = 0.5 };
+        _maker = new TaskRowFactory(this);
+        _rep = new ItemsRepeater { ItemsSource = _places, ItemTemplate = _maker, Layout = new StackLayout(), HorizontalAlignment = HorizontalAlignment.Left, VerticalCacheLength = 0.5 };
         _rep.ElementPrepared += (_, e) => { if (_rows.TryGetValue(e.Element, out var r)) { _live[e.Index] = r; Fill(r, e.Index); } };
         _rep.ElementClearing += (_, e) => { if (_rows.TryGetValue(e.Element, out var r)) { if (_live.TryGetValue(r.Index, out var at) && at == r) _live.Remove(r.Index); r.Clear(); } };
         _rep.ElementIndexChanged += (_, e) => { if (_rows.TryGetValue(e.Element, out var r)) { _live.Remove(e.OldIndex); _live[e.NewIndex] = r; Fill(r, e.NewIndex); } };
@@ -128,12 +130,13 @@ internal sealed partial class TaskTableView
     }
 
     /// The page is gone for good. The list holds the maker of its rows where the garbage collector cannot look, and the maker holds this
-    /// view with every row and picture (about 9 MB for each window that was closed), so both let go of each other here.
+    /// view with every row and picture (about 9 MB for each window that was closed), so the maker lets go of the view here. The list
+    /// keeps its maker: it refuses a template that is null with an ArgumentException.
     public void LetGo()
     {
         Show(false);
         _rep.ItemsSource = null;
-        _rep.ItemTemplate = null;
+        _maker.Forget();
         _scroll.Content = null;
         _list.Content = null;
         Root.Children.Clear();
@@ -469,21 +472,25 @@ internal sealed partial class TaskTableView
     /// The repeater's row maker: a row that left the view is used again for the next one that enters it.
     sealed partial class TaskRowFactory : IElementFactory
     {
-        readonly TaskTableView _view;
+        TaskTableView? _view;
         readonly Stack<TaskRow> _spare = new();
         public TaskRowFactory(TaskTableView view) { _view = view; }
 
+        /// The page is gone: no row is made or kept from here on. The list may still ask, and gets an empty place.
+        public void Forget() { _view = null; _spare.Clear(); }
+
         public UIElement GetElement(ElementFactoryGetArgs args)
         {
+            if (_view is not { } view) return new Border();
             if (_spare.TryPop(out var r)) return r.Cell;
-            r = new TaskRow(_view, _view._ui);
-            _view._rows[r.Cell] = r;
+            r = new TaskRow(view, view._ui);
+            view._rows[r.Cell] = r;
             return r.Cell;
         }
 
         public void RecycleElement(ElementFactoryRecycleArgs args)
         {
-            if (_view._rows.TryGetValue(args.Element, out var r)) _spare.Push(r);
+            if (_view is { } view && view._rows.TryGetValue(args.Element, out var r)) _spare.Push(r);
         }
     }
 }

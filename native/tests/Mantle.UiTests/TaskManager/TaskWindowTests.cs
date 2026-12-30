@@ -31,6 +31,8 @@ public class TaskWindowTests
         r.Until(() => TaskRun.NameOf(r.Try("taskmgr.maximise")) == "Maximise", "the window did not go back");
         r.Click("taskmgr.close");
         Assert.IsTrue(Host.Until(() => !r.Up(), 5000), "the window stayed after its close button");
+        r.Until(() => r.Log().Contains("taskmgr: destroyed"), "the closed window was not taken down");
+        Assert.IsFalse(r.Log().Contains("did not let go of its list"), "a page of the closed window kept its list" + r.Tail());
         r.Open();                                                             // and it comes back
     }
 
