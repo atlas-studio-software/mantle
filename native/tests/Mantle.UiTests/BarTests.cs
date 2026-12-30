@@ -224,7 +224,11 @@ public class BarTests
     public void The_bar_window_is_on_top_takes_no_focus_and_has_no_frame()
     {
         long from = BarApp.LogLength("uitest-barstyles");
-        string front = Win32.GetForegroundWindow() is var f && f != IntPtr.Zero ? $"'{Win32.Title(f)}'" : "no window";
+        // An ordinary window is in front, as it is in use. With the desktop in front Windows makes no other program's window
+        // always-on-top, whoever asks, so the bit was never the bar's to have there: that start is the next test's.
+        using var fx = new Host.Fixture("UiFixture barstyles " + Guid.NewGuid().ToString("N")[..6], 600, 200, Host.Fixture.Native);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the test's own window could not be brought to the front");
+        string front = "the test's own window";
         using var app = BarApp.Launch("uitest-barstyles");
         app.Find("bar.pill");
         long style = 0, ex = 0;
@@ -239,22 +243,30 @@ public class BarTests
         Assert.AreEqual(0L, style & 0x00CF0000, $"has a caption, a system menu, a sizing frame or min/max boxes: style 0x{style:X}");
     }
 
-    // WIN-001: a sign-in starts Mantle with the desktop in front. Windows then answers "done" when the bar asks to be always on
-    // top, and changes nothing; the bar has to end up on top all the same.
+    // BAR-078: a sign-in starts Mantle with the desktop in front. Windows then answers "done" when the bar asks to be always on
+    // top, and changes nothing. Nothing but the desktop is under the bar at that point; the first window that comes to the front,
+    // here one that lies across the bar, has to find the bar on top.
     [TestMethod]
-    public void The_bar_is_on_top_when_the_desktop_was_in_front_as_it_started()
+    public void A_bar_started_with_the_desktop_in_front_is_on_top_of_the_first_window_that_comes()
     {
         IntPtr desk = FindWindowW("Progman", null);
         Assert.AreNotEqual(IntPtr.Zero, desk, "this PC has no desktop window");
-        ZOrder.Foreground(desk);
-        if (!Host.Until(() => Win32.GetForegroundWindow() == desk, 3000)) Assert.Inconclusive("the desktop could not be brought to the front");
+        if (!ZOrder.Foreground(desk)) Assert.Inconclusive("the desktop could not be brought to the front");
         long from = BarApp.LogLength("uitest-bardesk");
         using var app = BarApp.Launch("uitest-bardesk");
         app.Find("bar.pill");
-        bool top = Host.Until(() => ZOrder.IsTopmost(app.Hwnd), 3000);
-        string said = string.Join("\n", BarApp.LogSince("uitest-bardesk", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal)));
-        Console.WriteLine($"bar on top: with the desktop in front as it started: {top}; the app said: [{said}]");
-        Assert.IsTrue(top, $"the bar is not always on top; the app said: [{said}]");
+        string Said() => string.Join("\n", BarApp.LogSince("uitest-bardesk", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal)));
+        bool asked = Host.Until(() => ZOrder.IsTopmost(app.Hwnd) || Said().Length > 0, 5000);
+        Console.WriteLine($"bar on top: with only the desktop in front: {ZOrder.IsTopmost(app.Hwnd)}; the app said: [{Said()}]");
+        Assert.IsTrue(asked, "the bar is not always on top and the app's log does not say so");
+        var at = Screenshot.ShotApp.RectOf(app.Hwnd);
+        using var fx = new Host.Fixture("UiFixture bardesk " + Guid.NewGuid().ToString("N")[..6], at.Left + at.Width / 2 - 200, at.Top - 150, Host.Fixture.Native);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the test's own window could not be brought to the front");
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        bool top = Host.Until(() => ZOrder.IsTopmost(app.Hwnd) && ZOrder.IsAbove(app.Hwnd, fx.Hwnd), 3000);
+        Console.WriteLine($"bar on top: with a window in front: {top} after {took.ElapsedMilliseconds} ms; window at {Screenshot.ShotApp.RectOf(fx.Hwnd)}, bar at {at}; the app said: [{Said()}]");
+        Assert.IsTrue(Screenshot.ShotApp.RectOf(fx.Hwnd).IntersectsWith(at), "the test's window does not lie across the bar, so this proves nothing");
+        Assert.IsTrue(top, $"the bar is under the window in front (always on top: {ZOrder.IsTopmost(app.Hwnd)}); the app said: [{Said()}]");
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
 

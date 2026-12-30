@@ -108,7 +108,14 @@ internal sealed class PlainWindow : IDisposable
             {
                 using var behind = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
                 behind.Show();
-                Console.WriteLine($"CLOSE-PROBE z-order: put behind a window made always-on-top: {behind.Move(made._hwnd, own: true)}");
+                Console.WriteLine($"CLOSE-PROBE z-order: put behind a window made always-on-top (that one has {made.Extended()}): {behind.Move(made._hwnd, own: true)}");
+                using (var made2 = new PlainWindow(Color.Gray, new Rectangle(8, 8, 1, 1), topmost: true))
+                    Console.WriteLine($"CLOSE-PROBE z-order: put between two made always-on-top ({made2.Extended()}, {made.Extended()}, the later one {(ZOrder.IsAbove(made2._hwnd, made._hwnd) ? "over" : "under")} the other): {behind.Move(made2._hwnd, own: true)}");
+                using var written = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
+                SetWindowLongPtrW(written._hwnd, -20, new IntPtr(WS_EX_TOPMOST));
+                string bit = written.Extended();
+                written.Show();
+                Console.WriteLine($"CLOSE-PROBE z-order: the bit written into a hidden window's style: {bit}, shown {written.Extended()}; then asked: {written.Move(new IntPtr(-1), own: true)}");
                 using var owned = new PlainWindow(Color.Gray, new Rectangle(8, 8, 40, 40));
                 owned.Show();
                 SetWindowLongPtrW(owned._hwnd, -8 /* GWLP_HWNDPARENT */, made._hwnd);
