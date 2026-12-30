@@ -27,6 +27,12 @@
 # counted, so a line another thread logs in between does not fail it. A gate line without it prints
 #   QUIT-EXIT: <file>: "exit: the UI gate is closed" with no "exit: tracing every error thrown from here on" just above it
 # and turns the summary into FAILED.
+#
+# One other clean end: Windows Explorer took the desktop layer's window along, and WinUI cannot take such a window down, so
+# the app ends its process itself (App.xaml.cs ExitOnUi). It counts only when that whole line, with exit code 0, is the
+# run's last "exit:" line after "shut down", and the layer said before "shut down" that its window was gone. The summary
+# names the count of those runs. The --quit process writes its own header into the same file, so the layer's line is
+# looked for in the runs before it too, back to the one that did not hand off.
 param([Parameter(Mandatory = $true)][string]$Logs, [string]$Dumps)
 
 if (-not (Test-Path -LiteralPath $Logs -PathType Container)) { 'QUIT-EXIT: skipped (no app logs at ' + $Logs + ')'; exit 0 }
@@ -38,6 +44,10 @@ if (Test-Path -LiteralPath $codesFile) { foreach ($row in @(Import-Csv -LiteralP
 $dumpFiles = @()
 if ($Dumps -and (Test-Path -LiteralPath $Dumps -PathType Container)) { $dumpFiles = @(Get-ChildItem -LiteralPath $Dumps -File -Filter '*.dmp') }
 
+$stamp = '^(\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d\.\d{3} mantle-native: '
+$tornLine = $stamp + [regex]::Escape("exit: Windows Explorer took the desktop layer's window along, and WinUI cannot take such a window down; everything is put back, so the process ends here with exit code 0") + '$'
+$goneLine = $stamp + 'desktop: it closed while Mantle runs \((Explorer took it along|it was gone when the display changed|it was gone at a look at its place)\): \S'   # the words of DesktopSurface's Vanished
+$torn = 0
 $quits = 0; $bad = 0; $first = $null; $withQuit = 0; $gates = 0; $noTrace = 0
 foreach ($f in $files) {
   $lines = @(Get-Content -LiteralPath $f.FullName -Encoding UTF8)
@@ -50,7 +60,8 @@ foreach ($f in $files) {
   }
   if ($cur.Count -gt 0) { $runs.Add($cur) }
   $fileHad = $false
-  foreach ($r in $runs) {
+  for ($n = 0; $n -lt $runs.Count; $n++) {
+    $r = $runs[$n]
     # lane lastchance-end: the exit trace's arm line just above every UI gate closing
     for ($i = 0; $i -lt $r.Count; $i++) {
       if ($r[$i] -notlike '*exit: the UI gate is closed*') { continue }
@@ -81,6 +92,14 @@ foreach ($f in $files) {
       if ($r[$i] -like '*exit: the app loop did not end*' -or $r[$i] -like '*exit: Main did not finish*') { $guard = $r[$i].Trim() }
     }
     if ($ended -and -not $guard) { continue }
+    if (-not $ended -and -not $guard) {
+      $last = @($r | Select-Object -Skip ($sd + 1) | Where-Object { $_ -match ($stamp + 'exit: ') }) | Select-Object -Last 1
+      if ($last -cmatch $tornLine) {
+        $before = @($r | Select-Object -First $sd)
+        for ($k = $n; $k -gt 0 -and @($runs[$k] | Where-Object { $_ -match ($stamp + 'single instance: another MantleNative .*; this one exits$') }).Count; $k--) { $before += $runs[$k - 1] }
+        if (@($before | Where-Object { $_ -cmatch $goneLine }).Count) { $torn++; continue }
+      }
+    }
     $bad++
     if (-not $first) { $first = $f.Name }
     $why = if ($guard) { 'the exit guard had to end it: ' + $guard } else { 'no "exit: the app loop ended" after it (the process died or hung on its way out)' }
@@ -111,5 +130,5 @@ if ($bad -gt 0 -or $noTrace -gt 0) {
   if ($noTrace -gt 0) { $what += ([string]$noTrace + ' of ' + $gates + ' UI gate closing(s) without the exit trace''s arm line just above') }
   'QUIT-EXIT: FAILED (' + ($what -join '; ') + '; first: ' + $first + ')'; exit 1
 }
-'QUIT-EXIT: ok (' + $quits + ' quit(s) in ' + $withQuit + ' app log(s); each ended its app loop by itself; ' + $gates + ' UI gate closing(s), each with the exit trace''s arm line just above)'
+'QUIT-EXIT: ok (' + $quits + ' quit(s) in ' + $withQuit + ' app log(s); each ended its app loop by itself' + $(if ($torn) { ', but for ' + $torn + ' that ended its process after Windows Explorer took the desktop layer along' } else { '' }) + '; ' + $gates + ' UI gate closing(s), each with the exit trace''s arm line just above)'
 exit 0
