@@ -391,11 +391,11 @@ public class TaskViewHandTests
 
         k.Open();
         k.Press("settings.side.system"); k.Press("settings.page.system.multitasking");
-        k.Press("system.multitasking.mantleTaskView");
-        k.Turns("system.multitasking.mantleTaskView", false, "Task View off");
+        k.Press("settings.row.system.multitasking.mantleTaskView");
+        k.Turns("settings.row.system.multitasking.mantleTaskView", false, "Task View off");
         Assert.IsTrue(Host.Until(() => Made_() == 0, 8000, 50), "turned off, its window is still there\n" + k.Tail());
-        k.Press("system.multitasking.mantleTaskView");
-        k.Turns("system.multitasking.mantleTaskView", true, "Task View on");
+        k.Press("settings.row.system.multitasking.mantleTaskView");
+        k.Turns("settings.row.system.multitasking.mantleTaskView", true, "Task View on");
         s.Press(list); Up(k.App, "turned on again"); s.Press(); Gone(k.App);
     }
 
