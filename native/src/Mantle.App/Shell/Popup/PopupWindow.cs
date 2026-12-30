@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Mantle.App.Native;
 using Mantle.App.Shell.Glass;
+using Mantle.App.Shell.Hosting;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Look.Levitate;
@@ -270,8 +271,16 @@ internal sealed class PopupWindow
         if (Root.Width > 0 && Root.Height > 0) v.CenterPoint = new Vector3((float)(Root.Width * origin.X), (float)(Root.Height * origin.Y), 0);
     }
 
+    /// A click made before this window's island takes the pointer still counts (Shell/Host/EarlyClicks): once, at the first
+    /// show. A parked window that XAML has not heard a press on yet keeps its watch for the next open.
+    public void WatchEarly(Func<DependencyObject, Action?>? also) => _early = EarlyClicks.Watch(Hwnd, Root, "pop-up " + LogName, Host.Log.Line, also: also);
+    /// The pop-up has begun to close: a click that falls through now does nothing.
+    public void EarlyOff() => _early?.Pause();
+    EarlyClicks? _early;
+
     public void Show()
     {
+        _early?.Resume();
         if (Parked) { WindowKinds.Cloak(Hwnd, false); Parked = false; }
         else if (Focusable) QuietShow.Show(Win, Hwnd, FrontKind.AtShow, LogName);
         else QuietShow.Show(Win, Hwnd, FrontKind.WhenAsked, LogName);   // a field in it asks later: PopupHost.TakeKeyboard, through Focus.Raise
@@ -290,5 +299,5 @@ internal sealed class PopupWindow
     }
 
     /// Off the screen first, then its layers go.
-    public void Close() { WindowFrame.Close(Win); Glass?.Release(); _lev?.Release(); }
+    public void Close() { _early?.Stop(); _early = null; WindowFrame.Close(Win); Glass?.Release(); _lev?.Release(); }
 }

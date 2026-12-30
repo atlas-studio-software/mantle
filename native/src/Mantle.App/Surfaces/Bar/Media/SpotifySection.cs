@@ -574,6 +574,9 @@ internal sealed class SpotifySection
 
     public void FocusSearch() => _q.Focus(FocusState.Programmatic);
 
+    /// What a click on the search field does, for the clicks of the window's first moments (EarlyClicks): the same as its Tapped.
+    public Action? Pressable(DependencyObject e) => e is TextBox && e.Equals(_q) ? WantKeys : null;
+
     TextBox SearchBox()
     {
         var q = new TextBox
