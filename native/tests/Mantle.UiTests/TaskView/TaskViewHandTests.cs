@@ -333,6 +333,7 @@ public class TaskViewHandTests
             Assert.IsTrue(Host.Until(() => FrameProbe.PrimaryScale() == 100, 5000, 50), "the display stayed at " + FrameProbe.PrimaryScale() + " %");
             Thread.Sleep(1500);
             if (Shown(app.Proc.Id) == IntPtr.Zero) { Console.WriteLine("SCALE: a change of scale closed it"); s.Press(list); Up(app, "100 % again"); }
+            Console.WriteLine("SCALE log:\n" + string.Join("\n", Mantle.UiTests.AppLog.Of(app).Split('\n').Where(x => x.Contains("dpi", StringComparison.Ordinal)).TakeLast(20)));
             Fits("100-again", 1);
             s.Press(); Gone(app);
         }
