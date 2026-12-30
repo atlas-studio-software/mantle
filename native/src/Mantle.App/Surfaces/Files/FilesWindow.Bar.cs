@@ -35,16 +35,16 @@ internal sealed partial class FilesWindow
         var g = new Grid { Padding = new Thickness(12, 0, 12, 0) };
         _cmdLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Left };
         _cmdRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
-        void L(Button b) => _cmdLeft.Children.Add(b);
+        void L(Button b, bool plate = false) => _cmdLeft.Children.Add(plate ? TipPlate(b) : b);
         L(_new = Drops("New", "files-new", NewItems));
-        L(_cutBtn = IconBtn("\uE8C6", "Cut", "files-cut", () => Clip(cut: true), tip: "Cut (Ctrl+X)"));
-        L(_copyBtn = IconBtn("\uE8C8", "Copy", "files-copy", () => Clip(cut: false), tip: "Copy (Ctrl+C)"));
-        L(_pasteBtn = IconBtn("\uE77F", "Paste", "files-paste", Paste, tip: "Paste (Ctrl+V)"));
-        L(_renameBtn = IconBtn("\uE8AC", "Rename", "files-rename-btn", Rename, tip: "Rename (F2)"));
-        L(_deleteBtn = IconBtn("\uE74D", "Delete", "files-delete", Delete, hoverInk: "LvBarDown", tip: "Delete (Del)"));
+        L(_cutBtn = IconBtn("\uE8C6", "Cut", "files-cut", () => Clip(cut: true), tip: "Cut (Ctrl+X)"), plate: true);
+        L(_copyBtn = IconBtn("\uE8C8", "Copy", "files-copy", () => Clip(cut: false), tip: "Copy (Ctrl+C)"), plate: true);
+        L(_pasteBtn = IconBtn("\uE77F", "Paste", "files-paste", Paste, tip: "Paste (Ctrl+V)"), plate: true);
+        L(_renameBtn = IconBtn("\uE8AC", "Rename", "files-rename-btn", Rename, tip: "Rename (F2)"), plate: true);
+        L(_deleteBtn = IconBtn("\uE74D", "Delete", "files-delete", Delete, hoverInk: "LvBarDown", tip: "Delete (Del)"), plate: true);
         L(_restoreBtn = PillBtn("Restore", "files-restore", () => Restore(all: false)));
         L(_restoreAllBtn = PillBtn("Restore all items", "files-restore-all", () => Restore(all: true)));
-        L(_purgeBtn = IconBtn("\uE74D", "Delete permanently", "files-purge", Delete, hoverInk: "LvBarDown", tip: "Delete permanently (Del)"));
+        L(_purgeBtn = IconBtn("\uE74D", "Delete permanently", "files-purge", Delete, hoverInk: "LvBarDown", tip: "Delete permanently (Del)"), plate: true);
         L(_emptyBtn = PillBtn("Empty Recycle Bin", "files-empty", () => _ = EmptyBin()));
         Dress(_emptyBtn, "LvBarFillOn", "LvBarDown", "LvBarFillStrong", "LvBarDown");
         _cmdNote = T("", 12.5, "LvBarInk2");
@@ -54,7 +54,7 @@ internal sealed partial class FilesWindow
         L(_viewBtn = Drops("View", "files-view", ViewItems));
         L(_filterBtn = Drops("Filter", "files-filter", FilterItems));     // FilesWindow.Find.cs
         L(_moreBtn = IconBtn("\uE712", "More commands", "files-more", () => Under(_moreBtn, "More commands", MoreItems())));
-        _cmdRight.Children.Add(_undoBtn = IconBtn("\uE7A7", "Undo", "files-undo", Undo));
+        _cmdRight.Children.Add(TipPlate(_undoBtn = IconBtn("\uE7A7", "Undo", "files-undo", Undo)));
         _cmdRight.Children.Add(_redoBtn = IconBtn("\uE7A6", "Redo", "files-redo", Redo));
         g.Children.Add(_cmdLeft); g.Children.Add(_cmdRight);
         return g;
@@ -91,11 +91,11 @@ internal sealed partial class FilesWindow
         if (_cmdNote.Text != note) _cmdNote.Text = note;
         Show(_cmdNote, note.Length > 0);
         _undoBtn.IsEnabled = _undoLabel != null;
-        ToolTipService.SetToolTip(_undoBtn, _undoLabel != null ? $"Undo: {_undoLabel} (Ctrl+Z)" : "Undo (Ctrl+Z): nothing to undo");
+        SetTip(_undoBtn, _undoLabel != null ? $"Undo: {_undoLabel} (Ctrl+Z)" : "Undo (Ctrl+Z): nothing to undo");
         Show(_redoBtn, _redoLabel != null);
-        ToolTipService.SetToolTip(_redoBtn, $"Redo: {_redoLabel} (Ctrl+Y)");
+        SetTip(_redoBtn, $"Redo: {_redoLabel} (Ctrl+Y)");
 
-        static void Show(UIElement e, bool on) { var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
+        static void Show(FrameworkElement e, bool on) { if (e is Button && e.Parent is Border plate) e = plate; var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
     }
 
     // ---- what the menus hold ----

@@ -58,14 +58,16 @@ public partial class FilesHandTests
             var player = r.El("files-pane-player");
             FilesRun.MoveTo(r.Mid(player));
             AutomationElement? Part(string id) => r.El("files-pane-player").FindFirstDescendant(cf => cf.ByAutomationId(id));
-            r.Until(() => Part("PlayPauseButton") is { IsEnabled: true }, name + ": no play button", 10000);
-            string was = FilesRun.NameOf(Part("PlayPauseButton"));
+            AutomationElement? Button() => new[] { "PlayPauseButton", "PlayPauseButtonOnLeft" }.Select(Part).FirstOrDefault(b => b != null && !b.BoundingRectangle.IsEmpty);
+            r.Note = () => "the player: " + string.Join(", ", r.El("files-pane-player").FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button)).Select(b => b.Properties.AutomationId.ValueOrDefault + (b.IsEnabled ? "" : " (greyed)")));
+            r.Until(() => Button() is { IsEnabled: true }, name + ": no play button", 10000);
+            string was = FilesRun.NameOf(Button()!);
             double Far() => Part("ProgressSlider")?.Patterns.RangeValue.PatternOrDefault?.Value.ValueOrDefault ?? -1;
             double at = Far();
             Thread.Sleep(1200);
             Assert.AreEqual(at, Far(), .01, name + " plays before anybody asked");
-            Mouse.Click(r.Mid(Part("PlayPauseButton")!));
-            r.Until(() => FilesRun.NameOf(Part("PlayPauseButton")) != was, name + ": the button did not turn into Pause");
+            Mouse.Click(r.Mid(Button()!));
+            r.Until(() => Button() is { } b && FilesRun.NameOf(b) != was, name + ": the button did not turn into Pause");
             r.Until(() => Far() > at, name + " does not get any further", 10000);
             r.Shot2("dark-preview-" + (name[0] == 'f' ? "film" : "song"));
         }

@@ -44,6 +44,7 @@ public partial class FilesHandTests
     /// Rests the pointer on something and waits for its tip.
     static void Tip(FilesRun r, Point at, Func<string, bool> says, string what)
     {
+        FilesRun.MoveTo(r.Mid(r.El("files-status")), 3);                    // a pointer that already rests on it has had its tip
         PointAt(at);
         r.Until(() => Tips(r).Any(says), what + "; tips on screen: [" + string.Join(" | ", Tips(r)) + "]", 6000);
     }
@@ -320,15 +321,18 @@ public partial class FilesHandTests
         Thread.Sleep(400);
         r.Shot2("dark-open-with");
         r.Key(VirtualKeyShort.ESCAPE);
-        r.Until(() => r.Try("files-menu") == null, "Esc did not close Open with");
+        r.Until(() => r.Try("files-menu-choose-another-app") == null, "Esc did not close Open with");
+        Assert.IsNotNull(r.Try("files-menu"), "Esc in Open with closed the whole menu");
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("files-menu") == null, "the second Esc did not close the menu");
         Mouse.RightClick(r.On("odd.zzqkind"));
         r.Click("files-menu-open-with");
         var none = r.El("files-menu-windows-lists-no-apps-for-this-kind-of-file", 10000);
         Assert.IsFalse(none.IsEnabled, "a line of news in the menu can be pressed");
         r.El("files-menu-choose-another-app");
         r.Shot2("dark-open-with-none");
-        r.Key(VirtualKeyShort.ESCAPE);
-        r.Until(() => r.Try("files-menu") == null, "Esc did not close the second Open with");
+        r.Key(VirtualKeyShort.ESCAPE); Thread.Sleep(400); r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("files-menu") == null, "Esc twice did not close the second Open with");
 
         // the pointer rests on Sort by: its list opens; the pointer goes on: another one does
         var list = r.El("files-list").BoundingRectangle;

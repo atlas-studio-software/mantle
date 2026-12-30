@@ -145,6 +145,7 @@ public sealed class FilesTab
         Want(select, now, focus);
         Scroll = 0;
         _scrollTo = scroll;
+        _pressed = default;
         ApplyView(default);
         Reask();
         Version++;
@@ -227,6 +228,7 @@ public sealed class FilesTab
             Crumbs = cr.EnumerateArray().Select(c => new Crumb(Str(c, "label") ?? "", Str(c, "path") ?? "")).ToList();
         WatchWhy = Str(r, "watchWhy");
         if (_swap == null || FromCache) ApplyView(r.TryGetProperty("view", out var v) ? v : default);
+        _pressed = default;
         if (Kind == "recycle")
         {
             BinBytes = Num(r, "bytes");
@@ -403,18 +405,27 @@ public sealed class FilesTab
             if (v.TryGetProperty("cols", out var c) && c.ValueKind == JsonValueKind.Array) cols = c.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
         }
         Cols = FilesModel.ParseCols(cols, ColKind);
+        if (_pressed.View != null) View = _pressed.View;
+        if (_pressed.Size != null) Size = _pressed.Size;
+        if (_pressed.Sort != null) (Sort, Desc) = (_pressed.Sort, _pressed.Desc);
+        if (_pressed.Group != null) Group = _pressed.Group;
+        if (_pressed.Cols != null) Cols = _pressed.Cols;
     }
+    /// What was pressed while the folder was still being read: the saved view that comes with the answer does not undo it.
+    (string? View, string? Size, string? Sort, bool Desc, string? Group, List<FileCol>? Cols) _pressed;
+    bool Early => _asking && !Searching;
+    /// <summary>A view was pressed before the folder's saved one was known: what is on screen is not yet the whole of it.</summary>
+    public bool ViewPressedEarly => _pressed != default;
     /// <summary>A click on a column: the same one turns round; dates and sizes start with the newest and biggest.</summary>
     public void SortBy(string sort, long now)
     {
         Desc = sort == Sort ? !Desc : DescFirst(sort);
-        Sort = sort;
-        Arrange(now);
+        SetSort(sort, Desc, now);
     }
-    public void SetSort(string sort, bool desc, long now) { Sort = sort; Desc = desc; Arrange(now); }
-    public void SetGroup(string group, long now) { Group = group; Arrange(now); }
-    public void SetView(string view, string? size, long now) { View = view; if (size != null) Size = size; Arrange(now); }
-    public void SetCols(IEnumerable<FileCol> cols) { Cols = cols.ToList(); Version++; }
+    public void SetSort(string sort, bool desc, long now) { Sort = sort; Desc = desc; if (Early) { _pressed.Sort = sort; _pressed.Desc = desc; } Arrange(now); }
+    public void SetGroup(string group, long now) { Group = group; if (Early) _pressed.Group = group; Arrange(now); }
+    public void SetView(string view, string? size, long now) { View = view; if (size != null) Size = size; if (Early) { _pressed.View = view; _pressed.Size = size ?? _pressed.Size; } Arrange(now); }
+    public void SetCols(IEnumerable<FileCol> cols) { Cols = cols.ToList(); if (Early) _pressed.Cols = Cols; Version++; }
     /// <summary>What files.setview keeps for this folder.</summary>
     public JsonObject ViewArgs() => new()
     {
@@ -443,11 +454,11 @@ public sealed class FilesTab
         if (Kind != "folder" || Path.Length == 0) return false;
         if (!Searching) { _folderScroll = Scroll; _folderView = (View, Size, Sort, Desc, Group, Cols); }
         Reask();
-        _asking = false;
+        _asking = false; _pressed = default;
         Searching = true; SearchContents = contents; SearchText = text; SearchDone = false; Capped = false; Denied = 0; Skipped = 0; SearchError = null; _searchJob = null;
         _items = new(); Error = null; Loading = true; LoadingSince = now; _painted = false; FromCache = false; _want = null; _wantIdx = -1;
         Sel.Forget();
-        View = "details"; Group = "none";
+        View = _folderView.View == "grid" ? "grid" : "details"; Group = "none"; Sort = "name"; Desc = false;
         Cols = FilesModel.ParseCols(null, ColKind);
         _scrollTo = 0;
         Arrange(now);
