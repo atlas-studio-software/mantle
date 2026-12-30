@@ -73,6 +73,8 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     StackPanel _stack = null!, _panel = null!, _apps = null!;
     Grid _why = null!;   // glyph | words: a Grid, so the words get the pane's width and wrap (a horizontal StackPanel measures them unbounded: one line, clipped)
     TextBlock _num = null!, _whyText = null!, _dev = null!;
+    Border _devBox = null!;               // round the speaker's name: the one that is moved, and that its tooltip is on
+    ToolTip? _devTip;
     Viewbox _glyphBox = null!, _chev = null!;
     readonly List<IDisposable> _subs = new();
     OsdHud _hud = null!;   // what it shows, when it goes and whose level counts (Mantle.Core); this window draws it
@@ -209,7 +211,9 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         Grid.SetColumn(_whyText, 1);
 
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
-        _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        _devBox = new Border { Child = _dev, Background = _fill0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        if (_ctx.Test) _devBox.PointerEntered += (_, _) => _ctx.Log.Line("osd: pointer on the speaker's name");
         BuildApps();
         // a plain StackPanel has no automation peer: its id and name would reach no screen reader (LauncherUia.cs)
         _panel = new Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };
@@ -229,6 +233,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         _pane.SizeChanged += (_, _) => { Report(); Shadow(); };
         _root.SizeChanged += (_, _) => Shadow();
         _root.Children.Add(_pane);
+        if (TestBar() is { } made) BarFollow.Made = made;
         Arrange();
     }
 
@@ -257,11 +262,13 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     void Arrange()
     {
         _stack.Children.Clear(); _panel.Children.Clear(); _why.Children.Clear();
+        // the old head is out of the panel but still holds the name, and WinUI refuses an element that has a parent
+        (_devBox.Parent as Panel)?.Children.Remove(_devBox);
         var head = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 4) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var title = new TextBlock { Text = "Sound", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Tag = "ink" };
-        head.Children.Add(title); Grid.SetColumn(_dev, 1); head.Children.Add(_dev);
+        head.Children.Add(title); Grid.SetColumn(_devBox, 1); head.Children.Add(_devBox);
         _panel.Children.Add(head); _panel.Children.Add(_scroll);
         _why.Children.Add(WarnGlyph()); _why.Children.Add(_whyText);
         if (_below) { _stack.Children.Add(_pillLine); _stack.Children.Add(_panel); _stack.Children.Add(_why); }
