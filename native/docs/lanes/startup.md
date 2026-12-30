@@ -81,6 +81,17 @@ blurred for the whole strip on the UI thread. Two dock sizes follow each other a
 219 and 156 ms), both drawings inside that one stretch. It is now drawn on a pool thread, one at a time
 (`BarWindow.Islands.cs` `DrawIslandShadow`), and the dock's size change is named in the stall log. The limit stays 250 ms.
 
+### Later: a PC with no processor time to give (2026-12-30)
+
+Eight starts of one shipping build in one cloud run measured 34, 79, 86, 93, 327, 384, 569 and 694 ms. In the long ones the
+UI thread used 16 to 94 ms of processor time and no named work held it. So the meter now asks the scheduler at every look from
+100 ms on (each 20 ms) whether the thread is blocked (and on what) or could run, and both lines end with the counts and
+`no processor: N ms`: the time between looks that both found it able to run, minus its own processor time and the runtime's
+pauses (`Mantle.Core.Logging.StallLooks`). The first 100 ms and anything not seen count as Mantle's. It does not take the wait
+chain's word: that says "running" for a thread that waits for a file or waits in short turns too, and takes 20 to 30 ms.
+The test judges every stall of the 10 s: 250 ms or more left without that time is red, as before; over the limit only with
+it is inconclusive, with the numbers. The limit stays 250 ms.
+
 ## 2. The corners row race: a click before the host is up
 
 `CornersRowTests` failed once (run 43850529950): "This bar has no road to Mantle's commands", 0.3 s into the start.

@@ -21,7 +21,9 @@ namespace Mantle.App.Shell.Diagnostics;
 /// work would be), waits for it to run, rests <see cref="RestMs"/> and queues the next. A job that runs
 /// <see cref="SayMs"/> or more late is a stall; it is logged with the UI thread's own CPU time over it (computing, or
 /// waiting on something), the named work (<see cref="UiSlice"/>) the UI thread was in while it was held, and, for a
-/// wait, the thread's wait chain (what it waits on: a lock, a COM call, a message to another window). At the end it logs
+/// wait, the thread's wait chain (what it waits on: a lock, a COM call, a message to another window). From SayMs on, every look
+/// also asks the scheduler whether the thread is blocked or could run, so the line says how long it could run and got no
+/// processor (<see cref="StallLooks"/>): that part is the PC's, not Mantle's. At the end it logs
 /// "stall meter: the longest UI-thread stall in the first 10 s was N ms ...", which the UI test reads.
 /// </summary>
 internal static class StallMeter
@@ -57,20 +59,22 @@ internal static class StallMeter
         try {
             using var ran = new ManualResetEventSlim(false);
             long ranAt = 0;
-            double longest = 0, longestAt = 0, longestCpu = 0; string longestWhat = "";
+            double longest = 0, longestAt = 0, longestCpu = 0; string longestWhat = "", longestLooks = "";
             int stalls = 0, jobs = 0;
             long end = Stopwatch.GetTimestamp() + (long)(WindowMs * (double)Stopwatch.Frequency / 1000);
             while (Stopwatch.GetTimestamp() < end) {
                 ran.Reset();
                 long t0 = Stopwatch.GetTimestamp();
-                double cpu0 = Cpu(th);
+                double cpu0 = Cpu(th), paused0 = GC.GetTotalPauseDuration().TotalMilliseconds;
                 if (!q.TryEnqueue(DispatcherQueuePriority.Normal, () => { Interlocked.Exchange(ref ranAt, Stopwatch.GetTimestamp()); ran.Set(); })) { log("stall meter: the UI thread's queue is gone; stopped"); return; }
                 var seen = new List<string>();
                 var chains = new List<string>();
+                var looks = new List<StallLook>();
                 double nextChain = 300;
                 while (!ran.Wait(20)) {
                     double late = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
                     if (late < SayMs) continue;
+                    looks.Add(Look(th, late));
                     string now = UiSlice.Now ?? (UiSlice.Last is { } last ? "unnamed work after " + last : "");
                     if (now.Length > 0 && !seen.Contains(now)) seen.Add(now);
                     if (late >= nextChain && chains.Count < 4) {
@@ -85,17 +89,19 @@ internal static class StallMeter
                 jobs++;
                 double cpu = Cpu(th) - cpu0;
                 string what = seen.Count == 0 ? "no named work (layout, a XAML event, a timer or an unnamed job)" : string.Join(" > ", seen);
+                string looked = "";
                 if (ms >= SayMs) {
                     stalls++;
+                    looked = $"; {StallLooks.Words(looks)}, no processor: {F(StallLooks.NoProcessorMs(ms, cpu, GC.GetTotalPauseDuration().TotalMilliseconds - paused0, looks))} ms";
                     string kind = cpu >= ms * 0.5 ? "computing" : "mostly waiting";
-                    log($"stall meter: the UI thread was held {F(ms)} ms (+{F(SinceMs(t0))} to +{F(SinceMs(r))} ms after Main; its own CPU {F(cpu)} ms: {kind}); in: {what}" +
+                    log($"stall meter: the UI thread was held {F(ms)} ms (+{F(SinceMs(t0))} to +{F(SinceMs(r))} ms after Main; its own CPU {F(cpu)} ms: {kind}); in: {what}{looked}" +
                         (chains.Count == 0 ? "" : "; wait chain: " + string.Join(" | ", chains)));
                 }
-                if (ms > longest) { longest = ms; longestAt = SinceMs(t0); longestCpu = cpu; longestWhat = what; }
+                if (ms > longest) { longest = ms; longestAt = SinceMs(t0); longestCpu = cpu; longestWhat = what; longestLooks = looked; }
                 Thread.Sleep(RestMs);
             }
             log($"stall meter: the longest UI-thread stall in the first {WindowMs / 1000} s was {F(longest)} ms (from +{F(longestAt)} ms after Main; its own CPU {F(longestCpu)} ms" +
-                (longest >= SayMs ? "; in: " + longestWhat : "") + $"); {stalls} stall(s) of {SayMs} ms or more in {jobs} queued job(s)");
+                (longest >= SayMs ? "; in: " + longestWhat + longestLooks : "") + $"); {stalls} stall(s) of {SayMs} ms or more in {jobs} queued job(s)");
         } catch (Exception e) {
             log("stall meter: it failed (" + PlatformWords.Kind(e) + "); stopped");
         } finally {
@@ -109,6 +115,16 @@ internal static class StallMeter
     {
         if (th == IntPtr.Zero || !GetThreadTimes(th, out _, out _, out long k, out long u)) return 0;
         return (k + u) / 10000.0;
+    }
+
+    /// How the scheduler has the UI thread now. Not the wait chain's word for it: that one says "running" for a thread that waits
+    /// for a file or waits in short turns too, and takes 20 to 30 ms to say it.
+    static unsafe StallLook Look(IntPtr th, double late)
+    {
+        const int SystemThreadInformation = 40, Size = 80, State = 68, WaitReason = 72;      // THREADINFOCLASS; SYSTEM_THREAD_INFORMATION on 64-bit
+        byte* b = stackalloc byte[Size];
+        if (th == IntPtr.Zero || IntPtr.Size != 8 || NtQueryInformationThread(th, SystemThreadInformation, b, Size, out _) != 0) return new(late, StallThread.Unknown);
+        return new(late, StallLooks.Of(*(int*)(b + State)), *(int*)(b + WaitReason));
     }
 
     // ------------------------------------------------------------------ the wait chain (Wait Chain Traversal)
@@ -173,6 +189,7 @@ internal static class StallMeter
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long create, out long exit, out long kernel, out long user);
+    [DllImport("ntdll.dll")] static extern unsafe int NtQueryInformationThread(IntPtr h, int what, byte* to, int size, out int got);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi, BestFitMapping = false)] static extern IntPtr GetProcAddress(IntPtr mod, string name);
     [DllImport("advapi32.dll", SetLastError = true)] static extern IntPtr OpenThreadWaitChainSession(uint flags, IntPtr callback);
