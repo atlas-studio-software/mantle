@@ -68,14 +68,7 @@ internal sealed partial class OsdSurface
         string d = _mix.Device;
         if (_dev.Text == d) return;
         _dev.Text = d;
-        if (d.Length == 0) { ToolTipService.SetToolTip(_devBox, null); return; }
-        if (_devTip == null)
-        {
-            _devTip = new ToolTip();
-            if (_ctx.Test) _devTip.Opened += (_, _) => _ctx.Log.Line("osd: tooltip open");
-        }
-        _devTip.Content = "Playing on " + d;
-        ToolTipService.SetToolTip(_devBox, _devTip);
+        ToolTipService.SetToolTip(_devBox, d.Length == 0 ? null : "Playing on " + d);
     }
 
     /// Theme change: the same elements in the other theme's colours.

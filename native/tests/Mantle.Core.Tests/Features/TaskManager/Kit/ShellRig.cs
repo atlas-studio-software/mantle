@@ -84,11 +84,12 @@ internal sealed class ShellRig
     public async Task Pass(int ms) { Time.Advance(TimeSpan.FromMilliseconds(ms)); for (var i = 0; i < 12; i++) await Task.Yield(); }
 
     public const string KeptFront = "Windows kept another window in front";
+    public const string NoAnswer = "the sidecar did not answer \"taskview.activate\" within 3s";
     /// A switch the helper refuses in these <paramref name="words"/>. <paramref name="front"/> gets the ms since the first look and
     /// says whether the window (or its dialog) is in front. The answer, and how long it took.
-    public async Task<(OpAnswer Said, double Ms)> Refused(string words, Func<double, bool> front, Func<Task<OpAnswer>> go)
+    public async Task<(OpAnswer Said, double Ms)> Refused(string words, Func<double, bool> front, Func<Task<OpAnswer>> go, PlatformOutcome how = PlatformOutcome.Failed)
     {
-        Fail("taskview.activate", words);
+        Fail("taskview.activate", words, how);
         Looked.Clear();
         DateTimeOffset from = Time.GetUtcNow(), first = default;
         Front = _ =>

@@ -503,7 +503,12 @@ public class TaskViewLiveTests
             Thread.Sleep(900);
             return Host.Uia.FromHandle(Shown());
         }
-        void Closed(string what) => Assert.IsTrue(Host.Until(() => Shown() == IntPtr.Zero, 4000, 20), what + ": Task View stayed");
+        void Closed(string what)
+        {
+            if (Host.Until(() => Shown() == IntPtr.Zero, 4000, 20)) return;
+            var said = m.Log.Split('\n').Where(l => l.Contains("taskview: ", StringComparison.Ordinal)).TakeLast(12).Select(l => l.TrimEnd());
+            Assert.Fail(what + ": Task View stayed; in front is " + Host.InFront(m.Proc) + ". Its last lines:\n" + string.Join("\n", said));
+        }
         AutomationElement Tile(AutomationElement w, string title)
         {
             AutomationElement? t = null;

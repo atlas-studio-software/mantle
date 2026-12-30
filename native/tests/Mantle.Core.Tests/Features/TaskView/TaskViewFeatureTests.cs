@@ -184,14 +184,14 @@ public class TaskViewFeatureTests
 
     /// The helper refuses; <paramref name="front"/> gets the ms since the first look and says whether the window (or its dialog)
     /// is in front. What the page hears, what the surface was told, and how long and how often it was looked at.
-    static async Task<(Mantle.Core.Commands.CommandResult Said, Surface S, int Looks, long Ms)> Refused(Rig r, string words, Func<long, bool> front)
+    static async Task<(Mantle.Core.Commands.CommandResult Said, Surface S, int Looks, long Ms)> Refused(Rig r, string words, Func<long, bool> front, PlatformOutcome how = PlatformOutcome.Failed)
     {
         var s = new Surface();
         int looks = 0;
         long first = 0;
         var clock = new HostClock(r.Time);
         var f = await Up(r, s, inFront: h => { Assert.Equal("101", h); if (looks++ == 0) first = clock.NowMs; return front(clock.NowMs - first); });
-        r.Platform.Handle("taskview.activate", _ => PlatformReply.Fail(PlatformOutcome.Failed, words));
+        r.Platform.Handle("taskview.activate", _ => PlatformReply.Fail(how, words));
         await f.Open("test");
         long from = clock.NowMs;
         var asked = Call(r, "activate", "{\"seq\":1,\"hwnd\":\"101\"}");
@@ -227,6 +227,30 @@ public class TaskViewFeatureTests
         var (said, s, looks, ms) = await Refused(r, words, _ => false);
         Assert.False(said.Ok);
         Assert.Equal(words, said.Error);
+        Assert.InRange(looks, 2, 7);
+        Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
+        Assert.StartsWith("open #1", s.Calls.Last());   // not ended
+    });
+
+    const string NoAnswer = "the sidecar did not answer \"taskview.activate\" within 3s";
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(150)]
+    public void A_switch_with_no_answer_in_time_whose_window_is_in_front_worked(int late) => T(async r =>
+    {
+        var (said, s, looks, _) = await Refused(r, NoAnswer, ms => ms >= late, PlatformOutcome.TimedOut);
+        Assert.True(said.Ok, said.Error);
+        Assert.InRange(looks, late == 0 ? 1 : 2, late == 0 ? 1 : 7);
+        Assert.StartsWith("end #1 switched to a window (", s.Calls.Last());
+        Assert.DoesNotContain("+keyboard", s.Calls.Last());
+    });
+
+    [Fact]
+    public void A_switch_with_no_answer_in_time_and_another_app_in_front_is_said_and_the_page_stays() => T(async r =>
+    {
+        var (said, s, looks, ms) = await Refused(r, NoAnswer, _ => false, PlatformOutcome.TimedOut);
+        Assert.Equal((false, TaskViewGuards.HelperRestarting), (said.Ok, said.Error));
         Assert.InRange(looks, 2, 7);
         Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
         Assert.StartsWith("open #1", s.Calls.Last());   // not ended

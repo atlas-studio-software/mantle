@@ -75,7 +75,6 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     Grid _why = null!;   // glyph | words: a Grid, so the words get the pane's width and wrap (a horizontal StackPanel measures them unbounded: one line, clipped)
     TextBlock _num = null!, _whyText = null!, _dev = null!;
     Border _devBox = null!;               // round the speaker's name: the one that is moved, and that its tooltip is on
-    ToolTip? _devTip;
     Viewbox _glyphBox = null!, _chev = null!;
     readonly List<IDisposable> _subs = new();
     OsdHud _hud = null!;   // what it shows, when it goes and whose level counts (Mantle.Core); this window draws it
@@ -210,6 +209,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         _why.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
         _why.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(_whyText, 1);
+        _why.Children.Add(WarnGlyph()); _why.Children.Add(_whyText);
 
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
         _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
@@ -220,8 +220,15 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         _panel = new Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_panel, "panel");
         AutomationProperties.SetName(_panel, "App volumes");
+        var head = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 4) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.Children.Add(new TextBlock { Text = "Sound", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Tag = "ink" });   // Texts() finds it here: the panel's first child's first child
+        Grid.SetColumn(_devBox, 1); head.Children.Add(_devBox);
+        _panel.Children.Add(head); _panel.Children.Add(_scroll);
 
         _stack = new StackPanel();
+        _stack.Children.Add(_panel); _stack.Children.Add(_pillLine); _stack.Children.Add(_why);
         _lip = new Border { IsHitTestVisible = false, BorderThickness = new Thickness(0, 1, 0, 0) };
         var inner = _inner = new Grid();
         inner.Children.Add(_stack); inner.Children.Add(_lip);
@@ -259,21 +266,12 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         return b;
     }
 
-    /// Bottom-docked bar: panel over the pill, the why line under it; top-docked (below): mirrored.
+    /// Bottom-docked bar: panel over the pill, the why line under it; top-docked (below): the pill over the panel. Only the
+    /// pill's line changes place: every part stays in the one parent Build gave it.
     void Arrange()
     {
-        _stack.Children.Clear(); _panel.Children.Clear(); _why.Children.Clear();
-        // the old head is out of the panel but still holds the name, and WinUI refuses an element that has a parent
-        (_devBox.Parent as Panel)?.Children.Remove(_devBox);
-        var head = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 4) };
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var title = new TextBlock { Text = "Sound", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Tag = "ink" };
-        head.Children.Add(title); Grid.SetColumn(_devBox, 1); head.Children.Add(_devBox);
-        _panel.Children.Add(head); _panel.Children.Add(_scroll);
-        _why.Children.Add(WarnGlyph()); _why.Children.Add(_whyText);
-        if (_below) { _stack.Children.Add(_pillLine); _stack.Children.Add(_panel); _stack.Children.Add(_why); }
-        else { _stack.Children.Add(_panel); _stack.Children.Add(_pillLine); _stack.Children.Add(_why); }
+        int want = _below ? 0 : 1, at = _stack.Children.IndexOf(_pillLine);
+        if (at != want) _stack.Children.Move((uint)at, (uint)want);
         _pane.VerticalAlignment = _below ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         // the free row is on the side away from the bar
         var rest = new GridLength(1, GridUnitType.Star);
