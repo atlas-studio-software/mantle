@@ -108,10 +108,19 @@ public class OsdHandTests
         QsClick.Clear(at, app.Proc.Id, "bar.volume");
         using var stop = new CancellationTokenSource();
         int times = 0;
+        long covered = -1;   // ms from the panel on the screen to the cover over it
         var over = new Thread(() =>
         {
             while (!stop.IsCancellationRequested && !FrameProbe.Showing(Hwnd(app))) Thread.Sleep(4);
-            if (!stays) { Thread.Sleep(45); OnTop(cover.Hwnd); times++; return; }
+            if (!stays)
+            {
+                // soon after it shows: the app looks only for a moment whether something covers the panel, and then never again
+                var sw = Stopwatch.StartNew();
+                Thread.Sleep(15); OnTop(cover.Hwnd); times++;
+                while (!ZOrder.IsTopmost(cover.Hwnd) && sw.ElapsedMilliseconds < 1000) Thread.Sleep(1);   // OnTop only asks: the cover's own thread does it
+                Volatile.Write(ref covered, sw.ElapsedMilliseconds);
+                return;
+            }
             while (!stop.IsCancellationRequested) { OnTop(cover.Hwnd); times++; Thread.Sleep(3); }
         }) { IsBackground = true };
         over.Start();
@@ -121,9 +130,13 @@ public class OsdHandTests
             if (!stays)
             {
                 Assert.IsTrue(FrameProbe.LogHas(dir, "app volumes: opened by a right click on the speaker", 6000), "the panel did not open. Log:\n" + Tail(dir));
+                Assert.IsTrue(over.Join(3000), "the other window never came over the panel");
+                long after = Volatile.Read(ref covered);
+                Console.WriteLine($"COVERED ONCE: {after} ms after the panel showed");
+                if (after > 50) Assert.Inconclusive($"the other window came over the panel only {after} ms after it showed, maybe after the app's look: this try proves nothing");
                 IntPtr h = Hwnd(app); var r = Rect(h);
                 Assert.IsTrue(FrameProbe.Showing(h), "the panel is not on screen. Log:\n" + Tail(dir));
-                Assert.AreEqual(h, FrameProbe.TopAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2), "covered once, the panel is still under the other window");
+                Assert.AreEqual(h, FrameProbe.TopAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2), $"covered once, {after} ms after it showed, the panel is still under the other window. Log:\n" + Tail(dir));
                 Assert.AreEqual(1, times, "the other window covered it once");
                 Host.Screenshot("osd-hand-raised");
                 return;
