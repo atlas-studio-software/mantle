@@ -809,6 +809,8 @@ public partial class MantleApp : Application
                 Platform = _platform, Events = _events, State = _hub, Clock = clock, Features = _features, Test = test,
                 NoLauncher = Host.Env("MANTLE_NO_LAUNCHER") == "1" || !SurfaceHost.Builds(ShellRestParts.Launcher),
                 Closing = () => _shutdown.Started, Log = l => log("mantle: " + l),
+                // the UI thread runs its jobs in order, so this one ends after the wake's own, which made them again
+                MadeAgain = surfaces == null ? null : async () => await surfaces.OnUiAsync(_ => "") is { Length: > 0 } bad ? bad : null,
                 // lane r17-wintap: the same gate as ShellGuard's Blocked, and the hook's solo Win tap toggles the launcher
                 // (main.js toggleLauncher('the Win key'); the Alt+Space road)
                 Blocked = () => _platform!.BlockedReason(),
