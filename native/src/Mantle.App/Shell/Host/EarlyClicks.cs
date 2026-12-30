@@ -43,7 +43,7 @@ internal sealed class EarlyClicks
     readonly SubclassProc _proc;   // kept alive as long as the subclass is on
     readonly PointerEventHandler _heard;
     DependencyObject? _down;
-    bool _on, _stopped;
+    bool _on, _stopped, _paused;
     int _given;
 
     EarlyClicks(IntPtr site, UIElement root, string name, Action<string> log, Action<DependencyObject>? pressed, Func<DependencyObject, Action?>? also)
@@ -85,7 +85,7 @@ internal sealed class EarlyClicks
 
     void Fell(bool down, int x, int y)
     {
-        if (_stopped) return;                     // its window is gone
+        if (_stopped || _paused) return;          // its window is gone, or going
         DependencyObject? b; Action? run;
         try { (b, run) = Under(x, y); }
         catch (Exception e) { _log($"{_name}: input: an early click could not be placed ({PlatformWords.Kind(e)})"); return; }
@@ -113,17 +113,31 @@ internal sealed class EarlyClicks
         if (run != null) run(); else new ButtonAutomationPeer(button!).Invoke();
     }
 
-    /// The first element under the point that a click does something on: an enabled button, or one <c>also</c> has an action for.
+    /// What a click on the point does something on: the topmost element there or the nearest one around it that is an enabled
+    /// button, or that <c>also</c> has an action for. Never one that lies behind another element.
     (DependencyObject? At, Action? Run) Under(int x, int y)
     {
         double s = _root.XamlRoot is { } xr && xr.RasterizationScale > 0 ? xr.RasterizationScale : 1.0;
+        UIElement? top = null;
         foreach (var e in VisualTreeHelper.FindElementsInHostCoordinates(new Windows.Foundation.Point(x / s, y / s), _root))
         {
-            if (e is ButtonBase { IsEnabled: true }) return (e, null);
+            top ??= e;
+            if (!Around(e, top)) continue;
+            if (e is ButtonBase b) return b.IsEnabled ? (e, null) : (null, null);
             if (_also?.Invoke(e) is { } run) return (e, run);
         }
         return (null, null);
     }
+
+    static bool Around(DependencyObject e, DependencyObject top)
+    {
+        for (DependencyObject? d = top; d != null; d = VisualTreeHelper.GetParent(d)) if (d.Equals(e)) return true;
+        return false;
+    }
+
+    /// The window is on its way out (or parked) and back again: a click that falls through in between does nothing.
+    public void Pause() { _paused = true; _down = null; }
+    public void Resume() => _paused = false;
 
     /// XAML heard a press itself: the island takes the pointer, so the watch comes off.
     void Off()
