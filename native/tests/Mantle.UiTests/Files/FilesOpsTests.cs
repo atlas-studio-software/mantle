@@ -388,7 +388,8 @@ public class FilesOpsTests
 
         r.Open(b);                                                            // it can't be opened from the Bin: its properties come
         r.El("files-pane-title");
-        Assert.IsTrue(r.Try("files-pane")?.FindAllDescendants().Any(e => FilesRun.NameOf(e).Contains("deleted", StringComparison.OrdinalIgnoreCase)) ?? false, "the properties do not say when it was deleted");
+        // the pane's title stands before its rows are filled in, and a row with no value is left out
+        r.Until(() => r.Text("files-prop-date-deleted").Length > 0, "the properties do not say when it was deleted");
         r.Key(VirtualKeyShort.KEY_P, VirtualKeyShort.ALT);
         r.Until(() => r.Win.FindAllDescendants().Any(e => FilesRun.NameOf(e).StartsWith("Items in the Recycle Bin have no preview")), "the preview pane does not say why it is empty");
         r.Key(VirtualKeyShort.KEY_P, VirtualKeyShort.ALT);
