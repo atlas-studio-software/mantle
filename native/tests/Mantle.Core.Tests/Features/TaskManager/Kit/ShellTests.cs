@@ -360,6 +360,29 @@ public class ShellTests
     });
 
     [Fact]
+    public void A_list_read_while_it_was_being_hidden_is_nothing_to_compare_the_next_opening_with() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        var late = new TaskCompletionSource<PlatformReply>();
+        r.Own["taskmgr.snapshot"] = _ => new(late.Task);
+        await Open(r);
+        r.Shell.View(false, false);
+        r.Answer("taskmgr.snapshot", ShellRig.Snap(61000, ShellRig.Proc(10, "notes.exe")));
+        late.SetResult(ShellRig.Ok(ShellRig.Snap(1000, ShellRig.Proc(10, "notes.exe"))));
+        await r.Settle();
+        await r.Pass(60000);
+        Assert.Equal((1, false), (r.Count("taskmgr.snapshot"), r.Shell.Ticking));
+
+        r.Shell.View(true, true);
+        await r.Settle();
+        Assert.Equal(2, r.Count("taskmgr.snapshot"));
+        Assert.Null(r.Shell.World.Prev);            // no rate over the minute nobody watched
+        await Next(r, 300);
+        Assert.NotNull(r.Shell.World.Prev);
+        await Next(r, 1000);
+    });
+
+    [Fact]
     public void A_second_list_that_is_not_read_is_asked_for_again_at_the_normal_beat() => HostLoop.Run(async (loop, time) =>
     {
         var r = Rig(time);

@@ -175,9 +175,10 @@ public sealed partial class TaskShell
         var r = await AskedAsync("taskmgr.snapshot", new JsonObject(), SnapTime).ConfigureAwait(true);
         if (r.Ok && TaskSnapshot.Parse(r.Result) is { Procs.Count: > 0 } snap)
         {
-            _soon = _stale;
-            World.Put(snap, r.Result, _stale);
-            _stale = false;
+            var first = _stale;
+            World.Put(snap, r.Result, first);
+            // hidden while it was read: the next opening is a first list again
+            (_stale, _soon) = (!Watching, first && Watching);
             _list = ReadLook.Ready;
             return;
         }
