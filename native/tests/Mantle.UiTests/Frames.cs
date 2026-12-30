@@ -19,8 +19,8 @@ internal static class Frames
         {
             while (sw.ElapsedMilliseconds < ms)
             {
-                var now = Win32.Grab(r.X, r.Y, r.Width, r.Height);
-                if (Apart(now, kept[^1]) > 0.25) kept.Add(now);
+                var now = Win32.TryGrab(r.X, r.Y, r.Width, r.Height);
+                if (now != null && Apart(now, kept[^1]) > 0.25) kept.Add(now);
                 Thread.Sleep(2);
             }
         }) { IsBackground = true };
