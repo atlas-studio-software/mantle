@@ -76,22 +76,33 @@ internal sealed partial class WelcomeSurface
 
     void KeyboardCheck(int open, Action<bool, string?> verdict)
     {
-        if (!_takeKeys || Win32.GetForegroundWindow() == _hwnd) { verdict(true, null); return; }
+        if (!_takeKeys) { verdict(true, null); return; }
+        if (Win32.GetForegroundWindow() == _hwnd) { verdict(true, null); NextHasIt(open); return; }
         _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, WelcomeHost.FocusCheckMs, () =>
         {
             _kbTimer = null;
             if (!_shown || open != _seq) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { verdict(true, null); return; }
+            if (Win32.GetForegroundWindow() == _hwnd) { verdict(true, null); NextHasIt(open); return; }
             string said = Focus.Raise(_hwnd);
             _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
             {
                 _kbTimer = null;
                 if (!_shown || open != _seq) return;
                 bool has = Win32.GetForegroundWindow() == _hwnd;
-                if (has) FocusOn("next");
+                if (has) NextHasIt(open);
                 verdict(has, has ? null : said);
             });
         });
+    }
+
+    /// The keyboard on Next. A card not laid out yet refuses it without a word (a slow PC), so it is looked at again until
+    /// one of its buttons has it, at most 3 s.
+    void NextHasIt(int open, int left = 15)
+    {
+        if (!_shown || open != _seq || Win32.GetForegroundWindow() != _hwnd) return;
+        if (_root.XamlRoot is { } x && FocusManager.GetFocusedElement(x) is ClipButton) return;
+        FocusOn("next");
+        if (left > 0) _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, WelcomeHost.FocusCheckMs, () => { _kbTimer = null; NextHasIt(open, left - 1); });
     }
 
     void KeyboardDone() { _kbTimer?.Stop(); _kbTimer = null; }
