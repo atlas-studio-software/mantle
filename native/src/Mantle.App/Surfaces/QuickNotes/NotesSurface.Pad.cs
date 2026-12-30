@@ -50,10 +50,12 @@ internal sealed partial class NotesSurface
     string? _noticeHidden;                           // the ✕ hid these words: hidden until they change, this run only (kept across window rebuilds)
     readonly Dictionary<string, SolidColorBrush> _boxBrushes = new();
     OwnedInk _ink = null!;   // the pad's own brushes, repainted in place on a theme change (Shell/Levitate/OwnedInk.cs)
-    DispatcherQueueTimer? _slowT, _loadingT, _undoT;
+    DispatcherQueueTimer? _slowT, _loadingT, _undoT, _findT, _undoLiveT;
+    string? _focusTab;                               // the tab the arrow keys went to: it takes the keyboard once its note is open (NOTE-029)
     bool _undoShown, _loadingShown, _lastNotSaved, _pillPlaced;
     string? _deleteRefused;
     IReadOnlyList<NotesFind.Hit> _hits = Array.Empty<NotesFind.Hit>();
+    string _findFor = "";                            // the query the matches are for
     int _cur = -1;                                   // the match stepped to; -1 = none yet, typing a query only counts
     readonly NotesCarets _spots = new();             // where you were in each note (NOTE-034); outlives the window
     string? _lost;                                   // why the last keystroke did not reach the notes; null = it did
@@ -69,7 +71,7 @@ internal sealed partial class NotesSurface
         _tabButtons.Clear(); _boxBrushes.Clear();
         _ink = new OwnedInk(_dark, _ctx.Log.Line);   // every kept brush is made here, before the window has its content
         _pillPlaced = false; _pillX = _pillW = 0; _shownGen = -1; _shownId = ""; _hits = Array.Empty<NotesFind.Hit>(); _pendingSelect = null;
-        _cur = -1; _textScroll = null;
+        _cur = -1; _textScroll = null; _findFor = "";
         // ---- top row: the tabs (a TabList "Notes"), then Find and New note
         _tabs = new LauncherStack(AutomationControlType.Tab) { Orientation = Orientation.Horizontal, Spacing = 0 };
         AutomationProperties.SetName(_tabs, NotesPadLook.TabsName);
@@ -119,7 +121,7 @@ internal sealed partial class NotesSurface
         AutomationProperties.SetName(_findBox, NotesPadLook.FindPlaceholder);
         AutomationProperties.SetAutomationId(_findBox, "notes.find.field");
         Brushes(_findBox, "find:");
-        _findBox.TextChanged += (_, _) => RunFind(keepCurrent: false);
+        _findBox.TextChanged += (_, _) => FindSoon();
         _findBox.PreviewKeyDown += OnFindKey;
         _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), Foreground = _ink.Of("LvBarInk2") };
         AutomationProperties.SetAutomationId(_count, "notes.find.count");
@@ -205,6 +207,8 @@ internal sealed partial class NotesSurface
         var r = new CornerRadius(Radius);
         _lev = new LevitatePanel("notes", r);
         _panelGrid = new LauncherGrid(AutomationControlType.Window) { CornerRadius = r, Background = new SolidColorBrush(default) };
+        AutomationProperties.SetLandmarkType(_panelGrid, AutomationLandmarkType.Custom);   // Electron: role=region "Quick notes" (NOTE-102)
+        AutomationProperties.SetLocalizedLandmarkType(_panelGrid, NotesPadLook.Title);
         foreach (var l in _lev.Layers) _panelGrid.Children.Add(l);
         _panelGrid.Children.Add(body);
         _panelGrid.PointerEntered += (_, _) => _lev?.Hover(true);
@@ -377,17 +381,23 @@ internal sealed partial class NotesSurface
             if (scroll is { } s) Select(s.Start, s.Length);
         }
         Tabs(v);
+        if (_focusTab is { } tab)                                          // only now is that tab the one that can be reached
+        {
+            _focusTab = null;
+            if (tab == v.ActiveId) _tabButtons.FirstOrDefault(b => (string)b.Tag == tab)?.Focus(FocusState.Keyboard);
+        }
         _text.IsReadOnly = v.ReadOnly || _deleting;
-        _delBtn.IsEnabled = v.CanDelete;
+        _delBtn.IsEnabled = v.CanDelete && !_deleting;                     // greyed while a delete is on its way (NOTE-078)
         if (_undoShown && !v.CanUndo) { _undoShown = false; _undoT?.Stop(); }
         if (_findRow.Visibility == Visibility.Visible) RunFind(keepCurrent: true);
         ArmSlow(v);
         Foot();
         Notice();
-        if (_focusText && _shown && !_ctx.Test)
+        if (_focusText && _shown && TakesKeys)
         {
+            // the caret stays where it was in this note; with find open too, as Electron's (find's own steps never ask for it)
             _focusText = false;
-            if (_findRow.Visibility != Visibility.Visible) _text.Focus(FocusState.Programmatic);   // the caret stays where it was in this note
+            _text.Focus(FocusState.Programmatic);
         }
         if (_shown) _timing?.Rows();                                       // the notes, or the notice that says why there are none
         if (scroll is { } to) ScrollText(_ => to.Y);                       // after the focus, which would scroll to the caret
@@ -431,7 +441,7 @@ internal sealed partial class NotesSurface
 
     void OnSlowTick(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); Foot(); }
 
-    void StopTimers() { _slowT?.Stop(); _loadingT?.Stop(); _undoT?.Stop(); _undoShown = false; }
+    void StopTimers() { _slowT?.Stop(); _loadingT?.Stop(); _undoT?.Stop(); _findT?.Stop(); _undoShown = false; }
 
     /// The foot from Core NotesPadLook.FootOf: the words, warn ink, the path as a tooltip, Try again / Undo / Delete, and the
     /// polite live region raised only when the line turns to "Not saved" or back.
@@ -525,6 +535,7 @@ internal sealed partial class NotesSurface
                 b.AllowFocusOnInteraction = false;
                 b.Click += (_, _) => b.Pick();
                 b.KeyDown += OnTabKey;
+                b.PreviewKeyDown += OnTabEnter;
                 b.SizeChanged += (_, _) => MovePill(instant: !_pillPlaced);
                 AutomationProperties.SetAutomationId(b, "notes.tab");
                 _tabButtons.Add(b); _tabs.Children.Add(b);
@@ -591,8 +602,19 @@ internal sealed partial class NotesSurface
         OnHost(f => f.Activated(id));
     }
 
+    /// Enter goes into the note once this key is over: a click would move the keyboard while Enter is still on its way, and
+    /// the line break could land in the note (NOTE-030).
+    void OnTabEnter(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        if (e.KeyStatus.WasKeyDown) return;                                // Enter held down
+        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => { if (!Mantle.Core.Lifecycle.UiExitGate.App.Closed && _shown && _win != null) _text.Focus(FocusState.Keyboard); });
+    }
+
     void OnTabKey(object sender, KeyRoutedEventArgs e)
     {
+        if (Down(VirtualKey.Control) || Down(VirtualKey.Menu)) return;     // Ctrl+Home and the like are not the tab row's
         if (e.Key == VirtualKey.Down) { e.Handled = true; _text.Focus(FocusState.Keyboard); return; }   // into the note (NOTE-030)
         if (_view == null || _view.Notes.Count < 2) return;
         int i = _view.Notes.ToList().FindIndex(n => n.Id == _view.ActiveId);
@@ -604,8 +626,8 @@ internal sealed partial class NotesSurface
         e.Handled = true;
         to = ((to % _view.Notes.Count) + _view.Notes.Count) % _view.Notes.Count;
         string id = _view.Notes[to].Id;
+        _focusTab = id;
         Activate(id, focusText: false);
-        _ctx.Dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => _tabButtons.FirstOrDefault(b => (string)b.Tag == id)?.Focus(FocusState.Keyboard));
     }
 
     // ---- typing, new, delete, undo ----
@@ -658,8 +680,9 @@ internal sealed partial class NotesSurface
         var post = HostPost;
         _deleting = true; _deleteRefused = null;
         _text.IsReadOnly = true;                                           // no key lands in a note on its way out
+        _delBtn.IsEnabled = false;
         Foot();
-        void Unanswered() { _deleting = false; _text.IsReadOnly = _view?.ReadOnly ?? true; _deleteRefused = "Mantle did not answer"; Foot(); }
+        void Unanswered() { _deleting = false; _text.IsReadOnly = _view?.ReadOnly ?? true; _delBtn.IsEnabled = _view?.CanDelete ?? false; _deleteRefused = "Mantle did not answer"; Foot(); }
         if (post == null) { Unanswered(); return; }
         post(() =>
         {
@@ -686,7 +709,17 @@ internal sealed partial class NotesSurface
         _undoT.IsRepeating = false;
         _undoT.Tick -= OnUndoTick; _undoT.Tick += OnUndoTick;
         _undoT.Start();
+        // Undo comes up where Delete was: the second press of a double click on Delete must not land on it and bring the
+        // note straight back (NOTE-077). The mouse only; Tab and Enter reach it at once.
+        _undoBtn.IsHitTestVisible = false;
+        _undoLiveT ??= _ctx.Dispatcher.CreateTimer();
+        _undoLiveT.Interval = TimeSpan.FromMilliseconds(NotesPad.ClickGapMs);
+        _undoLiveT.IsRepeating = false;
+        _undoLiveT.Tick -= OnUndoLive; _undoLiveT.Tick += OnUndoLive;
+        _undoLiveT.Start();
     }
+
+    void OnUndoLive(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (_win != null) _undoBtn.IsHitTestVisible = true; }
 
     void OnUndoTick(DispatcherQueueTimer t, object o) { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); _undoShown = false; Foot(); }
 
@@ -702,6 +735,7 @@ internal sealed partial class NotesSurface
     void OpenFind()
     {
         if (_view is not { Loaded: true }) return;                         // no notes to look through yet, or they were not read
+        _focusText = false;                                                // the pad was opened a moment ago: the keyboard is find's now
         bool was = _findRow.Visibility == Visibility.Visible;
         if (!was)
         {
@@ -712,12 +746,31 @@ internal sealed partial class NotesSurface
         }
         _findBox.Focus(FocusState.Programmatic);
         _findBox.SelectAll();
+        _findT?.Stop();                                                    // the query is looked for now, not after the wait
         RunFind(keepCurrent: was);
+    }
+
+    /// Typing a query is looked for once the typing rests (NOTE-083: every key would search every note).
+    void FindSoon()
+    {
+        _findT ??= _ctx.Dispatcher.CreateTimer();
+        _findT.Interval = TimeSpan.FromMilliseconds(NotesPadLook.FindWaitMs);
+        _findT.IsRepeating = false;
+        _findT.Tick -= OnFindTick; _findT.Tick += OnFindTick;
+        _findT.Start();
+    }
+
+    void OnFindTick(DispatcherQueueTimer t, object o)
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        t.Stop();
+        if (_win != null && _findBox.Text != _findFor) RunFind(keepCurrent: false);   // a step has looked for it meanwhile: its place stays
     }
 
     void CloseFind(bool focusText)
     {
         if (_findRow == null || _findRow.Visibility != Visibility.Visible) return;
+        _findT?.Stop();
         _findRow.Visibility = Visibility.Collapsed;
         _findBtn.Background = _findOff;
         AutomationProperties.SetItemStatus(_findBtn, "");
@@ -732,7 +785,7 @@ internal sealed partial class NotesSurface
     {
         if (_view == null || _findRow.Visibility != Visibility.Visible) return;   // TextChanged comes late: find may be closed by now
         var texts = _view.Notes.Select(n => n.Id == _shownId ? _text.Text : n.Text).ToArray();
-        _hits = NotesFind.All(_findBox.Text, texts);
+        _hits = NotesFind.All(_findFor = _findBox.Text, texts);
         if (!keepCurrent || _cur >= _hits.Count) _cur = -1;
         SayCount(_findBox.Text.Length == 0 ? "" : NotesPadLook.FindCount(_hits, _cur));
         bool any = _hits.Count > 0;
@@ -743,6 +796,7 @@ internal sealed partial class NotesSurface
 
     void Step(int by)
     {
+        if (_findBox.Text != _findFor) { _findT?.Stop(); RunFind(keepCurrent: false); }   // Enter right after typing steps through what is typed
         if (_hits.Count == 0 || _view == null) return;
         _cur = _cur >= 0 ? NotesFind.Step(_hits, _cur, by)
             : NotesFind.First(_hits, _view.Notes.ToList().FindIndex(n => n.Id == _shownId), _text.SelectionStart, back: by < 0);
@@ -823,10 +877,10 @@ internal sealed partial class NotesSurface
     /// The pad's keys: Ctrl+N, Ctrl+F, F3 / Shift+F3 while find is open, Ctrl+Tab / Ctrl+Shift+Tab, Esc (find first, then the pad, with the keyboard back).
     void OnPadKey(object sender, KeyRoutedEventArgs e)
     {
-        bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift);
+        bool ctrl = Down(VirtualKey.Control) && !Down(VirtualKey.Menu), shift = Down(VirtualKey.Shift);   // AltGr types a letter
         if (e.Key == VirtualKey.F3 && _findRow.Visibility == Visibility.Visible) { Step(shift ? -1 : 1); e.Handled = true; }   // NOTE-087
-        else if (ctrl && e.Key == VirtualKey.N) { NewNote(); e.Handled = true; }
-        else if (ctrl && e.Key == VirtualKey.F) { OpenFind(); e.Handled = true; }
+        else if (ctrl && !shift && e.Key == VirtualKey.N) { NewNote(); e.Handled = true; }
+        else if (ctrl && !shift && e.Key == VirtualKey.F) { OpenFind(); e.Handled = true; }
         else if (ctrl && e.Key == VirtualKey.Tab && _view is { Notes.Count: > 1 } v)
         {
             int i = v.Notes.ToList().FindIndex(n => n.Id == v.ActiveId);

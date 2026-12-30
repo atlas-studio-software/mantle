@@ -17,13 +17,13 @@ public class NotesTests
 {
     const string Mark = "<!-- mantle:note -->";
 
-    static AutomationElement OpenByButton(ToolRig rig)
+    internal static AutomationElement OpenByButton(ToolRig rig)
     {
         rig.Press(rig.Bar, "topbar.tool.notes");
         return Opened(rig);
     }
 
-    static AutomationElement Opened(ToolRig rig)
+    internal static AutomationElement Opened(ToolRig rig)
     {
         Assert.IsTrue(Host.Until(() => rig.Shown(ToolRig.PadTitle), 8000), "the pad did not open:\n" + rig.Tail());
         var pad = Host.Uia.FromHandle(rig.Window(ToolRig.PadTitle));
@@ -32,21 +32,21 @@ public class NotesTests
         return pad;
     }
 
-    static void Closed(ToolRig rig, string why) => Assert.IsTrue(Host.Until(() => !rig.Shown(ToolRig.PadTitle), 5000), why + ":\n" + rig.Tail());
+    internal static void Closed(ToolRig rig, string why) => Assert.IsTrue(Host.Until(() => !rig.Shown(ToolRig.PadTitle), 5000), why + ":\n" + rig.Tail());
 
-    static AutomationElement[] Tabs(AutomationElement pad) => pad.FindAllDescendants(cf => cf.ByAutomationId("notes.tab"));
-    static string[] TabNames(AutomationElement pad) => Tabs(pad).Select(t => t.Name).ToArray();
-    static string OpenTab(AutomationElement pad) => Tabs(pad).FirstOrDefault(t => t.Properties.ItemStatus.ValueOrDefault == "selected")?.Name ?? "(none)";
-    static string Text(AutomationElement pad) => (ToolRig.Peek(pad, "notes.text")?.AsTextBox().Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+    internal static AutomationElement[] Tabs(AutomationElement pad) => pad.FindAllDescendants(cf => cf.ByAutomationId("notes.tab"));
+    internal static string[] TabNames(AutomationElement pad) => Tabs(pad).Select(t => t.Name).ToArray();
+    internal static string OpenTab(AutomationElement pad) => Tabs(pad).FirstOrDefault(t => t.Properties.ItemStatus.ValueOrDefault == "selected")?.Name ?? "(none)";
+    internal static string Text(AutomationElement pad) => (ToolRig.Peek(pad, "notes.text")?.AsTextBox().Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
     static void Write(ToolRig rig, AutomationElement pad, string text) => rig.Find(pad, "notes.text").AsTextBox().Text = text;
 
-    static void Saved(ToolRig rig, string words, string why)
+    internal static void Saved(ToolRig rig, string words, string why)
     {
         string got = "";
         if (!Host.Until(() => (got = ToolRig.Read(rig.NotesFile)).Contains(words, StringComparison.Ordinal), 6000)) Assert.Fail($"{why}; notes.md holds:\n{got}\nApp log:\n{rig.Tail()}");
     }
 
-    static void Seed(ToolRig rig, params string[] notes)
+    internal static void Seed(ToolRig rig, params string[] notes)
     {
         Directory.CreateDirectory(rig.NotesDir);
         File.WriteAllText(rig.NotesFile, string.Concat(notes.Select(n => Mark + "\n" + n + "\n")));

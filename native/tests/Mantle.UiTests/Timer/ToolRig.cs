@@ -33,6 +33,8 @@ internal sealed class ToolRig : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
 
+    Dictionary<string, string>? _env;   // this run's own switches, on every start of it
+
     ProcessStartInfo Start(params string[] extra)
     {
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -41,16 +43,18 @@ internal sealed class ToolRig : IDisposable
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         psi.Environment["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok";
         psi.Environment["MANTLE_NOTES_DIR"] = NotesDir;
+        foreach (var (k, v) in _env ?? new()) psi.Environment[k] = v;
         return psi;
     }
 
     /// <param name="seed">puts files in the run's own folder before the app starts</param>
-    public static ToolRig Launch(string name, Action<ToolRig>? seed = null)
+    /// <param name="env">more environment for the app, e.g. a surface's test switch</param>
+    public static ToolRig Launch(string name, Action<ToolRig>? seed = null, Dictionary<string, string>? env = null)
     {
         Host.Guard();
         Win32.DpiAware();
         if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
-        var rig = new ToolRig { Name = name, Ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + name + "-" + Guid.NewGuid().ToString("N")[..6]) };
+        var rig = new ToolRig { Name = name, Ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + name + "-" + Guid.NewGuid().ToString("N")[..6]), _env = env };
         Directory.CreateDirectory(rig.Ud);
         seed?.Invoke(rig);
         var psi = rig.Start();

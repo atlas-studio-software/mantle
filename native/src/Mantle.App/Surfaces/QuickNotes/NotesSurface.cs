@@ -90,6 +90,10 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     string _shadowKey = "";
 
     public bool Shown => _shown;
+
+    /// <summary>"1" on a visible --test: this pad takes the keyboard as the live one does, so its keys can be proven (NotesKeysTests).</summary>
+    public const string KeysEnv = "MANTLE_TEST_NOTES_KEYS";
+    bool TakesKeys => !_ctx.Test || (!Mantle.App.Host.Quiet && Environment.GetEnvironmentVariable(KeysEnv) == "1");
     Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // PKG-047: how long an open takes, one log line
 
     Brush Lv(string key) => IslandsInk.Token(_dark, key, _ctx.Log.Line);
@@ -140,7 +144,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         WindowKinds.Frameless(_hwnd);
         WindowKinds.StripFrame(_hwnd);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW;   // not on the bar's list
-        if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE;                       // TestQuiet: never activated
+        if (!TakesKeys) ex |= Win32.WS_EX_NOACTIVATE;                      // TestQuiet: never activated
         if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
@@ -150,7 +154,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             // the keyboard went to another window: unsaved text saves at once, and a click elsewhere closes the pad with
             // no refocus (NotesFeature.Blurred; NOTE-007, NOTE-042). The window really in front decides (FrontWatch): with none
             // there the text still saves and the pad stays. A --test pad is never active.
-            if (!_shown || _ctx.Test || _front == null) return;
+            if (!_shown || !TakesKeys || _front == null) return;
             if (e.WindowActivationState != WindowActivationState.Deactivated) _front.Look();
             else if (!_front.Deactivated()) OnHost(f => f.Blurred(closes: false), copy: false);
         };
@@ -173,7 +177,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             if (was && !Mantle.Core.Lifecycle.UiExitGate.App.Closed) OnHost(f => f.SurfaceBroke("the notes pad's window was closed from outside"), copy: false);
         };
         ApplyTheme();
-        _ctx.Log.Line("made the pad's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: never activated") + ")");
+        _ctx.Log.Line("made the pad's window (" + (!_ctx.Test ? "live" : Mantle.App.Host.Quiet ? "test: never activated, alpha 0, click-through" : TakesKeys ? "test, visible: takes the keyboard" : "test, visible: never activated") + ")");
     }
 
     // ---- open, place, close ----
@@ -195,8 +199,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             IntPtr fg = Win32.GetForegroundWindow();
             _back = fg != _hwnd ? fg : IntPtr.Zero;                        // NOTE-009: the app to give the keyboard back to
             Place();
-            if (!_ctx.Test) (_front ??= new FrontWatch("the pad", _ctx.Log.Line, Away)).Open(_hwnd);
-            if (_ctx.Test) _win!.AppWindow.Show(false);                    // TestQuiet: never activated
+            if (TakesKeys) (_front ??= new FrontWatch("the pad", _ctx.Log.Line, Away)).Open(_hwnd);
+            if (!TakesKeys) _win!.AppWindow.Show(false);                   // TestQuiet: never activated
             else if (!_activated) _win!.Activate();
             else { Win32.ShowWindow(_hwnd, Win32.SW_SHOW); Win32.SetForegroundWindow(_hwnd); }
             _activated = true;
@@ -230,7 +234,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     /// --test, where the pad must not take the keyboard at all.</summary>
     void Keyboard(int seq)
     {
-        if (_ctx.Test) return;
+        if (!TakesKeys) return;
         var t = _ctx.Dispatcher.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(NotesPadLook.KeyboardMs);
         t.IsRepeating = false;
@@ -327,7 +331,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             _lev?.Down();
         });
         IntPtr to = Hwnd(_view?.Refocus) is { } t && Win32.IsWindow(t) ? t : _back;
-        if (ours && to != IntPtr.Zero && !_ctx.Test) Win32.SetForegroundWindow(to);
+        if (ours && to != IntPtr.Zero && TakesKeys) Win32.SetForegroundWindow(to);
         _back = IntPtr.Zero;
     }
 
@@ -360,7 +364,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         StopTimers();
         _front?.Close();
         _lev?.Release(); _lev = null;
-        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false;
+        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false; _focusTab = null;
     }
 
     public void Destroy(string why)
