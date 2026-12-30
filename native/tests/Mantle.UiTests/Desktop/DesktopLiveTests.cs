@@ -83,6 +83,7 @@ public class DesktopLiveTests
         // left of the fixture
         int ex = 260, ey = H / 2;
         var parts = new Parts();
+        bool restarted = false;   // Windows Explorer was ended under Mantle, and the layer's window with it
         bool taskbarUp = !Host.Until(() => !Win32.TaskbarUp(), 3000);   // up all the time, not on auto-hide
         Console.WriteLine("Windows' own taskbar before Mantle was started: " + (taskbarUp ? "up" : "on auto-hide"));
         using var m = new LiveShell("desk");
@@ -291,6 +292,7 @@ public class DesktopLiveTests
                 int old = Win32.PidOf(GetShellWindow()), panes = Count(m, "desktop: panes (");
                 IntPtr was = Layer(m);
                 using (var p = Process.GetProcessById(old)) { p.Kill(); p.WaitForExit(5000); }
+                restarted = true;
                 if (!Host.Until(() => GetShellWindow() != IntPtr.Zero, 20000)) Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true })?.Dispose();
                 Assert.IsTrue(Host.Until(() => GetShellWindow() is var s && s != IntPtr.Zero && Win32.PidOf(s) != old, 30000), "Windows Explorer did not come back");
                 Assert.IsTrue(Host.Until(() => Layer(m) is var l && l != IntPtr.Zero && GetAncestor(l, 2) == GetShellWindow(), 40000), "the layer did not go under the new desktop: " + Tail(m));
@@ -346,6 +348,7 @@ public class DesktopLiveTests
         parts.Do("quit", () => {
             Assert.IsTrue(m.Proc.HasExited, "Mantle still runs after --quit");
             Assert.AreEqual("0x00000000", "0x" + m.Proc.ExitCode.ToString("X8"), "Mantle's exit code after --quit (0xFFFFFFFF: it had to be ended by force)");
+            if (restarted) Host.LogContains(() => m.Log, "exit: Windows Explorer took the desktop layer's window along, and WinUI cannot take such a window down; everything is put back, so the process ends here with exit code 0", "Mantle did not end the way it does after Windows Explorer took its layer along");
         });
         parts.Judge();
     }

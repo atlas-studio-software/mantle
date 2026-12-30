@@ -40,6 +40,8 @@ internal static class Host
     /// The last guard of the ONE shutdown (Core Lifecycle/ExitWatch, lane quit-exit): armed when the road has finished;
     /// it ends the process if the app loop or Main does not finish after it. Made in Main before the app loop starts.
     public static Mantle.Core.Lifecycle.ExitWatch? Exit;
+    /// A window of ours that another program's end took along, in words; WinUI cannot take such a window down (ExitOnUi).
+    public static string? Torn;
     public static string StateFile => Path.Combine(Paths.DataRoot, "shell-state.json");
     public static string RestoreScript => Path.Combine(AppContext.BaseDirectory, "tools", "restore-windows.ps1");
     /// What a person is told to run: native's own script, which ends a hung MantleNative.exe before it runs RestoreScript.
@@ -64,7 +66,7 @@ internal static class Program
     /// The exit guard's end (lane quit-exit): only after the road has put Windows back, so nothing is left undone that
     /// the process could still do; the log is written and flushed line by line, the single-instance claim and the live
     /// lock are named mutexes that Windows hands on as abandoned (SingleInstance.TryClaim and LiveLock.TryTake take those).
-    static void EndNow(int code) => TerminateProcess(GetCurrentProcess(), unchecked((uint)code));
+    internal static void EndNow(int code) => TerminateProcess(GetCurrentProcess(), unchecked((uint)code));
 
     /// PLAY-013: a double-clicked video or song never vanishes without a word. Never in a test run: the box would reach the user.
     static void Box(LaunchArgs args, bool there)

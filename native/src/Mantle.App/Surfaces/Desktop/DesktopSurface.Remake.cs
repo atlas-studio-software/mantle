@@ -98,6 +98,7 @@ internal sealed partial class DesktopSurface
     bool Vanished(string how)
     {
         if (_win is not { } win || _hwnd == IntPtr.Zero || Win32.IsWindow(_hwnd)) return false;
+        Host.Torn ??= "Windows Explorer took the desktop layer's window along";
         Gone(win, how);
         return true;
     }
