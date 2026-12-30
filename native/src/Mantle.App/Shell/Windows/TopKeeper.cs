@@ -1,5 +1,5 @@
 // TopKeeper.cs - a window that has to stay among Windows' always-on-top ones (the bar, the top bar). WindowKinds.KeepOnTop asks
-// for it; when no way of it works, it is asked again each time another window comes to the front, until it does.
+// for it; when that does not work, it is asked again each time another window comes to the front, until it does.
 using System;
 using Mantle.App.Native;
 using Microsoft.UI.Dispatching;

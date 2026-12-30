@@ -1,6 +1,6 @@
 // BarWindow.TopBand.cs - the bar is an always-on-top window (BAR-031, BAR-078). At some starts Windows answers "done" to
-// SetWindowPos(HWND_TOPMOST) and leaves WS_EX_TOPMOST off. Shell/Windows/TopKeeper.cs reads it back, tries the other ways and asks
-// again when none worked. The other way round happens too: the bit is on and the bar lies under an ordinary window. So once the
+// SetWindowPos(HWND_TOPMOST) and leaves WS_EX_TOPMOST off. Shell/Windows/TopKeeper.cs reads it back, asks in another way and,
+// when that did not work either, again later. The other way round happens too: the bit is on and the bar lies under an ordinary window. So once the
 // bit is there, one look is taken at what lies over the bar (CheckOnTop, which raises it).
 using Mantle.App.Shell.Windowing;
 using Microsoft.UI.Dispatching;

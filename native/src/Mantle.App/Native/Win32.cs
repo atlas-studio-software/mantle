@@ -45,9 +45,6 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
-    /// INPUT with its MOUSEINPUT (64-bit: the union starts at 8); all zero = a mouse input that moves and presses nothing.
-    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT64 { public uint Type, Pad; public int Dx, Dy; public uint Data, Flags, Time, Pad2; public UIntPtr Extra; }
-    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, ref MOUSEINPUT64 input, int size);
 
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr hmod, WinEventProc proc, uint pid, uint thread, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);

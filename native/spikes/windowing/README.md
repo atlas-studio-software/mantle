@@ -51,6 +51,9 @@ The folders are disjoint and harness/ is unchanged, so the merge itself changes 
    Mantle, a popup opened from a timer, a notification or a background event will hit this. Round
    2 must test it (z-bands, the foreground rules, a pre-created topmost window) and every check
    should prove its z-order from `EnumWindows`, as `popup/check.ps1` does.
+   **What ends it (2026-12-30):** the same call while the asking thread is attached to the input of the window in front
+   (`AttachThreadInput`): 8 of 8 refused bars, 12 passes, run `20261230-155240-a88646`. Placing the window behind one that is
+   topmost: 0 of 8. The app does it in `WindowKinds.KeepOnTop`, for the bars and every pop-up, never over a game or full screen.
 2. **No GPU anywhere.** The runner composes in software. Two things are unverified on real
    hardware: the GPU glass routes, which drew black (host backdrop) and a solid slab (acrylic)
    here, and the cost of the compositor animation, which used more app CPU than SetWindowPos here.

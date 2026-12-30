@@ -2,7 +2,7 @@ using System;
 
 namespace Mantle.Core.Features.BarShell;
 
-/// <summary>The ways to get Windows to keep a window among its always-on-top ones, from the plainest to the last.</summary>
+/// <summary>The ways to get Windows to keep a window among its always-on-top ones, the plainest first.</summary>
 public enum TopStep
 {
     /// No way gave it.
@@ -11,17 +11,15 @@ public enum TopStep
     Had,
     /// The plain call (SetWindowPos, HWND_TOPMOST).
     Plain,
-    /// Put right behind a window that is one.
-    Behind,
     /// The plain call while this thread shares the input of the window in front.
     Attached,
-    /// The plain call after one empty mouse input, which moves and presses nothing.
-    Input,
 }
 
-/// <summary>Windows can answer "done" to HWND_TOPMOST and leave the window an ordinary one, so the mark is read back after
-/// each way and the next is tried only while it is missing. The last two touch more than the window itself: never in a quiet
-/// run, and never while a game or anything full screen is in front (what cannot be read counts as one).</summary>
+/// <summary>Windows can answer "done" to HWND_TOPMOST and leave the window an ordinary one, so the mark is read back and the
+/// second way is tried only while it is missing. That one touches another program's window thread for a moment: never in a quiet
+/// run, and never while a game or anything full screen is in front (what cannot be read counts as one). Measured 2026-12-30, 12
+/// passes on a cloud PC: refused at 8 first starts, all with the desktop in front, and the second way ended all 8. Putting the
+/// window behind one that has the mark ended none.</summary>
 public static class TopLadder
 {
     /// <summary><paramref name="ask"/> does one step on the window; <paramref name="front"/> is read only when it matters.</summary>
@@ -30,12 +28,8 @@ public static class TopLadder
         bool had = onTop();
         ask(TopStep.Plain);
         if (onTop()) return had ? TopStep.Had : TopStep.Plain;
-        ask(TopStep.Behind);
-        if (onTop()) return TopStep.Behind;
         if (quiet || !BarCover.MayDisturb(front())) return TopStep.None;
         ask(TopStep.Attached);
-        if (onTop()) return TopStep.Attached;
-        ask(TopStep.Input);
-        return onTop() ? TopStep.Input : TopStep.None;
+        return onTop() ? TopStep.Attached : TopStep.None;
     }
 }

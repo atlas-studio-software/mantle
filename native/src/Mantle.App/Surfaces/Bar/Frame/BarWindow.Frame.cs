@@ -175,6 +175,7 @@ public sealed partial class BarWindow
         _stopPoll = true;
         WakePoll();
         DisarmWatch();
+        _top?.Rest();   // still asked for as it closes: no hook stays behind (BarWindow.TopBand.cs)
         _live?.Hide();
         if (FrameMode == "dock" && _shell != null) {
             try { if (!_shell.RemoveAsync(_hwnd).Wait(4000)) Host.Log.Line("dock: removing the app bar took over 4 s (Explorer drops it when the window goes)"); }

@@ -23,34 +23,30 @@ public class TopLadderTests
     public void A_window_that_is_on_top_gets_the_plain_call_and_nothing_else() =>
         Assert.Equal((TopStep.Had, "Plain"), Climb(TopStep.None, false, NotRead, already: true));
 
-    [Theory]
-    [InlineData(TopStep.Plain, "Plain")]
-    [InlineData(TopStep.Behind, "Plain Behind")]
-    public void The_first_two_ways_never_ask_what_is_in_front(TopStep gives, string asked)
+    [Fact]
+    public void When_the_plain_call_works_nobody_reads_what_is_in_front()
     {
-        Assert.Equal((gives, asked), Climb(gives, false, NotRead));
-        Assert.Equal((gives, asked), Climb(gives, true, NotRead));
+        Assert.Equal((TopStep.Plain, "Plain"), Climb(TopStep.Plain, false, NotRead));
+        Assert.Equal((TopStep.Plain, "Plain"), Climb(TopStep.Plain, true, NotRead));
     }
 
     [Theory]
-    [InlineData(TopStep.Attached, "Plain Behind Attached")]
-    [InlineData(TopStep.Input, "Plain Behind Attached Input")]
-    [InlineData(TopStep.None, "Plain Behind Attached Input")]
-    public void With_an_app_or_the_desktop_in_front_it_goes_on_until_one_way_works(TopStep gives, string asked)
+    [InlineData(TopStep.Attached)]
+    [InlineData(TopStep.None)]
+    public void With_an_app_the_desktop_or_Mantle_in_front_the_second_way_is_tried_once(TopStep gives)
     {
-        Assert.Equal((gives, asked), Climb(gives, false, () => App));
-        Assert.Equal((gives, asked), Climb(gives, false, () => FrontWindow.None));
-        Assert.Equal((gives, asked), Climb(gives, false, () => new FrontWindow(7, "MantleNative.exe", Self: true)));
+        foreach (var front in new[] { App, FrontWindow.None, new FrontWindow(7, "MantleNative.exe", Self: true) })
+            Assert.Equal((gives, "Plain Attached"), Climb(gives, false, () => front));
     }
 
     [Fact]
-    public void Over_a_game_anything_full_screen_or_a_window_it_cannot_read_it_stops_after_the_first_two()
+    public void Over_a_game_anything_full_screen_or_a_window_it_cannot_read_only_the_plain_call_is_made()
     {
         foreach (var front in new[] { App with { Fullscreen = true }, new FrontWindow(7, "valorant-win64-shipping.exe", "VALORANT"), new FrontWindow(0, Error: "no answer") })
-            Assert.Equal((TopStep.None, "Plain Behind"), Climb(TopStep.Attached, false, () => front));
+            Assert.Equal((TopStep.None, "Plain"), Climb(TopStep.Attached, false, () => front));
     }
 
     [Fact]
-    public void A_quiet_run_stops_after_the_first_two_too() =>
-        Assert.Equal((TopStep.None, "Plain Behind"), Climb(TopStep.Attached, true, NotRead));
+    public void A_quiet_run_makes_only_the_plain_call_too() =>
+        Assert.Equal((TopStep.None, "Plain"), Climb(TopStep.Attached, true, NotRead));
 }
