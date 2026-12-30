@@ -38,6 +38,7 @@ public class ProjectPopupTests
             if (keys != null) env["MANTLE_TEST_PROJECT_KEYS"] = keys;
             if (fail) env["MANTLE_TEST_PROJECT_FAIL"] = "1";
             var r = new Rig { Dir = dir, App = BarApp.Launch(profile, theme, env: env, extra: new[] { "--bench-out=" + dir }) };
+            s_log = () => string.Join(" | ", r.Log.Split('\n').Where(l => l.Contains("project") || l.Contains("pop-up")).TakeLast(8).Select(l => l.Trim()));
             r.Has("told the Project feature the pop-up is ready", "the Project surface never said it was ready", 15000);
             return r;
         }
@@ -60,7 +61,9 @@ public class ProjectPopupTests
 
     static AutomationElement? Try(AutomationElement w, string id) => w.FindFirstDescendant(cf => cf.ByAutomationId(id));
     static AutomationElement El(AutomationElement w, string id) =>
-        Host.Until(() => Try(w, id), 3000) ?? throw new AssertFailedException($"no {id} in the Project pop-up");
+        Host.Until(() => Try(w, id), 3000) ?? throw new AssertFailedException($"no {id} in the Project pop-up (title \"{TitleNow(w)}\"); the log ends: {s_log?.Invoke()}");
+    static string? TitleNow(AutomationElement w) { try { return Try(w, "project.title")?.Name; } catch (Exception e) when (e is not OutOfMemoryException) { return "the pop-up is gone: " + e.GetType().Name; } }
+    static Func<string>? s_log;   // the app under test's last lines, for a failure's words
     static AutomationElement Row(AutomationElement w, string id) => El(w, "project.row." + id);
     static bool Chosen(AutomationElement w, string id) => Row(w, id).Patterns.SelectionItem.Pattern.IsSelected.Value;
     static void Says(AutomationElement w, string id, string text) =>
@@ -95,13 +98,55 @@ public class ProjectPopupTests
         Says(w, "project.note", "Test run: put back (nothing changed)");
         r.Gone("the pop-up stayed after the answer");
 
-        // and keep it, in a new window
+        // and keep it, in a new window: a person sees it before he clicks (how soon after that a click counts:
+        // A_click_counts_from_the_first_moment_the_pop_up_can_be_seen)
+        int told = FrameProbe.Count(r.Dir, "project: opened (");
         w = r.Open();
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(r.Dir, "project: opened (") > told, 5000), "the second pop-up was never painted; the log ends: " + s_log?.Invoke());
         Click(Row(w, "internal"));
         Click(El(w, "project.keep"));
         Says(w, "project.note", "Test run: kept (nothing changed)");
         r.Gone("the pop-up stayed after Keep");
         Assert.IsFalse(r.App.Proc.HasExited, "the app exited during the test");
+    }
+
+    /// A press right after the pop-up shows is never lost. Eight openings, each clicked a little later after the first
+    /// change on the screen where the choice lies; the click itself uses the place the choice had the first time (it is
+    /// always the same place), so nothing waits for the reading aid.
+    [TestMethod]
+    public void A_click_counts_from_the_first_moment_the_pop_up_can_be_seen()
+    {
+        using var r = Rig.Up("uitest-project-soon", Two, keys: null);
+        var w = r.Open();
+        Thread.Sleep(800);
+        var at = Row(w, "internal").BoundingRectangle;
+        var p = new Point(at.X + at.Width / 2, at.Y + at.Height / 2);
+        var lost = new List<string>();
+        void PutBack(AutomationElement x) { Click(El(x, "project.revert")); r.Gone("the pop-up stayed after Revert"); }
+        Click(Row(w, "internal"));
+        PutBack(w);
+        foreach (int wait in new[] { 0, 0, 0, 15, 30, 60, 120, 250 })
+        {
+            FrameProbe.CursorAway();
+            Thread.Sleep(400);
+            var before = Win32.Grab(at.X, at.Y, at.Width, at.Height);
+            int picks = FrameProbe.Count(r.Dir, "project: internal was picked");
+            r.Chord();
+            Assert.IsTrue(Host.Until(() => !Win32.Grab(at.X, at.Y, at.Width, at.Height).AsSpan().SequenceEqual(before), 8000, 1), "nothing was drawn after Win+P");
+            var seen = System.Diagnostics.Stopwatch.StartNew();
+            Thread.Sleep(wait);
+            Mouse.Position = p;
+            Mouse.Click(p);
+            long done = seen.ElapsedMilliseconds;
+            bool took = Host.Until(() => FrameProbe.Count(r.Dir, "project: internal was picked") > picks, 2500);
+            string say = $"{wait} ms after the first change (the click was over at {done} ms): {(took ? "counted" : "LOST")}";
+            Console.WriteLine("SOON " + say);
+            if (!took) { lost.Add(say); Host.Screenshot("project-click-lost"); }
+            var x = Host.Uia.FromHandle(r.Shown());
+            if (!took) Click(Row(x, "internal"));
+            PutBack(x);
+        }
+        Assert.AreEqual(0, lost.Count, "a click on a choice did nothing: " + string.Join("; ", lost) + "; the log ends: " + s_log?.Invoke());
     }
 
     [TestMethod]

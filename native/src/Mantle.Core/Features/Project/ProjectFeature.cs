@@ -334,6 +334,7 @@ public sealed class ProjectFeature : IFeature
         if (_st.Read?.Current == m.Id) { Destroy(); return Done(); }
 
         string? from = _st.Read?.Current;
+        _ctx.Log($"{m.Id} was picked");
         _lastBefore = null;
         _st = _st with { Phase = "applying", Sel = m.Id, Note = null, NoteWarn = false };
         Emit();
