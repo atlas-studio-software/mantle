@@ -135,10 +135,10 @@ public sealed class ShotHandTests
     static void Edge(Point from, int n, string mode)
     {
         int y = from.Y + 40;
-        Color white = Px(from.X - 1, y), ring = Px(from.X - 2, y), ring2 = Px(from.X - 3, y), outside = Px(from.X - 5, y);
-        string said = $"{mode}: at the left edge, going out: {white}, {ring}, {ring2}, then {outside}";
+        Color white = Px(from.X - 1, y), ring = Px(from.X - 2, y), outside = Px(from.X - 3, y);
+        string said = $"{mode}: at the left edge, going out: {white}, {ring}, then {outside}";
         Assert.IsTrue(Math.Min(white.R, Math.Min(white.G, white.B)) >= 200, "no thin white line; " + said);
-        Assert.IsTrue(FilmStrip.Off(ring, white) > 40 && FilmStrip.Off(ring, ring2) <= 8 && FilmStrip.Off(ring2, outside) > 40, "no accent ring two pixels wide; " + said);
+        Assert.IsTrue(FilmStrip.Off(ring, white) > 40 && FilmStrip.Off(ring, outside) > 40, "no accent line right round the white one; " + said);
         Assert.AreEqual(ring.ToArgb(), Px(from.X - 2, from.Y + n - 40).ToArgb(), "the ring has one colour all the way; " + said);
     }
 
@@ -219,6 +219,7 @@ public sealed class ShotHandTests
             Host.Screenshot($"shothand-screen-{s.Width}x{s.Height}");
             Close(app, w, why);
         }
+        app.Says("the capture overlay is up", "the overlay of the first screen", 20000);
         try
         {
             Assert.AreEqual(0, ChangeDisplaySettingsW(other, 0), "Windows changed the size of the screen");
@@ -338,7 +339,7 @@ public sealed class ShotHandTests
     public void The_line_at_the_cards_foot_shrinks_stops_under_the_pointer_and_saving_holds_the_card()
     {
         using var on = new WindowsAnimations(true);
-        using var app = new ShotCardApp("shothand-line", ShotCardApp.Steps(Shot, Shot), save: true, env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_CARD_MS"] = "12000" });
+        using var app = new ShotCardApp("shothand-line", ShotCardApp.Steps(Shot, Shot), env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_CARD_MS"] = "12000" });
         ShotCardApp.Away();
         int seq = app.Card();
         var r = app.Rect(); double s = app.Scale;
@@ -501,7 +502,7 @@ public sealed class ShotHandTests
     public void With_animations_off_the_card_is_simply_above_the_bar_and_a_lifted_card_takes_pointer_Save_and_Esc()
     {
         using var off = new WindowsAnimations(false);
-        using var app = new ShotCardApp("shothand-still", ShotCardApp.Steps(Shot), save: true, wait: false, env: WithBar);
+        using var app = new ShotCardApp("shothand-still", ShotCardApp.Steps(Shot), wait: false, env: WithBar);
         app.Says("bar hidden: at rest", "the bar did not hide at rest", 20000);
         int seq = app.Card();
         BarReaches(app);
@@ -575,10 +576,14 @@ public sealed class ShotHandTests
         ShotCardApp.Away(); Thread.Sleep(350);
         var r = app.Rect(id); double s = app.Scale;
         var at = new Point(r.X + r.Width / 2, r.Bottom - (int)(4 * s));
-        var before = Px(at.X, at.Y);
+        // the whole card grows a little lighter under the pointer, so the button is held against the card right beside it
+        var by = new Point(r.X - (int)(4 * s), r.Bottom + (int)(4 * s));
+        Color before = Px(at.X, at.Y), ground = Px(by.X, by.Y);
         ShotApp.MoveTo(ShotCardApp.Mid(r)); Thread.Sleep(400);
-        var over = Px(at.X, at.Y);
+        Color over = Px(at.X, at.Y), lit = Px(by.X, by.Y);
+        int answers = Math.Abs(over.R - before.R - (lit.R - ground.R)) + Math.Abs(over.G - before.G - (lit.G - ground.G)) + Math.Abs(over.B - before.B - (lit.B - ground.B));
+        Console.WriteLine($"SHOT-HOVER {theme} {id}: {answers} ({before} to {over}, beside it {ground} to {lit})");
         app.Picture($"hand-over-{id[10..]}-{theme}");
-        Assert.IsTrue(FilmStrip.Off(before, over) >= 5, $"{theme}: {id} does not answer the pointer: {before} then {over}");
+        Assert.IsTrue(answers >= 15, $"{theme}: {id} does not answer the pointer: {before} then {over}, the card beside it {ground} then {lit}");
     }
 }
