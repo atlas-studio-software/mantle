@@ -54,7 +54,15 @@ public sealed record Column<T>(string Id, string Title) where T : class
 }
 
 /// <summary>What is drawn at the top of one column.</summary>
-public sealed record Head(string Id, string Title, string Tip, double Width, bool Flex, bool Number, int Sorted, Total? Total);
+public sealed record Head(string Id, string Title, string Tip, double Width, bool Flex, bool Number, int Sorted, Total? Total)
+{
+    /// <summary>The whole tooltip. A name cut off by its column (<paramref name="cut"/>) stands first when the tooltip does not begin with it.</summary>
+    public string TipFor(bool cut)
+    {
+        string tip = cut && !Tip.StartsWith(Title, StringComparison.Ordinal) ? Tip.Length > 0 ? Title + "\n" + Tip : Title : Tip;
+        return Total?.Tip is { } t ? tip + "\n" + t : tip;
+    }
+}
 
 /// <summary>What the person chose for one table: columns, widths, sort. Saved as <c>tbl.&lt;id&gt;</c>.</summary>
 public sealed record TableSave(IReadOnlyList<string>? Shown, IReadOnlyDictionary<string, double> Widths, string? SortBy, int SortDir)

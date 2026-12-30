@@ -404,8 +404,12 @@ internal sealed partial class TaskTableView
             _arrow = ui.G(TaskUi.GlyphUp, 8, "LvBarInk2");
             var side = h.Number ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             _total.HorizontalAlignment = side;
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = side };
-            if (h.Number) { line.Children.Add(_arrow); line.Children.Add(_title); } else { line.Children.Add(_title); line.Children.Add(_arrow); }
+            // the name has the room the arrow leaves and no more: too long for its column it keeps its start and ends in "..."
+            GridLength arrow = GridLength.Auto, name = new(1, GridUnitType.Star);
+            var line = new Grid { HorizontalAlignment = side, ColumnDefinitions = { new() { Width = h.Number ? arrow : name }, new() { Width = h.Number ? name : arrow } } };
+            _arrow.Margin = h.Number ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);     // gone with the arrow
+            line.Children.Add(TaskUi.At(_title, 0, h.Number ? 1 : 0)); line.Children.Add(TaskUi.At(_arrow, 0, h.Number ? 0 : 1));
+            _title.IsTextTrimmedChanged += (_, _) => Tips();
             _b = new TaskButton(ui, 6, AutomationControlType.HeaderItem) { Act = () => view._t.SortBy(h.Id) };
             _b.Plate.Padding = new Thickness(8, 0, 8, 0);
             _b.Plate.Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _total, line } };
@@ -440,9 +444,15 @@ internal sealed partial class TaskTableView
             _total.Foreground = _ui.B(h.Total?.High == true ? "LvBarWarn" : "LvBarInk");
             _arrow.Visibility = h.Sorted == 0 ? Visibility.Collapsed : Visibility.Visible;
             _arrow.Text = h.Sorted > 0 ? TaskUi.GlyphUp : TaskUi.GlyphDown;
-            string tip = h.Total?.Tip is { } t ? h.Tip + "\n" + t : h.Tip;
-            if (ToolTipService.GetToolTip(_b) as string != tip) ToolTipService.SetToolTip(_b, tip.Length > 0 ? tip : null);
+            Tips();
             AutomationProperties.SetName(_b, (total.Length > 0 ? $"{h.Title} {total}" : h.Title) + (h.Sorted == 0 ? "" : h.Sorted > 0 ? ", sorted up" : ", sorted down"));
+        }
+
+        void Tips()
+        {
+            if (_was is not { } h) return;
+            string tip = h.TipFor(_title.IsTextTrimmed);
+            if (ToolTipService.GetToolTip(_b) as string != tip) ToolTipService.SetToolTip(_b, tip.Length > 0 ? tip : null);
         }
     }
 

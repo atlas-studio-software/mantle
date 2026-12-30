@@ -77,6 +77,15 @@ public class TableTests
         Assert.True(t["1"]!.Cells[2].Missing);
     }
 
+    [Theory]
+    [InlineData("Memory (private)", "Memory (private)", true, null, "Memory (private)")]     // the tooltip is the name already
+    [InlineData("CPU time", "Time spent working", true, null, "CPU time\nTime spent working")]
+    [InlineData("CPU time", "Time spent working", false, null, "Time spent working")]
+    [InlineData("CPU time", "", true, "All of it", "CPU time\nAll of it")]
+    [InlineData("CPU", "CPU, all cores", false, "All of it", "CPU, all cores\nAll of it")]
+    public void A_heading_cut_off_by_its_column_has_its_whole_name_in_the_tooltip(string title, string tip, bool cut, string? total, string said) =>
+        Assert.Equal(said, new Head("x", title, tip, 110, false, true, 0, total is null ? null : new Total("1", total)).TipFor(cut));
+
     [Fact]
     public void The_same_rows_again_change_nothing_and_a_line_stays_the_same_object()
     {
