@@ -41,7 +41,6 @@ public class ReadmePicturesTests
             Host.LogContains(() => m.Log, "desktop: under the icons", "the layer never went under the icons", 30000);
             Host.LogContains(() => m.Log, "desktop: panes (physical px on screen)", "the widgets were never laid out", 15000);
             Host.LogContains(() => m.Log, $"wallpaper {Photo}: a picture of", "Mantle's photo was never drawn", 30000);
-            Park();
             Desktop(m);
             LauncherOverIt(m);
             Performance(m);
@@ -59,6 +58,8 @@ public class ReadmePicturesTests
     {
         IntPtr layer = IntPtr.Zero, bar = IntPtr.Zero, top = IntPtr.Zero;
         Assert.IsTrue(Host.Until(() => (layer = DesktopLiveTests.Layer(m)) != IntPtr.Zero && Win32.IsWindowVisible(layer), 10000), "the desktop layer is not shown");
+        // the bottom bar hides at rest and stays up while the pointer is at the edge: here, left of the dock, no button lights up
+        FrameProbe.MoveTo(500, Screen.Height - 1);
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(bar = FrameProbe.Find(m.Proc.Id, BarApp.WindowTitle)), 15000), "the bar is not shown");
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(top = FrameProbe.Find(m.Proc.Id, "Mantle top bar")), 15000), "the top bar is not shown");
         Assert.IsTrue(Host.Until(() => Host.AppButtons(Host.Uia.FromHandle(bar)).Any(), 15000), "the bar has no apps");
@@ -70,6 +71,8 @@ public class ReadmePicturesTests
         foreach (var h in new[] { layer, bar, top }) Drawn(h);
         Console.WriteLine("the desktop's list of troubles: " + (Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").LastOrDefault()?.Value ?? "none"));
         Shot(m, "readme-desktop");
+        Park();
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(bar), 10000), "the bar does not hide again");
     }
 
     static void LauncherOverIt(LiveShell m)
@@ -144,7 +147,7 @@ public class ReadmePicturesTests
             "{\"version\":1,\"selected\":\"" + Photo + "\",\"items\":[],\"removed\":[],\"lively\":{\"importedAt\":\"2026-03-04T12:00:00.000Z\"}}");
     }
 
-    /// Near the left edge at mid-height: no widget, no bar and no window of these pictures is there.
+    /// Near the left edge at mid-height: no widget and no window of these pictures is there, and the bottom bar hides again.
     static void Park() => FrameProbe.MoveTo(24, Screen.Height / 2);
 
     /// Windows that a person would see, but Mantle's and those of Windows' own desktop and taskbar.
