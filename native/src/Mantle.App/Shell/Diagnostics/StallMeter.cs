@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -23,7 +24,10 @@ namespace Mantle.App.Shell.Diagnostics;
 /// waiting on something), the named work (<see cref="UiSlice"/>) the UI thread was in while it was held, and, for a
 /// wait, the thread's wait chain (what it waits on: a lock, a COM call, a message to another window). From SayMs on, every look
 /// also asks the scheduler whether the thread is blocked or could run, so the line says how long it could run and got no
-/// processor (<see cref="StallLooks"/>): that part is the PC's, not Mantle's. At the end it logs
+/// processor (<see cref="StallLooks"/>): that part is the PC's, not Mantle's. The meter's own thread can be what stood still, so
+/// it runs at the highest priority of a thread and every line also says how long queueing the job took, how long this thread went
+/// without waking, and the runtime's pause. The test keeps the same watch from its own process and lays the two over each other: the
+/// "on" line gives Main's time in the PC's own clock for that. At the end it logs
 /// "stall meter: the longest UI-thread stall in the first 10 s was N ms ...", which the UI test reads.
 /// </summary>
 internal static class StallMeter
@@ -31,8 +35,12 @@ internal static class StallMeter
     public const string TestEnv = "MANTLE_TEST_STALL";
     public const int WindowMs = 10000, RestMs = 50, SayMs = 100;
 
+    /// This thread should wake every 20 ms; a time without waking this long or longer is written down with its start and end.
+    public const int StillMs = 60;
+
     static long _main;
     static double SinceMs(long t) => (t - _main) * 1000.0 / Stopwatch.Frequency;
+    static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
     static string F(double ms) => ms.ToString("0", CultureInfo.InvariantCulture);
 
     /// Asked for in this run: a --test run with MANTLE_TEST_STALL=1.
@@ -49,8 +57,8 @@ internal static class StallMeter
         // the awaits on the UI thread (a command's answer, a delay) are named too: their continuations come through here
         if (SynchronizationContext.Current is { } inner && inner is not TimedContext)
             SynchronizationContext.SetSynchronizationContext(new TimedContext(inner));
-        log($"stall meter: on ({TestEnv}=1): the UI thread is timed for {WindowMs / 1000} s from +{F(SinceMs(Stopwatch.GetTimestamp()))} ms after Main; a stall is {SayMs} ms or more");
-        var t = new Thread(() => Loop(q, log, tid, th)) { IsBackground = true, Name = "stall meter" };
+        log($"stall meter: on ({TestEnv}=1): the UI thread is timed for {WindowMs / 1000} s from +{F(SinceMs(Stopwatch.GetTimestamp()))} ms after Main; a stall is {SayMs} ms or more; Main at {mainTicks.ToString(CultureInfo.InvariantCulture)} ticks");
+        var t = new Thread(() => Loop(q, log, tid, th)) { IsBackground = true, Name = "stall meter", Priority = ThreadPriority.Highest };
         t.Start();
     }
 
@@ -61,18 +69,30 @@ internal static class StallMeter
             long ranAt = 0;
             double longest = 0, longestAt = 0, longestCpu = 0; string longestWhat = "", longestLooks = "";
             int stalls = 0, jobs = 0;
+            bool first = true;
             long end = Stopwatch.GetTimestamp() + (long)(WindowMs * (double)Stopwatch.Frequency / 1000);
             while (Stopwatch.GetTimestamp() < end) {
                 ran.Reset();
-                long t0 = Stopwatch.GetTimestamp();
                 double cpu0 = Cpu(th), paused0 = GC.GetTotalPauseDuration().TotalMilliseconds;
+                long t0 = Stopwatch.GetTimestamp();
                 if (!q.TryEnqueue(DispatcherQueuePriority.Normal, () => { Interlocked.Exchange(ref ranAt, Stopwatch.GetTimestamp()); ran.Set(); })) { log("stall meter: the UI thread's queue is gone; stopped"); return; }
+                long queued = Stopwatch.GetTimestamp();
+                if (first) {                                                       // the first call of all may be slow in itself: said, and timed only from its end on
+                    first = false;
+                    log($"stall meter: queueing the first job took {F(Ms(t0, queued))} ms");
+                    t0 = queued;
+                }
+                var still = new List<(long From, long To)>();                       // this thread did not wake
+                long woke = t0;
+                void Woke() { long t = Stopwatch.GetTimestamp(); still.Add((woke, t)); woke = t; }
+                Woke();
                 var seen = new List<string>();
                 var chains = new List<string>();
                 var looks = new List<StallLook>();
                 double nextChain = 300;
                 while (!ran.Wait(20)) {
-                    double late = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+                    Woke();
+                    double late = Ms(t0, woke);
                     if (late < SayMs) continue;
                     looks.Add(Look(th, late));
                     string now = UiSlice.Now ?? (UiSlice.Last is { } last ? "unnamed work after " + last : "");
@@ -84,15 +104,23 @@ internal static class StallMeter
                     }
                     if (late > 60000) { log("stall meter: the UI thread has been held 60 s; stopped"); return; }
                 }
+                Woke();
                 long r = Interlocked.Read(ref ranAt);
-                double ms = (r - t0) * 1000.0 / Stopwatch.Frequency;
+                double ms = Ms(t0, r);
                 jobs++;
                 double cpu = Cpu(th) - cpu0;
                 string what = seen.Count == 0 ? "no named work (layout, a XAML event, a timer or an unnamed job)" : string.Join(" > ", seen);
                 string looked = "";
                 if (ms >= SayMs) {
                     stalls++;
-                    looked = $"; {StallLooks.Words(looks)}, no processor: {F(StallLooks.NoProcessorMs(ms, cpu, GC.GetTotalPauseDuration().TotalMilliseconds - paused0, looks))} ms";
+                    double paused = GC.GetTotalPauseDuration().TotalMilliseconds - paused0;
+                    // spans in ms after Main, cut at the job's own run
+                    string Span(double from, double to) => $"+{F(SinceMs(t0) + from)} to +{F(SinceMs(t0) + Math.Min(to, ms))}";
+                    var slept = still.Select(s => (From: Ms(t0, s.From), To: Math.Min(Ms(t0, s.To), ms))).Where(s => s.To > s.From).ToList();
+                    looked = $"; {StallLooks.Words(looks)}, no processor: {F(StallLooks.NoProcessorMs(ms, cpu, paused, looks))} ms" +
+                        $"; queueing took {F(Ms(t0, queued))} ms; the runtime paused {F(paused)} ms; the meter went at most {F(slept.Max(s => s.To - s.From))} ms without waking" +
+                        $"; ready [{string.Join(", ", StallLooks.Ready(ms, looks).Select(s => Span(s.From, s.To)))}]" +
+                        $"; meter still [{string.Join(", ", slept.Where(s => s.To - s.From >= StillMs).Select(s => Span(s.From, s.To)))}]";
                     string kind = cpu >= ms * 0.5 ? "computing" : "mostly waiting";
                     log($"stall meter: the UI thread was held {F(ms)} ms (+{F(SinceMs(t0))} to +{F(SinceMs(r))} ms after Main; its own CPU {F(cpu)} ms: {kind}); in: {what}{looked}" +
                         (chains.Count == 0 ? "" : "; wait chain: " + string.Join(" | ", chains)));

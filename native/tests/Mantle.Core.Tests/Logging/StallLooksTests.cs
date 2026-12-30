@@ -31,7 +31,7 @@ public class StallLooksTests
     {
         double none = None(400, 20, new string('R', 15));                        // 300 ms ready, 20 of them run
         Assert.Equal(280, none);
-        Assert.Equal(StallVerdict.NoProcessor, StallLooks.Judge(400, none, 250));
+        Assert.Equal(StallVerdict.NotJudged, StallLooks.Judge(400, none, 250));
     }
 
     [Fact]
@@ -57,6 +57,47 @@ public class StallLooksTests
         var looks = new[] { new StallLook(100, StallThread.Ready), new StallLook(480, StallThread.Ready) };      // the looking thread stood still too
         Assert.Equal(50, StallLooks.NoProcessorMs(500, 20, 330, looks));
         Assert.Equal(0, StallLooks.NoProcessorMs(500, 20, 900, looks));
+    }
+
+    static StallSpan[] At(params double[] fromTo) => fromTo.Chunk(2).Select(p => new StallSpan(p[0], p[1])).ToArray();
+    static StallVerdict Verdict(double held, double cpu, double paused, double queue, StallSpan[] ready, StallSpan[] meter, StallSpan[] witness) =>
+        StallLooks.Judge(held, StallLooks.NotMantlesMs(held, cpu, paused, queue, ready, meter, witness), 250);
+
+    [Fact]
+    public void A_true_hold_of_300_ms_stays_red()
+    {
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 0, At(), At(), At()));                             // blocked, the meter looked on
+        Assert.Equal(StallVerdict.Held, Verdict(300, 295, 0, 0, At(100, 300), At(), At()));                   // computing
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 0, At(), At(0, 300), At()));                       // the whole process held: the witness ran on
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 0, At(), At(0, 300), At(-400, -10, 300, 700)));    // the PC stood still at another time
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 290, 0, At(), At(0, 300), At(0, 300)));               // a collection
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 0, At(), At(), At(0, 300)));                       // the meter's own thread ran, so the PC did
+    }
+
+    [Fact]
+    public void A_whole_PC_that_stood_still_is_not_Mantles()
+    {
+        Assert.Equal(280, StallLooks.NotMantlesMs(348, 20, 0, 0, At(), At(5, 340), At(40, 400)));
+        Assert.Equal(StallVerdict.NotJudged, Verdict(348, 20, 0, 0, At(), At(5, 340), At(40, 400)));
+        Assert.Equal(StallVerdict.Held, Verdict(348, 20, 0, 0, At(), At(5, 340), At(5, 100)));                // 95 ms of it only
+    }
+
+    [Fact]
+    public void No_stretch_counts_twice()
+    {
+        Assert.Equal(200, StallLooks.NotMantlesMs(600, 0, 0, 0, At(100, 300), At(100, 300), At(100, 300)));
+        Assert.Equal(250, StallLooks.NotMantlesMs(600, 0, 0, 0, At(100, 300), At(250, 350), At(0, 350)));
+        Assert.Equal(400, StallLooks.NotMantlesMs(400, 0, 0, 0, At(), At(-50, 900), At(-50, 900)));
+    }
+
+    [Fact]
+    public void Slow_queueing_is_not_a_late_job_when_the_job_ran_at_once_after_it()
+    {
+        Assert.Equal(StallVerdict.NotJudged, Verdict(300, 5, 0, 290, At(), At(0, 290), At()));
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 280, 290, At(), At(0, 290), At()));                   // a collection held both
+        Assert.Equal(StallVerdict.Held, Verdict(300, 295, 0, 290, At(), At(0, 290), At()));                   // the UI thread was computing all the while
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 270, At(), At(0, 270), At()));                     // it ran 30 ms later: not free
+        Assert.Equal(StallVerdict.Held, Verdict(300, 5, 0, 310, At(), At(0, 300), At()));                     // it ran before the queueing returned
     }
 
     [Fact]
