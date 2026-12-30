@@ -299,6 +299,17 @@ public class SettingsFeatureTests
         Assert.Equal(("switcher.set", "{\"altTab\":false}"), k.Calls[^1]);
     }, switcher: true);
 
+    /// SWI-126: a switcher whose state is not known (off, not answering) has no rows, whatever else its answer says.
+    [Fact]
+    public void The_switcher_has_its_three_rows_only_while_its_state_is_known()
+    {
+        static string[] Keys(string? answer) => SettingsModel.Shortcuts([], answer == null ? null : SettingsModel.Parse(answer)).Select(r => (string)r!["keys"]!).ToArray();
+        Assert.Equal(new[] { "Alt+Tab", "Win+N", "Win+A" }, Keys("{\"ok\":true,\"altTab\":true}"));
+        Assert.Empty(Keys("{\"ok\":false,\"altTab\":true,\"altTabLive\":true,\"winKeys\":true}"));
+        Assert.Empty(Keys("{\"altTab\":true}"));
+        Assert.Empty(Keys(null));
+    }
+
     // ---- round 3a, App half: Win+I and the island's close roads ----
 
     [Fact]

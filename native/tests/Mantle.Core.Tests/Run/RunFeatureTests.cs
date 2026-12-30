@@ -286,6 +286,103 @@ public sealed class RunFeatureTests
     });
 
     [Fact]
+    public void A_share_gets_a_second_and_a_half_to_say_what_it_is_and_800_ms_to_list_a_folder() => T(true, async w =>
+    {
+        using var asleep = new System.Threading.ManualResetEventSlim();
+        try
+        {
+            w.Stat = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return true; };
+            w.List = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return []; };
+            int idle = w.Time.PendingTimers;
+            async Task GivenUpAfter(Task asked, int ms)
+            {
+                for (int i = 0; i < 400 && w.Time.PendingTimers <= idle; i++) await Task.Delay(5);
+                w.Time.AdvanceMs(ms - 1);
+                await Task.Delay(20);
+                Assert.False(asked.IsCompleted, "given up before " + ms + " ms");
+                w.Time.AdvanceMs(1);
+                await asked;
+            }
+            await GivenUpAfter(w.Call("complete", new JsonObject { ["typed"] = @"\\sleepy\share\f" }), 800);
+            // "Documents" is asked of the disk once (from the profile), then it is a name for Windows
+            await GivenUpAfter(w.Exec("Documents"), 1500);
+        }
+        finally { asleep.Set(); }
+    });
+
+    [Fact]
+    public void Live_an_address_goes_to_the_browser_ftp_to_Windows_and_a_page_Mantle_Settings_has_not_got_to_Windows_Settings() => T(false, async w =>
+    {
+        w.R.Platform.Answer("run.exec", "{\"ok\":true,\"pid\":9}");
+        Assert.True(Ok(await w.Exec("https://example.com/a")));
+        var p = Assert.Single(w.Started);
+        Assert.Equal((@"C:\b\Quartz.exe", @"C:\b|https://example.com/a"), (p.FileName, string.Join("|", p.ArgumentList)));
+
+        Assert.True(Ok(await w.Exec("ftp://files.example.com/pub")));
+        Assert.Equal("ftp://files.example.com/pub", w.LastExec().GetProperty("file").GetString());
+        Assert.Single(w.Started);
+
+        Assert.Equal((true, "settings"), (Ok(await w.Exec("ms-settings:display")), w.Settings.Count == 1 ? "settings" : "not Mantle's"));
+        Assert.Single(w.Started);
+        var r = await w.Exec("ms-settings:made-up-page");
+        Assert.Equal((true, "settings"), (Ok(r), How(r)));
+        Assert.Single(w.Settings);
+        Assert.Equal(("ms-settings:made-up-page", true), (w.Started[^1].FileName, w.Started[^1].UseShellExecute));
+    });
+
+    [Fact]
+    public void Live_an_outcome_nobody_waited_for_is_kept_a_minute_and_no_longer() => T(false, async w =>
+    {
+        void Early(string ticket, int pid) => w.R.Platform.Raise("run", "{\"ticket\":\"" + ticket + "\",\"ok\":true,\"pid\":" + pid + "}");
+        async Task Dropped(Task t, string why)
+        {
+            for (int i = 0; i < 400 && w.Time.PendingTimers == 0 && !t.IsCompleted; i++) await Task.Delay(5);
+            Assert.False(t.IsCompleted, why);
+        }
+        Early("a", 11);
+        w.Time.AdvanceMs(60_000);
+        Early("b", 12);                                                      // the clearing out runs as a new one comes in
+        w.R.Platform.Answer("run.exec", "{\"pending\":true,\"ticket\":\"a\"}");
+        Assert.Equal(11, Pid(await w.Exec("regedit")));
+        w.Time.AdvanceMs(60_001);
+        Early("c", 13);
+        w.R.Platform.Answer("run.exec", "{\"pending\":true,\"ticket\":\"b\"}");
+        var t = w.Exec("regedit");
+        await Dropped(t, "an outcome from over a minute ago was used");
+        Early("b", 14);
+        Assert.Equal(14, Pid(await t));
+    });
+
+    [Fact]
+    public void Windows_own_history_is_read_once_for_each_start_of_the_helper_with_four_seconds_to_answer() => T(false, async w =>
+    {
+        int Reads() => w.R.Platform.Calls.Count(c => c.Verb == "run.mru");
+        Assert.Equal(1, Reads());
+        for (int i = 0; i < 3; i++) await w.History();
+        w.R.Platform.Answer("run.exec", "{\"ok\":true}");
+        await w.Exec("calc");
+        Assert.Equal(1, Reads());                                            // the open path answers from memory
+        w.R.Platform.Answer("run.mru", "{\"items\":[\"winver\"]}");
+        w.R.Platform.Start();
+        Assert.Equal(2, Reads());
+        Assert.Equal(["calc", "winver"], await w.History());
+        Assert.All(w.R.Platform.Calls.Where(c => c.Verb == "run.mru"), c => Assert.Equal((TimeSpan.FromSeconds(4), "{}"), (c.Timeout, c.ArgsJson)));
+    });
+
+    [Theory]
+    [InlineData(false, false, "exec: started")]
+    [InlineData(false, true, "admin exec: started")]
+    [InlineData(true, false, "exec: dry run")]
+    [InlineData(true, true, "admin exec: dry run")]
+    public void The_log_tells_started_from_a_dry_run(bool test, bool admin, string line) => T(test, async w =>
+    {
+        if (!test) w.R.Platform.Answer("run.exec", "{\"ok\":true}");
+        Assert.True(Ok(await w.Exec("zephyrine --token quux", admin)));
+        Assert.EndsWith(line, Assert.Single(w.R.Lines, l => l.Contains("exec:", StringComparison.Ordinal)));
+        Assert.DoesNotContain(w.R.Lines, l => l.Contains("zephyrine", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void Live_not_found_an_old_helper_and_no_helper_each_have_their_words() => T(false, async w =>
     {
         w.R.Platform.Answer("run.exec", "{\"ok\":false,\"code\":2,\"message\":\"The system cannot find the file specified.\"}");
@@ -371,6 +468,20 @@ public sealed class RunFeatureTests
         Assert.Equal(0, w.R.HotkeyCalls);                                    // nothing is left to take: the hook is never told of Win+R
         Assert.Equal("Win+R: Windows' own until it is healthy again", w.R.Hub.Piece("run").KeysReason);
     }, w => w.R.Platform.Handle("run.resolve", _ => PlatformReply.Fail(PlatformOutcome.Failed, "unknown command: run.resolve")));
+
+    [Fact]
+    public void Each_start_of_the_helper_asks_again_whether_it_knows_Run() => T(true, w =>
+    {
+        w.R.Platform.Handle("run.resolve", _ => PlatformReply.Fail(PlatformOutcome.Failed, "unknown command: run.resolve"));
+        Assert.True(w.R.Hub.Piece("run").Ok);
+        w.R.Platform.Start();                                                // an older exe came up in its place
+        Assert.Equal((false, RunExec.HelperOld), (w.R.Hub.Piece("run").Ok, w.R.Hub.Piece("run").Reason));
+        w.R.Platform.Answer("run.resolve", "{}");
+        w.R.Platform.Start();
+        Assert.Equal((true, RunFeature.Ready), (w.R.Hub.Piece("run").Ok, w.R.Hub.Piece("run").Reason));
+        Assert.All(w.R.Platform.Calls.Where(c => c.Verb == "run.resolve"), c => Assert.Contains("cmd.exe", c.ArgsJson));
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public void Passing_trouble_with_the_probe_keeps_Win_R() => T(true, w =>

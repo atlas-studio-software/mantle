@@ -847,7 +847,9 @@ internal sealed partial class TaskViewSurface
             string from = t.App.Length > 0 ? t.App : t.Window.Title;
             string letter = from.Length > 0 ? System.Globalization.StringInfo.GetNextTextElement(from).ToUpperInvariant() : "?";
             Put(_capLetter, letter); Put(_faintLetter, letter);
-            AutomationProperties.SetHelpText(this, pic != null ? "" : _v._iconWhy.TryGetValue(t.Window.Hwnd, out var why) ? why : IconUnread);
+            string said = pic != null ? "" : _v._iconWhy.TryGetValue(t.Window.Hwnd, out var why) ? why : IconUnread;
+            AutomationProperties.SetHelpText(this, said);
+            ToolTipService.SetToolTip(_capLetterBox, said.Length > 0 ? said : null);   // TV-067: the letter says why it is not the icon
         }
     }
 

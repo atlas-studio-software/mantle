@@ -8,10 +8,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.Sidecar.Tests.RunLine {
-  [TestClass]
+  [TestClass, DoNotParallelize]   // one test swaps this process's view of the user's registry
   public class RunKeysAndVerbsTests {
     const int LWIN = 0x5B, LALT = 0xA4, LSHIFT = 0xA0, LCTRL = 0xA2, E = 0x45, R = 0x52, X = 0x58;
     static readonly string[] All = { "Win+S", "Win+V", "Win+Tab", "Win+Alt+T", "Win+Ctrl+T", "Win+Alt+N", "Win+I", "Win+E", "Win+R", "Win+X" };
@@ -115,6 +116,49 @@ namespace Mantle.Sidecar.Tests.RunLine {
       foreach (object line in (IList)r["items"]) {
         Assert.IsInstanceOfType(line, typeof(string));
         Assert.IsFalse(((string)line).EndsWith("\\1", StringComparison.Ordinal), "a line still ends in Windows' own mark");
+      }
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegLoadAppKeyW(string file, out IntPtr key, int access, int options, int reserved);
+    [DllImport("advapi32.dll")] static extern int RegOverridePredefKey(IntPtr predefined, IntPtr key);
+    [DllImport("advapi32.dll")] static extern int RegCloseKey(IntPtr key);
+    static readonly IntPtr HKCU = new IntPtr(unchecked((int)0x80000001));
+
+    /// LAU-257: the user's half of the registry is a made-up hive in a temporary file, for this process only, so the lines
+    /// are known and the real Run history is neither read nor written.
+    [TestMethod]
+    public void RunMru_IsWindowsOrderWithoutItsEnding_AndAppPathsFindsAProgramThatIsOnNoPath() {
+      string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mantle-runreg-" + Guid.NewGuid().ToString("N"));
+      System.IO.Directory.CreateDirectory(dir);
+      string exe = System.IO.Path.Combine(dir, "synthpad-9.exe");
+      System.IO.File.WriteAllBytes(exe, new byte[0]);
+      IntPtr hive = IntPtr.Zero;
+      try {
+        Assert.AreEqual(0, RegLoadAppKeyW(System.IO.Path.Combine(dir, "user.dat"), out hive, 0xF003F, 1, 0), "a private hive");
+        using (var root = Microsoft.Win32.RegistryKey.FromHandle(new Microsoft.Win32.SafeHandles.SafeRegistryHandle(hive, false))) {
+          using (var k = root.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU")) {
+            k.SetValue("a", "synthpad\\1"); k.SetValue("b", @"C:\Synth\Drafts\1"); k.SetValue("c", "synthtool /a\\1"); k.SetValue("d", " \\1");
+            k.SetValue("MRUList", "cdbza");      // d is blank, z has no value: neither is a line
+          }
+          using (var k = root.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\synthpad9.exe")) k.SetValue(null, "\"" + exe + "\"");
+          using (var k = root.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\synthgone9.exe")) k.SetValue(null, exe + ".gone");
+        }
+        Assert.AreEqual(0, RegOverridePredefKey(HKCU, hive), "the private hive in place of the user's");
+        string err;
+        var mru = Ask("run.mru", null, out err);
+        Assert.IsNull(err, err);
+        CollectionAssert.AreEqual(new[] { "synthtool /a", @"C:\Synth\Drafts", "synthpad" }, ((IList)mru["items"]).Cast<object>().ToArray());
+        foreach (string name in new[] { "synthpad9", "synthpad9.exe" }) {
+          var r = Ask("run.resolve", Args("file", name), out err);
+          Assert.IsNull(err, err);
+          Assert.AreEqual(exe, (string)r["found"], true, name);
+          Assert.AreEqual("apppaths", r["via"], name);
+        }
+        Assert.IsNull(Ask("run.resolve", Args("file", "synthgone9"), out err)["found"], "an entry whose program is gone is not found");
+      } finally {
+        RegOverridePredefKey(HKCU, IntPtr.Zero);
+        if (hive != IntPtr.Zero) RegCloseKey(hive);
+        try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { }
       }
     }
   }

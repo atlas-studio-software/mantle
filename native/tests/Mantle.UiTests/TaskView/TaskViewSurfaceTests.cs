@@ -190,7 +190,8 @@ public class TaskViewSurfaceTests
     static Point Mid(AutomationElement e) { var r = e.BoundingRectangle; return new(r.Left + r.Width / 2, r.Top + r.Height / 2); }
     /// Real input: a tile hears nothing of a SetCursorPos jump (Mouse.MoveTo).
     static void Hover(Point p) => FrameProbe.MoveTo(p.X, p.Y);
-    static void Click(AutomationElement e) { var p = Mid(e); Mouse.MoveTo(p); Thread.Sleep(80); Mouse.Click(p); }
+    static void Click(AutomationElement e) => Click(Mid(e));
+    static void Click(Point p) { Mouse.MoveTo(p); Thread.Sleep(80); Mouse.Click(p); }
 
     static void Key(VirtualKeyShort k, int times = 1) { for (int i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(90); } }
     static void Chord(VirtualKeyShort with, VirtualKeyShort k)
@@ -419,6 +420,156 @@ public class TaskViewSurfaceTests
         Host.Screenshot("taskview-readonly");
     }
 
+    /// TV-062, TV-083, TV-085..088, TV-009: everything the desktops can do from the keyboard, from Up on the first row to
+    /// Enter on another desktop; Ctrl+Delete asks to close the chosen window. The window has no frame, is above the rest
+    /// and has no taskbar button.
+    [TestMethod]
+    public void The_desktops_are_worked_from_the_keyboard()
+    {
+        using var run = new Run("deskkeys");
+        var w = run.Open("Win+Tab", Five());
+        var h = run.Shown();
+        long ex = GetWindowLongPtrW(h, -20).ToInt64();
+        Assert.AreEqual(0x88L, ex & 0x88L, $"not above the rest without a taskbar button (extended style 0x{ex:X})");
+        Assert.AreEqual(0L, GetWindowLongPtrW(h, -16).ToInt64() & 0x40000L, "the edges can be dragged");
+        Assert.IsTrue(GetClientRect(h, out var inner), "no client area");
+        var outer = w.BoundingRectangle;
+        Assert.AreEqual((outer.Width, outer.Height), (inner.Right - inner.Left, inner.Bottom - inner.Top), "a frame is drawn round the page");
+
+        Chord(VirtualKeyShort.CONTROL, VirtualKeyShort.DELETE);
+        WaitText(run, w, "toast", s => s.Contains("never closes your windows", StringComparison.Ordinal), "Ctrl+Delete on a window");
+        Assert.AreEqual(5, Names(w, "tile").Count, "a refused close took a tile away");
+
+        WaitChosen(run, w, 0, "before Up");
+        Key(VirtualKeyShort.UP);
+        WaitChosen(run, w, -1, "Up from the first row");
+        Key(VirtualKeyShort.RIGHT);
+        Key(VirtualKeyShort.F2);
+        Assert.AreEqual("Plans", Need(run, w, "rename").AsTextBox().Text, "F2 names another desktop than the chosen one");
+        Key(VirtualKeyShort.ESCAPE);
+        Assert.IsTrue(Host.Until(() => El(w, "rename") == null, 2000, 50), "Esc did not close the name box");
+        Assert.AreNotEqual(IntPtr.Zero, run.Shown(), "Esc in the name box closed Task View");
+        Key(VirtualKeyShort.DELETE);
+        run.WaitAsked("desktops.remove", 1, "Delete on a desktop");
+        Key(VirtualKeyShort.RIGHT, 2);
+        Host.Screenshot("taskview-keys-plus");
+        Key(VirtualKeyShort.ENTER);
+        run.WaitAsked("desktops.create", 1, "Enter on the +");
+        Assert.AreEqual(0, run.Asked("desktops.switch"), "Enter on the + switched desktop");
+        Key(VirtualKeyShort.LEFT);
+        Key(VirtualKeyShort.ENTER);
+        run.Gone("Enter on a desktop");
+        run.WaitAsked("desktops.switch", 1, "Enter on a desktop");
+        run.WaitAsked("taskview.activate", 0, "no window was switched to");
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Win32.RECT r);
+
+    /// TV-113: a window let go on the + asks for a new desktop, and is not switched to.
+    [TestMethod]
+    public void A_window_dropped_on_the_plus_asks_for_a_new_desktop()
+    {
+        using var run = new Run("plus");
+        var w = run.Open("Win+Tab", Five());
+        int ends = run.DragEnds();
+        Drag(Mid(Need(run, w, "tile.1")), Mid(Need(run, w, "add")), "taskview-drag-plus");
+        run.WaitDragEnd(ends + 1, "let go on the +");
+        run.WaitAsked("desktops.create", 1, "a drop on the +");
+        Assert.AreEqual(0, run.Asked("taskview.activate"), "a drag switched to the window");
+        Assert.AreNotEqual(IntPtr.Zero, run.Shown(), "a drop on the + closed Task View");
+    }
+
+    /// TV-054, TV-065, TV-106, TV-109: one window is "1 window"; a missing picture says why, on its tile or once in the foot
+    /// when several share the reason; desktops that could not be read, or whose windows could not be counted, say why.
+    [TestMethod]
+    public void What_could_not_be_read_is_said_on_the_page_with_its_reason()
+    {
+        using var run = new Run("words");
+        var desks = Desks();
+        desks["windowsReason"] = "The windows of the other desktops could not be counted";
+        var w = run.Open("one window", Made(desks, Win("7001", "Quarterly plan")));
+        WaitText(run, w, "count", s => s == "1 window", "one window");
+        WaitText(run, w, "foot.warning.0", s => s == "The windows of the other desktops could not be counted", "windows that could not be counted");
+        string said = "";
+        Assert.IsTrue(Host.Until(() => Regex.IsMatch(said = Status(w, 0), @"^No preview: \S"), 3000, 60), $"the tile says \"{said}\"\n" + run.Tail());
+        Host.Screenshot("taskview-words");
+        Key(VirtualKeyShort.ESCAPE);
+        run.Gone("Esc");
+
+        w = run.Open("five windows", Five());
+        WaitText(run, w, "foot.warning.0", s => Regex.IsMatch(s, @"^No preview for \d windows: \S"), "a reason several windows share");
+        Assert.AreEqual("No preview", Status(w, 0), "the shared reason is on the tile as well");
+        Key(VirtualKeyShort.ESCAPE);
+        run.Gone("Esc");
+
+        w = run.Open("no desktops", Made(new JsonObject { ["ok"] = false, ["reason"] = "Windows did not answer" }));
+        WaitText(run, w, "desktops.words", s => s == "Desktops are unavailable: Windows did not answer", "desktops that could not be read");
+        WaitText(run, w, "empty", s => s == "No windows open on this desktop", "no window");
+        Assert.AreEqual("", Text(w, "count"), "a count of no windows");
+        Assert.AreEqual(0, Names(w, "desktop").Count, "desktops that could not be read are drawn");
+    }
+
+    static string Status(AutomationElement w, int tile) => El(w, "tile." + tile)?.Properties.ItemStatus.ValueOrDefault ?? "";
+
+    /// TV-070, TV-055: a right click asks for nothing and opens nothing (the arrows still move the choice, which a menu would
+    /// take); the X is drawn on the tile under the mouse and not on the others.
+    [TestMethod]
+    public void A_right_click_does_nothing_and_the_X_shows_on_the_tile_under_the_mouse()
+    {
+        using var run = new Run("rightclick");
+        var w = run.Open("Win+Tab", Five());
+        foreach (var id in new[] { "tile.1", "desktop.1" })
+        {
+            var at = Mid(Need(run, w, id));
+            Hover(at);
+            Mouse.Click(at, MouseButton.Right);
+            Thread.Sleep(400);
+            Assert.AreNotEqual(IntPtr.Zero, run.Shown(), $"a right click on {id} closed Task View");
+            Assert.IsNull(w.FindFirstDescendant(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.MenuItem)), $"a right click on {id} opened a menu");
+            Assert.IsNull(El(w, "rename"), $"a right click on {id} opened the name box");
+        }
+        Key(VirtualKeyShort.RIGHT);
+        WaitChosen(run, w, 1, "Right after the right clicks");
+        run.WaitAsked("taskview.activate", 0, "a right click on a window");
+        run.WaitAsked("desktops.switch", 0, "a right click on a desktop");
+
+        Hover(Mid(Need(run, w, "tile.3")));
+        var x = Need(run, w, "close.3").BoundingRectangle;
+        Assert.IsTrue(Host.Until(() => Contrast(x) > 60, 2000, 60), $"no X on the tile under the mouse (contrast {Contrast(x)})");
+        Hover(Mid(Need(run, w, "tile.4")));
+        Assert.IsTrue(Host.Until(() => Contrast(x) < 25, 2000, 60), $"the X stays on a tile the mouse has left (contrast {Contrast(x)})");
+    }
+
+    /// The span from the darkest to the lightest pixel of a small box on the real screen.
+    static int Contrast(Rectangle r)
+    {
+        var px = Win32.Grab(r.X, r.Y, r.Width, r.Height);
+        int lo = 255, hi = 0;
+        for (int i = 0; i + 3 < px.Length; i += 4) { int g = (px[i] + px[i + 1] + px[i + 2]) / 3; lo = Math.Min(lo, g); hi = Math.Max(hi, g); }
+        return hi - lo;
+    }
+
+    /// TV-010, TV-041: Task View has the keyboard before it is on screen (or was waited for), so what is typed right behind
+    /// the press, through the whole opening motion, is all in the filter.
+    [TestMethod]
+    public void Letters_typed_while_it_opens_are_all_in_the_filter()
+    {
+        using var run = new Run("typeahead");
+        run.Lab(Five(), press: true);
+        IntPtr h = IntPtr.Zero;
+        Assert.IsTrue(Host.Until(() => (h = Win32.GetForegroundWindow()) != IntPtr.Zero && Win32.WindowsOf(run.App.Proc.Id, Title).Contains(h), 6000, 5), "Task View never got the keyboard\n" + run.Tail());
+        Type("note");
+        Assert.IsTrue(Host.Until(() => run.Shown() != IntPtr.Zero, 6000, 20), "Task View did not come on screen\n" + run.Tail());
+        var w = Host.Uia.FromHandle(h);
+        WaitText(run, w, "filter", s => s == "note", "letters typed while it opened");
+        WaitTiles(run, w, "letters typed while it opened", "Team notes", "Notes for Monday");
+        Match m = Match.Empty;
+        Assert.IsTrue(Host.Until(() => (m = Regex.Match(run.Log(), @"opened \(\w+\) via .*painted (\d+) ms, shown (\d+) ms, keyboard (\d+) ms")).Success, 4000, 60), "no line says when it opened\n" + run.Tail());
+        int painted = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), shown = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), kb = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(kb <= shown || shown - painted >= 340, "it was shown without the keyboard and without waiting for it: " + m.Value);
+    }
+
     /// TV-048..051, TV-127: 60 windows scroll by whole rows with the keys and the wheel, and the foot says which rows.
     [TestMethod]
     public void Sixty_windows_scroll_by_whole_rows()
@@ -488,6 +639,81 @@ public class TaskViewSurfaceTests
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h || Text(w, "toast").Contains("Another window took the keyboard", StringComparison.Ordinal), 2500, 50),
             "the keyboard was neither taken back nor said to be gone\n" + run.Tail());
         Assert.IsTrue(Win32.IsWindow(a.Hwnd), "the other window was closed");
+    }
+
+    /// Task View's own tooltip, or none: a small window beside the page, or a part of it.
+    static bool Tip(Run run, AutomationElement w, params string[] words) => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(run.App.Proc.Id)).Append(w)
+        .SelectMany(x => x.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+        .Any(t => { var said = t.Name + "\n" + string.Join("\n", t.FindAllDescendants().Select(c => c.Name)); return words.All(x => said.Contains(x, StringComparison.Ordinal)); });
+
+    /// TV-067, TV-069: a title too long for its tile is whole in the tooltip; a program without an icon has its first letter
+    /// there, and the letter says why.
+    [TestMethod]
+    public void A_tile_says_its_whole_title_and_why_it_has_no_icon()
+    {
+        const string Long = "Quarterly plan with every number of every team for the whole of next year and the year after it, second draft";
+        using var run = new Run("tips");
+        var w = run.Open("Win+Tab", Made(null, Win("7001", Long), Win("7002", "Team notes")));
+        var r = Need(run, w, "tile.0").BoundingRectangle;
+        var title = w.FindAllDescendants(cf => cf.ByName(Long)).First(e => e.BoundingRectangle.Height < 30).BoundingRectangle;
+        Assert.IsTrue(title.Right <= r.Right, $"the long title runs out of its tile ({title} in {r})");
+        Hover(new Point(r.X + r.Width / 2, r.Bottom - 18));
+        Assert.IsTrue(Host.Until(() => Tip(run, w, Long), 5000, 100), "no tooltip with the whole title");
+        Hover(new Point(r.X + 19, r.Bottom - 18));
+        Assert.IsTrue(Host.Until(() => Tip(run, w, "no icon"), 5000, 100), "the letter does not say why there is no icon");
+        Assert.IsTrue(w.FindAllDescendants(cf => cf.ByName("Q")).Length > 0, "no letter in the icon's place");
+        Host.Screenshot("taskview-tips");
+    }
+
+    /// TV-091, TV-092, TV-104, TV-025: what is on each desktop's card, the mark on the one in use, its tooltip; cards that do
+    /// not fit are cut off inside the page; a click between two cards closes Task View.
+    [TestMethod]
+    public void The_desktop_cards_show_what_is_on_them_and_those_that_do_not_fit_are_cut_off()
+    {
+        using var run = new Run("cards");
+        var w = run.Open("Win+Tab", Five());
+        foreach (var (i, meta) in new[] { (0, "5 windows"), (1, "1 window") })
+            Assert.IsTrue(Need(run, w, "desktop." + i).FindFirstDescendant(cf => cf.ByName(meta)) != null, $"desktop {i} does not say \"{meta}\"");
+        Hover(new Point(5, 700));
+        Rectangle Card(int i) => Need(run, w, "desktop." + i).BoundingRectangle;
+        Rectangle Bars(int i) { var c = Card(i); return new(c.X + 10, c.Y + 12, 100, 20); }
+        Assert.IsTrue(Host.Until(() => Contrast(Bars(0)) > Contrast(Bars(2)) + 4 && Contrast(Bars(1)) > Contrast(Bars(2)) + 4, 2000, 60),
+            $"no marks for the windows: {Contrast(Bars(0))}, {Contrast(Bars(1))}, and {Contrast(Bars(2))} on the empty desktop");
+        int Tick(int i) { var c = Card(i); return Contrast(new(c.X + c.Width / 2 - 3, c.Bottom - 12, 6, 10)); }
+        Assert.IsTrue(Tick(0) > Tick(1) + 15, $"the desktop in use has no mark ({Tick(0)}, another has {Tick(1)})");
+        Hover(Mid(Need(run, w, "desktop.1")));
+        Assert.IsTrue(Host.Until(() => Tip(run, w, "Plans", "Budget"), 5000, 100), "the card's tooltip does not name its window");
+        Host.Screenshot("taskview-cards");
+        var one = Card(0);
+        Click(new Point(one.Right + 6, one.Y + one.Height / 2));
+        run.Gone("a click between two desktops");
+        run.WaitAsked("desktops.switch", 0, "a click between two desktops");
+
+        var many = Enumerable.Range(1, 20).Select(i => (i == 1 ? D1 : $"44444444-4444-4444-4444-4444444444{i:00}", "Desktop " + i)).ToArray();
+        w = run.Open("twenty desktops", Made(Desks(true, many), Win("7001", "Quarterly plan")));
+        var page = w.BoundingRectangle;
+        var cards = Enumerable.Range(0, 20).Select(i => El(w, "desktop." + i)).Where(e => e != null).Select(e => e!.BoundingRectangle).ToArray();
+        Assert.IsTrue(cards.Length is > 2 and < 20, $"{cards.Length} of twenty desktops are on screen");
+        Assert.IsTrue(cards.All(c => c.Y == cards[0].Y && c.X >= page.X && c.X < page.Right), "the desktops wrap or run out of the page: " + string.Join(" ", cards));
+        Assert.AreEqual("Current desktop", Need(run, w, "desktop.0").Properties.ItemStatus.ValueOrDefault, "the desktop in use is the one cut off");
+        Host.Screenshot("taskview-cards-many");
+    }
+
+    /// TV-030: a window that takes the keyboard a second time leaves Task View up, and the page says what that means.
+    [TestMethod]
+    public void A_window_that_takes_the_keyboard_twice_is_said_on_the_page()
+    {
+        using var run = new Run("stolen2");
+        var w = run.Open("Win+Tab", Five());
+        var h = run.Shown();
+        using var a = new Host.Fixture("Alpha", 300, 200, exe: Host.Fixture.Native);
+        for (int i = 0; i < 2 && Text(w, "toast").Length == 0; i++)
+        {
+            ZOrder.Foreground(a.Hwnd);
+            Host.Until(() => Text(w, "toast").Length > 0 || Win32.GetForegroundWindow() == h, 2000, 40);
+        }
+        WaitText(run, w, "toast", s => s.StartsWith("Another window took the keyboard, so typing won't reach Task View.", StringComparison.Ordinal), "the second time");
+        Assert.AreEqual(h, run.Shown(), "it closed");
     }
 
     /// TV-013, TV-023: how fast it opens, cold once and warm ten times, by the app's own clock. Electron shows the page at

@@ -27,6 +27,7 @@ public class SwitcherRealKeysTests
     [DllImport("user32.dll")] static extern uint SendInput(uint n, Input[] inputs, int size);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetWindowTextW")] static extern bool SetWindowText(IntPtr h, string text);
 
     static bool Held(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
@@ -102,7 +103,7 @@ public class SwitcherRealKeysTests
         }
 
         public int Mark { get { lock (_said) return _said.Count; } }
-        List<JsonObject> Since(int from) { lock (_said) return _said.Skip(from).ToList(); }
+        public List<JsonObject> Since(int from) { lock (_said) return _said.Skip(from).ToList(); }
         public List<JsonObject> Switcher(int from) => Since(from).Where(o => (string?)o["ev"] == "switcher" && (string?)o["op"] != "hook").ToList();
 
         public JsonObject Until(int from, Func<JsonObject, bool> which, string otherwise, int ms = 5000)
@@ -323,6 +324,37 @@ public class SwitcherRealKeysTests
         StepTo(hook, open, a);
         Key(Alt, false);
         Switched(hook, from, a, "switching past a closed window");
+    }
+
+    [TestMethod]
+    public void A_window_that_opens_is_renamed_or_minimised_while_Alt_is_held_is_told_within_a_moment()
+    {
+        using var hook = new Hook();
+        using var a = Window("Alpha", 40, 60);
+        using var b = Window("Bravo", 480, 60);
+        Focus(a); Focus(b);
+        var open = Hold(hook, out int from);
+        long seq = (long)open["seq"]!;
+        JsonObject? It(JsonObject o, string id) => (string?)o["op"] == "windows" && (long?)o["seq"] == seq
+            ? ((JsonArray)o["list"]!).FirstOrDefault(w => (string?)w!["hwnd"] == id) as JsonObject : null;
+
+        int at = hook.Mark;
+        Assert.IsTrue(SetWindowText(a.Hwnd, "Alpha renamed"), "Windows did not rename the test's own window");
+        hook.Until(at, o => (string?)It(o, Id(a))?["title"] == "Alpha renamed", "a new name was not told to the open list", 2000);
+        at = hook.Mark;
+        ShowWindow(a.Hwnd, 6 /* SW_MINIMIZE */);
+        hook.Until(at, o => (bool?)It(o, Id(a))?["minimized"] == true, "a window was minimised and the open list was not told", 2000);
+        at = hook.Mark;
+        using var c = Window("Charlie", 40, 380);
+        hook.Until(at, o => It(o, Id(c)) != null, "a window opened and the open list has no tile for it", 3000);
+        Assert.IsTrue(Held(Alt), "Alt did not stay down for the whole of it");
+
+        Tap(Escape); Key(Alt, false);
+        hook.Op(from, "cancel", "Escape did not close it");
+        at = hook.Mark;
+        SetWindowText(b.Hwnd, "Bravo renamed");
+        Thread.Sleep(700);                                                 // longer than the half second an open list has
+        Assert.IsFalse(hook.Since(at).Any(o => (string?)o["op"] == "windows"), "a list was still sent after the switcher closed");
     }
 
     [TestMethod]

@@ -20,6 +20,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Mantle.Core.Platform;
+using Words = Mantle.Core.Features.Switcher.SwitcherPageWords;
 
 namespace Mantle.App.Surfaces.Switcher;
 
@@ -36,25 +37,6 @@ internal sealed partial class SwitcherSurface
     const string Stack = "M8 7.5V5.6A2.1 2.1 0 0 1 10.1 3.5h8.3a2.1 2.1 0 0 1 2.1 2.1v7.3a2.1 2.1 0 0 1-2.1 2.1H17"
         + "M5.6 8H14.9A2.1 2.1 0 0 1 17 10.1V17.9A2.1 2.1 0 0 1 14.9 20H5.6A2.1 2.1 0 0 1 3.5 17.9V10.1A2.1 2.1 0 0 1 5.6 8z";
 
-    /// ui/switcher/switcher.js WORDS and plainThumb: exactly these.
-    static class Words
-    {
-        public const string Empty = "No open windows", Untitled = "Untitled window", Hung = "Not responding", Minimized = "Minimized",
-            NoPreviews = "Previews aren't available right now", Offset = "Previews may sit a little off their tiles",
-            ScreenOrder = "Shown in screen order, not most recent first", ClickFailed = "That click didn't switch. Let go of Alt to switch instead.";
-
-        public static string Thumb(string? reason)
-        {
-            string r = reason ?? "";
-            bool Has(params string[] any) => Array.Exists(any, x => r.Contains(x, StringComparison.OrdinalIgnoreCase));
-            if (Has("has closed", "window closed")) return "This window has closed";
-            if (Has("not allowed", "refused access", "access denied")) return "Windows doesn't let Mantle preview this window";
-            if (Has("cloak", "hidden", "another desktop", "suspended")) return "Windows is keeping this window out of sight, so there is no preview";
-            if (Has("0 x 0", "no room")) return "This window has no size right now, so there is no preview";
-            return "Windows didn't give Mantle a preview of this window";
-        }
-    }
-
     OwnedInk _ink = null!;
     Grid _root = null!, _panel = null!, _empty = null!, _view = null!;
     LauncherGrid _list = null!;
@@ -64,7 +46,7 @@ internal sealed partial class SwitcherSurface
     TextBlock _foot = null!;
     SolidColorBrush _well = null!;
     readonly List<Tile> _tiles = new();
-    readonly Dictionary<string, string> _footParts = new(StringComparer.Ordinal);
+    readonly SwitcherFoot _footParts = new();
     readonly SwitcherPictures<ImageSource> _pictures = new();
 
     long _seq;
@@ -365,7 +347,7 @@ internal sealed partial class SwitcherSurface
         _seq = m.Seq;
         _first = _nudges = 0;
         _footParts.Clear();
-        if (!m.Tracking) _footParts["order"] = Words.ScreenOrder;
+        if (!m.Tracking) _footParts.Set("order", Words.ScreenOrder);
         (_items, _lay, _winW, _winH, _sel) = (m.List, m.Lay, m.WinW, m.WinH, m.Sel);
         Lay(slide: false);
     }
@@ -411,11 +393,9 @@ internal sealed partial class SwitcherSurface
         int failed = 0, sent = 0;
         foreach (var it in m.Items ?? Array.Empty<ThumbState>())
         {
-            sent++;
-            if (!it.Ok) failed++;
             TileOf(it.Hwnd)?.NoPreview(it.Ok ? null : Words.Thumb(it.Reason));
         }
-        SetFoot("thumbs", !m.Ok ? Words.NoPreviews : m.Reason != null ? Words.Offset : failed > 0 && failed == sent ? Words.NoPreviews : null);
+        SetFoot("thumbs", Words.ThumbsFoot(m));
     }
 
     Tile? TileOf(string hwnd)
@@ -503,25 +483,18 @@ internal sealed partial class SwitcherSurface
     {
         Canvas.SetTop(_rows, 0);
         _rows.Margin = new Thickness(0, -_first * (_lay.TileH + SwitcherLayout.Gap), 0, 0);
-        string? more = null;
-        if (_lay.Scroll)
-        {
-            int above = _first * _lay.Cols, below = Math.Max(0, _items.Count - (_first + _lay.VisibleRows) * _lay.Cols);
-            more = above > 0 && below > 0 ? Inv($"{above} more above, {below} more below") : above > 0 ? Inv($"{above} more above") : below > 0 ? Inv($"{below} more below") : null;
-        }
-        SetFoot("rows", more);
+        SetFoot("rows", Words.More(_lay, _first, _items.Count));
     }
 
     static string Inv(FormattableString s) => FormattableString.Invariant(s);
 
     void SetFoot(string part, string? words)
     {
-        if (words == null) _footParts.Remove(part); else _footParts[part] = words;
-        var all = new List<string>();
-        foreach (var k in new[] { "click", "thumbs", "order", "rows" }) if (_footParts.TryGetValue(k, out var w)) all.Add(w);
-        _foot.Text = string.Join(" · ", all);
-        _foot.Visibility = all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ToolTipService.SetToolTip(_foot, all.Count > 0 ? _foot.Text : null);   // the whole line, when a narrow panel cuts it
+        _footParts.Set(part, words);
+        string line = _footParts.Line;
+        _foot.Text = line;
+        _foot.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(_foot, line.Length > 0 ? line : null);   // the whole line, when a narrow panel cuts it
     }
 
     /// The chosen tile: its fill and its ring slide together, from wherever they are now; on opening, on a list change and

@@ -227,6 +227,10 @@ public class TaskViewFeatureTests
         await WinTab(r, () => s.Calls.Count == 1);
         var c = await Call(r, "close", "{\"seq\":1,\"hwnd\":\"101\"}");
         Assert.True(c.Ok);
+        int ms = 0;                                                // the window gets a moment to go before the list is read again
+        for (; ms < 1000 && !s.Pushed.Any(p => p.Name == "taskview.update"); ms += 5) { await Task.Yield(); r.Time.AdvanceMs(5); }
+        Assert.InRange(ms, 350, 600);
+        Assert.Single(s.Calls);                                    // and Task View stays open
         await Settle(r, () => s.Pushed.Any(p => p.Name == "taskview.notice"), 600);
         Assert.Equal(2, s.Pushed.Count(p => p.Name == "taskview.update"));
         Assert.Contains("\\u0022Notes\\u0022 is still open", s.Pushed.Single(p => p.Name == "taskview.notice").Json);
@@ -460,6 +464,71 @@ public class TaskViewFeatureTests
         await Settle(r, () => false, 400);
         Assert.Equal(reads, r.Platform.Calls.Count(c => c.Verb == "taskview.list"));
         Assert.Empty(s.Pushed);
+    });
+
+    /* ---- live desktop actions (a made-up sidecar) ----------------------------------------------- */
+
+    const string Desk2 = "22222222-2222-3333-4444-555555555555";
+    static readonly string AfterMove = "{\"list\":[{\"hwnd\":\"202\",\"title\":\"Mail\"}],\"desktops\":{\"list\":[{\"id\":\"" + Desk1 + "\"},{\"id\":\"" + Desk2 + "\"}]}}";
+    static string Op(string op, string rest = "") => "{\"seq\":1,\"op\":\"" + op + "\"" + rest + "}";
+    static readonly string OnDesk1 = ",\"desktop\":\"" + Desk1 + "\"";
+
+    [Fact]
+    public void A_live_switch_closes_Task_View_and_leaves_the_keyboard_and_the_desktop_in_use_only_refreshes() => T(async r =>
+    {
+        var s = new Surface();
+        var f = await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        r.Platform.Answer("desktops.switch", "{\"already\":true}");
+        r.Platform.Answer("taskview.list", AfterMove);
+        var same = await Call(r, "desk", Op("switch", OnDesk1));
+        Assert.True(same.Ok);
+        Assert.False(same.Result.TryGetProperty("ended", out _));
+        Assert.Equal("202", same.Result.GetProperty("list").EnumerateArray().Single().GetProperty("hwnd").GetString());
+        Assert.NotNull(f.Current);
+        Assert.Single(s.Calls);
+        r.Platform.Answer("desktops.switch", "{\"already\":false}");
+        var gone = await Call(r, "desk", Op("switch", OnDesk1));
+        Assert.True(gone.Result.GetProperty("ended").GetBoolean());
+        Assert.Equal("end #1 switched desktop", s.Calls.Last());       // no +keyboard: it belongs where the user went
+        Assert.Contains("\"dry\":false", r.Platform.Calls.Last(c => c.Verb == "desktops.switch").ArgsJson);
+    });
+
+    [Fact]
+    public void After_a_live_move_or_a_new_desktop_Task_View_stays_with_the_list_as_it_is_now() => T(async r =>
+    {
+        var s = new Surface();
+        var f = await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        r.Platform.Answer("desktops.move", "{\"already\":false}");
+        r.Platform.Answer("taskview.list", AfterMove);
+        var moved = await Call(r, "desk", Op("move", OnDesk1 + ",\"hwnd\":\"101\""));
+        Assert.Equal(new[] { "202" }, moved.Result.GetProperty("list").EnumerateArray().Select(w => w.GetProperty("hwnd").GetString()).ToArray());
+        Assert.Equal(TaskViewGuards.NoWindow, (await Call(r, "activate", "{\"seq\":1,\"hwnd\":\"101\"}")).Error);     // the moved one is not here any more
+        r.Platform.Answer("desktops.create", "{\"id\":\"" + Desk2 + "\"}");
+        var made = await Call(r, "desk", Op("create"));
+        Assert.Equal(Desk2, made.Result.GetProperty("created").GetString());
+        Assert.Equal(2, made.Result.GetProperty("desktops").GetProperty("list").GetArrayLength());
+        r.Platform.Answer("desktops.rename", "{\"name\":\"Trip\"}");
+        Assert.True((await Call(r, "desk", Op("rename", ",\"desktop\":\"" + Desk2 + "\",\"name\":\"Trip\""))).Ok);   // and it can be named at once
+        Assert.NotNull(f.Current);
+        Assert.Single(s.Calls);
+    });
+
+    [Fact]
+    public void A_desktop_change_whose_new_list_cannot_be_read_says_so() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        r.Platform.Answer("desktops.create", "{\"id\":\"" + Desk2 + "\"}");
+        NoList(r);
+        var made = await Call(r, "desk", Op("create"));
+        Assert.False(made.Ok);
+        Assert.StartsWith("the window list could not be read again: ", made.Error);
+        Assert.DoesNotContain("sidecar", made.Error);
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), r.Platform.Calls.Last(c => c.Verb == "taskview.list").Timeout);
+        Assert.Single(s.Calls);                                          // still open
     });
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Linq;
+using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.QuickLinks;
 using Xunit;
 
@@ -20,6 +21,22 @@ public class WinXLinksTests
         Assert.Equal(WinXLinks.Power.Count, WinXLinks.Power.Select(p => WinXLinks.Parse(p.Label).Key).Distinct().Count());
         Assert.Equal(new[] { "eventvwr.msc", "devmgmt.msc", "diskmgmt.msc", "compmgmt.msc", "mblctr.exe" }.OrderBy(x => x),
             WinXLinks.Links.Where(l => l.Run?.Kind == "exec").Select(l => l.Run!.File!).OrderBy(x => x));
+    }
+
+    /// LAU-108: each row in Windows' order under its heading, with the letter that is underlined and that picks it.
+    [Fact]
+    public void Every_row_stands_in_its_group_and_its_underlined_letter_picks_it()
+    {
+        string[] want = [ "Tools: Installed a(p)ps", "Tools: Mo(b)ility Center", "Tools: Power (O)ptions", "Tools: Event (V)iewer", "Tools: S(y)stem", "Tools: Device (M)anager",
+            "Tools: Net(w)ork Connections", "Tools: Dis(k) Management", "Tools: Computer Mana(g)ement", "Tools: Term(i)nal", "Tools: Terminal ((A)dmin)",
+            "Open: (T)ask Manager", "Open: Setti(n)gs", "Open: File (E)xplorer", "Open: (S)earch", "Open: (R)un",
+            "Power and desktop: Sh(u)t down or sign out", "Power and desktop: (D)esktop" ];
+        static string Drawn(Mantle.Core.Features.Search.LauncherRow r) { var l = QuickMenu.LabelOf(r.Item)!; return l.Before + "(" + l.Letter + ")" + l.After; }
+        var m = new QuickMenu();
+        Assert.Equal(want, m.Rows().Groups.SelectMany(g => g.Rows.Select(r => g.Label + ": " + Drawn(r))));
+        foreach (var row in m.Rows().Flat) Assert.Equal(row.Item.Id, "q:" + WinXLinks.ByKey(QuickMenu.LabelOf(row.Item)!.Letter)!.Id);
+        Assert.Equal(new[] { "S(i)gn out", "(S)leep", "(H)ibernate", "Sh(u)t down", "(R)estart" },
+            WinXLinks.Power.Select(p => WinXLinks.Parse(p.Label)).Select(l => l.Before + "(" + l.Letter + ")" + l.After));
     }
 
     [Fact]

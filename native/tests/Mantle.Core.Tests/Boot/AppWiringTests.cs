@@ -37,6 +37,10 @@ public class AppWiringTests
         Assert.True(held > take && lines > held, "the holder is kept in Host.LiveLock before the live lines are printed");
         Assert.Equal(1, Regex.Matches(src, @"LiveLock\.TryTake\(").Count);   // one take, in the live branch only
 
+        // LAU-274: how to get Windows back is said before the app starts, so before anything touches the shell
+        int start = src.IndexOf("Microsoft.UI.Xaml.Application.Start(", StringComparison.Ordinal);
+        Assert.True(start > lines, "the recovery lines are printed before the app starts");
+
         // a refusal exits Failed and lets the claim and the log go, like the two-shells refusal
         string refusal = src.Substring(take, held - take);
         Assert.Contains("if (live == null)", refusal);

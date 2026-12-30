@@ -38,6 +38,7 @@ public partial class LauncherTests
         {
             ["run.history"] = History("synthtool /a", "notes.example", "synthpad"),
             ["apps.search"] = Found(Item("app:one", "app", "Repair Shop", "App")),
+            ["search.files"] = new { ok = true, result = new { ok = true, reason = "", items = Array.Empty<object>() } },
         }, open: false);
         int searched = r.Times("asked apps.search");
         OpenRun(r, click: false);
@@ -51,6 +52,8 @@ public partial class LauncherTests
         Assert.AreEqual(1, AllWindows(r.App.Proc.Id, Title).Count, "Win+R made another launcher window");
         Assert.IsFalse(r.Names.Contains("Repair Shop"), "Run lists apps");
         Assert.AreEqual(searched, r.Times("asked apps.search"), "Run asked for apps");
+        Assert.AreEqual(0, r.Times("asked search.files"), "Run asked for files");
+        Assert.AreEqual(1, r.Times("asked run.history"), "one open asks for the history once");
         Host.Screenshot("launcher-run");
 
         // typing filters Recent, and still asks for no apps
@@ -78,6 +81,8 @@ public partial class LauncherTests
         r.Type(@"C:\Synth\d");
         r.Is(() => r.Names.SequenceEqual([@"C:\Synth\d", @"C:\Synth\Drafts", @"C:\Synth\draw.exe"]), "the folder's entries that start with what is typed are not there");
         CollectionAssert.AreEqual(new[] { "Run", "In this folder" }, Heads(r).ToArray());
+        // eight of the letters typed name a folder; the 60 ms wait after each key keeps most of them from asking
+        Assert.IsTrue(r.Times("asked run.complete") is > 0 and < 5, "the folder was asked for at each key: " + r.Times("asked run.complete"));
         StringAssert.Contains(r.Hint, "Enter Run");
         StringAssert.Contains(r.Hint, "Ctrl+Shift+Enter As administrator");
         Assert.IsFalse(r.Hint.Contains("Complete"), "the Run row offers Tab: " + r.Hint);
@@ -123,7 +128,9 @@ public partial class LauncherTests
         r.Said("run: Enter on \"synthpad\" as administrator: ok");
         // a success with something to say says it, then closes
         r.Is(() => r.Text("launcher.note") == "Opened in File Explorer", "what a success had to say is not said: " + r.Text("launcher.note"), 1200);
+        var said = System.Diagnostics.Stopwatch.StartNew();
         r.Is(() => !r.Up_, "a line that ran left the launcher open", 4000);
+        Assert.IsTrue(said.ElapsedMilliseconds >= 700, "the words were gone before they could be read: " + said.ElapsedMilliseconds + " ms");
     }
 
     [TestMethod]

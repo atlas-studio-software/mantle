@@ -254,4 +254,22 @@ public partial class LauncherTests
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => !r.Up_, "it stayed after the search opened");
     }
+
+    [TestMethod]   // LAU-114: no answer here is the test's: the keys, the launcher, the index and the rehearsals are the app's own
+    public void From_the_key_to_the_real_answer_a_sum_a_setting_and_a_web_search_are_found_and_only_rehearsed()
+    {
+        using var r = Rig.Up("uitest-launcher-real");
+        r.Type("6*7");
+        r.Is(() => r.Sel == "= 42", "the real sum is not the first row: " + r.Sel, 10000);
+        r.Press(VirtualKeyShort.RETURN);
+        r.Is(() => r.Text("launcher.note").Contains("would copy 42", StringComparison.OrdinalIgnoreCase), "Enter on the real sum said: " + r.Text("launcher.note"));
+        r.Type("night light");
+        r.Is(() => r.Names.Contains("Night light"), "the real index has no Night light setting", 15000);
+        r.Type("qqxxqq");
+        r.Is(() => r.Sel.Contains("qqxxqq"), "no web row", 10000);
+        r.Press(VirtualKeyShort.RETURN);
+        r.Is(() => r.Text("launcher.note").Contains("would open", StringComparison.OrdinalIgnoreCase), "Enter on the real web row said: " + r.Text("launcher.note"), 10000);
+        Assert.IsTrue(r.Up_, "a rehearsal closed it");
+        Assert.AreEqual(0, r.Times("asked "), "an answer was the test's");
+    }
 }

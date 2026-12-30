@@ -78,6 +78,43 @@ public class RunLineTests
     public async Task A_folder_is_read_as_a_folder(string line, string path) => Assert.Equal(new RunPlan(RunLineKind.Folder, path), await Plan(line));
 
     [Theory]
+    [InlineData("appdata", Roam)]
+    [InlineData("local appdata", Home + @"\AppData\Local")]
+    [InlineData("Local AppData", Home + @"\AppData\Local")]
+    [InlineData("profile", Home)]
+    [InlineData("startup", Roam + @"\Microsoft\Windows\Start Menu\Programs\Startup")]
+    [InlineData("programs", Roam + @"\Microsoft\Windows\Start Menu\Programs")]
+    [InlineData("start menu", Roam + @"\Microsoft\Windows\Start Menu")]
+    [InlineData("sendto", Roam + @"\Microsoft\Windows\SendTo")]
+    [InlineData(@"SendTo\sub\path", Roam + @"\Microsoft\Windows\SendTo\sub\path")]
+    [InlineData("recent", Roam + @"\Microsoft\Windows\Recent")]
+    [InlineData("templates", Roam + @"\Microsoft\Windows\Templates")]
+    [InlineData("common startup", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp")]
+    [InlineData("common programs", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs")]
+    [InlineData("programfiles", @"C:\Program Files")]
+    [InlineData("programfilesx86", @"C:\Program Files (x86)")]
+    [InlineData("windows", @"C:\WINDOWS")]
+    [InlineData("system", @"C:\WINDOWS\System32")]
+    [InlineData("downloads", @"E:\moved\downloads")]      // these six can be moved: Windows' own answer, never a guess
+    [InlineData("personal", @"E:\moved\documents")]
+    [InlineData("documents", @"E:\moved\documents")]
+    [InlineData("desktop", @"E:\moved\desktop")]
+    [InlineData("my pictures", @"E:\moved\pictures")]
+    [InlineData("my music", @"E:\moved\music")]
+    [InlineData("my video", @"E:\moved\videos")]
+    [InlineData("RecycleBinFolder", null)]                // virtual: Windows' own road
+    [InlineData("AppsFolder", null)]
+    public async Task Every_shell_name_that_is_a_plain_folder_opens_it_and_a_virtual_one_goes_to_Windows(string name, string? folder)
+    {
+        var known = new[] { "downloads", "documents", "desktop", "pictures", "music", "videos" }.ToDictionary(k => k, k => @"E:\moved\" + k);
+        var there = D with { Known = known, Stat = _ => Task.FromResult<bool?>(true) };
+        string line = "shell:" + name;
+        Assert.Equal(folder == null ? new RunPlan(RunLineKind.Exec, line) : new RunPlan(RunLineKind.Folder, folder), await RunLine.PlanAsync(line, there));
+        // one of the six Windows gave no place for is Windows' to open
+        if (folder?.StartsWith("E:", StringComparison.Ordinal) == true) Assert.Equal(new RunPlan(RunLineKind.Exec, line), await RunLine.PlanAsync(line, there with { Known = null }));
+    }
+
+    [Theory]
     [InlineData("perfmon /report", "perfmon", "/report")]
     [InlineData("SystemPropertiesPerformance.exe", "SystemPropertiesPerformance.exe", "")]
     [InlineData("git", "git", "")]
@@ -96,6 +133,9 @@ public class RunLineTests
     [InlineData("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "")]
     [InlineData("mailto:someone@example.com", "mailto:someone@example.com", "")]
     [InlineData("steam://rungameid/10", "steam://rungameid/10", "")]
+    [InlineData("spotify:track:made up", "spotify:track:made up", "")]   // whole, a space and all
+    [InlineData("ftp://files.example.com/pub", "ftp://files.example.com/pub", "")]   // the browser takes http and https only
+    [InlineData(App + " foo", @"C:\Program", @"Files\My App foo")]   // a folder with arguments is not the folder: Windows says what it is
     [InlineData(@"\\sleepy\share", @"\\sleepy\share", "")]   // a share that gave no answer
     public async Task A_program_or_document_goes_to_Windows_with_its_arguments_apart(string line, string file, string args) =>
         Assert.Equal(new RunPlan(RunLineKind.Exec, file, args), await Plan(line));
@@ -106,6 +146,7 @@ public class RunLineTests
         Assert.Equal(new RunPlan(RunLineKind.Url, "https://example.com/a?b=c d"), await Plan("https://example.com/a?b=c d"));
         Assert.Equal(new RunPlan(RunLineKind.Url, "http://www.example.com"), await Plan("www.example.com"));
         Assert.Equal(new RunPlan(RunLineKind.Settings, "ms-settings:display"), await Plan("ms-settings:display"));
+        Assert.Equal(new RunPlan(RunLineKind.Settings, "ms-settings:display"), await Plan("ms-settings:display and more"));
         Assert.Equal(RunLineKind.Empty, (await Plan("")).Kind);
         Assert.Equal(RunLineKind.Empty, (await Plan("   ")).Kind);
         Assert.Equal(RunLine.LineBreak, (await Plan("calc\nnotepad")).Reason);
@@ -137,6 +178,29 @@ public class RunLineTests
         Assert.DoesNotMatch(@"(?i)^(cmd|powershell)(\.exe)?$", p.Target);
         Assert.DoesNotMatch(@"\s", p.Target);
         Assert.True((p.Target + " " + p.Params).Trim().Length <= line.Length);
+    }
+
+    [Theory]
+    [InlineData(2, "Windows can't find \"prog\". Check the spelling, then try again.")]
+    [InlineData(3, "Windows can't find \"prog\". Check the spelling, then try again.")]
+    [InlineData(5, "Windows refused to open \"prog\": you don't have permission.")]
+    [InlineData(8, "Windows ran out of memory starting it. Close something, then try again.")]
+    [InlineData(193, "\"prog\" isn't a program Windows can run.")]
+    [InlineData(216, "\"prog\" isn't a program Windows can run.")]
+    [InlineData(225, "Windows Security blocked \"prog\" as unsafe.")]
+    [InlineData(740, "\"prog\" needs administrator rights. Press Ctrl+Shift+Enter to run it as administrator.")]
+    [InlineData(1155, "No app is set to open \"prog\".")]
+    [InlineData(1156, "The app for \"prog\" didn't answer Windows. Try again.")]
+    [InlineData(1260, "A Windows policy on this PC blocks \"prog\".")]
+    public void Each_code_has_its_own_sentence_and_Windows_message_never_replaces_it(int code, string words) =>
+        Assert.Equal(words, RunLine.Words(code, "Unspecified failure 0x80004005", "prog", false));
+
+    [Fact]
+    public void A_long_name_is_cut_in_the_middle_at_eighty()
+    {
+        string eighty = new('a', 80), more = "C:" + new string('b', 60) + new string('e', 38);
+        Assert.Contains("\"" + eighty + "\"", RunLine.Words(2, null, eighty, false));
+        Assert.Contains("\"C:" + new string('b', 36) + "\u2026" + new string('e', 38) + "\"", RunLine.Words(2, null, more, false));
     }
 
     [Fact]
@@ -182,6 +246,9 @@ public class RunLineTests
         Assert.Equal([@"%appdata%\.minecraft", "%appdata%"], RunLine.Complete(h, "%APPDATA%"));
         Assert.Equal(["perfmon /report", @"%appdata%\.minecraft"], RunLine.Complete(h, "", 2));
         Assert.Empty(RunLine.Complete(h, "zzz"));
+        string[] many = Enumerable.Range(0, 12).Select(i => "tool" + i).ToArray();
+        Assert.Equal(many[..8], RunLine.Complete(many, "tool"));   // eight at most when no number is given
+        Assert.Equal(many[..8], RunLine.Complete(many, ""));
     }
 
     static Task<IReadOnlyList<RunEntry>> List(string dir) => Task.FromResult<IReadOnlyList<RunEntry>>(Norm(dir) switch

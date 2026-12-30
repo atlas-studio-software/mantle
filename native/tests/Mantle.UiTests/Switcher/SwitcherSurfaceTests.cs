@@ -21,6 +21,7 @@ namespace Mantle.UiTests.Switcher;
 public class SwitcherSurfaceTests
 {
     const string Title = "Mantle switcher";
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
 
     /// One app run with its script file.
     sealed class Run : IDisposable
@@ -252,6 +253,29 @@ public class SwitcherSurfaceTests
     }
 
     [TestMethod]
+    public void When_the_last_window_closes_it_says_so_and_one_that_opens_then_is_chosen()
+    {
+        using var a = new Host.Fixture("Alpha", 40, 60, exe: Host.Fixture.Native);
+        using var b = new Host.Fixture("Bravo", 480, 60, exe: Host.Fixture.NativeB);
+        using var run = new Run("last");
+        JsonObject Now(int seq, int sel, JsonArray list) => new() { ["op"] = "windows", ["seq"] = seq, ["sel"] = sel, ["current"] = 0, ["list"] = list };
+        run.Play(Open(1, 0, List(Win(a))));
+        var w = run.Up("Alt+Tab with one window");
+        string? Empty() => w.FindFirstDescendant(cf => cf.ByAutomationId("switcher.empty"))?.Name;
+        run.Play(Now(1, -1, List()));
+        Assert.IsTrue(Host.Until(() => Names(w).Count == 0 && Empty() == "No open windows", 3000), "the last window closed and the panel does not say so: " + string.Join(" | ", Names(w)));
+        run.Play(Now(1, 0, List(Win(b))));
+        Assert.IsTrue(Host.Until(() => Names(w).SequenceEqual(new[] { "Bravo" }), 3000), "a window that opened then has no tile: " + string.Join(" | ", Names(w)));
+        WaitChosen(run, w, 0, "the window that opened");
+        Assert.IsNull(Empty(), "it still says that no window is open");
+        run.Play(Now(9, 0, List(Win(a))), Now(1, 1, List(Win(b), Win(a))));  // the first belongs to another Alt+Tab; the second shows both were read
+        Assert.IsTrue(Host.Until(() => Names(w).Count == 2, 3000), "the update after a stranger's was not taken: " + string.Join(" | ", Names(w)));
+        CollectionAssert.AreEqual(new[] { "Bravo", "Alpha" }, Names(w), "another Alt+Tab's list was put in this one");
+        run.Play(Release(1));
+        run.Gone("letting go");
+    }
+
+    [TestMethod]
     public void Many_windows_make_rows_and_the_hidden_rows_come_into_view()
     {
         using var a = new Host.Fixture("Window 1", 40, 60, exe: Host.Fixture.Native);
@@ -300,6 +324,39 @@ public class SwitcherSurfaceTests
             "a click that could not switch said nothing; the foot is \"" + Foot(w) + "\"\n" + run.Tail());
         Assert.AreEqual(before, Win32.GetForegroundWindow(), "a click made the switcher the focused window");
         Assert.AreNotEqual(run.Shown(), Win32.GetForegroundWindow(), "the switcher is the focused window");
+        run.Play(Esc(1));
+        run.Gone("Esc");
+    }
+
+    [TestMethod]
+    public void A_tile_is_washed_under_the_mouse_and_when_pressed_and_shows_its_whole_title_in_a_window_that_no_list_offers()
+    {
+        const string Long = "A very long title that no caption of a tile this small can ever show from its first word to its last";
+        using var a = new Host.Fixture("Alpha", 40, 60, exe: Host.Fixture.Native);
+        using var b = new Host.Fixture("Bravo", 480, 60, exe: Host.Fixture.NativeB);
+        using var run = new Run("hover");
+        run.Play(Open(1, 1, List(Win(b), Win("7", "Plain"), Win(a.Hwnd.ToInt64().ToString(), Long))));
+        var w = run.Up("Alt+Tab");
+        long ex = GetWindowLongPtr(run.Shown(), -20 /* GWL_EXSTYLE */).ToInt64();
+        Assert.AreEqual(0x08000088L, ex & 0x08040088L, $"on top, a tool window, never active and never in the taskbar: 0x{ex:x}");
+        var r = Tile(w, 2)!.BoundingRectangle;
+        double Edge() { var px = Win32.Grab(r.X + 3, r.Y + r.Height / 2, 3, 12); return px.Where((_, i) => i % 4 != 3).Average(v => (double)v); }
+        Thread.Sleep(400);
+        double before = Edge();
+        FrameProbe.MoveTo(r.X + r.Width / 2, r.Y + r.Height - 16);
+        Assert.IsTrue(Host.Until(() => Math.Abs(Edge() - before) >= 2, 3000), $"the tile under the mouse looks as before: {before:0.0} then {Edge():0.0}");
+        bool Tip() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(run.App.Proc.Id)).Append(w)
+            .SelectMany(x => x.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+            .Any(t => t.Name.Contains(Long) || t.FindAllDescendants().Any(c => c.Name.Contains(Long)));
+        Assert.IsTrue(Host.Until(Tip, 6000), "no tooltip with the whole title");
+        double over = Edge();
+        Mouse.Down();
+        bool pressed = Host.Until(() => Math.Abs(Edge() - over) >= 1, 2000);
+        FrameProbe.MoveTo(r.X + r.Width / 2, r.Bottom + 200);              // let go outside: a press taken back asks for nothing
+        Mouse.Up();
+        Assert.IsTrue(pressed, "a pressed tile looks like one with the mouse only over it");
+        Assert.IsTrue(Host.Until(() => Math.Abs(Edge() - before) < 2, 3000), $"the wash stayed on after the mouse left: {before:0.0} then {Edge():0.0}");
+        Assert.AreEqual("", Foot(w), "a press that was taken back asked for a switch");
         run.Play(Esc(1));
         run.Gone("Esc");
     }

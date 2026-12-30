@@ -188,7 +188,7 @@ public static partial class RunLine
         if (x.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) return new(RunLineKind.Settings, SplitFirst(x).File);
         if (x.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
             return ShellFolder(x, d.Env, d.Known) is { } f && await d.Is(f).ConfigureAwait(true) == true ? Folder(f) : Exec(x);
-        if (SchemeRe().IsMatch(x)) return Exec(x);   // mailto:, steam://
+        if (SchemeRe().IsMatch(x)) return Exec(x);   // mailto:, steam://, and ftp:// (the browser takes http and https only)
 
         // the whole line may name something: a folder with spaces, "Documents" in the profile, "."
         string whole = x.Length > 1 && x[0] == '"' && x.IndexOf('"', 1) == x.Length - 1 ? x[1..^1] : x;
@@ -304,7 +304,7 @@ public static partial class RunLine
 
     [GeneratedRegex(@"^shell:([^\\/]+)([\\/].*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex ShellRe();
     [GeneratedRegex(@"^[a-z]:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex DriveRe();
-    [GeneratedRegex(@"^(https?|ftp)://\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex UrlRe();
+    [GeneratedRegex(@"^https?://\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex UrlRe();
     [GeneratedRegex(@"^www\.[^\s/\\]+\.[^\s\\]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex WwwRe();
     // two letters or more, so "C:\..." is a drive and not a protocol
     [GeneratedRegex(@"^[a-z][a-z0-9+.-]+:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex SchemeRe();
