@@ -131,16 +131,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         _player.Reset("the graphics card was reset twice in a minute, so the desktop shows Windows' own wallpaper");
     });
 
-    IDisposable After(TimeSpan wait, Action then)
-    {
-        var t = _ui.CreateTimer();
-        t.Interval = wait;
-        t.IsRepeating = false;
-        t.Tick += (s, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; s.Stop(); if (!_gone) then(); };
-        t.Start();
-        return new Stop(t);
-    }
-    sealed partial class Stop(DispatcherQueueTimer t) : IDisposable { public void Dispose() => t.Stop(); }
+    IDisposable After(TimeSpan wait, Action then) => HeldTimer.Once(_ui, wait, () => { if (!_gone) then(); });
 
     void Said(string id, string state, string reason)
     {

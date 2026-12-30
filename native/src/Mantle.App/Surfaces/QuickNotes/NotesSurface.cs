@@ -239,12 +239,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void Keyboard(int seq)
     {
         if (!TakesKeys) return;
-        var t = _ctx.Dispatcher.CreateTimer();
-        t.Interval = TimeSpan.FromMilliseconds(NotesPadLook.KeyboardMs);
-        t.IsRepeating = false;
-        t.Tick += (_, _) =>
+        HeldTimer.Once(_ctx.Dispatcher, TimeSpan.FromMilliseconds(NotesPadLook.KeyboardMs), () =>
         {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             if (seq != _seq || !_shown) return;
             if (Win32.GetForegroundWindow() == _hwnd)
             {
@@ -259,8 +255,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             string r = Focus.Raise(_hwnd);
             if (Win32.GetForegroundWindow() == _hwnd) { ToText(); _ctx.Log.Line("the pad took the keyboard on the second ask"); }
             else _ctx.Log.Line("the pad could not take the keyboard (" + r + "); click in it to type");
-        };
-        t.Start();
+        });
     }
 
     double _scale = 1;

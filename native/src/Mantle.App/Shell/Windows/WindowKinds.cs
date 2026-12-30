@@ -47,22 +47,19 @@ internal static class WindowKinds
     public static void Raise(IntPtr h, Microsoft.UI.Dispatching.DispatcherQueue q, string name, IntPtr over = default, Action<bool, string>? done = null)
     {
         Once(h);
-        var t = q.CreateTimer();
-        t.Interval = TimeSpan.FromMilliseconds(60);
-        t.IsRepeating = false;
+        var wait = TimeSpan.FromMilliseconds(60);
         int tries = 0;
-        t.Tick += (x, _) =>                                                 // x, not t: a timer whose own handler holds it is never freed
+        void Check()
         {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             string why = Covered(h, over);
-            if (why.Length > 0 && tries++ == 0) { Once(h); x.Start(); return; }
+            if (why.Length > 0 && tries++ == 0) { Once(h); HeldTimer.Once(q, wait, Check); return; }
             if (why.Length > 0 && s_said.Add(h))
                 Host.Log.Line(why == Gone || why == Hidden ? $"raise: {name} had left the screen before it was checked ({why})"
                     : why == OrderUnread ? $"raise: {name} is shown and always on top; {why}, so whether it covers the app in front is not known"
                     : $"raise: {name} is shown but NOT on top ({why}{(why == Under ? ": " + Who(over) : "")}), after a second raise");
             done?.Invoke(why.Length == 0, why);
-        };
-        t.Start();
+        }
+        HeldTimer.Once(q, wait, Check);
     }
     static readonly HashSet<IntPtr> s_said = new();
     const string Gone = "the window is gone", Hidden = "the window is not visible", Under = "the app in front is still above it", OrderUnread = "the order of the windows could not be read";

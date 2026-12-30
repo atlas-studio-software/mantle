@@ -1008,19 +1008,12 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
 
 }
 
-/// <summary>A one-shot timer on a DispatcherQueue (the 12 ms search debounce).</summary>
+/// <summary>A one-shot timer on a DispatcherQueue (the 12 ms search debounce); held while it waits (<see cref="HeldTimer"/>).</summary>
 internal sealed class DispatcherQueueTimerLike
 {
-    readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _t;
-    DispatcherQueueTimerLike(Microsoft.UI.Dispatching.DispatcherQueueTimer t) { _t = t; }
-    public static DispatcherQueueTimerLike After(Microsoft.UI.Dispatching.DispatcherQueue q, int ms, Action run)
-    {
-        var t = q.CreateTimer();
-        t.Interval = TimeSpan.FromMilliseconds(ms);
-        t.IsRepeating = false;
-        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; run(); };
-        t.Start();
-        return new DispatcherQueueTimerLike(t);
-    }
-    public void Stop() => _t.Stop();
+    readonly IDisposable _t;
+    DispatcherQueueTimerLike(IDisposable t) { _t = t; }
+    public static DispatcherQueueTimerLike After(Microsoft.UI.Dispatching.DispatcherQueue q, int ms, Action run) =>
+        new(HeldTimer.Once(q, TimeSpan.FromMilliseconds(ms), run));
+    public void Stop() => _t.Dispose();
 }
