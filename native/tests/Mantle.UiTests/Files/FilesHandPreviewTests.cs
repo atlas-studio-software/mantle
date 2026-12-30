@@ -83,6 +83,71 @@ public partial class FilesHandTests
         Assert.AreEqual("", r.Text("files-pane-note"), "the pane has something to say about a song that plays");
     }
 
+    /// Every way off a film that is still playing. A fault here ends the whole app a moment later, so each step looks for that.
+    [TestMethod]
+    public void Going_from_a_playing_film_to_another_file_keeps_Mantle_running()
+    {
+        string film = "uitest-" + Guid.NewGuid().ToString("N")[..8] + ".mp4";          // the one that goes to the Recycle Bin
+        using var r = new FilesRun("hand-media-switch", make: x =>
+        {
+            Directory.CreateDirectory(x.Dir);
+            var movie = Wallpapers.Walls.Movie(20500);
+            File.WriteAllBytes(x.In(film), movie);
+            File.WriteAllBytes(x.In("another.mp4"), movie);
+            File.WriteAllBytes(x.In("song.m4a"), movie);
+            File.WriteAllBytes(x.In("pages.pdf"), Pdf());
+        });
+        r.Sees("another.mp4,pages.pdf,song.m4a," + film, "the test's folder");
+        string step = "";
+        r.Note = () => $"[{step}; the app {(r.App.Proc.HasExited ? "is gone" : "runs")}; the pane: {r.Text("files-pane-name")}, {r.Text("files-pane-play")}, {r.Text("files-pane-note")}]";
+        void Alive()
+        {
+            Assert.IsFalse(r.App.Proc.HasExited, step + ": the app is gone");
+            Assert.IsFalse(r.AppLog().Contains("UNHANDLED"), step + ": the app logged an unhandled error");
+        }
+        void Plays(string name)
+        {
+            r.Until(() => r.Text("files-pane-name") == name && r.Try("files-pane-play") is { IsEnabled: true }, "no player for " + name, 10000);
+            r.Click("files-pane-play");
+            r.Until(() => r.Text("files-pane-play") == "Pause", name + " does not play");
+        }
+        void Play(string name) { r.ClickRow(name); Plays(name); }
+
+        r.ClickRow("pages.pdf");
+        r.Click("files-preview");
+        r.El("files-pane-page-1", 10000);
+        for (int i = 1; i <= 4; i++)
+        {
+            step = $"round {i}, the film"; Play(film);
+            step = $"round {i}, from the film to the song"; Play("song.m4a"); Alive();
+            step = $"round {i}, from the song to the film"; Play(film); Alive();
+            step = $"round {i}, from the film to the PDF"; r.ClickRow("pages.pdf");
+            r.Until(() => r.Text("files-pane-name") == "pages.pdf" && r.Try("files-pane-page-2") != null, "the pages are not shown", 10000);
+            Assert.IsNull(r.Try("files-pane-play"), step + ": the film's row is still there");
+            Alive();
+        }
+
+        step = "the pane closed on a playing film"; Play(film);
+        r.Click("files-preview");
+        r.Until(() => r.Try("files-pane-play") == null, "the pane did not close");
+        Thread.Sleep(1000);
+        Alive();
+        step = "the pane opened again"; r.Click("files-preview"); Plays(film);
+
+        step = "the playing film deleted"; r.Click("files-delete");
+        r.Until(() => !File.Exists(r.In(film)), "the playing film was not deleted", 10000);
+        r.Sees("another.mp4,pages.pdf,song.m4a", "after Delete");
+        r.Until(() => r.Text("files-pane-name") != film, "the pane still shows the deleted film");
+        Thread.Sleep(1000);
+        Alive();
+
+        step = "the window closed on a playing film"; Play("another.mp4");
+        r.Click("files-close");
+        Assert.IsTrue(Host.Until(() => r.Windows().Count == 0, 5000), "the Files window did not close");
+        Thread.Sleep(2500);
+        Alive();
+    }
+
     [TestMethod]
     [DataRow("dark")]
     [DataRow("light")]

@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Dispatching;
 using Windows.Data.Pdf;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Playback;
@@ -50,6 +51,9 @@ internal sealed partial class FilesWindow
     JsonElement _sizeLast;
     TextBlock? _sizeText, _holdsText;
     MediaPlayer? _player;
+    MediaPlayerElement? _playerEl;      // a film's picture; a song has none
+    MediaSource? _playerSrc;
+    readonly List<Action> _playerOff = new();   // takes its events off again
     IDisposable? _playing;
     TaskUi? _playUi;
     string _hash = "sha256";
@@ -148,12 +152,25 @@ internal sealed partial class FilesWindow
         _paneBody?.Children.Clear();
     }
 
+    /// The picture's element lets go of the player first: closed under it, the element's own queued work fails on the window's thread, and that
+    /// ends Mantle. Every step is taken, whatever became of the one before.
     void StopMedia()
     {
-        var (p, s) = (_player, _playing);
-        _player = null; _playing = null;
-        try { if (p != null) { p.Pause(); p.Source = null; p.Dispose(); } s?.Dispose(); }
-        catch (Exception e) { Log($"the preview's player did not stop cleanly ({e.GetType().Name})"); }
+        var (el, p, src, f) = (_playerEl, _player, _playerSrc, _playing);
+        var off = _playerOff.ToArray();
+        _playerEl = null; _player = null; _playerSrc = null; _playing = null; _playerOff.Clear();
+        if (el != null) Step("its picture", () => el.SetMediaPlayer(null));
+        foreach (var o in off) Step("its events", o);
+        if (p != null) { Step("pause", p.Pause); Step("its source", () => p.Source = null); }
+        if (src != null) Step("the source", src.Dispose);
+        if (p != null) Step("the player", p.Dispose);
+        if (f != null) Step("the file", f.Dispose);
+
+        void Step(string what, Action a)
+        {
+            try { a(); }
+            catch (Exception e) { Log($"the preview's player did not stop cleanly ({what}: {e.GetType().Name} {e.HResult:X8})"); }
+        }
     }
 
     // ---- drawing ----
@@ -346,30 +363,35 @@ internal sealed partial class FilesWindow
             var p = _player = new MediaPlayer { AutoPlay = false, IsMuted = _ctx.Test };
             p.CommandManager.IsEnabled = false;
             var all = new StackPanel { Spacing = 8, Width = PaneInner };
-            p.MediaFailed += (_, _) => _ctx.Dispatcher.TryEnqueue(() =>
+            bool told = false;
+            void Told(Exception e) { if (told) return; told = true; Log($"preview: the player did not do as asked ({e.GetType().Name} {e.HResult:X8})"); }
+            void Fail()
             {
-                if (Late(run)) return;
-                StopMedia();
-                _paneBody.Children.Remove(all);
-                None(it, Sentence(cannot));
-            });
+                if (Late(run) || !ReferenceEquals(_player, p)) return;
+                try { StopMedia(); _paneBody.Children.Remove(all); None(it, Sentence(cannot)); }
+                catch (Exception e) { Told(e); }
+            }
+            TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> failed = (_, _) => _ctx.Dispatcher.PostUi("a preview did not play", Fail);
+            p.MediaFailed += failed;
+            _playerOff.Add(() => p.MediaFailed -= failed);
             if (kind == "video")
             {
-                var el = new MediaPlayerElement { AreTransportControlsEnabled = false, AutoPlay = false, IsTabStop = false, Width = PaneInner, Height = 200 };
+                var el = _playerEl = new MediaPlayerElement { AreTransportControlsEnabled = false, AutoPlay = false, IsTabStop = false, Width = PaneInner, Height = 200 };
                 Named(el, it.N, "files-pane-player");
                 el.SetMediaPlayer(p);
                 all.Children.Add(el);
             }
-            all.Children.Add(PlayRow(p, run));
-            p.Source = MediaSource.CreateFromStream(f.AsRandomAccessStream(), Mime(it.N, kind));
+            all.Children.Add(PlayRow(p, run, Told, Fail));
+            p.Source = _playerSrc = MediaSource.CreateFromStream(f.AsRandomAccessStream(), Mime(it.N, kind));
             _paneBody.Children.Add(all);
             return null;
         }
         catch (Exception e) { Log($"preview: no player ({e.GetType().Name})"); if (Late(run)) return null; StopMedia(); return cannot; }
     }
 
-    /// Play, the line to seek on, the time and the sound. Grey until the file is open.
-    Grid PlayRow(MediaPlayer p, int run)
+    /// Play, the line to seek on, the time and the sound. Grey until the file is open. `told` logs what the player threw, `fail` puts the
+    /// pane's sentence in the row's place.
+    Grid PlayRow(MediaPlayer p, int run, Action<Exception> told, Action fail)
     {
         var ses = p.PlaybackSession;
         bool on = false, drag = false;
@@ -394,24 +416,33 @@ internal sealed partial class FilesWindow
         void Sound() { if (p.IsMuted) Say(mute, "\uE74F", "Unmute"); else Say(mute, "\uE767", "Mute"); }
         void State(bool plays) { on = plays; if (on) Say(play, "\uE769", "Pause"); else Say(play, "\uE768", "Play"); }
         void Seek(double to) { at = Math.Clamp(to, 0, dur); ses.Position = TimeSpan.FromSeconds(at); Draw(); }
-        // The player speaks on its own thread, and may do so once more after it was let go.
-        void Tell(Action what) => _ctx.Dispatcher.TryEnqueue(() => { if (!Late(run) && ReferenceEquals(_player, p)) what(); });
-
-        play = IconBtn("\uE768", "Play", "files-pane-play", () =>
+        // The player speaks on its own thread, and may do so once more after it was let go. What it throws here would end Mantle: the row stays as it is.
+        void Tell(Action what) => _ctx.Dispatcher.PostUi("a preview's player", () =>
+        {
+            if (Late(run) || !ReferenceEquals(_player, p)) return;
+            try { what(); } catch (Exception e) { told(e); }
+        });
+        // What a hand asked for and the player refused (its file or drive may be gone): the pane says so.
+        void Ask(Action what)
         {
             if (!ReferenceEquals(_player, p)) return;
+            try { what(); } catch (Exception e) { told(e); fail(); }
+        }
+
+        play = IconBtn("\uE768", "Play", "files-pane-play", () => Ask(() =>
+        {
             if (on) p.Pause();
             else { if (dur > 0 && at >= dur - .05) Seek(0); p.Play(); }
             State(!on);
-        });
+        }));
         play.IsEnabled = false;
-        mute = IconBtn("\uE767", "Mute", "files-pane-mute", () => { if (!ReferenceEquals(_player, p)) return; p.IsMuted = !p.IsMuted; Sound(); });
+        mute = IconBtn("\uE767", "Mute", "files-pane-mute", () => Ask(() => { p.IsMuted = !p.IsMuted; Sound(); }));
 
         void Carry(double f) { drag = true; at = f * dur; Draw(); }
         line.Down = Carry; line.Move = Carry;
-        line.Up = () => { drag = false; if (ReferenceEquals(_player, p)) Seek(at); };
-        line.Lost = () => { drag = false; if (ReferenceEquals(_player, p)) { at = ses.Position.TotalSeconds; Draw(); } };
-        line.SetTo = f => { if (ReferenceEquals(_player, p)) Seek(f * dur); };
+        line.Up = () => { drag = false; Ask(() => Seek(at)); };
+        line.Lost = () => { drag = false; Ask(() => { at = ses.Position.TotalSeconds; Draw(); }); };
+        line.SetTo = f => Ask(() => Seek(f * dur));
         line.KeyDown += (_, e) =>
         {
             double? to = e.Key switch
@@ -420,13 +451,17 @@ internal sealed partial class FilesWindow
                 global::Windows.System.VirtualKey.Home => 0, global::Windows.System.VirtualKey.End => dur, _ => null,
             };
             if (to is not { } t || !line.IsEnabled || !ReferenceEquals(_player, p)) return;
-            e.Handled = true; Seek(t);
+            e.Handled = true; Ask(() => Seek(t));
         };
 
-        p.MediaOpened += (_, _) => Tell(() => { dur = ses.NaturalDuration.TotalSeconds; play.IsEnabled = true; line.IsEnabled = dur > 0 && ses.CanSeek; Draw(); });
-        p.MediaEnded += (_, _) => Tell(() => { State(false); if (drag) return; at = dur; Draw(); });
-        ses.PlaybackStateChanged += (_, _) => Tell(() => { if (ses.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Paused) State(ses.PlaybackState == MediaPlaybackState.Playing); });
-        ses.PositionChanged += (_, _) => Tell(() => { if (drag) return; at = ses.Position.TotalSeconds; Draw(); });
+        TypedEventHandler<MediaPlayer, object> opened = (_, _) => Tell(() => { dur = ses.NaturalDuration.TotalSeconds; play.IsEnabled = true; line.IsEnabled = dur > 0 && ses.CanSeek; Draw(); });
+        TypedEventHandler<MediaPlayer, object> ended = (_, _) => Tell(() => { State(false); if (drag) return; at = dur; Draw(); });
+        TypedEventHandler<MediaPlaybackSession, object> state = (_, _) => Tell(() => { var now = ses.PlaybackState; if (now is MediaPlaybackState.Playing or MediaPlaybackState.Paused) State(now == MediaPlaybackState.Playing); });
+        TypedEventHandler<MediaPlaybackSession, object> moved = (_, _) => Tell(() => { if (drag) return; at = ses.Position.TotalSeconds; Draw(); });
+        p.MediaOpened += opened; _playerOff.Add(() => p.MediaOpened -= opened);
+        p.MediaEnded += ended; _playerOff.Add(() => p.MediaEnded -= ended);
+        ses.PlaybackStateChanged += state; _playerOff.Add(() => ses.PlaybackStateChanged -= state);
+        ses.PositionChanged += moved; _playerOff.Add(() => ses.PositionChanged -= moved);
 
         Sound(); Draw();
         var row = new Grid { ColumnSpacing = 6 };
