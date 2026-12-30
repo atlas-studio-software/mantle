@@ -340,8 +340,6 @@ internal sealed partial class FilesWindow
             _playing = f;
             var p = _player = new MediaPlayer { AutoPlay = false, IsMuted = _ctx.Test };
             p.CommandManager.IsEnabled = false;
-            // the player's own button follows these two, and with the media keys off they would grey it for good
-            p.CommandManager.PlayBehavior.EnablingRule = p.CommandManager.PauseBehavior.EnablingRule = MediaCommandEnablingRule.Always;
             var el = new MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = false, Width = PaneInner, Height = kind == "video" ? 200 : 110 };
             el.TransportControls.IsCompact = true;
             el.TransportControls.IsZoomButtonVisible = false;
@@ -353,12 +351,39 @@ internal sealed partial class FilesWindow
                 _paneBody.Children.Remove(el);
                 None(it, Sentence(cannot));
             });
+            PlayButton(el, p, run);
             p.Source = MediaSource.CreateFromStream(f.AsRandomAccessStream(), Mime(it.N, kind));
             el.SetMediaPlayer(p);
             _paneBody.Children.Add(el);
             return null;
         }
         catch (Exception e) { Log($"preview: no player ({e.GetType().Name})"); if (Late(run)) return null; StopMedia(); return cannot; }
+    }
+
+    /// The player's own Play follows the media keys' commands, so with those off Windows greys it at every change of state, though a press on it
+    /// still plays and pauses. From the moment the file is open it is lit again each time.
+    void PlayButton(MediaPlayerElement el, MediaPlayer p, int run)
+    {
+        bool open = false;
+        var parts = new List<Control>();
+        void Light() { if (open && !Late(run)) foreach (var b in parts) if (!b.IsEnabled) b.IsEnabled = true; }
+        void Look(DependencyObject at)
+        {
+            for (int i = 0, n = VisualTreeHelper.GetChildrenCount(at); i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(at, i);
+                if (c is Control { Name: "PlayPauseButton" or "PlayPauseButtonOnLeft" } b)
+                {
+                    if (parts.Contains(b)) continue;
+                    parts.Add(b);
+                    b.AllowFocusWhenDisabled = true;                        // Space on it must not send the keys elsewhere
+                    b.IsEnabledChanged += (_, _) => _ctx.Dispatcher.TryEnqueue(Light);
+                }
+                else Look(c);
+            }
+        }
+        el.TransportControls.Loaded += (_, _) => { el.TransportControls.ApplyTemplate(); Look(el.TransportControls); Light(); };
+        p.MediaOpened += (_, _) => _ctx.Dispatcher.TryEnqueue(() => { if (Late(run)) return; open = true; Look(el.TransportControls); Light(); });
     }
 
     /// A page of text at a time: the next is laid out when the end of the last comes near.
