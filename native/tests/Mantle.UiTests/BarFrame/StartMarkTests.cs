@@ -43,7 +43,8 @@ public class StartMarkTests
         Host.LogContains(() => FrameProbe.Log(dir), "surface launcher: hidden (", "a second click did not close the launcher", 8000);
         Thread.Sleep(600);
         Assert.AreEqual(1, Count(FrameProbe.Log(dir), "surface launcher: shown ("), "the click that closed the launcher opened it again");
-        Assert.IsFalse(FrameProbe.Log(dir).Contains("bar: surface.toggle failed", StringComparison.Ordinal), "a click was refused");
+        // a click asks surface.show, one on an open launcher surface.hide (StartClick); no surface command may be refused
+        Assert.IsFalse(FrameProbe.Log(dir).Split('\n').Any(l => l.Contains("bar: surface.", StringComparison.Ordinal) && l.Contains(" failed", StringComparison.Ordinal)), "a click was refused");
     }
 
     [TestMethod]
@@ -53,7 +54,7 @@ public class StartMarkTests
         using var app = BarApp.Launch("start-early", "light", env: Env(("MANTLE_TEST_HOST_LATE", "4000")), extra: new[] { "--bench-out=" + dir }, started: false);
         Host.LogContains(() => FrameProbe.Log(dir), "mantle: test: the host thread starts 4000 ms late (MANTLE_TEST_HOST_LATE)", "the host was not held");
         ClickEl(app.Find("bar.start"));
-        Host.LogContains(() => FrameProbe.Log(dir), "bar: surface.toggle failed: Mantle is still starting; try again in a moment", "the early click was swallowed", 3000);
+        Host.LogContains(() => FrameProbe.Log(dir), "bar: surface.show failed: Mantle is still starting; try again in a moment", "the early click was swallowed", 3000);
         string Help() => app.TryFind("bar.more.pip", 500)?.Properties.HelpText.ValueOrDefault ?? "";
         Assert.IsTrue(Host.Until(() => Help().Contains("Launcher did not open: Mantle is still starting; try again in a moment", StringComparison.Ordinal), 4000), "the pip says: " + Help());
 
