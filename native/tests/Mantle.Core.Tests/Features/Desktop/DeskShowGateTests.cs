@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -201,7 +202,9 @@ public class DeskShowGateTests
         var under = Member(remake, "async Task UnderTheIconsAsync(");
         Assert.Equal(2, Regex.Matches(under, @"DroppedLate\(gen").Count);   // before the fit and after it
         Assert.True(under.IndexOf("DroppedLate(gen, what + ", StringComparison.Ordinal) < under.IndexOf("Show(", StringComparison.Ordinal));
-        Assert.Contains("_gate.Closed();", Member(remake, "void Gone("));
+        Assert.Contains("_gate.Closed();", Member(remake, "void NoWindow("));
+        Assert.Contains("NoWindow(", Member(remake, "void Gone("));
+        Assert.Contains("NoWindow(", Member(remake, "void MakeAnew("));
         Assert.Contains("_gate.Closed();", Member(remake, "void GiveUp("));
         Assert.Contains("catch (Exception e)", Member(remake, "async Task<RemakeTry?> AttemptAsync("));
     }
