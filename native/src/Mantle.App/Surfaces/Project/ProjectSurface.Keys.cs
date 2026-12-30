@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.App.Surfaces.Clipboard;
 using Mantle.App.Surfaces.Launcher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
