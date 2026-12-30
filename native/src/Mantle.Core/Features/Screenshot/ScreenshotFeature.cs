@@ -356,7 +356,7 @@ public sealed partial class ScreenshotFeature : IFeature
         {
             _ctx.Log($"#{s.Seq} {s.Chord}: {ShotWords.NotDrawn}; the frame was thrown away");
             EndAndRelease("not drawn in time");
-            ShowNote(s.Seq, "Screenshot not taken", ShotWords.Cap(ShotWords.NotDrawn));
+            ShowNote(s.Seq, "Screenshot not taken", ShotWords.TooSlow);
             return;
         }
         s.ReadyMs = Since(s.T0);

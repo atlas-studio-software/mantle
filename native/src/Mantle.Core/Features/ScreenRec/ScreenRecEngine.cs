@@ -72,7 +72,7 @@ public sealed record ScreenRecWorld(HostClock Clock, ISidecarLauncher Launcher, 
 /// no window and no timer. Everything here runs on the host thread.</summary>
 public sealed class ScreenRecEngine
 {
-    public const int ScanMs = 1500, OwnerMs = 1000, StartWaitMs = 12_000, StopWaitMs = 15_000, RestWaitMs = 8_000, CardBackstopMs = 300_000;
+    public const int ScanMs = 1500, OwnerMs = 1000, StartWaitMs = 12_000, StopWaitMs = 15_000, RestWaitMs = 8_000, FinishAloneMs = 120_000, CardBackstopMs = 300_000;
     public const string Busy = "a recording is already running: press Win+Shift+S or Stop to end it";
     public const string StoppedEarly = "it was stopped before it started";
     public const string NoVideos = "Windows did not say where the Videos folder is: pick a folder in Mantle Settings > Screen recording";
@@ -383,6 +383,10 @@ public sealed class ScreenRecEngine
         using IDisposable t = _w.Clock.Later(TimeSpan.FromMilliseconds(ms), () => late.TrySetResult(true));
         await Task.WhenAny(r.Ended.Task, late.Task).ConfigureAwait(true);
         if (r.Ended.Task.IsCompleted) return await r.Ended.Task.ConfigureAwait(true);
+        // "stop" gave it 15 s, and that clock must not kill the file it was just promised it may finish; one that hangs still goes
+        r.StopTimer?.Dispose();
+        r.StopTimer = _w.Clock.Later(TimeSpan.FromMilliseconds(FinishAloneMs), () =>
+            End(r, r.St with { Phase = "failed", Error = "the recorder did not finish the file in time" }, kill: true));
         r.Proc?.EndInput();
         return r.St with { Phase = "failed", Error = "the recorder was still finishing the file; it goes on by itself" };
     }

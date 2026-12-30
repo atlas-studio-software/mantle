@@ -28,6 +28,37 @@ public class OcrWordsTests
         Assert.True(p.Length <= 120, p);
     }
 
+    /// <summary>Every way the sidecar can refuse a screenshot. A frame or the clipboard is never blamed on the Screenshots folder.</summary>
+    [Theory]
+    [InlineData("shot.grab: the virtual screen size could not be read", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: the screen DC could not be opened", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: a memory DC could not be created", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: BitBlt failed (Win32 error 5)", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: Windows listed no monitors", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: the frame folder could not be made (UnauthorizedAccessException: Access to the path 'C:\\x\\y' is denied.)", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: the frame for monitor 1 could not be written (UnauthorizedAccessException: Access to the path 'C:\\x\\y' is denied.)", "Windows did not let Mantle read the screen: try again")]
+    [InlineData("shot.grab: the desktop is 20000x3000 physical pixels, more than the 40000000 a freeze-frame may hold", "your screens are too big to capture together")]
+    [InlineData("shot.grab: a 1920x1080 frame could not be allocated (Win32 error 8)", "there was not enough memory for a picture this big")]
+    [InlineData("shot.copy: no memory for a 30000x20000 picture (2288 MB)", "there was not enough memory for a picture this big")]
+    [InlineData("shot.save: capture 12 is gone (it was released, or a newer one replaced it)", "the capture had already closed: take it again")]
+    [InlineData("shot.save: the folder could not be made (DirectoryNotFoundException: Could not find a part of the path 'Q:\\x'.)", "the screenshots folder could not be reached: pick another one in Mantle Settings > Screenshots")]
+    [InlineData("shot.save: 999 screenshots with this name already exist in the folder", "that folder already has 999 screenshots taken in the same second")]
+    [InlineData("shot.save: the file could not be written (IOException: There is not enough space on the disk.)", "the disk is full: free some space and take it again")]
+    [InlineData("shot.save: the file could not be written (UnauthorizedAccessException: Access to the path 'C:\\x\\a.png' is denied.)", "Windows did not let Mantle save there: pick another folder in Mantle Settings > Screenshots")]
+    [InlineData("shot.copy: another app is holding the clipboard (error 5)", "another app was using the clipboard: take it again")]
+    [InlineData("shot.copy: the clipboard thread did not start within 3 s", "another app was using the clipboard: take it again")]
+    [InlineData("shot.copy: the clipboard did not answer within 3 s", "another app was using the clipboard: take it again")]
+    [InlineData("shot.copy: Windows would not empty the clipboard (error 5)", "another app was using the clipboard: take it again")]
+    [InlineData("shot.copy: Windows refused the picture (error 5)", "Windows refused the picture")]
+    [InlineData("sidecar \"shot.save\" timed out after 10000 ms", "Mantle took too long to answer: take it again")]
+    public void PlainError_EveryScreenshotReasonReadsInPlainWords(string raw, string want)
+    {
+        string p = OcrWords.PlainError(raw);
+        Assert.Equal(want, p);
+        Assert.False(Jargon.IsMatch(p), p);
+        Assert.True(p.Length <= 120, p);
+    }
+
     [Fact]
     public void PlainError_NeverEmpty()
     {

@@ -141,4 +141,33 @@ public class ShotPureTests
         var p = ShotCards.Pieces([M(0, 0, "a"), M(1, 100, "b"), M(2, 200, null)], new PxRect(80, 10, 150, 20));
         Assert.Equal(new[] { new ShotPiece("a", 66, 100, 100, 80, 10, 0, 0, 20, 20), new ShotPiece("b", 66, 100, 100, 0, 10, 20, 0, 100, 20) }, p);
     }
+
+    // ---- the card's words, every way it can go ------------------------------------------------------------------------
+
+    static readonly ShotSaved InShots = new(@"C:\pics\Shots\a.png", "a.png", 40, 30, 10, 1, 2);
+
+    [Fact]
+    public void Each_mix_of_copied_and_saved_has_its_own_title_line_and_warning()
+    {
+        const string refused = "Windows refused the picture (error 5)";
+        static (string, string?, string?, string, bool) Words(ShotCard c) => (c.Title, c.Status, c.Warn, c.SaveLabel, c.CanSave);
+        var f = new ShotCardFacts(1, 40, 30, []);
+        Assert.Equal(("Screenshot copied", "Saved to Shots · 40 × 30", null, "Save", false), Words(ShotCards.Picture(f with { File = InShots })));
+        Assert.Equal(("Screenshot saved", "Saved to Shots · 40 × 30", "Not copied: Windows refused the picture", "Save", false), Words(ShotCards.Picture(f with { File = InShots, CopyError = refused })));
+        Assert.Equal(("Saved to Shots", "40 × 30", "Not copied: Windows refused the picture", "Save", false), Words(ShotCards.Picture(f with { File = InShots, JustSaved = true, CopyError = refused })));
+        Assert.Equal(("Screenshot not copied", "40 × 30", "Not copied: Windows refused the picture", "Save", true), Words(ShotCards.Picture(f with { CopyError = refused })));
+        Assert.Equal(("Screenshot copied", "40 × 30", "Not saved: that folder already has 999 screenshots taken in the same second", "Try again", true),
+            Words(ShotCards.Picture(f with { SaveError = "shot.save: 999 screenshots with this name already exist in the folder" })));
+        Assert.Equal(("Screenshot copied", "Saved to Shots · 40 × 30", "Not opened: no app opens it", "Save", false), Words(ShotCards.Picture(f with { File = InShots, OpenError = "no app opens it" })));
+        // a file at the top of a drive has no folder to name
+        Assert.Equal("Saved to the folder", ShotCards.Picture(f with { File = InShots with { Path = @"D:\a.png" }, JustSaved = true }).Title);
+    }
+
+    [Fact]
+    public void A_card_with_a_Save_button_stays_7_s_and_every_other_one_5()
+    {
+        var f = new ShotCardFacts(1, 40, 30, []);
+        Assert.Equal((7000, 7000, 5000, 5000, 5000), (ShotCards.Picture(f).LifeMs, ShotCards.Picture(f with { SaveError = "no answer" }).LifeMs, ShotCards.Picture(f with { File = InShots }).LifeMs,
+            ShotCards.Note(1, "Screenshot not taken", "why").LifeMs, ShotCards.Text(1, new OcrCard(true, null, null, "", 1, 5, null, "heron")).LifeMs));
+    }
 }

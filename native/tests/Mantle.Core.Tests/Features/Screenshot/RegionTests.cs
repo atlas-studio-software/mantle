@@ -152,4 +152,88 @@ public class RegionTests
         Assert.Equal(new ViewPoint(220, 468), RegionGeometry.LabelSpot(new(100, 500, 200, 95), v, 80, 24));
         Assert.Equal(new ViewPoint(916, 568), RegionGeometry.LabelSpot(new(0, 0, 1000, 600), v, 80, 24));
     }
+
+    // ---- rows of the ledger that had no test --------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(1.25)] [InlineData(1.5)] [InlineData(1.75)]
+    public void TwoSelectionsThatShareAnEdge_NeitherOverlapNorLeaveAGap(double scale)
+    {
+        var view = new ViewSize(1920 / scale, 1080 / scale);
+        for (double cut = 50.1; cut < 60; cut += 0.37)
+        {
+            var a = RegionGeometry.ToPhysical(new(10, 10, cut - 10, 30), Mon, view);
+            var b = RegionGeometry.ToPhysical(new(cut, 10, 90 - cut, 30), Mon, view);
+            Assert.Equal(a.X + a.W, b.X);
+            Assert.Equal((a.Y, a.H), (b.Y, b.H));
+        }
+    }
+
+    [Fact]
+    public void ThePointersPixelIsTheOneItIsOn_NeverTheNextOne_OnEveryScreen()
+    {
+        Assert.Equal((12, 12), RegionGeometry.ToPixel(new(10.39, 10.39), Mon, At125));        // 12.99 is still pixel 12
+        Assert.Equal((-1908, 12), RegionGeometry.ToPixel(new(10.39, 10.39), Left, At125));
+        var above = new PxRect(0, -1080, 1920, 1080);
+        Assert.Equal((0, -1080), RegionGeometry.ToPixel(new(0.5, 0.5), above, At125));
+        var s = new RegionSelector(above, At125);
+        s.Press(new(100, 100));
+        Assert.Equal(new PxRect(125, -955, 250, 125), s.Release(new(300, 200))!.Rect);
+    }
+
+    [Fact]
+    public void EachScreenUsesItsOwnScale_AndAnOverlayThatWasResizedPicksWhatItNowShows()
+    {
+        var right = new PxRect(1920, 0, 1280, 1024);
+        var one = new RegionSelector(Mon, At125); one.Press(new(100, 100));
+        var two = new RegionSelector(right, new(1280, 1024)); two.Press(new(100, 100));
+        Assert.Equal(new PxRect(125, 125, 125, 125), one.Release(new(200, 200))!.Rect);
+        Assert.Equal(new PxRect(2020, 100, 100, 100), two.Release(new(200, 200))!.Rect);
+
+        var s = new RegionSelector(Mon, new(1920, 1080));
+        s.Press(new(100, 100)); s.Move(new(200, 200));
+        s.Resize(At125);                                 // Windows gives the page its real size a moment after it is made
+        Assert.Equal(new PxRect(125, 125, 125, 125), s.View.Selection);
+        s.Resize(new(0, 0));                             // a page that is not laid out yet says nothing useful
+        Assert.Equal(new PxRect(125, 125, 125, 125), s.Release(new(200, 200))!.Rect);
+    }
+
+    [Fact]
+    public void TheGuidesGoWhileDragging_AndAreNeverThereForAWindowOrAWholeScreen_WhoseRingIsInside()
+    {
+        var s = new RegionSelector(Mon, new(1920, 1080), Wins, cursor: (150, 150));
+        Assert.Equal((new ViewPoint(150, 150), false), (s.View.Crosshair, s.View.Selecting));
+        s.Press(new(150, 150)); s.Move(new(250, 260));
+        Assert.Equal((null, true, false), (s.View.Crosshair, s.View.Selecting, s.View.Inset));
+        s.RightPress();
+        Assert.Equal((new ViewPoint(250, 260), false), (s.View.Crosshair, s.View.Selecting));
+        s.SetMode(PickMode.Window);
+        Assert.Equal((null, true), (s.View.Crosshair, s.View.Inset));
+        s.SetMode(PickMode.Monitor);
+        Assert.Equal((null, true, Mon), (s.View.Crosshair, s.View.Inset, s.View.Selection));
+    }
+
+    [Fact]
+    public void AnEmptyWindowList_IsTheWholeScreen_AndAWindowKeepsItsHandle()
+    {
+        var bare = new RegionSelector(Mon, new(1920, 1080), new List<PickWindow>(), PickMode.Window);
+        bare.Press(new(5, 5));
+        Assert.Equal(new PickResult(Mon, "desktop", 0, "pointer"), bare.Release(new(5, 5)));
+        var s = new RegionSelector(Mon, new(1920, 1080), Wins, PickMode.Window);
+        s.Move(new(150, 150));
+        Assert.Equal(new PickResult(new PxRect(100, 100, 200, 200), "window", 1, "keyboard"), s.Confirm());
+    }
+
+    [Fact]
+    public void AfterAPick_NothingTheMouseOrTheKeysDoPicksAgain()
+    {
+        var s = new RegionSelector(Mon, new(1920, 1080), Wins, PickMode.Window, (150, 150));
+        Assert.NotNull(s.Confirm());
+        Assert.Null(s.Confirm());
+        s.Press(new(400, 400));
+        Assert.Null(s.Release(new(500, 500)));
+        s.SetMode(PickMode.Monitor);
+        Assert.Null(s.Confirm());
+        Assert.Equal((PickMode.Window, true), (s.Mode, s.RightPress()));   // the right button does not cancel what is already taken
+    }
 }

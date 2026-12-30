@@ -121,7 +121,7 @@ public sealed class ScreenRecFeature : IFeature
     JsonObject Whole(JsonObject v)
     {
         v["enabled"] = _ctx.Enabled;
-        v["active"] = _engine.Active;
+        v["active"] = !_stopped && _engine.Active;   // a file still being finished behind a game is no recording to stop
         string? why = !_ctx.Enabled ? Off : _engine.RestWhy is { } rest ? ScreenRecCore.Resting(rest) : _stopped ? Stopped : _missing;
         v["available"] = why == null;
         v["why"] = why;

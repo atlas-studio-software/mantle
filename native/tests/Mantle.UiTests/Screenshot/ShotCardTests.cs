@@ -253,6 +253,85 @@ public sealed class ShotCardTests
         Assert.AreEqual(2, app.Files().Length);
     }
 
+    /// The tooltip a real pointer brings up over a part of the card.
+    static void Tip(ShotCardApp app, string id, string want)
+    {
+        ShotCardApp.Away();
+        ShotApp.MoveTo(ShotCardApp.Mid(app.Rect(id)));
+        string said = "";
+        Assert.IsTrue(Host.Until(() =>
+        {
+            foreach (var root in Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.App.Proc.Id)))
+                foreach (var t in root.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+                    if ((said = t.Properties.Name.ValueOrDefault ?? "") == want) return true;
+            return false;
+        }, 4000), $"the tooltip of {id} says \"{said}\", not \"{want}\"");
+    }
+
+    /// SHOT-083, SHOT-093, SHOT-098, SHOT-100, SHOT-102, SHOT-103, SHOT-108, SHOT-110.
+    [TestMethod]
+    public void ShotCard_says_what_each_part_does_and_a_pressed_button_neither_repeats_nor_pins_it()
+    {
+        using var app = new ShotCardApp("shotcard-tips", ShotCardApp.Steps(Shot));
+        int seq = app.Card();
+        double Light() { var r = app.Rect("shot.card.picture"); r.Inflate(-6, -6); return Host.Luminance(r); }
+        double rest = Light();
+        Tip(app, "shot.card.picture", "Copied: press Save to keep it as a file");
+        Thread.Sleep(200);
+        Assert.AreEqual(rest, Light(), 1.5, "a picture that opens nothing looks as if it could be pressed");
+        Tip(app, "shot.card.save", "Save it as a PNG in your screenshots folder (Ctrl+S)");
+        app.Click("shot.card.save");
+        app.Reads("shot.card.title", "Saved to Screenshots", "after Save", 8000);
+        ShotCardApp.Away();
+        app.Whole("saved");
+        rest = Light();
+        Tip(app, "shot.card.picture", "Open " + Path.GetFileName(app.Files()[0]));
+        Assert.IsTrue(Host.Until(() => Light() < rest - 3, 2000), $"a picture that can be opened looks the same under the pointer ({rest:0.0} and {Light():0.0})");
+        Tip(app, "shot.card.folder", "Show the file in its folder");
+        Tip(app, "shot.card.copyPath", "Copy the file's full path, to paste into a chat or a terminal");
+        Tip(app, "shot.card.close", "Close");
+        app.Click("shot.card.copyPath", twice: true);
+        app.Reads("shot.card.copyPath", "Path copied", "after Copy path");
+        ShotCardApp.Away();
+        app.Reads("shot.card.copyPath", "Copy path", "2 s later", 5000);
+        Assert.AreEqual(1, app.Count($@"screenshot-card: #{seq}: cardCopyPath \("), "a double press copied twice:\n" + app.Tail());
+        app.Gone(seq, "timeout", 9000);   // the button pressed last is still on the card and does not keep it
+    }
+
+    /// SHOT-081, SHOT-095, SHOT-099, SHOT-102, SHOT-105: these cards are only drawn, so the feature refuses their buttons.
+    [TestMethod]
+    public void ShotCard_a_button_that_fails_says_so_on_the_card_and_the_card_stays()
+    {
+        using var app = new ShotCardApp("shotcard-refused", ShotCardApp.Steps(
+            """{"card":{"kind":"shot","title":"Screenshot copied","status":"1280 × 720","canSave":true}}""",
+            """{"card":{"kind":"shot","title":"Screenshot copied","status":"1280 × 720","saved":true,"fileName":"Screenshot.png"}}"""));
+        ShotCardApp.Away();
+        int seq = app.Card();
+        int narrow = app.Whole("copied").Width;
+        app.Click("shot.card.save");
+        app.Reads("shot.card.save", "Try again", "a save the feature refuses", 8000);
+        StringAssert.StartsWith(app.Name("shot.card.warn"), "Not saved: ");
+        NoJargon(app.Name("shot.card.warn"));
+        ShotCardApp.Away();
+
+        seq = app.Card();
+        Assert.IsTrue(app.Whole("saved").Width > narrow, $"a saved card, with two buttons, is no wider ({app.Rect().Width}) than a copied one ({narrow})");
+        app.GiveKeyboard();
+        Keyboard.Type(VirtualKeyShort.LEFT);
+        app.Focus("shot.card.close", "Left with nothing marked");
+        app.Click("shot.card.copyPath");
+        app.Reads("shot.card.copyPath", "Not copied", "a copy the feature refuses");
+        string why = "";
+        Assert.IsTrue(Host.Until(() => (why = app.El("shot.card.copyPath").HelpText).StartsWith("Not copied: ", StringComparison.Ordinal), 2000), "the button does not say why: " + why);
+        NoJargon(why);
+        app.Click("shot.card.picture");
+        Assert.IsTrue(Host.Until(() => (why = app.Find("shot.card.warn")?.Properties.Name.ValueOrDefault ?? "").StartsWith("Not opened: ", StringComparison.Ordinal), 4000), "a picture that does not open says nothing: " + why);
+        NoJargon(why);
+        ShotCardApp.Away();
+        app.Whole("not opened");
+        Assert.IsFalse(app.Log.Contains($"#{seq}: card gone", StringComparison.Ordinal), "the card went although nothing opened");
+    }
+
     /// SHOT-080, SHOT-081, SHOT-087 to SHOT-092, SHOT-112 to SHOT-115: how each is drawn. Which words come when is the
     /// feature's, and tested there (Mantle.Core.Tests/Features/Screenshot).
     [TestMethod]

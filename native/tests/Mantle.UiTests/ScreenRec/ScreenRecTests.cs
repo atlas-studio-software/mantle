@@ -484,6 +484,181 @@ public class ScreenRecTests
         }
     }
 
+    /// REC-077 (the tooltips), REC-079 to REC-083, REC-085, REC-089, REC-094 (the X).
+    [TestMethod]
+    public void The_control_takes_only_its_own_clicks_never_the_keyboard_and_grows_into_the_card_in_place()
+    {
+        using var si = Stand();
+        using var app = Launch("uitest-rec-window", si);
+        IntPtr had = Win32.GetForegroundWindow();
+        Second(app, "--test-surface=show:screenrec");
+        Running(app);
+        IntPtr h = Win32.WindowsOf(app.Proc.Id, ControlTitle).Single(Win32.IsWindowVisible);
+        double k = Win32.GetDpiForWindow(h) / 96.0;
+        Assert.AreNotEqual(h, Win32.GetForegroundWindow(), "the control took the keyboard");
+        long ex = GetWindowLongPtrW(h, -20).ToInt64();
+        Assert.AreEqual(0x08000088L, ex & 0x08000088L, $"never active, no taskbar button, on top: its style is 0x{ex:X}");
+        Assert.AreEqual(0x11u, Screenshot.ShotApp.Protection(h), "Windows leaves the control out of captures");
+
+        var stop = El(app, "rec.stop")!.BoundingRectangle;
+        var mon = Win32.MonitorRect(app.Hwnd);
+        int mid = (mon.Left + mon.Right) / 2, y = stop.Top + stop.Height / 2;
+        int L = mid, R = mid, T = y, B = y;   // the shape, by whose window each place is
+        bool Ours(int x, int at) => Screenshot.ShotApp.At(x, at) == h;
+        Assert.IsTrue(Ours(mid, y), "the middle of the control is not its window");
+        while (L > mid - 400 && Ours(L - 1, y)) L--;
+        while (R < mid + 400 && Ours(R + 1, y)) R++;
+        while (T > mon.Top && Ours(mid, T - 1)) T--;
+        while (B < y + 400 && Ours(mid, B + 1)) B++;
+        Assert.AreEqual(40 * k, B - T + 1, 2, "the control's height");
+        Assert.AreEqual(mid, (L + R) / 2.0, 2, "the control is not in the middle of the screen");
+        Assert.IsTrue(R - L + 1 >= 160 * k && R - L + 1 < 300 * k, $"the control takes clicks over {(R - L + 1) / k:N0} px of width: more, or less, than it shows");
+        Assert.IsFalse(Ours(L + 2, T + 1), "the control's ends are not round: its corner takes a click");
+
+        Assert.AreEqual("Stop recording (Win+Shift+S)", El(app, "rec.stop")!.HelpText);
+        Click(El(app, "rec.stop")!);
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), Tail(app));
+        Assert.AreEqual(h, Win32.WindowsOf(app.Proc.Id, ControlTitle).Single(Win32.IsWindowVisible), "the card is another window than the control");
+        Assert.AreNotEqual(h, Win32.GetForegroundWindow(), "the card took the keyboard");
+        Assert.AreEqual(0x11u, Screenshot.ShotApp.Protection(h), "Windows leaves the card out of captures");
+        Assert.IsTrue(Host.Until(() => Ours(mid, T + (int)(60 * k)), 3000), "the card is not where the control was");
+        foreach (var (id, tip) in new[] { ("rec.open", "Open the recording"), ("rec.copy", "Copy the video file, to paste into Discord or a chat"), ("rec.folder", "Show the recording in its folder"), ("rec.close", "Close") })
+            Assert.AreEqual(tip, El(app, id)!.HelpText, id);
+        uint clip = GetClipboardSequenceNumber();
+        Click(El(app, "rec.copy")!);
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.status").StartsWith("Copied", StringComparison.Ordinal), 5000), "Copy said nothing");
+        Assert.AreNotEqual(clip, GetClipboardSequenceNumber(), "the card says Copied and the clipboard is as it was");
+        Assert.IsTrue(IsClipboardFormatAvailable(15), "no file (CF_HDROP) is on the clipboard");
+        Assert.IsNotNull(El(app, "rec.open"), "the card went when Copy was pressed");
+        Click(El(app, "rec.close")!);
+        Assert.IsTrue(Host.Until(() => Win(app, ControlTitle) == null, 3000), "the X did not close the card");
+        Assert.IsFalse(Ours(mid, y), "a closed card still takes the clicks where it was");
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint what, uint p, out int on, uint how);
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+
+    /// REC-076 and REC-098 (the dot), REC-087, REC-092, REC-096: a card with bad news is amber and has no buttons; a new recording takes its place at once.
+    [TestMethod]
+    public void A_failed_card_is_amber_without_buttons_and_a_new_recording_takes_its_place()
+    {
+        using var si = Stand();
+        using var app = Launch("uitest-rec-amber", si, "dark", ("MANTLE_REC_TEST_SHOW", "1"));
+        // the round mark at the card's top left: warm (red over blue) for bad news, the accent for good
+        (int R, int B) Mark()
+        {
+            var t = El(app, "rec.title")!.BoundingRectangle;
+            int s = Math.Max(1, t.Height / 18);
+            var p = Win32.Grab(t.X - 48 * s, t.Y, 36 * s, 36 * s);
+            long r = 0, b = 0;
+            for (int i = 0; i + 3 < p.Length; i += 4) { b += p[i]; r += p[i + 2]; }
+            return ((int)(r * 4 / p.Length), (int)(b * 4 / p.Length));
+        }
+        Second(app, "--test-surface=show:screenrec");
+        Running(app);
+        // the dot left of the clock: red, dimming with the seconds, or still where Windows' animation effects are off
+        var c = El(app, "rec.clock")!.BoundingRectangle;
+        double k = Win32.GetDpiForWindow(app.Hwnd) / 96.0;
+        int lo = int.MaxValue, hi = int.MinValue;
+        for (int i = 0; i < 22; i++, Thread.Sleep(100))
+        {
+            var q = Win32.Grab(c.X - (int)(14.5 * k), c.Y + c.Height / 2 - 1, 2, 2);
+            int red = q[2] - q[0];
+            lo = Math.Min(lo, red); hi = Math.Max(hi, red);
+        }
+        Assert.IsTrue(hi > 60, $"the dot is not red: red over blue {lo} to {hi}");
+        bool moves = !SystemParametersInfoW(0x1042, 0, out int on, 0) || on != 0;   // SPI_GETCLIENTAREAANIMATION
+        Assert.AreEqual(moves, hi - lo > 25, $"animation effects are {(moves ? "on" : "off")} and the dot went from {lo} to {hi}");
+        Recorder(app).Kill();
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording not saved", 10000), "no card after the recorder died:\n" + Tail(app));
+        Thread.Sleep(500);   // the card has grown to its size
+        var bad = Mark();
+        Host.Screenshot("screenrec-card-failed");
+        Assert.IsTrue(bad.R > bad.B + 8, $"the failed card's mark is not in the warning's colour: red {bad.R}, blue {bad.B}");
+        foreach (var id in new[] { "rec.open", "rec.copy", "rec.folder" }) Assert.IsNull(El(app, id), id + " is offered for a file that is not there");
+        var d = El(app, "rec.detail")!.BoundingRectangle;
+        Assert.IsTrue(d.Width <= 342 * Win32.GetDpiForWindow(app.Hwnd) / 96.0, $"the reason is {d.Width} px wide");
+
+        Second(app, "--test-surface=show:screenrec");
+        Assert.IsTrue(Host.Until(() => Counting(Name(app, "rec.clock")), 15000), "no control in the old card's place:\n" + Tail(app));
+        Assert.AreEqual("", Name(app, "rec.title"), "the old card is still there with the control");
+        Thread.Sleep(1200);
+        Assert.IsTrue(Counting(Name(app, "rec.clock")), "the old card's closing took the control with it");
+        si.Dispose();
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), Tail(app));
+        Thread.Sleep(500);
+        var good = Mark();
+        Assert.IsTrue(good.R - good.B < bad.R - bad.B - 8, $"a saved card's mark is as amber as a failed one's: red {good.R}, blue {good.B}");
+        var n = El(app, "rec.note")!.BoundingRectangle;
+        var px = Win32.Grab(n.X, n.Y, n.Width, n.Height);
+        int warm = 0;
+        for (int i = 0; i + 3 < px.Length; i += 4) if (px[i + 2] > 150 && px[i + 2] > px[i] + 60) warm++;
+        Assert.IsTrue(warm > 40, $"why it stopped is not in the warning's colour ({warm} such pixels)");
+    }
+
+    /// The recorder by itself (Mantle.Sidecar.exe --record), its settings as its first line. `test` lets it record the stand-in and nothing else.
+    static Role Record(StandIn si, string file, object more)
+    {
+        var spec = new Dictionary<string, object?> { ["mode"] = "window", ["hwnd"] = si.Hwnd.ToString(), ["fps"] = 30, ["audio"] = false, ["mic"] = false, ["out"] = Path.Combine(SaveDir, file), ["maxSecs"] = 2, ["minFreeMb"] = 256, ["test"] = true, ["allowPid"] = si.Pid };
+        foreach (var p in more.GetType().GetProperties()) spec[p.Name] = p.GetValue(more);
+        var r = new Role("--record");
+        r.Say(JsonSerializer.Serialize(spec));
+        return r;
+    }
+
+    /// REC-035, REC-036, REC-038, REC-065: each is refused before a picture is taken, in words, and leaves no file.
+    [TestMethod]
+    public void The_recorder_says_why_it_will_not_start_and_leaves_no_file()
+    {
+        using var si = Stand();
+        void No(string want, object more)
+        {
+            using var r = Record(si, "no.mp4", more);
+            StringAssert.StartsWith(r.Event("error", 15000).GetProperty("error").GetString(), want);
+            Assert.IsTrue(r.P.WaitForExit(5000), "the recorder stays after it refused: " + want);
+            Assert.AreEqual(0, Directory.Exists(SaveDir) ? Directory.GetFiles(SaveDir).Length : 0, "a file was left after: " + want);
+        }
+        No("there is not enough free disk space to record (", new { minFreeMb = 2000000000 });
+        No("there is no screen at that point", new { mode = "monitor", test = false, x = 90000, y = 90000 });
+        No("that window has closed", new { hwnd = "1" });
+        ShowWindow(new IntPtr(si.Hwnd), 6);   // SW_MINIMIZE
+        No("that window is minimized; restore it first", new { });
+    }
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+
+    /// REC-012, REC-013, REC-021, REC-030, REC-031, REC-033, REC-066: the length is the recorder's own limit, 2 s here and 4 hours in the app.
+    [TestMethod]
+    public void The_recorder_stops_at_its_limit_follows_a_window_that_moves_or_grows_and_never_writes_over_a_file()
+    {
+        using var si = Stand();
+        Directory.CreateDirectory(SaveDir);
+        string old = Path.Combine(SaveDir, "clip.mp4");
+        File.WriteAllText(old, "someone's older clip");
+        JsonElement Made(string name, object more, Action whileIt)
+        {
+            using var r = Record(si, "clip.mp4", more);
+            r.Event("started", 30000);
+            whileIt();
+            var done = r.Event("done", 20000);
+            Assert.AreEqual("it reached the 2-second limit", done.GetProperty("why").GetString());
+            Assert.AreEqual(name, done.GetProperty("name").GetString(), "the file's name when it is taken");
+            return Probe(Path.Combine(SaveDir, name));
+        }
+        var h = new IntPtr(si.Hwnd);
+        var p = Made("clip (2).mp4", new { fps = 60 }, () => SetWindowPos(h, IntPtr.Zero, 380, 300, 0, 0, 0x15));   // moved, same size
+        Plays(p, 1.8, 2.6, W, H, 60);
+        Colours(p, Red, Green, Blue, White);
+        SetWindowPos(h, IntPtr.Zero, 0, 0, W - 1, H - 1, 0x16);   // odd sides: the video's are the even ones below them
+        File.WriteAllText(old + ".part", "half of an older recording");
+        p = Made("clip (3).mp4", new { }, () => { Thread.Sleep(500); SetWindowPos(h, IntPtr.Zero, 0, 0, W + 160, H + 120, 0x16); });
+        Plays(p, 1.8, 2.6, W - 2, H - 2, 30);
+        Assert.AreEqual("someone's older clip", File.ReadAllText(old), "the older file was written over");
+        Assert.AreEqual("half of an older recording", File.ReadAllText(old + ".part"), "another recording's unfinished file was written over");
+        Assert.AreEqual(1, Directory.GetFiles(SaveDir, "*.part").Length, "a half-written file was left behind");
+    }
+
     /// What it costs: processor time of the recorder and of the app while recording, printed for the lane's notes.
     [TestMethod]
     public void What_a_recording_costs_is_measured()

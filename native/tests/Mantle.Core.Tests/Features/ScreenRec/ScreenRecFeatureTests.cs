@@ -16,7 +16,7 @@ using Xunit;
 namespace Mantle.Core.Tests.Features.ScreenRec;
 
 // lane rec-1221: the feature through its real commands, with a recorder that is a script. The real recorder runs in Mantle.UiTests/ScreenRec.
-public sealed class ScreenRecFeatureTests
+public sealed partial class ScreenRecFeatureTests
 {
     const string Ready = "{\"ev\":\"ready\",\"w\":640,\"h\":480,\"fps\":30,\"encoder\":{\"name\":\"Fake H264\",\"hardware\":true},\"border\":\"off\",\"audio\":{\"system\":\"on\",\"mic\":\"off\"}}\n";
     const string Started = "{\"ev\":\"started\",\"ms\":120}\n";

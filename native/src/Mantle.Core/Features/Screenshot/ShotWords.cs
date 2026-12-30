@@ -39,6 +39,8 @@ public static class ShotWords
     public const string NoPicture = "Windows did not give Mantle a picture of this screen, so it cannot be captured here. Use another screen, or press Esc.";
     public const string NoScreens = "Mantle could not match your screens to the capture: take it again";
     public const string NotDrawn = "no overlay page drew its frozen frame within 2500 ms";
+    /// <summary>The same on the card, for a person.</summary>
+    public const string TooSlow = "Mantle did not draw the picture of your screen in time: take it again";
     public const string NotSelected = "nothing was selected within 60 s";
     public const string Backstop = "backstop: the card never said it was dismissed";
 

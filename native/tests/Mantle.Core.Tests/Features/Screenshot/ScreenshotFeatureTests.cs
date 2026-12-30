@@ -22,7 +22,7 @@ namespace Mantle.Core.Tests.Features.Screenshot;
 /// test answers screenshot.ready / shown / commit as the surface would. The platform is a fake, so nothing here reads a
 /// screen, writes a clipboard or opens a window; the only real files are in a throwaway folder.
 /// </summary>
-public class ScreenshotFeatureTests
+public partial class ScreenshotFeatureTests
 {
     const string Two = """
         {"grab":7,"monitors":[
@@ -220,7 +220,7 @@ public class ScreenshotFeatureTests
         k.Time.AdvanceMs(2500);
         Assert.Equal("not drawn in time", k.End.Why);
         Assert.Single(k.Verb("shot.release"));
-        Assert.Equal(("note", "Screenshot not taken", "No overlay page drew its frozen frame within 2500 ms"), (k.Card.Kind, k.Card.Title, k.Card.Warn));
+        Assert.Equal(("note", "Screenshot not taken", "Mantle did not draw the picture of your screen in time: take it again"), (k.Card.Kind, k.Card.Title, k.Card.Warn));
         return Task.CompletedTask;
     });
 

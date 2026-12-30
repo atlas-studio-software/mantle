@@ -82,6 +82,7 @@ public sealed class ScreenRecCoreTests
         Assert.Null(ScreenRecCore.Reduce(s, J("{\"ev\":\"done\",\"why\":\"stop\",\"path\":\"a.mp4\"}"), "stop").Note);
         Assert.Equal("Stopped because a game started", ScreenRecCore.Reduce(s, J("{\"ev\":\"done\",\"why\":\"stop\",\"path\":\"a.mp4\"}"), "a game started").Note);
         Assert.Equal("Stopped because Mantle closed", ScreenRecCore.StopWords("Mantle closed"));
+        Assert.Equal("Stopped early: the graphics card was reset", ScreenRecCore.StopWords("error: the graphics card was reset"));
         RecStatus f = ScreenRecCore.Reduce(s, J("{\"ev\":\"error\",\"error\":\"the disk is full\"}"));
         Assert.Equal(new RecCard("Recording not saved", "the disk is full", true), ScreenRecCore.Card(f));
     }

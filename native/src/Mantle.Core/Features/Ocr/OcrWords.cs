@@ -5,7 +5,8 @@ namespace Mantle.Core.Features.Ocr;
 
 // lane r10-ocr: the plain words of Copy text (lib/features/screenshot.js PLAIN, #plainError, #noPaths, #missingCommand,
 // #checkOcr; OCR-003..006, 013, 021). The table is screenshot.js's whole PLAIN list, most specific first, the first
-// match wins, so an OCR reason reads exactly as Electron's card does. The raw reason goes to the log (paths removed).
+// match wins. One order differs from Electron: what the screen or the clipboard refused is named before the folder rules,
+// which else blame the Screenshots folder for it. An OCR reason reads exactly as Electron's card does. The raw reason goes to the log (paths removed).
 
 public static class OcrWords
 {
@@ -36,16 +37,18 @@ public static class OcrWords
         (new Regex(@"built without WinRT", I), NoWinRt),
         (new Regex(@"OCR", I), TryAgain),
         (new Regex(@"is gone|was released|replaced it", I), "the capture had already closed: take it again"),
-        (new Regex(@"UnauthorizedAccess|access (to [^,;]*)?(is )?denied|0x80070005|read-only", I), "Windows did not let Mantle save there: pick another folder in Mantle Settings > Screenshots"),
         (new Regex(@"disk is full|not enough space|0x80070070|0x80070027", I), "the disk is full: free some space and take it again"),
+        (new Regex(@"no memory|could not be allocated|OutOfMemory", I), "there was not enough memory for a picture this big"),
+        // The screen and the clipboard have folders and windows of their own that "could not be made": before the Screenshots folder.
+        (new Regex(@"BitBlt|screen DC|virtual screen|listed no monitors|frame folder|frame for monitor|memory DC|could not be captured", I), "Windows did not let Mantle read the screen: try again"),
+        (new Regex(@"holding the clipboard|clipboard could not be reached|clipboard did not answer|clipboard thread|empty the clipboard", I), "another app was using the clipboard: take it again"),
+        (new Regex(@"UnauthorizedAccess|access (to [^,;]*)?(is )?denied|0x80070005|read-only", I), "Windows did not let Mantle save there: pick another folder in Mantle Settings > Screenshots"),
         (new Regex(@"DirectoryNotFound|could not find a part of the path|could not be made|not a usable path|PathTooLong|network name|network path", I), "the screenshots folder could not be reached: pick another one in Mantle Settings > Screenshots"),
         (new Regex(@"999 (files named|screenshots with this name)", I), "that folder already has 999 screenshots taken in the same second"),
-        (new Regex(@"holding the clipboard|clipboard could not be reached|clipboard did not answer|clipboard thread", I), "another app was using the clipboard: take it again"),
         (new Regex(@"timed out|timeout|did not answer within", I), "Mantle took too long to answer: take it again"),
-        (new Regex(@"no memory|could not be allocated|OutOfMemory", I), "there was not enough memory for a picture this big"),
         (new Regex(@"outside the capture", I), "the selection was off the screen"),
         (new Regex(@"too small", I), "the selection was too small"),
-        (new Regex(@"BitBlt|screen DC|virtual screen|listed no monitors|frame folder|memory DC|could not be captured", I), "Windows did not let Mantle read the screen: try again"),
+        (new Regex(@"the desktop is \d+x\d+ physical pixels", I), "your screens are too big to capture together"),
     };
 
     /// <summary>A failure's reason for the card, in plain words (the raw one goes to the log). Never empty.</summary>
@@ -59,6 +62,7 @@ public static class OcrWords
         t = Regex.Replace(t, @"\b[A-Z]\w*Exception:\s*", "", C);
         t = Regex.Replace(t, @"\s*\((HRESULT |Win32 error |error )?0x[0-9A-F]{8}\)", "", I);
         t = Regex.Replace(t, @"\s*\(?(HRESULT |Win32 error )0x?[0-9A-F]+\)?:?", "", I);
+        t = Regex.Replace(t, @"\s*\(error \d+\)", "", I);
         t = Regex.Replace(t, @"\s+", " ", C).Trim();
         return t.Length > 0 ? t : NoReason;
     }

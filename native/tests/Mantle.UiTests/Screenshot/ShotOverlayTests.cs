@@ -510,6 +510,148 @@ public class ShotOverlayTests
         ShotApp.SameAsFrame(app.Saved(), new Rectangle(s.X + 300, s.Y + 300, int.Parse(size[0]), int.Parse(size[1])));
     }
 
+    /// Pixels of this place on the screen that pass.
+    static int Count(Rectangle r, Func<byte, byte, byte, bool> bgr)
+    {
+        var p = Win32.Grab(r.X, r.Y, r.Width, r.Height);
+        int n = 0;
+        for (int i = 0; i + 3 < p.Length; i += 4) if (bgr(p[i], p[i + 1], p[i + 2])) n++;
+        return n;
+    }
+
+    static int Red(Rectangle r) => Count(r, (b, g, red) => red > g + 60 && red > b + 60);
+    static int Amber(Rectangle r) => Count(r, (b, g, red) => red > 150 && red > b + 60 && g > b + 30 && red > g);
+
+    /// The brightest a button's icon and word get (in the dark theme: its ink).
+    static int Ink(AutomationElement w, string id)
+    {
+        var r = ShotApp.El(w, id).BoundingRectangle;
+        var p = Win32.Grab(r.X, r.Y, r.Width, r.Height);
+        int most = 0;
+        for (int i = 0; i + 3 < p.Length; i += 4) most = Math.Max(most, (p[i] + p[i + 1] + p[i + 2]) / 3);
+        return most;
+    }
+
+    /// SHOT-017, SHOT-018, SHOT-030, SHOT-050 (Copy text needs Windows' own reader on the machine; without it that part is said and left out).
+    [TestMethod]
+    public void The_lines_go_while_an_area_is_dragged_and_in_Full_screen_whose_ring_is_inside_the_screen()
+    {
+        using var app = new ShotApp("shot-lines");
+        var s = app.Screen;
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
+        var w = app.Open();
+        app.ClickAway(s.X + 700, s.Y + 600);
+        int Off(int x, int y) => ShotApp.Off(new Rectangle(s.X + x, s.Y + 250, 1, 100), dim: true, tol: 8) + ShotApp.Off(new Rectangle(s.X + 100, s.Y + y, 100, 1), dim: true, tol: 8);
+        Assert.IsTrue(Host.Until(() => Off(700, 600) == 200, 2000), $"both lines cross the screen at the pointer: {Off(700, 600)} of 200 pixels");
+        DragTo(new Point(s.X + 400, s.Y + 400), new Point(s.X + 800, s.Y + 620));
+        Assert.AreEqual(0, Off(800, 620) + Off(400, 400), "pixels of a line still there in a drag");
+        Mouse.Down(MouseButton.Right); Mouse.Up(MouseButton.Right); Mouse.Up(MouseButton.Left);
+        ShotApp.MoveTo(new Point(s.X + 820, s.Y + 640));
+        Assert.IsTrue(Host.Until(() => Off(820, 640) == 200, 2000), "the lines are back after a dropped drag");
+
+        Keyboard.Type(VirtualKeyShort.KEY_F);
+        OnlyOn(w, "shot.mode.full", "F");
+        var clear = new Rectangle(s.X + 750, s.Y + 560, 160, 160);
+        Assert.IsTrue(Host.Until(() => ShotApp.Off(clear, dim: false, tol: 0) == 0, 2000), $"{ShotApp.Off(clear, dim: false, tol: 0)} pixels round the pointer that are not the clear picture: a line or the dim is there");
+        Assert.IsFalse(ShotApp.White(ShotApp.One(new Rectangle(s.X, s.Y + 300, 2, 100), "the accent ring")), "the outer ring, on the screen's own edge, is the accent");
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(s.X + 2, s.Y + 300, 1, 100), "the white ring", 16)), "the inner ring is white");
+
+        Keyboard.Type(VirtualKeyShort.KEY_T);
+        if (!Host.Until(() => Pressed(w, "shot.mode.text"), 2000)) { Console.WriteLine("SHOT-TEXT not here: " + Text(w, "shot.hint")); Keyboard.Type(VirtualKeyShort.ESCAPE); app.Gone("Esc"); return; }
+        Assert.AreEqual("Copy text (T)", Tip(w, "shot.mode.text"));
+        for (int i = 0; i < 4; i++) Keyboard.Type(VirtualKeyShort.RIGHT);
+        int gx = 820 + (int)Math.Round(4 * Win32.GetDpiForWindow(app.Shown()) / 96.0);
+        Assert.IsTrue(Host.Until(() => Off(gx, 640) == 200, 2000), "in Copy text the lines go with the keys");
+        Keyboard.Type(VirtualKeyShort.RETURN);
+        using (Keyboard.Pressing(VirtualKeyShort.SHIFT)) for (int i = 0; i < 6; i++) { Keyboard.Type(VirtualKeyShort.RIGHT); Keyboard.Type(VirtualKeyShort.DOWN); }
+        Assert.IsTrue(Host.Until(() => Picking(w), 2000), "a pick by the keys in Copy text");
+        Keyboard.Type(VirtualKeyShort.RETURN);
+        app.Gone("Enter in Copy text");
+        Assert.AreEqual(0, Directory.GetFiles(app.Out).Length, "Copy text saves no picture");
+    }
+
+    /// SHOT-045, SHOT-066, SHOT-067, SHOT-069.
+    [TestMethod]
+    public void Record_is_red_in_its_button_round_the_screen_and_by_the_size()
+    {
+        using var app = new ShotApp("shot-red", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_RECORDER"] = "1" });
+        var s = app.Screen;
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
+        var w = app.Open();
+        app.ClickAway(s.X + 700, s.Y + 600);
+        double k = Win32.GetDpiForWindow(app.Shown()) / 96.0;
+
+        // a button under the pointer, and a pressed one, each has its own ground
+        var b = ShotApp.El(w, "shot.mode.full").BoundingRectangle;
+        var ground = new Rectangle(b.X + (int)(5 * k), b.Y + b.Height / 2, 2, 2);
+        (byte, byte, byte) At() => ShotApp.Px(ground.X, ground.Y);
+        var rest = At();
+        ShotApp.MoveTo(Mid(ShotApp.El(w, "shot.mode.full")));
+        Assert.IsTrue(Host.Until(() => At() != rest, 2000), "the button under the pointer looks as it did");
+        Thread.Sleep(200);
+        var over = At();
+        Mouse.Down(MouseButton.Left);
+        bool down = Host.Until(() => At() != over, 2000);
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600)); Mouse.Up(MouseButton.Left);
+        Assert.IsTrue(down, "a pressed button looks like one that is only under the pointer");
+
+        Keyboard.Type(VirtualKeyShort.KEY_F);
+        OnlyOn(w, "shot.mode.full", "F");
+        var button = ShotApp.El(w, "shot.record").BoundingRectangle;
+        Rectangle Dot() { var z = ShotApp.El(w, "shot.size").BoundingRectangle; return new Rectangle(z.X - (int)(16 * k), z.Y, (int)(15 * k), z.Height); }
+        Thread.Sleep(250);
+        int no = Red(button), noDot = Red(Dot());
+        Keyboard.Type(VirtualKeyShort.KEY_V);
+        Assert.IsTrue(Host.Until(() => Red(button) >= no + 20, 2000), $"Record's dot is not red: {no} red pixels before, {Red(button)} now");
+        Assert.IsTrue(Host.Until(() => Red(Dot()) >= noDot + 20, 2000), $"no red dot by the size: {noDot} red pixels before, {Red(Dot())} now");
+        Host.Screenshot("shot-record-full-dark");
+        var ring = ShotApp.One(new Rectangle(s.X, s.Y + 300, 2, 100), "the ring on the screen's edge");
+        Assert.IsTrue(ring.R > ring.G + 60 && ring.R > ring.B + 60, $"the ring inside the screen's edge is red: B{ring.B} G{ring.G} R{ring.R}");
+        Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(s.X + 2, s.Y + 300, 1, 100), "the white ring", 16)), "with the white one inside it");
+        Keyboard.Type(VirtualKeyShort.KEY_V);
+        Assert.IsTrue(Host.Until(() => Red(button) <= no + 4 && Red(Dot()) <= noDot + 4, 2000), "the red stays with Record off");
+        ring = ShotApp.One(new Rectangle(s.X, s.Y + 300, 2, 100), "the ring with Record off");
+        Assert.IsFalse(ring.R > ring.G + 60 && ring.R > ring.B + 60, "the ring is still red with Record off");
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.Gone("Esc");
+    }
+
+    /// SHOT-031, SHOT-032, SHOT-071, SHOT-074: a button that cannot work is fainter, under the pointer too, and the reason is in the warning's colour.
+    [TestMethod]
+    public void A_button_that_cannot_work_is_faint_and_its_reason_is_in_the_warnings_colour()
+    {
+        using var app = new ShotApp("shot-faint", env: new Dictionary<string, string> { ["MANTLE_SHOT_TEST_NOTEXT"] = "1" }, off: "screenrec");
+        var s = app.Screen;
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
+        var w = app.Open();
+        app.ClickAway(s.X + 700, s.Y + 600);
+        Thread.Sleep(250);
+        // the hint's pill is 72 down and at least 28 high, its words in the middle of it
+        var words = ShotApp.El(w, "shot.hint").BoundingRectangle;
+        Assert.AreEqual(72 + 14, (words.Top + words.Height / 2.0 - s.Y) / (Win32.GetDpiForWindow(app.Shown()) / 96.0), 3, "how far down the hint is");
+        int works = Ink(w, "shot.mode.window");
+        foreach (var id in new[] { "shot.mode.text", "shot.record" })
+        {
+            Assert.IsTrue(Ink(w, id) < works - 15, $"{id} is as bright ({Ink(w, id)}) as a button that works ({works})");
+            ShotApp.MoveTo(Mid(ShotApp.El(w, id)));
+            Thread.Sleep(250);
+            Assert.IsTrue(Ink(w, id) < works - 15, $"{id} under the pointer is as bright ({Ink(w, id)}) as a button that works ({works})");
+        }
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 600));
+        foreach (var (key, start) in new[] { (VirtualKeyShort.KEY_T, "Copy text is unavailable: "), (VirtualKeyShort.KEY_V, "Recording is unavailable: ") })
+        {
+            Keyboard.Type(VirtualKeyShort.KEY_R);
+            Hint(w, "Drag to capture an area \u00B7 Esc to cancel", "Rectangle");
+            Thread.Sleep(150);
+            int plain = Amber(ShotApp.El(w, "shot.hint").BoundingRectangle);
+            Keyboard.Type(key);
+            Assert.IsTrue(Host.Until(() => Text(w, "shot.hint").StartsWith(start, StringComparison.Ordinal), 2000), Text(w, "shot.hint"));
+            Assert.IsTrue(Host.Until(() => Amber(ShotApp.El(w, "shot.hint").BoundingRectangle) >= plain + 40, 2000), $"the reason is not in the warning's colour: {plain} such pixels in a plain hint, {Amber(ShotApp.El(w, "shot.hint").BoundingRectangle)} now");
+        }
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.Gone("Esc");
+    }
+
     [TestMethod]
     public void A_screen_without_a_picture_says_so_and_Esc_closes_it()
     {

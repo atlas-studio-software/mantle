@@ -256,7 +256,9 @@ public static class GifFirstFrame
             }
             else return (count, true);
 
-            if (prev != -1 && next == mask + 1 && codeSize < 12)
+            // No "not the first code after a clear": with a code size of 1 the first free code already needs 3 bits, so the codes
+            // grow right there. From size 2 up the first free code always fits, and this is the same as with that check.
+            if (next == mask + 1 && codeSize < 12)
             {
                 codeSize++;
                 mask = (1 << codeSize) - 1;
