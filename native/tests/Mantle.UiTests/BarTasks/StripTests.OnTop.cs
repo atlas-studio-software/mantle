@@ -124,24 +124,29 @@ public partial class StripTests
         big.Save(Path.Combine(Host.OutDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 
-    /// How wide (DIP) the badge's disc is: the longest row of pixels round the pin whose colour is the disc's own.
+    /// How wide (DIP) the badge's disc is: the row of pixels through its middle whose colour is the disc's own.
     static double Disc(System.Drawing.Rectangle pin, double s)
     {
         int cx = pin.Left + pin.Width / 2, cy = pin.Top + pin.Height / 2, n = (int)Math.Round(9 * s);
         var px = Win32.Grab(cx - n, cy - n, 2 * n + 1, 2 * n + 1);
         int W = 2 * n + 1;
-        // the disc's colour: the most coloured pixel beside the pin
         (int B, int G, int R) At(int x, int y) { int i = (y * W + x) * 4; return (px[i], px[i + 1], px[i + 2]); }
-        static int Colour((int B, int G, int R) c) => Math.Max(c.B, Math.Max(c.G, c.R)) - Math.Min(c.B, Math.Min(c.G, c.R));
+        static bool Same((int B, int G, int R) a, (int B, int G, int R) b) => Math.Abs(a.B - b.B) + Math.Abs(a.G - b.G) + Math.Abs(a.R - b.R) < 90;
+        // the disc's colour, 5 DIP from its middle: past the pin's 9 DIP glyph (4.5 each way), inside the disc (6.5). The colour most of
+        // the four places agree on; never the app's icon beside the disc
         int near = (int)Math.Round(5 * s);
-        var own = Enumerable.Range(n - near, 2 * near + 1).SelectMany(y => Enumerable.Range(n - near, 2 * near + 1).Select(x => At(x, y))).MaxBy(Colour);
-        bool Is((int B, int G, int R) c) => Math.Abs(c.B - own.B) + Math.Abs(c.G - own.G) + Math.Abs(c.R - own.R) < 90;
-        int best = 0;
-        for (int y = 0; y < W; y++)
+        var four = new[] { At(n - near, n), At(n + near, n), At(n, n - near), At(n, n + near) };
+        var own = four.MaxBy(a => four.Count(b => Same(a, b)));
+        // outwards from the middle: the pin may break the row, and past the pin the first other colour is the disc's edge
+        int glyph = (int)Math.Ceiling(4.5 * s);
+        int Reach(int y, int way)
         {
-            var on = Enumerable.Range(0, W).Where(x => Is(At(x, y))).ToArray();
-            if (on.Length > 0) best = Math.Max(best, on[^1] - on[0] + 1);
+            int last = 0;
+            for (int d = 0; d <= n; d++)
+                if (Same(At(n + way * d, y), own)) last = d;
+                else if (d > glyph) break;
+            return last;
         }
-        return best / s;
+        return Enumerable.Range(n - 1, 3).Max(y => Reach(y, -1) + Reach(y, 1) + 1) / s;
     }
 }
