@@ -52,6 +52,21 @@ public partial class LauncherTests
         r.Is(() => !r.Up_, "the toggle did not close it", 8000);
     }
 
+    [TestMethod]   // LAU-260
+    public void A_tap_on_the_Start_button_closes_the_open_launcher_and_it_stays_closed()
+    {
+        using var r = Rig.Up("uitest-launcher-tap", open: false);
+        var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
+        var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        for (int i = 1; i <= 8; i++) {                                       // down and up at once: the close and the click race
+            r.OpenIt();
+            ZOrder.Click(start.X, start.Y);
+            r.Is(() => !r.Up_, $"tap {i} on Start did not close the open launcher");
+            Thread.Sleep(500);
+            Assert.IsFalse(r.Up_, $"after tap {i} it came back by itself:\n" + Tail(r.App.Log));
+        }
+    }
+
     [TestMethod]   // LAU-025, 029, 271
     public void A_click_in_another_window_closes_it_and_Esc_hands_the_keyboard_back()
     {

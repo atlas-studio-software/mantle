@@ -68,4 +68,44 @@ public class LauncherKeyboardTests
     [InlineData(1000, -1, false)]
     [InlineData(-1, 1000, false)]         // Start by keyboard or a screen reader: a plain toggle
     public void A_click_that_closed_the_launcher_does_not_open_it_again(long press, long away, bool same) => Assert.Equal(same, SameClick.Closed(press, away));
+
+    [Fact]        // LAU-260
+    public void One_click_on_Start_closes_an_open_launcher_and_the_next_opens_it_in_whatever_order_they_are_heard()
+    {
+        // the press took the keyboard and closed it, then the click came
+        var s = new StartClick();
+        s.Opened();
+        s.Closed(true, 1000);
+        Assert.Equal(StartAsk.Nothing, s.Click(1002));
+        Assert.Equal(StartAsk.Open, s.Click(1032));                          // that close answered for one click only
+
+        // a tap: the click came first, and the keyboard's loss closed it before the click's own close got there
+        s = new StartClick();
+        s.Opened();
+        Assert.Equal(StartAsk.Close, s.Click(1000));
+        s.Closed(true, 1002);
+        s.CloseAnswered();
+        Assert.Equal(StartAsk.Open, s.Click(1030));
+
+        // two taps before either was answered: close, then open
+        s = new StartClick();
+        s.Opened();
+        Assert.Equal(StartAsk.Close, s.Click(1000));
+        Assert.Equal(StartAsk.Open, s.Click(1010));
+
+        // a close that was refused: it is still up, and the next click asks again
+        s = new StartClick();
+        s.Opened();
+        Assert.Equal(StartAsk.Close, s.Click(1000));
+        s.CloseAnswered();
+        Assert.Equal(StartAsk.Close, s.Click(2000));
+
+        // closed by Esc, or gone for a game: Start opens it, by keyboard too
+        s = new StartClick();
+        s.Opened();
+        s.Closed(false, 1000);
+        Assert.Equal(StartAsk.Open, s.Click(1001));
+        s.Opened();
+        Assert.Equal(StartAsk.Close, s.Click(-1));
+    }
 }

@@ -30,6 +30,43 @@ public static class SameClick
     public static bool Closed(long pressAt, long clickedAwayAt) => pressAt >= 0 && clickedAwayAt >= 0 && clickedAwayAt >= pressAt - SlackMs;
 }
 
+/// What a click on the Start button asks of the launcher.
+public enum StartAsk { Open, Close, Nothing }
+
+/// <summary>The launcher as the Start button must see it. The button's own press can close an open launcher (it loses the
+/// keyboard) before the click arrives or just after it, and a command takes a moment to get there. So what a click asks for is
+/// settled at the click: a plain toggle, run a moment later, opened again what the same click had just closed (a tap on a
+/// touchpad is down and up at once).</summary>
+public sealed class StartClick
+{
+    readonly object _gate = new();
+    bool _up, _closing;
+    long _awayAt = -1;
+
+    public void Opened() { lock (_gate) _up = true; }
+
+    /// clickedAway: it lost the keyboard or a click landed outside it. While a click's own close is on its way that is the same
+    /// click, and it answers for no later one.
+    public void Closed(bool clickedAway, long nowMs)
+    {
+        lock (_gate) { _up = false; if (clickedAway && !_closing) _awayAt = nowMs; }
+    }
+
+    /// pressAt: when the button went down, on the clock of Closed; -1 for the keyboard or a screen reader.
+    public StartAsk Click(long pressAt)
+    {
+        lock (_gate) {
+            if (_up && !_closing) { _closing = true; _awayAt = -1; return StartAsk.Close; }
+            if (!SameClick.Closed(pressAt, _awayAt)) return StartAsk.Open;
+            _awayAt = -1;                                                   // one close answers for one click
+            return StartAsk.Nothing;
+        }
+    }
+
+    /// The launcher has answered the close that Click asked for, with a yes or a no.
+    public void CloseAnswered() { lock (_gate) _closing = false; }
+}
+
 /// <summary>The background rebuild of the index (LAU-018): at most every 30 s, and a new search only when a source's count changed.</summary>
 public sealed class IndexFreshen
 {
