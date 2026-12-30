@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
+using Mantle.Core.Features.GameMode;
 using Mantle.Core.Features.TopBar;
 using Mantle.Core.Platform;
 using Xunit;
@@ -19,120 +20,35 @@ namespace Mantle.Core.Tests.Features.TopBar;
 public sealed partial class TopBarFeatureTests
 {
     static PlatformReply Json(string s) => PlatformReply.Success(JsonDocument.Parse(s).RootElement.Clone());
-    const string Valorant = "{\"procs\":[{\"pid\":4242,\"file\":\"VALORANT-Win64-Shipping.exe\"}]}";
-    const string TwoGames = "{\"procs\":[{\"pid\":4242,\"file\":\"VALORANT-Win64-Shipping.exe\"},{\"pid\":77,\"file\":\"cs2.exe\"}]}";
 
+    /// A listed game open or in front leaves the bar, its strip, its numbers and the edge as they are: only a full screen moves it.
     [Fact]
-    public void A_known_game_running_steps_aside_with_the_strip_let_go_and_comes_back_when_it_exits_TOP_267_268_269_270_271() => T(async (r, s) =>
+    public void A_listed_game_open_or_in_front_changes_nothing_on_the_bar() => T(async (r, s) =>
     {
         var f = await Up(r, s);
-        int reserves = Calls(r, "topbar.reserve"), releases = Calls(r, "topbar.release");
-        string scan = Valorant;
-        r.Platform.Handle("gamemode.scan", _ => Json(scan));
-        await Tick(r, 1100);   // the follower's own read (every RunMs while nothing drives the watch)
-        Assert.NotNull(f.RunningGame);
-        Assert.True(f.StepAside);
-        Assert.Equal("run", f.Kind);
-        Assert.True(r.Logged("stepped aside (game started): a known game running: the bar stays aside with its strip let go until it exits"));
-        Assert.True(r.Logged("a known game running; the top bar let go of the top 28 DIP and stepped aside until it exits"));
-        Assert.False(r.Lines.Any(l => l.Contains("VALORANT", StringComparison.Ordinal)), "the log names the game");
-        Assert.Equal(releases + 1, Calls(r, "topbar.release"));
-        Assert.Contains(r.Platform.Calls, c => c.Verb == "topbar.guard" && c.ArgsJson.Contains("\"on\":false"));
-        Assert.Contains(r.Platform.Calls, c => c.Verb == "topbar.stats" && c.ArgsJson.Contains("\"on\":false"));
-        Assert.False(Vis(r)[^1].Show);
-        Assert.Contains(r.Events.Published, p => p.Name == "topbar.close");
-        var st = await r.Bus.CallAsync("topbar.state");
-        Assert.StartsWith("VALORANT-Win64-Shipping.exe is running (a known game): the bar stays aside with its strip let go until it exits", st.Result.GetProperty("signal").GetString());
-        // TOP-268: overGames does not apply, a second game and a display change change nothing, nothing re-reserves
-        await r.Bus.CallAsync("topbar.overGames", new JsonObject { ["on"] = true });
-        scan = TwoGames;
-        await Tick(r, 1100);
-        await r.Bus.CallAsync("topbar.display", new JsonObject { ["kind"] = "metrics", ["changed"] = new JsonArray("bounds") });
-        await Tick(r, 1100);
-        Assert.True(f.StepAside);
-        Assert.Equal(reserves, Calls(r, "topbar.reserve"));
-        Assert.Equal(releases + 1, Calls(r, "topbar.release"));
-        Assert.Equal(2, f.RunningGame!.All.Count);
-        // TOP-271: a failing check says so in health and never takes the strip back mid-game
-        scan = "{\"procs\":[],\"procsReason\":\"the process list is still being read\"}";
-        await Tick(r, 1100);
-        Assert.True(r.Logged("cannot check for games starting: the process list is still being read; stays stepped aside for 2 known games until the check works again"));
-        Assert.True(f.StepAside);
-        Assert.False(r.Hub.Piece("topbar").Ok);
-        Assert.Equal("a game starting is not noticed, so the top bar can sit over it until it goes full screen: the process list is still being read", r.Hub.Piece("topbar").Reason);
-        // TOP-269: the last one exits: the strip is taken back once and the bar comes back
-        scan = "{\"procs\":[]}";
-        await Tick(r, 1100);
-        Assert.True(r.Logged("checking for games starting again"));
-        Assert.Null(f.RunningGame);
-        Assert.False(f.StepAside);
-        Assert.Contains(r.Lines, l => l.Contains("2 known games exited after ", StringComparison.Ordinal) && l.Contains(" s; the top bar takes back the top 28 DIP and comes back", StringComparison.Ordinal));
-        Assert.True(r.Logged("back (game exited): the game exited"));
-        Assert.Equal(reserves + 1, Calls(r, "topbar.reserve"));
-        Assert.True(Vis(r)[^1].Show);
-        await Tick(r, 400);
-        Assert.True(r.Hub.Piece("topbar").Ok);
-        // TOP-270: at rest the follower's own read stays on its RunMs pace only while nothing drives; game mode drives in the app
-        Assert.Equal(1000, TopBarFeature.RunMs);
+        await Tick(r, 7000);
+        int calls = r.Platform.Calls.Count(c => c.Verb is "topbar.reserve" or "topbar.release" or "topbar.guard" or "topbar.stats");
+        var all = new[] { new GameEntry("cs2.exe", "Counter-Strike 2", true) };
+        foreach (var front in new[] { "Counter-Strike 2", null, "Counter-Strike 2" })
+        {
+            r.Host.GameWatch.Say(new GameNow(true, ["Counter-Strike 2"], front, false, all));
+            await Tick(r, 2000);
+            Assert.False(f.StepAside);
+            Assert.True(Vis(r)[^1].Show);
+        }
+        Assert.Equal(calls, r.Platform.Calls.Count(c => c.Verb is "topbar.reserve" or "topbar.release" or "topbar.guard" or "topbar.stats"));
+        Assert.Equal(0, Calls(r, "gamemode.scan"));   // the bar never looks for games itself
     }, test: false);
 
     [Fact]
-    public void A_game_driven_hub_feeds_the_bar_and_a_hidden_bar_keeps_its_peek_off_while_a_game_runs_TOP_267_270() => T(async (r, s) =>
+    public void A_bar_the_user_hid_keeps_its_peek_while_a_listed_game_is_in_front_TOP_270() => T(async (r, s) =>
     {
         var f = await Up(r, s);
+        r.Host.GameWatch.Say(new GameNow(true, ["Counter-Strike 2"], "Counter-Strike 2", false, [new GameEntry("cs2.exe", "Counter-Strike 2", true)]));
         r.Host.FireChord("Win+Alt+T");
         await Tick(r, 100);
         Assert.True(f.PeekWatching);
-        int own = Calls(r, "gamemode.scan");
-        using var drive = r.Host.GameWatch.Drive(null);   // game mode reading: the bar no longer reads on its own
-        r.Host.GameWatch.Publish((JsonObject)JsonNode.Parse("{\"ok\":true,\"procs\":[{\"pid\":9,\"file\":\"cs2.exe\"}]}")!);
-        await Tick(r, 200);
-        Assert.NotNull(f.RunningGame);
-        Assert.False(f.PeekWatching);
-        Assert.True(r.Logged("peek: stopped watching the top edge: a known game started"));
-        Assert.True(r.Logged("a known game running; the top bar stepped aside until it exits (a --test instance holds no strip, so there was none to let go)"));
-        Assert.Equal(1000, r.Host.GameWatch.FastMs());   // a game runs: the reader goes to every second
-        await Tick(r, 3000);
-        Assert.Equal(own, Calls(r, "gamemode.scan"));
-        r.Host.GameWatch.Publish((JsonObject)JsonNode.Parse("{\"ok\":true,\"procs\":[]}")!);
-        await Tick(r, 200);
-        Assert.Null(f.RunningGame);
-        Assert.True(f.PeekWatching);   // still hidden by hand: the edge is watched again
-        Assert.True(f.Hidden);
-        Assert.True(r.Logged("app bar game exited: a --test instance never reserves space on the screen, so there was nothing to take back"));
-        Assert.Null(r.Host.GameWatch.FastMs());
     });
-
-    [Fact]
-    public void Mantle_restarted_mid_game_checks_for_games_before_the_reserve_so_the_strip_is_never_taken_TOP_272_251() => T(async (r, s) =>
-    {
-        var f = await Up(r, s, before: x => x.Platform.Handle("gamemode.scan", _ => Json(Valorant)));
-        await Tick(r, 7000);   // past the 1.5 s and 6 s re-checks
-        Assert.NotNull(f.RunningGame);
-        Assert.Equal(0, Calls(r, "topbar.reserve"));
-        Assert.True(r.Logged("app bar sidecar ready: not taken back: a known game is running; the strip comes back when it exits"));
-        Assert.True(r.Logged("app bar 6 s re-check: not taken back: a known game is running; the strip comes back when it exits"));
-        Assert.False(Vis(r).Any(v => v.Show));
-    }, test: false);
-
-    [Fact]
-    public void A_game_starting_while_a_reserve_is_on_its_way_lets_the_strip_go_again_at_once_TOP_252_250() => T(async (r, s) =>
-    {
-        var f = await Up(r, s);
-        bool fire = true;
-        r.Platform.Handle("topbar.reserve", x =>
-        {
-            if (fire) { fire = false; _ = f.SeenForTest((JsonObject)JsonNode.Parse("{\"ok\":true,\"procs\":[{\"pid\":9,\"file\":\"cs2.exe\"}]}")!); }
-            return Json("{\"ok\":true}");
-        });
-        int releases = Calls(r, "topbar.release");
-        var a = await r.Bus.CallAsync("topbar.shell", new JsonObject { ["why"] = "Explorer restarted" });   // TOP-250: Explorer came back
-        await Tick(r, 400);
-        Assert.True(a.Ok);
-        Assert.True(r.Logged("app bar Explorer restarted: a known game started meanwhile, so the strip was let go again"));
-        Assert.Equal(releases + 2, Calls(r, "topbar.release"));   // the game's own, then the reserve's
-        Assert.NotNull(f.RunningGame);
-    }, test: false);
 
     [Fact]
     public void Explorer_restarted_asks_for_the_strip_again_and_a_test_run_only_logs_the_dry_run_TOP_250() => T(async (r, s) =>
@@ -191,20 +107,18 @@ public sealed partial class TopBarFeatureTests
     }, test: false);
 
     [Fact]
-    public void Health_names_the_window_fight_first_then_the_game_watch_and_drops_the_fight_while_hidden_TOP_380_230() => T(async (r, s) =>
+    public void Health_names_the_window_fight_and_drops_it_while_hidden_TOP_380_230() => T(async (r, s) =>
     {
         var f = await Up(r, s);
-        r.Platform.Handle("gamemode.scan", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the sidecar is busy"));
-        await Tick(r, 1100);
-        Assert.Equal("a game starting is not noticed, so the top bar can sit over it until it goes full screen: the sidecar is busy", r.Hub.Piece("topbar").Reason);
+        var fine = r.Hub.Piece("topbar").Reason;
         await r.Bus.CallAsync("topbar.drift", new JsonObject { ["stuck"] = true, ["reason"] = "something keeps moving or resizing the top bar's window" });
         Assert.Equal("something keeps moving or resizing the top bar's window", r.Hub.Piece("topbar").Reason);
         await r.Bus.CallAsync("topbar.shown", new JsonObject { ["on"] = false });   // hidden: a fight pauses
-        Assert.Equal("a game starting is not noticed, so the top bar can sit over it until it goes full screen: the sidecar is busy", r.Hub.Piece("topbar").Reason);
+        Assert.Equal(fine, r.Hub.Piece("topbar").Reason);
         await r.Bus.CallAsync("topbar.shown", new JsonObject { ["on"] = true });
         Assert.Equal("something keeps moving or resizing the top bar's window", r.Hub.Piece("topbar").Reason);
         await r.Bus.CallAsync("topbar.drift", new JsonObject { ["stuck"] = false });
-        Assert.StartsWith("a game starting is not noticed", r.Hub.Piece("topbar").Reason);
+        Assert.Equal(fine, r.Hub.Piece("topbar").Reason);
         Assert.Null(f.DriftWhy);
     });
 
@@ -213,14 +127,13 @@ public sealed partial class TopBarFeatureTests
     {
         await Up(r, s);
         int watches = r.Platform.Calls.Count(c => c.Verb == "topbar.watch" && c.ArgsJson.Contains("\"on\":true"));
-        int pings = Calls(r, "ping"), scans = Calls(r, "gamemode.scan"), guards = r.Platform.Calls.Count(c => c.Verb == "topbar.guard" && c.ArgsJson.Contains("\"on\":true"));
+        int pings = Calls(r, "ping"), guards = r.Platform.Calls.Count(c => c.Verb == "topbar.guard" && c.ArgsJson.Contains("\"on\":true"));
         int dry = r.Lines.Count(l => l.Contains("app bar sidecar ready: dry run (--test)", StringComparison.Ordinal));
         r.Platform.SetStatus(PlatformState.Starting, "restarting");
         r.Platform.Retry();   // a new sidecar is ready
         await Tick(r, 400);
         Assert.Equal(pings + 1, Calls(r, "ping"));
         Assert.Equal(watches + 1, r.Platform.Calls.Count(c => c.Verb == "topbar.watch" && c.ArgsJson.Contains("\"on\":true")));
-        Assert.True(Calls(r, "gamemode.scan") > scans);   // the game check before the reserve, again
         Assert.Equal(guards + 1, r.Platform.Calls.Count(c => c.Verb == "topbar.guard" && c.ArgsJson.Contains("\"on\":true")));
         Assert.Equal(dry + 1, r.Lines.Count(l => l.Contains("app bar sidecar ready: dry run (--test)", StringComparison.Ordinal)));
         Assert.True(Vis(r)[^1].Show);

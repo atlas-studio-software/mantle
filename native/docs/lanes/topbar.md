@@ -383,16 +383,9 @@ this area.
 - **TOP-297 hot corners:** the peek reads `CornerClaims.Live.Claims(pt, display)` (read only; `TopBarFeature.Corners`
   is the seam the tests swap). An ACTIVE corner's 6x6 DIP square never peeks; an Off corner takes nothing; a peek out
   stays when the cursor slides into the corner; with the corners stopped the whole edge peeks.
-- **Known games RUNNING (TOP-267..272, `TopBarFeature.Games.cs`):** a `GameWatchFollower` on the host's `GameWatch`.
-  Game mode drives the watch, so the bar has no timer of its own at rest; joining makes game mode's idle tick go from
-  3 s to its 12 s backstop (the bar's focus events feed it). Only with nothing driving does the follower read
-  `gamemode.scan {procs:true}` (3 s) every 1 s, as Electron. A game starting: Decide("game started") (hides, closes
-  menus, stats off), the peek watch stops, the guard goes off, the strip is let go. While it runs nothing re-reserves
-  (display changes, the 1.5 / 6 s re-checks, Explorer, re-register) and the guard stays off. A failing check keeps the
-  bar aside and goes into health. The start reads the games before the reserve. `MANTLE_TOPBAR_TEST_GAME` (--test only)
-  adds exe names, as Electron's. The log never names the game ("a known game", "N known games").
-- **The strip races (TOP-251/252):** never reserved while a game runs; a game starting while a reserve is in flight
-  lets it go again at once.
+- **Games (TOP-251, 252, 257, 267..272, changed 2026-12-26 with the new game mode, `docs/lanes/gamemode.md`):** the bar reads
+  no game list and does nothing because a game is open. It keeps its place, its strip, its guard, its numbers and its peek.
+  A full-screen window in front still hides it by the normal rule, a game's or not, and `overGames` counts for all of them.
 - **The window fight (TOP-227..232):** the rules are `TopBarDrift` (Core), the runner `TopBarSurface.Drift.cs`. The
   subclass hears WM_WINDOWPOSCHANGED, the check runs 250 ms later, once. Nothing runs while the window stays put.
   The surface reports the fight to the feature (`topbar.drift`); health drops it while the bar is hidden. Units are

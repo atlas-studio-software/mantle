@@ -197,13 +197,4 @@ public static class GameCore
     /// "Wed 9:41 PM"
     public static string At(double ms, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds((long)ms), zone).ToString("ddd h:mm tt", CultureInfo.InvariantCulture);
-
-    /// The game's name out of the reason Mantle rests ("resting while VALORANT runs"); "a game" when it does not name one.
-    public static string GameOf(string? why)
-    {
-        const string resting = "resting while ", runs = " runs";
-        var w = why ?? "";
-        if (w.StartsWith(resting, StringComparison.Ordinal)) w = w[resting.Length..];
-        return Mantle.Core.Features.GameMode.GameModePlan.RestIsGame(w) && w.Length > runs.Length ? w[..^runs.Length] : "a game";
-    }
 }

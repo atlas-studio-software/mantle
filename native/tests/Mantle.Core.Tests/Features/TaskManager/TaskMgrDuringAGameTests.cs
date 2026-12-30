@@ -15,8 +15,8 @@ namespace Mantle.Core.Tests.Features.TaskManager;
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class TaskMgrAlone { public const string Name = "taskmgr alone"; }
 
-/// <summary>TM-015, the native part (the user, 2026-11-16): a press on the bar's icon opens the task manager during a game too,
-/// and it rests again when it closes. The keys stay Windows' the whole time.</summary>
+/// <summary>TM-015, the native part (the user, 2026-11-16): a press on the bar's icon opens the task manager while Mantle rests too,
+/// and it rests again when it closes. Game mode never makes Mantle rest; only --test-rest does. The keys stay Windows' the whole time.</summary>
 [Collection(TaskMgrAlone.Name)]
 public sealed class TaskMgrDuringAGameTests : IDisposable
 {

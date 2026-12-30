@@ -931,8 +931,6 @@ function Stage-cal {
 # (tools/parity/media/run-media-parity.ps1). Floors a little under the lowest ssim seen; they only move up.
 $Floors['media light'] = 0.74   # 0.7717 (run 43014608940, after the text sizes matched bar.css; 0.5596 before)
 $Floors['media dark']  = 0.69   # 0.7190 (same run; 0.6158 before)
-$Floors['gamemode light'] = 0.68   # lane native-r7-media3: the quick-settings Game mode row (head + switch line); 0.7076 (run 43037040342)
-$Floors['gamemode dark']  = 0.62   # 0.6493 (same run)
 function Stage-media {
   $out = Join-Path $Out 'parity\media'
   $go = Lane-Ready 'tools\parity\media\run-media-parity.ps1'
@@ -941,20 +939,19 @@ function Stage-media {
   $code = Run 'media' 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'parity\media\run-media-parity.ps1'), '-Exe', $exe, '-Out', $out)
   $log = Join-Path $logs 'media.log'
   $rows = Scores $log '^MEDIA-PARITY media-(\w+): ssim=([\d.]+)'
-  $gmRows = Scores $log '^MEDIA-PARITY gamemode-(\w+): ssim=([\d.]+)'
   Select-String -Path $log -Pattern '^MEDIA-PARITY ' -ErrorAction SilentlyContinue | ForEach-Object { Say ('    ' + (Short $_.Line)) }
   $sum = @(Select-String -Path $log -Pattern '^MEDIA-PARITY summary: (\d+) scored of (\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1)
   if (-not $sum.Count) { return "FAILED (no MEDIA-PARITY summary line; exit $code; $(Short (Get-Content $log -Tail 1)))" }
   $bad = @(); $got = @()
   $scored = [int]$sum[0].Matches[0].Groups[1].Value; $of = [int]$sum[0].Matches[0].Groups[2].Value
-  if ($scored -lt 4 -or $of -ne 4) { $bad += "$scored of $of pairs scored" }
-  foreach ($k in 'media', 'gamemode') { foreach ($t in 'light', 'dark') {
-    $src = if ($k -eq 'media') { $rows } else { $gmRows }
-    $r = @($src | Where-Object { $_.Tag -eq $t } | Select-Object -Last 1); $f = $Floors["$k $t"]
+  if ($scored -lt 2 -or $of -ne 2) { $bad += "$scored of $of pairs scored" }
+  foreach ($t in 'light', 'dark') {
+    $k = 'media'
+    $r = @($rows | Where-Object { $_.Tag -eq $t } | Select-Object -Last 1); $f = $Floors["$k $t"]
     if (-not $r.Count) { $bad += "$k $t not scored" }
     elseif ($r[0].Ssim -lt $f) { $bad += ("{0} {1} ssim {2:N4} under its floor {3}" -f $k, $t, $r[0].Ssim, $f) }
     else { $got += ("{0} {1} {2:N4} >= {3}" -f $k, $t, $r[0].Ssim, $f) }
-  } }
+  }
   if ($code -ne 0) { $bad += "exit $code" }
   if ($bad.Count) { return "FAILED ($($bad -join '; '))" }
   return "ok ($scored of $of scored, ssim $($got -join ', '))"

@@ -44,12 +44,11 @@ public sealed partial class TopBarFeature
     public static void SessionEnding() => _ = _current?.SessionEnd();
 
     /// TOP-258: Windows is ending the session: the strip is let go now and never taken again by this run (display
-    /// changes and pending re-checks find _ending), and the game loop stops.
+    /// changes and pending re-checks find _ending).
     public async Task SessionEnd()
     {
         if (_ending || _stopped) return;
         _ending = true;
-        RunLoopStop();
         if (!_live || _hwnd == System.IntPtr.Zero) { _ctx.Log("Windows is ending the session: a --test instance holds no strip, so there was none to let go"); return; }
         _ctx.Log("Windows is ending the session: the top bar let go of its strip now, so the next start finds none left over");
         var r = await ReleaseStrip("Windows is ending the session");

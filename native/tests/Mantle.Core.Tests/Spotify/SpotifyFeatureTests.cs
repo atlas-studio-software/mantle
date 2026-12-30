@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
+using Mantle.Core.Features.GameMode;
 using Mantle.Core.Features.LauncherIndex;
 using Mantle.Core.Features.Run;
 using Mantle.Core.Features.Spotify;
@@ -147,7 +148,7 @@ public class SpotifyFeatureTests
         Assert.Equal("off", k.Shown.S("state"));
         k.Fake.Wire.Ops.Clear();
         var verbs = k.R.Bus.Names.Where(n => n.StartsWith("spotify.", StringComparison.Ordinal) && n != SpotifyOpen.Command).Select(n => n["spotify.".Length..]).ToList();
-        Assert.Equal(21, verbs.Count);
+        Assert.Equal(20, verbs.Count);
         foreach (var verb in verbs)
         {
             var r = await k.Call(verb);
@@ -224,11 +225,10 @@ public class SpotifyFeatureTests
         Assert.True((await k.Call("start")).Is("ok"));
     });
 
-    [Theory]
-    [InlineData("gameclose", SpotifyFeature.CloseForGames, "closeOn", SpotifyRevive.CloseToggle)]
-    [InlineData("revive", SpotifyFeature.Revive, "on", SpotifyRevive.Toggle)]
-    public void The_cards_game_switches_are_saved_and_the_card_follows(string verb, string key, string shown, string label) => T(async k =>
+    [Fact]
+    public void The_cards_game_switch_is_saved_and_the_card_follows() => T(async k =>
     {
+        const string verb = "revive", key = SpotifyFeature.Revive, shown = "on", label = SpotifyRevive.Toggle;
         await k.Call("status");
         Assert.True(k.Shown["revive"].Is(shown));   // on until someone turns it off
         var r = await k.Call(verb, new JsonObject { ["on"] = false });
@@ -247,25 +247,17 @@ public class SpotifyFeatureTests
     });
 
     [Fact]
-    public void A_game_leaves_a_Spotify_alone_that_Mantle_did_not_start() => T(async k =>
+    public void A_game_closes_and_trims_nothing_of_Spotify() => T(async k =>
     {
         k.Fake.Proc.Pids.Add(77);
         k.Fake.Plays("VALORANT.exe");
-        await k.R.Host.RestAllAsync("VALORANT runs");
-        await k.Until(() => k.R.Logged("Spotify was kept open for VALORANT"), "the game was heard");
-        Assert.True(k.R.Logged("1 Spotify process, none started by Mantle"));
+        k.R.Host.GameWatch.Say(new GameNow(true, new[] { "VALORANT" }, "VALORANT", false, GameList.Builtin));
+        k.R.Time.AdvanceMs(120_000);
+        await Task.Yield();
         Assert.Empty(k.Fake.Proc.Did);
-        await k.R.Host.WakeAllAsync("the game closed");
+        Assert.Equal(new[] { 77 }, k.Fake.Proc.Pids);
+        Assert.DoesNotContain("spotify.gameclose", k.R.Bus.Names);   // the old switch is gone
     });
-
-    [Fact]
-    public void With_the_switch_off_a_game_changes_nothing() => T(async k =>
-    {
-        k.Fake.Plays("VALORANT.exe");
-        await k.R.Host.RestAllAsync("VALORANT runs");
-        await k.Until(() => k.R.Logged($"“{SpotifyRevive.CloseToggle}” is off, so Spotify is left alone"), "the switch was read");
-        Assert.Empty(k.Fake.Proc.Did);
-    }, before: k => k.Store.Put(SpotifyFeature.CloseForGames, JsonValue.Create(false)));
 
     [Fact]
     public void A_Spotify_started_from_the_launcher_is_hidden_and_shown_when_it_is_opened_there() => T(async k =>
@@ -287,19 +279,18 @@ public class SpotifyFeatureTests
     });
 
     [Fact]
-    public void Its_settings_are_the_three_that_Electron_has()
+    public void Its_settings_are_Electrons_without_closing_Spotify_for_a_game()
     {
-        Assert.Equal(new[] { "closeForGames", "reviveAfterGames", "trimAboveMB" }, SpotifyFeature.Options.Select(o => o.Key));
-        Assert.Equal(new object?[] { true, true, 400d }, SpotifyFeature.Options.Select(o => o.Default));
-        var trim = SpotifyFeature.Options[2];
+        Assert.Equal(new[] { "reviveAfterGames", "trimAboveMB" }, SpotifyFeature.Options.Select(o => o.Key));
+        Assert.Equal(new object?[] { true, 400d }, SpotifyFeature.Options.Select(o => o.Default));
+        var trim = SpotifyFeature.Options[1];
         Assert.Equal(50d, trim.Min);
         Assert.Equal(4000d, trim.Max);
         Assert.Equal("MB", trim.Unit);
         Assert.Equal(50d, trim.Step);
-        Assert.Equal(new[] { "Close Spotify while I game", "Restart Spotify after games", "Trim the hidden Spotify above" }, SpotifyFeature.Options.Select(o => o.Label));
+        Assert.Equal(new[] { "Restart Spotify after games", "Trim the hidden Spotify above" }, SpotifyFeature.Options.Select(o => o.Label));
         Assert.Equal(new[]
         {
-            "Only when no music is playing; it comes back hidden when the game exits",
             "A Spotify that closed while a game ran is started again, hidden, after it",
             "Its memory is handed back to Windows when the whole Spotify tree passes this",
         }, SpotifyFeature.Options.Select(o => o.Help));

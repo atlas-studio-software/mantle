@@ -44,7 +44,6 @@ public sealed partial class TopBarFeatureTests
         r.Platform.Answer("topbar.stats", "{\"ok\":true}");
         r.Platform.Answer("topbar.reserve", "{\"ok\":true}");
         r.Platform.Answer("topbar.release", "{\"ok\":true}");
-        r.Platform.Answer("gamemode.scan", "{\"procs\":[]}");   // no known game runs (TopBarFeature.Games.cs)
         r.Platform.Start();
     }
 

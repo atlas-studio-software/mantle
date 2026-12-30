@@ -130,7 +130,7 @@ public class SettingsLinksTests
         Assert.Contains(new Place("mantle", null, "mantle.corners"), all);
         Assert.Contains(new Place("mantle", null, SettingsSearch.FeatureRow("topbar")), all);
         Assert.Contains(new Place("network"), all);
-        Assert.Contains(new Place("mantle", null, SettingsSearch.FeatureRow("gamemode")), all);
+        Assert.Contains(new Place("gaming", "game-mode"), all);
     }
 
     [Theory]

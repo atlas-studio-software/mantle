@@ -101,26 +101,20 @@ public static class PowerPage
                 new ButtonRow("power.gamemode", "Game mode")
                 {
                     Text = "Game mode options", Show = r => Game(r["game"]),
-                    Go = new Place("mantle", null, SettingsSearch.FeatureRow("gamemode")),
+                    Go = new Place("gaming", "game-mode"),
                 }),
         ],
     };
 
     const string NoWhy = "Windows gave no reason";
 
-    /// What Mantle's game mode is doing (settings.js:1047). The button works whatever this says.
+    /// What Mantle's game mode is doing, in its own line. The button works whatever this says.
     static Look Game(Reading g)
     {
         if (g.IsWaiting) return new() { Help = "Reading…" };
         if (!g.Ok) return new() { Reason = "Game mode could not be read: " + g.Reason };
-        var watching = !g.No("watching");
-        return new()
-        {
-            Help = g.No("enabled") ? "Switched off in Mantle"
-                : g.Yes("on") ? "On" + (Say.Words(g, "game.file") is { } file ? " · " + file : "") + (g.Text("how") == "manual" ? " · turned on by hand" : "")
-                : "Off · " + (!watching ? "games are not being watched" : g.Yes("auto") ? "turns on by itself when a game starts" : "turns on only by hand"),
-            Reason = watching ? null : Say.Cap(Say.Words(g, "reason") ?? "Mantle gave no reason"),
-        };
+        bool blind = g.Yes("on") && g.No("watching") && g.Some("watchWhy") is { } why && why != "starting";
+        return new() { Help = blind ? "" : g.Text("line"), Reason = g.Some("warn") is { } trouble ? Say.Cap(trouble) : blind ? g.Text("line") : null };
     }
 
     static bool HasBattery(Readings r) => r["power"].Yes("caps.battery");

@@ -51,7 +51,6 @@ public class TopBarQsRowTests
         Assert.Equal("Aside · a video full screen", Aside("video"));
         Assert.Equal("Aside · Chrome full screen", Aside("video", ",\"video\":{\"app\":\"Chrome\"}"));
         Assert.Equal("Aside · a game", Aside("game"));
-        Assert.Equal("Aside · a game", Aside("run"));
         Assert.Equal("Aside · locked", Aside("lock"));
         var other = Shown(); other["chord"] = "Ctrl+Q";
         Assert.Equal("Shown · Ctrl+Q hides it", TopBarQsRow.Of(other).Sub);   // the chord the feature names

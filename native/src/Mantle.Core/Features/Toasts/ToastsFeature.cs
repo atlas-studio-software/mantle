@@ -34,7 +34,7 @@ namespace Mantle.Core.Features.Toasts;
 //
 // MANTLE'S OWN BANNERS (OwnBanners, Shared): shown with the switch off and without notification access (they are
 // Mantle's, not an app's), held while Windows would be quiet and tried again every OwnRetryMs. An ALARM (the timer's done
-// pop-up) is not held: the user asked for that moment, and the timer itself waits for a game (lib/features/timer.js).
+// pop-up) is not held: the user asked for that moment, and the timer itself waits for a game while pop-ups are held (TIMER-056).
 //
 // A TOAST IS COMING: the sidecar says so before it reads the list; the surface makes its window meanwhile ("toasts.coming"),
 // and closes it again when no banner came within PrewarmMs (it was quiet, removed, or not one Mantle draws).

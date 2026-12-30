@@ -14,13 +14,13 @@ using Microsoft.UI.Xaml.Media;
 namespace Mantle.App.Surfaces.Bar.GameMode;
 
 /// <summary>
-/// The Game mode row in the quick-settings panel (ui/bar/gamemode.js + gamemode.css .gmrow): the header ("Game mode" and
-/// ONE status on the right), a switch that says what a click does ("Turn on" / "Turn off", the track shows the state)
-/// with "Details" beside it, one line under it only when something needs reading (warning ink for a failure), and,
-/// opened, what game mode changed or would change plus its three options. It reads <c>gamemode.state</c> (and its push)
-/// and calls <c>gamemode.set</c> / <c>gamemode.auto</c> / <c>gamemode.liftSaver</c> / <c>gamemode.boost</c>. Words come
-/// from <see cref="GameModeView"/>. Ids: qs.gamemode, qs.gamemode.sub, .switch, .more, .why, .list, .row.&lt;key&gt;,
-/// .last, .opt.&lt;key&gt;. Log: <c>qs: game mode row: switched on|off (...)</c>, <c>qs: game mode row: details open|closed</c>.
+/// The Game mode row in the quick-settings panel: the header ("Game mode" and ONE status on the right: the game in front, or
+/// that none is open), a switch that says what a click does ("Turn on" / "Turn off", the track shows the state) with
+/// "Details" beside it, one line under it while a game is open or something needs reading (warning ink for a failure), and,
+/// opened, what is changed for the game and how the last one ended. What a game changes is chosen in Settings. It reads
+/// <c>gamemode.state</c> (and its push) and calls <c>gamemode.set</c>. Words come from <see cref="GameModeView"/>.
+/// Ids: qs.gamemode, qs.gamemode.sub, .switch, .more, .why, .list, .row.&lt;key&gt;, .last.
+/// Log: <c>qs: game mode row: switched on|off (...)</c>, <c>qs: game mode row: details open|closed</c>.
 /// </summary>
 internal sealed class GameModeRow
 {
@@ -43,8 +43,8 @@ internal sealed class GameModeRow
     readonly Canvas _chev = new() { Width = 8, Height = 8 };
     readonly Microsoft.UI.Xaml.Shapes.Polyline _chevLine = new() { StrokeThickness = 1.5, Points = { new(1, 2), new(4, 5), new(7, 2) } };
     readonly Border _listBox;
-    readonly StackPanel _list = new() { Spacing = 2 }, _opts = new() { Margin = new Thickness(0, 4, 0, 0) };
-    readonly Dictionary<string, CheckBox> _boxes = new(StringComparer.Ordinal);
+    readonly StackPanel _list = new() { Spacing = 2 };
+    string _listed = "";
 
     /// <param name="takeKeys">A --test panel only (MANTLE_TEST_QS_KEYS=1): Details opened by a click takes the keyboard, so
     /// a test can press Esc in it (a live panel has the keyboard already).</param>
@@ -79,7 +79,7 @@ internal sealed class GameModeRow
         var moreFace = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         moreFace.Children.Add(_moreText); moreFace.Children.Add(_chev);
         _more = MakeButton("qs.gamemode.more", "Details", moreFace);
-        ToolTipService.SetToolTip(_more, "What game mode changes, and its two options");
+        ToolTipService.SetToolTip(_more, "What is changed for the game in front, and how the last one ended");
         _more.Click += (_, _) => { _open = !_open; _log($"qs: game mode row: details {(_open ? "open" : "closed")}"); Paint(); if (_open) TestKeys(); };
         Grid.SetColumn(_more, 1);
         line.Children.Add(_sw); line.Children.Add(_more);
@@ -91,11 +91,6 @@ internal sealed class GameModeRow
         _listBox = new Border { Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(4), CornerRadius = new CornerRadius(6), Child = new ScrollViewer { MaxHeight = 212, Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
         AutomationProperties.SetAutomationId(_listBox, "qs.gamemode.list");
         Root.Children.Add(_listBox);
-        Opt("auto", "Turn on by itself for games", "gamemode.auto", "Game mode starts when a known game starts and ends when it closes");
-        Opt("liftSaver", "Lift Energy saver while gaming on battery", "gamemode.liftSaver", "Energy saver forces Best power efficiency; this lifts it for the game and puts it back after");
-        Opt("boost", "Boost: free memory and power for the game", "gamemode.boost", "Background apps get Efficiency mode, and a minute in, idle ones hand their unused memory back to Windows once. Nothing is ever closed; everything goes back when the game ends");
-        AutomationProperties.SetAutomationId(_opts, "qs.gamemode.opts");
-        Root.Children.Add(_opts);
         Paint();
     }
 
@@ -134,7 +129,7 @@ internal sealed class GameModeRow
     {
         long now = Environment.TickCount64;
         var gv = GameModeView.Of(_st);
-        if (_link == null || !GameModeView.SwitchTakes(gv.Dead, gv.Pending, _inflight, _lastClick, now)) { _log("qs: game mode row: a click on the switch was held back (one decision)"); return; }
+        if (_link == null || !GameModeView.SwitchTakes(gv.Dead, _inflight, _lastClick, now)) { _log("qs: game mode row: a click on the switch was held back (one decision)"); return; }
         _lastClick = now;
         bool want = !(_st != null && GameModeJson.True(_st["on"]));
         _inflight = true; _note = null; Paint();
@@ -143,8 +138,8 @@ internal sealed class GameModeRow
         if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && JsonNode.Parse(r.Result.GetRawText()) is JsonObject st)
         {
             _st = st;
-            if (GameModeJson.False(st["ok"])) _note = "Game mode didn't switch: " + (GameModeJson.Str(st["reason"]) ?? "no reason was given");
-            _log($"qs: game mode row: switched {(want ? "on" : "off")} ({(GameModeJson.False(st["ok"]) ? "refused: " + GameModeJson.Str(st["reason"]) : "on=" + (GameModeJson.True(st["on"]) ? "true" : "false"))})");
+            if (GameModeJson.False(st["ok"])) _note = "Game mode didn't switch: " + (GameModeJson.Str(st["error"]) ?? "no reason was given");
+            _log($"qs: game mode row: switched {(want ? "on" : "off")} ({(GameModeJson.False(st["ok"]) ? "refused: " + GameModeJson.Str(st["error"]) : "on=" + (GameModeJson.True(st["on"]) ? "true" : "false"))})");
         }
         else { _note = "Game mode didn't switch: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: the switch failed: {r.Error}"); }
         Paint(); _refit();
@@ -158,27 +153,6 @@ internal sealed class GameModeRow
         _log($"qs: game mode row: details {(ok ? "took" : "did not take")} the keyboard (test): {words}");
     }
 
-    void Opt(string key, string label, string cmd, string help)
-    {
-        var box = new CheckBox { Content = Text(label, 12), MinHeight = 28, Padding = new Thickness(6, 0, 0, 0), Margin = new Thickness(8, 0, 8, 0), FontFamily = _font };
-        AutomationProperties.SetAutomationId(box, "qs.gamemode.opt." + key);
-        AutomationProperties.SetName(box, label);
-        AutomationProperties.SetHelpText(box, help);
-        ToolTipService.SetToolTip(box, help);
-        box.Click += async (_, _) => {
-            if (_link == null) return;
-            bool want = box.IsChecked == true;
-            box.IsEnabled = false;
-            var r = await _link.CallAsync(cmd, new JsonObject { ["on"] = want });
-            box.IsEnabled = true;
-            if (r.Ok && r.Result.ValueKind == JsonValueKind.Object && JsonNode.Parse(r.Result.GetRawText()) is JsonObject st) { _st = st; _log($"qs: game mode row: {key} {(want ? "on" : "off")}"); }
-            else { box.IsChecked = !want; _note = "That setting didn't change: " + GameModeView.PlainWords(r.Error); _log($"qs: game mode row: {key} did not change: {r.Error}"); }
-            Paint();
-        };
-        _boxes[key] = box;
-        _opts.Children.Add(box);
-    }
-
     void Paint()
     {
         var v = GameModeView.Of(_st);
@@ -189,11 +163,11 @@ internal sealed class GameModeRow
         _swText.Text = v.Label;
         _swText.Foreground = v.Dead ? _b("LgInk3") : _b("LgInk");
         AutomationProperties.SetName(_sw, "Game mode: " + v.Label);
-        AutomationProperties.SetItemStatus(_sw, (v.On ? "on" : "off") + (v.Pending || _inflight ? "; pending" : "") + (v.Dead ? "; dead" : ""));
+        AutomationProperties.SetItemStatus(_sw, (v.On ? "on" : "off") + (_inflight ? "; pending" : "") + (v.Dead ? "; dead" : ""));
         AutomationProperties.SetHelpText(_sw, v.Tip);
         ToolTipService.SetToolTip(_sw, v.Tip);
         _sw.IsEnabled = !v.Dead;
-        _sw.Opacity = v.Pending || _inflight ? .6 : 1;
+        _sw.Opacity = _inflight ? .6 : 1;
         double h = _dark ? 30 : 28;
         _sw.Height = h; _more.Height = h;
         _sw.Padding = _more.Padding = new Thickness(_dark ? 12 : 10, 0, _dark ? 12 : 10, 0);
@@ -210,41 +184,41 @@ internal sealed class GameModeRow
         _chev.RenderTransform = new RotateTransform { Angle = _open ? 180 : 0, CenterX = 4, CenterY = 4 };
         AutomationProperties.SetName(_more, _open ? "Hide details" : "Details");
         AutomationProperties.SetItemStatus(_more, _open ? "expanded" : "collapsed");
-        _more.IsEnabled = !(v.Dead && !(_st != null && _st["error"] == null));
+        _more.IsEnabled = !v.Dead;
         string words = _note ?? v.Why;
         _why.Text = words; _why.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _why.Foreground = _note != null || v.Warn ? _b("LgWarn") : _b("LgInk2");
         AutomationProperties.SetName(_why, words);
         AutomationProperties.SetItemStatus(_why, _note != null || v.Warn ? "warn" : "");
-        _listBox.Visibility = _opts.Visibility = _open ? Visibility.Visible : Visibility.Collapsed;
+        _listBox.Visibility = _open ? Visibility.Visible : Visibility.Collapsed;
         _listBox.Background = _dark ? _b("LgCard") : _b("LgTile");
-        foreach (var (k, box) in _boxes) box.IsChecked = k switch { "auto" => v.Auto, "liftSaver" => v.LiftSaver, _ => v.Boost };
-        foreach (var (_, box) in _boxes) { if (box.Content is TextBlock t) t.Foreground = _b("LgInk"); QuickSettings.QsLook.Tick(box, _b); }
+        if (!_open) { if (_listed.Length > 0) { _listed = ""; _list.Children.Clear(); } return; }
+        // drawn again only when a word or the theme changed
+        var listed = (_dark ? "dark" : "light") + "\n" + string.Join("\n", v.Rows) + "\n" + v.Last;
+        if (listed == _listed) return;
+        _listed = listed;
         _list.Children.Clear();
-        if (!_open) return;
-        var rows = v.Rows.Count > 0 ? v.Rows : v.Plan ?? new List<GameModeRowView>();
-        if (v.Rows.Count == 0 && v.Plan != null) { var lh = Text("When it is on", 11); lh.Foreground = _b("LgInk3"); lh.Margin = new Thickness(8, 4, 8, 0); AutomationProperties.SetAutomationId(lh, "qs.gamemode.plan.head"); AutomationProperties.SetName(lh, lh.Text); _list.Children.Add(lh); }
-        foreach (var r in rows)
+        foreach (var r in v.Rows)
         {
-            var a = new StackPanel { Padding = new Thickness(8, 4, 8, 4) };
+            var a = new Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(8, 4, 8, 4) };
             var top = new Grid();
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            bool bad = r.Status is "blocked" or "failed";
+            bool bad = r.Status == "failed";
             var name = Text((bad ? "⚠ " : "") + r.Label, 12); name.Foreground = _b("LgInk");
             top.Children.Add(name);
-            if (r.Badge.Length > 0) { var bd = Text(r.Badge, 11); bd.Foreground = r.Status == "done" ? _b("LgInk") : bad ? _b("LgWarn") : _b("LgInk3"); Grid.SetColumn(bd, 1); top.Children.Add(bd); }
+            if (r.Badge.Length > 0) { var bd = Text(r.Badge, 11); bd.Foreground = r.Status == "set" ? _b("LgInk") : bad ? _b("LgWarn") : _b("LgInk3"); Grid.SetColumn(bd, 1); top.Children.Add(bd); }
             a.Children.Add(top);
             var tx = Text(r.Text, 11.5); tx.TextWrapping = TextWrapping.Wrap;
-            tx.Foreground = bad ? _b("LgWarn") : r.Status is "plan" or "info" ? _b("LgInk3") : _b("LgInk2");
+            tx.Foreground = bad ? _b("LgWarn") : r.Status == "info" ? _b("LgInk3") : _b("LgInk2");
             a.Children.Add(tx);
-            AutomationProperties.SetAutomationId(a, "qs.gamemode.row." + r.Key + (r.Key == "plan" ? "." + r.Label.Replace(' ', '-').ToLowerInvariant() : ""));
+            AutomationProperties.SetAutomationId(a, "qs.gamemode.row." + r.Key);
             AutomationProperties.SetName(a, r.Label);
             AutomationProperties.SetHelpText(a, r.Text);
             AutomationProperties.SetItemStatus(a, r.Status);
             _list.Children.Add(a);
         }
-        if (v.Last.Length > 0 && !v.On)
+        if (v.Last.Length > 0)
         {
             var l = Text(v.Last, 11.5); l.TextWrapping = TextWrapping.Wrap; l.Foreground = _b("LgInk2"); l.Margin = new Thickness(8, 6, 8, 4);
             AutomationProperties.SetAutomationId(l, "qs.gamemode.last");
@@ -255,9 +229,9 @@ internal sealed class GameModeRow
 
     TextBlock Text(string s, double size) => new() { Text = s, FontSize = size, FontFamily = _font };
 
-    static Style? _style;
+    Style? _style;
     /// .gmswitch / .gmmore: a flat face in the element's own Background, the hover and press tokens over it.
-    static Button MakeButton(string id, string name, UIElement face)
+    Button MakeButton(string id, string name, UIElement face)
     {
         _style ??= (Style)XamlReader.Load(Frame.PanelInk.Xaml(true,   // the islands twins follow the panel's theme by themselves
             "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +

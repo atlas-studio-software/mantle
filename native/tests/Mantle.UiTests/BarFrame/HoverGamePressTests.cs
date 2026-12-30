@@ -12,14 +12,14 @@ namespace Mantle.UiTests;
 /// app volumes, Mantle Settings out of More, the two pinned stand-ins, and the look of the button that was pressed.
 public sealed partial class HoverTests
 {
-    /// The hover bar at rest behind a full-screen game that Mantle rests for, the game in front.
+    /// The hover bar down behind a full-screen game, the game in front and Mantle resting (GameOn asks for it).
     static (BarApp App, IntPtr Hwnd, string Dir, Host.Fixture Game, ForegroundGuard Guard) InGame(string tag, IDictionary<string, string>? env = null)
     {
-        var (app, h, dir) = Hover(tag, env: env);
+        var (app, h, dir) = Hover(tag, env: Listed(env));
         var fx = new Host.Fixture("Mantle game fixture", 200, 200, Host.Fixture.Native);
         FrameProbe.MakeFullscreen(fx.Hwnd);
         SecondStart("frame-" + tag, GameOn);
-        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, Rested, 10000), "the rest did not answer. Log:\n" + Tail(dir));
         var guard = new ForegroundGuard("hover-" + tag, app.Proc.Id, fx.Proc.Id);
         guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
         return (app, h, dir, fx, guard);
@@ -37,7 +37,7 @@ public sealed partial class HoverTests
     {
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, title)), 8000), $"\"{title}\" is still up. Log:\n" + Tail(dir));
         Assert.IsTrue(FrameProbe.LogHas(dir, feature + ": the panel that woke it is closed; it rests again", 5000), $"{feature} did not go back to resting. Log:\n" + Tail(dir));
-        Assert.IsFalse(FrameProbe.Log(dir).Contains("back to full speed", StringComparison.Ordinal), $"closing \"{title}\" ended the rest. Log:\n" + Tail(dir));
+        Assert.IsFalse(FrameProbe.Log(dir).Contains("back after ", StringComparison.Ordinal), $"closing \"{title}\" ended the rest. Log:\n" + Tail(dir));
         guard.Front(fx.Hwnd, "the game could not be brought back to the front");
         GameHasTheKeys(guard, fx, vk, $"after \"{title}\" closed");
         FrameProbe.CursorAway();

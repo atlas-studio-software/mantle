@@ -230,7 +230,7 @@ public sealed class LauncherActionsTests
     public void TheTaskManagerRowAlwaysOpensOne()      // LAU-195
     {
         var w = new W();
-        const string lnk = @"C:\menu\Task Manager.lnk", said = "opened Windows Task Manager: Mantle's task manager is off or resting while a game runs";
+        const string lnk = @"C:\menu\Task Manager.lnk", said = "opened Windows Task Manager: Mantle's task manager is switched off (Settings > Mantle)";
         Assert.Equal("", w.Go(Mantle("taskmgr", lnk)).Reason);
         Assert.Empty(w.Started);
         w.Window = new(WindowState.Off);
@@ -240,21 +240,21 @@ public sealed class LauncherActionsTests
         Assert.Equal(said, w.Go(Mantle("taskmgr", lnk)).Reason);
         Assert.EndsWith(@"\System32\Taskmgr.exe", w.Started[1].FileName);
         // "Get ready to game" has nothing like it in Windows
-        Assert.Equal(new LaunchResult(false, "Mantle's task manager is off or resting while a game runs"), w.Go(Item("setting", "Get ready to game", "mantle:taskmgr:game")));
+        Assert.Equal(new LaunchResult(false, "Mantle's task manager is switched off (Settings > Mantle)"), w.Go(Item("setting", "Get ready to game", "mantle:taskmgr:game")));
         w.Window = new(WindowState.Failed);
         Assert.Equal(new LaunchResult(false, "Mantle's task manager did not open, and gave no reason"), w.Go(Item("setting", "Get ready to game", "mantle:taskmgr:game")));
         w.Window = new(WindowState.Off);
         w.StartError = "Access is denied";
         var r = w.Go(Mantle("taskmgr", lnk));
         Assert.False(r.Ok);
-        Assert.StartsWith("Mantle's task manager is off or resting while a game runs, and Windows Task Manager did not open either: Windows refused to open ", r.Reason);
+        Assert.StartsWith("Mantle's task manager is switched off (Settings > Mantle), and Windows Task Manager did not open either: Windows refused to open ", r.Reason);
     }
 
     [Fact]
     public void FilesFallsBackToExplorerAtTheSameFolder()      // LAU-196
     {
         var w = new W { Window = new(WindowState.Off) };
-        const string said = "opened File Explorer: Mantle Files is off or resting while a game runs";
+        const string said = "opened File Explorer: Mantle Files is switched off (Settings > Mantle)";
         Assert.Equal(said, w.Go(Mantle("files", @"C:\menu\File Explorer.lnk")).Reason);
         Assert.Equal(@"C:\menu\File Explorer.lnk", w.Started[0].FileName);
         Assert.Equal(said, w.Go(Item("setting", "Downloads", @"mantle:files:C:\Users\tester\Downloads")).Reason);

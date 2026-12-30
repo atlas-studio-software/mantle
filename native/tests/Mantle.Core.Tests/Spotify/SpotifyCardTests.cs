@@ -30,7 +30,7 @@ public sealed class SpotifyCardTests
         public Rig(string state = "connected")
         {
             SynchronizationContext.SetSynchronizationContext(new Inline());
-            Answers["spotify.status"] = "{\"ok\":true,\"state\":\"" + state + "\",\"revive\":{\"on\":true,\"closeOn\":false}}";
+            Answers["spotify.status"] = "{\"ok\":true,\"state\":\"" + state + "\",\"revive\":{\"on\":false}}";
             Answers["spotify.queue"] = "{\"ok\":true,\"state\":\"connected\",\"caps\":{\"move\":true,\"remove\":true},\"queued\":[" +
                 "{\"uri\":\"" + Track(1) + "\",\"uid\":\"a1\",\"name\":\"One\"},{\"uri\":\"" + Track(2) + "\",\"uid\":\"a2\",\"name\":\"Two\"}],\"nextUp\":[]}";
             Answers["spotify.info"] = "{\"ok\":true,\"state\":\"connected\",\"liked\":false,\"player\":{\"item\":\"" + Track(9) + "\",\"hasItem\":true,\"shuffle\":false,\"repeat\":0,\"canShuffle\":true,\"canRepeat\":true}}";
@@ -323,12 +323,12 @@ public sealed class SpotifyCardTests
     {
         using var r = new Rig().Opened();
         r.Card.Do("more");
-        var hold = r.Held["spotify.gameclose"] = new TaskCompletionSource<SpotAnswer>();
-        r.Card.Do("gameclose");
-        Assert.True((bool?)r.Args("spotify.gameclose")["on"]);
-        Assert.True(r.Card.Paint().GameClose is { On: true, Enabled: false });
+        var hold = r.Held["spotify.revive"] = new TaskCompletionSource<SpotAnswer>();
+        r.Card.Do("revive");
+        Assert.True((bool?)r.Args("spotify.revive")["on"]);
+        Assert.True(r.Card.Paint().GameBack is { On: true, Enabled: false });
         hold.SetResult(new SpotAnswer(true, J("{\"ok\":false,\"reason\":\"the setting could not be saved\"}"), null));
-        Assert.True(r.Card.Paint() is { GameClose: { On: false, Enabled: true }, NoteBad: true, Note: "Not changed: The setting could not be saved" });
+        Assert.True(r.Card.Paint() is { GameBack: { On: false, Enabled: true }, NoteBad: true, Note: "Not changed: The setting could not be saved" });
     }
 
     [Fact]

@@ -10,6 +10,7 @@ using Mantle.Core.Commands;
 using Mantle.Core.Data;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Clipboard;
+using Mantle.Core.Features.GameMode;
 using Mantle.Core.Features.Switcher;
 using Mantle.Core.Features.Timers;
 using Mantle.Core.Lifecycle;
@@ -21,8 +22,8 @@ namespace Mantle.Core.Tests.Features;
 
 /// <summary>
 /// lane r11-app-wiring: the pieces the app's composition root (App.xaml.cs) hands the features, each tested here because
-/// App.xaml.cs itself has no unit tests: WakeCalls (the resume hook's commands), TimerFeature.RestingFrom and the timer's
-/// OnRest path, SwitcherFeature.HandBackVia, and ClipHost.PinsOrRunOnly.
+/// App.xaml.cs itself has no unit tests: WakeCalls (the resume hook's commands), the timer's notice held for a game,
+/// SwitcherFeature.HandBackVia, and ClipHost.PinsOrRunOnly.
 /// </summary>
 public sealed class AppWiringTests
 {
@@ -126,67 +127,58 @@ public sealed class AppWiringTests
         Assert.Empty(lines);
     }
 
-    // ------------------------------------------------------------------ TimerFeature.RestingFrom
+    // ------------------------------------------------------------------ the timer's notice held for a game (TIMER-057)
 
-    sealed class FakeRest : IRestHost
-    {
-        public string? RestingWhy { get; set; }
-        public Task<RestAnswer> RestAsync(bool on, string why) => throw new NotSupportedException();
-    }
-
-    [Fact]
-    public void RestingFrom_is_unknown_until_the_rest_host_exists_then_reads_it_at_each_ask()
-    {
-        FakeRest? rest = null;
-        var resting = TimerFeature.RestingFrom(() => rest);
-        Assert.Equal((false, (string?)null), resting());                  // not made yet: unknown (TIMER-059)
-        rest = new FakeRest { RestingWhy = "Elden Ring runs" };            // RestCoordinator's words (GameModePlan: "<names> runs")
-        Assert.Equal((true, (string?)"Elden Ring"), resting());           // known, resting for a game, in the game's own words
-        rest.RestingWhy = null;
-        Assert.Equal((true, (string?)null), resting());                   // known, not resting
-        Assert.Equal((false, (string?)null), TimerFeature.RestingFrom(() => throw new InvalidOperationException("x"))());   // a throw = unknown
-    }
-
-    [Theory]
-    [InlineData("VALORANT runs", "VALORANT")]
-    [InlineData("VALORANT.exe, Steam runs", "VALORANT.exe, Steam")]
-    [InlineData("resting while VALORANT.exe runs", "VALORANT.exe")]
-    [InlineData("Elden Ring is running", "Elden Ring")]
-    [InlineData("game mode is on (by hand)", "game mode")]
-    [InlineData("game mode is on", "game mode")]
-    [InlineData("Elden Ring", "Elden Ring")]
-    [InlineData("   ", "a game")]
-    [InlineData(null, null)]
-    public void GameWords_turns_the_rests_reason_into_the_words_the_notice_says(string? why, string? game)
-        => Assert.Equal(game, TimerFeature.GameWords(why));
-
-    // ------------------------------------------------------------------ the timer's OnRest path (TIMER-057)
-
-    [Fact]
-    public void A_done_notice_held_for_a_game_shows_once_the_rest_ends() => HostLoop.Run(async (_, time) =>
+    /// A timer of one minute that ends with this game state.
+    static async Task<(Rig R, TimerFeature Timer, List<TimerDoneNotice> Shown)> TimerEndsAsync(ManualTime time, GameNow now)
     {
         var r = new Rig(time);
-        var rest = new FakeRest { RestingWhy = "Elden Ring runs" };
         var shown = new List<TimerDoneNotice>();
         var h = new TimerFeature.Host(Clock: HostClock.Inline(r.Time), Beep: _ => { },
-            ShowDone: n => { shown.Add(n); return new TimerNoticeResult(true, null); },
-            Resting: TimerFeature.RestingFrom(() => rest));
+            ShowDone: n => { shown.Add(n); return new TimerNoticeResult(true, null); });
         TimerFeature? f = null;
         r.Platform.Start();
         r.Platform.Answer("hotkey", "{\"ok\":true}");
         r.Host.Load(new[] { FeatureDescriptor.Of(typeof(TimerFeature).GetCustomAttribute<FeatureAttribute>()!, () => f = new TimerFeature(h)) });
         await r.Host.Installed;
-        await r.Host.RestAllAsync("Elden Ring runs");
+        r.Host.GameWatch.Say(now);
 
         var res = await r.Bus.CallAsync("timer.start", new JsonObject { ["text"] = "1" });
         Assert.True(res.Ok, res.Error);
         r.Time.AdvanceMs(60_000);
-        for (int i = 0; i < 200 && !f!.Engine.Held; i++) { await Task.Yield(); r.Time.AdvanceMs(5); }
-        Assert.True(f!.Engine.Held);
-        Assert.Empty(shown);                                              // held while the game runs
+        for (int i = 0; i < 200 && !f!.Engine.Held && shown.Count == 0; i++) { await Task.Yield(); r.Time.AdvanceMs(5); }
+        return (r, f!, shown);
+    }
 
-        rest.RestingWhy = null;
-        await r.Host.WakeAllAsync("the game ended");                       // the host tells the timer (OnRest), it reads Resting
+    static GameNow Game(string? front, bool hold) => new(true, new[] { "Elden Ring" }, front, hold, GameList.Builtin);
+
+    [Fact]
+    public void A_done_notice_shows_at_once_over_a_game_while_pop_ups_are_not_held() => HostLoop.Run(async (_, time) =>
+    {
+        var (_, f, shown) = await TimerEndsAsync(time, Game("Elden Ring", hold: false));
+        Assert.Single(shown);
+        Assert.False(f.Engine.Held);
+        Assert.DoesNotContain("while", shown[0].Sub, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_held_done_notice_shows_when_pop_ups_are_no_longer_held_though_the_game_stays() => HostLoop.Run(async (_, time) =>
+    {
+        var (r, f, shown) = await TimerEndsAsync(time, Game("Elden Ring", hold: true));
+        Assert.True(f.Engine.Held);
+        r.Host.GameWatch.Say(Game("Elden Ring", hold: false));
+        for (int i = 0; i < 200 && shown.Count == 0; i++) { await Task.Yield(); r.Time.AdvanceMs(5); }
+        Assert.Single(shown);
+    });
+
+    [Fact]
+    public void A_done_notice_held_for_a_game_shows_once_the_game_is_left() => HostLoop.Run(async (_, time) =>
+    {
+        var (r, f, shown) = await TimerEndsAsync(time, Game("Elden Ring", hold: true));
+        Assert.True(f.Engine.Held);
+        Assert.Empty(shown);                                              // held while the game is in front
+
+        r.Host.GameWatch.Say(Game(null, hold: false));   // switched away from it
         for (int i = 0; i < 200 && shown.Count == 0; i++) { await Task.Yield(); r.Time.AdvanceMs(5); }
         Assert.Single(shown);
         Assert.False(f.Engine.Held);

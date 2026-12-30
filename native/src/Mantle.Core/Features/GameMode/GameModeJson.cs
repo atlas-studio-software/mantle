@@ -6,11 +6,8 @@ using System.Text.Json.Nodes;
 
 namespace Mantle.Core.Features.GameMode;
 
-/// <summary>
-/// The JSON half of game mode's service: the helper's gamemode.scan reply read into <see cref="GameModePlan"/>'s
-/// records, and _gamemode-plan.js applyItem / restoreItem / recordEntry (what is sent to gamemode.apply and what the
-/// restore record keeps). Pure: the tests drive it with made-up replies.
-/// </summary>
+/// <summary>The helper's gamemode.scan reply read into <see cref="GameFg"/> and <see cref="GameProc"/>, and small JSON
+/// helpers. Pure: the tests drive it with made-up replies.</summary>
 public static class GameModeJson
 {
     public static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
@@ -42,52 +39,6 @@ public static class GameModeJson
         Str(o["prio"]), True(o["pending"]), True(o["elevated"]), Str(o["why"]), Num(o["cpuMs"]), Long(o["ws"]));
 
     public static List<GameProc> Procs(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>().Select(Proc).ToList() : new List<GameProc>();
-
-    /// _gamemode-plan.js applyItem: Efficiency mode on, and below-normal when the process runs at normal.
-    public static JsonObject ApplyItem(GameTarget t) => new()
-    {
-        ["pid"] = t.Pid, ["created"] = t.Created, ["file"] = t.File,
-        ["eco"] = new JsonObject { ["control"] = 1, ["state"] = 1 },
-        ["prio"] = t.Prio == "normal" ? "belownormal" : null, ["prioIf"] = "normal",
-    };
-
-    /// _gamemode-plan.js restoreItem: the record entry back as it was, only if it still is what game mode set.
-    public static JsonObject RestoreItem(JsonObject r)
-    {
-        var it = new JsonObject { ["pid"] = r["pid"]?.DeepClone(), ["created"] = r["created"]?.DeepClone(), ["file"] = r["file"]?.DeepClone() };
-        if (r["eco"] is JsonObject eco)
-        {
-            it["eco"] = eco["was"] is JsonObject was ? was.DeepClone() : new JsonObject { ["control"] = 0, ["state"] = 0 };
-            it["ecoIf"] = eco["set"]?.DeepClone();
-        }
-        if (r["prio"] is JsonObject prio) { it["prio"] = prio["was"]?.DeepClone(); it["prioIf"] = prio["set"]?.DeepClone(); }
-        return it;
-    }
-
-    /// _gamemode-plan.js recordEntry: what to remember from an apply result so a restart can put it back (null = nothing changed).
-    public static JsonObject? RecordEntry(GameTarget t, JsonObject? res)
-    {
-        if (res == null) return null;
-        var e = new JsonObject { ["pid"] = t.Pid, ["created"] = Str(res["created"]) ?? t.Created, ["file"] = Str(res["file"]) ?? t.File, ["group"] = t.Group };
-        if (res["eco"] is JsonObject eco && True(eco["wrote"])) e["eco"] = new JsonObject { ["was"] = eco["before"]?.DeepClone(), ["set"] = new JsonObject { ["control"] = 1, ["state"] = 1 } };
-        if (res["prio"] is JsonObject prio && True(prio["wrote"])) e["prio"] = new JsonObject { ["was"] = prio["before"]?.DeepClone(), ["set"] = "belownormal" };
-        return e["eco"] != null || e["prio"] != null ? e : null;
-    }
-
-    public static GameEased Eased(JsonObject e) => new(Int(e["pid"]), Str(e["created"]), Str(e["file"]), Str(e["group"]) ?? "background");
-
-    /// "Discord.exe ×2, claude.exe": image names only (a path is cut to its file name), counts.
-    public static string ExeNames(IEnumerable<string?> files)
-    {
-        var m = new List<(string K, int N)>();
-        foreach (var f in files)
-        {
-            var k = GameModePlan.BaseName(f); if (k.Length == 0) k = "?";
-            int i = m.FindIndex(x => x.K == k);
-            if (i < 0) m.Add((k, 1)); else m[i] = (k, m[i].N + 1);
-        }
-        return string.Join(", ", m.Select(x => x.N > 1 ? $"{x.K} ×{x.N}" : x.K));
-    }
 
     /// One action row of the tile's Details.
     public static JsonObject Act(string key, string label, string status, string text) => new() { ["key"] = key, ["label"] = label, ["status"] = status, ["text"] = text };

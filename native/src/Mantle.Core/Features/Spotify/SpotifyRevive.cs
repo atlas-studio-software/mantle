@@ -9,16 +9,16 @@ using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Spotify;
 
-/// <summary>What the card is told about a Spotify that closed, or was closed, for a game.
-/// State: idle, waiting, starting, done, skipped, failed, closed, kept, closing, closefailed.</summary>
+/// <summary>What the card is told about a Spotify that closed by itself, during a game or not.
+/// State: idle, waiting, starting, done, skipped, failed, closed.</summary>
 public sealed record SpotifyReviveView(string State = "idle", int Pid = 0, string Game = "", string Key = "", SpotifyExit? Exit = null,
-    double? At = null, string? Why = null, string? ScanError = null, bool Mine = false, bool DryRun = false,
-    bool On = true, bool CloseOn = true, string Text = "", string Plan = "")
+    double? At = null, string? Why = null, string? ScanError = null, bool On = true,
+    string Text = "", string Plan = "")
 {
     public JsonObject ToJson() => new()
     {
-        ["state"] = State, ["game"] = Game, ["at"] = At, ["why"] = Why, ["scanError"] = ScanError, ["mine"] = Mine, ["dryRun"] = DryRun,
-        ["on"] = On, ["closeOn"] = CloseOn, ["text"] = Text, ["plan"] = Plan,
+        ["state"] = State, ["game"] = Game, ["at"] = At, ["why"] = Why, ["scanError"] = ScanError,
+        ["on"] = On, ["text"] = Text, ["plan"] = Plan,
     };
 }
 
@@ -30,24 +30,22 @@ public sealed class SpotifyReviveIo
     /// Start Spotify again, hidden and not playing -> ok, the reason when not, dry run.
     public required Func<string, Task<(bool Ok, string? Reason, bool DryRun)>> Relaunch { get; init; }
     public Func<bool> Enabled { get; init; } = () => true;
-    public Func<bool> CloseEnabled { get; init; } = () => true;
     public Action<string> Log { get; init; } = _ => { };
     public Action<SpotifyReviveView> Changed { get; init; } = _ => { };
 }
 
 /// <summary>
-/// A hidden Spotify that closed while a game ran is started again, hidden, once, after the game exits; one
-/// Mantle closed for the game always comes back. Electron: _spotify-revive.js. A timer runs only while one is pending.
+/// A hidden Spotify that closed while a game ran is started again, hidden, once, after the game exits.
+/// Mantle itself never closes Spotify for a game. Electron: _spotify-revive.js. A timer runs only while one is pending.
 /// </summary>
 public sealed class SpotifyRevive
 {
     public const double PollMs = 15_000, SettleMs = 8_000;
-    public const string Toggle = "Restart Spotify after games", CloseToggle = "Close Spotify while I game";
+    public const string Toggle = "Restart Spotify after games";
 
     readonly SpotifyReviveIo _io;
     readonly HostClock _clock;
     readonly HashSet<string> _doneFor = new(StringComparer.Ordinal);   // game sessions Spotify was already started again for
-    HashSet<int> _session = new();                                     // the pids of the session last decided about
     SpotifyReviveView _v = new();
     IDisposable? _timer;
     int _gen;
@@ -61,13 +59,13 @@ public sealed class SpotifyRevive
     {
         get
         {
-            var x = _v with { On = _io.Enabled(), CloseOn = _io.CloseEnabled() };
+            var x = _v with { On = _io.Enabled() };
             var (head, plan) = Words(x);
             return x with { Text = head, Plan = plan };
         }
     }
 
-    public string Sig { get { var x = View; return string.Join('\u0001', x.State, x.On, x.CloseOn, x.Text, x.Plan); } }
+    public string Sig { get { var x = View; return string.Join('\u0001', x.State, x.On, x.Text, x.Plan); } }
 
     /// The log's words for an exit, or "" when it is unknown.
     public static string ExitWords(SpotifyExit? exit)
@@ -101,16 +99,6 @@ public sealed class SpotifyRevive
     {
         if (v.State == "idle") return ("", "");
         var g = v.Game.Length > 0 ? v.Game : "the game";
-        if (v.State == "kept") return ($"Kept open: {v.Why}.", "");
-        if (v.State == "closing") return ($"Closing Spotify for {g} to save memory…", "");
-        if (v.State == "closefailed") return ($"Mantle could not close Spotify for {g}: {v.Why}.", "It stays open.");
-        if (v.Mine)
-        {
-            var dry = v.DryRun ? " (dry run: nothing was closed)" : "";
-            if (v.State == "waiting") return ($"Closed for {g} to save memory; it comes back when the game exits{dry}.", "It comes back hidden and not playing: press play then.");
-            var mine = $"Mantle closed Spotify for {g} to save memory{dry}.";
-            if (After(v, g) is string said) return (mine, said);
-        }
         var ex = ExitPlain(v.Exit);
         var head = v.Game.Length > 0 ? $"Spotify closed while {g} was running{(ex.Length > 0 ? $": {ex}" : "")}."
             : !string.IsNullOrEmpty(v.ScanError) ? $"Spotify closed without being asked{(ex.Length > 0 ? $": {ex}" : "")}. Mantle couldn’t tell whether a game was running."
@@ -198,7 +186,6 @@ public sealed class SpotifyRevive
     async Task Finish(int g)
     {
         var game = _v.Game.Length > 0 ? _v.Game : "the game";
-        var mine = _v.Mine;
         void Skip(string why) { Set(_v with { State = "skipped", Why = why }); _io.Log($"Spotify was not started again after {game} exited: {why}"); }
 
         // A game back within the settle time (a launcher handing over) is the same wait, not an exit.
@@ -206,7 +193,7 @@ public sealed class SpotifyRevive
         try { again = await _io.Games(); } catch (Exception e) { _io.Log($"could not ask again whether {game} runs ({PlatformWords.Kind(e)}); the last answer was no"); }
         if (g != _gen) return;
         if (again.Count > 0) { Later(PollMs, g, Poll); return; }
-        if (!mine && !_io.Enabled()) { Skip($"“{Toggle}” is off"); return; }
+        if (!_io.Enabled()) { Skip($"“{Toggle}” is off"); return; }
         if (_doneFor.Contains(_v.Key)) { Skip($"it was already started again once for this {game} session"); return; }
         IReadOnlyList<int> pids;
         try { pids = await _io.Running(); }
@@ -226,7 +213,7 @@ public sealed class SpotifyRevive
         if (r.Ok)
         {
             Set(_v with { State = "done", At = Now, Why = null });
-            _io.Log($"started the hidden Spotify again after {game} exited ({(mine ? "Mantle closed it for the game" : "it closed during the game")}){(r.DryRun ? " [dry run]" : "")}; it is not playing until you press play");
+            _io.Log($"started the hidden Spotify again after {game} exited (it closed during the game){(r.DryRun ? " [dry run]" : "")}; it is not playing until you press play");
         }
         else
         {
@@ -242,42 +229,7 @@ public sealed class SpotifyRevive
         _gen++;
         ClearTimer();
         if (_v.State is "waiting" or "closed") _io.Log($"no restart after the game is pending any more: {why}");
-        if (_v.State != "idle") Set(_v with { State = "idle", Mine = false, DryRun = false });
-    }
-
-    /// <summary>First: no pid of it was in the session last decided about (a second game joining is the same session).</summary>
-    public (bool First, string Game, string Key) Session(IReadOnlyList<GameProc> list)
-    {
-        var first = !list.Any(x => _session.Contains(x.Pid));
-        if (first) _session = new HashSet<int>();
-        foreach (var x in list) _session.Add(x.Pid);
-        return (first, GameModePlan.GameLabel(list.Select(x => x.File)), KeyOf(list));
-    }
-
-    /// Not closed; <paramref name="why"/> is the card's words after "Kept open: " (never a track name).
-    public void Kept(string game, string why)
-    {
-        if (Pending) return;   // a death's reopen is pending: its words stay
-        Restate(new SpotifyReviveView("kept", Game: game, Why: why));
-    }
-
-    public void Closing(string game) => Restate(new SpotifyReviveView("closing", Game: game));
-    public void CloseFailed(string game, string why) => Restate(new SpotifyReviveView("closefailed", Game: game, Why: why));
-
-    /// Mantle closed its Spotify for the game: the same wait as a death, whatever the restart toggle says.
-    public void Closed(int pid, string game, string key, bool dryRun = false)
-    {
-        Restate(new SpotifyReviveView("waiting", pid, game, key, Mine: true, DryRun: dryRun));
-        Later(PollMs, _gen, Poll);
-    }
-
-    void Restate(SpotifyReviveView v) { _gen++; ClearTimer(); Set(v with { At = Now }); }
-
-    /// Game mode woke Mantle (the last game exited): a pending reopen asks now; stale words go.
-    public void GameOver()
-    {
-        if (_v.State == "waiting") Later(0, _gen, Poll);
-        else if (_v.State is "kept" or "closefailed") Set(_v with { State = "idle", Mine = false, DryRun = false });
+        if (_v.State != "idle") Set(_v with { State = "idle" });
     }
 
     /// Spotify is connected again: the words about its death have done their job ("done" stays).

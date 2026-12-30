@@ -4,12 +4,13 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
+using Mantle.Core.Features.GameMode;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features;
 
-// lib/features/_game-watch.js and lib/features/game-watch.test.js (the hub, whole() and the follower), ported.
-// Game mode itself (the driver) is ported with the features; here a scripted driver stands in for it.
+// The one place that says which listed game is open and in front (Game mode says it, the rest of Mantle listens), and Whole(),
+// which puts the helper's list of programs together from its changes (lib/features/_game-watch.js).
 public class GameWatchTests
 {
     static JsonObject J(string json) => JsonNode.Parse(json)!.AsObject();
@@ -34,116 +35,42 @@ public class GameWatchTests
         Assert.Null(mem.Gen);   // a list with a reason is not kept
     }
 
-    sealed class Sub : IGameWatchSubscriber
-    {
-        public bool W = true, F; public int? Ms; public bool Throw;
-        public readonly List<JsonObject> Got = new();
-        public bool Wants() => Throw ? throw new Exception("boom") : W;
-        public int? FastMs() => Ms;
-        public bool Fed() => F;
-        public void Result(JsonObject r) { if (Throw) throw new Exception("boom"); Got.Add(r); }
-    }
-
-    sealed class Driver : IGameWatchDriver { public int Changes; public void Changed() => Changes++; }
+    static GameNow Front(string? name, bool hold = false) =>
+        new(true, name is null ? [] : [name], name, hold, [new GameEntry("sample.exe", "Sample", false), new GameEntry("javaw.exe", "Minecraft (Java)", true)]);
 
     [Fact]
-    public void TheHub_TellsTheDriverWhatFollowersWant_AndOneThrowingListenerNeverStopsTheRest()
+    public void TheHub_TellsEveryListenerOnce_AndOneThrowingListenerNeverStopsTheRest()
     {
         var hub = new GameWatch();
-        var d = new Driver();
-        var flips = new List<bool>();
-        hub.OnDriver(flips.Add);
-        var off = hub.Drive(d);
-        Assert.True(hub.Driven);
-        var a = new Sub { Ms = 1000, F = true };
-        var b = new Sub { Throw = true };
-        var c = new Sub { W = false, Ms = 10 };
-        var offA = hub.Join(a); hub.Join(b); hub.Join(c);
-        Assert.Equal(3, d.Changes);
-        Assert.True(hub.Wanted());
-        Assert.Equal(1000, hub.FastMs());   // c does not want, so its 10 ms does not count
-        Assert.True(hub.Fed());
-        hub.Publish(J("{\"procs\":[]}"));
-        Assert.Single(a.Got);
-        Assert.Empty(c.Got);
-        offA.Dispose();
-        Assert.Equal(4, d.Changes);
-        Assert.False(hub.Wanted());
-        Assert.Null(hub.FastMs());
-        Assert.False(hub.Fed());   // nobody wants: not "fed"
-        var stale = hub.Drive(new Driver());   // a second driver takes over
-        off.Dispose();                          // the first one's handle no longer gives it back
-        Assert.True(hub.Driven);
-        stale.Dispose();
-        Assert.False(hub.Driven);
-        Assert.Equal(new[] { true, true, false }, flips);
+        var got = new List<string?>();
+        Assert.False(hub.Now.Known);
+        hub.OnChange(_ => throw new InvalidOperationException("boom"));
+        var off = hub.OnChange(n => got.Add(n.Front));
+        hub.Say(Front("Sample"));
+        hub.Say(Front("Sample"));   // the same news is no news
+        Assert.Equal(["Sample"], got);
+        Assert.Equal("Sample", hub.Now.Front);
+        hub.Say(Front("Sample", hold: true));
+        hub.Say(Front(null));
+        Assert.Equal(["Sample", "Sample", null], got);
+        off.Dispose();
+        hub.Say(Front("Sample"));
+        Assert.Equal(3, got.Count);
+        Assert.Equal("Sample runs", hub.Now.PlayingWhy);
     }
 
     [Fact]
-    public void AFollower_ReadsOnItsOwnOnlyWhileNothingDrives_AndHearsEveryAnswerWhileItDoes() => HostLoop.Run(async (loop, t) =>
+    public void AGameIsAProgramOnTheList_ByItsExactName_AndJavaOnlyAsMinecraft()
     {
-        var hub = new GameWatch();
-        var seen = new List<string>();
-        var running = false;
-        var f = new GameWatchFollower(hub, new GameWatchFollowerHooks
-        {
-            Active = () => true, Running = () => running, EveryMs = 1000, Clock = new HostClock(t),
-            Read = () => Task.FromResult<JsonObject?>(J("{\"own\":true}")),
-            Seen = r => { seen.Add(r?.ToJsonString() ?? "null"); return Task.CompletedTask; },
-        });
-        f.Start();
-        for (var i = 0; i < 5; i++) { t.AdvanceMs(1000); loop.Drain(); }
-        Assert.Equal(5, f.OwnReads);
-        var d = new Driver();
-        var off = hub.Drive(d);
-        var before = d.Changes;
-        for (var i = 0; i < 5; i++) { t.AdvanceMs(1000); loop.Drain(); }
-        Assert.Equal(5, f.OwnReads);   // driven: no reads of its own
-        hub.Publish(J("{\"from\":\"game mode\"}"));
-        loop.Drain();
-        Assert.Equal("{\"from\":\"game mode\"}", seen[^1]);
-        running = true;                // a game started: the driver hears it and goes to every 1 s
-        hub.Publish(J("{\"n\":1}"));
-        loop.Drain();
-        Assert.True(d.Changes > before);
-        Assert.Equal(1000, hub.FastMs());
-        off.Dispose();                 // game mode stopped: the follower's own loop again
-        t.AdvanceMs(1000); loop.Drain();
-        Assert.Equal(6, f.OwnReads);
-        f.Stop();
-        t.AdvanceMs(5000); loop.Drain();
-        Assert.Equal(6, f.OwnReads);
-        Assert.False(hub.Wanted());
-    });
-
-    [Fact]
-    public void AnAnswerThatArrivesWhileACheckRuns_WaitsAndIsNotLost() => HostLoop.Run(async (loop, t) =>
-    {
-        var hub = new GameWatch();
-        var gate = new GameWatchGate();
-        var seen = new List<string>();
-        var slow = new TaskCompletionSource();
-        var f = new GameWatchFollower(hub, new GameWatchFollowerHooks
-        {
-            Active = () => true, Running = () => false, EveryMs = 1000, Clock = new HostClock(t), Gate = gate,
-            Read = () => Task.FromResult<JsonObject?>(null),
-            Seen = async r => { seen.Add(r?.ToJsonString() ?? "null"); if (seen.Count == 1) await slow.Task; },
-        });
-        hub.Drive(new Driver());
-        f.Start();
-        hub.Publish(J("{\"n\":1}"));
-        loop.Drain();
-        Assert.True(gate.Busy);
-        hub.Publish(J("{\"n\":2}"));
-        hub.Publish(J("{\"n\":3}"));   // only the newest waiting answer is kept
-        loop.Drain();
-        Assert.Single(seen);
-        slow.SetResult();
-        await Task.Delay(1);
-        loop.Drain();
-        Assert.Equal(new[] { "{\"n\":1}", "{\"n\":3}" }, seen);
-        Assert.False(gate.Busy);
-    });
+        var n = Front(null);
+        Assert.True(n.IsGame("SAMPLE.exe", ""));
+        Assert.True(n.IsGame(@"C:\Made\Up\sample.exe", null));
+        Assert.False(n.IsGame("sample2.exe", "Sample"));
+        Assert.False(n.IsGame("javaw.exe", "Sample editor"));
+        Assert.True(n.IsGame("javaw.exe", "Minecraft 1.21"));
+        Assert.False(n.IsGame(null, null));
+        Assert.False(GameNow.None.IsGame("sample.exe", ""));
+    }
 
     [Fact]
     public void AFeatureReachesTheOneWatchAndTheRest_ThroughItsContext() => HostLoop.Run(async (loop, t) =>

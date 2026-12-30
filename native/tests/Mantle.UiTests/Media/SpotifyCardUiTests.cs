@@ -345,7 +345,7 @@ public class SpotifyCardUiTests
     }
 
     [TestMethod]
-    public void More_has_the_window_the_two_game_switches_and_a_quit_that_asks_twice()
+    public void More_has_the_window_the_game_switch_and_a_quit_that_asks_twice()
     {
         var (app, dir) = Launch("spot-more", Lists);
         using var _ = app;
@@ -362,7 +362,7 @@ public class SpotifyCardUiTests
 
         var r = El(w, "media.spot.window").BoundingRectangle;
         var over = new System.Drawing.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
-        foreach (var (id, label) in new[] { ("media.spot.gameclose", "Close Spotify while I game"), ("media.spot.gameback", "Restart Spotify after games") })
+        foreach (var (id, label) in new[] { ("media.spot.gameback", "Restart Spotify after games") })
         {
             Reach(w, id, over, -1);
             Is(w, id, "on");
@@ -403,11 +403,11 @@ public class SpotifyCardUiTests
     [TestMethod]
     public void After_a_game_the_card_says_why_Spotify_is_closed_and_offers_it_at_once()
     {
-        var (app, dir) = Launch("spot-game", Lists + ",\"state\":\"notrunning\",\"revive\":{\"state\":\"waiting\",\"mine\":true,\"text\":\"Closed for Test Game to save memory; it comes back when the game exits.\",\"plan\":\"It comes back hidden and not playing: press play then.\"}");
+        var (app, dir) = Launch("spot-game", Lists + ",\"state\":\"notrunning\",\"revive\":{\"state\":\"waiting\",\"text\":\"Spotify closed while Test Game was running: something outside Spotify ended it.\",\"plan\":\"Mantle starts it again, hidden, when Test Game exits. Press play then.\"}");
         using var _ = app;
         var w = Opened(app, dir);
-        Assert.AreEqual("Closed for Test Game to save memory; it comes back when the game exits.", El(w, "media.spot.state.head").Name);
-        Assert.AreEqual("It comes back hidden and not playing: press play then.", El(w, "media.spot.state.line").Name);
+        Assert.AreEqual("Spotify closed while Test Game was running: something outside Spotify ended it.", El(w, "media.spot.state.head").Name);
+        Assert.AreEqual("Mantle starts it again, hidden, when Test Game exits. Press play then.", El(w, "media.spot.state.line").Name);
         Assert.AreEqual("Start it now", El(w, "media.spot.state.act").Name);
         Assert.IsFalse(FrameProbe.Log(dir).Contains("made-up Spotify: start", StringComparison.Ordinal), "Spotify was started without a click");
         Host.Screenshot("spot-game-light");

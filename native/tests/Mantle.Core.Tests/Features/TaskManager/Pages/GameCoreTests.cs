@@ -97,12 +97,8 @@ public class GameCoreTests
     }
 
     [Fact]
-    public void The_words_name_the_game_the_time_and_each_reason_once()
+    public void The_words_name_the_time_and_each_reason_once()
     {
-        Assert.Equal("VALORANT", GameCore.GameOf("resting while VALORANT runs"));
-        Assert.Equal("VALORANT", GameCore.GameOf("VALORANT runs"));
-        Assert.Equal("a game", GameCore.GameOf("game mode is on"));
-        Assert.Equal("a game", GameCore.GameOf(null));
         Assert.Equal("Wed 9:41 PM", GameCore.At(new DateTimeOffset(2026, 11, 11, 21, 41, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc));
         Assert.Equal(new[] { "A, C: busy", "B: gone" }, GameCore.Grouped(new[] { ("A", "busy"), ("B", "gone"), ("C", "busy") }));
     }

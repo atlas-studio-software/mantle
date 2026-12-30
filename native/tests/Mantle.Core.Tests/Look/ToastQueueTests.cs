@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.Core.Features;
 using Mantle.Core.Features.BarShell;
+using Mantle.Core.Features.GameMode;
 using Mantle.Core.Look;
 using Xunit;
 
@@ -131,11 +133,16 @@ public class ToastQueueTests
     [Fact]
     public void What_counts_as_in_the_way_names_no_app()
     {
-        Assert.Null(ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title"), null));
-        Assert.Null(ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title", Self: true, Fullscreen: true), null));
-        Assert.Null(ToastQueue.Busy(new FrontWindow(0), "idle"));
-        Assert.Equal("a game runs", ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title"), "VALORANT runs"));
-        Assert.Equal("a game is in front", ToastQueue.Busy(new FrontWindow(7, "cs2.exe", "A title"), null));
-        Assert.Equal("a full-screen window is in front", ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title", Fullscreen: true), null));
+        GameNow off = GameNow.None, hold = off with { HoldPopups = true };
+        foreach (var games in new[] { off, hold })
+        {
+            Assert.Null(ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title"), games));
+            Assert.Null(ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title", Self: true, Fullscreen: true), games));
+            Assert.Null(ToastQueue.Busy(new FrontWindow(0), games));
+            Assert.Null(ToastQueue.Busy(new FrontWindow(7, "steam.exe", "A title"), games));   // a launcher is never a game
+            Assert.Equal("a full-screen window is in front", ToastQueue.Busy(new FrontWindow(7, "sample.exe", "A title", Fullscreen: true), games));
+        }
+        Assert.Null(ToastQueue.Busy(new FrontWindow(7, "cs2.exe", "A title"), off));   // a game in a window holds nothing unless asked
+        Assert.Equal("a game is in front", ToastQueue.Busy(new FrontWindow(7, "cs2.exe", "A title"), hold));
     }
 }

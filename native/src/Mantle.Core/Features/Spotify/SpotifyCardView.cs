@@ -48,8 +48,7 @@ public static class SpotifyCardView
     public const string ClearTip = "Clear the search (Esc)";
     public const string Folded = "The source list is hidden while this is open.";
     public const string FoldedTip = "The card has room for this list or the source switcher, not both: close Spotify’s section to switch source";
-    public const string GameClose = "Close Spotify while I game", GameBack = "Restart Spotify after games", ForVideos = "Pause Spotify for videos";
-    public const string GameCloseTip = "When a game starts, Mantle closes Spotify to free memory (only if no music is playing), and starts it again in the background after the game.";
+    public const string GameBack = "Restart Spotify after games", ForVideos = "Pause Spotify for videos";
     public const string GameBackTip = "If Spotify closes while a game runs, Mantle starts it again in the background after the game, not playing.";
     const string NoReason = "Spotify gave no reason", Again = "Try again";
 
@@ -184,11 +183,10 @@ public static class SpotifyCardView
             case "loading": return new("Spotify is still loading", "It works from here once it has loaded.", reason, Act: again);
             case "notrunning":
                 var rv = Revive(st);
-                var mine = SpotifyRules.Bool(rv, "mine");
-                var now = rv != null && Say(rv, "state") == "waiting" && (mine || SpotifyRules.Bool(rv, "on"));
+                var now = rv != null && Say(rv, "state") == "waiting" && SpotifyRules.Bool(rv, "on");
                 return new(rv != null ? Plain(Say(rv, "text")) : "Spotify isn’t running",
                     rv != null && Say(rv, "plan") is { Length: > 0 } plan ? Plain(plan) : "It starts in the background, with no window: play and search right here.",
-                    Icon: "note", Bad: rv != null && !mine, Act: new("start", now ? "Start it now" : "Start Spotify"), Primary: true);
+                    Icon: "note", Bad: rv != null, Act: new("start", now ? "Start it now" : "Start Spotify"), Primary: true);
             case "noport":
                 return new("Spotify was opened outside Mantle", restartArmed ? "Restarting stops the music; press play again after." : "To play and search from here, Mantle has to restart it.",
                     reason, "note", Act: new("restart", restartArmed ? "Click again to restart" : "Restart Spotify", Armed: restartArmed), Primary: true);
@@ -355,8 +353,7 @@ public static class SpotifyCardView
             "watching" => Say(wv, "error") is { Length: > 0 } e ? e : last != null && !SpotifyRules.Bool(last, "ok") ? Say(last, "text") : "",
             _ => "",
         };
-        var rv = SpotifyRules.At(status, "revive");
-        return bad != "" ? bad : infoErr != "" ? infoErr : Say(info, "memoryReason") is { Length: > 0 } m ? m : Say(rv, "state") == "closefailed" ? Say(rv, "text") : "";
+        return bad != "" ? bad : infoErr != "" ? infoErr : Say(info, "memoryReason");
     }
     /// "Running hidden · 240 MB · trimmed 3 min ago", and all of it in the tooltip.
     public static (string Text, string Tip) MoreLine(JsonNode? status, JsonNode? win, JsonNode? info, string infoErr, bool loading, SpotLook look, double now)
@@ -384,14 +381,12 @@ public static class SpotifyCardView
         return (look.Line + tail, string.Join('\n', tip));
     }
     public static string WatchNote(JsonNode? status, JsonNode? info) => Watch(status, info) is { } wv && Say(wv, "state") == "watching" ? Cap(Say(wv, "note")) : "";
-    /// What the game rules did last, while it still matters.
-    public static (string Text, bool Bad) GameLine(JsonNode? status, double now)
+    /// A Spotify that was started again after a game, said for 20 minutes.
+    public static string GameLine(JsonNode? status, double now)
     {
         var rv = SpotifyRules.At(status, "revive");
-        string st = Say(rv, "state"), text = Say(rv, "text"), plan = Say(rv, "plan");
-        if (st == "done") return SpotifyRules.Num(rv, "at") is > 0 and var at && now - at < 20 * 60_000 && plan != "" ? (text + " " + plan, false) : ("", false);
-        var say = st is "kept" or "closing" || (st == "closefailed" && Say(status, "state") != "connected");
-        return say && text != "" ? (text + (plan != "" ? " " + plan : ""), st == "closefailed") : ("", false);
+        string text = Say(rv, "text"), plan = Say(rv, "plan");
+        return Say(rv, "state") == "done" && SpotifyRules.Num(rv, "at") is > 0 and var at && now - at < 20 * 60_000 && plan != "" ? text + " " + plan : "";
     }
 
     // ---- auto-pause: one line under the head while it acts, its switch and its whole state under More

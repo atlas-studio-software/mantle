@@ -141,14 +141,6 @@ public sealed class WallpaperOwner : IDisposable
     public void Asleep(bool on) => Walls?.Pause.Asleep(on);
     public void Battery(JsonObject? reading) { if (FrontWatch.OnBattery(reading) is { } on) Walls?.Pause.OnBattery(on); }
 
-    /// <summary>Game mode holds it (a reason) or lets go (null). True = there was one to hold.</summary>
-    public bool Game(string? why)
-    {
-        if (Walls is not { } w) return false;
-        w.Pause.Game(why);
-        return w.Pause.HasPick;
-    }
-
     /// <summary>Mantle rests (what runs) or is back (null). True = one was let go.</summary>
     public bool Rest(string? what) => Walls?.Pause.Rest(what) is { Had: true };
 

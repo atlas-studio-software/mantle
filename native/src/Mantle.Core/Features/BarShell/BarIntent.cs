@@ -23,8 +23,6 @@ public static class BarIntent
 {
     public const double KeepAbove = 8, KeepSide = 8, OverAbove = 28, OverSide = 12;
     public const int PollHiddenMs = 80, PollShownMs = 60, HideGraceMs = 180, OvershootMs = 500;
-    /// <summary>The beat while a game runs and the bar is down: the edge still answers, for a third of the looks (BAR-094).</summary>
-    public const int PollRestMs = 250;
 
     /// <summary>In the reveal band. An active hot corner keeps its own square: pushing into it runs the corner and does not
     /// also reveal the bar (BAR-028).</summary>

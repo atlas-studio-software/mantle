@@ -16,53 +16,47 @@ public sealed record FrontWindow(int Pid, string Exe = "", string Title = "", bo
 public readonly record struct RevealVerdict(bool Blocked, string? Reason, bool ByGame = false);
 
 /// <summary>
-/// main.js foregroundBlocksReveal + gameQuiet, changed for the native app (the user, 2026-11-16: the bottom bar stays available while
-/// a game runs). The window in front decides, in this order:
-/// 1. a game (a known one, or one Mantle rests for), in a window or full screen: the edge brings the bar up over it (BAR-091,
+/// main.js foregroundBlocksReveal, changed for the native app: the bottom bar stays available while a game runs. The window in front
+/// decides, in this order:
+/// 1. a game (a known one, or one on the user's list), in a window or full screen: the edge brings the bar up over it (BAR-091,
 ///    BAR-092).
-/// 2. any other full-screen window: never, also while Mantle rests for a game behind it (BAR-091).
+/// 2. any other full-screen window: never (BAR-091).
 /// 3. it could not be read: the bar shows anyway, and the reason is said (BAR-093).
 /// While a game is what allows it, a hidden pointer stops it: a game that steers with the mouse hides the pointer, and it can sit
 /// on the edge unseen. Away from games the pointer is never asked about.
-/// The answer about the window in front is kept for 600 ms, or until Mantle's rest changes. Each new reason is logged once.
+/// The answer about the window in front is kept for 600 ms, or until game mode says something new. Each new reason is logged once.
 /// </summary>
 public sealed class RevealGate
 {
     public const int CacheMs = 600;
 
-    readonly Func<string?> _resting;
+    readonly Func<GameNow> _games;
     readonly Func<FrontWindow> _front;
     readonly Action<string> _log;
     readonly Func<bool>? _pointerHidden;
     long _at = -CacheMs;
     bool _asked;
     RevealVerdict _last;
-    string? _rest, _said;
+    GameNow? _with;
+    string? _said;
 
-    /// <param name="resting">why Mantle rests now, or null (RestCoordinator.RestingWhy)</param>
+    /// <param name="games">what game mode knows now (GameWatch.Now); any thread</param>
     /// <param name="front">reads the window in front; a throw counts as "could not be read"</param>
     /// <param name="pointerHidden">no pointer is on screen now; null or a throw counts as shown</param>
-    public RevealGate(Func<string?> resting, Func<FrontWindow> front, Action<string> log, Func<bool>? pointerHidden = null)
+    public RevealGate(Func<GameNow> games, Func<FrontWindow> front, Action<string> log, Func<bool>? pointerHidden = null)
     {
-        _resting = resting; _front = front; _log = log; _pointerHidden = pointerHidden;
-    }
-
-    /// <summary>The game Mantle rests for ("&lt;game&gt; runs"), or null. Game mode on by hand with no game is not one.</summary>
-    public string? GameQuiet()
-    {
-        string? why = _resting();
-        return GameModePlan.RestIsGame(why) ? why : null;
+        _games = games; _front = front; _log = log; _pointerHidden = pointerHidden;
     }
 
     public RevealVerdict Ask(long nowMs)
     {
-        if (!_asked || nowMs - _at >= CacheMs || GameQuiet() != _rest)
+        if (!_asked || nowMs - _at >= CacheMs || !ReferenceEquals(_games(), _with))
         {
             FrontWindow f;
             try { f = _front(); }
             catch (Exception e) { f = new FrontWindow(0, Error: PlatformWords.Why(e)); }
-            _rest = GameQuiet();   // after the read: a rest that began meanwhile counts (BAR-093)
-            _asked = true; _at = nowMs; _last = Judge(f, _rest);
+            _with = _games();   // after the read: what was said meanwhile counts
+            _asked = true; _at = nowMs; _last = Judge(f, _with);
         }
         var v = !_last.Blocked && _last.ByGame && PointerHidden()
             ? new RevealVerdict(true, "the pointer is hidden, as games do while you play, so the edge does nothing", ByGame: true) : _last;
@@ -76,15 +70,15 @@ public sealed class RevealGate
         catch (Exception) { return false; }
     }
 
-    /// <summary>The rule on one reading of the window in front. <paramref name="rest"/>: why Mantle rests, or null.</summary>
-    public static RevealVerdict Judge(FrontWindow f, string? rest = null)
+    /// <summary>The rule on one reading of the window in front. <paramref name="games"/>: what game mode knows, or null.</summary>
+    public static RevealVerdict Judge(FrontWindow f, GameNow? games = null)
     {
-        bool resting = GameModePlan.RestIsGame(rest);
-        if (f.Error != null) return new(false, $"Mantle could not check for a fullscreen window ({f.Error}), so the bar reveals anyway", resting);
+        games ??= GameNow.None;
+        if (f.Error != null) return new(false, $"Mantle could not check for a fullscreen window ({f.Error}), so the bar reveals anyway", games.Front != null);
         if (f.Pid != 0 && !f.Self)
         {
             string exe = GameModePlan.BaseName(f.Exe);
-            if (GameModePlan.DetectGame(new GameFg(f.Pid, f.Exe, f.Title), null).How == "known" || GameModePlan.RestIsFor(rest, exe))
+            if (GameModePlan.DetectGame(new GameFg(f.Pid, f.Exe, f.Title), null).How == "known" || games.IsGame(f.Exe, f.Title))
                 return new(false, $"{exe} is a game, so the edge brings the bar up over it", ByGame: true);
             if (f.Fullscreen)
             {
@@ -92,7 +86,7 @@ public sealed class RevealGate
                 return new(true, $"{who} is fullscreen in front, so the bar stays hidden (it is not a known game)");
             }
         }
-        return resting ? new(false, $"Mantle is resting while {rest}, and nothing full screen is in front of it", ByGame: true) : new(false, null);
+        return new(false, null);
     }
 
     /// <summary>

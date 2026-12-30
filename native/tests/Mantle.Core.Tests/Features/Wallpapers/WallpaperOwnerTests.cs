@@ -95,9 +95,6 @@ public class WallpaperOwnerTests
         Assert.False(t.O.Now.Desk.Paused);
         t.O.Battery(new JsonObject { ["ok"] = true, ["present"] = true, ["ac"] = false });
         Assert.Equal(t.O.Walls.Pause.Now.Paused, t.O.Now.Desk.Paused);
-        Assert.True(t.O.Game("a game is running"));
-        Assert.True(t.O.Now.Desk is { Paused: true, Unload: false });   // game mode only holds it (Electron "game hold")
-        t.O.Game(null);
         Assert.True(t.O.Rest("a game runs"));                          // Mantle resting lets it go
         Assert.True(t.O.Now.Desk.Unload);
         Assert.Equal(pick, t.O.Now.Pick);
@@ -134,7 +131,7 @@ public class WallpaperOwnerTests
         Assert.Null(t.O.Walls);
         Assert.Equal((true, "wallpapers are off in this run"), (t.Said.Single().Ok, t.Said.Single().Reason));
         Assert.Equal(0, t.P.Subscribers + t.Asked);
-        Assert.False(t.O.Game("x") || t.O.Rest("x"));
+        Assert.False(t.O.Rest("x"));
     }
 
     [Fact]
@@ -218,17 +215,14 @@ public class WallpaperOwnerTests
         Assert.True(first >= 1);
         t.H.Advance(5000);
         Assert.InRange(t.Asked - first, 5, 5);
-        t.O.Game("a game is running");
+        t.O.Rest("a test");
         t.H.Advance(0);
-        int inGame = t.Asked;
+        int resting = t.Asked;
         t.H.Advance(60_000);
-        Assert.Equal(inGame, t.Asked);   // in a game nothing at all runs
-        t.O.Game(null);
+        Assert.Equal(resting, t.Asked);   // in a rest nothing at all runs
+        t.O.Rest(null);
         t.H.Advance(10);
-        Assert.Equal(inGame + 1, t.Asked);   // and at once when it is over
-        t.O.Rest("a game");
-        t.H.Advance(60_000);
-        Assert.Equal(inGame + 1, t.Asked);
+        Assert.Equal(resting + 1, t.Asked);   // and at once when it is over
     }
 
     [Fact]

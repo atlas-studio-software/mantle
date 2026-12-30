@@ -107,86 +107,14 @@ public class GamingPagesTests
         road.Test = true; t.Page.Press(Ca + "clips"); Assert.Equal(1, road.Count("clips.open"));
     }
 
-    static string Mantle(bool on = true, string extra = "") => """
-        {"ok":true,"features":[{"name":"other","enabled":true},{"name":"gamemode","ok":true,"enabled":ON,"options":[
-          {"key":"auto","label":"Turn on by itself","help":"For games it knows","value":true},{"key":"liftSaver","label":"Lift Energy saver","value":false,"note":"This PC has no battery"}]EXTRA}]}
-        """.Replace("ON", on ? "true" : "false").Replace("EXTRA", extra);
-    static FakeRoad Mode(string state, string? mantle = null) => Pc().Road.Answer("gamemode.state", state).Answer("settings.mantle", mantle ?? Mantle());
-
     [Fact]
     public void Windows_Game_Mode_is_shown_and_sent()
     {
-        var road = Mode("""{"ok":true,"enabled":true,"on":false,"auto":true,"rest":{"on":false}}""");
+        var road = Pc().Road.Answer("gamemode.state", """{"ok":true,"enabled":true,"on":true,"watching":true,"line":"No game open.","games":[]}""");
         using var t = Open(GameModePage.Page, road);
         Assert.Equal("Not set yet: Windows treats it as on", t[Gm + "windows"].Info!.TrimEnd('.'));
         t.Page.Change(Gm + "windows", false);
         Assert.Equal("""gaming.set {"key":"gameMode","value":false}""", road.Last("gaming.set"));
         Assert.Null(t[Gm + "windows"].Info);
-    }
-
-    [Fact]
-    public void Mantle_game_mode_follows_its_own_pushes()
-    {
-        using var t = Open(GameModePage.Page, Mode("""{"ok":true,"enabled":true,"on":false,"auto":true,"rest":{"on":false},"watching":false,"reason":"the watcher stopped"}"""));
-        Assert.Equal("Off · waiting for a game", t[Gm + "mantle-status"].Value.Text);
-        Assert.StartsWith("Games are not being watched: the watcher stopped", t[Gm + "mantle-status"].Reason);
-        Assert.Equal("Nothing right now: Mantle game mode is off", t[Gm + "mantle-actions"].Empty);
-        t.Road.Answer("gamemode.state", """
-            {"ok":true,"enabled":true,"on":true,"how":"manual","watching":true,"game":{"title":"Some Game","file":"game.exe"},"actions":[
-             {"key":"power","label":"Best power mode","status":"ok","text":"Was balanced"},{"key":"apps trim","label":"Free memory","status":"failed","text":"it was refused"},{"key":"x","status":"blocked"}]}
-            """); t.Road.Push("gamemode.state");
-        Assert.Equal("On · Some Game · by hand", t[Gm + "mantle-status"].Value.Text); Assert.Equal(Tone.Ok, t[Gm + "mantle-status"].Tone);
-        var acts = t[Gm + "mantle-actions"].Items;
-        Assert.Equal(["Done", "Failed", "Not possible"], acts.Select(i => i.Item.Value));
-        Assert.Equal("Was balanced", acts[0].Item.Help); Assert.StartsWith("it was refused", acts[1].Reason, System.StringComparison.OrdinalIgnoreCase); Assert.Contains("no reason came back", acts[2].Reason, System.StringComparison.OrdinalIgnoreCase);
-        t.Road.Answer("gamemode.state", """{"ok":true,"enabled":true,"on":false,"rest":{"on":true}}"""); t.Road.Push("gamemode.state");
-        Assert.Equal("Resting for a game", t[Gm + "mantle-status"].Value.Text);
-    }
-
-    [Fact]
-    public void Mantles_own_switch_and_options_are_sent_and_kept_while_it_is_off()
-    {
-        var mantle = Mantle();
-        var road = Pc().Road.Answer("gamemode.state", """{"ok":true,"enabled":true,"on":false,"auto":false}""").Answer("settings.mantle", _ => mantle)
-            .Answer("settings.enable", _ => { mantle = Mantle(false); return """{"ok":true,"feature":{"enabled":false}}"""; })
-            .Answer("settings.option", """{"ok":true,"option":{"value":false}}""");
-        using var t = Open(GameModePage.Page, road);
-        Assert.Equal("Off · turns on only by hand", t[Gm + "mantle-status"].Value.Text);
-        Assert.Equal("Turn on by itself", t[Gm + "mantle-auto"].Label); Assert.Equal("For games it knows", t[Gm + "mantle-auto"].Help);
-        Assert.StartsWith("This PC has no battery", t[Gm + "mantle-saver"].Reason);
-        Assert.True(t[Gm + "mantle-boost"].Disabled); Assert.StartsWith("Mantle game mode has no \"boost\" option in this build", t[Gm + "mantle-boost"].Reason);
-        t.Page.Change(Gm + "mantle-auto", false);
-        Assert.Equal("""settings.option {"feature":"gamemode","key":"auto","value":false}""", road.Last("settings.option"));
-        t.Page.Change(Gm + "mantle", false);
-        Assert.Equal("""settings.enable {"feature":"gamemode","on":false}""", road.Last("settings.enable"));
-        Assert.Equal("Switched off", t[Gm + "mantle-status"].Value.Text);
-        Assert.StartsWith("Kept for when Mantle game mode is switched on again", t[Gm + "mantle-auto"].Info);
-        t.Page.Press(Gm + "mantle-more");
-        Assert.Equal(new Place("mantle", null, "mantle.feature.gamemode"), t.Went.Single());
-    }
-
-    [Theory]
-    [InlineData("mantle-auto", "auto")]
-    [InlineData("mantle-saver", "liftSaver")]
-    [InlineData("mantle-boost", "boost")]
-    public void Each_option_sends_its_own_key(string row, string key)
-    {
-        string Opts(string v) => """{"ok":true,"features":[{"name":"gamemode","ok":true,"enabled":true,"options":[{"key":"auto","value":V},{"key":"liftSaver","value":V},{"key":"boost","value":V}]}]}""".Replace("V}", v + "}");
-        var road = Mode("""{"ok":true,"enabled":true}""", Opts("false")).Answer("settings.option", """{"ok":true,"option":{"value":true}}""");
-        using var t = Open(GameModePage.Page, road);
-        road.Answer("settings.mantle", Opts("true"));
-        t.Page.Change(Gm + row, true);
-        Assert.Equal("settings.option {\"feature\":\"gamemode\",\"key\":\"" + key + "\",\"value\":true}", road.Last("settings.option"));
-        Assert.True(t[Gm + row].Value.On); Assert.Null(t[Gm + row].Reason);
-    }
-
-    [Fact]
-    public void A_missing_or_broken_game_mode_says_so()
-    {
-        using var none = Open(GameModePage.Page, Mode("""{"ok":false,"reason":"it is still starting"}""", """{"ok":true,"features":[]}"""));
-        Assert.Equal("—", none[Gm + "mantle-status"].Value.Text); Assert.StartsWith("Mantle game mode could not be read: it is still starting", none[Gm + "mantle-status"].Reason);
-        foreach (var id in new[] { "mantle", "mantle-auto", "mantle-saver", "mantle-boost" }) { Assert.True(none[Gm + id].Disabled); Assert.StartsWith("Mantle did not list its game mode feature", none[Gm + id].Reason); }
-        using var broken = Open(GameModePage.Page, Mode("""{"ok":true}""", Mantle(false, ",\"reason\":\"a file is missing\"").Replace("\"gamemode\",\"ok\":true", "\"gamemode\",\"ok\":false")));
-        Assert.True(broken[Gm + "mantle"].Disabled); Assert.StartsWith("Mantle game mode did not load: a file is missing", broken[Gm + "mantle"].Reason);
     }
 }

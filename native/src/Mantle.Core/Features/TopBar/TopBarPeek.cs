@@ -17,7 +17,7 @@ public readonly record struct PeekRect(double X, double Y, double W, double H)
 /// <summary>One read of the mouse buttons (GetAsyncKeyState: held now, pressed since the last read).</summary>
 public readonly record struct PeekButtons(bool Ok, bool Held = false, bool Pressed = false, string? Reason = null);
 /// <summary>What else may forbid a peek (blocker()): names, or null.</summary>
-public sealed record PeekGuard(bool Hidden, bool Enabled = true, bool Stopped = false, string? Run = null, string? Lock = null, string? Game = null, string? Fullscreen = null);
+public sealed record PeekGuard(bool Hidden, bool Enabled = true, bool Stopped = false, string? Lock = null, string? Game = null, string? Fullscreen = null);
 
 public sealed record PeekState(string Phase = "idle", long? Since = null, long? LeftAt = null, string? Why = null);
 
@@ -43,9 +43,8 @@ public static class TopBarPeek
     public static string? Blocker(PeekGuard? g)
     {
         if (g == null || !g.Hidden) return "the top bar is not hidden by hand";
-        if (g.Stopped) return "the top bar is stopped (Mantle is resting while a game runs, or putting Windows back)";
+        if (g.Stopped) return "the top bar is stopped (Mantle is putting Windows back)";
         if (!g.Enabled) return "the top bar is switched off in the tray";
-        if (g.Run != null) return $"{g.Run} is running (a known game)";
         if (g.Lock != null) return $"{g.Lock} is in front (the lock or sign-in screen)";
         if (g.Game != null) return $"a full-screen game is in front ({g.Game})";
         if (g.Fullscreen != null) return $"{g.Fullscreen} is full screen";

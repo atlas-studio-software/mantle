@@ -13,9 +13,10 @@ using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.TaskManager;
 
-// "Get ready to game" without its window: a game start closes the ticked apps when the switch is on, and the end of the game starts
-// the chosen ones again. A game start stops this feature and its end installs a new one, so what must last in between is in
-// GameCarry, in memory only: Mantle restarted means nothing is started by surprise, and a command line is never on disk.
+// "Get ready to game" without its window: when a listed game opens, the ticked apps are closed if the user turned the switch on, and
+// when the last game is closed the chosen ones are started again. Game mode's hub says when (FeatureHost.GameWatch); nothing else
+// here changes for a game. GameCarry outlives an install (the feature restarted in the middle of a game) and is in memory only:
+// Mantle restarted means nothing is started by surprise, and a command line is never on disk.
 public sealed partial class TaskMgrFeature
 {
     public static IReadOnlyList<FeatureOption> Options { get; } = new[]
@@ -24,17 +25,17 @@ public sealed partial class TaskMgrFeature
         { Help = "Closes the apps ticked in Task manager > Get ready to game, gracefully, when a known game starts." },
     };
 
-    /// How long a game start may wait for the closes. The host gives a stop 2.5 s.
-    internal const int StartWaitMs = 1800;
+    /// How long the closes may take before what happened is written down.
+    internal const int StartWaitMs = 8000;
     internal const int ListAgainMs = 2000;
-    internal const string NoList = "the process list could not be read", NotAnswered = "Windows had not answered when the game took over";
+    internal const string NoList = "the process list could not be read", NotAnswered = "Windows did not answer in time";
 
     internal sealed record Later(string Identity, string Name, string? Exe, IReadOnlyList<string> Args, string? Why, double At);
 
     internal sealed class GameCarry
     {
         public List<Later> Items { get; private set; } = new();
-        /// From the game's start until it is really over: Mantle can wake in the middle of one.
+        /// From the first game's start until the last one is closed.
         public bool InGame;
         /// This game's lastAuto.
         public JsonObject? Story;
@@ -105,15 +106,44 @@ public sealed partial class TaskMgrFeature
 
     // ------------------------------------------------------------------ a game starts
 
-    async ValueTask GameStartAsync(FeatureStop stop)
+    GameWatch? _games;
+    IDisposable? _gamesT;
+    bool _gameBusy;
+
+    bool GameOpen => _games is { } g && g.Now.Open.Count > 0;
+
+    void WatchGames(IFeatureContext ctx)
+    {
+        _games = (ctx as IFeatureHostServices)?.GameWatch;
+        _gamesT = _games?.OnChange(_ => GamesMoved());
+        // after the install, which is not over yet
+        _clock.Post(GamesMoved);
+    }
+
+    void GamesMoved() { if (!_gameBusy && !_stopped) _ = FollowGamesAsync(); }
+
+    /// One step at a time: a game that ends while its closes are still being asked is seen right after them.
+    async Task FollowGamesAsync()
+    {
+        _gameBusy = true;
+        try
+        {
+            while (!_stopped && _games is not null && GameOpen != Carry.InGame)
+                if (GameOpen) await GameStartAsync(string.Join(", ", _games.Now.Open)).ConfigureAwait(true);
+                else await GameOverAsync(Carry).ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { if (!_stopped) _ctx.Log($"get ready to game failed: {e.GetType().Name}"); }
+        finally { _gameBusy = false; }
+    }
+
+    async Task GameStartAsync(string game)
     {
         var carry = Carry;
-        if (carry.InGame) return;       // Mantle woke in the middle of this game and rests again
         carry.InGame = true;
         carry.Open.Clear();
         var now = Utc;
         carry.Keep(i => now - i.At < GameCore.ArmMs);
-        var story = carry.Story = new JsonObject { ["at"] = now, ["game"] = GameCore.GameOf(stop.Reason) };
+        var story = carry.Story = new JsonObject { ["at"] = now, ["game"] = game };
         if (!_ctx.Enabled || !GameCore.IsTrue(LoadChoice(GameCore.AutoKey))) return;
         story["dryRun"] = _ctx.Flags.Test;
         story["freed"] = 0;
@@ -167,31 +197,12 @@ public sealed partial class TaskMgrFeature
 
     // ------------------------------------------------------------------ the game is over
 
-    /// Every install ends here. Mantle also wakes in the middle of a game (a hand-woken bar): then the end comes as a change.
-    void GameBack()
-    {
-        var carry = Carry;
-        if (!carry.InGame) return;
-        var ctx = _ctx;
-        carry.Road = (verb, args) => ctx.Platform.CallAsync(verb, args, TimeSpan.FromSeconds(4));
-        var directory = (ctx as IFeatureHostAccess)?.Features;
-        bool Over() => directory?.List().FirstOrDefault(f => f.Name == "taskmgr")?.Resting is null;
-        var ending = false;
-        void Look()
-        {
-            if (ending || _stopped || !Over()) return;
-            ending = true;
-            _ = GameOverAsync(carry);
-        }
-        directory?.OnChange((_, name) => { if (name == "taskmgr") Look(); });
-        // after the install, which is not over yet
-        _clock.Post(Look);
-    }
-
     async Task GameOverAsync(GameCarry carry)
     {
         carry.InGame = false;
         var now = Utc;
+        var ctx = _ctx;
+        carry.Road = (verb, args) => ctx.Platform.CallAsync(verb, args, TimeSpan.FromSeconds(4));
         // a new game before this is done finds them as if they were closed just now
         var items = carry.Items.Select(i => i with { At = now }).ToList();
         carry.Add(items);
@@ -201,15 +212,15 @@ public sealed partial class TaskMgrFeature
             if (items.Count == 0 && carry.Open.Count == 0) return;
             var wait = carry.Open.Count == 0 ? 0 : carry.AskedAt + TaskMgrActs.CloseWaitMs - _clock.NowMs;
             if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(wait), _clock.Time).ConfigureAwait(true);
-            if (_stopped) return;
+            if (_stopped || GameOpen) return;
             var snap = await SnapshotAsync().ConfigureAwait(true);
             if (snap is null)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(ListAgainMs), _clock.Time).ConfigureAwait(true);
-                if (_stopped) return;
+                if (_stopped || GameOpen) return;
                 snap = await SnapshotAsync().ConfigureAwait(true);
             }
-            if (_stopped) return;
+            if (_stopped || GameOpen) return;
             if (snap is not null) Settle(carry, story, snap);
             if (items.Count > 0) StartAgain(carry, items, story, snap);
             await SaveStoryAsync(story).ConfigureAwait(true);

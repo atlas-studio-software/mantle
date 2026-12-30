@@ -21,7 +21,8 @@ namespace Mantle.Core.Features.Timers;
 /// failed (logged, beeped, done.popup 'failed' in timer.state, so the top bar says "Timer done"), and the same goes for no
 /// <see cref="Host.Banners"/> at all. <see cref="Host.ShowDone"/> replaces the banner (tests). DEVIATIONS: the
 /// PC waking is the command <c>timer.wake</c> (the app's resume hook calls it, as it calls gcal.resume). The game state
-/// comes from <see cref="Host.Resting"/>; without it the state says resting 'unknown' and a notice shows at once.
+/// is what game mode says (<see cref="GameWatch"/>), so a notice waits while a listed game is in front and the user
+/// asked for pop-ups to be held ("Hold pop-ups", off by default); a host without one says resting 'unknown' and a notice shows at once.
 /// </summary>
 [Feature("timer", "Timer and stopwatch (top bar)", true)]
 public sealed class TimerFeature : IFeature
@@ -33,7 +34,7 @@ public sealed class TimerFeature : IFeature
 
     /// <summary>What the app (or a test) gives. Anything null takes the default above.</summary>
     public sealed record Host(HostClock? Clock = null, Func<long>? Now = null, Func<TimerDoneNotice, TimerNoticeResult>? ShowDone = null,
-        Action? CloseDone = null, Action<string>? Beep = null, Func<(bool Known, string? Game)>? Resting = null,
+        Action? CloseDone = null, Action<string>? Beep = null,
         OwnBanners? Banners = null, Func<Task<(bool Ok, string? Reason)>>? Chime = null);
 
     /// The done pop-up's banner key, and how long the page has to put it on the screen (longer while Mantle is starting).
@@ -47,32 +48,6 @@ public sealed class TimerFeature : IFeature
     /// The command the app's resume-from-sleep hook calls (lane r11-app-wiring: Lifecycle/WakeCalls).
     public const string WakeCommand = "timer.wake";
 
-    /// <summary>The game state as the app gives it (lane r11-app-wiring): Mantle's one rest (RestCoordinator, which game
-    /// mode drives). <paramref name="rest"/> is read at each ask; null (not made yet) = unknown, the TIMER-059 rule: a
-    /// notice shows at once. A rest is held only while the host says why it rests.</summary>
-    public static Func<(bool Known, string? Game)> RestingFrom(Func<IRestHost?> rest) => () =>
-    {
-        IRestHost? h;
-        try { h = rest(); } catch (Exception) { h = null; }
-        return h is null ? (false, null) : (true, GameWords(h.RestingWhy));
-    };
-
-    /// <summary>The rest's reason as the game's own words, for "while &lt;game&gt; ran" (TimerEngine adds " ran") and "the
-    /// pop-up waits for the game to end (&lt;game&gt;)". The rest says "VALORANT runs" (GameModePlan) or "game mode is on
-    /// (by hand)", so: "X runs" / "X is running" / "resting while X runs" -&gt; "X"; "game mode is on ..." -&gt; "game mode";
-    /// anything else as it is (lib/features/timer.js gameWords + pastTense). Null (not resting) stays null.</summary>
-    public static string? GameWords(string? why)
-    {
-        if (why == null) return null;
-        string w = why.Trim();
-        if (w.StartsWith("resting while ", StringComparison.OrdinalIgnoreCase)) w = w["resting while ".Length..].Trim();
-        if (w.StartsWith("game mode is on", StringComparison.Ordinal)) return "game mode";
-        if (w.EndsWith(" is running", StringComparison.Ordinal)) w = w[..^" is running".Length];
-        else if (w.EndsWith(" runs", StringComparison.Ordinal)) w = w[..^" runs".Length];
-        w = w.Trim();
-        return w.Length > 0 ? w : "a game";
-    }
-
     readonly Host? _given;
     public TimerFeature() { }
     public TimerFeature(Host h) { _given = h; }
@@ -81,7 +56,8 @@ public sealed class TimerFeature : IFeature
     Host _h = null!;
     HostClock _clock = null!;
     TimerEngine _engine = null!;
-    IDisposable? _timeout, _lifeT, _drawnT, _chimeT;
+    IDisposable? _timeout, _lifeT, _drawnT, _chimeT, _gameT;
+    GameWatch? _games;
     long _installedAt;
     int _popup;          // counts the pop-ups: a late answer (drawn, the chime) for an older one is ignored
     bool _stopped;
@@ -99,7 +75,7 @@ public sealed class TimerFeature : IFeature
         public long Mono => _f._clock.NowMs;
         public bool Enabled => _f._ctx.Enabled;
         public bool Test => _f._ctx.Flags.Test;
-        public (bool Known, string? Game) Resting => _f._h.Resting?.Invoke() ?? (false, null);
+        public (bool Known, string? Game) Resting => _f._games is { } g ? (true, g.Now.HoldPopups ? g.Now.Front : null) : (false, null);
         public void Log(string text) => _f._ctx.Log(text);
         public void Health(bool ok, string? reason) => _f._ctx.Health(ok, reason);
         public ValueTask<StoreWrite> Save(Action<JsonObject> edit) => _f._ctx.Settings.UpdateAsync(edit);
@@ -120,6 +96,7 @@ public sealed class TimerFeature : IFeature
         _h = _given ?? _configured ?? new Host();
         _clock = _h.Clock ?? new HostClock();
         _installedAt = _clock.NowMs;
+        _games = (ctx as IFeatureHostServices)?.GameWatch;
         _engine = new TimerEngine(new Adapter(this));
         ctx.Health(true, TimerEngine.OkWords);
 
@@ -149,10 +126,8 @@ public sealed class TimerFeature : IFeature
         ctx.Command("chime", c => Reply(_engine.Chime(Bool(c.Args, "ok"), Bool(c.Args, "muted"), Str(c.Args, "reason"))));
         ctx.Command("wake", _ => { _engine.OnWake(); return Reply(TimerReply.Done); });
         ctx.OnEnabled(on => { if (!_stopped) _engine.OnEnabled(on); });
-        // lane r11-app-wiring: the timer never rests, so it hears a game rest start and end (timer.js hub.onResting); the
-        // state itself is read from Host.Resting at that moment, so a held notice shows once the game is over (TIMER-057)
-        if (ctx is IFeatureHostAccess more) more.OnRest(_ => { if (!_stopped) _engine.OnRestingChanged(); });
-        else ctx.Log("this host does not say when a game rest ends, so a done pop-up held for a game shows only at Mantle's next start");
+        // a held notice shows once the game is over or no longer in front, or pop-ups are no longer held (TIMER-057)
+        _gameT = _games?.OnChange(_ => { if (!_stopped) _engine.OnRestingChanged(); });
         return ValueTask.CompletedTask;
     }
 
@@ -292,6 +267,8 @@ public sealed class TimerFeature : IFeature
         _stopped = true;
         _timeout?.Dispose();
         _timeout = null;
+        _gameT?.Dispose();
+        _gameT = null;
         if (_h != null) DropBanner();   // its buttons would reach nothing
         _engine?.Stop();
         return ValueTask.CompletedTask;

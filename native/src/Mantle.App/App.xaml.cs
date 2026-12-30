@@ -314,10 +314,9 @@ public partial class MantleApp : Application
             Mantle.Core.Features.TopBar.TopBarFeature.ConfigureHints(new(() => _look?.Now == "dark"));
         });
         // ---- game mode wiring (lane native-r7-media3): [Feature("gamemode")] keeps gamemode-restore.json in <userData> through
-        // the ONE write gate; a --test run is a dry run (nothing sent) and reads only the test profile's record.
+        // the ONE write gate; a --test run is a dry run (nothing sent, nothing written).
         parts.Run("gamemode", "Game mode", () => {
-            Mantle.Core.Features.GameMode.GameModeFeature.Configure(new(Host.Paths.DataRoot, OwnPids: () => new[] { Environment.ProcessId }, Files: Host.Files,
-                WallpaperHold: why => _walls?.Owner.Game(why) ?? false));   // lane n-wall-player: in a game nothing of it runs
+            Mantle.Core.Features.GameMode.GameModeFeature.Configure(new(Host.Paths.DataRoot, Files: Host.Files));
         });
         // ---- windows pieces wiring (lane n-win-pieces): the undo record beside Electron's settings, through the ONE write gate
         parts.Run("ramreclaim", "Memory clean-up", () => {
@@ -359,12 +358,10 @@ public partial class MantleApp : Application
         parts.Run("project", "Project screen", () => {
             Mantle.Core.Features.Project.ProjectFeature.Configure(new(clock));
         });
-        // timer: the game state is Mantle's one rest (RestCoordinator, driven by game mode; made further down, so it is read
-        // at each ask, and "unknown" until it exists).
         // ---- timer pop-up wiring (lane n-timer-notes): the done pop-up is one of Mantle's own banners, drawn by ToastsSurface;
         // the chime and the plain beep are Windows' own calls (Surfaces/Toasts/TimerSound.cs), never asked for in a --test run.
         parts.Run("timer", "Timer", () => {
-            Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock, Resting: Mantle.Core.Features.Timers.TimerFeature.RestingFrom(() => _rest),
+            Mantle.Core.Features.Timers.TimerFeature.Configure(new(Clock: clock,
                 Beep: why => Mantle.App.Surfaces.Toasts.TimerSound.Beep(why, log), Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
                 Chime: Mantle.App.Surfaces.Toasts.TimerSound.Chime));
         });
@@ -598,7 +595,7 @@ public partial class MantleApp : Application
             _look = new LookShell(new LookShellOptions {
                 Stores = _stores, Files = Host.Files, LookDir = Host.Paths.LookSyncDir, WindowsMode = () => ThemeCore.ReadWindowsMode(themeKey),
                 Post = loop.Post, Events = _events, Log = Host.Log, PinnedTheme = Host.Args.Theme, Test = Host.Args.Test,
-                Busy = () => ToastQueue.Busy(Mantle.App.Surfaces.Bar.Frame.BarFront.Read(), _rest?.RestingWhy), Later = (after, run) => loop.Delay(after, run),
+                Busy = () => ToastQueue.Busy(Mantle.App.Surfaces.Bar.Frame.BarFront.Read(), Games), Later = (after, run) => loop.Delay(after, run),
             });
             _offs.Add(Catalogs.Register(_bus, _look));
             _look.Shown += p => {
@@ -788,7 +785,7 @@ public partial class MantleApp : Application
             // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
             Mantle.Core.Features.AutoPause.AutoPauseFeature.ConfigureMedia(new(() => media.Last, fn => media.OnMedia(fn)));
             // end lane r10-autopause
-            // ---- Spotify wiring (lane n-bar-media): its feature never closes a Spotify for a game while a song plays in it
+            // ---- Spotify wiring (lane n-bar-media): its feature asks what plays, and never closes a Spotify for a game
             Mantle.Core.Features.Spotify.SpotifyFeature.ConfigureMedia(() => media.Last);
             // ---- end Spotify wiring
             // the top bar steps aside for a full-screen video whose own media session plays (lane n-topbar)
@@ -803,10 +800,10 @@ public partial class MantleApp : Application
             if (!postUi(() => _window?.AttachHelmBadge(mediaLink))) log("helmbadge: the UI thread is gone, so the bar's count discs were not attached");
         });
         // ---- end media wiring
-        // main.js restMantle: game mode's host.rest(on, why) destroys the surfaces (the surface host hears "mantle.rest"),
+        // main.js restMantle: host.rest(on, why) destroys the surfaces (the surface host hears "mantle.rest"),
         // hands the Win key to Windows' Start and trims; the wake makes the AtStart surfaces again. The bar and its app bar
-        // are kept, as Electron keeps them.
-        parts.Run("rest", "Resting while a game runs", () => {
+        // are kept, as Electron keeps them. No game calls it any more (game mode takes nothing away); --test-rest does.
+        parts.Run("rest", "Resting", () => {
             var surfaces = _surfaces;
             _rest = new RestCoordinator(new RestOptions {
                 Platform = _platform, Events = _events, State = _hub, Clock = clock, Features = _features, Test = test,
@@ -825,17 +822,11 @@ public partial class MantleApp : Application
             });
             _rest.TrimSoon("60 s after start");
         });
-        // ---- bar shell wiring (lane n-bar): the hover poll reads why Mantle rests: it slows down while a game runs and the edge
-        // still brings the bar up over it; a rest that begins or ends is heard at once (Bar/Frame/BarWindow.Frame.cs, RevealGate)
-        parts.Run("barrest", "The bar while a game runs", () => {
-            if (_window is { } restBar) {
-                restBar.RestingWhy = () => _rest?.RestingWhy;
-                _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => restBar.RestChanged()));
-            }
-        });
+        // ---- bar shell wiring (lane n-bar): the edge brings the bar up over a listed game (Bar/Frame/BarWindow.Frame.cs, RevealGate)
+        parts.Run("bargames", "The bar over a game", () => { if (_window is { } bar) bar.Games = () => Games; });
         // ---- end bar shell wiring
         // ---- wallpapers wiring (lane n-wall-player): the one owner of the wallpaper library; the desktop layer plays what it
-        // says. It hears battery, lock and sleep from what already watches them, a game and a rest from the two holds above.
+        // says. It hears battery, lock and sleep from what already watches them, a rest from the hold above.
         parts.Run("wallpapers", "Wallpapers", () => {
             _walls = new Mantle.App.Features.Wallpapers.WallpaperHost(_platform, loop, change => _hub!.Set(change), live, l => log("wallpapers: " + l));
             _offs.Add(_walls);
@@ -863,11 +854,12 @@ public partial class MantleApp : Application
         parts.Run("welcome", "The welcome", () => {
             var welcome = new Mantle.Core.Features.Welcome.WelcomeCommands(new() {
                 Host = Host.Welcome, Surfaces = _surfaceControl!, Clock = clock, Log = l => log("welcome: " + l),
-                Busy = () => _rest?.RestingWhy
+                Busy = () => _rest?.RestingWhy ?? Games.PlayingWhy
                     ?? (!test && Mantle.App.Features.Unfold.UnfoldSystem.Locked() == true ? "the PC is locked" : _tray?.Paused == true ? "Windows' taskbar was put back" : null),
             });
             _offs.Add(welcome); _offs.Add(Catalogs.Register(_bus, welcome));
             _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", _ => welcome.Changed()));
+            if (_features?.GameWatch is { } games) _offs.Add(games.OnChange(_ => welcome.Changed()));
             Mantle.Core.Features.Unfold.SessionSignals.Shared.Locked += _ => welcome.Changed();
             Host.BarReady += () => _hostLoop?.Post(welcome.BarReady);
             if (Host.BarDrawn) welcome.BarReady();
@@ -881,8 +873,12 @@ public partial class MantleApp : Application
 
         // KEY-029: Esc for an open pop-up stays out of the app in front; as every outside watch, only live or when a test asks
         parts.Run("esc", "Esc in pop-ups", () => {
-            if (live || Host.Args.Has("test-popwatch"))
-                Mantle.App.Shell.Popups.EscKeep.Wire(loop, new Mantle.Core.Keys.EscLease(_platform, loop, Mantle.App.Shell.Popups.EscKeep.Front, l => log("mantle: " + l)));
+            if (!live && !Host.Args.Has("test-popwatch")) return;
+            Mantle.App.Shell.Popups.EscKeep.Wire(loop, new Mantle.Core.Keys.EscLease(_platform, loop, Mantle.App.Shell.Popups.EscKeep.Front, l => log("mantle: " + l)));
+            // the Esc of a listed game in front is the game's, also with a pop-up open
+            var games = new GameOrRest(_features?.GameWatch, Mantle.App.Shell.Popups.EscKeep.Game);
+            _offs.Add(games);
+            _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => games.Rest(sig.On)));
         });
 
         // SAFE-020..024: crash recovery with the native record (MantleNative.exe, never Electron)
@@ -975,9 +971,8 @@ public partial class MantleApp : Application
         if (surfaces == null) { log("surfaces: the surface host was never made, so no surface is made"); _features?.SurfacesMade("there is no surface host"); return; }
         var feed = _feed = new StateFeed(hub.Current, surfaces.PostUi, log);
         _offs.Add(hub.OnChange(feed.Push));
-        // a rest while a game runs ("mantle.rest" from the rest coordinator): every surface destroyed; the AtStart ones made
+        // a rest ("mantle.rest" from the rest coordinator): every surface destroyed; the AtStart ones made
         // again on the wake, the others on their next use
-        _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => Mantle.App.Shell.Popups.EscKeep.Game(sig.On)));   // KEY-029
         _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => surfaces.PostUi(() => {
             if (surfaces.Set is not { } set) return;
             var names = sig.On ? set.Rest(sig.Why ?? "a game runs") : set.Wake(sig.Why ?? "the rest is over");
@@ -1000,6 +995,11 @@ public partial class MantleApp : Application
                 var one = new KeepReadyWindow(name, ready, clock, parts, log);
                 _offs.Add(one);
                 _offs.Add(_events!.Subscribe<RestSignal>("mantle.rest", sig => one.Rest(sig.On)));
+                if (_features?.GameWatch is { } games)
+                {
+                    one.Game(games.Now.Front is not null);
+                    _offs.Add(games.OnChange(now => one.Game(now.Front is not null)));
+                }
                 return one;
             }
         });
@@ -1110,7 +1110,10 @@ public partial class MantleApp : Application
         Host.Log.Line($"mantle: test-theme {mode}: {(r.Ok ? "ok: " + (r.Result.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "(no answer)" : r.Result.GetRawText()) : "NOT ok: " + r.Error)}");
     }
 
-    /// --test-rest=&lt;on|off&gt;[:&lt;why&gt;] from a second start (test only): host.rest(on, why), the call game mode makes.
+    /// What game mode knows about games now; any thread.
+    GameNow Games => _features?.GameWatch.Now ?? GameNow.None;
+
+    /// --test-rest=&lt;on|off&gt;[:&lt;why&gt;] from a second start (test only): host.rest(on, why).
     async Task RestFromSecondAsync(string spec)
     {
         int c = spec.IndexOf(':');

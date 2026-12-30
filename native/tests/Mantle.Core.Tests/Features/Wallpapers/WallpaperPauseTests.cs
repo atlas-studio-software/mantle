@@ -21,11 +21,11 @@ public class WallpaperPauseTests
     [Fact]
     public void Every_reason_in_its_order_and_its_words()
     {
-        var all = new PauseInputs { PausedByUser = true, Game = "game mode holds it", Resting = "a game runs", Locked = true, Asleep = true, OnBattery = true, Remote = true, Front = Win(@"C:\Games\play.exe", full: true) };
+        var all = new PauseInputs { PausedByUser = true, Resting = "a game runs", Locked = true, Asleep = true, OnBattery = true, Remote = true, Front = Win(@"C:\Games\play.exe", full: true) };
         var d = WallpaperPause.Decide(all, D with { Battery = "pause" });
-        Assert.Equal("you paused it; game mode holds it; Mantle is resting while a game runs; the screen is locked; the PC is going to sleep; the PC is on battery (your Lively rule); "
+        Assert.Equal("you paused it; Mantle is resting while a game runs; the screen is locked; the PC is going to sleep; the PC is on battery (your Lively rule); "
             + "this is a remote desktop session (your Lively rule); play.exe is full screen in front", d.Reason);
-        Assert.Equal(new[] { "you", "game", "rest", "locked", "sleep", "battery", "remote", "full screen" }, d.Kinds);
+        Assert.Equal(new[] { "you", "rest", "locked", "sleep", "battery", "remote", "full screen" }, d.Kinds);
         Assert.True(d.Paused && d.Unload);
     }
 
@@ -84,18 +84,15 @@ public class WallpaperPauseTests
     static readonly FrontWindow Game = Win(@"C:\Games\secretapp.exe", "Secret Window Title", full: true);
 
     [Fact]
-    public void Rest_unloads_game_holds_and_each_lets_go()
+    public void Rest_unloads_and_lets_go()
     {
         var (p, log) = Pauser();
         Assert.Equal((true, true), p.Rest("a game runs"));
         Assert.True(p.Now.Unload && !p.WantsChecks);
         Assert.Equal((false, true), p.Rest(null));
         Assert.False(p.Now.Paused);
-        p.Game("game mode holds it");
-        Assert.True(p.Now.Paused && !p.Now.Unload && !p.WantsChecks);
-        p.Game("");
         Assert.True(p.WantsChecks);
-        Assert.Equal(new[] { "paused (rest)", "playing again", "paused (game)", "playing again" }, log);
+        Assert.Equal(new[] { "paused (rest)", "playing again" }, log);
     }
 
     [Fact]

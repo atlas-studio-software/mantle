@@ -94,7 +94,7 @@ public class SpotifyReviveTests
     });
 
     [Fact]
-    public void The_toggle_off_keeps_a_death_closed_but_not_Mantles_own_close() => HostLoop.Run(async (_, time) =>
+    public void The_toggle_off_keeps_a_death_closed() => HostLoop.Run(async (_, time) =>
     {
         var r = new Rig(time) { On = false };
         var v = await r.Revive.Died(10, null);
@@ -103,14 +103,6 @@ public class SpotifyReviveTests
         time.AdvanceMs(23_000);
         Assert.Empty(r.Starts);
         Assert.Equal("skipped", r.Revive.View.State);
-
-        r.Revive.Closed(10, "Game", "71");
-        Assert.Equal("Closed for Game to save memory; it comes back when the game exits.", r.Revive.View.Text);
-        r.Revive.GameOver();             // game mode woke Mantle: asked now, not in 15 s
-        time.AdvanceMs(1);
-        time.AdvanceMs(8_000);
-        Assert.Single(r.Starts);
-        Assert.Equal("Mantle closed Spotify for Game to save memory.", r.Revive.View.Text);
     });
 
     [Fact]
@@ -135,23 +127,5 @@ public class SpotifyReviveTests
         r.Revive.Cancel("Spotify was started from the card");
         Assert.Equal("idle", r.Revive.View.State);
         Assert.Equal(0, time.PendingTimers);
-    });
-
-    [Fact]
-    public void A_second_game_joins_the_session_and_a_kept_open_goes_when_the_game_does() => HostLoop.Run((_, time) =>
-    {
-        var r = new Rig(time);
-        Assert.True(r.Revive.Session(new[] { new GameProc(1, "One.exe") }).First);
-        var s = r.Revive.Session(new[] { new GameProc(2, "Two.exe"), new GameProc(1, "One.exe") });
-        Assert.False(s.First);
-        Assert.Equal("1,2", s.Key);
-        Assert.False(r.Revive.Session(new[] { new GameProc(2, "Two.exe") }).First);
-        Assert.True(r.Revive.Session(new[] { new GameProc(3, "One.exe") }).First);
-
-        r.Revive.Kept("One", "music is playing");
-        Assert.Equal("Kept open: music is playing.", r.Revive.View.Text);
-        r.Revive.GameOver();
-        Assert.Equal("idle", r.Revive.View.State);
-        return Task.CompletedTask;
     });
 }

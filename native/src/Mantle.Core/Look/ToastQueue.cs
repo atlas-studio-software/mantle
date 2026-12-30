@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Mantle.Core.Features;
 using Mantle.Core.Features.BarShell;
-using Mantle.Core.Features.GameMode;
 
 namespace Mantle.Core.Look;
 
@@ -28,12 +28,12 @@ public sealed class ToastQueue
     /// <param name="later">Runs an action on the host thread after a time.</param>
     public ToastQueue(Func<string?> busy, Action<LookToast> publish, Action<TimeSpan, Action>? later, Action<string> log) { _busy = busy; _publish = publish; _later = later; _log = log; }
 
-    /// Why nothing may be laid over the screen now: a game, or a window that fills its display (a video, a presentation).
-    public static string? Busy(FrontWindow front, string? rest)
+    /// Why nothing may be laid over the screen now: a window that fills its display (a video, a
+    /// presentation, a game), or a listed game in a window when the user asked game mode to hold them.
+    public static string? Busy(FrontWindow front, GameNow games)
     {
-        if (GameModePlan.RestIsGame(rest)) return "a game runs";
         if (front.Pid == 0 || front.Self || front.Error != null) return null;
-        if (GameModePlan.DetectGame(new GameFg(front.Pid, front.Exe, front.Title), null).How == "known") return "a game is in front";
+        if (games.HoldPopups && games.IsGame(front.Exe, front.Title)) return "a game is in front";
         return front.Fullscreen ? "a full-screen window is in front" : null;
     }
 

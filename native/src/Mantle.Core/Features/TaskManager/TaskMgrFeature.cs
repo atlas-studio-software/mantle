@@ -110,21 +110,22 @@ public sealed partial class TaskMgrFeature : IFeature
         ctx.OnChord(Chord, _ => OpenByChord());
         ctx.OnEnabled(on => { if (!on && _open) CloseWindow("switched off"); });
         if (_h.Window) ctx.Health(true, Healthy); else ctx.Health(false, NoWindow);
-        GameBack();
+        WatchGames(ctx);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask StopAsync(FeatureStop stop)
     {
-        // a game start (a rest) or a stop closes the window: the chord is then Windows' Task Manager's (taskmgr.js:15-16)
-        if (_open) CloseWindow(stop.Rest ? "a game started" : "the feature stopped");
+        // a rest or a stop closes the window: the chord is then Windows' Task Manager's (taskmgr.js:15-16)
+        if (_open) CloseWindow(stop.Rest ? "Mantle rests" : "the feature stopped");
+        _gamesT?.Dispose(); _gamesT = null;
         _stopped = true;
         _lastSeen = null;
         _outcomeTimer?.Dispose(); _outcomeTimer = null;
         _fallbackTimer?.Dispose(); _fallbackTimer = null; _fallbackPending = false;
         _outcome?.TrySetResult(CommandResult.Fail(StoppedWords));
         if (Current == this) Current = null;
-        return stop.Rest ? GameStartAsync(stop) : ValueTask.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     // ---- open / close ----

@@ -23,7 +23,6 @@ public sealed class SpotifyAppParts
     /// The card's state changed.
     public Action<JsonObject> Status { get; init; } = _ => { };
     public Func<bool> ReviveOn { get; init; } = () => true;
-    public Func<bool> CloseOn { get; init; } = () => true;
     public Func<double> TrimAboveMb { get; init; } = () => SpotifyTrim.AboveMb;
     /// Whether Windows says that Spotify plays; null when it cannot be told.
     public Func<bool?> MediaPlaying { get; init; } = () => null;
@@ -122,7 +121,6 @@ public sealed partial class SpotifyApp
             Running = () => _proc.Running(),
             Relaunch = RelaunchHidden,
             Enabled = parts.ReviveOn,
-            CloseEnabled = parts.CloseOn,
             Log = parts.Log,
             Changed = _ => Publish(_last),
         }, clock);

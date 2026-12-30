@@ -142,8 +142,8 @@ public static class LauncherLaunch
         string app = target.StartsWith("files:", StringComparison.Ordinal) ? "files" : target;
         string off = r.State == WindowState.NotBuilt ? "Mantle's " + app + " window is not in the native build yet" : app switch
         {
-            "taskmgr" or "taskmgr:game" => "Mantle's task manager is off or resting while a game runs",
-            "files" => "Mantle Files is off or resting while a game runs",
+            "taskmgr" or "taskmgr:game" => "Mantle's task manager is switched off (Settings > Mantle)",
+            "files" => "Mantle Files is switched off (Settings > Mantle)",
             "player" => "Mantle Player is switched off (Settings > Mantle)",
             "clips" => "Mantle Clips is off (Settings > Mantle)",
             _ => "nothing in Mantle opens \"" + target + "\"",

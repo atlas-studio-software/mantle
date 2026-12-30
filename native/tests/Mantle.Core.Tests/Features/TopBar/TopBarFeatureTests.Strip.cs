@@ -170,7 +170,7 @@ public sealed partial class TopBarFeatureTests
         Assert.Equal("Win+Alt+T", h.GetProperty("chord").GetString());
         Assert.Equal(State(r).GetRawText(), (await r.Bus.CallAsync("topbar.state", new JsonObject())).Result.GetRawText());
         var st = await StatusOf(r);
-        foreach (var k in new[] { "watch", "stats", "guard", "reserve", "menu", "shape", "drift", "glass", "hints", "stepAside", "stepKind", "stepSignal", "cover", "run", "runWatch", "video", "videoEnd", "media", "display", "ending", "peek", "focus" })
+        foreach (var k in new[] { "watch", "stats", "guard", "reserve", "menu", "shape", "drift", "glass", "hints", "stepAside", "stepKind", "stepSignal", "cover", "video", "videoEnd", "media", "display", "ending", "peek", "focus" })
             Assert.True(st.TryGetProperty(k, out _), k);
         Assert.Equal(("70", "Sample Browser", true), (st.GetProperty("focus").GetProperty("hwnd").GetString(), st.GetProperty("focus").GetProperty("app").GetString(), st.GetProperty("focus").GetProperty("fullscreen").GetBoolean()));
         var p = st.GetProperty("peek");

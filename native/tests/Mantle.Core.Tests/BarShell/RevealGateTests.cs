@@ -1,25 +1,29 @@
 using Mantle.Core.Platform;
 using System;
 using System.Collections.Generic;
+using Mantle.Core.Features;
 using Mantle.Core.Features.BarShell;
+using Mantle.Core.Features.GameMode;
 using Xunit;
 
 namespace Mantle.Core.Tests.BarShell;
 
-/// main.js foregroundBlocksReveal and gameQuiet, sidecar/Foreground.cs Covers: when the bottom edge may show the bar. Native only: a game
+/// main.js foregroundBlocksReveal, sidecar/Foreground.cs Covers: when the bottom edge may show the bar. Native only: a game
 /// does not keep the bar down; another full-screen app still does.
 public sealed class RevealGateTests
 {
     const string Known = "VALORANT-Win64-Shipping.exe";
-    string? _rest;
+    GameNow _games = GameNow.None;
     Func<FrontWindow> _front = () => FrontWindow.None;
     int _reads;
     bool _hidden;
     int _pointerReads;
     readonly List<string> _log = new();
     readonly RevealGate _gate;
-    public RevealGateTests() => _gate = new RevealGate(() => _rest, () => { _reads++; return _front(); }, _log.Add, () => { _pointerReads++; return _hidden; });
+    public RevealGateTests() => _gate = new RevealGate(() => _games, () => { _reads++; return _front(); }, _log.Add, () => { _pointerReads++; return _hidden; });
 
+    /// Game mode with one game the user added, in front or only open.
+    static GameNow Added(string exe, bool front = true) => new(true, new[] { "Sample Game" }, front ? "Sample Game" : null, false, new[] { new GameEntry(exe, "Sample Game", false) });
     static FrontWindow App(string exe, bool full = false, string title = "") => new(77, exe, title, Fullscreen: full);
 
     [Fact]
@@ -55,13 +59,13 @@ public sealed class RevealGateTests
     }
 
     [Fact]
-    public void A_full_screen_game_only_the_rest_knows_lets_the_edge_work()
+    public void A_full_screen_game_the_user_added_lets_the_edge_work()
     {
         var game = App(@"D:\Games\SomeStoreGame.exe", true);
         Assert.True(RevealGate.Judge(game).Blocked);
         Assert.Equal(new RevealVerdict(false, "SomeStoreGame.exe is a game, so the edge brings the bar up over it", ByGame: true),
-            RevealGate.Judge(game, "VALORANT, SomeStoreGame runs"));
-        Assert.True(RevealGate.Judge(game, "game mode is on (by hand)").Blocked);
+            RevealGate.Judge(game, Added("SomeStoreGame.exe")));
+        Assert.True(RevealGate.Judge(game, Added("another.exe")).Blocked);
     }
 
     [Fact]
@@ -92,36 +96,33 @@ public sealed class RevealGateTests
     }
 
     [Fact]
-    public void A_full_screen_video_in_front_blocks_during_a_rest_too()
+    public void A_full_screen_video_in_front_blocks_while_a_game_is_open_behind_it_too()
     {
-        _rest = "VALORANT runs";
+        _games = Added("SomeStoreGame.exe", front: false);
         _front = () => App(@"C:\Apps\player.exe", true, "A film");
-        var v = _gate.Ask(0);
-        Assert.Equal(new RevealVerdict(true, "player.exe is fullscreen in front, so the bar stays hidden (it is not a known game)"), v);
-        _front = () => App(@"C:\Apps\player.exe", title: "A film");   // the video left full screen; the game still runs
-        Assert.Equal(new RevealVerdict(false, "Mantle is resting while VALORANT runs, and nothing full screen is in front of it", ByGame: true), _gate.Ask(600));
+        Assert.Equal(new RevealVerdict(true, "player.exe is fullscreen in front, so the bar stays hidden (it is not a known game)"), _gate.Ask(0));
+        _front = () => App(@"C:\Apps\player.exe", title: "A film");   // the video left full screen; the game is still open
+        Assert.Equal(new RevealVerdict(false, null), _gate.Ask(600));
     }
 
     [Fact]
-    public void A_rest_that_begins_or_ends_is_judged_at_once_not_from_the_kept_answer()
+    public void A_change_of_the_list_is_judged_at_once_not_from_the_kept_answer()
     {
         _front = () => App("SomeStoreGame.exe", true);
         Assert.True(_gate.Ask(0).Blocked);
-        _rest = "SomeStoreGame runs";
+        _games = Added("SomeStoreGame.exe");
         Assert.False(_gate.Ask(10).Blocked);
-        Assert.Equal("SomeStoreGame runs", _gate.GameQuiet());
         Assert.False(_gate.Ask(20).Blocked);
         Assert.Equal(2, _reads);   // the second answer is kept as before
-        _rest = null;
+        _games = GameNow.None;
         Assert.True(_gate.Ask(30).Blocked);
-        Assert.Null(_gate.GameQuiet());
         Assert.Equal(3, _log.Count);   // blocked, over a game, blocked: one line for each change
     }
 
     [Fact]
-    public void A_rest_that_begins_during_the_check_counts()
+    public void What_game_mode_says_during_the_check_counts()
     {
-        _front = () => { _rest = "SomeStoreGame runs"; return App("SomeStoreGame.exe", true); };
+        _front = () => { _games = Added("SomeStoreGame.exe"); return App("SomeStoreGame.exe", true); };
         Assert.False(_gate.Ask(0).Blocked);
     }
 
@@ -137,8 +138,6 @@ public sealed class RevealGateTests
         _hidden = false;   // the game opened its menu
         Assert.False(_gate.Ask(240).Blocked);
         Assert.Equal(1, _reads);
-        _hidden = true; _rest = "VALORANT runs"; _front = () => FrontWindow.None;
-        Assert.True(_gate.Ask(1000).Blocked);
     }
 
     [Fact]
@@ -153,23 +152,15 @@ public sealed class RevealGateTests
     }
 
     [Fact]
-    public void A_window_that_cannot_be_read_during_a_rest_never_blocks_but_a_hidden_pointer_does()
+    public void A_window_that_cannot_be_read_while_a_game_is_in_front_never_blocks_but_a_hidden_pointer_does()
     {
-        _rest = "VALORANT runs";
+        _games = Added("SomeStoreGame.exe");
         _front = () => throw new SaidException("access refused");
         var v = _gate.Ask(0);
         Assert.False(v.Blocked);
         Assert.Contains("(access refused), so the bar reveals anyway", v.Reason);
         _hidden = true;
         Assert.True(_gate.Ask(10).Blocked);
-    }
-
-    [Fact]
-    public void Game_mode_turned_on_by_hand_with_no_game_leaves_the_bar_reachable()
-    {
-        _rest = "game mode is on by hand";
-        Assert.False(_gate.Ask(0).Blocked);
-        Assert.Null(_gate.GameQuiet());
     }
 
     [Fact]

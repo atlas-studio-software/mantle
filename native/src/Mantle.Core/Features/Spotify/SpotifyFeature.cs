@@ -19,15 +19,13 @@ namespace Mantle.Core.Features.Spotify;
 public sealed class SpotifyFeature : IFeature
 {
     public const string StatusEvent = "spotify.status";
-    public const string Revive = "reviveAfterGames", CloseForGames = "closeForGames", TrimAbove = "trimAboveMB";
+    public const string Revive = "reviveAfterGames", TrimAbove = "trimAboveMB";
     public const string PortEnv = "MANTLE_SPOTIFY_APP_PORT";
     public const string Off = "the Spotify queue is off in Mantle’s tray menu";
     public const string Broke = "Something went wrong inside Mantle, so that didn’t happen. Try again";
 
     public static readonly IReadOnlyList<FeatureOption> Options = new[]
     {
-        new FeatureOption(CloseForGames, SpotifyRevive.CloseToggle, FeatureOptionKind.Bool, true)
-            { Help = "Only when no music is playing; it comes back hidden when the game exits" },
         new FeatureOption(Revive, SpotifyRevive.Toggle, FeatureOptionKind.Bool, true)
             { Help = "A Spotify that closed while a game ran is started again, hidden, after it" },
         new FeatureOption(TrimAbove, "Trim the hidden Spotify above", FeatureOptionKind.Number, SpotifyTrim.AboveMb)
@@ -71,7 +69,6 @@ public sealed class SpotifyFeature : IFeature
             Log = ctx.Log,
             Status = st => { if (ctx.Enabled) ctx.Broadcast(StatusEvent, El(st)); },
             ReviveOn = () => On(Revive),
-            CloseOn = () => On(CloseForGames),
             TrimAboveMb = TrimAboveMb,
             MediaPlaying = () => MediaPlaying((_h.Media ?? _media)?.Invoke()),
             DryRun = test,
@@ -80,9 +77,6 @@ public sealed class SpotifyFeature : IFeature
         ctx.Replay(StatusEvent, () => El(Shown()));
         Commands();
         ctx.OnOption(Revive, (_, _) => _app.Toggled());
-        ctx.OnOption(CloseForGames, (_, _) => _app.Toggled());
-        if (ctx is IFeatureHostAccess more)
-            more.OnRest(r => { if (ctx.Enabled) _ = Safe("closing Spotify for a game", () => _app.GameRest(r.On, r.Why)); });
         _bus = (_h.Bus ?? SpotifyBus.Shared).Listen(Launched, source => { if (ctx.Enabled) _app.Opening(source); });
         ctx.OnEnabled(on =>
         {
@@ -103,7 +97,6 @@ public sealed class SpotifyFeature : IFeature
         _ctx.Replay(StatusEvent, () => El(Shown()));
         Commands();
         _ctx.OnOption(Revive, (_, _) => Push());
-        _ctx.OnOption(CloseForGames, (_, _) => Push());
         _ctx.OnEnabled(_ => _ctx.Broadcast(StatusEvent, El(Shown())));
         _ctx.Health(true);
         _ctx.Log(SpotifyFixture.Told);
@@ -145,14 +138,13 @@ public sealed class SpotifyFeature : IFeature
         Verb("quit", _ => _app.Quit());
         Verb("like", a => _app.Like(Bool(a, "on"), Text(a, "uri")));
         Verb("revive", a => Switch(Revive, SpotifyRevive.Toggle, a));
-        Verb("gameclose", a => Switch(CloseForGames, SpotifyRevive.CloseToggle, a));
     }
 
     /// Every answer is {ok, state, reason}: off, or one that broke, is an answer the card can show, never a bare error.
     void Verb(string verb, Func<JsonElement, Task<JsonObject>> run) => _ctx.Command(verb, async c =>
     {
         if (!_ctx.Enabled) return CommandResult.Success(El(OffAnswer(false)));
-        try { return CommandResult.Success(El(_fake is { } f && verb is not ("revive" or "gameclose") ? Made(f, verb, c.Args) : await run(c.Args).ConfigureAwait(true))); }
+        try { return CommandResult.Success(El(_fake is { } f && verb != "revive" ? Made(f, verb, c.Args) : await run(c.Args).ConfigureAwait(true))); }
         catch (Exception e)
         {
             _ctx.Log($"{verb} threw: {PlatformWords.Kind(e)}");
@@ -191,7 +183,7 @@ public sealed class SpotifyFeature : IFeature
         catch (Exception e) { _ctx.Log($"{what} threw: {PlatformWords.Kind(e)}"); }
     }
 
-    JsonObject Shown() => _ctx.Enabled ? _fake?.View(On(Revive), On(CloseForGames)) ?? _app.View() : OffAnswer(true);
+    JsonObject Shown() => _ctx.Enabled ? _fake?.View(On(Revive)) ?? _app.View() : OffAnswer(true);
     static JsonObject OffAnswer(bool ok) => new() { ["ok"] = ok, ["state"] = "off", ["reason"] = Off };
 
     // ---------------------------------------------------------------- settings and arguments

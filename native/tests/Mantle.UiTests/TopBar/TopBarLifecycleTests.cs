@@ -5,10 +5,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Mantle.UiTests.TopBar;
 
 /// <summary>
-/// Part 9, what the user sees: a known game starting (before its window exists) takes the bar away and its exit
-/// brings it back (TOP-267/269); something moving the bar's window gets it put back (TOP-227/228); Explorer coming
+/// Part 9, what the user sees: a listed game that opens and closes takes nothing away from the bar (TOP-267/269); something moving the bar's window gets it put back (TOP-227/228); Explorer coming
 /// back asks for the strip again (TOP-250). The "game" is a copy of ping.exe this test starts and ends itself (by its
-/// own handle), counted as a known game through the --test-only MANTLE_TOPBAR_TEST_GAME. Explorer is never restarted:
+/// own handle), counted as a game in front through the --test-only MANTLE_GAMEMODE_TEST_GAME. Explorer is never restarted:
 /// TaskbarCreated is posted to the top bar's own window only. Nothing of the runner's own is moved.
 /// </summary>
 public partial class TopBarSurfaceTests
@@ -18,34 +17,40 @@ public partial class TopBarSurfaceTests
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
 
     [TestMethod]
-    public void A_known_game_starting_takes_the_bar_away_and_its_exit_brings_it_back()
+    public void A_listed_game_that_opens_and_closes_leaves_the_bar_where_it_is()
     {
         FrameProbe.CursorAway();
         const string Game = "mantle-tb-game.exe";
-        using var app = Launch("topbar-game", env: p => p.Environment["MANTLE_TOPBAR_TEST_GAME"] = Game);
+        using var app = Launch("topbar-game", env: p =>
+        {
+            p.Environment["MANTLE_GAMEMODE_TEST_GAME"] = Game;
+            // a choice for it, so that game mode says when the game is in front
+            string ud = p.ArgumentList.First(a => a.StartsWith("--user-data=", StringComparison.Ordinal))["--user-data=".Length..];
+            Directory.CreateDirectory(Path.Combine(ud, "features"));
+            File.WriteAllText(Path.Combine(ud, "features", "gamemode.json"), "{\"profiles\":{\"*\":{\"hold\":\"on\"}}}");
+        });
         IntPtr bar = Up(app);
-        Host.LogContains(() => app.Log, "topbar: test run: MANTLE_TOPBAR_TEST_GAME counts " + Game + " as known games running", "the test game was not taken");
+        Host.LogContains(() => app.Log, "test run: MANTLE_GAMEMODE_TEST_GAME counts 1 stand-in programs", "the test game was not taken");
+        FrameProbe.GetWindowRect(bar, out var home);
         string exe = Path.Combine(app.Ud, Game);
         File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe, true);
+        int from = app.Log.Length;
         var game = Host.Track(Process.Start(new ProcessStartInfo(exe, "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!);
         try
         {
-            // game mode's watch backstop is 12 s at rest (the bar's focus events feed it); a game in front is seen at once
-            Host.LogContains(() => app.Log, "topbar: a known game running; the top bar stepped aside until it exits (a --test instance holds no strip, so there was none to let go)",
-                "the bar did not step aside for a known game running", 25000);
-            Host.LogContains(() => app.Log, "topbar: stepped aside (game started): a known game running: the bar stays aside with its strip let go until it exits");
-            Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(bar), 3000), "the bar is still visible while a known game runs");
-            Assert.AreEqual(0, FrameProbe.WorkArea().Top, "a --test run moved the work area");
-            Assert.IsFalse(app.Log.Contains(Game, StringComparison.OrdinalIgnoreCase) && app.Log.Split('\n').Any(l => l.Contains(Game, StringComparison.OrdinalIgnoreCase) && !l.Contains("MANTLE_TOPBAR_TEST_GAME", StringComparison.Ordinal)),
-                "the log names the game");
-            Host.Screenshot("topbar-game-aside");
+            Host.LogContains(() => app.Log, "an added game is in front.", "game mode did not see the game", 25000);
+            Thread.Sleep(2000);
+            Assert.IsTrue(Win32.IsWindowVisible(bar), "the bar went away because a game is open");
+            FrameProbe.GetWindowRect(bar, out var now);
+            Assert.AreEqual((home.Left, home.Top, home.Right, home.Bottom), (now.Left, now.Top, now.Right, now.Bottom), "the bar moved because a game is open");
+            Host.Screenshot("topbar-game");
         }
         finally { Host.Kill(game); }
-        // a game runs: the watch reads every second, so its exit is seen within a couple of seconds
-        Host.LogContains(() => app.Log, "topbar: a known game exited after ", "the game's exit was not seen", 10000);
-        Host.LogContains(() => app.Log, "topbar: back (game exited): the game exited");
-        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(bar), 4000), "the bar did not come back after the game exited");
-        Host.Screenshot("topbar-game-back");
+        Thread.Sleep(3000);
+        Assert.IsTrue(Win32.IsWindowVisible(bar), "the bar went away when the game ended");
+        string cut = app.Log[Math.Min(from, app.Log.Length)..];
+        Assert.IsFalse(cut.Contains("stepped aside", StringComparison.Ordinal), "the bar stepped aside for a game:\n" + cut);
+        Assert.IsFalse(cut.Contains(Game, StringComparison.OrdinalIgnoreCase), "the log names the game");
     }
 
     [TestMethod]

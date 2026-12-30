@@ -23,7 +23,7 @@ public interface IRestHost
 }
 
 /// <summary>What a feature reaches of the host's shared services (a new interface: IFeatureContext is frozen).
-/// Every context the host makes implements it: <c>if (ctx is IFeatureHostServices s) s.GameWatch.Drive(...)</c>.</summary>
+/// Every context the host makes implements it: <c>if (ctx is IFeatureHostServices s) s.GameWatch.OnChange(...)</c>.</summary>
 public interface IFeatureHostServices
 {
     /// The one game watch (lib/features/_game-watch.js).

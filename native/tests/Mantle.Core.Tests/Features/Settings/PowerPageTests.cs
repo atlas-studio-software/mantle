@@ -310,6 +310,6 @@ public class PowerPageTests
     {
         using var t = Open(Pc());
         t.Page.Press("power.gamemode");
-        Assert.Equal([new Place("mantle", null, "mantle.feature.gamemode")], t.Went);
+        Assert.Equal([new Place("gaming", "game-mode")], t.Went);
     }
 }

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
+using Mantle.Core.Features.GameMode;
 using Mantle.Core.Features.TaskManager;
 using Mantle.Core.Features.TaskManager.Pages;
 using Mantle.Core.Platform;
@@ -18,7 +19,7 @@ namespace Mantle.Core.Tests.Features.TaskManager;
 // Every process, close and start is a stand-in.
 public sealed partial class TaskMgrFeatureTests
 {
-    const string DrawId = @"c:\apps\draw.exe", MailId = @"c:\apps\mail.exe", Runs = "VALORANT runs";
+    const string DrawId = @"c:\apps\draw.exe", MailId = @"c:\apps\mail.exe", Playing = "VALORANT";
     static readonly string PDraw = ShellRig.Proc(20, "draw.exe", 300, windows: 1, desc: "Fabrikam Draw"), PMail = ShellRig.Proc(30, "mail.exe", 50, windows: 1, desc: "Contoso Mail"),
         PNotes = ShellRig.Proc(40, "notes.exe", 40, windows: 1, desc: "Contoso Notes"), PSelf = ShellRig.Proc(100, "MantleNative.exe", 70, windows: 1);
 
@@ -43,8 +44,8 @@ public sealed partial class TaskMgrFeatureTests
             Store.Put("ticks", o);
         }
         public async Task Turn(double ms = 0) { if (ms > 0) R.Time.AdvanceMs(ms); for (int i = 0; i < 20; i++) await Task.Yield(); }
-        public async Task Starts() { var t = R.Host.RestAllAsync(Runs); await Turn(); await t; }
-        public async Task Ends() { var t = R.Host.WakeAllAsync(Runs); await Turn(); await t; await Turn(); }
+        public async Task Starts() { R.Host.GameWatch.Say(new GameNow(true, new[] { Playing }, Playing, false, GameList.Builtin)); await Turn(); }
+        public async Task Ends() { R.Host.GameWatch.Say(GameNow.None); await Turn(); }
     }
 
     static void Game(Func<G, Task> body, bool test = false) => HostLoop.Run(async (_, time) =>
@@ -160,11 +161,9 @@ public sealed partial class TaskMgrFeatureTests
     {
         g.Choose(true, (DrawId, true));
         var go = g.R.Platform.Hold("taskmgr.close");
-        var rest = g.R.Host.RestAllAsync(Runs);
-        await g.Turn();
-        Assert.False(rest.IsCompleted);
+        await g.Starts();
+        Assert.Equal(JsonValueKind.Undefined, g.Last.ValueKind);
         await g.Turn(TaskMgrFeature.StartWaitMs);
-        await rest;
         var row = Assert.Single(g.Rows);
         Assert.Equal((false, TaskMgrFeature.NotAnswered), (row.GetProperty("ok").GetBoolean(), row.GetProperty("why").GetString()));
         go();
@@ -224,6 +223,35 @@ public sealed partial class TaskMgrFeatureTests
             Assert.Equal("its exe is gone (updated or moved)", Assert.Single(g.Back).GetProperty("why").GetString());
         });
     }
+
+    [Fact]
+    public void Switching_away_from_the_game_starts_nothing_and_a_second_game_closes_nothing_more() => Game(async g =>
+    {
+        g.Choose(true, (DrawId, true));
+        await g.Starts();
+        g.Running(PNotes);
+        g.R.Host.GameWatch.Say(new GameNow(true, new[] { Playing }, null, false, GameList.Builtin));
+        await g.Turn(7000);
+        Assert.Empty(g.Ran);
+        g.R.Host.GameWatch.Say(new GameNow(true, new[] { Playing, "Fortnite" }, "Fortnite", false, GameList.Builtin));
+        await g.Turn();
+        Assert.Single(g.Closes);
+        await g.Ends();
+        Assert.Single(g.Ran);
+    });
+
+    [Fact]
+    public void A_game_changes_nothing_about_the_task_manager_itself() => Game(async g =>
+    {
+        var same = TaskMgrFeature.Current;
+        same!.Open("a test");
+        await g.Starts();
+        Assert.Same(same, TaskMgrFeature.Current);
+        Assert.True(same.IsOpen);
+        Assert.Contains("Ctrl+Shift+Esc", g.R.Host.Wanted().Chords);
+        await g.Ends();
+        Assert.True(same.IsOpen);
+    });
 
     [Fact]
     public void A_start_Windows_refuses_is_saved_with_its_reason() => Game(async g =>

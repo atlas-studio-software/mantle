@@ -159,6 +159,72 @@ public class KeepReadyWindowTests
     }
 
     [Fact]
+    public void With_a_game_in_front_none_is_made_and_it_is_made_a_minute_after() => HostLoop.Run(async (_, _) =>
+    {
+        var pc = new Pc(true);
+        pc.Seconds(60.5);                                                   // caught while the processor is being measured
+        pc.Window.Game(true);
+        Assert.Equal(0, pc.Time.PendingTimers);
+        pc.Seconds(3600);
+        Assert.Equal(0, pc.Made);
+        pc.Window.Game(false);
+        pc.Seconds(50);
+        Assert.Equal(0, pc.Made);
+        pc.Seconds(12);
+        Assert.Equal(1, pc.Made);
+
+        var off = new Pc(false);
+        off.Window.Game(true);
+        await off.Switches.SetAsync("settings", true);                      // switched on over the game
+        off.Seconds(600);
+        Assert.Equal(0, off.Made);
+        await off.Switches.SetAsync("settings", false);                     // and off again: nothing is due after it
+        off.Window.Game(false);
+        off.Seconds(600);
+        Assert.Equal((0, 0), (off.Made, off.Time.PendingTimers));
+    });
+
+    [Fact]
+    public void A_game_leaves_the_window_that_is_there_and_the_next_one_waits_for_its_end()
+    {
+        var pc = new Pc(true, "files");
+        pc.Seconds(62);
+        pc.Window.Game(true);
+        Assert.DoesNotContain(pc.Did, d => d.StartsWith("drop", StringComparison.Ordinal));
+        Assert.NotNull(pc.Low);                                             // memory is still watched
+        pc.Window.Game(false);
+        pc.Seconds(600);
+        Assert.Equal(1, pc.Made);                                           // it is still there: no second one
+
+        pc.Window.Game(true);
+        pc.Window.Used();                                                   // its key took it over the game
+        pc.Seconds(600);
+        Assert.Equal(1, pc.Made);
+        pc.Window.Game(false);
+        pc.Seconds(62);
+        Assert.Equal((2, 0), (pc.Made, pc.Time.PendingTimers));
+    }
+
+    [Fact]
+    public void A_rest_and_a_game_together_make_one_window_after_both()
+    {
+        var pc = new Pc(true);
+        pc.Window.Game(true);
+        pc.Window.Rest(true);
+        pc.Window.Game(false);
+        pc.Seconds(600);
+        Assert.Equal(0, pc.Made);
+        pc.Window.Game(true);
+        pc.Window.Rest(false);
+        pc.Seconds(600);
+        Assert.Equal(0, pc.Made);
+        pc.Window.Game(false);
+        pc.Seconds(62);
+        pc.Seconds(600);
+        Assert.Equal(1, pc.Made);
+    }
+
+    [Fact]
     public void Files_its_key_takes_the_window_and_another_is_made_four_seconds_after_the_last_open()
     {
         var pc = new Pc(true, "files");

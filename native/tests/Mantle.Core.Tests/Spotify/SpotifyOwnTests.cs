@@ -240,45 +240,18 @@ public class SpotifyOwnTests
         await rig.Started();
         rig.Quits();
         rig.Plays("Game.exe");
-        Assert.Equal("closed", (await rig.Finish(rig.App.GameRest(true))).S("action"));
+        rig.Proc.Pids.Clear();                                                // it closes by itself during the game
+        for (var i = 0; i < 90 && !rig.App.RevivePending; i++) { rig.Time.AdvanceMs(1000); await Task.Yield(); }
         Assert.True(rig.App.RevivePending);
         await rig.Finish(restart ? rig.App.Restart() : rig.App.Quit());
         Assert.False(rig.App.RevivePending);
         var starts = rig.Launches.Count;
         rig.Proc.Playing.Clear();
-        await rig.App.GameRest(false);
         rig.Time.AdvanceMs(120_000);
         Assert.Equal(starts, rig.Launches.Count);
     });
 
     // ---- a game
-
-    [Fact]
-    public void Two_games_at_once_are_one_question() => SpotifyRig.Run(async rig =>
-    {
-        await rig.Started();
-        rig.Plays("Game.exe");
-        rig.On["state"] = _ => null;                                          // Spotify thinks about it
-        var first = rig.App.GameRest(true);
-        Assert.Equal("busy", (await rig.App.GameRest(true)).S("action"));
-        Assert.Equal("kept", (await rig.Finish(first)).S("action"));
-        Assert.Single(rig.Proc.Did);
-    });
-
-    [Fact]
-    public void Turned_off_while_it_closes_for_a_game_Spotify_is_not_closed_after_all() => SpotifyRig.Run(async rig =>
-    {
-        await rig.Started();
-        rig.Plays("Game.exe");
-        rig.On["quit"] = _ => null;                                           // no answer yet, and the switch goes off
-        var closing = rig.App.GameRest(true);
-        await Task.Yield();
-        rig.App.Stop("turned off");
-        var r = await rig.Finish(closing);
-        Assert.Equal("failed", r.S("action"));
-        Assert.DoesNotContain(rig.Proc.Did, d => d.StartsWith("close ", StringComparison.Ordinal) || d.StartsWith("kill ", StringComparison.Ordinal));
-        Assert.Equal(new[] { FakeSpotify.NewPid }, rig.Proc.Pids);
-    });
 
     /// SPOT-102: a Spotify that was uninstalled during the game is not started, and the card says why.
     [Fact]
@@ -287,11 +260,12 @@ public class SpotifyOwnTests
         await rig.Started();
         rig.Quits();
         rig.Plays("Game.exe");
-        await rig.Finish(rig.App.GameRest(true));
+        rig.Proc.Pids.Clear();                                                // it closes by itself during the game
+        for (var i = 0; i < 90 && !rig.App.RevivePending; i++) { rig.Time.AdvanceMs(1000); await Task.Yield(); }
+        Assert.True(rig.App.RevivePending);
         var starts = rig.Launches.Count;
         rig.Proc.Installed = false;
         rig.Proc.Playing.Clear();
-        await rig.App.GameRest(false);
         for (var i = 0; i < 60; i++) { rig.Time.AdvanceMs(1000); await Task.Yield(); }
         Assert.Equal(starts, rig.Launches.Count);
         Assert.Contains("Spotify isn’t installed where Mantle starts it from", rig.App.View()["revive"]!.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), StringComparison.Ordinal);

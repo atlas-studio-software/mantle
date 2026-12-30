@@ -156,11 +156,11 @@ public sealed class TopBarPureTests
         Assert.Equal(35, TopBarRules.ReserveSize(1.25, true));
         Assert.Equal(28, TopBarRules.ReserveSize(1.5, false));
         var pend = new ReserveState(false, "not reserved yet", new ReservePending(1000, "starting", 6000));
-        Assert.Null(TopBarRules.StripGap(true, pend, false, false, 6999));
-        Assert.Equal("the strip was asked for 6 s ago (starting) and has not landed: not reserved yet", TopBarRules.StripGap(true, pend, false, false, 7000));
-        Assert.Null(TopBarRules.StripGap(false, pend, false, false, 99999));      // --test never reserves: no failure
-        Assert.Null(TopBarRules.StripGap(true, pend, false, true, 99999));       // hidden by hand
-        Assert.Equal("let go: x", TopBarRules.StripGap(true, new ReserveState(false, "let go: x"), false, false, 0));
+        Assert.Null(TopBarRules.StripGap(true, pend, false, 6999));
+        Assert.Equal("the strip was asked for 6 s ago (starting) and has not landed: not reserved yet", TopBarRules.StripGap(true, pend, false, 7000));
+        Assert.Null(TopBarRules.StripGap(false, pend, false, 99999));      // --test never reserves: no failure
+        Assert.Null(TopBarRules.StripGap(true, pend, true, 99999));       // hidden by hand
+        Assert.Equal("let go: x", TopBarRules.StripGap(true, new ReserveState(false, "let go: x"), false, 0));
         Assert.True(TopBarRules.WorkAreaCheck(0, 28.6).Ok);
         Assert.False(TopBarRules.WorkAreaCheck(0, 0).Ok);
         Assert.True(TopBarRules.ReRegister(false, false, null, 0));
@@ -172,14 +172,13 @@ public sealed class TopBarPureTests
     [Fact]
     public void Aside_priority_lock_screen_and_words_TOP_260_266()
     {
-        Assert.Equal("hidden", TopBarRules.AsideKind(true, "LockApp.exe", true, true, true, false, true));
-        Assert.Equal("lock", TopBarRules.AsideKind(false, "LockApp.exe", true, true, true, true, true));
-        Assert.Equal("run", TopBarRules.AsideKind(false, null, true, true, true, false, true));
-        Assert.Equal("video", TopBarRules.AsideKind(false, null, false, true, true, false, true));
-        Assert.Equal("game", TopBarRules.AsideKind(false, null, false, false, true, false, true));
-        Assert.Null(TopBarRules.AsideKind(false, null, false, false, true, true, true));   // overGames keeps it over a game, full or not
-        Assert.Equal("full", TopBarRules.AsideKind(false, null, false, false, false, false, true));
-        Assert.Null(TopBarRules.AsideKind(false, null, false, false, false, false, false));
+        Assert.Equal("hidden", TopBarRules.AsideKind(true, "LockApp.exe", true, true, false, true));
+        Assert.Equal("lock", TopBarRules.AsideKind(false, "LockApp.exe", true, true, true, true));
+        Assert.Equal("video", TopBarRules.AsideKind(false, null, true, true, false, true));
+        Assert.Equal("game", TopBarRules.AsideKind(false, null, false, true, false, true));
+        Assert.Null(TopBarRules.AsideKind(false, null, false, true, true, true));   // overGames keeps it over a game, full or not
+        Assert.Equal("full", TopBarRules.AsideKind(false, null, false, false, false, true));
+        Assert.Null(TopBarRules.AsideKind(false, null, false, false, false, false));
         Assert.Equal("LockApp.exe", TopBarRules.LockScreen(@"C:\Windows\SystemApps\LockApp.exe", null, false));
         Assert.Equal("LogonUI.exe", TopBarRules.LockScreen(null, "LogonUI.exe", false));
         Assert.Null(TopBarRules.LockScreen(@"C:\Windows\SystemApps\LockApp.exe", null, true));
@@ -307,18 +306,17 @@ public sealed class TopBarPureTests
     }
 
     [Theory]
-    [InlineData("run", "VALORANT.exe is running (a known game)")]
     [InlineData("full", "Google Chrome is full screen")]
     [InlineData("game", "full-screen game is in front")]
     [InlineData("lock", "LockApp.exe is in front")]
-    [InlineData("stopped", "stopped (Mantle is resting")]
+    [InlineData("stopped", "stopped (Mantle is putting Windows back")]
     [InlineData("off", "switched off in the tray")]
     [InlineData("shown", "not hidden by hand")]
     public void Peek_never_and_mid_peek_hides_TOP_296(string what, string words)
     {
         PeekGuard G(PeekGuard x) => what switch
         {
-            "run" => x with { Run = "VALORANT.exe" }, "full" => x with { Fullscreen = "Google Chrome" }, "game" => x with { Game = "the sidecar said so" },
+            "full" => x with { Fullscreen = "Google Chrome" }, "game" => x with { Game = "the sidecar said so" },
             "lock" => x with { Lock = "LockApp.exe" }, "stopped" => x with { Stopped = true }, "off" => x with { Enabled = false }, _ => x with { Hidden = false },
         };
         var r = Run(Every(0, 3000, Edge), g: Hidden(G));

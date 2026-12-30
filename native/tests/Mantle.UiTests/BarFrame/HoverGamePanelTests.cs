@@ -5,8 +5,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests;
 
-/// What a press on the bar opens while a game runs (the user, 2026-11-16, native only): that one thing opens and takes keys,
-/// and once it is closed its window is gone, the rest goes on and the game can have the front back.
+/// What a press on the bar opens over a game while Mantle rests (the user, 2026-11-16, native only): that one thing opens and
+/// takes keys, and once it is closed its window is gone, the rest goes on and the game can have the front back. A game asks for no
+/// rest any more; these runs ask for it themselves (--test-rest), the hardest case for a press.
 public sealed partial class HoverTests
 {
     const string LauncherTitle = "Mantle launcher", ShelfTitle = "Mantle pop-up: Downloads";
@@ -39,12 +40,12 @@ public sealed partial class HoverTests
     public void Start_pressed_over_a_game_opens_the_launcher_and_once_closed_it_is_gone_again()
     {
         var env = new Dictionary<string, string> { ["MANTLE_TEST_LAUNCHER_KEYS"] = "1", ["MANTLE_TEST_LAUNCHER_DIR"] = Path.Combine(Path.GetTempPath(), "mantle-no-start-menu") };
-        var (app, h, dir) = Hover("gamestart", env: env);
+        var (app, h, dir) = Hover("gamestart", env: Listed(env));
         using var _ = app;
         using var fx = new Host.Fixture("Mantle game fixture", 200, 200, Host.Fixture.Native);
         FrameProbe.MakeFullscreen(fx.Hwnd);
         SecondStart("frame-gamestart", GameOn);
-        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, Rested, 10000), "the rest did not answer. Log:\n" + Tail(dir));
         Assert.IsTrue(Host.Until(() => Windows(app, LauncherTitle) == 0, 5000), "the launcher's window outlived the rest");
         using var guard = new ForegroundGuard("hover-gamestart", app.Proc.Id, fx.Proc.Id);
         guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
@@ -68,7 +69,7 @@ public sealed partial class HoverTests
 
         for (int i = 0; i < 3 && Win32.IsWindowVisible(l); i++) { Keyboard.Type(VirtualKeyShort.ESCAPE); Thread.Sleep(500); }   // the first may only empty the line
         guard.Require(Host.Until(() => Windows(app, LauncherTitle) == 0, 5000), "the launcher's window is still there after Escape. Log:\n" + Tail(dir));
-        Assert.IsFalse(FrameProbe.LogHas(dir, "back to full speed", 500), "closing the launcher ended the rest. Log:\n" + Tail(dir));
+        Assert.IsFalse(FrameProbe.LogHas(dir, "back after ", 500), "closing the launcher ended the rest. Log:\n" + Tail(dir));
         guard.Front(fx.Hwnd, "the game could not be brought back to the front");
         GameHasTheKeys(guard, fx, 0x4D, "after the launcher closed");
 
@@ -88,12 +89,12 @@ public sealed partial class HoverTests
     public void The_launcher_opened_over_a_game_stays_when_the_game_ends()
     {
         var env = new Dictionary<string, string> { ["MANTLE_TEST_LAUNCHER_KEYS"] = "1", ["MANTLE_TEST_LAUNCHER_DIR"] = Path.Combine(Path.GetTempPath(), "mantle-no-start-menu") };
-        var (app, h, dir) = Hover("gamestay", env: env);
+        var (app, h, dir) = Hover("gamestay", env: Listed(env));
         using var _ = app;
         using var fx = new Host.Fixture("Mantle game fixture", 200, 200, Host.Fixture.Native);
         FrameProbe.MakeFullscreen(fx.Hwnd);
         SecondStart("frame-gamestay", GameOn);
-        Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, Rested, 10000), "the rest did not answer. Log:\n" + Tail(dir));
         using var guard = new ForegroundGuard("hover-gamestay", app.Proc.Id, fx.Proc.Id);
         guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
         BarOverGame(guard, h, dir);
@@ -101,7 +102,7 @@ public sealed partial class HoverTests
         guard.Require(Host.Until(() => FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, LauncherTitle)), 8000), "Start did not open the launcher over the game. Log:\n" + Tail(dir));
         var l = FrameProbe.Find(app.Proc.Id, LauncherTitle);
         SecondStart("frame-gamestay", GameOff);
-        Assert.IsTrue(FrameProbe.LogHas(dir, "back to full speed", 5000), "the rest did not end. Log:\n" + Tail(dir));
+        Assert.IsTrue(FrameProbe.LogHas(dir, Woke, 15000), "the rest did not end. Log:\n" + Tail(dir));
         Thread.Sleep(1000);
         guard.Require(FrameProbe.Showing(l), "the end of the game closed the launcher. What it said:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').Where(x => x.Contains("launcher: ", StringComparison.Ordinal)).TakeLast(12)) + "\nLog:\n" + Tail(dir));
         Assert.AreEqual(1, Windows(app, LauncherTitle), "the end of the game made a second launcher");
@@ -115,12 +116,12 @@ public sealed partial class HoverTests
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "notes.txt"), "x");
         try {
-            var (app, h, dir) = Hover("gamedl", env: new Dictionary<string, string> { ["MANTLE_DOWNLOADS_DIR"] = folder });
+            var (app, h, dir) = Hover("gamedl", env: Listed(new Dictionary<string, string> { ["MANTLE_DOWNLOADS_DIR"] = folder }));
             using var _ = app;
             using var fx = new Host.Fixture("Mantle game fixture", 200, 200, Host.Fixture.Native);
             FrameProbe.MakeFullscreen(fx.Hwnd);
             SecondStart("frame-gamedl", GameOn);
-            Assert.IsTrue(FrameProbe.LogHas(dir, Slower, 10000), "the poll did not slow down. Log:\n" + Tail(dir));
+            Assert.IsTrue(FrameProbe.LogHas(dir, Rested, 10000), "the rest did not answer. Log:\n" + Tail(dir));
             using var guard = new ForegroundGuard("hover-gamedl", app.Proc.Id, fx.Proc.Id);
             guard.Front(fx.Hwnd, "the full-screen game fixture could not take the foreground");
             BarOverGame(guard, h, dir);

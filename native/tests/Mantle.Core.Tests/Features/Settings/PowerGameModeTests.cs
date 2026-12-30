@@ -5,18 +5,17 @@ using Xunit;
 
 namespace Mantle.Core.Tests.Features.Settings;
 
-// SETM-159: Power & battery's line about Mantle's game mode (settings.js:1047), and the way to its options.
+// SETM-159: Power & battery's line about Mantle's game mode (settings.js:1047), and the way to its page.
 public class PowerGameModeTests
 {
     static FakeRoad Pc(string game) => new FakeRoad().Answer("gamemode.state", game);
     static PageTest Open(FakeRoad road) => PageTest.Open("system", PowerPage.Page, road);
 
     [Theory]
-    [InlineData("""{"ok":true,"enabled":true,"watching":true,"on":false,"auto":true}""", "Off · turns on by itself when a game starts")]
-    [InlineData("""{"ok":true,"enabled":true,"watching":true,"on":false,"auto":false}""", "Off · turns on only by hand")]
-    [InlineData("""{"ok":true,"enabled":true,"watching":true,"on":true,"how":"manual","auto":true}""", "On · turned on by hand")]
-    [InlineData("""{"ok":true,"enabled":true,"watching":true,"on":true,"how":"auto","auto":true,"game":{"file":"racer.exe"}}""", "On · racer.exe")]
-    [InlineData("""{"ok":true,"enabled":false,"on":false}""", "Switched off in Mantle")]
+    [InlineData("""{"ok":true,"enabled":true,"on":true,"watching":true,"line":"No game open."}""", "No game open.")]
+    [InlineData("""{"ok":true,"enabled":true,"on":false,"watching":false,"line":"Off. Games change nothing."}""", "Off. Games change nothing.")]
+    [InlineData("""{"ok":true,"enabled":true,"on":true,"watching":true,"line":"Racer is open. Power mode: Best performance (was Balanced)."}""", "Racer is open. Power mode: Best performance (was Balanced).")]
+    [InlineData("""{"ok":true,"enabled":false,"on":true,"watching":false,"line":"Turned off in Mantle's list of features."}""", "Turned off in Mantle's list of features.")]
     public void What_game_mode_is_doing(string game, string said)
     {
         using var t = Open(Pc(game));
@@ -24,11 +23,12 @@ public class PowerGameModeTests
     }
 
     [Fact]
-    public void Not_watched_says_why()
+    public void Trouble_and_not_being_watched_are_the_reason()
     {
-        using var t = Open(Pc("""{"ok":true,"enabled":true,"watching":false,"on":false,"auto":true,"reason":"the helper stopped"}"""));
-        Assert.Equal("Off · games are not being watched", t["power.gamemode"].Help);
-        Assert.Equal("The helper stopped", t["power.gamemode"].Reason);
+        using var t = Open(Pc("""{"ok":true,"enabled":true,"on":true,"watching":false,"watchWhy":"the helper stopped","line":"Games are not being watched: the helper stopped."}"""));
+        Assert.Contains("the helper stopped", t["power.gamemode"].Reason);
+        using var w = Open(Pc("""{"ok":true,"enabled":true,"on":true,"watching":true,"line":"No game open.","warn":"Power mode is not back to Balanced yet: no."}"""));
+        Assert.Contains("not back to Balanced", w["power.gamemode"].Reason);
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public class PowerGameModeTests
         Assert.Equal("Game mode could not be read: it is off", t["power.gamemode"].Reason);
         Assert.False(t["power.gamemode"].Disabled);
         t.Page.Press("power.gamemode");
-        Assert.Equal(new Place("mantle", null, "mantle.feature.gamemode"), Assert.Single(t.Went));
+        Assert.Equal(new Place("gaming", "game-mode"), Assert.Single(t.Went));
     }
 
     [Fact]
@@ -47,17 +47,10 @@ public class PowerGameModeTests
         var road = new FakeRoad(); var late = road.Hold("gamemode.state");
         using var t = Open(road);
         Assert.Equal("Reading…", t["power.gamemode"].Help);
-        late.Reply("""{"ok":true,"enabled":true,"on":false,"auto":true}""");
+        late.Reply("""{"ok":true,"enabled":true,"on":false,"line":"Off. Games change nothing."}""");
         Assert.StartsWith("Off", t["power.gamemode"].Help);
-        road.Answer("gamemode.state", """{"ok":true,"enabled":true,"on":true,"game":{"file":"racer.exe"}}""");
+        road.Answer("gamemode.state", """{"ok":true,"enabled":true,"on":true,"watching":true,"line":"Racer is open. Nothing changed."}""");
         road.Push("gamemode.state"); t.AdvanceMs(1000);
-        Assert.Equal("On · racer.exe", t["power.gamemode"].Help);
-    }
-
-    [Fact]
-    public void The_button_lands_on_a_row_the_Mantle_page_has()
-    {
-        using var t = PageTest.Open("mantle", MantlePage.Page, new MantleFakes("gamemode").Road);
-        Assert.True(t.Has("mantle.feature.gamemode"));
+        Assert.Equal("Racer is open. Nothing changed.", t["power.gamemode"].Help);
     }
 }

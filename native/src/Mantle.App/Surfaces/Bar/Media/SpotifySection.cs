@@ -40,7 +40,7 @@ internal sealed class SpotifySection
         _box = new() { Height = 36, Margin = new Thickness(0, 8, 0, 0), CornerRadius = new CornerRadius(8), Padding = Lv ? new Thickness(10, 0, 2, 0) : new Thickness(12, 0, 4, 0), ColumnSpacing = 8 };   // the islands box keeps 2 of it for its focus ring
     readonly ScrollViewer _scroll = Scroller(), _moreScroll = Scroller();
     readonly TextBox _q;
-    readonly Switch _gameClose, _gameBack, _auto;
+    readonly Switch _gameBack, _auto;
 
     readonly SpotifyCard _card;
     readonly Func<string, Brush> _b;
@@ -140,8 +140,8 @@ internal sealed class SpotifySection
         Line(_game, "media.spot.game", new Thickness(0, 4, 0, 0)); Line(_autoMore, "media.spot.auto.line", new Thickness(0, 4, 0, 0)); Line(_autoFail, "media.spot.auto.fail", new Thickness(0, 4, 0, 0));
         _window = Pill("media.spot.window"); _quit = Pill("media.spot.quit");
         _moreBtns.Children.Add(_window); _moreBtns.Children.Add(_quit);
-        _gameClose = new Switch(this, "media.spot.gameclose", "gameclose"); _gameBack = new Switch(this, "media.spot.gameback", "revive"); _auto = new Switch(this, "media.spot.autopause", "autopause");
-        foreach (var e in new FrameworkElement[] { _line, _moreBtns, _problem, _fine, _gameClose.Root, _gameBack.Root, _game, _auto.Root, _autoMore, _autoFail }) _moreBox.Children.Add(e);
+        _gameBack = new Switch(this, "media.spot.gameback", "revive"); _auto = new Switch(this, "media.spot.autopause", "autopause");
+        foreach (var e in new FrameworkElement[] { _line, _moreBtns, _problem, _fine, _gameBack.Root, _game, _auto.Root, _autoMore, _autoFail }) _moreBox.Children.Add(e);
         _moreScroll.Content = _moreBox;
         _body.Children.Add(_moreScroll);
     }
@@ -208,8 +208,8 @@ internal sealed class SpotifySection
         PaintPill(_window, v.Window, "", false); PaintPill(_quit, v.Quit, "", false);
         Say(_problem, v.Problem, v.ProblemRaw, "LgDanger");
         Say(_fine, v.Fine, "", "LgInk3");
-        _gameClose.Paint(v.GameClose); _gameBack.Paint(v.GameBack);
-        Say(_game, v.Game, "", v.GameBad ? "LgDanger" : "LgInk3");
+        _gameBack.Paint(v.GameBack);
+        Say(_game, v.Game, "", "LgInk3");
         _auto.Paint(v.Auto);
         Say(_autoMore, v.AutoMore, "", "LgInk3");
         Say(_autoFail, v.AutoFail, "", "LgDanger");

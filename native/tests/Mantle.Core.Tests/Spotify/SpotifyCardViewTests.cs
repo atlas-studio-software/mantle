@@ -176,19 +176,13 @@ public sealed class SpotifyCardViewTests
     }
 
     [Fact]
-    public void What_a_game_did_to_Spotify_is_said_while_it_matters()
+    public void A_Spotify_started_again_after_a_game_is_said_while_it_matters()
     {
-        static JsonObject Did(string state, string revive) => J("{\"state\":\"" + state + "\",\"revive\":" + revive + "}");
-        Assert.Equal(("Kept open: music was playing when Game started.", false),
-            SpotifyCardView.GameLine(Did("connected", "{\"state\":\"kept\",\"text\":\"Kept open: music was playing when Game started.\"}"), Now));
-        const string failed = "{\"state\":\"closefailed\",\"text\":\"Mantle could not close it.\",\"plan\":\"It stays open.\"}";
-        Assert.Equal(("Mantle could not close it. It stays open.", true), SpotifyCardView.GameLine(Did("noport", failed), Now));
-        Assert.Equal("", SpotifyCardView.GameLine(Did("connected", failed), Now).Text);
-        Assert.Equal("Mantle could not close it.", SpotifyCardView.MoreProblem(Did("connected", failed), null, ""));      // told there instead, once
+        static JsonObject Did(string revive) => J("{\"state\":\"connected\",\"revive\":" + revive + "}");
         const string done = "{\"state\":\"done\",\"at\":9000000,\"text\":\"Closed.\",\"plan\":\"Started again.\"}";
-        Assert.Equal(("Closed. Started again.", false), SpotifyCardView.GameLine(Did("connected", done), Now));
-        Assert.Equal("", SpotifyCardView.GameLine(Did("connected", done), Now + 20 * 60_000).Text);                       // old news after 20 minutes
-        Assert.Equal("", SpotifyCardView.GameLine(Did("connected", "{\"state\":\"idle\"}"), Now).Text);
+        Assert.Equal("Closed. Started again.", SpotifyCardView.GameLine(Did(done), Now));
+        Assert.Equal("", SpotifyCardView.GameLine(Did(done), Now + 20 * 60_000));                       // old news after 20 minutes
+        Assert.Equal("", SpotifyCardView.GameLine(Did("{\"state\":\"idle\"}"), Now));
     }
 
     [Fact]

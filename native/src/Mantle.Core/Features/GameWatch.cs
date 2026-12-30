@@ -2,34 +2,27 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
-using System.Threading.Tasks;
-using Mantle.Core.Platform;
+using Mantle.Core.Features.GameMode;
 
 namespace Mantle.Core.Features;
 
-// lib/features/_game-watch.js, ported. Game mode's process-list read is the ONE reader: it drives the
-// watch and publishes every answer (made whole from the diff-only gamemode.scan replies), and the top
-// bar follows it (a read every second while a known game runs, otherwise the slow backstop). The top
-// bar reads on its own only while nothing drives. One hub per host (FeatureHost.GameWatch); a feature
-// reaches it through IFeatureHostServices. Host thread only.
-
-/// <summary>One follower of the watch (the top bar).</summary>
-public interface IGameWatchSubscriber
+/// <summary>What game mode knows about games now. Unchangeable, so any thread may read it.</summary>
+/// <param name="Known">Game mode looks for games; false while it is off or its helper is down.</param>
+/// <param name="Open">The names of the listed games that are open.</param>
+/// <param name="Front">The one in front, by name, or null.</param>
+/// <param name="HoldPopups">Mantle's own pop-ups wait while it is in front (the user asked for it).</param>
+/// <param name="List">The games that count.</param>
+public sealed record GameNow(bool Known, IReadOnlyList<string> Open, string? Front, bool HoldPopups, IReadOnlyList<GameEntry> List)
 {
-    /// It wants answers now.
-    bool Wants();
-    /// How often it needs a read (ms), or null for the driver's own pace.
-    int? FastMs();
-    /// Its own focus events feed it, so the driver may use its slow backstop.
-    bool Fed();
-    /// One whole answer.
-    void Result(JsonObject r);
-}
+    public static readonly GameNow None = new(false, Array.Empty<string>(), null, false, GameList.Builtin);
 
-/// <summary>The one reader (game mode): told when what the followers want has changed.</summary>
-public interface IGameWatchDriver
-{
-    void Changed();
+    /// "Rocket League runs" while it is in front, else null.
+    public string? PlayingWhy => Front is null ? null : Front + " runs";
+
+    /// Is this program a listed game?
+    public bool IsGame(string? exe, string? title) => GameList.Match(List, GameModePlan.BaseName(exe), title) is not null;
+
+    public bool Same(GameNow o) => Known == o.Known && Front == o.Front && HoldPopups == o.HoldPopups && Open.SequenceEqual(o.Open) && List.SequenceEqual(o.List);
 }
 
 /// <summary>What <see cref="GameWatch.Whole"/> keeps between replies: the list as of generation <see cref="Gen"/>.</summary>
@@ -40,82 +33,32 @@ public sealed class GameWatchMemory
     public int? Count => Rows?.Count;
 }
 
-/// <summary>The hub (create() in _game-watch.js). A listener that throws never stops the rest.</summary>
+/// <summary>Where game mode says which game is open and in front, for the bar, the timer, Mantle's pop-ups and Task manager. One
+/// per host (FeatureHost.GameWatch); a feature reaches it through IFeatureHostServices. It only tells: nobody is stopped,
+/// hidden or slowed by it.</summary>
 public sealed class GameWatch
 {
     static readonly string[] Slim = { "pid", "ppid", "file", "session" };
+    readonly List<Action<GameNow>> _heard = new();
+    volatile GameNow _now = GameNow.None;
 
-    readonly List<IGameWatchSubscriber> _subs = new();
-    readonly List<Action<bool>> _driverFns = new();
-    object? _driver;
-    IGameWatchDriver? _driverChanged;
+    /// Any thread.
+    public GameNow Now => _now;
 
-    /// <summary>Take the reading over. Disposing the handle gives it back (only if it is still this driver's).</summary>
-    public IDisposable Drive(IGameWatchDriver? driver)
+    /// <summary>Host thread. A listener that throws never stops the rest.</summary>
+    public void Say(GameNow now)
     {
-        var me = (object?)driver ?? new object();
-        _driver = me;
-        _driverChanged = driver;
-        foreach (var fn in _driverFns.ToArray()) Safe(() => fn(true));
-        return new Off(() =>
-        {
-            if (!ReferenceEquals(_driver, me)) return;
-            _driver = null;
-            _driverChanged = null;
-            foreach (var fn in _driverFns.ToArray()) Safe(() => fn(false));
-        });
+        if (now.Same(_now)) return;
+        _now = now;
+        foreach (var h in _heard.ToArray()) { try { h(now); } catch (Exception) { /* its own feature says what went wrong */ } }
     }
 
-    public bool Driven => _driver != null;
-
-    public IDisposable OnDriver(Action<bool> fn) { _driverFns.Add(fn); return new Off(() => _driverFns.Remove(fn)); }
-
-    public IDisposable Join(IGameWatchSubscriber sub)
+    /// <summary>After each change; host thread.</summary>
+    public IDisposable OnChange(Action<GameNow> handler)
     {
-        _subs.Add(sub);
-        Changed();
-        return new Off(() => { if (_subs.Remove(sub)) Changed(); });
+        _heard.Add(handler);
+        return new Off(() => _heard.Remove(handler));
     }
-
-    public void Changed() { var d = _driverChanged; if (d != null) Safe(d.Changed); }
-
-    public bool Wanted() => Each().Any(s => Ask(s.Wants));
-
-    /// The fastest pace a wanting follower needs, or null.
-    public int? FastMs()
-    {
-        int? ms = null;
-        foreach (var s in Each())
-        {
-            if (!Ask(s.Wants)) continue;
-            int? m = null;
-            try { m = s.FastMs(); } catch { /* one listener's throw never stops the rest */ }
-            if (m is > 0 && (ms == null || m < ms)) ms = m;
-        }
-        return ms;
-    }
-
-    /// Every wanting follower is fed by its own events (and at least one wants).
-    public bool Fed()
-    {
-        bool any = false, all = true;
-        foreach (var s in Each())
-        {
-            if (!Ask(s.Wants)) continue;
-            any = true;
-            if (!Ask(s.Fed)) all = false;
-        }
-        return any && all;
-    }
-
-    public void Publish(JsonObject r)
-    {
-        foreach (var s in Each()) if (Ask(s.Wants)) Safe(() => s.Result(r));
-    }
-
-    IGameWatchSubscriber[] Each() => _subs.ToArray();
-    static bool Ask(Func<bool> f) { try { return f(); } catch { return false; } }
-    static void Safe(Action a) { try { a(); } catch { /* one listener's throw never stops the rest */ } }
 
     /// <summary>
     /// Turn a diff-only scan reply ({came, gone, procsSince, procsGen}) into a whole one ({procs}) against the
@@ -180,136 +123,9 @@ public sealed class GameWatch
         return true;
     }
 
-    sealed class Off : IDisposable
+    sealed class Off(Action a) : IDisposable
     {
-        Action? _a;
-        public Off(Action a) { _a = a; }
-        public void Dispose() { var a = _a; _a = null; a?.Invoke(); }
-    }
-}
-
-/// <summary>What a follower needs of its feature (follower(hub, h) in _game-watch.js).</summary>
-public sealed class GameWatchFollowerHooks
-{
-    /// The feature is on and wants game answers.
-    public required Func<bool> Active { get; init; }
-    /// A known game runs now (the reader then goes to <see cref="EveryMs"/>).
-    public required Func<bool> Running { get; init; }
-    public required int EveryMs { get; init; }
-    /// The feature's own focus events feed it.
-    public Func<bool> Fed { get; init; } = () => false;
-    /// Read the process list itself (only while nothing drives the watch).
-    public required Func<Task<JsonObject?>> Read { get; init; }
-    /// One answer (whole), from the hub or from its own read.
-    public required Func<JsonObject?, Task> Seen { get; init; }
-    public required HostClock Clock { get; init; }
-    public Action<string> Log { get; init; } = _ => { };
-    /// The feature's own "a check is running" flag, shared with its other checks.
-    public GameWatchGate Gate { get; init; } = new();
-}
-
-/// <summary>A shared "a game check is running" flag.</summary>
-public sealed class GameWatchGate { public bool Busy { get; set; } }
-
-/// <summary>A feature that follows the watch: it hears every answer while it wants them, and reads on its own
-/// every <see cref="GameWatchFollowerHooks.EveryMs"/> only while nothing drives the watch.</summary>
-public sealed class GameWatchFollower
-{
-    readonly GameWatch _hub;
-    readonly GameWatchFollowerHooks _h;
-    readonly Sub _sub;
-    bool _on, _wasRun;
-    IDisposable? _t, _off, _unDriver;
-    JsonObject? _next;
-    bool _hasNext;
-
-    public GameWatchFollower(GameWatch hub, GameWatchFollowerHooks h)
-    {
-        _hub = hub; _h = h;
-        _sub = new Sub(this);
-    }
-
-    public bool On => _on;
-    public int OwnReads { get; private set; }
-
-    sealed class Sub : IGameWatchSubscriber
-    {
-        readonly GameWatchFollower _f;
-        public Sub(GameWatchFollower f) { _f = f; }
-        public bool Wants() => _f._on && _f._h.Active();
-        public int? FastMs() => _f._h.Running() ? _f._h.EveryMs : null;
-        public bool Fed() => _f._h.Fed();
-        public void Result(JsonObject r) => _f.Take(r);
-    }
-
-    void StopTimer() { _t?.Dispose(); _t = null; }
-
-    void Flip()   // a game started or exited: the reader goes to (or leaves) every EveryMs now
-    {
-        var run = _h.Running();
-        if (run != _wasRun) { _wasRun = run; _hub.Changed(); }
-    }
-
-    void Drain()
-    {
-        var n = _next; var has = _hasNext;
-        _next = null; _hasNext = false;
-        if (has && _on) Take(n);
-    }
-
-    void Take(JsonObject? r)
-    {
-        if (!_on || !_h.Active()) return;
-        if (_h.Gate.Busy) { _next = r; _hasNext = true; return; }
-        _h.Gate.Busy = true;
-        _ = SeenThen(r);
-    }
-
-    async Task SeenThen(JsonObject? r)
-    {
-        await Task.Yield();
-        try { await _h.Seen(r); }
-        catch (Exception e) { _h.Log($"the game check threw: {PlatformWords.Kind(e)}"); }
-        _h.Gate.Busy = false;
-        Flip();
-        Drain();
-    }
-
-    /// One read of its own, now (a no-op while another check runs).
-    public async Task CheckAsync()
-    {
-        if (!_h.Active() || _h.Gate.Busy) return;
-        _h.Gate.Busy = true;
-        try { OwnReads++; await _h.Seen(await _h.Read()); }
-        finally { _h.Gate.Busy = false; Flip(); Drain(); }
-    }
-
-    void Loop()
-    {
-        if (_t != null || !_on || !_h.Active() || _hub.Driven) return;
-        _t = _h.Clock.Later(TimeSpan.FromMilliseconds(_h.EveryMs), async () =>
-        {
-            _t = null;
-            try { await CheckAsync(); } catch (Exception e) { _h.Log($"the game check threw: {PlatformWords.Kind(e)}"); }
-            Loop();
-        });
-    }
-
-    public void Start()
-    {
-        if (!_h.Active()) return;
-        _on = true;
-        _wasRun = _h.Running();
-        _unDriver ??= _hub.OnDriver(_ => { if (_hub.Driven) StopTimer(); else Loop(); });
-        _off ??= _hub.Join(_sub);
-        Loop();
-    }
-
-    public void Stop()
-    {
-        _on = false; _next = null; _hasNext = false;
-        StopTimer();
-        _unDriver?.Dispose(); _unDriver = null;
-        _off?.Dispose(); _off = null;
+        Action? _a = a;
+        public void Dispose() { var x = _a; _a = null; x?.Invoke(); }
     }
 }

@@ -88,10 +88,10 @@ public sealed class SpotifyFixture
     }
 
     /// <summary>What spotify.status answers and pushes.</summary>
-    public JsonObject View(bool reviveOn, bool closeOn)
+    public JsonObject View(bool reviveOn)
     {
         var rv = _revive?.DeepClone() as JsonObject ?? new JsonObject { ["state"] = "idle", ["text"] = "", ["plan"] = "" };
-        (rv["on"], rv["closeOn"]) = (reviveOn, closeOn);
+        rv["on"] = reviveOn;
         return new() { ["ok"] = _state == "connected", ["state"] = _state, ["reason"] = _reason, ["window"] = _window?.DeepClone(), ["revive"] = rv };
     }
 

@@ -53,16 +53,4 @@ public class SpotifyWordsTests
         Assert.Equal("Spotify closed without being asked: it closed normally. Mantle couldn’t tell whether a game was running.", SpotifyRevive.Words(v with { Exit = Fine, ScanError = "x" }).Head);
         Assert.Equal("Spotify closed without being asked: it closed with an error, and no game was running.", SpotifyRevive.Words(v with { Exit = Odd }).Head);
     }
-
-    [Fact]
-    public void A_Spotify_closed_for_a_game_is_told_from_start_to_end()
-    {
-        var v = new SpotifyReviveView { State = "closing", Game = "Game", Mine = true };
-        Assert.Equal("Closing Spotify for Game to save memory…", SpotifyRevive.Words(v).Head);
-        Assert.Equal(("Closed for Game to save memory; it comes back when the game exits.", "It comes back hidden and not playing: press play then."), SpotifyRevive.Words(v with { State = "waiting" }));
-        Assert.Equal("Closed for Game to save memory; it comes back when the game exits (dry run: nothing was closed).", SpotifyRevive.Words(v with { State = "waiting", DryRun = true }).Head);
-        Assert.Equal(("Mantle could not close Spotify for Game: it ignored its own quit and a close request.", "It stays open."),
-            SpotifyRevive.Words(v with { State = "closefailed", Why = "it ignored its own quit and a close request" }));
-        Assert.Equal("Kept open: music was playing when Game started.", SpotifyRevive.Words(v with { State = "kept", Why = "music was playing when Game started" }).Head);
-    }
 }

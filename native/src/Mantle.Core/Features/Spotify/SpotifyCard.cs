@@ -49,8 +49,6 @@ public sealed record SpotView
     public string ProblemRaw { get; init; } = "";
     public string Fine { get; init; } = "";
     public string Game { get; init; } = "";
-    public bool GameBad { get; init; }
-    public SpotAct? GameClose { get; init; }
     public SpotAct? GameBack { get; init; }
     public SpotAct? Auto { get; init; }
     public string AutoMore { get; init; } = "";
@@ -461,7 +459,6 @@ public sealed class SpotifyCard
             case "start" or "restart": _ = Launch(id); break;
             case "openWindow" or "hideWindow": _ = Window(id); break;
             case "quit": _ = Quit(); break;
-            case "gameclose": _ = Option(id, "closeOn", SpotifyCardView.GameClose); break;
             case "revive": _ = Option(id, "on", SpotifyCardView.GameBack); break;
             case "autopause": _ = AutoSwitch(); break;
             case LikedId: _ = PlayUri(SpotifyRules.LikedUri, "collection", LikedName); break;
@@ -666,11 +663,9 @@ public sealed class SpotifyCard
                 Fine = problem == "" ? SpotifyCardView.WatchNote(_status, _info) : "",
             };
         }
-        var (game, gameBad) = SpotifyCardView.GameLine(_status, now);
         return v with
         {
-            Game = game, GameBad = gameBad, Auto = auto, AutoMore = autoMore, AutoFail = auto != null ? _autoFail : "",
-            GameClose = new SpotAct("gameclose", SpotifyCardView.GameClose, SpotifyCardView.GameCloseTip, !_pending.ContainsKey("gameclose"), OptionOn("gameclose", "closeOn")),
+            Game = SpotifyCardView.GameLine(_status, now), Auto = auto, AutoMore = autoMore, AutoFail = auto != null ? _autoFail : "",
             GameBack = new SpotAct("revive", SpotifyCardView.GameBack, SpotifyCardView.GameBackTip, !_pending.ContainsKey("revive"), OptionOn("revive", "on")),
         };
     }

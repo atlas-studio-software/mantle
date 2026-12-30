@@ -26,8 +26,7 @@ namespace Mantle.Core.Features.TopBar;
 // does: a --test platform is passive and only measures drags. Hidden by hand is written to the feature's own store
 // (features\topbar.json under the run's --user-data).
 //
-// Not ported in this part (docs/lanes/topbar.md "Left"): known games RUNNING (the shared game watch follower),
-// full-screen VIDEO (media sessions), the drift put-back, the glass and colour under (dark), menus and dropdowns,
+// Not ported in this part (docs/lanes/topbar.md "Left"): full-screen VIDEO (media sessions), the drift put-back, the glass and colour under (dark), menus and dropdowns,
 // app power, ping test, the tools' own features, top-row hints.
 
 public sealed record TopBarVisible(bool Show, string Why, string? Kind, bool Peek, int Seq);
@@ -132,7 +131,6 @@ public sealed partial class TopBarFeature : IFeature
         InstallMenuCommands(ctx);   // TopBarFeature.Commands.cs: about, settings, winSettings, taskmgr, newWindow
         InstallPingTest(ctx);       // TopBarFeature.PingTest.cs: topbar.pingTest / pingTests and the pingtest pushes
         InstallHints();             // TopBarFeature.Hints.cs: the top-row hints pipe (TOP-362..371)
-        GamesInstall();             // TopBarFeature.Games.cs: known games running (TOP-267..272)
         UseMedia(_mediaLast, _mediaOn);   // TopBarFeature.Video.cs: the full-screen video rule (TOP-273..280)
         InstallLifecycle(ctx);      // TopBarFeature.Lifecycle.cs: the window fight's health, Explorer restarted, session end
         ctx.Command("status", _ => Ok(Status()));
@@ -227,7 +225,6 @@ public sealed partial class TopBarFeature : IFeature
         ["stats"] = new JsonObject { ["on"] = _statsOn.On, ["reason"] = _statsOn.Reason },
         ["display"] = new JsonObject(_displayCounters.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value.ToString())))),
         ["dpiAware"] = _dpiAware, ["live"] = _live, ["state"] = ViewObj(), ["hints"] = _hints?.View(),
-        ["run"] = RunView(), ["runWatch"] = new JsonObject { ["ok"] = _runWatch.Ok, ["reason"] = _runWatch.Reason },
     };
 
     // ------------------------------------------------------------------ health (topbar.js health)
@@ -239,17 +236,16 @@ public sealed partial class TopBarFeature : IFeature
     void Health()
     {
         if (_stopped) return;
-        var gap = _watch.Ok == false ? null : TopBarRules.StripGap(_live, _reserve, _run != null, _hidden, Now);
+        var gap = _watch.Ok == false ? null : TopBarRules.StripGap(_live, _reserve, _hidden, Now);
         var p = _reserve.Pending;
         long left = p != null ? p.Since + p.Grace - Now : 0;
         if (_live && p != null && left > 0 && !_reserve.Reserved && _graceT == null)
             _graceT = Later((int)left + 50, () => { _graceT = null; Health(); });
         // TOP-380, Electron's order: page (none natively: the strip is drawn in this process) > the window fight >
-        // the focus watch > the strip gap > the game watch > the peek watch
+        // the focus watch > the strip gap > the peek watch
         string? why = DriftHealth() is { } drift ? drift
             : _watch.Ok == false ? $"the top bar cannot follow the focused app: {_watch.Reason}"
             : gap != null ? $"maximised windows can go under the top bar: {gap}"
-            : _runWatch.Ok == false ? $"a game starting is not noticed, so the top bar can sit over it until it goes full screen: {_runWatch.Reason}"
             : (_hidden && _peekOk == false) ? $"the top bar is hidden by hand and cannot peek at the top edge: {_peekReason}"
             : null;
         _ctx.Health(why == null, why);
@@ -327,11 +323,9 @@ public sealed partial class TopBarFeature : IFeature
         if (_stopped || _ending) return;
         _displayCounters["runs"] = (int)_displayCounters["runs"] + 1;
         _displayCounters["last"] = why;
-        _ctx.Log($"display changed ({why}): re-placed{(_ctx.Enabled && _run == null ? ", the strip re-asked and the drag guard re-armed" : _run != null ? $" only: {GameWord(_run.All)} is running, so the strip stays let go" : "")}");
+        _ctx.Log($"display changed ({why}): re-placed{(_ctx.Enabled ? ", the strip re-asked and the drag guard re-armed" : "")}");
         Broadcast("topbar.place", new TopBarPlace(_menuOpen ? _menuH : TopBarRules.BarDip, "display changed (" + why + ")"));
-        // not while a known game runs: its own mode switch fires these, and re-reserving then would move the work area
-        // under the game (ReserveStrip and GuardOn both check the run as well)
-        if (_ctx.Enabled && _run == null)
+        if (_ctx.Enabled)
         {
             _ = Run(async () => { await ReserveStrip($"display changed ({why})"); return null; }, "app bar display changed");
             _ = Run(async () => { await GuardOn(); return null; }, "drag guard display changed");
@@ -387,12 +381,10 @@ public sealed partial class TopBarFeature : IFeature
         string? lockExe = f == null ? null : TopBarRules.LockScreen(S(f, "exe"), S(f, "desc"), self);
         var game = f?["game"] as JsonObject;
         bool verdict = B(game, "stepAside");
-        var run = _run;
-        var kind = TopBarRules.AsideKind(_hidden, lockExe, run != null, _video != null, verdict, _overGames, _full != null);
+        var kind = TopBarRules.AsideKind(_hidden, lockExe, _video != null, verdict, _overGames, _full != null);
         bool want = kind != null;
-        var signal = TopBarRules.Signal(kind, lockExe, run != null ? RunNames(run.All) : null, _overGames,
-            kind == "video" ? _video!.App : _full?.App, S(game, "signal"));
-        var logSig = TopBarRules.LogSignal(kind, signal, GameWord(run?.All), _video?.How ?? "exe");
+        var signal = TopBarRules.Signal(kind, lockExe, kind == "video" ? _video!.App : _full?.App, S(game, "signal"));
+        var logSig = TopBarRules.LogSignal(kind, signal, _video?.How ?? "exe");
         var was = _kind;
         if (want == _stepAside)
         {
@@ -432,7 +424,6 @@ public sealed partial class TopBarFeature : IFeature
         {
             await _ctx.Platform.CallAsync("topbar.guard", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500));
             _guard = (false, $"off while the top bar is hidden by hand ({TopBarRules.HideChord} shows it)");
-            if (_run != null) return;   // a known game already let it go
             var rel = await ReleaseStrip($"hidden by hand; {TopBarRules.HideChord} takes it back");
             _ctx.Log(rel.DryRun ? "hidden by hand: a --test instance holds no strip, so there was none to let go"
                 : rel.Ok ? $"hidden by hand: let go of the top {TopBarRules.BarDip} DIP, so maximised windows get the whole screen"
@@ -457,7 +448,7 @@ public sealed partial class TopBarFeature : IFeature
             await _ctx.Settings.SetAsync("hidden", JsonValue.Create(on));
             _ctx.Log(on ? $"hidden by hand ({via}); {TopBarRules.HideChord} or \"Show top bar\" in quick settings shows it again, also after a restart"
                 : $"shown by hand ({via})" + (_peekShown ? " while it was peeking: it stays, now for good" : ""));
-            if (!on && _ctx.Enabled && !_stopped && _run == null) Asked("shown by hand");
+            if (!on && _ctx.Enabled && !_stopped) Asked("shown by hand");
             if (!on) PeekSync(via, keepUp: true);
             if (_ctx.Enabled && !_stopped) await Decide(via);
             else _ctx.Log($"the top bar is switched off in the tray, so it is only remembered: {(on ? "hidden" : "shown")} when it is switched on");
@@ -472,11 +463,6 @@ public sealed partial class TopBarFeature : IFeature
     async Task ReserveStrip(string why)
     {
         if (_stopped || _ending || !_ctx.Enabled) return;
-        if (_run != null)   // never while a known game runs (a game's mode switch is a display change too)
-        {
-            if (_live) _ctx.Log($"app bar {why}: not taken back: {GameWord(_run.All)} is running; the strip comes back when it exits");
-            return;
-        }
         if (_hidden) { if (_live) _ctx.Log($"app bar {why}: not taken: the top bar is hidden by hand ({TopBarRules.HideChord} shows it)"); return; }
         var d = _screen.Primary(out var pwhy);
         double scale = d?.Scale ?? _scale;
@@ -492,12 +478,6 @@ public sealed partial class TopBarFeature : IFeature
         var r = await _ctx.Platform.CallAsync("topbar.reserve", new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["size"] = size });
         _ownAt = Now;
         if (_ending || _stopped) return;
-        if (_run != null)   // TOP-252: a game started while that was on its way: give the strip straight back
-        {
-            _ctx.Log($"app bar {why}: {GameWord(_run.All)} started meanwhile, so the strip was let go again");
-            await ReleaseStrip($"{GameWord(_run.All)} is running");
-            return;
-        }
         if (_hidden)
         {
             _ctx.Log($"app bar {why}: the top bar was hidden by hand meanwhile, so the strip was let go again");
@@ -520,7 +500,7 @@ public sealed partial class TopBarFeature : IFeature
                 : p == null ? $"reserved {size}px, but the work area could not be read ({w2})"
                 : $"reserved {size}px, but the work area starts at {w.Got.ToString(CultureInfo.InvariantCulture)} DIP instead of the bar's bottom {w.Want.ToString(CultureInfo.InvariantCulture)} DIP", null, size);
             _ctx.Log($"app bar {why}: {_reserve.Reason}");
-            if (TopBarRules.ReRegister(w.Ok, why == TopBarRules.ReRegisterWhy, _reRegAt, Now) && !_hidden && _run == null && !_stopped && !_ending)
+            if (TopBarRules.ReRegister(w.Ok, why == TopBarRules.ReRegisterWhy, _reRegAt, Now) && !_hidden && !_stopped && !_ending)
             {
                 _reRegAt = Now;
                 _ctx.Log($"app bar {why}: the work area ignored the strip, so the bar is registered with Windows afresh (Explorer may have restarted)");
@@ -543,7 +523,7 @@ public sealed partial class TopBarFeature : IFeature
     /// The drag guard (TOP-254/255/257): the bar's physical rect; off while hidden by hand. A --test platform is passive.
     async Task GuardOn()
     {
-        if (_run != null || _hidden || _stopped) return;   // off while a known game runs or the bar is hidden by hand
+        if (_hidden || _stopped) return;   // off while the bar is hidden by hand
         var d = _screen.Primary(out var why);
         if (d is not { } p) { _guard = (false, why); return; }
         int h = (int)TopBarModel.JsRound(TopBarRules.BarDip * p.Scale);
@@ -584,7 +564,6 @@ public sealed partial class TopBarFeature : IFeature
             if (o != null) _selfFront = B(o, "self");
             if (o != null && !_selfFront) { _focus = o; UiaFor(o); Broadcast("topbar.focus", FocusPayload()); }
         }
-        await GameCheck();   // TOP-272: a game already running (Mantle restarted mid-game): the strip is not taken at all
         await Refresh(why);
         await ReserveStrip(why);
         if (_live) foreach (var ms in new[] { 1500, 6000 }) Later(ms, () => _ = Run(async () => { await ReserveStrip($"{ms / 1000.0} s re-check".Replace(".0 s", " s")); return null; }, "app bar"));
@@ -592,14 +571,12 @@ public sealed partial class TopBarFeature : IFeature
         if (!_stepAside) await StatsOn(true, null);
         Show(why);
         Publish();
-        RunLoop();
         PeekSync(why);
         Health();
     }
 
     async Task Off(string why)
     {
-        RunLoopStop();
         PeekSync(why);
         Hide(why);
         _shown = false;
@@ -613,8 +590,8 @@ public sealed partial class TopBarFeature : IFeature
     }
 
     // ------------------------------------------------------------------ the peek (TOP-289..305, BAR-349)
-    bool PeekWanted() => _hidden && _ctx.Enabled && !_stopped && _run == null && _placed;
-    string PeekStopWhy() => _stopped ? "the top bar stopped" : !_ctx.Enabled ? "the top bar was switched off in the tray" : _run != null ? $"{GameWord(_run.All)} started" : !_hidden ? "shown by hand" : "the window is not made yet";
+    bool PeekWanted() => _hidden && _ctx.Enabled && !_stopped && _placed;
+    string PeekStopWhy() => _stopped ? "the top bar stopped" : !_ctx.Enabled ? "the top bar was switched off in the tray" : !_hidden ? "shown by hand" : "the window is not made yet";
 
     void PeekSync(string why, bool keepUp = false)
     {
@@ -678,7 +655,7 @@ public sealed partial class TopBarFeature : IFeature
         PeekButtons? read = null;   // the buttons are only read when the cursor is at the edge
         var f = _focus;
         string? lockExe = f == null ? null : TopBarRules.LockScreen(S(f, "exe"), S(f, "desc"), B(f, "self"));
-        var guard = TopBarPeek.Blocker(new PeekGuard(_hidden, _ctx.Enabled, _stopped, _run != null ? GameWord(_run.All) : null, lockExe,
+        var guard = TopBarPeek.Blocker(new PeekGuard(_hidden, _ctx.Enabled, _stopped, lockExe,
             B(f?["game"] as JsonObject, "stepAside") && !_overGames ? "the sidecar said so" : null,
             TopBarVideo.Own(_ownFull, _selfFront)?.App ?? (f != null && B(f, "fullscreen") && !B(f, "self") && !B(f, "shell") ? TopBarModel.AppName(f) : null)));
         var r = TopBarPeek.Step(_peekSt, new PeekInput(Now, pt, cwhy, bounds, new PeekRect(bounds.X, bounds.Y, bounds.W, _menuOpen ? _menuH : TopBarRules.BarDip),
@@ -726,7 +703,6 @@ public sealed partial class TopBarFeature : IFeature
         if (_current == this) _current = null;
         StopHints();   // TopBarFeature.Hints.cs: kept hints forgotten, the pipe closed
         MediaStop();
-        RunLoopStop();
         _burst?.Stop();
         _peekT?.Dispose(); _peekT = null; _peekWatching = false;
         _graceT?.Dispose(); _graceT = null;

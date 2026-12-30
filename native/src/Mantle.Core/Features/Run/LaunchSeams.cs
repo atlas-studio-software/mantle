@@ -20,7 +20,7 @@ public enum WindowState
 {
     /// It opened.
     Opened,
-    /// Its feature is switched off, or resting while a game runs.
+    /// Its feature is switched off (or stopped, or resting: --test-rest only).
     Off,
     /// The native build has no such window yet.
     NotBuilt,

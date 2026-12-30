@@ -13,8 +13,6 @@ public sealed record PauseInputs
 {
     /// He pressed pause.
     public bool PausedByUser { get; init; }
-    /// The reason game mode gives while a game runs (paused, not unloaded), else null.
-    public string? Game { get; init; }
     /// What runs while Mantle rests ("a game runs"), else null. Unloads.
     public string? Resting { get; init; }
     public bool Locked { get; init; }
@@ -58,7 +56,6 @@ public static class WallpaperPause
         var why = new List<(string Rule, string Kind, string Text)>();
         void Add(string rule, string kind, string text) { if (rule != "ignore") why.Add((rule, kind, text)); }
         if (i.PausedByUser) Add("pause", "you", "you paused it");
-        if (!string.IsNullOrEmpty(i.Game)) Add("pause", "game", i.Game);
         if (!string.IsNullOrEmpty(i.Resting)) Add("kill", "rest", $"Mantle is resting while {i.Resting}");
         if (i.Locked) Add("pause", "locked", "the screen is locked");
         if (i.Asleep) Add("pause", "sleep", "the PC is going to sleep");
@@ -145,7 +142,7 @@ public sealed class WallpaperPauser
 
     /// <summary>Is there any point in asking for the front window? No while nothing is picked, while Mantle rests, and while the
     /// wallpaper is held for a reason no window can change: then nothing at all runs.</summary>
-    public bool WantsChecks { get { lock (_lock) return HasPick && _in is { Resting: null, Game: null, PausedByUser: false, Locked: false, Asleep: false }; } }
+    public bool WantsChecks { get { lock (_lock) return HasPick && _in is { Resting: null, PausedByUser: false, Locked: false, Asleep: false }; } }
 
     /// The decision changed.
     public event Action<PauseDecision>? Changed;
@@ -172,8 +169,6 @@ public sealed class WallpaperPauser
     public void Locked(bool on) => Set(i => i with { Locked = on }, !on);
     public void Asleep(bool on) => Set(i => i with { Asleep = on }, !on);
     public void OnBattery(bool on) => Set(i => i with { OnBattery = on }, true);
-    /// <summary>Game mode holds it paused with this reason, or lets go (null).</summary>
-    public void Game(string? reason) => Set(i => i with { Game = string.IsNullOrEmpty(reason) ? null : reason }, string.IsNullOrEmpty(reason));
 
     /// <summary>Mantle rests while this runs ("a game runs"): the wallpaper is unloaded. Null brings it back.</summary>
     public (bool Unloaded, bool Had) Rest(string? what)

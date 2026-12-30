@@ -9,8 +9,8 @@ using Mantle.Core.Data;
 namespace Mantle.Core.Features;
 
 // lib/keep-ready.js: which app surfaces are kept made-but-hidden so their key opens them instantly.
-// Default OFF for every one (the user: "i need to save ram"); each opt-in costs memory all the time
-// and is let go while a game runs. keep-ready.json in the profile, keys "keepReady.<surface>".
+// Default OFF for every one (the user: "i need to save ram"); each opt-in costs memory all the time.
+// None is made ahead while a listed game is in front. keep-ready.json in the profile, keys "keepReady.<surface>".
 // A native decision (PLAN.md, windowing spike): park one window per instant pop-up only; these four
 // app surfaces open fresh unless the user turns this on.
 
@@ -46,7 +46,7 @@ public sealed class KeepReady
         var o = Find(surface);
         if (o == null) return null;
         return ($"Keep {o.Label} ready",
-            $"On: {o.Keys} opens it instantly, but it holds about {o.Mb} MB of memory all the time (let go while a game runs). " +
+            $"On: {o.Keys} opens it instantly, but it holds about {o.Mb} MB of memory all the time. " +
             "Off: it opens fresh in well under a second and uses no memory while closed.");
     }
 

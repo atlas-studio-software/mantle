@@ -73,7 +73,7 @@ public sealed class SpotifyFixtureTests
         Assert.True(changed);
         Assert.Equal(("notrunning", false), (Ask(f, "queue").S("state"), Ask(f, "queue").Is("ok")));
         Ask(f, "start");
-        Assert.Equal("connected", f.View(true, true).S("state"));
+        Assert.Equal("connected", f.View(true).S("state"));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class SpotifyFixtureTests
     [InlineData("[]")]
     public void What_cannot_be_read_is_a_Spotify_that_cannot_be_reached_never_the_real_one(string json)
     {
-        var v = Of(json).View(true, true);
+        var v = Of(json).View(true);
         Assert.Equal(("error", "MANTLE_TEST_SPOTIFY is not JSON"), (v.S("state"), v.S("reason")));
         Assert.Contains(_log, l => l.StartsWith("MANTLE_TEST_SPOTIFY is not JSON (", StringComparison.Ordinal));
     }
@@ -123,12 +123,11 @@ public sealed class SpotifyFixtureTests
     });
 
     [Fact]
-    public void Its_two_switches_are_saved_and_pushed_like_the_real_ones() => Hosted(true, async (rig, _, time) =>
+    public void Its_game_switch_is_saved_and_pushed_like_the_real_one() => Hosted(true, async (rig, _, time) =>
     {
-        Assert.True((await Call(rig, time, "gameclose", new JsonObject { ["on"] = false })).Is("ok"));
+        Assert.True((await Call(rig, time, "revive", new JsonObject { ["on"] = false })).Is("ok"));
         var pushed = (JsonElement)rig.Events.Published.Last(p => p.Name == SpotifyFeature.StatusEvent).Payload!;
-        Assert.False(pushed.GetProperty("revive").GetProperty("closeOn").GetBoolean());
-        Assert.True(pushed.GetProperty("revive").GetProperty("on").GetBoolean());
+        Assert.False(pushed.GetProperty("revive").GetProperty("on").GetBoolean());
     });
 
     [Fact]

@@ -68,10 +68,9 @@ Log lines the tests read: `media: the chip shows <app> (<playing|paused>[, contr
 ## Left (for the next part of the lane)
 
 - Spotify: built since, see "Spotify" at the end.
-- Game mode (68 rows, lib/features/gamemode.js, _gamemode-plan.js, ui/bar/gamemode.js) and its QS row; the rest rows
-  (BAR-717..729) are built by core-6's RestCoordinator and only need their coverage confirmed and marked.
+- Game mode: rebuilt 2026-12-26, see `gamemode.md`. The rest rows (BAR-717..729) are core-6's RestCoordinator.
 - Downloads (41 + 1), Helm badge (11), Quick links (9), Badges (4).
-- The screenshot pair script `native/tools/parity/media/` (media widget + game mode, light and dark) and its ci.ps1 stage.
+- The screenshot pair script `native/tools/parity/media/` (media widget, light and dark) and its ci.ps1 stage.
 
 ## State at handoff (part 1)
 
@@ -88,10 +87,6 @@ Log lines the tests read: `media: the chip shows <app> (<playing|paused>[, contr
 
 ### What is built
 
-- `Mantle.Core/Features/GameMode/GameModePlan.cs`: lib/features/_gamemode-plan.js, the PURE half of game mode, whole:
-  detectGame, step (auto on/off, AWAY_MS, suppress), runningGames (javaw memory, own session, test stand-ins), gameLabel,
-  restStep, restIsGame, plan (the never-touch list, the game's tree, sound, elevated, Windows' own, pending), names,
-  leftByWhy, trimCalls, trimPlan, cpuBase, biggestApp, bytes, appCount, boostLine. Tests: GameMode/GameModePlanTests.
 - `Mantle.Core/Features/Downloads/DownloadsList.cs`: lib/features/_downloads-list.js (shelf, skipReason, arrival, fsWhy,
   JARGON, the plain read over a real folder) and ui/bar/downloads.js's pure words (ago, size, meta, kindOf, shown,
   sentence). Tests: Downloads/DownloadsListTests (the plain read runs on a temp folder, never the user's Downloads).
@@ -124,10 +119,7 @@ does something it does not. Only rows a passing test covers end to end are `test
 
 ### Left (part 3)
 
-- Game mode as a feature: the service (lib/features/gamemode.js: the scan tick, power and Energy saver steps, easing
-  and restore through the helper, the restore record and crash put-back, the boost's timing, Lively, the rest
-  hand-off to RestCoordinator) and the quick-settings tile (ui/bar/gamemode.js). Every Windows change a dry run in
-  --test; MANTLE_GAMEMODE_TEST_GAME stand-ins. Then the game mode half of the screenshot pair.
+- Game mode: see `gamemode.md`.
 - Downloads: the feature (folder watch, seenAt, downloads.* commands, the token rows, dry-run open/reveal) and the
   shelf pop-up; DownloadsList is its pure half.
 - Helm badge: the file watch and the disc on bar cells (HelmBadge is its pure half; tests point
@@ -138,58 +130,18 @@ does something it does not. Only rows a passing test covers end to end are `test
 
 ### What is built
 
-- `Mantle.Core/Features/GameMode/GameModeFeature.cs`: [Feature("gamemode")], lib/features/gamemode.js around the pure
-  GameModePlan: the scan tick (3 s idle, 5 s on, 5 s resting, 12 s backstop; one at a time), the power and Energy saver
-  steps, easing through gamemode.apply (chunks of 40), the 30 s replan, the boost (baseline at on, one trim through
-  gamemode.trimbg a minute in, never twice per game; the mid-game switch puts the eased apps back), wallpaper hold and
-  Lively, the restore record (`<data root>\gamemode-restore.json`, through the ONE write gate), crash put-back at the
-  first ready, what could not be put back kept and tried every 30 s (20 tries), the shared game watch it drives
-  (GameWatch.Drive / Whole / Publish), and the rest hand-off (IFeatureHostServices.RestAsync -> RestCoordinator).
-  Commands gamemode.state / set / auto / liftSaver / boost; the event `gamemode.state` (replayed). Options auto,
-  liftSaver, boost. `GameModeJson.cs`: the scan reply read into the plan's records, applyItem / restoreItem / recordEntry.
-- `GameModeView.cs`: ui/bar/gamemode.js view() (pure). `Mantle.App/Surfaces/Bar/GameMode/GameModeRow.cs`: the row in
-  quick settings (before the notes, as bar.js attaches it); hook: four lines in QsPanel.cs (marked "game mode").
-- Wiring: App.xaml.cs "game mode wiring" (one Configure line: data root, own pid, the write gate).
-- The pair: tools/parity/media now also shoots the Game mode row (head + switch line) from Electron's mock (?gm=off)
-  and native; ci.ps1 stage media gates on 4 of 4 and the `gamemode light/dark` floors.
-
-### A --test run never changes Windows
-
-- Every write (gamemode.apply / power / saver / trimbg, Lively's command) is logged as
-  `gamemode: dry run (--test): would ask the sidecar <verb> {...}; nothing was sent` and never sent; reads are reads.
-- Deviation: Electron skipped the crash put-back in a test run. Native runs it as a DRY RUN against the TEST profile's
-  record (refused outright if the data root is %APPDATA%\mantle) and drops that record, so a test proves it:
-  `gamemode: test run: the restore record was read from the test profile and dropped; nothing was sent`.
-- MANTLE_GAMEMODE_TEST_GAME (test only): stand-in exe names counted as known games running (the rest end to end).
-- The wallpaper hold is not wired natively yet (the desktop layer is another lane's), so the Wallpaper row says
-  "this version of Mantle cannot pause its wallpaper for games" (blocked), never a silent skip.
-
-### UI Automation ids (the row)
-
-`qs.gamemode` (group), `qs.gamemode.sub`, `qs.gamemode.switch` (Name "Game mode: Turn on|Turn off", ItemStatus
-`on|off[; pending][; dead]`), `qs.gamemode.more` (ItemStatus expanded/collapsed), `qs.gamemode.why` (ItemStatus `warn`),
-`qs.gamemode.list`, `qs.gamemode.row.<key>` (plan rows `qs.gamemode.row.plan.<label-with-dashes>`; ItemStatus = status),
-`qs.gamemode.last`, `qs.gamemode.opts`, `qs.gamemode.opt.auto|liftSaver|boost`.
-Log: `qs: game mode row: switched on|off (...)`, `qs: game mode row: details open|closed`, `gamemode: on (<how>[, DRY RUN]): ...`,
-`gamemode: off: <why>`, `gamemode: restore (<why>): <text>`.
+- Game mode as a copy of Electron's (easing, boost, resting). It was rebuilt on 2026-12-26 and none of this part is left:
+  see `gamemode.md`.
 
 ### Results (part 3)
 
-- Run 43037040342 (build, unit, ui, media; the unit project did not build there): media 4 of 4, the Game mode row's
-  pair light 0.7076 / dark 0.6493 (floors 0.68 / 0.62); the card pair unchanged (0.7717 / 0.7190).
-- Run on d329b870 (build, unit, ui): NATIVE-CI ok (3 ok, 0 skipped); unit 731/731 (GameModeFeatureTests, 11),
-  ui 58/58 (GameModeTests, 2).
-- bar.md: 17 game mode rows tested (BAR-751, 758, 761, 762, 768, 769, 770, 775, 782, 783, 794, 795, 797, 799, 801,
-  805, 807). The other game mode rows stay todo: the service and row now do them, but no test checks that row yet
-  (for example BAR-781 the 30 s replan, BAR-786 the waiting line, BAR-808 the double click, BAR-812/813 every Details
-  row, BAR-815 Escape, BAR-818 reduced motion).
-- The pair's gap: text rasterisation, the native track and knob drawn as Borders (no knob shadow), the dark switch fill.
+- The Game mode row's pair against Electron is gone with the rebuild: the row is not Electron's any more. Stage media scores
+  the now-playing card only (2 of 2).
 
 ### Left (part 4)
 
 - Downloads (feature + shelf pop-up; DownloadsList is its pure half), the Helm badge (file watch + the disc on bar
   cells), quick links (Win+X mode in the launcher, WinXLinks): not started in part 3. Spotify: see "Spotify" at the end.
-- Game mode: the wallpaper hold (needs the desktop layer's hold), tests for the rows above, Escape in Details.
 
 ## Part 4 (lane native-r7-media4)
 
@@ -249,7 +201,6 @@ Helm badge: a cell's ItemStatus ends "; badge N[ warn]"; log `helmbadge: source 
 
 - Quick links (Win+X mode in the launcher; WinXLinks is its pure half): not started (needs the launcher's mode and the
   run lane's exec; BAR-1037..1045 stay todo).
-- Game mode leftovers: UI tests for BAR-781, 786, 808, 812/813, 815, 818; Escape in Details; the wallpaper hold.
 - Helm badge: the "+N" overflow's sum and tiles (BAR-257, BAR-1030); the keep-on-top pin moving top-left when a count
   shows (Electron's .cell.hb-on .ontop-badge).
 - Downloads: keyboard walk, double-click guard, drag-out and the live open / reveal are ported but untested.
@@ -276,15 +227,7 @@ Helm badge: a cell's ItemStatus ends "; badge N[ warn]"; log `helmbadge: source 
   - The launcher's main file (`LauncherSurface.cs`) gets `partial` and twelve one-line hooks: Create, Show, Hide,
     Destroy, RunSearch, Apply, FillRow, Select, RenderHint, OnKey and Activate.
   - No timers at rest: the 5 s arm timer runs only while a row is armed, the 1.4 s hide only after a live action.
-- Game mode:
-  - BAR-815 ported: Esc inside the open Details closes it, gives Details the focus back and is handled before the
-    pop-up's own Esc, so quick settings stays open.
-  - BAR-781: the replan interval is `Host.ReplanMs` (default 30000). A test run reads MANTLE_TEST_GAMEMODE_REPLAN_MS
-    (at least 500) and logs each replan.
-  - BAR-808: `GameModeView.SwitchTakes`: a second click within 500 ms is the same decision. A dry run answers in
-    milliseconds, so the in-flight flag alone let a double click switch twice.
-  - Shared file `QsPanel.cs`, one line: a test panel passes `_room.TakeKeys` to the row, so a test can press Esc in
-    Details (MANTLE_TEST_QS_KEYS=1).
+- Game mode: a second click within 500 ms is the same decision (BAR-808); the rest was rebuilt, see `gamemode.md`.
 - Downloads: `Mantle.Core/Features/Downloads/DownloadsKeys.cs` (pure): the Up/Down/Home/End walk (it was inline in the
   shelf) and the one-press guard (in flight, or the same row's same action within 500 ms). In a test run the shelf logs
   `downloads: key <K>: row N of M`.
@@ -301,8 +244,6 @@ Helm badge: a cell's ItemStatus ends "; badge N[ warn]"; log `helmbadge: source 
 - Quick links: the live runs (UAC, shutdown.exe, sleep, the desktop toggle) were never run: every run here is --test.
 - Downloads: drag-out and the live open / reveal (a test run never opens a file); the "Reading your Downloads folder…"
   state shows only for the few ms of a read, so it is not caught in a UI test.
-- Game mode: the wallpaper hold. BAR-818: native draws the switch, knob and chevron with no transitions, so reduced
-  motion has nothing to turn off.
 
 ## Part 6 (lane native-r8-media)
 
@@ -379,15 +320,14 @@ Helm badge: a cell's ItemStatus ends "; badge N[ warn]"; log `helmbadge: source 
 ## Spotify (checked against Electron by lane n-spotify)
 
 - Core, `Features/Spotify`: `SpotifyFeature` (the commands and pushes), `SpotifyApp` (find, start hidden, hide the
-  window, trim, quit; `.Games` closes for a game), `SpotifyRevive` (back after a game), `SpotifyCard` and
+  window, trim, quit; it is never closed for a game), `SpotifyRevive` (back after a game), `SpotifyCard` and
   `SpotifyCardView` (all the card's state and words). App: `Surfaces/Bar/Media/SpotifySection.cs` only paints them.
 - Tests never meet the real Spotify: Core uses `SpotifyKit` / `SpotifyAppRig`. A --test run answers every command from
   `MANTLE_TEST_SPOTIFY` (`SpotifyFixture`: state, reason, window, revive, player, liked, current, queued, nextUp, library,
   search, refuse).
 - `MANTLE_SPOTIFY_APP_PORT` is ignored (and the log says so), so that no test can be pointed at the real Spotify.
-- Better than Electron: the memory trim has no second way through PowerShell (the helper does it); if the Spotify queue is turned off while
-  Mantle is closing Spotify for a game, Spotify is left open.
+- Better than Electron: the memory trim has no second way through PowerShell (the helper does it).
 - UI ids: `media.spot.*` (head, state.head/line/act, tab.queue/lib, like, shuffle, repeat, search, row, row.up/down/remove/add,
-  warn, warn.act, more, line, problem, game, window, gameclose, gameback, autopause, quit, note).
+  warn, warn.act, more, line, problem, game, window, gameback, autopause, quit, note).
 - Left: the UI tests (`Media/SpotifyCardUiTests.cs`) run on the cloud only; nothing has run against a real Spotify, so
   SPOT-092..095 and the live half of the start, hide and trim rows are not proven.

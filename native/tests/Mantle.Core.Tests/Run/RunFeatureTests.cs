@@ -261,7 +261,7 @@ public sealed class RunFeatureTests
         Assert.Empty(w.Started);
         w.Files = WindowState.Off;
         r = await w.Exec("%appdata%");
-        Assert.Equal((true, "opened File Explorer: Mantle Files is off or resting while a game runs"), (Ok(r), Reason(r)));
+        Assert.Equal((true, "opened File Explorer: Mantle Files is switched off (Settings > Mantle)"), (Ok(r), Reason(r)));
         Assert.Single(w.Started);
     });
 

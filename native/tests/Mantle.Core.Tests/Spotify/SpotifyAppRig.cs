@@ -23,7 +23,6 @@ sealed class SpotifyRig
     public ManualTime Time { get; }
     public SpotifyApp App { get; }
     public bool ReviveOn { get; set; } = true;
-    public bool CloseOn { get; set; } = true;
     public bool? Media { get; set; }
     public Row? Current { get; set; }
     public List<Row> Queued { get; set; } = new();
@@ -42,7 +41,7 @@ sealed class SpotifyRig
                 ? Task.FromException<(string, byte[])?>(new InvalidOperationException("no network"))
                 : Task.FromResult<(string, byte[])?>(("image/png", new byte[] { 1, 2, 3 })),
             Log = Log.Add, Status = Pushed.Add,
-            ReviveOn = () => ReviveOn, CloseOn = () => CloseOn, MediaPlaying = () => Media,
+            ReviveOn = () => ReviveOn, MediaPlaying = () => Media,
         }, new HostClock(time));
     }
 

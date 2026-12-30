@@ -430,7 +430,6 @@ public sealed partial class BarWindow : Window
         string d = now.ToString("d", CultureInfo.CurrentCulture);
         if (ClockD.Text != d) ClockD.Text = d;
         // one timer, re-aimed at the next second boundary (+20 ms: never paint the previous second)
-        if (ClockRests) { _clock.Stop(); return; }   // down while a game runs (BAR-094): no wake at all
         _clock.Interval = ClockInterval(now);   // seconds while up, minutes while down (BAR-417)
         _clock.Start();
     }

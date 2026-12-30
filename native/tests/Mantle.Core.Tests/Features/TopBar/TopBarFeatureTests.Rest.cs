@@ -81,20 +81,13 @@ public sealed partial class TopBarFeatureTests
     [Fact]
     public void No_line_of_the_log_names_an_app_a_game_a_title_or_a_window_class_TOP_332() => T(async (r, s) =>
     {
-        string scan = "{\"procs\":[]}";
         await Up(r, s);
-        r.Platform.Handle("gamemode.scan", _ => Json(scan));
         r.Platform.Handle("jumplist.shortcut", _ => Json("{\"ok\":true,\"appId\":\"Maple.Player_77\"}"));
         r.Platform.Raise("topbar", "{\"kind\":\"focus\",\"hwnd\":\"21\",\"exe\":\"C:\\\\x\\\\maple.exe\",\"title\":\"Maple secret\",\"cls\":\"MapleWnd\",\"uia\":\"try\"}");
         await Tick(r, 300);
         r.Platform.Raise("topbar", "{\"kind\":\"focus\",\"hwnd\":\"21\",\"exe\":\"C:\\\\x\\\\maple.exe\",\"title\":\"Maple secret\",\"cls\":\"MapleWnd\",\"full\":true}");
         await Tick(r, 1200);
-        scan = Valorant;
-        await Tick(r, 1200);
-        scan = "{\"procs\":[]}";
-        await Tick(r, 1200);
-        Assert.Contains(r.Lines, l => l.Contains("a known game running", StringComparison.Ordinal));
-        Assert.DoesNotContain(r.Lines, l => l.Contains("maple", StringComparison.OrdinalIgnoreCase) || l.Contains("valorant", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(r.Lines, l => l.Contains("maple", StringComparison.OrdinalIgnoreCase));
     }, test: false);
 
     /// Every rectangle comes from the primary display's own bounds: the drag guard's strip and the edge that peeks.
