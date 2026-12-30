@@ -598,18 +598,24 @@ public class ShotOverlayTests
         Keyboard.Type(VirtualKeyShort.KEY_F);
         OnlyOn(w, "shot.mode.full", "F");
         var button = ShotApp.El(w, "shot.record").BoundingRectangle;
-        Rectangle Dot() { var z = ShotApp.El(w, "shot.size").BoundingRectangle; return new Rectangle(z.X - (int)(16 * k), z.Y, (int)(15 * k), z.Height); }
+        // The dot stands 14 to 7 left of the number. With Record off the pill ends 12 left of it, so there the same place shows
+        // the picture, which is red itself: "no red before" was never true of it. What is ground is read inside the pill.
+        Rectangle Left(int from, int wide) { var z = ShotApp.El(w, "shot.size").BoundingRectangle; return new Rectangle(z.X - (int)(from * k), z.Y, (int)(wide * k), z.Height); }
+        int Dot() => Red(Left(15, 9));
+        int Inside() => Red(Left(9, 8));       // the pill's own ground with Record off
+        int Beside() => Red(Left(20, 4));      // and with Record on: the pill has grown to hold the dot
         Thread.Sleep(250);
-        int no = Red(button), noDot = Red(Dot());
+        int no = Red(button), noDot = Dot();
+        Assert.IsTrue(Inside() <= 2, $"red by the size with Record off: {Inside()} pixels");
         Keyboard.Type(VirtualKeyShort.KEY_V);
         Assert.IsTrue(Host.Until(() => Red(button) >= no + 20, 2000), $"Record's dot is not red: {no} red pixels before, {Red(button)} now");
-        Assert.IsTrue(Host.Until(() => Red(Dot()) >= noDot + 20, 2000), $"no red dot by the size: {noDot} red pixels before, {Red(Dot())} now");
+        Assert.IsTrue(Host.Until(() => Dot() >= 20 && Beside() <= 2, 2000), $"no red dot in the pill by the size: {Dot()} red pixels where it belongs, {Beside()} left of it");
         Host.Screenshot("shot-record-full-dark");
         var ring = ShotApp.One(new Rectangle(s.X, s.Y + 300, 2, 100), "the ring on the screen's edge");
         Assert.IsTrue(ring.R > ring.G + 60 && ring.R > ring.B + 60, $"the ring inside the screen's edge is red: B{ring.B} G{ring.G} R{ring.R}");
         Assert.IsTrue(ShotApp.White(ShotApp.One(new Rectangle(s.X + 2, s.Y + 300, 1, 100), "the white ring", 16)), "with the white one inside it");
         Keyboard.Type(VirtualKeyShort.KEY_V);
-        Assert.IsTrue(Host.Until(() => Red(button) <= no + 4 && Red(Dot()) <= noDot + 4, 2000), "the red stays with Record off");
+        Assert.IsTrue(Host.Until(() => Red(button) <= no + 4 && Math.Abs(Dot() - noDot) <= 4 && Inside() <= 2, 2000), $"with Record off it is not as before: the button {no} and {Red(button)}, the dot's place {noDot} and {Dot()}, by the size {Inside()}");
         ring = ShotApp.One(new Rectangle(s.X, s.Y + 300, 2, 100), "the ring with Record off");
         Assert.IsFalse(ring.R > ring.G + 60 && ring.R > ring.B + 60, "the ring is still red with Record off");
         Keyboard.Type(VirtualKeyShort.ESCAPE);
