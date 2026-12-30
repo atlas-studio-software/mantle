@@ -17,6 +17,10 @@ namespace Mantle.UiTests.WindowClose;
 /// measured), and a white window that is up for <see cref="Flash"/> ms is seen at every block, three times out of three.
 /// A screen that shows everything late only shifts a flash: <see cref="_lag"/> is that delay, and what a read shows is
 /// what was there that long before. A run that read too seldom to see such a flash ends Inconclusive, never passed.
+///
+/// No window is ever moved in the z-order, since Windows ignores a test that asks (<see cref="PlainWindow"/>): the colour behind
+/// is an ordinary window, which comes in under the one in front, and what covers the app's window for the proof is made
+/// always-on-top. Where they really stand is read back from Windows, and anything in between is named and fails the test.
 /// Every step prints its numbers (CLOSE-PROBE lines).
 /// </summary>
 internal sealed class CloseProbe : IDisposable
@@ -55,7 +59,7 @@ internal sealed class CloseProbe : IDisposable
     /// ms between a window coming or going and the screen's picture of it.
     double _lag;
 
-    /// The window stands still, open, in front. Proves that a white window there would be seen, then puts the colour behind it.
+    /// The window stands still, open, in front. Proves that a white window there would be seen, then that the colour is behind it.
     public CloseProbe(IntPtr h, string what)
     {
         Win32.DpiAware();
@@ -65,14 +69,19 @@ internal sealed class CloseProbe : IDisposable
         timeBeginPeriod(1);   // else every pause between two reads is 15 ms
         try
         {
-            // the colour behind, over the app's window: it has to be read as it is, at every block
-            Turn(_behind, "the colour behind, with nothing over it", _behind.OnTop, p => p.Is(Backdrop, 10), all: true);
+            // the same colour over the app's window: it has to be read as it is, at every block
+            using var cover = new PlainWindow(Backdrop, Rectangle.Inflate(_r, 24, 24), topmost: true);
+            Turn(cover, "the colour behind, with nothing over it", cover.Show, p => p.Is(Backdrop, 10), all: true);
+            Say("that window, made always-on-top: " + cover.State());
             SeesWhite();
-            Turn(_behind, "the app's window, in front of that colour", () => _behind.Behind(h), p => !p.Is(Backdrop, 30), all: false);
+            _behind.Show();
+            Stands("the colour behind, shown");
+            Turn(cover, "the app's window, in front of that colour", cover.Hide, p => !p.Is(Backdrop, 30), all: false);
             Thread.Sleep(500);
+            Stands("at rest");
             _rest = Take();
             Say("at rest: " + Show(_rest));
-            Assert.IsTrue(_rest.Any(p => !p.White && !p.Is(Backdrop, 30)), $"every block of {what} is white or the colour behind at rest, so what is read while it closes says nothing: {Show(_rest)}; over its middle: {Over()}");
+            Assert.IsTrue(_rest.Any(p => !p.White && !p.Is(Backdrop, 30)), $"every block of {what} is white or the colour behind at rest, so what is read while it closes says nothing: {Show(_rest)}; from the top: {Over()}");
         }
         catch { Dispose(); throw; }
     }
@@ -81,8 +90,9 @@ internal sealed class CloseProbe : IDisposable
     /// having been shown once, for a tenth of a second, three times: every block has to catch it every time.
     void SeesWhite()
     {
-        using var white = new PlainWindow(Color.White, _r);
-        Turn(white, "a white window, shown for the first time", white.OnTop, p => p.White, all: true);
+        using var white = new PlainWindow(Color.White, _r, topmost: true);   // made after the colour, so over it
+        Turn(white, "a white window, shown for the first time", white.Show, p => p.White, all: true);
+        Say("the white window, made always-on-top: " + white.State());
         Turn(white, "the white window, hidden", white.Hide, p => p.Is(Backdrop, 10), all: true);
 
         List<double> came = new(), went = new();
@@ -92,7 +102,7 @@ internal sealed class CloseProbe : IDisposable
             var reads = While(() =>
             {
                 Thread.Sleep(100 + n * 13);                                // not in step with the reads
-                on = At(white.OnTop);
+                on = At(white.Show);
                 while (Now < on + Flash) Thread.Sleep(1);
                 off = At(white.Hide);
                 Host.Until(() => Volatile.Read(ref _latest) is { } r && r.From > off + 150 && r.At.All(p => p.Is(Backdrop, 10)), Limit, 5);
@@ -138,7 +148,7 @@ internal sealed class CloseProbe : IDisposable
         Host.Screenshot("close-probe-" + _what);
         var held = after.Select(r => Show(r.At)).Distinct().ToList();
         Assert.Fail($"{_what}: {what} was not on the screen {Limit} ms after it was asked for ({blocks}). {after.Count} reads held {held.Count} picture(s), the first {(held.Count == 0 ? "none" : held[0])}, the last {(held.Count == 0 ? "none" : held[^1])}. " +
-                    $"The test's window: {w.State()}. Over the middle, from the top: {Over()}");
+                    $"The test's window: {w.State()}. Over the five blocks, from the top: {Over()}");
     }
 
     /// How late the screen showed what was done at `at`: between the last read without it and the first with it.
@@ -152,19 +162,56 @@ internal sealed class CloseProbe : IDisposable
     double At(Action act) { double a = Now; act(); return (a + Now) / 2; }
     static double Gap(IEnumerable<Read> reads) { var l = reads.ToList(); return l.Zip(l.Skip(1), (a, b) => b.Mid - a.Mid).DefaultIfEmpty(0).Max(); }
 
-    /// The windows over the middle of the place, from the top, down to the app's: class and whose, never a title.
+    /// The five blocks of a read, on the screen.
+    Rectangle[] Blocks()
+    {
+        int cx = _r.X + (_r.Width - B) / 2, cy = _r.Y + (_r.Height - B) / 2;
+        return new Rectangle[] { new(cx, cy, B, B), new(_r.X + Near, cy, B, B), new(_r.Right - Near - B, cy, B, B), new(cx, _r.Y + Near, B, B), new(cx, _r.Bottom - Near - B, B, B) };
+    }
+
+    sealed record Layer(IntPtr H, string Who, bool Cloaked);
+
+    /// The visible windows over any of the five blocks, from the top, until both the one under test and the colour behind it have
+    /// been met (one that is not up is not waited for): class and whose, never a title.
+    List<Layer> Stack()
+    {
+        var blocks = Blocks();
+        int app = Win32.PidOf(_h), n = 0;
+        var wanted = new[] { _h, _behind.Hwnd }.Where(Win32.IsWindowVisible).ToHashSet();
+        var l = new List<Layer>();
+        for (IntPtr w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero && wanted.Count > 0 && n++ < 5000; w = GetWindow(w, 2 /* GW_HWNDNEXT */))
+        {
+            if (!Win32.IsWindowVisible(w) || !blocks.Any(ShotApp.RectOf(w).IntersectsWith)) continue;
+            int pid = Win32.PidOf(w);
+            string whose = w == _h ? "the window under test" : w == _behind.Hwnd ? "the colour behind" : pid == Environment.ProcessId ? "the test's" : pid == app ? "the app's" : "another program's";
+            bool cloaked = FrameProbe.Cloaked(w);
+            l.Add(new(w, $"{Win32.ClassOf(w)} ({whose}{(cloaked ? ", cloaked" : "")})", cloaked));
+            wanted.Remove(w);
+        }
+        return l;
+    }
+
     string Over()
     {
-        int x = _r.X + _r.Width / 2, y = _r.Y + _r.Height / 2, app = Win32.PidOf(_h);
-        var l = new List<string>();
-        for (IntPtr w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero && l.Count < 8; w = GetWindow(w, 2 /* GW_HWNDNEXT */))
-        {
-            if (!Win32.IsWindowVisible(w) || !ShotApp.RectOf(w).Contains(x, y)) continue;
-            int pid = Win32.PidOf(w);
-            l.Add($"{Win32.ClassOf(w)} ({(w == _h ? "the window under test" : pid == Environment.ProcessId ? "the test's" : pid == app ? "the app's" : "another program's")}{(FrameProbe.Cloaked(w) ? ", cloaked" : "")})");
-            if (w == _h) break;
-        }
-        return l.Count == 0 ? "nothing" : string.Join(", ", l);
+        var l = Stack();
+        return l.Count == 0 ? "nothing" : string.Join(", ", l.Take(12).Select(x => x.Who)) + (l.Count > 12 ? $" and {l.Count - 12} more" : "");
+    }
+
+    /// The colour really is behind the window under test, with nothing to be seen between the two at any block.
+    void Stands(string when)
+    {
+        var l = Stack();
+        int top = l.FindIndex(x => x.H == _h), colour = l.FindIndex(x => x.H == _behind.Hwnd);
+        var between = top >= 0 && colour > top ? l.Skip(top + 1).Take(colour - top - 1).Where(x => !x.Cloaked).ToList() : new();
+        string wrong = top < 0 ? "the window under test is not there"
+            : colour < 0 ? $"the colour that belongs behind it is not there ({_behind.State()})"
+            : colour < top ? "the colour that belongs behind it came in over it"
+            : between.Count > 0 ? "between it and the colour behind it stands " + string.Join(", ", between.Select(x => x.Who)) : "";
+        string order = string.Join(", ", l.Select(x => x.Who));
+        Say($"{when}, from the top: {order}");
+        if (wrong.Length == 0) return;
+        Host.Screenshot("close-probe-" + _what);
+        Assert.Fail($"{_what}, {when}: {wrong}, so what is read there says nothing about the window. From the top: {order}");
     }
 
     /// <summary>Press what closes the window; it is watched from before the press until a second after it is gone.</summary>
@@ -217,7 +264,7 @@ internal sealed class CloseProbe : IDisposable
                 if (!r.At[i].Is(Backdrop, by))
                 {
                     Host.Screenshot("close-" + _what);
-                    Assert.Fail($"{_what}: when the window {when}, its {Names[i]} was {r.At[i]}, not the {Backdrop.R},{Backdrop.G},{Backdrop.B} behind it; all: {Show(r.At)}");
+                    Assert.Fail($"{_what}: when the window {when}, its {Names[i]} was {r.At[i]}, not the {Backdrop.R},{Backdrop.G},{Backdrop.B} behind it; all: {Show(r.At)}; there now, from the top: {Over()}");
                 }
         }
     }
@@ -233,7 +280,7 @@ internal sealed class CloseProbe : IDisposable
         Say($"open again: {opening.Count} reads since it was there, the longest wait between two {Gap(opening):0} ms; the first and the last: " +
             string.Join(" | ", opening.Take(8).Append(opening[^1]).Select(r => $"{r.Mid - reads[up].Mid:0} ms {Show(r.At)}")));
         NoBareFrame(reads);
-        Assert.IsTrue(opening[^1].At.Any(p => !p.Is(Backdrop, 30)), $"{_what} is open and only the colour behind it was read: {Show(opening[^1].At)}; over its middle: {Over()}");
+        Assert.IsTrue(opening[^1].At.Any(p => !p.Is(Backdrop, 30)), $"{_what} is open and only the colour behind it was read: {Show(opening[^1].At)}; from the top: {Over()}");
         if (Gap(opening) > Flash) TooSeldom(opening, $"a {Flash} ms flash could have slipped between two reads");
     }
 
@@ -286,7 +333,7 @@ internal sealed class CloseProbe : IDisposable
 
     Px[] Take()
     {
-        int cx = (_r.Width - B) / 2, cy = (_r.Height - B) / 2;
+        int cx = (_r.Width - B) / 2, cy = (_r.Height - B) / 2;             // Blocks() says the same five places
         var row = Win32.Grab(_r.X, _r.Y + cy, _r.Width, B);
         var col = Win32.Grab(_r.X + cx, _r.Y, B, _r.Height);
         return new[] { Mean(row, _r.Width, cx, 0), Mean(row, _r.Width, Near, 0), Mean(row, _r.Width, _r.Width - Near - B, 0), Mean(col, B, 0, Near), Mean(col, B, 0, _r.Height - Near - B) };

@@ -78,9 +78,11 @@ namespace Mantle.Sidecar.Tests {
       string vol = InProcess.Run("volume", null, out _);
       if (vol == null)
         Assert.Inconclusive("this machine has a default playback device, so a failing volume read cannot be set up here (the CI runner has none)");
-      // no watch thread may poll alongside: the test above turns it off, and it leaves within one wait (<= 250 ms)
-      for (int i = 0; i < 40 && Field("_watchThread") != null; i++) Thread.Sleep(50);
-      Assert.IsNull(Field("_watchThread"), "a quick settings watch thread is still running, so the push count would race");
+      // no watch thread may poll alongside: the test above turns it off, and it leaves within one wait (<= 250 ms),
+      // or later on a runner that is slow to give it a turn
+      var took = System.Diagnostics.Stopwatch.StartNew();
+      while (Field("_watchThread") != null && took.ElapsedMilliseconds < 15000) Thread.Sleep(25);
+      Assert.IsNull(Field("_watchThread"), "a quick settings watch thread is still running after " + took.ElapsedMilliseconds + " ms, so the push count would race");
       var sig = (Dictionary<string, string>)Field("_sig");
       lock (sig) sig["volume"] = Sig("volume", Mantle.Json.Obj("ok", false, "reason", "the volume could not be read (an earlier reason)"));
       int before = (int)Field("_watchPushes");

@@ -24,18 +24,21 @@ public class WindowCloseTests : ClipsKit
         Host.Guard();
         using var moving = new WindowsAnimations(true);
         var at = new Rectangle(200, 160, 640, 420);
-        using var window = new PlainWindow(Color.FromArgb(70, 74, 90), at);
-        using var white = new PlainWindow(Color.White, at);
-        using var clear = new PlainWindow(CloseProbe.Backdrop, at);
-        window.OnTop();
+        if (!flash) PlainWindow.SayWhatMovingDoes();                       // printed, never judged
+        // always-on-top, each over the one before
+        using var window = new PlainWindow(Color.FromArgb(70, 74, 90), at, topmost: true);
+        using var white = new PlainWindow(Color.White, at, topmost: true);
+        using var clear = new PlainWindow(CloseProbe.Backdrop, at, topmost: true);
+        window.Show();
         using var p = new CloseProbe(window.Hwnd, flash ? "control-white" : "control-clean");
         void Close()
         {
-            if (flash) { white.OnTop(); Thread.Sleep(CloseProbe.Flash); }
-            clear.OnTop();
+            if (flash) { white.Show(); Thread.Sleep(CloseProbe.Flash); }
+            clear.Show();
             Thread.Sleep(150);
             white.Hide();
             window.Hide();
+            clear.Hide();                                                  // from here on it is the probe's own colour that is read
         }
         if (!flash) { p.Closes(Close); return; }
         string? said = null;
