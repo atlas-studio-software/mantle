@@ -437,7 +437,9 @@ internal sealed partial class SettingsSurface
     }
 
     /// <summary>The rows, in their cards. A row that is the same object as before is not touched; the order or the rows
-    /// themselves changing puts the kept controls in their new places, the focus with them.</summary>
+    /// themselves changing adds, takes out and moves only what differs. A row that stays is never taken out: for as long as it
+    /// is out it has no focus and no place, and an arrow press that comes just then goes nowhere (saving a setting can add its
+    /// Reset row, so that is right after a person chose something).</summary>
     void DrawCards(PageView? page, bool turned)
     {
         if (page == null) { _cardsSig = null; if (_cards.Children.Count > 0) { _cards.Children.Clear(); ForgetRows(); } return; }
@@ -447,23 +449,38 @@ internal sealed partial class SettingsSurface
         {
             if (turned || _cardsSig == null || !_cardsSig.StartsWith(page.Section + "/" + page.Page + "\n", StringComparison.Ordinal)) ForgetRows();
             string? at = _rows.FirstOrDefault(p => Has(p.Value.Root)).Key;
+            var keys = Keys();
             _cardsSig = sig;
-            foreach (var c in _cards.Children.OfType<Panel>()) c.Children.Clear();
-            _cards.Children.Clear();
             var used = new HashSet<string>();
+            var old = _cards.Children.OfType<StackPanel>().ToList();
+            var cards = new List<(StackPanel Stack, List<UIElement> Want)>();
             foreach (var card in page.Cards)
             {
-                var stack = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 4) };
-                if (!string.IsNullOrEmpty(card.Title)) { var h = Head(card.Title); AutomationProperties.SetHeadingLevel(h, AutomationHeadingLevel.Level2); stack.Children.Add(h); }
+                var want = new List<UIElement>();
                 foreach (var r in card.Rows)
                 {
                     used.Add(r.Id);
-                    stack.Children.Add(RowFor(r, _rows).Root);
+                    want.Add(RowFor(r, _rows).Root);
                 }
-                _cards.Children.Add(stack);
+                // the card it was: the first one that holds one of these rows
+                var stack = old.Find(s => want.Any(s.Children.Contains));
+                if (stack != null) old.Remove(stack);
+                else stack = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 4) };
+                if (!string.IsNullOrEmpty(card.Title))
+                {
+                    var h = stack.Children.OfType<FrameworkElement>().FirstOrDefault(e => e.Tag is CardTitle t && t.Text == card.Title);
+                    if (h == null) { h = Head(card.Title); h.Tag = new CardTitle(card.Title); AutomationProperties.SetHeadingLevel(h, AutomationHeadingLevel.Level2); }
+                    want.Insert(0, h);
+                }
+                cards.Add((stack, want));
             }
+            // out first, everywhere: a row that goes to another card has to have left the one it was in
+            foreach (var s in old) s.Children.Clear();
+            foreach (var (stack, want) in cards) Leave(stack, want);
+            foreach (var (stack, want) in cards) Place(stack, want);
+            Place(_cards, cards.ConvertAll(c => (UIElement)c.Stack));
             foreach (var id in _rows.Keys.Where(k => !used.Contains(k)).ToList()) { _rows[id].Gone(); _rows.Remove(id); }
-            if (at != null && _rows.TryGetValue(at, out var keep)) keep.Focus();
+            if (at != null && _rows.TryGetValue(at, out var keep)) KeysBack(keep, keys);
         }
         foreach (var r in page.Cards.SelectMany(c => c.Rows)) _rows[r.Id].Put(r);
         // placeholder bars only when the first answers take over 300 ms (one timer, running only while something waits)
@@ -474,6 +491,39 @@ internal sealed partial class SettingsSurface
         _slow.IsRepeating = false;
         _slow.Tick -= OnSlow; _slow.Tick += OnSlow;
         _slow.Start();
+    }
+
+    sealed record CardTitle(string Text);
+
+    /// What is not wanted leaves the panel; the rest stays as it is.
+    static void Leave(Panel p, List<UIElement> want)
+    {
+        for (int i = p.Children.Count - 1; i >= 0; i--) if (!want.Contains(p.Children[i])) p.Children.RemoveAt(i);
+    }
+
+    /// The panel holds exactly these, in this order, and whatever already stands where it belongs is not touched.
+    static void Place(Panel p, List<UIElement> want)
+    {
+        Leave(p, want);
+        for (int i = 0; i < want.Count; i++)
+        {
+            int at = p.Children.IndexOf(want[i]);
+            if (at == i) continue;
+            if (at >= 0) p.Children.RemoveAt(at);
+            p.Children.Insert(i, want[i]);
+        }
+    }
+
+    /// The control that has the keys, and how it got them: asked before rows are moved, because a row that is moved loses them.
+    (Control? On, FocusState How) Keys() => Focused() is Control c ? (c, c.FocusState) : (null, FocusState.Unfocused);
+
+    /// A row that had to be moved gets its keys back, on the very control that had them; one made anew takes them its own way.
+    void KeysBack(RowCtl row, (Control? On, FocusState How) was)
+    {
+        if (Has(row.Root)) return;                                           // it never lost them
+        for (DependencyObject? p = was.On; p != null; p = VisualTreeHelper.GetParent(p))
+            if (ReferenceEquals(p, row.Root) && was.On!.Focus(was.How == FocusState.Unfocused ? FocusState.Programmatic : was.How)) return;
+        row.Focus();
     }
 
     void OnSlow(DispatcherQueueTimer t, object o)

@@ -135,10 +135,9 @@ public class TaskSystemPagesTests
         if (r.Rows().Count == 0) Assert.Inconclusive("nothing starts with Windows on this machine");
         r.Pick(0);
         var name = TaskRun.Called(r.Picked()!);
-        Mouse.DoubleClick(TaskRun.On(r.Picked()!));
-        r.Key(VirtualKeyShort.F10, TaskRun.Shift);                            // comes after the double click: whatever that opened would be here by now
+        r.DoubleClickAndBack(() => Assert.IsTrue(r.On(page) && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something"));
+        r.Key(VirtualKeyShort.F10, TaskRun.Shift);
         r.El("taskmgr.menu");
-        Assert.IsTrue(r.On(page) && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something");
         Assert.AreEqual(name, TaskRun.Called(r.Picked()!), "the choice moved");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("taskmgr.menu") == null && r.FocusedId() == "taskmgr.list", "Esc did not give the keys back to the list");

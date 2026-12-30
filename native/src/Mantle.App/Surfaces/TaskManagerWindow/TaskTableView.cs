@@ -499,6 +499,7 @@ internal sealed class TaskRow
     RowNote? _stripFor;
     string _columns = "", _toolsFor = "", _marksFor = "";
     int _widths = -1;
+    double _toolsWide;
     bool _hover, _wide;
 
     public FilesCell Cell { get; }
@@ -647,7 +648,14 @@ internal sealed class TaskRow
         _marks.Children.Add(g);
     }
 
-    /// Close and Force, on the row that is pointed at or chosen (always, for a finger).
+    /// What a name keeps of its column at least, beside the buttons.
+    const double NameRoom = 72;
+    /// Beside the name and the buttons: the row's margins, the chevron, the picture and the gaps between the six parts.
+    const double FirstRest = 12 + 18 + 20 + 5 * 8;
+
+    /// Close and Force, on the row that is pointed at or chosen (always, for a finger). In a column too narrow for them and the
+    /// name they stay away: they came up under the pointer in the name's place, so a click meant to choose the row closed the
+    /// app. The command bar, the row's menu and Delete still end it there.
     public void Tools()
     {
         bool show = Item is { Kind: ItemKind.Row } i && (_hover || i.Selected || _view.Touch) && i.Note?.No == null;
@@ -668,7 +676,12 @@ internal sealed class TaskRow
                 if ((b.Off ?? b.Tip) is { } tip) ToolTipService.SetToolTip(p, tip);
                 _tools.Children.Add(p);
             }
+            _tools.Visibility = Visibility.Visible;                        // what is collapsed measures nothing
+            _tools.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            _toolsWide = _tools.DesiredSize.Width;
         }
+        double column = _view.NameAt < _view.Widths.Length ? _view.Widths[_view.NameAt] : 0;
+        if (column - FirstRest - Math.Max(0, Item!.Depth) * 20 - _toolsWide < NameRoom) { _tools.Visibility = Visibility.Collapsed; return; }
         foreach (var c in _tools.Children) if (c is TaskButton p) AutomationProperties.SetName(p, $"{p.Words?.Text} {_name.Text}");
         _tools.Visibility = Visibility.Visible;
     }
