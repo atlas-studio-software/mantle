@@ -315,7 +315,7 @@ public partial class FilesHandTests
     [TestMethod]
     public void Menus_open_by_hand_stay_on_screen_and_leave_with_the_window()
     {
-        using var r = new FilesRun("hand-menus", make: x => { Tree(x); x.File("odd.zzqkind"); });
+        using var r = new FilesRun("hand-menus", make: x => { Tree(x); x.File("odd"); });
         r.Until(() => r.Rows().Count == 6, "the test's folder");
 
         // the Menu key: at the chosen row
@@ -336,7 +336,8 @@ public partial class FilesHandTests
         Assert.IsNotNull(r.Try("files-menu"), "Esc in Open with closed the whole menu");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("files-menu") == null, "the second Esc did not close the menu");
-        Mouse.RightClick(r.On("odd.zzqkind"));
+        // a file with no ending: for an ending nobody knows Windows still offers its general apps (Notepad, Paint)
+        Mouse.RightClick(r.On("odd"));
         r.Click("files-menu-open-with");
         var none = r.El("files-menu-windows-lists-no-apps-for-this-kind-of-file", 10000);
         Assert.IsFalse(none.IsEnabled, "a line of news in the menu can be pressed");
