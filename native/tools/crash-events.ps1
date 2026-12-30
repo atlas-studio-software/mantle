@@ -93,7 +93,9 @@ if ($dumpFiles.Count -and $Stacks -gt 0 -and (Test-Path -LiteralPath $cdb -PathT
   }
   foreach ($d in @($dumpFiles | Select-Object -Last $Stacks)) {
     $out = Join-Path $Dumps ($d.BaseName + '.analyze.txt')
-    $argv = @('-z', ('"' + $d.FullName + '"'), '-y', ('"' + $symPath + '"'), '-logo', ('"' + $out + '"'), '-c', '"!analyze -v; .ecxr; kc 40; q"')
+    $ask = Join-Path $cache 'ask.txt'   # a line each: one that fails does not stop the rest
+    Set-Content -LiteralPath $ask -Encoding ascii -Value @('!analyze -v', '.ecxr', 'kc 40', '.ecxr', 'kn 12', '.echo FREED-BEGIN', '.frame /c 3', '.cxr @rsp', 'r', 'kn 12', 'dps @rcx L8', 'db @rcx L80', 'ln @rax', 'dps @rax L4', '!address @rcx', '!address @rax', '.frame /c 1', 'r', 'dps @rbx L6', '.frame /c 2', 'r', '.frame /c 3', 'r', 'dps @rbx L40', '.echo FREED-END', 'q')
+    $argv = @('-z', ('"' + $d.FullName + '"'), '-y', ('"' + $symPath + '"'), '-logo', ('"' + $out + '"'), '-cf', ('"' + $ask + '"'))
     $p = Start-Process -FilePath $cdb -ArgumentList $argv -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit(300000)) { try { $p.Kill() } catch { }; 'CRASH: stack of ' + $d.Name + ': cdb did not finish in 300 s'; continue }
     if (-not (Test-Path -LiteralPath $out)) { 'CRASH: stack of ' + $d.Name + ': cdb wrote nothing (exit ' + $p.ExitCode + ')'; continue }
@@ -108,6 +110,7 @@ if ($dumpFiles.Count -and $Stacks -gt 0 -and (Test-Path -LiteralPath $cdb -PathT
     $keep = @($keep | Select-Object -First 80 | ForEach-Object { $_ -replace '(?:[A-Za-z]:\\|\\\\)[^\s]*\\', '' })
     'CRASH: stack of ' + $d.Name + ' (' + $keep.Count + ' line(s) of !analyze; the whole text is ' + (Split-Path -Leaf $out) + ' in the artifacts):'
     foreach ($k in $keep) { 'CRASH:   ' + $k }
+    $on = $false; foreach ($l in $lines) { if ($l -match '^FREED-END') { $on = $false }; if ($on -and $l.Trim()) { 'CRASH: FREED ' + ($l.Trim() -replace '(?:[A-Za-z]:\\|\\\\)[^\s]*\\', '') }; if ($l -match '^FREED-BEGIN') { $on = $true } }
   }
 }
 

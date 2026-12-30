@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -35,7 +36,7 @@ public class TaskCloseHeldTrial
                     for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
                     bool stillEarly = Gone(r) == gone;                       // the whole drop came before "destroyed"
                     if (before) r.Until(() => Gone(r) > gone, "the window was not taken down", 8000);
-                    Assert.IsFalse(Host.Until(() => r.App.Proc.HasExited, 800), "Mantle ended");
+                    Assert.IsTrue(Lives(r), "Mantle ended or answers no more");
                     done = n;
                     if (n == 5 || n % 10 == 0 || n < 3)
                     {
@@ -55,6 +56,59 @@ public class TaskCloseHeldTrial
             Console.WriteLine($"TRIAL rounds without an end: {done} of {Rounds}");
             foreach (var s in said) Console.WriteLine("TRIAL " + s);
         }
+    }
+
+    /// Which pieces are the ones: each kind alone, always dropped after "destroyed", with everything the opening left let go before the close.
+    [TestMethod]
+    [DataRow("the window's own element only")]
+    [DataRow("the window's children")]
+    [DataRow("rows")]
+    [DataRow("all but the list")]
+    [DataRow("every element, no pattern")]
+    public void Which_held_pieces_end_it(string kind)
+    {
+        using var r = new TaskRun("held");
+        for (int n = 1; n <= 8; n++)
+        {
+            if (n > 1) r.Open();
+            var held = new List<object>();
+            Collect();
+            int count = Pieces(r, kind, held), gone = Gone(r);
+            r.Click("taskmgr.close");
+            r.Until(() => Gone(r) > gone, "the window was not taken down", 8000);
+            held.Clear();
+            typeof(TaskRun).GetProperty(nameof(TaskRun.Win))!.SetValue(r, null);
+            Collect();
+            bool lives = Lives(r);
+            Console.WriteLine($"TRIAL kind \"{kind}\" round {n}: {count} held, {(lives ? "lives" : "ENDED")}");
+            Assert.IsTrue(lives, $"TRIAL kind \"{kind}\": Mantle ended in round {n}");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Pieces(TaskRun r, string kind, List<object> held)
+    {
+        AutomationElement[] of = kind switch
+        {
+            "the window's own element only" => [],
+            "the window's children" => r.Win.FindAllChildren(),
+            "rows" => r.Rows().ToArray(),
+            "all but the list" => r.Win.FindAllDescendants().Where(e => { try { return e.Properties.AutomationId.ValueOrDefault is { } id && id.StartsWith("taskmgr.") && !id.StartsWith("taskmgr.row") && id != "taskmgr.list"; } catch (Exception) { return false; } }).ToArray(),
+            _ => r.Win.FindAllDescendants(),
+        };
+        held.AddRange(of);
+        return of.Length;
+    }
+
+    static void Collect() { for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); } }
+
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr result);
+    /// A process that crashed is still there while its dump is written: so its UI thread is asked too.
+    static bool Lives(TaskRun r)
+    {
+        if (Host.Until(() => r.App.Proc.HasExited, 800)) return false;
+        var bar = Win32.WindowsOf(r.App.Proc.Id, "Mantle top bar");
+        return bar.Count > 0 && SendMessageTimeoutW(bar[0], 0, 0, 0, 0, 6000, out _) != 0;
     }
 
     static int Gone(TaskRun r) => r.Log().Split('\n').Count(l => l.TrimEnd().EndsWith("taskmgr: destroyed", StringComparison.Ordinal));
