@@ -34,6 +34,7 @@ public partial class MemoryTests
         u.Rest("start");
         u.Group("A", "a whole opening", u.Whole);
         u.Group("C", "the lock and unlock notices", u.Notices);
+        u.Group("E", "the notices and a whole opening at once", u.Together);
         u.Say();
     }
 
@@ -45,6 +46,7 @@ public partial class MemoryTests
         readonly Walls _w;
         readonly List<string> _table = new();
         readonly Stopwatch _since = Stopwatch.StartNew();   // since the last unlock
+        readonly WindowsAnimations _moving = new(true);     // the runners have them off, and an opening is then a short fade that takes no picture
         int _n;
 
         public Unlocks(string name, Action<Walls> set, (string Id, string Type, string Entry, byte[] Bytes) wall)
@@ -90,8 +92,10 @@ public partial class MemoryTests
             return (last.Mb - second.Mb, last.Handles - second.Handles);
         }
 
+        bool _said;
         public void Say()
         {
+            _said = true;
             foreach (string l in _table) Console.WriteLine(l);
             foreach (string l in _w.Log.Split('\n').Where(l => l.Contains("tidy: "))) Console.WriteLine(l.TrimEnd());
             var state = Send("state");
@@ -111,6 +115,14 @@ public partial class MemoryTests
             _since.Restart();
         }
 
+        /// The opening had the picture of the screen: a short fade holds nothing, so it would prove nothing here.
+        void Drawn(JsonObject state)
+        {
+            var last = state["last"]!;
+            _table.Add($"UNLOCK   drawn by {last["technique"]}, picture {last["pictureMB"]} MB, {last["stats"]?["frames"] ?? 0} frames, {last["totalMs"]} ms, ended by {last["finishedBy"] ?? "itself"}");
+            Assert.IsTrue((string?)last["technique"] is "gpu" or "software", "the opening was not drawn in full: " + last.ToJsonString() + "\n" + _w.Tail());
+        }
+
         public void Whole()
         {
             int had = (int)Send("state")["plays"]!;
@@ -118,19 +130,27 @@ public partial class MemoryTests
             Assert.IsTrue(Host.Until(() => !Seen(), 8000, 30), "the overlay stayed on the screen after the unlock\n" + _w.Tail());
             var state = Send("state");
             Assert.AreEqual(had + 1, (int)state["plays"]!, "the unlock was not a play: " + state["history"]?.ToJsonString());
+            Drawn(state);
         }
 
         public void Ended()
         {
             int had = (int)Send("state")["finishes"]!;
             Unlock();
+            Thread.Sleep(500);                                // into the opening, as a hand on the mouse comes
             Assert.IsTrue(Host.Until(() => { if (!Seen()) return true; Send("fire", "input"); return false; }, 8000, 30), "the input did not take the overlay away\n" + _w.Tail());
             var state = Send("state");
             Assert.AreEqual(had + 1, (int)state["finishes"]!, "the input did not end the opening: " + state["history"]?.ToJsonString());
+            _table.Add($"UNLOCK   drawn by {state["last"]?["technique"]}, picture {state["last"]?["pictureMB"]} MB, ended by {state["last"]?["finishedBy"]}");
         }
 
         /// WM_WTSSESSION_CHANGE to Mantle's own hidden window, as Windows posts it: the wallpaper pauses and plays again, the look is read again.
-        public void Notices()
+        public void Notices() => Notices(() => Thread.Sleep(1000));
+
+        /// Both at once, as at a real unlock.
+        public void Together() => Notices(Whole);
+
+        void Notices(Action unlocked)
         {
             const uint Change = 0x02B1;
             IntPtr h = Win32.WindowsOf(_w.Proc.Id, "Mantle session", true).FirstOrDefault();
@@ -142,8 +162,8 @@ public partial class MemoryTests
             if (paused == playing) _table.Add($"UNLOCK the wallpaper did not pause for the lock: \"{paused}\"");
             Thread.Sleep(1000);
             Assert.IsTrue(Win32.PostMessageW(h, Change, (IntPtr)8 /* WTS_SESSION_UNLOCK */, IntPtr.Zero));
+            unlocked();
             _w.Is(playing, $"the wallpaper plays again after the unlock (it was \"{paused}\")");
-            Thread.Sleep(1000);
         }
 
         public void Panels()
@@ -165,7 +185,9 @@ public partial class MemoryTests
 
         public void Dispose()
         {
+            if (!_said) foreach (string l in _table) Console.WriteLine(l);
             _w.Dispose();
+            _moving.Dispose();
             try { Directory.Delete(_dir, true); } catch (IOException) { }
         }
     }
