@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Notes;
@@ -403,12 +404,25 @@ internal sealed partial class NotesSurface
         if (scroll is { } to) ScrollText(_ => to.Y);                       // after the focus, which would scroll to the caret
     }
 
-    bool _wantText;   // the text was refused the keyboard: asked again when the window is active, and at the 80 ms look
+    bool _wantText;   // the text was refused the keyboard: asked again when the window is active, and 80 ms later
+    int _refused;     // how often in a row
+    IDisposable? _askAgain;
 
     void ToText()
     {
+        _askAgain?.Dispose(); _askAgain = null;
         _wantText = !_text.Focus(FocusState.Programmatic);
-        if (_wantText) _ctx.Log.Line("the text did not take the keyboard yet; it is asked again");
+        if (!_wantText) { _refused = 0; return; }
+        if (++_refused > NotesPadLook.KeyboardAsks) { _refused = 0; _ctx.Log.Line("the text does not take the keyboard; click in it to type"); return; }
+        _ctx.Log.Line("the text did not take the keyboard yet; it is asked again");
+        // the look after an open comes once and may be over (the notes came late): each refusal has its own
+        int seq = _seq;
+        _askAgain = HeldTimer.Once(_ctx.Dispatcher, TimeSpan.FromMilliseconds(NotesPadLook.KeyboardMs), () =>
+        {
+            _askAgain = null;
+            // another window in front: the pad asks when it is active again
+            if (seq == _seq && _shown && _wantText && Win32.GetForegroundWindow() == _hwnd) ToText();
+        });
     }
 
     /// "Opening notes…" with the text empty and read-only, if the copy has not come in 300 ms.

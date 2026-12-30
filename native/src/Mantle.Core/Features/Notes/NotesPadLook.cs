@@ -34,6 +34,8 @@ public static class NotesPadLook
     public const int LoadingMs = 300;
     /// This long after opening, the pad checks that it really has the keyboard (NOTE-018; notes.js FOCUS_CHECK).
     public const int KeyboardMs = 80;
+    /// <summary>How often the text is asked again to take the keyboard, KeyboardMs apart, before the log says that it does not.</summary>
+    public const int KeyboardAsks = 10;
     /// Typing in the find box is looked for once it rests this long (Electron ui/notes/notes.js findSoon): never on every key (NOTE-083).
     public const int FindWaitMs = 120;
     /// "Note deleted" and Undo stand for this long after a delete (NotesPad.UndoMs).

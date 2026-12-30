@@ -323,7 +323,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void HideNow(string why)
     {
         if (!_shown) return;
-        _shown = _wantText = false;
+        _shown = _wantText = false; _refused = 0;
         _front?.Close();                                                   // before the keyboard goes back
         _timing?.Gone();
         int seq = ++_seq;
