@@ -1039,6 +1039,10 @@ internal sealed class ToastsSurface : ISurface
         double w = it.El.ActualWidth + 2 * ShadowPad, h = it.El.ActualHeight + 2 * ShadowPad;
         // the ring (0 0 0 1px edge-out) is part of the box the shadow is cast from
         var box = new CssShadow.Box(ShadowPad - 1, ShadowPad - 1, it.El.ActualWidth + 2, it.El.ActualHeight + 2, D("LgRPop") + 1);
+        // the window's own edge round a card that is alone: the shadow is soft up to there, not cut
+        var room = _stack.Margin;
+        double left = WinW - CardW - room.Right;
+        var window = new CssShadow.Box(ShadowPad - left, ShadowPad - room.Top, WinW, it.El.ActualHeight + room.Top + room.Bottom, 0);
         string key = FormattableString.Invariant($"{box}@{scale}");
         if (key == it.ShadowKey) return;
         it.ShadowKey = key;
@@ -1048,7 +1052,7 @@ internal sealed class ToastsSurface : ISurface
             bool first = it.Shadow.Source == null;
             it.Shadow.Source = bmp;
             if (first) CssShadow.Arrive(it.Shadow);
-        });
+        }, window);
     }
 
     /// --hud-face: light = --lg-fill-strong three times over (one flat colour), dark = --lg-fill-pop.

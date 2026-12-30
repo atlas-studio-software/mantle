@@ -78,14 +78,16 @@ internal static class CssShadow
     /// <summary>The picture, drawn on a pool thread and handed to <paramref name="landed"/> on the UI thread: the bitmap, or
     /// null and why it could not be drawn. The caller asks itself there whether it still wants this one.</summary>
     /// <param name="what">What the picture is for ("the desktop menu's shadow"), as the exit gate's log names it.</param>
-    public static void Later(DispatcherQueue q, string what, int w, int h, double scale, Box[] boxes, Layer[] layers, Action<WriteableBitmap?, string> landed)
+    /// <param name="within">The window the picture is seen in, in the picture's space, when it is too small for the whole shadow
+    /// (see <see cref="Fade"/>).</param>
+    public static void Later(DispatcherQueue q, string what, int w, int h, double scale, Box[] boxes, Layer[] layers, Action<WriteableBitmap?, string> landed, Box? within = null)
     {
         w = Math.Max(1, w); h = Math.Max(1, h);
         _ = Task.Run(() =>
         {
             byte[]? px = null;
             string why = "";
-            try { px = ArrayPool<byte>.Shared.Rent(w * h * 4); Into(px, w, h, scale, boxes, layers); }
+            try { px = ArrayPool<byte>.Shared.Rent(w * h * 4); Into(px, w, h, scale, boxes, layers); if (within is { } win) Fade(px, w, h, scale, boxes[0], win); }
             catch (Exception e) { why = PlatformWords.Why(e); }
             q.PostUi(what, () =>
             {
@@ -94,6 +96,33 @@ internal static class CssShadow
                 landed(bmp, why);
             });
         });
+    }
+
+    /// A shadow that is wider than the room its window has round the panel would stop there in a straight line: it goes down
+    /// to nothing between the panel's edge and the window's instead, on each side by the room there is.
+    static void Fade(byte[] px, int w, int h, double scale, Box panel, Box window)
+    {
+        static double[] Line(int n, double scale, double from, double size, double wfrom, double wsize)
+        {
+            var k = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double at = (i + .5) / scale, near = from - at, far = at - (from + size);
+                double t = near > 0 ? near / Math.Max(1, from - wfrom) : far > 0 ? far / Math.Max(1, wfrom + wsize - from - size) : 0;
+                t = Math.Min(1, t);
+                k[i] = 1 - t * t * (3 - 2 * t);
+            }
+            return k;
+        }
+        double[] kx = Line(w, scale, panel.X, panel.W, window.X, window.W), ky = Line(h, scale, panel.Y, panel.H, window.Y, window.H);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                double k = kx[x] * ky[y];
+                if (k >= 1) continue;
+                int i = (y * w + x) * 4;   // premultiplied: all four alike
+                for (int c = 0; c < 4; c++) px[i + c] = (byte)Math.Round(px[i + c] * k);
+            }
     }
 
     /// How long a shadow that comes after its panel takes to come in: about the panel's own fade.
