@@ -37,7 +37,7 @@ public class RestCoordinatorTests
         public bool Closing;
         public int WinTaps;
         public string? BlockedWhy;
-        public Kit(ManualTime t, bool test = true, bool withFeatures = true, bool noLauncher = false, bool blockedOption = false)
+        public Kit(ManualTime t, bool test = true, bool withFeatures = true, bool noLauncher = false, bool blockedOption = false, Func<Task<string?>>? madeAgain = null)
         {
             Rig = new Rig(t, test);
             Rig.Platform.SetStatus(PlatformState.Ok, "running");
@@ -47,7 +47,7 @@ public class RestCoordinatorTests
             {
                 Platform = Rig.Platform, Events = Rig.Events, State = Rig.Hub, Clock = new HostClock(t), Features = withFeatures ? Rig.Host : null,
                 Parts = Parts, Test = test, Closing = () => Closing, Log = Rig.Lines.Add,
-                NoLauncher = noLauncher, Blocked = blockedOption ? () => BlockedWhy : null, OnWinTap = () => WinTaps++,
+                NoLauncher = noLauncher, Blocked = blockedOption ? () => BlockedWhy : null, OnWinTap = () => WinTaps++, MadeAgain = madeAgain,
             });
         }
     }
@@ -88,6 +88,30 @@ public class RestCoordinatorTests
         Assert.Equal("Elden Ring runs", k.Rest.RestingWhy);
         Assert.Contains("switcher Elden Ring runs", k.Parts.Did);
         Assert.Equal(1, k.Rig.Platform.Calls.Count(c => c.Verb == "gamemode.trim"));
+    });
+
+    [Theory, InlineData(null, false), InlineData("the UI thread is gone", false), InlineData(null, true)]
+    public void AfterAWake_APressWaitsUntilTheWindowsAreMadeAgain(string? bad, bool never) => HostLoop.Run(async (loop, t) =>
+    {
+        var made = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = new System.Collections.Generic.List<string>();
+        var k = new Kit(t, madeAgain: () => made.Task);
+        k.Rig.Host.Load(new[] { k.Rig.D("taskview", f => f.Install = c => { c.OnChord("Win+Tab", opened.Add); return ValueTask.CompletedTask; }, rest: true, chords: new[] { "Win+Tab" }) });
+        await k.Rig.Host.Installed;
+        await Settle(loop, t, k.Rest.RestAsync(true, "VALORANT runs"));
+        var wake = k.Rest.RestAsync(false, "VALORANT exited");
+        for (var i = 0; i < 5; i++) { loop.Drain(); t.AdvanceMs(100); }
+        Assert.False(wake.IsCompleted);                                  // "back" is said once a press opens something
+        Assert.True(k.Rig.Host.FireChord("Win+Tab").Delivered);          // taken, not Windows'
+        Assert.Empty(opened);
+        if (never) { t.AdvanceMs(10_000); loop.Drain(); } else made.SetResult(bad);
+        Assert.True((await Settle(loop, t, wake)).Ok);
+        Assert.False(k.Rig.Host.HoldsPresses);
+        Assert.Equal(bad == null && !never ? new[] { "Win+Tab" } : Array.Empty<string>(), opened);
+        Assert.Equal(bad != null || never, k.Rig.Logged("rest: the windows were not made again"));
+        opened.Clear();
+        k.Rig.Host.FireChord("Win+Tab");                                 // from now on at once
+        Assert.Equal(new[] { "Win+Tab" }, opened);
     });
 
     [Fact]

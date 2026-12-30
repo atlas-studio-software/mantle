@@ -38,12 +38,12 @@ public sealed partial class FeatureHost
     /// Is the start still going on, so that a press for a window waits?
     public bool HoldsPresses => _holding;
 
-    /// <summary>From now on a press that opens a window waits for <see cref="SurfacesMade"/>. The app calls it once, right
-    /// after it made this host.</summary>
+    /// <summary>From now on a press that opens a window waits for <see cref="SurfacesMade"/>. The app calls it right
+    /// after it made this host, and a wake from a rest until its windows are made again.</summary>
     public void HoldPresses() => _holding = true;
 
     /// <summary>The start is over: null = the surfaces are made and the waiting press opens; else why they are not, and the
-    /// waiting press is dropped. Only the first call counts.</summary>
+    /// waiting press is dropped. Only the first call after <see cref="HoldPresses"/> counts.</summary>
     public void SurfacesMade(string? failed)
     {
         if (!_holding) return;

@@ -75,6 +75,11 @@ public sealed class RestOptions
     /// (main.js toggleLauncher('the Win key')). Never called in a test run or while Mantle rests.
     public Action? OnWinTap { get; init; }
     public Action<string>? Log { get; init; }
+    /// Ends when the windows a wake makes again are made: null, or why they are not. Until then a press for one of them waits
+    /// (<see cref="FeatureHost.HoldPresses"/>). Asked right after the wake was told. Unset: no press waits.
+    public Func<Task<string?>>? MadeAgain { get; init; }
+    /// The longest a wake waits for them.
+    public TimeSpan MadeAgainCap { get; init; } = TimeSpan.FromSeconds(10);
     /// A destroyed window's process takes a moment to exit; the numbers are read after it has.
     public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(1500);
     public TimeSpan TrimAfter { get; init; } = TimeSpan.FromSeconds(60);
@@ -283,8 +288,23 @@ public sealed class RestCoordinator : IRestHost
         _rest = null;
         var back = new List<string>();
         Part(() => _o.Parts?.WallpaperRest(null), "the wallpaper");
-        _o.Events.Publish("mantle.rest", new RestSignal(false, why));
-        if (_o.Features != null) back.AddRange(await _o.Features.WakeAllAsync(why));
+        // The features are back in a moment, their windows a little later: a press in between would find no window, call its
+        // feature broken and give its key to Windows for a minute. So it waits, as in the first moments of a start.
+        bool hold = _o.MadeAgain != null && _o.Features is { HoldsPresses: false };
+        if (hold) _o.Features!.HoldPresses();
+        string? unmade = "the wake stopped before they were made";
+        try
+        {
+            _o.Events.Publish("mantle.rest", new RestSignal(false, why));
+            var again = _o.MadeAgain?.Invoke();
+            if (_o.Features != null) back.AddRange(await _o.Features.WakeAllAsync(why));
+            if (again != null)
+            {
+                unmade = await Task.WhenAny(again, Delay(_o.MadeAgainCap)) == again ? await again : "they took too long";
+                if (unmade != null) _log($"rest: the windows were not made again: {unmade}");
+            }
+        }
+        finally { if (hold) _o.Features!.SurfacesMade(unmade); }
         var sw = false;
         Part(() => sw = _o.Parts?.SwitcherRest(null) ?? false, "the switcher");
         if (sw) back.Add("switcher");
