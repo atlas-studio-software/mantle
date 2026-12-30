@@ -325,6 +325,57 @@ public sealed class LayoutsTests
         Assert.IsFalse(app.Proc.HasExited, "the app exited");
     }
 
+    /// SNAP-164..167: the pop-up stands in the middle of its display by the bar, stays while the pointer rests on it, goes 2 s
+    /// after the pointer leaves, and a double-click on Undo is one undo.
+    [TestMethod]
+    public void The_pop_up_stands_by_the_bar_stays_under_the_pointer_and_a_double_click_undoes_once()
+    {
+        using var app = Launch("layouts-hold", exe => Saved("Desk", exe, 0.1, 0.1, 0.4, 0.4));
+        using var guard = new ForegroundGuard("layouts-hold", app.Proc.Id);
+        OpenMenu(app);
+        Sub(app, LayoutsMenu, "Layouts", 1, 4);
+        Then(app, () => Press(app, "topbar.menu.1.0"), "layouts: shown (ok, 0 reason line(s), undo ", "restoring a layout whose program was closed did not end well", 30000);
+        guard.Own(app.Fixtures().Single().Id);
+        IntPtr w = Win32.WindowsOf(app.Fixtures().Single().Id, FixtureTitle).Single();
+        var saved = Rect(w);
+        var work = FrameProbe.WorkArea();
+        var away = new Rectangle(work.Left + 60, work.Top + 80, 440, 320);
+
+        Move(w, away);
+        OpenMenu(app);
+        Sub(app, LayoutsMenu, "Layouts", 1, 4);
+        Then(app, () => Press(app, "topbar.menu.1.0"), "layouts: shown (ok, 0 reason line(s), undo offered", "restoring Desk did not end well", 12000);
+        var shown = Stopwatch.StartNew();
+        var pop = Pop(app, "Desk: 1 placed", undo: true);
+        At(w, saved, "Restore");
+        IntPtr h = FrameProbe.Find(app.Proc.Id, PopTitle);
+        var at = Rect(h);
+        Assert.IsTrue(Math.Abs((at.Left + at.Right) / 2 - (work.Left + work.Right) / 2) <= 2, $"the pop-up at {at} is not in the middle of its display");
+        var undo = pop.FindFirstDescendant(cf => cf.ByAutomationId("layouts.toast.undo"));
+        var b = undo.BoundingRectangle;
+        Assert.IsTrue(b.Top > work.Top + (work.Bottom - work.Top) * 2 / 3 && b.Bottom < work.Bottom, $"the pop-up's button at {b} does not stand just above the bottom bar (work area to {work.Bottom})");
+
+        // the pointer rests on it: past its time (8.6 s with Undo) it is still there, whole
+        FrameProbe.MoveTo(b.Left + b.Width / 2, b.Top + b.Height / 2);
+        int hidden = Count(app.Log, "layouts: hidden (");
+        Assert.IsFalse(Host.Until(() => Count(app.Log, "layouts: hidden (") > hidden, 9300 - (int)shown.ElapsedMilliseconds, 100), "the pop-up went away under the pointer:\n" + Tail(app.Log));
+        Assert.IsTrue(FrameProbe.Showing(h), "the pop-up is gone under the pointer");
+
+        // a double-click: one undo, and the window goes back once
+        Then(app, () => { ZOrder.Click(b.Left + b.Width / 2, b.Top + b.Height / 2); ZOrder.Click(b.Left + b.Width / 2, b.Top + b.Height / 2); }, "layouts: undo pressed", "a click on Undo did nothing");
+        At(w, away, "Undo");
+        Pop(app, "Desk: 1 window back where it was", undo: false);
+        Assert.AreEqual(1, Count(app.Log, "layouts: undo pressed"), "a double-click on Undo was two undos");
+
+        // the pointer leaves the next one: it fades 2 s later, long before its own 8.6 s
+        OpenMenu(app);
+        Sub(app, LayoutsMenu, "Layouts", 1, 4);
+        Then(app, () => Press(app, "topbar.menu.1.0"), "layouts: shown (ok, 0 reason line(s), undo offered", "restoring Desk again did not end well", 12000);
+        FrameProbe.MoveTo(b.Left + b.Width / 2, b.Top + b.Height / 2);
+        FrameProbe.MoveTo(FrameProbe.ScreenW / 2, FrameProbe.ScreenH / 3);   // a real move: a set cursor position gives the pop-up no leave
+        Then(app, () => { }, "layouts: hidden (faded)", "the pop-up did not go after the pointer left", 5000);
+    }
+
     /// Nothing saved yet: the menu says how to start, and Save offers only a new one. A program that is gone is said, not skipped.
     [TestMethod]
     public void With_nothing_saved_the_menu_says_so_and_a_save_with_no_window_to_save_says_why()

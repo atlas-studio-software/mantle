@@ -24,9 +24,9 @@ public class ClipboardFeatureTests
 
     static void T(Func<Rig, Task> body, bool test = true) => HostLoop.Run(async (_, time) => await body(new Rig(time, test)));
 
-    static FeatureDescriptor D(Rig r, bool warm = false, string? pinsFile = null) =>
+    static FeatureDescriptor D(Rig r, bool warm = false, string? pinsFile = null, Func<string, string?>? env = null) =>
         FeatureDescriptor.Of(typeof(ClipboardFeature).GetCustomAttribute<FeatureAttribute>()!,
-            () => new ClipboardFeature(new ClipboardFeature.Host(() => new ClipPinsChoice(pinsFile, "test: pins as given"), new HostClock(r.Time), warm)));
+            () => new ClipboardFeature(new ClipboardFeature.Host(() => new ClipPinsChoice(pinsFile, "test: pins as given"), new HostClock(r.Time), warm, env)));
 
     static async Task Settle(Rig r, Func<bool> done)
     {
@@ -39,7 +39,7 @@ public class ClipboardFeatureTests
     static bool Piece(Rig r, Func<Mantle.Core.State.FeaturePiece, bool> test) => r.Hub.Current.Features.TryGetValue("clipboard", out var p) && test(p);
 
     /// Started, with the panel up: the sidecar answers start, arm and list.
-    static async Task Up(Rig r, bool warm = false, string mode = "history", string? pinsFile = null)
+    static async Task Up(Rig r, bool warm = false, string mode = "history", string? pinsFile = null, Func<string, string?>? env = null)
     {
         r.Platform.Start();
         r.Platform.Answer("hotkey", "{\"ok\":true}");
@@ -47,7 +47,7 @@ public class ClipboardFeatureTests
         r.Platform.Answer("clip.arm", Arm);
         r.Platform.Answer("clip.list", List);
         r.Platform.Answer("clip.stop", "{\"ok\":true,\"mode\":\"off\"}");
-        r.Host.Load(new[] { D(r, warm, pinsFile) });
+        r.Host.Load(new[] { D(r, warm, pinsFile, env) });
         await r.Host.Installed;
         var ready = await r.Bus.CallAsync("clipboard.ready");
         Assert.True(ready.Ok, ready.Error);
@@ -244,6 +244,30 @@ public class ClipboardFeatureTests
         Assert.Equal(0, Sent(r, ClipboardFeature.ShowEvent));
         r.Time.AdvanceMs(10000);
         Assert.Equal(1, Sent(r, ClipboardFeature.WarmEvent));
+    });
+
+    // CLIP-007: MANTLE_CLIP_WARMUP=0 leaves the warm-up out, and an open before the 4 s has done its work already
+    [Fact]
+    public void The_warm_up_can_be_switched_off_and_is_left_out_after_an_early_open() => T(async r =>
+    {
+        await Up(r, warm: true, env: k => k == "MANTLE_CLIP_WARMUP" ? "0" : null);
+        r.Time.AdvanceMs(10000);
+        await r.Host.Installed;
+        Assert.Equal((0, 0), (Sent(r, ClipboardFeature.WarmEvent), Count(r, "clip.arm")));
+        WinV(r);   // the panel itself is not switched off
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+    });
+
+    [Fact]
+    public void A_Win_V_before_the_warm_up_leaves_nothing_to_warm() => T(async r =>
+    {
+        await Up(r, warm: true);
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        int arms = Count(r, "clip.arm");
+        r.Time.AdvanceMs(10000);
+        await r.Host.Installed;
+        Assert.Equal((0, arms), (Sent(r, ClipboardFeature.WarmEvent), Count(r, "clip.arm")));
     });
 
     // CLIP-018: switching off hides the panel and tells the sidecar to stop; a game rest only hides it

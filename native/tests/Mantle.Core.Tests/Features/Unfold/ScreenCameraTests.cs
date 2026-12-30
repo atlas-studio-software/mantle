@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Features;
 using Mantle.Core.Features.Unfold;
 using Mantle.Core.Platform;
 using Xunit;
@@ -44,6 +46,16 @@ public class ScreenCameraTests
     }, before: l => l.W.Displays[0] = new UnfoldDisplay("1", 0, 0, 1920, 1080));
 
     [Fact]
+    public void A_display_without_pixels_is_not_pictured_and_says_so() => Lab.Run(async l =>
+    {
+        await l.Lock();
+        await l.Unlock();
+        Assert.Empty(l.Calls("backdrop"));
+        Assert.Equal("the display's pixels could not be worked out (0x1080)", await l.LastSkip());
+        Assert.False(l.W.Up);
+    }, before: l => l.W.Displays[0] = new UnfoldDisplay("1", 0, 0, 0, 1080));
+
+    [Fact]
     public void Only_a_picture_with_no_bright_patch_is_black()
     {
         var px = new byte[64 * 64 * 4];
@@ -77,6 +89,33 @@ public class ScreenCameraTests
         now = ProcessPriorityClass.High;
         p.Restore();
         Assert.Equal(ProcessPriorityClass.High, now);
+    }
+
+    /// The host thread, held for as long as nobody runs what waits for it.
+    sealed class Held : SynchronizationContext
+    {
+        readonly Queue<(SendOrPostCallback Do, object? With)> _waiting = new();
+        public override void Post(SendOrPostCallback d, object? state) => _waiting.Enqueue((d, state));
+        public int Run() { int n = 0; while (_waiting.TryDequeue(out var w)) { w.Do(w.With); n++; } return n; }
+    }
+
+    [Fact]
+    public void A_host_thread_that_is_held_shows_as_the_longest_wait_of_that_play_alone()
+    {
+        var time = new ManualTime();
+        var host = new Held();
+        var lag = new LoopLag(new HostClock(time, host));
+        lag.Start();
+        time.AdvanceMs(10); host.Run();
+        time.AdvanceMs(80); host.Run();      // due after 10, came after 80
+        time.AdvanceMs(10); host.Run();
+        Assert.Equal(70, lag.Stop());
+        Assert.Null(lag.Stop());
+        time.AdvanceMs(500);
+        Assert.Equal(0, host.Run());          // nothing runs outside a play
+        lag.Start();
+        time.AdvanceMs(10); host.Run();
+        Assert.Equal(0, lag.Stop());          // the last play's wait is not this one's
     }
 
     [Theory]

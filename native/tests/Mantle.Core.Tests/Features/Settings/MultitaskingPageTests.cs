@@ -34,6 +34,24 @@ public class MultitaskingPageTests
         Assert.True(t[P + key].Value.On);
     }
 
+    /// SNAP-103, 112-117: each switch says what the setting behind it does (two swapped names would each change the other's).
+    [Theory]
+    [InlineData("mantleSnap", "Mantle's snapping", "Win+Left / Right / Up / Down and Win+Z snap layouts, drawn by Mantle")]
+    [InlineData("snap", "Snap windows (Windows)", "Windows' own snapping, used wherever Mantle's is off")]
+    [InlineData("snapFlyout", "Show snap layouts when I hover over a window's maximise button", null)]
+    [InlineData("snapBar", "Show snap layouts when I drag a window to the top of my screen", null)]
+    [InlineData("snapAssist", "Show what I can snap next to it", null)]
+    [InlineData("snapGroups", "Show my snapped windows when I hover over taskbar apps", null)]
+    [InlineData("snapFill", "When I snap a window, size it to fill the available space", null)]
+    [InlineData("jointResize", "When I resize a snapped window, resize the one next to it too", null)]
+    [InlineData("shake", "Title bar window shake", "Shake a window's title bar to minimise all the others")]
+    public void Every_snap_switch_is_named_for_what_it_does(string key, string label, string? help)
+    {
+        using var t = Open(new());
+        Assert.Equal(label, t[P + key].Label);
+        if (help != null) Assert.Equal(help, t[P + key].Help);
+    }
+
     [Fact]
     public void A_refused_change_springs_back_with_Windows_reason()
     {

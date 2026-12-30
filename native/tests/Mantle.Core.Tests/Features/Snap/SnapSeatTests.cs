@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Snap;
+using Mantle.Core.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.Snap;
@@ -80,6 +81,35 @@ public class SnapSeatTests
         Assert.Empty(seat.Shows);
         await Call(r, "ready");
         Assert.Contains("Win+Z", r.Host.Wanted().Chords);
+    });
+
+    // SNAP-100: the key was taken before the start-up check gave up; its answer is as good as the check's.
+    [Theory]
+    [InlineData("Win+Left", "snap.move")]
+    [InlineData("Win+Z", "snap.info")]
+    public void A_key_the_helper_answers_makes_a_waiting_feature_well_at_once(string chord, string verb) => HostLoop.Run(async (_, time) =>
+    {
+        var r = new Rig(time, false);
+        r.Platform.Start();
+        r.Platform.Answer("hotkey", "{\"ok\":true}");
+        r.Platform.Handle("snap.monitors", _ => PlatformReply.Fail(PlatformOutcome.TimedOut, "no answer in 3000 ms"));
+        r.Platform.Answer("snap.info", Info);
+        r.Platform.Answer("snap.move", LeftHalf);
+        r.Platform.Answer("windows", "[]");
+        r.Platform.Answer("focus", "{\"ok\":true}");
+        Action giveUp = r.Platform.Hold("snap.monitors"), answer = r.Platform.Hold(verb);
+        var a = typeof(SnapFeature).GetCustomAttribute<FeatureAttribute>()!;
+        r.Host.Load(new[] { FeatureDescriptor.Of(a, () => new SnapFeature(new SnapFeature.Host(new Seat()))) });
+        await r.Host.Installed;
+        Press(r, chord);
+        await Settle(r, () => r.Platform.Calls.Any(c => c.Verb == verb));
+        giveUp();
+        await Settle(r, () => r.Hub.Current.Features.TryGetValue("snap", out var p) && !p.Ok && p.Reason == SnapCore.Busy);
+        Assert.DoesNotContain(chord, r.Host.Wanted().Chords);
+        answer();
+        await Settle(r, () => r.Hub.Current.Features["snap"].Ok);
+        Assert.Contains(chord, r.Host.Wanted().Chords);
+        Assert.Single(r.Platform.Calls, c => c.Verb == "snap.monitors");
     });
 
     [Fact]

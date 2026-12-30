@@ -152,6 +152,8 @@ public static class LayoutsRun
             foreach (var g in groups) {
                 List<int> idx = g.ToList();
                 LayoutEntry e = _entries[idx[0]];
+                // a game that started meanwhile must not get programs opened over it
+                if (_d.Stopped()) { foreach (int i in idx) Set(i, "notfound", $"{e.App} was not started, because window layouts stopped first"); continue; }
                 LayoutStart plan = LayoutsCore.StartPlan(e, _d.Exists, _d.Quartz);
                 if (plan.How == "none") { foreach (int i in idx) Set(i, "notfound", plan.Why); continue; }
                 if (_d.DryRun || (_d.Test && !_d.IsFixture(plan.Exe.Length > 0 ? plan.Exe : e.Exe))) {

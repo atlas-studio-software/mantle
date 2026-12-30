@@ -156,6 +156,76 @@ public class EmojiPanelTests
         Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.tone")) == "Medium", 3000), "the tone button does not say Medium: " + Status(El(w, "emoji.tone")));
     }
 
+    static string Name(AutomationElement w, string id) => Try(w, id)?.Name ?? "(no " + id + ")";
+    static void Says(AutomationElement w, string id, string what, string why) =>
+        Assert.IsTrue(Host.Until(() => Name(w, id) == what, 3000), why + ": " + Name(w, id));
+
+    /// EMO-016, 017, 026, 027, 031.
+    [TestMethod]
+    public void Tab_goes_round_the_tabs_and_the_search_takes_forty_letters()
+    {
+        using var r = Rig.Up("uitest-emoji-tabs", keys: true);
+        var w = r.Open();
+        r.Has("the panel has the keyboard itself", "the panel did not get the keyboard in its own-keyboard mode");
+        void On(string tab)
+        {
+            Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.tab." + tab)) == "selected", 3000), "the tab " + tab + " did not open");
+            Says(w, "emoji.q", "Search " + tab, "the search box asks for something else");
+        }
+        On("emoji");
+        Says(w, "emoji.hint", "Enter types it and closes", "the hint, with the keyboard taken by the panel");
+        foreach (var tab in new[] { "symbols", "kaomoji", "emoji" }) { Keyboard.Type(VirtualKeyShort.TAB); On(tab); }
+        foreach (var tab in new[] { "kaomoji", "symbols", "emoji" })
+        {
+            Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB);
+            On(tab);
+        }
+
+        Keyboard.Type(VirtualKeyShort.SPACE);
+        Keyboard.Type("cat");
+        Says(w, "emoji.q", "Search emoji: cat", "a Space before the first letter counted");
+        Keyboard.Type(VirtualKeyShort.DELETE);
+        Says(w, "emoji.q", "Search emoji", "Delete did not clear the search");
+        Keyboard.Type(new string('a', 43));
+        Says(w, "emoji.q", "Search emoji: " + new string('a', 40), "not forty letters");
+        Keyboard.Type(VirtualKeyShort.TAB);
+        Says(w, "emoji.q", "Search symbols: " + new string('a', 40), "the search did not come along to the next tab");
+    }
+
+    /// EMO-004, 026, 030, 036, 037, 038, 043.
+    [TestMethod]
+    public void A_category_is_one_click_and_what_was_picked_leads_the_next_open()
+    {
+        using var r = Rig.Up("uitest-emoji-recent");
+        var w = r.Open();
+        Says(w, "emoji.hint", "Enter types it \u00B7 Shift+Enter types and closes", "the hint under the chosen emoji");
+        Assert.IsTrue(El(w, "emoji.cell.0").Patterns.SelectionItem.Pattern.IsSelected.Value, "the first cell is not the chosen one");
+        Click(Still(w, "emoji.cat.food"));
+        Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.cat.food")) == "selected", 3000), "a click on Food & drink did not go there");
+
+        Click(El(w, "emoji.tab.kaomoji"));
+        Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.tab.kaomoji")) == "selected", 3000), "the Kaomoji tab did not open");
+        string last = "";
+        for (int i = 0; i < 3; i++)
+        {
+            var cell = Still(w, "emoji.cell." + i);
+            last = cell.Name;
+            Click(cell);
+            int n = i + 1;
+            Assert.IsTrue(Host.Until(() => Regex.Matches(r.Log, "pick: dry run by click").Count == n, 3000), $"click {n} did not pick");
+        }
+        Assert.AreNotEqual("", last, "a kaomoji without a name");
+        r.Chord();
+        r.Gone("Win+. did not close the open panel");
+
+        w = r.Open();
+        Assert.IsTrue(Host.Until(() => Status(El(w, "emoji.tab.emoji")) == "selected", 3000), "the next open is not on the Emoji tab");
+        Says(w, "emoji.cell.0", last, "the last pick does not come first");
+        Assert.IsTrue(El(w, "emoji.cell.0").Patterns.SelectionItem.Pattern.IsSelected.Value, "the next open does not start on the first cell");
+        foreach (var head in new[] { "Most recently used", "Used in " })
+            Assert.IsTrue(w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)).Any(t => t.Name.StartsWith(head, StringComparison.Ordinal)), "no heading " + head);
+    }
+
     [TestMethod]
     public void Typing_searches_the_arrows_choose_Enter_picks_and_Esc_closes()
     {

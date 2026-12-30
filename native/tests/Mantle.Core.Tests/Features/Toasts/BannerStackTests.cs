@@ -79,6 +79,10 @@ public class BannerStackTests
         Assert.Equal("Close", BannerWords.Close(own));
     }
 
+    [Theory]
+    [InlineData("harbor notes", "H"), InlineData("  \"7 days\"", "7"), InlineData("\u00c9t\u00e9", "T"), InlineData("\u2026", "?"), InlineData("", "?"), InlineData(null, "?")]
+    public void An_app_without_an_icon_gets_its_first_letter_or_digit(string? app, string letter) => Assert.Equal(letter, BannerWords.Letter(app));
+
     // ---- the glide with the bar
 
     static readonly SpotRect Work = new(0, 32, 1536, 832);

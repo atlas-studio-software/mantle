@@ -235,8 +235,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         if (area == null || area.WorkArea.Width <= 0) { _ctx.Log.Line("the display reports no size; the panel stays where it is"); return; }
         var wa = area.WorkArea;
         const double m = EmojiModel.Margin;
-        var r = EmojiModel.Place(new EmojiAnchor(at.X / s, at.Y / s, at.H / s), new EmojiRect(wa.X / s, wa.Y / s, wa.Width / s, wa.Height / s),
-            EmojiModel.PanelW + 2 * m, height + 2 * m);
+        var r = EmojiModel.PlacePx(at, new EmojiRect(wa.X, wa.Y, wa.Width, wa.Height), s, EmojiModel.PanelW + 2 * m, height + 2 * m);
         double px = r.X + m, py = r.Y + m;                                 // the panel itself, in DIP
         _above = !_noteOnly && py < at.Y / s;                             // over the caret it grows from its foot
         if (_panel.Height != height) _panel.Height = height;

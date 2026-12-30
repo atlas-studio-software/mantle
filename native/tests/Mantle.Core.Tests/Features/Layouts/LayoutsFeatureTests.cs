@@ -33,7 +33,7 @@ public class LayoutsFeatureTests
         public readonly List<string> Started = new();
         public string? PlaceFails, ReadFails;
         public string Windows = User + "," + Alpha;
-        public Action? OnRead;
+        public Action? OnRead, OnPlace;
         public Func<(string? Kept, string? Error)>? Keep;
         public const string User = """{"hwnd":"11","pid":1,"exe":"C:\\Demo\\browser\\node_modules\\electron\\dist\\electron.exe","desc":"Electron","title":"Secret plan - Quartz","ours":false,"state":"normal","monitor":"1","frame":{"x":0,"y":44,"w":960,"h":1036},"normal":{"x":0,"y":44,"w":960,"h":1036}}""";
         public const string Alpha = """{"hwnd":"31","pid":5,"exe":"C:\\fx\\mantle-layouts-fixture.exe","desc":"Fixture","title":"Mantle layouts fixture Alpha","ours":true,"state":"normal","monitor":"1","frame":{"x":960,"y":44,"w":960,"h":1036},"normal":{"x":960,"y":44,"w":960,"h":1036}}""";
@@ -48,9 +48,9 @@ public class LayoutsFeatureTests
                 return ReadFails != null ? PlatformReply.Fail(PlatformOutcome.Failed, ReadFails) : PlatformReply.Success(Lay.J(
                     $$$"""{"monitors":[{"id":"1","device":"\\\\.\\DISPLAY1","primary":true,"dpi":120,"bounds":{"x":0,"y":0,"w":1920,"h":1080},"work":{"x":0,"y":44,"w":1920,"h":1036}}],"windows":[{{{Windows}}}]}"""));
             });
-            r.Platform.Handle("layouts.place", a => PlaceFails != null ? PlatformReply.Fail(PlatformOutcome.Failed, PlaceFails)
+            r.Platform.Handle("layouts.place", a => { OnPlace?.Invoke(); return PlaceFails != null ? PlatformReply.Fail(PlatformOutcome.Failed, PlaceFails)
                 : a.TryGetProperty("dryRun", out var dry) && dry.GetBoolean() ? PlatformReply.Success(Lay.J("""{"dryRun":true,"would":"put its frame at x"}"""))
-                : PlatformReply.Success(Lay.J($$"""{"placed":true,"already":false,"exact":true,"frame":{{a.GetProperty("frame").GetRawText()}}}""")));
+                : PlatformReply.Success(Lay.J($$"""{"placed":true,"already":false,"exact":true,"frame":{{a.GetProperty("frame").GetRawText()}}}""")); });
         }
 
         public FeatureDescriptor D() => FeatureDescriptor.Of(typeof(LayoutsFeature).GetCustomAttribute<FeatureAttribute>()!, () => new LayoutsFeature(
@@ -191,6 +191,24 @@ public class LayoutsFeatureTests
         Assert.Contains("nothing to undo", Why(await d.Call("undo")));
         Assert.Empty(d.Started);
     });
+
+    /// SNAP-118: a game that starts while windows are being placed gets the one in hand, no further one, and no program
+    /// opened over it.
+    [Fact]
+    public void A_game_starting_in_the_middle_of_a_restore_moves_no_further_window_and_starts_no_program() => T(async d => {
+        static string Fx(string hwnd, string title, string exe) => Desk.Alpha.Replace("\"hwnd\":\"31\"", $"\"hwnd\":\"{hwnd}\"", StringComparison.Ordinal)
+            .Replace("fixture Alpha", "fixture " + title, StringComparison.Ordinal).Replace("mantle-layouts-fixture.exe", exe, StringComparison.Ordinal);
+        d.Windows = Fx("31", "Alpha", "one.exe") + "," + Fx("32", "Beta", "two.exe") + "," + Fx("33", "Gamma", "three.exe");
+        Assert.Equal(3, (await d.Save("Work")).GetProperty("count").GetInt32());
+        d.Windows = Fx("31", "Alpha", "one.exe") + "," + Fx("32", "Beta", "two.exe");   // the third program is closed
+        Task? rest = null;
+        d.OnPlace = () => rest ??= d.R.Host.RestAllAsync("a game runs");
+        await d.Restore("Work");
+        Assert.NotNull(rest);
+        await rest!;
+        Assert.Single(d.Places(false));
+        Assert.Empty(d.Started);
+    }, test: false);
 
     [Fact]
     public void Undo_takes_back_only_the_last_restore() => T(async d => {

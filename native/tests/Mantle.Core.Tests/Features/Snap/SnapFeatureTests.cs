@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Snap;
+using Mantle.Core.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.Snap;
@@ -90,5 +91,28 @@ public class SnapFeatureTests
         await Settle(r, () => Piece(r, p => !p.Ok && p.Reason.Contains("older version", StringComparison.Ordinal)));
         Assert.True(Piece(r, p => !p.Ok && p.Reason.Contains("older version", StringComparison.Ordinal)));
         Assert.Contains(r.Platform.Calls, c => c.Verb == "snap.monitors" && c.Timeout == TimeSpan.FromMilliseconds(3000));
+    }, test: false);
+
+    // SNAP-100: a helper that is only busy at start-up is not a fault for good.
+    static async Task Busy(Rig r)
+    {
+        r.Platform.Start();
+        r.Platform.Answer("hotkey", "{\"ok\":true}");
+        r.Platform.Handle("snap.monitors", _ => PlatformReply.Fail(PlatformOutcome.TimedOut, "no answer in 3000 ms"));
+        r.Host.Load(new[] { D() });
+        await r.Host.Installed;
+        await Settle(r, () => Piece(r, p => !p.Ok && p.Reason == SnapCore.Busy));
+        Assert.True(Piece(r, p => !p.Ok && p.Reason == SnapCore.Busy));
+    }
+
+    [Fact]
+    public void A_busy_helper_is_asked_again_by_itself_and_then_the_feature_is_well() => T(async r =>
+    {
+        await Busy(r);
+        Assert.Single(r.Platform.Calls, c => c.Verb == "snap.monitors");
+        r.Platform.Answer("snap.monitors", "{\"monitors\":[" + MonA + "]}");
+        for (int i = 0; i < 200 && !Piece(r, p => p.Ok); i++) { await Task.Delay(50); r.Time.AdvanceMs(5); }   // the real 2 s
+        Assert.True(Piece(r, p => p.Ok), "nobody asked the helper again");
+        Assert.Equal(2, r.Platform.Calls.Count(c => c.Verb == "snap.monitors"));
     }, test: false);
 }

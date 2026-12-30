@@ -157,6 +157,21 @@ public sealed class ClipModelGoldenTests
         }
     }
 
+    // CLIP-011, CLIP-012: hand-worked. The work areas and carets are pixels of a display beside the first one, at its own scale.
+    [Theory]
+    [InlineData(1920, 0, 2560, 1368, 1.5, 2400, 600, 30, 1600, 406)]        // 150 %, to the right: under the caret
+    [InlineData(1920, 0, 2560, 1368, 1.5, 2400, 1200, 30, 1600, 314)]       // low down: above the caret's line, 20 DIP high and not 30
+    [InlineData(-2400, 150, 2400, 1300, 1.25, -100, 400, 25, -368, 326)]    // 125 %, to the left: 8 DIP inside its right edge, not over on the first display
+    public void On_a_second_display_with_another_scale_the_panel_stands_at_the_caret_and_inside_that_display(
+        double wx, double wy, double ww, double wh, double s, double cx, double cy, double ch, double x, double y)
+    {
+        var got = ClipModel.PlacePx(cx, cy, ch, new DipRect(wx, wy, ww, wh), s);
+        Assert.Equal(new DipRect(x, y, 360, 460), got.Panel);
+        Assert.Equal(new DipRect(x - 18, y - 18, 396, 496), got.Window);
+        Assert.InRange(got.Panel.X * s, wx, wx + ww - 360 * s);
+        Assert.InRange(got.Panel.Y * s, wy, wy + wh - 460 * s);
+    }
+
     [Fact]
     public void Dark_glass_report_and_log_line_match_electron()
     {

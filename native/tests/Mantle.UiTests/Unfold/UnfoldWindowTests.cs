@@ -207,6 +207,29 @@ public class UnfoldWindowTests
     }
 
     [TestMethod]
+    public void Any_input_ends_an_opening_and_without_animations_it_is_a_short_fade()
+    {
+        using (new WindowsAnimations(true))
+        {
+            using var run = new Run("input");
+            run.Draw("software");
+            run.Send("fire", "lock");
+            Assert.IsTrue(Host.Until(run.Seen, 5000, 20), "the lock did not put the overlay up\n" + run.Tail());
+            run.Send("fire", "unlock");
+            Assert.IsTrue(Host.Until(() => { if (!run.Seen()) return true; run.Send("fire", "input"); return false; }, 8000, 30), "the input did not take the overlay away\n" + run.Tail());
+            var state = run.Send("state");
+            Assert.AreEqual(("idle", 1, "input"), ((string?)state["phase"], (int)state["finishes"]!, (string?)state["last"]!["finishedBy"]), "what the unfold did: " + state["history"]?.ToJsonString() + "\n" + run.Tail());
+        }
+        using (new WindowsAnimations(false))
+        {
+            using var run = new Run("still");
+            var last = run.Open()["last"]!;
+            Assert.AreEqual((true, "fade", (string?)null), ((bool)last["reduced"]!, (string?)last["technique"], (string?)last["skipped"]), last.ToJsonString() + "\n" + run.Tail());
+            Assert.IsTrue(Host.Until(() => run.Tail().Contains("(a short fade: Windows animation effects are off)"), 3000, 100), "the log does not say so\n" + run.Tail());
+        }
+    }
+
+    [TestMethod]
     public void The_cover_stays_and_goes_however_it_is_drawn_and_an_opening_plays_after_it()
     {
         using var run = new Run("covers");

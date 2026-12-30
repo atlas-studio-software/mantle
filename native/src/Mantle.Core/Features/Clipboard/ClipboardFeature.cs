@@ -238,10 +238,12 @@ public sealed class ClipboardFeature : IFeature
 
     /// The first open after start is warm (CLIP-007): once, WarmMs after the history and the panel are both up, arm
     /// (read only) and the list, drawn in the hidden panel. Skipped when an open came first.
+    const string WarmVar = "MANTLE_CLIP_WARMUP";   // "0" = no early read
+
     void ScheduleWarm()
     {
         if (_warm != null || _warmDone || _opens > 0 || !_started || !_panelUp || !_h.Warm
-            || Environment.GetEnvironmentVariable("MANTLE_CLIP_WARMUP") == "0") return;
+            || (_h.Env != null ? _h.Env(WarmVar) : Environment.GetEnvironmentVariable(WarmVar)) == "0") return;
         _warm = _clock.Later(TimeSpan.FromMilliseconds(ClipHost.WarmMs), () => _ = WarmAsync());
     }
 

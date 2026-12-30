@@ -868,7 +868,7 @@ internal sealed class ToastsSurface : ISurface
     UIElement Icon(ToastCard b)
     {
         var letter = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, Tag = "tile",
-            Child = new TextBlock { Text = Letter(b.App), FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Child = new TextBlock { Text = BannerWords.Letter(b.App), FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontFamily = TextFont, Tag = b.Tone == "error" && b.Own ? "LgDanger" : "LgInk2" } };
         var box = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
         var img = new Image { Width = 16, Height = 16 };
@@ -878,9 +878,6 @@ internal sealed class ToastsSurface : ISurface
         box.Children.Add(letter); box.Children.Add(img);
         return box;
     }
-
-    /// toasts.js letterOf: the first letter or digit, upper case; "?" when there is none.
-    static string Letter(string? s) { foreach (char c in s ?? "") if (char.IsAsciiLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString(); return "?"; }
 
     TextBlock Text(string? s, double size, bool bold, string ink) =>
         new() { Text = s ?? "", FontSize = size, FontFamily = TextFont, FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal, Tag = ink };

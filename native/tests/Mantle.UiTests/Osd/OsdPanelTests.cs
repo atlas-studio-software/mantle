@@ -201,15 +201,73 @@ public class OsdPanelTests
         Assert.IsFalse(FrameProbe.Log(dir).Contains("volume=30 would ask", StringComparison.Ordinal), "an app's slider asked for the master volume");
     }
 
+    static string Many(int n) => "\"sessionsDevice\":\"Test speakers\",\"sessions\":[" + string.Join(",", Enumerable.Range(1, n).Select(i =>
+        $"{{\"key\":\"a{i}\",\"name\":\"App {i}\",\"active\":true,\"level\":{10 + i},\"muted\":false{(i == 1 ? ",\"path\":\"C:/fake/one.exe\",\"sessions\":3" : "")}}}")) + "]";
+
+    /// A tooltip of the app's with these words, in whichever small window it is drawn.
+    static bool Tip(BarApp app, params string[] words) => Host.Until(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.Proc.Id))
+        .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+        .Any(t => words.All(x => t.Name.Contains(x, StringComparison.Ordinal) || t.FindAllDescendants().Any(c => c.Name.Contains(x, StringComparison.Ordinal)))), 5000);
+
+    /// Nine apps at once: the head names the speaker, the tooltips say the rest, and the list stops at its height and scrolls
+    /// to the last app without moving the panel or the level.
+    [TestMethod]
+    public void A_long_list_names_its_speaker_and_scrolls_to_the_last_app()
+    {
+        var (app, dir) = Launch("osd-many", qs: With(Many(9)));
+        using var _ = app;
+        var w = OpenApps(app, dir);
+        IntPtr h = Hwnd(app);
+        var name = Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("Test speakers")), 4000);
+        Assert.IsNotNull(name, "the head does not name the speaker. Log:\n" + Tail(dir));
+        var at = Mid(name!);
+        FrameProbe.MoveTo(at.X, at.Y);
+        Assert.IsTrue(Tip(app, "Playing on Test speakers"), "the speaker's name has no tooltip. Log:\n" + Tail(dir));
+        at = Mid(Part(App(w, "a1", dir), "aname", dir));
+        FrameProbe.MoveTo(at.X, at.Y);
+        Assert.IsTrue(Tip(app, "App 1", "C:/fake/one.exe", "3 audio sessions, one slider"), "the app's name has no tooltip with its path and sessions. Log:\n" + Tail(dir));
+
+        var before = Rect(h);
+        int floor = App(w, "a1", dir).BoundingRectangle.Top + (int)(337 * Scale(h));   // the list's own height, 336
+        var last = App(w, "a9", dir);
+        bool In() => !last.Properties.IsOffscreen.ValueOrDefault && last.BoundingRectangle.Height > 0 && last.BoundingRectangle.Bottom <= floor;
+        Assert.IsFalse(In(), "all nine apps are in the list at once: it does not stop at its height");
+        at = Mid(App(w, "a3", dir));
+        FrameProbe.MoveTo(at.X, at.Y);
+        Assert.IsTrue(Host.Until(() => { FrameProbe.Wheel(-1); return In(); }, 5000), "the wheel does not bring the last app into the list. Log:\n" + Tail(dir));
+        Assert.AreEqual("62", Part(w, "num", dir).Name, "the wheel over the list moved the volume");
+        Assert.AreEqual(before.Top, Rect(h).Top, "the panel moved while its list scrolled");
+        Host.Screenshot("osd-many-light");
+    }
+
     /// Nothing is playing: the panel says so instead of an empty space.
     [TestMethod]
     public void The_panel_says_when_no_app_plays_sound()
     {
-        var (app, dir) = Launch("osd-noapps", qs: With("\"sessions\":[]"));
+        var (app, dir) = Launch("osd-noapps", qs: With("\"sessionsDevice\":\"Test speakers\",\"sessions\":[]"));
         using var _ = app;
         var w = OpenApps(app, dir);
         Assert.IsNotNull(Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("No apps are playing sound")), 4000), "the empty panel says nothing. Log:\n" + Tail(dir));
+        Assert.AreEqual("An app appears here while it plays sound on Test speakers.", Part(w, "stateText", dir).Name);
         Host.Screenshot("osd-noapps-light");
+    }
+
+    /// Windows does not say which apps play: the panel says that and why, and its button asks again without closing it.
+    [TestMethod]
+    public void The_panel_says_why_the_apps_cannot_be_read_and_try_again_asks_again()
+    {
+        var (app, dir) = Launch("osd-apps-refused", qs: With("\"sessionsError\":\"Windows gave no answer\""));
+        using var _ = app;
+        var w = OpenApps(app, dir);
+        Assert.IsNotNull(Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("The apps can't be read")), 4000), "the panel does not say that the apps can't be read. Log:\n" + Tail(dir));
+        StringAssert.Contains(Part(w, "stateText", dir).Name, "Windows gave no answer");
+        var again = Mid(Part(w, "retry", dir));
+        QsClick.Clear(again, app.Proc.Id, "retry");
+        ZOrder.Click(again.X, again.Y);
+        Thread.Sleep(400);
+        Assert.IsTrue(FrameProbe.Showing(Hwnd(app)), "Try again closed the panel. Log:\n" + Tail(dir));
+        Assert.IsNotNull(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("retry")), 3000), "the button went away though the apps still can't be read");
+        Host.Screenshot("osd-apps-refused");
     }
 
     /// Esc closes the panel, a click on it does not, a click outside does.

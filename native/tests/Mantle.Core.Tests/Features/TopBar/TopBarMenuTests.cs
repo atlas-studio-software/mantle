@@ -341,7 +341,9 @@ public sealed class TopBarMenuTests
         r.Activate(2, 0, 0, Npp, null);
         r.Edit = (r.Edit!.Value.Item, "Office");
         Assert.Equal(MenuDo.Commit, r.Key("Enter", 0, Npp, null).Do);
-        Assert.Equal("layouts.rename {\"from\":\"Work\",\"to\":\"Office\"}", A(r.Commit()!));
+        var rename = r.Commit()!;
+        Assert.Equal("layouts.rename {\"from\":\"Work\",\"to\":\"Office\"}", A(rename));
+        Assert.Equal("Rename Work: another layout is already called Office", TopBarMenu.ResultNote(rename.Label, false, "another layout is already called Office", false));
         // Save layout… > New layout…: an empty box; Enter saves; Replace <name> is confirmed
         var s = Mantle(layouts: st);
         s.PushSub(0, 7, 8, 230, 100, null);

@@ -159,6 +159,7 @@ public class SnapSurfaceTests
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out R r, int cb);
 
     static string Id(IntPtr h) => h.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -437,5 +438,70 @@ public class SnapSurfaceTests
         Thread.Sleep(300);
         Host.Screenshot("snap-notice-light");
         Assert.AreEqual(before, Seen(a.Hwnd), "the window in front was moved");
+    }
+
+    // ------------------------------------------------------------ the arrows by themselves
+
+    /// Snap one test window with the arrows while another program's window has the keyboard, then up and down with it in front.
+    [TestMethod]
+    public void The_arrows_move_a_window_without_its_coming_to_the_front_and_give_its_first_place_back()
+    {
+        using var other = new Host.Fixture("Team notes", 640, 160, exe: Host.Fixture.NativeB);   // not in the test's list: no Snap Assist, never moved
+        using var run = new Run("arrows", "dark");
+        var a = run.Start("Quarterly plan", 200, 160);
+        void Front(IntPtr h, string what)
+        {
+            Host.Uia.FromHandle(h).AsWindow().SetForeground();
+            Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000, 30), what + " is in front");
+        }
+        void Says(string words, string what)
+        {
+            run.Up("snap.notice", what);
+            string said = "";
+            Assert.IsTrue(Host.Until(() => run.Shown() is var h && h != IntPtr.Zero && (said = Part(Host.Uia.FromHandle(h), "snap.notice")?.Name ?? "").Contains(words, StringComparison.Ordinal), 3000, 30),
+                $"{what}: the notice says '{said}'\n" + run.Tail());
+        }
+        Rectangle first = Seen(a.Hwnd);
+        Front(other.Hwnd, "the other window");
+
+        // SNAP-036, 037: one move each, and the keyboard stays where it is
+        run.Press(a.Hwnd, "Win+Left");
+        Fills(run, a, 0, 0, 0.5, 1, "Win+Left");
+        Host.LogContains(run.Log, " 1 move(s)", "a snap of an ordinary window is one move", 2000);
+        run.Press(a.Hwnd, "Win+Up");
+        Fills(run, a, 0, 0, 0.5, 0.5, "Win+Up from the left half");
+        Assert.AreEqual(other.Hwnd, Win32.GetForegroundWindow(), "a snap brought its window to the front");
+
+        // SNAP-038: up once more is maximize, only for the window in front
+        run.Press(a.Hwnd, "Win+Up");
+        Says("only maximizes the active window", "Win+Up on a window that is not in front");
+        Fills(run, a, 0, 0, 0.5, 0.5, "after the refusal");
+        Assert.AreEqual(other.Hwnd, Win32.GetForegroundWindow(), "the refusal changed the window in front");
+        // SNAP-094: on top, no taskbar button, no resize border
+        IntPtr snap = run.Shown();
+        long ex = GetLong(snap, -20).ToInt64(), style = GetLong(snap, -16).ToInt64();
+        Assert.IsTrue((ex & 0x8) != 0, $"the snap window is not on top (0x{ex:x})");
+        Assert.IsTrue((ex & 0x40000) == 0 && (ex & 0x80) != 0, $"the snap window can have a taskbar button (0x{ex:x})");
+        Assert.IsTrue((style & 0x00040000) == 0, $"the snap window can be resized (0x{style:x})");
+
+        // SNAP-026: quarter, maximized, left half, back: the place it had before the FIRST of them
+        Front(a.Hwnd, "the test's window");
+        run.Press(a.Hwnd, "Win+Up");
+        Assert.IsTrue(Host.Until(() => IsZoomed(a.Hwnd), 3000, 30), "Win+Up on the window in front did not maximize it\n" + run.Tail());
+        run.Press(a.Hwnd, "Win+Left");
+        Fills(run, a, 0, 0, 0.5, 1, "Win+Left from maximized");
+        run.Press(a.Hwnd, "Win+Right");
+        Rectangle back = default;
+        Assert.IsTrue(Host.Until(() => { back = Seen(a.Hwnd); return Math.Abs(back.X - first.X) <= 2 && Math.Abs(back.Y - first.Y) <= 2 && Math.Abs(back.Width - first.Width) <= 2 && Math.Abs(back.Height - first.Height) <= 2; }, 4000, 50),
+            $"Win+Right put the window at {back}, not back at {first}\n" + run.Tail());
+
+        // SNAP-039: no button for it, no maximize and no minimize
+        const long Boxes = 0x00010000 | 0x00020000;
+        SetLong(a.Hwnd, -16, new IntPtr(GetLong(a.Hwnd, -16).ToInt64() & ~Boxes));
+        run.Press(a.Hwnd, "Win+Up");
+        Says("cannot be maximized (it has no maximize button)", "Win+Up without a maximize button");
+        run.Press(a.Hwnd, "Win+Down");
+        Says("cannot be minimized (it has no minimize button)", "Win+Down without a minimize button");
+        Assert.IsFalse(IsZoomed(a.Hwnd) || Win32.IsIconic(a.Hwnd), "a refused window changed all the same");
     }
 }

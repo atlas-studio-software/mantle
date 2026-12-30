@@ -177,6 +177,15 @@ public sealed class EmojiModelGoldenTests
     }
 
     /// One key in the search has 8 ms. Every prefix of real searches on the biggest tab, the best of seven rounds (the PC may be busy).
+    // EMO-006: hand-worked, on a display beside the first one at its own scale; the answer is the window, 18 DIP of margin included
+    [Theory]
+    [InlineData(1920, 0, 2560, 1368, 1.5, 2400, 600, 30, 1582, 388)]
+    [InlineData(1920, 0, 2560, 1368, 1.5, 2400, 1200, 30, 1582, 332)]       // no room under it: above the caret's line
+    [InlineData(-2400, 150, 2400, 1300, 1.25, -100, 400, 25, -396, 308)]    // held inside its own right edge
+    public void On_a_second_display_with_another_scale_the_panel_stands_at_the_caret_and_inside_that_display(
+        double wx, double wy, double ww, double wh, double s, double cx, double cy, double ch, double x, double y) =>
+        Assert.Equal(new EmojiRect(x, y, 396, 460), EmojiModel.PlacePx(new EmojiAnchor(cx, cy, ch), new EmojiRect(wx, wy, ww, wh), s));
+
     [Fact]
     public void Every_key_of_a_search_is_answered_well_inside_8_ms()
     {

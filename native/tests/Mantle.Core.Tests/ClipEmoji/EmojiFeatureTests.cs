@@ -68,6 +68,27 @@ public class EmojiFeatureTests
         Assert.False((bool)o.Default!);
     }
 
+    // EMO-048
+    [Fact]
+    public void The_health_says_what_Win_period_does_or_that_the_sidecar_did_not_answer() => T(async r =>
+    {
+        r.Platform.Start();
+        r.Platform.Answer("hotkey", "{\"ok\":true}");
+        r.Platform.Handle("emoji.verdict", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it stopped"));
+        r.Host.Load(new[] { D(r) });
+        await r.Host.Installed;
+        await r.Bus.CallAsync("emoji.ready", new JsonObject { ["panel"] = "7070" });
+        await Settle(r, () => Piece(r, p => p.Reason == "the sidecar did not answer (it stopped)"));
+        Assert.True(Piece(r, p => !p.Ok && p.Reason == "the sidecar did not answer (it stopped)"));
+    });
+
+    [Fact]
+    public void A_healthy_picker_says_what_Win_period_does() => T(async r =>
+    {
+        await Up(r);
+        Assert.True(Piece(r, p => p.Ok && p.Reason == "Win+. opens the emoji picker"));
+    });
+
     // DEVIATION + health: no panel, not healthy; an old sidecar exe without emoji.* is named
     [Fact]
     public void With_no_panel_or_an_old_sidecar_the_chords_stay_Windows_own() => T(async r =>

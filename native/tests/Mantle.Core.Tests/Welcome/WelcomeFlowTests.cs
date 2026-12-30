@@ -319,6 +319,7 @@ public sealed class WelcomeFlowTests
         Assert.Equal(WelcomeAsk.None, flow.Key("Enter", onButton: true).Ask);
         Assert.Equal(WelcomeAsk.None, flow.Key("Escape", ctrl: true).Ask);
         Assert.Equal(WelcomeAsk.None, flow.Key("Enter", alt: true).Ask);
+        Assert.Equal(WelcomeAsk.None, flow.Key("Escape", meta: true).Ask);
         flow.Key("PageUp");
         Assert.Equal(1, flow.Index);
         flow.Key("Enter");

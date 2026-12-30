@@ -228,6 +228,11 @@ public static class ClipModel
             new DipRect(JsRound(px), JsRound(py), pw, ph));
     }
 
+    /// <summary><see cref="Place"/> for screen pixels: the caret and the work area come in the pixels of a display whose scale
+    /// is <paramref name="s"/> (its place among the displays counts in pixels too) and are DIP from here on.</summary>
+    public static ClipPlacement PlacePx(double ax, double ay, double ah, DipRect workPx, double s) =>
+        Place(ax / s, ay / s, ah / s, new DipRect(workPx.X / s, workPx.Y / s, workPx.Width / s, workPx.Height / s));
+
     static double? Num(double? v) => v is double d && double.IsFinite(d) && d >= 0 ? JsRound(d) : null;
 
     public static ClipGlass GlassOf(bool ok, double? ms, double? capture, double? bake, double? sinceOpen, string? reason) =>

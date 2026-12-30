@@ -37,7 +37,7 @@ public sealed class QsOptions
     public ICommandBus? Commands { get; init; }
     /// The wall clock in Unix milliseconds (Focus's end time outlives a restart, so it is not the host's monotonic clock).
     public Func<long> WallMs { get; init; } = static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    /// A --test run's made-up readings (MANTLE_TEST_QS, JSON: any of the six parts, plus <c>sessions</c>): read in
+    /// A --test run's made-up readings (MANTLE_TEST_QS, JSON: any of the six parts, plus <c>sessions</c> the <c>sessionsDevice</c> they play on, or a <c>sessionsError</c>): read in
     /// place of the sidecar, so a UI test or a screenshot pair sees the same panel on every runner. Ignored outside --test.
     public string? Fixture { get; init; }
 }
@@ -271,8 +271,10 @@ public sealed partial class QsService
     {
         JsonObject o;
         if (_fixture != null) {
+            if (QsParts.Str(_fixture["sessionsError"]) is { } no) return new JsonObject { ["ok"] = false, ["reason"] = no };
             o = _fixture["sessions"] is JsonArray a ? new JsonObject { ["ok"] = true, ["reason"] = null, ["sessions"] = a.DeepClone() }
                 : new JsonObject { ["ok"] = true, ["reason"] = null, ["sessions"] = new JsonArray() };
+            if (QsParts.Str(_fixture["sessionsDevice"]) is { } dev) o["device"] = new JsonObject { ["name"] = dev };
         } else {
             var r = await _o.Platform.CallAsync("audio", new JsonObject { ["op"] = "sessions" }, TimeSpan.FromMilliseconds(AudioMs)).ConfigureAwait(true);
             if (!r.Ok) return new JsonObject { ["ok"] = false, ["reason"] = $"the apps playing sound cannot be read: {r.Error ?? r.Outcome.ToString()}" };

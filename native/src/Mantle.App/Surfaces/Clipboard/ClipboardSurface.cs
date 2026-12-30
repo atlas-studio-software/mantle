@@ -270,8 +270,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
         double s = dpi / 96.0;
         var area = DisplayArea.GetFromPoint(new global::Windows.Graphics.PointInt32(at.X, at.Y), DisplayAreaFallback.Nearest);
         if (area == null || area.WorkArea.Width <= 0) { _ctx.Log.Line("the display under the pointer reports no size; the panel opens where it was"); return; }
-        var work = new DipRect(area.WorkArea.X / s, area.WorkArea.Y / s, area.WorkArea.Width / s, area.WorkArea.Height / s);
-        var r = ClipModel.Place(ax / s, ay / s, ah / s, work).Panel;
+        var r = ClipModel.PlacePx(ax, ay, ah, new DipRect(area.WorkArea.X, area.WorkArea.Y, area.WorkArea.Width, area.WorkArea.Height), s).Panel;
         int x = (int)Math.Round((r.X - Room.Left) * s), y = (int)Math.Round((r.Y - Room.Top) * s);
         int w = (int)Math.Round((r.Width + Room.Left + Room.Right) * s), h = (int)Math.Round((r.Height + Room.Top + Room.Bottom) * s);
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);

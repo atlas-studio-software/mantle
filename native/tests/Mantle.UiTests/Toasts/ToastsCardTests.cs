@@ -70,6 +70,63 @@ public class ToastsCardTests : ClipsKit
         Assert.IsTrue(Host.Until(() => Find(app, "note-990001")?.Name.Length > 0, 4000), "nothing opened and the card does not say so:\n" + Said(app));
     }
 
+    /// A picture that loads, a sender's picture that does not, a title of many lines, an app with no icon, and what the pointer does.
+    [TestMethod]
+    public void A_card_crops_its_picture_shows_the_letter_and_the_age_and_answers_the_pointer()
+    {
+        string pic;
+        using (var bmp = new Bitmap(400, 400)) {
+            using (var g = Graphics.FromImage(bmp)) g.Clear(Color.FromArgb(200, 40, 40));
+            using var ms = new MemoryStream();
+            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            pic = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+        }
+        Assert.IsTrue(pic.Length <= 4000, "the test's picture is too long for its command");
+        const string title = "A title that goes on and on, far past the end of the first line of the card and past the end of the second one too, so that it has to be cut";
+        using BarApp app = Up("toastscard-pic", "light", Step($$"""{"cmd":"testShow","n":1,"app":"harbor notes","title":"{{title}}","body":"Short.","logo":"{{Bad}}","circle":true,"image":"{{pic}}"}"""));
+        FrameProbe.MoveTo(5, 5);
+        Next(app, 990001);
+        double s = Win32.GetDpiForWindow(Handle(app, Banners)) / 96.0;
+        Assert.IsTrue(Host.Until(() => Find(app, "toast-990001")?.BoundingRectangle.Height > 180 * s, 3000), "the picture is not on the card:\n" + Said(app));
+        Rectangle c = Still(app, "toast-990001"), t = El(app, "title-990001").BoundingRectangle, x = El(app, "x-990001").BoundingRectangle;
+        Assert.IsTrue(t.Height > 18 * s + 3 && t.Height <= 2 * 18 * s + 3, $"the title is not cut at two lines ({t.Height})");
+        Assert.IsTrue(t.Left - c.Left < 36 * s, "the sender's picture that failed keeps its room");
+        Assert.IsTrue(c.Height < (180 + 130) * s, $"the picture is not cropped at 180 ({c.Height})");
+        AutomationElement card = El(app, "toast-990001");
+        Assert.IsNotNull(card.FindFirstDescendant(cf => cf.ByName("now")), "the card does not say when");
+        Assert.IsNotNull(card.FindFirstDescendant(cf => cf.ByName("H")), "an app with no icon has no letter");
+
+        // the face gets lighter and the X comes only under the pointer; the tooltip says what a click does
+        byte[] Face() => Win32.Grab(c.Left + (int)(5 * s), c.Top + (int)(60 * s), 4, 4);
+        byte[] Cross() => Win32.Grab(x.Left, x.Top, x.Width, x.Height);
+        byte[] face = Face(), none = Cross();
+        FrameProbe.MoveTo(t.Left + t.Width / 2, t.Top + t.Height / 2);
+        Assert.IsTrue(Host.Until(() => !Face().SequenceEqual(face), 2000, 60), "the card's face does not answer the pointer");
+        Assert.IsTrue(Host.Until(() => !Cross().SequenceEqual(none), 2000, 60), "the X does not come with the pointer");
+        Assert.IsTrue(Host.Until(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.Proc.Id))
+            .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+            .Any(e => e.Name.Contains("Go to harbor notes (it stays in your notifications)", StringComparison.Ordinal)), 5000), "the card has no tooltip that says what a click does");
+        Host.Screenshot("toasts-card-picture");
+    }
+
+    /// Four from apps and one of Mantle's own: the pill at the end opens the list, the apps' cards go into it, Mantle's own stays.
+    [TestMethod]
+    public void More_opens_the_list_and_only_Mantles_own_card_stays()
+    {
+        using BarApp app = Up("toastscard-more", "light",
+            Step("""{"cmd":"testOwn","key":"u","dnd":0,"quns":5,"title":"Mantle has news","body":"Its own card."}"""),
+            Step("""{"cmd":"testShow","n":4,"sticky":true,"app":"Harbor Notes"}"""));
+        Next(app, -1);
+        Second(app, "--test-surface=show:toasts");
+        AutomationElement more = El(app, "more");
+        Assert.IsTrue(Host.Until(() => Find(app, "more")?.Name.StartsWith("2 more", StringComparison.Ordinal) == true, 4000), "not two cards behind the pill");
+        more.AsButton().Invoke();
+        Says(app, "\"+N more\": the list opened");
+        Assert.IsTrue(Host.Until(() => Find(app, "toast-990004") == null && Find(app, "toast-990003") == null && Find(app, "more") == null, 4000), "an app's card stays though the list is open:\n" + Said(app));
+        Assert.IsNotNull(Find(app, "toast--1"), "Mantle's own card went with the apps' cards, and it is in no list");
+        Host.Screenshot("toasts-more-opened");
+    }
+
     [TestMethod]
     public void The_pointer_on_a_card_holds_its_time_and_never_takes_the_keyboard()
     {

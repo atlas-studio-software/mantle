@@ -55,7 +55,7 @@ public sealed class SnapFeature : IFeature
     {
         _ctx = ctx;
         _host = SynchronizationContext.Current;
-        _panel = new SnapPanel((verb, args, timeout) => ctx.Platform.CallAsync(verb, args, timeout), ctx.Log, Publish, Show,
+        _panel = new SnapPanel(AskAsync, ctx.Log, Publish, Show,
             seq => _seat?.Hide(seq), ctx.Flags.Test, _seat is null ? null : _seat.ToDip, _seat is null ? null : _seat.WorkOf, () => _lab);
         foreach (string chord in SnapCore.Dirs.Keys) ctx.OnChord(chord, c => _ = ArrowAsync(c));
         ctx.OnChord(PickerChord, c => _ = Guard(c, async () => await _panel.PickerAsync().ConfigureAwait(true)));
@@ -177,13 +177,20 @@ public sealed class SnapFeature : IFeature
     }
 
     Task ArrowAsync(string chord) => Guard(chord, async () => {
-        SnapArrowResult res = await _panel.ArrowAsync(chord).ConfigureAwait(true);
-        if (res.Reply is { Ok: true } && !_healthy && !_stopped) {
+        await _panel.ArrowAsync(chord).ConfigureAwait(true);
+    });
+
+    /// What the snapping asks the helper. An answer about a window (an arrow, Win+Z, a pick) is as good as the start-up check's.
+    async ValueTask<PlatformReply> AskAsync(string verb, JsonObject args, TimeSpan timeout)
+    {
+        PlatformReply r = await _ctx.Platform.CallAsync(verb, args, timeout).ConfigureAwait(true);
+        if (r.Ok && !_healthy && !_stopped && verb.StartsWith("snap.", StringComparison.Ordinal)) {
             StopProbe();
             _healthy = true;
             _ctx.Health(true);
         }
-    });
+        return r;
+    }
 
     // ------------------------------------------------------------ a UI test's windows (SNAP-109)
 

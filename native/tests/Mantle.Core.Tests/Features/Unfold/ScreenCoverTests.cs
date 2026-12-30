@@ -40,6 +40,20 @@ public class ScreenCoverTests
     }, test: false);
 
     [Fact]
+    public void Every_display_is_covered_with_its_own_picture() => Lab.Run(async l =>
+    {
+        l.W.Change(l.W.Displays[0], new UnfoldDisplay("2", 192, -20, 256, 144));
+        await l.Pass(400);
+        l.Locked = false;
+        Assert.True((await l.Cover.CoverAsync("lookaway")).Ok);
+        var told = l.W.Orders.Where(o => o.Op == UnfoldOp.Cover).ToDictionary(o => o.Display, o => (o.Picture!.Width, o.Picture.Height));
+        Assert.Equal(((192, 108), (256, 144), 2), (told["1"], told["2"], told.Count));
+        Assert.True((await l.Cover.RevealAsync("lookaway")).Ok);
+        await l.Settle();
+        Assert.Equal(("Cover,Reveal,Park", "Cover,Reveal,Park", false), (l.W.Ops("1"), l.W.Ops("2"), l.W.Up));
+    }, test: false);
+
+    [Fact]
     public void Two_asks_at_once_are_one_cover_and_two_reveals_one_reveal() => Lab.Run(async l =>
     {
         l.W.Mute.Add(UnfoldOp.Cover); l.W.Mute.Add(UnfoldOp.Reveal);

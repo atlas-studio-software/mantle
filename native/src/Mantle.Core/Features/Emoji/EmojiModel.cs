@@ -468,4 +468,9 @@ public static class EmojiModel
         y = Math.Max(work.Y, Math.Min(y, work.Y + work.Height - h));
         return new EmojiRect(JsRound(x), JsRound(y), w, h);
     }
+
+    /// <summary><see cref="Place"/> for screen pixels: the caret and the work area in the pixels of a display whose scale is
+    /// <paramref name="s"/>; the answer, and <paramref name="w"/> and <paramref name="h"/>, are DIP.</summary>
+    public static EmojiRect PlacePx(EmojiAnchor at, EmojiRect workPx, double s, double w = 0, double h = 0) =>
+        Place(new EmojiAnchor(at.X / s, at.Y / s, at.H / s), new EmojiRect(workPx.X / s, workPx.Y / s, workPx.Width / s, workPx.Height / s), w, h);
 }

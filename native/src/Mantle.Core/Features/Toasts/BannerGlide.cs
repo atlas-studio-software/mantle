@@ -126,6 +126,8 @@ public static class BannerWords
     public static string? Card(ToastCard b) => b.Own ? null : (b.Opens == "protocol" ? "Open it" : "Go to " + (string.IsNullOrEmpty(b.App) ? "the app" : b.App)) + Stays;
     public static string Close(ToastCard b) => b.Own ? "Close" : "Close" + Stays;
     public static string More(int n) => $"Open your notifications ({n} more)";
+    /// toasts.js letterOf: the first letter or digit, upper case; "?" when there is none.
+    public static string Letter(string? app) { foreach (char c in app ?? "") if (char.IsAsciiLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString(); return "?"; }
     public static string Name(ToastCard b) =>
         string.Join(". ", Array.FindAll(new[] { string.IsNullOrEmpty(b.App) && b.Own ? "Mantle" : b.App, b.Title, b.Body }, s => !string.IsNullOrEmpty(s)));
 }
