@@ -6,6 +6,7 @@ using Mantle.App.Features.Wallpapers;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.TaskManagerWindow;
 using Mantle.Core.Features.Wallpapers.Window;
 using Mantle.Core.Look.Levitate;
@@ -122,9 +123,10 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             Join();
             if (Commands is { } c) c.Buttons = act => _ctx.Dispatcher.TryEnqueue(() => Button(act));
             step = "Show";
+            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
-            Play(true, null);
+            Play(true, WindowFrame.BackAfter(_hwnd));
             _ctx.Log.Line($"shown ({via}) in {clock.ElapsedMilliseconds} ms");
         }
         catch (Exception x) when (x is not OutOfMemoryException)       // async void: whatever gets past here takes the whole of Mantle down
@@ -235,7 +237,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         var win = _win;
         _closing = true;
         _shown = false;
-        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        WindowFrame.Close(win);
         Forget();
         _closing = false;
     }
@@ -299,6 +301,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
     /// <summary>The theme pass: every brush this window owns takes its token's colour in place; nothing is made again.</summary>
     void ApplyTheme()
     {
+        WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _ui.Theme(_dark);
         _lev?.Theme(_dark);
@@ -498,9 +501,10 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         if (Commands is { } c) c.Buttons = null;
         var win = _win;
         var lev = _lev;
+        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
         Play(false, () =>
         {
-            try { win.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+            WindowFrame.Close(win);                                         // off the screen first, then taken down
             if (!ReferenceEquals(_win, win)) { lev?.Release(); return; }   // it was opened again meanwhile
             Forget();
             _closing = false;
@@ -518,7 +522,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         _placeT?.Stop();
         _closing = true;
         _shown = false;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        WindowFrame.Close(_win);
         if (_win != null) Forget();
         _ctx?.Log.Line("destroyed (" + why + ")");
     }

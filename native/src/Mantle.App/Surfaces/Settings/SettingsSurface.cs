@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.Settings;
@@ -220,12 +221,13 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             _closing = false;
             Draw();
             step = "Show";
+            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             _timing?.Shown();
             _ = _ctx.CallAsync("settings.shown");                          // PKG-048: without this word Win+I opens Windows Settings after 1 s
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
-            Play(true, null);
+            Play(true, WindowFrame.BackAfter(_hwnd));
             SettingsDesk.Do(m => m.Show(true));                            // a close that crossed this open does not leave it asleep
             _ctx.Log.Line($"shown ({via}{(kept ? ", it was kept ready" : "")}) in {clock.ElapsedMilliseconds} ms");
         }
@@ -262,7 +264,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         var win = _win;
         _closing = true;
         _shown = false;
-        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        WindowFrame.Close(win);
         Forget();
         _closing = false;
     }
@@ -326,6 +328,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
     /// control's colour key is written while it is in a window (COMException 0x800F0902). Focus and half-typed words stay.</summary>
     void ApplyTheme()
     {
+        WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _ink.Theme(_dark);
         _lev?.Theme(_dark);
@@ -524,18 +527,20 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         if (!told) _ = _ctx.CallAsync("settings.closed");
         var win = _win;
         var lev = _lev;
+        IntPtr h = _hwnd;
+        WindowFrame.Off(h);                                                 // nothing but the island sinks out
         Play(false, () =>
         {
             if (_keep && ReferenceEquals(_win, win))
             {
-                win.AppWindow.Hide();
+                WindowFrame.Keep(h);
                 lev?.Down();
                 _closing = false;
                 _ctx.Log.Line("hidden: keep ready is on");
                 _saysGone?.Invoke();
                 return;
             }
-            try { win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            WindowFrame.Close(win);                                         // off the screen first, then taken down
             if (!ReferenceEquals(_win, win)) { lev?.Release(); return; }   // it was opened again meanwhile
             Forget();
             _closing = false;
@@ -557,7 +562,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         bool up = _shown;
         _closing = true;
         _shown = false;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        WindowFrame.Close(_win);
         Forget();
         if (up) SettingsDesk.Do(m => m.Closed());
         _ctx?.Log.Line("destroyed (" + why + ")");

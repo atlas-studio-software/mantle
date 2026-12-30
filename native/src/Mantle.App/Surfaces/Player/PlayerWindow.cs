@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.TaskManagerWindow;
 using Mantle.Core.Features.Player;
 using Mantle.Core.Look.Levitate;
@@ -75,8 +76,9 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             Layout();
             Render((PlayerPart)~0);
             step = "showing it";
+            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
-            Move(true, null);
+            Move(true, WindowFrame.BackAfter(_hwnd));
             step = "starting";
             await _m.StartAsync();
             if (Closing) return;
@@ -119,6 +121,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
         PlayerShell.Handle(_hwnd);
@@ -233,8 +236,8 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             _engine.Pause();
             Cursor(true);
             foreach (var t in _timers) t.Stop();
-            if (_win != null && !_minimized && !_m.Full) Move(false, () => { try { _win?.AppWindow.Hide(); } catch (COMException) { } });
-            else _win?.AppWindow.Hide();
+            if (_win != null && !_minimized && !_m.Full) { WindowFrame.Off(_hwnd); Move(false, () => { if (_win != null) WindowFrame.Hide(_hwnd); }); }
+            else if (_win != null) WindowFrame.Hide(_hwnd);
             await Limit(_m.CloseAsync(), "its places");
             _session?.Close();
             await Limit(_engine.CloseAsync(), "its file");
@@ -261,14 +264,14 @@ internal sealed partial class PlayerWindow : IPlayerWindow
 
     void LetGo()
     {
+        if (_win != null) WindowFrame.Hide(_hwnd);                           // off the screen before anything is let go of
         CloseCards();
         _el?.SetMediaPlayer(null);
         _lev?.Release();
         _lev = null;
         var w = _win;
         _win = null;
-        try { w?.Close(); }
-        catch (Exception e) when (e is InvalidOperationException or COMException) { Log($"the window was gone already ({e.GetType().Name})"); }
+        if (!WindowFrame.Close(w)) Log("the window was gone already");
     }
 
     void Move(bool inward, Action? done)
@@ -283,6 +286,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         _dark = dark;
         _ui.Theme(dark);
         if (_win == null) return;
+        WindowFrame.Theme(_hwnd, dark, Log);
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
         foreach (var f in _cards) f.Lev.Theme(dark);

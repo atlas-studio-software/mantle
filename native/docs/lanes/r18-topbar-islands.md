@@ -10,7 +10,7 @@ same). Only the top bar changes; the dropdowns keep their look. `MANTLE_TEST_GLA
 
 | File | What |
 |---|---|
-| `Mantle.App/Shell/Glass/GlassTint.cs` | pure: `For(shared, ground, raise)`: the ground gets exactly the shared Dim (words "the ground: Dim only, no raise"), the guard is not asked; anything else gets `raise()` (NativeGuard.ForWindow) as before. `Rgb(ground, dark, ...)`: the ground is black, others keep the wash colours (dark rgb(9, 10, 11), light white) |
+| `Mantle.App/Shell/Glass/GlassTint.cs` | pure: `For(shared, ground, raise)`: the ground gets exactly the shared Dim (words "the ground: Dim only, no raise"), the guard is not asked; anything else gets `raise()` (NativeGuard.ForWindow) as before. `Rgb(ground, dark, ...)`: the ground is rgb(9, 10, 11) in both themes (it was black until 12-29: the apps lay this, so black drew a line under the bar), others keep the wash colours (dark rgb(9, 10, 11), light white) |
 | `Mantle.App/Shell/Glass/GlassLayer.cs` | a `bool ground = false` constructor option; `Tinted()` goes through GlassTint |
 | `Mantle.App/Surfaces/TopBar/TopBarSurface.cs` | `MakeGlass` passes `ground: true` (the only caller that does) |
 

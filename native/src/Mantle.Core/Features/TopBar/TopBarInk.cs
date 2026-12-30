@@ -16,7 +16,7 @@ namespace Mantle.Core.Features.TopBar;
 //  - Each item (a menu title, a stat, a tool) reads the ground under its own x-range, at least Across (8) samples across
 //    by Down (3) down, spread evenly over the item and the bar's item band (up to 64 x 8; a narrower item is still read
 //    8 across, a thinner band 3 down). The ground is the picture x (1 - Dim)
-//    as the bar lays it, from the same decoded picture (InkGround.FromBgra), never a screen capture.
+//    + rgb(9, 10, 11) x Dim, as the bar lays it, from the same decoded picture (InkGround.FromBgra), never a screen capture.
 //  - The item's FIGURE for a side is its worst tenth, not its single worst sample (Figure): per sample the lowest contrast
 //    of the side's inks, then the highest value inside the lowest tenth of those (ceil(n / 10) samples).
 //  - Two sides: the light ink #EEF6F7 or the dark ink #0F1E21, at FULL strength for every text and icon on the bare bar
@@ -101,7 +101,7 @@ public sealed class InkGround
 
     static byte B(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
 
-    /// The ground under columns [x0, x1) as the bar lays it, every sample x (1 - dim): a grid spread evenly over the range
+    /// The ground under columns [x0, x1) as the bar lays it, every sample x (1 - dim) + the wash x dim: a grid spread evenly over the range
     /// and the band, Across..MaxAcross columns (one per physical column up to MaxAcross) by Down..MaxDown rows (one per
     /// kept row up to MaxDown; a band thinner than Down is repeated). Empty when the range misses the picture.
     public List<Rgb> Under(int x0, int x1, double dim)
@@ -109,7 +109,7 @@ public sealed class InkGround
         var o = new List<Rgb>();
         x0 = Math.Max(0, x0); x1 = Math.Min(Width, x1);
         if (x1 <= x0) return o;
-        double k = 1 - Math.Clamp(dim, 0, 1);
+        double d = Math.Clamp(dim, 0, 1), k = 1 - d, r0 = LevitateTokens.WashR * d, g0 = LevitateTokens.WashG * d, b0 = LevitateTokens.WashB * d;
         int span = x1 - x0;
         int across = Math.Max(TopBarInk.Across, Math.Min(span, TopBarInk.MaxAcross)), down = Math.Max(TopBarInk.Down, Math.Min(_rows, TopBarInk.MaxDown));
         for (int j = 0; j < down; j++)
@@ -119,7 +119,7 @@ public sealed class InkGround
             {
                 int x = x0 + Math.Min(span - 1, (int)((i + 0.5) * span / across));
                 int p = (y * Width + x) * 3;
-                o.Add(new Rgb(_rgb[p] * k, _rgb[p + 1] * k, _rgb[p + 2] * k));
+                o.Add(new Rgb(_rgb[p] * k + r0, _rgb[p + 1] * k + g0, _rgb[p + 2] * k + b0));
             }
         }
         return o;

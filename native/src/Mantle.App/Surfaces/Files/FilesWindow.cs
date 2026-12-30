@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.Core.Commands;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
@@ -72,8 +73,9 @@ internal sealed partial class FilesWindow
             step = "Place";
             Place(e);
             step = "Show";
+            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
-            Play(true, null);
+            Play(true, WindowFrame.BackAfter(_hwnd));
             Log("shown (" + (Str(e, "via") ?? "open") + ")");
             TellShown(true, null, warm);
             _ = BootSafely();
@@ -142,6 +144,7 @@ internal sealed partial class FilesWindow
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Identity();                                                         // FilesWindow.Drag.cs
         _win.Activated += (_, a) =>
@@ -331,6 +334,7 @@ internal sealed partial class FilesWindow
         Log("closing (" + why + ")");
         if (!told) _ = Call("closed");
         _gone(this);
+        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
         Play(false, () => LetGo());
     }
 
@@ -348,7 +352,7 @@ internal sealed partial class FilesWindow
         var win = _win;
         StopMedia();
         _win = null;
-        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        WindowFrame.Close(win);                                             // off the screen first, then taken down (its floats are in it)
         _lev?.Release(); _lev = null;
         foreach (var f in _floats) f.Lev.Release();
         _floats.Clear();
@@ -363,6 +367,7 @@ internal sealed partial class FilesWindow
     {
         _dark = dark;
         if (_win == null || _closing) return;
+        WindowFrame.Theme(_hwnd, dark, Log);
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
         foreach (var f in _floats) f.Lev.Theme(dark);

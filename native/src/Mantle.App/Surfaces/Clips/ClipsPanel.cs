@@ -292,8 +292,8 @@ internal sealed class ClipsPanel
         _shown = false; _animSeq++;
         Rest();
         ClipsBridge.It.PanelGone();
+        WindowFrame.Close(_win);
         _lev?.Release(); _lev = null;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
         _win = null; _hwnd = IntPtr.Zero; _root = null; _card = null; _body = null;
         if (had) _ctx.Log.Line("record panel's window let go (" + why + ")");
     }

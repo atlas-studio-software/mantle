@@ -1,0 +1,71 @@
+using Mantle.UiTests.Clips;
+using Mantle.UiTests.Files;
+using Mantle.UiTests.Settings;
+using Mantle.UiTests.TaskManager;
+using Mantle.UiTests.Wallpapers;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.WindowClose;
+
+/// <summary>A window of Mantle's that closes leaves nothing of itself on the screen: no white rectangle, no black one, only what
+/// is behind it (WindowFrame.cs). Read off the composed screen by <see cref="CloseProbe"/>, with Windows' animation effects on, since the
+/// hosted runners have them off and the fault was in the way out.</summary>
+[TestClass]
+public class WindowCloseTests : ClipsKit
+{
+    [TestMethod]
+    [DataRow("dark")]
+    [DataRow("light")]
+    public void Task_Manager_leaves_nothing_behind_and_opens_without_a_bare_frame(string theme)
+    {
+        using var moving = new WindowsAnimations(true);
+        using var r = new TaskRun("leaves-" + theme, theme);
+        Thread.Sleep(700);                                                 // the open motion ends
+        using var p = new CloseProbe(r.Hwnd, "task-manager-" + theme);
+        p.Closes(() => r.Click("taskmgr.close"));
+        p.OpensAgain(r.Open, () => Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title).FirstOrDefault());
+    }
+
+    [TestMethod]
+    [DataRow("dark")]
+    [DataRow("light")]
+    public void Settings_leaves_nothing_behind(string theme)
+    {
+        using var moving = new WindowsAnimations(true);
+        using var k = new SettingsRig("settings-leaves-" + theme, theme);
+        k.Open();
+        using var p = new CloseProbe(k.Hwnd, "settings-" + theme);
+        p.Closes(() => k.Press("settings.close", scroll: false));
+    }
+
+    [TestMethod]
+    public void Files_leaves_nothing_behind()
+    {
+        using var moving = new WindowsAnimations(true);
+        using var r = new FilesRun("leaves", make: f => f.File("a.txt"));
+        Thread.Sleep(700);
+        using var p = new CloseProbe(r.Hwnd, "files");
+        p.Closes(() => r.Click("files-close"));
+    }
+
+    [TestMethod]
+    public void Wallpapers_leaves_nothing_behind()
+    {
+        using var moving = new WindowsAnimations(true);
+        using var r = new WallsWindow("leaves", items: WallsWindow.Pictures(3));
+        Thread.Sleep(700);
+        using var p = new CloseProbe(r.Hwnd, "wallpapers");
+        p.Closes(() => r.Click("walls.close"));
+    }
+
+    [TestMethod]
+    public void The_clips_gallery_leaves_nothing_behind()
+    {
+        using var moving = new WindowsAnimations(true);
+        using BarApp app = Launch("clips-leaves");
+        OpenGallery(app);
+        Thread.Sleep(700);
+        using var p = new CloseProbe(Handle(app, GalleryTitle), "clips-gallery");
+        p.Closes(() => Press(app, GalleryTitle, "clips.gal.close"));
+    }
+}

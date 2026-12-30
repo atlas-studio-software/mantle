@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.Core.Features.Desktop;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -279,7 +280,7 @@ internal sealed class DeskMenuWindow
     {
         _closed = true;
         _watch?.Disarm();
+        WindowFrame.Close(_win);
         _glass?.Layer.Release();
-        try { _win.Close(); } catch { /* already gone */ }
     }
 }

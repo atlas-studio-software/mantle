@@ -349,7 +349,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     {
         if (_shown || _win == null) return;
         _dropping = true;
-        try { _win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        try { WindowFrame.Close(_win); }
         finally { _dropping = false; }
         Forget();
         _ctx.Log.Line("dropped the pad's window (" + why + "); it is made again on the next open");
@@ -371,8 +371,8 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         _front?.Close();
         StopTimers();
         _themeSub?.Dispose(); _stateSub?.Dispose(); _openSub?.Dispose(); _newSub?.Dispose();
+        WindowFrame.Close(_win);
         _lev?.Release();
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null;
         _ctx?.Log.Line("destroyed (" + why + ")");
     }

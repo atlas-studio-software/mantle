@@ -17,7 +17,7 @@ namespace Mantle.App.Surfaces.TopBar;
 //    separation or hover sheen; it has a clear background (still hit-testable) and no radius. The geometry is Electron
 //    Mantle's bar (the CEO for the owner, 2026-11-28): 8 DIP sides, 10 DIP between the menus and the stats, 2 DIP between
 //    the stats and the tools, every host the full 28 DIP band with its 22 DIP buttons centred (TopBarIslands).
-//  - The ground is the strip's GlassLayer (ground: true): the sharp still x (1 - Dim), never raised (look-sync v2 "The
+//  - The ground is the strip's GlassLayer (ground: true): the sharp still at Dim over rgb(9, 10, 11), never raised (look-sync v2 "The
 //    ground has no raise"); no light bottom line over the picture. Nothing else helps the words read (no tint, film,
 //    shadow or halo of their own): readability is the per-item ink alone (TopBarSurface.Ink.cs, Core TopBarInk).
 //  - Inks: Theme/Levitate.xaml's LvBar* set through IslandsInk (dark and light), the focus ring in the islands accent.

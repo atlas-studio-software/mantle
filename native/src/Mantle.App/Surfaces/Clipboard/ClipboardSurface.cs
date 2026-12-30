@@ -352,8 +352,8 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
     {
         KeyboardDone(); NoticeOff(); RestOff();
         _front?.Close();
+        WindowFrame.Close(_win);
         _lev?.Release(); _lev = null;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = "";
     }
 

@@ -57,7 +57,7 @@ public sealed partial class GlassTests
 
     const string AutoWords = @" \d\.\d\d \(Automatic: [0-9.]+, (raised to [0-9.]+ so text stays readable|text already reads) over this window's part of the picture";
 
-    /// The top bar's strip is ground (lane r18-topbar-islands, look-sync v2 "The ground has no raise"): exactly Dim, black,
+    /// The top bar's strip is ground (lane r18-topbar-islands, look-sync v2 "The ground has no raise"): exactly Dim, rgb(9, 10, 11),
     /// never raised by the native guard (it was raised over the bar's 140 DIP band, a seam against every app's frame).
     static string GroundWords(bool dark) => " " + (dark ? DarkDim : LightDim).ToString("0.00", CultureInfo.InvariantCulture) + @" \(the ground: Dim only, no raise\)";
 

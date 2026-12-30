@@ -334,10 +334,10 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         _goneTimer?.Stop(); _goneTimer = null;
         _front?.Close();
         KeyboardDone();
-        _lev?.Release(); _lev = null;
         Window? w = _win;
         _win = null;                                                       // first: its Closed is then ours
-        try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        WindowFrame.Close(w);
+        _lev?.Release(); _lev = null;
         _hwnd = IntPtr.Zero; _shadowKey = _placeKey = ""; _closing = false; _shown = false;
         ViewGone();                                                        // ProjectSurface.View.cs
     }

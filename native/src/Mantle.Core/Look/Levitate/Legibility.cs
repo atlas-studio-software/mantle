@@ -72,7 +72,7 @@ public static class Separate
 /// <item>Sample the blurred copy THIS panel shows (soft if <see cref="Island.IsBig"/>, else light) on an 8 x 5 grid,
 /// sample (i, j) at x + ((i + 0.5) / 8) * w, y + ((j + 0.5) / 5) * h, mapped into the bitmap through the cover geometry and
 /// clamped to it (<see cref="Grid"/>).</item>
-/// <item>Each sample times (1 - dim): Dim is a black wash in BOTH themes.</item>
+/// <item>Each sample times (1 - dim): Dim darkens in BOTH themes. (The contract's sum; what is painted is rgb(9, 10, 11) at dim.)</item>
 /// <item>WCAG luminance; the valid samples sorted by it (a stable sort, as JS's): DARK brightest first, LIGHT darkest
 /// first; the pick = sorted[floor(n * 0.1)], n the number of valid samples (index 4 of 40).</item>
 /// <item>alpha = round2(k * 0.04) for the smallest k with alpha &gt;= 0.72 or the pick under the film at alpha reads:

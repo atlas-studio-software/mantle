@@ -1,4 +1,5 @@
 using System;
+using Mantle.App.Shell.Windowing;
 using Mantle.Core.Features.TaskManager;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -71,7 +72,7 @@ internal sealed partial class TaskMgrSurface
     /// It has sunk out: hidden, its page tucked away so the next open shows the page it is asked for.
     void HideKept(Window win)
     {
-        win.AppWindow.Hide();
+        WindowFrame.Keep(WinRT.Interop.WindowNative.GetWindowHandle(win));
         _lev?.Down();
         if (_here is { } h) { h.Table?.Show(false); h.View?.Hidden(); h.Root.Visibility = Visibility.Collapsed; _here = null; }
         _shell?.SetSearch("");

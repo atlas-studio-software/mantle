@@ -82,8 +82,8 @@ public sealed partial class GlassTests
     /// wash composited in 8 bits. Null when the point is within 20 still px of a block edge (left to the scaler);
     /// <paramref name="outer"/>: the still's own outer edges are not block edges (nothing there to blend with), so a
     /// surface on the screen's top rows (the top bar) has points.
-    /// <param name="ground">the window's ground (the top bar's strip, look-sync v2 "The ground has no raise"): black at the
-    /// tint, the picture x (1 - Dim), in both themes; else the wash colours (dark rgb(9, 10, 11), light white)</param>
+    /// <param name="ground">the window's ground (the top bar's strip, look-sync v2 "The ground has no raise"): rgb(9, 10, 11)
+    /// at the tint in both themes, as Helm's and Quartz's frames; else the wash colours (dark rgb(9, 10, 11), light white)</param>
     static (int R, int G, int B)? Expected(int sx, int sy, Win32.RECT mon, bool dark, double alpha, bool outer = false, bool ground = false)
     {
         int mw = mon.Right - mon.Left, mh = mon.Bottom - mon.Top;
@@ -94,7 +94,7 @@ public sealed partial class GlassTests
         if (outer ? Near(u, StillW) || Near(v, StillH) : u % Block < 20 || u % Block > Block - 20 || v % Block < 20 || v % Block > Block - 20) return null;
         var c = BlockColour((int)(u / Block), (int)(v / Block));
         double a = Math.Round(alpha * 255) / 255;
-        int w0 = ground ? 0 : dark ? 9 : 255, w1 = ground ? 0 : dark ? 10 : 255, w2 = ground ? 0 : dark ? 11 : 255;
+        int w0 = ground || dark ? 9 : 255, w1 = ground || dark ? 10 : 255, w2 = ground || dark ? 11 : 255;
         return ((int)Math.Round(c.R * (1 - a) + w0 * a), (int)Math.Round(c.G * (1 - a) + w1 * a), (int)Math.Round(c.B * (1 - a) + w2 * a));
     }
 
@@ -112,7 +112,7 @@ public sealed partial class GlassTests
     static (int N, int Worst, int Good, string Bad) CheckIn(IntPtr h, (int X0, int X1, int Y0, int Y1)[] rects, int step, bool dark, double alpha, string what, bool outer = false, bool ground = false)
     {
         var mon = Monitor(h);
-        int n = 0, worst = 0, good = 0; var bad = new StringBuilder();
+        int n = 0, worst = 0, good = 0; long off = 0; var bad = new StringBuilder();
         foreach (var (x0, x1, y0, y1) in rects) {
             if (x1 <= x0 || y1 <= y0) continue;
             var px = Win32.Grab(x0, y0, x1 - x0, y1 - y0);
@@ -123,10 +123,13 @@ public sealed partial class GlassTests
                     int b = px[i], g = px[i + 1], rr = px[i + 2];
                     int err = Math.Max(Math.Abs(rr - e.R), Math.Max(Math.Abs(g - e.G), Math.Abs(b - e.B)));
                     n++; worst = Math.Max(worst, err);
-                    if (err <= Tol) good++;
+                    if (err <= Tol) { good++; off += rr - e.R + g - e.G + b - e.B; }
                     else if (bad.Length < 600) bad.Append($" ({x},{y}) got {rr},{g},{b} want {e.R},{e.G},{e.B};");
                 }
         }
+        // the ground's colour itself, closer than one point can say: pure black at Dim .30 is 3 levels under rgb(9, 10, 11)
+        // at Dim .30 (a visible line under the bar), inside the tolerance above; the mean over all points is not
+        if (ground && good > 0) Assert.IsTrue(Math.Abs(off / (3.0 * good)) < 1.5, $"{what}: the ground is {off / (3.0 * good):+0.0;-0.0} levels off what Helm and Quartz paint (rgb(9, 10, 11) at Dim)");
         FrameProbe.GetWindowRect(h, out var r);
         Console.WriteLine($"glass check {what}: {n} points, {good} within {Tol}, worst channel error {worst}, tint {alpha:0.00}, window {r.Left},{r.Top},{r.Right},{r.Bottom}, monitor {mon.Left},{mon.Top},{mon.Right},{mon.Bottom}");
         Host.Screenshot("glass-" + what);

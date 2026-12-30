@@ -41,7 +41,7 @@ namespace Mantle.App.Surfaces.TopBar;
 // 2026-11-11 decision) replaces Electron's blurred strip and its colour under: the desktop still, sharp and lined up
 // with the screen (the bar is the top strip of it), under one tint, in both themes; those fills stay for no still.
 // The islands look (lane r18-topbar-islands, every run but MANTLE_TEST_GLASS=electron): the strip is ground (the still
-// x (1 - Dim), never raised) with the menus, the stats and the tools straight on it, no islands (r19-topbar-stats;
+// at Dim over rgb(9, 10, 11), never raised) with the menus, the stats and the tools straight on it, no islands (r19-topbar-stats;
 // TopBarSurface.Islands.cs).
 // The dropdowns and their keys are TopBarSurface.Menus.cs, the stat dropdowns TopBarSurface.Stats.cs. Not drawn yet
 // (docs/lanes/topbar.md "Left"): app power, the ping test, the menus' motion and glass.
@@ -196,7 +196,7 @@ internal sealed partial class TopBarSurface : ISurface
     }
 
     /// The light bottom line (inset 0 -1px 0 --lg-edge-out): light only, and in the islands look only over the plain fill
-    /// (the ground over the picture is the picture x (1 - Dim) and nothing else).
+    /// (the ground over the picture is Dim and nothing else).
     void Line() => _line.Background = _dark || (_islands && _glassUp) ? null : Br("LgEdgeOut");
 
     // ------------------------------------------------------------------ the strip
@@ -825,7 +825,7 @@ internal sealed partial class TopBarSurface : ISurface
     // ------------------------------------------------------------------ the see-through look (look.md SEE-012)
     /// The strip paints look.json's desktop.still SHARP, cover-fit to the primary and lined up with the screen (the bar
     /// is its top strip), under one tint: the ground (lane r18-topbar-islands, look-sync v2 "The ground has no raise"),
-    /// black at exactly Dim, never raised by the native guard, so it meets every app's frame below without a seam (it was
+    /// rgb(9, 10, 11) at exactly Dim, never raised by the native guard, so it meets every app's frame below without a seam (it was
     /// raised over the bar's 140 DIP band, e.g. 0.30 to 0.64 on a bright still). Shared with every window (Shell/Glass): one
     /// decoded picture, a move only shifts its brush, nothing runs at rest (no timer; the 1 s stats only redraw text).
     /// No still: the earlier fills (TOP-180) and the log says why. The light bottom line stays in both cases on the electron
@@ -836,7 +836,7 @@ internal sealed partial class TopBarSurface : ISurface
         _glass = new Mantle.App.Shell.Glass.GlassLayer("top bar", _hwnd, new CornerRadius(0),
             s => FrameNative.GetWindowRect(_hwnd, out var r) ? (r.Left, r.Top) : (0.0, 0.0),
             plain => { _glassUp = !plain; _face.Background = plain ? Br(_dark ? "LgFillPop" : "LgFillFb") : null; Line(); },
-            ground: true);   // look-sync v2 "The ground has no raise": the strip is the picture x (1 - Dim), never raised
+            ground: true);   // look-sync v2 "The ground has no raise": the strip is the picture x (1 - Dim) + rgb(9, 10, 11) x Dim, never raised
         _glass.Relaid += why => { GlassSaid(); Inks(why); };   // per-item ink: decided again only when the ground is (TopBarSurface.Ink.cs)
         _faceGrid.Children.Insert(0, _glass.Tint);
         _faceGrid.Children.Insert(0, _glass.Picture);

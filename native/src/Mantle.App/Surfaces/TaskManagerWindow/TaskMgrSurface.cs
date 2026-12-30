@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.TaskManager;
 using Mantle.Core.Features.TaskManager.Kit;
@@ -106,6 +107,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
             step = "Show";
+            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
             Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
             if (Quiet) _win!.AppWindow.Show(false);
             // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it
@@ -115,7 +117,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             _shown = true;
             _closing = false;
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
-            Play(true, null);
+            Play(true, WindowFrame.BackAfter(_hwnd));
             step = "Open the page";
             if (kept) _shell!.Open(Str(e, "view"));                         // still asleep: it reads once, at View
             View();                                                         // before the page opens: it may read at once
@@ -145,7 +147,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         var win = _win;
         _closing = true;
         ForgetShell();
-        try { win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        WindowFrame.Close(win);
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _focused = false; _minimized = false; _ownMax = false;
         _closing = false;
@@ -214,7 +216,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         Crumb("make: TransparentBackdrop.MakeSeeThrough");
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         Crumb("make: DwmSetWindowAttribute dark frame");
-        FrameTheme();
+        WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Crumb("make: WindowIdentity.Set (icon, taskbar group)");
@@ -418,11 +420,12 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _ = _ctx.CallAsync("taskmgr.view", new JsonObject { ["visible"] = false, ["focused"] = false, ["minimized"] = false });
         if (!told) _ = _ctx.CallAsync("taskmgr.closed");
         var win = _win;
+        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
         Play(false, () =>
         {
             if (_keep && ReferenceEquals(_win, win) && _shell != null) { HideKept(win); return; }
             if (ReferenceEquals(_win, win)) ForgetShell();                  // the switch went off on the way out
-            try { win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            WindowFrame.Close(win);                                         // off the screen first, then taken down
             if (ReferenceEquals(_win, win)) { _lev?.Release(); _lev = null; _win = null; _hwnd = IntPtr.Zero; _ownMax = false; _minimized = false; _pages.Clear(); }
             bool gone = _win == null;
             _closing = false;
@@ -441,25 +444,15 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _closing = true;
         _timing?.Gone();
         ForgetShell(); _placeT?.Stop();
+        WindowFrame.Close(_win);
         _lev?.Release(); _lev = null;
-        try { _win?.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         _win = null; _shown = false;
         _ctx?.Log.Line("destroyed (" + why + ")");
     }
 
-    /// The four corners outside the island were solid white in the dark theme on a PC where Windows does not round the window
-    /// (cloud runs, steps 90 and 100): taken to be the system frame, which is spread over the whole window and light unless a
-    /// window asks for the dark one. A caption colour of "none" is taken by Windows and changes nothing (it is for borders only).
-    void FrameTheme()
-    {
-        int dark = _dark ? 1 : 0;
-        int r = Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, 4);
-        if (r < 0) _ctx.Log.Line($"no dark frame: refused (0x{r:X8}), the window's corners may show white");
-    }
-
     void ApplyTheme()
     {
-        FrameTheme();
+        WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         _root.RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(_dark);
         ShellTheme();                                                       // TaskMgrSurface.Shell.cs

@@ -298,5 +298,6 @@ internal sealed class PopupWindow
         Parked = true;
     }
 
-    public void Close() { Glass?.Release(); _lev?.Release(); try { Win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { } }
+    /// Off the screen first, then its layers go.
+    public void Close() { WindowFrame.Close(Win); Glass?.Release(); _lev?.Release(); }
 }

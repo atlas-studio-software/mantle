@@ -5,7 +5,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Mantle.App.Shell.Glass;
+using Mantle.Core.Features.TopBar;
 using Mantle.Core.Look;
+using Mantle.Core.Look.Levitate;
 using Xunit;
 
 namespace Mantle.Core.Tests.Look;
@@ -13,7 +15,7 @@ namespace Mantle.Core.Tests.Look;
 /// <summary>
 /// Lane r18-topbar-islands: look-sync v2 "The ground has no raise". Mantle.App/Shell/Glass/GlassTint.cs is compiled into
 /// this project as a link (it is pure C#), so these tests run the app's own tint decision: the top bar's strip (the ground)
-/// is exactly Dim in black on any still and the native guard is never asked; every other GlassLayer user keeps the guard's
+/// is exactly Dim in rgb(9, 10, 11) on any still and the native guard is never asked; every other GlassLayer user keeps the guard's
 /// raise and the wash colours; and only TopBarSurface passes the ground option.
 /// </summary>
 public class GlassTintTests
@@ -87,12 +89,41 @@ public class GlassTintTests
     }
 
     [Fact]
-    public void The_ground_is_black_and_every_other_layer_keeps_the_wash_colours()
+    public void The_ground_is_the_wash_in_both_themes_and_every_other_layer_keeps_the_wash_colours()
     {
-        Assert.Equal(((byte)0, (byte)0, (byte)0), GlassTint.Rgb(true, true, LookHost.DarkBar, LookHost.LightFill));
-        Assert.Equal(((byte)0, (byte)0, (byte)0), GlassTint.Rgb(true, false, LookHost.DarkBar, LookHost.LightFill));
+        Assert.Equal(((byte)9, (byte)10, (byte)11), GlassTint.Rgb(true, true, LookHost.DarkBar, LookHost.LightFill));
+        Assert.Equal(((byte)9, (byte)10, (byte)11), GlassTint.Rgb(true, false, LookHost.DarkBar, LookHost.LightFill));
         Assert.Equal(((byte)9, (byte)10, (byte)11), GlassTint.Rgb(false, true, LookHost.DarkBar, LookHost.LightFill));
         Assert.Equal(((byte)255, (byte)255, (byte)255), GlassTint.Rgb(false, false, LookHost.DarkBar, LookHost.LightFill));
+    }
+
+    /// The bar over a black, a white and a middle picture is what Helm and Quartz paint there: picture x (1 - Dim) +
+    /// rgb(9, 10, 11) x Dim, laid in 8 bits, in both themes; and the ink reads that same ground.
+    [Theory]
+    [InlineData(0.20, 2, 2, 2)]
+    [InlineData(0.30, 3, 3, 3)]
+    [InlineData(0.90, 8, 9, 10)]
+    public void The_ground_at_Dim_is_the_apps_colour_and_the_ink_reads_it(double dim, int r, int g, int b)
+    {
+        foreach (bool dark in new[] { true, false }) {
+            var tint = GlassTint.For(Shared(dim), true, null);
+            var c = GlassTint.Rgb(true, dark, LookHost.DarkBar, LookHost.LightFill);
+            double a = NativeGuard.Alpha8(tint.Alpha);
+            (int, int, int) Lay(int p) => ((int)Math.Round(p * (1 - a) + c.R * a), (int)Math.Round(p * (1 - a) + c.G * a), (int)Math.Round(p * (1 - a) + c.B * a));
+            Assert.Equal((r, g, b), Lay(0));
+            foreach (int p in new[] { 0, 128, 255 }) {
+                var ink = InkGround.Flat(new Rgb(p, p, p), 40).Under(0, 40, a);
+                Assert.All(ink, s => Assert.Equal(Lay(p), ((int)Math.Round(s.R), (int)Math.Round(s.G), (int)Math.Round(s.B))));
+            }
+        }
+    }
+
+    [Fact]
+    public void The_islands_dim_layer_is_the_same_wash()
+    {
+        Assert.Equal((LevitateTokens.WashR, LevitateTokens.WashG, LevitateTokens.WashB), GlassTint.GroundRgb);
+        Assert.Contains("_dim.Color = Rgba(LevitateTokens.WashR, LevitateTokens.WashG, LevitateTokens.WashB, dim);",
+            File.ReadAllText(Path.Combine(AppDir, "Shell", "Levitate", "LevitatePanel.cs")));
     }
 
     /// Every `new GlassLayer(...)` call in Mantle.App, its whole argument text (parentheses balanced), by file.

@@ -380,7 +380,8 @@ internal sealed class ShotOverlayWindow
 
     public void Close()
     {
+        bool there = WindowFrame.Close(_win);
         _region.Release(); _hud.Release();
-        try { _win.Close(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { _log("a capture overlay did not close cleanly (" + e.GetType().Name + ")"); }
+        if (!there) _log("a capture overlay was gone already");
     }
 }

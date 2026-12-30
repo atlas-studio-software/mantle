@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.QuickSettings;
 using Mantle.Core.Boot;
 using Mantle.Core.Platform;
@@ -109,6 +110,7 @@ internal sealed class FirstStartWindow
         _win.AppWindow.IsShownInSwitchers = !_test;
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+        WindowFrame.Theme(_hwnd, Application.Current.RequestedTheme == ApplicationTheme.Dark, _log);
         if (_quiet) {
             long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
             Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
@@ -175,7 +177,7 @@ internal sealed class FirstStartWindow
     {
         if (_closing) return;
         _closing = true;
-        _win.Close();
+        WindowFrame.Close(_win);                                            // its ground is solid and nothing moves: off the screen, then gone
         _run.Leave();
     }
 

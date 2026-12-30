@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Mantle.Core.Look.Levitate;
 
 /// <summary>
-/// The levitated look's uniform DIM: a black wash at alpha dim over the blurred copy. Default 0.20 (the look-sync v2.1 seed, dark and light);
+/// The levitated look's uniform DIM: the wash rgb(9, 10, 11) (LevitateTokens.WashR/G/B) at alpha dim over the blurred copy. Default 0.20 (the look-sync v2.1 seed, dark and light);
 /// a user's saved value (look.json <c>glass.&lt;theme&gt;.dim</c>) wins when it is a number in the contract range 0.20..0.90,
 /// 0.30 included (no special case). A missing, non-number or out-of-range value reads as the seed 0.20 (look-sync dca42dc
 /// look-sync.js SEED and CONTRACT "islands look (v2)": "a stored value wins"; not clamped). The legibility check is on

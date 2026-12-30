@@ -367,11 +367,11 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         ++_seq;
         if (_win == null && _hwnd == IntPtr.Zero) return;
         KeyboardOff();
-        _lev?.Release(); _lev = null;
         Window? w = _win;
         _dropping = true;
         _win = null;                                                       // first: its Closed is then ours
-        try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
+        WindowFrame.Close(w);
+        _lev?.Release(); _lev = null;
         _dropping = false;
         _hwnd = IntPtr.Zero; _shadowKey = ""; _shown = _activated = _noteOnly = false;
         ViewGone();                                                        // EmojiSurface.View.cs

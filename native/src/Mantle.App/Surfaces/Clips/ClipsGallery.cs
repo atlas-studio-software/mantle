@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Clips;
 using Mantle.Core.Look.Levitate;
@@ -155,6 +156,7 @@ internal sealed partial class ClipsGallery
     {
         _dark = dark;
         if (_panel == null) return;
+        WindowFrame.Theme(_hwnd, dark, _ctx.Log.Line);
         _panel.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
     }
@@ -180,11 +182,12 @@ internal sealed partial class ClipsGallery
             _timing.Start(asked, warm: false, "clips.open");   // a new window every time
             Make();
             Spot();
+            WindowFrame.Off(_hwnd);                             // no bare frame before the island is there
             if (_ctx.Test) _win!.AppWindow.Show(false); else _win!.Activate();
             Front();
             _shown = true;
             _timing.Shown();
-            Play(true, null);
+            Play(true, WindowFrame.BackAfter(_hwnd));
             Tell();
             _ = LoadAsync();
             _ctx.Log.Line("the gallery is up");
@@ -321,6 +324,7 @@ internal sealed partial class ClipsGallery
         _ctx.Log.Line("the gallery closes (" + why + ")");
         StopView(); StopList();
         Window win = _win;
+        WindowFrame.Off(_hwnd);                                 // nothing but the island sinks out
         Play(false, () => { if (ReferenceEquals(_win, win)) Gone(win); });
         ClipsBridge.It.GalleryGone();
     }
@@ -337,7 +341,7 @@ internal sealed partial class ClipsGallery
     {
         _closing = true; _shown = false;
         StopView(); StopList();
-        try { win.Close(); } catch (Exception e) when (Caught(e)) { }
+        WindowFrame.Close(win);                                 // off the screen first, then taken down
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _panel = null;
         _closing = false;

@@ -50,7 +50,7 @@ internal sealed class LevitatePanel
 
     /// The panel's part of the frosted still (or the flat fallback), under everything the panel draws.
     public Border Picture { get; }
-    /// The black wash at alpha dim over it.
+    /// The wash rgb(9, 10, 11) at alpha dim over it (LevitateTokens.WashR/G/B).
     public Border Dim { get; }
     /// The neutral film over the dim: rgba(10, 12, 14, a) in dark, the light lift rgba(244, 247, 248, a) in light (a = the
     /// v2.1 brightness check of the theme in effect; 0 in manual).
@@ -235,11 +235,11 @@ internal sealed class LevitatePanel
             $"levitate {_name}: {state} ({why}): {_w:0}x{_h:0} DIP at ({_x:0}, {_y:0}) on {_vw:0}x{_vh:0}; copy at ({dx:0.#}, {dy:0.#}) size {cw:0.#}x{ch:0.#}; dim {dim:0.00}, {(auto ? "automatic" : "manual")}, {FilmWords(film)}, {SepWords(lift)}"));
     }
 
-    /// The dim and Core's answer over the picture (or the flat fallback): the black wash at <paramref name="dim"/>, then the
+    /// The dim and Core's answer over the picture (or the flat fallback): the wash at <paramref name="dim"/>, then the
     /// film in Core's colour at its alpha, then the separation layer in Core's colour at its alpha (no app-side maths).
     void Lay(double dim, LevitateLift.Answer a)
     {
-        _dim.Color = Rgba(0, 0, 0, dim);
+        _dim.Color = Rgba(LevitateTokens.WashR, LevitateTokens.WashG, LevitateTokens.WashB, dim);
         _film.Color = Rgba(a.FilmRgb.R, a.FilmRgb.G, a.FilmRgb.B, a.Film);
         _sep.Color = Rgba(a.SepRgb.R, a.SepRgb.G, a.SepRgb.B, a.Sep);
         Dim.Visibility = Visibility.Visible;

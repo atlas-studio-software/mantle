@@ -11,7 +11,7 @@ namespace Mantle.Core.Tests.Features.TopBar;
 /// <summary>
 /// Per-item ink on the bare top bar (look-sync CONTRACT topbar-ink 09fce99 on 9905d43; the EM t_be24e4). The inks are the
 /// contract's, full strength: light #EEF6F7, dark #0F1E21; warn #E3C47E (light side), #4C3300 (dark side). The figure is
-/// the worst tenth of at least 8 x 3 samples of the picture x (1 - Dim); the 0.5:1 hysteresis is between figures; InkPlan
+/// the worst tenth of at least 8 x 3 samples of the picture at Dim; the 0.5:1 hysteresis is between figures; InkPlan
 /// decides again only on a new picture, Dim, layout or Brightness check, never for a theme flip. Fake grounds; the expected
 /// figures in the resolve table were worked out separately (a plain node script, the same sRGB / WCAG formulas).
 /// </summary>
@@ -44,14 +44,15 @@ public class TopBarInkTests
 
     /// (iv) A handful of grounds at Dim 0.20 (each flat, so the figure is the one contrast over it): the side and both figures.
     [Theory]
-    [InlineData(0, 0, 0, "Light", 19.1608, 1.2280)]
-    [InlineData(40, 40, 40, "Light", 14.8663, 1.0496)]
-    [InlineData(128, 128, 128, "Light", 5.2076, 2.9963)]
-    [InlineData(150, 150, 150, "Light", 4.0284, 3.8734)]
-    [InlineData(200, 200, 200, "Dark", 2.3860, 6.5397)]
-    [InlineData(255, 255, 255, "Dark", 1.4653, 10.6488)]
-    [InlineData(30, 60, 120, "Light", 11.7513, 1.3278)]     // a deep blue sky
-    [InlineData(235, 205, 150, "Dark", 2.1974, 7.1008)]     // sand
+    [InlineData(0, 0, 0, "Light", 18.9342, 1.2135)]
+    [InlineData(40, 40, 40, "Light", 14.5215, 1.0745)]
+    [InlineData(128, 128, 128, "Light", 5.0561, 3.0861)]
+    [InlineData(148, 148, 148, "Light", 4.0073, 3.8938)]     // just under the switch
+    [InlineData(150, 150, 150, "Dark", 3.9180, 3.9825)]      // just over it
+    [InlineData(200, 200, 200, "Dark", 2.3300, 6.6967)]
+    [InlineData(255, 255, 255, "Dark", 1.4363, 10.8636)]
+    [InlineData(30, 60, 120, "Light", 11.4273, 1.3655)]     // a deep blue sky
+    [InlineData(235, 205, 150, "Dark", 2.1479, 7.2646)]     // sand
     public void Resolve_table_each_ground_has_its_side_and_figure(int r, int g, int b, string side, double light, double dark)
     {
         var p = PickOver(InkGround.Flat(new Rgb(r, g, b), W));
@@ -63,9 +64,9 @@ public class TopBarInkTests
 
     /// The warn pair on both sides: a warn word's figure is the worse of the side's ink and its warn ink.
     [Theory]
-    [InlineData(0, "Light", 12.4634, 1.2280)]      // light side: #E3C47E over black x 0.8
-    [InlineData(150, "Dark", 2.6203, 2.6709)]      // the plain item here is light (4.03 vs 3.87); the warn word goes dark
-    [InlineData(255, "Dark", 1.0492, 7.3429)]      // dark side: #4C3300 over white x 0.8
+    [InlineData(0, "Light", 12.3160, 1.2135)]      // light side: #E3C47E over the ground of a black picture
+    [InlineData(148, "Dark", 2.6066, 2.6850)]      // the plain item here is light (4.01 vs 3.89); the warn word goes dark
+    [InlineData(255, "Dark", 1.0704, 7.4911)]      // dark side: #4C3300 over the ground of a white picture
     public void The_warn_pair_counts_on_both_sides(int v, string side, double light, double dark)
     {
         var p = PickOver(InkGround.Flat(Grey(v), W), warn: true);
@@ -250,7 +251,7 @@ public class TopBarInkTests
     }
 
     [Fact]
-    public void The_ground_is_the_band_rows_of_the_picture_times_one_minus_Dim()
+    public void The_ground_is_the_band_rows_of_the_picture_at_Dim_over_the_wash()
     {
         // 4 x 4 BGRA: rows 1..2 are the band; row 0 and row 3 are outside it and white
         int w = 4, h = 4;
@@ -264,8 +265,8 @@ public class TopBarInkTests
         var s = g.Under(0, 4, 0.25);
         Assert.Equal(8 * 3, s.Count);
         Assert.DoesNotContain(s, c => c.R > 160 && c.G > 160);                            // rows 0 and 3's white never read
-        Assert.Contains(s, c => Math.Abs(c.R - 150) < 1e-9 && Math.Abs(c.G - 7.5) < 1e-9 && Math.Abs(c.B - 22.5) < 1e-9);   // BGRA -> RGB, x 0.75
-        Assert.All(s.Where(c => c.R < 100), c => Assert.Equal(75, c.R, 9));
+        Assert.Contains(s, c => Math.Abs(c.R - 152.25) < 1e-9 && Math.Abs(c.G - 10) < 1e-9 && Math.Abs(c.B - 25.25) < 1e-9);   // BGRA -> RGB, x 0.75 + (9, 10, 11) x 0.25
+        Assert.All(s.Where(c => c.R < 100), c => Assert.Equal(77.25, c.R, 9));
     }
 
     [Fact]

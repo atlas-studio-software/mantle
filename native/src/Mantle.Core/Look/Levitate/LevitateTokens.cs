@@ -98,9 +98,13 @@ public static class LevitateTokens
     public const double BigMinSide = 48, BigMinArea = 20000;
 
     // ---- the dim and the legibility film
-    /// The uniform black wash over the blurred copy: the default, and the range a saved value is clamped to (nothing below
+    /// The uniform wash (WashR, WashG, WashB) over the blurred copy: the default, and the range a saved value is clamped to (nothing below
     /// 0.20 is written: the owner's decision).
     public const double DimDefault = 0.20, DimMin = 0.20, DimMax = 0.90;
+    /// What Dim is painted in, everywhere and in both themes: rgb(9, 10, 11), not pure black, because Helm and Quartz lay
+    /// that (their --wash-rgb) and the top bar must meet their frames without a line. The checks' sums (Legibility) still
+    /// darken by (1 - dim) alone: those are the look-sync contract's own numbers.
+    public const byte WashR = 9, WashG = 10, WashB = 11;
     /// The neutral film the brightness check lays over a bright panel in DARK: rgb(10, 12, 14) at the check's alpha
     /// (look-sync LIFT.rgb).
     public const byte FilmR = 10, FilmG = 12, FilmB = 14;

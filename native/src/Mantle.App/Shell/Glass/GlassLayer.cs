@@ -52,7 +52,7 @@ internal sealed class GlassLayer
     public event Action<string>? Relaid;
 
     /// <param name="ground">the layer is ground, not an island (look-sync v2 "The ground has no raise"): its tint is exactly
-    /// Dim in black, never raised by the guard. Only the top bar passes it (GlassTintTests checks that).</param>
+    /// Dim in the wash rgb(9, 10, 11), never raised by the guard. Only the top bar passes it (GlassTintTests checks that).</param>
     public GlassLayer(string name, IntPtr hwnd, CornerRadius radius, Func<double, (double X, double Y)> origin, Action<bool> plain, bool ground = false)
     {
         _name = name; _hwnd = hwnd; _origin = origin; _plain = plain; _ground = ground;
@@ -217,7 +217,7 @@ internal sealed class GlassLayer
 
     /// The tint for the theme in effect: look-sync washAlpha's mode and Dim, and in Automatic the native guard's worst strip
     /// over this window's rows (its top on its monitor, its height, at least 140 DIP; NativeGuard.ForWindow). A ground layer
-    /// (the top bar's strip) is exactly Dim in black and the guard is not asked (GlassTint.For).
+    /// (the top bar's strip) is exactly Dim in the wash and the guard is not asked (GlassTint.For).
     WashResult Tinted()
     {
         var look = DesktopGlass.Look;
@@ -233,7 +233,7 @@ internal sealed class GlassLayer
         }
         var w = GlassTint.For(shared, _ground, raise);
         _wash = w;
-        // the wash colours (CONTRACT desktop.guard: rgb(9 10 11); light: white); the ground is black (the picture x (1 - Dim))
+        // the wash colours (CONTRACT desktop.guard: rgb(9 10 11); light: white); the ground is rgb(9 10 11) in both themes
         var rgb = GlassTint.Rgb(_ground, _dark, LookHost.DarkBar, LookHost.LightFill);
         _tint.Color = new Windows.UI.Color { A = (byte)Math.Round(Math.Clamp(w.Alpha, 0, 1) * 255), R = rgb.R, G = rgb.G, B = rgb.B };
         return w;
