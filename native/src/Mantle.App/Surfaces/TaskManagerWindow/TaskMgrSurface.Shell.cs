@@ -292,9 +292,9 @@ internal sealed partial class TaskMgrSurface
         _ctx.Log.Line($"page {id} could not be {at}: {Brief(e)}");
         foreach (var line in Details(e)) _ctx.Log.Line("  " + line);
         var view = hold.View;
-        hold.View = null; hold.Table = null;
+        hold.View = null;
         if (view != null) { view.Broke = null; try { view.Hidden(); } catch (Exception x) when (x is not OutOfMemoryException) { _ctx.Log.Line($"page {id} did not stop: {Brief(x)}"); } }
-        hold.Root.Children.Clear();
+        LetGo(id, hold);
         var said = "This page could not be shown: " + PlatformWords.Why(e);
         var words = _ui.T(said, 13, "LvBarInk2", wrap: true);
         words.TextAlignment = TextAlignment.Center;
@@ -711,9 +711,19 @@ internal sealed partial class TaskMgrSurface
         _railLev?.Release(); _railLev = null;
     }
 
+    /// A page's list and drawing are gone for good.
+    void LetGo(string id, PageHold hold)
+    {
+        try { hold.Table?.LetGo(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { _ctx.Log.Line($"page {id} did not let go of its list: {Brief(e)}"); }
+        hold.Table = null; hold.View = null;
+        hold.Root.Children.Clear();
+    }
+
     /// The window is closed: its pages go with it.
     void Emptied()
     {
+        foreach (var (id, hold) in _pages) LetGo(id, hold);
         _pages.Clear(); _railRows.Clear(); _back = null; _menu = null;
         WindowTies.Empty(_root, _panel, _panelGrid, _body, _header, _middle, _area, _state, _over, _rail, _railHost, _findPlate, _railCatch, _caption, _bar, _notes);
     }

@@ -80,7 +80,7 @@ public class MemoryTests
     {
         using var w = Walls.Up("probe", "light", new Dictionary<string, string>(), ("p1", "picture", "a.png", Photo(1920, 1080)));
         Thread.Sleep(8000);
-        foreach (string p in new[] { "plain", "plain", "noboth", "notitle", "notitle+nobuttons", "notitle+strips", "notitle+undo", "notitle+undoboth", "notitle+kill", "notitle+dispose" })
+        foreach (string p in new[] { "plain", "plain", "notitle", "notitle+undoboth" })
         {
             int had = w.Log.Split($"probe ({p}) after 10").Length;
             w.Second("--test-memory=probe-" + p);
@@ -88,7 +88,7 @@ public class MemoryTests
         }
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("probe ("))) Console.WriteLine(l.TrimEnd());
         int none = 0;                                      // the same window over and over: what each open leaves
-        foreach (string s in new[] { "settings", "wallpapers", "taskmgr", "launcher" })
+        foreach (string s in new[] { "taskmgr", "settings", "wallpapers", "files", "player", "clips", "launcher", "notes" })
             for (int group = 0; group < 3; group++)
             {
                 for (int i = 0; i < 4 * Math.Min(group, 1); i++) { Turn(w, s, true, "", ref none); Thread.Sleep(2000); Turn(w, s, false, "", ref none); Thread.Sleep(1200); }

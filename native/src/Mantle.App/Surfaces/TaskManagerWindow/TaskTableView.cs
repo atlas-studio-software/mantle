@@ -116,6 +116,19 @@ internal sealed partial class TaskTableView
         else { _t.Changed -= OnChanged; _over = false; _t.Held = false; }
     }
 
+    /// The page is gone for good. The list holds the maker of its rows where the garbage collector cannot look, and the maker holds this
+    /// view with every row and picture (about 9 MB for each window that was closed), so both let go of each other here.
+    public void LetGo()
+    {
+        Show(false);
+        _rep.ItemsSource = null;
+        _rep.ItemTemplate = null;
+        _scroll.Content = null;
+        _list.Content = null;
+        Root.Children.Clear();
+        _rows.Clear(); _live.Clear(); _pics.Clear(); _headViews.Clear(); _questionRow = null;
+    }
+
     /// Rows keep their places while the pointer is on them (TM-085); called again after a menu let go.
     public void Hold() { if (_on && !(_shell.Menu != null && !_over)) _t.Held = _over || _shell.Menu != null; }
 

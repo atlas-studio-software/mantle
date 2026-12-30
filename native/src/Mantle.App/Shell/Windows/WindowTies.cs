@@ -49,6 +49,9 @@ internal sealed class WindowTies
         _win.Closed -= OnClosed;
         if (!skip.Contains('e')) foreach (var off in _off) Try(off);
         _off.Clear();
+        // A window with the system's border and no title bar gets a hidden child window for its caption buttons, and that one outlives it
+        // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again.
+        if (!skip.Contains('t')) Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
         if (!skip.Contains('b')) Try(() => _win.SystemBackdrop = null);
         if (!skip.Contains('c')) Try(() => _win.Content = null);
         Diagnostics.MemoryMeter.Closed(_win);
