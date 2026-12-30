@@ -65,6 +65,16 @@ public class UpdateCheckTests
     }
 
     [Fact]
+    public void A_saved_release_with_links_of_the_repositorys_old_address_is_used_as_it_is()
+    {
+        const string old = "https://github.com/old-address/mantle/releases/";
+        var kept = Json("{\"etag\":\"e\",\"at\":7,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"" + old + "tag/v2.0.0\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"" + old + "download/v2.0.0/Mantle-Setup.exe\",\"setupWhy\":null}}");
+        Assert.Equal("e", kept.Match);
+        var v = Read(new(304), kept).View;
+        Assert.Equal((UpdateStatus.Available, old + "tag/v2.0.0", old + "download/v2.0.0/Mantle-Setup.exe", null), (v.Status, v.Page, v.Download, v.DownloadWhy));
+    }
+
+    [Fact]
     public void A_saved_release_from_before_the_installers_link_was_kept_is_asked_for_whole()
     {
         const string rel = "\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"https://example.com/r\",\"publishedAt\":null,\"target\":\"master\"";

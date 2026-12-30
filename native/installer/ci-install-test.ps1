@@ -117,6 +117,7 @@ public static class MantleCi {
 
 $native = Split-Path -Parent $PSScriptRoot
 $want = ([System.IO.File]::ReadAllText((Join-Path $native 'VERSION'))).Trim()
+$electronWant = '0.1.1'                     # the release ci-installer.ps1 pins; a Core test holds the two together
 $inst = Join-Path $env:LOCALAPPDATA 'Programs\Mantle'
 $prefix = $inst.ToLowerInvariant() + '\'
 $exe = Join-Path $inst 'MantleNative.exe'
@@ -379,7 +380,8 @@ function Run-Setup([string]$file, [string]$why, [int]$expect) {
 # What a setup or a removal told the person it could not do. It ends well all the same, so it is a line and not a check.
 function Say-Left([string]$why) { $left = Setup-Log 'left'; if ($left) { Say "$why, said to be left: $($left.Trim())" } }
 function Check-NoneRuns([string]$why) { Check "$why`: nothing runs from Mantle's folder" (Wait-Gone 60) ((From-Install | ForEach-Object { $_.Name }) -join ', ') }
-function Remove-Mantle([string]$why) {
+# -notStarted: that Mantle was never opened, so there is none to ask to quit; Windows must be confirmed back all the same.
+function Remove-Mantle([string]$why, [switch]$notStarted) {
   Clear-SetupLogs
   # The uninstaller copies itself to a temporary folder and goes on there: the first process ends at once with 0. So the
   # proof is the folder and the log, not that code (the refusal step reads a real exit code).
@@ -392,7 +394,9 @@ function Remove-Mantle([string]$why) {
   Check "${why}: the Start menu entries are gone" (-not (Test-Path -LiteralPath $menu))
   Check "${why}: Settings > Apps no longer lists Mantle" (@(Apps-Entries).Count -eq 0 -and -not (Test-Path -LiteralPath "HKCU:\Software\$appGuid"))
   Check "${why}: no start at sign-in is left" ($null -eq (Get-LogonTask 'Mantle Native') -and $null -eq (Get-LogonTask 'Mantle'))
-  Check "${why}: Mantle was asked to quit and did, and Windows was confirmed back first" (($said -match 'Mantle quit and put Windows back') -and ($said -match 'Windows is back, and nothing runs from'))
+  $back = $said -match 'Windows is back, and nothing runs from'
+  if ($notStarted) { Check "${why}: Windows was confirmed back first" $back }
+  else { Check "${why}: Mantle was asked to quit and did, and Windows was confirmed back first" (($said -match 'Mantle quit and put Windows back') -and $back) }
   if (-not $gone) { Say $said }
   Say-Left $why
   Check-NoneRuns $why
@@ -745,6 +749,24 @@ try {
   Step 'and removed again'
   Remove-Mantle 'removed after electron'
   Check 'the settings are still kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
+
+  # -------------------------------------------------------------- 9. back to the published Electron Mantle
+  # Someone who tried native and wants the old one again: remove native, install the old setup. It is not started here;
+  # step 8 started it. Its removal reads the shell record native left in the settings folder.
+  Step 'going back: the published Electron Mantle installs where native was removed'
+  Check 'going back: native is gone before the old setup runs' (-not (Test-Path -LiteralPath $inst) -and @(Apps-Entries).Count -eq 0)
+  $code = Run-Program $ElectronSetup '/S' 600
+  Check 'going back: the Electron setup ends with 0' ($code -eq 0) "it ended with $code"
+  Check 'going back: its Mantle.exe is in the program folder' (Test-Path -LiteralPath $electronExe -PathType Leaf)
+  Check 'going back: no MantleNative.exe is beside it' (-not (Test-Path -LiteralPath $exe))
+  $entries = @(Apps-Entries)
+  Check "going back: one Mantle in Settings > Apps, version $electronWant" ($entries.Count -eq 1 -and $entries[0].GetValue('DisplayVersion') -eq $electronWant) (($entries | ForEach-Object { "$($_.PSChildName) $($_.GetValue('DisplayVersion'))" }) -join ', ')
+  Check 'going back: the settings are still there' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
+  $starts = Task-Starts (Get-LogonTask 'Mantle Native')
+  Check 'going back: no start at sign-in of native is left' ($null -eq (Get-LogonTask 'Mantle Native')) $starts
+  Check-NoneRuns 'going back'
+  Remove-Mantle 'going back, removed' -notStarted
+  Check 'going back, removed: the settings are still kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
 } catch {
   Check 'the test ran to its end' $false "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 } finally {
