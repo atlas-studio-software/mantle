@@ -415,6 +415,33 @@ public class FilesOpRunTests
         Assert.Equal("the clipboard has no files", (await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))).Error);
     });
 
+    /// Files another app put on the clipboard while something holds it: asked again, and never "no files".
+    [Fact]
+    public void A_clipboard_that_could_not_be_read_is_never_called_empty() => Play(async k =>
+    {
+        string w = await k.Window();
+        const string paste = """{"dest":"D:\\Pics"}""";
+        k.R.Platform.Handle("files.clip.get", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it is busy"));
+        Assert.Equal(FilesFeature.ClipBusyWords, (await k.From(w, "paste", O(paste))).Error);
+        // the helper answers, but came away with an empty list although there are files
+        int asked = 0;
+        k.R.Platform.Handle("files.clip.get", _ => PlatformReply.Success(JsonDocument.Parse(++asked < 3 ? """{"paths":[],"cut":false}""" : """{"paths":["C:\\Work\\a"],"cut":false}""").RootElement));
+        var going = k.From(w, "paste", O(paste));
+        for (int i = 0; i < 60 && !going.IsCompleted; i++) { k.Time.AdvanceMs(150); await Task.Yield(); }
+        Job(await going);
+        Assert.Equal((3, @"C:\Work\a"), (asked, k.LastSent("files.op").GetProperty("items")[0].GetString()));
+        asked = -100;
+        going = k.From(w, "paste", O(paste));
+        for (int i = 0; i < 60 && !going.IsCompleted; i++) { k.Time.AdvanceMs(150); await Task.Yield(); }
+        Assert.Equal(FilesFeature.ClipBusyWords, (await going).Error);
+        Assert.DoesNotContain("open in another app", Mantle.Core.Features.Files.Model.FilesModel.PlainReason(FilesFeature.ClipBusyWords) + Mantle.Core.Features.Files.Model.FilesModel.PlainReason(FilesFeature.ClipUnsureWords));
+        // Mantle's own copy is on it, or was: something else may have been copied since, so an old cut is not run on a guess
+        k.R.Platform.Answer("files.clip.set", "{}").Handle("files.clip.get", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it is busy"));
+        await k.From(w, "clip", O("""{"op":"cut","paths":["C:\\Work\\a"]}"""));
+        int sent = k.Sent("files.op");
+        Assert.Equal((FilesFeature.ClipBusyWords, sent), ((await k.From(w, "paste", O(paste))).Error, k.Sent("files.op")));
+    }, before: k => { Ready(k); k.ClipHolds = () => true; });
+
     /// Windows' clipboard was busy and still holds what was copied before: a paste takes neither of them for the other.
     [Fact]
     public void A_paste_never_takes_the_older_files_when_the_clipboard_could_not_be_written() => Go(async k =>

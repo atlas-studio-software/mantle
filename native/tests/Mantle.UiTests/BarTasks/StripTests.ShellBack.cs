@@ -43,7 +43,7 @@ public partial class StripTests
         Assert.AreNotEqual(0u, tbc);
         long t0 = Environment.TickCount64;
         Win32.PostMessageW(app.Hwnd, tbc, IntPtr.Zero, IntPtr.Zero);
-        Host.LogContains(log, "bar: Explorer is back (TaskbarCreated, 1 this run): asking for the dock slot again (a test run's helper reserves nothing), raising the bar over the new taskbar",
+        Host.LogContains(log, "bar: Explorer is back (TaskbarCreated, 1 this run): asking for the dock slot again (a test run's helper reserves nothing), watching the new Windows taskbar, raising the bar over the new taskbar",
             "the bar did not hear Explorer come back", 5000);
         Host.LogContains(log, "dock (Explorer is back):", "the dock slot was not asked for again", 5000);
 

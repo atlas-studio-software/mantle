@@ -48,7 +48,9 @@ public sealed partial class FilesFeature
     // A cut whose name clash is being asked about; one that was pasted, which Windows' clipboard goes on holding, and what of it has moved.
     List<string>? _cutAsked, _cutPasted;
     readonly HashSet<string> _cutMoved = new(StringComparer.OrdinalIgnoreCase);
-    public const string ClipUnsureWords = "Windows' clipboard was in use when you copied, so it is not known which files it holds now; copy them again";
+    // Not "in use": those words read as "a file is open in another app" further on.
+    public const string ClipBusyWords = "Another app is using Windows' clipboard, so what is on it could not be read. Try again in a moment";
+    public const string ClipUnsureWords = "Windows' clipboard was busy when you copied, so it is not known which files it holds now; copy them again";
     static bool SameList(List<string> a, List<string> b) => a.Count == b.Count && new HashSet<string>(a, StringComparer.OrdinalIgnoreCase).SetEquals(b);
 
     string? UndoLabel => _undo.Count == 0 ? null : _undo[^1].Label;
@@ -109,6 +111,7 @@ public sealed partial class FilesFeature
         {
             var c = await ClipAsync().ConfigureAwait(true);
             if (c.From == "unsure") return No(ClipUnsureWords);
+            if (c.From == "busy") return No(ClipBusyWords);
             if (c.Paths.Count == 0) return No("the clipboard has no files");
             var r = await TransferAsync(w, c.Paths, a, c.Cut ? "move" : "copy").ConfigureAwait(true);
             if (r.Ok && c.Cut && Str(r.Result, "job") != null) CutUsed(c.Paths);
@@ -151,27 +154,42 @@ public sealed partial class FilesFeature
     void ClipEvent(List<string> paths, bool cut) => ToAll("files.clip", new JsonObject { ["count"] = paths.Count, ["cut"] = cut, ["paths"] = PathsJson(paths) });
     ValueTask<PlatformReply> ConflictsAsync(IEnumerable<string> items, string dest) => Send("files.conflicts", new JsonObject { ["items"] = PathsJson(items), ["dest"] = dest }, 6000);
 
-    /// <summary>Windows' clipboard first. Mantle's own list only stands in when Windows' could not be written or read, never
+    /// <summary>Windows' clipboard first. Mantle's own list only stands in when Windows' could not be written, never
     /// when the user has copied something else since (a cut from before would then move files nobody asked to move).</summary>
     async Task<(List<string> Paths, bool Cut, string From)> ClipAsync()
     {
-        if (!_test && await WindowsClipAsync().ConfigureAwait(true) is { } win)
+        if (_test && _h.ClipHolds == null) return (_clip.ToList(), _clipCut, "mantle");                 // a test run leaves a person's clipboard alone
+        if (await WindowsClipAsync().ConfigureAwait(true) is { } win)
         {
             if (win.Cut && _cutPasted != null && SameList(win.Paths, _cutPasted)) return (win.Paths.Where(p => !_cutMoved.Contains(p)).ToList(), true, "windows");
             bool old = _clipOld != null && SameList(win.Paths, _clipOld);
             if (win.Paths.Count > 0 && _clipOldUnknown) return (new(), false, "unsure");
             if ((win.Paths.Count > 0 && !old) || _clipOut) return (win.Paths, win.Cut, "windows");
         }
+        else if (_clip.Count == 0 || _clipOut) return (new(), false, "busy");                            // not "no files", and not what may have been copied over
         return (_clip.ToList(), _clipCut, "mantle");
     }
 
-    /// What Windows' clipboard holds; null when it could not be read.
+    const int ClipTries = 4, ClipAgainMs = 150;
+
+    /// Whether Windows' clipboard holds files (CF_HDROP). It is not opened for this, so an app that holds it is no hindrance.
+    public static bool ClipHoldsFiles() => IsClipboardFormatAvailable(15);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+
+    /// What Windows' clipboard holds; null when it could not be read. The helper tries again while another app holds the
+    /// clipboard, but one that takes it halfway leaves an empty list: with files on it, that is asked again, never taken as "none".
     async Task<(List<string> Paths, bool Cut)?> WindowsClipAsync()
     {
-        var r = await Send("files.clip.get", new JsonObject(), 4000).ConfigureAwait(true);
-        if (!r.Ok) return null;
-        return (Get(r.Result, "paths", out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>(), Is(r.Result, "cut"));
+        for (int go = 1; ; go++)
+        {
+            var r = await Send("files.clip.get", new JsonObject(), 4000).ConfigureAwait(true);
+            if (!r.Ok) return null;
+            var paths = Get(r.Result, "paths", out var v) && v.ValueKind == JsonValueKind.Array
+                ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
+            if (paths.Count > 0 || _h.ClipHolds?.Invoke() != true) return (paths, Is(r.Result, "cut"));
+            if (go == ClipTries) return null;
+            await Task.Delay(TimeSpan.FromMilliseconds(ClipAgainMs), _clock.Time).ConfigureAwait(true);
+        }
     }
 
     /// <summary>A cut is pasted once. Windows' clipboard goes on holding it, so what of it has moved is remembered: a second

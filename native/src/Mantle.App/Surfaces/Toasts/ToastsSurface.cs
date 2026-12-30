@@ -167,6 +167,7 @@ internal sealed class ToastsSurface : ISurface
         int pref = Win32.DWMWCP_DONOTROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, 4);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         WindowKinds.Frameless(_hwnd);
+        WindowKinds.HearDisplay(_hwnd, _ctx.Dispatcher, "toasts", DisplayChanged);
         WindowKinds.StripFrame(_hwnd);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
         if (Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
@@ -465,8 +466,18 @@ internal sealed class ToastsSurface : ISurface
 
     void Draw() { if (!_gliding) { _gliding = true; CompositionTarget.Rendering += Glide; } }
 
+    /// The display changed its size or scale: the banners that are up are placed again, a hidden window is right for its next one.
+    void DisplayChanged(string why)
+    {
+        if (_win == null) return;
+        _ctx.Log.Line($"{why}: {Win32.GetDpiForWindow(_hwnd)} dpi, {(_visible ? "a banner is up" : "no banner up")}");
+        WindowScale.Follow(_hwnd, _ctx.Log.Line);
+        if (_visible || _heldWhy != null) Layout();
+    }
+
     void Place(double hDip)
     {
+        if (!_visible) WindowScale.Follow(_hwnd, _ctx.Log.Line);
         double scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
         if (scale <= 0) scale = 1;
         int w = (int)Math.Ceiling(WinW * scale);

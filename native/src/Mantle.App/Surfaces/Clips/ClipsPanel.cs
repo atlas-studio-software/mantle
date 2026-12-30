@@ -34,15 +34,15 @@ using VirtualKey = Windows.System.VirtualKey;
 namespace Mantle.App.Surfaces.Clips;
 
 /// <summary>The record panel (Win+G; CLIPS-013..060): one card in the bottom-right corner, above the bar while the bar is up.
-/// It never takes the foreground, so the app in front stays the one Windows records; it is left out of every capture; only the
-/// card takes clicks. Everything it says comes from clips.state; it keeps only the running clock.
+/// It never takes the foreground by itself, so the app in front stays the one Windows records; a click on the card's own ground
+/// gives it the keys, and Record hands the front back first. It is left out of every capture; only the card takes clicks. Everything it says comes from clips.state; it keeps only the running clock.
 /// Its window is the card and 18 DIP of see-through room on each side. Lifting moves the whole window, so there is never an
 /// empty band in front of the bar.
 /// UI Automation / tests: window "Mantle Record"; clips.rec.card, .app, .close, .rec, .clock, .status, .hint, .warn, .mic,
 /// .micnote, .region, .last, .nolast, .open.</summary>
 internal sealed class ClipsPanel
 {
-    public const string Title = "Mantle Record";
+    public const string Title = ClipsCore.PanelTitle;
     const int M = ClipsCore.Margin, WatchMs = 120;
 
     readonly ISurfaceContext _ctx;
@@ -140,7 +140,7 @@ internal sealed class ClipsPanel
         Id(_x, "clips.rec.close", "Close (Esc)", "Close (Esc)"); Id(_rec, "clips.rec.rec", "Record"); Id(_mic, "clips.rec.mic", "Microphone", "Record the microphone too (M)");
         Id(_micNote, "clips.rec.micnote"); Id(_region, "clips.rec.region", "Record a region or window", "Mantle's own recorder: pick a region or a window");
         Id(_last, "clips.rec.last"); Id(_noLast, "clips.rec.nolast"); Id(_open, "clips.rec.open", "Open Clips", "Open Clips (O)");
-        _x.Click += (_, _) => _ = CloseAsync("its close button");
+        _x.Click += (_, _) => _ = CloseAsync("its close button", back: true);
         _rec.Click += (_, _) => _ = RecordAsync();
         _mic.Click += (_, _) => _ = MicAsync();
         _region.Click += (_, _) => _ = RegionAsync();
@@ -166,6 +166,8 @@ internal sealed class ClipsPanel
         Canvas.SetLeft(_card, M); Canvas.SetTop(_card, M);
         _root.Children.Add(_card);
 
+        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Pressed), true);
+
         _win = new Window { Title = Title, Content = _root };
         _hwnd = RecWindow.Shape(_win, _ctx, noActivate: true);
         RecWindow.HideFromCapture(_hwnd, _ctx);
@@ -181,6 +183,46 @@ internal sealed class ClipsPanel
         _lev?.Theme(dark);
     }
 
+    /// Shown, it leaves the front to the app it is about to record. A click on the card's own ground gives it the keys (R, M, O,
+    /// Esc), once the press itself is dealt with; a press on one of its buttons does not, for Windows records the app in front.
+    /// Never over a game: that may leave its full screen when it loses the front. Until then the window refuses the front
+    /// altogether (NOACTIVATE), so this is the only road.
+    void Pressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Handled || Str(Get(_s, "plan"), "how") == "hint") return;
+        if (_win == null || !_shown || Mantle.App.Host.Quiet || (Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() & Win32.WS_EX_NOACTIVATE) == 0) return;
+        IntPtr h = _hwnd;
+        _ctx.Dispatcher.PostUi("the record panel's keyboard", () =>
+        {
+            if (_win == null || _hwnd != h || !_shown) return;
+            NoFront(false);
+            string got = Mantle.App.Native.Focus.Raise(h);
+            if (Win32.GetForegroundWindow() != h) { _ctx.Log.Line("a click did not give the record panel the keyboard: " + got); return; }
+            _card?.Focus(FocusState.Programmatic);
+        });
+    }
+
+    /// The front goes back to the app a click on the card took it from: Windows records, and a closing card uncovers, that one.
+    /// Not given back, the engine's own refusal says so on the card.
+    async Task FrontBack()
+    {
+        if (_win == null || _fg == IntPtr.Zero || _fg == _hwnd || Win32.GetForegroundWindow() != _hwnd) return;
+        IntPtr h = _hwnd;
+        NoFront(true);
+        string how = Mantle.App.Native.Focus.Raise(_fg);
+        for (int i = 0; i < 20 && Win32.GetForegroundWindow() is var f && (f == h || f == IntPtr.Zero); i++) {
+            await Task.Delay(25);
+            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _win == null || _hwnd != h) return;
+        }
+        if (Win32.GetForegroundWindow() == h) _ctx.Log.Line("the record panel could not give the front back: " + how);
+    }
+
+    void NoFront(bool on)
+    {
+        long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64(), want = on ? ex | Win32.WS_EX_NOACTIVATE : ex & ~Win32.WS_EX_NOACTIVATE;
+        if (want != ex) Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(want));
+    }
+
     static bool Caught(Exception e) => e is COMException or InvalidOperationException or ArgumentException or XamlParseException;
 
     // ---- open and close -------------------------------------------------------------------------------------------------------
@@ -193,13 +235,15 @@ internal sealed class ClipsPanel
             bool again = _shown;
             _h = h; _note = ""; _micSaid = ""; _busy = false;
             _shown = true; _animSeq++;
-            _fg = Win32.GetForegroundWindow();
+            IntPtr front = Win32.GetForegroundWindow();
+            if (front != _hwnd) _fg = front;     // pressed again with the card itself in front: the app stays the one it was
             Draw();
             _card!.UpdateLayout();
             if (_card.ActualHeight > 40) _h = (int)Math.Ceiling(_card.ActualHeight) + 2 * M;
             Place();
+            NoFront(true);
             IntPtr over = _fg;
-            QuietShow.Show(_win!, _hwnd, FrontKind.Never, "clips-record");   // in front, there would be no app to record
+            QuietShow.Show(_win!, _hwnd, FrontKind.WhenAsked, "clips-record");   // in front, there would be no app to record
             WindowKinds.StripFrame(_hwnd);
             Place();
             if (!again) LevitateMotion.Play(_card, Motion.PopIn, null, 1, 1);
@@ -294,8 +338,11 @@ internal sealed class ClipsPanel
         if (had) _ctx.Log.Line("record panel's window let go (" + why + ")");
     }
 
-    async Task CloseAsync(string why)
+    /// <param name="back">closed from the card itself: the app it had the front from gets it back</param>
+    async Task CloseAsync(string why, bool back = false)
     {
+        if (!_shown) return;
+        if (back) await FrontBack();
         if (!_shown) return;
         CommandResult r = await _ctx.CallAsync("clips.close", new JsonObject { ["why"] = why });
         if (!r.Ok) HideNow(why);
@@ -361,7 +408,7 @@ internal sealed class ClipsPanel
     {
         // a --test run watches nothing of the user's unless the test asks (--test-popwatch, --test-popwatch-away)
         if (!_ctx.Test || Host.Args.Has("test-popwatch")) {
-            _pop ??= new PopupWatch(_ctx.Dispatcher, (why, at) => { if (_shown && !OnCard(at)) _ = CloseAsync("a click outside"); }, () => _ = CloseAsync("Esc"), _ctx.Log.Line);
+            _pop ??= new PopupWatch(_ctx.Dispatcher, (why, at) => { if (_shown && !OnCard(at)) _ = CloseAsync("a click outside"); }, () => _ = CloseAsync("Esc", back: true), _ctx.Log.Line);
             _pop.Arm();
         }
         _watch ??= ClipsUi.Timer(_ctx, WatchMs, Peek);
@@ -488,6 +535,8 @@ internal sealed class ClipsPanel
         if (_busy || _rec?.IsEnabled != true) return;
         _busy = true; _note = "";
         Draw();
+        await FrontBack();
+        if (!_shown) { _busy = false; return; }
         CommandResult r = await Do("clips.record", null);
         _busy = false;
         if (r.Ok && Get(r.Result, "rec").ValueKind == JsonValueKind.Object) { OnState(r.Result); return; }
@@ -533,7 +582,7 @@ internal sealed class ClipsPanel
         // a held key acts once, and a chord belongs to somebody else
         if (e.KeyStatus.WasKeyDown || Held(VirtualKey.Control) || Held(VirtualKey.Menu) || Held(VirtualKey.LeftWindows) || Held(VirtualKey.RightWindows)) return;
         switch (e.Key) {
-            case VirtualKey.Escape: _ = CloseAsync("Esc"); break;
+            case VirtualKey.Escape: _ = CloseAsync("Esc", back: true); break;
             case VirtualKey.R: _ = RecordAsync(); break;
             case VirtualKey.M: if (!_micUnknown) _ = MicAsync(); break;
             case VirtualKey.O: _ = GalleryAsync(""); break;

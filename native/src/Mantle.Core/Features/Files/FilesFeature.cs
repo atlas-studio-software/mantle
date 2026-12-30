@@ -66,13 +66,15 @@ public sealed partial class FilesFeature : IFeature
     /// <param name="Explorer">Opens File Explorer when a Win+E window did not open; null = explorer.exe.</param>
     /// <param name="SysDrive">Windows' drive ("C:"): the only one stat'ed before the drive list is known.</param>
     /// <param name="CopyText">Puts text on the clipboard; null when it is there, else why not. Null = Windows' own.</param>
+    /// <param name="ClipHolds">Whether Windows' clipboard holds files, asked without opening it. Null = not asked, and then a
+    /// --test run does not read Windows' clipboard at all.</param>
     /// <param name="StartApp">Starts an app (its file, its arguments, the folder it starts in); null when it started, else why not.</param>
     /// <param name="Menus">Starts the helper that reads other programs' menu commands; null = there is none.</param>
     /// <param name="Admin">Whether Mantle runs as administrator (other programs' commands are then refused); null = asked of Windows.</param>
     public sealed record Host(bool Window = false, HostClock? Clock = null, string? DataRoot = null, string? Home = null, IFilesDisk? Disk = null,
         Func<string, Task<string?>>? OpenFile = null, Func<string?>? Explorer = null, string? SysDrive = null, FilesPaths.Sandbox? Sandbox = null,
         Func<string, string?>? CopyText = null, Func<string, IReadOnlyList<string>, string, string?>? StartApp = null,
-        Menu.MenuStart? Menus = null, Func<bool>? Admin = null);
+        Menu.MenuStart? Menus = null, Func<bool>? Admin = null, Func<bool>? ClipHolds = null);
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;

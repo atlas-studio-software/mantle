@@ -532,6 +532,8 @@ public partial class MantleApp : Application
             Mantle.Core.Features.Files.FilesFeature.Configure(new(Window: true, Clock: clock, DataRoot: Host.Paths.DataRoot,
                 // "More" in the right-click menu: this program once more, with a hidden switch, only while that menu is in use
                 Menus: Mantle.Core.Features.Files.Menu.FilesMenuChild.Of(Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "MantleNative.exe")),
+                // a --test run reads Windows' clipboard only when the test put the files there itself; it never writes it
+                ClipHolds: !test || Environment.GetEnvironmentVariable("MANTLE_FILES_CLIPBOARD") == "1" ? Mantle.Core.Features.Files.FilesFeature.ClipHoldsFiles : null,
                 // a --test run may write only inside the test's own sandbox folder; without one Core refuses every write
                 Sandbox: test ? Mantle.Core.Features.Files.FilesPaths.SandboxRoot(Environment.GetEnvironmentVariable("MANTLE_FILES_SANDBOX"), System.IO.Path.GetTempPath(), System.IO.Directory.Exists) : null));
         });
@@ -1100,11 +1102,16 @@ public partial class MantleApp : Application
         }
     }
 
-    /// --test-surface=&lt;show|hide|toggle&gt;:&lt;name&gt; from a second start (test only): through the surface.* commands.
+    /// --test-surface=&lt;show|hide|toggle&gt;:&lt;name&gt; from a second start (test only): through the surface.* commands. front:&lt;title&gt;
+    /// puts Mantle's window of that title in front on purpose, for the tests that a quiet show does not (FrontKeptTests);
+    /// keysaway:&lt;title&gt; and raise:&lt;title&gt; are for the test that such a window finds its keys again (TopBarHeldTests).
     async Task SurfaceFromSecondAsync(string spec)
     {
         int c = spec.IndexOf(':');
         string verb = c > 0 ? spec[..c] : "?", name = c > 0 ? spec[(c + 1)..] : spec;
+        if (verb == "front") { Host.Log.Line($"mantle: test-surface front:{name}: {Shell.Windowing.QuietShow.FrontOnPurpose(name)}"); return; }
+        if (verb == "keysaway") { Host.Log.Line($"mantle: test-surface keysaway:{name}: {Shell.Windowing.KeysHome.LoseOnPurpose(name)}"); return; }
+        if (verb == "raise") { Host.Log.Line($"mantle: test-surface raise:{name}: {(Shell.Windowing.QuietShow.Mine(name) is var at && at != IntPtr.Zero ? Native.Focus.Raise(at) : "no visible window of that title")}"); return; }
         if (_bus == null) { Host.Log.Line($"mantle: test-surface {spec}: the command bus is not up"); return; }
         const string who = "a second instance (test)";
         var r = await _bus.CallAsync("surface." + verb, new System.Text.Json.Nodes.JsonObject { ["name"] = name, ["why"] = who }, who).ConfigureAwait(true);

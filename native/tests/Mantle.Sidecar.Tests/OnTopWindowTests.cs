@@ -135,7 +135,7 @@ static class P {
       answer = result as IDictionary;
       return err;
     }
-    static string Set(long h, bool on, out IDictionary answer, int pid = 0) => Call("ontop.set", out answer, "hwnd", h.ToString(), "on", on, "pid", pid);
+    static string Set(long h, bool on, out IDictionary answer, int pid = 0) => Call("ontop.set", out answer, "hwnd", h.ToString(), "on", on, "pid", (double)pid);   // a number off the wire is a double
     static IDictionary Info(long h) { Assert.IsNull(Call("ontop.info", out IDictionary a, "hwnd", h.ToString())); return a; }
 
     [TestMethod]

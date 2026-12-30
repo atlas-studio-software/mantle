@@ -38,6 +38,8 @@ public partial class LauncherTests
         var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
         var start = Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000);
         Assert.IsNotNull(start, "no Start button on the bar");
+        QuickSettings.QsClick.Clear(Mid(start!), r.App.Proc.Id, "the Start button");
+        SayUnder("Start", Mid(start!));
         Mouse.Click(Mid(start!));
         r.Is(() => r.Up_, "the Start button did not open the launcher", 8000);
         Thread.Sleep(600);
@@ -49,6 +51,21 @@ public partial class LauncherTests
         r.Is(() => r.Up_, "the toggle did not open it", 8000);
         Second(r.App, "--test-surface=toggle:launcher");
         r.Is(() => !r.Up_, "the toggle did not close it", 8000);
+    }
+
+    [TestMethod]   // LAU-260
+    public void A_tap_on_the_Start_button_closes_the_open_launcher_and_it_stays_closed()
+    {
+        using var r = Rig.Up("uitest-launcher-tap", open: false);
+        var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
+        var start = Mid(Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000)!);
+        for (int i = 1; i <= 8; i++) {                                       // down and up at once: the close and the click race
+            r.OpenIt();
+            ZOrder.Click(start.X, start.Y);
+            r.Is(() => !r.Up_, $"tap {i} on Start did not close the open launcher");
+            Thread.Sleep(500);
+            Assert.IsFalse(r.Up_, $"after tap {i} it came back by itself:\n" + Tail(r.App.Log));
+        }
     }
 
     [TestMethod]   // LAU-025, 029, 271
@@ -99,6 +116,8 @@ public partial class LauncherTests
         r.OpenIt();
         int hidden = r.Times(": launcher: hidden ("), shown = r.Times(": launcher: shown (");
         PointTo(start);
+        QuickSettings.QsClick.Clear(start, r.App.Proc.Id, "the Start button");
+        SayUnder("Start", start);
         ZOrder.Click(start.X, start.Y);
         Thread.Sleep(30);
         ZOrder.Click(start.X, start.Y);

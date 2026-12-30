@@ -40,7 +40,8 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     Window? _win;
     OverlappedPresenter? _frame;
     IntPtr _hwnd;
-    bool _dark, _fixing, _minimized, _ownMax, _started, _noCursor;
+    bool _dark, _fixing, _minimized, _ownMax, _started, _front = true;
+    WindowEdges? _edges;
     double _scale = 1;
     RectInt32? _beforeMax, _beforeMini;
     PlayerPart _owed;
@@ -125,6 +126,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, PlayerWindowRules.MinWidth, PlayerWindowRules.MinHeight, () => _ownMax || _m.Full || _beforeMini != null, Log);
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
         PlayerShell.Handle(_hwnd);
         _session = new PlayerSession(_hwnd, _ctx.Dispatcher, _m, Log);
@@ -133,6 +135,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             bool off = a.WindowActivationState == WindowActivationState.Deactivated;
             if (Closing) return;
             Vis(_idle, off);
+            _front = !off; Pointer();
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
         });
         ties.Changed(OnChanged);
@@ -187,8 +190,6 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         if (!_m.Full && !_m.Mini)
         {
-            int w = (int)(PlayerWindowRules.MinWidth * _scale), h = (int)(PlayerWindowRules.MinHeight * _scale);
-            if (e.DidSizeChange && (a.Size.Width < w || a.Size.Height < h)) MoveTo(new(a.Position.X, a.Position.Y, Math.Max(w, a.Size.Width), Math.Max(h, a.Size.Height)));
             if (_ownMax && _beforeMax is { } b && (a.Size.Width != _maxed.Width || a.Size.Height != _maxed.Height)) { _ownMax = false; _beforeMax = null; _m.SetMaximized(false); }
             if (!_ownMax) Again(ref _saveT, PlayerWindowRules.SaveAfter.TotalMilliseconds, SavePlace);
         }
@@ -238,7 +239,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         try
         {
             _engine.Pause();
-            Cursor(true);
+            _root.Pointer(true);
             _timers.Clear();
             if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
             else if (_win != null) WindowFrame.Hide(_hwnd);
@@ -399,16 +400,25 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     DispatcherQueueTimer Once(double ms, Action act) => _timers.Once(ms, act);
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
-    void Cursor(bool shown)
-    {
-        if (_noCursor == !shown) return;
-        _noCursor = !shown;
-        if (!Quiet) PlayerNative.ShowCursor(shown);
-    }
+    /// No pointer over a film that fills the screen while the mouse rests, and only while this window is the one in use.
+    void Pointer() => _root.Pointer(!(_front && _m.Full && _m.ControlsHidden));
 }
 
-internal static partial class PlayerNative
+/// <summary>
+/// The window's page, which says whether the pointer is drawn over it. The pointer over a WinUI page is the page's own to set:
+/// Windows' ShowCursor changes nothing there. It holds over this page only, never over another window.
+/// </summary>
+internal sealed partial class PlayerPage : Grid
 {
-    /// Counts for this thread's windows only: each "no" is taken back by one "yes".
-    [DllImport("user32.dll")] public static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
+    bool _off;
+
+    public void Pointer(bool shown)
+    {
+        if (_off == !shown) return;
+        _off = !shown;
+        // A pointer let go of after it was set draws nothing; no pointer of its own (null) is the usual one again.
+        var none = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        ProtectedCursor = none;
+        none?.Dispose();
+    }
 }

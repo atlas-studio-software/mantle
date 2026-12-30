@@ -24,7 +24,8 @@ internal sealed partial class PlayerWindow
 {
     const double TitleH = 40, BarH = 84, RailW = 212, RailSmall = 64, MiniBarH = 64;
 
-    Grid _root = null!, _body = null!, _over = null!, _title = null!, _rail = null!;
+    PlayerPage _root = null!;
+    Grid _body = null!, _over = null!, _title = null!, _rail = null!;
     LauncherGrid _panelGrid = null!;
     Border _panel = null!, _main = null!;
     TextBlock _titleT = null!;
@@ -98,7 +99,7 @@ internal sealed partial class PlayerWindow
         _panelGrid.Children.Add(_over);
         BuildOver();
         _panel = new Border { CornerRadius = r, Child = _panelGrid };
-        _root = new Grid { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
+        _root = new PlayerPage { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
         _root.PreviewKeyDown += OnKey;
         _root.PointerMoved += OnStir;
         _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { MouseDown(); _m.Stirred(); }), true);
@@ -279,7 +280,7 @@ internal sealed partial class PlayerWindow
             LayNotice();
             RoomChanged();
             Inks();
-            Cursor(!(full && _m.ControlsHidden));
+            Pointer();
             if (_win != null) LevPlace();
         }
         double room = Math.Max(40, w - 4 * 46 - (_m.Test ? 110 : 60));
@@ -298,7 +299,6 @@ internal sealed partial class PlayerWindow
         DrawPlay();
     }
 
-    RectInt32[]? _drag;
     void Drags()
     {
         if (_win == null || _root.ActualWidth <= 0) return;
@@ -308,8 +308,7 @@ internal sealed partial class PlayerWindow
             : !_m.Mini ? new[] { R(0, 0, w - 4 * 46, TitleH) }
             : IsVideo ? new[] { R(0, 0, w - 44, 44), R(0, 44, w, h - 44 - MiniBarH) }
             : new[] { R(0, 0, w - 44, 40) };
-        if (_drag != null && _drag.AsSpan().SequenceEqual(rects)) return;
-        try { InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, rects); _drag = rects; }
+        try { _edges?.Drags(_root, rects); }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log($"the part it is dragged by: {e.GetType().Name} 0x{e.HResult:X8}"); }
     }
 

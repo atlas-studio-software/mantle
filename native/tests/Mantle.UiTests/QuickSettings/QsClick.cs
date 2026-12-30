@@ -129,6 +129,49 @@ internal static class QsClick
         if (desk != IntPtr.Zero) ZOrder.Foreground(desk);
     }
 
+    /// <summary>
+    /// Before each test (TestClassAttribute): Windows' notification centre that a click of an earlier test opened stands over
+    /// the screen's bottom right corner until something closes it, and took the clicks of 25 tests in one run. It is found by its
+    /// process, in front or not, and closed: Esc in it, then, if it still stands, its process is ended (Windows starts it again
+    /// by itself). Only on a cloud runner: never on a PC somebody uses, and Mantle itself has nothing like it. Says what it did.
+    /// True = none stands open now.
+    /// </summary>
+    public static bool CloseStanding(string test)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"))) return true;
+        IntPtr h = Standing();
+        if (h == IntPtr.Zero) return true;
+        var o = Owner(h);
+        ZOrder.Foreground(h);
+        if (GetAncestor(GetForegroundWindow(), 2) == h) FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        string how = "Esc";
+        if (!Host.Until(() => Standing() == IntPtr.Zero, 1500, 50))
+        {
+            how = "its process ended";
+            try { using var p = System.Diagnostics.Process.GetProcessById((int)o.Pid); if (ProcName(o.Pid) == StandingProc) p.Kill(); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { how = "its process could not be ended: " + e.GetType().Name; }
+            Host.Until(() => Standing() == IntPtr.Zero, 3000, 50);
+        }
+        bool gone = Standing() == IntPtr.Zero;
+        Console.WriteLine($"SHELL-STOOD-OPEN before {test}: {o.Say}, left by an earlier test: {(gone ? "closed" : "STILL OPEN")} ({how})");
+        return gone;
+    }
+
+    const string StandingProc = "ShellExperienceHost";
+
+    /// A window of the notification centre's process that is really on the screen (a closed one stays, cloaked). FindWindowEx,
+    /// because EnumWindows leaves the shell's own windows out.
+    internal static IntPtr Standing()
+    {
+        for (IntPtr h = IntPtr.Zero; (h = FindWindowExW(IntPtr.Zero, h, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero;)
+        {
+            if (!Win32.IsWindowVisible(h) || (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int cloaked, 4) == 0 && cloaked != 0)) continue;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (ProcName(pid) == StandingProc) return h;
+        }
+        return IntPtr.Zero;
+    }
+
     /// The Windows shell's processes (explorer: the taskbar and its flyouts; ShellHost: Quick settings on Windows 11 24H2;
     /// SearchHost: Search; StartMenuExperienceHost: Start; ShellExperienceHost: the notification centre and, before 24H2,
     /// Quick settings) and its window classes (the taskbars, Quick settings, the hidden-icons flyout on 11 and 10).
@@ -170,4 +213,6 @@ internal static class QsClick
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder name, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
 }

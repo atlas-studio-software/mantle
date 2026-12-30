@@ -94,10 +94,11 @@ internal static class WindowKinds
     }
 
     // ------------------------------------------------------------------ no frame line
-    public sealed class HookState { public bool Erase = true, NcCalc = true; }
+    public sealed class HookState { public bool Erase = true, NcCalc = true; public WindowScale.Ear? Display; }
     delegate IntPtr SubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, IntPtr data);
     [DllImport("comctl32.dll")] static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id, IntPtr data);
     [DllImport("comctl32.dll")] static extern IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref Win32.RECT r, IntPtr brush);
     [DllImport("gdi32.dll")] static extern IntPtr GetStockObject(int i);
@@ -115,6 +116,12 @@ internal static class WindowKinds
         bool ok = SetWindowSubclass(h, s_proc, new UIntPtr(0x4D4E), IntPtr.Zero);
         StripFrame(h);
         return ok;
+    }
+
+    /// `changed` runs on the window's thread after its display changed its size or scale, shown or not. After Frameless.
+    public static void HearDisplay(IntPtr h, Microsoft.UI.Dispatching.DispatcherQueue queue, string what, Action<string> changed)
+    {
+        if (s_state.TryGetValue(h, out var st)) st.Display = new WindowScale.Ear(queue, what, changed);
     }
 
     /// WS_POPUP with no caption / thick frame / border bits; the presenter puts some back at a show, so
@@ -140,7 +147,24 @@ internal static class WindowKinds
                     return IntPtr.Zero;
                 case 0x0082:                 // WM_NCDESTROY (comctl32 removes the subclass itself)
                     s_state.Remove(h);
+                    st.Display?.Gone();
                     break;
+                case 0x02E0 when st.Display != null: {   // WM_DPICHANGED: WinUI takes the new scale, and the size stays until its own surface places it
+                    IntPtr res;
+                    if (GetWindowRect(h, out var own)) {
+                        IntPtr keep = Marshal.AllocHGlobal(Marshal.SizeOf<Win32.RECT>());
+                        try { Marshal.StructureToPtr(own, keep, false); res = DefSubclassProc(h, msg, wp, keep); }
+                        finally { Marshal.FreeHGlobal(keep); }
+                    }
+                    else res = DefSubclassProc(h, msg, wp, lp);
+                    st.Display.Heard($"WM_DPICHANGED {wp.ToInt64() & 0xFFFF}");
+                    return res;
+                }
+                case 0x007E when st.Display != null: {   // WM_DISPLAYCHANGE: every top-level window hears it, a hidden one too
+                    IntPtr res = DefSubclassProc(h, msg, wp, lp);
+                    st.Display.Heard("WM_DISPLAYCHANGE");
+                    return res;
+                }
             }
         }
         return DefSubclassProc(h, msg, wp, lp);

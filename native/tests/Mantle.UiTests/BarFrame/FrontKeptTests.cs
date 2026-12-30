@@ -16,6 +16,10 @@ namespace Mantle.UiTests;
 /// Windows refuses the front to an app in the background, which would hide a window that asks for it. So right before each
 /// show the test, which had the last input, lets the app under test take the front (AllowSetForegroundWindow), the way a
 /// person's own click or key does.
+///
+/// And a count that never moves proves nothing by itself. So each test ends with its own control: the same window, in the same
+/// state, is put in front ON PURPOSE (--test-surface=front:&lt;title&gt;), and the full-screen window has to count that. If it
+/// does not, the test could not have seen the fault, and it ends Inconclusive with the reason, never passed.
 [TestClass]
 public sealed class FrontKeptTests
 {
@@ -73,6 +77,23 @@ public sealed class FrontKeptTests
         guard.Require(Win32.GetForegroundWindow() == fx.Hwnd, $"the full-screen window is not in front after \"{title}\" came up. Log:\n" + Tail(since));
         Assert.IsFalse(since.Contains(Net, StringComparison.Ordinal), $"\"{title}\" was put in front and handed it back. Log:\n" + Tail(since));
         Assert.IsTrue(drawn, $"\"{title}\" is up but nothing of it is drawn: {share:P1} of its rectangle changed. Log:\n" + Tail(since));
+        Control(app, which, title, log, fx);
+    }
+
+    /// The control: that window put in front on purpose, and the full-screen window counts it.
+    static void Control(BarApp app, string which, string title, Func<string> log, Host.Fixture fx)
+    {
+        if (!Up(app, title, out _, out _)) Assert.Inconclusive($"\"{title}\" was already gone again, so nothing shows that the full-screen window would have counted it taking the front");
+        int lost = fx.LostFront;
+        bool may = AllowSetForegroundWindow(app.Proc.Id);
+        string asked = $"mantle: test-surface front:{title}: ";
+        ClipboardSurfaceTests.Second(app, "--test-surface=front:" + title);
+        Host.Until(() => log().Contains(asked, StringComparison.Ordinal), 5000);
+        bool counted = Host.Until(() => fx.LostFront > lost, 3000);
+        string said = log().Split('\n').LastOrDefault(l => l.Contains(asked, StringComparison.Ordinal))?.Trim() ?? "the app never answered";
+        Console.WriteLine($"{which}: control: Windows lets the app take the front: {may}; {said}; the fixture counted {fx.LostFront - lost}");
+        if (!counted)
+            Assert.Inconclusive($"nothing took the front, but this run cannot tell: \"{title}\" put in front on purpose was not counted by the full-screen window either ({said}; Windows lets the app take the front: {may})");
     }
 
     /// Its window, visible and with some of it on the screen (a hidden or parked one is not up).

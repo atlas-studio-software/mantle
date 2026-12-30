@@ -331,6 +331,7 @@ public class ToastsHandTests : ClipsKit
         Rectangle b = default;
         bool Stands() => Math.Abs(b.Width - 450) <= 2 && Math.Abs(FrameProbe.ScreenW - b.Right - (FrameProbe.ScreenW - a.Right) * 1.25) <= 3 && Math.Abs(FrameProbe.ScreenH - b.Bottom - (FrameProbe.ScreenH - a.Bottom) * 1.25) <= 4;
         Assert.IsTrue(Host.Until(() => { b = Find(app, "toast-990001")?.BoundingRectangle ?? default; return Stands(); }, 15000, 200), $"at 125 % the banner stands at {b} (at 100 %: {a}):\n" + Said(app));
+        Rectangle big = b;
         Host.Screenshot("toasts-hand-125");
         FrameProbe.SetScale(100);
         Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990001")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % the banner stands at {b}, not {a}:\n" + Said(app));
@@ -348,7 +349,16 @@ public class ToastsHandTests : ClipsKit
         FrameProbe.Tap(0x1B);
         Assert.IsTrue(Host.Until(() => List() == IntPtr.Zero, 5000), "Esc did not close the list");
 
+        // the scale changes while no banner is up: the next one is right at once, and the last one is placed again
+        Assert.IsTrue(Host.Until(() => FrameProbe.Find(app.Proc.Id, Banners) is var w && (w == IntPtr.Zero || !FrameProbe.Showing(w)), 8000), "a banner is still up:\n" + Said(app));
+        set = FrameProbe.SetScale(125);
+        Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), "the display's scale could not be changed again: " + set);
+        Thread.Sleep(1500);
         Next(app, 990003);
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990003")?.BoundingRectangle ?? default) == big, 15000, 200), $"a banner that came after the change stands at {b}, not {big}:\n" + Said(app));
+        FrameProbe.SetScale(100);
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990003")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % again it stands at {b}, not {a}:\n" + Said(app));
+        Console.WriteLine("SCALE log:\n" + Said(app));
         Second(app, "--test-rest=on:test");
         Assert.IsTrue(Host.Until(() => Find(app, "toast-990003") == null, 6000), "the banner stayed through the rest:\n" + Said(app));
         Assert.IsTrue(Host.Until(() => FrameProbe.Find(app.Proc.Id, Banners) == IntPtr.Zero, 40000), "the banners' window outlived the rest by 40 s:\n" + Said(app));
@@ -462,5 +472,5 @@ public class ToastsHandTests : ClipsKit
         return last;
     }
 
-    static string Said(BarApp app) => string.Join("\n", AppLog.Of(app).Split('\n').Where(x => Regex.IsMatch(x, "toast|banner|card")).TakeLast(25));
+    static string Said(BarApp app) => string.Join("\n", AppLog.Of(app).Split('\n').Where(x => Regex.IsMatch(x, "toast|banner|card|dpi")).TakeLast(25));
 }

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.BarShell;
+using Mantle.Core.Features.Launcher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Mantle.Core.Platform;
@@ -13,8 +14,8 @@ namespace Mantle.App;
 // bar passes on to Mantle or to Windows says so on the "more" pip when it did not work (bar.js act and keys; BAR-070).
 public sealed partial class BarWindow
 {
-    // The press itself can take the keyboard off an open launcher, which closes it before the click arrives: that click has
-    // done its job and must not open the launcher again (lib/surface-gate.js "the same click closed it"; LAU-260).
+    // The press itself can take the keyboard off an open launcher, which closes it: that click has done its job and must not
+    // open the launcher again (lib/surface-gate.js "the same click closed it"; LAU-260). Core's StartClick settles it.
     long _startPressAt = -1;
 
     void StartMark()
@@ -24,13 +25,18 @@ public sealed partial class BarWindow
             long press = _startPressAt;
             _startPressAt = -1;
             Popups?.Close("the Mantle mark");
-            if (Mantle.Core.Features.Launcher.SameClick.Closed(press, Surfaces.Launcher.LauncherSurface.ClickedAwayAt)) {
-                Surfaces.Launcher.LauncherSurface.ClickedAwayUsed();
-                Host.Log.Line("launcher: the Start button: this click has already closed it");
-                return;
-            }
-            _ = BarPress.Hold(StartBtn, Ask("surface.toggle", BarPress.Only(new JsonObject { ["name"] = "launcher", ["why"] = "the Start button" }), "launcher", "Launcher did not open"));
+            StartAsk ask = Surfaces.Launcher.LauncherSurface.StartSees.Click(press);
+            if (ask == StartAsk.Nothing) Host.Log.Line("launcher: the Start button: this click has already closed it");
+            else _ = BarPress.Hold(StartBtn, AskLauncher(ask == StartAsk.Close));
         };
+    }
+
+    async Task<bool> AskLauncher(bool close)
+    {
+        JsonObject args = BarPress.Only(new JsonObject { ["name"] = "launcher", ["why"] = "the Start button" });
+        if (!close) return await Ask("surface.show", args, "launcher", "Launcher did not open");
+        try { return await Ask("surface.hide", args, "launcher", "Launcher did not close"); }
+        finally { Surfaces.Launcher.LauncherSurface.StartSees.CloseAnswered(); }
     }
 
     /// One command for one click; a refusal is a warn chip under <paramref name="key"/> until the next one that works.

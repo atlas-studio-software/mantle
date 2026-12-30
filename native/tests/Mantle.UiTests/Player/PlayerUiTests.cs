@@ -312,18 +312,50 @@ public class PlayerUiTests
         bool Shown() => PlayerRun.Contrast(play) > 60;
         bool Gone() => PlayerRun.Contrast(play) < 25;
         r.Until(Shown, "the controls are not over the film while the mouse moves", 2000);
-        bool pointer = FrameProbe.PointerShown();
+        bool pointer = FrameProbe.PointerSeen();
         r.Until(Gone, "the controls stayed over the film", 5000);
-        if (pointer) r.Until(() => !FrameProbe.PointerShown(), "the pointer stayed over the film", 1500);
+        if (pointer) r.Until(() => !FrameProbe.PointerSeen(), "the pointer stayed over the film", 1500);
         r.Shot("full-idle");
         FrameProbe.MoveTo(midX + 60, midY); r.Until(Shown, "moving the mouse did not bring the controls back", 2000);
-        if (pointer) Assert.IsTrue(FrameProbe.PointerShown(), "moving the mouse did not bring the pointer back");
+        if (pointer) Assert.IsTrue(FrameProbe.PointerSeen(), "moving the mouse did not bring the pointer back");
         r.Until(Gone, "the controls did not go a second time", 5000);
         r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Play" && Shown(), "a paused film has no controls");
         FrameProbe.MoveTo(midX, midY);
         Assert.IsFalse(Host.Until(Gone, 3500), "the controls went although the film is paused");
         r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Box() == before, "Esc did not give the window its place back");
-        if (pointer) Assert.IsTrue(FrameProbe.PointerShown(), "the pointer is gone outside full screen");
+        if (pointer) Assert.IsTrue(FrameProbe.PointerSeen(), "the pointer is gone outside full screen");
+    }
+
+    [TestMethod]
+    public void The_hidden_pointer_is_back_over_another_app_when_the_film_loses_the_front_and_when_it_closes()
+    {
+        using var r = new PlayerRun("point", x => x.Film("Zephyr film.mp4"), hover: true);
+        using var fx = new Host.Fixture("Mantle pointer fixture", 40, 40, Host.Fixture.Native);
+        using var guard = new ForegroundGuard("player-pointer", r.App.Proc.Id, fx.Proc.Id);
+        r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
+        var screen = Win32.MonitorRect(r.Hwnd); int midX = (screen.Left + screen.Right) / 2, midY = (screen.Top + screen.Bottom) / 2;
+        r.Click("player.full"); r.Until(() => r.Box().Width == screen.Right - screen.Left, "full screen does not fill the screen");
+        guard.Front(r.Hwnd, "the film in front");
+        FrameProbe.MoveTo(midX, midY); Thread.Sleep(300);
+        if (!FrameProbe.PointerSeen()) Assert.Inconclusive("this PC draws no pointer");
+        void Rests(string when) => r.Until(() => !FrameProbe.PointerSeen(), "the pointer stayed over the film " + when, 6000);
+        Rests("at first");
+
+        // Another app's window comes up under the resting mouse and does not take the front.
+        SetWindowPos(fx.Hwnd, new IntPtr(-1), midX - 60, midY - 60, 300, 200, 0x10);
+        r.Until(() => FrameProbe.PointerSeen(), "the pointer is hidden over another app's window", 2000);
+        guard.Require(Win32.GetForegroundWindow() == r.Hwnd, "the film lost the front");
+        SetWindowPos(fx.Hwnd, new IntPtr(-1), screen.Left + 40, screen.Top + 40, 300, 200, 0x10);
+        FrameProbe.MoveTo(midX + 80, midY); Rests("the second time");
+
+        // The other app takes the front; the mouse still rests on the film.
+        guard.Front(fx.Hwnd, "the other app in front");
+        r.Until(() => FrameProbe.PointerSeen(), "the pointer stayed hidden over a film that is no longer in front", 2000);
+
+        guard.Front(r.Hwnd, "the film in front again");
+        FrameProbe.MoveTo(midX, midY); Rests("the third time");
+        Win32.PostMessageW(r.Hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);           // WM_CLOSE: Alt+F4 would move the controls first
+        r.Until(() => FrameProbe.PointerSeen(), "the pointer did not come back when the player closed", 4000);
     }
 
     [TestMethod]
@@ -404,7 +436,8 @@ public class PlayerUiTests
         r.Until(Black, "the ground behind a film is not near-black in dark");
         double dark = Host.Luminance(title);
         r.Theme("light");
-        r.Until(() => Host.Luminance(title) > dark + 80, $"the window's title bar stayed dark ({dark:0})"); r.Shot("light");
+        // The two flat panel colours lie about 77 apart on a PC without a picture under the glass; one that stayed dark would not move at all.
+        r.Until(() => Host.Luminance(title) > dark + 50, $"the window's title bar stayed dark ({dark:0})"); r.Shot("light");
         Assert.IsTrue(Black(), "the ground behind a film went light with the theme");
         r.Theme("dark");
         r.Until(() => Math.Abs(Host.Luminance(title) - dark) < 12, "the title bar did not go dark again");
@@ -525,7 +558,7 @@ public class PlayerUiTests
         for (int i = 0; i < 3; i++)
         {
             var c = Still(r, "player.video." + i);
-            r.Until(() => Blue(new Point(c.X + c.Width / 4, c.Y + c.Width * 9 / 64)), $"card {i} has no picture of its film", 15000);
+            r.Until(() => OfFilm(new Point(c.X + c.Width / 4, c.Y + c.Width * 9 / 64)), $"card {i} has no picture of its film", 15000);
         }
         r.Shot("videos");
         r.Click("player.video.0"); r.Plays(B, "the first card");
@@ -534,6 +567,8 @@ public class PlayerUiTests
     }
 
     static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA; the film's first half is Walls.MovieA (70, 110, 160)
+    /// Either half of the film: which of its frames stands for a film is Windows' choice.
+    static bool OfFilm(Point p) { var c = PlayerRun.Pixel(p.X, p.Y); return PlayerRun.Near(c, Wallpapers.Walls.MovieA, 30) || PlayerRun.Near(c, Wallpapers.Walls.MovieB, 30); }
     static bool Over(IntPtr bar, Point p, IntPtr player) { var h = GetAncestor(WindowFromPoint(p), 2); return h == bar && h != player; }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);

@@ -223,18 +223,77 @@ public class BarTests
     [TestMethod]
     public void The_bar_window_is_on_top_takes_no_focus_and_has_no_frame()
     {
+        long from = BarApp.LogLength("uitest-barstyles");
+        // An ordinary window is in front, as it is in use. With only the desktop in front Windows sometimes refuses the
+        // always-on-top bit at the start: that start is the next test's.
+        using var fx = new Host.Fixture("UiFixture barstyles " + Guid.NewGuid().ToString("N")[..6], 600, 200, Host.Fixture.Native);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the test's own window could not be brought to the front");
+        string front = "the test's own window";
         using var app = BarApp.Launch("uitest-barstyles");
         app.Find("bar.pill");
         long style = 0, ex = 0;
-        // the last strip runs just after the show, so the end state is waited for
-        Host.Until(() => { style = WindowLong(app.Hwnd, -16).ToInt64(); ex = WindowLong(app.Hwnd, -20).ToInt64(); return (ex & 0x08000088) == 0x08000088 && (style & 0x00CF0000) == 0; }, 3000);
-        Assert.AreNotEqual(0L, ex & 0x8, $"not topmost: ex 0x{ex:X}");
+        // the bits are set just after the show, so the end state is waited for
+        Host.Until(() => { style = WindowLong(app.Hwnd, -16).ToInt64(); ex = WindowLong(app.Hwnd, -20).ToInt64(); return (ex & 0x08000088) == 0x08000088; }, 3000);
+        string said = string.Join("\n", BarApp.LogSince("uitest-barstyles", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal) || l.Contains("bar raise", StringComparison.Ordinal)));
+        Console.WriteLine($"bar on top: in front as it started: {front}; the app said: [{said}]");
+        Assert.AreNotEqual(0L, ex & 0x8, $"not topmost: ex 0x{ex:X}; in front as it started: {front}; the app said: [{said}]");
         Assert.AreNotEqual(0L, ex & 0x08000000, $"a click would take the focus (no WS_EX_NOACTIVATE): ex 0x{ex:X}");
         Assert.AreNotEqual(0L, ex & 0x80, $"in the taskbar and Alt+Tab (no WS_EX_TOOLWINDOW): ex 0x{ex:X}");
         Assert.AreEqual(0L, ex & 0x40000, $"asks for a taskbar button (WS_EX_APPWINDOW): ex 0x{ex:X}");
-        Assert.AreEqual(0L, style & 0x00CF0000, $"has a caption, a system menu, a sizing frame or min/max boxes: style 0x{style:X}");
+        // WinUI's presenter writes WS_DLGFRAME | WS_SYSMENU back into the style after every change (the app's log says so at each
+        // start), so those two bits say nothing about a frame. What a person would meet is asked instead: no part of the window
+        // is a frame, and no point of its rim or inside answers as a title bar, a button or an edge to drag.
+        Assert.AreEqual(0L, style & 0x00070000, $"has a sizing frame or min/max boxes: style 0x{style:X}");
+        Assert.AreNotEqual(0x00C00000L, style & 0x00C00000, $"has a caption: style 0x{style:X}");
+        Assert.IsTrue(GetWindowRect(app.Hwnd, out var win), "the bar's size could not be read");
+        Assert.IsTrue(GetClientRect(app.Hwnd, out var client), "the size of the bar's inside could not be read");
+        Assert.IsTrue(client.Right == win.Right - win.Left && client.Bottom == win.Bottom - win.Top,
+            $"Windows keeps a frame around the bar: the window is {win.Right - win.Left}x{win.Bottom - win.Top}, its inside {client.Right}x{client.Bottom}");
+        int midX = (win.Left + win.Right) / 2, midY = (win.Top + win.Bottom) / 2;
+        var hits = new List<string>();
+        foreach (int x in new[] { win.Left, win.Left + 3, midX, win.Right - 4, win.Right - 1 })
+            foreach (int y in new[] { win.Top, win.Top + 3, midY, win.Bottom - 4, win.Bottom - 1 })
+            {
+                Assert.AreNotEqual(IntPtr.Zero, SendMessageTimeoutW(app.Hwnd, 0x0084 /* WM_NCHITTEST */, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xFFFF)), 0x2 /* SMTO_ABORTIFHUNG */, 3000, out IntPtr hit), $"the bar did not answer what is at {x},{y}");
+                if (hit.ToInt32() is not (1 or 0 or -1)) hits.Add($"{x},{y}: {hit.ToInt32()}");   // HTCLIENT, HTNOWHERE, HTTRANSPARENT
+            }
+        Assert.AreEqual(0, hits.Count, "parts of the bar answer as a frame, a title bar or an edge to drag (WM_NCHITTEST): " + string.Join("; ", hits));
     }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Win32.RECT r);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr result);
 
+    // BAR-078: a sign-in starts Mantle with the desktop in front, and the desktop had the last click. Windows can then answer
+    // "done" when the bar asks to be always on top, and change nothing. The first window that comes to the front, here one that
+    // lies across the bar, has to find the bar on top.
+    [TestMethod]
+    public void A_bar_started_with_the_desktop_in_front_is_on_top_of_the_first_window_that_comes()
+    {
+        IntPtr desk = FindWindowW("Progman", null);
+        Assert.AreNotEqual(IntPtr.Zero, desk, "this PC has no desktop window");
+        if (!ZOrder.Foreground(desk)) Assert.Inconclusive("the desktop could not be brought to the front");
+        // a real click, so that the last input is the desktop's and not this test's (ZOrder.Foreground may have tapped a key)
+        Assert.IsTrue(GetWindowRect(desk, out var whole), "the desktop's size could not be read");
+        var open = new Point((whole.Left + whole.Right) / 2, whole.Top + (whole.Bottom - whole.Top) / 3);
+        ZOrder.Click(open.X, open.Y);
+        Thread.Sleep(700);
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == desk, 2000), $"the click at {open} did not land on the desktop, so this start is not the one meant");
+        long from = BarApp.LogLength("uitest-bardesk");
+        using var app = BarApp.Launch("uitest-bardesk");
+        app.Find("bar.pill");
+        string Said() => string.Join("\n", BarApp.LogSince("uitest-bardesk", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal)));
+        bool asked = Host.Until(() => ZOrder.IsTopmost(app.Hwnd) || Said().Length > 0, 5000);
+        Console.WriteLine($"bar on top: with only the desktop in front: {ZOrder.IsTopmost(app.Hwnd)}; the app said: [{Said()}]");
+        Assert.IsTrue(asked, "the bar is not always on top and the app's log does not say so");
+        var at = Screenshot.ShotApp.RectOf(app.Hwnd);
+        using var fx = new Host.Fixture("UiFixture bardesk " + Guid.NewGuid().ToString("N")[..6], at.Left + at.Width / 2 - 200, at.Top - 150, Host.Fixture.Native);
+        Assert.IsTrue(ZOrder.Foreground(fx.Hwnd), "the test's own window could not be brought to the front");
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        bool top = Host.Until(() => ZOrder.IsTopmost(app.Hwnd) && ZOrder.IsAbove(app.Hwnd, fx.Hwnd), 3000);
+        Console.WriteLine($"bar on top: with a window in front: {top} after {took.ElapsedMilliseconds} ms; window at {Screenshot.ShotApp.RectOf(fx.Hwnd)}, bar at {at}; the app said: [{Said()}]");
+        Assert.IsTrue(Screenshot.ShotApp.RectOf(fx.Hwnd).IntersectsWith(at), "the test's window does not lie across the bar, so this proves nothing");
+        Assert.IsTrue(top, $"the bar is under the window in front (always on top: {ZOrder.IsTopmost(app.Hwnd)}); the app said: [{Said()}]");
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
 
     [TestMethod]
     public void Clock_shows_the_system_time_and_date()
@@ -419,6 +478,9 @@ public class BarTests
             Thread.Sleep(1200);   // first frame + backdrop
             // An empty stretch of glass: right of the start button, left of the centred apps.
             var probe = new Rectangle(r.X + 64, r.Y + r.Height / 2 - 6, Math.Min(160, r.Width / 5), 12);
+            // the runner's own taskbar shares this strip and once lay over the bar: both pictures were of the taskbar (238 and 238)
+            QuickSettings.QsClick.Clear(new Point(probe.X + probe.Width / 2, probe.Y + 6), app.Proc.Id, "the bar's glass");
+            Thread.Sleep(400);    // the taskbar slides away
             return Host.Luminance(probe);
         }
         double light = Lum("light"), dark = Lum("dark");

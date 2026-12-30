@@ -19,6 +19,7 @@ namespace Mantle.Sidecar.Tests {
     [StructLayout(LayoutKind.Sequential)] struct Throttle { public uint Version, Control, State; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessInformation(IntPtr h, int cls, ref Throttle info, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessInformation(IntPtr h, int cls, ref Throttle info, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessInformation(IntPtr h, int cls, ref uint info, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessInformation(IntPtr h, int cls, ref uint info, int size);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenJobObjectW(uint access, bool inherit, string name);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr sa, string name);
@@ -52,6 +53,10 @@ namespace Mantle.Sidecar.Tests {
         File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), Path.Combine(_dir, Exe));
         File.WriteAllText(Path.Combine(_dir, "wait.cmd"), "@set /p x=<con\r\n");
         Root = Start();
+        // Windows hands a new program the memory priority of the one that started it, and the cloud PC runs its tests at a low one.
+        using (var me = Process.GetCurrentProcess()) Console.WriteLine("memory priority at the start: the program " + Memory(Root) + ", the tests " + Memory(me));
+        uint normal = 5;
+        Assert.IsTrue(SetProcessInformation(Root.Handle, MemoryPriority, ref normal, 4), "memory priority: " + Marshal.GetLastWin32Error());
       }
 
       /// Another copy, started by the test, as a person starts the program a second time.

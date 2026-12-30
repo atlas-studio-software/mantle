@@ -328,9 +328,12 @@ public class TaskViewHandTests
             Thread.Sleep(1500);
             s.Press(list); Up(app, "150 %"); Fits("150", 1.5);
             // and while it is open
-            FrameProbe.SetScale(100);
+            ok = FrameProbe.SetScale(100);
+            Assert.IsTrue(ok.StartsWith("ok", StringComparison.Ordinal), "the scale did not go back: " + ok);
+            Assert.IsTrue(Host.Until(() => FrameProbe.PrimaryScale() == 100, 5000, 50), "the display stayed at " + FrameProbe.PrimaryScale() + " %");
             Thread.Sleep(1500);
             if (Shown(app.Proc.Id) == IntPtr.Zero) { Console.WriteLine("SCALE: a change of scale closed it"); s.Press(list); Up(app, "100 % again"); }
+            Console.WriteLine("SCALE log:\n" + string.Join("\n", Mantle.UiTests.AppLog.Of(app).Split('\n').Where(x => x.Contains("dpi", StringComparison.Ordinal)).TakeLast(20)));
             Fits("100-again", 1);
             s.Press(); Gone(app);
         }

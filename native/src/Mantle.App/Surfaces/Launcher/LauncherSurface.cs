@@ -416,6 +416,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         WindowKinds.StripFrame(_hwnd);
         ClearRoom();                                                       // LauncherSurface.Clear.cs
         _shown = true;
+        StartSees.Opened();
         _timing?.Shown();
         if (takeKeys) { _q.Focus(FocusState.Programmatic); KeysToTheLine("on the show"); }   // LAU-046
         _q.SelectAll();
@@ -447,11 +448,8 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         if (want != ex) Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(want));
     }
 
-    /// When a click elsewhere last closed the launcher (the Start button's own press is one): SameClick reads it on the bar's thread.
-    static long s_awayAt = -1;
-    internal static long ClickedAwayAt { get => System.Threading.Volatile.Read(ref s_awayAt); private set => System.Threading.Volatile.Write(ref s_awayAt, value); }
-    /// One close answers for one click: the next press on Start is a new request.
-    internal static void ClickedAwayUsed() => ClickedAwayAt = -1;
+    /// Open or not, and closed by which click: what the Start button's click is weighed against (BarWindow.Start.cs).
+    internal static readonly Mantle.Core.Features.Launcher.StartClick StartSees = new();
 
     /// Lane n-bar-panels: the way out is drawn and its window is hidden (a press on the bar during a game: it rests again).
     public Action? Gone { get; set; }
@@ -468,7 +466,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         FlushSearch();
         _shown = false;
         _timing?.Gone();
-        if (why is "blur" or "a click outside") ClickedAwayAt = Environment.TickCount64;
+        StartSees.Closed(why is "blur" or "a click outside", Environment.TickCount64);
         KeyboardBack(why, rest);                                            // first, before the way out is drawn (LAU-271)
         string mode = _mode;
         QuickHidden();
@@ -507,6 +505,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
     public void Destroy(string why)
     {
         _shown = false;
+        StartSees.Closed(false, 0);
         _timing?.Gone();
         _debounce?.Stop(); _fileTimer?.Stop(); _getting?.Stop();
         QuickDestroy();

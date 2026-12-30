@@ -121,7 +121,7 @@ public class FilesOpsTests
         OnDisk(r, "Ctrl+C then Ctrl+V", "Alpha/three.md", "three.md");
         r.Sees("three.md", "the pasted copy", 8000);
         r.Picks("three.md", "the pasted copy is chosen");
-        Says(r, "Copied 1 item to Alpha", "pasting");
+        Says(r, "Copied 1 item to “Alpha”", "pasting");
 
         r.Key(VirtualKeyShort.BACK);
         r.Sees(All, "Backspace");
@@ -131,7 +131,7 @@ public class FilesOpsTests
         r.Until(() => r.Crumbs().EndsWith("Alpha"), "Alpha did not open again");
         r.Click("files-paste");
         OnDisk(r, "Cut then Paste", "Alpha/two.txt"); OffDisk(r, "Cut then Paste", "two.txt");
-        Says(r, "Moved 1 item to Alpha", "pasting a cut file");
+        Says(r, "Moved 1 item to “Alpha”", "pasting a cut file");
         r.Click("files-toast-undo");
         OnDisk(r, "Undo on the toast", "two.txt"); OffDisk(r, "Undo on the toast", "Alpha/two.txt");
     }
