@@ -346,7 +346,12 @@ public class PlayerUiTests
         for (int i = 1; i <= 5; i++)
         {
             SetWindowPos(fx.Hwnd, new IntPtr(-1), midX - 60, midY - 60, 300, 200, 0x10);
-            r.Until(() => FrameProbe.PointerSeen(), $"the pointer is hidden over another app's window (time {i})", 2000);
+            if (!Host.Until(() => FrameProbe.PointerSeen(), 2000, 50))
+            {
+                IntPtr top = FrameProbe.TopAt(midX, midY), front = Win32.GetForegroundWindow();
+                string Who(IntPtr h) => h == fx.Hwnd ? "the other window" : h == r.Hwnd ? "the film" : $"0x{h:X}";
+                r.Until(() => false, $"the pointer is hidden over another app's window (time {i}; under the middle: {Who(top)}, in front: {Who(front)})", 0);
+            }
             guard.Require(Win32.GetForegroundWindow() == r.Hwnd, "the film lost the front");
             SetWindowPos(fx.Hwnd, new IntPtr(-1), screen.Left + 40, screen.Top + 40, 300, 200, 0x10);
             FrameProbe.MoveTo(midX + (i % 2 == 1 ? 80 : 0), midY); Rests($"after the other window had gone (time {i})");

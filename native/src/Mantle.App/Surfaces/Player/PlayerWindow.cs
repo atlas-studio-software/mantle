@@ -427,18 +427,17 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     void Pointer()
     {
         bool rests = _front && _m.Full && _m.ControlsHidden, other = rests && UnderAnother();
-        _root.Pointer(!rests || other);
-        if (other == _other) return;
-        _other = other;
-        if (!other) return;
-        // A window that comes up under a resting mouse isn't always asked for its pointer, so ours, which draws nothing, stays over it.
-        // The mouse put where it already is has Windows ask. Once per window that comes, never per look.
+        if (!_root.Pointer(!rests || other) || rests && !other) return;
+        // The page has its usual pointer again. Over the film WinUI draws it. Over a window that came up under the resting mouse nobody
+        // may ask for that window's pointer, so ours, which draws nothing, stays there, whatever ended the rest. The mouse put where it
+        // already is has Windows ask. Once each time the hidden pointer comes back, never per look.
+        if (!other && !UnderAnother()) return;
         if (Bar.Frame.FrameNative.GetCursorPos(out var at)) SetCursorPos(at.X, at.Y);
-        Log("another window is over the film where the mouse rests: the pointer is back");
+        string why = other ? "it came up where the mouse rests" : !_front ? "the film lost the front" : !_m.Full ? "the film left full screen" : "the controls came back";
+        Log($"another window is over the film under the mouse ({why}): the pointer is back");
     }
-    bool _other;
 
-    /// Is the window under the mouse another one than this? Asked as the film's place moves on (about four times a second), and only while the pointer is hidden.
+    /// Is the window under the mouse another one than this? Asked as the film's place moves on (about four times a second), and once when the hidden pointer comes back.
     bool UnderAnother()
     {
         if (!Bar.Frame.FrameNative.GetCursorPos(out var at)) return false;
@@ -456,13 +455,15 @@ internal sealed partial class PlayerPage : Grid
 {
     bool _off;
 
-    public void Pointer(bool shown)
+    /// True: it changed.
+    public bool Pointer(bool shown)
     {
-        if (_off == !shown) return;
+        if (_off == !shown) return false;
         _off = !shown;
         // A pointer let go of after it was set draws nothing; no pointer of its own (null) is the usual one again.
         var none = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
         ProtectedCursor = none;
         none?.Dispose();
+        return true;
     }
 }
