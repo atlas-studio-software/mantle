@@ -405,6 +405,21 @@ public class TaskViewPageTests
     }
 
     [Fact]
+    public void While_a_switch_is_under_way_no_front_ends_it_or_takes_the_keyboard_back()
+    {
+        var fronts = new (TaskViewFront? F, bool Retook, TaskViewBlur After)[]
+        {
+            (new(9, false, Main), false, TaskViewBlur.TakeBack), (new(9, false, Main), true, TaskViewBlur.StayWithout), (null, false, TaskViewBlur.TakeBack),
+            (new(9, true, Main), false, TaskViewBlur.EndMantle), (new(9, false, Left), false, TaskViewBlur.EndOtherScreen),
+        };
+        foreach (var (f, retook, after) in fronts)
+        {
+            Assert.Equal(TaskViewBlur.Ignore, TaskViewRules.Blur(false, f, 7, Main, retook, switching: true));
+            Assert.Equal(after, TaskViewRules.Blur(false, f, 7, Main, retook));
+        }
+    }
+
+    [Fact]
     public void The_words_for_an_old_list_and_a_window_still_open()
     {
         Assert.Equal("These are the windows from 8 s ago: the current list could not be read (it is restarting). Some may have closed.", TaskViewRules.OldListWords(8100, "it is restarting"));

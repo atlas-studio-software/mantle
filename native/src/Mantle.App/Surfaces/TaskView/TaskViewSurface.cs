@@ -11,6 +11,7 @@ using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Osd;
 using Mantle.App.Surfaces.Switcher;
+using Mantle.Core.Commands;
 using Mantle.Core.Features.Switcher;
 using Mantle.Core.Features.TaskView;
 using Mantle.Core.Lifecycle;
@@ -52,6 +53,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
     TaskViewSession? _s;
     int _round;                                  // one more on every open and close: work of an older one has lost
     bool _up, _landed, _retook, _saidTyping;
+    bool _switching;                             // a switch to a window is asked for and not answered yet
     IntPtr _prev;
     PhysRect _screen;
     double _scale = 1;
@@ -278,7 +280,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         if (_win == null) Make();
         TaskViewOverlay.Instance.Made(true);
         _s = s;
-        _landed = _retook = _saidTyping = false;
+        _landed = _retook = _saidTyping = _switching = false;
         if (_up) Park();
         _screen = ScreenFor(s.List);
         _scale = ScaleOf(_screen);
@@ -494,7 +496,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             PhysRect? at = FrameNative.GetWindowRect(f, out var r) ? new PhysRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
             front = new(f.ToInt64(), pid == (uint)Environment.ProcessId, at);
         }
-        switch (TaskViewRules.Blur(f == _hwnd, front, _hwnd.ToInt64(), _screen, _retook))
+        switch (TaskViewRules.Blur(f == _hwnd, front, _hwnd.ToInt64(), _screen, _retook, _switching))
         {
             case TaskViewBlur.EndMantle: Do(_page.Dismiss(TaskViewRules.EndMantleWhy)); break;
             case TaskViewBlur.EndOtherScreen: Do(_page.Dismiss(TaskViewRules.EndOtherScreenWhy)); break;
@@ -545,9 +547,13 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         {
             for (var ask = first; ask is not null;)
             {
-                if (ask.Verb == "activate") SwitcherOverlay.AllowForeground(-1);   // the right to come forward is this window's to give
-                var r = await _ctx.CallAsync("taskview." + ask.Verb, ask.Args(s.Seq));
+                bool switches = ask.Verb == "activate";
+                if (switches) { SwitcherOverlay.AllowForeground(-1); _switching = true; }   // the right to come forward is this window's to give
+                CommandResult r;
+                try { r = await _ctx.CallAsync("taskview." + ask.Verb, ask.Args(s.Seq)); }
+                finally { if (switches && _s?.Seq == s.Seq) _switching = false; }           // a newer open has its own
                 if (_s?.Seq != s.Seq || _win == null) return;
+                if (switches && !r.Ok) Deactivated();   // a front lost during the switch was ignored, and Windows won't tell it again
                 var (fresh, created, ended) = ask.Verb == "desk" && r.Ok ? ReadDesk(r.Result) : default;
                 if (ended) return;
                 var next = _page.Answered(ask, r.Ok, fresh, created);

@@ -54,9 +54,10 @@ public static class TaskViewRules
     }
 
     /// <summary>onBlur(), after its 120 ms grace. A window whose place cannot be read counts as on this screen.</summary>
-    public static TaskViewBlur Blur(bool haveKeyboard, TaskViewFront? front, long self, PhysRect screen, bool retook)
+    public static TaskViewBlur Blur(bool haveKeyboard, TaskViewFront? front, long self, PhysRect screen, bool retook, bool switching = false)
     {
-        if (haveKeyboard) return TaskViewBlur.Ignore;
+        // while a switch it asked for is under way the front is meant to leave: taking it back would make the switch fail
+        if (haveKeyboard || switching) return TaskViewBlur.Ignore;
         if (front is { Hwnd: not 0 } f)
         {
             if (f.Hwnd == self) return TaskViewBlur.Ignore;
