@@ -76,20 +76,28 @@ internal sealed partial class ShotCardSurface : ISurface
     /// A new card: also over one that is still sliding out (it stays up, with the new words).
     void Begin(ShotCard c)
     {
+        _parts = Mantle.App.Shell.Diagnostics.OpenParts.Of(_ctx.Test, $"card #{c.Seq}", _ctx.Log.Line, _ctx.Dispatcher);
         _idle?.Dispose(); _idle = null;
         bool fresh = !_visible;
         MakeWindow();
         ResetLife();
         _card = c;
+        _parts?.Mark("the shadow window");
         Fill(c);
         LoadPicture(c);
+        _parts?.Mark("Fill");
         Place();
+        _parts?.Mark("Settle");
         Reveal();
+        _parts?.Mark("Reveal");
         SlideIn(fresh);
         StartLife(c.LifeMs);
         WatchLayout(c.Seq);
         _ctx.Log.Line($"#{c.Seq}: card up ({c.Kind}{(c.Saved ? ", saved" : c.CanSave ? ", can save" : "")}{(c.Warn != null ? ", warning" : "")}, {c.LifeMs} ms)");
+        _parts?.End(); _parts = null;
     }
+
+    Mantle.App.Shell.Diagnostics.OpenParts? _parts;                         // --test: what a card spends the UI thread on
 
     /// The same card says something else (saved, a warning): no slide, at least the time the feature gives it.
     void Update(ShotCard c)
@@ -128,11 +136,14 @@ internal sealed partial class ShotCardSurface : ISurface
         if (_win != null) return;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         BuildLook();
+        _parts?.Mark("BuildLook");
         _win = new Window { Title = Title, Content = _root };
+        _parts?.Mark("new Window");
         var p = OverlappedPresenter.Create();
         p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = false; p.IsAlwaysOnTop = true;
         p.SetBorderAndTitleBar(false, false);
         _win.AppWindow.SetPresenter(p);
+        _parts?.Mark("SetPresenter");
         _win.AppWindow.IsShownInSwitchers = false;
         _win.SystemBackdrop = new TransparentBackdrop();
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
@@ -146,6 +157,7 @@ internal sealed partial class ShotCardSurface : ISurface
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         _win.Activated += OnActivated;
+        _parts?.Mark("backdrop, styles");
         _win.Closed += (_, _) => { if (_win != null) { _win = null; Forget(); _ctx.Log.Line("the window was closed from outside"); } };
         _visible = false; _flat = false;
         if (!Mantle.App.Host.Quiet) _shade = new ClickThroughPicture("Mantle card shadow");
