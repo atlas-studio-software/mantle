@@ -16,7 +16,7 @@ processes and about 700 MB.
 | `Mantle.Native.sln`, `Directory.Build.props`, `global.json` | the solution and the shared build settings (.NET 10 LTS, Windows App SDK pinned) |
 | `src/Mantle.App/` | the WinUI 3 app, `MantleNative.exe`: unpackaged, single instance per profile; the bar is the first surface. UI Automation ids: `AUTOMATION.md` |
 | `src/Mantle.Core/` | non-UI services: arguments, data paths, logging, single instance, and the read-only reader for the Electron app's `%APPDATA%\mantle` files (inventory: `DATA.md`) |
-| `src/Mantle.Sidecar/` | `sidecar/*.cs` compiled **linked** (not copied) under .NET 10, so Electron and native share one source during the port; the verdict and the blocker list are in its `README.md` |
+| `src/Mantle.Sidecar/` | `sidecar/*.cs` compiled **linked** under .NET 10, so Electron and native share one source during the port; the few lines native needs different are in `native-edits.xml` there, and `tools/build-helper.ps1` builds the exe native ships and runs with them (never `sidecar/build.ps1`); the verdict and the blocker list are in its `README.md` |
 | `tests/Mantle.Core.Tests/` | unit tests of Mantle.Core |
 | `tests/Mantle.Sidecar.Tests/` | in-process behaviour tests of the linked sidecar code |
 | `tests/Mantle.UiTests/` | FlaUI UI automation of the real app (real clicks; runner only) |

@@ -222,7 +222,7 @@ internal sealed partial class PlayerWindow
     {
         if (!_up || Closing || p == 0) return;
         if ((p & (PlayerPart.Session | PlayerPart.Now | PlayerPart.Transport | PlayerPart.Position)) != 0) _session?.Render();
-        if ((p & PlayerPart.Now) != 0 && _win != null && _win.Title != _m.WindowTitle) _win.Title = _m.WindowTitle;
+        // the window itself stays "Mantle Player": Alt+Tab and the bar know it by its exact title (what plays is said in the bar at its top)
         if (_minimized) { _owed |= p; return; }
         if ((p & (PlayerPart.Window | PlayerPart.Now | PlayerPart.View)) != 0) Layout();
         if ((p & (PlayerPart.Now | PlayerPart.Window)) != 0) Put(_titleT, _m.WindowTitle);

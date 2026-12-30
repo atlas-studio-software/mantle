@@ -9,6 +9,9 @@ the **same files**, so the native app can use that code while the Electron build
 - **All 131 `sidecar/*.cs` files compile LINKED, unchanged**, as a `net10.0-windows10.0.26100.0`
   class library, in all three define variants of `build.ps1` (winmd, winrt, none). Nothing in
   `sidecar/` was edited and nothing is copied.
+- Since 2026-12-29 native's helper differs in two lines (`native-edits.xml`: Mantle's own app windows in the window lists).
+  Those two files are compiled from edited copies, here and in the exe that ships (`native/tools/build-helper.ps1`); `sidecar/`
+  itself stays as Electron has it.
 - It takes **3 shim files** in `Shims/` (AclCompat, FileStreamShadow, WinRtCompat; this folder only,
   never seen by csc) and one target-framework choice; a 4th, TextCompat, holds helpers the runtime
   edits E6-E9 call. Before them the stock build had **9 errors in 3 files** (winmd variant; 5 in 1
@@ -49,7 +52,7 @@ and `tests/inproc.txt`; with `-ProveEdits` the same again under `native/out/side
 | setting | value | why |
 | --- | --- | --- |
 | `TargetFramework` | `net10.0-windows10.0.26100.0` | The CsWinRT projection of the Windows SDK replaces `build.ps1`'s raw winmd references. **26100, not 22621**: Recorder.cs uses `GraphicsCaptureSession.IncludeSecondaryWindows` / `MinUpdateInterval` (CS1061 on 22621). A project that references this library needs 26100+ too (Mantle.App is on 22621 today). `TargetPlatformMinVersion` stays 19041. |
-| `Compile` | `..\..\..\sidecar\*.cs` with `Link=` | linked, never copied; `SidecarExcludeFiles` (empty) is the exclude list |
+| `Compile` | `..\..\..\sidecar\*.cs` with `Link=` | linked; the files `native-edits.xml` names (`NativeEditedFiles`: AltTab.cs, Desktops.cs) are compiled from the edited copy in `obj\native-edits`; `SidecarExcludeFiles` (empty) is the exclude list |
 | defines | `SidecarVariant`: winmd = `MANTLE_WINMD;MANTLE_UIA` (default, the shipped `-NoUnion` build), winrt = `MANTLE_WINRT;MANTLE_UIA` (a csc build on a box with the Windows SDK), none = `MANTLE_UIA` | the same code paths as each csc variant |
 | `UseWindowsForms`, `UseWPF` | true | WinForms (the message loop, Screen, Clipboard, Drawing); WPF only for UIAutomationClient/Types (TrayUia, MenuBar, Emoji) |
 | packages | System.Management, System.Data.OleDb, System.ServiceProcess.ServiceController 10.0.0 | GAC assemblies in the Framework (`/r:` in build.ps1), Windows-only packages in .NET |

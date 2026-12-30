@@ -4,7 +4,7 @@
 #
 #   pwsh -NoProfile -File native/src/Mantle.Sidecar/check.ps1              the 3 variants + the tests
 #   pwsh -NoProfile -File native/src/Mantle.Sidecar/check.ps1 -Compare     also build the csc exe
-#        (sidecar/build.ps1 -NoUnion) and the .NET exe, and compare them over stdio in the tests
+#        (tools/build-helper.ps1 -NoUnion, the one that ships) and the .NET exe, and compare them over stdio in the tests
 #   ... -Compare -ProveEdits   then apply sidecar-edits.psd1 to THIS checkout's sidecar/ (refused
 #        outside CI: it is for the runner's throwaway checkout), prove the csc build sees the original
 #        text, build csc (both routes) and .NET (3 variants, without the FileStream stopgap), run the
@@ -111,14 +111,14 @@ function Invoke-Pass([string]$tag, [string]$out, [string[]]$props) {
     }
   }
 
-  # How many sidecar files went in linked, and how many files of ours.
-  $linked = 0; $shims = 0
+  # How many sidecar files went in linked, how many as a copy with native's own lines (native-edits.xml), and how many files of ours.
+  $linked = 0; $copies = 0; $shims = 0
   try {
     $items = (dotnet msbuild $proj -nologo '-getItem:Compile' @props | Out-String | ConvertFrom-Json).Items.Compile
-    foreach ($i in $items) { if ($i.Link -like 'sidecar*') { $linked++ } else { $shims++ } }
+    foreach ($i in $items) { if ($i.EditedCopy -eq 'true') { $copies++ } elseif ($i.Link -like 'sidecar*') { $linked++ } else { $shims++ } }
   } catch { Say ('could not list the Compile items: ' + $_.Exception.Message) }
   $total = @(Get-ChildItem (Join-Path $sidecarDir '*.cs')).Count
-  Say ('compile items: {0} of {1} sidecar/*.cs linked, {2} shim files' -f $linked, $total, $shims)
+  Say ('compile items: {0} of {1} sidecar/*.cs linked, {2} as a copy with the lines of native-edits.xml, {3} shim files' -f $linked, $total, $copies, $shims)
 
   $testLine = 'tests not run'; $testsOk = $false; $diffs = 0
   $primaryOk = $results.Contains('winmd') -and $results['winmd'].Ok
@@ -129,7 +129,7 @@ function Invoke-Pass([string]$tag, [string]$out, [string[]]$props) {
       dotnet build $proj -c Release -nologo --no-incremental '-p:SidecarVariant=winmd' '-p:SidecarExe=true' "-p:OutDir=$exeDir" @props '-clp:ErrorsOnly;NoSummary' | Select-Object -Last 8 | Where-Object { $_ -match 'error' } | ForEach-Object { Say ('  exe: ' + (Cut $_ 240)) }
       if ($LASTEXITCODE -eq 0) { $env:MANTLE_SIDECAR_NET_EXE = Join-Path $exeDir 'Mantle.Sidecar.exe'; Say 'net exe: built (winmd variant)' } else { Say 'net exe: build FAILED' }
       $cscOut = Join-Path $binTag 'csc\Mantle.Sidecar.exe'
-      $cscLog = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\..\..\sidecar\build.ps1') -NoUnion -Out $cscOut 2>&1
+      $cscLog = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\..\tools\build-helper.ps1') -NoUnion -Out $cscOut 2>&1
       if ($LASTEXITCODE -eq 0 -and (Test-Path $cscOut)) { $env:MANTLE_SIDECAR_CSC_EXE = $cscOut; Say ('csc exe: built with -NoUnion (MANTLE_WINMD, the shipped variant): ' + (Cut ((@($cscLog) | Select-Object -Last 1) -replace [regex]::Escape($root), '.') 200)) }
       else { Say 'csc exe: build FAILED'; @($cscLog) | Select-Object -Last 10 | ForEach-Object { Say ('  csc: ' + $_) } }
     }
@@ -174,10 +174,10 @@ function Invoke-Pass([string]$tag, [string]$out, [string[]]$props) {
 
   $parts = @()
   foreach ($k in $results.Keys) { $r = $results[$k]; $parts += $(if ($r.Ok) { $k + ' built' } else { '{0}: {1} errors in {2} files' -f $k, $r.Errors, $r.ErrFiles }) }
-  $allOk = @($results.Values | Where-Object { -not $_.Ok }).Count -eq 0
+  $allOk = @($results.Values | Where-Object { -not $_.Ok }).Count -eq 0 -and ($linked + $copies) -eq $total
   return [pscustomobject]@{
     Ok = ($allOk -and ($NoTests -or $testsOk))
-    Text = '{0}: {1}; {2}/{3} sidecar files linked, {4} shims; {5}{6}' -f $tag, ($parts -join ', '), $linked, $total, $shims, $testLine, $(if ($Compare) { '; ' + $diffs + ' behaviour differences in compare.txt' } else { '' })
+    Text = '{0}: {1}; {2}/{3} sidecar files compiled ({4} linked, {5} edited copies), {6} shims; {7}{8}' -f $tag, ($parts -join ', '), ($linked + $copies), $total, $linked, $copies, $shims, $testLine, $(if ($Compare) { '; ' + $diffs + ' behaviour differences in compare.txt' } else { '' })
   }
 }
 

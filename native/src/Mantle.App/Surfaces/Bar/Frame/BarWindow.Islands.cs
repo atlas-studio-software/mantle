@@ -44,6 +44,8 @@ public sealed partial class BarWindow
     // the clock's two inks and "+N" (its ink and fill)
     SolidColorBrush _isText = null!, _isText2 = null!, _isSunk = null!;
     string _islandShadowKey = "", _islandsSaid = "";
+    Action? _islandShadowNext;
+    bool _islandShadowBusy; // a shadow is being drawn off the UI thread (DrawIslandShadow); a newer one waits for it
     Image? _islandShadow;   // the float shadow bitmap's one Image in ShadowHost (IslandShadow)
 
     /// The islands' kept brushes, made once (Theme/Levitate.xaml's LvBar* and the islands accent); PaintIslandInks puts
@@ -122,7 +124,7 @@ public sealed partial class BarWindow
         _lvDock = IslandPanel("bar dock island", DockIsland);
         _lvRight = IslandPanel("bar right island", RightIsland);
         Pill.SizeChanged += (_, _) => LayoutIslands("the band was sized");
-        DockRow.SizeChanged += (_, _) => LayoutIslands("the dock changed size");
+        DockRow.SizeChanged += (_, _) => Mantle.Core.Logging.UiSlice.Run("the bar's islands", "the dock changed size", () => LayoutIslands("the dock changed size"));
         RightCluster.SizeChanged += (_, _) => LayoutIslands("the status island changed size");
         PaintIslandInks();
         Host.Log.Line("bar look: three islands (lane r13-bar-islands); MANTLE_TEST_GLASS=electron keeps the pill");
@@ -211,7 +213,9 @@ public sealed partial class BarWindow
     }
 
     /// The float shadow round the three islands, one bitmap the size of the window's content, redrawn only when a box,
-    /// the size or the scale changed.
+    /// the size or the scale changed. The blur runs off the UI thread, as the launcher's and the switcher's do: drawn on
+    /// it, every app that came to or left the dock held the bar for the whole blur (two in a row at start-up held it
+    /// 322 ms on a cloud PC, over StartupStallTests' 250). The shadow shown stays until the new one is ready.
     void IslandShadow(BarIslandsLayout l, bool noDock)
     {
         double s = _scale > 0 ? _scale : 1;
@@ -234,9 +238,40 @@ public sealed partial class BarWindow
             ShadowHost.Children.Clear();
             ShadowHost.Children.Add(_islandShadow);
         }
-        _islandShadow.Source = LevitateShadow.Bitmap(wp, hp, s, boxes);
-        _islandShadow.Width = wp / s;
-        _islandShadow.Height = hp / s;
+        DrawIslandShadow(key, wp, hp, s, boxes);
+    }
+
+    /// One drawing at a time: sizes that change meanwhile are drawn once, at the newest, when it is done.
+    void DrawIslandShadow(string key, int wp, int hp, double s, CssShadow.Box[] boxes)
+    {
+        _islandShadowNext = () => DrawIslandShadow(key, wp, hp, s, boxes);
+        if (_islandShadowBusy) return;
+        _islandShadowNext = null;
+        _islandShadowBusy = true;
+        var dq = DispatcherQueue;
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            byte[]? px = null;
+            string why = "";
+            try {
+                px = new byte[wp * hp * 4];
+                CssShadow.Into(px, wp, hp, s, boxes, LevitateShadow.Float);
+            } catch (Exception e) { px = null; why = PlatformWords.Why(e); }
+            dq.PostUi("the bar's shadow", () =>
+            {
+                _islandShadowBusy = false;
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _islandShadow == null) return;
+                if (px != null) {
+                    _islandShadow.Source = CssShadow.FromPixels(px, wp, hp);
+                    _islandShadow.Width = wp / s;
+                    _islandShadow.Height = hp / s;
+                } else {
+                    Host.Log.Line($"bar islands: the shadow could not be drawn ({why}); the one before it stays until the next change");
+                    if (key == _islandShadowKey) _islandShadowKey = "";
+                }
+                _islandShadowNext?.Invoke();
+            });
+        });
     }
 
     /// The theme changed: the inks, the frost's dim and film.

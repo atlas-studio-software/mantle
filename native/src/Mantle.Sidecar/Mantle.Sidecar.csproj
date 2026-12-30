@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Mantle.Sidecar: the Electron build's C# sidecar (sidecar/*.cs) compiled UNDER MODERN .NET, as a
-    class library, from the SAME source files. Nothing is copied: every sidecar file is LINKED from
-    ../../../sidecar, so the csc.exe (.NET Framework 4, C# 5) build in sidecar/build.ps1 and this
-    build always compile identical text. Anything this build needs that the csc build must not see
+    class library, from the SAME source files. Every sidecar file is LINKED from ../../../sidecar,
+    except the ones in NativeEditedFiles: of those a copy is compiled that native-edits.ps1 writes to
+    obj/native-edits, the same text with native's own lines (native-edits.xml) put in. The exe that
+    ships (tools/build-helper.ps1, csc.exe, C# 5) gets the same lines from the same list, so both
+    builds always compile identical text. Anything this build needs that the csc build must not see
     lives in THIS folder (Shims/), never in sidecar/.
 
     Properties (all optional):
@@ -75,10 +77,16 @@
     <!-- Files of sidecar/ that cannot compile here even with a shim, as ..\..\..\sidecar\Name.cs
          separated by ';' (each one says why in README.md). Empty means every sidecar file compiles. -->
     <SidecarExcludeFiles></SidecarExcludeFiles>
+    <!-- The files native-edits.xml names, in its order (the script stops the build when they differ). -->
+    <NativeEditedFiles>AltTab.cs;Desktops.cs</NativeEditedFiles>
+    <NativeEditsDir>$(BaseIntermediateOutputPath)native-edits\</NativeEditsDir>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\..\sidecar\*.cs" Exclude="$(SidecarExcludeFiles)" Link="sidecar\%(Filename)%(Extension)" />
+    <NativeEditedFile Include="$(NativeEditedFiles)" />
+    <NativeEditedOriginal Include="@(NativeEditedFile->'..\..\..\sidecar\%(Identity)')" />
+    <Compile Include="..\..\..\sidecar\*.cs" Exclude="$(SidecarExcludeFiles);@(NativeEditedOriginal)" Link="sidecar\%(Filename)%(Extension)" />
+    <Compile Include="@(NativeEditedFile->'$(NativeEditsDir)%(Identity)')" Link="sidecar\%(Filename)%(Extension)" EditedCopy="true" />
     <Compile Include="Shims\**\*.cs" />
     <!-- SidecarEdited=true: sidecar/ carries edit E1 (sidecar-edits.psd1), so the stopgap goes.
          Only check.ps1 -ProveEdits sets it, on the runner's patched checkout. -->
@@ -92,6 +100,13 @@
     <PackageReference Include="System.Data.OleDb" Version="10.0.0" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
+
+  <!-- Again only when the list, the script or one of the originals changed. -->
+  <Target Name="WriteNativeEdits" BeforeTargets="CoreCompile"
+          Inputs="native-edits.xml;native-edits.ps1;$(MSBuildProjectFile);@(NativeEditedOriginal)" Outputs="$(NativeEditsDir)written.stamp">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\native-edits.ps1&quot; -Out &quot;$(NativeEditsDir.TrimEnd('\'))&quot; -Expect &quot;$(NativeEditedFiles)&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" StandardOutputImportance="low" />
+    <Touch Files="$(NativeEditsDir)written.stamp" AlwaysCreate="true" />
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mantle.Sidecar.Tests" />

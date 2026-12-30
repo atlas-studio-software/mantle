@@ -49,7 +49,7 @@ WinUI (Mantle.App, folder `src/Mantle.App/Shell/Levitate/`), kept thin:
 How a surface uses it: make a `LevitatePanel(name, radius)` per island, put `Picture`, `Dim` and `Film` (in that order)
 under the island's own content in a Grid, call `Place(hwnd, islandElement, dark)` when the window is placed / laid out /
 moved and `Theme(dark)` on a theme change, `Down()` when hidden, `Release()` when closed. Draw the island's shadow with
-`LevitateShadow.Bitmap(...)` in an Image behind it (the window needs room: up to 60 DIP below for float, 88 for
+`CssShadow.Into(..., LevitateShadow.Float)` on a pool thread and `CssShadow.FromPixels` in an Image behind it (the window needs room: up to 60 DIP below for float, 88 for
 float-hi). Bind radii, gaps, padding and control fills to the `Lv*` resources. Switch panels with
 `LevitateMotion.SinkOut(old)` / `LevitateMotion.LiftIn(new)`; move a selection indicator with `LevitateMotion.Slide(...,
 instant: true)` the first time, then `instant: false`.

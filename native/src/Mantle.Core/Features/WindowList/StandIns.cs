@@ -16,20 +16,23 @@ namespace Mantle.Core.Features.WindowList;
 public sealed record OwnApp(string Key, string Title, string Aumid, string WindowsName, string WindowsTarget, string Command, string Icon);
 
 /// <summary>
-/// Mantle Settings and Mantle Task Manager as apps on the bar (lib/mantle-apps.js, BAR-291..294): which window is one, which
+/// Mantle Settings, Task Manager, Files and Player as apps on the bar (lib/mantle-apps.js, BAR-291..294): which window is one, which
 /// pin of Windows' own app one stands in for, its icon, and whether it can open right now. Windows' pins are never
 /// changed: a pin of Windows' Settings keeps its place and its shortcut, and opens Mantle's. A pin of Windows' Media Player
-/// (PLAY-010) is stood in for only once Mantle Player has a window: until then it stays Windows' own. Files is not here yet.
+/// (PLAY-010) is stood in for only once Mantle Player has a window: until then it stays Windows' own.
 /// </summary>
 public static class StandIns
 {
     public static readonly OwnApp Settings = new("settings", "Mantle Settings", "Mantle.Settings", "Windows Settings", "ms-settings:", "settings.open", "mantle-settings-64.png");
     public static readonly OwnApp TaskManager = new("taskmgr", "Mantle Task Manager", "Mantle.TaskManager", "Windows Task Manager",
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Taskmgr.exe"), "taskmgr.open", "mantle-taskmgr-64.png");
+    public static readonly OwnApp Files = new("files", "Mantle Files", "Mantle.Files", "File Explorer",
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "files.open", "mantle-files-64.png");
     public static readonly OwnApp Player = new("player", "Mantle Player", "Mantle.Player", "Media Player",
         @"shell:AppsFolder\Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "player.open", "mantle-player-64.png");
-    public static readonly IReadOnlyList<OwnApp> All = new[] { Settings, TaskManager, Player };
+    public static readonly IReadOnlyList<OwnApp> All = new[] { Settings, TaskManager, Files, Player };
 
+    const string ExplorerAumid = "microsoft.windows.explorer";
     const string MediaPlayerAumid = "microsoft.zunemusic_8wekyb3d8bbwe!";
     const string WinSettingsAumid = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
     public const string IconResource = "Mantle.Core.AppIcons.";
@@ -54,12 +57,14 @@ public static class StandIns
         return null;
     }
 
-    /// A pin of Windows' own Settings or Task Manager, or of its Media Player when Mantle Player has a window to open.
+    /// A pin of Windows' own Settings, Task Manager or File Explorer, or of its Media Player when Mantle Player has a window to
+    /// open. A pin of explorer.exe WITH arguments is a shortcut to one folder and stays what it is.
     public static OwnApp? StandInFor(Pin p, bool player = false)
     {
         if (Same(p.Aumid, WinSettingsAumid) || Same(Base(p.Exe), "systemsettings.exe") || Same(Base(p.Target), "systemsettings.exe")
             || (p.Target?.Trim().StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) ?? false)) return Settings;
         if (Same(Base(p.Exe), "taskmgr.exe") || Same(Base(p.Target), "taskmgr.exe")) return TaskManager;
+        if (Same(p.Aumid, ExplorerAumid) || ((Same(Base(p.Exe), "explorer.exe") || Same(Base(p.Target), "explorer.exe")) && string.IsNullOrWhiteSpace(p.Args))) return Files;
         if (player && (p.Aumid?.Trim().StartsWith(MediaPlayerAumid, StringComparison.OrdinalIgnoreCase) ?? false)) return Player;
         return null;
     }

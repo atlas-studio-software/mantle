@@ -6,9 +6,10 @@
                                               [-BuildMode aot|sc]
 
   Stages (default: all, in this order):
-    build    publish.ps1 -Mode <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln
+    build    tools/build-helper.ps1 (Mantle.Sidecar.exe with native's own lines, to sidecar\bin), publish.ps1 -Mode
+             <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln
              and of tests/Mantle.Sidecar.Tests and tests/Mantle.UiTests (not in the solution): the stage
-             fails when any of the three does not compile, and names it.
+             fails when any of the four does not compile, and names it.
              BuildMode aot (Native AOT, what ships; the default) or sc (self-contained + ReadyToRun: the
              fallback if AOT breaks something; also env NATIVE_CI_BUILD_MODE=sc). Every later stage tests
              that one exe.
@@ -176,6 +177,9 @@ function Coded([string]$name, [string]$kind) {
 }
 
 function Stage-build {
+  # The helper every later stage runs, and the one -Zip packs. A set-up step may have put sidecar/build.ps1's exe there:
+  # that one is Electron's, without native's own lines (src/Mantle.Sidecar/native-edits.xml). Same kind of build as before.
+  $helperCode = Run 'build-helper' 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'build-helper.ps1'))
   $bin = Join-Path $Out 'bin\MantleNative'
   $pub = Join-Path $logs "publish-$BuildMode.txt"
   $zipArg = @(); if ($Zip) { $zipArg = @('-Zip') }
@@ -191,6 +195,7 @@ function Stage-build {
   $warn = Coded 'build' 'warning'
   # every project is built even when an earlier one failed: one run then names all that do not compile
   $bad = @()
+  if ($helperCode -ne 0) { $bad += "tools/build-helper.ps1, exit $helperCode`: $(Short (Get-Content (Join-Path $logs 'build-helper.log') -Tail 1))" }
   if ($pubCode -ne 0) { $bad += "publish ${BuildMode}: $(Short $pubLine)" }
   if ($code -ne 0) { $bad += "dotnet build of Mantle.Native.sln, exit $code, $(Coded 'build' 'error') error line(s)" }
   # Not in the solution, so nothing else here compiles them; the sidecar stage builds and runs them.
