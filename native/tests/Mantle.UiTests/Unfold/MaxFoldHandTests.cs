@@ -524,8 +524,9 @@ public sealed class MaxFoldHandTests
             JsonElement end = s.End(had);
             long took = t.ElapsedMilliseconds;
             // Restored again, its rectangle changes before Windows tells of it: a frame in between ends it as "moved", and the news then starts the restore's own.
+            // Minimized, a frame may find the window an icon before Windows tells of it: that frame ends it at once too, and calls it "closed".
             string said = Text(end, "cancelWhy");
-            Assert.IsTrue(Cut(end) && (said == why || (why == "changed again" && said == "moved")) && !end.GetProperty("endedSharp").GetBoolean(), $"{what}: {end}");
+            Assert.IsTrue(Cut(end) && (said == why || (why == "changed again" && said == "moved") || (why == "minimized" && said == "closed")) && !end.GetProperty("endedSharp").GetBoolean(), $"{what}: {end}");
             Assert.IsTrue(took < 700, $"{what}: the unfold stayed {took} ms");
             if (why == "changed again") Assert.IsTrue(Host.Until(() => s.Kinds("play", "skip").Count > seen, 1000, 5), what + ": the restore was not noticed: " + Said(s));
             if (why is not ("changed again" or "another window")) Gone(s, what);
