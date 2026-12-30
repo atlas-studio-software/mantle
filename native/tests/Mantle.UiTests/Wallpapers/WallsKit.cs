@@ -29,6 +29,7 @@ internal sealed class Walls : IDisposable
     public string Log { get { try { using var fs = new FileStream(Path.Combine(Ud, "mantle-native.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return new StreamReader(fs, Encoding.UTF8).ReadToEnd(); } catch (IOException) { return ""; } } }
 
     readonly string _profile, _theme;
+    bool _plain;
     readonly IReadOnlyDictionary<string, string>? _env;
 
     Walls(string name, string theme, IReadOnlyDictionary<string, string>? env)
@@ -46,12 +47,15 @@ internal sealed class Walls : IDisposable
     public static Walls Up(string name, string theme, IReadOnlyDictionary<string, string>? env, params (string Id, string Type, string Entry, byte[] Bytes)[] items) => Up(name, theme, env, null, items);
 
     /// <param name="more">adds to the library before Mantle starts: its folder and the items of library.json</param>
-    public static Walls Up(string name, string theme, IReadOnlyDictionary<string, string>? env, Action<string, JsonArray>? more, params (string Id, string Type, string Entry, byte[] Bytes)[] items)
+    public static Walls Up(string name, string theme, IReadOnlyDictionary<string, string>? env, Action<string, JsonArray>? more, params (string Id, string Type, string Entry, byte[] Bytes)[] items) => Up(name, theme, env, more, false, items);
+
+    /// <param name="plain">without administrator rights, as a person runs it: Windows gives an elevated window no drag and drop</param>
+    public static Walls Up(string name, string theme, IReadOnlyDictionary<string, string>? env, Action<string, JsonArray>? more, bool plain, params (string Id, string Type, string Entry, byte[] Bytes)[] items)
     {
         Host.Guard();
         if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
         Win32.DpiAware();
-        var w = new Walls(name, theme, env);
+        var w = new Walls(name, theme, env) { _plain = plain };
         var list = new JsonArray();
         foreach (var (id, type, entry, bytes) in items) {
             string? thumb = type is "picture" or "gif" ? entry : null;            // as WallpaperAdd writes it: a picture is its own thumbnail
@@ -62,7 +66,7 @@ internal sealed class Walls : IDisposable
         more?.Invoke(w.Library, list);
         File.WriteAllText(Path.Combine(w.Library, "library.json"), new JsonObject { ["version"] = 1, ["selected"] = null, ["items"] = list, ["removed"] = new JsonArray(),
             ["lively"] = new JsonObject { ["importedAt"] = "2026-03-04T12:00:00.000Z" } }.ToJsonString());
-        w.Proc = Host.Track(Process.Start(w.Psi(false))!);
+        w.Proc = Host.Track(plain ? Files.FilesPlainStart.Start(w.Psi(false)) : Process.Start(w.Psi(false))!);
         object? h = Host.Until(() => w.Proc.HasExited ? "exited" : w.Layer() is var l && l != IntPtr.Zero ? (object)l : null, 30000);
         if (h is not IntPtr layer) { Assert.Fail(h is string ? $"the app exited (code {w.Proc.ExitCode}) before its desktop layer appeared" : "no desktop layer window in 30 s"); return w; }
         Host.Started(() => w.Log);
@@ -87,6 +91,13 @@ internal sealed class Walls : IDisposable
 
     public void Second(string arg)
     {
+        if (_plain)                                                         // what it writes cannot be read then
+        {
+            using var q = Files.FilesPlainStart.Start(Psi(false, arg));
+            Assert.IsTrue(q.WaitForExit(15000), $"the second start ({arg}) did not exit in 15 s");
+            Assert.AreEqual(0, q.ExitCode, $"the second start ({arg})");
+            return;
+        }
         using var p = Process.Start(Psi(true, arg))!;
         var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
         Assert.IsTrue(p.WaitForExit(15000), $"the second start ({arg}) did not exit in 15 s");

@@ -16,16 +16,30 @@ public class WallsHandTests
     public void A_picture_and_a_folder_dragged_in_are_added_and_stay_where_they_were()
     {
         string mine = Path.Combine(Path.GetTempPath(), "mantle-walls-drag-" + Guid.NewGuid().ToString("N")[..8]);
-        string pic = Path.Combine(mine, "Zephyr hills.png"), page = Path.Combine(mine, "Zephyr page"), index = Path.Combine(page, "index.html");
+        string pic = Path.Combine(mine, "Zephyr hills.png"), late = Path.Combine(mine, "Zephyr lake.png"), page = Path.Combine(mine, "Zephyr page"), index = Path.Combine(page, "index.html");
         Directory.CreateDirectory(page);
         File.WriteAllBytes(pic, WallsWindow.Scene(5));
+        File.WriteAllBytes(late, WallsWindow.Scene(6));
         File.WriteAllText(index, "<!doctype html><title>Zephyr page</title><body style=\"background:#406080\">");
         try
         {
-            using var w = new WallsWindow("hand-drag", items: WallsWindow.Pictures(2));
+            using var w = new WallsWindow("hand-drag", plain: true, items: WallsWindow.Pictures(2));
             w.Until(() => w.Cards().Count == 2, "the two it starts with");
             var b = w.Win.BoundingRectangle;
             var mid = new Point(b.X + b.Width / 2, b.Y + b.Height / 2);
+            var off = new Point(b.X - 60 > 60 ? b.X - 60 : 30, Math.Max(20, b.Y - 30));
+            Assert.IsFalse(b.Contains(off), $"no place beside the window {b}");
+            string[] Drags() => w.Up.Log.Split('\n').Where(l => l.Contains("a drag came in (")).Select(l => l.Trim()).ToArray();
+            using (var d = FilesDragSource.Words())
+            {
+                d.CarryTo(mid);
+                w.Until(() => Drags().Length == 1, "words dragged over the window are not in the log");
+                StringAssert.Contains(Drags()[0], "(no files; ");
+                Assert.IsFalse(Drags()[0].Contains("Zephyr"), "the log says what is carried: " + Drags()[0]);
+                Assert.IsFalse(w.Has("walls.drop"), "a drag without files is offered a drop");
+                d.Drop();
+                Assert.AreEqual(0u, d.Effect, "a drag without files was taken");
+            }
             using (var d = FilesDragSource.From(mine, pic, page))
             {
                 d.CarryTo(mid);
@@ -34,6 +48,12 @@ public class WallsHandTests
                 Assert.IsNotNull(w.El("walls.drop").FindFirstDescendant(cf => cf.ByName("Videos, GIFs and pictures are copied in. A folder or .zip is added as an HTML wallpaper.")), "what may be dropped is not said");
                 Thread.Sleep(500);
                 Host.Screenshot("walls-hand-drop");
+                Assert.AreEqual(2, Drags().Length, "one line for each drag: " + string.Join(" / ", Drags()));
+                StringAssert.EndsWith(Drags()[1], "a drag came in (files)");
+                d.Over(off);
+                w.Until(() => !w.Has("walls.drop"), "the drop card stays after the files have left the window");
+                d.Over(mid);
+                w.Until(() => w.Has("walls.drop"), "back over the window");
                 d.Drop();
                 Assert.AreEqual(1u, d.Effect, "a drop here copies");
             }
@@ -44,7 +64,19 @@ public class WallsHandTests
             Assert.AreEqual("web", types.GetValueOrDefault("Zephyr page"), "the folder: " + string.Join(", ", types));
             w.Until(() => w.Card("Zephyr hills") != null && w.Card("Zephyr page") != null, "their cards");
             w.Shot("hand-dropped");
-            Assert.IsTrue(File.Exists(pic) && File.Exists(index), "what was dragged is gone from its folder");
+
+            w.Click("walls.tab.builtin");
+            w.Until(() => w.Has("walls.shuffle"), "the built-in photos did not come");
+            using (var d = FilesDragSource.From(mine, late))
+            {
+                d.CarryTo(mid);
+                w.Until(() => w.Has("walls.drop"), "files over the built-in photos: no card says where they go");
+                d.Drop();
+                Assert.AreEqual(1u, d.Effect, "a drop over the built-in photos copies");
+            }
+            w.Until(() => !w.Has("walls.drop"), "the drop card stayed over the built-in photos");
+            w.Until(() => w.Library["items"]!.AsArray().Count == 5, "a drop over the built-in photos did not come into the library", 20000);
+            Assert.IsTrue(File.Exists(pic) && File.Exists(late) && File.Exists(index), "what was dragged is gone from its folder");
         }
         finally { try { Directory.Delete(mine, true); } catch (IOException) { } }
     }
@@ -73,7 +105,7 @@ public class WallsHandTests
                 front = Win32.GetForegroundWindow();
                 was = Win32.Grab(0, 0, sw, sh);
                 watch.Start();
-            }, WallsWindow.Pictures(3));
+            }, items: WallsWindow.Pictures(3));
             Assert.AreEqual(3, w.Cards().Count, "the window is there and works, for a test to read");
             Thread.Sleep(1500);
             Volatile.Write(ref done, true); watch.Join();

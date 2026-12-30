@@ -4,6 +4,7 @@ using System.Text;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.Files;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.Player;
@@ -23,8 +24,12 @@ internal sealed class PlayerRun : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _top;
 
-    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark", bool hover = false, string? features = null, bool early = false)
+    readonly bool _plain;                                                      // started without administrator rights, as a drag needs (FilesPlainStart)
+    Process Start(ProcessStartInfo psi) => Host.Track(_plain ? FilesPlainStart.Start(psi) : Process.Start(psi)!);
+
+    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark", bool hover = false, string? features = null, bool early = false, bool plain = false)
     {
+        _plain = plain;
         Host.Guard();
         _top = Path.Combine(Path.GetTempPath(), "mantle-player-uitest-" + Guid.NewGuid().ToString("N")[..8]);
         Dir = Path.Combine(_top, "sandbox");
@@ -37,7 +42,7 @@ internal sealed class PlayerRun : IDisposable
         // hover: the bar as a live run has it, hidden until the pointer is on the bottom edge. A test run's bar is up for good.
         if (hover) { env["MANTLE_TEST_HOVER"] = "1"; FrameProbe.CursorAway(); }
         long before = BarApp.LogLength("player-" + name);
-        App = BarApp.Launch("player-" + name, theme, wait: !hover && !early, env: env);
+        App = BarApp.Launch("player-" + name, theme, wait: !hover && !early, env: env, plain: plain);
         // early: back as soon as it is the one Mantle of this profile, so a second start reaches it in the middle of its own start
         if (early && !Host.Until(() => BarApp.LogSince("player-" + name, before).Contains("single instance: "), 20000, 10)) { App.Dispose(); Assert.Fail("Mantle never took its profile"); }
         if (hover) Host.Started(() => BarApp.LogSince("player-" + name, before));
@@ -103,7 +108,7 @@ internal sealed class PlayerRun : IDisposable
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + App.Profile);
         foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={ud}", "--open=player" }.Concat(files.Select(f => "--play=" + f))) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
-        using var p = Host.Track(Process.Start(psi)!);
+        using var p = Start(psi);
         Assert.IsTrue(p.WaitForExit(20000), "the second start did not end");
         Assert.AreEqual(0, p.ExitCode, "the running Mantle did not take it");
     }
@@ -115,7 +120,7 @@ internal sealed class PlayerRun : IDisposable
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
         foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + App.Profile)}", "--test-theme=" + mode }) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
-        using var p = Host.Track(Process.Start(psi)!);
+        using var p = Start(psi);
         Assert.IsTrue(p.WaitForExit(20000), "the second start did not end");
         Until(() => Told(mode) > before, "Mantle did not take the theme " + mode, 10000);
     }

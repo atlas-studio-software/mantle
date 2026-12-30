@@ -39,6 +39,10 @@ internal sealed class FilesDragSource : IDisposable
         return new(paths);
     }
 
+    /// <summary>A few words, as dragged out of a text: no files at all.</summary>
+    public static FilesDragSource Words() => new([JustWords]);
+    const string JustWords = "/words";
+
     FilesDragSource(string[] paths)
     {
         Host.Guard();
@@ -57,7 +61,7 @@ internal sealed class FilesDragSource : IDisposable
 
     // C# 5: Windows PowerShell compiles it with the compiler in Windows.
     const string Code = """
-using System; using System.IO; using System.Runtime.InteropServices;
+using System; using System.IO; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
 public static class DragSource {
   static string said;
   static void Say(string s) { File.AppendAllText(said, s + ";\n"); }
@@ -78,12 +82,26 @@ public static class DragSource {
   }
   static void Drag(IntPtr h, string[] a) {
     IntPtr[] ids = new IntPtr[a.Length - 2]; uint effect = 0, x; IntPtr data; int r = 0;
+    if (a[2] == "/words") { if ((r = Words(out data)) >= 0) r = SHDoDragDrop(h, data, IntPtr.Zero, 7, out effect); Say("ended " + r + " " + effect); return; }
     for (int i = 0; i < ids.Length && r >= 0; i++) r = SHParseDisplayName(a[i + 2], IntPtr.Zero, out ids[i], 0, out x);
     // What File Explorer hands over: SHCreateDataObject alone carries no list of file names.
     Guid iid = new Guid("0000010e-0000-0000-C000-000000000046"), kind = new Guid("B8C0BD9F-ED24-455C-83E6-D5390C4FE8C4"); IShellItemArray items = null;
     if (r >= 0) r = SHCreateShellItemArrayFromIDLists((uint)ids.Length, ids, out items);
     if (r >= 0 && (r = items.BindToHandler(IntPtr.Zero, ref kind, ref iid, out data)) >= 0) r = SHDoDragDrop(h, data, IntPtr.Zero, 7, out effect);
     Say("ended " + r + " " + effect);
+  }
+  // Plain text in a data object of the shell's own.
+  public static int Words(out IntPtr data) {
+    Guid iid = new Guid("0000010e-0000-0000-C000-000000000046");
+    int r = SHCreateDataObject(IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, ref iid, out data);
+    if (r < 0) return r;
+    char[] text = "Zephyr words\0".ToCharArray();
+    IntPtr mem = GlobalAlloc(0, (UIntPtr)(uint)(text.Length * 2));          // GMEM_FIXED: the handle is the memory
+    Marshal.Copy(text, 0, mem, text.Length);
+    FORMATETC f = new FORMATETC(); f.cfFormat = 13; f.dwAspect = DVASPECT.DVASPECT_CONTENT; f.lindex = -1; f.tymed = TYMED.TYMED_HGLOBAL;
+    STGMEDIUM m = new STGMEDIUM(); m.tymed = TYMED.TYMED_HGLOBAL; m.unionmember = mem;
+    ((System.Runtime.InteropServices.ComTypes.IDataObject)Marshal.GetObjectForIUnknown(data)).SetData(ref f, ref m, true);
+    return 0;
   }
   [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w, l; public uint time; public int x, y; public uint priv; }
   [DllImport("ole32.dll")] static extern int OleInitialize(IntPtr r);
@@ -93,6 +111,8 @@ public static class DragSource {
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG m);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string name, IntPtr bc, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
   [DllImport("shell32.dll")] static extern int SHCreateShellItemArrayFromIDLists(uint n, IntPtr[] ids, out IShellItemArray items);
+  [DllImport("shell32.dll")] static extern int SHCreateDataObject(IntPtr folder, uint n, IntPtr ids, IntPtr inner, ref Guid iid, out IntPtr data);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint how, UIntPtr size);
   [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IShellItemArray { [PreserveSig] int BindToHandler(IntPtr bc, ref Guid kind, ref Guid iid, out IntPtr data); }
   [DllImport("shell32.dll")] static extern int SHDoDragDrop(IntPtr hwnd, IntPtr data, IntPtr source, uint allowed, out uint effect);

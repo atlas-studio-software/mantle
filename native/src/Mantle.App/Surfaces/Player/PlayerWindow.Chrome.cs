@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.TaskManagerWindow;
@@ -99,13 +100,11 @@ internal sealed partial class PlayerWindow
         _panelGrid.Children.Add(_over);
         BuildOver();
         _panel = new Border { CornerRadius = r, Child = _panelGrid };
-        _root = new PlayerPage { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
+        _root = new PlayerPage { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light };
         _root.PreviewKeyDown += OnKey;
         _root.PointerMoved += OnStir;
         _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { MouseDown(); _m.Stirred(); }), true);
-        _root.DragEnter += OnDrag; _root.DragOver += OnDrag;
-        _root.DragLeave += (_, _) => _m.DragLeave();
-        _root.Drop += OnDrop;
+        new DragIn { Over = shift => { if (Closing) return false; _m.DragOver(shift); return true; }, Left = () => _m.DragLeave(), Dropped = OnDrop, Log = Log, Sign = true }.Take(_root);
         _up = true;
     }
 
@@ -524,27 +523,14 @@ internal sealed partial class PlayerWindow
 
     static bool ShiftDown => (InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 
-    void OnDrag(object s, DragEventArgs e)
+    Task OnDrop(IReadOnlyList<string?> dropped, bool shift)
     {
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.IsCaptionVisible = false;
-        e.Handled = true;
-        _m.DragOver((e.Modifiers & Windows.ApplicationModel.DataTransfer.DragDrop.DragDropModifiers.Shift) != 0);
-    }
-
-    async void OnDrop(object s, DragEventArgs e)
-    {
-        e.Handled = true;
-        bool shift = (e.Modifiers & Windows.ApplicationModel.DataTransfer.DragDrop.DragDropModifiers.Shift) != 0;
-        var wait = e.GetDeferral();
-        List<string> paths = new();
-        try { foreach (var i in await e.DataView.GetStorageItemsAsync()) if (i.Path is { Length: > 0 } p) paths.Add(p); }
-        catch (Exception x) when (x is COMException or UnauthorizedAccessException or InvalidOperationException) { Log($"a drop could not be read: {x.GetType().Name} 0x{x.HResult:X8}"); }
-        finally { wait.Complete(); }
-        if (Closing) return;
-        if (paths.Count == 0) { _m.DragLeave(); Say("Windows did not say which files were dropped"); return; }
-        await _m.DropAsync(paths, shift);
+        if (Closing) return Task.CompletedTask;
+        var paths = dropped.OfType<string>().ToList();
+        if (paths.Count > 0) return _m.DropAsync(paths, shift);
+        _m.DragLeave();
+        Say("Windows did not say which files were dropped");
+        return Task.CompletedTask;
     }
 
     // ---- covers ----
