@@ -19,8 +19,10 @@ namespace Mantle.App.Shell.Popups;
 /// another app closes it (`away`). `Levitate` (lane r12-levitate-host): the pop-up wears the levitated look, which the
 /// host gives it whole (PopupHost / PopupWindow, Mantle.Core PopupLevitate): the frost, the dim and the film under its
 /// body, rounded 14, 12 DIP above the bar, at most the monitor height less 80, and the pop-up / lift-in motion. A kind
-/// that does not ask keeps today's look (each panel moves over in its own stage).
-internal sealed record PopupKind(string Key, string Name, double WidthDip, double HeightDip, bool Focusable, bool Instant, bool Away, Func<UIElement> Body, bool Levitate = false, string? LogAs = null)
+/// that does not ask keeps today's look (each panel moves over in its own stage). `Pressable`: what a click on a part of the
+/// body that is no Button does, for the clicks of a new window's first moments (Shell/Host/EarlyClicks; null = nothing).
+internal sealed record PopupKind(string Key, string Name, double WidthDip, double HeightDip, bool Focusable, bool Instant, bool Away, Func<UIElement> Body, bool Levitate = false, string? LogAs = null,
+    Func<DependencyObject, Action?>? Pressable = null)
 {
     /// What the log calls it: a pop-up named after an app is logged by its kind only (main.js popKind, BAR-413).
     public string LogName => LogAs ?? Name;
@@ -337,6 +339,7 @@ internal sealed class PopupHost
         w.Place(at, _bar.Geometry.Scale);
         w.Lift(_bar.Geometry.Monitor, _bar.Geometry.Scale, _bar.Dark);   // a levitated pop-up's frost, lined up (else nothing)
         w.Show();
+        if (!reused) w.WatchEarly(kind.Pressable);   // in the turn of the show, so before any click can reach the window
         w.Enter(_bar.ReducedMotion, BarWindow.SpringCurve, inPlace);   // BAR-387/390; levitated: PopupLevitate.Enter
         BarMotion.Pop(at);   // what stands in the bar's corner makes room (BAR-127)
         Host.Log.Line($"pop-up {kind.LogName}: opening ({(reused ? "parked, uncloaked" : "a new window")}{(kind.Focusable ? ", takes the keyboard" : ", no focus")}"
@@ -451,6 +454,7 @@ internal sealed class PopupHost
         else if (_kbPrev != IntPtr.Zero) HandBackFromOwn("the pop-up closed");
         _watch?.Disarm();
         DisarmAway();
+        w?.EarlyOff();
         _barLook?.Stop(); _barLook = null;
         string fate = w?.Instant == true ? "parked" : "closed", end = fate;
         if (w != null) {

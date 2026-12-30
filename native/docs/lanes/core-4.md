@@ -75,7 +75,8 @@ been appended there is here.
   <id> for it`. WinUI never makes those legacy messages for a press it took, so nothing is clicked twice; the watch
   comes off once XAML hears a press itself. Any other surface window can use the same `EarlyClicks.Watch(hwnd, root,
   name, log)`. The Win+P pop-up (`ProjectSurface`) does too: its choices are no `Button`s, so it passes `also`, which says
-  what a click on such an element does.
+  what a click on such an element does. The bar's pop-ups all do as well, from one place (`PopupHost.Open`, each new
+  window; `PopupKind.Pressable` is their `also`).
 - The popup test's failure message now says where the click went (`WindowFromPoint`, the window in front) and keeps the
   whole app log in `native/out/ui/popmotion-<time>-native-log.txt`; it prints which path the first click took.
 

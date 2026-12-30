@@ -243,6 +243,15 @@ internal sealed class NotifPanel
         return o;
     }
 
+    /// What a click on a card does, for the clicks of the window's first moments (EarlyClicks): the same as its Tapped.
+    public Action? Pressable(DependencyObject e)
+    {
+        const string Id = "notifs.card.";
+        if (e is not Grid g || AutomationProperties.GetAutomationId(g) is not { } a || !a.StartsWith(Id, StringComparison.Ordinal)) return null;
+        var t = Toasts().OfType<JsonObject>().FirstOrDefault(x => Id + (NotificationCentre.Id(x) ?? 0) == a);
+        return t == null || NotificationCentre.Str(t["opens"]) == "none" ? null : () => OpenToast(t);
+    }
+
     async void OpenToast(JsonObject t)
     {
         if (NotificationCentre.Str(t["opens"]) == "none") return;
