@@ -129,6 +129,8 @@ public sealed class ToastsFeature : IFeature
     BannerApply? _lastApply;
     bool _live, _stopped, _accessOk, _helperSeen, _ownChecking, _ownAgain;
     string? _accessWhy, _access, _quiet, _quietLogged, _ownHeldWhy;
+    const int TestSlowMs = 1500;
+    bool _testLost;       // --test only (testOwn's "lost")
     string? _testQuiet;   // --test only: the stand-in quiet reason ("" = not quiet); null = ask toasts.quiet
     int _shownCount;
     (double H, int Count) _layout;
@@ -190,6 +192,8 @@ public sealed class ToastsFeature : IFeature
             // Mantle's own banner through the real OwnBanners road (post / update / drop), with buttons and detail
             ctx.Command("testOwn", c => {
                 string key = Str(c.Args, "key", 40) ?? "test";
+                // "lost": from now on a button of Mantle's own banners gets no answer at all, as when its feature has stopped
+                if (Bool(c.Args, "lost")) { _testLost = true; _ctx.Log("test: \"lost\": the buttons of Mantle's own banners get no answer from now on"); }
                 if (Bool(c.Args, "drop")) return new(Ok(new JsonObject { ["ok"] = true, ["dropped"] = _own.Drop(key) }));
                 var acts = new List<OwnButtonPost>();
                 if (c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("actions", out var aa) && aa.ValueKind == JsonValueKind.Array)
@@ -207,7 +211,11 @@ public sealed class ToastsFeature : IFeature
                 long id = _own.Post(key, new OwnBannerPost(Str(c.Args, "title", 200), Str(c.Args, "body", 600), Str(c.Args, "detail", 4000), null,
                     Str(c.Args, "tone", 10), ptext != null ? new OwnProgressPost(ptext, pct) : null, acts,
                     Alarm: Bool(c.Args, "alarm"), LifeMs: Num(c.Args, "lifeMs") is double lf ? (int)lf : null, Note: Str(c.Args, "note", 600)),
-                    async act => { _ctx.Log($"test own banner \"{key}\": \"{act}\" pressed"); await Task.Yield(); return new OwnAnswer(Keep: act != "close" && act != "dismiss"); });
+                    async act => {
+                        _ctx.Log($"test own banner \"{key}\": \"{act}\" pressed");
+                        if (act == "slow") await Task.Delay(TestSlowMs); else await Task.Yield();   // long enough to see the buttons rest
+                        return act == "refuse" ? new OwnAnswer(Ok: false, Reason: "The test said no") : new OwnAnswer(Keep: act != "close" && act != "dismiss" && act != OwnBanners.Esc);
+                    });
                 return new(Ok(new JsonObject { ["ok"] = true, ["id"] = id }));
             });
             ctx.Command("testIds", c => {
@@ -591,6 +599,7 @@ public sealed class ToastsFeature : IFeature
 
     async ValueTask<CommandResult> Action(CommandCall c)
     {
+        if (_testLost) return CommandResult.Fail("a test stands in for a feature that stopped");
         string act = Str(c.Args, "action", 40) ?? "";
         if (act.Length == 0) return Ok(new JsonObject { ["ok"] = false, ["keep"] = true, ["reason"] = "no action was named" });
         var r = await _own.ActAsync((long)(Num(c.Args, "id") ?? 0), act);

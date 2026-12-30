@@ -67,6 +67,33 @@ internal sealed class PlayerRun : IDisposable
     public string Song(string name) => Put(Music, name);
     static string Put(string dir, string name) { string p = Path.Combine(dir, name); File.WriteAllBytes(p, Wallpapers.Walls.Movie(20500)); return p; }
 
+    /// <summary>
+    /// A song with tags and a one-colour cover: the silent film under a song's ending, with the tags in a box of their own at its end, where
+    /// the player reads them. The whole file stays inside the part of a file it looks through.
+    /// </summary>
+    public string Song(string name, string title, string artist, string album, int track, string year, Color cover)
+    {
+        static byte[] L(string s) => Encoding.Latin1.GetBytes(s);
+        static byte[] B32(uint n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
+        static byte[] Join(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
+        static byte[] Box(string type, params byte[][] kids) { var body = Join(kids); return Join(B32((uint)(8 + body.Length)), L(type), body); }
+        static byte[] Item(string key, byte[] data, uint type = 1) => Box(key, Box("data", B32(type), B32(0), data));
+        byte[] png;
+        using (var pic = new Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        using (var ms = new MemoryStream())
+        {
+            using (var g = Graphics.FromImage(pic)) g.Clear(cover);
+            pic.Save(ms, System.Drawing.Imaging.ImageFormat.Png); png = ms.ToArray();
+        }
+        var tags = Box("udta", Box("meta", B32(0),
+            Box("hdlr", B32(0), new byte[4], L("mdir"), new byte[12]),
+            Box("ilst", Item("\u00a9nam", Encoding.UTF8.GetBytes(title)), Item("\u00a9ART", Encoding.UTF8.GetBytes(artist)), Item("\u00a9alb", Encoding.UTF8.GetBytes(album)),
+                Item("\u00a9day", Encoding.UTF8.GetBytes(year)), Item("trkn", [0, 0, 0, (byte)track, 0, 10, 0, 0], 0), Item("covr", png, 14))));
+        var all = Join(Wallpapers.Walls.Movie(20500), tags);
+        Assert.IsTrue(all.Length < 512 * 1024, $"the song has {all.Length} bytes: its tags are past the part the player reads");
+        string p = Path.Combine(Music, name); File.WriteAllBytes(p, all); return p;
+    }
+
     // ---- opening and closing ----
 
     /// <summary>What Windows runs when somebody opens a file with Mantle Player.</summary>
@@ -80,6 +107,19 @@ internal sealed class PlayerRun : IDisposable
         Assert.IsTrue(p.WaitForExit(20000), "the second start did not end");
         Assert.AreEqual(0, p.ExitCode, "the running Mantle did not take it");
     }
+
+    /// <summary>Mantle's light or dark, the way Settings changes it: a second start hands the running Mantle the call.</summary>
+    public void Theme(string mode)
+    {
+        int before = Told(mode);
+        var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        foreach (var a in new[] { "--test", $"--profile-name={App.Profile}", $"--user-data={Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + App.Profile)}", "--test-theme=" + mode }) psi.ArgumentList.Add(a);
+        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        using var p = Host.Track(Process.Start(psi)!);
+        Assert.IsTrue(p.WaitForExit(20000), "the second start did not end");
+        Until(() => Told(mode) > before, "Mantle did not take the theme " + mode, 10000);
+    }
+    int Told(string mode) => Log().Split($"mantle: test-theme {mode}: ok").Length - 1;
 
     /// <summary>The player's windows. Once something is loaded its name is the title, so the names this test made count too.</summary>
     public List<IntPtr> Windows()
@@ -157,6 +197,29 @@ internal sealed class PlayerRun : IDisposable
         try { Keyboard.Type(k); } finally { foreach (var m in with.Reverse()) Keyboard.Release(m); }
         Thread.Sleep(80);
     }
+    public double Scale => Win32.GetDpiForWindow(Hwnd) / 96.0;
+    /// <summary>The words written inside a button or a row, one per text.</summary>
+    public string[] Words(string id) { try { return Try(id)?.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? "").Where(w => w.Length > 0).ToArray() ?? []; } catch (Exception e) when (e is System.Runtime.InteropServices.COMException || BarApp.Gone(e)) { return []; } }
+    public bool On(string id) { try { return Try(id)?.Patterns.Toggle.PatternOrDefault?.ToggleState.ValueOrDefault == FlaUI.Core.Definitions.ToggleState.On; } catch (Exception e) when (e is System.Runtime.InteropServices.COMException || BarApp.Gone(e)) { return false; } }
+    /// <summary>The left button held from one point to another, with real moves: a window drag follows no others.</summary>
+    public static void Drag(Point from, int dx, int dy)
+    {
+        FrameProbe.MoveTo(from.X, from.Y);
+        Mouse.Down(MouseButton.Left);
+        try { FrameProbe.MoveTo(from.X + dx / 2, from.Y + dy / 2); FrameProbe.MoveTo(from.X + dx, from.Y + dy); }
+        finally { Mouse.Up(MouseButton.Left); }
+    }
+    /// <summary>One screen pixel.</summary>
+    public static Color Pixel(int x, int y) { var b = Win32.Grab(x, y, 1, 1); return Color.FromArgb(b[2], b[1], b[0]); }
+    public static bool Near(Color a, Color b, int by) => Math.Abs(a.R - b.R) <= by && Math.Abs(a.G - b.G) <= by && Math.Abs(a.B - b.B) <= by;
+    /// <summary>How far apart the lightest and the darkest value of one colour channel are in a part of the screen: a plain ground has nearly nothing.</summary>
+    public static int Contrast(Rectangle r)
+    {
+        var px = Win32.Grab(r.X, r.Y, r.Width, r.Height); int most = 0;
+        for (int c = 0; c < 3; c++) { int lo = 255, hi = 0; for (int i = c; i < px.Length; i += 4) { lo = Math.Min(lo, px[i]); hi = Math.Max(hi, px[i]); } most = Math.Max(most, hi - lo); }
+        return most;
+    }
+
     public Rectangle Box() => Win.BoundingRectangle;
     public void Shot(string name) { Thread.Sleep(500); Host.Screenshot("player-" + name); }
 

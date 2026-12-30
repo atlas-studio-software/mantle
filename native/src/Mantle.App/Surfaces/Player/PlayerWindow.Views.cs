@@ -287,7 +287,7 @@ internal sealed partial class PlayerWindow
             AutomationProperties.SetAccessibilityView(t, AccessibilityView.Raw);
             _songHead.Children.Add(TaskUi.At(t, 0, i));
         }
-        _songs = new PlayerTiles("Songs", "player.songs.list", 0, _ => 40, 0, 0, () => NewRow(false), BindSong);
+        _songs = new PlayerTiles("Songs", "player.songs.list", 0, _ => 40, 0, 0, () => NewRow(false, true), BindSong);
         _albums = new PlayerTiles("Albums", "player.albums.list", 168, w => w + 48, 16, 18, () => NewCard("music", false, false), BindAlbum);
         _artists = new PlayerTiles("Artists", "player.artists.list", 168, w => w + 48, 16, 18, () => NewCard(null, true, false), BindArtist);
         _songsNone = new Empty(this, _ui, "music", "player.songs.none");
@@ -320,14 +320,14 @@ internal sealed partial class PlayerWindow
 
     // ---- rows ----
 
-    sealed class Row { public required Grid G; public required TextBlock N, T, A, B; public TaskButton? X; public bool Over; public int I; }
+    sealed class Row { public required Grid G; public required TextBlock N, T, A, B; public TextBlock? Y; public TaskButton? X; public bool Over; public int I; }
 
     Grid Columns(Grid g, bool song)
     {
         if (g.ColumnDefinitions.Count == 0)
         {
             g.ColumnSpacing = 10; g.Padding = new Thickness(8, 0, 8, 0);
-            foreach (var c in song ? new[] { Wide(34), Star(2.2), Star(1.4), Star(1.4) } : new[] { Wide(34), Star(1), Wide(56), Wide(28) }) g.ColumnDefinitions.Add(c);
+            foreach (var c in song ? new[] { Wide(34), Star(2.2), Star(1.4), Star(1.4), Wide(56) } : new[] { Wide(34), Star(1), Wide(56), Wide(28) }) g.ColumnDefinitions.Add(c);
         }
         if (song)
         {
@@ -337,13 +337,18 @@ internal sealed partial class PlayerWindow
         return g;
     }
 
-    TaskButton NewRow(bool queue)
+    TaskButton NewRow(bool queue, bool song = false)
     {
         var b = new TaskButton(_ui, 6, AutomationControlType.ListItem);
         TextBlock C(double size, string ink) { var t = _ui.T("", size, ink); t.VerticalAlignment = VerticalAlignment.Center; t.TextTrimming = TextTrimming.CharacterEllipsis; return t; }
         var r = new Row { G = new Grid(), N = C(12, "LvBarInk3"), T = C(13, "LvBarInk"), A = C(12.5, "LvBarInk2"), B = C(12.5, "LvBarInk2") };
         r.N.HorizontalAlignment = HorizontalAlignment.Right;
         r.G.Children.Add(r.N); r.G.Children.Add(TaskUi.At(r.T, 0, 1)); r.G.Children.Add(TaskUi.At(r.A, 0, 2)); r.G.Children.Add(TaskUi.At(r.B, 0, 3));
+        if (song)
+        {
+            r.Y = C(12, "LvBarInk3"); r.Y.HorizontalAlignment = HorizontalAlignment.Right;
+            r.G.Children.Add(TaskUi.At(r.Y, 0, 4));
+        }
         if (queue)
         {
             r.X = IconButton(_ui, "x", "Remove from the queue", "player.queue.remove", () => Remove(r.I), 26, 12);
@@ -361,12 +366,13 @@ internal sealed partial class PlayerWindow
         return b;
     }
 
-    void Write(TaskButton b, int i, string path, string title, string a, string album, string id, bool song, bool current, Action act)
+    void Write(TaskButton b, int i, string path, string title, string a, string album, string id, bool song, bool current, Action act, string? no = null, string? year = null)
     {
         var r = (Row)b.Tag;
         r.I = i;
         Columns(r.G, song);
-        Put(r.N, (i + 1).ToString()); Put(r.T, title); Put(r.A, a); Put(r.B, album);
+        Put(r.N, no ?? (i + 1).ToString()); Put(r.T, title); Put(r.A, a); Put(r.B, album);
+        if (r.Y != null) Put(r.Y, year);
         var ink = _ui.B(current ? OwnedInk.AccentKey : "LvBarInk");
         if (!ReferenceEquals(r.T.Foreground, ink)) { r.T.Foreground = ink; r.T.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal; }
         b.Fills(current ? "LvBarFillOn" : "");
@@ -381,7 +387,8 @@ internal sealed partial class PlayerWindow
     {
         if (_m.Library?.View.Songs is not { } l || i >= l.Count) return;
         var s = l[i];
-        Write(b, i, s.Path, s.Title, PlayerModel.ArtistName(s.Artist), PlayerModel.AlbumName(s.Album), "player.song", true, _m.IsCurrent(s.Path), () => _m.PlaySong(i));
+        Write(b, i, s.Path, s.Title, PlayerModel.ArtistName(s.Artist), PlayerModel.AlbumName(s.Album), "player.song", true, _m.IsCurrent(s.Path), () => _m.PlaySong(i),
+            s.Track?.ToString() ?? "", s.Year ?? "");             // "#" is the number on its album, as the tag has it: no tag, no number
     }
 
     // ---- cards ----
