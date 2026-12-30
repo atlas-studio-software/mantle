@@ -60,7 +60,8 @@ internal sealed partial class TopBarSurface
     DispatcherQueueTimer? _timerTick;
 
     /// topbar.js toolsHtml (:157-171) and topbar.css:305-308: the 13 DIP glyph (the pause glyph while paused), 5 DIP,
-    /// then the time right-aligned in at least 4.6ch with tabular figures; paused in ink-2.
+    /// then the time right-aligned in at least 4.6ch with tabular figures. Paused,
+    /// both are in ink-2 on a plain bar; on the islands every ink is the island's one (Ib), so only the glyph tells.
     StackPanel TimerFace(TimerCell c)
     {
         const string id = "topbar.tool.timer";

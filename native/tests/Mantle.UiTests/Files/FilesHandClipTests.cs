@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using FlaUI.Core.Input;
@@ -73,8 +74,9 @@ public partial class FilesHandTests
     public void A_big_folder_seen_before_says_it_is_a_saved_view_until_the_live_list_is_in()
     {
         // A saved view (its first 400 rows) is for a WINDOW that opens on a folder seen before, as in lib/features/files.js#bootReply;
-        // Back and Forward read the folder anew. Many files, so that reading them takes long enough to be seen.
-        const int many = 20000;
+        // Back and Forward read the folder anew. The live list is in within a blink on a quick disk, so the app's helper, which reads the disk,
+        // stands still while the window opens: a disk that is slow to answer. The app gives a list 6 s before it says it could not be read.
+        const int many = 2000;
         using var r = new FilesRun("hand-big", make: x =>
         {
             string big = x.Folder("big");
@@ -86,26 +88,40 @@ public partial class FilesHandTests
         r.Key(VirtualKeyShort.LEFT, VirtualKeyShort.ALT);
         r.Until(() => r.Names() == "big", "Back did not leave the big folder");
         IntPtr first = r.Hwnd;
-        var said = new List<string>();
-        for (int go = 0; go < 5 && !said.Any(x => x.Contains("Saved view", StringComparison.Ordinal)); go++)
+        Mouse.RightClick(r.On("big"));
+        r.El("files-menu-open-in-new-window");
+        string said = "", names = "";
+        using (new StandStill(r))
         {
-            Mouse.RightClick(r.On("big"));
             r.Click("files-menu-open-in-new-window");
             r.Until(() => r.Windows().Any(h => h != first), "no second window");
             r.Look(r.Windows().First(h => h != first));
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            for (bool live = false; !live && sw.ElapsedMilliseconds < 20000;)
-            {
-                string s = r.Status();
-                if (s.Length > 0 && (said.Count == 0 || said[^1] != s)) said.Add(s);
-                live = All(s);
-            }
-            r.Until(() => All(r.Status()), "the live list never took the saved view's place: " + r.Status(), 20000);
-            r.Click("files-close");
-            r.Until(() => r.Windows().Count == 1, "the second window did not close");
-            r.Look(first); r.Front();
+            Host.Until(() => (said = r.Status()).Contains("Saved view", StringComparison.Ordinal), 4000, 50);
+            names = r.Names();
         }
-        Console.WriteLine("BIG FOLDER said: " + string.Join(" | ", said));
-        StringAssert.Matches(string.Join(" | ", said), new System.Text.RegularExpressions.Regex("Saved view from .+ ago · refreshing…"));
+        Console.WriteLine("BIG FOLDER said: " + said);
+        StringAssert.Matches(said, new System.Text.RegularExpressions.Regex("Saved view from .+ ago · refreshing…"));
+        StringAssert.Contains(names, "item 00000.txt", "the saved view shows no files");
+        r.Until(() => All(r.Status()), "the live list never took the saved view's place: " + r.Status(), 20000);
+    }
+
+    /// The helper process of THIS app (its own child, no other Mantle's) stands still until it is disposed.
+    sealed class StandStill : IDisposable
+    {
+        [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr process);
+        [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr process);
+        [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process, int what, [Out] IntPtr[] into, int size, out int got);
+        readonly List<Process> _held = new();
+
+        public StandStill(FilesRun r)
+        {
+            Host.Guard();
+            var about = new IntPtr[6];                                      // PROCESS_BASIC_INFORMATION: the last is the parent
+            foreach (var p in Process.GetProcessesByName("Mantle.Sidecar"))
+                try { if (NtQueryInformationProcess(p.Handle, 0, about, 6 * IntPtr.Size, out _) == 0 && about[5] == r.App.Proc.Id && NtSuspendProcess(p.Handle) == 0) _held.Add(p); }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }     // it has just ended
+            Assert.IsTrue(_held.Count > 0, "PRECONDITION: the app's helper was not found");
+        }
+        public void Dispose() { foreach (var p in _held) NtResumeProcess(p.Handle); }
     }
 }
