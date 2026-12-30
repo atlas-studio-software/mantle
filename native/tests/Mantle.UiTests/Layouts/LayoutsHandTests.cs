@@ -14,6 +14,7 @@ public sealed partial class LayoutsTests
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref Placement p);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+    [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 
     /// "Desk" (one window), "Two" (the same place and one to its right) and "Big" (the same window, maximized).
@@ -143,7 +144,10 @@ public sealed partial class LayoutsTests
         Replace(app, 2, 5);
         Told(app, "Replaced Desk: 2 windows");
         Assert.IsFalse(Read(app.LayoutsFile).Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase), "a window title was written to layouts.json");
-        Assert.IsFalse(app.Log.Split('\n').Any(l => l.Contains("layouts", StringComparison.Ordinal) && l.Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase)), "a window title was written to the log");
+        // only the lines window layouts writes itself: a --test run also traces the window in front by its title
+        var own = app.Log.Split('\n').Where(l => l.Contains("layouts: ", StringComparison.Ordinal)).ToList();
+        Assert.IsTrue(own.Any(l => l.Contains("replaced a layout of 2 windows", StringComparison.Ordinal)), "window layouts wrote nothing about the save, so its lines say nothing about titles");
+        Assert.IsFalse(own.Any(l => l.Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase)), "window layouts wrote a window title to the log");
     }
 
     /// Ctrl+Win and one key.
@@ -209,6 +213,8 @@ public sealed partial class LayoutsTests
         int narrow = Rect(w).Width;
         Win32.PostMessageW(w, 0x100, (IntPtr)0x74 /* F5 */, 0);
         Assert.IsTrue(Host.Until(() => Rect(w).Width >= 640 && Rect(w).Width > narrow, 3000), $"the test's window took no smallest size: {Rect(w)}");
+        // it grew where it stood, on its saved corner: from there a restore has nothing to move, so it starts from somewhere else
+        Move(w, new Rectangle(FrameProbe.WorkArea().Left + 420, FrameProbe.WorkArea().Top + 60, 660, 470));
         Restore(app, 0, 4);
         var told = Told(app, "Desk: 1 placed");
         Assert.IsTrue(told.Lines.Any(l => l.Contains("it kept a bigger size (", StringComparison.Ordinal) && l.Contains("it has a minimum size", StringComparison.Ordinal)), "the pop-up does not say that the window stayed bigger: " + string.Join(" | ", told.Lines));
@@ -248,12 +254,19 @@ public sealed partial class LayoutsTests
         using var mine = new Host.Fixture("Typing goes here", work.Left + 340, work.Top + 60, Host.Fixture.NativeB);
         guard.Own(mine.Proc.Id);
 
-        Move(first, new Rectangle(work.Left + 120, work.Top + 90, 420, 300));
+        // both refuse the size they are asked for, which keeps the placing busy for about 2 s each: time to type in
+        foreach (var h in new[] { first, second })
+        {
+            int narrow = Rect(h).Width;
+            Win32.PostMessageW(h, 0x100, (IntPtr)0x74 /* F5 */, 0);
+            Assert.IsTrue(Host.Until(() => Rect(h).Width >= 640 && Rect(h).Width > narrow, 3000), $"the test's window took no smallest size: {Rect(h)}");
+        }
+        Move(first, new Rectangle(work.Left + 120, work.Top + 90, 660, 470));
         ShowWindow(second, 7);
         Assert.IsTrue(Host.Until(() => Win32.IsIconic(second), 3000), "the test could not minimize its own window");
-        guard.Front(mine.Hwnd, "the test's typing window never came to the front");
-        TypeThrough(mine, () => Restore(app, 1, 6), "putting back an open and a minimized window");
-        Told(app, "Two: 2 placed");
+        TypeThrough(app, guard, mine, 1, 300, "putting back an open and a minimized window", first, second);
+        var told = Told(app, "Two: 2 placed");
+        Assert.IsTrue(told.Lines.Any(l => l.Contains("it kept a bigger size (", StringComparison.Ordinal)), "no window kept its bigger size, so the placing was not slowed: " + string.Join(" | ", told.Lines));
         Assert.IsTrue(!Win32.IsIconic(second), "the minimized window did not come back");
 
         // only a window that must be maximized may come to the front; once it is, nothing does
@@ -261,26 +274,73 @@ public sealed partial class LayoutsTests
         Restore(app, 2, 6);
         IntPtr big = Host.Until(() => FrameProbe.IsZoomed(first) || FrameProbe.IsZoomed(second), 3000) ? (FrameProbe.IsZoomed(first) ? first : second) : IntPtr.Zero;
         Assert.AreNotEqual(IntPtr.Zero, big, "no window was maximized");
-        guard.Front(mine.Hwnd, "the test's typing window never came to the front again");
-        TypeThrough(mine, () => Restore(app, 2, 6), "a maximized window that is in place");
+        TypeThrough(app, guard, mine, 2, 500, "a maximized window that is in place");
         Told(app, "Big: all 1 window is already in place");
         Assert.IsTrue(FrameProbe.IsZoomed(big), "the maximized window was touched");
     }
 
-    static void TypeThrough(Host.Fixture mine, Action act, string what)
+    /// Picks a layout from the menu (which has the keyboard while it is open), puts the typing window in front again (a --test
+    /// run does not give the front back after a pick) and types from then until so long after the result.
+    /// <param name="placed">the windows that must move meanwhile, the minimized one last; none = nothing moves, so there is
+    /// no placing to type in</param>
+    static void TypeThrough(App app, ForegroundGuard guard, Host.Fixture mine, int row, int after, string what, params IntPtr[] placed)
     {
         const ushort Key = 0x4A;
-        int lost = mine.LostFront, had = mine.Keys.Count(k => k == Key), sent = 0;
+        const string Result = "layouts: shown (";
+        guard.Front(mine.Hwnd, "the test's typing window never came to the front");
+        OpenMenu(app);
+        Sub(app, LayoutsMenu, "Layouts", 1, 6);
+
+        var start = DateTime.Now;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string At(long ms) => ms < 0 ? "never" : start.AddMilliseconds(ms).ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+        var was = placed.Select(Rect).ToArray();
+        var moved = placed.Select(_ => -1L).ToArray();   // when each window was first seen somewhere else
+        var keys = new List<long>();
         bool stop = false;
-        var typing = new Thread(() => { while (!Volatile.Read(ref stop)) { FrameProbe.Tap(Key); sent++; Thread.Sleep(40); } }) { IsBackground = true };
-        typing.Start();
-        try { act(); Thread.Sleep(300); }
-        finally { Volatile.Write(ref stop, true); typing.Join(3000); }
+        var watching = new Thread(() => {
+            while (!Volatile.Read(ref stop))
+            {
+                for (int i = 0; i < placed.Length; i++) if (moved[i] < 0 && Rect(placed[i]) != was[i]) moved[i] = clock.ElapsedMilliseconds;
+                Thread.Sleep(10);
+            }
+        }) { IsBackground = true };
+        var typing = new Thread(() => { while (!Volatile.Read(ref stop)) { keys.Add(clock.ElapsedMilliseconds); FrameProbe.Tap(Key); Thread.Sleep(40); } }) { IsBackground = true };
+
+        int results = Count(app.Log, Result), lost, had;
+        long ended = -1;
+        watching.Start();
+        try
+        {
+            Press(app, "topbar.menu.1." + row);
+            guard.Front(mine.Hwnd, "the test's typing window never came to the front after the pick");
+            lost = mine.LostFront;
+            had = mine.Keys.Count(k => k == Key);
+            typing.Start();
+            if (Host.Until(() => Count(app.Log, Result) > results, 30000, 20)) ended = clock.ElapsedMilliseconds;
+            Thread.Sleep(after);
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            watching.Join(3000);
+            if (typing.IsAlive) typing.Join(3000);
+        }
+        int sent = keys.Count;
+        long began = moved.Length == 0 || moved.Contains(-1) ? -1 : moved.Min();
+        Console.WriteLine($"{what}: picked {At(0)}; windows first moved {string.Join(", ", moved.Select(At))}; result {At(ended)}; {sent} keys, the first {At(sent > 0 ? keys[0] : -1)}, the last {At(sent > 0 ? keys[^1] : -1)}, {keys.Count(t => began >= 0 && t >= began && t <= ended)} of them during the placing; the app's lines:\n"
+            + string.Join("\n", app.Log.Split('\n').Where(l => l.Contains("layouts: ", StringComparison.Ordinal)).TakeLast(3)));
+        Assert.IsTrue(ended >= 0, $"{what}: the layout gave no result; the app's log:\n{Tail(app.Log)}");
+
         Host.Until(() => mine.Keys.Count(k => k == Key) - had >= sent, 2000);
-        Assert.IsTrue(sent >= 10, $"{what}: only {sent} keys were typed, too few to tell");
+        Assert.IsTrue(sent >= (placed.Length > 0 ? 10 : 5), $"{what}: only {sent} keys were typed, too few to tell");
         Assert.AreEqual(sent, mine.Keys.Count(k => k == Key) - had, $"{what}: keys got lost");
         Assert.AreEqual(lost, mine.LostFront, $"{what}: the typing window lost the front");
         Assert.AreEqual(mine.Hwnd, Win32.GetForegroundWindow(), $"{what}: another window is in front");
+        if (placed.Length == 0) return;
+        Assert.IsTrue(began >= 0, $"{what}: a window was never seen to move");
+        Assert.IsTrue(keys.Any(t => t >= began && t <= ended), $"{what}: says nothing: no key was typed while the windows were being placed");
+        Assert.IsTrue(keys[0] < moved[^1], $"{what}: says nothing: the minimized window was back before the first key");
     }
 
     // ------------------------------------------------------------------ the pop-up
@@ -294,7 +354,7 @@ public sealed partial class LayoutsTests
     {
         using var motion = new WindowsAnimations(moves);
         string tag = moves ? "" : "-still";
-        using var app = Launch("layouts-dark" + tag, exe => Saved("Desk", exe, 0, 0, 1, 0.9), theme: "dark");
+        using var app = Launch("layouts-dark" + tag, exe => Saved("Desk", exe, 0, 0, 1, 0.94), theme: "dark");
         using var guard = new ForegroundGuard("layouts-dark" + tag, app.Proc.Id);
         Restore(app, 0, 4);
         IntPtr w = TheWindow(app, guard);
@@ -307,7 +367,8 @@ public sealed partial class LayoutsTests
         Told(app, "Desk: all 1 window is already in place");
         Thread.Sleep(400);
         Reads(pop, "layouts-hand-dark-light" + tag);
-        var area = Rect(pop);
+        var area = Pane(pop);
+        Assert.IsTrue(Rect(w).Bottom - 8 /* Windows' invisible border */ >= area.Bottom, $"the light window {Rect(w)} does not lie behind the whole pop-up {area}");
         Gone(app);
         OpenMenu(app);
         Sub(app, LayoutsMenu, "Layouts", 1, 4);
@@ -325,7 +386,7 @@ public sealed partial class LayoutsTests
         Gone(app);
 
         // over the bare desktop
-        Move(w, new Rectangle(area.Left, area.Bottom + 60, 420, 300));
+        Move(w, new Rectangle(area.Left, area.Top - 400, 420, 300));
         Restore(app, 0, 4);
         Told(app, "Desk: 1 placed");
         ShowWindow(w, 7);
@@ -336,12 +397,20 @@ public sealed partial class LayoutsTests
 
     static void Gone(App app) => Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, PopTitle)), 12000), "the pop-up did not go away:\n" + Tail(app.Log));
 
+    /// The part of the pop-up's window that is drawn: the window is a fixed, larger, see-through one, cut to the pane's shape.
+    static Rectangle Pane(IntPtr pop)
+    {
+        Assert.AreNotEqual(0, GetWindowRgnBox(pop, out var cut), "the pop-up's window is not cut to its pane");
+        var r = Rect(pop);
+        return new Rectangle(r.Left + cut.Left, r.Top + cut.Top, cut.Right - cut.Left, cut.Bottom - cut.Top);
+    }
+
     /// The pop-up's lightest marks against its ground, by the measure for readable text.
     static void Reads(IntPtr pop, string picture)
     {
         Assert.IsTrue(FrameProbe.Showing(pop), "the pop-up went before it was looked at");
         Host.Screenshot(picture);
-        var r = Rectangle.Inflate(Rect(pop), 0, 0);
+        var r = Pane(pop);
         byte[] px = Win32.Grab(r.X, r.Y, r.Width, r.Height);
         static double Lin(byte v) { double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
         var row = new List<double>();
