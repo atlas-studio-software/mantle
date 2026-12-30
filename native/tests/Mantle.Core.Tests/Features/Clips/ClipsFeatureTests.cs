@@ -184,6 +184,27 @@ public sealed class ClipsFeatureTests
     });
 
     [Fact]
+    public void With_the_panel_itself_in_front_the_app_to_record_stays_and_Record_refuses_until_the_app_is_back() => T(async k => {
+        const string Itself = "{\"hwnd\":\"77\",\"exe\":\"mantle.exe\",\"title\":\"Mantle Record\",\"mantle\":true,\"quns\":5}";
+        await k.Do("panel");
+        string app = P((await k.Do("state")).Result, "app").GetString()!;
+        Assert.NotEqual("", app);
+        k.R.Platform.Answer("record.target", Itself);          // a click on the card gave it the keyboard
+        void Same(JsonElement s) { Assert.Equal(app, P(s, "app").GetString()); Assert.True(P(s, "plan.can").GetBoolean()); }
+        Same((await k.Do("state")).Result);                    // what M asks after it
+        await k.Do("panel");                                   // Win+G once more
+        Same((await k.Do("state")).Result);
+        CommandResult r = await k.Do("record");                // the front did not go back
+        Assert.False(r.Ok);
+        Assert.StartsWith("Mantle's own window is in front", r.Error);
+        Assert.Equal(0, k.Count("record.keys"));
+        Same((await k.Do("state")).Result);
+        k.R.Platform.Answer("record.target", App);
+        Assert.True((await k.Do("record")).Ok);
+        Assert.Equal(1, k.Count("record.keys"));
+    });
+
+    [Fact]
     public void A_second_press_keeps_the_panel_and_numbers_the_open() => T(async k => {
         int a = P((await k.Do("panel")).Result, "seq").GetInt32(), b = P((await k.Do("panel")).Result, "seq").GetInt32();
         Assert.Equal(a + 1, b);

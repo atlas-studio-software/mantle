@@ -450,8 +450,8 @@ this area.
   waited for a log sentence that nothing says when a click lands inside the window.
 - **The rule now** (`Shell/Windows/KeysHome.cs`, `Mantle.Core/Platform/KeysRule.cs`): after a press in a window, after its
   activation and after `Focus.Raise`, look where the thread's keyboard focus is; in front with the focus on the frame or on
-  nothing it is put on the input window. That is the one deafness there is, and it can happen when Windows gives the front on
-  the second ask. It holds for every window shown by `QuietShow`, except those that never take keys.
+  nothing it is put on the input window. A guard, not a cure: nothing tried in the cloud ever left a window deaf, not even
+  its focus taken away on purpose (run 20261230-023316-63109a: the next key still arrived). It holds for every window shown by `QuietShow`, except those that never take keys.
 - **What the old first show took** (same run, `FrontKeptTests` with controls): with a full-screen window in front the old
   `Activate()` of the six windows tested there (the on-top toast, the screenshot card, the emoji panel, the volume pop-up, the
   desktop's menu, the banner) took the front never, so step 113 was tidying for them. The bottom bar's own first show at the

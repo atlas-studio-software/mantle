@@ -1,10 +1,9 @@
 // KeysHome.cs - the one rule by which a window of Mantle's hears its keys. Windows sends every key to the one window of the
 // thread in front that has its keyboard focus. XAML hears only what comes to the input window inside the frame, and WinUI puts
-// the focus there itself when the window is activated. A window that comes in front another way (it was its thread's active
-// window already, or Windows gave it the front on the second ask) can be in front with the focus on its frame or on nothing:
-// its cursor blinks and no key arrives. So wherever a window may just have been given the keys (a press in it, its activation,
-// Focus.Raise) the focus is read, and put where XAML hears it only when it is not there. Never having been activated does not
-// matter. Which answer means what is Mantle.Core KeysRule.
+// the focus there itself, also in a window that was never activated. No try in the cloud ever left one deaf (shown inactive,
+// hidden while in front, raised, clicked, its focus taken away: docs/lanes/topbar.md part 10), so this is a guard and not a
+// cure: wherever a window may just have been given the keys (a press in it, its activation, Focus.Raise) the focus is read, and
+// put where XAML hears it only when it is not there; the log then says so. Which answer means what is Mantle.Core KeysRule.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -74,8 +73,8 @@ internal static class KeysHome
         return (now == input || IsChild(input, now) ? "the keys now go to " : "the keys could not be sent to ") + to + "; " + was + " had them";
     }
 
-    /// --test only: the keyboard focus of the window of that title put on its frame, as Windows can leave it, for the test that
-    /// a press and a raise bring it back (TopBarHeldTests).
+    /// --test only: the keyboard focus of the window of that title put on its frame, or on no window, for the test that its
+    /// next key is heard all the same (TopBarHeldTests).
     public static string LoseOnPurpose(string title)
     {
         IntPtr h = QuietShow.Mine(title);

@@ -4,8 +4,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Mantle.UiTests.TopBar;
 
 /// The bar's window and the keyboard. It is shown without ever being put in front, also when something full screen is there at
-/// the start, and it still hears its keys once it is clicked: never having been in front does not make a window deaf. What does
-/// is a keyboard focus that lies on the window's frame, or on nothing, while the window is in front (Shell/Windows/KeysHome.cs).
+/// the start, and it still hears its keys once it is clicked: never having been in front does not make a window deaf. Should its
+/// keyboard focus ever lie on its frame or on nothing, it is brought back (Shell/Windows/KeysHome.cs).
 public partial class TopBarSurfaceTests
 {
     [DllImport("user32.dll", SetLastError = true)] static extern bool AllowSetForegroundWindow(int pid);
@@ -48,19 +48,19 @@ public partial class TopBarSurfaceTests
         finally { fx.Dispose(); }
     }
 
-    /// The fault itself, made on purpose: the bar is in front and its keyboard focus is on its frame or on nothing, so a key
-    /// arrives nowhere (that is the control: were the key heard, this test could not see the fault). Then both roads home:
-    /// Mantle puts the window in front (a pop-up, the launcher, a restored window), and a person presses in it.
+    /// The bar is in front and its keyboard focus is taken off the window XAML reads from, on purpose. Then both roads home:
+    /// Mantle puts the window in front (a pop-up, the launcher, a restored window), and a person presses in it. Each time the
+    /// next key is heard; the output says whether Mantle's rule brought the keys back or WinUI had done it by then.
     [TestMethod]
-    public void In_front_but_deaf_the_bar_hears_its_keys_again_once_it_is_put_in_front_or_pressed()
+    public void With_its_keyboard_focus_taken_away_the_bar_still_hears_its_keys_once_it_is_put_in_front_or_pressed()
     {
-        const string homeRaise = "topbar: the keys now go to its content;", away = "mantle: test-surface keysaway:" + Title + ": ";
+        const string home = "topbar: the keys now go to its content;", away = "mantle: test-surface keysaway:" + Title + ": ", raised = "mantle: test-surface raise:" + Title + ": ";
         Win32.DpiAware();
         using var app = Launch("topbar-keys-home");
         IntPtr bar = Up(app);
         var win = Host.Uia.FromHandle(bar);
         using var guard = new ForegroundGuard("topbar-keys-home", app.Proc.Id);
-        bool Hears(int ms) { int had = Count(app.Log, "topbar: key trace: KeyDown Down "); FrameProbe.Tap(0x28); return Host.Until(() => Count(app.Log, "topbar: key trace: KeyDown Down ") > had, ms); }
+        bool Hears() { int had = Count(app.Log, "topbar: key trace: KeyDown Down "); FrameProbe.Tap(0x28); return Host.Until(() => Count(app.Log, "topbar: key trace: KeyDown Down ") > had, 4000); }
         void Press(string id, string says)
         {
             int had = Count(app.Log, says);
@@ -68,32 +68,40 @@ public partial class TopBarSurfaceTests
             ZOrder.Click(at.Left + at.Width / 2, at.Top + at.Height / 2);
             Assert.IsTrue(Host.Until(() => Count(app.Log, says) > had, 4000), $"a real click on {id} did nothing. Log:\n" + Tail(app.Log));
         }
-        void Deafen(string when)
+        void Verb(string verb, string says)
         {
-            int had = Count(app.Log, away);
-            Second(app, "light", "--test-surface=keysaway:" + Title);
-            Assert.IsTrue(Host.Until(() => Count(app.Log, away) > had, 4000), "the keys were never taken away. Log:\n" + Tail(app.Log));
-            Console.WriteLine($"{when}: " + app.Log.Split('\n').Last(l => l.Contains(away, StringComparison.Ordinal)).Trim());
-            guard.Require(Win32.GetForegroundWindow() == bar, "the bar is not in front any more, so its keys prove nothing");
-            if (Hears(1000)) Assert.Inconclusive($"{when}: the key still arrived, so this test cannot see a deaf window. Log:\n" + Tail(app.Log));
+            int had = Count(app.Log, says);
+            Second(app, "light", "--test-surface=" + verb + ":" + Title);
+            Assert.IsTrue(Host.Until(() => Count(app.Log, says) > had, 4000), $"\"{verb}\" was never done. Log:\n" + Tail(app.Log));
+            Console.WriteLine(app.Log.Split('\n').Last(l => l.Contains(says, StringComparison.Ordinal)).Trim());
         }
+        void TakenAway()
+        {
+            Verb("keysaway", away);
+            string said = app.Log.Split('\n').Last(l => l.Contains(away, StringComparison.Ordinal));
+            Assert.IsTrue(said.Contains("the keys go to no window", StringComparison.Ordinal) || said.Contains("the keys go to its frame", StringComparison.Ordinal), "the focus was not taken away: " + said.Trim());
+            guard.Require(Win32.GetForegroundWindow() == bar, "the bar is not in front any more, so its keys prove nothing");
+        }
+        void Who(string road, int before) => Console.WriteLine($"{road}: the keys were brought home by " + (Count(app.Log, home) > before ? "Mantle's rule" : "WinUI itself, before the rule looked"));
 
         Press("topbar.stat.cpu", "topbar: stat pressed: cpu (open;");
-        guard.Require(Win32.GetForegroundWindow() == bar || Host.Until(() => Win32.GetForegroundWindow() == bar, 3000), "the click did not put the bar in front");
-        guard.Require(Hears(4000), "the clicked bar does not hear a key. Log:\n" + Tail(app.Log));
+        guard.Require(Host.Until(() => Win32.GetForegroundWindow() == bar, 3000), "the click did not put the bar in front");
+        guard.Require(Hears(), "the clicked bar does not hear a key. Log:\n" + Tail(app.Log));
 
-        Deafen("before the raise");
-        int home = Count(app.Log, homeRaise);
-        Second(app, "light", "--test-surface=raise:" + Title);
-        Assert.IsTrue(Host.Until(() => Count(app.Log, homeRaise) > home, 4000), "the raise did not send the keys home. Log:\n" + Tail(app.Log));
-        Console.WriteLine("raise: " + app.Log.Split('\n').Last(l => l.Contains(homeRaise, StringComparison.Ordinal)).Trim());
-        guard.Require(Hears(4000), "put in front, the bar still hears no key. Log:\n" + Tail(app.Log));
+        TakenAway();
+        Console.WriteLine("nothing done about it: the key " + (Hears() ? "still arrived" : "did NOT arrive"));
 
-        Deafen("before the press");
-        home = Count(app.Log, homeRaise);
+        TakenAway();
+        int n = Count(app.Log, home);
+        Verb("raise", raised);
+        guard.Require(Hears(), "put in front, the bar hears no key. Log:\n" + Tail(app.Log));
+        Who("raise", n);
+
+        TakenAway();
+        n = Count(app.Log, home);
         Press("topbar.title.app", "topbar: title pressed: app (open;");
-        guard.Require(Hears(4000), "pressed, the bar still hears no key. Log:\n" + Tail(app.Log));
-        Console.WriteLine("press: the keys were sent home by " + (Count(app.Log, homeRaise) > home ? "Mantle's rule" : "WinUI itself, before the rule looked"));
+        guard.Require(Hears(), "pressed, the bar hears no key. Log:\n" + Tail(app.Log));
+        Who("press", n);
         Assert.IsFalse(app.Proc.HasExited, "the app exited");
     }
 }

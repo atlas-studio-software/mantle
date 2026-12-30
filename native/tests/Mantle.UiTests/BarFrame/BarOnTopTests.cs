@@ -11,6 +11,7 @@ namespace Mantle.UiTests;
 public sealed class BarOnTopTests
 {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
 
     [TestCleanup]
     public void Cleanup()
@@ -40,18 +41,32 @@ public sealed class BarOnTopTests
         string Tail() => string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(30));
         int Raises() => FrameProbe.Count(dir, Covered);
 
-        // The control: the taskbar did come up over the bar. If it never does, the rest proves nothing.
-        if (!Host.Until(() => Raises() > 0, 10000)) Assert.Inconclusive("the Windows taskbar never went over the bar, so this test cannot see the fault. Log:\n" + Tail());
+        // as Windows does it by itself; it does not at every start, so this is said and not asked for
+        bool itself = Host.Until(() => Raises() > 0 || ZOrder.IsAbove(tray, app.Hwnd), 3000);
+        Console.WriteLine("bar on top: at the start the taskbar " + (itself ? "went over the bar by itself" : "stayed under the bar"));
         OnTop("after the start");
+        Over("at the start");
 
         // and again later, whenever the taskbar comes to the front over a bar that has been up for a while
         guard.Front(FindWindowW("Progman", null), "the desktop could not be put in front");
         int before = Raises();
         guard.Front(tray, "the Windows taskbar could not be put in front a second time");
-        bool again = Host.Until(() => Raises() > before, 5000);
-        Console.WriteLine("bar on top: the taskbar came to the front a second time and " + (again ? "went over the bar again" : "stayed under the bar"));
+        bool again = Host.Until(() => Raises() > before || ZOrder.IsAbove(tray, app.Hwnd), 3000);
+        Console.WriteLine("bar on top: the taskbar came to the front a second time and " + (again ? "went over the bar by itself" : "stayed under the bar"));
         OnTop("after the taskbar came to the front again");
+        Over("in front again");
         Console.WriteLine("bar on top: raises: " + string.Join(" | ", FrameProbe.Log(dir).Split('\n').Where(l => l.Contains("bar raise (", StringComparison.Ordinal)).Select(l => l.Trim())));
+
+        // The fault made on purpose: the taskbar raised as it raises itself, in place and without the front. It counts only when it
+        // was seen over the bar, or the bar says it was.
+        void Over(string when)
+        {
+            int had = Raises();
+            guard.Require(SetWindowPos(tray, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0013 /* NOSIZE | NOMOVE | NOACTIVATE */), $"{when}: the taskbar could not be raised (error {Marshal.GetLastWin32Error()})");
+            if (!Host.Until(() => ZOrder.IsAbove(tray, app.Hwnd) || Raises() > had, 5000)) Assert.Inconclusive($"{when}: the raised taskbar was never over the bar, so this test cannot see the fault. Log:\n" + Tail());
+            OnTop($"{when}, after the taskbar was raised");
+            Console.WriteLine($"bar on top: {when} the taskbar was raised over the bar; raises by the bar since: {Raises() - had}");
+        }
 
         // steadily, not for a moment between two raises: two seconds without a break
         void OnTop(string when)

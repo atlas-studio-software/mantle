@@ -13,12 +13,12 @@ public enum KeysAt
     Home,
     /// Another child of the window was given them on purpose.
     AnotherChild,
-    /// Nobody hears them: the frame, a window round the input window, or no window at all has the focus.
+    /// Not where XAML reads: the frame, a window round the input window, or no window at all has the focus.
     Astray,
 }
 
-/// <summary>A window in front whose keyboard focus is not on the window XAML reads from is deaf, however right it looks. Read
-/// from four window handles, so the rule needs no window to be tested.</summary>
+/// <summary>Does the window in front have its keyboard focus on the window XAML reads from? Read from four window handles, so the
+/// rule needs no window to be tested.</summary>
 public static class KeysRule
 {
     /// <param name="window">the window asked about</param>

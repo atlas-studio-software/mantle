@@ -90,6 +90,7 @@ public class ClipsPanelTests : ClipsKit
         Says(app, "rec", "Record " + AppName);
         Press(app, PanelTitle, "clips.rec.rec");
         NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Starting Windows", StringComparison.Ordinal), "that Windows' recorder is starting");
+        Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "the press on Record took the front from the app Windows is to record");
         Assert.IsFalse(Enabled(app, PanelTitle, "clips.rec.rec"), "Record can be pressed again while Windows is starting");
 
         using (var rec = new Growing(Path.Combine(Folder, VideoName("Regatta", DateTime.Now)))) {
@@ -141,6 +142,7 @@ public class ClipsPanelTests : ClipsKit
         Keyboard.Type(VirtualKeyShort.KEY_M);
         if (Enabled(app, PanelTitle, "clips.rec.mic")) Says(app, "micnote", "from the next recording");
         else Assert.AreEqual("unknown", P(app, "micnote"), "the switch is off without saying why");
+        Says(app, "status", "Ready to record " + AppName);   // the card in front is not the app to record
         Keyboard.Type(VirtualKeyShort.KEY_O);
         Gone(app, PanelTitle, "O");
         Need(app, GalleryTitle, "clips.gal.close", 20000);
@@ -149,8 +151,14 @@ public class ClipsPanelTests : ClipsKit
 
         Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
         Focus();
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Gone(app, PanelTitle, "Esc");
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == front.Hwnd, 3000), "Esc did not give the front back to the app the card had it from");
+
+        Focus();
         Keyboard.Type(VirtualKeyShort.KEY_R);
         NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Starting Windows", StringComparison.Ordinal), "that R started Windows' recorder");
+        Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "R did not give the front back to the app Windows is to record");
         Press(app, PanelTitle, "clips.rec.close");
         Gone(app, PanelTitle, "its close button");
 
@@ -160,6 +168,11 @@ public class ClipsPanelTests : ClipsKit
         OpenPanel(app);
         Says(app, "hint", "Press them to record. Mantle never sends keys to a game.");
         Assert.AreEqual("Press Win+Alt+R: Mantle never sends keys to a game", Tip(app, PanelTitle, "clips.rec.rec"));
+        // and a click on the card never takes the front from one
+        Rectangle at = At(app, PanelTitle, "clips.rec.hint");
+        Mouse.Click(new Point(at.X + 4, at.Y + at.Height / 2));
+        Assert.IsFalse(Host.Until(() => Win32.GetForegroundWindow() == Handle(app, PanelTitle), 1500), "a click on the card took the front from the game");
+        Assert.AreEqual(front.Hwnd, Win32.GetForegroundWindow(), "the app in front lost the front");
     }
 
     [TestMethod]
