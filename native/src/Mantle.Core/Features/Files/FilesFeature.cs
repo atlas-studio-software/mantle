@@ -222,7 +222,6 @@ public sealed partial class FilesFeature : IFeature
             string? op = Str(a, "op");
             if (op is not ("close" or "min" or "max")) return V(No("unknown window button"));
             if (op == "close") { CloseWindow(w.Key, "closed by its button"); return V(Yes()); }
-            if (_test) return V(DryRun($"test mode: would {op} the window"));
             Push(w.Key, "files.winop", new JsonObject { ["op"] = op });
             return V(Yes());
         });
