@@ -139,11 +139,13 @@ public sealed class TaskViewFeature : IFeature
             if (Stale(c.Args) is not { } s) return Ok(new JsonObject { ["ok"] = true, ["stale"] = true });
             string? hwnd = Str(c.Args, "hwnd");
             if (TaskViewGuards.CheckHwnd(hwnd, s.Hwnds) is { } bad) return Fail(bad);
+            long asked = _clock.NowMs;
             var r = await Call("taskview.activate", new JsonObject { ["hwnd"] = hwnd, ["dry"] = _test },
                 TimeSpan.FromMilliseconds(ActTimeoutMs)).ConfigureAwait(true);
             if (!r.Ok)
             {
-                if (!await LateSwitch.CameAfterAll(hwnd, r.Error, _h.InFront, _clock, _test, () => _stopped).ConfigureAwait(true)) return Fail(TaskViewGuards.Plain(r.Error));
+                ctx.Log($"#{s.Seq}: the switch was refused after {_clock.NowMs - asked} ms: {r.Error}");
+                if (!await LateSwitch.CameAfterAll(hwnd, r.Error, r.Outcome == PlatformOutcome.TimedOut, _h.InFront, _clock, _test, () => _stopped).ConfigureAwait(true)) return Fail(TaskViewGuards.Plain(r.Error));
                 if (ReferenceEquals(_sess, s)) End("switched to a window (it or its dialog came to the front after all)", giveBack: false);
                 return Ok(new JsonObject { ["ok"] = true, ["how"] = "late" });
             }

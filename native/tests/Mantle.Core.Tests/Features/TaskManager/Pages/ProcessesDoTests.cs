@@ -395,13 +395,15 @@ public sealed class ProcessesDoTests
     [InlineData("switch", 0)]      // its own dialog is in front already
     [InlineData("switch", 150)]
     [InlineData("front", 150)]
-    public void A_refused_switch_that_worked_after_all_is_not_called_a_failure(string op, int late) => HostLoop.Run(async (loop, time) =>
+    [InlineData("switch", 0, ShellRig.NoAnswer, PlatformOutcome.TimedOut)]      // the answer came too late, the window did not
+    [InlineData("front", 150, ShellRig.NoAnswer, PlatformOutcome.TimedOut)]
+    public void A_refused_switch_that_worked_after_all_is_not_called_a_failure(string op, int late, string words = ShellRig.KeptFront, PlatformOutcome how = PlatformOutcome.Failed) => HostLoop.Run(async (loop, time) =>
     {
         var r = await Open(time);
         await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
         await r.Do("toggle", Mail);
         await r.Do("toggle", MailChild); await r.Settle();
-        var (said, _) = await r.Refused(ShellRig.KeptFront, ms => ms >= late, () => r.Do(op, MailChild + ">w11:102"));
+        var (said, _) = await r.Refused(words, ms => ms >= late, () => r.Do(op, MailChild + ">w11:102"), how);
         Assert.True(said.Ok, said.Reason);
         Assert.Equal(("", op == "switch" ? 1 : 0), (r.Said(Mail), r.Minimized));
         Assert.All(r.Looked, h => Assert.Equal("102", h));
@@ -411,11 +413,12 @@ public sealed class ProcessesDoTests
     [Theory]
     [InlineData(ShellRig.KeptFront)]
     [InlineData(ShellRig.KeptFront + ", and this window is not responding")]
-    public void A_refused_switch_with_another_app_in_front_is_said(string words) => HostLoop.Run(async (loop, time) =>
+    [InlineData(ShellRig.NoAnswer, PlatformOutcome.TimedOut)]
+    public void A_refused_switch_with_another_app_in_front_is_said(string words, PlatformOutcome how = PlatformOutcome.Failed) => HostLoop.Run(async (loop, time) =>
     {
         var r = await Open(time);
         await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
-        var (said, ms) = await r.Refused(words, _ => false, () => r.Do("switch", Draw));
+        var (said, ms) = await r.Refused(words, _ => false, () => r.Do("switch", Draw), how);
         Assert.Equal((false, "Not switched to: " + words, 0), (said.Ok, r.Said(Draw), r.Minimized));
         Assert.InRange(r.Looked.Count, 2, 7);
         Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);

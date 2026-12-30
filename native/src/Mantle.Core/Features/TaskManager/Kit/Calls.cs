@@ -33,6 +33,8 @@ public sealed record OpAnswer(bool Ok, string? Reason = null)
     public bool Quiet => Ok && !DryRun && !Aside;
     /// This Mantle's helper program does not know the question.
     public bool TooOld { get; init; }
+    /// No answer came in time: it may have been done all the same.
+    public bool TimedOut { get; init; }
     public JsonElement Result { get; init; }
 
     public static OpAnswer Yes { get; } = new(true);
@@ -122,7 +124,7 @@ public sealed partial class TaskCalls
         {
             return OpAnswer.No(threw is null ? PlatformWords.Why(e) : string.Format(System.Globalization.CultureInfo.InvariantCulture, threw, PlatformWords.Why(e)));
         }
-        if (silent is not null && r.Outcome == PlatformOutcome.TimedOut) return OpAnswer.No(silent);
+        if (silent is not null && r.Outcome == PlatformOutcome.TimedOut) return OpAnswer.No(silent) with { TimedOut = true };
         return Shape(r);
     }
 
@@ -151,7 +153,8 @@ public sealed partial class TaskCalls
         return new OpAnswer(ok, reason)
         {
             NeedsAdmin = admin, NeedsConfirm = confirm, Title = title, Text = Json.Str(asks, "text") ?? Json.Str(asks, "body"),
-            Check = Json.Str(asks, "check"), Button = Json.Str(asks, "button"), DryRun = Json.Bool(o, "dryRun") == true, TooOld = IsTooOld(r), Result = o,
+            Check = Json.Str(asks, "check"), Button = Json.Str(asks, "button"), DryRun = Json.Bool(o, "dryRun") == true, TooOld = IsTooOld(r),
+            TimedOut = r.Outcome == PlatformOutcome.TimedOut, Result = o,
         };
     }
 
