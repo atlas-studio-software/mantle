@@ -327,13 +327,16 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(low.Bottom - high.Bottom > 15, $"the banner stood at {high} with the bar and at {low} without it");
     }
 
-    /// Another display scale while a banner is up: it stands in the corner again, in the new size. A rest closes the window; a
-    /// click opens the list, and a list that is open is not closed by the next banner.
+    /// Another display scale while a banner is up: it stands in the corner again, in the new size, and answers a click. The pill
+    /// opens the list, and a list that is open is not closed by the next banner. A rest closes the window. (What a click on a real
+    /// app's banner opens is ToastsRoadsTests' in Core: a made-up one has no app, so its click opens nothing.)
     [TestMethod]
     public void A_banner_follows_the_display_scale_the_click_leaves_an_open_list_and_a_rest_takes_the_window()
     {
         const string card = """{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"Build finished","body":"All checks passed."}""";
-        using BarApp app = Up("toastshand-scale", "light", card, card, card);
+        const string four = """{"cmd":"testShow","n":4,"sticky":true,"app":"Harbor Notes"}""";
+        // the watch, so the list hears Esc as it does for a person
+        using BarApp app = Launch("toastshand-scale", "light", watch: true, toasts: $"[{card},{four},{card},{card}]");
         Next(app, 990001);
         Rectangle a = Still(app, "toast-990001");
         Assert.AreEqual(100, FrameProbe.PrimaryScale(), "the display does not start at 100 %");
@@ -348,15 +351,17 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990001")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % the banner stands at {b}, not {a}:\n" + Said(app));
 
         El(app, "toast-990001").Patterns.Invoke.Pattern.Invoke();
-        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("card 990001 clicked: opened"), 8000), "the click opened nothing:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("card 990001 clicked: opened"), 8000), "the banner does not answer a click after the scale changed:\n" + Said(app));
+        Next(app, 990005);
+        El(app, "more").AsButton().Invoke();
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("\"+N more\": the list opened"), 8000), "the pill opened nothing:\n" + Said(app));
         IntPtr List() => FrameProbe.All(app.Proc.Id).Where(w => w.Title.StartsWith("Mantle pop-up", StringComparison.Ordinal) && FrameProbe.Showing(w.Hwnd)).Select(w => w.Hwnd).FirstOrDefault();
         Assert.IsTrue(Host.Until(() => List() != IntPtr.Zero, 5000), "the list is not on the screen:\n" + Said(app));
         Second(app, "--test-surface=show:toasts");
-        if (Host.Until(() => Find(app, "toast-990002") != null, 3000)) El(app, "toast-990002").Patterns.Invoke.Pattern.Invoke();
+        if (Host.Until(() => Find(app, "toast-990006") != null, 3000)) El(app, "toast-990006").Patterns.Invoke.Pattern.Invoke();
         Thread.Sleep(1500);   // nothing is to happen
         Assert.AreNotEqual(IntPtr.Zero, List(), "the list went when another banner came or was clicked:\n" + Said(app));
         Host.Screenshot("toasts-hand-list-stays");
-        Assert.IsTrue(ZOrder.Foreground(List()), "the list could not be given the keyboard");
         FrameProbe.Tap(0x1B);
         Assert.IsTrue(Host.Until(() => List() == IntPtr.Zero, 5000), "Esc did not close the list");
 
@@ -365,13 +370,13 @@ public class ToastsHandTests : ClipsKit
         set = FrameProbe.SetScale(125);
         Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), "the display's scale could not be changed again: " + set);
         Thread.Sleep(1500);
-        Next(app, 990003);
-        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990003")?.BoundingRectangle ?? default) == big, 15000, 200), $"a banner that came after the change stands at {b}, not {big}:\n" + Said(app));
+        Next(app, 990007);
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) == big, 15000, 200), $"a banner that came after the change stands at {b}, not {big}:\n" + Said(app));
         FrameProbe.SetScale(100);
-        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990003")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % again it stands at {b}, not {a}:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % again it stands at {b}, not {a}:\n" + Said(app));
         Console.WriteLine("SCALE log:\n" + Said(app));
         Second(app, "--test-rest=on:test");
-        Assert.IsTrue(Host.Until(() => Find(app, "toast-990003") == null, 6000), "the banner stayed through the rest:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => Find(app, "toast-990007") == null, 6000), "the banner stayed through the rest:\n" + Said(app));
         Assert.IsTrue(Host.Until(() => FrameProbe.Find(app.Proc.Id, Banners) == IntPtr.Zero, 40000), "the banners' window outlived the rest by 40 s:\n" + Said(app));
     }
 
