@@ -217,6 +217,7 @@ internal sealed partial class ClipboardSurface : Mantle.App.Shell.ISurface
             _front?.Asked();
             _timing.Rows();                                                // drawn before the window shows (SetList above)
             _timing.Shown();
+            _ = _ctx.CallAsync("clipboard.shown");                        // in time, or Win+V goes to Windows (PKG-048)
             int open = ++_seq;
             _scroll.ChangeView(null, 0, null, true);
             Phase("top");

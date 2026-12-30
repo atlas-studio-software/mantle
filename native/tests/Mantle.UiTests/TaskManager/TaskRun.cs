@@ -61,6 +61,8 @@ internal sealed class TaskRun : IDisposable
     public void Open()
     {
         Host.LogContains(Log, "taskmgr: listening for", "the task manager never said it was ready", 15000);
+        int before = Opens().Count;
+        var sw = Stopwatch.StartNew();
         Second("--test-surface=show:taskmgr");
         object? h = null;
         Host.Until(() => (h = Win32.WindowsOf(App.Proc.Id, Title).Select(x => (object)x).FirstOrDefault()) != null, 10000);
@@ -69,8 +71,18 @@ internal sealed class TaskRun : IDisposable
         Win = Host.Uia.FromHandle(Hwnd);
         El("taskmgr.island", 8000);
         Until(() => Rows().Count > 3, "the list of processes never came", 20000);
+        bool soon = sw.ElapsedMilliseconds < 3000;                           // after 3 s without rows the line says that instead of a time
         Front();
+        // NOTE-906, NOTE-907: this open wrote one line of its own, with all three times in it, the last never before the second
+        Until(() => Opens().Count > before, "the log has no line on how long this open took", 5000);
+        var all = Opens();
+        Assert.AreEqual(before + 1, all.Count, "one open wrote more than one line: " + string.Join(" / ", all.Select(l => l.Trim())));
+        if (!soon && all[^1].Contains("interactive unknown (rows not drawn within 3 s)", StringComparison.Ordinal)) return;
+        var m = System.Text.RegularExpressions.Regex.Match(all[^1], @": shown (\d+), painted (\d+), interactive (\d+) ms");
+        Assert.IsTrue(m.Success, "the line on this open does not have its three times: " + all[^1].Trim());
+        Assert.IsTrue(int.Parse(m.Groups[3].Value) >= int.Parse(m.Groups[2].Value), "its rows were there before its first frame: " + all[^1].Trim());
     }
+    List<string> Opens() => Log().Split('\n').Where(l => l.Contains("taskmgr: opened (", StringComparison.Ordinal)).ToList();
     bool HasKeys() { try { return Host.Uia.FocusedElement()?.Properties.ProcessId.ValueOrDefault == App.Proc.Id; } catch (Exception) { return false; } }
     /// The window is in front with the keyboard in it, as in Files' tests: by itself, or by a click on its foot, where nothing is pressed.
     public void Front()

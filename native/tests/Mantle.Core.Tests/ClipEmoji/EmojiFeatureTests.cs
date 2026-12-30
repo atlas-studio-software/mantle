@@ -119,6 +119,7 @@ public class EmojiFeatureTests
         Assert.Contains("\"hwnd\":\"5151\"", watch, StringComparison.Ordinal);
         Assert.Contains("\"panel\":\"7070\"", watch, StringComparison.Ordinal);
         Assert.Contains("\"leaseMs\":6000", watch, StringComparison.Ordinal);
+        await r.Bus.CallAsync("emoji.shown");   // the panel says so once it is on screen (PKG-048)
         r.Time.AdvanceMs(2001);
         Assert.Equal(2, Count(r, "emoji.watch"));
 
@@ -342,4 +343,73 @@ public class EmojiFeatureTests
         Assert.Equal(0, Count(r, "emoji.type"));
         Assert.Equal("insert", LastOf(r, EmojiFeature.HideEvent).GetProperty("why").GetString());
     }, test: false);
+
+    static async Task Pass(Rig r, int ms)
+    {
+        r.Time.AdvanceMs(ms);
+        for (int i = 0; i < 20; i++) await Task.Yield();
+    }
+
+    // PKG-048: a picker that is not on screen within a second gives up, and Windows' own opens instead, never both
+    [Fact]
+    public void PKG048_a_picker_that_does_not_show_within_a_second_gives_way_to_Windows_own_once() => T(async r =>
+    {
+        await Up(r);
+        Chord(r);
+        await Settle(r, () => Count(r, "emoji.watch") == 1);
+        await Pass(r, EmojiFeature.ShownWaitMs + 1);
+        Assert.Equal("too late", LastOf(r, EmojiFeature.HideEvent).GetProperty("why").GetString());
+        Assert.Equal(1, Count(r, "emoji.windows"));
+        Assert.True(r.Logged("it did not show within 1000 ms; Windows' emoji panel was opened instead"));
+        Assert.Contains("\"on\":false", r.Platform.Calls.Last(c => c.Verb == "emoji.watch").ArgsJson, StringComparison.Ordinal);
+
+        // it comes up after all: closed again, so there are never two
+        int hides = Sent(r, EmojiFeature.HideEvent);
+        await r.Bus.CallAsync("emoji.shown");
+        Assert.Equal(hides + 1, Sent(r, EmojiFeature.HideEvent));
+        await Pass(r, 5000);
+        Assert.Equal(1, Count(r, "emoji.windows"));
+
+        // late once is no fault that lasts: the next press is Mantle's
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 2);
+        await r.Bus.CallAsync("emoji.shown");
+        await Pass(r, 5000);
+        Assert.Equal(hides + 1, Sent(r, EmojiFeature.HideEvent));
+        Assert.Equal(1, Count(r, "emoji.windows"));
+    }, test: false);
+
+    [Fact]
+    public void PKG048_a_picker_that_breaks_while_it_is_asked_for_gives_way_and_one_closed_in_time_does_not() => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Handle("emoji.windows", _ => PlatformReply.Fail(PlatformOutcome.Failed, "Windows took no keys"));
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        Chord(r);   // closed again before it was up
+        await Settle(r, () => Sent(r, EmojiFeature.HideEvent) == 1);
+        await Pass(r, 5000);
+        Assert.Equal(0, Count(r, "emoji.windows"));
+
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 2);
+        await r.Bus.CallAsync("emoji.ready", new JsonObject { ["ok"] = false, ["why"] = "made up" });
+        await Pass(r, 5000);
+        Assert.Equal(1, Count(r, "emoji.windows"));
+        Assert.True(r.Logged("it did not open; Windows' emoji panel did not open either (Windows took no keys)"));
+        await r.Bus.CallAsync("emoji.ready", new JsonObject { ["ok"] = false, ["why"] = "made up" });   // nobody asked
+        await Pass(r, 5000);
+        Assert.Equal(1, Count(r, "emoji.windows"));
+    }, test: false);
+
+    [Fact]
+    public void PKG048_a_test_run_only_says_that_it_would_open_Windows_own() => T(async r =>
+    {
+        await Up(r);
+        Chord(r);
+        await Settle(r, () => Sent(r, EmojiFeature.ShowEvent) == 1);
+        await Pass(r, 5000);
+        Assert.True(r.Logged("test mode: would open Windows' emoji panel"));
+        Assert.Equal((0, 0), (Count(r, "emoji.windows"), Sent(r, EmojiFeature.HideEvent)));
+    });
 }

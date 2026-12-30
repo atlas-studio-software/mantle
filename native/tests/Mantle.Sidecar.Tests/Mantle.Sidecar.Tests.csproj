@@ -15,6 +15,8 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- SafetyEndTests.cs has the Main: a test that ends a process starts this dll as that process. -->
+    <GenerateProgramFile>false</GenerateProgramFile>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

@@ -355,11 +355,11 @@ public sealed class Supervisor
 
     /// <summary>SAFE-023: the crash the last start left, once (<see cref="Crash.Notice"/>). It counts as told only when that
     /// could be written, so a failed write says it again next time: better twice than never.</summary>
-    public (string Title, string Words)? TakeNotice(long? at, bool restarted, Func<long, string> fmtTime)
+    public (string Title, string Words)? TakeNotice(long? at, bool restarted, Func<long, string> fmtTime, string? words = null)
     {
         if (_rec == null) return null;   // crash recovery is off (a test, or --no-supervise)
         long told = _rec["told"] is JsonValue v && v.TryGetValue(out long t) ? t : 0;
-        if (Crash.Notice(at, restarted, told, _o.Now(), fmtTime) is not { } n) return null;
+        if (Crash.Notice(at, restarted, told, _o.Now(), fmtTime, words) is not { } n) return null;
         _rec["told"] = at!.Value;
         if (WriteRec() is { } err) _o.Log($"crash recovery: that this crash was told could not be written down ({err}), so the next start says it again");
         return n;

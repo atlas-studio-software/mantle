@@ -183,4 +183,21 @@ public sealed class AppRecordTests
         await pass(1);
         Assert.Same(before, k.Saved);
     });
+
+    [Fact]
+    public void A_fault_that_stays_is_one_line_and_not_one_a_minute() => Keep(async (k, pass) =>
+    {
+        k.Up = k.SaveFails = true;
+        await pass(30);
+        Assert.Contains("not saved", Assert.Single(k.Log));
+        k.Throws = true;                                    // another reason: news once
+        await pass(30);
+        Assert.Equal(2, k.Log.Count);
+        k.Throws = k.SaveFails = false;
+        await pass(1);
+        k.SaveFails = true;                                 // it worked in between: news again
+        await pass(30);
+        Assert.Equal(3, k.Log.Count);
+        Assert.Contains("not saved", k.Log[2]);
+    });
 }

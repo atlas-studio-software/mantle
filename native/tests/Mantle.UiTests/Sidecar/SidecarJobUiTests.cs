@@ -151,7 +151,8 @@ public class SidecarJobUiTests
         Assert.IsTrue(h.Ready(), "the helper never said it was ready");
         Assert.AreEqual('{', h.Said[0], "something stands before the first message (a byte order mark?)");
         var first = h.Lines()[0];
-        Assert.AreEqual("ready", first.GetProperty("ev").GetString());
+        // sidecar/README.md: "first line, always" (SC-013). What was said too early is named, or a red run doesn't tell who did it
+        Assert.AreEqual("ready", first.GetProperty("ev").GetString(), "something was said before the ready line: " + first.GetRawText());
         Assert.AreEqual(h.P.Id, first.GetProperty("pid").GetInt32());
         Assert.IsTrue(first.GetProperty("passive").GetBoolean());
         Assert.IsFalse(string.IsNullOrEmpty(first.GetProperty("version").GetString()));

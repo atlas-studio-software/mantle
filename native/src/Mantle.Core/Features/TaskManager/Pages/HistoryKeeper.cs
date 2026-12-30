@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Logging;
 
 namespace Mantle.Core.Features.TaskManager.Pages;
 
@@ -23,6 +24,7 @@ public sealed class HistoryKeeper
     public required Func<bool> Stopped { get; init; }
     public required Action<string> Log { get; init; }
 
+    private readonly SaidOnce _fault = new();   // it looks every minute: a fault that stays is one line, not one a minute
     private double? _last;   // the newest sample it knows of: between two samples of a closed window the saved record is not read
 
     private double Now => Clock.Time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -34,9 +36,11 @@ public sealed class HistoryKeeper
     {
         if (Stopped()) return;
         try { if (!Paused() && Wanted()) await SampleAsync().ConfigureAwait(true); }
-        catch (Exception e) when (e is not OutOfMemoryException) { Log("app history: a sample failed (" + e.GetType().Name + ")"); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Say("app history: a sample failed (" + e.GetType().Name + ")"); }
         if (!Stopped()) Start();
     }
+
+    private void Say(string fault) { if (_fault.News(fault)) Log(fault); }
 
     private bool Wanted()
     {
@@ -53,7 +57,7 @@ public sealed class HistoryKeeper
         var record = AppRecord.Read(Load(), Now);
         if (!record.Due(Now)) return;
         record.Add(snap.Procs, Now);
-        if (await Save(record.Write()).ConfigureAwait(true)) _last = record.LastAt;
-        else Log("app history: a sample was not saved");
+        if (await Save(record.Write()).ConfigureAwait(true)) { _last = record.LastAt; _fault.Worked(); }
+        else Say("app history: a sample was not saved");
     }
 }

@@ -161,6 +161,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         Fill(p);                                                           // EmojiSurface.Grid.cs
         if (Str(p, "notice") is { Length: > 0 } notice) Say(notice, NoticeMs); else Unsay();
         Reveal("shown");
+        _ = _ctx.CallAsync("emoji.shown");                                 // in time, or Windows' own opens (PKG-048)
         TellWindow(_hwnd.ToInt64().ToString());                            // the key watch starts now
         if (TestKeys) TakeKeyboard();
         if (_ctx.Test) _ctx.Log.Line($"open: {(warm ? "warm" : "cold")}, {_openWatch.ElapsedMilliseconds} ms, {_flat.Count} in the list");

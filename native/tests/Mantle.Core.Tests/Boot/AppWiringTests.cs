@@ -184,7 +184,7 @@ public class AppWiringTests
     public void The_app_says_a_crash_once_reports_real_problems_and_logs_no_file_he_opened()
     {
         string app = Read(NativeDir(), "src", "Mantle.App", "App.xaml.cs"), host = Read(NativeDir(), "src", "Mantle.App", "Program.cs");
-        Assert.Contains("_supervisor.TakeNotice(rec.At, rec.Restarted, Clock)", app);
+        Assert.Contains("_supervisor.TakeNotice(rec.At, rec.Restarted, Clock, rec.Words)", app);
         Assert.Contains("_look?.Say(crashed.Title, crashed.Words, () => _tray?.Notice(crashed.Title, crashed.Words))", app);   // the tray only when no pop-up drew it
         Assert.Contains("_recent.Problems(ShellStateHub.Problems(s)", app);
         Assert.Contains("_recent.List());", app);

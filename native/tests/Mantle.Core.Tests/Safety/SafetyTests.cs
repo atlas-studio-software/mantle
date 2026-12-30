@@ -57,7 +57,7 @@ public class SafetyTests
     {
         long now = 1000 * Min;
         var n = Crash.Notice(now - 5 * Min, true, 0, now, _ => "09:41")!.Value;
-        Assert.Equal(("Mantle restarted after a crash", "It stopped by itself at 09:41 and was started again. Nothing you need to do."), n);
+        Assert.Equal(("Mantle restarted after a crash", "It stopped unexpectedly at 09:41. It was started again. Nothing you need to do."), n);
         var g = Crash.Notice(now - 5 * Min, false, 0, now, _ => "09:41")!.Value;
         Assert.Equal("Mantle had stopped after repeated crashes", g.Title);
         Assert.Contains("the last time at 09:41, so it was not started again until now", g.Words);
@@ -65,6 +65,35 @@ public class SafetyTests
         Assert.Null(Crash.Notice(now - 10 * Min, true, 0, now, _ => "x"));              // old
         Assert.Null(Crash.Notice(now + 6000, true, 0, now, _ => "x"));                  // a clock that moved
         Assert.Null(Crash.Notice(null, true, 0, now, _ => "x"));
+    }
+
+    [Theory]   // SC-110: the pop-up says why, in the words the crash watcher wrote; Electron's table is the measure
+    [InlineData(0xE0000008, "it ran out of memory")]
+    [InlineData(0xC0000005, "it crashed reading memory it did not own")]
+    [InlineData(0x00000001, "it was ended by another program (or Task Manager) or stopped with an error")]
+    [InlineData(0x00012345, "it stopped unexpectedly")]
+    public void SC110_the_pop_up_after_a_crash_says_why_in_Electrons_words(long code, string words)
+    {
+        long now = 1000 * Min;
+        string hex = "0x" + code.ToString("X8"), js = File.ReadAllText(Path.Combine(Mantle.Core.Tests.Installer.InstallerFiles.Repo(), "lib", "supervisor.js"));
+        Assert.Contains(words == Crash.Unexpected ? "|| '" + words + "'" : "'" + hex + "': '" + words + "'", js);
+        using var d = new TestDir("crash");
+        string file = d.Write(Crash.FileName, $$"""{"history":[{{now}}],"last":{"at":{{now}},"what":"{{words}}","restarted":true,"by":"supervisor","codeHex":"{{hex}}","words":"{{words}}"} }""");
+        var rec = Crash.Read(file);
+        var n = Crash.Notice(rec.At, rec.Restarted, 0, now, _ => "09:41", rec.Words)!.Value;
+        Assert.Equal("I" + words[1..] + " at 09:41. It was started again. Nothing you need to do.", n.Words);
+        Assert.EndsWith("not started again until now. The last time: " + words + ".", Crash.Notice(rec.At, false, 0, now, _ => "09:41", rec.Words)!.Value.Words);
+        Assert.DoesNotContain("0x", n.Words);
+    }
+
+    [Fact]
+    public void SC110_an_error_Mantle_caught_itself_is_named_as_its_own_and_not_by_its_kind()
+    {
+        long now = 1000 * Min;
+        using var d = new TestDir("crash");
+        Crash.Record(d.Path, new Mantle.Core.Data.SafeFile(Mantle.Core.Data.WriteGate.Scratch(d.Path)), "NullReferenceException", now);   // no crash watcher: no words in the record
+        var rec = Crash.Read(Path.Combine(d.Path, Crash.FileName));
+        Assert.Equal("An error in Mantle's own code at 09:41. It was started again. Nothing you need to do.", Crash.Notice(rec.At, rec.Restarted, 0, now, _ => "09:41", rec.Words)!.Value.Words);
     }
 
     [Fact]

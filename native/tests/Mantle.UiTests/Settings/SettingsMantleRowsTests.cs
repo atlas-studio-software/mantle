@@ -39,7 +39,7 @@ public class SettingsMantleRowsTests
         Point one = In("ex.toggle"), two = In("ex.refuse");
         int Lit() => Far(ShotApp.Px(one.X, one.Y), ShotApp.Px(two.X, two.Y));
         Assert.IsTrue(Host.Until(() => Lit() <= 1, 3000), $"the two rows differ by {Lit()} before one is lit");
-        k.Press("settings.side.home", scroll: false);
+        k.Press("settings.side.home");                                     // the sidebar was scrolled down to the last section
         k.Heading("Home");
 
         k.Press("settings.find", scroll: false);
@@ -83,7 +83,7 @@ public class SettingsMantleRowsTests
         Assert.IsTrue(Host.Until(() => (link = Enumerable.Range(0, 8).Select(i => "settings.more." + i).FirstOrDefault(id => k.Name(id).StartsWith("Personalization", StringComparison.Ordinal)) ?? "") != "", 6000),
             "Home has no link to Personalization: " + string.Join(", ", Enumerable.Range(0, 8).Select(i => k.Name("settings.more." + i))));
         k.Press(link);
-        k.Heading("Personalization");
+        k.Heading("Background");                                           // the section's first page
         Assert.IsTrue(k.On("settings.side.personalization"), "the link did not go to Mantle's own section");
 
         k.Kinds("late");

@@ -893,7 +893,7 @@ public partial class MantleApp : Application
         var sup = _supervisor.Start();
         log($"mantle: crash recovery {(sup.On ? "on" : "off")} ({sup.Via}): {sup.Why}");
         // 4 s, as in main.js: the bar is up by then, so the pop-up is not the first thing on the screen
-        if (_supervisor.TakeNotice(rec.At, rec.Restarted, Clock) is { } crashed) {
+        if (_supervisor.TakeNotice(rec.At, rec.Restarted, Clock, rec.Words) is { } crashed) {
             crashTold = true;
             _tray?.Request();
             loop.Delay(TimeSpan.FromSeconds(4), () => { if (!_shutdown.Started) _look?.Say(crashed.Title, crashed.Words, () => _tray?.Notice(crashed.Title, crashed.Words)); });

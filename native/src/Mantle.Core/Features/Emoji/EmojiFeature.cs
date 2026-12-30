@@ -51,6 +51,8 @@ public sealed class EmojiFeature : IFeature
     public const string MovedEvent = "emoji.moved";
     public const int CaretByMs = 450;
     public const int LeaseMs = 6000, RenewMs = 2000, NoticeMs = 4000;
+    /// Not on screen this long after it was asked for: the picker gives up and Windows' own opens (PKG-048).
+    public const int ShownWaitMs = 1000;
 
     public static IReadOnlyList<FeatureOption> Options { get; } = new[] {
         new FeatureOption("closeAfterInsert", "Close after picking", FeatureOptionKind.Bool, false) {
@@ -72,7 +74,8 @@ public sealed class EmojiFeature : IFeature
     bool _test, _stopped, _open, _watch, _kbSelf, _touched, _wantWatch;
     string? _panelWhy = NoPanel, _sidecarWhy, _panelHwnd, _hwnd, _app;
     int _seq;
-    IDisposable? _renew;
+    IDisposable? _renew, _late;
+    bool _handedOver;   // the last press went to Windows' panel: a picker that still comes up is closed again
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
     static string? Str(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -93,10 +96,15 @@ public sealed class EmojiFeature : IFeature
             if (Str(c.Args, "panel") is { } panel) _panelHwnd = panel.Length == 0 ? null : panel;   // "": its window is gone
             _panelWhy = ok ? null : Str(c.Args, "why") ?? "the emoji picker failed to load";
             Judge();
-            if (!ok) Close("the picker failed");
+            if (!ok) {
+                bool asked = _late != null;
+                Close("the picker failed");
+                if (asked) _ = WindowsInsteadAsync("it did not open");   // the press that asked for it must not end in nothing
+            }
             else if (_open && _wantWatch && _panelHwnd != null) _ = StartWatchAsync(_seq);
             return new ValueTask<CommandResult>(CommandResult.Success(El(StateOf())));
         });
+        ctx.Command("shown", _ => { Shown(); return new ValueTask<CommandResult>(CommandResult.Success(El(new JsonObject()))); });
         ctx.Command("close", c => { Close(Str(c.Args, "why") ?? "page"); return new ValueTask<CommandResult>(CommandResult.Success(El(new JsonObject()))); });
         ctx.Command("tone", async c => {
             int tone = c.Args.ValueKind == JsonValueKind.Object && c.Args.TryGetProperty("tone", out var t) ? EmojiModel.ClampTone(t) : 0;
@@ -158,6 +166,7 @@ public sealed class EmojiFeature : IFeature
         if (_stopped || !_ctx.Enabled) return;
         if (_open) { Close("again"); return; }
         int seq = ++_seq;
+        _handedOver = false;
         // what the chord was pressed over; a --test run never reads the real foreground (the panel itself stands in)
         PlatformReply a = _test
             ? PlatformReply.Success(El(new JsonObject { ["hwnd"] = _panelHwnd, ["app"] = "mantle-test", ["test"] = true }))
@@ -188,10 +197,36 @@ public sealed class EmojiFeature : IFeature
         _kbSelf = false;
         _wantWatch = true;
         long shown = _clock.NowMs;
+        _late?.Dispose();
+        _late = _clock.Later(TimeSpan.FromMilliseconds(ShownWaitMs), () => { _late = null; if (_open && seq == _seq && !_stopped) TooLate(); });
         Send(ShowEvent, show);
         _ctx.Log($"opened by {from}");
         if (_panelHwnd != null) await StartWatchAsync(seq).ConfigureAwait(true);   // else emoji.ready starts it, when the window is made
         if (!_test && _hwnd != null && !HasObject(a.Result, "caret")) await RefineCaretAsync(seq, shown, a.Result).ConfigureAwait(true);
+    }
+
+    /// The panel says it is on screen.
+    void Shown()
+    {
+        _late?.Dispose(); _late = null;
+        if (_open || !_handedOver || _stopped) return;
+        _ctx.Log("the picker came after Windows' own was opened, so it was closed");
+        Send(HideEvent, new JsonObject { ["why"] = "too late" });
+    }
+
+    /// PKG-048, as Settings does it: never both panels, so ours goes first. A test run only says so.
+    void TooLate()
+    {
+        if (!_test) Close("too late");
+        _ = WindowsInsteadAsync($"it did not show within {ShownWaitMs} ms");
+    }
+
+    async Task WindowsInsteadAsync(string why)
+    {
+        if (_test) { _ctx.Log($"{why}; test mode: would open Windows' emoji panel"); return; }
+        _handedOver = true;
+        PlatformReply r = await _ctx.Platform.CallAsync("emoji.windows", new JsonObject(), TimeSpan.FromMilliseconds(1500)).ConfigureAwait(true);
+        _ctx.Log(r.Ok ? $"{why}; Windows' emoji panel was opened instead" : $"{why}; Windows' emoji panel did not open either ({r.Error})");
     }
 
     /// No system caret: UI Automation is asked once (never for Chromium windows, sidecar/Emoji.cs says why), and the picker
@@ -242,6 +277,7 @@ public sealed class EmojiFeature : IFeature
     {
         _seq++;
         _wantWatch = false;
+        _late?.Dispose(); _late = null;
         _renew?.Dispose(); _renew = null;
         if (_watch) { _watch = false; _ = _ctx.Platform.CallAsync("emoji.watch", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500)); }
         if (!_open) return;

@@ -51,6 +51,10 @@ public sealed class ClipboardFeature : IFeature
     public const string BusyLine = "a copy was missed: another app held the clipboard";
     public const string ArmWords = "Mantle could not tell which window you came from ({0}), so choosing an item will copy it but not paste it.";
     public const int NoticeMs = 6000;
+    /// Not on screen ShownWaitMs after it was asked for: the panel gives up and Win+V is Windows' (PKG-048), for SlowBackMs
+    /// when it was only late. The chord goes back first; HandoverMs later Windows' own panel is asked for.
+    public const int ShownWaitMs = 1000, HandoverMs = 250, SlowBackMs = 5000;
+    public const string LateWords = "the clipboard panel did not come up in time, so Win+V is Windows' again";
     public static readonly TimeSpan StartTimeout = TimeSpan.FromMilliseconds(5000), ArmTimeout = TimeSpan.FromMilliseconds(800),
         ListTimeout = TimeSpan.FromMilliseconds(2500), ActTimeout = TimeSpan.FromMilliseconds(2500),
         PasteTimeout = TimeSpan.FromMilliseconds(4000), StopTimeout = TimeSpan.FromMilliseconds(1500);
@@ -80,7 +84,8 @@ public sealed class ClipboardFeature : IFeature
     bool _test, _stopped, _started, _starting, _panelUp, _open, _opening, _warmDone;
     string? _pageWhy = NoPanel, _sidecarWhy, _armHwnd;
     int _seq, _opens;
-    IDisposable? _relist, _warm, _noticeTimer;
+    IDisposable? _relist, _warm, _noticeTimer, _late;
+    bool _handedOver;   // the last press went to Windows: a panel that still comes up is closed again
 
     /// Opens cancelled by a second Win+V or an Esc before they showed (the self-test's counter).
     public int Cancelled { get; private set; }
@@ -115,6 +120,7 @@ public sealed class ClipboardFeature : IFeature
             _panelUp = ok;
             _pageWhy = ok ? null : Str(c.Args, "why") ?? "the clipboard panel failed to load";
             Judge();
+            if (!ok && _late != null) { Hide("the panel failed"); WindowsInstead("it did not open"); }   // the press must not end in nothing
             if (ok) { if (_started) ScheduleWarm(); else _ = StartAsync(); }
             return new ValueTask<CommandResult>(CommandResult.Success(El(StateOf())));
         });
@@ -122,6 +128,7 @@ public sealed class ClipboardFeature : IFeature
         ctx.Command("pin", c => Run(() => ThenListAsync("clip.pin", new JsonObject { ["item"] = ClipHost.ItemArg(Str(c.Args, "item")), ["pinned"] = Bool(c.Args, "pinned") })));
         ctx.Command("delete", c => Run(() => ThenListAsync("clip.delete", new JsonObject { ["item"] = ClipHost.ItemArg(Str(c.Args, "item")) })));
         ctx.Command("clear", _ => Run(() => ThenListAsync("clip.clear", new JsonObject())));
+        ctx.Command("shown", _ => { Shown(); return new ValueTask<CommandResult>(CommandResult.Success(El(new JsonObject()))); });
         ctx.Command("close", _ => { Hide("esc"); return new ValueTask<CommandResult>(CommandResult.Success(El(new JsonObject()))); });
         ctx.Command("list", _ => Run(async () => {
             var (list, error) = await ListAsync().ConfigureAwait(true);
@@ -268,6 +275,7 @@ public sealed class ClipboardFeature : IFeature
         if (_open || _opening) { Hide(_opening ? "pressed again while opening" : "toggle"); return; }
         int seq = ++_seq;
         _opening = true;
+        _handedOver = false;
         _noticeTimer?.Dispose(); _noticeTimer = null;
         long t0 = _clock.NowMs;
         try {
@@ -289,6 +297,8 @@ public sealed class ClipboardFeature : IFeature
             _open = true;
             _opens++;
             _warm?.Dispose(); _warm = null;
+            _late?.Dispose();
+            _late = _clock.Later(TimeSpan.FromMilliseconds(ShownWaitMs), () => { _late = null; if (_open && seq == _seq && !_stopped) TooLate(); });
             Send(ShowEvent, payload);
             string at = a.Ok && Has(a.Result, "caret") && a.Result.GetProperty("caret").ValueKind == JsonValueKind.Object ? "caret" : "pointer";
             _ctx.Log($"opened by {from} in {_clock.NowMs - t0} ms ({(cached != null ? "list cached" : "list read")}): " +
@@ -298,11 +308,53 @@ public sealed class ClipboardFeature : IFeature
         }
     }
 
+    /// The panel says it is on screen.
+    void Shown()
+    {
+        _late?.Dispose(); _late = null;
+        if (_open || !_handedOver || _stopped) return;
+        _ctx.Log("the panel came after Win+V went to Windows, so it was closed");
+        Send(HideEvent, new JsonObject { ["why"] = "too late" });
+    }
+
+    /// Late once is no fault that lasts: the next Win+V after SlowBackMs is Mantle's again, unless something else is wrong
+    /// by then. A test run only says so.
+    void TooLate()
+    {
+        string said = $"it did not show within {ShownWaitMs} ms";
+        if (_test) { WindowsInstead(said); return; }
+        Hide("too late");
+        string why = _pageWhy = LateWords;
+        Judge();
+        WindowsInstead(said);
+        _clock.Later(TimeSpan.FromMilliseconds(SlowBackMs), () => {
+            if (_stopped || !ReferenceEquals(_pageWhy, why)) return;
+            _pageWhy = null;
+            _ctx.Log("Win+V is Mantle's again");
+            Judge();
+        });
+    }
+
+    void WindowsInstead(string why)
+    {
+        if (_test) { _ctx.Log($"{why}; test mode: would open Windows' clipboard panel"); return; }
+        _handedOver = true;
+        _clock.Later(TimeSpan.FromMilliseconds(HandoverMs), () => _ = WindowsPanelAsync(why));
+    }
+
+    async Task WindowsPanelAsync(string why)
+    {
+        if (_stopped || !_ctx.Enabled || !_handedOver) return;
+        PlatformReply r = await _ctx.Platform.CallAsync("keys", new JsonObject { ["combo"] = "win+v" }, TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
+        _ctx.Log(r.Ok ? $"{why}; Windows' clipboard panel was opened instead" : $"{why}; Windows' clipboard panel did not open either ({r.Error})");
+    }
+
     /// Esc, click-away, a paste, the switch: closes an open panel and cancels one still on its way.
     void Hide(string why)
     {
         _seq++;
         _opening = false;
+        _late?.Dispose(); _late = null;
         bool notice = _noticeTimer != null;   // the panel is up for a notice only: Esc, a click away or a rest takes that down too
         _noticeTimer?.Dispose(); _noticeTimer = null;
         if (!_open && !notice) return;

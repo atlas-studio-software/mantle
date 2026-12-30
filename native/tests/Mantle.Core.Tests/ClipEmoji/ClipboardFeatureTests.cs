@@ -375,4 +375,82 @@ public class ClipboardFeatureTests
         Assert.DoesNotContain(r.Lines, l => l.Contains("5a1", StringComparison.Ordinal));
         Assert.True(r.Logged("opened by Win+V"));
     });
+
+    static async Task Pass(Rig r, int ms)
+    {
+        r.Time.AdvanceMs(ms);
+        for (int i = 0; i < 20; i++) await Task.Yield();
+    }
+
+    // PKG-048: a panel that is not on screen within a second gives up; the chord is Windows' again before Windows' own
+    // panel is asked for, and Mantle's a little later
+    [Fact]
+    public void PKG048_a_panel_that_does_not_show_within_a_second_gives_way_to_Windows_own_once() => T(async r =>
+    {
+        r.HookTakesAll();
+        await Up(r);
+        r.Platform.Answer("keys", "{\"sent\":4}");
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        await Pass(r, ClipboardFeature.ShownWaitMs + 1);
+        Assert.Equal("too late", LastOf(r, ClipboardFeature.HideEvent).GetProperty("why").GetString());
+        Assert.True(Piece(r, p => !p.Ok && p.Reason == ClipboardFeature.LateWords));
+        Assert.Equal("Win+V: Windows' own until it is healthy again", r.Hub.Piece("clipboard").KeysReason);
+        Assert.Equal(0, Count(r, "keys"));
+        await Pass(r, ClipboardFeature.HandoverMs + 1);
+        Assert.Equal("win+v", JsonNode.Parse(r.Platform.Calls.Single(c => c.Verb == "keys").ArgsJson)!["combo"]!.GetValue<string>());
+        Assert.True(r.Logged("it did not show within 1000 ms; Windows' clipboard panel was opened instead"));
+
+        // it comes up after all: closed again, so there are never two
+        int hides = Sent(r, ClipboardFeature.HideEvent);
+        await r.Bus.CallAsync("clipboard.shown");
+        Assert.Equal(hides + 1, Sent(r, ClipboardFeature.HideEvent));
+
+        await Pass(r, ClipboardFeature.SlowBackMs);
+        await Settle(r, () => Piece(r, p => p.Ok));
+        Assert.True(Piece(r, p => p.Ok));
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 2);
+        await r.Bus.CallAsync("clipboard.shown");
+        await Pass(r, 10000);
+        Assert.Equal(hides + 1, Sent(r, ClipboardFeature.HideEvent));
+        Assert.Equal(1, Count(r, "keys"));
+        Assert.True(Piece(r, p => p.Ok));
+    }, test: false);
+
+    [Fact]
+    public void PKG048_a_panel_that_breaks_while_it_is_asked_for_gives_way_and_a_refusal_is_said() => T(async r =>
+    {
+        await Up(r);
+        r.Platform.Handle("keys", _ => PlatformReply.Fail(PlatformOutcome.Failed, "combo not allowed"));
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        WinV(r);   // closed again before it was up
+        await Pass(r, 5000);
+        Assert.Equal(0, Count(r, "keys"));
+
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 2);
+        await r.Bus.CallAsync("clipboard.ready", new JsonObject { ["ok"] = false, ["why"] = "made up" });
+        await Pass(r, 1000);
+        Assert.Equal(1, Count(r, "keys"));
+        Assert.True(r.Logged("it did not open; Windows' clipboard panel did not open either (combo not allowed)"));
+        await Pass(r, 10000);
+        Assert.True(Piece(r, p => !p.Ok && p.Reason == "made up"));   // this fault is not a late one: it stays
+        await r.Bus.CallAsync("clipboard.ready", new JsonObject { ["ok"] = false, ["why"] = "made up" });   // nobody asked
+        await Pass(r, 5000);
+        Assert.Equal(1, Count(r, "keys"));
+    }, test: false);
+
+    [Fact]
+    public void PKG048_a_test_run_only_says_that_it_would_open_Windows_own() => T(async r =>
+    {
+        await Up(r);
+        WinV(r);
+        await Settle(r, () => Sent(r, ClipboardFeature.ShowEvent) == 1);
+        await Pass(r, 5000);
+        Assert.True(r.Logged("test mode: would open Windows' clipboard panel"));
+        Assert.Equal((0, 0), (Count(r, "keys"), Sent(r, ClipboardFeature.HideEvent)));
+        Assert.True(Piece(r, p => p.Ok));
+    });
 }

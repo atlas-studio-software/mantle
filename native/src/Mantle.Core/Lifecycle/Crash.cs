@@ -52,14 +52,19 @@ public static class Crash
     }
 
     /// The pop-up on the next start (supervisor.js noticeFor): a crash from the last 10 minutes that nobody has been told
-    /// about. null = nothing to say. The words carry no code and nothing from the error itself (that is in the log).
-    public static (string Title, string Words)? Notice(long? at, bool restarted, long told, long now, Func<long, string> fmtTime)
+    /// about. null = nothing to say. <paramref name="words"/> = why it stopped, as crash.json has it (SC-110). No code and
+    /// nothing from the error itself (that is in the log).
+    public static (string Title, string Words)? Notice(long? at, bool restarted, long told, long now, Func<long, string> fmtTime, string? words = null)
     {
+        string why = string.IsNullOrWhiteSpace(words) ? Unexpected : words.Trim();
         if (at is not { } t || t <= told || t > now + 5000 || now - t >= Window.TotalMilliseconds) return null;
         return restarted
-            ? ("Mantle restarted after a crash", $"It stopped by itself at {fmtTime(t)} and was started again. Nothing you need to do.")
-            : ("Mantle had stopped after repeated crashes", $"It stopped several times, the last time at {fmtTime(t)}, so it was not started again until now.");
+            ? ("Mantle restarted after a crash", $"{char.ToUpperInvariant(why[0])}{why[1..]} at {fmtTime(t)}. It was started again. Nothing you need to do.")
+            : ("Mantle had stopped after repeated crashes", $"It stopped several times, the last time at {fmtTime(t)}, so it was not started again until now. The last time: {why}.");
     }
+
+    /// supervisor.js exitWords and Supervisor.cs ExitWords, for a record without words: an exit nobody knows, and an error Mantle caught itself.
+    public const string Unexpected = "it stopped unexpectedly", OwnCode = "an error in Mantle's own code";
 
     /// The record as main.js writes it: {history:[...], last:{at, what, restarted}}.
     public static string Json(Plan plan, long now, string what)
@@ -80,21 +85,25 @@ public static class Crash
         return Encoding.UTF8.GetString(buf.ToArray());
     }
 
-    /// Read crash.json: (history, last at, last restarted); anything unreadable is an empty history.
-    public static (List<long> History, long? At, bool Restarted) Read(string file)
+    /// Read crash.json: (history, last at, last restarted, why in plain words); anything unreadable is an empty history. The crash
+    /// watcher writes the words; a record without them is <see cref="Record"/>'s, which only an error in Mantle's own code makes.
+    public static (List<long> History, long? At, bool Restarted, string? Words) Read(string file)
     {
         try {
             using var d = JsonDocument.Parse(File.ReadAllText(file));
             var h = new List<long>();
             if (d.RootElement.TryGetProperty("history", out var ha) && ha.ValueKind == JsonValueKind.Array)
                 foreach (var x in ha.EnumerateArray()) if (x.TryGetInt64(out long v)) h.Add(v);
-            long? at = null; bool restarted = false;
+            long? at = null; bool restarted = false; string? words = null;
             if (d.RootElement.TryGetProperty("last", out var l) && l.ValueKind == JsonValueKind.Object) {
                 if (l.TryGetProperty("at", out var a) && a.TryGetInt64(out long av)) at = av;
                 restarted = l.TryGetProperty("restarted", out var r) && r.ValueKind == JsonValueKind.True;
+                words = Text(l, "words") ?? (Text(l, "what") != null ? OwnCode : null);
             }
-            return (h, at, restarted);
-        } catch (Exception) { return (new List<long>(), null, false); }
+            return (h, at, restarted, words);
+        } catch (Exception) { return (new List<long>(), null, false, null); }
+
+        static string? Text(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
     }
 
     /// <summary>The whole uncaught-exception step: read, plan, write through the ONE write gate (SafeFile).</summary>
