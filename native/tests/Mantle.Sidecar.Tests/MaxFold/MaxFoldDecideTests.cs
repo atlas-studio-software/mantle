@@ -81,6 +81,27 @@ namespace Mantle.Sidecar.Tests.MaxFold {
     }
 
     [TestMethod]
+    public void With_everything_wrong_the_reasons_come_in_one_fixed_order_MAXF_031() {
+      var f = new Dictionary<string, object> {
+        { "armed", false }, { "passive", true }, { "harness", false }, { "mantle", true }, { "invisible", true },
+        { "fullScreenApp", true }, { "fullScreenWindow", true }, { "tool", true }, { "dragging", true }, { "w", 10 },
+        { "cloaked", true }, { "affinity", 1 }, { "action", "restore" }, { "winAnim", true }, { "flagged", false }, { "thumbHr", -2147024809 },
+      };
+      // one reason, then the one fact that takes it away
+      var steps = new (string Reason, string Fact, object Fine)[] {
+        ("switched off", "armed", true), (TestRun, "passive", false), ("one of Mantle's own windows", "mantle", false),
+        ("the window is invisible", "invisible", false), ("a full-screen app or game is running", "fullScreenApp", false),
+        ("the window is full screen", "fullScreenWindow", false), ("a tool window", "tool", false),
+        ("the window is being dragged", "dragging", false), ("too small to animate", "w", 1200),
+        ("the window is hidden or on another desktop", "cloaked", false), ("the app hides itself from screen capture", "affinity", 0),
+        ("Windows animates this restore itself", "flagged", true), ("Windows would not let Mantle draw the window (0x80070057)", "thumbHr", 0),
+      };
+      object[] Flat() { var l = new List<object>(); foreach (var kv in f) { l.Add(kv.Key); l.Add(kv.Value); } return l.ToArray(); }
+      foreach (var s in steps) { Skips(s.Reason, Flat()); f[s.Fact] = s.Fine; }
+      Plays("full", Flat());
+    }
+
+    [TestMethod]
     public void The_verbs_the_native_feature_calls_are_registered() {
       object result;
       Assert.IsNull(InProcess.Run("ping", null, out result));

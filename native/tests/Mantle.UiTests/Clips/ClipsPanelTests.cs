@@ -118,6 +118,50 @@ public class ClipsPanelTests : ClipsKit
         Assert.IsFalse(AppLog.Of(app).Contains("Regatta"), "a clip's name (a window's title) is in the log");
     }
 
+    /// The card's keys once it has the keyboard, what its controls are called, and the hint that stands in for Record in a rest.
+    [TestMethod]
+    public void The_cards_keys_record_and_open_Clips_and_in_a_rest_it_says_which_keys_to_press()
+    {
+        using BarApp app = Launch("clips-keys-panel", fakeRecorder: true);
+        using var front = InFront();
+        void Focus()
+        {
+            OpenPanel(app);
+            Says(app, "status", "Ready to record " + AppName);
+            Rectangle st = At(app, PanelTitle, "clips.rec.status");
+            Mouse.Click(new Point(st.X + 4, st.Y + st.Height / 2));
+            Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == Handle(app, PanelTitle), 3000), "a click on the card did not give it the keyboard");
+        }
+        Focus();
+        Assert.AreEqual("Record " + AppName, P(app, "rec"));
+        Assert.AreEqual("Microphone", P(app, "mic"));
+        Assert.AreEqual("Record the microphone too (M)", Tip(app, PanelTitle, "clips.rec.mic"));
+        Assert.AreEqual("Open Clips", P(app, "open"));
+        Assert.AreEqual("Open Clips (O)", Tip(app, PanelTitle, "clips.rec.open"));
+        Keyboard.Type(VirtualKeyShort.KEY_M);
+        if (Enabled(app, PanelTitle, "clips.rec.mic")) Says(app, "micnote", "from the next recording");
+        else Assert.AreEqual("unknown", P(app, "micnote"), "the switch is off without saying why");
+        Keyboard.Type(VirtualKeyShort.KEY_O);
+        Gone(app, PanelTitle, "O");
+        Need(app, GalleryTitle, "clips.gal.close", 20000);
+        Press(app, GalleryTitle, "clips.gal.close");
+        Gone(app, GalleryTitle, "its close button");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
+        Focus();
+        Keyboard.Type(VirtualKeyShort.KEY_R);
+        NameIs(app, PanelTitle, "clips.rec.status", s => s.StartsWith("Starting Windows", StringComparison.Ordinal), "that R started Windows' recorder");
+        Press(app, PanelTitle, "clips.rec.close");
+        Gone(app, PanelTitle, "its close button");
+
+        Assert.IsTrue(ZOrder.Foreground(front.Hwnd));
+        Second(app, "--test-rest=on:uitest-game runs");
+        Host.LogContains(() => AppLog.Of(app), "mantle: test-rest on: ok: ", "the rest did not answer", 15000);
+        OpenPanel(app);
+        Says(app, "hint", "Press them to record. Mantle never sends keys to a game.");
+        Assert.AreEqual("Press Win+Alt+R: Mantle never sends keys to a game", Tip(app, PanelTitle, "clips.rec.rec"));
+    }
+
     [TestMethod]
     public void A_recording_that_never_starts_says_why()
     {

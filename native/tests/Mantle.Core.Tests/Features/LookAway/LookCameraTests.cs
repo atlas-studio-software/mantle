@@ -62,6 +62,18 @@ public class LookCameraTests
     }
 
     [Fact]
+    public void The_mean_and_the_95_percent_time_are_of_the_newest_200_looks_LKA_024()
+    {
+        var t = new LookTimes();
+        Assert.Equal((null, null), t.Read());
+        t.Add(4);
+        Assert.Equal((4.0, 4.0), t.Read());
+        for (int i = 0; i < 500; i++) t.Add(900);   // old ones, all pushed out below
+        for (int i = 200; i >= 1; i--) t.Add(i);
+        Assert.Equal((100.5, 191.0), t.Read());
+    }
+
+    [Fact]
     public void Stopped_while_it_opens_it_never_looks()
     {
         var s = new Source(); s.Go.Reset();

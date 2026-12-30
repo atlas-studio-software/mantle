@@ -259,4 +259,78 @@ public class AutoPauseEngineTests
         Assert.Equal((250, 3000L, 4000L, 0.0008, 0L, 8000L, 6000L), (c.PollMs, c.LivenessWindowMs, c.ResumeDelayMs, c.PeakThreshold, c.HoldMinPlayingMs, c.HoldMinPosOnlyMs, c.MinHoldMs));
         Assert.Equal((2, 300000L, 1000L, 1500L, 180000L, 2000L), (c.RepauseGiveUpAfter, c.RepauseGiveUpCooldownMs, c.RepauseCheckEveryMs, c.ResumeGraceMs, c.HttpHoldTtlMs, c.AnyMinRunMs));
     }
+
+    static AutoPauseSource[] At(long t, double peak, params (long From, long To)[] on) => new[] { Media(on.Any(b => t >= b.From && t <= b.To) ? peak : 0, "paused") };
+
+    [Fact]
+    public void One_blip_is_one_gap_of_6_to_8_s_and_blips_6_7_s_apart_are_at_most_two_AUTO_066()
+    {
+        (List<long> P, List<long> R) Go(params (long, long)[] blips)
+        {
+            var r = new Rig(); var p = new List<long>(); var q = new List<long>();
+            while (r.Now < 30000)
+            {
+                int a = r.Sp.TotalPauses, b = r.Sp.TotalPlays;
+                r.Run(250, t => At(t, 0.2, blips));
+                if (r.Sp.TotalPauses > a) p.Add(r.Now);
+                if (r.Sp.TotalPlays > b) q.Add(r.Now);
+            }
+            return (p, q);
+        }
+        var one = Go((5000, 5300));
+        Assert.InRange(Assert.Single(one.R) - Assert.Single(one.P), 6000, 8000);
+        var two = Go((1000, 1250), (7958, 8208));
+        Assert.InRange(two.P.Count, 1, 2);
+        Assert.Equal(two.P.Count, two.R.Count);
+        for (int i = 0; i < two.P.Count; i++) Assert.True(two.R[i] - two.P[i] >= 6000);
+    }
+
+    [Fact]
+    public void One_jump_in_a_silent_video_never_pauses_AUTO_060()
+    {
+        var r = new Rig();
+        r.Run(30000, t => new[] { Media(-1, "playing", t < 5000 ? 1000 : 90000) });
+        Assert.Equal(0, r.Sp.TotalPauses);
+    }
+
+    [Fact]
+    public void Spotify_started_right_after_our_own_resume_is_left_for_1_5_s_AUTO_073()
+    {
+        var r = new Rig();
+        r.E.AddHold("http:a", false, r.Now).GetAwaiter().GetResult();
+        r.Now += 10000;
+        r.E.RemoveHold("http:a", "x").GetAwaiter().GetResult();                // our own resume
+        Assert.Equal(1, r.Sp.TotalPlays);
+        r.Sp.State = "paused";
+        r.E.AddHold("http:b", false, r.Now).GetAwaiter().GetResult();          // held again, with Spotify already paused
+        r.Sp.State = "playing";                                                // the resume lands late
+        r.Now += 1250; r.Tick();
+        Assert.Equal(1, r.Sp.TotalPauses);
+        r.Now += 1000; r.Tick();
+        Assert.Equal(2, r.Sp.TotalPauses);
+        r.Sp.State = "playing";
+        r.Now += 250; r.Tick();
+        Assert.Equal(2, r.Sp.TotalPauses);                                     // looked at once a second at most
+        r.Now += 750; r.Tick();
+        Assert.Equal(3, r.Sp.TotalPauses);
+        Assert.Equal(2, r.E.Snapshot(r.Now).EpisodeRepauses);
+        r.E.RemoveHold("http:b", "x").GetAwaiter().GetResult();
+        Assert.Equal(0, r.E.Snapshot(r.Now).EpisodeRepauses);                  // AUTO-075: back to none
+        r.E.AddHold("http:c", false, r.Now).GetAwaiter().GetResult();
+        Assert.Equal(0, r.E.Snapshot(r.Now).EpisodeRepauses);                  // and none to some
+    }
+
+    [Fact]
+    public void What_turns_audible_within_3_s_of_the_start_is_left_alone_later_it_counts_AUTO_077()
+    {
+        int Pauses(long from)
+        {
+            var r = new Rig();
+            r.E.Adopt();
+            r.Run(12000, t => new[] { Media(t >= from ? 0.3 : 0, "playing", 1000) });
+            return r.Sp.TotalPauses;
+        }
+        Assert.Equal(0, Pauses(2000));
+        Assert.Equal(1, Pauses(5000));
+    }
 }

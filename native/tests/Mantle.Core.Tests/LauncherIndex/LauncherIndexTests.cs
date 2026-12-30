@@ -29,6 +29,18 @@ public sealed class LauncherIndexTests
         return ms.ToArray();
     }
 
+    [Theory]   // PLAY-008, CLIPS-061
+    [InlineData("mantle:player", "Mantle Player", "player,media player,music,video,movies,films,songs,albums,artists,playlist,play,groove")]
+    [InlineData("mantle:clips", "Clips", "clips,recordings,captures,videos,screenshots,game bar,record,trim,share,win+g")]
+    public void Mantles_own_windows_are_listed_and_found_by_what_a_person_would_type(string uri, string name, string typed)
+    {
+        var items = SettingsTable.Build().Items;
+        var row = Assert.Single(items, i => i.Path == uri);
+        Assert.Equal((name, "Mantle"), (row.Name, row.Subtitle));
+        foreach (string q in typed.Split(','))
+            Assert.True(LauncherSearch.Search(q, items).Any(h => h.Item.Path == uri), "typing \"" + q + "\" does not find " + name);
+    }
+
     [Fact]
     public void LnkReaderReadsIconLocationAndRelativeTarget()
     {

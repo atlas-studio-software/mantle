@@ -22,12 +22,26 @@ internal sealed partial class PlayerWindow
         _search.SelectAll();
     }
 
+    readonly PlayerKeyOwner _keyOwner = new();
+    /// The mouse is in use: a button that Tab had reached lets go of its ring and of Space.
+    void MouseDown()
+    {
+        var b = _root.XamlRoot is { } x ? FocusManager.GetFocusedElement(x) as TaskButton : null;
+        _keyOwner.MouseDown(b);
+        if (b != null && b.FocusState != FocusState.Pointer) b.Focus(FocusState.Pointer);
+    }
+    void GiveBack(Control? to, bool openedByMouse)
+    {
+        bool quiet = _keyOwner.GiveBack(to, openedByMouse);
+        to?.Focus(quiet ? FocusState.Pointer : FocusState.Keyboard);
+    }
+
     /// Where the focus is, in the model's words.
     KeyPlace Where(DependencyObject? at)
     {
         KeyPlace p = 0;
         if (at is TextBox) p |= KeyPlace.Typing;
-        if (at is TaskButton) p |= KeyPlace.OnButton;
+        if (at is TaskButton && _keyOwner.Owns(at)) p |= KeyPlace.OnButton;
         for (var d = at; d != null; d = VisualTreeHelper.GetParent(d))
         {
             if (ReferenceEquals(d, _menu?.Box)) p |= KeyPlace.InMenu;
@@ -43,6 +57,7 @@ internal sealed partial class PlayerWindow
         var k = e.Key;
         bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), alt = Down(VirtualKey.Menu), win = Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows);
         var at = FocusManager.GetFocusedElement(_root.XamlRoot) as DependencyObject;
+        _keyOwner.KeyDown(at);
         var place = Where(at);
         bool plain = !ctrl && !alt && !win && !shift;
         if (e.KeyStatus.WasKeyDown && k is not (VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.J or VirtualKey.L or VirtualKey.PageDown or VirtualKey.PageUp))

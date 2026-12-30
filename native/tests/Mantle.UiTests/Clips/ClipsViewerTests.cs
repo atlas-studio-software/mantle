@@ -153,6 +153,42 @@ public class ClipsViewerTests : ClipsKit
         Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "Back did not close the clip");
     }
 
+    /// The keys and clicks a person uses without looking for a button; after a click on a button, Space still plays the clip.
+    [TestMethod]
+    public void Keys_and_clicks_play_the_open_clip_and_Delete_goes_on_to_the_next()
+    {
+        using BarApp app = Open("clips-keys", "Harbor");
+        void Playing(bool on, string by) => NameIs(app, GalleryTitle, "clips.gal.play", s => s == (on ? "Pause" : "Play"), (on ? "playing" : "paused") + " after " + by);
+        void At(string t) => NameIs(app, GalleryTitle, "clips.gal.title", s => s == t, $"\"{t}\"");
+        Plays(app);
+        Key(VirtualKeyShort.KEY_K); Playing(true, "K");
+        Key(VirtualKeyShort.OEM_PERIOD); Playing(false, "the . key");
+        Set(app, "trimstart", 1500);
+        Set(app, "seek", 200);
+        Key(VirtualKeyShort.KEY_K); Playing(true, "K before the trim");
+        Assert.IsTrue(Value(app, GalleryTitle, "clips.gal.seek") >= 1490, $"it plays from {S(app, "seek")}, before the trim's start");
+        Key(VirtualKeyShort.KEY_K); Playing(false, "K");
+        Rectangle line = At2(app, "seek");
+        var picture = new Point(line.X + line.Width / 4, line.Y - 120);       // on the video, clear of the big play button
+        Mouse.Click(picture); Playing(true, "a click on the video");
+        Mouse.Click(picture); Playing(false, "a second click on the video");
+
+        Press(app, GalleryTitle, "clips.gal.copy"); ToastSays(app, "Not copied: ");
+        Key(VirtualKeyShort.SPACE); Playing(true, "a click on Copy, then Space");
+        Key(VirtualKeyShort.SPACE); Playing(false, "Space");
+        Press(app, GalleryTitle, "clips.gal.next"); At("Lagoon");
+        Press(app, GalleryTitle, "clips.gal.next"); At("Meadow");
+        Plays(app);
+        Key(VirtualKeyShort.SPACE); Playing(true, "a click on Older, then Space"); At("Meadow");
+
+        Key(VirtualKeyShort.DELETE);                                            // while it plays: the player lets go of the file
+        ToastSays(app, "Moved “Meadow” to the Recycle Bin."); At("Canyon");
+        using (Keyboard.Pressing(VirtualKeyShort.CONTROL)) Key(VirtualKeyShort.KEY_3);
+        Assert.IsTrue(Host.Until(() => !Shown(app, "back"), 5000), "Ctrl+3 left the clip open");
+        TitlesAre(app, "Lagoon");
+    }
+    static Rectangle At2(BarApp app, string id) => At(app, GalleryTitle, "clips.gal." + id);
+
     [TestMethod]
     public void A_screenshot_shows_its_picture_with_nothing_to_play_or_trim()
     {

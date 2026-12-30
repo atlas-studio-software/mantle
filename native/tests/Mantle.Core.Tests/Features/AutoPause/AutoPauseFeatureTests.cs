@@ -45,7 +45,7 @@ public class AutoPauseFeatureTests
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : null;
     static bool Bool(JsonNode? n) => n is JsonValue v && v.TryGetValue(out bool b) && b;
 
-    static void T(Func<Kit, Task> body, Action<Kit>? before = null) => HostLoop.Run(async (loop, time) =>
+    static void T(Func<Kit, Task> body, Action<Kit>? before = null, int? quiet = null) => HostLoop.Run(async (loop, time) =>
     {
         var k = new Kit { T = time, R = new Rig(time) };
         k.R.Platform.Start();
@@ -54,7 +54,7 @@ public class AutoPauseFeatureTests
         before?.Invoke(k);
         var h = new AutoPauseFeature.Host(Clock: new HostClock(time, loop), Check: () => k.Check(),
             Get: (port, route, ms, c) => Task.FromResult(LinkReply.Failed("ECONNREFUSED")),
-            Bind: (p, _) => { k.Binds.Add(p); return null; }, Ports: Array.Empty<int>(),
+            Bind: (p, _) => { k.Binds.Add(p); return null; }, Ports: Array.Empty<int>(), StartQuietMs: quiet,
             NowPlaying: new AutoPauseFeature.Media(() => k.Media, fn => { k.OnMedia = fn; return new Unsub(() => k.OnMedia = null); }));
         var a = typeof(AutoPauseFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => k.F = new AutoPauseFeature(h), AutoPauseFeature.Options) });
@@ -235,6 +235,22 @@ public class AutoPauseFeatureTests
     });
 
     [Fact]
+    public void Its_status_carries_every_field_of_what_the_engine_knows_AUTO_012() => T(async k =>
+    {
+        Hold(k);
+        var d = (await Call(k, "autopause.status")).GetProperty("detail");
+        Assert.Equal(new[] { "episodeRepauses", "holds", "lastAction", "lastError", "suppressed", "suppressedForMs", "tracks", "wePaused" },
+            d.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Equal((true, 0, false, 0.0, ""), (d.GetProperty("wePaused").GetBoolean(), d.GetProperty("episodeRepauses").GetInt32(),
+            d.GetProperty("suppressed").GetBoolean(), d.GetProperty("suppressedForMs").GetDouble(), d.GetProperty("lastError").GetString()));
+        Assert.NotEqual("", d.GetProperty("lastAction").GetString());
+        var hold = Assert.Single(d.GetProperty("holds").EnumerateArray());
+        Assert.Equal(("Google Chrome", "browser", true), (hold.GetProperty("label").GetString(), hold.GetProperty("kind").GetString(), hold.GetProperty("native").GetBoolean()));
+        var track = Assert.Single(d.GetProperty("tracks").EnumerateArray());
+        Assert.Equal((true, "playing"), (track.GetProperty("held").GetBoolean(), track.GetProperty("status").GetString()));
+    });
+
+    [Fact]
     public void A_video_with_sound_pauses_Spotify_as_a_dry_run_and_the_words_say_so() => T(async k =>
     {
         Hold(k);
@@ -323,5 +339,249 @@ public class AutoPauseFeatureTests
         Assert.Equal("playing", sp.State);
         Assert.False(a.Host.Running);
         await a.Link.Stop("the test ended");
+    });
+
+    // ---- the settings, the meter and the loop (AUTO-002..005, 011, 026..032, 078, 082, 130, 131)
+
+    static int Meter(Kit k) => k.R.Platform.Calls.Count(c => c.Verb == "autopause.peaks");
+    static int Said(Kit k, string part) => k.R.Lines.Count(l => l.Contains(part, StringComparison.Ordinal));
+    static int Pushes(Kit k) => k.R.Events.Published.Count(p => p.Name == "autopause.status");
+
+    [Fact]
+    public void The_help_says_what_any_sound_also_counts_AUTO_002() =>
+        Assert.Equal("Like a lesson or video app, or a YouTube video. \"Any sound\" also counts calls, games and notification sounds",
+            Assert.Single(AutoPauseFeature.Options).Help);
+
+    [Fact]
+    public void A_new_choice_counts_at_once_and_the_status_goes_out_only_when_it_changed_AUTO_004_011() => T(async k =>
+    {
+        k.Ms(500);
+        int before = Pushes(k);
+        k.Ms(3000);
+        Assert.Equal(before, Pushes(k));                                              // twelve ticks, nothing new to say
+        await k.R.Host.SetOptionAsync("autopause", "apps", JsonSerializer.SerializeToElement("any"), "Settings");
+        Assert.Equal(1, Said(k, "counting: any"));
+        Assert.Equal(before + 1, Pushes(k));
+        var st = await Call(k, "autopause.status");
+        Assert.Equal(("any", "any", "On: Spotify pauses while any other app makes a sound"),
+            (st.GetProperty("mode").GetString(), st.GetProperty("apps").GetString(), st.GetProperty("words").GetString()));
+        k.Ms(500);
+        Assert.True(Meter(k) > 0);                                                    // "any" listens even with Spotify alone, with no restart
+    });
+
+    [Fact]
+    public void What_already_plays_is_left_alone_until_auto_pause_is_switched_on_by_hand_AUTO_005_078() => T(async k =>
+    {
+        k.Ms(5000);
+        Assert.Empty(k.Controls);                                                     // it played before Mantle did: adopted
+        await Call(k, "autopause.switch", "{\"on\":false}");
+        k.Ms(1000);
+        var on = await Call(k, "autopause.switch", "{\"on\":true}");
+        Assert.Equal((true, true), (on.GetProperty("ok").GetBoolean(), on.GetProperty("on").GetBoolean()));
+        Assert.NotEqual("off", on.GetProperty("state").GetString());
+        k.Ms(500);
+        Assert.Equal("pause", Str(Assert.Single(k.Controls)["action"]));             // switched on mid-video: he means now
+    }, before: k => k.Media = M(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome")));
+
+    [Fact]
+    public void The_first_5_seconds_are_quiet_then_the_meter_is_read_every_250_ms_AUTO_027_028_030() => T(k =>
+    {
+        k.Ms(4900);
+        Assert.Equal(0, Meter(k));
+        k.Ms(1100);                                                                   // 5.0 s to 6.0 s
+        Assert.InRange(Meter(k), 4, 5);
+        int n = Meter(k);
+        k.Ms(5000);
+        Assert.InRange(Meter(k) - n, 19, 21);
+        Assert.All(k.R.Platform.Calls.Where(c => c.Verb == "autopause.peaks"), c =>
+        {
+            Assert.Equal(250, JsonNode.Parse(c.ArgsJson)!["everyMs"]!.GetValue<int>());
+            Assert.Equal(TimeSpan.FromMilliseconds(1500), c.Timeout);
+        });
+        return Task.CompletedTask;
+    }, before: k => k.Media = M(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome")), quiet: AutoPauseFeature.StartQuietMsDefault);
+
+    [Fact]
+    public void A_slow_meter_never_gets_a_second_question_while_the_first_is_open_AUTO_027() => T(k =>
+    {
+        k.Ms(300);
+        var answer = k.R.Platform.Hold("autopause.peaks");
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+        k.Ms(500);
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "paused", "Google Chrome"));   // a wake-up while it is still open
+        k.Ms(1000);
+        Assert.Equal(1, Meter(k));
+        answer();
+        k.Ms(1000);
+        Assert.True(Meter(k) > 2);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Nothing_runs_until_Spotify_plays_and_the_media_watch_wakes_it_AUTO_026() => T(k =>
+    {
+        k.Ms(5000);
+        Assert.Equal((0, 0), (Meter(k), k.Controls.Count));
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "paused", "Google Chrome"));
+        k.Ms(500);
+        int n = Meter(k);
+        Assert.True(n > 0);
+        k.Play(S(Sp, "paused", "Spotify"), S("Chrome", "paused", "Google Chrome"));    // Spotify stops: so does Mantle
+        k.Ms(300);
+        n = Meter(k);
+        k.Ms(5000);
+        Assert.Equal(n, Meter(k));
+        return Task.CompletedTask;
+    }, before: k => k.Media = M(S(Sp, "paused", "Spotify"), S("Chrome", "playing", "Google Chrome")));
+
+    [Fact]
+    public void A_meter_that_never_warms_up_is_said_after_8_asks_and_said_again_when_it_works_AUTO_031_032() => T(async k =>
+    {
+        const string unread = "app sound levels unreadable; judging by media status only", again = "app sound levels readable again";
+        k.Ms(300);
+        k.R.Platform.Answer("autopause.peaks", "{\"ok\":true,\"warming\":true,\"sessions\":[]}");
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "paused", "Google Chrome"));
+        while (Meter(k) < 8) k.Ms(50);
+        Assert.Equal((0, 0), (Said(k, unread), k.Controls.Count));
+        k.Ms(300);
+        Assert.Equal(1, Said(k, unread));
+        Assert.Contains("(the sound meter did not start)", (await Call(k, "autopause.status")).GetProperty("words").GetString());
+        k.Ms(6000);
+        Assert.Equal((1, 0), (Said(k, unread), Said(k, again)));                      // once per change, not once per tick
+        k.R.Platform.Answer("autopause.peaks", Loud);
+        k.Ms(1000);
+        Assert.Equal((1, 1), (Said(k, unread), Said(k, again)));
+        Assert.DoesNotContain("sound levels", (await Call(k, "autopause.status")).GetProperty("words").GetString());
+    });
+
+    [Fact]
+    public void With_no_meter_at_all_a_video_that_says_it_plays_still_pauses_Spotify_AUTO_032() => T(async k =>
+    {
+        k.Ms(300);
+        k.R.Platform.Handle("autopause.peaks", _ => Mantle.Core.Platform.PlatformReply.Fail(Mantle.Core.Platform.PlatformOutcome.Failed, "made-up fault"));
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+        k.Ms(1000);
+        Assert.Contains("(made-up fault)", (await Call(k, "autopause.status")).GetProperty("words").GetString());
+        Assert.Empty(k.Controls);
+        k.Ms(8500);                                                                   // its word alone needs 8 s
+        Assert.Equal("pause", Str(Assert.Single(k.Controls)["action"]));
+        Assert.Equal(1, Said(k, "app sound levels unreadable; judging by media status only"));
+    });
+
+    [Fact]
+    public void For_a_game_it_hands_Spotify_back_and_stops_listening_AUTO_082() => T(async k =>
+    {
+        Hold(k);
+        await k.R.Host.RestAllAsync("a game");
+        Assert.Equal("play", Str(k.Controls.Last()["action"]));
+        Assert.Equal(1, Said(k, "resting for a game; every hold was handed back"));
+        var was = (Meter(k), k.Controls.Count);
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+        k.Ms(5000);
+        Assert.Equal(was, (Meter(k), k.Controls.Count));
+    });
+
+    [Fact]
+    public void Its_log_says_it_is_a_test_and_never_names_an_app_or_a_program_AUTO_130_131() => T(async k =>
+    {
+        Assert.Equal(1, Said(k, "installed (test: Spotify is never paused or played, only said)"));
+        k.Ms(300);
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Made-up Lesson"));
+        k.Ms(1000);
+        Assert.Equal("Paused while Made-up Lesson plays a video", (await Call(k, "autopause.status")).GetProperty("words").GetString());   // on screen, yes
+        k.Play(S(Sp, "playing", "Spotify"));
+        k.Ms(1000);
+        Assert.Equal(1, Said(k, "test: would pause Spotify (nothing sent)"));
+        foreach (var bad in new[] { "Made-up", "Lesson", "chrome", ".exe", "SpotifyAB" })
+            Assert.DoesNotContain(k.R.Lines, l => l.Contains(bad, StringComparison.OrdinalIgnoreCase));
+    });
+
+    // ---- who is playing, rule by rule (AUTO-042..047, 050)
+
+    static bool Ties(string aumid, string exe) => AutoPauseAttrib.MatcherFor(aumid)(new AutoPauseAttrib.ChainEntry(1, exe, null));
+
+    [Fact]
+    public void An_exe_a_table_and_a_name_tie_a_session_to_its_program_AUTO_042_043_044_045()
+    {
+        Assert.True(Ties("D:\\Made Up\\Player.EXE", "pLAYER.exe"));
+        Assert.True(Ties("made/up/player.exe", "player.exe"));
+        Assert.False(Ties("player.exe", "myplayer.exe"));                             // an exe is the whole name, not a part of it
+        foreach (var (a, e) in new[] { ("308046B0AF4A39CB", "firefox.exe"), ("MSEdge", "msedge.exe"), ("Chrome", "chrome.exe"), ("Brave", "brave.exe") })
+        {
+            Assert.True(Ties(a, e), a);
+            Assert.False(Ties(a, "other.exe"), a);
+        }
+        Assert.True(Ties("Vendor.MadeUpPlayer.1", "madeupplayer.exe"));               // the AUMID holds the stem
+        Assert.True(Ties("Lesson", "lessonplayer64.exe"));                            // the stem holds the AUMID
+        Assert.False(Ties("Vendor.Abc.1", "abc.exe"));                                // a stem under 4 characters ties to nothing
+        Assert.False(Ties("abc", "abcdef.exe"));                                      // nor does an AUMID under 4
+        foreach (var e in new[] { "msedgewebview2", "applicationframehost", "runtimebroker", "svchost", "explorer", "conhost" })
+            Assert.False(Ties("Vendor." + e, e + ".exe"), e);
+    }
+
+    [Fact]
+    public void A_source_has_its_loudest_sound_its_kind_and_its_place_AUTO_046_047_050()
+    {
+        AutoPauseSource One(string aumid, JsonObject? peaks, JsonObject? timeline = null)
+        {
+            var s = S(aumid, "playing", "Made up");
+            if (timeline != null) s["timeline"] = timeline;
+            return Assert.Single(AutoPauseAttrib.Sources(M(s), peaks, "media", Mine).Sources);
+        }
+        Assert.Equal(0.7, One("Chrome", Peaks(Row(1, 0.2, "chrome.exe"), Row(2, 0.7, "chrome.exe"), Row(3, 0.4, "chrome.exe"), Row(4, 0.9, "other.exe"))).Peak);
+        Assert.Equal(-1, One("Chrome", Peaks(Row(4, 0.9, "other.exe"))).Peak);
+        Assert.Equal(-1, One("Chrome", null).Peak);
+        foreach (var a in new[] { "Chrome", "MSEdge", "Opera.Stable", "308046B0AF4A39CB", "Firefox", "Brave", "Vivaldi.1", "Chromium", "Quartz" })
+            Assert.Equal("browser", One(a, null).Kind);
+        Assert.Equal("media", One("MadeUpPlayer", null).Kind);
+        foreach (var e in new[] { "chrome", "msedge", "opera", "opera_gx", "brave", "firefox", "vivaldi", "arc", "chromium", "iexplore", "waterfox", "librewolf", "thorium", "floorp", "zen" })
+            Assert.Equal("browser", One("MadeUpPlayer", Peaks(Row(1, 0.2, "madeupplayer.exe", null, false, (2, e + ".exe")))).Kind);
+        Assert.Equal("media", One("MadeUpPlayer", Peaks(Row(1, 0.2, "madeupplayer.exe", null, false, (2, "other.exe")))).Kind);
+        Assert.Equal("Made up", One("Chrome", null).Label);
+        Assert.Equal(61000d, One("Chrome", null, new JsonObject { ["positionMs"] = 61000 }).PositionMs);
+        Assert.Null(One("Chrome", null, new JsonObject { ["available"] = false, ["positionMs"] = 61000 }).PositionMs);
+        Assert.Null(One("Chrome", null).PositionMs);
+    }
+
+    // ---- the hands on Spotify over a fake helper (AUTO-053..056): nothing here is a real Spotify
+
+    [Fact]
+    public void Spotifys_playing_session_is_the_one_and_a_command_is_believed_for_2_seconds_AUTO_053_054_056() => HostLoop.Run(async (loop, time) =>
+    {
+        var p = new Mantle.Core.Tests.Platform.FakePlatform(); p.Start(); p.Answer("media", "{\"ok\":true}");
+        long now = 1000;
+        var sp = new AutoPauseSpotify(p, () => true, false, () => now, _ => { });
+        Assert.Equal("none", sp.State());
+        sp.FromMedia(M(S("Spotify.exe", "paused", "a"), S(Sp, "playing", "b"), S("Other.Spotify", "stopped", "c")));
+        Assert.Equal((Sp, "playing"), (sp.Aumid, sp.State()));
+        Assert.True((await sp.Pause()).Ok);
+        var c = Assert.Single(p.Calls);
+        Assert.Equal(("media", TimeSpan.FromSeconds(3)), (c.Verb, c.Timeout));
+        var args = JsonNode.Parse(c.ArgsJson)!.AsObject();
+        Assert.Equal(("control", "pause", Sp, false), (Str(args["op"]), Str(args["action"]), Str(args["aumid"]), Bool(args["dryRun"])));
+        now += 1999;
+        Assert.Equal("paused", sp.State());                                           // Windows still says playing
+        now += 1;
+        Assert.Equal("playing", sp.State());                                          // 2 s are over: what Windows says counts again
+        sp.FromMedia(M(S("Spotify.exe", "stopped", "a")));
+        Assert.Equal("stopped", sp.State());
+        sp.FromMedia(M(S("Chrome", "playing", "x")));
+        Assert.Equal("none", sp.State());
+    });
+
+    [Fact]
+    public void A_command_that_cannot_go_through_says_why_AUTO_055() => HostLoop.Run(async (loop, time) =>
+    {
+        var p = new Mantle.Core.Tests.Platform.FakePlatform(); p.Start();
+        var sp = new AutoPauseSpotify(p, () => true, false, () => 0, _ => { });
+        var closed = await sp.Pause();
+        Assert.Equal((false, "Spotify is not open"), (closed.Ok, closed.Reason));
+        Assert.Empty(p.Calls);
+        sp.FromMedia(M(S(Sp, "playing", "Spotify")));
+        p.Handle("media", _ => new Mantle.Core.Platform.PlatformReply(Mantle.Core.Platform.PlatformOutcome.Failed, default, ""));
+        Assert.Equal("Windows did not answer", (await sp.Pause()).Reason);
+        p.Answer("media", "{\"ok\":false,\"reason\":\"made-up reason\"}");
+        Assert.Equal("made-up reason", (await sp.Play()).Reason);
+        Assert.Equal("playing", sp.State());                                          // a refused command changes nothing
     });
 }

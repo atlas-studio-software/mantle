@@ -113,7 +113,7 @@ public sealed class ClipsFeatureTests
         }
     }
 
-    static void T(Func<Kit, Task> body, bool test = true, bool fake = true, bool surface = true, bool folder = true,
+    static void T(Func<Kit, Task> body, bool test = true, bool fake = true, bool surface = true, bool folder = true, string? gaming = null,
         Func<ClipsFeature.Host, string, ClipsFeature.Host>? with = null) => HostLoop.Run(async (_, time) => {
         using var data = new TestDir("clips");
         var r = new Rig(time, test).HookTakesAll();
@@ -121,7 +121,7 @@ public sealed class ClipsFeatureTests
         r.Platform.Start();
         r.Platform.Answer("record.target", App);
         r.Platform.Answer("record.keys", "{\"sent\":false,\"dryRun\":true,\"would\":\"Win+Alt+R\"}");
-        r.Platform.Answer("gaming.get", "{\"folder\":{\"path\":\"D:\\\\clips-elsewhere\",\"exists\":true},\"mic\":{\"on\":false}}");
+        r.Platform.Answer("gaming.get", gaming ?? "{\"folder\":{\"path\":\"D:\\\\clips-elsewhere\",\"exists\":true},\"mic\":{\"on\":false}}");
         r.Platform.Answer("gaming.set", "{}");
         var h = new ClipsFeature.Host(HostClock.Inline(time), surface ? k.Surface : null, data.Path, folder ? Dir : null, k.Files, fake, u => { k.Opened.Add(u); return k.OpenFails; });
         if (with != null) h = with(h, data.Path);
@@ -262,6 +262,38 @@ public sealed class ClipsFeatureTests
         Assert.Contains("Win+G", k.R.Host.Wanted().Chords);
     });
 
+    /// CLIPS-002: turning the setting off and on while an exclusive full-screen app has Win+G does not take it from that app.
+    [Fact]
+    public void The_setting_does_not_take_WinG_from_an_exclusive_full_screen_app() => T(async k => {
+        k.R.Platform.Answer("record.target", Full);
+        await k.Do("panel");
+        Assert.Equal(ClipsEngine.Exclusive, k.E.AwayWhy);
+        k.E.SetWinG(false);
+        Assert.Equal(ClipsEngine.OffSetting, k.E.AwayWhy);
+        k.E.SetWinG(true);
+        Assert.Equal(ClipsEngine.Exclusive, k.E.AwayWhy);
+        Assert.DoesNotContain("Win+G", k.R.Host.Wanted().Chords);
+        k.R.Platform.Answer("record.target", App);
+        k.R.Platform.Raise("windows");
+        await k.Until(() => k.E.AwayWhy == null, "Win+G back once that app is gone");
+        Assert.Contains("Win+G", k.R.Host.Wanted().Chords);
+    });
+
+    /// CLIPS-010: the log says what Mantle rested for when the panel opened, and a panel already up stays through the start of a rest.
+    [Fact]
+    public void A_panel_opened_in_a_rest_says_so_in_the_log_and_one_already_up_stays() => T(async k => {
+        await k.Do("panel");
+        k.E.OnRest(true, "game.exe runs");
+        Assert.True(k.E.PanelShown);
+        Assert.DoesNotContain("hide", k.Surface.Did);
+        Assert.False(P(k.Sent("state").Last(), "plan.can").GetBoolean());
+        await k.Do("close");
+        Assert.False(k.R.Logged("(game.exe runs)"));
+        await k.Do("panel");
+        Assert.True(k.E.PanelShown);
+        Assert.True(k.R.Logged("(game.exe runs)"));
+    });
+
     [Fact]
     public void Without_windows_to_draw_WinG_stays_Windows_own() => T(async k => {
         Assert.Equal(ClipsEngine.NoSurface, k.E.AwayWhy);
@@ -290,6 +322,40 @@ public sealed class ClipsFeatureTests
         k.R.Time.AdvanceMs(1_000);
         Assert.Contains("drop: unused for 90 s", k.Surface.Did);
     });
+
+    /// CLIPS-015: the press after the window was let go opens the panel again.
+    [Fact]
+    public void A_dropped_panel_opens_again_on_the_next_WinG() => T(async k => {
+        await k.Do("panel");
+        await k.Do("close");
+        k.R.Time.AdvanceMs(90_000);
+        Assert.Contains("drop: unused for 90 s", k.Surface.Did);
+        await k.Do("panel");
+        Assert.True(k.E.PanelShown);
+        Assert.StartsWith("show", k.Surface.Did.Last());
+        Assert.Equal(2, k.Surface.Did.Count(d => d.StartsWith("show")));
+        k.R.Time.AdvanceMs(200_000);
+        Assert.Single(k.Surface.Did, d => d.StartsWith("drop"));
+    });
+
+    /// CLIPS-067: with no word from Windows about the folder it is Videos\Captures, and one that is not there yet is an empty list.
+    [Fact]
+    public void A_folder_Windows_does_not_name_is_Videos_Captures() => T(async k => {
+        Assert.Equal(0, P((await k.Do("list")).Result, "items").GetArrayLength());
+        Assert.Equal(1, k.Count("gaming.get"));
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Captures"), k.E.Folder);
+    }, test: false, folder: false, gaming: "{}");
+
+    [Fact]
+    public void A_folder_that_is_not_there_yet_is_empty_and_not_watched()
+    {
+        using var dir = new TestDir("clips-none");
+        string none = Path.Combine(dir.Path, "Captures");
+        var files = new DiskClipsFiles();
+        Assert.Empty(files.List(none));
+        Assert.Null(files.Watch(none, () => { }, _ => { }));
+        Assert.False(Directory.Exists(none), "looking made the folder");
+    }
 
     [Fact]
     public void The_panel_takes_the_cards_height_within_bounds() => T(async k => {

@@ -475,6 +475,20 @@ public class PlayerModelTests
         k.M.AskSave(); Assert.False(k.M.Key('K')); Assert.True(k.M.Playing); Assert.True(k.M.Key(0x1B)); Assert.False(k.M.SaveDialog);
     }
 
+    [Fact]
+    public void A_button_owns_Space_only_when_the_keyboard_was_brought_to_it()
+    {
+        object speed = new(), mute = new(); var o = new PlayerKeyOwner();
+        o.KeyDown(speed); Assert.True(o.Owns(speed));                                                   // Tab to it, then Space
+        Assert.False(o.GiveBack(speed, openedByMouse: false)); o.KeyDown(speed); Assert.True(o.Owns(speed));   // its menu was opened and closed with keys
+        o.MouseDown(null); Assert.True(o.GiveBack(speed, true)); o.KeyDown(speed); Assert.False(o.Owns(speed)); Assert.True(o.Owns(mute));   // a row clicked
+        o.KeyDown(speed); Assert.False(o.Owns(speed));                                                  // and it stays so for the next key
+        o.KeyDown(mute); o.KeyDown(speed); Assert.True(o.Owns(speed));                                  // until Tab goes away and comes back
+        Assert.True(o.GiveBack(speed, openedByMouse: true)); o.KeyDown(speed); Assert.False(o.Owns(speed));    // opened with the mouse, closed with Esc
+        o.KeyDown(mute); o.MouseDown(mute); o.KeyDown(mute); Assert.False(o.Owns(mute));                // Tab to it, then a click somewhere
+        o.MouseDown(null); Assert.True(o.GiveBack(speed, openedByMouse: false));                        // opened with a key, closed with a click
+    }
+
     // ---- the queue ----
 
     [Fact]

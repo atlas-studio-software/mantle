@@ -109,6 +109,15 @@ public static class TopBarTimer
         return items;
     }
 
+    /// TIMER-025 (topbar.js:833): the bar's note for a finish whose pop-up did not come up, once for each finish (the next
+    /// timer.state still carries it); null when there is nothing new to say.
+    public static string? FailedNote(JsonObject? was, JsonObject? now)
+    {
+        if (now?["done"] is not JsonObject d || Str(d, "popup") != "failed") return null;
+        if (was?["done"] is JsonObject b && Str(b, "popup") == "failed" && Long(b, "endAt") == Long(d, "endAt")) return null;
+        return Str(d, "label") is { Length: > 0 } label ? "Timer done: " + label : "Timer done";
+    }
+
     static string? Str(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     static long Long(JsonObject o, string k)
     {

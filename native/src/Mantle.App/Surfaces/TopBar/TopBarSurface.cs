@@ -805,6 +805,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (_shown && Win32.IsWindowVisible(_hwnd)) return;
         if (!Win32.IsWindowVisible(_hwnd)) Prime();   // only when it had to wait at the making
         Place("before show");   // never drawn out of place (TOP-232)
+        if (_timerRun != null) TickCell();   // TIMER-007: the time stood still while hidden, so it is right before the bar is seen
         if (!_activated)
         {
             // TOP-221 showInactive, the FIRST show too: an Activate here (handing the foreground back after) took the
@@ -837,6 +838,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (!_shown && !Win32.IsWindowVisible(_hwnd)) return;
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
+        _timerTick?.Stop();   // TIMER-006: nothing ticks while the bar is hidden; ShowWin sets the time and starts it again
         NoteWholeDown();
         _glass?.Down();
         CloseAll(false, "the bar was hidden");

@@ -489,4 +489,20 @@ public class TimerEngineTests
         Assert.Equal(4, Mantle.Core.Features.Notifications.OwnBanners.Clean(post, -1).Banner.Actions.Count);   // nothing left out on the way to the card
         Assert.Equal(n.Title, post.Title);
     }
+
+    [Fact]
+    public void The_line_under_the_title_in_every_form_TIMER_063()
+    {
+        long at = new DateTimeOffset(2026, 11, 29, 21, 14, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        static string Sub(TimerFinish f, string? during = null) => TimerEngine.NoticeFor(new TimerDoneInfo(f) { During = during }, TimeZoneInfo.Utc).Sub;
+        var plain = new TimerFinish("25 min", 25 * M, at, false);
+        Assert.Equal("Ended at 9:14 PM", Sub(plain));
+        Assert.Equal("Ended at 9:14 PM", Sub(plain with { Label = "" }));
+        Assert.Equal("25 min timer · ended at 9:14 PM", Sub(plain with { Label = "Tea" }));
+        Assert.Equal("Snoozed 5 min · ended at 9:14 PM", Sub(new TimerFinish("Tea", 5 * M, at, false, Of: 25 * M)));
+        Assert.Equal("Ended at 9:14 PM, while Mantle was off", Sub(plain with { WhileOff = true }));
+        Assert.Equal("Ended at 9:14 PM, while Alpha Game ran", Sub(plain, "Alpha Game ran"));
+        Assert.Equal("Ended at 9:14 PM, while the PC was asleep", Sub(plain with { Asleep = true }));
+        Assert.Equal("25 min timer · ended at 9:14 PM, while Mantle was off", Sub(plain with { Label = "Tea", WhileOff = true, Asleep = true }, "Alpha Game ran"));   // one reason, the first that holds
+    }
 }

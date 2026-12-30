@@ -123,6 +123,7 @@ internal sealed partial class NotesSurface
         _findBox.PreviewKeyDown += OnFindKey;
         _count = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), Foreground = _ink.Of("LvBarInk2") };
         AutomationProperties.SetAutomationId(_count, "notes.find.count");
+        AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);   // "2 of 5", tabular
         _prevBtn = Round("", NotesPadLook.Prev, "notes.find.prev");  // ChevronUp
         _prevBtn.Click += (_, _) => Step(-1);
@@ -172,6 +173,7 @@ internal sealed partial class NotesSurface
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _delBtn = Round("", NotesPadLook.Delete, "notes.delete", danger: true);   // Delete
         _delBtn.Click += (_, _) => DeleteNote();
+        _delBtn.IsEnabled = false;                                         // until the notes are read (NOTE-078); Apply sets it
         _undoBtn = Pill(NotesPadLook.Undo, "notes.undo");
         _undoBtn.Click += (_, _) => UndoDelete();
         _tryBtn = Pill(NotesPadLook.TryAgain, "notes.retry");
@@ -452,6 +454,16 @@ internal sealed partial class NotesSurface
         }
     }
 
+    /// The match count, read out when it changes (NOTE-102, find.js's aria-live line); the same words again say nothing.
+    void SayCount(string words)
+    {
+        if (_count.Text == words) return;
+        _count.Text = words;
+        if (words.Length > 0 && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            (FrameworkElementAutomationPeer.FromElement(_count) ?? FrameworkElementAutomationPeer.CreatePeerForElement(_count))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
     /// N4: the notice line from Core NotesPadLook.Notice; shown unless the ✕ hid these same words; announced once (polite)
     /// when it appears or its words change. Never logged with its words (they hold file names only, but the log gets none).
     void Notice()
@@ -722,7 +734,7 @@ internal sealed partial class NotesSurface
         var texts = _view.Notes.Select(n => n.Id == _shownId ? _text.Text : n.Text).ToArray();
         _hits = NotesFind.All(_findBox.Text, texts);
         if (!keepCurrent || _cur >= _hits.Count) _cur = -1;
-        _count.Text = _findBox.Text.Length == 0 ? "" : NotesPadLook.FindCount(_hits, _cur);
+        SayCount(_findBox.Text.Length == 0 ? "" : NotesPadLook.FindCount(_hits, _cur));
         bool any = _hits.Count > 0;
         _prevBtn.IsEnabled = any; _nextBtn.IsEnabled = any;
         _prevBtn.Opacity = any ? 1 : 0.45; _nextBtn.Opacity = any ? 1 : 0.45;   // LvDisabled .45
@@ -734,7 +746,7 @@ internal sealed partial class NotesSurface
         if (_hits.Count == 0 || _view == null) return;
         _cur = _cur >= 0 ? NotesFind.Step(_hits, _cur, by)
             : NotesFind.First(_hits, _view.Notes.ToList().FindIndex(n => n.Id == _shownId), _text.SelectionStart, back: by < 0);
-        _count.Text = NotesPadLook.FindCount(_hits, _cur);
+        SayCount(NotesPadLook.FindCount(_hits, _cur));
         Show(_hits[_cur]);
     }
 

@@ -147,6 +147,46 @@ public sealed class TopBarTimerTests
         Assert.DoesNotContain(TopBarTimer.Menu(View("idle", ("done", new JsonObject { ["popup"] = "shown" })), At), it => it.Bad);
     }
 
+    [Fact]
+    public void A_finish_whose_pop_up_failed_is_said_on_the_bar_once_TIMER_025()
+    {
+        JsonObject Done(string popup, long endAt, string? label = "Tea") => View("idle", ("done", new JsonObject { ["endAt"] = endAt, ["label"] = label, ["popup"] = popup }));
+        Assert.Null(TopBarTimer.FailedNote(null, null));
+        Assert.Null(TopBarTimer.FailedNote(null, View("idle", ("done", null))));
+        Assert.Null(TopBarTimer.FailedNote(null, Done("shown", At)));
+        Assert.Null(TopBarTimer.FailedNote(null, Done("held", At)));
+        Assert.Equal("Timer done: Tea", TopBarTimer.FailedNote(null, Done("failed", At)));                  // failed before the bar was there
+        Assert.Equal("Timer done: Tea", TopBarTimer.FailedNote(Done("shown", At), Done("failed", At)));
+        Assert.Null(TopBarTimer.FailedNote(Done("failed", At), Done("failed", At)));                         // the next state does not say it again
+        Assert.Equal("Timer done: Eggs", TopBarTimer.FailedNote(Done("failed", At), Done("failed", At + M, "Eggs")));   // another timer does
+        Assert.Null(TopBarTimer.FailedNote(Done("failed", At), View("idle")));
+        Assert.Equal("Timer done", TopBarTimer.FailedNote(null, Done("failed", At, null)));
+    }
+
+    [Fact]
+    public void A_refused_timer_row_reads_Timer_and_the_reason_on_the_bar_TIMER_027()
+    {
+        var run = Open(View("timer", ("endAt", At), ("label", "Tea")), At - M);
+        run.Activate(0, 3, At, null, null);
+        var calls = new[] { run.Activate(0, 1, At, null, null).Call!, run.Activate(0, 2, At, null, null).Call!, Open(View("idle"), At).Activate(0, 0, At, null, null).Call! };
+        Assert.All(calls, c => Assert.Equal("Timer: No timer or stopwatch is running", TopBarMenu.ResultNote(c.Label, false, "No timer or stopwatch is running", false)));
+        Assert.All(calls, c => Assert.Null(TopBarMenu.ResultNote(c.Label, true, null, false)));
+    }
+
+    [Fact]
+    public void Cancel_forgets_its_question_after_four_seconds_and_then_asks_again_TIMER_016()
+    {
+        var m = Open(View("timer", ("endAt", At), ("label", "Tea")), At - M);
+        var cancel = m.Top.Items[3];
+        Assert.Equal(MenuDo.Armed, m.Activate(0, 3, At, null, null).Do);
+        Assert.Equal(4000, TopBarMenu.ArmMs);
+        Assert.True(m.Disarm(cancel));                                                             // the App's 4 s are over
+        Assert.Null(m.Armed);
+        Assert.Equal("Cancel timer", TopBarMenu.Row(m.Top.Items[3], armed: false).Label);
+        Assert.Equal(MenuDo.Armed, m.Activate(0, 3, At + TopBarMenu.ArmMs + 10, null, null).Do);   // asks again, cancels nothing
+        Assert.Equal("timer.cancel ", A(m.Activate(0, 3, At + TopBarMenu.ArmMs + 10 + TopBarMenu.ArmMinMs, null, null).Call!));
+    }
+
     // ---- the menu machine with the timer's rows (TopBarMenu.ForTool / CallFor / Commit / Key)
     static string A(MenuCall c) => c.Verb + " " + (c.Args?.ToJsonString() ?? "");
     static TopBarMenu Open(JsonObject? view, long now) => TopBarMenu.ForTool("timer", TopBarTimer.Menu(view, now, TimeZoneInfo.Utc), 1900);

@@ -156,6 +156,30 @@ public sealed class ClipsMp4Tests : IDisposable
         NoPart();
     }
 
+    /// CLIPS-095: the copy starts at once anywhere (its index comes first), a big one has room (a 64-bit data box), and picture and
+    /// sound lie beside each other in runs of at most a second.
+    [Fact]
+    public void Cut_writes_the_index_first_and_interleaves_the_tracks_by_the_second()
+    {
+        string src = _dir.File("src.mp4"), dst = _dir.File("cut.mp4");
+        ClipsMovie.Write(src, new());
+        M.Cut(src, dst, 2500, 7900);
+        byte[] bytes = File.ReadAllBytes(dst);
+        var mv = M.ReadMovie(dst);
+        var all = new[] { Video(mv), Audio(mv) }.SelectMany((t, id) => Enumerable.Range(0, t.S.N).Select(i => (At: t.S.Offset[i], Id: id, Ms: t.S.Dts[i] * 1000.0 / t.Head.Timescale))).OrderBy(x => x.At).ToArray();
+        int data = (int)all[0].At - 16, moov = Encoding.Latin1.GetString(bytes, 0, data).IndexOf("moov", StringComparison.Ordinal);
+        Assert.True(moov > 0, "the index does not come before the samples");
+        Assert.Equal("mdat", Encoding.Latin1.GetString(bytes, data + 4, 4));
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(data)));
+        Assert.Equal((ulong)(bytes.Length - data), BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan(data + 8)));
+        int runs = 0;
+        for (int i = 0, from = 0; i < all.Length; i++) {
+            if (i == 0 || all[i].Id != all[from].Id) { from = i; runs++; }
+            Assert.InRange(all[i].Ms - all[from].Ms, 0, 1000);
+        }
+        Assert.True(runs >= 10, $"5.4 s of two tracks lie in {runs} runs");
+    }
+
     [Fact]
     public void Cut_edges_start_end_past_the_end_and_a_trim_of_a_trim()
     {
@@ -224,6 +248,40 @@ public sealed class ClipsMp4Tests : IDisposable
         Assert.Throws<OperationCanceledException>(() => M.Cut(src, dst, 0, 1000, stop.Token));
         Assert.False(File.Exists(dst));
         NoPart();
+    }
+
+    /// CLIPS-096, 097: an index that is too big, cut short, or names no place for some samples; and a track with no frames.
+    [Fact]
+    public void An_index_that_cannot_be_used_says_why()
+    {
+        string dst = _dir.File("out.mp4");
+        string Why(string src) { string s = Assert.Throws<ClipsMp4Exception>(() => M.Cut(src, dst, 0, 1000)).Message; Assert.False(File.Exists(dst)); NoPart(); return s; }
+        string Index(string name, uint claims, long length)
+        {
+            string f = _dir.File(name);
+            byte[] ftyp = M.MakeBox("ftyp", Encoding.Latin1.GetBytes("isom\0\0\u0002\0isom")), head = new byte[8];
+            BinaryPrimitives.WriteUInt32BigEndian(head, claims);
+            Encoding.Latin1.GetBytes("moov", 0, 4, head, 4);
+            File.WriteAllBytes(f, ClipsMovie.Join(ftyp, head));
+            using var s = new FileStream(f, FileMode.Open);
+            s.SetLength(length);
+            return f;
+        }
+        const uint MB = 1024 * 1024;
+        Assert.Equal("the clip's index is 70 MB, too big to cut here", Why(Index("big.mp4", 70 * MB, 71 * MB)));
+        Assert.Equal("the clip's index is cut short: it was not finished", Why(Index("half.mp4", 1 * MB, 1000)));
+
+        string none = _dir.File("noframes.mp4");
+        ClipsMovie.Write(none, new(Frames: 0));
+        Assert.Equal("the part asked for has no frames in it", Why(none));
+
+        string gap = _dir.File("gap.mp4");
+        ClipsMovie.Write(gap, new());
+        byte[] b = File.ReadAllBytes(gap);
+        int stsc = b.AsSpan().LastIndexOf("stsc"u8);                 // type, version and flags, count, then first chunk, samples, kind
+        BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(stsc + 16), 0);
+        File.WriteAllBytes(gap, b);
+        Assert.Equal("the sample-to-chunk table does not cover every sample", Why(gap));
     }
 
     [Fact]

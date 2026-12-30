@@ -101,7 +101,7 @@ internal sealed partial class PlayerWindow
         _root = new Grid { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
         _root.PreviewKeyDown += OnKey;
         _root.PointerMoved += OnStir;
-        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _m.Stirred()), true);
+        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { MouseDown(); _m.Stirred(); }), true);
         _root.DragEnter += OnDrag; _root.DragOver += OnDrag;
         _root.DragLeave += (_, _) => _m.DragLeave();
         _root.Drop += OnDrop;
@@ -313,6 +313,7 @@ internal sealed partial class PlayerWindow
     Border? _catch, _dim, _drop;
     Control? _menuFrom;
     UIElement? _dialogFrom;
+    bool _menuByMouse, _dialogByMouse;
 
     void BuildOver()
     {
@@ -403,12 +404,13 @@ internal sealed partial class PlayerWindow
         if (_catch != null) { _over.Children.Remove(_catch); _catch = null; }
         if (_m.Menu is not { } menu)
         {
-            if (had && !Closing) _menuFrom?.Focus(FocusState.Programmatic);
+            if (had && !Closing) GiveBack(_menuFrom, _menuByMouse);
             _menuFrom = null;
             return;
         }
         var from = menu.Kind switch { PlayerMenuKind.Speed => _speedB, PlayerMenuKind.Subtitles => _ccB, _ => _soundB };
         _menuFrom = from;
+        if (!had) _menuByMouse = _keyOwner.Mouse;
         _catch = new Border { Background = _ui.B("") };
         _catch.PointerPressed += (_, e) => { e.Handled = true; _m.CloseMenu(); };
         _over.Children.Add(_catch);
@@ -461,12 +463,13 @@ internal sealed partial class PlayerWindow
             if (_dim != null) { _over.Children.Remove(_dim); _dim = null; }
             _nameBox = null;
             _body.IsHitTestVisible = true; _body.TabFocusNavigation = KeyboardNavigationMode.Local;
-            if (_dialogFrom is Control c && !Closing) c.Focus(FocusState.Programmatic);
+            if (!Closing) GiveBack(_dialogFrom as Control, _dialogByMouse);
             _dialogFrom = null;
             Drags();
             return;
         }
         _dialogFrom = FocusManager.GetFocusedElement(_root.XamlRoot) as UIElement;
+        _dialogByMouse = _keyOwner.Mouse;
         _dim = new Border { Background = _ui.B("PlOver") };
         _dim.PointerPressed += (_, e) => { e.Handled = true; _m.CancelSave(); };
         _over.Children.Add(_dim);

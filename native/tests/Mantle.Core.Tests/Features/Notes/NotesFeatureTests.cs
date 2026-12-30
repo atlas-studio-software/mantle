@@ -500,4 +500,167 @@ public sealed class NotesFeatureTests : IDisposable
                 File.ReadAllText(Path.Combine(Dir, k.F.View().OutsideName!)));           // and the other version is kept
         });
     }
+
+    static int Count(K k, string ev) => k.R.Events.Published.Count(p => p.Name == ev);
+    static JsonElement Newest(K k, string ev) => (JsonElement)k.R.Events.Published.Last(p => p.Name == ev).Payload!;
+
+    [Fact]
+    public void Opening_the_open_pad_again_only_asks_for_the_caret_and_keeps_where_the_keyboard_goes_back_to_NOTE_010() => T(async k =>
+    {
+        await Call(k, "open", new JsonObject { ["app"] = "4242" });
+        Assert.Equal("4242", k.F.RefocusTarget);
+        string id = Type(k, "half a line");
+        await Call(k, "open", new JsonObject { ["app"] = "777" });
+        Assert.Equal(2, Count(k, NotesFeature.OpenEvent));
+        Assert.True(Newest(k, NotesFeature.OpenEvent).GetProperty("focus").GetBoolean());
+        Assert.True(k.F.IsOpen);
+        Assert.Equal((id, "half a line"), (k.F.Pad.Active.Id, k.F.Pad.Active.Text));   // the same pad, its words untouched
+        Assert.Equal("4242", k.F.RefocusTarget);                                       // the app it was opened over
+        await Call(k, "close");                                                        // a close that is not Esc gives it to nobody
+        Assert.Null(k.F.RefocusTarget);
+        await Call(k, "open", new JsonObject { ["app"] = "0" });
+        Assert.Null(k.F.RefocusTarget);                                                // "0" = no app was in front (NOTE-009)
+    });
+
+    [Fact]
+    public void Notes_new_opens_a_closed_pad_and_adds_one_note_after_the_open_one_and_notes_open_adds_none_NOTE_013()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, "<!-- mantle:note -->\none\n<!-- mantle:note -->\ntwo\n");
+        T(async k =>
+        {
+            Assert.False(k.F.IsOpen);
+            await Call(k, "new");
+            Assert.True(k.F.IsOpen);
+            Assert.Equal(new[] { "one", "", "two" }, k.F.Pad.Notes.Select(n => n.Text));
+            Assert.Equal(1, k.F.Pad.ActiveIndex);
+            Assert.Equal(1, Count(k, NotesFeature.NewEvent));
+            Assert.Equal(k.F.Pad.Active.Id, Newest(k, NotesFeature.NewEvent).GetProperty("id").GetString());
+            await Call(k, "close");
+            await Call(k, "open");
+            Assert.Equal(new[] { "one", "two" }, k.F.Pad.Notes.Select(n => n.Text));   // the blank one went with the close
+            Assert.Equal(1, Count(k, NotesFeature.NewEvent));
+        });
+    }
+
+    [Fact]
+    public void The_state_says_open_count_file_saved_outside_rescued_and_the_window_and_a_late_listener_gets_it_NOTE_014()
+    {
+        foreach (int day in new[] { 20, 21, 22, 23 })
+            File.WriteAllText(Path.Combine(Data, $"notes-rescue 2026-11-{day} 090000.md"), "<!-- mantle:note -->\nkept\n");
+        T(async k =>
+        {
+            var s = await Call(k, "state");
+            Assert.False(s.GetProperty("open").GetBoolean());
+            Assert.False(s.GetProperty("windowUp").GetBoolean());
+            Assert.False(s.GetProperty("test").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, s.GetProperty("outside").ValueKind);
+            Assert.Equal(JsonValueKind.Null, s.GetProperty("loadError").ValueKind);
+            Assert.Equal(new[] { "notes-rescue 2026-11-21 090000.md", "notes-rescue 2026-11-22 090000.md", "notes-rescue 2026-11-23 090000.md" },
+                s.GetProperty("rescued").EnumerateArray().Select(f => Path.GetFileName(f.GetString())));   // the last three
+            await Call(k, "new");
+            Type(k, "first words");
+            k.R.Time.AdvanceMs(400);
+            File.WriteAllText(NotesMd, "<!-- mantle:note -->\nsomeone else's, and rather longer\n");
+            Type(k, "second words");
+            await Call(k, "close");
+            s = await Call(k, "state");
+            Assert.Equal((false, true), (s.GetProperty("open").GetBoolean(), s.GetProperty("windowUp").GetBoolean()));
+            Assert.Equal(k.F.Pad.Notes.Count, s.GetProperty("count").GetInt32());
+            Assert.Equal((NotesMd, Dir), (s.GetProperty("file").GetString(), s.GetProperty("folder").GetString()));
+            var saved = s.GetProperty("saved");
+            Assert.True(saved.GetProperty("ok").GetBoolean());
+            Assert.Equal(JsonValueKind.Number, saved.GetProperty("at").ValueKind);
+            Assert.Equal(JsonValueKind.Null, saved.GetProperty("reason").ValueKind);
+            Assert.True(saved.GetProperty("rev").GetInt64() > 0);
+            Assert.Equal("notes (changed outside Mantle 2026-11-24 150000).md", s.GetProperty("outside").GetProperty("name").GetString());
+            Assert.Equal(s.GetRawText(), Newest(k, NotesFeature.StateEvent).GetRawText());   // the push says the same
+            JsonElement late = default;   // a window that starts listening now is told the same at once
+            using var sub = k.R.Events.Subscribe<JsonElement>(NotesFeature.StateEvent, v => late = v);
+            Assert.Equal(s.GetRawText(), late.GetRawText());
+        });
+    }
+
+    [Fact]
+    public void The_open_note_is_remembered_in_active_and_written_only_when_it_changes_NOTE_035()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, "<!-- mantle:note -->\none\n<!-- mantle:note -->\ntwo\n<!-- mantle:note -->\nthree\n");
+        T(async k =>
+        {
+            var store = k.R.Stores.Get("features\\notes.json");
+            await Call(k, "open");
+            Assert.Equal(0, k.F.Pad.ActiveIndex);
+            await Call(k, "close");
+            Assert.Equal(0, store.Writes);                       // still the first note: nothing to write
+            await Call(k, "open");
+            k.F.Activated(k.F.Pad.Notes[2].Id);
+            Assert.True(store.TryGet("active", out var a));
+            Assert.Equal(2, a.GetInt32());
+            int once = store.Writes;
+            Assert.Equal(1, once);
+            k.F.Activated(k.F.Pad.Notes[2].Id);
+            await Call(k, "close");
+            await Call(k, "open");
+            Assert.Equal(2, k.F.Pad.ActiveIndex);
+            Assert.Equal(once, store.Writes);
+        });
+    }
+
+    [Fact]
+    public void A_delete_deleted_md_refuses_leaves_the_note_and_the_log_says_so_once_without_its_text_NOTE_074() => T(async k =>
+    {
+        await Call(k, "open");
+        string id = Type(k, Secret);
+        k.R.Time.AdvanceMs(400);
+        Directory.CreateDirectory(Path.Combine(Dir, "deleted.md"));   // a folder where the file should be
+        for (int i = 0; i < 3; i++)
+        {
+            var r = k.F.DeleteNote(id);
+            Assert.False(r.Ok);
+            Assert.False(string.IsNullOrWhiteSpace(r.Reason));
+            k.R.Time.AdvanceMs(1000);
+        }
+        Assert.Equal(Secret, k.F.Pad.Active.Text);
+        Assert.Contains(Secret, OnDisk(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, Assert.Single(k.R.Lines, l => l.Contains("a delete was refused", StringComparison.Ordinal)), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Loss_notes_that_still_cannot_be_saved_at_wake_are_back_in_the_pad_unsaved_with_the_reason_NOTE_091() => T(async k =>
+    {
+        await Call(k, "open");
+        File.WriteAllText(Dir, "a file in the way of the folder");
+        Type(k, "typed as the game started");
+        await k.R.Host.RestAllAsync("a game runs");
+        await k.R.Host.WakeAllAsync("the game exited");               // the file is still in the way
+        Assert.False(NotesFeature.Carrying);
+        var v = k.F.View();
+        Assert.Equal("typed as the game started", Assert.Single(v.Notes).Text);
+        Assert.True(k.F.Pad.Dirty);
+        Assert.False(k.F.Saved["ok"]!.GetValue<bool>());
+        Assert.Contains("a file is in the way of the folder", k.F.Saved["reason"]!.GetValue<string>(), StringComparison.Ordinal);
+        File.Delete(Dir);
+        k.R.Time.AdvanceMs(NotesAutosave.RetryMs);                    // and it is tried again by itself
+        Assert.Equal("<!-- mantle:note -->\ntyped as the game started\n", OnDisk());
+        Assert.True(k.F.Saved["ok"]!.GetValue<bool>());
+    });
+
+    [Fact]
+    public void A_notes_md_over_8_MB_is_not_read_again_on_the_next_open_NOTE_063()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(NotesMd, "<!-- mantle:note -->\n" + new string('b', (int)NotesFormat.MaxBytes) + "\n");
+        T(async k =>
+        {
+            await Call(k, "open");
+            Assert.Contains("over the 8.0 MB the pad opens", k.F.Pad.LoadError, StringComparison.Ordinal);
+            await Call(k, "close");
+            using (new FileStream(NotesMd, FileMode.Open, FileAccess.Read, FileShare.None))   // a read would fail and give another reason
+                await Call(k, "open");
+            Assert.True(k.F.IsOpen);
+            Assert.Contains("over the 8.0 MB the pad opens", k.F.Pad.LoadError, StringComparison.Ordinal);
+            Assert.True(k.F.Pad.ReadOnly);
+        });
+    }
 }

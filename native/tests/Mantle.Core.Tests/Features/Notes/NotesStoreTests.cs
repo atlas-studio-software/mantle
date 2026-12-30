@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Mantle.Core.Data;
 using Mantle.Core.Features.Notes;
 using Xunit;
@@ -242,5 +244,85 @@ public sealed class NotesStoreTests : IDisposable
         Assert.Null(again.File);
         Assert.Equal("<!-- mantle:note -->\nunsaved\n", File.ReadAllText(r.File!));
         Assert.Equal(new[] { r.File }, NotesStore.ListRescue(_root));
+    }
+
+    [Fact]
+    public void Safety_copies_kept_in_the_same_second_are_numbered_to_49_and_then_the_save_is_refused_NOTE_058()
+    {
+        const string B = "notes (changed outside Mantle 2026-11-24 150102)";
+        var s = Store();
+        s.Load();
+        Assert.True(s.Save(new[] { "mine" }).Ok);
+        Plant("<!-- mantle:note -->\nthe first change from outside\n");
+        Assert.Equal(B + ".md", Path.GetFileName(s.Save(new[] { "mine 1" }).Outside));
+        Plant("<!-- mantle:note -->\nthe second change from outside, longer\n");
+        Assert.Equal(B + " 2.md", Path.GetFileName(s.Save(new[] { "mine 2" }).Outside));
+        Assert.Contains("the first change", File.ReadAllText(Path.Combine(_dir, B + ".md")), StringComparison.Ordinal);
+        for (int n = 3; n < 49; n++) File.WriteAllText(Path.Combine(_dir, $"{B} {n}.md"), "taken");
+        Plant("<!-- mantle:note -->\nthe one that gets the last number\n");
+        Assert.Equal(B + " 49.md", Path.GetFileName(s.Save(new[] { "mine 49" }).Outside));
+        const string Kept = "<!-- mantle:note -->\nno number is left for this one, so it must stay\n";
+        Plant(Kept);
+        var r = s.Save(new[] { "mine 50" });
+        Assert.False(r.Ok);
+        Assert.Contains("too many copies", r.Reason, StringComparison.Ordinal);
+        Assert.Equal(Kept, File.ReadAllText(NotesMd));
+        Assert.Equal("taken", File.ReadAllText(Path.Combine(_dir, B + " 3.md")));
+    }
+
+    [Fact]
+    public void Safety_a_held_notes_md_is_tried_10_times_100_ms_apart_and_the_old_text_stays_NOTE_056()
+    {
+        var waits = new List<int>();
+        FileStream? held = null;
+        int letGoAt = int.MaxValue;
+        var s = new NotesStore(_dir, new SafeFile(WriteGate.Scratch(_root)), () => _local, () => _now, ms =>
+        {
+            waits.Add(ms);
+            if (waits.Count == letGoAt) held!.Dispose();
+        }, pid: 4242);
+        s.Load();
+        Assert.True(s.Save(new[] { "old" }).Ok);
+        held = new FileStream(NotesMd, FileMode.Open, FileAccess.Read, FileShare.Read);   // another program has it open
+        var r = s.Save(new[] { "new" });
+        Assert.False(r.Ok);
+        Assert.Equal(Enumerable.Repeat(100, 10), waits);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp-*"));
+        waits.Clear();
+        letGoAt = 4;
+        Assert.True(s.Save(new[] { "new" }).Ok);                                         // let go while it waits: saved, no copy
+        Assert.Equal(4, waits.Count);
+        Assert.Equal("<!-- mantle:note -->\nnew\n", File.ReadAllText(NotesMd));
+        Assert.Empty(Copies());
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp-*"));
+    }
+
+    [Fact]
+    public void Two_saves_at_once_run_one_after_the_other_and_the_newest_text_wins_NOTE_043()
+    {
+        FileStream? held = null;
+        NotesSaved? second = null;
+        Thread? other = null;
+        bool ranTogether = false;
+        NotesStore s = null!;
+        s = new NotesStore(_dir, new SafeFile(WriteGate.Scratch(_root)), () => _local, () => _now, _ =>
+        {
+            if (other != null) return;
+            var started = new ManualResetEventSlim();
+            other = new Thread(() => { started.Set(); second = s.Save(new[] { "the newest" }); }) { IsBackground = true };
+            other.Start();
+            started.Wait();
+            ranTogether = other.Join(150);                                               // it must still be waiting for this one
+            held!.Dispose();
+        }, pid: 4242);
+        s.Load();
+        Assert.True(s.Save(new[] { "old" }).Ok);
+        held = new FileStream(NotesMd, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Assert.True(s.Save(new[] { "the older" }).Ok);
+        Assert.False(ranTogether);
+        Assert.True(other!.Join(10_000));
+        Assert.True(second!.Ok);
+        Assert.Equal("<!-- mantle:note -->\nthe newest\n", File.ReadAllText(NotesMd));
+        Assert.Empty(Copies());
     }
 }

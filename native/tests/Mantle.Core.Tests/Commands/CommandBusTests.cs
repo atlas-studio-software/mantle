@@ -78,6 +78,20 @@ public class CommandBusTests
     }
 
     [Fact]
+    public void A_listener_that_throws_is_said_and_the_others_still_hear_every_change_NOTE_904()
+    {
+        var ev = new EventHub(_lines.Add);
+        var got = new List<int>();
+        ev.Subscribe<int>("timer.state", _ => throw new InvalidOperationException("pasta for two"));
+        ev.Subscribe<int>("timer.state", got.Add);
+        ev.Publish("timer.state", 1);
+        ev.Publish("timer.state", 2);
+        Assert.Equal(new[] { 1, 2 }, got);
+        Assert.Equal(2, _lines.Count(l => l.Contains("a \"timer.state\" subscriber failed")));
+        Assert.DoesNotContain(_lines, l => l.Contains("pasta"));   // the kind of error, never its text
+    }
+
+    [Fact]
     public void LOG015_LOG016_events_replay_the_current_value_and_a_type_mismatch_is_said()
     {
         var ev = new EventHub(_lines.Add);

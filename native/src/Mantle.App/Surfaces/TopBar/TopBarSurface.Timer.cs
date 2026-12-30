@@ -29,11 +29,14 @@ internal sealed partial class TopBarSurface
     {
         _subs.Add(_ctx.On<JsonElement>("timer.state", st =>
         {
+            var was = _timerView;
             _timerView = st.ValueKind == JsonValueKind.Object ? JsJson.FromElement(st) as JsonObject : null;
             RenderRight(); Fit();   // TOP-161: the face follows the state (topbar.js:830 renderStats)
             Retick();
             // TOP-171 (topbar.js:203 refreshToolMenu): an open timer menu takes the new rows, keeping the hovered and armed ones
             if (_open is { Tool: "timer" } o && o.RefreshTool(TopBarTimer.Menu(_timerView, WallMs))) RenderMenus();
+            // TIMER-025 (topbar.js:833): the pop-up did not come up, so the bar itself says that the time is over, once
+            if (TopBarTimer.FailedNote(was, _timerView) is { } note) SetNote(note);
         }));
     }
 
@@ -74,9 +77,8 @@ internal sealed partial class TopBarSurface
     }
 
     /// TOP-163 retick (topbar.js:173-180): one one-shot per shown second (the next change + 15 ms, at least 20 ms,
-    /// TimerCore.BarRedrawMs); nothing is armed while nothing runs or it is paused. DIFFERENCE: Electron also stops
-    /// while the page is hidden; here it stops only while the bar has never been shown (a hidden-by-hand bar keeps a
-    /// 1 Hz tick of one text node while a timer runs, so the peek shows the right time at once).
+    /// TimerCore.BarRedrawMs); nothing is armed while nothing runs, it is paused, or the bar is hidden (TIMER-006:
+    /// HideWin stops it; ShowWin writes the time before the bar is seen, so a peek is right at once, TIMER-007).
     void Retick()
     {
         _timerTick?.Stop();

@@ -65,6 +65,26 @@ internal interface ILookCamera
     LookStats Stats { get; }
 }
 
+/// <summary>How long the newest 200 looks took: their mean, and the time 95 in 100 stay under (LKA-024).</summary>
+internal sealed class LookTimes
+{
+    public const int Keep = 200;
+    private readonly List<double> _ms = new(Keep);
+    private int _at;
+
+    public void Add(double ms) { if (_ms.Count < Keep) _ms.Add(ms); else _ms[_at++ % Keep] = ms; }
+
+    public (double? Mean, double? P95) Read()
+    {
+        if (_ms.Count == 0) return (null, null);
+        double[] t = [.. _ms];
+        Array.Sort(t);
+        double sum = 0;
+        foreach (double x in t) sum += x;
+        return (Math.Round(sum / t.Length, 1), Math.Round(t[Math.Min(t.Length - 1, (int)(t.Length * 0.95))], 1));
+    }
+}
+
 /// <summary>
 /// Which pictures to look at: so many a second whatever the camera's own speed. One is due when it comes within half a
 /// picture of its moment; after a stall the count starts again from now, so there is no burst (Electron's due()).
@@ -97,15 +117,15 @@ internal struct LookPace
 /// <param name="silentMs">No picture for this long = the camera failed.</param>
 internal sealed class LookCamera(Func<ILookSource> make, int silentMs = 3000) : ILookCamera
 {
-    private const int Fps = 10, KeepTimes = 200;
+    private const int Fps = 10;
 
     private readonly ManualResetEvent _wake = new(false);
     private readonly Lock _gate = new();
-    private readonly List<double> _times = new(KeepTimes);
+    private readonly LookTimes _times = new();
     private Action<LookNews> _say = static _ => { };
     private volatile int _hz;
     private volatile bool _stop;
-    private int _width, _height, _started, _at;
+    private int _width, _height, _started;
     private long _frames, _looked, _rejected;
 
     public void Start(int width, int height, int hz, Action<LookNews> say)
@@ -130,12 +150,8 @@ internal sealed class LookCamera(Func<ILookSource> make, int silentMs = 3000) : 
         {
             lock (_gate)
             {
-                if (_times.Count == 0) return new(_frames, _looked, _rejected, null, null);
-                double[] t = [.. _times];
-                Array.Sort(t);
-                double sum = 0;
-                foreach (double x in t) sum += x;
-                return new(_frames, _looked, _rejected, Math.Round(sum / t.Length, 1), Math.Round(t[Math.Min(t.Length - 1, (int)(t.Length * 0.95))], 1));
+                (double? mean, double? p95) = _times.Read();
+                return new(_frames, _looked, _rejected, mean, p95);
             }
         }
     }
@@ -205,7 +221,7 @@ internal sealed class LookCamera(Func<ILookSource> make, int silentMs = 3000) : 
                 if (due)
                 {
                     _looked++; _rejected = finder.Rejected;
-                    if (_times.Count < KeepTimes) _times.Add(took); else _times[_at++ % KeepTimes] = took;
+                    _times.Add(took);
                 }
             }
             if (due && !_stop) _say(new(LookSay.Seen, sight));

@@ -96,6 +96,7 @@ internal sealed partial class PlayerWindow
         _body.Children.Add(TaskUi.At(_bar, 2));
 
         _tipT = _ui.T("", 12);
+        AutomationProperties.SetAutomationId(_tipT, "player.seek.tip");
         _tip = new Border { Background = _ui.B("LvBarFillStrong"), BorderBrush = _ui.B("LvBarHair"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 2, 7, 3), Child = _tipT, IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(_tip, AccessibilityView.Raw);
         _body.Children.Add(_tip);

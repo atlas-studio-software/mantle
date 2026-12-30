@@ -337,9 +337,12 @@ internal sealed partial class ClipsGallery
     void DrawTime()
     {
         _vTime.Text = Clock(_pos) + " / " + Clock(_dur);
-        _playGlyph.Text = _playing ? "\uE769" : "\uE768";
         string word = _playing ? "Pause" : "Play";
-        AutomationProperties.SetName(_play, word); Tip(_play, word + " (Space)");
+        if (_playGlyph.Tag as string != word) {                 // this runs 25 times a second while a clip plays
+            _playGlyph.Tag = word;
+            _playGlyph.Text = _playing ? "\uE769" : "\uE768";
+            AutomationProperties.SetName(_play, word); Tip(_play, word + " (Space)");
+        }
         _bigPlay.Visibility = If(!_playing && _mp != null);
         _seek.Value = _pos; _seek.Max = _dur;
         AutomationProperties.SetItemStatus(_seek, Clock(_pos, tenths: true));
@@ -562,7 +565,9 @@ internal sealed partial class ClipsGallery
             case VirtualKey.PageDown: Step(1); return true;
             case VirtualKey.Delete: _ = DeleteAsync(_view); return true;
             case VirtualKey.F5: _ = LoadAsync(); return true;
-            case VirtualKey.Space or VirtualKey.Enter when other: return false;       // that button's own press
+            // that button's own press; one that only has the focus from a mouse click leaves Space to the clip
+            case VirtualKey.Enter when other: return false;
+            case VirtualKey.Space when other && !(video && ((ButtonBase)focus!).FocusState == FocusState.Pointer): return false;
         }
         if (!video) return false;
         switch (k) {

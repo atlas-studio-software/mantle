@@ -92,7 +92,32 @@ public class PlayerUiTests
         r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.menu") == null, "Esc on the menu");
         r.Click("player.speed"); r.Click("player.menu.7"); r.Until(() => r.Try("player.menu") == null, "a menu row");
         r.Key(VirtualKeyShort.KEY_N, VirtualKeyShort.SHIFT); r.Plays(B, "Shift+N");
-        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Play", "Space");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Play", "Space after a row picked with the mouse");
+        r.Click("player.speed"); r.Until(() => r.Try("player.menu") != null, "the speed menu again");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.menu") == null, "Esc on the menu again");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Pause", "Space after a menu opened with the mouse");
+        r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: on"), "Shuffle before Space");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.play") == "Play", "Space after a click on Shuffle");
+        Assert.IsTrue(r.Text("player.shuffle").StartsWith("Shuffle: on"), "Space pressed Shuffle too");
+        r.Click("player.shuffle"); r.Until(() => r.Text("player.shuffle").StartsWith("Shuffle: off"), "Shuffle off");
+
+        // with the keyboard alone: Tab to a button, and Space and Enter are that button's
+        TabTo(r, "player.mute");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Text("player.mute").StartsWith("Unmute"), "Space on Mute");
+        r.Key(VirtualKeyShort.RETURN); r.Until(() => r.Text("player.mute").StartsWith("Mute"), "Enter on Unmute");
+        Assert.AreEqual("Play", r.Text("player.play"), "Space on a button played the film too");
+        TabTo(r, "player.speed");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Try("player.menu") != null, "Space on Speed");
+        r.Key(VirtualKeyShort.RETURN); r.Until(() => r.Try("player.menu") == null, "Enter on a menu row");
+        r.Until(() => HasKeys(r, "player.speed"), "the menu did not give the keyboard back");
+        r.Key(VirtualKeyShort.SPACE); r.Until(() => r.Try("player.menu") != null, "Space on Speed after its menu");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("player.menu") == null, "Esc at the end");
+    }
+    static bool HasKeys(PlayerRun r, string id) => r.Try(id)?.Properties.HasKeyboardFocus.ValueOrDefault == true;
+    static void TabTo(PlayerRun r, string id)
+    {
+        for (int i = 0; i < 40 && !HasKeys(r, id); i++) r.Key(VirtualKeyShort.TAB);
+        Assert.IsTrue(HasKeys(r, id), "Tab never reached " + id);
     }
 
     [TestMethod]
@@ -172,6 +197,59 @@ public class PlayerUiTests
         r.Send(); r.Until(() => !Win32.IsIconic(r.Hwnd), "opening it again did not bring it up");
         r.Close(); r.Open();
         r.Until(() => Math.Abs(r.Box().Width - 560) <= 2 && Math.Abs(r.Box().X - 40) <= 2, "it did not come back where it stood");
+    }
+
+    [TestMethod]
+    public void A_film_with_subtitles_its_picture_and_the_time_under_the_pointer()
+    {
+        using var r = new PlayerRun("subs", x => { Films(x); File.WriteAllText(Path.Combine(x.Videos, A + ".en.srt"), "1\n00:00:00,000 --> 00:00:30,000\nA made-up line\n"); });
+        r.Open(Path.Combine(r.Videos, A + ".mp4")); r.Plays(A);
+        r.Until(() => r.Text("player.subtitle") == "A made-up line", "the line is not on the picture"); r.Shot("subtitles");
+        r.Click("player.subtitles"); r.Until(() => r.Text("player.menu.0") == "Off" && r.Text("player.menu.1") == "English", "the choices");
+        r.Click("player.menu.0"); r.Until(() => r.Try("player.subtitle") == null, "Off did not take the line away");
+        r.Click("player.subtitles"); r.Click("player.menu.1"); r.Until(() => r.Text("player.subtitle") == "A made-up line", "English did not bring it back");
+        Assert.IsFalse(r.El("player.sound").IsEnabled, "a choice of sound track where there is none to choose");
+
+        var bar = r.El("player.seek").BoundingRectangle;
+        FrameProbe.MoveTo(bar.X + bar.Width / 2, bar.Y + bar.Height / 2);
+        r.Until(() => r.Text("player.seek.tip") is "0:09" or "0:10" or "0:11", "no time over the middle of the bar"); r.Shot("seek-tip");
+        var s = r.El("player.stage").BoundingRectangle; int y = s.Y + s.Height / 3;
+        FrameProbe.MoveTo(s.X + s.Width / 2, y);
+        r.Until(() => r.Try("player.seek.tip") == null, "the time stayed when the pointer had left");
+
+        Mouse.Click(new Point(s.X + s.Width / 4, y)); r.Until(() => r.Text("player.play") == "Play", "a click on the picture did not pause");
+        Mouse.Click(new Point(s.X + s.Width * 3 / 4, y)); r.Until(() => r.Text("player.play") == "Pause", "a second click did not play");
+        var before = r.Box();
+        Mouse.DoubleClick(new Point(s.X + s.Width / 2, y)); r.Until(() => r.Box().Width > before.Width && r.Text("player.play") == "Pause", "a double click is not a playing full screen");
+        r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Box() == before, "Esc did not give the window its place back");
+        r.Click("player.mini"); r.Until(() => r.Box().Width < before.Width / 2 && ZOrder.IsTopmost(r.Hwnd), "Mini does not stay above other windows");
+        r.Click("player.back"); r.Until(() => r.Box() == before && !ZOrder.IsTopmost(r.Hwnd), "Back to the full window");
+        r.Click("player.maximize"); r.Until(() => r.Text("player.maximize") == "Restore", "a maximized window still offers Maximize");
+        r.Click("player.maximize"); r.Until(() => r.Text("player.maximize") == "Maximize" && r.Box() == before, "Restore");
+
+        r.Click("player.next"); r.Plays(B, "Next");
+        r.Until(() => !r.El("player.subtitles").IsEnabled && r.Try("player.subtitle") == null, "subtitles offered for a film without any");
+        StringAssert.StartsWith(r.Text("player.subtitles"), "No subtitles for this file");
+    }
+
+    [TestMethod]
+    public void An_album_and_an_artist_play_and_empty_places_say_so()
+    {
+        using var r = new PlayerRun("cards", Songs);
+        r.Open(); r.Click("player.tab.artists"); r.Until(() => r.Text("player.artist.0") == "Unknown artist, 3 songs", "the artist's card", 15000); r.Shot("artists");
+        r.Click("player.artist.0"); r.Plays(A, "the artist");
+        r.Until(() => r.Text("player.cover.title") == A, "the panel of a song"); r.Shot("song-panel");
+        r.Click("player.next"); r.Plays(B, "Next");
+        r.Click("player.nav.songs"); r.Click("player.tab.albums"); r.Until(() => r.Text("player.album.0") == "Unknown album, Unknown artist", "the album's card"); r.Shot("albums");
+        r.Click("player.album.0"); r.Plays(A, "the album");
+        r.Click("player.nav.songs"); r.Click("player.tab.songs");
+        r.Click("player.search"); Keyboard.Type("nobody"); r.Until(() => r.Text("player.songs.none").StartsWith("No music matches"), "a search that finds nothing");
+        r.Key(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL); r.Key(VirtualKeyShort.BACK); r.Until(() => r.Try("player.song.2") != null, "the songs again");
+        r.Click("player.nav.videos"); r.Until(() => r.Text("player.videos.none") == "No videos yet", "an empty Videos folder"); r.Shot("no-videos");
+        r.Song("Zephyr four.m4a");
+        r.Click("player.nav.songs"); r.Click("player.songs.rescan"); r.Until(() => r.Try("player.song.3") != null, "Rescan did not find the new song", 15000);
+        r.Click("player.nav.queue"); r.Click("player.queue.clear");
+        r.Until(() => r.Text("player.queue.none") == "The play queue is empty" && !r.El("player.queue.clear").IsEnabled && !r.El("player.queue.save").IsEnabled, "an empty queue");
     }
 
     [TestMethod]

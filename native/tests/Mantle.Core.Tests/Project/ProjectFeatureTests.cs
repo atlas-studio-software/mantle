@@ -40,7 +40,7 @@ public class ProjectFeatureTests
 
     static async Task Yield() { for (int i = 0; i < 20; i++) await Task.Yield(); }
 
-    static void T(Func<K, Task> body, bool test = false, bool ready = true, string read = Two, string? madeUp = null) => HostLoop.Run(async (_, time) => {
+    static void T(Func<K, Task> body, bool test = false, bool ready = true, string read = Two, string? madeUp = null, int wait = 2600) => HostLoop.Run(async (_, time) => {
         var r = new Rig(time, test);
         var k = new K { R = r };
         r.Platform.Start();
@@ -48,7 +48,7 @@ public class ProjectFeatureTests
             .Answer("sysdisplay.keep", "{\"kept\":true}").Answer("sysdisplay.revert", "{\"reverted\":true}").Answer("keys", "{}");
         r.Host.Load(new[] { FeatureDescriptor.Of(typeof(ProjectFeature).GetCustomAttribute<FeatureAttribute>()!, () => new ProjectFeature(new ProjectFeature.Host(new HostClock(time), madeUp))) });
         await r.Host.Installed;
-        k.Pass(2600);
+        k.Pass(wait);
         await Yield();
         if (ready) await k.Do("ready", new JsonObject { ["ok"] = true });
         await body(k);
@@ -254,7 +254,12 @@ public class ProjectFeatureTests
     public void A_refused_switch_says_so_in_plain_words_and_lets_him_choose_again() => T(async k => {
         k.R.Platform.Handle("sysdisplay.topology", _ => PlatformReply.Fail(PlatformOutcome.Failed, "Windows refused the layout\nmore"));
         await k.Open();
+        k.Pass(1000);
+        await Yield();
+        int reads = k.Sent("sysdisplay.project").Length;
         var r = await k.Pick("clone");
+        await Yield();
+        Assert.Equal(reads + 1, k.Sent("sysdisplay.project").Length);   // the displays are read again after a refusal
         Assert.Equal("The layout did not change: Windows refused the layout", r.Error);
         Assert.Equal(("choose", r.Error, true), (k.Phase, k.S("note"), k.B("noteWarn")));
         await k.Do("move", new JsonObject { ["step"] = 1 });
@@ -404,4 +409,153 @@ public class ProjectFeatureTests
         Assert.NotEmpty(k.Sent("sysdisplay.project"));
         Assert.Equal("False", k.Row("external", "disabled"));
     }, madeUp: One);
+
+    [Fact]
+    public void The_displays_are_read_two_and_a_half_seconds_in_one_read_at_a_time_and_after_each_answer_PROJ_014_015() => T(async k => {
+        int Reads() => k.Sent("sysdisplay.project").Length;
+        Assert.Equal(0, Reads());
+        k.Pass(2400);
+        Assert.Equal(0, Reads());
+        k.Pass(200);
+        await Yield();
+        Assert.Equal(1, Reads());
+
+        var letGo = k.R.Platform.Hold("sysdisplay.project");
+        var one = k.Do("refresh").AsTask();
+        var two = k.Do("displays").AsTask();
+        var three = k.Do("refresh").AsTask();
+        await Yield();
+        Assert.Equal(2, Reads());   // the others wait for the one that runs
+        letGo();
+        await Task.WhenAll(one, two, three);
+        k.R.Platform.Answer("sysdisplay.project", Two);
+
+        await k.Open();
+        await Yield();
+        int before = Reads();
+        await k.Pick("clone");
+        await k.Do("keep");
+        await Yield();
+        Assert.Equal(before + 1, Reads());
+        k.Pass(ProjectFeature.DoneMs + 100);
+        await k.Open();
+        await k.Pick("clone");
+        before = Reads();
+        await k.Do("revert");
+        await Yield();
+        Assert.Equal(before + 1, Reads());
+        Assert.All(k.R.Platform.Calls.Where(c => c.Verb == "sysdisplay.project"), c => Assert.Equal(TimeSpan.FromSeconds(3), c.Timeout));
+    }, wait: 0);
+
+    [Fact]
+    public void Before_the_first_read_it_says_it_is_reading_and_a_read_that_fails_says_why_PROJ_025() => T(async k => {
+        k.R.Platform.Handle("sysdisplay.project", _ => PlatformReply.Fail(PlatformOutcome.Failed, "the display driver is busy"));
+        Assert.True((await k.Do("open")).Ok);
+        Assert.Equal(("Reading your displays…", false), (k.S("note"), k.B("noteWarn")));
+        await k.Do("painted");
+        await Yield();
+        Assert.Equal(("Mantle could not read your displays just now: the display driver is busy", true), (k.S("note"), k.B("noteWarn")));
+    }, wait: 0);
+
+    [Fact]
+    public void A_choice_that_goes_away_while_it_is_selected_hands_the_selection_back_PROJ_017() => T(async k => {
+        await k.Open();
+        await k.Do("move", new JsonObject { ["to"] = "external" });
+        Assert.Equal("external", k.S("sel"));
+        k.R.Platform.Answer("sysdisplay.project", Two.Replace(",\"external\"]", "]"));
+        await k.Do("refresh");
+        Assert.Equal(("extend", "True"), (k.S("sel"), k.Row("external", "disabled")));
+        await k.Do("move", new JsonObject { ["to"] = "clone" });
+        await k.Do("refresh");
+        Assert.Equal("clone", k.S("sel"));   // one that can still be picked stays
+    });
+
+    [Fact]
+    public void While_a_switch_is_on_its_way_or_waiting_nothing_else_moves_PROJ_027_037_038() => T(async k => {
+        await k.Open();
+        var letGo = k.R.Platform.Hold("sysdisplay.topology");
+        var pick = k.Pick("clone").AsTask();
+        await Yield();
+        Assert.Equal(("applying", "Switching…", "clone"), (k.Phase, k.S("title"), k.S("sel")));
+        Assert.Equal("A change is already on its way", (await k.Pick("internal")).Error);
+        k.Chord();
+        await k.Do("move", new JsonObject { ["step"] = 1 });
+        await k.Do("close", new JsonObject { ["why"] = "esc" });
+        Assert.Equal(("applying", "clone", true), (k.Phase, k.S("sel"), k.B("open")));
+        k.R.Platform.Answer("sysdisplay.topology", Switched);
+        letGo();
+        await pick;
+        Assert.Equal(TimeSpan.FromSeconds(10), k.R.Platform.Calls.Single(c => c.Verb == "sysdisplay.topology").Timeout);
+        await Yield();
+        string phase = k.Phase;
+        k.Chord();
+        Assert.Equal((phase, "clone", 1), (k.Phase, k.S("sel"), k.St.GetProperty("id").GetInt32()));
+    });
+
+    [Fact]
+    public void A_switch_that_changed_nothing_closes_the_pop_up_and_reads_again_PROJ_040() => T(async k => {
+        k.R.Platform.Answer("sysdisplay.topology", "{\"changed\":false,\"mode\":\"clone\"}");
+        await k.Open();
+        await Yield();
+        int reads = k.Sent("sysdisplay.project").Length;
+        Assert.True((await k.Pick("clone")).Ok);
+        await Yield();
+        Assert.Equal(("closed", false), (k.Phase, k.B("open")));
+        Assert.Equal(reads + 1, k.Sent("sysdisplay.project").Length);
+        Assert.False((await k.Do("keep")).Ok);   // there is nothing to keep
+    });
+
+    [Theory]
+    [InlineData("keep", "It could not be kept: too late")]
+    [InlineData("revert", "It could not be put back: too late")]
+    public void An_answer_Windows_no_longer_takes_is_said_and_the_pop_up_goes_PROJ_045(string verb, string note) => T(async k => {
+        k.R.Platform.Handle("sysdisplay." + verb, _ => PlatformReply.Fail(PlatformOutcome.Failed, "too late"));
+        await k.Open();
+        await k.Pick("clone");
+        Assert.False((await k.Do(verb)).Ok);
+        Assert.Equal((note, true, "done"), (k.S("note"), k.B("noteWarn"), k.Phase));
+        Assert.Equal(1600, ProjectFeature.DoneMs);
+        k.Pass(1500);
+        Assert.True(k.B("open"));
+        k.Pass(200);
+        Assert.False(k.B("open"));
+    });
+
+    [Fact]
+    public void Switched_off_while_choosing_it_just_closes_and_Cast_still_works_PROJ_048_052() => T(async k => {
+        await k.Open();
+        k.R.Host.SetEnabled("project", false, "test");
+        await Yield();
+        Assert.Equal(("closed", false), (k.Phase, k.B("open")));
+        Assert.Empty(k.Sent("sysdisplay.revert"));
+        Assert.True((await k.Do("cast")).Ok);
+        Assert.Equal(new[] { "{\"combo\":\"win\\u002Bk\"}" }, k.Sent("keys"));
+    });
+
+    [Fact]
+    public void Stopping_waits_two_seconds_at_most_for_the_way_back_PROJ_049() => T(async k => {
+        await k.Open();
+        await k.Pick("clone");
+        await k.R.Host.StopAllAsync("quit");
+        Assert.Equal(TimeSpan.FromSeconds(2), k.R.Platform.Calls.Single(c => c.Verb == "sysdisplay.revert").Timeout);
+        Assert.False(k.B("open"));
+    });
+
+    [Fact]
+    public void It_is_on_until_it_is_switched_off_and_its_words_are_the_ones_he_reads_PROJ_001_004()
+    {
+        var a = typeof(ProjectFeature).GetCustomAttribute<FeatureAttribute>()!;
+        Assert.Equal(("project", "Project (Win+P)", true), (a.Name, a.Label, a.DefaultOn));
+        Assert.Equal("Win+P opens Mantle's Project pop-up", ProjectFeature.ReadyWords);
+        T(async k => {
+            Assert.Equal((true, "Win+P opens Mantle's Project pop-up"), k.Health);
+            Assert.Contains("Win+P", k.R.Host.Wanted().Chords);
+            k.R.Host.SetEnabled("project", false, "test");
+            await Yield();
+            Assert.False(k.B("on"));
+            Assert.DoesNotContain("Win+P", k.R.Host.Wanted().Chords);   // Windows gets the keys, and shows its own
+            k.Chord();
+            Assert.False(k.B("open"));
+        });
+    }
 }
