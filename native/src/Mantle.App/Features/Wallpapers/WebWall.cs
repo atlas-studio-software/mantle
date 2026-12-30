@@ -99,6 +99,9 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
 
     // ---- making it
 
+    /// Windows is still making the web view: the page was not asked for yet.
+    public bool Starting => _core == null && !_gone;
+
     public async Task Open(bool sysInfo)
     {
         try {
@@ -109,6 +112,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
             if (sysInfo && _machine == null) { var m = await Task.Run(() => new WebWallMachine()); _machine ??= m; if (_gone) return; }
 
             _taken = true;
+            long since = Environment.TickCount64;
             _env = await WebWallEnvironment.Take(_log);
             if (_gone) return;
             Exception? why = null;
@@ -123,6 +127,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
             if (_gone) return;
             if (v.CoreWebView2 is not { } c) throw why ?? new SaidException("no web view came");
             _core = c;
+            _log($"wallpaper {_id}: making its web view took {Environment.TickCount64 - since} ms");
             Fence(c);
             _log($"wallpaper {_id}: a web view is open for it, WebView2 {version}" + (Host.Args.Test ? $", process {c.BrowserProcessId}" : ""));
             c.Navigate(WebWallAddress.Host);

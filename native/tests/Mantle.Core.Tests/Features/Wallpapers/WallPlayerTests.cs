@@ -23,18 +23,20 @@ public class WallPlayerTests
         public void Reveal(int n, bool fade) { On[n] = On[n] with { Seen = true }; Did.Add($"{(fade ? "fade" : "show")} {On[n].Item.Id}"); }
         public void Drop(int n) { Did.Add($"drop {On[n].Item.Id}"); On.Remove(n); }
         public double? Position(int n) => On[n].Item.Type == WallpaperKinds.Video ? At : null;
+        public bool Making;
+        public bool Starting(int n) => On.ContainsKey(n) && Making;
         public int Last => On.Keys.Max();
         public string[] Take() { var a = Did.ToArray(); Did.Clear(); return a; }
     }
 
     readonly Screen _s = new();
     readonly ManualScheduler _h = new();
-    readonly List<string> _said = new();
+    readonly List<string> _said = new(), _log = new();
     readonly WallPlayer _p;
 
     public WallPlayerTests()
     {
-        _p = new WallPlayer(_s, _h.Delay, () => _h.NowMs, (id, state, why) => _said.Add($"{id} {state} {why}".TrimEnd()));
+        _p = new WallPlayer(_s, _h.Delay, () => _h.NowMs, (id, state, why) => _said.Add($"{id} {state} {why}".TrimEnd()), _log.Add);
         _p.Resized(1920, 1080, 1);
         _p.Visible(true);
     }
@@ -335,6 +337,71 @@ public class WallPlayerTests
         _p.Failed(_s.Last, "no page");
         Assert.Empty(_s.On);
         Assert.Equal("x error no page", _said[^1]);
+    }
+
+    [Fact]
+    public void While_its_web_view_is_still_being_made_a_page_gets_twenty_seconds_more()
+    {
+        _s.Making = true;
+        _p.Apply(Desk(Web("w")), 1);
+        _h.Advance(20_000);
+        Assert.Single(_s.On);
+        Assert.Equal(new[] { "wallpaper w: its web view is still being made after 20 s, so it gets 20 s more" }, _log);
+        _s.Making = false;
+        _h.Advance(19_000);
+        _p.Drawn(_s.Last); _p.Faded(_s.Last);
+        _h.Advance(100_000);
+        Assert.Equal("w", _p.Showing!.Id);
+        Assert.Equal(new[] { "w loading", "w ready" }, _said);
+        Assert.Single(_log);
+    }
+
+    [Fact]
+    public void The_longer_wait_comes_once_and_then_it_fails_as_ever()
+    {
+        _s.Making = true;
+        _p.Apply(Desk(Web("w")), 1);
+        _h.Advance(39_000);
+        Assert.Single(_s.On);
+        _h.Advance(1000);
+        Assert.Empty(_s.On);
+        Assert.Equal(new[] { "w loading", "w error " + WallPlayer.NoPage }, _said);
+        Assert.Single(_log);
+        // picked again and held on the way: still only one longer wait for each go
+        _p.Apply(Desk(Web("w")), 2);
+        _h.Advance(20_000);
+        _p.Apply(Desk(Web("w"), paused: true), 2);
+        _p.Apply(Desk(Web("w")), 2);
+        _h.Advance(20_000);
+        Assert.Empty(_s.On);
+        Assert.Equal(2, _log.Count);
+    }
+
+    [Fact]
+    public void A_page_that_was_asked_for_and_every_other_kind_get_no_longer_wait()
+    {
+        _p.Apply(Desk(Web("w")), 1);
+        _h.Advance(20_000);
+        Assert.Equal("w error " + WallPlayer.NoPage, _said[^1]);
+        _s.Making = true;   // whatever the screen says of a video
+        _p.Apply(Desk(Item("v")), 2);
+        _h.Advance(20_000);
+        Assert.Equal("v error " + WallPlayer.NoFrame, _said[^1]);
+        Assert.Empty(_s.On);
+        Assert.Empty(_log);
+    }
+
+    [Fact]
+    public void One_dropped_during_its_longer_wait_says_nothing_more()
+    {
+        _s.Making = true;
+        _p.Apply(Desk(Web("w")), 1);
+        _h.Advance(25_000);
+        _p.Apply(Desk(null), 2);
+        Assert.Empty(_s.On);
+        _h.Advance(100_000);
+        Assert.Equal(new[] { "w loading" }, _said);
+        Assert.Single(_log);
     }
 
     [Fact]

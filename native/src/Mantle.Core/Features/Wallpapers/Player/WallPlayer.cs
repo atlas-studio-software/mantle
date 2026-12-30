@@ -18,6 +18,8 @@ public interface IWallScreen
     void Drop(int n);
     /// Where a video is, in seconds; null when it has no clock.
     double? Position(int n);
+    /// A web page whose web view Windows is still making, so the page was not even asked for yet; false for every other kind.
+    bool Starting(int n);
 }
 
 /// <summary>
@@ -39,6 +41,8 @@ public sealed class WallPlayer : IDisposable
         public bool Held;
         /// The still picture of a web page that broke: its card already says why, so it has nothing to say.
         public bool Still;
+        /// It got its one longer wait for the web view.
+        public bool Longer;
         public bool Video => Item.Type == WallpaperKinds.Video;
     }
 
@@ -46,6 +50,7 @@ public sealed class WallPlayer : IDisposable
     readonly Func<TimeSpan, Action, IDisposable> _after;
     readonly Func<double> _nowMs;
     readonly Action<string, string, string> _said;
+    readonly Action<string>? _log;
     Slot? _top, _under, _coming;
     IDisposable? _load, _retry, _move;
     DeskWallpaper? _desk;
@@ -59,8 +64,8 @@ public sealed class WallPlayer : IDisposable
 
     /// <param name="after">a one-shot timer on this thread</param>
     /// <param name="said">id, state (loading, playing, ready, error, note), reason</param>
-    public WallPlayer(IWallScreen screen, Func<TimeSpan, Action, IDisposable> after, Func<double> nowMs, Action<string, string, string> said)
-        => (_screen, _after, _nowMs, _said) = (screen, after, nowMs, said);
+    public WallPlayer(IWallScreen screen, Func<TimeSpan, Action, IDisposable> after, Func<double> nowMs, Action<string, string, string> said, Action<string>? log = null)
+        => (_screen, _after, _nowMs, _said, _log) = (screen, after, nowMs, said, log);
 
     /// The one that is seen now, or null: Windows' own.
     public DeskItem? Showing => _top?.Item;
@@ -114,11 +119,22 @@ public sealed class WallPlayer : IDisposable
         _screen.Load(c.N, item, held);
     }
 
-    /// A paused one may take as long as it likes: its 20 seconds start when it is let go on.
+    /// A paused one may take as long as it likes: its 20 seconds start when it is let go on. A web page whose web view is not
+    /// even there after them (a slow PC, just started) gets them once more.
     void WatchLoad(Slot s)
     {
         _load?.Dispose(); _load = null;
-        if (!s.Held) _load = _after(LoadWait, () => { _load = null; if (_coming == s) Fail(s.Item, s.Item.Type == WallpaperKinds.Web ? NoPage : NoFrame, s.Still); });
+        if (!s.Held) _load = _after(LoadWait, () => {
+            _load = null;
+            if (_coming != s) return;
+            bool web = s.Item.Type == WallpaperKinds.Web;
+            if (web && !s.Longer && _screen.Starting(s.N)) {
+                s.Longer = true;
+                _log?.Invoke($"wallpaper {s.Item.Id}: its web view is still being made after {LoadWait.TotalSeconds:0} s, so it gets {LoadWait.TotalSeconds:0} s more");
+                WatchLoad(s);
+            }
+            else Fail(s.Item, web ? NoPage : NoFrame, s.Still);
+        });
     }
 
     void Settle(Slot s, DeskItem item, bool held)

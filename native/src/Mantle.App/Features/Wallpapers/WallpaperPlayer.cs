@@ -74,7 +74,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     public WallpaperPlayer(DispatcherQueue ui, Action<string> log, Action<string, string, string> said, Func<string, string?> folderOf)
     {
         (_ui, _log, _said, _folderOf) = (ui, log, said, folderOf);
-        _player = new WallPlayer(this, After, () => Environment.TickCount64, Said);
+        _player = new WallPlayer(this, After, () => Environment.TickCount64, Said, log);
         _player.Changed += () => { Status(); Changed?.Invoke(); };
         AutomationProperties.SetAutomationId(Element, "desktop.wall");
         AutomationProperties.SetName(Element, "Wallpaper");
@@ -250,6 +250,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         if (Live(n)?.Player is not { } p) return null;
         try { return p.PlaybackSession.Position.TotalSeconds; } catch (Exception) { return null; }
     }
+
+    public bool Starting(int n) => Live(n)?.Web is { Starting: true };
 
     void Remove(Slot s)
     {
