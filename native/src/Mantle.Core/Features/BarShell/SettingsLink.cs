@@ -32,6 +32,11 @@ public static class SettingsLink
         return SettingsTable.CoverOf(t) is { } c ? new JsonObject { ["section"] = c.Section, ["page"] = c.Page, ["row"] = c.Row } : null;
     }
 
+    /// Where to go instead when Windows would not open an address: its Wi-Fi list has a settings page that does the same
+    /// (qs-more.js openOut's fallback, BAR-624). Null = nowhere else.
+    static string? InsteadOf(string target) =>
+        target.Trim().StartsWith("ms-availablenetworks:", StringComparison.OrdinalIgnoreCase) ? "ms-settings:network-wifi" : null;
+
     /// <param name="mantle">settings.open with these arguments.</param>
     /// <param name="windows">Opens the address with Windows; null = it opened, else why not.</param>
     public static async Task<Said> OpenAsync(string target, Func<JsonObject, Task<CommandResult>> mantle, Func<string, string?> windows)
@@ -47,6 +52,11 @@ public static class SettingsLink
         try { no = windows(target); }
         catch (Exception e) { no = PlatformWords.Why(e); }
         if (no == null) return new(FellBack: why);
+        if (InsteadOf(target) is { } other)
+        {
+            var then = await OpenAsync(other, mantle, windows);
+            return then.Ok ? then : new(Failed: no + "; then " + then.Failed);
+        }
         return new(Failed: why == null ? no : why + "; then " + no);
     }
 }

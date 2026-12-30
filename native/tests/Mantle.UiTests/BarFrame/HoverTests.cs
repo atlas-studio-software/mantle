@@ -83,6 +83,30 @@ public sealed partial class HoverTests
         Assert.IsTrue(FrameProbe.LogHas(dir, "reveal 2", 1000), "no second reveal line");
     }
 
+    /// BAR-032: Windows' "Animation effects" switched while the bar runs: the very next reveal fades only, and the one after
+    /// the switch back rises again from under the screen's edge. No restart.
+    [TestMethod]
+    public void Switching_Windows_animation_effects_changes_the_bars_very_next_reveal()
+    {
+        BarApp app; IntPtr h; string dir;
+        using (new WindowsAnimations(true)) {
+            (app, h, dir) = Hover("motion");
+            Reveal(1, "full motion");
+            using (new WindowsAnimations(false)) Reveal(2, "fades only");
+            Reveal(3, "full motion");
+        }
+        app.Dispose();
+
+        void Reveal(int n, string motion)
+        {
+            FrameProbe.CursorToEdge();
+            Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(h), 2000), $"reveal {n} did not happen. Log:\n" + Tail(dir));
+            Assert.IsTrue(FrameProbe.LogHas(dir, $"reveal {n}, {motion}", 2000), $"reveal {n} was not \"{motion}\". Log:\n" + Tail(dir));
+            FrameProbe.CursorAway();
+            Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 2500), $"the bar did not hide after reveal {n}. Log:\n" + Tail(dir));
+        }
+    }
+
     static void FrameNativeRect(IntPtr h, out Win32.RECT r) => FrameProbe.GetWindowRect(h, out r);
 
     /// The app's lines for the bar's glass: the islands look (no capture) and the electron face's live light glass.

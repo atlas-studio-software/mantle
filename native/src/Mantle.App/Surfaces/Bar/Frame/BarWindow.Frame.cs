@@ -53,8 +53,17 @@ public sealed partial class BarWindow
     Win32.WinEventProc? _hookProc;
     IntPtr _hookShow, _hookFg, _hookTray;
     readonly List<long> _raiseTimes = new();
-    readonly bool _reducedMotion = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
-    internal bool ReducedMotion => _reducedMotion;
+    bool _reducedMotion = Mantle.App.Shell.Levitate.LevitateMotion.Reduced();
+    /// Read each time: Windows' "Animation effects" can be switched while the bar runs, and the bar and its pop-ups follow
+    /// from their next move on (BAR-032). Electron's media query is as live.
+    internal bool ReducedMotion
+    {
+        get {
+            bool now = Mantle.App.Shell.Levitate.LevitateMotion.Reduced();
+            if (now != _reducedMotion) { _reducedMotion = now; Host.Log.Line("bar frame: Windows animation effects were switched " + (now ? "off: fades only from now on" : "on: full motion from now on")); }
+            return now;
+        }
+    }
     /// The shared spring (samples 0..1) the pop-ups' entrance rides too (BAR-387).
     internal static float[] SpringCurve => Spring;
 
@@ -251,8 +260,8 @@ public sealed partial class BarWindow
         WakePoll();   // a pop-up can bring the bar up while the poll waits: its hide rules need the poll
         Move(FrameNative.SWP_SHOWWINDOW);
         BarMotion.Go(true, RevealMs);   // before the pill moves: the banners lead it up
-        Animate(true);
-        Host.Log.Line($"bar revealed ({why}){(wasHiding ? " mid-hide" : "")}: reveal {_reveals}");
+        Animate(true, fromHidden: !wasHiding);
+        Host.Log.Line($"bar revealed ({why}){(wasHiding ? " mid-hide" : "")}: reveal {_reveals}, {(ReducedMotion ? "fades only" : "full motion")}");
         RaiseBar("reveal");
         ArmWatch();
         _live?.Reveal(_dark);
@@ -290,19 +299,21 @@ public sealed partial class BarWindow
     /// moves; Translation 36 -> 0 DIP and Scale .94 -> 1 on the spring over 560 ms, opacity over the first 40 %.
     /// Out: back to the down pose over 240 ms, accelerating. Every key frame starts from StartingValue, so a
     /// reversal turns round from wherever the island is (BAR-021). Reduced motion: a 120 ms fade only (BAR-032).
-    void Animate(bool up)
+    /// From hidden the rise starts at the down pose, whatever the last hide left: a fade-only one leaves the island at rest.
+    void Animate(bool up, bool fromHidden = false)
     {
         var v = _vis!; var c = v.Compositor;
         int seq = ++_animSeq;
         var batch = c.CreateScopedBatch(CompositionBatchTypes.Animation);
         var op = c.CreateScalarKeyFrameAnimation();
-        if (_reducedMotion) {
+        if (ReducedMotion) {
             v.Properties.InsertVector3("Translation", Vector3.Zero); v.Scale = Vector3.One;
             op.Duration = TimeSpan.FromMilliseconds(FadeOnlyMs);
             op.InsertExpressionKeyFrame(0f, "this.StartingValue");
             op.InsertKeyFrame(1f, up ? 1f : 0f, c.CreateLinearEasingFunction());
             v.StartAnimation("Opacity", op);
         } else {
+            if (up && fromHidden) Lower();
             var lin = c.CreateLinearEasingFunction();
             var tr = c.CreateVector3KeyFrameAnimation();
             var sc = c.CreateVector3KeyFrameAnimation();
@@ -343,9 +354,11 @@ public sealed partial class BarWindow
         _vis = ElementCompositionPreview.GetElementVisual(Root);
         ElementCompositionPreview.SetIsTranslationEnabled(Root, true);
         _vis.CenterPoint = new Vector3((float)(Root.Width / 2), (float)(BarGeometry.ShadowTop + BarGeometry.BarHNow), 0);
-        if (!_reducedMotion) { _vis.Properties.InsertVector3("Translation", new Vector3(0, (float)DownY, 0)); _vis.Scale = new Vector3((float)DownS, (float)DownS, 1); }
+        if (!ReducedMotion) Lower();
         _vis.Opacity = 0;
     }
+
+    void Lower() { _vis!.Properties.InsertVector3("Translation", new Vector3(0, (float)DownY, 0)); _vis.Scale = new Vector3((float)DownS, (float)DownS, 1); }
 
     /// BAR-417: one chained timer, on each second (+20 ms) while the bar is up, on the minute (+250 ms) while down.
     /// The islands clock has no seconds, so it keeps to the minute while up too: one wake a minute, not sixty.

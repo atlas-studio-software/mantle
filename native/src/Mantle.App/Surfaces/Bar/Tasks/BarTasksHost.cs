@@ -354,6 +354,7 @@ internal sealed class BarTaskActions : ITaskActions
     public async ValueTask<string?> CloseAsync(TaskWindow w)
     {
         if (_live) return await Sidecar("close", w).ConfigureAwait(true);
+        _log($"bar tasks: close dry run (--test): would close window {w.Hwnd}");   // which one was asked for (BAR-234); a handle, never its title
         return "a test run never closes a window from the bar";
     }
 

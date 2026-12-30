@@ -54,6 +54,19 @@ public class SettingsLinkTests
     }
 
     [Fact]
+    public async Task BAR_624_a_wifi_list_windows_will_not_open_leads_to_the_wifi_settings()
+    {
+        var said = await Open("ms-availablenetworks:", windowsNo: "no app opens it");
+        Assert.Equal(new SettingsLink.Said(), said);
+        Assert.Equal(new[] { "windows ms-availablenetworks:", "mantle internet/wifi/network.wifi" }, _asked);
+
+        _asked.Clear();
+        said = await Open("ms-availablenetworks:", mantleNo: "it is starting", windowsNo: "no app opens it");
+        Assert.Equal("no app opens it; then it is starting; then no app opens it", said.Failed);
+        Assert.Equal(3, _asked.Count);   // and it ends there
+    }
+
+    [Fact]
     public async Task When_mantle_settings_does_not_open_windows_does_and_says_why()
     {
         var said = await Open("ms-settings:sound", mantleNo: "it is starting");

@@ -197,6 +197,21 @@ public partial class StripTests
         Assert.IsTrue(Host.Until(() => (pip = Pip()).Contains("order not saved: The pinned apps' new order was not saved, so they went back: ", StringComparison.Ordinal), 4000, 100),
             $"the bar's More button does not say the order was not saved: '{pip}'");
         StringAssert.StartsWith(pip, "warn: ", "the failed save is not a warning");
+
+        // BAR-247: dragged up out of the bar the icon springs back and nothing opens; the pointer back on that same icon finds it
+        // awake again (it stayed without tooltip and previews until another icon was touched)
+        MoveTo(new Point(5, 5));
+        Thread.Sleep(600);
+        cs = Cells(app);
+        long back = LogLength(profile);
+        var from = Centre(cs[0].Rect);
+        DragTo(app, from, new Point(from.X + 30, from.Y - 260));
+        Host.LogContains(() => LogSince(profile, back), "bar tasks: drag: cancelled (the pointer left the bar): the icon went back to 1 of 3, nothing saved", "a drag out of the bar was not cancelled", 4000);
+        Assert.AreEqual(0, OpenPops().Count, $"a drag out of the bar opened something: {string.Join(", ", OpenPops())}");
+        MoveTo(from);
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Flyout(app, "Alpha Shell")), 4000, 50),
+            $"back on the icon after a drag out of the bar, its previews never opened; log: {Tail(LogSince(profile, back))}");
+        MoveTo(new Point(5, 5));
         Assert.IsFalse(LogSince(profile, at).Contains("launch dry run", StringComparison.Ordinal), "the drop opened the app");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }

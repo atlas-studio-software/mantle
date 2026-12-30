@@ -75,6 +75,20 @@ public class DragOrderTests
     }
 
     [Fact]
+    public void Only_a_pointer_on_the_icon_where_it_landed_keeps_that_icon_quiet()
+    {
+        var plan = new DragPlan(new double[] { 100, 142, 184 }, 0);
+        plan.Track(50);                                              // landed in the second slot
+        Assert.True(plan.LandedUnder(150, 20, 36, 5, 41));
+        Assert.False(plan.LandedUnder(110, 20, 36, 5, 41));          // its old slot: another icon stands there now
+        Assert.False(plan.LandedUnder(180, 20, 36, 5, 41));          // the gap after it
+        Assert.False(plan.LandedUnder(150, -30, 36, 5, 41));         // up and out of the bar: the drag was cancelled there
+        plan.Cancel();
+        Assert.True(plan.LandedUnder(110, 20, 36, 5, 41));           // sprung back under a pointer that never moved
+        Assert.False(plan.LandedUnder(150, 20, 36, 5, 41));
+    }
+
+    [Fact]
     public void Move_puts_one_id_in_its_new_place()
     {
         Assert.Equal(new[] { "b", "c", "a" }, DragOrder.Move(new[] { "a", "b", "c" }, 0, 2));

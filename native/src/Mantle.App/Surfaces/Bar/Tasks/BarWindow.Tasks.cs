@@ -221,7 +221,7 @@ public sealed partial class BarWindow
         bool divPlaced = false;
         for (int i = 0; i < want.Count; i++) {
             var it = want[i];
-            if (!have.TryGetValue(it.Id, out var vm)) { vm = new CellVm(it) { OnBadge = MoreBadgeChanged }; _cells.Insert(Math.Min(i, _cells.Count), vm); }
+            if (!have.TryGetValue(it.Id, out var vm)) { vm = new CellVm(it) { OnBadge = MoreBadgeChanged, Quiet = _dragQuiet }; _cells.Insert(Math.Min(i, _cells.Count), vm); }
             else {
                 vm.Update(it);
                 int at = _cells.IndexOf(vm);

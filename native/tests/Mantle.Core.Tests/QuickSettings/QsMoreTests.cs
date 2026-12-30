@@ -83,6 +83,15 @@ public class QsMoreTests
     }
 
     [Fact]
+    public void BAR_628_a_poll_never_draws_over_an_open_password_box_and_draws_only_a_change()
+    {
+        Assert.False(QsMoreView.WifiRedraws(click: false, passwordOpen: true, now: "new network", drawn: "old"));   // would wipe the typing
+        Assert.True(QsMoreView.WifiRedraws(click: false, passwordOpen: false, now: "new network", drawn: "old"));
+        Assert.False(QsMoreView.WifiRedraws(click: false, passwordOpen: false, now: "same", drawn: "same"));        // would blink every 4 s
+        Assert.True(QsMoreView.WifiRedraws(click: true, passwordOpen: true, now: "same", drawn: "same"));            // the click that opens the box
+    }
+
+    [Fact]
     public void Windows_own_list_is_offered_where_it_can_help_after_a_failure()
     {
         string? Tip(string action, string? op, bool on = false) => QsMoreView.WifiAction(O("{\"ssid\":\"Cafe\",\"connected\":" + (on ? "true" : "false") + ",\"action\":\"" + action + "\"}"),

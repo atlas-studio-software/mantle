@@ -142,6 +142,11 @@ public sealed class PinsServiceTests : IDisposable
         var no = await Open(It(null));
         Assert.False(no.Ok);
         Assert.Equal("App is not running and Mantle has nothing to start it from -- no shortcut and no app id (it is a running-apps entry, not a pin)", no.Reason);
+        // a middle-click on an app that IS running: the reason never says it is not
+        var up = It(null) with { Windows = new[] { new TaskWindow("0x1", 1, "Notes", true, false) } };
+        var second = await TaskOpen.OpenAsync(new TaskList(true, null, new[] { up }), "k", true, new Launches());
+        Assert.False(second.Ok);
+        Assert.Equal("Mantle has nothing to start another copy of App from -- no shortcut and no app id (it is a running-apps entry, not a pin)", second.Reason);
     }
 
     [Fact]

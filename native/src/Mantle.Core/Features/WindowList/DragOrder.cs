@@ -115,6 +115,11 @@ public sealed class DragPlan
 
     /// Where the lifted icon glides on the drop: its new slot, relative to where it was laid out.
     public double DropOffset => _slots[To] - _slots[From];
+
+    /// The pointer is on the icon where it landed (its new slot, <paramref name="width"/> wide): only then does the quiet
+    /// wait for the pointer to leave it (bar.js dragCommit, elementFromPoint).
+    public bool LandedUnder(double x, double y, double width, double top, double bottom)
+        => x >= _slots[To] && x < _slots[To] + width && y >= top && y < bottom;
 }
 
 /// <summary>

@@ -333,6 +333,7 @@ public static class TaskOpen
         return new TaskOpenResult(true, $"dry run: would{again} {what}", "dry-run", DryRun: true);
     }
 
-    public static TaskOpenResult NothingToStart(TaskItem item)
-        => new(false, $"{item.Name} is not running and Mantle has nothing to start it from -- no shortcut and no app id (it is a running-apps entry, not a pin)");
+    public static TaskOpenResult NothingToStart(TaskItem item) => item.Windows.Count > 0   // a middle-click asked for a second copy: it runs, so never "not running"
+        ? new(false, $"Mantle has nothing to start another copy of {item.Name} from -- no shortcut and no app id (it is a running-apps entry, not a pin)")
+        : new(false, $"{item.Name} is not running and Mantle has nothing to start it from -- no shortcut and no app id (it is a running-apps entry, not a pin)");
 }

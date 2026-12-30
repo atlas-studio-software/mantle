@@ -283,6 +283,7 @@ public sealed partial class BarWindow
     void DragCommit(DragState d)
     {
         _settling = false;
+        bool under = OverDropped(d);
         foreach (var b in d.Btns) { b.TranslationTransition = null; b.Translation = Vector3.Zero; }
         LiftLook(d, false);
         if (Dock.ContainerFromItem(d.Vm) is UIElement cont) Canvas.SetZIndex(cont, 0);
@@ -295,6 +296,21 @@ public sealed partial class BarWindow
             SyncCells();
             OrderSaveFromBar(d.Kind, ids, from, to);
         } else if (_dragPending) SyncCells();
+        if (!under) DragQuietOff();
+    }
+
+    /// The pointer is on the icon just dropped. It is not after a drag that left the bar, or one let go beyond the group's
+    /// end: nothing is left to wait for then. The strip was left while the drag was still on, so no exit will come, and the
+    /// icon would stay without its tooltip and previews when the pointer comes back to it (BAR-247; bar.js asks elementFromPoint).
+    bool OverDropped(DragState d)
+    {
+        double x = d.P.X, y = d.P.Y;
+        if (FlyCursor(out var p)) {
+            var g = Geometry; double sc = g.Scale > 0 ? g.Scale : 1;
+            x = (p.X - g.Window.Left) / sc; y = (p.Y - g.Window.Top) / sc;
+        }
+        double top = d.Btn.TransformToVisual(Root).TransformPoint(new Point(0, 0)).Y;
+        return d.Plan.LandedUnder(x, y, d.Btn.ActualWidth, top, top + d.Btn.ActualHeight);
     }
 
     void OrderSaveFromBar(string kind, IReadOnlyList<string> ids, int from, int to)

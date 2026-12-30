@@ -123,7 +123,7 @@ public sealed partial class BarWindow
             if (_jl.Kbd) Popups.GiveBackKeyboard("the app menu closed");
             _jl = null;
         };
-        Popups.KeyboardLost += key => { if (_jl != null && _jl.Key == key) _jl.Kbd = false; };
+        Popups.KeyboardLost += key => { if (_jl != null && _jl.Key == key) { _jl.Kbd = false; Popups.CloseOnKeyboardLost(key); } };   // BAR-401
         // the keyboard is asked for once the menu is on screen (its first frame), never on the open or a timer (the ask
         // was refused as "not open" then, and a retry timer could go before it fired: see docs/lanes/flakes.md)
         Popups.OnScreen += key => { if (_jl != null && _jl.Key == key) JlKeyboard(_jl); };

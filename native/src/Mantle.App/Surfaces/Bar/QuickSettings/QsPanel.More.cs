@@ -466,12 +466,11 @@ internal sealed partial class QsPanel
         var r = WifiListShown(_wifiData);   // MANTLE_TEST_NET=off: nothing connected, as the tile (QsPanel.Islands.cs)
         PaintWifiStatus();
         Note("last", QsMoreView.WifiLastNote(r, _wFail.Count > 0));
-        if (_wPwFor != null && !force) return;
         var nets = (r["networks"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
         string sig = string.Join("|", new[] { QsParts.Fmt(r["ok"]), QsParts.Fmt(r["present"]), QsParts.Fmt(r["on"]), QsParts.Str(r["reason"]) ?? "", _wOpen ?? "", _wPwFor ?? "", _wBusy?.ToString() ?? "",
             string.Join(",", _wFail.Select(kv => kv.Key + kv.Value.Op)), string.Join(",", _wAuto.Select(kv => kv.Key + kv.Value)), _wScanning.ToString() })
             + string.Join(";", nets.Select(n => string.Join(",", new[] { "hex", "ssid", "signal", "known", "connected", "connecting", "action" }.Select(k => QsParts.Fmt(n[k])))));
-        if (!force && sig == _wSig) return;
+        if (!QsMoreView.WifiRedraws(force, _wPwFor != null, sig, _wSig)) return;
         _wSig = sig;
         _vList.Children.Clear();
         _pw = null;

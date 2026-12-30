@@ -312,6 +312,22 @@ public partial class StripTests
         Assert.AreEqual(iconicBefore, Win32.IsIconic(a.Hwnd), "a middle-click minimised or restored the open window");
         StringAssert.Contains(log, "1 window(s), fresh", $"the middle-click was not a fresh open: {Tail(log)}");
         Assert.IsFalse(LogSince(profile, at).Contains("1 window(s), active", StringComparison.Ordinal), "a middle-click was also taken as a plain click");
+
+        // a failed open is a warn chip with the reason, and the next one that works clears it (BAR-195): a running app that
+        // is no pin has no shortcut to start a second copy from
+        string Pip() { try { return app.TryFind("bar.more.pip", 300)?.Properties.HelpText.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }
+        Assert.IsFalse(Pip().Contains("App did not open", StringComparison.Ordinal), $"the bar says an open failed before any did: {Pip()}");
+        cs = Cells(app);
+        at = LogLength(profile);
+        Click(Named(cs, other.Title) ?? throw new AssertFailedException($"the running app is not in the strip: {Describe(cs)}"), MouseButton.Middle, app);
+        string pip = "";
+        Assert.IsTrue(Host.Until(() => { pip = Pip(); return pip.Contains("App did not open", StringComparison.Ordinal); }, 5000, 150),
+            $"a failed open put no chip on the bar: [{pip}]; the log since: {Tail(LogSince(profile, at))}");
+        StringAssert.Contains(pip, "nothing to start another copy of", $"the chip does not say why: [{pip}]");
+        Assert.IsFalse(pip.Contains("is not running", StringComparison.Ordinal), $"the chip says a running app is not running: [{pip}]");
+        cs = Cells(app);
+        Click(Named(cs, "Beta Map")!);
+        Assert.IsTrue(Host.Until(() => !(pip = Pip()).Contains("App did not open", StringComparison.Ordinal), 6000, 150), $"an open that worked left the chip of the one before: [{pip}]");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 

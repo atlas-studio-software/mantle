@@ -139,6 +139,10 @@ public static class QsMoreView
             (QsParts.IsTrue(n["known"]) ? " · saved in Windows" : "");
     }
 
+    /// BAR-628: a poll draws the list again only when something in it changed, and never over an open password field (it
+    /// would wipe what is typed). A click draws it whatever it says.
+    public static bool WifiRedraws(bool click, bool passwordOpen, string now, string drawn) => click || (!passwordOpen && now != drawn);
+
     /// The sidecar remembers the last connect or disconnect a while: one that failed after the panel closed is told
     /// the next time the list opens, unless a row already shows its own failure (lastNote()).
     public static string WifiLastNote(JsonObject? r, bool rowFails)

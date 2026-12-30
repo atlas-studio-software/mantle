@@ -97,10 +97,10 @@ public class TaskStripTests
     sealed class Acts : ITaskActions
     {
         public readonly List<string> Did = new();
-        public string? FocusErr;
+        public string? FocusErr, CloseErr;
         public ValueTask<string?> FocusAsync(TaskWindow w) { Did.Add("focus " + w.Hwnd); return ValueTask.FromResult(FocusErr); }
         public ValueTask<string?> MinimizeAsync(TaskWindow w) { Did.Add("minimize " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
-        public ValueTask<string?> CloseAsync(TaskWindow w) { Did.Add("close " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
+        public ValueTask<string?> CloseAsync(TaskWindow w) { Did.Add("close " + w.Hwnd); return ValueTask.FromResult(CloseErr); }
         public ValueTask<TaskOpenResult> LaunchAsync(TaskItem item, bool fresh) { Did.Add("launch " + item.Id + (fresh ? " fresh" : "")); return ValueTask.FromResult(TaskOpen.DryRun(item, fresh)); }
     }
 
@@ -131,6 +131,28 @@ public class TaskStripTests
         Assert.Contains("not in the list Mantle last built", (await TaskOpen.OpenAsync(list, "zzz", false, a)).Reason);
         Assert.Contains("positive whole number", (await TaskOpen.WindowAsync(list, "-3", "focus", a)).Reason);
         Assert.Contains("does not know the action", (await TaskOpen.WindowAsync(list, "5", "explode", a)).Reason);
+    }
+
+    [Fact]
+    public async Task BAR_234_a_rows_close_closes_that_one_window_and_a_refusal_comes_back_with_its_reason()
+    {
+        var list = new TaskList(true, null, new[] {
+            Item("one", new TaskWindow("5", 1, "a", true, false)),
+            Item("three", new TaskWindow("7", 1, "same", true, false), new TaskWindow("8", 1, "same", false, true), new TaskWindow("9", 1, "same", false, false)),
+        });
+        var a = new Acts();
+        var r = await TaskOpen.WindowAsync(list, "8", "close", a);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(new[] { "close 8" }, a.Did);   // not its neighbours, not the one in front, and no focus first
+        a.CloseErr = "access denied";
+        r = await TaskOpen.WindowAsync(list, "9", "close", a);
+        Assert.False(r.Ok);
+        Assert.Equal("could not close that window: access denied", r.Reason);
+        Assert.Equal(new[] { "close 8", "close 9" }, a.Did);
+        a.Did.Clear();
+        await TaskOpen.WindowAsync(list, "7", "toggle", a);   // the row in front puts its window away, any other brings it up
+        await TaskOpen.WindowAsync(list, "8", "focus", a);
+        Assert.Equal(new[] { "minimize 7", "focus 8" }, a.Did);
     }
 
     [Fact]

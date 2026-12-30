@@ -155,7 +155,18 @@ public partial class StripTests
 
         // the icon again opens it, and again closes it (its own toggle)
         Click(Alpha()!, app: app);
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 4000), "the previews did not open the second time");
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()) && Card(1) != null, 4000), "the previews did not open the second time");
+        // another app closes: the dock gets shorter and Alpha's icon moves, so the open flyout goes back over it (BAR-233)
+        Thread.Sleep(400);   // its opening move
+        int IconX() => Alpha() is { } c ? Centre(c.Rect).X : int.MinValue;
+        int FlyX() { try { return Centre(Rectangle.Union(Card(0)!.BoundingRectangle, Card(1)!.BoundingRectangle)).X; } catch (Exception) { return int.MaxValue; } }
+        int icon0 = IconX(), gap0 = FlyX() - icon0, icon1 = icon0, fly1 = 0;
+        long moved = LogLength(profile);
+        other.Dispose();
+        Assert.IsTrue(Host.Until(() => Math.Abs((icon1 = IconX()) - icon0) >= 6 && icon1 != int.MinValue, 8000, 150), $"closing the other app did not move Alpha's icon (still at {icon1}), so the test cannot tell: {Describe(cs)}");
+        Assert.IsTrue(Host.Until(() => Math.Abs((fly1 = FlyX()) - (icon1 = IconX()) - gap0) <= 3, 4000, 100),
+            $"the icon went from {icon0} to {icon1} and its open flyout stayed behind (centre {fly1}, was {gap0} from the icon): {Tail(LogSince(profile, moved))}");
+        Assert.IsTrue(FrameProbe.Showing(Pop()), "the move of the island closed the flyout");
         Click(Alpha()!, app: app);
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000), "a second click on the icon did not close its previews");
 
@@ -206,10 +217,14 @@ public partial class StripTests
         var away = new Point(5, 5);
         MoveTo(away);
         Thread.Sleep(600);
+        List<(IntPtr Hwnd, string Title)> Up() => FrameProbe.All(app.Proc.Id).Where(w => FrameProbe.Showing(w.Hwnd)).ToList();
+        var rest = Up().Select(w => w.Hwnd).ToHashSet();
 
-        // a pin with no windows: no flyout however long the pointer rests (BAR-221)
+        // a pin with no windows: no flyout however long the pointer rests (BAR-221), but its tooltip
         MoveTo(Centre(Must(Beta, "Beta").Rect));
         Thread.Sleep(1200);
+        var tips = new HashSet<string>();   // what a tooltip's own window is called
+        Host.Until(() => { foreach (var w in Up().Where(w => !rest.Contains(w.Hwnd))) tips.Add(w.Title); return tips.Count > 0; }, 3000, 100);
         Assert.AreEqual(IntPtr.Zero, FrameProbe.All(app.Proc.Id).FirstOrDefault(w => w.Title.StartsWith("Mantle pop-up:", StringComparison.Ordinal) && FrameProbe.Showing(w.Hwnd)).Hwnd,
             "resting on a pin with no windows opened a pop-up");
 
@@ -221,6 +236,13 @@ public partial class StripTests
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(Pop()), 3000, 50), $"resting on a running app did not open its previews in 3 s; log: {Tail(LogSince(profile, 0))}");
         Assert.IsTrue(t0.ElapsedMilliseconds >= 380, $"the previews opened {t0.ElapsedMilliseconds} ms after the pointer arrived, before the 400 ms dwell");
         Host.LogContains(() => LogSince(profile, 0), "bar previews: opened by hover", "the log does not say the hover opened it");
+        // the pointer stays on the icon past a tooltip's delay: none over the open previews (BAR-055)
+        Assert.IsTrue(tips.Count > 0, "no tooltip showed on the resting pin, so the test cannot tell");
+        MoveTo(Centre(Must(Alpha, "Alpha").Rect) + new Size(3, 0));
+        Thread.Sleep(2000);
+        IntPtr fly = Pop();
+        var over = Up().Where(w => !rest.Contains(w.Hwnd) && w.Hwnd != fly && tips.Contains(w.Title)).Select(w => w.Title).ToList();
+        Assert.AreEqual(0, over.Count, "a tooltip lies over the open previews: " + string.Join(", ", over));
         // the log knows the pop-up by its kind, never by the app (BAR-413)
         Host.LogContains(() => LogSince(profile, 0), "pop-up window previews: shown at", "the pop-up is not logged by its kind");
         Assert.IsFalse(LogSince(profile, 0).Split('\n').Any(l => (l.Contains("pop-up ", StringComparison.Ordinal) || l.Contains("bar previews: ", StringComparison.Ordinal)) && l.Contains("Alpha Shell", StringComparison.Ordinal)),
@@ -347,10 +369,16 @@ public partial class StripTests
         Reopen();
         int gone = Enumerable.Range(0, n).First(i => ById(Pop(), "bar.winlist." + i)?.Name == forms.Titles[2]);
         ById(Pop(), "bar.winlist." + gone + ".close")!.Patterns.Invoke.Pattern.Invoke();
-        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(front), 4000, 50), "the row's X did not close its window");
-        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000, 50), "the list stayed open after its X closed a window");
-        Assert.IsTrue(Win32.IsWindowVisible(low), "the X closed another window too");
-        Host.LogContains(() => LogSince(profile, since), "bar tasks: window close: ok", "the close was not answered", 4000);
+        // a test run never closes a window from the bar: it says which one it was asked for (the close itself: TaskStripTests)
+        Host.LogContains(() => LogSince(profile, since), $"bar tasks: close dry run (--test): would close window {(long)front}\n", "the X did not ask for its own row's window", 4000);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(Pop()), 3000, 50), "the list stayed open after its X was clicked");
+        Host.LogContains(() => LogSince(profile, since), "bar tasks: window close: failed: ", "the bar never heard the answer", 4000);
+        Assert.IsTrue(Win32.IsWindowVisible(front) && Win32.IsWindowVisible(low), "a test run closed a window");
+        // the refusal is said on the bar, with its reason (BAR-195's other chip)
+        string pip = "";
+        Assert.IsTrue(Host.Until(() => { try { pip = app.TryFind("bar.more.pip", 300)?.Properties.HelpText.ValueOrDefault ?? ""; } catch (Exception) { pip = ""; } return pip.Contains("Window did not switch", StringComparison.Ordinal); }, 5000, 150),
+            $"a refused close put no chip on the bar: [{pip}]");
+        StringAssert.Contains(pip, "never closes a window", $"the chip does not say why: [{pip}]");
         Assert.IsFalse(app.Proc.HasExited, "the app exited during the test");
     }
 }

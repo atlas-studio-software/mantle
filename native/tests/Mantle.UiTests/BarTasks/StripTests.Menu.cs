@@ -273,6 +273,17 @@ public partial class StripTests
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Assert.IsTrue(MenuGone(app, "Alpha Shell"), "Esc did not close the menu");
         Host.LogContains(log, "gave the keyboard back", "the keyboard was not given back on close");
+
+        // BAR-401: another app takes the keyboard while the menu has it (Alt+Tab): the menu goes, and the front is left there
+        const string Has = "bar tasks: menu: the bar has the keyboard for the menu";
+        int before = log().Split(Has).Length;
+        Click(Named(Cells(app), a.Title)!, MouseButton.Right, app);
+        Menu(app, "Alpha Shell", profile);
+        Assert.IsTrue(Host.Until(() => log().Split(Has).Length > before, 5000), "the menu opened again never took the keyboard; log: " + Tail(log()));
+        Assert.IsTrue(ZOrder.Foreground(a.Hwnd), "the fixture could not take the front");
+        Assert.IsTrue(MenuGone(app, "Alpha Shell"), "the menu stayed open after another window took the keyboard; log: " + Tail(log()));
+        Host.LogContains(log, "pop-up right-click menu: closed (another window took focus)", "the menu closed for another reason");
+        Assert.AreEqual(a.Hwnd, Win32.GetForegroundWindow(), "the menu took the front back from the window the user went to");
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int index);
