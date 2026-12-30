@@ -29,7 +29,7 @@ internal static class QuietShow
             case ShowRoad.AgainInactive: Win32.ShowWindow(h, Win32.SW_SHOWNOACTIVATE); return;
         }
         IntPtr over = Win32.GetForegroundWindow();
-        win.AppWindow.Show(false);
+        win.Activate();
         // only a net, for a Windows that gives it the front anyway: said in the log, because a game has already felt it
         if (over == IntPtr.Zero || over == h || Win32.GetForegroundWindow() != h) return;
         bool back = Win32.SetForegroundWindow(over);
