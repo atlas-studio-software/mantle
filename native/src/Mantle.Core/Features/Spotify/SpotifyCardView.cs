@@ -367,7 +367,26 @@ public static class SpotifyCardView
 
     /// What decides a redraw of the list: the same text means the same pixels, so an 8 s read never moves the focus.
     public static string Sig(IEnumerable<SpotItem> items) => string.Join('\u0002', items.Select(i => string.Join('\u0001', i.Section, i.Fine, i.Block?.ToString(),
-        i.Row is { } r ? string.Join('\u0001', r.Key, r.Name, r.Sub, r.Tip, r.Image.Length, r.PicTip, r.Current, r.Busy, string.Join(',', r.Tools.Select(t => t.Id + t.Enabled + t.On))) : "")));
+        i.Row is { } r ? RowSig(r) + '\u0001' + r.Tip : "")));
+
+    /// Everything a row is drawn from but its Tip: that one tells the row's place ("the 3 songs before it are
+    /// skipped"), so it changes for every row at a track change, and a row that only moved is not drawn again.
+    public static string RowSig(SpotRow r) => string.Join('\u0001', r.Key, r.Name, r.Sub, r.Kind, r.Liked, r.PicTip, r.Current, r.Busy, PicSig(r.Image),
+        string.Join('\u0003', r.Tools.Select(t => string.Join('\u0004', t.Id, t.Text, t.Tip, t.Enabled, t.On, t.Busy))));
+    /// A picture can be a whole data: address: its length and its end tell it apart.
+    public static string PicSig(string image) => image.Length.ToString(CultureInfo.InvariantCulture) + ":" + (image.Length > 32 ? image[^32..] : image);
+
+    /// For each wanted signature the drawn row that serves it, or -1. Each drawn row serves once, the first free one in order.
+    public static int[] Keep(IReadOnlyList<string> drawn, IReadOnlyList<string> wanted)
+    {
+        var free = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < drawn.Count; i++)
+        {
+            if (!free.TryGetValue(drawn[i], out var at)) free[drawn[i]] = at = new Queue<int>();
+            at.Enqueue(i);
+        }
+        return wanted.Select(w => free.TryGetValue(w, out var at) && at.Count > 0 ? at.Dequeue() : -1).ToArray();
+    }
 
     // ---- More: the window line, its memory, and the game rules
     /// The memory watch, from the push or from info, whichever read is newer (a tie goes to the push: it carries a stop).

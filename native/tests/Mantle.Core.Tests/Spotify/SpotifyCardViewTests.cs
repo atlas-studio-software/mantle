@@ -304,6 +304,41 @@ public sealed class SpotifyCardViewTests
     }
 
     [Fact]
+    public void Rows_already_drawn_are_kept_and_each_serves_once()
+    {
+        int[] Keep(string drawn, string wanted) => SpotifyCardView.Keep(drawn.Select(c => c.ToString()).ToList(), wanted.Select(c => c.ToString()).ToList());
+        Assert.Equal(new[] { 0, 1, 2 }, Keep("abc", "abc"));
+        Assert.Equal(new[] { 1, 2 }, Keep("abc", "bc"));             // the first one was played: nothing new
+        Assert.Equal(new[] { 0, 2, 1 }, Keep("abc", "acb"));         // two changed places: nothing new
+        Assert.Equal(new[] { 0, -1, 2 }, Keep("abc", "axc"));        // one is another song
+        Assert.Equal(new[] { 0, 2, -1, 1 }, Keep("aba", "aaab"));    // the same song twice: each row serves once
+        Assert.Equal(new[] { -1, -1 }, Keep("", "ab"));
+        Assert.Empty(Keep("ab", ""));
+    }
+
+    [Fact]
+    public void A_row_that_only_moved_is_drawn_the_same_and_told_apart_by_its_tip()
+    {
+        var row = new SpotRow("k", "next", "uri", "uid", "Three", "Z", "track", "Click to play it: the 3 songs before it are skipped")
+        {
+            Image = "data:" + new string('a', 60), Tools = new[] { new SpotAct("remove", "Remove", "Remove it") },
+        };
+        var moved = row with { Tip = "Click to play it: the 2 songs before it are skipped" };
+        Assert.Equal(SpotifyCardView.RowSig(row), SpotifyCardView.RowSig(moved));
+        Assert.NotEqual(SpotifyCardView.Sig(new SpotItem[] { new(Row: row) }), SpotifyCardView.Sig(new SpotItem[] { new(Row: moved) }));
+
+        foreach (var other in new[]
+        {
+            row with { Key = "l" }, row with { Name = "Four" }, row with { Sub = "Y" }, row with { Kind = "artist" }, row with { Liked = true },
+            row with { PicTip = "p" }, row with { Current = true }, row with { Busy = true }, row with { Image = "data:" + new string('a', 59) + "b" },
+            row with { Tools = Array.Empty<SpotAct>() }, row with { Tools = new[] { row.Tools[0] with { Id = "up" } } },
+            row with { Tools = new[] { row.Tools[0] with { Text = "x" } } }, row with { Tools = new[] { row.Tools[0] with { Tip = "x" } } },
+            row with { Tools = new[] { row.Tools[0] with { Enabled = false } } }, row with { Tools = new[] { row.Tools[0] with { On = true } } },
+            row with { Tools = new[] { row.Tools[0] with { Busy = true } } },
+        }) Assert.NotEqual(SpotifyCardView.RowSig(row), SpotifyCardView.RowSig(other));
+    }
+
+    [Fact]
     public void Auto_pause_shows_a_line_while_it_acts_and_its_switch_always()
     {
         var a = SpotifyCardView.AutoPause(J("{\"state\":\"holding\",\"card\":\"Paused for a video\",\"words\":\"Holding Spotify\"}"), false);
