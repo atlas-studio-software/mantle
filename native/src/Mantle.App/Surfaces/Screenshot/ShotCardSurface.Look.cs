@@ -228,6 +228,7 @@ internal sealed partial class ShotCardSurface
         if (ink == null) _copyText.ClearValue(TextBlock.ForegroundProperty);
         else _copyText.Foreground = ink == "LvBarWarn" ? _warnText.Foreground : _time.Background;
         ToolTipService.SetToolTip(_copy, tip);
+        AutomationProperties.SetHelpText(_copy, tip);       // why it was not copied is said to a screen reader too
     }
 
     /// Hover or keyboard focus on a picture that opens: it dims a little and shows the open mark. Never a scale (SHOT-100).

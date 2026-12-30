@@ -716,12 +716,14 @@ public class TaskViewSurfaceTests
         using var run = new Run("stolen2");
         var w = run.Open("Win+Tab", Five());
         var h = run.Shown();
+        // Each window is a new one, which comes in front as it opens: Windows refused to put one that had already been there
+        // in front again, so nothing was taken the second time. Each taking is checked before what it leads to is.
         using var a = new Host.Fixture("Alpha", 300, 200, exe: Host.Fixture.Native);
-        for (int i = 0; i < 2 && Text(w, "toast").Length == 0; i++)
-        {
-            ZOrder.Foreground(a.Hwnd);
-            Host.Until(() => Text(w, "toast").Length > 0 || Win32.GetForegroundWindow() == h, 2000, 40);
-        }
+        Assert.IsTrue(Host.Until(() => a.LostFront > 0, 1500, 20) || ZOrder.Foreground(a.Hwnd) || a.LostFront > 0, "the first window never had the keyboard\n" + run.Tail());
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000, 30), "Task View did not take the keyboard back the first time\n" + run.Tail());
+        Assert.AreEqual("", Text(w, "toast"), "it speaks of a keyboard it has taken back");
+        using var b = new Host.Fixture("Beta", 360, 260, exe: Host.Fixture.NativeB);
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == b.Hwnd, 1500, 20) || ZOrder.Foreground(b.Hwnd), "the second window never had the keyboard\n" + run.Tail());
         WaitText(run, w, "toast", s => s.StartsWith("Another window took the keyboard, so typing won't reach Task View.", StringComparison.Ordinal), "the second time");
         Assert.AreEqual(h, run.Shown(), "it closed");
     }

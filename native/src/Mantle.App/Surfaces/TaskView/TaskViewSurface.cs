@@ -460,9 +460,12 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             case TaskViewBlur.TakeBack:
                 _retook = true;
                 if (TakeKeyboard() is { } why) { Say($"the keyboard could not be taken back ({why})"); Typing(TaskViewRules.TypingTaken); }
-                else Deactivated();                 // looked at once more: without the front, no other loss is ever told
+                else { Say("another window took the keyboard; it was taken back"); Deactivated(); }   // looked at once more: without the front, no other loss is ever told
                 break;
-            case TaskViewBlur.StayWithout: Typing(TaskViewRules.TypingTaken); break;
+            case TaskViewBlur.StayWithout:
+                Say("another window took the keyboard again; the page stays without it");
+                Typing(TaskViewRules.TypingTaken);
+                break;
         }
     }
 

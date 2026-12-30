@@ -95,7 +95,9 @@ internal sealed partial class PlayerWindow
     {
         if (!IsVideo || _m.Cant != null) return;
         _doubleAt = Environment.TickCount64;
-        if (_m.ShowsPause != _wasPlaying) _m.PlayPause(_wasPlaying);
+        // Always asked, also when it looks right: what the first click asked for arrives later, and a film that still seems
+        // to play here would be paused a moment after it filled the screen.
+        _m.PlayPause(_wasPlaying);
         _m.VideoDoubleClick();
     }
 
