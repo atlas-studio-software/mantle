@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Spotify;
+using Mantle.Core.Platform;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -17,7 +21,8 @@ namespace Mantle.App.Surfaces.Bar.Media;
 /// The Spotify part of the now-playing card (ui/bar/spotify.js, in the floating look): a head row that opens it, Up next
 /// and Library, the like / shuffle / repeat tools, one list, the search box and More. It only draws a
 /// <see cref="SpotView"/> and hands every press to the <see cref="SpotifyCard"/>, which holds the words and the rules.
-/// The list is rebuilt only when what it shows changed, so a hover, the focus and the scroll survive the 8 s refresh.
+/// The list changes only when what it shows changed, and a row that stays keeps its elements, so a hover, the focus and the
+/// scroll survive the 8 s refresh and a track change draws only what is new.
 /// Colours are the card's tokens, read again on every paint. UI thread only. Ids: media.spot.*.
 /// </summary>
 internal sealed class SpotifySection
@@ -50,18 +55,37 @@ internal sealed class SpotifySection
     readonly SolidColorBrush _keyed = new(), _pillOver = new(), _pillPress = new(), _accOver = new(), _accPress = new();
     readonly Dictionary<string, SolidColorBrush> _field = new(StringComparer.Ordinal);
 
-    sealed record Drawn(SpotRow Row, Button Main, Grid Box, StackPanel Tools, FrameworkElement Tick, FrameworkElement Words);
+    /// One row of the list: its box always stands there, what is in it comes with <see cref="Fill"/>. A row that stays in
+    /// the list keeps its elements and gets the newer <see cref="Row"/>, so nothing in it may hold on to an older one.
+    sealed class Drawn(SpotRow row, string sig, Grid box)
+    {
+        public SpotRow Row = row;
+        public string Sig = sig;
+        public readonly Grid Box = box;
+        public Button? Main;
+        public StackPanel? Tools;
+        public FrameworkElement? Tick, Words;
+        public bool Over, Finger;
+        [MemberNotNullWhen(true, nameof(Main), nameof(Tools), nameof(Tick), nameof(Words))]
+        public bool Full => Main != null;
+    }
     readonly List<Drawn> _rows = new();
     readonly Dictionary<string, ImageSource> _pics = new(StringComparer.Ordinal);
     string _sig = "", _typed = "", _rove = "";
     bool _dark, _clearGone;
+    /// What a card shows without scrolling is drawn at once, the rest in slices.
+    const int FirstRows = 8, RowsATime = 2;
+    /// Which draw of the list the slices belong to.
+    int _gen;
+    readonly Action<string> _log;
+    readonly bool _test;
 
     /// The search box wants the keyboard (a click or Tab into it). The bar answers with <see cref="SpotifyCard.Typing"/>.
     public Action? WantKeys;
 
-    public SpotifySection(SpotifyCard card, Func<string, Brush> token)
+    public SpotifySection(SpotifyCard card, Func<string, Brush> token, Action<string> log, bool test)
     {
-        _card = card; _b = token;
+        _card = card; _b = token; _log = log; _test = test;
         Uia(Root, "media.spot", "Spotify");
         Root.Children.Add(_rule);
 
@@ -270,21 +294,98 @@ internal sealed class SpotifySection
         var sig = SpotifyCardView.Sig(items);
         if (sig == _sig && !flip) return;
         _sig = sig;
-        int at = _rows.FindIndex(r => r.Main.FocusState != FocusState.Unfocused);
+        int gen = ++_gen;
+        long t0 = Stopwatch.GetTimestamp();
+        int at =_rows.FindIndex(r => r.Full && r.Main.FocusState != FocusState.Unfocused);
         string key = at >= 0 ? _rows[at].Row.Key : "";
-        _rows.Clear(); _list.Children.Clear();
+
+        // a row drawn from the same things keeps its elements: a track change moves the list on, it does not draw it again
+        var old = flip ? new List<Drawn>() : _rows.ToList();
+        var sigs = items.Where(i => i.Row != null).Select(i => SpotifyCardView.RowSig(i.Row!)).ToList();
+        var keep = SpotifyCardView.Keep(old.ConvertAll(d => d.Sig), sigs);
+        var want = new List<UIElement>(items.Count);
+        _rows.Clear();
         foreach (var i in items)
         {
-            if (i.Section != "") _list.Children.Add(Words(i.Section, Sm, "LgInk2", new Thickness(12, 8, 8, 4), true));
-            else if (i.Fine != "") _list.Children.Add(Words(i.Fine, Sm, "LgInk3", new Thickness(12, 8, 8, 4), false));
-            else if (i.Block != null) _list.Children.Add(Block(i.Block));
-            else if (i.Row != null) _list.Children.Add(Row(i.Row));
-            else _list.Children.Add(Waiting());
+            if (i.Section != "") want.Add(Words(i.Section, Sm, "LgInk2", new Thickness(12, 8, 8, 4), true));
+            else if (i.Fine != "") want.Add(Words(i.Fine, Sm, "LgInk3", new Thickness(12, 8, 8, 4), false));
+            else if (i.Block != null) want.Add(Block(i.Block));
+            else if (i.Row is { } r)
+            {
+                int n = _rows.Count;
+                Drawn d;
+                if (keep[n] < 0) d = Shell(r, sigs[n]);
+                else
+                {
+                    d = old[keep[n]];
+                    bool told = d.Row.Tip != r.Tip;
+                    d.Row = r;
+                    if (told && d.Full) Name(d.Main, r.Say, r.Tip);   // its place in the list changed
+                }
+                _rows.Add(d);
+                want.Add(d.Box);
+            }
+            else want.Add(Waiting());
         }
+        Settle(want);
+        bool some = _rows.Exists(d => !d.Full);
+        foreach (var d in _rows.Where(d => !d.Full).Take(FirstRows).ToList()) Fill(d);
+
         Rove(_rows.Find(r => r.Row.Key == _rove) ?? _rows.FirstOrDefault());
         // a removed row hands the focus to the one that took its place
         int now = SpotifyCardView.FocusAfter(_rows.ConvertAll(r => r.Row.Key), key, at);
-        if (now >= 0) Take(_rows[now].Main, FocusState.Programmatic);
+        if (now >= 0)
+        {
+            var to = Fill(_rows[now]);
+            if (to.FocusState == FocusState.Unfocused) Take(to, FocusState.Programmatic);
+        }
+        if (_test)
+        {
+            int kept = keep.Count(k => k >= 0);
+            _log(FormattableString.Invariant($"media: the queue: {_rows.Count} rows, {_rows.Count - kept} built, {kept} kept, {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms"));
+        }
+        if (some) FillRest(gen, t0);
+    }
+
+    /// The rows further down are drawn a few at a time while the UI thread has nothing better to do: a long list drawn in
+    /// one go holds the whole shell. A newer draw or a shut card ends it (<see cref="_gen"/>).
+    void FillRest(int gen, long t0)
+    {
+        if (_rows.TrueForAll(d => d.Full))
+        {
+            if (_test) _log(FormattableString.Invariant($"media: the queue is whole after {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms"));
+            return;
+        }
+        _list.DispatcherQueue.PostUi("bar media rows", DispatcherQueuePriority.Low, () =>
+        {
+            if (gen != _gen) return;
+            try
+            {
+                foreach (var d in _rows.Where(d => !d.Full).Take(RowsATime).ToList()) Fill(d);
+                FillRest(gen, t0);
+            }
+            catch (Exception e) { _log("media: the rest of the queue was not drawn: " + PlatformWords.Kind(e)); }
+        });
+    }
+
+    /// Makes the panel show exactly these, in this order. What stays is only ever moved, never taken out and put back:
+    /// WinUI refuses an element that still has a parent or has just lost it.
+    void Settle(List<UIElement> want)
+    {
+        var there = _list.Children;
+        var shown = there.ToList();   // the same order kept here: asking the panel costs a call each time
+        var wanted = new HashSet<UIElement>(want, ReferenceEqualityComparer.Instance);
+        for (int i = shown.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(shown[i])) { there.RemoveAt(i); shown.RemoveAt(i); }
+        for (int i = 0; i < want.Count; i++)
+        {
+            var it = want[i];
+            if (i < shown.Count && ReferenceEquals(shown[i], it)) continue;
+            int j = shown.FindIndex(i, s => ReferenceEquals(s, it));
+            if (j >= 0) { there.Move((uint)j, (uint)i); shown.RemoveAt(j); }
+            else there.Insert(i, it);
+            shown.Insert(i, it);
+        }
     }
 
     TextBlock Words(string text, double size, string ink, Thickness pad, bool strong)
@@ -335,13 +436,18 @@ internal sealed class SpotifySection
         return s;
     }
 
-    Grid Row(SpotRow r)
+    /// A row's place in the list, empty until <see cref="Fill"/>.
+    Drawn Shell(SpotRow r, string sig) => new(r, sig, new Grid { Height = RowH, CornerRadius = new CornerRadius(8), Background = _none });
+
+    /// Draws what is in the row, once. The handlers read d.Row when they run: the row may stand for a newer read by then.
+    Button Fill(Drawn d)
     {
-        var box = new Grid { Height = RowH, CornerRadius = new CornerRadius(8), Background = _none };
+        if (d.Full) return d.Main;
+        var r = d.Row; var box = d.Box;
         var pic = new Border { Width = Art, Height = Art, CornerRadius = new CornerRadius(r.Round ? Art / 2 : 6), Background = _b(Lv && r.Liked ? "LvBarFillOn" : "LgTile") };
         pic.Child = MediaPics.Glyph(r.Liked ? "hearted" : r.Kind is "playlist" or "album" ? "queue" : "note", 16, _b(r.Liked ? "LgAcc" : "LgInk3"));
         if (r.PicTip != "") ToolTipService.SetToolTip(pic, r.PicTip);
-        if (r.Image != "") Picture(pic, r);
+        if (r.Image != "") Picture(pic, d);
         var name = T(Lv ? 13 : 12.5); name.Text = r.Name; name.TextTrimming = TextTrimming.CharacterEllipsis; name.Foreground = _b(r.Current ? "LgAcc" : "LgInk");
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(name);
@@ -356,7 +462,7 @@ internal sealed class SpotifySection
         main.IsTabStop = false; main.Opacity = r.Busy ? .55 : 1;
         Name(main, r.Say, r.Tip);
         AutomationProperties.SetItemStatus(main, (r.Current ? "current" : "") + (r.Busy ? "; busy" : ""));
-        main.Click += (_, _) => _card.Play(r);
+        main.Click += (_, _) => _card.Play(d.Row);
         box.Children.Add(main);
 
         var tick = new Border { Width = 3, Height = 16, CornerRadius = new CornerRadius(1.5), Background = _b("LgAcc"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), IsHitTestVisible = false, Opacity = 0 };
@@ -364,7 +470,6 @@ internal sealed class SpotifySection
         var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Opacity = 0 };
         // The tools take a press from the start, not only once they show: a move and a press can come in one go, and the
         // press would fall through to the row and play it. A finger never sees them, so its tap on their place plays the row.
-        bool finger = false;
         foreach (var a in r.Tools)
         {
             var t = Flat("media.spot.row." + a.Id, MediaPics.Glyph(a.Id switch { "up" => "up", "down" => "down", "remove" => "x", _ => a.On ? "check" : "plus" }, 14, _b(Lv && !a.Enabled && !a.On ? "LvBarInk4" : a.On ? "LgAcc" : "LgInk2")));
@@ -373,31 +478,30 @@ internal sealed class SpotifySection
             Name(t, a.Text + ": " + r.Name, a.Tip);
             AutomationProperties.SetItemStatus(t, Status(a));
             var act = a;
-            t.Click += (_, _) => { if (finger) _card.Play(r); else if (act.Enabled) _card.Tool(r, act.Id); };
+            t.Click += (_, _) => { if (d.Finger) _card.Play(d.Row); else if (act.Enabled) _card.Tool(d.Row, act.Id); };
             tools.Children.Add(t);
         }
         box.Children.Add(tools);
 
-        var d = new Drawn(r, main, box, tools, tick, words);
-        bool over = false;
+        d.Main = main; d.Tools = tools; d.Tick = tick; d.Words = words;
         // Exits bubble up from the row's own children: only a pointer outside the row has left it, else going from the
         // words to a tool would hide the tools and the press would play the row.
-        box.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => { finger = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch; if (over) return; over = true; Lit(d, true); }), true);
+        box.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => { d.Finger = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch; if (d.Over) return; d.Over = true; Lit(d, true); }), true);
         box.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, e) => {
             var p = e.GetCurrentPoint(box).Position;
             if (p.X >= 0 && p.Y >= 0 && p.X < box.ActualWidth && p.Y < box.ActualHeight) return;
-            over = false; Lit(d, Keyed(main));
+            d.Over = false; Lit(d, Keyed(main));
         }), true);
-        main.GotFocus += (_, _) => { Rove(d); Lit(d, over || Keyed(main)); };
-        main.LostFocus += (_, _) => { d.Tick.Opacity = 0; Lit(d, over); };
-        _rows.Add(d);
-        return box;
+        main.GotFocus += (_, _) => { Rove(d); Lit(d, d.Over || Keyed(main)); };
+        main.LostFocus += (_, _) => { tick.Opacity = 0; Lit(d, d.Over); };
+        return main;
     }
     static bool Keyed(Button b) => b.FocusState is FocusState.Keyboard or FocusState.Programmatic;
 
     /// Hover or keyboard focus: the fill and the row's own tools, which take their room from the words only then.
     void Lit(Drawn d, bool on)
     {
+        if (!d.Full) return;
         d.Box.Background = !on ? _none : Lv && Keyed(d.Main) ? _keyed : _hover;
         d.Tools.Opacity = on ? 1 : 0;
         d.Words.Margin = new Thickness(0, 0, on ? d.Row.Tools.Count * 28 : 0, 0);
@@ -408,15 +512,18 @@ internal sealed class SpotifySection
     void Rove(Drawn? to)
     {
         _rove = to?.Row.Key ?? "";
-        foreach (var r in _rows) r.Main.IsTabStop = ReferenceEquals(r, to);
+        if (to != null) Fill(to);
+        foreach (var r in _rows) if (r.Full) r.Main.IsTabStop = ReferenceEquals(r, to);
     }
 
-    async void Picture(Border box, SpotRow r)
+    async void Picture(Border box, Drawn d)
     {
-        if (!_pics.TryGetValue(r.Image, out var img))
+        string image = d.Row.Image;
+        if (!_pics.TryGetValue(image, out var img))
         {
-            if (await MediaPics.Load(r.Image) is not { } got) return;   // the kind's glyph stays
-            _pics[r.Image] = img = got;
+            if (await MediaPics.Load(image) is not { } got) return;   // the kind's glyph stays
+            _pics[image] = img = got;
+            if (d.Row.Image != image) return;   // the row stands for another picture by now
         }
         box.Child = new Image { Source = img, Width = Art, Height = Art, Stretch = Stretch.UniformToFill };
     }
@@ -424,6 +531,7 @@ internal sealed class SpotifySection
     /// The card or the section shut: the rows and their pictures are let go.
     public void Drop()
     {
+        _gen++;   // rows still to be drawn are not drawn any more
         if (_sig == "" && _pics.Count == 0) return;
         _sig = ""; _rove = ""; _rows.Clear(); _list.Children.Clear(); _pics.Clear();
     }
@@ -432,7 +540,7 @@ internal sealed class SpotifySection
 
     void ListKey(object sender, KeyRoutedEventArgs e)
     {
-        int i = _rows.FindIndex(r => ReferenceEquals(r.Main, e.OriginalSource));
+        int i = _rows.FindIndex(r => r.Full && ReferenceEquals(r.Main, e.OriginalSource));
         if (i < 0) return;
         var row = _rows[i].Row;
         var does = SpotifyCardView.ListKey(e.Key.ToString(), e.KeyStatus.IsMenuKeyDown, Shift(), row, i, _rows.Count, _typed != "");
@@ -445,7 +553,7 @@ internal sealed class SpotifySection
     void GoTo(int i)
     {
         if (i < 0 || i >= _rows.Count) return;
-        Take(_rows[i].Main, FocusState.Keyboard);
+        Take(Fill(_rows[i]), FocusState.Keyboard);
         _rows[i].Box.StartBringIntoView();
     }
     /// WinUI gives no focus to a control that is no Tab stop, so it is made one first; the one left behind stops being one
