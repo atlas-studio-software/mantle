@@ -93,11 +93,15 @@ internal sealed partial class TaskViewSurface
         },
     };
 
+    /// The ring of what the keyboard is on: 2 px, 2 px outside its edge. A panel with round corners cuts off what
+    /// lies outside it, so the ring goes beside the Face, never into it.
     Border Outline(double radius) => new()
     {
-        Margin = new Thickness(-4), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(radius), BorderBrush = B("LvBarInk2"),
+        Margin = new Thickness(-4), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(radius), BorderBrush = B(OwnedInk.AccentKey),
         IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
+
+    Grid Face() => new() { CornerRadius = new CornerRadius(8), Background = B("LvBarFillStrong"), BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(1) };
 
     Border Drop() => new()
     {
@@ -154,13 +158,15 @@ internal sealed partial class TaskViewSurface
         _deskRow = new Canvas { Height = 84 };
         _deskRow.Children.Add(_desks);
         AutomationProperties.SetAutomationId(_desks, "taskview.desktops");
-        _add = new HitBox(AutomationControlType.Button, () => Do(_page.Create()), () => false) { Width = TaskViewLayout.AddW, Height = 84, CornerRadius = new CornerRadius(8), Background = B("LvBarFillStrong"), BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(1) };
+        _add = new HitBox(AutomationControlType.Button, () => Do(_page.Create()), () => false) { Width = TaskViewLayout.AddW, Height = 84 };
+        var addFace = Face();
         _addOutline = Outline(12); _addDrop = Drop();
-        _add.Children.Add(_addDrop);
-        _add.Children.Add(Glyph(Plus, B("LvBarInk"), 16));
+        addFace.Children.Add(_addDrop);
+        addFace.Children.Add(Glyph(Plus, B("LvBarInk"), 16));
+        _add.Children.Add(addFace);
         _add.Children.Add(_addOutline);
-        _add.PointerEntered += (_, _) => _add.Background = B("LvBarFillPressed");
-        _add.PointerExited += (_, _) => _add.Background = B("LvBarFillStrong");
+        _add.PointerEntered += (_, _) => addFace.Background = B("LvBarFillPressed");
+        _add.PointerExited += (_, _) => addFace.Background = B("LvBarFillStrong");
         AutomationProperties.SetAutomationId(_add, "taskview.add");
         AutomationProperties.SetName(_add, "New desktop");
         ToolTipService.SetToolTip(_add, "New desktop");
@@ -893,8 +899,7 @@ internal sealed partial class TaskViewSurface
         {
             me[0] = this;
             _v = v;
-            Width = TaskViewLayout.DeskW; Height = 84; CornerRadius = new CornerRadius(8);
-            Background = v.B("LvBarFillStrong"); BorderBrush = v.B("LvBarHair"); BorderThickness = new Thickness(1);
+            Width = TaskViewLayout.DeskW; Height = 84;
             AutomationProperties.SetAutomationId(this, "taskview.desktop." + at);
             _sunk = new Border { Background = v.B("LvBarFillHover"), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             _drop = Of(v.Drop());
@@ -909,7 +914,10 @@ internal sealed partial class TaskViewSurface
             _outline = Of(v.Outline(12));
             _x = v.CrossButton("taskview.remove." + at, () => { if (Card is { } c) v.Do(v._page.Remove(c.Id)); });
             _x.HorizontalAlignment = HorizontalAlignment.Right; _x.VerticalAlignment = VerticalAlignment.Top; _x.Margin = new Thickness(0, 5, 5, 0);
-            foreach (var e in new UIElement[] { _sunk, _drop, _body, _tick, _x, _outline }) Children.Add(e);
+            var face = v.Face();
+            foreach (var e in new UIElement[] { _sunk, _drop, _body, _tick, _x }) face.Children.Add(e);
+            Children.Add(face);
+            Children.Add(_outline);
             PointerEntered += (_, _) => { _over = true; Paint(); };
             PointerExited += (_, _) => { _over = false; Paint(); };
         }

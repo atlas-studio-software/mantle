@@ -166,20 +166,22 @@ public class TaskViewHandTests
 
         parts.Do("ring", () => {
             var card = Need(w, "desktop.0").BoundingRectangle;
-            Color[] Edge(Rectangle r) => Enumerable.Range(0, 4).Select(i => Px(r.X + r.Width / 3, r.Bottom - 1 - i)).ToArray();
+            // the design: 2 px of ring, 2 px of ground between it and the card
+            Color[] Edge(Rectangle r) => Enumerable.Range(0, 6).Select(i => Px(r.X + r.Width / 3, r.Bottom + i)).ToArray();
+            Color Under(Rectangle r) => Px(r.X + r.Width / 3, r.Bottom + 9);
             Color[] TileEdge() => Enumerable.Range(0, 4).Select(i => Px(tiles[0].X + i, tiles[0].Y + tiles[0].Height / 2)).ToArray();
             int Rings(Color[] c, Color beside) => c.Count(x => FilmStrip.Off(x, beside) > 40);
-            var insideCard = Px(card.X + card.Width / 3, card.Bottom - 8);
             var insideTile = Px(tiles[0].X + 5, tiles[0].Y + tiles[0].Height / 2);
-            int card0 = Rings(Edge(card), insideCard), tile0 = Rings(TileEdge(), insideTile);
+            int card0 = Rings(Edge(card), Under(card)), tile0 = Rings(TileEdge(), insideTile);
             FrameProbe.Tap(0x26);
             Thread.Sleep(500);
             Host.Screenshot("tv-hand-ring-" + theme);
             var free = Px(tiles[0].X + 5, tiles[0].Y + tiles[0].Height / 2);
-            int card1 = Rings(Edge(card), Px(card.X + card.Width / 3, card.Bottom - 8)), tile1 = Rings(TileEdge(), free);
+            int card1 = Rings(Edge(card), Under(card)), tile1 = Rings(TileEdge(), free);
             Console.WriteLine($"RING {theme}: before, tile {tile0} px, desktop {card0} px; after Up, tile {tile1} px, desktop {card1} px");
             Assert.IsTrue(tile0 >= 2 && tile1 == 0, "the window's ring does not go when the strip has the keyboard");
-            Assert.IsTrue(card0 <= 1 && card1 is 2 or 3, "the desktop with the keyboard has no 2 px ring");
+            Assert.AreEqual(0, card0, "the desktop has a ring while the keyboard is on a window");
+            Assert.IsTrue(card1 is 2 or 3, $"the desktop with the keyboard has no 2 px ring outside its edge ({card1} px)");
             FrameProbe.Tap(0x28);
             Thread.Sleep(300);
         });
