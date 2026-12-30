@@ -212,6 +212,8 @@ public sealed partial class LayoutsTests
         int narrow = Rect(w).Width;
         Win32.PostMessageW(w, 0x100, (IntPtr)0x74 /* F5 */, 0);
         Assert.IsTrue(Host.Until(() => Rect(w).Width >= 640 && Rect(w).Width > narrow, 3000), $"the test's window took no smallest size: {Rect(w)}");
+        // it grew where it stood, on its saved corner: from there a restore has nothing to move, so it starts from somewhere else
+        Move(w, new Rectangle(FrameProbe.WorkArea().Left + 420, FrameProbe.WorkArea().Top + 60, 660, 470));
         Restore(app, 0, 4);
         var told = Told(app, "Desk: 1 placed");
         Assert.IsTrue(told.Lines.Any(l => l.Contains("it kept a bigger size (", StringComparison.Ordinal) && l.Contains("it has a minimum size", StringComparison.Ordinal)), "the pop-up does not say that the window stayed bigger: " + string.Join(" | ", told.Lines));
