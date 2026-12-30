@@ -143,3 +143,5 @@ REQUEST (native-windows lane, `native/src/Mantle.App/Native/TransparentBackdrop.
 and a UI test that forces a full GC (a `--test` hook) before a theme change. Once that lands, `SeeThroughBackdrop` can go back to `TransparentBackdrop`.
 
 Left for part 4: the full `mantle-native-public` run once the override is in; the toast screenshot pairs; the rows above.
+
+TRAP (12-29): WinUI refuses `UIElement.Scale`, `CenterPoint`, `Rotation`, `TransformMatrix` and every `...Transition` property with E_ACCESSDENIED on an element whose `RenderTransform`, `RenderTransformOrigin`, `Projection` or `Transform3D` is set, or that `ElementCompositionPreview.GetElementVisual` / `SetIsTranslationEnabled` was called on, and the other way round (`Translation` alone goes with a RenderTransform). It is refused every time, not now and then; inside a pointer handler it ends Mantle. A card slides on its own TranslateTransform, so its give under a press is a ScaleTransform on the part inside it. UIA's Invoke sends no pointer event: only a real mouse press reaches such a handler (`ToastsPressTests`).
