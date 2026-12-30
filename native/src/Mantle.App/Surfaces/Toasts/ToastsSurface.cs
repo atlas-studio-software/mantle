@@ -666,7 +666,7 @@ internal sealed class ToastsSurface : ISurface
         if (BannerPicture.Of(b.Logo, () => lb.Visibility = Visibility.Collapsed) is { } logo) { lb.Child = new Image { Source = logo, Stretch = Stretch.UniformToFill }; main.Children.Add(lb); }
         var text = new StackPanel();
         Grid.SetColumn(text, 1);
-        if (!string.IsNullOrEmpty(b.Title)) { var t = Text(b.Title, 13, true, "LgInk"); t.LineHeight = 18; t.MaxLines = 2; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "title-" + b.Id); if (b.Alarm) ToolTipService.SetToolTip(t, b.Title); text.Children.Add(t); }
+        if (!string.IsNullOrEmpty(b.Title)) { var t = Text(b.Title, 13, true, b.Own && b.Tone == "error" ? "LgDanger" : "LgInk"); t.LineHeight = 18; t.MaxLines = 2; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "title-" + b.Id); if (b.Alarm) ToolTipService.SetToolTip(t, b.Title); text.Children.Add(t); }
         if (!string.IsNullOrEmpty(b.Body)) { var t = Text(b.Body, Old ? 12.5 : 13, false, "LgInk2"); t.LineHeight = Old ? 17 : 18; t.MaxLines = b.Own ? 5 : 3; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, Old ? 1 : 0, 0, 0); AutomationProperties.SetAutomationId(t, "body-" + b.Id); text.Children.Add(t); }
         if (!string.IsNullOrEmpty(b.Attribution)) { var t = Text(b.Attribution, 11, false, Old ? "LgInk3" : "LgInk2"); t.LineHeight = Old ? 15 : 16; t.Margin = new Thickness(0, Old ? 3 : 4, 0, 0); t.TextTrimming = TextTrimming.CharacterEllipsis; AutomationProperties.SetAutomationId(t, "via-" + b.Id); text.Children.Add(t); }
         main.Children.Add(text);
