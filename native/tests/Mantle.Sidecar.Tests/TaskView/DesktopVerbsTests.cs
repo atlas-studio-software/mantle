@@ -215,7 +215,9 @@ namespace Mantle.Sidecar.Tests.TaskView {
       Set("_test", "nocom");                                 // nothing of explorer's is touched: the reasons show that both were asked for
       Assert.IsNull(VdCom.DocReason);
       Desktops.Register(new FeatureTable());
-      Assert.IsTrue(SpinWait.SpinUntil(() => VdCom.DocReason != null && VdCom.MgrReason != null, 5000), "nothing asked for them at the start");
+      Assert.IsFalse(SpinWait.SpinUntil(() => VdCom.DocReason != null || VdCom.MgrReason != null, 300), "asked for before the helper said it is ready");
+      Desktops.Warm();                                       // Program does this right after its ready line
+      Assert.IsTrue(SpinWait.SpinUntil(() => VdCom.DocReason != null && VdCom.MgrReason != null, 5000), "nothing asked for them after the ready line");
       Assert.IsTrue(SpinWait.SpinUntil(() => VdCom.Run(() => null, 5000) == null, 5000));
       var where = ApartmentState.Unknown;
       Assert.IsNull(VdCom.Run(() => { where = Thread.CurrentThread.GetApartmentState(); return null; }, 5000));
