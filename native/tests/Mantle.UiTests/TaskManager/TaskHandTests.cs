@@ -49,7 +49,17 @@ public class TaskHandTests
             for (int i = 0; i < 2; i++)
             {
                 GetWindowRect(Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title)[0], out var w);
-                var list = Rectangle.FromLTRB(w.Left + (w.Right - w.Left) * 2 / 5, w.Top + (w.Bottom - w.Top) * 2 / 5, w.Right - 40, w.Bottom - 80);
+                // one picture holds both: the names at its left, the numbers at its right (dashes until the second list)
+                int wide = w.Right - w.Left, from = w.Left + wide * 22 / 100;
+                var list = Rectangle.FromLTRB(from, w.Top + (w.Bottom - w.Top) * 2 / 5, w.Right - 40, w.Bottom - 80);
+                int namesEnd = w.Left + wide * 45 / 100 - from, numbersStart = w.Left + wide * 60 / 100 - from;
+                int Ink(byte[] px, int x0, int x1)
+                {
+                    int ink = 0;
+                    for (int y = 0; y < list.Height; y++)
+                        for (int x = x0 + 1; x < x1; x++) { int p = 4 * (y * list.Width + x); if (Off(px, p, p - 4) > 60) ink++; }
+                    return ink;
+                }
                 r.Click("taskmgr.close");
                 r.Until(() => !r.Up(), "the window stayed after its close button");
                 Thread.Sleep(800);
@@ -58,25 +68,25 @@ public class TaskHandTests
                 var chord = Task.Run(() => r.Second("--test-chord=Ctrl+Shift+Esc"));
                 Assert.IsTrue(Host.Until(r.Up, 15000), "Ctrl+Shift+Esc did not open it");
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var kept = new List<(long At, int Ink, bool There)>();
-                while (sw.ElapsedMilliseconds < 1500)
+                var kept = new List<(long At, int Names, int Numbers, bool There)>();
+                while (sw.ElapsedMilliseconds < 2500)                          // long enough that numbers that come a normal beat late are in the last picture
                 {
                     long at = sw.ElapsedMilliseconds;
                     var (px, _, _) = Take(list);
-                    int ink = 0;
-                    for (int p = 4; p < px.Length; p += 4) if (Off(px, p, p - 4) > 60) ink++;
-                    kept.Add((at, ink, Frames.Apart(px, bare) > 2));
+                    kept.Add((at, Ink(px, 0, namesEnd), Ink(px, numbersStart, list.Width), Frames.Apart(px, bare) > 2));
                     if (keep && kept[^1].There && kept.Count(k => k.There) == 1) Host.Screenshot($"taskmgr-hand-kept-{i}-first");
                     Thread.Sleep(15);
                 }
                 if (keep) Host.Screenshot($"taskmgr-hand-kept-{i}-end");
-                int full = kept[^1].Ink;
-                Assert.IsTrue(full > 300, "no list after a second and a half: " + full);
-                Assert.IsTrue(kept[^1].There, "the window is not where it was before");
-                var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Ink > full / 2);
-                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms; " + string.Join(" ", kept.Take(keep ? kept.Count : 12).Select(k => k.At + ":" + k.Ink)));
+                var (_, names, numbers, there) = kept[^1];
+                Assert.IsTrue(names > 300 && numbers > 300, $"no list after two and a half seconds: {names} names, {numbers} numbers");
+                Assert.IsTrue(there, "the window is not where it was before");
+                var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Names > names / 2);
+                var counted = kept.First(k => k.There && k.Numbers > numbers / 2);
+                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms, its numbers at {counted.At} ms; " + string.Join(" ", kept.Select(k => $"{k.At}:{k.Names}/{k.Numbers}")));
                 Assert.IsTrue(first.At == seen.At, $"the window stood empty for {first.At - seen.At} ms before its list came");
                 Assert.IsTrue(first.At <= (keep ? 250 : 700), $"the list came only {first.At} ms after the window opened");
+                Assert.IsTrue(counted.At - seen.At <= 900, $"the numbers came only {counted.At - seen.At} ms after the window");
                 chord.Wait();
                 r.Again();
             }
