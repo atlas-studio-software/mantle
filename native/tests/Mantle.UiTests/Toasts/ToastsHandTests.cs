@@ -39,13 +39,19 @@ public class ToastsHandTests : ClipsKit
             $$"""{"cmd":"testOwn","key":"u","dnd":0,"quns":5,"tone":"error","title":"The update did not finish","body":"{{many}}","progress":"Stopped","pct":60,"actions":[{"id":"ok","label":"OK","primary":true}]}""");
         using var plain = Plain();
         FrameProbe.MoveTo(5, 5);
-        int told = 0;
-        using var heard = Host.Uia.GetDesktop().RegisterAutomationEvent(Host.Uia.EventLibrary.Element.LiveRegionChangedEvent, TreeScope.Subtree, (e, _) => {
-            try { if (e.Properties.AutomationId.ValueOrDefault == "toast-990001") Interlocked.Increment(ref told); } catch (Exception x) when (BarApp.Gone(x)) { }
-        });
+        // one listener as a screen reader has it (the whole desktop, there before the banner's window), one on that window itself
+        var far = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var near = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        IDisposable Listen(AutomationElement on, System.Collections.Concurrent.ConcurrentQueue<string> to) =>
+            on.RegisterAutomationEvent(Host.Uia.EventLibrary.Element.LiveRegionChangedEvent, TreeScope.Subtree, (e, _) => {
+                try { to.Enqueue(e.Properties.AutomationId.ValueOrDefault ?? ""); } catch (Exception x) when (BarApp.Gone(x)) { }
+            });
+        int Told(System.Collections.Concurrent.ConcurrentQueue<string> by, long id) => by.Count(x => x == "toast-" + id);
+        using var desktop = Listen(Host.Uia.GetDesktop(), far);
         Next(app, 990001);
         Rectangle c = Still(app, "toast-990001");
-        Assert.IsTrue(Host.Until(() => Volatile.Read(ref told) > 0, 4000), "a screen reader is not told that a banner came");
+        bool first = Host.Until(() => Told(far, 990001) > 0, 4000);
+        using var window = Listen(Host.Uia.FromHandle(Handle(app, Banners)), near);
         double s = Win32.GetDpiForWindow(Handle(app, Banners)) / 96.0;
         Color ground = Pixel(Screen(plain).Left + 40, c.Top);
 
@@ -76,7 +82,12 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(Reddish(Logo(app, 990002, 18, 18)) && Reddish(Logo(app, 990002, 3, 3)), "the sender's picture is not square");
         Assert.IsFalse(Reddish(Logo(app, 990002, 0, 0)), "the square sender's corners are not rounded");
         Host.Screenshot("toasts-hand-senders-" + theme);
-        Assert.AreEqual(1, Volatile.Read(ref told), "the banner was read out more than once");
+        Host.Until(() => Told(near, 990002) > 0, 4000);
+        string heard = $"heard on the desktop: {string.Join(", ", far)}; on the banners' window: {string.Join(", ", near)}";
+        Assert.AreEqual(1, Told(near, 990002), "a screen reader is not told once that a second banner came; " + heard);
+        Assert.IsTrue(first, "a screen reader is not told that the first banner came; " + heard);
+        Assert.AreEqual(1, Told(far, 990001), "the first banner was read out more than once; " + heard);
+        Assert.AreEqual(0, Told(near, 990001), "the first banner was read out again when the second came; " + heard);
 
         // Mantle's own, failed: red ink, a red line, five lines of text, a face that does not answer the pointer
         Second(app, "--test-surface=show:toasts");

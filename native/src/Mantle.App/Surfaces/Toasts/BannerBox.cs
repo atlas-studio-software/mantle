@@ -18,7 +18,7 @@ internal sealed partial class BannerBox : Grid
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
-    /// Said once the card stands. Polite: it waits for what is being read.
+    /// Said once the card is on the screen (ToastsSurface.Tell). Polite: it waits for what is being read.
     internal void Announce()
     {
         try { FrameworkElementAutomationPeer.CreatePeerForElement(this)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged); }

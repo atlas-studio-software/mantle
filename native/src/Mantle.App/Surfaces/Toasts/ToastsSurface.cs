@@ -77,7 +77,7 @@ internal sealed class ToastsSurface : ISurface
         public readonly List<string> Said = new();         // an alarm's warn lines so far (Noted)
         public readonly long N = ++_made;                  // a new card may carry the id of one still leaving
         static long _made;
-        public bool Shown, Leaving;
+        public bool Shown, Leaving, Told;
         public double Left = LifeMs, At, Due;
         public DispatcherQueueTimerHandle? Timer, SayT;
         public readonly HashSet<string> Pending = new();
@@ -112,7 +112,7 @@ internal sealed class ToastsSurface : ISurface
     readonly Slip _slip = new();      // on the way to a new place for something that is not the bar
     bool _slides;
     bool _gliding, _early;            // _early: made for a toast on its way, no banner yet
-    DispatcherQueueTimerHandle? _shrink, _drop;
+    DispatcherQueueTimerHandle? _shrink, _drop, _tell;
     Mantle.App.Shell.Popups.PopupWatch? _esc;   // Esc in any app, only while an alarm card is up (WatchEsc)
     bool _escOn;
 
@@ -183,6 +183,7 @@ internal sealed class ToastsSurface : ISurface
         _idle?.Dispose(); _idle = null;
         _shrink?.Dispose(); _shrink = null;
         _drop?.Dispose(); _drop = null;
+        _tell?.Dispose(); _tell = null;
         StopGlide();
         _early = false; _hover = false; _hDip = 0;
         if (_win == null) return;
@@ -258,6 +259,7 @@ internal sealed class ToastsSurface : ISurface
         Layout();
         foreach (var it in _items) if (it.Shown && !it.Leaving && _visible) it.Glass?.Up(_dark);   // lined up where the stack put it
         WatchEsc();
+        Tell();
     }
 
     /// The stack takes its new cards, and the ones that stay glide to their new place from where they are drawn now
@@ -345,8 +347,21 @@ internal sealed class ToastsSurface : ISurface
         var o = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(reduced ? 120 : InMs * .4) };
         Storyboard.SetTarget(o, it.El); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
         sb.Begin();
-        it.Box.Announce();
     }
+
+    /// The new cards, told to a screen reader once each. Not as they come: the first one's window is still hidden then, and a
+    /// reader hooks a window only after it is on the screen, so it would hear nothing. Held back: told when they are seen.
+    void Tell()
+    {
+        if (!_visible || _tell != null || !_items.Any(Untold)) return;
+        _tell = new DispatcherQueueTimerHandle(_ctx.Dispatcher, TellMs, () => {
+            _tell = null;
+            if (_win == null || !_visible) return;
+            foreach (var it in _items.Where(Untold).ToList()) { it.Told = true; it.Box.Announce(); }
+        });
+    }
+    static bool Untold(Item it) => it.Shown && !it.Leaving && !it.Told;
+    const int TellMs = 500;
 
     void Arm(Item it)
     {
@@ -566,6 +581,7 @@ internal sealed class ToastsSurface : ISurface
         QuietShow.Show(_win, _hwnd, FrontKind.Never, "toasts");
         WindowKinds.StripFrame(_hwnd);
         _visible = true;
+        Tell();
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "toasts", over, (ok, why) => { if (_ctx.Test) _ctx.Log.Line(ok ? "raised: on top of everything" + (over != IntPtr.Zero ? " (above the app in front)" : "") : "raised: NOT on top: " + why); });
     }
 
