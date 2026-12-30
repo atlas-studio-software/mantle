@@ -52,8 +52,6 @@ internal static unsafe class MemoryMeter
     public static void Write(string tag, Action<string> log)
     {
         if (!Host.Args.Test) return;
-        if (tag.StartsWith("probe-", StringComparison.Ordinal)) { MemoryProbe.Run(tag[6..], log); return; }   // TEMP mem-3
-        MemoryProbe.Listen();   // TEMP mem-3
         void Say(string what, Func<string> text)
         {
             string s;
@@ -63,7 +61,6 @@ internal static unsafe class MemoryMeter
         Say("total", Total);
         foreach (var l in Blocks()) log($"memory meter ({tag}): {l}");
         Say("handles", Handles);
-        Say("made since the last reading", MemoryProbe.Made);   // TEMP mem-3
         Say("heaps", Heaps);
         Say("graphics", Graphics);
         Say("pictures", Pictures);
@@ -172,6 +169,7 @@ internal static unsafe class MemoryMeter
         int hr = CreateDXGIFactory1(&f1, &factory);
         if (hr < 0) return $"not known (0x{hr:X8})";
         var said = new List<string>();
+        ulong* local = stackalloc ulong[4]; ulong* shared = stackalloc ulong[4];
         try
         {
             for (uint i = 0; ; i++)
@@ -182,7 +180,6 @@ internal static unsafe class MemoryMeter
                 int q = ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)(*(nint**)ad)[0])(ad, &a3, &ad3);
                 Marshal.Release(ad);
                 if (q < 0) continue;
-                ulong* local = stackalloc ulong[4]; ulong* shared = stackalloc ulong[4];
                 var ask = (delegate* unmanaged[Stdcall]<nint, uint, int, ulong*, int>)(*(nint**)ad3)[14];
                 bool ok = ask(ad3, 0, 0, local) >= 0 & ask(ad3, 0, 1, shared) >= 0;
                 Marshal.Release(ad3);

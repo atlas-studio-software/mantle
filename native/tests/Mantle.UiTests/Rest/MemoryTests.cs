@@ -22,6 +22,11 @@ public class MemoryTests
 
     static readonly string[] Surfaces = { "launcher", "settings", "files", "taskmgr", "player", "clips", "wallpapers", "notes", "clipboard", "quick settings", "notifications", "taskview", "switcher" };
 
+    // The limits, on a runner (1920x1080, no graphics chip). Before the lane: 193, 226 and 248 MB after the rounds and 180 handles more each
+    // round; now 131-145, 142-147 and 155-164 MB and 14 to 28 handles more. A round may still add some MB.
+    const double RestAtMost = 190, RoundAddsAtMost = 25;
+    const int RoundAddsHandlesAtMost = 80;
+
     [TestMethod]
     public void Mantle_gives_back_what_its_windows_held_and_three_rounds_of_use_do_not_climb()
     {
@@ -45,6 +50,7 @@ public class MemoryTests
         Thread.Sleep(30000);
         double start = Read(w, "start");
         var after = new List<double>();
+        var handles = new List<int>();
         int presses = 0;
         for (int round = 1; round <= 3; round++)
         {
@@ -59,6 +65,7 @@ public class MemoryTests
             }
             Thread.Sleep(75000);                           // the last window went, Mantle has tidied up after it
             after.Add(Read(w, $"r{round} rest"));
+            handles.Add(int.Parse(Regex.Match(w.Log, $@"memory meter \(r{round} rest\): total: .*handles (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
         }
         w.Second("--test-gc");
         Thread.Sleep(3000);
@@ -68,33 +75,10 @@ public class MemoryTests
         double rest = Read(w, "resting for a game");
         Console.WriteLine($"MEMORY (private MB): 30 s after the start {start:0.0}; at rest after round 1 {after[0]:0.0}, round 2 {after[1]:0.0}, round 3 {after[2]:0.0}; after a full collection {swept:0.0}; resting for a game {rest:0.0}");
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("tidy: "))) Console.WriteLine(l.TrimEnd());
-        foreach (var g in w.Log.Split('\n').Where(l => l.Contains("tidy move: ")).GroupBy(l => l[(l.IndexOf("tidy move: ") + 11)..].TrimEnd()).OrderByDescending(g => g.Count()).Take(25)) Console.WriteLine($"MOVE {g.Count()} {g.Key}");   // TEMP mem-3
-        string[] all = w.Log.Split('\n'); int at = Array.FindIndex(all, l => l.Contains("memory meter (r2 switcher closed): loaded")), to = Array.FindIndex(all, l => l.Contains("memory meter (r2 rest): total"));   // TEMP mem-3
-        foreach (string l in all.Skip(at).Take(to - at).Take(120)) Console.WriteLine("REST " + (l.Length > 170 ? l[..170] : l.TrimEnd()));   // TEMP mem-3
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("test-surface") && l.Contains("NOT ok")).Distinct()) Console.WriteLine(l.TrimEnd());
-    }
-
-    // TEMP mem-3: which part of a bare window stays after it closed
-    [TestMethod]
-    public void Temp_what_a_bare_window_leaves()
-    {
-        using var w = Walls.Up("probe", "light", new Dictionary<string, string>(), ("p1", "picture", "a.png", Photo(1920, 1080)));
-        Thread.Sleep(8000);
-        foreach (string p in new[] { "plain", "plain", "notitle", "notitle+undoboth" })
-        {
-            int had = w.Log.Split($"probe ({p}) after 10").Length;
-            w.Second("--test-memory=probe-" + p);
-            Assert.IsTrue(Host.Until(() => w.Log.Split($"probe ({p}) after 10").Length > had, 40000), "no answer to " + p);
-        }
-        foreach (string l in w.Log.Split('\n').Where(l => l.Contains("probe ("))) Console.WriteLine(l.TrimEnd());
-        int none = 0;                                      // the same window over and over: what each open leaves
-        foreach (string s in new[] { "taskmgr", "settings", "wallpapers", "files", "player", "clips", "launcher", "notes" })
-            for (int group = 0; group < 3; group++)
-            {
-                for (int i = 0; i < 4 * Math.Min(group, 1); i++) { Turn(w, s, true, "", ref none); Thread.Sleep(2000); Turn(w, s, false, "", ref none); Thread.Sleep(1200); }
-                w.Second("--test-gc"); Thread.Sleep(2500);
-                Read(w, $"{s} after {group * 4}");
-            }
+        Assert.IsTrue(after.Max() <= RestAtMost, $"Mantle holds {after.Max():0.0} MB at rest after use, more than {RestAtMost}: the readings above say what holds it");
+        Assert.IsTrue(after[2] - after[1] <= RoundAddsAtMost, $"the third round of use added {after[2] - after[1]:0.0} MB, more than {RoundAddsAtMost}: a closed window keeps something");
+        Assert.IsTrue(handles[2] - handles[1] <= RoundAddsHandlesAtMost, $"the third round of use added {handles[2] - handles[1]} handles, more than {RoundAddsHandlesAtMost}: a closed window keeps something");
     }
 
     static void Turn(Walls w, string s, bool open, string script, ref int presses)
