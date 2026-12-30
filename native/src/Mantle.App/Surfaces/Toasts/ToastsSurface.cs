@@ -117,7 +117,8 @@ internal sealed class ToastsSurface : ISurface
     readonly Slip _slip = new();      // on the way to a new place for something that is not the bar
     bool _slides;
     bool _gliding, _early;            // _early: made for a toast on its way, no banner yet
-    DispatcherQueueTimerHandle? _shrink, _drop, _tell;
+    IDisposable? _shrink;             // a shorter height is on its way
+    DispatcherQueueTimerHandle? _drop, _tell;
     Mantle.App.Shell.Popups.PopupWatch? _esc;   // Esc in any app, only while an alarm card is up (WatchEsc)
     bool _escOn;
 
@@ -468,16 +469,22 @@ internal sealed class ToastsSurface : ISurface
         _stack.Measure(new global::Windows.Foundation.Size(CardW, double.PositiveInfinity));
         double h = _stack.DesiredSize.Height + RoomTop + Pad;
         int wait = BannerStack.ShrinkAfter(_hDip, h, Reduced());
-        if (wait == 0 && h < _hDip && _cutKey != "") wait = DrawnMs;
+        bool still = wait == 0 && h < _hDip && _cutKey != "";   // no slide to wait for, only the picture of the cards at their new place
         _relaid = true;
-        if (_visible && wait > 0)
+        if (_visible && (still || wait > 0))
         {
             // the cards above slide down first (with animations off: are drawn there), so the window keeps its height until then
-            if (_shrink == null || h != _wantDip) { _shrink?.Dispose(); _wantDip = h; _shrink = new DispatcherQueueTimerHandle(_ctx.Dispatcher, wait, () => { _shrink = null; _hDip = 0; Layout(); }); }
+            if (_shrink == null || h != _wantDip)
+            {
+                _shrink?.Dispose(); _wantDip = h;
+                _shrink = still ? new AfterDrawn(_ctx.Dispatcher, DrawnMs, Shorter) : new DispatcherQueueTimerHandle(_ctx.Dispatcher, wait, Shorter);
+            }
             Place(_hDip);
         }
         else { _shrink?.Dispose(); _shrink = null; _hDip = h; Place(h); }
         Report(h, count);
+
+        void Shorter() { _shrink = null; _hDip = 0; Layout(); }
     }
 
     void Report(double h, int count)
@@ -544,6 +551,7 @@ internal sealed class ToastsSurface : ISurface
                     if (_heldWhy != spot.Why) _ctx.Log.Line("banners held back: " + spot.Why + "; they come back when there is room");
                     _heldWhy = spot.Why;
                     Win32.ShowWindow(_hwnd, 0); _visible = false; foreach (var gi in _items) gi.Glass?.Down();
+                    _shrink?.Dispose(); _shrink = null;   // nothing is drawn now; the layout that brings them back measures again
                     return;
                 }
                 _corner = corner;
@@ -1219,4 +1227,34 @@ internal sealed class ToastsSurface : ISurface
         _esc?.Disarm(); _escOn = false;
         _ctx?.Log.Line("destroyed (" + why + ")");
     }
+}
+
+/// Runs `then` `ms` after the layout of now was drawn, however late a busy PC draws it. The first tick can belong to the
+/// frame that is about to draw this layout; at the second one that frame has been handed to Windows. The handler is on for
+/// those two ticks only (one that stays keeps the PC drawing); Dispose takes off whichever of the two is waiting.
+internal sealed partial class AfterDrawn : IDisposable
+{
+    readonly Microsoft.UI.Dispatching.DispatcherQueue _q;
+    readonly int _ms;
+    readonly Action _then;
+    int _ticks;
+    bool _on = true;
+    DispatcherQueueTimerHandle? _wait;
+
+    public AfterDrawn(Microsoft.UI.Dispatching.DispatcherQueue q, int ms, Action then)
+    {
+        _q = q; _ms = ms; _then = then;
+        CompositionTarget.Rendering += Tick;
+    }
+
+    void Tick(object? s, object e)
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || !_on || ++_ticks < 2) return;
+        Off();
+        _wait = new DispatcherQueueTimerHandle(_q, _ms, _then);
+    }
+
+    void Off() { if (_on) { _on = false; CompositionTarget.Rendering -= Tick; } }
+
+    public void Dispose() { Off(); _wait?.Dispose(); _wait = null; }
 }
