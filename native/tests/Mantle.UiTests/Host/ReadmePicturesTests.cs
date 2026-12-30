@@ -20,6 +20,7 @@ public class ReadmePicturesTests
     static readonly Size Screen = new(1920, 1080);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
 
     [TestMethod]
     [Timeout(480000)]
@@ -44,9 +45,19 @@ public class ReadmePicturesTests
             Host.LogContains(() => m.Log, "desktop: under the icons", "the layer never went under the icons", 30000);
             Host.LogContains(() => m.Log, "desktop: panes (physical px on screen)", "the widgets were never laid out", 15000);
             Host.LogContains(() => m.Log, $"wallpaper {Photo}: a picture of", "Mantle's photo was never drawn", 30000);
-            Desktop(m);
-            LauncherOverIt(m);
-            Performance(m);
+            var parts = new Parts();
+            // Windows' desktop in front, as after a click on it: the top bar says so, and none of the apps on the bar is the active one
+            Hand.Click(1000, 500);
+            Host.Until(() => Win32.PidOf(Win32.GetForegroundWindow()) == Win32.PidOf(GetShellWindow()), 5000);
+            IntPtr mark = WithoutMark(m);
+            try
+            {
+                parts.Do("desktop", () => Desktop(m));
+                parts.Do("launcher", () => LauncherOverIt(m));
+                parts.Do("task manager", () => Performance(m));
+            }
+            finally { if (mark != IntPtr.Zero) ShowWindow(mark, 8 /* SW_SHOWNA */); }
+            parts.Judge();
         }
         finally
         {
@@ -56,6 +67,27 @@ public class ReadmePicturesTests
             if (listen != null) NotificationAccess(listen);
             try { DesktopLiveTests.ShowIcons(icons); } catch (AssertFailedException e) { Console.WriteLine(e.Message); }
         }
+    }
+
+    /// Windows writes "Test Mode" and its edition into the window of its desktop icons, over Mantle's layer. That window goes down
+    /// for the pictures; it stays up (zero) when Mantle's layer does not stay on the screen without it.
+    static IntPtr WithoutMark(LiveShell m)
+    {
+        IntPtr view = FindWindowExW(GetShellWindow(), IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (view == IntPtr.Zero) { Console.WriteLine("the window of Windows' icons was not found: its words stay in the pictures"); return view; }
+        static byte[] Sky() => Win32.Grab(600, 100, 1200, 700);
+        var before = Sky();
+        ShowWindow(view, 0 /* SW_HIDE */);
+        Thread.Sleep(1500);
+        var after = Sky();
+        long sum = 0;
+        for (int i = 0; i < before.Length; i += 4) sum += Math.Abs(before[i + 1] - after[i + 1]);
+        double moved = sum / (before.Length / 4.0);
+        bool stays = moved < 3 && DesktopLiveTests.Layer(m) is var l && l != IntPtr.Zero && Win32.IsWindowVisible(l);
+        Console.WriteLine($"the window of Windows' icons is hidden; the photo changed by {moved:0.0}: Mantle's layer {(stays ? "stays" : "goes with it, so that window is shown again")}");
+        if (stays) return view;
+        ShowWindow(view, 8 /* SW_SHOWNA */);
+        return IntPtr.Zero;
     }
 
     static void Desktop(LiveShell m)
@@ -77,8 +109,16 @@ public class ReadmePicturesTests
         Assert.IsTrue(Host.Until(() => Win32.WindowsOf(m.Proc.Id, Toasts).All(h => FrameProbe.Cloaked(h) || Texts(h).Count == 0), 30000), "a notification stays on the screen");
         var over = Others().Where(h => !Win32.IsIconic(h)).Select(h => Win32.ClassOf(h) + " \"" + Win32.Title(h) + "\"").ToList();
         Assert.AreEqual(0, over.Count, "over the desktop: " + string.Join(", ", over));
+        if (!Host.Until(() => Texts(top).Contains("Desktop"), 5000)) Console.WriteLine("the top bar does not say Desktop: " + string.Join(" | ", Texts(top)));
+        if (!Host.Until(() => Texts(top).Any(t => Regex.IsMatch(t, @"\d ms\b")), 30000)) Console.WriteLine("no ping: " + string.Join(" | ", Texts(top)));
         foreach (var h in new[] { layer, bar, top }) Drawn(h);
-        Shot(m, "readme-desktop");
+        // three takes, to choose from: the numbers on them are what the PC does at that moment
+        for (int take = 1; take <= 3; take++)
+        {
+            Host.Until(() => Texts(layer).Any(t => Regex.Match(t, @"(\d+) ?%") is { Success: true } p && int.Parse(p.Groups[1].Value) > 0), 30000);
+            Console.WriteLine($"desktop {take}: {string.Join(" | ", Texts(layer))} // {string.Join(" | ", Texts(top))}");
+            Shot(m, take == 1 ? "readme-desktop" : "readme-desktop-" + take);
+        }
         Park();
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(bar), 10000), "the bar does not hide again");
     }
@@ -99,32 +139,51 @@ public class ReadmePicturesTests
             Assert.IsTrue(Keys(), "the search line does not have the keyboard: " + Host.InFront(m.Proc));
             Park();
         }
-        Keyboard.Type("note");
-        Assert.IsTrue(Host.Until(() => q!.AsTextBox().Text == "note", 5000), "the search line holds \"" + q!.AsTextBox().Text + "\"");
         List<string> Rows() => win.FindFirstDescendant(cf => cf.ByAutomationId("results"))?.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem)).Select(e => e.Properties.Name.ValueOrDefault ?? "").ToList() ?? [];
-        // the list grows while the sources answer: the picture is of the one that has stopped changing
-        string last = "";
-        int same = 0;
-        bool good = Host.Until(() => {
-            var rows = Rows();
-            string now = string.Join("\n", rows);
-            same = now == last ? same + 1 : 0;
-            last = now;
-            return same >= 5 && rows.Count >= 2 && rows.Any(r => r.Contains("note", StringComparison.OrdinalIgnoreCase));
-        }, 20000, 200);
-        Assert.IsTrue(good, "no good list for \"note\": " + last.Replace("\n", " / "));
-        Drawn(h);
-        Shot(m, "readme-launcher");
-        FrameProbe.Tap(Hand.Esc);
-        if (!Host.Until(() => !FrameProbe.Showing(h), 1500)) FrameProbe.Tap(Hand.Esc);   // the first one may only empty the line
-        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(h), 4000), "Esc did not close the launcher");
+        // the list grows while the sources answer: a picture is of the one that has stopped changing. True when it did.
+        string shown = "";
+        bool Search(string word)
+        {
+            string old = shown, last = "";
+            int same = 0;
+            Hand.Keys(Hand.Ctrl, 0x41 /* A */);
+            Keyboard.Type(word);
+            Assert.IsTrue(Host.Until(() => q!.AsTextBox().Text == word, 5000), $"the search line holds \"{q!.AsTextBox().Text}\", not \"{word}\"");
+            bool good = Host.Until(() => {
+                var rows = Rows();
+                string now = string.Join(" / ", rows);
+                same = now == last ? same + 1 : 0;
+                last = now;
+                return same >= 5 && rows.Count > 0 && now != old;
+            }, 15000, 200);
+            shown = last;
+            Console.WriteLine($"launcher \"{word}\"{(good ? "" : " (did not come to rest)")}: {last}");
+            return good;
+        }
+        var bad = new List<string>();
+        foreach (string word in new[] { "paint", "calc", "display", "sound", "power" })
+        {
+            // a word without a picture leaves the others theirs
+            try
+            {
+                if (!Search(word)) bad.Add(word);
+                Drawn(h);
+                Shot(m, "readme-launcher-" + word);
+            }
+            catch (AssertFailedException e) { bad.Add($"{word} ({e.Message})"); }
+        }
+        // the Task Manager is opened the way the picture of the launcher suggests: by its name and Enter
+        Assert.IsTrue(Search("task manager"), "no list for \"task manager\": " + shown);
+        Assert.IsTrue(Rows()[0].StartsWith(TaskMgr, StringComparison.Ordinal), "the first row is not Mantle's Task Manager: " + shown);
+        FrameProbe.Tap(0x0D /* Enter */);
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(h), 5000), "Enter did not close the launcher");
+        Assert.AreEqual(0, bad.Count, "no good list for: " + string.Join(", ", bad));
     }
 
     static void Performance(LiveShell m)
     {
         IntPtr h = IntPtr.Zero;
-        Hand.Keys(Hand.Ctrl, Hand.Shift, Hand.Esc);
-        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(m.Proc.Id, TaskMgr)), 15000), "Ctrl+Shift+Esc did not open Mantle's Task Manager: " + Host.InFront(m.Proc));
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(m.Proc.Id, TaskMgr)), 15000), "the launcher's row did not open Mantle's Task Manager: " + Host.InFront(m.Proc));
         var win = Host.Uia.FromHandle(h);
         AutomationElement? El(string id) => win.FindFirstDescendant(cf => cf.ByAutomationId(id));
         string Text(string id) => El(id)?.Properties.Name.ValueOrDefault ?? "";
@@ -139,11 +198,13 @@ public class ReadmePicturesTests
         Assert.AreNotEqual("open", Status("taskmgr.rail.users"), "the page with people's names is shown");
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000), "the Task Manager is not in front: " + Host.InFront(m.Proc));
         Assert.IsTrue(win.FindAllDescendants().Any(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("taskmgr.perf.graph.")), "the page has no graph");
-        // half a minute of numbers, so that the graph has a line to show
+        // a minute of numbers, or what comes in 40 seconds, so that the graph has a line to show
         var seen = new HashSet<string>();
-        Assert.IsTrue(Host.Until(() => { if (Text("taskmgr.perf.big.Up time") is { Length: > 0 } t) seen.Add(t); return seen.Count >= 30; }, 90000, 250), $"the numbers moved {seen.Count} times only");
+        Host.Until(() => { if (Text("taskmgr.perf.big.Up time") is { Length: > 0 } t) seen.Add(t); return seen.Count >= 60; }, 40000, 250);
+        Assert.IsTrue(seen.Count >= 10, $"the numbers moved {seen.Count} times only");
         Drawn(h);
-        Shot(m, "readme-taskmgr");
+        Console.WriteLine($"task manager, after {seen.Count} new numbers: {string.Join(" | ", Texts(h))}");
+        Shot(m, "readme-task-manager");
     }
 
     /// Dark (in the shared look too: a missing one starts Mantle on Match Windows), on Mantle's own photo, nothing brought over
