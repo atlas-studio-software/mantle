@@ -31,7 +31,16 @@
     <replace>case "win+v": vk = 0x56; return true; /* Windows' own clipboard history, when Mantle's cannot show */ case "win+p": vk = 0x50; return true; /* Windows' own Project panel, when Mantle's cannot show */ default: return false;</replace>
   </edit>
   <!-- "ready" is the first line, always (sidecar/README.md). The first game check started while the command table was built,
-       before that line, so a fault in it could be said first. It starts right after the line now, once, in every run. -->
+       before that line, so a fault in it could be said first. It starts right after the line now, once, in every run.
+       The desktops' warm-up is the same: on a Windows build Mantle does not know it logs a warning, which could come first. -->
+  <edit file="Desktops.cs">
+    <find>VdCom.Run(delegate { VdCom.Doc(); VdCom.Mgr(); return null; }, 5000);</find>
+    <replace>/* native: Program starts Warm right after its ready line, not here */</replace>
+  </edit>
+  <edit file="Desktops.cs">
+    <find>static class Desktops {</find>
+    <replace>static class Desktops { internal static void Warm() { ThreadPool.QueueUserWorkItem(delegate (object _) { VdCom.Run(delegate { VdCom.Doc(); VdCom.Mgr(); return null; }, 5000); }); }</replace>
+  </edit>
   <edit file="GameMode.cs">
     <find>WarmScan();                                     // the first game check finds a finished read (THE SCAN WORKER)</find>
     <replace>/* native: Program starts WarmScan right after its ready line, not here */</replace>
@@ -42,6 +51,6 @@
   </edit>
   <edit file="Program.cs">
     <find>ReportDpi();</find>
-    <replace>ReportDpi(); GameMode.WarmScan();</replace>
+    <replace>ReportDpi(); GameMode.WarmScan(); Desktops.Warm();</replace>
   </edit>
 </edits>

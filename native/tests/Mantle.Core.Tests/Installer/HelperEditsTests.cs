@@ -50,9 +50,21 @@ public class HelperEditsTests
         int ready = program.IndexOf("Emit(Json.Obj(\"ev\", \"ready\"", StringComparison.Ordinal);
         Assert.True(0 < table && table < ready && ready < scan, $"table {table}, ready {ready}, scan {scan}");
         // the very next statements after the ready line, so no start that says ready goes without it (--passive too)
-        Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); GameMode\.WarmScan\(\);", program[ready..]);
+        Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); GameMode\.WarmScan\(\); Desktops\.Warm\(\);", program[ready..]);
         Assert.DoesNotContain(Directory.GetFiles(Path.Combine(InstallerFiles.Repo(), "sidecar"), "*.cs"),
             f => Path.GetFileName(f) is not ("GameMode.cs" or "Program.cs") && File.ReadAllText(f).Contains("GameMode.WarmScan"));
+    }
+
+    [Fact]
+    public void The_desktops_warm_up_starts_once_and_not_while_the_command_table_is_built()
+    {
+        string desktops = Edited("Desktops.cs");
+        const string warm = "VdCom.Run(delegate { VdCom.Doc(); VdCom.Mgr(); return null; }, 5000);";
+        Assert.Single(Regex.Matches(desktops, Regex.Escape(warm)));
+        int made = desktops.IndexOf("internal static void Warm()", StringComparison.Ordinal), run = desktops.IndexOf(warm, StringComparison.Ordinal);
+        int register = desktops.IndexOf("public static void Register(FeatureTable t)", StringComparison.Ordinal);
+        Assert.True(0 < made && made < run && run < register, $"made {made}, run {run}, register {register}");   // in Warm, not in Register
+        Assert.Single(Regex.Matches(Edited("Program.cs"), @"\bDesktops\.Warm\("));                                // right after the ready line: the fact above
     }
 
     [Fact]
