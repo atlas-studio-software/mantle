@@ -337,7 +337,8 @@ public class FilesBrowseTests
         using var r = new FilesRun("mouseback", make: Tree);
         r.Sees(All, "the test's folder");
         const string beta = "Inner,inside one.txt,inside two.txt";
-        Assert.IsFalse(r.El("files-back").IsEnabled || r.El("files-forward").IsEnabled, "Back or Forward with nowhere to go");
+        // The window opened on Home and the test went from there to its own folder, so there is one step back and none forward.
+        Assert.IsTrue(r.El("files-back").IsEnabled && !r.El("files-forward").IsEnabled, "Back to Home, or Forward with nowhere to go");
         r.Open("Beta"); r.Sees(beta, "Beta");
         Assert.IsTrue(r.El("files-back").IsEnabled && !r.El("files-forward").IsEnabled, "Back after opening a folder");
         Mouse.Click(r.Mid(r.El("files-status")), MouseButton.XButton1);

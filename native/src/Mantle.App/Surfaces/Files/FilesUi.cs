@@ -21,7 +21,7 @@ internal sealed partial class FilesCell : ContentControl
     public Func<bool>? IsOn, HasKeys;
     public readonly Border Plate = new() { BorderThickness = new Thickness(0) };
     Brush? _rest, _over;
-    bool _in;
+    bool _in, _middle;
 
     public FilesCell(AutomationControlType type, double radius = 8)
     {
@@ -35,6 +35,9 @@ internal sealed partial class FilesCell : ContentControl
         PointerEntered += (_, _) => { _in = true; Paint(); };
         PointerExited += (_, _) => { _in = false; Paint(); };
         PointerCanceled += (_, _) => { _in = false; Paint(); };
+        // WinUI calls the wheel button's click a tap as well: a place that opened behind would be gone to, too.
+        PointerPressed += (_, e) => _middle = e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed;
+        Tapped += (_, e) => { if (_middle) e.Handled = true; };
     }
 
     public void Fill(Brush? rest, Brush? over) { if (ReferenceEquals(rest, _rest) && ReferenceEquals(over, _over)) return; _rest = rest; _over = over; Paint(); }

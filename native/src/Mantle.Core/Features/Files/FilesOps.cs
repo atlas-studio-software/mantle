@@ -206,7 +206,10 @@ public static class FilesOps
         ? s with { Items = s.Items.Where(i => !FilesPaths.Same(i.Src, Target(s, i))).ToArray() } : s;
 
     /// <summary>One result of a finished operation.</summary>
-    public sealed record Result(string? Src, string? Dst, bool Ok, bool Skipped, string? Key);
+    public sealed record Result(string? Src, string? Dst, bool Ok, bool Skipped, string? Key, bool Broke = false);
+
+    /// Windows gave this item an error of its own, other than "the user cancelled".
+    static bool Broke(JsonElement r) => IsFalse(r, "ok") && Num(r, "hr") is < 0 and >= int.MinValue and var hr && (uint)(int)hr is not (0x80270000 or 0x800704C7 or 0x80004004);
 
     /// The helper says a skipped item in words only ("skipped", "skipped: already exists") and calls it not ok.
     static bool Skipped(JsonElement r) => IsFalse(r, "ok") && Str(r, "why") is { } w && (w == "skipped" || w.StartsWith("skipped:", StringComparison.Ordinal));
@@ -216,7 +219,7 @@ public static class FilesOps
         var all = new List<Result>();
         if (Get(m, "results", out var v) && v.ValueKind == JsonValueKind.Array)
             foreach (var r in v.EnumerateArray())
-                if (r.ValueKind == JsonValueKind.Object) all.Add(new Result(Str(r, "src"), Str(r, "dst"), !IsFalse(r, "ok"), Is(r, "skipped") || Skipped(r), Str(r, "key")));
+                if (r.ValueKind == JsonValueKind.Object) all.Add(new Result(Str(r, "src"), Str(r, "dst"), !IsFalse(r, "ok"), Is(r, "skipped") || Skipped(r), Str(r, "key"), Broke(r)));
         return all;
     }
 

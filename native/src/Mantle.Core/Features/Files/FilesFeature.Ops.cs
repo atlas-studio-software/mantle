@@ -434,7 +434,9 @@ public sealed partial class FilesFeature
             }
             if (done > 0) _redo.Clear();
         }
-        bool aborted = Is(m, "aborted");
+        // Windows also calls it aborted when files failed and nobody was asked. "Cancelled" would hide them: it is that only
+        // when no item broke by itself, or when the user did cancel it.
+        bool aborted = Is(m, "aborted") && (Str(m, "reason") == "cancelled" || !results.Any(r => r.Broke && !r.Skipped));
         // an item the user chose to skip is not a failure, though the helper counts one skipped in Windows' own dialog as one
         bool ok = failed == 0 && !aborted && (!IsFalse(m, "ok") || (results.Any(r => r.Skipped) && (Num(m, "hr") ?? 0) >= 0));
         if (info.Op == "move" && _cutPasted != null) foreach (var x in results) if (x is { Ok: true, Skipped: false, Src: { } src }) _cutMoved.Add(src);
