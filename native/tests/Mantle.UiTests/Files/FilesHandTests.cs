@@ -372,7 +372,13 @@ public partial class FilesHandTests
         r.ClickRow("two.txt"); r.Key(VirtualKeyShort.F2);
         r.El("files-rename"); Keyboard.Type("second"); r.Key(VirtualKeyShort.RETURN);
         r.Until(() => File.Exists(r.In("second.txt")), "the rename");
-        AutomationElement Page(string id) { Mouse.RightClick(low); return r.El("files-menu-" + id); }
+        // a message takes a row of its own under the list, and the list gets that much shorter: this point is free page with and without one
+        var page = new Point(low.X, low.Y - (int)(80 * Scale(r)));
+        AutomationElement Page(string id)
+        {
+            Assert.IsTrue(r.El("files-list").BoundingRectangle.Contains(page) && !r.Rows().Values.Any(x => x.BoundingRectangle.Contains(page)), "no free page at " + page);
+            Mouse.RightClick(page); return r.El("files-menu-" + id);
+        }
         Page("refresh");
         var undo = r.Win.FindAllDescendants().First(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-menu-undo"));
         Assert.AreEqual("Undo: Rename", FilesRun.NameOf(undo).Split(',')[0], true, "the undo line does not say what it takes back");
