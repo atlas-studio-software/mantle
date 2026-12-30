@@ -44,7 +44,7 @@ public class UpdateCheckTests
     {
         var web = new Web(new(200, Release(), "\"e1\""));
         var (view, save) = await UpdateCheck.RunAsync(web, Src, UpdateCache.Empty, "1.0.0", Now, TimeZoneInfo.Utc, default);
-        Assert.Equal("https://api.github.com/repos/Owen-Silva/mantle/releases/latest", web.Asked!.AbsoluteUri);
+        Assert.Equal("https://api.github.com/repos/atlas-studio-software/mantle/releases/latest", web.Asked!.AbsoluteUri);
         Assert.Equal(TimeSpan.FromSeconds(20), web.Limit);
         Assert.Equal(("application/vnd.github+json", "mantle-updater", "2022-11-28", 3), (web.Headers["Accept"], web.Headers["User-Agent"], web.Headers["X-GitHub-Api-Version"], web.Headers.Count));
         Assert.Equal(UpdateStatus.Available, view.Status);
@@ -99,7 +99,7 @@ public class UpdateCheckTests
         Assert.Equal("the v2.0.0 release's Mantle-Setup.exe link is not an https link (http://example.com/x)", Read(new(200, Release(link: "http://example.com/x"))).View.DownloadWhy);
         Assert.Equal("the v2.0.0 release's Mantle-Setup.exe link is not an https link (none given)", Read(new(200, Release(link: null))).View.DownloadWhy);
         var bare = Read(new(200, "{\"tag_name\":\"v2.0.0+b/1\",\"html_url\":\"javascript:1\"}"));
-        Assert.Equal("https://github.com/Owen-Silva/mantle/releases/tag/v2.0.0%2Bb%2F1", bare.Save!.Release!.Url);
+        Assert.Equal("https://github.com/atlas-studio-software/mantle/releases/tag/v2.0.0%2Bb%2F1", bare.Save!.Release!.Url);
         Assert.Equal("v2.0.0+b/1", bare.Save.Release.Name);
         Assert.Equal(120, Read(new(200, Release(name: new string('n', 300)))).View.Name!.Length);
     }
