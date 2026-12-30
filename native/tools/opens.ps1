@@ -126,7 +126,7 @@ function Press-TaskView($c) {
   $tmp = $c.Script + '.tmp'
   [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $o -Depth 8))
   for ($i = 0; ; $i++) {
-    try { [System.IO.File]::Move($tmp, $c.Script, $true); return } catch [System.IO.IOException] { if ($i -ge 50) { throw }; Start-Sleep -Milliseconds 20 }
+    try { [System.IO.File]::Move($tmp, $c.Script, $true); return } catch [System.IO.IOException], [System.UnauthorizedAccessException] { if ($i -ge 50) { throw }; Start-Sleep -Milliseconds 20 }
   }
 }
 function Open-It($c, [string]$name) {
