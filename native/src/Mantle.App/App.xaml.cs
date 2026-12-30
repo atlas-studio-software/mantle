@@ -609,6 +609,7 @@ public partial class MantleApp : Application
         if (_look is { } look) {
             parts.Run("glass", "The see-through look", () => {
                 if (_queue != null) Mantle.App.Shell.Glass.DesktopGlass.Feed(look.Look, _queue);   // the see-through look's still and tint (look.md)
+                if (_queue != null) Mantle.App.Shell.Windowing.WindowTidy.Start(_queue);   // closed windows give back what they held (lane n-mem)
                 // lane r10-look: Mantle publishes look.json `desktop` (Windows' wallpaper and its still; no top band on v2, lane
                 // r13-desktop-record), even with sync off; a game rest keeps the last record
                 Mantle.App.Shell.Glass.DesktopPublish.Start(look.Look, Host.Files, () => _rest?.RestingWhy);

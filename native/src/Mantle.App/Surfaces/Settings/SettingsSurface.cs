@@ -288,6 +288,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "settings");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
@@ -300,26 +301,22 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         var win = _win;
-        win.Activated += (_, a) => { if (ReferenceEquals(win, _win)) _focused = a.WindowActivationState != WindowActivationState.Deactivated; };   // not an old window's last word
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) =>
+        ties.Activated((_, a) => { if (ReferenceEquals(win, _win)) _focused = a.WindowActivationState != WindowActivationState.Deactivated; });   // not an old window's last word
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) =>
         {
             if (_closing || !ReferenceEquals(win, _win)) return;
             a.Cancel = true;
             CloseNow("closed", told: false);
-        };
+        });
         var root = _root;
         root.SizeChanged += (_, _) => { if (!ReferenceEquals(root, _root)) return; DragRegions(); LevPlace(); Sized(); };
-        root.Loaded += (_, _) =>
+        ties.Screen(root, (_, _) =>                                         // on another screen, or Windows' scale changed
         {
-            if (root.XamlRoot is not { } x) return;
-            x.Changed += (_, _) =>                                          // on another screen, or Windows' scale changed
-            {
-                if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
-                _scale = now.RasterizationScale;
-                DragRegions(); LevPlace();
-            };
-        };
+            if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
+            _scale = now.RasterizationScale;
+            DragRegions(); LevPlace();
+        });
         ApplyTheme();
         _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");
     }

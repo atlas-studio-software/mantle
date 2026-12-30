@@ -52,6 +52,7 @@ internal static unsafe class MemoryMeter
     public static void Write(string tag, Action<string> log)
     {
         if (!Host.Args.Test) return;
+        if (tag.StartsWith("shrink", StringComparison.Ordinal)) { Shrink(log); return; }   // TEMP mem-2
         void Say(string what, Func<string> text)
         {
             string s;
@@ -64,7 +65,39 @@ internal static unsafe class MemoryMeter
         Say("graphics", Graphics);
         Say("pictures", Pictures);
         Say("windows", Windows);
+        Say("closed windows still held", StillHeld);
         Say("loaded", Loaded);
+    }
+
+    // ------------------------------------------------------------------ windows that were closed and are still held
+    sealed class Shut { public required string Kind; public nint Win, Content, App, Backdrop; public bool Closed; }
+    static readonly List<Shut> Shuts = new();
+
+    /// Follows one window (weak references only), so a closed one that is still in memory is counted. UI thread.
+    public static void Made(string kind, Microsoft.UI.Xaml.Window win)
+    {
+        if (!Host.Args.Test) return;
+        static nint Of(Func<object?> o) { try { return o() is { } it ? WeakOf(it) : 0; } catch (Exception) { return 0; } }
+        Shuts.Add(new() { Kind = kind, Win = Of(() => win), Content = Of(() => win.Content), App = Of(() => win.AppWindow), Backdrop = Of(() => win.SystemBackdrop) });
+    }
+    public static void Closed(Microsoft.UI.Xaml.Window win)
+    {
+        if (!Host.Args.Test) return;
+        foreach (var s in Shuts) if (!s.Closed && Lives(s.Win) is { } it) { try { s.Closed = ReferenceEquals(WinRT.MarshalInspectable<object>.FromAbi(it), win); } finally { Marshal.Release(it); } }
+    }
+
+    /// The thing itself with one reference more (the caller gives it back), or null when it is gone.
+    static nint? Lives(nint weak)
+    {
+        nint it = 0; Guid iid = Inspectable;
+        return weak != 0 && ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)(*(void***)weak)[3])(weak, &iid, &it) >= 0 && it != 0 ? it : null;
+    }
+
+    static string StillHeld()
+    {
+        static string N(IEnumerable<nint> w) { var all = w.ToList(); int n = 0; foreach (nint x in all) if (Lives(x) is { } it) { Marshal.Release(it); n++; } return all.All(x => x == 0) ? "?" : n.ToString(CultureInfo.InvariantCulture); }
+        var by = Shuts.Where(s => s.Closed).GroupBy(s => s.Kind).Select(g => $"{g.Key}: of {g.Count()} closed, window {N(g.Select(s => s.Win))}, content {N(g.Select(s => s.Content))}, app window {N(g.Select(s => s.App))}, backdrop {N(g.Select(s => s.Backdrop))}");
+        return string.Join("; ", by) is { Length: > 0 } t ? t : "none closed yet";
     }
 
     static string Mb(double bytes) => (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
@@ -205,6 +238,25 @@ internal static unsafe class MemoryMeter
         return sb.ToString();
     }
 
+    // TEMP mem-2: what each parked window's size costs: made 1x1 one by one, what the program holds said after each
+    static void Shrink(Action<string> log)
+    {
+        uint me = (uint)Environment.ProcessId;
+        var text = new char[128];
+        nint h = 0;
+        var all = new List<(nint H, string Name, int W, int Ht)>();
+        while ((h = FindWindowExW(0, h, null, null)) != 0)
+        {
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid != me) continue;
+            if (!new string(text, 0, GetClassNameW(h, text, text.Length)).StartsWith("WinUI", StringComparison.Ordinal)) continue;
+            string title = new(text, 0, GetWindowTextW(h, text, text.Length));
+            GetClientRect(h, out var r);
+            all.Add((h, title.StartsWith("Mantle", StringComparison.Ordinal) && !title.StartsWith("Mantle pop-up", StringComparison.Ordinal) ? title : "a window", r.R - r.L, r.B - r.T));
+        }
+        MemoryShrink.Run(log, all.OrderByDescending(w => (long)w.W * w.Ht).Select(w => { int c = 0; DwmGetWindowAttribute(w.H, 14, &c, 4); return (w.H, $"{w.Name} {w.W}x{w.Ht} visible {IsWindowVisible(w.H)} cloaked {c}: one picture {Mb(4.0 * w.W * w.Ht)}"); }).ToList());
+    }
+
     static string Loaded() => string.Join(", ", new[] { "EmbeddedBrowserWebView.dll", "d3d10warp.dll", "d3d11.dll", "d2d1.dll", "mf.dll", "mfplat.dll", "msmpeg2vdec.dll", "Windows.Media.Playback.MediaPlayer.dll", "Microsoft.ui.xaml.dll" }
         .Select(m => m + (GetModuleHandleW(m) != 0 ? " yes" : " no")));
 
@@ -223,4 +275,20 @@ internal static unsafe class MemoryMeter
     [DllImport("user32.dll")] static extern bool GetClientRect(nint h, out RC r);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint h);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint h, int what, int* value, int size);
+}
+
+// TEMP mem-2
+internal static class MemoryShrink
+{
+    static double P() { using var p = System.Diagnostics.Process.GetCurrentProcess(); return p.PrivateMemorySize64 / 1048576.0; }
+    public static async void Run(Action<string> log, List<(nint H, string Name)> all)
+    {
+        foreach (var (h, name) in all)
+        {
+            double was = P();
+            Mantle.App.Native.Win32.SetWindowPos(h, 0, 0, 0, 1, 1, Mantle.App.Native.Win32.SWP_NOMOVE | Mantle.App.Native.Win32.SWP_NOACTIVATE | Mantle.App.Native.Win32.SWP_NOZORDER);
+            await System.Threading.Tasks.Task.Delay(1500);
+            log(string.Create(CultureInfo.InvariantCulture, $"memory meter (shrink): {name}, given back {was - P():0.0} MB"));
+        }
+    }
 }

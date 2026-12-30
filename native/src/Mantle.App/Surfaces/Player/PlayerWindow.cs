@@ -16,6 +16,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using TypedHand = Windows.Foundation.TypedEventHandler<Microsoft.UI.Input.InputNonClientPointerSource, Microsoft.UI.Input.NonClientPointerEventArgs>;
 using Windows.Graphics;
 
 namespace Mantle.App.Surfaces.Player;
@@ -111,6 +112,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "player");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE;
         Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
@@ -126,19 +128,21 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
         PlayerShell.Handle(_hwnd);
         _session = new PlayerSession(_hwnd, _ctx.Dispatcher, _m, Log);
-        _win.Activated += (_, a) =>
+        ties.Activated((_, a) =>
         {
             bool off = a.WindowActivationState == WindowActivationState.Deactivated;
             if (Closing) return;
             Vis(_idle, off);
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
-        };
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) => { if (Closing) return; a.Cancel = true; CloseSoon("closed"); };
+        });
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) => { if (Closing) return; a.Cancel = true; CloseSoon("closed"); });
         _win.Closed += (_, _) => { if (Closing) return; _win = null; CloseSoon("Windows closed it"); };
         _root.SizeChanged += (_, _) => { Layout(); LevPlace(); };
         var nc = InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id);
-        nc.PointerMoved += (_, _) => { if (!Closing && _m.Mini) _m.Stirred(); };
+        TypedHand over = (_, _) => { if (!Closing && _m.Mini) _m.Stirred(); };
+        nc.PointerMoved += over;
+        ties.Also(() => nc.PointerMoved -= over);
     }
 
     void Corners(bool round)

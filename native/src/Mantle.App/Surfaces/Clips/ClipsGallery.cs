@@ -121,6 +121,7 @@ internal sealed partial class ClipsGallery
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "clips");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
@@ -131,23 +132,23 @@ internal sealed partial class ClipsGallery
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) => {
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) => {
             if (_closing) return;
             a.Cancel = true;                                    // Alt+F4 and the bar's Close sink out like its own button
             Close("closed");
-        };
+        });
         _panel.SizeChanged += (_, _) => { DragRegions(); LevPlace(); };
         _tabs.SizeChanged += (_, _) => DragRegions();           // the counts change their width
         // the arrows and Delete work from the first moment: left alone, WinUI gives the keys to the first tab, with a ring on it
         Window mine = _win;
         bool first = true;
         _panel.Loaded += (_, _) => FocusList(mine);
-        _win.Activated += (_, a) => {
+        ties.Activated((_, a) => {
             if (!first || a.WindowActivationState == WindowActivationState.Deactivated) return;
             first = false;
             _ctx.Dispatcher.PostUi("the gallery has the keys", () => FocusList(mine));
-        };
+        });
         Theme(_dark);
         _ctx.Log.Line("made the gallery's window");
     }

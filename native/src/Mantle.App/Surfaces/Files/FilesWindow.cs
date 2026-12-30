@@ -135,6 +135,7 @@ internal sealed partial class FilesWindow
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "files");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
@@ -147,21 +148,22 @@ internal sealed partial class FilesWindow
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Identity();                                                         // FilesWindow.Drag.cs
-        _win.Activated += (_, a) =>
+        ties.Activated((_, a) =>
         {
             bool on = a.WindowActivationState != WindowActivationState.Deactivated;
             _focused = on;
             if (on) KeepFocus(); else CloseMenus();                         // a menu goes when another window comes, like Windows' own
             if (_keyFocus && !_closing && _tabs.Count > 0) ListRender();      // the ring shows only where keys go
-        };
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) =>
+        });
+        ties.Changed(OnChanged);
+        ties.Screen(_root, (_, _) => { if (_closing || _spare || _root.XamlRoot == null || Math.Abs(_scale - _root.XamlRoot.RasterizationScale) < .001) return; _scale = _root.XamlRoot.RasterizationScale; DragRegions(); LevPlace(); _forceFill = true; Render(); });
+        ties.Closing((_, a) =>
         {
             if (_closing) return;
             a.Cancel = true;
             if (_spare) return;
             CloseNow("closed", told: false);
-        };
+        });
         _root.SizeChanged += (_, _) => { if (_spare) return; DragRegions(); LevPlace(); SideLayout(); };
         _root.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => KeepFocus()), true);
         _list.Loaded += (_, _) => { if (_spare) _spareLoaded = true; else Drawn(); };

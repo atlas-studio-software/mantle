@@ -70,6 +70,34 @@ public class MemoryTests
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("test-surface") && l.Contains("NOT ok")).Distinct()) Console.WriteLine(l.TrimEnd());
     }
 
+    // TEMP mem-2: which of the three lettings-go frees a closed window
+    [TestMethod]
+    public void Temp_which_letting_go_frees_a_closed_window()
+    {
+        byte[] picture = Photo(1920, 1080);
+        string dir = Path.Combine(Path.GetTempPath(), "mantle-ties-" + Guid.NewGuid().ToString("N")[..6]), sandbox = Path.Combine(dir, "sandbox");
+        Directory.CreateDirectory(Path.Combine(sandbox, "Alpha"));
+        string still = Path.Combine(dir, "still.png");
+        File.WriteAllBytes(still, picture);
+        int presses = 0;
+        foreach (string skip in new[] { "ecb", "cb", "eb", "b", "-" })
+        {
+            var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = GlassTests.Fixture("ties" + skip.Trim('-'), still), ["MANTLE_FILES_SANDBOX"] = sandbox, ["MANTLE_TEST_TIES"] = skip };
+            using var w = Walls.Up("ties" + skip.Trim('-'), "light", env, ("p1", "picture", "a.png", picture));
+            Thread.Sleep(5000);
+            for (int i = 0; i < 4; i++)
+            {
+                foreach (string s in new[] { "settings", "taskmgr", "files" })
+                { Turn(w, s, true, "", ref presses); Thread.Sleep(1800); Turn(w, s, false, "", ref presses); Thread.Sleep(1200); }
+                if (i is 0 or 3) { w.Second("--test-gc"); Thread.Sleep(2500); w.Second("--test-gc"); Thread.Sleep(2500); Read(w, $"skip[{skip}] after {i + 1}"); }
+            }
+            if (skip != "-") continue;
+            w.Second("--test-memory=shrink");
+            Thread.Sleep(40000);
+            foreach (string l in w.Log.Split('\n').Where(l => l.Contains("memory meter (shrink)"))) Console.WriteLine(l.TrimEnd());
+        }
+    }
+
     static void Turn(Walls w, string s, bool open, string script, ref int presses)
     {
         switch (s)

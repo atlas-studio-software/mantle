@@ -200,6 +200,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;                     // a real window: in Alt+Tab (TestQuiet: not)
         Crumb("make: SystemBackdrop = TransparentBackdrop");
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "task manager");
         Crumb("make: GetWindowHandle");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         Crumb("make: DwmSetWindowAttribute border colour");
@@ -223,15 +224,15 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         if (!WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-taskmgr.ico", "Mantle.TaskManager", _ctx.Log.Line))
             _shell?.SetNote("icon", "The task manager's own icon is missing from Mantle's folder, so the bar shows the default one.");
         Crumb("make: Activated, AppWindow.Changed and AppWindow.Closing handlers");
-        _win.Activated += (_, a) => { _focused = a.WindowActivationState != WindowActivationState.Deactivated; if (!_focused) _shell?.CloseMenu(); View(); };
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) =>
+        ties.Activated((_, a) => { _focused = a.WindowActivationState != WindowActivationState.Deactivated; if (!_focused) _shell?.CloseMenu(); View(); });
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) =>
         {
             // Close, Alt+F4, the bar's Close: sink out, then the window is destroyed (it is here to free RAM)
             if (_closing) return;
             a.Cancel = true;
             CloseNow("closed", told: false);
-        };
+        });
         _root.SizeChanged += (_, _) => Fit();
         OnTop();
         Crumb("make: ApplyTheme");
