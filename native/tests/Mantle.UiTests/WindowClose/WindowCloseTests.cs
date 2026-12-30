@@ -90,7 +90,7 @@ public class WindowCloseTests : ClipsKit
         using var moving = new WindowsAnimations(true);
         using var r = new WallsWindow("leaves", items: WallsWindow.Pictures(3));
         Thread.Sleep(700);
-        r.Up.LayerBehind();
+        r.Up.LayerAway();
         using var p = new CloseProbe(r.Hwnd, "wallpapers");
         p.Closes(() => r.Click("walls.close"));
         p.OpensAgain(r.Open, () => Win32.WindowsOf(r.Up.Proc.Id, WallsWindow.Title).FirstOrDefault());
