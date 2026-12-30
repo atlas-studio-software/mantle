@@ -125,6 +125,7 @@ internal sealed partial class ShotCardSurface
         _hover = on;
         _lev?.Hover(on);
         Judge();
+        if (!on) ComeDown();
     }
 
     /// The card never takes the keyboard by itself; a click on it gives it (Esc, arrows, Ctrl+S: SHOT-096, 104, 105). Until the

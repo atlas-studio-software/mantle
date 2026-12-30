@@ -385,6 +385,8 @@ public sealed class AutoPauseFeature : IFeature
         _coexistTimer = _clock.Later(TimeSpan.FromMilliseconds(_coexistMs), () => { _coexistTimer = null; ArmCoexist(); _ = CoexistCheck(); });
     }
 
+    readonly Mantle.Core.Logging.SaidOnce _coexistFault = new(), _helperFault = new();   // looked at for as long as Mantle runs
+
     async Task CoexistCheck()
     {
         if (_stopped || _checking) return;
@@ -393,7 +395,9 @@ public sealed class AutoPauseFeature : IFeature
         {
             EnsureMediaWatch();
             var check = _h.Check ?? (() => AutoPauseCoexist.Check(AutoPauseNet.Reads()));
-            var c = await AutoPauseCoexist.CheckSafe(check, Log).ConfigureAwait(true);
+            bool threw = false;
+            var c = await AutoPauseCoexist.CheckSafe(check, why => { threw = true; if (_helperFault.News(why)) Log(why); }).ConfigureAwait(true);
+            if (!threw) _helperFault.Worked();
             if (_stopped) return;
             bool was = _standby;
             _standby = c.InCharge;
@@ -406,8 +410,9 @@ public sealed class AutoPauseFeature : IFeature
             }
             await SyncLink(_standby ? HelperInCharge : "").ConfigureAwait(true);
             Publish();
+            _coexistFault.Worked();
         }
-        catch (Exception e) { Log($"the coexistence check failed: {PlatformWords.Kind(e)}"); }
+        catch (Exception e) { if (_coexistFault.News(PlatformWords.Kind(e))) Log($"the coexistence check failed: {PlatformWords.Kind(e)}"); }
         finally { _checking = false; }
     }
 

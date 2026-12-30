@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Text.RegularExpressions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
+using Mantle.UiTests.QuickSettings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.Screenshot;
@@ -464,5 +465,32 @@ public sealed class ShotCardTests
         app.Says(FormattableString.Invariant($"screenshot-card: the bar went: the card goes to {rest:0} DIP above the corner"), "the card did not come down with the bar");
         Thread.Sleep(700);
         Assert.AreEqual(low, app.Whole("the bar is gone again"), "back where it rested");
+    }
+
+    /// SHOT-405, SHOT-408: quick settings opens under the card: the card rises over it, whole and with nothing of either covered,
+    /// and comes down when it closes. The shadow round the card is seen in both places and takes no click in either (Whole).
+    [TestMethod]
+    public void ShotCard_makes_room_for_an_open_pop_up_of_the_bar_and_its_shadow_takes_no_clicks()
+    {
+        using var app = new ShotCardApp("shotcard-popup", ShotCardApp.Steps("""{"card":{"kind":"text","title":"Copied 3 lines","preview":"Meeting moved to Thursday…","status":"Plain text on the clipboard","life":120000}}"""));
+        app.Card();
+        var low = app.Whole("nothing open");
+        IntPtr h = IntPtr.Zero;
+        bool Showing() => FrameProbe.Showing(h = FrameProbe.Find(app.App.Proc.Id, "Mantle pop-up: Quick settings"));
+        Assert.IsTrue(QsClick.Until(app.App.Find("bar.volume"), Showing, 3000), "quick settings did not open:\n" + app.Tail());
+        app.Says("screenshot-card: a pop-up of the bar opened or closed: the card goes to ", "the card did not make room");
+        ShotCardApp.Away();
+        Thread.Sleep(700);
+        var high = app.Whole("quick settings is open");
+        var pop = Host.Uia.FromHandle(h).BoundingRectangle;
+        Assert.IsTrue(pop.IntersectsWith(low), $"quick settings ({pop}) does not come where the card stood ({low}), so this proves nothing");
+        Assert.IsTrue(high.Bottom <= pop.Top, $"the card ({high}) is not above quick settings ({pop})");
+        Assert.AreEqual(low.Size, high.Size, "the card's size is its own, lifted or not");
+        app.Picture("dark-above-quick-settings");
+
+        Assert.IsTrue(QsClick.Until(app.App.Find("bar.volume"), () => !Showing(), 3000), "quick settings did not close");
+        ShotCardApp.Away();
+        Assert.IsTrue(Host.Until(() => app.Rect() == low, 5000), $"the card ({app.Rect()}) did not come back down to {low}:\n{app.Tail()}");
+        Assert.AreEqual(low, app.Whole("quick settings is closed again"), "back where it stood");
     }
 }

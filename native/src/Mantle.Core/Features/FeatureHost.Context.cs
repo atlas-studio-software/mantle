@@ -133,6 +133,9 @@ public sealed partial class FeatureHost
         public void Broadcast<T>(string ev, T payload)
         {
             if (ev == null || !ev.StartsWith(_f.Name + ".", StringComparison.Ordinal)) throw new SaidArgumentException($"{_f.Name}: its events must start with \"{_f.Name}.\"");
+            // A stop that took longer than its deadline may still have a last word. While the feature is down that word is
+            // right (it takes a pill away); once it is installed again it would be told as the new one's state.
+            if (_f.Gen != _gen) return;
             _h._o.Events.Publish(ev, payload);
         }
 

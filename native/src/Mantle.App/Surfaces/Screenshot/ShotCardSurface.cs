@@ -18,9 +18,10 @@ namespace Mantle.App.Surfaces.Screenshot;
 // THE WINDOW is made for a card and closed IdleCloseMs after the last one went, so at rest there is no window, no timer
 // and no picture. (Kept parked instead, a WinUI window costs tens of MB; made at start, 0.4 to 0.7 % of a core for its
 // first seconds: measured for the clipboard panel.) It never takes the keyboard when it appears; a click on it may.
-// It has ONE size, the largest a card can need plus the way the bar can push it, at the bottom right of the main
-// screen's work area. The card inside is laid out by its content, so no change of words can ever be cut by the window,
-// and the window's SHAPE (a region) follows the card, so everywhere else clicks reach what is below.
+// It has ONE size, the widest a card can need and as high as the main screen's work area, at its bottom right: the card
+// inside is laid out by its content and stands as high as the bar or a pop-up of the bar pushes it, so nothing can ever cut
+// it. The window's SHAPE (a region) is the card and nothing else, so right beside it clicks reach what is below; the shadow
+// round it is a picture in a window of its own that no click ever meets (ClickThroughPicture).
 //
 // .Look = what is drawn; .Life = the time it stays, keys, buttons; .Place = corner, bar, shape, shadow; .Test = --test steps.
 [Surface("screenshot-card", AtStart = true)]
@@ -112,6 +113,7 @@ internal sealed partial class ShotCardSurface : ISurface
         DropPicture();
         StopFollow();
         _lev?.Down();
+        _shade?.Hide();
         if (_visible) { Win32.ShowWindow(_hwnd, Bar.Frame.FrameNative.SW_HIDE); _visible = false; }
         if (_win != null)
         {
@@ -146,7 +148,8 @@ internal sealed partial class ShotCardSurface : ISurface
         _win.Activated += OnActivated;
         _win.Closed += (_, _) => { if (_win != null) { _win = null; Forget(); _ctx.Log.Line("the window was closed from outside"); } };
         _visible = false; _flat = false;
-        ShotCardWindow.Set(_hwnd);
+        if (!Mantle.App.Host.Quiet) _shade = new ClickThroughPicture("Mantle card shadow");
+        ShotCardWindow.Set(_hwnd, _shade?.Hwnd ?? IntPtr.Zero);
         _ctx.Log.Line($"window made in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms");
     }
 
@@ -160,6 +163,7 @@ internal sealed partial class ShotCardSurface : ISurface
         _visible = true;
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "screenshot-card", over, (ok, why) =>
         {
+            _shade?.Under(_hwnd);
             if (!ok) _ctx.Log.Line("the card is not on top: " + why);
             else if (_ctx.Test) _ctx.Log.Line("raised: on top of everything");
         });
@@ -183,9 +187,10 @@ internal sealed partial class ShotCardSurface : ISurface
         StopFollow();
         DropPicture();
         _lev?.Release(); _lev = null;
+        _shade?.Dispose(); _shade = null; _shadeW = _shadeH = 0;
         _shadowKey = ""; _shape = default;
         _visible = false; _hwnd = IntPtr.Zero;
-        ShotCardWindow.Set(IntPtr.Zero);
+        ShotCardWindow.Set(IntPtr.Zero, IntPtr.Zero);
     }
 
     void SetTheme(bool dark)

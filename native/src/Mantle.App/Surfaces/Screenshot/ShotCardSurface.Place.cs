@@ -7,8 +7,10 @@ using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Osd;
-using Mantle.Core.Features.Toasts;
 using Mantle.Core.Features.Corners;
+using Mantle.Core.Features.Osd;
+using Mantle.Core.Features.Screenshot;
+using Mantle.Core.Features.Toasts;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -18,13 +20,14 @@ using Mantle.Core.Platform;
 namespace Mantle.App.Surfaces.Screenshot;
 
 // Where the card stands: the bottom right corner of the main screen's work area, 12 DIP in, as if there were no bar; 12
-// above the bar's pill while that is up, on the hidden pill while it is not (SHOT-116..118, 402..409). It glides with the bar
-// as every pop-up of the bar's corner does (BarFollow): a render transform inside the window, which hit testing and UI
-// Automation both follow; the window itself never moves for the bar.
+// above the bar's pill while that is up, on the hidden pill while it is not, 12 above a pop-up of the bar that is open over it
+// (SHOT-116..118, 402..409; the rule: ShotCardPlace). It glides with the bar as every pop-up of the bar's corner does
+// (BarFollow): a render transform inside the window, which hit testing and UI Automation both follow; the window itself never
+// moves for the bar, only its shadow's does.
 internal sealed partial class ShotCardSurface
 {
-    const double MinW = 240, MaxW = 372, MaxH = 320, Margin = 12, Reach = 96;
-    /// How far round the card its window reaches (the shadow is drawn there, fading out by its edge).
+    const double MinW = 240, MaxW = 372, MaxH = 320, Margin = ShotCardPlace.Margin;
+    /// How far round the card its shadow reaches, fading out by there.
     const double Halo = 20;
     const int LandMs = 60, FollowMs = 60;
     const string CornerKey = "the screenshot card";
@@ -37,6 +40,13 @@ internal sealed partial class ShotCardSurface
     double _s = 1, _reach, _rest, _liftTo, _low, _high;
     (int X, int Y, int W, int H) _shape;
     bool _flat;
+    /// A pop-up of the bar holds it up; that pop-up is gone, but the pointer is on the card.
+    bool _raised, _late;
+    readonly Slip _slip = new();
+    ClickThroughPicture? _shade;
+    int _shadeW, _shadeH, _slides;   // 1: the card slides in, -1: out
+    double _slideAt;
+    bool _slideReduced, _slideDraws, _shadeSaid;
     Win32.RECT _work, _screen;
     string _shadowKey = "";
 
@@ -63,7 +73,7 @@ internal sealed partial class ShotCardSurface
 
     void MoveWindow()
     {
-        double w = Halo + MaxW + Margin, h = Halo + MaxH + Reach + Margin;
+        double w = Halo + MaxW + Margin, h = (_work.Bottom - _work.Top) / _s;
         if (_flat) h = Halo + Math.Max(1, _cardEl.ActualHeight) + Margin;
         int pw = Math.Min(Px(w), _work.Right - _work.Left), ph = Math.Min(Px(h), _work.Bottom - _work.Top);
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, _work.Right - pw, _work.Bottom - ph - (_flat ? Px(LiftNow) : 0), pw, ph, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
@@ -79,6 +89,7 @@ internal sealed partial class ShotCardSurface
         if (_flat) MoveWindow(); else _lift.Y = -LiftNow;
         ShapeFor(_low, _high);
         Shadow();
+        PutShade();
         double w = _cardEl.ActualWidth, h = _cardEl.ActualHeight;
         double x = (_work.Right - _screen.Left) / _s - Margin - w, y = (_work.Bottom - _screen.Top) / _s - Margin - h;
         _lev?.Place((_screen.Right - _screen.Left) / _s, (_screen.Bottom - _screen.Top) / _s, x, y - _liftTo, w, h, _dark);
@@ -99,15 +110,18 @@ internal sealed partial class ShotCardSurface
         });
     }
 
-    /// The shape covers the card at every height between the two lifts, with the halo round it.
+    /// The shape is the card, at every height between the two lifts (and where it slides in from, while it does), and one pixel
+    /// round it: a shape has a hard edge, and the half-covered pixels of the card's round corners must not be cut off.
     void ShapeFor(double low, double high)
     {
         if (_flat) return;
         double rootW = _root.ActualWidth, rootH = _root.ActualHeight, w = _cardEl.ActualWidth, h = _cardEl.ActualHeight;
         if (rootW <= 0 || rootH <= 0) return;
-        double left = rootW - Margin - w - Halo, right = rootW;
-        double top = rootH - Margin - high - h - Halo, bottom = rootH - low;
-        Shape(Px(left), Px(top), Px(right - left), Px(bottom - top));
+        double left = rootW - Margin - w, right = rootW - Margin;
+        double top = rootH - Margin - high - h, bottom = rootH - Margin - low + (_slides != 0 ? SlidePx : 0);
+        // not past the window: only the top gets there, for a card pushed up as far as there is room
+        int x = Math.Max(0, Px(left) - 1), y = Math.Max(0, Px(top) - 1);
+        Shape(x, y, Math.Min(Px(rootW), Px(right) + 1) - x, Math.Min(Px(rootH), Px(bottom) + 1) - y);
     }
 
     void Shape(int x, int y, int w, int h)
@@ -115,7 +129,7 @@ internal sealed partial class ShotCardSurface
         if (_flat || _shape == (x, y, w, h) && w > 0) return;
         bool first = _shape.W <= 0 && w > 0;
         _shape = (x, y, w, h);
-        WindowKinds.ClipToShape(_hwnd, x, y, w, h, Px(LevitateTokens.CardRadius + Margin));
+        WindowKinds.ClipToShape(_hwnd, x, y, w, h, Px(LevitateTokens.CardRadius) + 1);
         if (!first) return;
         // read back once from Windows: a shape that did not take would put an invisible window over the corner
         if (GetWindowRgnBox(_hwnd, out var r) > 0 && Math.Abs(r.Right - r.Left - w) <= 2 && Math.Abs(r.Bottom - r.Top - h) <= 2) return;
@@ -128,29 +142,50 @@ internal sealed partial class ShotCardSurface
     // ------------------------------------------------------------------ the bar
 
     /// How far up it stands at this moment.
-    double LiftNow => BarFollow.Lift(_reach, _rest);
+    double LiftNow => BarFollow.Lift(_reach, _rest) + _slip.At(BarFollow.Now);
 
-    /// How far up from the corner the card stands: 12 above the pill with the bar up, 12 above the hidden pill's top without
-    /// it, and not at all when the pill does not reach under it.
-    (double Up, double Down) OverBar()
+    /// How far up from the corner the card stands (ShotCardPlace), in whole pixels: the card, its shape and its shadow agree.
+    (double Reach, double Hidden) Over(Win32.RECT? popup)
     {
-        if (BarFollow.Bar is not { } pill) return (0, 0);
-        double right = _work.Right - Margin * _s, bottom = _work.Bottom - Margin * _s;
-        double wide = Math.Max(MinW, _cardEl.ActualWidth);                                             // MinW to MaxW; 0 before the first layout
-        if (pill.X + pill.Width <= right - wide * _s || pill.X >= right) return (0, 0);                // a pill that ends short of the corner
-        if (pill.Y + pill.Height / 2 < (_work.Top + _work.Bottom) / 2.0) return (0, 0);                // a bar at the top
-        double top = pill.Y - Margin * _s, reach = Math.Clamp((bottom - top) / _s, 0, Reach);
-        return (reach, BannerGlide.Rest(bottom / _s, top / _s, BarFollow.PillHeight / _s, reach));
+        OsdRect Dip(double x, double y, double w, double h) => new(x / _s, y / _s, w / _s, h / _s);
+        OsdRect? bar = BarFollow.Bar is { } b ? Dip(b.X, b.Y, b.Width, b.Height) : null;
+        OsdRect? pop = popup is { } u ? Dip(u.Left, u.Top, u.Right - u.Left, u.Bottom - u.Top) : null;
+        double wide = Math.Max(MinW, _cardEl.ActualWidth);   // MinW to MaxW; 0 before the first layout
+        var (reach, rest) = ShotCardPlace.Over(Dip(_work.Left, _work.Top, _work.Right - _work.Left, _work.Bottom - _work.Top), wide, _cardEl.ActualHeight, bar, BarFollow.PillHeight / _s, pop);
+        return (Px(reach) / _s, Px(rest) / _s);
+    }
+
+    /// Up for a pop-up of the bar at once. Down again too, but not from under the pointer: a press on the card closes the
+    /// pop-up, and the button that was pressed has to be there still when the finger comes up. Then it waits for ComeDown.
+    void TakePlace()
+    {
+        var bare = Over(null);
+        var next = BarMotion.Popup is { } p ? Over(p) : bare;
+        _late = _visible && _hover && _raised && BarMotion.Popup == null && bare.Reach < _reach;
+        if (_late) { _rest = bare.Hidden; return; }
+        _raised = next.Reach > bare.Reach;
+        (_reach, _rest) = next;
+    }
+
+    /// The pointer left a card that a pop-up of the bar had pushed up: it goes where it belongs.
+    void ComeDown()
+    {
+        if (!_late || !_visible || _leaving) return;
+        _late = false;
+        BarFollow.Popped();
     }
 
     /// Where the bar sends it from here, and the window's shape made to cover every height on the way BEFORE it moves.
     void Aim()
     {
-        (_reach, _rest) = OverBar();
+        double was = LiftNow;
+        TakePlace();
+        if (!_visible) _slip.Start(0, 0);
+        else if (BarFollow.Slides) { _slip.Start(0, 0); _slip.Start(was - LiftNow, BarFollow.Now); }
         double now = LiftNow, to = BarFollow.Target(_reach, _rest);
         double low = Math.Min(now, to), high = Math.Max(now, to);
         if (!_visible) { _low = low; _high = high; _liftTo = to; return; }
-        if (_ctx.Test && Math.Abs(to - _liftTo) >= .5) _ctx.Log.Line(FormattableString.Invariant($"the bar {(to > _liftTo ? "came up" : "went")}: the card goes to {to:0} DIP above the corner"));
+        if (_ctx.Test && Math.Abs(to - _liftTo) >= .5) _ctx.Log.Line(FormattableString.Invariant($"{(BarFollow.Slides ? "a pop-up of the bar opened or closed" : to > _liftTo ? "the bar came up" : "the bar went")}: the card goes to {to:0} DIP above the corner"));
         _liftTo = to;
         if (low >= _low && high <= _high) return;
         _low = Math.Min(_low, low); _high = Math.Max(_high, high);
@@ -161,10 +196,15 @@ internal sealed partial class ShotCardSurface
     void WithBar(bool measured)
     {
         if (_card == null || !_visible) return;
-        if (measured) { Place(); return; }
+        if (measured) { Place(); if (!BarFollow.Slides) Land(); return; }
         Aim();
         if (_flat) MoveWindow(); else _lift.Y = -LiftNow;
-        if (BarFollow.Moving) return;
+        PutShade();
+        if (!BarFollow.Moving) Land();
+    }
+
+    void Land()
+    {
         // it stands still: the shape is the card's own again, once the last step is drawn
         _landing?.Dispose();
         _landing = new DispatcherQueueTimerHandle(_ctx.Dispatcher, LandMs, () => { _landing = null; if (BarFollow.Moving) return; _low = _high = _liftTo; Settle(); });
@@ -183,6 +223,7 @@ internal sealed partial class ShotCardSurface
                 if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
                 if (_card == null) return;
                 if (BarFollow.Up && _reach > 0) OverTheBar();
+                _shade?.Under(_hwnd);
                 CheckHover();
             };
         }
@@ -217,19 +258,20 @@ internal sealed partial class ShotCardSurface
         _follow?.Stop();
         if (_bar != null) _bar.On = false;
         _landing?.Dispose(); _landing = null;
+        _raised = _late = false;
+        StopSliding();
         CornerOccupants.Live.Set(CornerKey, null);
     }
 
     // ------------------------------------------------------------------ the shadow
 
-    /// The float shadow round the card, one bitmap per card size, made off the UI thread. It fades to nothing by the edge
-    /// of the window's shape, so the shape is never seen as a cut.
+    /// The float shadow round the card, one bitmap per card size, made off the UI thread.
     void Shadow()
     {
         double w = _cardEl.ActualWidth, h = _cardEl.ActualHeight, s = _s;
         int wp = (int)Math.Ceiling((w + 2 * Halo) * s), hp = (int)Math.Ceiling((h + 2 * Halo) * s);
         string key = FormattableString.Invariant($"{wp}x{hp}@{s}");
-        if (key == _shadowKey) return;
+        if (key == _shadowKey || _shade == null) return;
         _shadowKey = key;
         var dq = _ctx.Dispatcher;
         _ = System.Threading.Tasks.Task.Run(() =>
@@ -239,16 +281,75 @@ internal sealed partial class ShotCardSurface
             Fade(px, wp, hp, s);
             dq.PostUi("the screenshot card's shadow", () =>
             {
-                if (key != _shadowKey || _win == null) return;
-                _shadow.Source = CssShadow.FromPixels(px, wp, hp);
-                _shadow.Width = wp / s; _shadow.Height = hp / s;
+                if (key != _shadowKey || _win == null || _shade == null) return;
+                bool ok = _shade.Picture(px, wp, hp);
+                (_shadeW, _shadeH) = ok ? (wp, hp) : (0, 0);
+                if (!ok) { ShadeFailed("it could not be made"); return; }
+                PutShade();
             });
         });
     }
 
+    /// Where the card is at this moment, as strong as the card is, right under it.
+    void PutShade()
+    {
+        if (_shade == null || _shadeW == 0 || !_visible || _card == null) return;
+        var (alpha, dy) = Sliding();
+        int x = _work.Right - Px(Margin - Halo) - _shadeW, y = _work.Bottom - Px(Margin - Halo + LiftNow - dy) - _shadeH;
+        if (!_shade.Put(x, y, alpha, _hwnd)) { _shade.Hide(); ShadeFailed("Windows did not draw it"); }
+    }
+
+    void ShadeFailed(string why)
+    {
+        if (_shadeSaid) return;
+        _shadeSaid = true;
+        _ctx.Log.Line("the card has no shadow: " + why);
+    }
+
+    /// The card slides in (1) or out (-1) on composition; its shadow goes the same way, a frame at a time. 0: it just stands.
+    void ShadeSlides(int way)
+    {
+        StopSliding();
+        (_slides, _slideAt, _slideReduced) = (way, BarFollow.Now, LevitateMotion.Reduced());
+        ShapeFor(_low, _high);
+        PutShade();
+        if (way == 0) return;
+        _slideDraws = true;
+        CompositionTarget.Rendering += SlideFrame;
+    }
+
+    void SlideFrame(object? sender, object e)
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        PutShade();
+        if (BarFollow.Now - _slideAt < (_slideReduced ? ReducedMs : _slides > 0 ? SlideInMs : SlideOutMs) + LandMs) return;
+        if (_slides < 0) { StopDrawing(); return; }   // it stays gone until the window is hidden
+        StopSliding();
+        ShapeFor(_low, _high);
+    }
+
+    void StopDrawing()
+    {
+        if (!_slideDraws) return;
+        _slideDraws = false;
+        CompositionTarget.Rendering -= SlideFrame;
+    }
+
+    void StopSliding() { StopDrawing(); _slides = 0; }
+
+    /// The same two tracks SlideIn and SlideOut play on the card.
+    (double Alpha, double Dy) Sliding()
+    {
+        if (_slides == 0) return (1, 0);
+        double t = BarFollow.Now - _slideAt;
+        double seen = LevitateTokens.Ease.Y(t / (_slideReduced ? ReducedMs : _slides > 0 ? FadeInMs : SlideOutMs));
+        double way = LevitateTokens.Ease.Y(t / (_slides > 0 ? SlideInMs : SlideOutMs));
+        return _slides > 0 ? (seen, _slideReduced ? 0 : SlidePx * (1 - way)) : (1 - seen, _slideReduced ? 0 : SlidePx * way);
+    }
+
     static void Fade(byte[] px, int w, int h, double s)
     {
-        // right and below only 12 DIP are in the shape (the card's own margin), left and above all 20
+        // right and below it ends after 12 DIP (the card's own margin): the edge of the screen, or another screen, is there
         double near = (Halo - Margin) * s, run = 10 * s;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)

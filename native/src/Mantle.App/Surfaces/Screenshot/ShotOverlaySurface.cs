@@ -143,7 +143,8 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             _tellAgain = false;
             var windows = new JsonArray();
             foreach (var w in _wins) windows.Add((JsonNode?)w.Hwnd.ToInt64().ToString());
-            if (ShotCardWindow.Hwnd != IntPtr.Zero) windows.Add((JsonNode?)ShotCardWindow.Hwnd.ToInt64().ToString());
+            foreach (var h in new[] { ShotCardWindow.Hwnd, ShotCardWindow.Shadow })
+                if (h != IntPtr.Zero) windows.Add((JsonNode?)h.ToInt64().ToString());
             var args = new JsonObject { ["ok"] = _broken == null, ["windows"] = windows };
             if (_broken != null) args["why"] = _broken;
             await CallAsync(Shot.SurfaceCmd, args);

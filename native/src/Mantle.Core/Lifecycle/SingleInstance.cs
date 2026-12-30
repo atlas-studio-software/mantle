@@ -90,6 +90,7 @@ public sealed class SingleInstance : IDisposable
         var ct = _stop.Token;
         _loop = Task.Run(async () => {
             int failures = 0;
+            var said = new Mantle.Core.Logging.SaidOnce();   // it is tried again for ever
             while (!ct.IsCancellationRequested) {
                 NamedPipeServerStream? server = null;
                 try {
@@ -103,11 +104,12 @@ public sealed class SingleInstance : IDisposable
                         try { onArgs(argv); } catch (Exception e) { onError("a hand-off could not be handled: " + PlatformWords.Kind(e)); }
                     } else onError("a hand-off message could not be read (empty, too long or not a list of arguments)");
                     failures = 0;
+                    said.Worked();
                 } catch (OperationCanceledException) {
                     break;
                 } catch (Exception e) {
                     failures++;
-                    onError($"the hand-off pipe failed ({PlatformWords.Kind(e)}); retrying in {Math.Min(failures, 10)} s");
+                    if (said.News(PlatformWords.Kind(e))) onError($"the hand-off pipe failed ({PlatformWords.Kind(e)}); trying again, at most 10 s apart");
                     try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(failures, 10)), ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                 } finally {
                     server?.Dispose();

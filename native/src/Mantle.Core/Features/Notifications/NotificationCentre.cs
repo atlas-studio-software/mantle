@@ -220,6 +220,8 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
         return tcs.Task;
     }
 
+    readonly Mantle.Core.Logging.SaidOnce _pushFault = new();   // the fallback poll asks for ever
+
     async Task Loop(string why, TaskCompletionSource<JsonObject?> tcs)
     {
         try {
@@ -229,8 +231,9 @@ public sealed class NotificationCentre : IDisposable, INotificationSource
                 if (_gone) break;
                 Publish(p);
             } while (_again && !_gone);
+            _pushFault.Worked();
         } catch (Exception e) {
-            Log($"the notifications push ({why}) threw: {PlatformWords.Kind(e)}");
+            if (_pushFault.News(PlatformWords.Kind(e))) Log($"the notifications push ({why}) threw: {PlatformWords.Kind(e)}");
         } finally {
             _reading = null;
             tcs.TrySetResult(_last);

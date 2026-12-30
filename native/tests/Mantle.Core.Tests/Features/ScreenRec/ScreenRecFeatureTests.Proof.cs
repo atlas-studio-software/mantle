@@ -103,6 +103,35 @@ public sealed partial class ScreenRecFeatureTests
     });
 
     [Fact]
+    public void A_short_game_never_makes_a_new_recording_read_as_resting() => T(async k => {
+        await k.Begin();
+        Proc old = k.P;
+        Task rest = k.R.Host.RestAllAsync("a game runs");
+        await k.Until(() => old.Lines.Count == 2);
+        k.R.Time.AdvanceMs(2_600);                        // the host stops waiting; the first recording's file is not finished
+        await rest;
+        await k.R.Host.WakeAllAsync("the game exited");
+        Assert.True(k.Join.Available);
+        ValueTask<CommandResult> begun = k.Do("start", "{\"kind\":\"window\",\"hwnd\":\"42\"}");
+        await k.Until(() => k.L.Made.Count == 2);
+        k.P.Say(Ready + Started);
+        Assert.True((await begun).Ok);
+        int from = Views(k).Count();
+        k.R.Time.AdvanceMs(6_000);                        // 8 s after the game began: the stop of the first one ends now
+        await k.Until(() => old.Ended);
+        await Task.Delay(20);
+        Assert.True(k.Join.Available, k.Join.Why);
+        Assert.True(k.Join.Active);                       // Win+Shift+S still stops the new one
+        old.Say(Done);
+        Assert.True(k.R.Logged("saved Recording A.mp4"));  // and the first file is still finished and kept
+        Assert.All(Views(k).Skip(from), v => {
+            Assert.Equal("pill", v.GetProperty("show").GetString());
+            Assert.True(v.GetProperty("available").GetBoolean());
+        });
+        Assert.False(k.P.Ended);
+    });
+
+    [Fact]
     public void A_recorder_that_hangs_after_a_game_started_is_ended_in_the_end() => T(async k => {
         await k.Begin();
         Task rest = k.R.Host.RestAllAsync("a game runs");

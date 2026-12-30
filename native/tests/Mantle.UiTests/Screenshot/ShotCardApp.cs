@@ -219,15 +219,24 @@ internal sealed class ShotCardApp : IDisposable
         var win = Shown();
         foreach (var p in new[] { new Point(r.Left + 3, r.Y + r.Height / 2), new Point(r.Right - 4, r.Y + r.Height / 2), new Point(r.X + r.Width / 2, r.Top + 3), new Point(r.X + r.Width / 2, r.Bottom - 4) })
             Assert.AreEqual(win, ShotApp.At(p.X, p.Y), $"{what}: the card's edge at {p} is not the card's window (card {r}); there: \"{Win32.Title(ShotApp.At(p.X, p.Y))}\"");
-        // outside the card and its shadow's 20 the window is not there
-        Assert.AreNotEqual(win, ShotApp.At((int)(r.Left - 24 * s), r.Y + r.Height / 2), $"{what}: the window takes the pointer left of the card");
+        // and it ends there, one pixel out for the soft edge: the shadow round the card is only seen, the pointer belongs to what
+        // lies under it (SHOT-405). While the card slides in the shape is larger: wait for its own.
+        int mx = r.X + r.Width / 2, my = r.Y + r.Height / 2;
+        foreach (var p in new[] { new Point(r.Left - 2, my), new Point(mx, r.Top - 2), new Point(r.Right + 1, my), new Point(mx, r.Bottom + 1),
+            new Point((int)(r.Left - 5 * s), r.Y + r.Height / 2), new Point((int)(r.Left - 15 * s), r.Y + r.Height / 2), new Point(r.X + r.Width / 2, (int)(r.Top - 5 * s)),
+            new Point(r.X + r.Width / 2, (int)(r.Top - 15 * s)), new Point((int)(r.Right + 5 * s), r.Y + r.Height / 2), new Point(r.X + r.Width / 2, (int)(r.Bottom + 5 * s)) })
+        {
+            Host.Until(() => ShotApp.At(p.X, p.Y) != win, 1500);
+            var there = ShotApp.At(p.X, p.Y);
+            Assert.IsFalse(there == win || Win32.Title(there) == "Mantle card shadow", $"{what}: the card's shadow at {p} takes the pointer (card {r}); there: \"{Win32.Title(there)}\"");
+        }
         return r;
     }
 
     /// The lift the card says it stands at (DIP above the corner).
     public double Lift()
     {
-        var m = Regex.Matches(Log, @"screenshot-card: (?:placed: card \S+ DIP, lift (\d+)|the bar (?:came up|went): the card goes to (\d+) DIP)");
+        var m = Regex.Matches(Log, @"screenshot-card: (?:placed: card \S+ DIP, lift (\d+)|(?:the bar came up|the bar went|a pop-up of the bar opened or closed): the card goes to (\d+) DIP)");
         if (m.Count == 0) return 0;
         var g = m[^1].Groups;
         return double.Parse(g[1].Success ? g[1].Value : g[2].Value);

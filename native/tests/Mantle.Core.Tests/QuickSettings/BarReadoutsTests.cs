@@ -107,6 +107,49 @@ public class BarReadoutsTests
         Assert.True(k.Said("mantle: volume: " + VolumeView.NoLevel));
     });
 
+    /// Without a playback device the sidecar says so every 30 s for as long as the PC runs.
+    [Fact]
+    public void No_sound_device_is_said_once_and_a_device_plugged_in_is_shown_at_once_BAR_701() => T(async k => {
+        const string none = "{\"ok\":false,\"reason\":\"there is no default playback device\",\"via\":\"device\"}";
+        k.Make();
+        k.P.Handle("volume", _ => PlatformReply.Success(J("{\"ok\":false,\"reason\":\"no playback device\"}")));
+        await Settle(k);
+        int Said(string s) => k.Lines.Count(l => l.Contains(s, StringComparison.Ordinal));
+        int before = k.Asked("volume").Count();
+        for (int i = 0; i < 20; i++) { k.P.Raise("volume", none); await Settle(k); }
+        Assert.Equal((1, 1), (Said("volume watch: there is no default playback device"), k.Asked("volume").Count() - before));
+
+        k.P.Raise("volume", none.Replace("there is no default playback device", "the playback device refused its volume control"));   // another reason
+        await Settle(k);
+        Assert.Equal((1, 2), (Said("volume watch: the playback device refused"), k.Asked("volume").Count() - before));
+
+        k.P.Raise("volume", "{\"ok\":true,\"level\":35,\"muted\":false,\"via\":\"device\"}");   // plugged in: the push itself is the news
+        await Settle(k);
+        Assert.Equal(35, QsParts.Num(k.R.Volume!["level"]));
+        Assert.Equal(2, k.Asked("volume").Count() - before);
+
+        k.P.Raise("volume", none);   // and pulled out again: said again
+        await Settle(k);
+        Assert.Equal((2, 3), (Said("volume watch: there is no default playback device"), k.Asked("volume").Count() - before));
+        Assert.True(QsParts.IsFalse(k.R.Volume!["ok"]));
+    });
+
+    /// A device whose listener Windows refuses can still be read: the glyph keeps following it, without a line each time.
+    [Fact]
+    public void A_refused_listener_is_said_once_and_the_level_is_still_read_BAR_701() => T(async k => {
+        k.Make();
+        int level = 40;
+        k.P.Handle("volume", _ => PlatformReply.Success(J("{\"level\":" + level + ",\"muted\":false}")));
+        const string refused = "{\"ok\":false,\"reason\":\"Windows refused the volume listener\"}";
+        k.P.Raise("volume", refused);
+        await Settle(k);
+        level = 55;
+        k.P.Raise("volume", refused);
+        await Settle(k);
+        Assert.Equal(55, QsParts.Num(k.R.Volume!["level"]));
+        Assert.Single(k.Lines, l => l.Contains("volume watch: ", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void Volume_get_waits_for_the_first_push_while_the_sidecar_starts() => T(async k => {
         k.Make(start: false);

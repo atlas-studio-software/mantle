@@ -87,7 +87,7 @@ public sealed partial class QsService
             o.Platform.On("volume", e => OnVolume(e.Body));
             o.Platform.On("btdevices", e => OnBtPush(e.Body));
             // BAR-683: a sidecar that restarted forgot the lease; an open panel takes it again at once
-            o.Platform.OnReady(() => { if (_watching) { _o.Log("qs: the sidecar restarted while the panel was open, so the watch is taken again"); _ = LeaseAsync("the sidecar restarted while the panel was open"); } });
+            o.Platform.OnReady(() => { _volumeFault.Worked(); if (_watching) { _o.Log("qs: the sidecar restarted while the panel was open, so the watch is taken again"); _ = LeaseAsync("the sidecar restarted while the panel was open"); } });
         }
     }
 
@@ -324,17 +324,24 @@ public sealed partial class QsService
 
     // ---- the store (main.js qsStore): a part's newest reading; `at` is when it was ASKED FOR
 
+    readonly Mantle.Core.Logging.SaidOnce _volumeFault = new();
+
     /// The CoreAudio listener's push. A push that says the listener failed is not a volume: it is logged, and the volume is
-    /// read the ordinary way (BAR-701).
+    /// read the ordinary way (BAR-701). Without a playback device the sidecar looks again every 30 s and says the same thing
+    /// each time: that is said once, and the volume is read again only while a level can be read without the listener.
+    /// A device that is there again is a good push of its own, at once.
     void OnVolume(JsonElement body)
     {
         if (body.ValueKind != JsonValueKind.Object) return;
         var part = Detach(body, "ev");
         if (QsParts.IsFalse(part["ok"])) {
-            _o.Log($"mantle: volume watch: {QsParts.Str(part["reason"]) ?? "failed without a reason"}; the glyph updates when the panel opens");
-            _ = ReadVolumeAsync();
+            string why = QsParts.Str(part["reason"]) ?? "failed without a reason";
+            bool news = _volumeFault.News(why);
+            if (news) _o.Log($"mantle: volume watch: {why}; the glyph updates when the panel opens");
+            if (news || (_latest.TryGetValue("volume", out var had) && QsParts.IsOk(had))) _ = ReadVolumeAsync();
             return;
         }
+        _volumeFault.Worked();
         Store("volume", QsParts.Normalize(part, "the volume"), _o.Host.NowMs, publish: true);
     }
 

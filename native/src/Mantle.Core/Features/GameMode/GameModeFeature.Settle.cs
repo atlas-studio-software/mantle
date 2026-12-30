@@ -31,6 +31,7 @@ public sealed partial class GameModeFeature
     string? _sig;
     bool _due, _again, _looping, _stopping, _checked, _holding;
     int _tries;
+    readonly Mantle.Core.Logging.SaidOnce _stepFault = new(), _readFault = new();   // both are tried again every 30 s
     string? _fileWhy, _backWhy;
     LastWords? _last;
     IDisposable? _retry;
@@ -57,7 +58,7 @@ public sealed partial class GameModeFeature
             try { await StepAsync().ConfigureAwait(true); }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                _ctx.Log($"applying or putting back stopped ({PlatformWords.Kind(e)})");
+                if (_stepFault.News(PlatformWords.Kind(e))) _ctx.Log($"applying or putting back stopped ({PlatformWords.Kind(e)})");
                 _backWhy = "Something went wrong while changing a setting: " + PlatformWords.Why(e);
                 Later();
             }
@@ -99,6 +100,7 @@ public sealed partial class GameModeFeature
                 _ctx.Log($"{(game!.Builtin ? game.Name : "an added game")} is in front. {now.Text}");
             }
         }
+        _stepFault.Worked();
         if (ok) _tries = 0; else Later();
     }
 
@@ -122,7 +124,8 @@ public sealed partial class GameModeFeature
         _fileWhy = r.Unreadable is null ? r.Note is null ? null : Cap(r.Note) + "."
             : r.KeptAs is null ? $"The values from before your last game are not put back yet: {r.Unreadable}. Mantle tries again."
             : $"The values from before your last game could not be read ({r.Unreadable}), so check the power mode in Windows' settings. The file was kept as {System.IO.Path.GetFileName(r.KeptAs)}.";
-        if (r.Unreadable is not null) _ctx.Log($"the restore file could not be read: {(r.KeptAs is null ? "it cannot be opened" : "kept aside")}");
+        if (r.Unreadable is null) _readFault.Worked();
+        else if (_readFault.News(r.KeptAs is null ? "open" : "kept")) _ctx.Log($"the restore file could not be read: {(r.KeptAs is null ? "it cannot be opened" : "kept aside")}");
         if (r.Unreadable is not null && r.KeptAs is null) return false;
         _checked = true;
         _items = r.Items.ToList();

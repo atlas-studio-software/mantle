@@ -38,6 +38,7 @@ public class AutoPauseServeTests
         public AutoPauseHost? Host;
         public readonly List<int> Binds = new();
         public int Closed;
+        public AutoPauseCoexist.Verdict Helper = Free;
         public void Ms(double ms) { for (double t = 0; t < ms; t += 50) T.AdvanceMs(Math.Min(50, ms - t)); }
         public bool Logged(string part) => R.Lines.Any(l => l.Contains(part, StringComparison.Ordinal));
         /// Every transport command the feature sent (each is a --test dry run): play, pause, toggle, next, previous.
@@ -65,7 +66,7 @@ public class AutoPauseServeTests
         k.R.Platform.Answer("autopause.peaks", "{\"ok\":true,\"warming\":false,\"sessions\":[]}");
         if (switchOn is bool on) k.R.Stores.Get("features.json").Put("autopause", JsonValue.Create(on));
         var media = Media();
-        var h = new AutoPauseFeature.Host(Clock: new HostClock(time, loop), Check: () => Task.FromResult(Free),
+        var h = new AutoPauseFeature.Host(Clock: new HostClock(time, loop), Check: () => Task.FromResult(k.Helper),
             Get: (port, route, ms, c) => Task.FromResult(LinkReply.Failed("ECONNREFUSED")),   // nobody else hosts
             Bind: (p, host) => { k.Binds.Add(p); k.Host = host; return new Unsub(() => k.Closed++); },
             Ports: AutoPauseFeature.PortsFor(true, Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -121,6 +122,27 @@ public class AutoPauseServeTests
         Assert.True(k.Logged("in charge: the standalone helper is off"));
         Serving(k);
         await PingAndNow(k, readOnly: true);
+        Assert.Equal(0, k.Transport);
+    });
+
+    // AUTO-110: the port is closed for the standalone helper, whatever the switch says, and opened again when the helper goes
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_port_is_closed_while_the_standalone_helper_is_in_charge_and_opened_again_after(bool on) => T(on, async k =>
+    {
+        k.Ms(2000);
+        Serving(k);
+        k.Helper = new(true, "enabled", null, null, AutoPauseCoexist.InChargeWords);
+        k.Ms(AutoPauseFeature.CoexistMsDefault + 100);
+        Assert.Equal(1, k.Closed);
+        k.Ms(5000);
+        Assert.Single(k.Binds);
+        k.Helper = Free;
+        k.Ms(AutoPauseFeature.CoexistMsDefault + 2000);
+        Assert.Equal(new[] { Port, Port }, k.Binds);
+        Assert.Equal(1, k.Closed);
+        await PingAndNow(k, readOnly: !on);
         Assert.Equal(0, k.Transport);
     });
 

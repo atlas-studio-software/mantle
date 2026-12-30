@@ -37,7 +37,7 @@ internal sealed partial class ShotCardSurface
     LevitatePanel? _lev;
     Grid _root = null!, _slide = null!, _picBox = null!;
     LauncherGrid _cardEl = null!;
-    Image _shadow = null!, _img = null!;
+    Image _img = null!;
     Border _glyphOpen = null!, _check = null!, _time = null!;
     ScaleTransform _timeScale = null!;
     TextBlock _title = null!, _preview = null!, _status = null!, _warnText = null!;
@@ -165,13 +165,10 @@ internal sealed partial class ShotCardSurface
         _cardEl.GotFocus += OnGotFocus;
         _cardEl.LostFocus += (_, _) => LaterKeyFocus();
 
-        _shadow = new Image { Stretch = Stretch.Fill };
-        var shadowHost = new Canvas { Children = { _shadow }, IsHitTestVisible = false };   // a canvas asks for no size, so an old shadow never holds the card wide
-        Canvas.SetLeft(_shadow, -Halo); Canvas.SetTop(_shadow, -Halo);
         _slide = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(Halo, Halo, Margin, Margin),
-            Children = { shadowHost, _cardEl },
+            Children = { _cardEl },
         };
         var glide = new Grid { RenderTransform = _lift, Children = { _slide } };
         _root = new Grid { RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, Children = { glide } };
@@ -267,6 +264,7 @@ internal sealed partial class ShotCardSurface
 
     void SlideIn(bool fresh)
     {
+        ShadeSlides(fresh ? 1 : 0);
         if (!fresh) { LevitateMotion.Play(_slide, new[] { new Track("opacity", 1, 1, 1, 0, LevitateTokens.Ease), new Track("translateY", 0, 0, 1, 0, LevitateTokens.Ease) }); return; }
         LevitateMotion.Play(_slide, new[]
         {
@@ -278,6 +276,7 @@ internal sealed partial class ShotCardSurface
     /// Returns how long it takes.
     int SlideOut()
     {
+        ShadeSlides(-1);
         LevitateMotion.Play(_slide, new[]
         {
             new Track("opacity", 1, 0, SlideOutMs, 0, LevitateTokens.Ease),

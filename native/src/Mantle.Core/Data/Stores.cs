@@ -19,6 +19,7 @@ public sealed class Stores : IStores, IDisposable
     readonly ILogSink _log;
     readonly Dictionary<string, JsonStore> _open = new(StringComparer.OrdinalIgnoreCase);
     Timer? _poll;
+    readonly SaidOnce _pollFault = new();   // the poll runs every second: a fault that stays is one line
 
     public Stores(string dataRoot, SafeFile files, ILogSink log)
     {
@@ -58,7 +59,7 @@ public sealed class Stores : IStores, IDisposable
     {
         var t = every ?? TimeSpan.FromSeconds(1);
         _poll?.Dispose();
-        _poll = new Timer(_ => { try { CheckNow(post); } catch (Exception e) { _log.Line("stores: a check failed: " + PlatformWords.Kind(e)); } }, null, t, t);
+        _poll = new Timer(_ => { try { CheckNow(post); _pollFault.Worked(); } catch (Exception e) { if (_pollFault.News(PlatformWords.Kind(e))) _log.Line("stores: a check failed: " + PlatformWords.Kind(e)); } }, null, t, t);
     }
 
     public void Dispose()

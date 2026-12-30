@@ -180,8 +180,7 @@ public sealed class CornersFeature : IFeature
     void Look()
     {
         Looks++;
-        try { Poll(); }
-        catch (Exception e) { _ctx.Log($"a corner poll threw: {PlatformWords.Kind(e)}"); }
+        PollSafe();
         if (_watching && !_stopped && _timer == null && _st.Phase == "dwell")
             _timer = _clock.Later(TimeSpan.FromMilliseconds(CornerRules.CornerPollMs), Tick);
     }
@@ -224,9 +223,16 @@ public sealed class CornersFeature : IFeature
         _timer = null;
         if (!_watching || _stopped) return;
         if (!_polling) { Look(); return; }
-        try { Poll(); }
-        catch (Exception e) { _ctx.Log($"a corner poll threw: {PlatformWords.Kind(e)}"); }
+        PollSafe();
         if (_watching && !_stopped) _timer = _clock.Later(TimeSpan.FromMilliseconds(CornerRules.CornerPollMs), Tick);
+    }
+
+    readonly Mantle.Core.Logging.SaidOnce _pollFault = new();   // ten looks a second: a fault that stays is one line
+
+    void PollSafe()
+    {
+        try { Poll(); _pollFault.Worked(); }
+        catch (Exception e) { if (_pollFault.News(PlatformWords.Kind(e))) _ctx.Log($"a corner poll threw: {PlatformWords.Kind(e)}"); }
     }
 
     void Poll()

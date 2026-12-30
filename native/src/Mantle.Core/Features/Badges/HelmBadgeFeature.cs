@@ -133,6 +133,8 @@ public sealed class HelmBadgeFeature : IFeature
 
         void Post(Action a) => _f._clock.Post(() => { if (!_closed && !_f._stopped) a(); });
 
+        readonly Mantle.Core.Logging.SaidOnce _armFault = new();   // tried again every 30 s
+
         /// The folder's watch, else (missing folder) its parent's, else a 30 s retry.
         void Arm()
         {
@@ -146,6 +148,7 @@ public sealed class HelmBadgeFeature : IFeature
                     w.Error += (_, _) => Post(() => { Drop(); _f._ctx.Log($"source {_i + 1}: the folder watch stopped; looking again"); Arm(); Read(); });
                     w.EnableRaisingEvents = true;
                     _fsw = w;
+                    _armFault.Worked();
                     _parent?.Dispose(); _parent = null;
                     _retry?.Dispose(); _retry = null;
                     return;
@@ -160,7 +163,7 @@ public sealed class HelmBadgeFeature : IFeature
                     _parent = p;
                     return;
                 }
-            } catch (Exception ex) { _f._ctx.Log($"source {_i + 1}: the folder cannot be watched ({ex.GetType().Name})"); Drop(); }
+            } catch (Exception ex) { if (_armFault.News(ex.GetType().Name)) _f._ctx.Log($"source {_i + 1}: the folder cannot be watched ({ex.GetType().Name})"); Drop(); }
             if (_parent == null && _retry == null)
                 _retry = _f._clock.Later(TimeSpan.FromMilliseconds(RetryMs), () => { _retry = null; if (!_closed) { Arm(); Read(); } });
         }

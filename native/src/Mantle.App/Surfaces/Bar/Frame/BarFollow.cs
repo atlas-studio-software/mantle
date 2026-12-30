@@ -75,7 +75,7 @@ internal static class BarFollow
     }
 
     /// A pop-up of the bar opened, moved or closed: what it stands under or no longer does slides there (240 ms).
-    static void Popped()
+    internal static void Popped()
     {
         Slides = !LevitateMotion.Reduced();
         try { Step(true); } finally { bool on = Slides; Slides = false; if (on) _poppedAt = Now; }
