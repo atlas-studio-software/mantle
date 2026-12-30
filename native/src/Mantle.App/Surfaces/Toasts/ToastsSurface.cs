@@ -40,7 +40,7 @@ namespace Mantle.App.Surfaces.Toasts;
 // --test: the window follows TestQuiet unless MANTLE_TEST_VISIBLE=1. A surface.show in a --test run runs the next step
 // of MANTLE_TEST_TOASTS (a JSON list: {"cmd":"testShow"|"testOwn"|"testIds", ...args}; "at":[x,y] in a step places the
 // window's bottom right there, physical px), so the UI tests and the screenshot pairs never touch Windows' own
-// notifications. A surface.hide takes every card down.
+// notifications. A surface.hide takes every card down. MANTLE_TEST_TOASTS_DRAWFAIL=1 makes every new card fail to draw.
 //
 // THE GLIDE: the bar says when it starts to come or go (BarMotion), and the window itself moves with it, frame by frame,
 // only for that long (BannerGlide; nothing is drawn or laid out again, the glass follows the window). Cards that stay
@@ -209,6 +209,7 @@ internal sealed class ToastsSurface : ISurface
     void Add(IReadOnlyList<ToastCard> cards)
     {
         if (cards.Count == 0) return;
+        if (_ctx.Test && Environment.GetEnvironmentVariable("MANTLE_TEST_TOASTS_DRAWFAIL") == "1") throw new SaidException("a made-up fault (MANTLE_TEST_TOASTS_DRAWFAIL)");
         MakeWindow();
         _early = false;
         _idle?.Dispose(); _idle = null;

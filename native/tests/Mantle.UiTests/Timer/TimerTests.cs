@@ -154,22 +154,25 @@ public class TimerTests
     // ---- the cell itself (TIMER-003, 004, 006, 007, 009) -------------------------------------------------------------------
 
     /// The time stands in a field of a fixed width, so the strip does not twitch as it counts; paused it changes its glyph and
-    /// its ink and stands still; Esc and a second press close the menu and the app before has the keyboard again.
+    /// stands still, its time as strong as before (the look contract: no paler ink on the bare bar, a state is shown by
+    /// content, never by dimming); Esc and a second press close the menu. Esc asks for the app before to have the keyboard again;
+    /// a --test run stops at the asking (TOP-077 is live only, and the app on this bar is made up), the giving is
+    /// TopBarMenuCommandsTests' in the Core tests.
     [TestMethod]
-    public void The_cell_keeps_its_width_as_it_counts_and_changes_its_glyph_and_ink_when_paused()
+    public void The_cell_keeps_its_width_as_it_counts_and_changes_its_glyph_when_paused()
     {
         using var rig = ToolRig.Launch("timer-cell");
         using var front = new Host.Fixture("Notes - Harbor", 300, 300, Host.Fixture.Native);
         Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the test's own app could not be put in front");
         double s = Win32.GetDpiForWindow(rig.BarHwnd) / 96.0;
 
-        // a real click opens the menu, Esc closes it and gives the keyboard back; then open and closed by the button alone
+        // a real click opens the menu, Esc closes it and asks for the keyboard to go back; then open and closed by the button alone
         ClickOn(rig, "topbar.tool.timer");
         rig.Find(rig.Bar, "topbar.menu.0");
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == rig.BarHwnd, 4000), "the open menu has no keyboard, so Esc could not reach it");
         FrameProbe.Tap(0x1B);
         Assert.IsTrue(Host.Until(() => ToolRig.Peek(rig.Bar, "topbar.menu.0") == null, 3000), "Esc left the menu open:\n" + rig.Tail());
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == front.Hwnd, 3000), "after Esc the keyboard is not back in the app before");
+        rig.Says("topbar: menu closed (Escape; refocus yes)", "Esc did not ask for the app before to have the keyboard again");
         Thread.Sleep(Again);
         ClickOn(rig, "topbar.tool.timer");
         rig.Find(rig.Bar, "topbar.menu.0");
@@ -188,7 +191,7 @@ public class TimerTests
         Assert.AreEqual(1, seen.Select(x => (x.Left, x.Width)).Distinct().Count(), "the cell moves as the time counts: " + string.Join(" ", seen.Select(x => $"{x.Left}+{x.Width}").Distinct()));
         Assert.IsTrue(seen[0].Width >= (13 + 5 + 4.6 * 6) * s, $"the cell has no room for its glyph and 4.6 digits ({seen[0].Width} px at {s:0.##})");
 
-        // paused: another glyph, a paler time that stands still
+        // paused: another glyph, and a time that stands still in the same full ink
         var run = Cell(rig).Rect;
         var glyph = new System.Drawing.Rectangle(run.Left, run.Top, run.Width / 3, run.Height);
         var digits = new System.Drawing.Rectangle(run.Left + run.Width * 2 / 5, run.Top, run.Width * 3 / 5, run.Height);
@@ -201,7 +204,7 @@ public class TimerTests
         Thread.Sleep(600);
         Assert.IsFalse(glyphRun.SequenceEqual(Px(glyph)), "a paused timer has the running one's glyph");
         double inkPaused = Darkest(digits);
-        Assert.IsTrue(inkPaused > inkRun + 15, $"the paused time is not paler: its darkest reads {inkPaused:N0}, running {inkRun:N0}");
+        Assert.AreEqual(inkRun, inkPaused, 15, "the paused time is not drawn in the running one's full ink (darkest pixel, running then paused)");
         string still = Cell(rig).Ink;
         Thread.Sleep(2200);
         Assert.AreEqual(still, Cell(rig).Ink, "the paused time still counts");
@@ -240,15 +243,18 @@ public class TimerTests
 
     // ---- what the strip says when something did not work (TIMER-025, 027) ----------------------------------------------------
 
-    /// Mantle's banners are switched off, so the done pop-up cannot come: the strip says the timer is done. The timer is
-    /// switched off too: a pick in its menu is refused, and the strip says so.
+    /// The page of the banners cannot draw the done pop-up (switching the banners off does not stop it, Mantle's own cards come
+    /// all the same): the strip says the timer is done. Then the timer is switched off: a pick in its menu is refused, and the strip says so.
     [TestMethod]
     public void A_pop_up_that_cannot_come_and_a_refused_pick_are_said_on_the_bar()
     {
-        using var rig = ToolRig.Launch("timer-notes", r => System.IO.File.WriteAllText(System.IO.Path.Combine(r.Ud, "features.json"), "{\n  \"toasts\": false\n}"));
+        using var rig = ToolRig.Launch("timer-notes", env: new() { ["MANTLE_TEST_TOASTS_DRAWFAIL"] = "1" });
         Custom(rig, "3s");
         rig.Says("timer: a 3 s timer started", "3s started no timer");
-        rig.Says("timer: the done pop-up failed (", "the done pop-up did not count as failed", 16000);
+        rig.Says("timer: done (3 s)", "the timer never ended", 8000);
+        // in Mantle's first half minute a card has 30 s to come up (TimerFeature.DrawnAtStartMs)
+        rig.Says("timer: the done pop-up failed (", "the done pop-up did not count as failed", 40000);
+        Assert.IsFalse(rig.Shown(ToolRig.ToastTitle), "the pop-up is up after all");
         rig.NameIs(rig.Bar, "topbar.note", n => n == "Timer done: 3 s", "the strip does not say the timer is done");
         Host.Screenshot("timer-note-done");
         rig.OpenTimerMenu();
