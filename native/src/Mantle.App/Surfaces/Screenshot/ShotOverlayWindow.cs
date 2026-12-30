@@ -72,6 +72,8 @@ internal sealed class ShotOverlayWindow
 
     public int Number { get; }
     public IntPtr Hwnd { get; }
+    /// The page's own compositor: it says when what the page drew has been handed over.
+    public Microsoft.UI.Composition.Compositor Compositor => Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(_page).Compositor;
     public PxRect Rect { get; private set; }
     public double Scale { get; private set; } = 1;
     public RegionSelector? Pick { get; private set; }
