@@ -186,7 +186,7 @@ public class MediaTests
         Logged(dir, "media: the chip shows Player (playing)", "the chip did not paint", 15000);
         ClickEl(app.Find("bar.media.toggle"));
         // Something else can be wrong at the same time and the pip says them all together, so first: was the press heard at all?
-        Logged(dir, "media: chip: Play/pause did not happen", "the press never reached the chip's button", 8000);
+        Logged(dir, "media: chip: play/pause did not happen", "the press never reached the chip's button", 8000);
         var pip = app.TryFind("bar.more.pip", 8000);
         Assert.IsNotNull(pip, "no pip on more after a refused press. Log:\n" + Tail(dir));
         Assert.IsTrue(Host.Until(() => Help(pip!).Contains("Playback did not respond: Play/pause did not happen: the app said no"), 3000), "the pip does not say it: " + Help(pip!));
