@@ -61,8 +61,10 @@ public partial class FilesHandTests
             double Far() => r.El("files-pane-seek").Patterns.RangeValue.Pattern.Value.Value;
             r.Note = () => $"the button: {r.Text("files-pane-play")}, the time: {r.Text("files-pane-time")}";
             Assert.AreEqual("Play", r.Text("files-pane-play"), name + " before it is played");
+            double first = Far();   // a film that is only loaded may stand a frame past 0: what counts is that it stands still
             Thread.Sleep(1200);
-            Assert.AreEqual(0, Far(), .01, name + " plays before anybody asked");
+            double then = Far();
+            Assert.IsTrue(first == then && then < .1, $"{name} plays before anybody asked: at {first}, 1.2 s later at {then}");
             r.Click("files-pane-play");
             r.Until(() => r.Text("files-pane-play") == "Pause", name + ": the button did not turn into Pause");
             r.Until(() => Far() > 1, name + " does not get any further", 10000);
@@ -140,6 +142,9 @@ public partial class FilesHandTests
         r.Until(() => r.Text("files-pane-name") != film, "the pane still shows the deleted film");
         Thread.Sleep(1000);
         Alive();
+        step = "the deleted film brought back"; r.Click("files-undo");   // out of the Recycle Bin again: it is as it was
+        r.Until(() => File.Exists(r.In(film)), "Undo did not bring the film back", 10000);
+        r.Sees("another.mp4,pages.pdf,song.m4a," + film, "after Undo");
 
         step = "the window closed on a playing film"; Play("another.mp4");
         r.Click("files-close");
