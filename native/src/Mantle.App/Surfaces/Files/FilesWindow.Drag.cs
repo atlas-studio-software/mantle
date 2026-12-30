@@ -103,7 +103,7 @@ internal sealed partial class FilesWindow
         }
         finally
         {
-            if (slow != null) { slow.Stop(); _timers.Remove(slow); }
+            _timers.GiveBack(slow);
             _dragOutLive = false; _mine = null; _ready = null; _dragAt = null; s_pins = Array.Empty<string>();
         }
     }

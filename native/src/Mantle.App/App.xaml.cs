@@ -609,6 +609,7 @@ public partial class MantleApp : Application
         if (_look is { } look) {
             parts.Run("glass", "The see-through look", () => {
                 if (_queue != null) Mantle.App.Shell.Glass.DesktopGlass.Feed(look.Look, _queue);   // the see-through look's still and tint (look.md)
+                if (_queue != null) Mantle.App.Shell.Windowing.WindowTidy.Start(_queue);   // closed windows give back what they held (lane n-mem)
                 // lane r10-look: Mantle publishes look.json `desktop` (Windows' wallpaper and its still; no top band on v2, lane
                 // r13-desktop-record), even with sync off; a game rest keeps the last record
                 Mantle.App.Shell.Glass.DesktopPublish.Start(look.Look, Host.Files, () => _rest?.RestingWhy);
@@ -1299,6 +1300,7 @@ public partial class MantleApp : Application
             case SecondAsk.Memory:
                 if (_memory is { } mem) mem.Write(value ?? "asked");
                 else Host.Log.Line($"mantle: memory ({value}): {Environment.WorkingSet / 1048576.0:0.0} MB working set");
+                _queue?.PostUi("app work", () => Mantle.App.Shell.Diagnostics.MemoryMeter.Write(value ?? "asked", Host.Log.Line));
                 foreach (var f in _hub?.Current.Features ?? System.Collections.Immutable.ImmutableSortedDictionary<string, FeaturePiece>.Empty)
                     Host.Log.Line($"mantle: state ({value}): {f.Key}: {(f.Value.Ok ? "healthy" : "NOT healthy")}{(f.Value.Resting ? " RESTING" : "")}{(f.Value.Stopped ? " STOPPED" : "")}: {f.Value.Reason} | {f.Value.KeysReason}");
                 break;

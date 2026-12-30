@@ -155,6 +155,9 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         NeverFront.Keep(_win, _hwnd, "the volume pill", _ctx.Log.Line);
+        // its own size from the start: Windows makes a new window most of the screen, and it keeps a picture and a shadow that big
+        double s = Win32.GetDpiForWindow(_hwnd) / 96.0;
+        Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, (int)Math.Ceiling(_w * s), (int)Math.Ceiling(_h * s), Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
             // the pane paints the desktop still lined up with the screen under one tint, under its 1 px edge too; no still:
             // its own face (and the log says why)

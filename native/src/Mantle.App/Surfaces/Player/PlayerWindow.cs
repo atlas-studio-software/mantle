@@ -16,6 +16,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using TypedHand = Windows.Foundation.TypedEventHandler<Microsoft.UI.Input.InputNonClientPointerSource, Microsoft.UI.Input.NonClientPointerEventArgs>;
 using Windows.Graphics;
 
 namespace Mantle.App.Surfaces.Player;
@@ -32,7 +33,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     readonly Action<PlayerWindow, string> _gone;
     readonly PlayerEngine _engine;
     readonly PlayerModel _m;
-    readonly List<DispatcherQueueTimer> _timers = new();
+    readonly WindowTimers _timers;
     PlayerSession? _session;
     TaskUi _ui, _tui;                                                        // _tui: the transport's inks, which go white over a picture
     LevitatePanel? _lev;
@@ -50,6 +51,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     public PlayerWindow(ISurfaceContext ctx, bool dark, IPlayerBackend back, Action<PlayerWindow, string> gone)
     {
         _ctx = ctx; _dark = dark; _gone = gone;
+        _timers = new(() => _ctx.Dispatcher, () => Closing);
         _ui = new TaskUi(dark, Log); _tui = new TaskUi(dark, Log); _sui = new TaskUi(dark, Log);
         _engine = new PlayerEngine(ctx.Dispatcher, Log, ctx.Test);
         var clock = new Mantle.Core.Features.HostClock(null, SynchronizationContext.Current ?? new DispatcherQueueSynchronizationContext(ctx.Dispatcher));
@@ -111,6 +113,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "player");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE;
         Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
@@ -125,19 +128,21 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
         PlayerShell.Handle(_hwnd);
         _session = new PlayerSession(_hwnd, _ctx.Dispatcher, _m, Log);
-        _win.Activated += (_, a) =>
+        ties.Activated((_, a) =>
         {
             bool off = a.WindowActivationState == WindowActivationState.Deactivated;
             if (Closing) return;
             Vis(_idle, off);
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
-        };
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) => { if (Closing) return; a.Cancel = true; CloseSoon("closed"); };
+        });
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) => { if (Closing) return; a.Cancel = true; CloseSoon("closed"); });
         _win.Closed += (_, _) => { if (Closing) return; _win = null; CloseSoon("Windows closed it"); };
         _root.SizeChanged += (_, _) => { Layout(); LevPlace(); };
         var nc = InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id);
-        nc.PointerMoved += (_, _) => { if (!Closing && _m.Mini) _m.Stirred(); };
+        TypedHand over = (_, _) => { if (!Closing && _m.Mini) _m.Stirred(); };
+        nc.PointerMoved += over;
+        ties.Also(() => nc.PointerMoved -= over);
     }
 
     void Corners(bool round)
@@ -234,7 +239,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         {
             _engine.Pause();
             Cursor(true);
-            foreach (var t in _timers) t.Stop();
+            _timers.Clear();
             if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
             else if (_win != null) WindowFrame.Hide(_hwnd);
             await Limit(_m.CloseAsync(), "its places");
@@ -391,15 +396,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
 
     // ---- small helpers ----
 
-    DispatcherQueueTimer Once(double ms, Action act)
-    {
-        var t = _ctx.Dispatcher.CreateTimer();
-        t.IsRepeating = false;
-        t.Interval = TimeSpan.FromMilliseconds(ms);
-        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!Closing) act(); };
-        _timers.Add(t);
-        return t;
-    }
+    DispatcherQueueTimer Once(double ms, Action act) => _timers.Once(ms, act);
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
     void Cursor(bool shown)

@@ -69,7 +69,7 @@ internal static class CssShadow
     public static WriteableBitmap FromPixels(byte[] px, int w, int h)
     {
         w = Math.Max(1, w); h = Math.Max(1, h);
-        var bmp = new WriteableBitmap(w, h);
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("shadows", new WriteableBitmap(w, h));
         px.CopyTo(0, bmp.PixelBuffer, 0, w * h * 4);
         bmp.Invalidate();
         return bmp;

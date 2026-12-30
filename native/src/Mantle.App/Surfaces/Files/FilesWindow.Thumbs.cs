@@ -162,7 +162,7 @@ internal sealed partial class FilesWindow
             using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
             using (var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0))) { w.WriteBytes(png); await w.StoreAsync(); await w.FlushAsync(); w.DetachStream(); }
             ms.Seek(0);
-            var bmp = new BitmapImage();
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("files", new BitmapImage());
             await bmp.SetSourceAsync(ms);
             return bmp;
         }

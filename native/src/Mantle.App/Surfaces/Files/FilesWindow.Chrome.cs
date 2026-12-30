@@ -170,11 +170,6 @@ internal sealed partial class FilesWindow
             if (p.IsXButton1Pressed) { e.Handled = true; Back(); }
             else if (p.IsXButton2Pressed) { e.Handled = true; Forward(); }
         }), true);
-        _root.Loaded += (_, _) =>
-        {
-            if (_root.XamlRoot is not { } x) return;
-            x.Changed += (_, _) => { if (_closing || _spare || _root.XamlRoot == null || Math.Abs(_scale - _root.XamlRoot.RasterizationScale) < .001) return; _scale = _root.XamlRoot.RasterizationScale; DragRegions(); LevPlace(); _forceFill = true; Render(); };
-        };
     }
 
     Grid BuildHeader()

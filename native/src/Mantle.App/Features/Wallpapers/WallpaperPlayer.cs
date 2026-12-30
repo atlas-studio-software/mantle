@@ -303,7 +303,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
                 finally { _decode.Release(); }
             });
             if (got is not { } p || _gone || s.Gone) return;
-            var bmp = new WriteableBitmap(p.W, p.H);
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("wallpaper", new WriteableBitmap(p.W, p.H));
             p.Px.CopyTo(bmp.PixelBuffer);
             bmp.Invalidate();
             s.Picture = new ImageBrush { ImageSource = bmp, Stretch = Fit(s.Item.Look), AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
@@ -345,7 +345,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
             await mem.WriteAsync(bytes.AsBuffer());
             if (_gone || s.Gone) return;
             mem.Seek(0);
-            var bmp = new BitmapImage { AutoPlay = !s.Held };
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("wallpaper", new BitmapImage { AutoPlay = !s.Held });
             var el = new Image { Source = bmp, Stretch = Fit(s.Item.Look), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             s.Box.Children.Add(el);
             await bmp.SetSourceAsync(mem);

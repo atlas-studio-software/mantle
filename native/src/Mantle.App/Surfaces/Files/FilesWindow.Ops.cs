@@ -97,7 +97,7 @@ internal sealed partial class FilesWindow
         return false;
     }
 
-    void Gone(Job j) { j.Show?.Stop(); if (j.Show != null) _timers.Remove(j.Show); _jobs.Remove(j); JobsRender(); }
+    void Gone(Job j) { _timers.GiveBack(j.Show); _jobs.Remove(j); JobsRender(); }
 
     void OpEvent(string name, JsonElement e)
     {

@@ -100,7 +100,7 @@ internal static class MediaPics
                     w.DetachStream();
                 }
                 ms.Seek(0);
-                var bmp = new BitmapImage();
+                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage());
                 await bmp.SetSourceAsync(ms);
                 return bmp;
             }

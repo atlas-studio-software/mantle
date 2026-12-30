@@ -81,7 +81,7 @@ internal sealed partial class WallpapersSurface
             if (turn == _pictureTurn && a.Wanted())
             {
                 using var ms = await Stream(bytes);
-                var b = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = a.Wide };
+                var b = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("wallpapers window", new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = a.Wide });
                 await b.SetSourceAsync(ms);
                 if (turn == _pictureTurn && a.Wanted()) a.Take(b);
             }

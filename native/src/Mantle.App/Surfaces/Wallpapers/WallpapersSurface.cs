@@ -249,6 +249,8 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _minimized = false; _ownMax = false;
         ForgetFrame();
+        WindowTies.Empty(_root, _panel, _panelGrid, _body, _left, _views, _over, _foot, _adds, _news, _newsLines, _newsPlate, _warnings, _empty, _chips, _canvas, _scroll,
+            _side, _preview, _previewPhoto, _deeds, _livelyDeeds, _card, _stateBad, _notes, _pageNotes, _editor, _pauseBody, _pauseNotes, _rules, _livelyBody);
     }
 
     void Make()
@@ -263,6 +265,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         _win.AppWindow.SetPresenter(p);
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;
         _win.SystemBackdrop = new TransparentBackdrop();
+        var ties = new WindowTies(_win, "wallpapers");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         int none = Win32.DWMWA_COLOR_NONE; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_BORDER_COLOR, ref none, 4);
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
@@ -274,25 +277,21 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         var win = _win;
-        _win.AppWindow.Changed += OnChanged;
-        _win.AppWindow.Closing += (_, a) =>
+        ties.Changed(OnChanged);
+        ties.Closing((_, a) =>
         {
             if (_closing || !ReferenceEquals(win, _win)) return;
             a.Cancel = true;
             CloseNow("closed");
-        };
+        });
         var root = _root;
         root.SizeChanged += (_, _) => { if (!ReferenceEquals(root, _root)) return; Sized(); LevPlace(); PlaceOver(); };
-        root.Loaded += (_, _) =>
+        ties.Screen(root, (_, _) =>                                         // on another screen, or Windows' scale changed
         {
-            if (root.XamlRoot is not { } x) return;
-            x.Changed += (_, _) =>                                          // on another screen, or Windows' scale changed
-            {
-                if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
-                _scale = now.RasterizationScale;
-                DragRegions(); LevPlace();
-            };
-        };
+            if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
+            _scale = now.RasterizationScale;
+            DragRegions(); LevPlace();
+        });
         ApplyTheme();
         _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");
     }

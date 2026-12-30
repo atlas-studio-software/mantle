@@ -272,7 +272,7 @@ internal sealed partial class FilesWindow
                 uint wide = d.OrientedPixelWidth;
                 w = Math.Min(PaneInner, Math.Max(1, wide / _scale));
                 s.Seek(0);
-                var bmp = new BitmapImage { DecodePixelWidth = (int)Math.Min(wide, Math.Ceiling(PaneInner * _scale)) };
+                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("files", new BitmapImage { DecodePixelWidth = (int)Math.Min(wide, Math.Ceiling(PaneInner * _scale)) });
                 await bmp.SetSourceAsync(s);
                 src = bmp;
             }
@@ -302,7 +302,7 @@ internal sealed partial class FilesWindow
                 await page.RenderToStreamAsync(ms, new PdfPageRenderOptions { DestinationWidth = (uint)Math.Ceiling(PaneInner * _scale) });
                 if (Late(run)) return null;
                 ms.Seek(0);
-                var bmp = new BitmapImage();
+                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("files", new BitmapImage());
                 await bmp.SetSourceAsync(ms);
                 if (Late(run)) return null;
                 var img = new Image { Source = bmp, Width = PaneInner - 2, Stretch = Stretch.Uniform };

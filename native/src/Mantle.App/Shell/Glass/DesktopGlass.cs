@@ -249,7 +249,7 @@ internal static class DesktopGlass
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return null;   // lane shadow-exit-gate: resumed on the UI thread after the exit began: no XAML
         // back on the UI thread (the caller's await): the one copy into the shared bitmap
         long c0 = Stopwatch.GetTimestamp();
-        var bmp = new WriteableBitmap(w, h);
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("glass", new WriteableBitmap(w, h));
         px.CopyTo(bmp.PixelBuffer);
         bmp.Invalidate();
         double ms = Ms(t0), copy = Ms(c0);

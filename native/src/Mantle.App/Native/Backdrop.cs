@@ -60,7 +60,7 @@ internal static class Backdrop
     /// The UI-thread half of Render: the cropped BGRA pixels into a bitmap.
     public static WriteableBitmap ToBitmap(byte[] crop, int cw, int ch, WriteableBitmap? into = null)
     {
-        var bmp = into != null && into.PixelWidth == cw && into.PixelHeight == ch ? into : new WriteableBitmap(cw, ch);
+        var bmp = into != null && into.PixelWidth == cw && into.PixelHeight == ch ? into : Mantle.App.Shell.Diagnostics.MemoryMeter.Own("backdrop strip", new WriteableBitmap(cw, ch));
         crop.CopyTo(bmp.PixelBuffer);
         bmp.Invalidate();
         return bmp;

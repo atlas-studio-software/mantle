@@ -117,7 +117,7 @@ internal static class LevitateStill
 
     static WriteableBitmap Bitmap(FrostBitmap f)
     {
-        var bmp = new WriteableBitmap(f.W, f.H);
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("levitate still", new WriteableBitmap(f.W, f.H));
         f.Bgra.CopyTo(bmp.PixelBuffer);
         bmp.Invalidate();
         return bmp;
