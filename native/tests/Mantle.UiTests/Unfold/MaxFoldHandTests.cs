@@ -72,10 +72,10 @@ public sealed class MaxFoldHandTests
                 StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false) };
             psi.ArgumentList.Add("--passive"); psi.ArgumentList.Add("--parent-pid=" + Environment.ProcessId);
             Proc = Host.Track(Process.Start(psi)!);
-            Proc.OutputDataReceived += (_, e) => {
+            Proc.OutputDataReceived += (sender, e) => {
                 if (e.Data is not { } l || !l.StartsWith('{')) return;
                 JsonElement o = JsonDocument.Parse(l).RootElement;
-                if (o.TryGetProperty("ev", out _)) lock (_said) _said.Add(o); else _answers.Add(o);
+                if (o.TryGetProperty("ev", out JsonElement _)) lock (_said) _said.Add(o); else _answers.Add(o);
             };
             Proc.ErrorDataReceived += (_, _) => { };
             Proc.BeginOutputReadLine(); Proc.BeginErrorReadLine();
