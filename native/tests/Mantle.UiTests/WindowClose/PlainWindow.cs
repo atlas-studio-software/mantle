@@ -22,6 +22,9 @@ internal sealed class PlainWindow : IDisposable
     [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
     [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
     [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint bgr);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(IntPtr name);
@@ -34,7 +37,7 @@ internal sealed class PlainWindow : IDisposable
 
     public IntPtr Hwnd => _hwnd;
 
-    /// Made hidden, in physical pixels.
+    /// Made hidden, in physical pixels. Windows' own fade of a window that comes or goes is off: it is there, or it isn't.
     public PlainWindow(Color c, Rectangle r)
     {
         Host.Guard();
@@ -47,6 +50,9 @@ internal sealed class PlainWindow : IDisposable
             var wc = new WNDCLASS { proc = _proc, inst = inst, brush = brush, name = cls };
             RegisterClassW(ref wc);
             _hwnd = CreateWindowExW(0, cls, "", WS_POPUP, r.X, r.Y, r.Width, r.Height, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
+            int off = 1;
+            if (_hwnd != IntPtr.Zero && DwmSetWindowAttribute(_hwnd, 3 /* DWMWA_TRANSITIONS_FORCEDISABLED */, ref off, 4) is < 0 and int hr)
+                Console.WriteLine($"CLOSE-PROBE the test's plain window keeps Windows' fade: refused (0x{hr:X8})");
             made.Set();
             if (_hwnd != IntPtr.Zero) while (GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
             UnregisterClassW(cls, inst);
@@ -63,11 +69,18 @@ internal sealed class PlainWindow : IDisposable
         return DefWindowProcW(h, m, w, l);
     }
 
-    /// Shown right behind `front`, which keeps the keyboard.
+    /// Shown right behind `front`, which keeps the keyboard. It leaves the always-on-top windows by that, unless `front` is one.
     public void Behind(IntPtr front) => Assert.IsTrue(SetWindowPos(_hwnd, front, 0, 0, 0, 0, NoSizeMoveActivate | Show), "the test's plain window could not be put behind the one under test");
     /// Shown over everything, taking no keyboard.
     public void OnTop() => Assert.IsTrue(SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, NoSizeMoveActivate | Show), "the test's plain window could not be put on top");
     public void Hide() => SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, NoSizeMoveActivate | 0x0004 | Hidden);
+
+    /// How Windows has it, for a message: no title.
+    public string State()
+    {
+        DwmGetWindowAttribute(_hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, 4);
+        return $"style 0x{GetWindowLongPtrW(_hwnd, -16).ToInt64():X8}, extended 0x{GetWindowLongPtrW(_hwnd, -20).ToInt64():X8}, {(Win32.IsWindowVisible(_hwnd) ? "visible" : "not visible")}, cloaked {cloaked}, at {Screenshot.ShotApp.RectOf(_hwnd)}";
+    }
 
     public void Dispose()
     {

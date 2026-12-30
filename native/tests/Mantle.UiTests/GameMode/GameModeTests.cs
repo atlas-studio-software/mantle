@@ -66,8 +66,17 @@ public class GameModeTests
             Assert.IsTrue(Host.Until(() => q.El("qs.gamemode.sub").Name.Contains("standin", StringComparison.OrdinalIgnoreCase), 20000), $"the row says \"{q.El("qs.gamemode.sub").Name}\" with the game open");
             q.Click("qs.gamemode.more");
             q.El("qs.gamemode.row.power", 8000);
-            // a runner's own mode can be the one asked for already; either way nothing is sent
-            Assert.IsTrue(q.Status("qs.gamemode.row.power") is "dry" or "already", $"the power row's status is {q.Status("qs.gamemode.row.power")}: {q.El("qs.gamemode.row.power").Properties.HelpText.ValueOrDefault}");
+            // Windows takes a power mode only on the Balanced plan. There a runner's own mode can be the one asked for
+            // already, and either way nothing is sent; on any other plan the row says so, with that plan's name.
+            var (balanced, plan) = PowerPlan();
+            string status = q.Status("qs.gamemode.row.power"), says = q.El("qs.gamemode.row.power").Properties.HelpText.ValueOrDefault ?? "";
+            Console.WriteLine($"GAMEMODE-POWER plan \"{plan}\", status {status}: {says}");
+            if (balanced) Assert.IsTrue(status is "dry" or "already", $"the power row's status is {status}: {says}");
+            else
+            {
+                Assert.AreEqual("failed", status, $"this PC is on the plan \"{plan}\", where Windows takes no power mode, and the row says: {says}");
+                Assert.AreEqual($"Power mode was not changed: Power mode works only on the Balanced power plan, and this PC is on \"{plan}\". Choose the Balanced plan to use it.", says, "the reason in the power row");
+            }
             Host.Screenshot("gamemode-game-light");
             Assert.IsFalse(File.Exists(Path.Combine(ud, "gamemode-restore.json")), "a test run saved a value to put back");
             Assert.IsTrue(FrameProbe.Showing(q.H), "quick settings closed when a game opened");
@@ -119,6 +128,25 @@ public class GameModeTests
         k.El(item + key + ".choose", 5000);
         Assert.IsTrue(k.Saved("gamemode", "profiles").Contains("\"performance\"", StringComparison.Ordinal), "putting a game back lost its choice");
     }
+
+    /// The power plan this PC is on, asked of Windows itself (the sidecar's words are what is under test).
+    static (bool Balanced, string Name) PowerPlan()
+    {
+        Assert.AreEqual(0u, PowerGetActiveScheme(IntPtr.Zero, out IntPtr p), "Windows did not say which power plan is active");
+        try
+        {
+            var plan = System.Runtime.InteropServices.Marshal.PtrToStructure<Guid>(p);
+            var name = new byte[1024];
+            uint size = (uint)name.Length;
+            Assert.AreEqual(0u, PowerReadFriendlyName(IntPtr.Zero, ref plan, IntPtr.Zero, IntPtr.Zero, name, ref size), "Windows did not say what the power plan is called");
+            return (plan == new Guid("381b4222-f694-41f0-9685-ff5bb260df2e"), System.Text.Encoding.Unicode.GetString(name, 0, (int)size).TrimEnd('\0'));
+        }
+        finally { LocalFree(p); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr plan);
+    [System.Runtime.InteropServices.DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, ref Guid plan, IntPtr sub, IntPtr setting, byte[] name, ref uint size);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
 
     /// The profile's name, with nothing left in it of an earlier run.
     static string Fresh(string profile)

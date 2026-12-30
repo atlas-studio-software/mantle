@@ -310,6 +310,42 @@ public class QuickSettingsTests
         Host.Screenshot("qs-topbar-row-light");
     }
 
+    /// The four headings of More settings and the words on their right share one edge each: 4 in from the row, as the
+    /// prototype draws them (quick.css .qs-head). Power mode alone was inset once, so its heading stood 4 px off the rest.
+    [TestMethod]
+    public void The_four_headings_of_more_settings_line_up_on_both_sides()
+    {
+        var (app, dir) = Launch("qs-heading-edges");
+        using var _ = app;
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: a --test run with MANTLE_TEST_QS", 15000), "the fixture was not taken. Log:\n" + Tail(dir));
+        ClickEl(app.Find("bar.volume"));
+        var w = Panel(app, dir);
+        ClickEl(El(w, "qs.more.row"));
+        Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the More settings view opened", 2000), "More settings did not open. Log:\n" + Tail(dir));
+
+        var button = El(w, "qs.topbar.button");   // as wide as the row, so its edges are the row's
+        var rows = new[] { ("Power mode", "qs.powermode.sub"), ("Game mode", "qs.gamemode.sub"), ("Top bar", "qs.topbar.sub"), ("Hot corners", "qs.corners.sub") }
+            .Select(r => (Name: r.Item1, Value: El(w, r.Item2), Head: Host.Until(() => w.FindFirstDescendant(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text).And(cf.ByName(r.Item1))), 3000)))
+            .ToArray();
+        foreach (var r in rows)
+        {
+            Assert.IsNotNull(r.Head, $"no heading \"{r.Name}\" in More settings");
+            Assert.IsTrue(Host.Until(() => (r.Value.Name ?? "").Length > 0 && r.Value.BoundingRectangle.Width > 0, 4000), $"nothing stands on the right of \"{r.Name}\". Log:\n" + Tail(dir));
+        }
+        string Places() => string.Join("; ", rows.Select(r => $"{r.Name} {r.Head!.BoundingRectangle.Left}..{r.Value.BoundingRectangle.Right} (\"{r.Value.Name}\")")) + $"; the row {button.BoundingRectangle.Left}..{button.BoundingRectangle.Right}";
+        Assert.IsTrue(Host.Until(() => { string a = Places(); Thread.Sleep(200); return a == Places(); }, 5000), "the view did not come to rest: " + Places());
+        Console.WriteLine("QS-HEADINGS " + Places());
+        Host.Screenshot("qs-heading-edges-light");
+
+        double scale = Win32.GetDpiForWindow(app.Hwnd) / 96.0;
+        var edge = button.BoundingRectangle;
+        foreach (var r in rows)
+        {
+            Assert.AreEqual(4 * scale, r.Head!.BoundingRectangle.Left - edge.Left, 1.01, $"\"{r.Name}\" does not start 4 in from the row: {Places()}");
+            Assert.AreEqual(4 * scale, edge.Right - r.Value.BoundingRectangle.Right, 1.01, $"the words on the right of \"{r.Name}\" do not end 4 in from the row: {Places()}");
+        }
+    }
+
     /// Lane r15-quick-settings, the offline state (the prototype's ?net=off): MANTLE_TEST_NET=off draws the bar's network
     /// button offline whatever the runner's network is, and the Wi-Fi tile follows the same switch (BarWindow.Network.cs
     /// sets QsPanel.ForcedOffline): on, "Not connected" (one bar lit, the rest faint), never the fixture's network.

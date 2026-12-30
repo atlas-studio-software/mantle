@@ -81,7 +81,7 @@ the sidecar, and every write or way out is a dry run (logged, never sent; nothin
 | `qs.brightness.value`, `qs.volume.value` | the numbers | Text | `62%`, `—`, `unavailable` |
 | `qs.mute` | the mute button | Button | Name `Mute`/`Unmute`; ItemStatus `muted`/`unmuted` |
 | `qs.notes`, `qs.note.<n>` | the notes (one per dead part or refused set) | Group / Text | |
-| `qs.powermode`, `qs.powermode.<efficiency/balanced/performance>`, `qs.powermode.why`, `qs.powermode.note` | the power mode row | Group / Button / Text | ItemStatus `chosen` and/or `locked` |
+| `qs.powermode`, `qs.powermode.<efficiency/balanced/performance>`, `qs.powermode.sub`, `qs.powermode.why`, `qs.powermode.note` | the power mode row | Group / Button / Text | ItemStatus `chosen` and/or `locked` |
 | `qs.power` | the footer's battery line | Text | battery.js footer words |
 | `qs.windows`, `qs.gear` | the footer's two buttons | Button | |
 | `qs.back`, `qs.view.title`, `qs.view.status`, `qs.view.list`, `qs.view.state`, `qs.view.why`, `qs.view.action`, `qs.view.note.<n>`, `qs.view.more` | a "›" view's frame | Button / Text / Group | |

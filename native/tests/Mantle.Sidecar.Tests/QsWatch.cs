@@ -23,19 +23,26 @@ namespace Mantle.Sidecar.Tests {
       string vol = InProcess.Run("volume", null, out _);
       if (vol == null)
         Assert.Inconclusive("this machine has a default playback device, so the no-device case cannot be set up here (the CI runner has none)");
-      var on = new Dictionary<string, object> { { "on", true }, { "leaseMs", 5000.0 } };
+      var on = new Dictionary<string, object> { { "on", true }, { "leaseMs", 60000.0 } };
+      int before = (int)Field("_watchPasses");   // counted for the whole process, never reset
       string err = InProcess.Run("qswatch", on, out _);
       Assert.IsNull(err, "qswatch on failed: " + err);
       try {
-        // nightlight and power are polled every 250 ms, so 1.5 s is several passes over every part
-        Thread.Sleep(1500);
-        // read the thread's own state: another qswatch call would start a NEW thread and clear the error
-        var thread = (Thread)Field("_watchThread");
-        var error = (string)Field("_watchError");
-        int passes = (int)Field("_watchPasses");
+        // Read the thread's own state: another qswatch call would start a NEW thread and clear the error. A third pass
+        // has begun only when two passes over every part, volume included, have ended. That is under a second on an
+        // idle PC; a busy one gets up to 15 s (the lease is longer, so only a fault can end the watch before that).
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        Thread thread; string error; int passes;
+        for (;;) {
+          thread = (Thread)Field("_watchThread");
+          error = (string)Field("_watchError");
+          passes = (int)Field("_watchPasses") - before;
+          if (passes > 2 || error != null || thread == null || !thread.IsAlive || took.ElapsedMilliseconds >= 15000) break;
+          Thread.Sleep(25);
+        }
         Assert.IsNull(error, "the watch stopped: " + error + " (volume read: " + vol + ")");
         Assert.IsTrue(thread != null && thread.IsAlive, "the watch thread is not running (passes " + passes + ")");
-        Assert.IsTrue(passes > 1, "the watch made only " + passes + " pass(es) in 1.5 s");
+        Assert.IsTrue(passes > 2, "the watch began only " + passes + " pass(es) in " + took.ElapsedMilliseconds + " ms");
       } finally {
         InProcess.Run("qswatch", new Dictionary<string, object> { { "on", false } }, out _);
       }

@@ -1,3 +1,4 @@
+using System.Drawing;
 using Mantle.UiTests.Clips;
 using Mantle.UiTests.Files;
 using Mantle.UiTests.Settings;
@@ -13,6 +14,36 @@ namespace Mantle.UiTests.WindowClose;
 [TestClass]
 public class WindowCloseTests : ClipsKit
 {
+    /// The rule the others are judged by, on windows of the test's own: one that turns into what is behind it and goes is let
+    /// through, one that is white for a tenth of a second on its way out is not.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void A_white_moment_on_the_way_out_is_caught_and_a_clean_way_out_is_not(bool flash)
+    {
+        Host.Guard();
+        using var moving = new WindowsAnimations(true);
+        var at = new Rectangle(200, 160, 640, 420);
+        using var window = new PlainWindow(Color.FromArgb(70, 74, 90), at);
+        using var white = new PlainWindow(Color.White, at);
+        using var clear = new PlainWindow(CloseProbe.Backdrop, at);
+        window.OnTop();
+        using var p = new CloseProbe(window.Hwnd, flash ? "control-white" : "control-clean");
+        void Close()
+        {
+            if (flash) { white.OnTop(); Thread.Sleep(CloseProbe.Flash); }
+            clear.OnTop();
+            Thread.Sleep(150);
+            white.Hide();
+            window.Hide();
+        }
+        if (!flash) { p.Closes(Close); return; }
+        string? said = null;
+        try { p.Closes(Close); }
+        catch (AssertFailedException e) { said = e.Message; }              // Inconclusive is not caught: it stays what it is
+        StringAssert.Contains(said ?? "(it was let through)", "a white block at the", "a window that was white for a moment as it closed was not caught");
+    }
+
     [TestMethod]
     [DataRow("dark")]
     [DataRow("light")]

@@ -33,6 +33,8 @@ internal sealed partial class QsPanel
             if (!_stack.Children.Contains(row)) continue;   // MANTLE_TEST_QS_NO_GAMEMODE leaves two out (the Electron pair only)
             _stack.Children.Remove(row);
             row.Margin = new Thickness(0);   // the view's 12 gap stands in for the rows' own 2 / 9
+            // quick.css .qs-head: every heading and its value sit 4 in from the row's edges, the same for all four
+            if (row is StackPanel { Children.Count: > 0 } r && r.Children[0] is Grid rowHead) rowHead.Padding = LT("LvQsHeadPad", new Thickness(4, 0, 4, 0));
             _sysStack.Children.Add(row);
         }
 

@@ -154,8 +154,7 @@ internal sealed partial class QsPanel
             b.CornerRadius = new CornerRadius(rc);
         }
 
-        // power mode (.qs-row / .qs-seg / .qs-segb)
-        _pmHeadRow.Padding = LT("LvQsHeadPad", new Thickness(4, 0, 4, 0));
+        // power mode (.qs-row / .qs-seg / .qs-segb); BuildMoreSettings insets its heading with the other three
         _pmHead.FontWeight = FontWeights.Medium;
         _pmSeg.Height = L("LvQsSegH", 32);
         _pmSeg.Padding = new Thickness(L("LvQsSegPad", 2));

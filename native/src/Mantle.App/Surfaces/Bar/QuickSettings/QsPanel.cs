@@ -169,6 +169,7 @@ internal sealed partial class QsPanel
         var pmHead = _pmHeadRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
         _pmHead = Text("Power mode", 12.5); _pmSub = Text("", 12.5);
         _pmSub.HorizontalAlignment = HorizontalAlignment.Right; _pmSub.TextTrimming = TextTrimming.CharacterEllipsis;
+        AutomationProperties.SetAutomationId(_pmSub, "qs.powermode.sub");
         pmHead.Children.Add(_pmHead); pmHead.Children.Add(_pmSub);
         _pmRow.Children.Add(pmHead);
         _pmSeg = new Grid { ColumnSpacing = 2, Padding = new Thickness(2), CornerRadius = new CornerRadius(RCtl) };

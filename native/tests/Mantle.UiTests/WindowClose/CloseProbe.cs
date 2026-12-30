@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using Mantle.UiTests.Screenshot;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -10,18 +11,26 @@ namespace Mantle.UiTests.WindowClose;
 /// 8 x 8 (centre, and one near each edge) over a plain window of a known colour. A window that leaves its frame behind for a
 /// moment shows there as a white (or black) block, or as one that is not the colour behind although the island has gone.
 ///
-/// Each read is two strips off the composed screen (a row and a column through the middle). Expected: 20 to 60 reads a second on
-/// a PC with a graphics card, 12 to 30 on the hosted runners, which draw in software; the test's output says how many it got. A run that
-/// read too seldom to see the moment in question ends Inconclusive, never passed.
+/// Each read is two strips off the composed screen (a row and a column through the middle); a hosted runner, which draws in
+/// software, gets about 25 a second. Before the app's window is touched the probe proves itself with windows of the test's own:
+/// the colour behind is read where nothing covers it, a white window comes and goes (how long the screen takes to show that is
+/// measured), and a white window that is up for <see cref="Flash"/> ms is seen at every block, three times out of three.
+/// A screen that shows everything late only shifts a flash: <see cref="_lag"/> is that delay, and what a read shows is
+/// what was there that long before. A run that read too seldom to see such a flash ends Inconclusive, never passed.
+/// Every step prints its numbers (CLOSE-PROBE lines).
 /// </summary>
 internal sealed class CloseProbe : IDisposable
 {
     /// Neither white, black, nor any colour Mantle draws.
-    static readonly Color Backdrop = Color.FromArgb(24, 146, 92);
+    internal static readonly Color Backdrop = Color.FromArgb(24, 146, 92);
     static readonly string[] Names = { "centre", "left", "right", "top", "bottom" };
     const int B = 8, Near = 14;
     /// The island is clear 200 ms into the 300 ms way out, so a read this close before the window went shows the bare window.
     const int Seldom = 70;
+    /// The shortest white window the probe proves it can see, ms: what the fault left on the screen was about that.
+    internal const int Flash = 100;
+    /// How long a change may take to reach the screen before the probe gives up, ms.
+    const int Limit = 2000;
 
     readonly record struct Px(double R, double G, double B)
     {
@@ -30,7 +39,11 @@ internal sealed class CloseProbe : IDisposable
         public bool Is(Color c, double by) => Math.Abs(R - c.R) <= by && Math.Abs(G - c.G) <= by && Math.Abs(B - c.B) <= by;
         public override string ToString() => $"{R:0},{G:0},{B:0}";
     }
-    sealed record Read(double From, double To, Px[] At, bool Up);
+    sealed record Read(double From, double To, Px[] At, bool Up) { public double Mid => (From + To) / 2; }
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
 
     readonly IntPtr _h;
     readonly string _what;
@@ -38,63 +51,165 @@ internal sealed class CloseProbe : IDisposable
     readonly PlainWindow _behind;
     readonly Px[] _rest;
     readonly Stopwatch _clock = Stopwatch.StartNew();
+    Read? _latest;
+    /// ms between a window coming or going and the screen's picture of it.
+    double _lag;
 
-    /// The window stands still, open, in front. Puts the colour behind it and proves that a white window there would be seen.
+    /// The window stands still, open, in front. Proves that a white window there would be seen, then puts the colour behind it.
     public CloseProbe(IntPtr h, string what)
     {
         Win32.DpiAware();
         (_h, _what, _r) = (h, what, ShotApp.RectOf(h));
         Assert.IsTrue(_r.Width > 200 && _r.Height > 200, $"{what} is only {_r}");
         _behind = new PlainWindow(Backdrop, Rectangle.Inflate(_r, 24, 24));
+        timeBeginPeriod(1);   // else every pause between two reads is 15 ms
         try
         {
-            _behind.Behind(h);
-            Thread.Sleep(300);
+            // the colour behind, over the app's window: it has to be read as it is, at every block
+            Turn(_behind, "the colour behind, with nothing over it", _behind.OnTop, p => p.Is(Backdrop, 10), all: true);
+            SeesWhite();
+            Turn(_behind, "the app's window, in front of that colour", () => _behind.Behind(h), p => !p.Is(Backdrop, 30), all: false);
+            Thread.Sleep(500);
             _rest = Take();
             Say("at rest: " + Show(_rest));
-            Assert.IsTrue(_rest.Any(p => !p.White), $"every block of {what} is white at rest, so a white one while it closes says nothing: {Show(_rest)}");
-            SeesWhite();
+            Assert.IsTrue(_rest.Any(p => !p.White && !p.Is(Backdrop, 30)), $"every block of {what} is white or the colour behind at rest, so what is read while it closes says nothing: {Show(_rest)}; over its middle: {Over()}");
         }
-        catch { _behind.Dispose(); throw; }
+        catch { Dispose(); throw; }
     }
 
-    /// A white window of the test's own, there for a tenth of a second: every block has to catch it. Then it is as before.
+    /// A white window of the test's own over the colour behind. First as long as the screen needs, both ways; then, the window
+    /// having been shown once, for a tenth of a second, three times: every block has to catch it every time.
     void SeesWhite()
     {
         using var white = new PlainWindow(Color.White, _r);
-        var reads = While(() => { white.OnTop(); Thread.Sleep(100); white.Hide(); Thread.Sleep(200); }, () => true);
-        for (int i = 0; i < Names.Length; i++)
-            if (!reads.Any(r => r.At[i].White))
-                TooSeldom(reads, $"a white window that was up for 100 ms was not seen at the {Names[i]}");
+        Turn(white, "a white window, shown for the first time", white.OnTop, p => p.White, all: true);
+        Turn(white, "the white window, hidden", white.Hide, p => p.Is(Backdrop, 10), all: true);
+
+        List<double> came = new(), went = new();
+        for (int n = 1; n <= 3; n++)
+        {
+            double on = 0, off = 0;
+            var reads = While(() =>
+            {
+                Thread.Sleep(100 + n * 13);                                // not in step with the reads
+                on = At(white.OnTop);
+                while (Now < on + Flash) Thread.Sleep(1);
+                off = At(white.Hide);
+                Host.Until(() => Volatile.Read(ref _latest) is { } r && r.From > off + 150 && r.At.All(p => p.Is(Backdrop, 10)), Limit, 5);
+            }, () => true);
+            var seen = Names.Select((_, i) => reads.Where(r => r.At[i].White).ToList()).ToArray();
+            Say($"white for {off - on:0} ms, time {n}: " + string.Join(", ", Names.Select((name, i) => seen[i].Count == 0 ? name + " never" : $"{name} {seen[i].Count} read(s) from {seen[i][0].Mid - on:0} to {seen[i][^1].Mid - on:0} ms")));
+            int blind = Array.FindIndex(seen, l => l.Count == 0);
+            if (blind >= 0)
+            {
+                double gap = Gap(reads);
+                string s = $"{_what}: a white window that was up for {off - on:0} ms was not seen at the {Names[blind]} (time {n} of 3); {reads.Count} reads, the longest wait between two {gap:0} ms: " +
+                           string.Join(" | ", reads.Where(r => r.Mid > on - 60 && r.Mid < off + 200).Select(r => $"{r.Mid - on:0} ms {Show(r.At)}"));
+                if (gap <= Flash) Assert.Fail(s);
+                Assert.Inconclusive(s + ": this PC reads its screen too slowly just now, so nothing was proven");
+            }
+            if (Delay(reads, on, r => r.At.All(p => p.White)) is { } c) came.Add(c);
+            if (Delay(reads, off, r => r.At.All(p => p.Is(Backdrop, 10))) is { } g) went.Add(g);
+        }
+        var both = came.Concat(went).OrderBy(d => d).ToList();
+        Assert.IsTrue(both.Count > 0, "how late the screen shows a change could not be measured");
+        _lag = Math.Max(0, both[both.Count / 2]);
+        Say($"the screen is {_lag:0} ms behind (coming {string.Join(", ", came.Select(d => $"{d:0}"))}; going {string.Join(", ", went.Select(d => $"{d:0}"))})");
+    }
+
+    /// `act` changes what is on the screen; wait until every block (or any) shows it, and say how long that took.
+    void Turn(PlainWindow w, string what, Action act, Func<Px, bool> there, bool all)
+    {
+        double at = 0;
+        bool Shown(Read r) => all ? r.At.All(there) : r.At.Any(there);
+        var reads = While(() =>
+        {
+            Thread.Sleep(80);
+            at = At(act);
+            Host.Until(() => Volatile.Read(ref _latest) is { } r && r.From >= at && Shown(r), Limit, 5);
+        }, () => true);
+        var after = reads.Where(r => r.Mid >= at).ToList();
+        string blocks = string.Join(", ", Names.Select((name, i) => after.Find(r => there(r.At[i])) is { } r ? $"{name} after {r.Mid - at:0} ms" : name + " never"));
+        if (after.Find(Shown) is { } done)
+        {
+            Say($"{what}: there after {done.Mid - at:0} ms ({blocks}); reads {Show(done.At)}");
+            return;
+        }
+        Host.Screenshot("close-probe-" + _what);
+        var held = after.Select(r => Show(r.At)).Distinct().ToList();
+        Assert.Fail($"{_what}: {what} was not on the screen {Limit} ms after it was asked for ({blocks}). {after.Count} reads held {held.Count} picture(s), the first {(held.Count == 0 ? "none" : held[0])}, the last {(held.Count == 0 ? "none" : held[^1])}. " +
+                    $"The test's window: {w.State()}. Over the middle, from the top: {Over()}");
+    }
+
+    /// How late the screen showed what was done at `at`: between the last read without it and the first with it.
+    static double? Delay(List<Read> reads, double at, Func<Read, bool> shown)
+    {
+        int i = reads.FindIndex(r => r.Mid >= at && shown(r));
+        return i < 1 ? null : (Math.Max(reads[i - 1].Mid, at) + reads[i].Mid) / 2 - at;
+    }
+
+    double Now => _clock.Elapsed.TotalMilliseconds;
+    double At(Action act) { double a = Now; act(); return (a + Now) / 2; }
+    static double Gap(IEnumerable<Read> reads) { var l = reads.ToList(); return l.Zip(l.Skip(1), (a, b) => b.Mid - a.Mid).DefaultIfEmpty(0).Max(); }
+
+    /// The windows over the middle of the place, from the top, down to the app's: class and whose, never a title.
+    string Over()
+    {
+        int x = _r.X + _r.Width / 2, y = _r.Y + _r.Height / 2, app = Win32.PidOf(_h);
+        var l = new List<string>();
+        for (IntPtr w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero && l.Count < 8; w = GetWindow(w, 2 /* GW_HWNDNEXT */))
+        {
+            if (!Win32.IsWindowVisible(w) || !ShotApp.RectOf(w).Contains(x, y)) continue;
+            int pid = Win32.PidOf(w);
+            l.Add($"{Win32.ClassOf(w)} ({(w == _h ? "the window under test" : pid == Environment.ProcessId ? "the test's" : pid == app ? "the app's" : "another program's")}{(FrameProbe.Cloaked(w) ? ", cloaked" : "")})");
+            if (w == _h) break;
+        }
+        return l.Count == 0 ? "nothing" : string.Join(", ", l);
     }
 
     /// <summary>Press what closes the window; it is watched from before the press until a second after it is gone.</summary>
     public void Closes(Action press)
     {
-        double pressed = 0;
-        bool gone = false;
+        double pressed = 0, up = 0, off = -1;
         var reads = While(() =>
         {
             Thread.Sleep(100);
-            pressed = _clock.Elapsed.TotalMilliseconds;
+            // a thread of its own: `press` may come back after the window has gone
+            var watch = new Thread(() =>
+            {
+                for (double t = Now, end = t + 12000; t < end; t = Now)
+                {
+                    if (!Win32.IsWindowVisible(_h)) { off = t; return; }
+                    up = t;
+                    Thread.Sleep(1);
+                }
+            }) { IsBackground = true, Name = "close probe: gone" };
+            watch.Start();
+            pressed = Now;
             press();
-            gone = Host.Until(() => !Win32.IsWindowVisible(_h), 6000, 10);
-            Thread.Sleep(1000);
+            watch.Join(12500);
+            Thread.Sleep(1000 + (int)_lag);
         }, () => Win32.IsWindowVisible(_h));
-        if (!gone) Assert.Fail($"{_what} stayed after its close button");
+        if (off < 0) Assert.Fail($"{_what} stayed after its close button");
+        Assert.IsTrue(up > 0, $"{_what} was gone before its close button was pressed");
 
-        int off = reads.FindIndex(r => !r.Up);
-        Assert.IsTrue(off > 0 && off < reads.Count - 1, "the reads do not cover the moment the window went");
-        Say($"gone {reads[off].To - pressed:0} ms after the press began; the last reads before and the first after: " +
-            string.Join(" | ", reads.Skip(Math.Max(0, off - 6)).Take(9).Select(r => $"{r.From - reads[off].To:0} ms {(r.Up ? "up" : "gone")} {Show(r.At)}")));
+        double gone = (up + off) / 2;
+        double Shows(Read r) => r.Mid - _lag - gone;                       // when what it shows was so, from the moment the window went
+        int at = reads.FindLastIndex(r => Shows(r) <= 0);
+        Assert.IsTrue(at > 0 && at < reads.Count - 1, "the reads do not cover the moment the window went");
+        var close = reads.Where(r => Shows(r) >= pressed - gone && Shows(r) <= 400).ToList();
+        Say($"gone {gone - pressed:0} ms after the press began; {close.Count} reads from the press on, the longest wait between two {Gap(close):0} ms; what was there before and after it went: " +
+            string.Join(" | ", reads.Skip(Math.Max(0, at - 6)).Take(10).Select(r => $"{Shows(r):0} ms {Show(r.At)}")));
 
         NoBareFrame(reads);
+        if (Gap(close) > Flash) TooSeldom(close, $"a {Flash} ms flash could have slipped between two reads");
         // the island is clear before the window goes: what is there then is what is behind it, not a frame of either colour
-        var last = reads[off - 1];
-        if (reads[off].To - last.From > Seldom) TooSeldom(reads, "nothing was read in the last moment before the window went");
-        All(last, "was still on the screen without its island", 30);
+        if (Shows(reads[at]) < -Seldom) TooSeldom(close, "nothing was read in the last moment before the window went");
+        All(reads[at], "was still on the screen without its island", 30);
         // and once it is gone nothing of it is left (one frame for the screen to be drawn)
-        foreach (var r in reads.Skip(off + 1).Where(r => r.From - reads[off].To >= 50)) All(r, $"was gone for {r.From - reads[off].To:0} ms", 10);
+        var left = reads.Where(r => Shows(r) >= 60).ToList();
+        Assert.IsTrue(left.Count > 0, "nothing was read after the window went");
+        foreach (var r in left) All(r, $"was gone for {Shows(r):0} ms", 10);
 
         void All(Read r, string when, double by)
         {
@@ -110,10 +225,16 @@ internal sealed class CloseProbe : IDisposable
     /// <summary>Open it again over the same colour; it is watched from before it is asked for until `open` returns.</summary>
     public void OpensAgain(Action open, Func<IntPtr> window)
     {
-        var reads = While(() => { open(); Thread.Sleep(300); }, () => window() != IntPtr.Zero);
+        var reads = While(() => { open(); Thread.Sleep(300 + (int)_lag); }, () => window() != IntPtr.Zero);
         Assert.AreEqual(_r, ShotApp.RectOf(window()), $"{_what} came back somewhere else, so what was read says nothing");
-        Assert.IsTrue(reads.Any(r => r.Up), "it was never seen open");
+        int up = reads.FindIndex(r => r.Up);
+        Assert.IsTrue(up >= 0, "it was never seen open");
+        var opening = reads.Skip(Math.Max(0, up - 1)).ToList();
+        Say($"open again: {opening.Count} reads since it was there, the longest wait between two {Gap(opening):0} ms; the first and the last: " +
+            string.Join(" | ", opening.Take(8).Append(opening[^1]).Select(r => $"{r.Mid - reads[up].Mid:0} ms {Show(r.At)}")));
         NoBareFrame(reads);
+        Assert.IsTrue(opening[^1].At.Any(p => !p.Is(Backdrop, 30)), $"{_what} is open and only the colour behind it was read: {Show(opening[^1].At)}; over its middle: {Over()}");
+        if (Gap(opening) > Flash) TooSeldom(opening, $"a {Flash} ms flash could have slipped between two reads");
     }
 
     void NoBareFrame(List<Read> reads)
@@ -125,18 +246,14 @@ internal sealed class CloseProbe : IDisposable
                                 $"{reads.Count(q => q.At[i].White || q.At[i].Black)} of {reads.Count} reads there were like that; all: {Show(r.At)}");
     }
 
-    void TooSeldom(List<Read> reads, string why)
-    {
-        double gap = reads.Zip(reads.Skip(1), (a, b) => b.From - a.From).DefaultIfEmpty(0).Max();
-        string s = $"{_what}: {why}; {reads.Count} reads, the longest wait between two {gap:0} ms";
-        if (gap <= Seldom) Assert.Fail(s);
-        Assert.Inconclusive(s + ": this PC reads its screen too slowly just now, so nothing was proven");
-    }
+    void TooSeldom(List<Read> reads, string why) => Assert.Inconclusive(
+        $"{_what}: {why}; {reads.Count} reads, the longest wait between two {Gap(reads):0} ms: this PC reads its screen too slowly just now, so nothing was proven");
 
     /// Reads on a thread of its own while `act` runs. Up is asked after the read: a read marked up was wholly taken with the window there.
     List<Read> While(Action act, Func<bool> up)
     {
         var reads = new List<Read>();
+        Volatile.Write(ref _latest, null);
         bool stop = false;
         Exception? bad = null;
         var t = new Thread(() =>
@@ -145,10 +262,13 @@ internal sealed class CloseProbe : IDisposable
             {
                 while (!Volatile.Read(ref stop))
                 {
-                    double from = _clock.Elapsed.TotalMilliseconds;
+                    double from = Now;
                     var at = Take();
+                    double taken = Now;
                     bool there = up();
-                    reads.Add(new Read(from, _clock.Elapsed.TotalMilliseconds, at, there));
+                    var r = new Read(from, taken, at, there);
+                    reads.Add(r);
+                    Volatile.Write(ref _latest, r);
                     Thread.Sleep(1);
                 }
             }
@@ -160,7 +280,7 @@ internal sealed class CloseProbe : IDisposable
         if (bad != null) Assert.Fail("the screen could not be read: " + bad.Message);
         Assert.IsTrue(reads.Count > 1, "the screen was not read");
         double all = reads[^1].To - reads[0].From;
-        Say($"{reads.Count} reads in {all:0} ms: {reads.Count * 1000 / all:0} a second, the longest wait between two {reads.Zip(reads.Skip(1), (a, b) => b.From - a.From).Max():0} ms");
+        Say($"{reads.Count} reads in {all:0} ms: {reads.Count * 1000 / all:0} a second, the longest wait between two {Gap(reads):0} ms");
         return reads;
     }
 
@@ -183,5 +303,11 @@ internal sealed class CloseProbe : IDisposable
     static string Show(Px[] at) => string.Join(" ", Names.Zip(at, (n, p) => n + " " + p));
     void Say(string s) => Console.WriteLine("CLOSE-PROBE " + _what + ": " + s);
 
-    public void Dispose() => _behind.Dispose();
+    public void Dispose()
+    {
+        if (!_done) timeEndPeriod(1);
+        _done = true;
+        _behind.Dispose();
+    }
+    bool _done;
 }
