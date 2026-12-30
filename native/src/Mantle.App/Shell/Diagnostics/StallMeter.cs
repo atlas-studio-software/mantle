@@ -38,6 +38,7 @@ internal static class StallMeter
     /// This thread should wake every 20 ms; a time without waking this long or longer is written down with its start and end.
     public const int StillMs = 60;
 
+    static bool _told;
     static long _main;
     static double SinceMs(long t) => (t - _main) * 1000.0 / Stopwatch.Frequency;
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
@@ -95,6 +96,11 @@ internal static class StallMeter
                     double late = Ms(t0, woke);
                     if (late < SayMs) continue;
                     looks.Add(Look(th, late));
+                    // TEMPORARY (small42): tell the test to take a picture of the process while the thread is blocked
+                    if (looks[^1].Thread == StallThread.Blocked && Host.Env("MANTLE_TEST_STALL_EVENT") is { Length: > 0 } ev && ("," + Host.Env("MANTLE_TEST_STALL_WHY") + ",").Contains("," + looks[^1].Why + ",") && !_told) {
+                        _told = true;
+                        try { using var e = EventWaitHandle.OpenExisting(ev); e.Set(); log($"stall meter: asked for a dump at {F(late)} ms, reason {looks[^1].Why}; ui thread {tid}"); } catch (Exception x) { log("stall meter: no dump: " + PlatformWords.Kind(x)); }
+                    }
                     string now = UiSlice.Now ?? (UiSlice.Last is { } last ? "unnamed work after " + last : "");
                     if (now.Length > 0 && !seen.Contains(now)) seen.Add(now);
                     if (late >= nextChain && chains.Count < 4) {

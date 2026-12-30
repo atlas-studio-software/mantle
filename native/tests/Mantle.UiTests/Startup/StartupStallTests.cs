@@ -32,6 +32,10 @@ public class StartupStallTests
 
     static readonly Regex SpanAt = new(@"\+(\d+) to \+(\d+)", RegexOptions.CultureInvariant);
 
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("dbghelp.dll", SetLastError = true)] static extern bool MiniDumpWriteDump(IntPtr h, int pid, Microsoft.Win32.SafeHandles.SafeFileHandle file, int type, IntPtr ex, IntPtr user, IntPtr cb);
+
     static double N(Group g) => double.Parse(g.Value, CultureInfo.InvariantCulture);
 
     /// <summary>A thread outside Mantle that should wake every 10 ms: each time it did not for 60 ms or longer, on the PC's one clock.</summary>
@@ -73,7 +77,27 @@ public class StartupStallTests
     {
         string dir = FrameProbe.NewDir("startup-stall");
         var env = new Dictionary<string, string> { ["MANTLE_TEST_STALL"] = "1" };
+        // TEMPORARY (small42)
+        int locks = Directory.GetFiles(Host.OutDir, "stall-lock-*.dmp").Length, files = Directory.GetFiles(Host.OutDir, "stall-file-*.dmp").Length;
+        string kind = locks < 3 ? "lock" : files < 2 ? "file" : "";
+        string ev = "Local\\mantle-stall-" + Guid.NewGuid().ToString("N");
+        using var asked = new EventWaitHandle(false, EventResetMode.AutoReset, ev);
+        env["MANTLE_TEST_STALL_EVENT"] = kind.Length > 0 ? ev : ""; env["MANTLE_TEST_STALL_WHY"] = kind == "lock" ? "37" : "0,7";
         using var app = BarApp.Launch("startup-stall", "light", wait: false, env: env, extra: new[] { "--bench-out=" + dir });
+        var target = app.Proc;
+        IntPtr h = target.Handle;
+        Console.WriteLine("dump target: " + target.Id);
+        var dumper = new Thread(() => {
+            if (!asked.WaitOne(20000)) return;
+            NtSuspendProcess(h);
+            try {
+                using var f = File.Create(Path.Combine(Host.OutDir, $"stall-{kind}-{target.Id}.dmp"));
+                // private read-write memory, data segments, handles, unloaded modules, memory info, thread info
+                bool ok = MiniDumpWriteDump(h, target.Id, f.SafeFileHandle, 0x200 | 0x1 | 0x4 | 0x20 | 0x800 | 0x1000, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                Console.WriteLine($"dump: {ok} {System.Runtime.InteropServices.Marshal.GetLastPInvokeError():x} {f.Length / 1048576} MB");
+            } finally { NtResumeProcess(h); }
+        }) { IsBackground = true, Priority = ThreadPriority.Highest };
+        dumper.Start();
         string log = "";
         using var witness = new Witness();
         try {
