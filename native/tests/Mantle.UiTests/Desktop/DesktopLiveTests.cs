@@ -52,6 +52,29 @@ public class DesktopLiveTests
         return Win32.WindowsOf(pid).ToHashSet();
     }
 
+    /// The icon goes back to where it was, so a second pass on this PC starts from the same desktop. It never fails a test: it only says so.
+    static void PutBack(AutomationElement list, AutomationElement icon, Rectangle was)
+    {
+        try
+        {
+            bool Home() => icon.BoundingRectangle is var q && Math.Abs(q.X - was.X) + Math.Abs(q.Y - was.Y) <= 60;
+            if (Home()) return;
+            var now = icon.BoundingRectangle;
+            var from = new Point(now.X + now.Width / 2, now.Y + now.Height / 3);
+            var to = new Point(was.X + was.Width / 2, was.Y + was.Height / 3);
+            string top = Win32.ClassOf(FrameProbe.TopAt(from.X, from.Y));
+            // never dropped onto another icon (that would put it in the Recycle Bin, or open it with an app), never dragged in another window
+            if (top is not ("Progman" or "WorkerW")) Console.WriteLine($"the icon was not dragged back: a {top} window is over it");
+            else if (list.FindAllChildren(cf => cf.ByControlType(ControlType.ListItem)).Any(i => i.BoundingRectangle.Contains(to))) Console.WriteLine("the icon was not dragged back: another icon is in its old place");
+            else
+            {
+                Hand.Drag(from.X, from.Y, to.X, to.Y);
+                if (!Host.Until(Home, 4000)) Console.WriteLine($"the icon did not go back: it is at {icon.BoundingRectangle}, it was at {was}");
+            }
+        }
+        catch (Exception e) { Console.WriteLine("the icon was not put back: " + e.Message); }
+    }
+
     static bool FrontIsMantle(LiveShell m) => Win32.PidOf(Win32.GetForegroundWindow()) == m.Proc.Id;
 
     /// Windows' own right-click menu: a new window of Explorer, or an old-style menu window of anybody's.
@@ -124,6 +147,7 @@ public class DesktopLiveTests
                 var icon = Host.Until(() => list.FindFirstChild(cf => cf.ByControlType(ControlType.ListItem)), 5000);
                 Assert.IsNotNull(icon, "the cloud PC's desktop has no icon to try");
                 var r = icon!.BoundingRectangle;
+                var was = r;
                 int ix = r.X + r.Width / 2, iy = r.Y + r.Height / 3;
                 Hand.Click(ix, iy);
                 Assert.IsTrue(Host.Until(() => icon.Patterns.SelectionItem.Pattern.IsSelected.Value, 3000), "a click does not select the desktop icon");
@@ -138,19 +162,32 @@ public class DesktopLiveTests
                 FrameProbe.Tap(Hand.Esc); Thread.Sleep(400); FrameProbe.Tap(Hand.Esc);
                 // dragged somewhere else (the cloud PC's icons may keep to a grid: any move counts)
                 Thread.Sleep(600);
-                Hand.Drag(ix, iy, ix + 420, iy + 260);
-                bool moved = Host.Until(() => icon.BoundingRectangle is var q && Math.Abs(q.X - r.X) + Math.Abs(q.Y - r.Y) > 60, 4000);
-                Host.Screenshot("desk-live-icon-dragged");
-                Assert.IsTrue(moved, $"the icon did not move with the mouse (it is at {icon.BoundingRectangle}, it was at {r})");
-                // opened with a double click
-                before = ExplorerWindows();
-                r = icon.BoundingRectangle;
-                Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 3); Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 3);
-                var opened = Host.Until(() => Win32.VisibleTitled().Where(h => Win32.ClassOf(h) == "CabinetWClass" && !before.Contains(h)).Select(h => (object)h).FirstOrDefault(), 10000);
-                Host.Screenshot("desk-live-icon-opened");
-                Assert.IsNotNull(opened, "a double click does not open the icon");
-                Win32.PostMessageW((IntPtr)opened!, Win32.WM_CLOSE, 0, 0);
-                Host.Until(() => !Win32.IsWindow((IntPtr)opened!), 5000);
+                try
+                {
+                    Hand.Drag(ix, iy, ix + 420, iy + 260);
+                    bool moved = Host.Until(() => icon.BoundingRectangle is var q && Math.Abs(q.X - r.X) + Math.Abs(q.Y - r.Y) > 60, 4000);
+                    Host.Screenshot("desk-live-icon-dragged");
+                    Assert.IsTrue(moved, $"the icon did not move with the mouse (it is at {icon.BoundingRectangle}, it was at {r})");
+                    // opened with a double click
+                    before = ExplorerWindows();
+                    var titled = Win32.VisibleTitled().ToHashSet();
+                    r = icon.BoundingRectangle;
+                    Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 3); Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 3);
+                    var opened = Host.Until(() => Win32.VisibleTitled().Where(h => Win32.ClassOf(h) == "CabinetWClass" && !before.Contains(h)).Select(h => (object)h).FirstOrDefault(), 10000);
+                    Host.Screenshot("desk-live-icon-opened");
+                    if (opened == null)
+                    {
+                        // whatever it opened instead goes away again, or it covers the desktop for every test after this one
+                        var others = Win32.VisibleTitled().Where(h => !titled.Contains(h) && Win32.PidOf(h) != m.Proc.Id).ToList();
+                        string classes = string.Join(", ", others.Select(Win32.ClassOf));
+                        foreach (var h in others) Win32.PostMessageW(h, Win32.WM_CLOSE, 0, 0);
+                        Host.Until(() => !others.Any(h => Win32.IsWindow(h) && Win32.IsWindowVisible(h)), 5000);
+                        Assert.Fail("a double click does not open the icon's folder window; new windows instead (their class): " + (others.Count == 0 ? "none" : classes));
+                    }
+                    Win32.PostMessageW((IntPtr)opened!, Win32.WM_CLOSE, 0, 0);
+                    Host.Until(() => !Win32.IsWindow((IntPtr)opened!), 5000);
+                }
+                finally { PutBack(list, icon, was); }
             });
 
             parts.Do("win-d", () => {
