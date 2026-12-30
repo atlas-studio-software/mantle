@@ -125,6 +125,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             int round = Win32.DWMWCP_DONOTROUND;
             Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
             WindowKinds.Frameless(_hwnd);
+            WindowKinds.HearDisplay(_hwnd, _ctx.Dispatcher, "Task View", why => { if (ReferenceEquals(win, _win)) Try("a display change", () => DisplayChanged(why)); });
             WindowKinds.StripFrame(_hwnd);
             long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
             if (!Takes) ex |= WindowKinds.WS_EX_NOACTIVATE;
@@ -222,6 +223,21 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         _up = true;
     }
 
+    /// Its display changed while its window was up, or while it was kept off the screen for the next Win+Tab.
+    void DisplayChanged(string why)
+    {
+        uint had = Win32.GetDpiForWindow(_hwnd);
+        Say($"{why}: {had} dpi, {(_up ? "open" : "not open")}");
+        bool right = WindowScale.Follow(_hwnd, Say);
+        if (!_up)
+        {
+            if (!right && _s == null) DropWindow();   // the next Win+Tab makes a new one, at the display's scale
+            return;
+        }
+        Refit();
+        if (Win32.GetDpiForWindow(_hwnd) != had || why.EndsWith("settled", StringComparison.Ordinal)) SyncPictures(true);
+    }
+
     /// The display it is on changed its size or scale, or went away: laid out again where it now belongs.
     void Refit()
     {
@@ -258,6 +274,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         StopTimers();
         ClearPictures("a new open");
         HideToast();
+        if (_win != null && !WindowScale.Follow(_hwnd, Say)) DropWindow();
         if (_win == null) Make();
         TaskViewOverlay.Instance.Made(true);
         _s = s;

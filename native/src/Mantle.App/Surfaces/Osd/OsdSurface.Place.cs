@@ -39,6 +39,7 @@ internal sealed partial class OsdSurface
         if (TestAt() is { } a)
         {
             double s = Win32.GetDpiForWindow(_hwnd) / 96.0;
+            _scale = s;
             _fixed = (a.X + Math.Ceiling(_w * s) / 2, a.Y + Math.Ceiling(_h * s));
         }
         else
@@ -59,6 +60,7 @@ internal sealed partial class OsdSurface
         }
         // EVERY show, first or not: a pop-up already up can have been sunk since (osd.js raise)
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd", over, (ok, why) => { if (_ctx.Test) _ctx.Log.Line(ok ? "raised: on top of everything" + (over != IntPtr.Zero ? " (above the app in front)" : "") : "raised: NOT on top: " + why); });
+        PutShade();
         _lastSize = "";
         Report();
         _glass?.Up(_dark);   // lined up where it was placed, the tint of its theme over its own rows
@@ -79,11 +81,13 @@ internal sealed partial class OsdSurface
     {
         if (_fixed is { } f)
         {
-            double s = Win32.GetDpiForWindow(_hwnd) / 96.0;
+            double s = _scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
             int w = (int)Math.Ceiling(_w * s), h = (int)Math.Ceiling(_h * s);
             Win32.SetWindowPos(_hwnd, IntPtr.Zero, (int)Math.Round(f.Mid - w / 2.0), (int)(f.Bottom - h), w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         }
-        else { _at.Find(_pt, _w, _h); _at.Put(_hwnd); }
+        else { _scale = _at.Find(_pt, _w, _h).Scale; _at.Put(_hwnd); }
+        Shape();
+        PutShade();
         _glass?.Moved("placed", say: false);
     }
 
@@ -108,6 +112,7 @@ internal sealed partial class OsdSurface
         _peek?.Dispose(); _peek = null;
         if (!_shown) return;
         _peek = new DispatcherQueueTimerHandle(_ctx.Dispatcher, PeekMs, Peek);
+        _shade?.Under(_hwnd);   // whatever was put on top since
         (_follow ??= new BarFollower("the volume pop-up", WithBar)).On = true;
         if (_fixed == null)
         {
@@ -128,7 +133,7 @@ internal sealed partial class OsdSurface
         if (!_shown || _fixed != null) return;
         double from = _goes;
         if (measured) Put();
-        else if (_at.Put(_hwnd, moving: true)) _glass?.Moved("placed", say: false);
+        else if (_at.Put(_hwnd, moving: true)) { PutShade(); _glass?.Moved("placed", say: false); }
         if (Math.Abs(_at.Target - from) <= 0.5) return;
         _goes = _at.Target;
         if (_ctx.Test) _ctx.Log.Line(FormattableString.Invariant($"glide {(_goes > from ? "up" : "down")} with the bar: {from:0} to {_goes:0} DIP"));
@@ -193,6 +198,7 @@ internal sealed partial class OsdSurface
             if (covered && !again)
             {
                 WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd");
+                _shade?.Under(_hwnd);
                 CheckSeen(seq, true);
                 return;
             }
