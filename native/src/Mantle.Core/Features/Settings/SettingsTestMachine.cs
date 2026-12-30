@@ -63,9 +63,12 @@ public sealed class SettingsTestMachine : ISettingsRoad
     }
     Reading No(string name) => Reading.Fail(_broken ?? "the made-up machine has no answer for " + name);
 
+    /// What a change does: the one written for exactly these arguments ("usb.set {..}"), else the one for the name.
+    JsonNode? Change(string name, JsonObject? args) => _changes[name + " " + (args?.ToJsonString() ?? "{}")] ?? _changes[name];
+
     Reading? Known(string name, JsonObject? args)
     {
-        var next = _changes[name];
+        var next = Change(name, args);
         if (next is JsonArray { Count: > 0 } turns) { next = turns[0]; if (turns.Count > 1) turns.RemoveAt(0); }
         if (next is JsonObject change)
         {
@@ -90,7 +93,7 @@ public sealed class SettingsTestMachine : ISettingsRoad
     public Task<Reading> ChangeAsync(string verb, JsonObject args, int timeoutMs)
     {
         if (timeoutMs > 0) _waits?.Invoke(verb, timeoutMs);
-        if (!_changes.ContainsKey(verb)) _asked?.Invoke(verb + " " + args.ToJsonString());    // asked for, and refused
+        if (Change(verb, args) == null) _asked?.Invoke(verb + " " + args.ToJsonString());    // asked for, and refused
         return Task.FromResult(Known(verb, args) ?? No(verb));
     }
     public Task<Reading> ElevateAsync(string action, JsonObject args, string section) => ChangeAsync(action, args, 0);

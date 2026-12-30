@@ -71,6 +71,7 @@ internal sealed partial class SettingsSurface
             _map.SizeChanged += (_, _) => { if (_drag == null) Lay(); };
         }
 
+        // no C: the row itself says its help and status; a display says how it is moved
         bool CanMove => ((DisplayMapRow)V.Def).Arrange != null && _at.Count > 1 && !V.Disabled && !V.Busy;
 
         protected override void Show(RowView? old)
@@ -112,7 +113,6 @@ internal sealed partial class SettingsSurface
             label.HorizontalAlignment = HorizontalAlignment.Center;
             var b = S.Pressable(label, 6, () => { if (!_moved) Change(key); }, rest: "LvBarFillStrong", on: OwnedInk.AccentKey, onHover: OwnedInk.AccentKey, onInk: OwnedInk.AccentOnKey);
             AutomationProperties.SetAutomationId(b, "settings.screen." + V.Id + "." + key);
-            C ??= b;
             b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
             {
                 _moved = false;
@@ -175,7 +175,7 @@ internal sealed partial class SettingsSurface
         }
 
         protected override void Enable(bool on) { }
-        public override void Focus() { if (V.Value.ToString() is { } k && _screens.TryGetValue(k, out var c)) c.Button.Focus(FocusState.Programmatic); else base.Focus(); }
+        public override void Focus() => (_screens.TryGetValue(V.Value.ToString(), out var c) ? c.Button : _screens.Values.FirstOrDefault().Button)?.Focus(FocusState.Programmatic);
         public override void Sized() { if (_drag == null) Lay(); }
         public override bool Escape() { if (_drag == null) return false; _moved = true; PutBack(); return true; }
         /// A drag that ends without a drop: the display is where it was, and no longer on top of the others.

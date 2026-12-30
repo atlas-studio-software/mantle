@@ -9,7 +9,7 @@ using Xunit;
 namespace Mantle.Core.Tests.Features.Settings;
 
 /// <summary>Privacy &amp; security on a made-up PC (Electron: ui/settings/sections/privacy.test.js).</summary>
-public class PrivacyPagesTests
+public partial class PrivacyPagesTests
 {
     static JsonNode J(string s) => JsonNode.Parse(s)!;
     const string Declined = """{"ok":false,"cancelled":true,"reason":"declined"}""", Broke = """{"ok":false,"reason":"the made-up store is locked"}""";

@@ -8,7 +8,7 @@ using Xunit;
 namespace Mantle.Core.Tests.Features.Settings;
 
 /// <summary>Time &amp; language, its four pages, on a made-up PC (Electron: ui/settings/sections/time.test.js).</summary>
-public class TimePagesTests
+public partial class TimePagesTests
 {
     // ---- a PC that remembers what it is told ----
     static JsonNode J(string s) => JsonNode.Parse(s)!;

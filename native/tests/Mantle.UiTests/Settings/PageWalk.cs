@@ -38,6 +38,22 @@ sealed class PageWalk : IDisposable
         foreach (var p in pages.Length == 0 ? w._pc.Pages.ToArray() : pages) w.Page(p);
     }
 
+    /// One press of the machine file, and how much higher the element is drawn after it.
+    public static double Grows(string section, string page, string row, string element)
+    {
+        using var w = new PageWalk(section, "light", "-grows");
+        w._k.Open();
+        w.Act("settings.side." + section);
+        w.Act($"settings.page.{section}.{page}");
+        using var s = w._pc.Open(page);
+        double High() => w.Bring(element).BoundingRectangle.Height;
+        double before = 0, after = 0;
+        Assert.IsTrue(Host.Until(() => (before = High()) > 0, 3000), element + " is not drawn");
+        w.Do(s, w._pc.Presses.Single(p => p.Row == row));
+        Host.Until(() => (after = High()) != before, 3000);
+        return after / before;
+    }
+
     void Page(string id)
     {
         Act("settings.side." + _pc.Section);
@@ -216,7 +232,7 @@ sealed class PageWalk : IDisposable
                 else None(Id("why"));
             }
             // what speaks for the row: its control, or the row itself when it only shows something
-            string speaks = v.Def is StatusRow or NoteRow or ListRow or DisplayMapRow ? Id("group") : Id("row");
+            string speaks = v.Def is StatusRow or NoteRow or ListRow or DisplayMapRow or TextPreviewRow ? Id("group") : Id("row");
             Is(speaks, "help for a screen reader", v.Help ?? "", s => s.Help);
             if (whole) Is(speaks, "status for a screen reader", SettingsLook.Status(v), s => s.Status);
 
@@ -277,7 +293,8 @@ sealed class PageWalk : IDisposable
                     if (string.IsNullOrEmpty(v.Label)) Says(v.Value.ToString());
                     break;
                 case ListRow: Items(); break;
-                case DisplayMapRow: Screens(); break;
+                case DisplayMapRow d: Screens(d); break;
+                case TextPreviewRow d: Is(Id("value"), "words", d.Sample, s => s.Name); break;
                 default: bad.Add($"{v.Id}: the walk does not know a {v.Def.GetType().Name}"); break;
             }
         }
@@ -315,14 +332,17 @@ sealed class PageWalk : IDisposable
                     bad.Add("an item the list has not: " + id);
         }
 
-        void Screens()
+        void Screens(DisplayMapRow d)
         {
-            foreach (var m in ((DisplayMapData?)v.Data)?.Screens ?? [])
+            var all = ((DisplayMapData?)v.Data)?.Screens ?? [];
+            bool moves = d.Arrange != null && all.Count > 1 && Usable && !v.Busy;
+            foreach (var m in all)
             {
                 string id = $"{Id("screen")}.{m.Key}";
                 Is(id, "name", $"Display {m.Label}, {m.Width:0} by {m.Height:0}{(m.Primary ? ", main display" : "")}", s => s.Name);
                 Is(id, "mark", v.Value.ToString() == m.Key, s => s.On);
                 Is(id, "use", Usable, s => s.Enabled);
+                if (moves) Is(id, "help for a screen reader", "Drag it, or press Ctrl and an arrow, to move it beside another display", s => s.Help);
             }
         }
     }

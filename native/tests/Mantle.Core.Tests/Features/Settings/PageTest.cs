@@ -51,8 +51,10 @@ public sealed class FakeRoad : ISettingsRoad
         Calls.Add(name + " " + (args?.ToJsonString() ?? "{}"));
         return _answers.TryGetValue(name, out var f) ? f(args) : Task.FromResult(Reading.Fail("the test wrote no answer for " + name));
     }
-    public Task<Reading> VerbAsync(string verb, JsonObject? args, int timeoutMs) => Ask(verb, args);
-    public Task<Reading> ChangeAsync(string verb, JsonObject args, int timeoutMs) => Ask(verb, args);
+    /// How long the page gave each verb, in milliseconds.
+    public Dictionary<string, int> Waits { get; } = new();
+    public Task<Reading> VerbAsync(string verb, JsonObject? args, int timeoutMs) { Waits[verb] = timeoutMs; return Ask(verb, args); }
+    public Task<Reading> ChangeAsync(string verb, JsonObject args, int timeoutMs) { Waits[verb] = timeoutMs; return Ask(verb, args); }
     public Task<Reading> CommandAsync(string command, JsonObject? args) => Ask(command, args);
     public Task<Reading> ElevateAsync(string action, JsonObject args, string section) => Ask(action, args);
     public Reading Prefs(string section) => Read((_prefs.GetValueOrDefault(section) ?? new JsonObject()).ToJsonString());

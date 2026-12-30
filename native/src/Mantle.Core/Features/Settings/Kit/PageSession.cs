@@ -587,7 +587,7 @@ public sealed class PageSession : IDisposable
         {
             Label = look.Label ?? def.Label,
             Help = look.Help ?? def.Help,
-            Value = value,
+            Value = bad != null && def is StatusRow ? "—" : value,   // a reading that failed leaves no old value standing
             Tone = look.Tone ?? (def switch { ButtonRow b => b.Tone, NoteRow n => n.Tone, _ => Tone.None }),
             Waiting = waiting,
             Disabled = waiting || bad != null || look.Disabled,

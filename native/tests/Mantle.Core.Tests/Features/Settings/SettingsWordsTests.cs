@@ -35,9 +35,15 @@ public class SettingsWordsTests
         ["network.wifi.join.go row"] = Asked + "WifiPageTests", ["network.wifi.join.password row"] = Asked + "WifiPageTests",
         ["devices.bluetooth.pin row"] = Asked + "BluetoothPageTests", ["devices.bluetooth.pin.yes row"] = Asked + "BluetoothPageTests", ["devices.bluetooth.pin.no row"] = Asked + "BluetoothPageTests",
         ["system.storage.sense.cloud.none row"] = Asked + "StoragePageTests",
+        ["time.datetime.clock row"] = "a row for each of the two clocks: time.datetime.clock1 and clock2",
+        ["time.datetime.gcal help"] = "said only while the calendar part runs: CalendarGroupTests", ["time.datetime.gcal.cal.none row"] = "drawn only for an account without calendars: CalendarGroupTests",
+        ["Mantle's emoji panel (Win+.)"] = "a row of this Mantle only", ["Win+. shows Mantle's emoji. Off, it shows Windows' own"] = "a row of this Mantle only",
+        ["5 minutes"] = "Electron puts the s on at run time (accessibility.js: secs)",
+        ["Close after picking"] = "a row of this Mantle only", ["The panel closes when you pick an emoji. Off, it stays open so you can pick more"] = "a row of this Mantle only",
     };
     /// Lines put together from the PC's own numbers, longer than <see cref="Has"/> follows; another test holds each.
     static bool Counted(string row) => row == "power.gamemode"        // whether it is on now: PowerGameModeTests
+        || row is "time.datetime.autoTime" or "time.datetime.zone" or "time.datetime.sync"   // the service, the offset, the server: TimePagesTests
         || row.StartsWith("system.storage.drive.") || row.StartsWith("system.storage.temp.");   // StoragePageTests
     const string Address = "the example is an address set aside for examples", Keep = "one row with both buttons and the time left", Later = "said from the start when it can be known", Asked = "drawn when it is asked for: ";
 
@@ -70,7 +76,7 @@ public class SettingsWordsTests
     [Theory, MemberData(nameof(Sections))]
     public void Every_name_help_choice_and_button_of_a_page_is_Electrons_own(string section)
     {
-        string js = Plain(File.ReadAllText(Path.Combine(WallKit.RepoRoot(), "ui", "settings", "sections", section + ".js")));
+        string js = Plain(Source(section));
         var pc = new MadeUpPc(section);
         // what the made-up PC says of itself is not Electron's to word
         string json = Plain(pc.Json);
@@ -112,7 +118,7 @@ public class SettingsWordsTests
     }
     static string? Word(string call, string key) => Regex.Match(call, @"\b" + key + @":\s*'((?:[^'\\]|\\.)*)'") is { Success: true } m ? Plain(m.Groups[1].Value) : null;
     static double? Number(string call, string key) => Regex.Match(call, @"\b" + key + @":\s*(-?[\d.]+)") is { Success: true } m ? double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    static string Source(string section) => File.ReadAllText(Path.Combine(WallKit.RepoRoot(), "ui", "settings", "sections", section + ".js"));
+    static string Source(string section) => ElectronSource.Read(section);
 
     /// Every row Electron builds with its id written out is here the same kind of control, under the same name and second line,
     /// with the same words for the administrator prompt, and a slider or number runs over the same range.
@@ -141,7 +147,7 @@ public class SettingsWordsTests
             if (d is SliderRow s) Is("range", (Number(call, "min") ?? 0, Number(call, "max") ?? 100, Number(call, "step") ?? 1, Word(call, "unit") ?? ""), (s.Min, s.Max, s.Step, s.Unit));
             if (d is NumberRow n) Is("range", (Number(call, "min"), Number(call, "max")), (n.Min, n.Max));
         }
-        Assert.True(read > 20, "only " + read + " rows were found in the source");
+        Assert.True(read > (section == "update" ? 15 : 20), "only " + read + " rows were found in the source");
         Assert.True(bad.Count == 0, $"{bad.Count} of {read} rows:\n" + string.Join("\n", bad));
     }
 
@@ -163,7 +169,7 @@ public class SettingsWordsTests
             if (!defs.TryGetValue(id, out var d)) { Is("row", "a row", null); continue; }
             Is("label", Plain(m.Groups[2].Value), Plain(d.Row.SearchLabel ?? d.Row.Label));
             var ours = (d.Row.Keywords ?? "").Split(' ');
-            if (m.Groups[3].Value.Split(' ').Except(ours).ToList() is { Count: > 0 } gone) Is("keywords", string.Join(" ", gone), "");
+            if (Plain(m.Groups[3].Value).Split(' ').Except(ours).ToList() is { Count: > 0 } gone) Is("keywords", string.Join(" ", gone), "");
             if (m.Groups[4].Success && !d.Row.Uris.Contains(m.Groups[4].Value)) Is("uri", m.Groups[4].Value, string.Join(" ", d.Row.Uris));
         }
         Assert.True(read > 10, "only " + read + " entries were found in the source");
@@ -174,22 +180,24 @@ public class SettingsWordsTests
     [Theory, MemberData(nameof(Sections))]
     public void The_section_and_its_pages_have_Electrons_names_places_and_help(string section)
     {
-        string js = Source(section); js = js[js.IndexOf("MantleSettings.section({", StringComparison.Ordinal)..];
+        string all = Source(section), js = all[all.IndexOf("MantleSettings.section({", StringComparison.Ordinal)..];
         var d = new MadeUpPc(section).Def;
         var bad = new List<string>();
         void Is(string what, object? theirs, object? ours) { if (!Equals(theirs, ours) && !Ours.ContainsKey(what)) bad.Add($"{what}: Electron \"{theirs}\", here \"{ours}\""); }
         Is(section + " id", Word(js, "id"), d.Def.Id); Is(section + " title", Word(js, "title"), d.Def.Title); Is(section + " group", Word(js, "group"), d.Def.Group.ToString().ToLowerInvariant());
-        Is(section + " icon", Word(js, "icon"), d.Def.Icon); Is(section + " order", Number(js, "order"), d.Def.Order);
+        if (Word(js, "icon") is { } drawn && !drawn.StartsWith('<')) Is(section + " icon", drawn, d.Def.Icon);
+        Is(section + " order", Number(js, "order"), d.Def.Order);
         Is(section + " help", Word(js, "help"), d.Def.Help); Is(section + " keywords", Word(js, "keywords"), d.Def.Keywords);
-        var theirs = Regex.Matches(js, @"\{ id: '(\w+)', title: ").Select(m => (Id: m.Groups[1].Value, Call: Call(js, m.Index))).ToList();
+        if (Regex.IsMatch(js, @"\n    pages,")) js = all;   // the pages are written above the section
+        var theirs = Regex.Matches(js, @"\{ id: '([\w-]+)', title: ").Select(m => (Id: m.Groups[1].Value, Call: Call(js, m.Index))).ToList();
         Is(section + " pages", string.Join(" ", theirs.Select(t => t.Id)), string.Join(" ", d.Pages.OrderBy(p => p.Def.Order).Select(p => p.Def.Id)));
         foreach (var (id, call) in theirs)
             if (d.Pages.FirstOrDefault(p => p.Def.Id == id) is { } p)
             {
                 Is(id + " page title", Word(call, "title"), p.Def.Title); Is(id + " page help", Word(call, "help"), p.Def.Help);
-                if (Word(call, "icon") is { } icon && !icon.StartsWith('<')) Is(id + " page icon", icon, p.Def.Icon);
+                if (Word(call, "icon") is { } icon && !icon.StartsWith('<')) Is(id + " page icon", icon, p.Def.Icon == "microphone" ? "mic" : p.Def.Icon);   // two names of one picture (SettingsLook)
             }
-        Assert.True(theirs.Count >= 8, theirs.Count + " pages were found in the source");
+        Assert.True(theirs.Count >= 4, theirs.Count + " pages were found in the source");
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 }

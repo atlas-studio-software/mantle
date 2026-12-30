@@ -1,0 +1,19 @@
+{
+"answers": {
+  "update.status": {"ok": true, "build": {"name": "Windows 11 Home", "version": "25H2", "build": "26200.9550"}, "lastCheck": 1790000000000, "lastInstall": 1789000000000, "wuaWhy": null, "rebootRequired": false, "installing": false, "noAutoUpdate": null, "pause": {"paused": false, "since": null, "until": null, "maxDays": 35, "locked": null, "admin": true}, "hours": {"start": 9, "end": 2, "set": true, "auto": false, "locked": null, "admin": true}, "flags": {"latest": {"on": true, "set": true}, "otherProducts": {"on": false, "set": true}, "expedite": {"on": false, "set": false}, "metered": {"on": false, "set": false}, "restartNotify": {"on": true, "set": true}, "why": "Windows keeps these for its own Settings"}, "delivery": {"mode": 1, "words": "On: PCs on my local network", "policy": false, "why": null, "readOnly": "Windows keeps this for the whole PC"}, "insider": {"joined": false, "channel": null, "why": "only Windows' own Settings joins or leaves it"}, "check": {"running": false, "started": null, "finished": null, "found": null, "optional": null, "error": null, "code": null}},
+  "update.list": {"ok": true, "pending": [{"title": "Made-up Cumulative Update for Windows 11 (KB0000001)", "kb": ["KB0000001"], "kind": "security", "size": 812000000, "downloaded": true, "optional": false, "uid": "u1"}, {"title": "KB0000002", "kb": ["KB0000002"], "kind": "definition", "size": 4200, "downloaded": false, "uid": "u2"}, {"title": "", "kb": [], "kind": "feature", "size": 3400000000, "uid": "u3"}], "optional": [{"title": "Made-up Display Driver", "kb": [], "kind": "driver", "size": null, "downloaded": false, "optional": true, "uid": "u4"}]},
+  "update.history": {"ok": true, "total": 923, "items": [{"title": "Made-up Security Update (KB0000001)", "date": 1790000000000, "op": "install", "result": "Succeeded", "ok": true, "code": null}, {"title": "KB0000003", "date": null, "op": "uninstall", "result": "Succeeded", "ok": true, "code": null}, {"title": "Made-up Driver", "date": 1789000000000, "op": "install", "result": "Failed", "ok": false, "code": "0x80070643"}, {"title": "Made-up Tool", "date": 1789000000000, "op": "install", "result": "Failed", "ok": false, "code": "0x80299999"}]}
+},
+"changes": {
+  "update.pause": {"then": {"update.status": {"pause": {"paused": true, "since": 1790000000000, "until": 1791209600000}}}},
+  "update.check": {"answer": {"ok": false, "reason": "the update service is switched off"}},
+  "update.activeHours": {"then": {"update.status": {"hours": {"start": 7}}}},
+  "update.smartHours": {"answer": {"ok": false, "cancelled": true, "reason": "declined"}}
+},
+"presses": [
+  {"page": "windows-update", "row": "update.main.check", "do": "press", "asked": "update.check {}", "says": "the update service is switched off"},
+  {"page": "windows-update", "row": "update.main.pause", "do": "choose", "value": "2", "asked": "update.pause {\"weeks\":2}", "shows": "paused"},
+  {"page": "advanced", "row": "update.advanced.active-start", "do": "choose", "value": 7, "asked": "update.activeHours {\"start\":7,\"end\":2}"},
+  {"page": "advanced", "row": "update.advanced.active-auto", "do": "choose", "value": "auto", "asked": "update.smartHours {\"on\":true}", "shows": "manual"}
+]
+}

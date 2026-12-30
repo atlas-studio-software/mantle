@@ -69,6 +69,6 @@ public static class TypingPage
 
     static Look ReadOnly(Reading k, System.Func<string, string> say) => new()
     {
-        Value = k.Text("text") is { Length: > 0 } t ? say(t) : "—", Reason = k.Text("reason") is { Length: > 0 } why ? "Read only here: " + why : null,
+        Value = k.Text("text") is { Length: > 0 } t ? say(t) : "—", Reason = "Read only here: " + (k.Text("reason") is { Length: > 0 } why ? why : "no reason came back"),
     };
 }

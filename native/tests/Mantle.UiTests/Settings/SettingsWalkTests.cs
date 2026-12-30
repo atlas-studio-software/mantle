@@ -25,4 +25,26 @@ public class SettingsWalkTests
 
     [TestMethod]
     public void The_device_pages_show_and_change_what_their_pc_has() => PageWalk.Through("devices", "dark");
+
+    [TestMethod]
+    public void The_time_and_language_pages_show_and_change_what_their_pc_has() => PageWalk.Through("time", "light");
+
+    [TestMethod]
+    public void The_privacy_pages_show_and_change_what_their_pc_has() =>
+        PageWalk.Through("privacy", "dark", "", "security", "find-my-device", "encryption", "general", "diagnostics", "search-permissions", "developers", "camera");
+
+    [TestMethod]
+    public void The_accessibility_pages_for_seeing_show_and_change_what_their_pc_has() =>
+        PageWalk.Through("accessibility", "light", "-1", "text-size", "visual-effects", "mouse-pointer", "text-cursor", "magnifier", "color-filters", "contrast-themes");
+
+    [TestMethod]
+    public void The_text_size_preview_is_drawn_a_quarter_bigger_at_125_percent() =>
+        Assert.AreEqual(1.25, PageWalk.Grows("accessibility", "text-size", "accessibility.text-size.size", "settings.value.accessibility.text-size.preview"), 0.1, "how much higher the words are");
+
+    [TestMethod]
+    public void The_accessibility_pages_for_hearing_and_input_show_and_change_what_their_pc_has() =>
+        PageWalk.Through("accessibility", "dark", "-2", "narrator", "audio", "captions", "speech", "keyboard", "mouse", "eye-control");
+
+    [TestMethod]
+    public void The_windows_update_pages_show_and_change_what_their_pc_has() => PageWalk.Through("update", "light");
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -74,7 +75,7 @@ public static partial class DateTimePage
                 {
                     From = "time", ReadLead = Lead, Text = "Change", Help = "Needs an administrator, as in Windows", Keywords = "change date change time set clock",
                     Show = r => r["time"].Text("clock.reason") is { } why ? Look.Off(why) : new Look(),
-                    Write = new Write((p, _) => Task.FromResult(Answer.Now((p.Readings.ValueOf(P + "manual").Number ?? 0) + 1))),
+                    Write = new Write((p, _) => Task.FromResult(Answer.Now((p.Readings.ValueOf(P + "manual").Number ?? 0) + 1))) { Clears = [P + "manual.date", P + "manual.time"] },
                 },
                 new TextRow(P + "manual.date", "Date")
                 {
@@ -176,11 +177,16 @@ public static partial class DateTimePage
 
     // ---- the clock set by hand ----
 
+    /// The press count at which Windows last refused the clock: that shuts the editor, and it stays shut once the refusal is gone.
+    static readonly ConditionalWeakTable<Readings, StrongBox<double>> ShutAt = new();
+
     /// The editor is open from a press of Change (it counts them) until Set or Cancel has caught up with that count.
     static bool Editing(Readings r)
     {
         double At(string row) => r.ValueOf(P + row).Number ?? 0;
-        return !r["time"].Has("clock.reason") && At("manual") > Math.Max(At("manual.set"), At("manual.cancel"));
+        var shut = ShutAt.GetValue(r, _ => new());
+        if (r["time"].Has("clock.reason")) shut.Value = At("manual");
+        return At("manual") > Math.Max(shut.Value, Math.Max(At("manual.set"), At("manual.cancel")));
     }
 
     [GeneratedRegex(@"^(\d{4})-(\d{1,2})-(\d{1,2})$")] private static partial Regex DateWords();

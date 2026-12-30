@@ -10,7 +10,7 @@ using Xunit;
 namespace Mantle.Core.Tests.Features.Settings;
 
 /// <summary>Windows Update's pages on a made-up PC (Electron: ui/settings/sections/update.test.js).</summary>
-public class UpdatePagesTests
+public partial class UpdatePagesTests
 {
     static JsonNode J(string s) => JsonNode.Parse(s)!;
     static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -213,7 +213,7 @@ public class UpdatePagesTests
         using var t = PageTest.Open("update", UpdatePage.Page, new FakeRoad().Answer("update.status", new JsonObject { ["ok"] = false, ["reason"] = why }.ToJsonString()).Answer("update.list", """{"ok":false,"reason":"the search failed"}"""));
         foreach (string id in new[] { "status", "build", "checked", "installed", "restart", "pause" })
             Assert.Equal("Windows Update could not be read: the agent is turned off", t[M + id].Reason);
-        Assert.Equal((null, true), (t[M + "status"].Value.Text, t[M + "pause"].Disabled));
+        Assert.Equal(("—", true), (t[M + "status"].Value.Text, t[M + "pause"].Disabled));
         Assert.Equal("The updates could not be read: the search failed", t[M + "pending"].Reason);
     }
 

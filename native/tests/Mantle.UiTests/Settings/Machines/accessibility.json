@@ -1,0 +1,35 @@
+{
+"answers": {
+  "access.settings": {"ok": true, "values": {"textSize": {"value": 100}, "scrollbars": {"value": false}, "transparency": {"value": true}, "animations": {"value": true}, "notifyDuration": {"value": 5}, "pointerStyle": {"value": 0, "readOnly": "Windows applies this inside its own Settings only"}, "pointerColor": {"value": 65471, "readOnly": "Windows applies this inside its own Settings only"}, "pointerSize": {"value": 1}, "touchIndicator": {"value": 1}, "cursorIndicator": {"value": 0, "readOnly": "Windows applies this inside its own Settings only"}, "caretWidth": {"value": 1}, "magSignIn": {"value": false}, "magZoom": {"value": 200}, "magIncrement": {"value": 100}, "magSmooth": {"value": true}, "magInvert": {"value": false}, "colorFilters": {"value": false, "readOnly": "Windows applies this inside its own Settings only"}, "colorFilter": {"value": 0}, "colorFilterShortcut": {"value": false}, "contrastTheme": {"value": "none", "themes": [{"value": "none", "label": "None", "present": true}, {"value": "aquatic", "label": "Aquatic", "present": true}, {"value": "desert", "label": "Desert", "present": false}]}, "contrastShortcut": {"value": true}, "narratorShortcut": {"value": true}, "narratorSignIn": {"value": false}, "monoAudio": {"value": 1, "readOnly": "Windows applies this inside its own Settings only"}, "flashScreen": {"value": "off"}, "captionStyle": {"value": 0, "readOnly": "Windows applies this inside its own Settings only"}, "voiceTyping": {"value": 0, "readOnly": "Windows applies this inside its own Settings only"}, "stickyOn": {"value": false}, "stickyShortcut": {"value": true}, "stickyIndicator": {"value": true}, "stickyLock": {"value": true}, "stickyTwoKeysOff": {"value": true}, "stickySound": {"value": true}, "filterOn": {"value": false}, "filterShortcut": {"value": true}, "filterIndicator": {"value": true}, "filterBeep": {"value": true}, "toggleOn": {"value": false}, "toggleShortcut": {"value": true}, "oskSignIn": {"value": false}, "accessKeys": {"value": false}, "printScreen": {"value": true}, "shortcutWarning": {"value": true}, "shortcutSound": {"value": true}, "mouseKeysOn": {"value": false}, "mouseKeysShortcut": {"value": true}, "mouseKeysIndicator": {"value": true}, "mouseKeysNumLock": {"value": true}, "mouseKeysModifiers": {"value": true}, "mouseKeysSpeed": {"value": 80}, "mouseKeysAccel": {"value": 3000}, "eyeControl": {"value": 0, "readOnly": "Windows applies this inside its own Settings only"}}, "tools": {"magnifier": {"present": true, "running": false}, "narrator": {"present": true, "running": false}, "liveCaptions": {"present": true, "running": false}, "voiceAccess": {"present": true, "running": false}, "osk": {"present": true, "running": false}}}
+},
+"changes": {
+  "access.set {\"key\":\"textSize\",\"value\":125}": {"answer": {"now": 125}, "then": {"access.settings": {"values": {"textSize": {"value": 125}}}}},
+  "access.set {\"key\":\"transparency\",\"value\":false}": {"answer": {"now": false}, "then": {"access.settings": {"values": {"transparency": {"value": false}}}}},
+  "access.set {\"key\":\"notifyDuration\",\"value\":15}": {"answer": {"now": 15}, "then": {"access.settings": {"values": {"notifyDuration": {"value": 15}}}}},
+  "access.set {\"key\":\"touchIndicator\",\"value\":2}": {"answer": {"now": 2}, "then": {"access.settings": {"values": {"touchIndicator": {"value": 2}}}}},
+  "access.set {\"key\":\"caretWidth\",\"value\":4}": {"answer": {"now": 4}, "then": {"access.settings": {"values": {"caretWidth": {"value": 4}}}}},
+  "access.start {\"tool\":\"magnifier\"}": {"then": {"access.settings": {"tools": {"magnifier": {"running": true}}}}},
+  "access.set {\"key\":\"magZoom\",\"value\":225}": {"answer": {"now": 225}, "then": {"access.settings": {"values": {"magZoom": {"value": 225}}}}},
+  "access.set {\"key\":\"contrastTheme\",\"value\":\"aquatic\"}": {"answer": {"now": "aquatic"}, "then": {"access.settings": {"values": {"contrastTheme": {"value": "aquatic"}}}}},
+  "access.set {\"key\":\"narratorSignIn\",\"value\":true}": {"answer": {"ok": false, "reason": "your organisation keeps this off"}},
+  "access.set {\"key\":\"flashScreen\",\"value\":\"title\"}": {"answer": {"now": "title"}, "then": {"access.settings": {"values": {"flashScreen": {"value": "title"}}}}},
+  "access.start {\"tool\":\"liveCaptions\"}": {"answer": {"ok": false, "reason": "the program is not on this PC"}},
+  "access.set {\"key\":\"stickyOn\",\"value\":true}": {"answer": {"now": true}, "then": {"access.settings": {"values": {"stickyOn": {"value": true}}}}},
+  "access.set {\"key\":\"mouseKeysSpeed\",\"value\":160}": {"answer": {"now": 160}, "then": {"access.settings": {"values": {"mouseKeysSpeed": {"value": 160}}}}}
+},
+"presses": [
+  {"page": "text-size", "row": "accessibility.text-size.size", "do": "slide", "value": 125, "asked": "access.set {\"key\":\"textSize\",\"value\":125}"},
+  {"page": "visual-effects", "row": "accessibility.visual-effects.transparency", "do": "turn", "value": false, "asked": "access.set {\"key\":\"transparency\",\"value\":false}"},
+  {"page": "visual-effects", "row": "accessibility.visual-effects.notify-duration", "do": "choose", "value": 15, "asked": "access.set {\"key\":\"notifyDuration\",\"value\":15}"},
+  {"page": "mouse-pointer", "row": "accessibility.mouse-pointer.touch-indicator", "do": "choose", "value": 2, "asked": "access.set {\"key\":\"touchIndicator\",\"value\":2}"},
+  {"page": "text-cursor", "row": "accessibility.text-cursor.thickness", "do": "slide", "value": 4, "asked": "access.set {\"key\":\"caretWidth\",\"value\":4}"},
+  {"page": "magnifier", "row": "accessibility.magnifier.start", "do": "press", "asked": "access.start {\"tool\":\"magnifier\"}", "says": "is starting"},
+  {"page": "magnifier", "row": "accessibility.magnifier.zoom", "do": "more", "value": 225, "asked": "access.set {\"key\":\"magZoom\",\"value\":225}"},
+  {"page": "contrast-themes", "row": "accessibility.contrast-themes.theme", "do": "choose", "value": "aquatic", "asked": "access.set {\"key\":\"contrastTheme\",\"value\":\"aquatic\"}"},
+  {"page": "narrator", "row": "accessibility.narrator.sign-in", "do": "turn", "value": true, "asked": "access.set {\"key\":\"narratorSignIn\",\"value\":true}", "says": "your organisation keeps this off", "shows": "Off"},
+  {"page": "audio", "row": "accessibility.audio.flash", "do": "choose", "value": "title", "asked": "access.set {\"key\":\"flashScreen\",\"value\":\"title\"}"},
+  {"page": "captions", "row": "accessibility.captions.live", "do": "press", "asked": "access.start {\"tool\":\"liveCaptions\"}", "says": "the program is not on this PC"},
+  {"page": "keyboard", "row": "accessibility.keyboard.sticky", "do": "turn", "value": true, "asked": "access.set {\"key\":\"stickyOn\",\"value\":true}"},
+  {"page": "mouse", "row": "accessibility.mouse.keys-speed", "do": "slide", "value": 160, "asked": "access.set {\"key\":\"mouseKeysSpeed\",\"value\":160}"}
+]
+}

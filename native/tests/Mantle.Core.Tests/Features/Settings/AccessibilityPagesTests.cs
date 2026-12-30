@@ -8,7 +8,7 @@ using Xunit;
 namespace Mantle.Core.Tests.Features.Settings;
 
 /// <summary>Accessibility's fourteen pages on a made-up PC (Electron: ui/settings/sections/accessibility.test.js).</summary>
-public class AccessibilityPagesTests
+public partial class AccessibilityPagesTests
 {
     static JsonNode J(string s) => JsonNode.Parse(s)!;
     const string Only = "Windows applies this inside its own Settings only";

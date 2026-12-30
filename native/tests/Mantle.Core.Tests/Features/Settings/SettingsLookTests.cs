@@ -59,6 +59,17 @@ public class SettingsLookTests
         Assert.Equal("Working. No pen. Try again. Windows remembers it", SettingsLook.Status(Row() with { Busy = true, Reason = "No pen\n Try again \n", Info = "Windows remembers it" }));
     }
 
+    [Theory]
+    [InlineData("It is away.", "Try again.", "It is away. Try again.")]
+    [InlineData("Is it on?", "Try again", "Is it on? Try again")]
+    [InlineData("Reading…", "Wait", "Reading… Wait")]
+    [InlineData("No pen", "Try again", "No pen. Try again")]
+    public void A_sentence_that_has_ended_gets_no_second_full_stop(string why, string quiet, string heard)
+    {
+        Assert.Equal(heard, SettingsLook.Status(Row() with { Reason = why, Info = quiet }));
+        Assert.Equal("Working. " + heard, SettingsLook.Status(Row() with { Busy = true, Reason = why, Info = quiet }));
+    }
+
     [Fact]
     public void A_choice_says_its_options_label_or_the_value_Windows_has_when_no_option_fits()
     {

@@ -76,7 +76,7 @@ public static class RegionPage
                 },
                 new ButtonRow(P + "addLanguage", "Add a language")
                 {
-                    From = "lang", ReadLead = Languages, Text = "Add", Keywords = "language pack install language",
+                    From = "lang", ReadLead = Languages, Text = "Add a language", Keywords = "language pack install language",
                     Show = r => Look.Off(ReadOnly + (r["lang"].Text("addReason") ?? "no reason came back")),
                 }),
             new("Region",
@@ -140,7 +140,7 @@ public static class RegionPage
                         int n = r["region"].List("overrides").Count;
                         return new Look
                         {
-                            Disabled = n == 0 || r["region"].Has("locale.reason"),
+                            Disabled = n == 0 || r["region"].Has("locale.reason"), Reason = r["region"].Text("locale.reason") is { } why ? ReadOnly + why : null,
                             Info = n == 0 ? "No custom formats: every format is the regional format's own" : Say.Plural(n, "custom format") + " (resetting also re-applies the regional format)",
                         };
                     },

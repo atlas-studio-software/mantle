@@ -48,8 +48,11 @@ public static class SettingsLook
         var parts = Lines(r.Reason).Concat(Lines(r.Info));
         if (r.Waiting) parts = parts.Prepend("Loading");
         else if (r.Busy) parts = parts.Prepend("Working");
-        return string.Join(". ", parts);
+        return string.Join(" ", parts.SkipLast(1).Select(Ended).Concat(parts.TakeLast(1)));
     }
+
+    /// A sentence that has ended keeps its own ending; any other gets a full stop, so the next one is heard as a new one.
+    static string Ended(string s) => ".!?…:;,".Contains(s[^1]) ? s : s + ".";
 
     /// What a screen reader calls a control: its words, and that Windows asks for an administrator when it does (the shield's words).
     public static string Called(string words, bool shield) => shield ? words + ", asks for administrator permission" : words;
