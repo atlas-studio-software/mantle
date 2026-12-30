@@ -134,11 +134,13 @@ public class TaskViewHandTests
                 ("a tile's title", new Rectangle(tiles[0].X + 38, tiles[0].Bottom - 30, 110, 24)), ("another tile's title", new Rectangle(tiles[2].X + 38, tiles[2].Bottom - 30, 50, 24)),
                 ("this desktop's name", Mid(Need(w, "desktop.0").BoundingRectangle, 30, 20)), ("the other desktop's name", Mid(Need(w, "desktop.1").BoundingRectangle, 30, 20)) })
             {
+                // The ground is the wallpaper behind a veil, and the card in use is a step darker still, so no fixed brightness
+                // is right: the design asks 4.5:1 for the word on what is really under it. The word is looked for on the theme's
+                // own side (dark in light, light in dark), so the other theme's words fail here as well.
                 var t = new Shot(r).Tones();
                 double word = theme == "light" ? t.Low : t.High;
                 Console.WriteLine($"TONES {theme} {what}: ground {t.Ground:0.000} word {word:0.000} contrast {Contrast(word, t.Ground):0.0}");
-                Assert.IsTrue(theme == "light" ? t.Ground > 0.45 : t.Ground < 0.15, $"{what} is not on a {theme} ground ({t.Ground:0.00})");
-                Assert.IsTrue(Contrast(word, t.Ground) >= 4.5, $"{what} cannot be read well: contrast {Contrast(word, t.Ground):0.0}");
+                Assert.IsTrue(Contrast(word, t.Ground) >= 4.5, $"{what} cannot be read well in {theme}: contrast {Contrast(word, t.Ground):0.0} on a ground of {t.Ground:0.00}");
             }
         });
 
@@ -166,20 +168,22 @@ public class TaskViewHandTests
 
         parts.Do("ring", () => {
             var card = Need(w, "desktop.0").BoundingRectangle;
-            Color[] Edge(Rectangle r) => Enumerable.Range(0, 4).Select(i => Px(r.X + r.Width / 3, r.Bottom - 1 - i)).ToArray();
+            // the design: 2 px of ring, 2 px of ground between it and the card
+            Color[] Edge(Rectangle r) => Enumerable.Range(0, 6).Select(i => Px(r.X + r.Width / 3, r.Bottom + i)).ToArray();
+            Color Under(Rectangle r) => Px(r.X + r.Width / 3, r.Bottom + 9);
             Color[] TileEdge() => Enumerable.Range(0, 4).Select(i => Px(tiles[0].X + i, tiles[0].Y + tiles[0].Height / 2)).ToArray();
             int Rings(Color[] c, Color beside) => c.Count(x => FilmStrip.Off(x, beside) > 40);
-            var insideCard = Px(card.X + card.Width / 3, card.Bottom - 8);
             var insideTile = Px(tiles[0].X + 5, tiles[0].Y + tiles[0].Height / 2);
-            int card0 = Rings(Edge(card), insideCard), tile0 = Rings(TileEdge(), insideTile);
+            int card0 = Rings(Edge(card), Under(card)), tile0 = Rings(TileEdge(), insideTile);
             FrameProbe.Tap(0x26);
             Thread.Sleep(500);
             Host.Screenshot("tv-hand-ring-" + theme);
             var free = Px(tiles[0].X + 5, tiles[0].Y + tiles[0].Height / 2);
-            int card1 = Rings(Edge(card), Px(card.X + card.Width / 3, card.Bottom - 8)), tile1 = Rings(TileEdge(), free);
+            int card1 = Rings(Edge(card), Under(card)), tile1 = Rings(TileEdge(), free);
             Console.WriteLine($"RING {theme}: before, tile {tile0} px, desktop {card0} px; after Up, tile {tile1} px, desktop {card1} px");
             Assert.IsTrue(tile0 >= 2 && tile1 == 0, "the window's ring does not go when the strip has the keyboard");
-            Assert.IsTrue(card0 <= 1 && card1 is 2 or 3, "the desktop with the keyboard has no 2 px ring");
+            Assert.AreEqual(0, card0, "the desktop has a ring while the keyboard is on a window");
+            Assert.IsTrue(card1 is 2 or 3, $"the desktop with the keyboard has no 2 px ring outside its edge ({card1} px)");
             FrameProbe.Tap(0x28);
             Thread.Sleep(300);
         });
@@ -228,23 +232,36 @@ public class TaskViewHandTests
 
     /* ---- motion ---------------------------------------------------------------------------------- */
 
-    /// How far each picture is from being a plain mix of the first and the last one (0 = a fade and nothing else), and when it stood still.
-    static (double Took, double Moves, string Say) Read(FilmStrip s)
+    /// What a film of the chosen tile's upper edge shows: how long the pictures changed by more than a trace, how far from its
+    /// place the tile's ring was seen (0 = it never moved), and where it was last. The change of the whole picture is no measure
+    /// of the lift: the wallpaper going under the veil is nearly all of it, and that is over long before the tiles stand still.
+    static (double Took, int Away, int Last, string Say) Read(FilmStrip s, int place)
     {
         byte[] a = s.Frames[0].Px, z = s.Frames[^1].Px;
         double all = 0; for (int i = 0; i < a.Length; i += 4) all += Math.Abs(a[i] - z[i]);
-        double moves = 0, took = 0; var say = new StringBuilder();
+        double took = 0; int away = 0, last = -1; var say = new StringBuilder();
         foreach (var f in s.Frames.Skip(1))
         {
-            double num = 0, den = 0, off = 0, left = 0;
-            for (int i = 0; i < a.Length; i += 4) { double d = z[i] - a[i]; num += (f.Px[i] - a[i]) * d; den += d * d; left += Math.Abs(f.Px[i] - z[i]); }
-            double k = den == 0 ? 1 : num / den;
-            for (int i = 0; i < a.Length; i += 4) off += Math.Abs(f.Px[i] - (a[i] + k * (z[i] - a[i])));
-            moves = Math.Max(moves, off / Math.Max(1, all));
+            double left = 0;
+            for (int i = 0; i < a.Length; i += 4) left += Math.Abs(f.Px[i] - z[i]);
             if (left / Math.Max(1, all) > 0.02) took = f.Ms - s.Frames[1].Ms;
-            say.Append(CultureInfo.InvariantCulture, $" {f.Ms:0}:{k:0.00}/{off / Math.Max(1, all):0.00}");
+            last = Line(s, f);
+            if (last >= 0) away = Math.Max(away, Math.Abs(last - place));
+            say.Append(CultureInfo.InvariantCulture, $" {f.Ms:0}:{(last < 0 ? "-" : (last - place).ToString(CultureInfo.InvariantCulture))}/{left / Math.Max(1, all):0.00}");
         }
-        return (took, moves, say.ToString());
+        return (took, away, last, say.ToString());
+    }
+
+    /// The row of the ring's upper line in the middle of the strip: darker (light theme) than what is 4 px above and below it; -1 when it is not there yet.
+    static int Line(FilmStrip s, FilmStrip.Frame f)
+    {
+        int x = s.Area.X + s.Area.Width / 2, best = -1; double most = 0.03;
+        for (int y = s.Area.Top + 4; y < s.Area.Bottom - 4; y++)
+        {
+            double here = Lum(s.At(f, x, y)), less = Math.Min(Lum(s.At(f, x, y - 4)), Lum(s.At(f, x, y + 4))) - here;
+            if (less > most) { most = less; best = y; }
+        }
+        return best;
     }
 
     /// TV-043
@@ -256,10 +273,10 @@ public class TaskViewHandTests
         // made-up windows: no live picture that Windows draws later, on top
         var list = Made(Win("7001", "Quarterly plan"), Win("7002", "Team notes"), Win("7003", "Photo library"));
         s.Press(list); var w = Up(app, "first");
-        var t = Need(w, "tile.1").BoundingRectangle;
-        var strip = new Rectangle(t.X - 40, t.Y - 30, 300, 160);
+        var t = Need(w, "tile.0").BoundingRectangle;                 // the chosen one: its ring is a sharp line to follow
+        var strip = new Rectangle(t.X + t.Width / 2 - 100, t.Y - 12, 200, 60);
         s.Press(); Gone(app); Thread.Sleep(500);
-        var got = new Dictionary<bool, (double Took, double Moves, string Say)>();
+        var got = new Dictionary<bool, List<(double Took, int Away, int Last, string Say)>> { [true] = new(), [false] = new() };
         foreach (bool on in new[] { true, false })
             using (new WindowsAnimations(on))
             {
@@ -271,15 +288,19 @@ public class TaskViewHandTests
                     Up(app, "animations " + on);
                     film.Done(600, 5000);
                     if (i == 0) film.Save("tv-hand-opens-" + (on ? "moving" : "still"), 12);
-                    var g = Read(film);
-                    Console.WriteLine($"OPEN animations {(on ? "on" : "off")} {i + 1}: {film.Frames.Count} pictures, {g.Took:0} ms, moves {g.Moves:0.000}:{g.Say}");
-                    if (!got.TryGetValue(on, out var best) || g.Took < best.Took) got[on] = g;
+                    var g = Read(film, t.Y);
+                    Console.WriteLine($"OPEN animations {(on ? "on" : "off")} {i + 1}: {film.Frames.Count} pictures, {g.Took:0} ms, {g.Away} px away:{g.Say}");
+                    Assert.IsTrue(Math.Abs(g.Last - t.Y) <= 1, $"the tile does not come to rest in its place ({t.Y}): {g.Last}");
+                    got[on].Add(g);
                     s.Press(); Gone(app); Thread.Sleep(500);
                 }
             }
-        Assert.IsTrue(got[true].Took > 200, "with animations on it does not lift in: " + got[true].Say);
-        Assert.IsTrue(got[false].Took < 260, "with animations off it is not a short fade: " + got[false].Say);
-        Assert.IsTrue(got[false].Moves < got[true].Moves / 2, $"with animations off something still moves: {got[false].Moves:0.000} against {got[true].Moves:0.000}");
+        // The lift is 28 px and most of it is over in the first few pictures, which a busy PC may miss: once in three is proof.
+        var lift = got[true].MaxBy(g => g.Away);
+        Assert.IsTrue(lift.Away >= 3, "with animations on it does not lift in: " + string.Join(" |", got[true].Select(g => g.Say)));
+        foreach (var g in got[false]) Assert.IsTrue(g.Away <= 1, "with animations off the tile still moves: " + g.Say);
+        var fade = got[false].MinBy(g => g.Took);
+        Assert.IsTrue(fade.Took < 260, "with animations off it is not a short fade: " + fade.Say);
     }
 
     /* ---- another scale ---------------------------------------------------------------------------- */
@@ -370,11 +391,11 @@ public class TaskViewHandTests
 
         k.Open();
         k.Press("settings.side.system"); k.Press("settings.page.system.multitasking");
-        k.Press("system.multitasking.mantleTaskView");
-        k.Turns("system.multitasking.mantleTaskView", false, "Task View off");
+        k.Press("settings.row.system.multitasking.mantleTaskView");
+        k.Turns("settings.row.system.multitasking.mantleTaskView", false, "Task View off");
         Assert.IsTrue(Host.Until(() => Made_() == 0, 8000, 50), "turned off, its window is still there\n" + k.Tail());
-        k.Press("system.multitasking.mantleTaskView");
-        k.Turns("system.multitasking.mantleTaskView", true, "Task View on");
+        k.Press("settings.row.system.multitasking.mantleTaskView");
+        k.Turns("settings.row.system.multitasking.mantleTaskView", true, "Task View on");
         s.Press(list); Up(k.App, "turned on again"); s.Press(); Gone(k.App);
     }
 
