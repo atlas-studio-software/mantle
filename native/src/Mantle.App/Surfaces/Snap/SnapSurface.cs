@@ -429,6 +429,8 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         UnwatchFront();
         _front.Closed();
         _over?.Stop();
+        _ended?.Stop();
+        _drawn.Clear();
         EmptyFaces();
         _ctx.Log.Line($"{_mode} {_seq} closed: {why}");
         _mode = "";
@@ -505,6 +507,8 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         StopWaiting();
         _letGo?.Stop();
         _over?.Stop();
+        _ended?.Stop();
+        _drawn.Clear();
         _lev?.Release();
         _lev = null;
         var w = _win;
