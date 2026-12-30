@@ -46,6 +46,34 @@ public class BarCoverTests
     [Theory]
     [InlineData("up")]
     [InlineData("dock")]
+    public void An_ordinary_window_over_an_always_on_top_bar_is_Windows_order_gone_wrong_and_worth_a_raise(string mode)
+    {
+        Assert.True(BarCover.Raise(mode, "SomeApp", Front(App), coverOnTop: false));
+        Assert.True(BarCover.Raise(mode, "SomeApp", Front(FrontWindow.None), coverOnTop: false));   // the desktop in front, as at a sign-in
+        Assert.True(BarCover.Raise(mode, "SomeApp", Front(new FrontWindow(7, "MantleNative.exe", "", Self: true)), coverOnTop: false));
+        Assert.True(BarCover.Raise(mode, "SomeApp", Front(App), onTop: false, coverOnTop: false));
+    }
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("dock")]
+    public void An_ordinary_window_over_the_bar_stays_there_under_a_game_a_full_screen_app_or_what_cannot_be_read(string mode)
+    {
+        Assert.False(BarCover.Raise(mode, "SomeApp", Front(App with { Fullscreen = true }), coverOnTop: false));
+        Assert.False(BarCover.Raise(mode, "SomeApp", Front(new FrontWindow(7, "cs2.exe", "A game")), coverOnTop: false));
+        Assert.False(BarCover.Raise(mode, "SomeApp", Front(new FrontWindow(0, Error: "no answer")), coverOnTop: false));
+        Assert.False(BarCover.Raise(mode, "", NotRead, coverOnTop: false));   // the window over the bar is gone or gives no answer
+    }
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("dock")]
+    public void An_always_on_top_app_over_the_bar_stays_where_it_is(string mode)
+        => Assert.False(BarCover.Raise(mode, "SomeApp", NotRead, onTop: true, coverOnTop: true));
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("dock")]
     public void Nothing_changes_order_under_a_game_a_full_screen_app_or_what_cannot_be_read(string mode)
     {
         Assert.False(BarCover.Raise(mode, Taskbar, Front(App with { Fullscreen = true })));

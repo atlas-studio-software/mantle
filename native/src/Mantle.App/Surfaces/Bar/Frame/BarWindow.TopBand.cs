@@ -1,7 +1,8 @@
 // BarWindow.TopBand.cs - the bar is an always-on-top window (BAR-031, BAR-078). At some starts with only the desktop in front Windows
 // answers "done" to SetWindowPos(HWND_TOPMOST) and leaves WS_EX_TOPMOST off; at others it gives it. What decides that is not known
 // (not simply the desktop being in front). So the bit is read back, and while it is missing it is asked for again each time another
-// window comes to the front.
+// window comes to the front. The other way round happens too: the bit is on and the bar lies under an ordinary window. So once the
+// bit is there, one look is taken at what lies over the bar (CheckOnTop, which raises it).
 using System;
 using Mantle.App.Native;
 using Mantle.App.Shell.Windowing;
@@ -18,6 +19,7 @@ public sealed partial class BarWindow
     {
         if (!WindowKinds.IsTopmost(_hwnd)) Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         if (WindowKinds.IsTopmost(_hwnd)) {
+            DispatcherQueue.PostUi("bar on top", DispatcherQueuePriority.Low, () => CheckOnTop(why));   // after the bar's first layout, so its islands are where they stay
             if (_bandHook == IntPtr.Zero) return;
             Win32.UnhookWinEvent(_bandHook);
             _bandHook = IntPtr.Zero;

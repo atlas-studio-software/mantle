@@ -517,16 +517,34 @@ public sealed partial class BarWindow
         return w == IntPtr.Zero ? w : Win32.GetAncestor(w, 2 /* GA_ROOT */);
     }
 
-    /// main.js raiseBar: HWND_TOPMOST only puts us IN the topmost band; prove we are first at the pill's centre.
+    /// An ordinary window, which can lie over an always-on-top bar only when Windows' order is wrong. The bar's own pop-ups belong
+    /// over it, whatever they are.
+    bool Ordinary(IntPtr over) => over != IntPtr.Zero && !Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(over) && Win32.GetWindow(over, 4 /* GW_OWNER */) != _hwnd;
+
+    /// Is the window over the bar worth a raise? (Core's BarCover)
+    bool WorthRaise(IntPtr over) => BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read,
+        Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd), coverOnTop: !Ordinary(over));
+
+    /// main.js raiseBar: HWND_TOPMOST only puts us IN the topmost band; prove we are first at the pill's centre. Windows can also
+    /// have the bar marked always on top and leave it under ordinary windows. When asking twice does not end that, the mark is taken
+    /// off and set again; the log says when that was needed.
     void RaiseBar(string why)
     {
         const uint f = FrameNative.SWP_NOMOVE | FrameNative.SWP_NOSIZE | FrameNative.SWP_NOACTIVATE;
         Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f);
         IntPtr over = Over();
         if (over != _hwnd) { Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f); over = Over(); }
+        bool again = over != _hwnd && !Host.Quiet && Ordinary(over) && Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd) && WorthRaise(over);
+        if (again) {
+            Win32.SetWindowPos(_hwnd, FrameNative.HWND_NOTOPMOST, 0, 0, 0, 0, f);
+            Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f);
+            over = Over();
+        }
         _raiseTimes.Add(Environment.TickCount64);
-        if (over != _hwnd) Host.Log.Line($"bar raise ({why}): still covered by a {Win32.ClassName(over)} window");
-        else if (FrameMode != "hover" && (++_upRaises <= 5 || _upRaises % 100 == 0)) Host.Log.Line($"bar raise ({why}): the bar is on top again (time {_upRaises})");
+        string how = again ? ", after its always-on-top mark was taken off and set again" : "";
+        if (over != _hwnd) Host.Log.Line($"bar raise ({why}): still covered by a {Win32.ClassName(over)} window{how}");
+        else if (FrameMode != "hover" && (++_upRaises <= 5 || _upRaises % 100 == 0)) Host.Log.Line($"bar raise ({why}): the bar is on top again (time {_upRaises}){how}");
+        if (again && !Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd)) EnterTopBand("after a raise");   // Windows took the mark and did not give it back: asked for again
     }
     int _upRaises;
 
@@ -537,7 +555,7 @@ public sealed partial class BarWindow
         if (!IsUp || (Host.Quiet && FrameMode != "hover")) return;   // a quiet window is click-through: Windows never names it at a point
         IntPtr over = Over();
         if (over == _hwnd || over == IntPtr.Zero) return;
-        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read, Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd))) return;
+        if (!WorthRaise(over)) return;
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {
