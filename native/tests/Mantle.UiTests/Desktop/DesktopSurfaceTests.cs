@@ -437,8 +437,11 @@ public class DesktopSurfaceTests
             // SW_RESTORE, then to the top: restored without activation it can come back UNDER the --test layer (an
             // ordinary window), and a window under the layer does not cover it (run 43053107615)
             ShowWindow(cover.Hwnd, 9 /* SW_RESTORE */);
-            SetWindowPos(cover.Hwnd, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0013 /* SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE */);
-            Assert.IsTrue(Host.Until(() => Count(app.Log, $"desktop: covered: clock (by {title})") >= 2, 5000), "restored over the clock: covered again");
+            // To the top by taking the front, as a person's click on its taskbar button does: once the fixture was minimised the
+            // layer can be the window in front, and Windows puts no other program's window over that one for the asking
+            bool top = ZOrder.Foreground(cover.Hwnd);
+            Assert.IsTrue(Host.Until(() => Count(app.Log, $"desktop: covered: clock (by {title})") >= 2, 5000), "restored over the clock: covered again. In front: '" +
+                Win32.Title(Win32.GetForegroundWindow()) + $"' (the fixture {(top ? "took" : "never took")} the front), the fixture is {(ZOrder.IsAbove(cover.Hwnd, layer) ? "above" : "UNDER")} the layer");
             // it ticks on until its fade-out is done; moved away before that, it never stopped and never "ticks again"
             Assert.IsTrue(Host.Until(() => Count(app.Log, "desktop: the clock stopped ticking") >= 2, 5000), "covered again, the clock parks again");
             GetWindowRect(layer, out var lr);

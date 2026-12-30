@@ -12,7 +12,8 @@ which would hide the keyboard steal instead of fixing it.
      second (native/docs/lanes/startup.md, run 43859364384). Fixed by TOP-221 from r7-topbar: the one Activate
      runs at the making, off-screen (TopBarSurface.Prime), and the first show is inactive
      (Surfaces/TopBar/TopBarSurface.cs:476-509). Stage 9 run 45267680314 shows it holding: "first show: shown
-     inactive, the foreground stays where it was", and the shelf was not closed.
+     inactive, the foreground stays where it was", and the shelf was not closed. (12-30: the inactive first show is the whole
+     fix. The Activate at the making was needless and is gone, docs/lanes/topbar.md Part 10.)
   2. With the steal gone, run 45267680314 still failed: "the first Down did not reach the newest row". The shelf
      took the keyboard ("the shelf has the keyboard") BEFORE its rows were painted ("the shelf shows 3 rows"
      came after), so nothing in the shelf had the XAML focus. DlKeyboard's `_dl.Root.Focus(...)` could not help:

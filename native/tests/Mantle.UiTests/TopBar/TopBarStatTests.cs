@@ -82,23 +82,27 @@ public partial class TopBarSurfaceTests
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
         // Only a bar already in front before the click is not activated again. ArrowRight was lost here once, with the bar in
         // front, and nothing said which of the two it was: so that, and what the pressed cell says about the focus, is printed.
+        // CPU's dropdown was open earlier in this test, so only lines that are NEW since the click say that it was handled: a
+        // key sent before that is handled first and walks nowhere (TopBarMenuTests).
+        const string open = "topbar: stat pressed: cpu (open;", arm = "topbar: drag armed: topbar.stat.cpu (focus ", right = "topbar: key: ArrowRight", closed = "topbar: menu closed (Escape; refocus yes)";
+        int opens = Count(app.Log, open), arms = Count(app.Log, arm), rights = Count(app.Log, right), escapes = Count(app.Log, closed);
         // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
         using var guard = new ForegroundGuard("topbar-stat", app.Proc.Id);
         ZOrder.Click(cell.Left + cell.Width / 2, cell.Top + cell.Height / 2);
-        Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open;", "a real click on CPU did not open its dropdown", 4000);
+        Assert.IsTrue(Host.Until(() => Count(app.Log, open) > opens, 4000), "a real click on CPU did not open its dropdown. Log:\n" + Tail(app.Log));
         if (Win32.GetForegroundWindow() != bar) { wasFront = false; guard.Front(bar, "the bar never took the foreground, so it cannot get keys"); }
         if (!wasFront) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
-        Host.LogContains(() => app.Log, "topbar: drag armed: topbar.stat.cpu (focus ", "the pressed cell never said where the keyboard focus is", 4000);
-        string armed = app.Log.Split('\n').Last(l => l.Contains("topbar: drag armed: topbar.stat.cpu (focus ", StringComparison.Ordinal)).Trim();
+        Assert.IsTrue(Host.Until(() => Count(app.Log, arm) > arms, 4000), "the pressed cell never said where the keyboard focus is. Log:\n" + Tail(app.Log));
+        string armed = app.Log.Split('\n').Last(l => l.Contains(arm, StringComparison.Ordinal)).Trim();
         Console.WriteLine($"keys: the bar was {(wasFront ? "already in front" : "activated by the click")}; {armed}");
         FrameProbe.Tap(0x27);
         // the log's end says where the key went (the key trace, or a menu closed before it came)
-        bool arrived = Host.Until(() => app.Log.Contains("topbar: key: ArrowRight", StringComparison.Ordinal), 4000);
+        bool arrived = Host.Until(() => Count(app.Log, right) > rights, 4000);
         string end = app.Log;
         guard.Require(arrived, "ArrowRight never arrived; the log's end: " + end[Math.Max(0, end.Length - 2500)..]);
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0"))?.Name == "app", 3000), "ArrowRight from CPU did not walk to the app's menu");
         FrameProbe.Tap(0x1B);
-        Host.LogContains(() => app.Log, "topbar: menu closed (Escape; refocus yes)", "Escape did not close the menu", 4000);
+        guard.Require(Host.Until(() => Count(app.Log, closed) > escapes, 4000), "Escape did not close the menu. Log:\n" + Tail(app.Log));
         Assert.IsFalse(app.Proc.HasExited, "the app exited while its stat dropdowns were used");
     }
 }

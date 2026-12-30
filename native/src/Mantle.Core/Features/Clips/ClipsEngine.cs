@@ -211,10 +211,14 @@ public sealed partial class ClipsEngine
         _w.Push("state", s);
     }
 
+    /// A click gave the panel itself the keyboard: what it is about to record stays the app that was in front before it. Whether
+    /// Record may press its keys is asked of the window really in front (RecordAsync).
+    ClipsTarget? Kept(ClipsTarget? t) => t is { Mantle: true, Title: ClipsCore.PanelTitle } && _target != null ? _target : t;
+
     public async Task<CommandResult> StateAsync()
     {
         ClipsTarget? t = await ReadTargetAsync().ConfigureAwait(true);
-        if (t != null) _target = t;
+        if (t != null) _target = Kept(t);
         await LookForRecordingAsync(false).ConfigureAwait(true);
         JsonObject s = State();
         s["ok"] = true;
@@ -239,7 +243,7 @@ public sealed partial class ClipsEngine
     {
         ClipsTarget? t = await ReadTargetAsync().ConfigureAwait(true);
         if (Gone) return CommandResult.Fail("Mantle Clips has stopped");
-        _target = t;
+        _target = _shown ? Kept(t) : t;
         if (t == null) _quns = -1;
         ClipsRoute route = _w.Surface == null ? new("gamebar", NoSurface) : ClipsCore.Route(true, _winG, _quns, ClipsCore.KnownGame(t) ?? _rest);
         if (route.To == "gamebar") return OpenGameBar(route.Why);
@@ -389,7 +393,7 @@ public sealed partial class ClipsEngine
         _pressing = true;
         try {
             ClipsTarget? t = await ReadTargetAsync().ConfigureAwait(true);
-            _target = t;
+            _target = Kept(t);
             if (t == null) return Refuse("Mantle could not read which window is in front, so nothing was sent", "none");
             ClipsPlan plan = ClipsCore.RecordPlan(t, _rest != null, _quns, _on);
             if (!plan.Can) return Refuse(plan.Why, plan.How);

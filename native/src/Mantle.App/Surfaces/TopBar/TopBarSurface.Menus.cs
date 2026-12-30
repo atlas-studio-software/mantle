@@ -53,7 +53,6 @@ internal sealed partial class TopBarSurface
         if (_test) TraceKeys();   // TopBarSurface.KeyTrace.cs: --test only, a diagnosis
         _win.Activated += (_, e) =>
         {
-            if (_priming) return;   // TopBarSurface.cs Prime: the making's one Activate is not the user's
             if (e.WindowActivationState == WindowActivationState.Deactivated) CloseAll(false, "the window lost focus");
             else KeysHomeSoon();   // TopBarSurface.Motion.cs: the menu keys need the focus inside the bar
         };

@@ -38,8 +38,8 @@ internal sealed partial class TopBarSurface
     /// TOP-174 (topbar.js:216-227 toolClick): any open menu closes first (no refocus); then notes.toggle with the button's
     /// right edge on the screen (DIP, window.screenX + rect.right), the focused app to give the keyboard back to, the
     /// way it came, and whether the pad was open BEFORE this click (the click's own focus change may have closed it
-    /// already; NotesFeature.Toggle then leaves it closed). A refusal shows "Quick notes: <reason>" on the strip ONCE
-    /// per run (NotesRefusal); every later refusal is one log line only.
+    /// already; NotesFeature.Toggle then leaves it closed). Every refused press shows
+    /// "Quick notes: <reason>" on the strip (Core's NotesRefusalNote).
     async void OnNotesPress()
     {
         bool wasOpen = TopBarModel.NotesButton(_notesView).Open;
@@ -48,14 +48,10 @@ internal sealed partial class TopBarSurface
         var r = await _ctx.CallAsync("notes.toggle", args);
         bool ok = r.Ok && !(r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("ok", out var k) && k.ValueKind == JsonValueKind.False);
         string? why = r.Ok ? (r.Result.ValueKind == JsonValueKind.Object && r.Result.TryGetProperty("reason", out var rv) && rv.ValueKind == JsonValueKind.String ? rv.GetString() : null) : r.Error;
-        string? note = ok ? null : NotesRefusal.Next(why);
-        _ctx.Log.Line("tool pressed: notes" + (ok ? (wasOpen ? " (was open)" : "") : " (refused: " + (why == null ? "no reason" : TopBarMenu.LogNote(why, _test)) + (note == null ? "; " + NotesRefusalNote.AlreadySaid : "") + ")"));
+        string? note = NotesRefusalNote.For(ok, why);
+        _ctx.Log.Line("tool pressed: notes" + (ok ? (wasOpen ? " (was open)" : "") : " (refused: " + (why == null ? "no reason" : TopBarMenu.LogNote(why, _test)) + ")"));
         if (note != null) SetNote(note);
     }
-
-    /// The refused-notes note shows once per app process, not per surface: a top bar destroyed and made again in the same
-    /// run (SurfaceHost.Slot.Create after Destroy) must not show it twice, so this is static.
-    static readonly NotesRefusalNote NotesRefusal = new();
 
     /// The notes button's right edge in screen DIP (the window's physical left over its scale, plus the button's right
     /// in the window); null when either cannot be read.

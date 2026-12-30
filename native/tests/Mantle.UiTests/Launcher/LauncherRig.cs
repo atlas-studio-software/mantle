@@ -92,6 +92,13 @@ public partial class LauncherTests
     [DllImport("user32.dll")] static extern uint SendInput(uint n, InputIn[] inputs, int size);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
 
+    /// Which window a click at that point would go to, printed: a click that does nothing says by itself what lay over the button.
+    static void SayUnder(string what, System.Drawing.Point p)
+    {
+        IntPtr h = FrameProbe.TopAt(p.X, p.Y);
+        Console.WriteLine($"under {what} at {p.X},{p.Y}: a {Win32.ClassOf(h)} window \"{Win32.Title(h)}\"");
+    }
+
     /// A real pointer move in small steps: WinUI hears no pointer at all from a SetCursorPos jump (FlaUI's Mouse.MoveTo).
     static void PointTo(System.Drawing.Point p)
     {

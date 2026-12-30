@@ -3,7 +3,7 @@ namespace Mantle.Core.Platform;
 /// Who may put a window in front, and when.
 public enum FrontKind
 {
-    /// It never takes a key: the volume pop-up, the bar, the desktop's menu, the record panel.
+    /// It never takes a key: the volume pop-up, the bar, the desktop's menu.
     Never,
     /// It takes keys once a person asks for them (a click on it, "/" in a pop-up), never because it was shown.
     WhenAsked,
@@ -21,12 +21,12 @@ public enum ShowRoad
     AgainInactive,
 }
 
-/// <summary>One window's first show. WinUI takes keys into a window only after Activate() ran on it once (TOP-221), and that call
-/// puts the window in front, if only for a moment: enough to throw a full-screen game out. So a window nobody asked keys of is
-/// shown without it, and the call is made when a person asks.</summary>
+/// <summary>One window's first show. WinUI's Activate() both draws a window and puts it in front, if only for a moment: enough to
+/// throw a full-screen game out. So a window nobody asked keys of is shown without it, and never needs it afterwards: a window
+/// that was never activated hears its keys like any other once it is in front with the focus on its input window (KeysRule).</summary>
 public sealed class FirstShow(FrontKind kind)
 {
-    bool _shown, _activated;
+    bool _shown;
 
     public FrontKind Kind { get; } = kind;
 
@@ -34,15 +34,6 @@ public sealed class FirstShow(FrontKind kind)
     {
         if (_shown) return ShowRoad.AgainInactive;
         _shown = true;
-        if (Kind != FrontKind.AtShow) return ShowRoad.FirstInactive;
-        _activated = true;
-        return ShowRoad.FirstActive;
-    }
-
-    /// A person asks for the keyboard. True once: this window still needs its Activate().
-    public bool Asked()
-    {
-        if (!_shown || _activated || Kind == FrontKind.Never) return false;
-        return _activated = true;
+        return Kind == FrontKind.AtShow ? ShowRoad.FirstActive : ShowRoad.FirstInactive;
     }
 }

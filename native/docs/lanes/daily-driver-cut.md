@@ -243,6 +243,10 @@ both themes).
 
 ### 8a. Fix to item 8 (CEO review via the EM t_3cb9a4): the refused-notes note shows once per run
 
+**Undone 12-30 (lane n-keys): every refused press says why, as Electron does.** The once-per-run rule was for the time when
+native had no notes pad, so every press was refused. `NotesRefusalNote` is a plain function now and keeps nothing; the rest of
+this section describes what was.
+
 The strip note "Quick notes: <reason>" now shows only for the FIRST refused notes press of the app process; every later
 refusal is one log line, "tool pressed: notes (refused: <reason>; said once on the strip already)", and no note. The
 once-per-run rule is in Core (`NotesRefusalNote`, pinned by xUnit `NotesRefusalNoteTests`, 3 facts). The App keeps ONE
