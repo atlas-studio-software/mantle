@@ -222,8 +222,18 @@ public class DetailsTests
         using var r = new TaskRun("details-arrive");
         r.Resize(200, 200);                                                   // the smallest window: only a few rows fit, so the list has to scroll
         r.Search(Own);
-        r.Until(() => r.Rows().Count is > 0 and < 4 && TaskRun.Called(r.Rows()[0]).StartsWith(Own, StringComparison.OrdinalIgnoreCase), "the test's own app is not in the list", 10000);
+        r.Until(() => r.Rows().Count is > 0 and < 4, () => "the search did not leave only the app the test's own process is in; in view: " + string.Join(", ", r.Names()), 10000);
         r.Pick(0);
+        bool Mine() => r.Picked() is { } p && TaskRun.Called(p).StartsWith(Own, StringComparison.OrdinalIgnoreCase);
+        if (!Mine())
+        {
+            // An app's row has the name of the program that started the others (Electron's buildGroups), so where the tests were
+            // started from a script its process is one line inside that app: open it and go down to that line.
+            r.Key(VirtualKeyShort.RIGHT);
+            r.Until(() => TaskRun.Status(r.Picked()!) == "open", "Right did not open the app the test's own process is in");
+            for (int i = 0; i < 80 && !Host.Until(Mine, 300, 40); i++) r.Key(VirtualKeyShort.DOWN);
+            r.Until(Mine, () => "the test's own process is not a line of the app the search found; in view: " + string.Join(", ", r.Names()));
+        }
         Menu(r, "details");
         r.Until(() => r.On("details"), "it did not go to Details");
         r.Until(() => r.Picked() is { } p && TaskRun.Called(p).StartsWith(Own, StringComparison.OrdinalIgnoreCase),
@@ -238,10 +248,9 @@ public class DetailsTests
         using var fixture = Fixture();
         using var r = Open("dump");
         Find(r);
-        Mouse.DoubleClick(TaskRun.On(r.Picked()!));
-        r.Key(VirtualKeyShort.F10, TaskRun.Shift);                            // comes after the double click: whatever that opened would be here by now
+        r.DoubleClickAndBack(() => Assert.IsTrue(r.On("details") && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something"));
+        r.Key(VirtualKeyShort.F10, TaskRun.Shift);
         r.El("taskmgr.menu.dump");
-        Assert.IsTrue(r.On("details") && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something");
         r.Click("taskmgr.menu.dump");
         r.Until(() => r.Text("taskmgr.ask") == "Dump process", () => "the dialog is headed \"" + r.Text("taskmgr.ask") + "\"", 15000);
         r.Until(() => r.El("taskmgr.ask").HelpText.StartsWith("Test Mantle: no dump file was written."), () => "the dialog says \"" + r.El("taskmgr.ask").HelpText + "\"");

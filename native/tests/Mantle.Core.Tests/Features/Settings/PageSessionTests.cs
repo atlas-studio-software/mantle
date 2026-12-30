@@ -182,6 +182,33 @@ public class PageSessionTests
     }
 
     [Fact]
+    public void A_choice_side_by_side_picked_while_the_last_one_is_written_is_written_next()
+    {
+        var three = new ChoiceRow("a.b.c", "C") { Style = ChoiceStyle.Segmented, Options = [new("one", "One"), new("two", "Two"), new("six", "Six")], Start = "one", Write = Write.Verb("x.set", v => new() { ["v"] = v.Node }) };
+        var road = Road(); var late = road.Hold("x.set");
+        using (var t = Open(road, three))
+        {
+            t.Page.Change("a.b.c", "two"); t.Page.Change("a.b.c", "one"); t.Page.Change("a.b.c", "six");
+            Assert.Equal(1, late.Count); Assert.Equal("six", t["a.b.c"].Value.Text);
+            late.Reply("{}");
+            Assert.Equal(["""x.set {"v":"two"}""", """x.set {"v":"six"}"""], road.Calls.Where(c => c.StartsWith("x.set")));
+            late.Reply("{}");
+            Assert.Equal("six", t["a.b.c"].Value.Text); Assert.False(t["a.b.c"].Busy);
+            t.Page.Change("a.b.c", "one"); t.Page.Change("a.b.c", "two");
+            late.Reply("""{"ok":false,"reason":"No"}""");   // refused: the one after it is not tried
+            Assert.Equal(0, late.Count); Assert.Equal("No", t["a.b.c"].Reason); Assert.Equal("six", t["a.b.c"].Value.Text);
+        }
+        // a list that opens, and one Windows asks an administrator about, take one at a time
+        foreach (var one in new[] { three with { Style = ChoiceStyle.Dropdown }, three with { Write = Write.Elevated("x.set", "do it", On) } })
+        {
+            var r = Road(); r.Hold("x.set");
+            using var t = Open(r, one);
+            t.Page.Change("a.b.c", "two"); t.Page.Change("a.b.c", "six");
+            Assert.Equal(1, r.Count("x.set")); Assert.Equal("two", t["a.b.c"].Value.Text);
+        }
+    }
+
+    [Fact]
     public void An_answer_after_the_page_closed_is_dropped()
     {
         var road = Road(); var late = road.Hold("x.set");

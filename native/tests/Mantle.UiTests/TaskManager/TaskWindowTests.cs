@@ -375,13 +375,29 @@ public class TaskWindowTests
         r.Click("taskmgr.rail.processes");
         r.Until(() => r.On("processes") && r.Rows().Count > 3, "Processes did not come");
         r.Pick(0);
+        // a row answers over its whole width: three low rows, at the left end, in the middle and far right
         var list = r.El("taskmgr.list").BoundingRectangle;
-        Mouse.RightClick(new Point(list.Right - 40 * pct / 100, r.Rows().Last(e => e.BoundingRectangle.Bottom <= list.Bottom).BoundingRectangle.Top + 6));   // low and far right
-        r.El("taskmgr.menu");
-        Thread.Sleep(400);                                                    // its slide has come to rest
-        var menu = r.El("taskmgr.menu").BoundingRectangle;
-        var win = r.Win.BoundingRectangle;
-        Assert.IsTrue(win.Contains(menu), $"the menu hangs out of the window: {menu} in {win}");
+        foreach (var (end, x) in new[] { (3, list.Left + 24 * pct / 100), (2, list.Left + list.Width / 2), (1, list.Right - 40 * pct / 100) })
+        {
+            FilesRun.MoveTo(new Point(x, list.Top + list.Height / 2));        // the order stands still while the pointer is on the list
+            Thread.Sleep(200);
+            var row = r.Rows()[^end];
+            var box = row.BoundingRectangle;
+            var name = TaskRun.Called(row);
+            var at = new Point(x, box.Top + 6);
+            Mouse.RightClick(at);
+            r.Until(() => r.Try("taskmgr.menu") != null, () => $"a right click at {at} on \"{name}\" {box} in the list {list} opened no menu");
+            Assert.AreEqual(name, r.Picked() is { } p ? TaskRun.Called(p) : "none", $"the right click at {at} did not choose the row under it");
+            Thread.Sleep(400);                                                // its slide has come to rest
+            var menu = r.El("taskmgr.menu").BoundingRectangle;
+            var win = r.Win.BoundingRectangle;
+            Assert.IsTrue(win.Contains(menu), $"the menu hangs out of the window: {menu} in {win}");
+            if (end == 1) break;
+            if (end == 3) r.Key(VirtualKeyShort.ESCAPE);
+            else Mouse.Click(TaskRun.On(r.Rows()[0]));                        // beside it
+            r.Until(() => r.Try("taskmgr.menu") == null && r.FocusedId() == "taskmgr.list", (end == 3 ? "Esc" : "a click beside the menu") + " did not close it and give the list the keys");
+            Assert.AreEqual(name, r.Picked() is { } q ? TaskRun.Called(q) : "none", "closing the menu moved the choice");
+        }
         r.Resize(800 * pct / 100, 600 * pct / 100);
         r.Until(() => r.Try("taskmgr.menu") == null, "the menu stayed when the window changed its size");
     }

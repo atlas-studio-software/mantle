@@ -272,7 +272,9 @@ public sealed class PageSession : IDisposable
         if (!Usable(rowId, out var s, out var shown)) return;
         bool live = s.Def is SliderRow { Live: true };
         if (!live) s.Held = false;
-        if (shown.Disabled || (s.Busy && !live)) { s.Spring(); Refresh(); return; }
+        // a choice whose options stand side by side: the arrows and Enter are quicker than a write, so the last one pressed is written next
+        bool after = live || (s.Def is ChoiceRow && shown.Segmented && s.Admin == null);
+        if (shown.Disabled || (s.Busy && !after)) { s.Spring(); Refresh(); return; }
         if (s.Def is SliderRow sl && v.Number is { } n) v = Math.Clamp(n, sl.Min, Math.Max(sl.Min, sl.Max));
         if (v == s.Value) { if (!s.Held) Refresh(); return; }
         if (s.Def is ChoiceRow && shown.Options.All(o => o.Value != v)) { s.Spring(); Refresh(); return; }

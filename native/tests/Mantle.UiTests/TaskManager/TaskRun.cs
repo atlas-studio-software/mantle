@@ -123,14 +123,16 @@ internal sealed class TaskRun : IDisposable
     public bool On(string page) => Status(Try("taskmgr.rail." + page)) == "open";
     public static string Status(AutomationElement? e) { try { return e?.Properties.ItemStatus.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }
 
-    /// The process rows on screen, top to bottom.
+    /// The process rows on screen, top to bottom: the whole ones. UI Automation cuts a row the list hides half of down to the part
+    /// that shows, which is inside the list too: a point aimed from that part's top lands beside the row.
     public List<AutomationElement> Rows()
     {
         var list = Try("taskmgr.list");
         if (list == null) return new();
         var box = list.BoundingRectangle;
+        int whole = 32 * FrameProbe.PrimaryScale() / 100 - 1;
         return list.FindAllDescendants(cf => cf.ByAutomationId("taskmgr.row"))
-            .Where(e => { try { var r = e.BoundingRectangle; return !r.IsEmpty && r.Top >= box.Top - 1 && r.Bottom <= box.Bottom + 1; } catch (Exception) { return false; } })
+            .Where(e => { try { var r = e.BoundingRectangle; return !r.IsEmpty && r.Height >= whole && r.Top >= box.Top - 1 && r.Bottom <= box.Bottom + 1; } catch (Exception) { return false; } })
             .OrderBy(e => { try { return e.BoundingRectangle.Top; } catch (Exception) { return int.MaxValue; } }).ToList();
     }
     /// What a row is called, without the numbers a screen reader hears after it.
@@ -174,6 +176,20 @@ internal sealed class TaskRun : IDisposable
         Mouse.Click(Mouse.Position);
         Until(() => Picked() != null, "a click did not choose the row");
         return Picked()!;
+    }
+    /// A double click on the chosen row that the window has surely dealt with: a key sent right after a click can overtake it, but
+    /// clicks stay in order, so once the search box has taken the next one, whatever the double click opened is there. Then the
+    /// row is clicked again and the list has the keys.
+    public void DoubleClickAndBack(Action still)
+    {
+        var at = On(Picked()!);
+        Mouse.DoubleClick(at);
+        Click("taskmgr.find");
+        Until(() => FocusedId() == "taskmgr.find", "a click in the search box after the double click did not reach it");
+        Assert.IsNull(Try("taskmgr.menu"), "the double click opened a menu");
+        still();
+        Mouse.Click(at);
+        Until(() => FocusedId() == "taskmgr.list" && Picked() != null, "a click on the row did not give the list the keys");
     }
     public void Search(string words)
     {

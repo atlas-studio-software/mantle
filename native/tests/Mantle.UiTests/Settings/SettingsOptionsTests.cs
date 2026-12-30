@@ -113,6 +113,7 @@ public class SettingsOptionsTests
         k.Is(() => k.Saved("screenshot", "mode"), "\"window\"", "Right then Space in Start in");
         // Enter does what Space does, on a choice and on a switch, once per press
         k.Key(VirtualKeyShort.RIGHT);
+        k.Focused(ShotMode + "full", "Right in Start in, again");
         k.Key(VirtualKeyShort.ENTER);
         k.Is(() => k.Saved("screenshot", "mode"), "\"full\"", "Right then Enter in Start in");
         k.Turns(ShotMode + "full", true, "Enter on Full screen");

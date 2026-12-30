@@ -20,6 +20,7 @@ internal static class UnfoldScript
     {
         if (string.IsNullOrEmpty(file)) return;
         string played = "";
+        string? owed = null;                                                   // an answer the file has not taken yet: the test was just reading it
         log("unfold: this visible test run takes its signals from the script file its test names");
         Next();
 
@@ -29,6 +30,7 @@ internal static class UnfoldScript
         {
             try
             {
+                if (owed != null) { Say(owed); owed = null; }
                 string text = File.Exists(file) ? File.ReadAllText(file) : "";
                 if (text.Length > 0 && text != played && JsonNode.Parse(text) is JsonObject o)
                 {
@@ -36,18 +38,23 @@ internal static class UnfoldScript
                     {
                         GpuDrawing.Only = (string?)o["tech"];
                         played = text;
-                        File.WriteAllText(file + ".out", new JsonObject { ["ok"] = true, ["n"] = o["n"]?.DeepClone() }.ToJsonString());
+                        owed = new JsonObject { ["ok"] = true, ["n"] = o["n"]?.DeepClone() }.ToJsonString();
+                        Say(owed);
+                        owed = null;
                         Next();
                         return;
                     }
                     var r = await bus.CallAsync("unfold.test", o, "a UI test").ConfigureAwait(true);
                     if (r.Ok) played = text;                               // not ok = the feature is not up yet: asked again
-                    var said = new JsonObject { ["ok"] = r.Ok, ["n"] = o["n"]?.DeepClone(), ["reason"] = r.Error, ["result"] = r.Node() };
-                    File.WriteAllText(file + ".out", said.ToJsonString());
+                    owed = new JsonObject { ["ok"] = r.Ok, ["n"] = o["n"]?.DeepClone(), ["reason"] = r.Error, ["result"] = r.Node() }.ToJsonString();
+                    Say(owed);
+                    owed = null;
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }   // half written: read again
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }   // half written, or being read: again
             Next();
         }
+
+        void Say(string answer) => File.WriteAllText(file + ".out", answer);
     }
 }
