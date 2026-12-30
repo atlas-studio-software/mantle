@@ -40,6 +40,7 @@ internal sealed partial class FilesWindow
     OwnedInk _ink = null!;
     bool _dark, _closing, _ownMax, _fixing, _minimized, _focused;
     RectInt32 _beforeMax;
+    FilesEdges? _edges;
     double _scale = 1;
     readonly List<DispatcherQueueTimer> _timers = new();
     DispatcherQueueTimer? _placeT;
@@ -145,6 +146,7 @@ internal sealed partial class FilesWindow
         WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = FilesEdges.Give(_hwnd, MinW, MinH, () => _scale, () => _ownMax, Log);
         Identity();                                                         // FilesWindow.Drag.cs
         _win.Activated += (_, a) =>
         {
@@ -308,6 +310,7 @@ internal sealed partial class FilesWindow
             var rects = new List<RectInt32> { R(0, 0, Math.Max(0, to), 6) };
             if (to > from) rects.Add(R(from, 0, to - from, HeaderDip));
             InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, rects.ToArray());
+            _edges?.Cover();
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
