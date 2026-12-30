@@ -214,6 +214,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
     /// On screen without the keyboard: the app that is typed in stays in front.
     void Reveal(string why)
     {
+        _pointerAt = Pointer();
         Place(_noteOnly ? NoteHeight() : EmojiModel.PanelH);
         IntPtr over = Win32.GetForegroundWindow();
         QuietShow.Show(_win!, _hwnd, FrontKind.WhenAsked, "emoji");   // its keys: TakeKeyboard, through Focus.Raise

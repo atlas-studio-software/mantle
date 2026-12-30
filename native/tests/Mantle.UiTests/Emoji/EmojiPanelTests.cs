@@ -219,6 +219,10 @@ public class EmojiPanelTests
         // the first three are all called "happy" on their own tab; among the picks a kaomoji goes by itself (EMO-036), so this is the third
         Says(w, "emoji.cell.0", "ヽ(・∀・)ﾉ", "the last pick does not come first");
         Assert.IsTrue(El(w, "emoji.cell.0").Patterns.SelectionItem.Pattern.IsSelected.Value, "the next open does not start on the first cell");
+        // the pointer still rests where the third was clicked, now over some other emoji: only a move chooses
+        var one = El(w, "emoji.cell.1").BoundingRectangle;
+        Files.FilesRun.MoveTo(new Point(one.X + one.Width / 2, one.Y + one.Height / 2));
+        Assert.IsTrue(Host.Until(() => El(w, "emoji.cell.1").Patterns.SelectionItem.Pattern.IsSelected.Value, 3000), "the pointer moved onto the second and did not choose it");
         foreach (var head in new[] { "Most recently used", "Used in " })
             Assert.IsTrue(w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)).Any(t => t.Name.StartsWith(head, StringComparison.Ordinal)), "no heading " + head);
     }

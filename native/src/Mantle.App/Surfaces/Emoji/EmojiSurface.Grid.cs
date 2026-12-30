@@ -49,7 +49,7 @@ internal sealed partial class EmojiSurface
     double _offset;
     string? _lockCat, _untold;
     bool _lockDone, _ringSet, _stagger;
-    Vector2 _pointerAt;
+    EmojiAnchor? _pointerAt;  // on the screen: the panel itself opens and moves under a pointer that rests
 
     void GridGone()
     {
@@ -263,11 +263,10 @@ internal sealed partial class EmojiSurface
             c.Select = n => Choose(n);
             c.Pick = (n, shift) => Insert(n, _closeAfter != shift, "click");
             var cell = c;
-            c.PointerMoved += (_, e) =>
+            c.PointerMoved += (_, _) =>
             {
-                // only a pointer that moved chooses: a list that scrolls under a still one does not
-                var at = e.GetCurrentPoint(null).Position;
-                var now = new Vector2((float)at.X, (float)at.Y);
+                // only a pointer that moved chooses: a list that scrolls, or a panel that opens, under a still one does not
+                var now = Pointer();
                 if (now == _pointerAt) return;
                 _pointerAt = now;
                 if (cell.Index >= 0 && cell.Index != _sel) Choose(cell.Index, scroll: false);

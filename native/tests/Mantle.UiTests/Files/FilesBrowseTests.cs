@@ -324,6 +324,12 @@ public class FilesBrowseTests
         Mouse.RightClick(r.Mid(C()));
         r.Click("files-menu-open-in-new-window");
         r.Until(() => r.Windows().Count == 2, "no second window", 8000);
+        // it lies over the first one's places and is at the drive already: a click there would say nothing about the first
+        var second = Host.Uia.FromHandle(r.Windows().Single(h => h != r.Hwnd));
+        var close = Host.Until(() => second.FindFirstDescendant(cf => cf.ByAutomationId("files-close")), 8000);
+        Assert.IsNotNull(close, "the second window has no close button");
+        Mouse.Click(r.Mid(close));
+        r.Until(() => r.Windows().Count == 1, "the second window did not close");
         r.Front();
         Mouse.Click(r.Mid(C()));
         r.Until(() => r.Crumbs().EndsWith("(C:)"), "a click does not open the drive");
