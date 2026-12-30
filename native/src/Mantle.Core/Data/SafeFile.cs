@@ -50,8 +50,10 @@ public sealed class SafeFile
     /// Write <paramref name="bytes"/> to <paramref name="tmpPath"/>, then rename it over <paramref name="path"/>
     /// (Electron's tmp-and-rename). The folder is made when missing. A rename refused as busy is tried again
     /// after each delay in <paramref name="retryMs"/>. On failure the tmp file is removed and the old file is untouched.
+    /// <paramref name="before"/> is asked right before EACH rename try: a word back means "not any more", and that word is
+    /// the answer (the tmp file removed, the old file untouched).
     /// </summary>
-    public string? WriteAtomic(string path, byte[] bytes, string tmpPath, ReadOnlySpan<int> retryMs = default)
+    public string? WriteAtomic(string path, byte[] bytes, string tmpPath, ReadOnlySpan<int> retryMs = default, Func<string?>? before = null)
     {
         string? no = Gate.Refusal(path) ?? Gate.Refusal(tmpPath);
         if (no != null) return no;
@@ -68,6 +70,7 @@ public sealed class SafeFile
         }
         for (int attempt = 0; ; attempt++) {
             try {
+                if (before?.Invoke() is string stop) { TryRemove(tmpPath); return stop; }
                 File.Move(tmpPath, path, overwrite: true);
                 return null;
             } catch (Exception e) {

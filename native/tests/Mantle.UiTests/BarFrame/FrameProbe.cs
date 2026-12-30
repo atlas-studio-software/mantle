@@ -106,6 +106,16 @@ internal static class FrameProbe
     /// The top-level window that takes a click at this place.
     public static IntPtr TopAt(int x, int y) => GetAncestor(WindowFromPoint(new System.Drawing.Point(x, y)), 2 /* GA_ROOT */);
 
+    [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out Win32.RECT r);
+    /// The part of a window that is there: what its region leaves of it, or the whole window when it has none.
+    public static System.Drawing.Rectangle ShownPart(IntPtr h)
+    {
+        GetWindowRect(h, out var w);
+        return GetWindowRgnBox(h, out var r) is 2 or 3 /* SIMPLEREGION, COMPLEXREGION */
+            ? System.Drawing.Rectangle.FromLTRB(w.Left + r.Left, w.Top + r.Top, w.Left + r.Right, w.Top + r.Bottom)
+            : System.Drawing.Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom);
+    }
+
     /// A fixture made borderless and fullscreen on the primary display (a game's "fullscreen window").
     public static void MakeFullscreen(IntPtr h)
     {

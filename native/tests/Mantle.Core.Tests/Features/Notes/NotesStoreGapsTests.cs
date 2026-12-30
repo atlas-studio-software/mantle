@@ -81,6 +81,53 @@ public sealed class NotesStoreGapsTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp-*"));
     }
 
+    // Another program saves a text of the same length within the same tick of the clock: the file's size and time say nothing.
+    void PutUnseen(string text)
+    {
+        var (size, at) = (new FileInfo(NotesMd).Length, File.GetLastWriteTimeUtc(NotesMd));
+        Put(NotesMd, text);
+        File.SetLastWriteTimeUtc(NotesMd, at);
+        Assert.Equal((size, at), (new FileInfo(NotesMd).Length, File.GetLastWriteTimeUtc(NotesMd)));
+    }
+
+    [Fact]
+    public void Safety_an_outside_version_with_the_same_length_and_file_time_is_kept_as_a_copy_first_NOTE_058()
+    {
+        var s = Store();
+        s.Load();
+        Assert.True(s.Save(new[] { "typed here" }).Ok);
+        PutUnseen(One("typed over"));
+        var r = s.Save(new[] { "typed here, and on" });
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(One("typed over"), File.ReadAllText(Assert.Single(Copies())));
+        Assert.Equal(Copies()[0], r.Outside);
+        Assert.Equal(One("typed here, and on"), File.ReadAllText(NotesMd));
+        PutUnseen(One("typed over, and on"));
+        r = s.Save(new[] { "typed here, and on" });          // the very text Mantle saved last: the file no longer holds it, so it is written again
+        Assert.True(r.Ok, r.Reason);
+        Assert.False(r.Skipped);
+        Assert.Equal(One("typed over, and on"), File.ReadAllText(Copies()[1]));
+        Assert.Equal(One("typed here, and on"), File.ReadAllText(NotesMd));
+    }
+
+    [Fact]
+    public void Changed_on_disk_goes_by_the_text_not_by_the_length_and_the_file_time_NOTE_057()
+    {
+        var s = Store();
+        s.Load();
+        Assert.False(s.ChangedOnDisk());                      // missing before and missing now
+        Assert.True(s.Save(new[] { "typed here" }).Ok);
+        Assert.False(s.ChangedOnDisk());
+        using (new FileStream(NotesMd, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.False(s.ChangedOnDisk());                  // it cannot be read for a moment, and nothing says it changed
+        PutUnseen(One("typed over"));
+        Assert.True(s.ChangedOnDisk());
+        PutUnseen(One("typed here"));
+        Assert.False(s.ChangedOnDisk());                      // Mantle's own text again
+        File.Delete(NotesMd);
+        Assert.True(s.ChangedOnDisk());
+    }
+
     [Fact]
     public void Safety_a_file_that_keeps_changing_during_the_save_is_not_overwritten_after_3_tries_NOTE_062()
     {

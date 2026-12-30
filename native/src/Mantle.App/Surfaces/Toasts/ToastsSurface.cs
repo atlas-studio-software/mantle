@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
@@ -109,7 +110,10 @@ internal sealed class ToastsSurface : ISurface
     readonly BannerGlide _glide = new(BannerGlide.Sampled(BarWindow.SpringCurve), false);
     BannerCorner? _corner;            // the corner the window stands in (null: a test's own place)
     double _px = 1, _hDip, _wantDip;  // the window's scale and height; the shorter height it takes once the cards have slid
-    int _x, _bottom, _hPx;
+    int _x, _bottom, _hPx;            // _hPx: the window's own height, not the cards' (Stand)
+    const int DrawnMs = 50;           // a region is smaller at once, the picture under it a frame later
+    string _cutKey = "";              // the region the window has ("": none)
+    bool _uncut, _relaid;             // Windows refused this window a region; the cards' glass is lined up after the next layout
     readonly Slip _slip = new();      // on the way to a new place for something that is not the bar
     bool _slides;
     bool _gliding, _early;            // _early: made for a toast on its way, no banner yet
@@ -152,6 +156,8 @@ internal sealed class ToastsSurface : ISurface
         _stack.PointerEntered += (_, _) => Hover(true);
         _stack.PointerExited += (_, _) => Hover(false);
         _stack.SizeChanged += (_, _) => Layout();
+        _stack.LayoutUpdated += (_, _) => Laid();
+        _cutKey = ""; _uncut = false; _relaid = false;   // a new window has no region
         AutomationProperties.SetAutomationId(_stack, "stack");
         AutomationProperties.SetName(_stack, "Notifications");
         _root.Children.Add(_stack);
@@ -446,9 +452,12 @@ internal sealed class ToastsSurface : ISurface
         if (!_visible) WindowScale.Follow(_hwnd, _ctx.Log.Line);   // before the measure: text is rounded to the window's own pixels
         _stack.Measure(new global::Windows.Foundation.Size(CardW, double.PositiveInfinity));
         double h = _stack.DesiredSize.Height + RoomTop + Pad;
-        if (_visible && BannerStack.ShrinkAfter(_hDip, h, Reduced()) is > 0 and var wait)
+        int wait = BannerStack.ShrinkAfter(_hDip, h, Reduced());
+        if (wait == 0 && h < _hDip && _cutKey != "") wait = DrawnMs;
+        _relaid = true;
+        if (_visible && wait > 0)
         {
-            // the cards above slide down first, so the window keeps its height until they are there
+            // the cards above slide down first (with animations off: are drawn there), so the window keeps its height until then
             if (_shrink == null || h != _wantDip) { _shrink?.Dispose(); _wantDip = h; _shrink = new DispatcherQueueTimerHandle(_ctx.Dispatcher, wait, () => { _shrink = null; _hDip = 0; Layout(); }); }
             Place(_hDip);
         }
@@ -531,14 +540,61 @@ internal sealed class ToastsSurface : ISurface
                 h = Math.Min(h, (int)Math.Round(spot.Height * scale) + (int)Math.Ceiling(RoomTop * scale));
             }
         }
-        _x = x; _bottom = bottom; _hPx = h;
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, bottom - h, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
+        _x = x; _bottom = bottom;
+        Stand(x, bottom, w, h);
         if (_heldWhy == null) return;
         _heldWhy = null;
         _ctx.Log.Line("banners back: there is room above the corner again");
         Reveal();
         foreach (var it in _items) if (it.Shown && !it.Leaving) it.Glass?.Up(_dark);
     }
+
+    /// The window is as tall as the display and a region leaves only the cards' part of it, its lowest `h` px. A window that
+    /// grows upward shows its old picture at its new top until the next frame is drawn, so the banner that is up would jump;
+    /// a region that grows moves nothing. Outside it a click goes to the app under it. A display above the primary one would
+    /// show the rest of the window's place, and Windows may refuse the region: then the window is only as tall as its cards.
+    void Stand(int x, int bottom, int w, int h)
+    {
+        int full = _uncut || GetSystemMetrics(77 /* SM_YVIRTUALSCREEN */) < 0 ? h : Math.Max(h, GetSystemMetrics(1 /* SM_CYSCREEN */));
+        if (full == h && _cutKey != "") { SetWindowRgn(_hwnd, IntPtr.Zero, true); _cutKey = ""; }
+        Put(full);
+        if (full == h || Cut(w, full, h)) return;
+        _uncut = true; _cutKey = "";
+        SetWindowRgn(_hwnd, IntPtr.Zero, true);   // no region at all rather than an old one that cuts a card off
+        Put(h);
+        _ctx.Log.Line("Windows did not take the window's region, so the window is as tall as its cards: a banner that is up may flicker when another comes");
+
+        void Put(int high)
+        {
+            _hPx = high;
+            Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, bottom - high, w, high, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
+        }
+    }
+
+    /// Only the lowest `h` px of the window are there. False: Windows refused.
+    bool Cut(int w, int full, int h)
+    {
+        string key = $"{w} {full} {h}";
+        if (key == _cutKey) return true;
+        IntPtr rgn = CreateRectRgn(0, full - h, w, full);
+        if (rgn == IntPtr.Zero) return false;
+        if (SetWindowRgn(_hwnd, rgn, true) == 0) { Win32.DeleteObject(rgn); return false; }   // taken: Windows owns it from here
+        _cutKey = key;
+        return true;
+    }
+
+    /// The cards were laid out: their glass shows the piece of the desktop behind their new place (the window itself does not
+    /// move when the stack grows, so AppWindow.Changed says nothing).
+    void Laid()
+    {
+        if (!_relaid) return;
+        _relaid = false;
+        foreach (var it in _items) it.Glass?.Moved();
+    }
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
 
     /// The bar starts to come or go. No banner up: only the height is kept, so one that comes meanwhile starts from it.
     void BarMoves(bool up, int ms)
