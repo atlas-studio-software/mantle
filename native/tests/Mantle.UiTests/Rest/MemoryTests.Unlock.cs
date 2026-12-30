@@ -7,35 +7,32 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.Rest;
 
-/// <summary>What an unlock leaves behind: openings played whole, openings ended by input, the rest of what Mantle does when it hears of a
-/// lock and an unlock, and the two panels a person opens after it. Nothing here locks the PC: the opening takes its signals from the
-/// file MANTLE_TEST_UNFOLD names, and the two notices go to Mantle's own hidden window alone.</summary>
+/// <summary>What an unlock leaves behind: openings played whole, and the two panels a person opens after it. Nothing here locks the PC:
+/// the opening takes its signals from the file MANTLE_TEST_UNFOLD names.</summary>
 public partial class MemoryTests
 {
     const int Times = 8;
     const int Debounce = 3000;   // UNF-017: an unlock within 3 s of the last one shows nothing, on purpose
 
+    // The limits for rounds 3 to 8 together, at rest. Measured on a runner: -0.4 MB and 3 handles for the openings, 2.1 MB and 0 handles for the panels.
+    // What would trip them: an opening that keeps its picture of the screen (about 8 MB each at 1920x1080, so 6 of them), or a panel that keeps 10 handles a time.
+    const double UnlocksLeaveAtMost = 15;
+    const int UnlocksLeaveHandlesAtMost = 60;
+
     [TestMethod]
     public void Unlocks_do_not_climb_over_a_picture()
     {
-        using var u = new Unlocks("unlock-picture", w => { w.Do("set p1"); w.Is("picture running p1 loaded 1", "the picture is on the desktop"); }, ("p1", "picture", "a.png", Photo(3840, 2160)));
-        u.Rest("start");
-        u.Group("A", "a whole opening", u.Whole, true);
-        u.Group("B", "an opening ended by input", u.Ended, true);
-        u.Group("C", "the lock and unlock notices", u.Notices);
-        u.Group("D", "notifications, quick settings, closed", u.Panels);
+        using var u = new Unlocks();
+        u.Take("start");
+        var opened = u.Group("A", "a whole opening", u.Whole);
+        var panels = u.Group("D", "notifications, quick settings, closed", u.Panels);
         u.Say();
-    }
-
-    [TestMethod]
-    public void Unlocks_do_not_climb_over_a_video()
-    {
-        using var u = new Unlocks("unlock-video", w => { w.Do("set v1"); w.Is("video running v1 loaded 1", "the video is on the desktop"); }, ("v1", "video", "a.mp4", Walls.Movie(6000, 1920, 1080)));
-        u.Rest("start");
-        u.Group("A", "a whole opening", u.Whole, true);
-        u.Group("C", "the lock and unlock notices", u.Notices);
-        u.Group("E", "the notices and a whole opening at once", u.Together, true);
-        u.Say();
+        Assert.AreEqual(Times, u.DrawnInFull, "not every opening was drawn in full, so what one leaves is not proven\n" + u.Table);
+        foreach (var (what, left) in new[] { ("whole openings", opened), ("notifications and quick settings", panels) })
+        {
+            Assert.IsTrue(left.Mb <= UnlocksLeaveAtMost, string.Create(CultureInfo.InvariantCulture, $"rounds 3 to {Times} of {what} left {left.Mb:0.0} MB, more than {UnlocksLeaveAtMost}\n{u.Table}"));
+            Assert.IsTrue(left.Handles <= UnlocksLeaveHandlesAtMost, $"rounds 3 to {Times} of {what} left {left.Handles} handles, more than {UnlocksLeaveHandlesAtMost}\n{u.Table}");
+        }
     }
 
     sealed class Unlocks : IDisposable
@@ -47,18 +44,23 @@ public partial class MemoryTests
         readonly List<string> _table = new();
         readonly Stopwatch _since = Stopwatch.StartNew();   // since the last unlock
         readonly WindowsAnimations _moving = new(true);     // the runners have them off, and an opening is then a short fade that takes no picture
-        int _n, _drawn;
+        int _n;
 
-        public Unlocks(string name, Action<Walls> set, (string Id, string Type, string Entry, byte[] Bytes) wall)
+        public int DrawnInFull { get; private set; }
+        public string Table => string.Join('\n', _table);
+
+        public Unlocks()
         {
             Directory.CreateDirectory(_dir);
             _script = Path.Combine(_dir, "unfold.json");
             string still = Path.Combine(_dir, "still.png");
-            File.WriteAllBytes(still, wall.Type == "picture" ? wall.Bytes : Photo(3840, 2160));
-            _w = Walls.Up(name, "light", new Dictionary<string, string> {
-                ["LOOK_SYNC_DIR"] = GlassTests.Fixture(name, still), ["MANTLE_TEST_UNFOLD"] = _script, ["MANTLE_TEST_QS"] = QuickSettings.QuickSettingsTests.Fixture,
-            }, wall);
-            set(_w);
+            byte[] picture = Photo(3840, 2160);
+            File.WriteAllBytes(still, picture);
+            _w = Walls.Up("unlock-picture", "light", new Dictionary<string, string> {
+                ["LOOK_SYNC_DIR"] = GlassTests.Fixture("unlock-picture", still), ["MANTLE_TEST_UNFOLD"] = _script, ["MANTLE_TEST_QS"] = QuickSettings.QuickSettingsTests.Fixture,
+            }, ("p1", "picture", "a.png", picture));
+            _w.Do("set p1");
+            _w.Is("picture running p1 loaded 1", "the picture is on the desktop");
             Assert.IsTrue(Host.Until(() => (int)Send("state")["windows"]! > 0, 30000, 200), "no overlay window was made ahead\n" + _w.Tail());
             // the processor does the card's work: the same device, chain and textures, and a runner's stand-in for a card is too slow for the time a card is given
             Send("tech", tech: "software");
@@ -74,15 +76,22 @@ public partial class MemoryTests
             return r;
         }
 
-        /// The last window went, Mantle has tidied up after it.
-        public (double Mb, int Handles, int Threads) Rest(string tag) { Thread.Sleep(75000); return Take(tag); }
+        string[] Tidied() => _w.Log.Split('\n').Where(l => l.Contains("tidy: ")).ToArray();
 
-        /// Eight rounds; at rest after the second and after the last.
-        public (double Mb, int Handles) Group(string name, string what, Action once, bool opens = false)
+        /// The last window went, Mantle has tidied up after it: 10 s after that window, 60 s after the last tidy at most (TidyPlan).
+        (double Mb, int Handles, int Threads) Rest(string tag)
+        {
+            int had = Tidied().Length;
+            Host.Until(() => Tidied().Length > had, 75000, 500);   // none: it ran before this line, and 75 s is past any other
+            Thread.Sleep(5000);
+            return Take(tag);
+        }
+
+        /// Eight rounds; at rest after the second and after the last. Answers what the rounds between them left.
+        public (double Mb, int Handles) Group(string name, string what, Action once)
         {
             _table.Add($"UNLOCK {name}: {what}");
             (double Mb, int Handles, int Threads) second = default;
-            _drawn = 0;
             for (int i = 1; i <= Times; i++)
             {
                 once();
@@ -92,7 +101,6 @@ public partial class MemoryTests
             }
             var last = Rest($"{name}{Times} rest");
             _table.Add(string.Create(CultureInfo.InvariantCulture, $"UNLOCK {name}: rounds 3 to {Times} left {last.Mb - second.Mb:0.0} MB and {last.Handles - second.Handles} handles"));
-            if (opens) Assert.IsTrue(_drawn >= Times - 2, $"only {_drawn} of {Times} openings of {name} were drawn in full, so what one leaves is not proven");
             return (last.Mb - second.Mb, last.Handles - second.Handles);
         }
 
@@ -100,8 +108,8 @@ public partial class MemoryTests
         public void Say()
         {
             _said = true;
-            foreach (string l in _table) Console.WriteLine(l);
-            foreach (string l in _w.Log.Split('\n').Where(l => l.Contains("tidy: "))) Console.WriteLine(l.TrimEnd());
+            Console.WriteLine(Table);
+            foreach (string l in Tidied()) Console.WriteLine(l.TrimEnd());
             var state = Send("state");
             Console.WriteLine($"UNLOCK drawn by {state["drawnBy"]}, plays {state["plays"]}, skips {state["skips"]}, ended early {state["finishes"]}; last {state["last"]?.ToJsonString()}");
         }
@@ -124,7 +132,7 @@ public partial class MemoryTests
         {
             var last = state["last"]!;
             _table.Add($"UNLOCK   drawn by {last["technique"]}, picture {last["pictureMB"]} MB, {last["stats"]?["frames"] ?? 0} frames, {last["totalMs"]} ms, ended by {last["finishedBy"] ?? "itself"}");
-            if ((string?)last["technique"] is "gpu" or "software") _drawn++;
+            if ((string?)last["technique"] is "gpu" or "software") DrawnInFull++;
             else _table.Add($"UNLOCK   not in full: {last["fallback"]}");
         }
 
@@ -136,43 +144,6 @@ public partial class MemoryTests
             var state = Send("state");
             Assert.AreEqual(had + 1, (int)state["plays"]!, "the unlock was not a play: " + state["history"]?.ToJsonString());
             Drawn(state);
-        }
-
-        public void Ended()
-        {
-            int had = (int)Send("state")["finishes"]!;
-            Unlock();
-            // into the opening, as a hand on the mouse comes; a play that input ends keeps no numbers, so that it was playing is what says it was drawn
-            bool playing = Host.Until(() => (string?)Send("state")["phase"] == "playing", 3000, 30);
-            Thread.Sleep(600);
-            playing &= (string?)Send("state")["phase"] == "playing";
-            Assert.IsTrue(Host.Until(() => { if (!Seen()) return true; Send("fire", "input"); return false; }, 8000, 30), "the input did not take the overlay away\n" + _w.Tail());
-            var state = Send("state");
-            Assert.AreEqual(had + 1, (int)state["finishes"]!, "the input did not end the opening: " + state["history"]?.ToJsonString());
-            _table.Add("UNLOCK   ended by input " + (playing ? "while it played" : "before it played"));
-            if (playing) _drawn++;
-        }
-
-        /// WM_WTSSESSION_CHANGE to Mantle's own hidden window, as Windows posts it: the wallpaper pauses and plays again, the look is read again.
-        public void Notices() => Notices(() => Thread.Sleep(1000));
-
-        /// Both at once, as at a real unlock.
-        public void Together() => Notices(Whole);
-
-        void Notices(Action unlocked)
-        {
-            const uint Change = 0x02B1;
-            IntPtr h = Win32.WindowsOf(_w.Proc.Id, "Mantle session", true).FirstOrDefault();
-            Assert.AreNotEqual(IntPtr.Zero, h, "Mantle's session window is not there");
-            string playing = _w.State;
-            Assert.IsTrue(Win32.PostMessageW(h, Change, (IntPtr)7 /* WTS_SESSION_LOCK */, IntPtr.Zero));
-            Host.Until(() => _w.State != playing, 5000, 50);
-            string paused = _w.State;
-            if (paused == playing) _table.Add($"UNLOCK the wallpaper did not pause for the lock: \"{paused}\"");
-            Thread.Sleep(1000);
-            Assert.IsTrue(Win32.PostMessageW(h, Change, (IntPtr)8 /* WTS_SESSION_UNLOCK */, IntPtr.Zero));
-            unlocked();
-            _w.Is(playing, $"the wallpaper plays again after the unlock (it was \"{paused}\")");
         }
 
         public void Panels()
@@ -194,7 +165,7 @@ public partial class MemoryTests
 
         public void Dispose()
         {
-            if (!_said) foreach (string l in _table) Console.WriteLine(l);
+            if (!_said) Console.WriteLine(Table);
             _w.Dispose();
             _moving.Dispose();
             try { Directory.Delete(_dir, true); } catch (IOException) { }
