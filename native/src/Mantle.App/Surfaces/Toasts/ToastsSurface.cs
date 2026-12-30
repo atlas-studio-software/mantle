@@ -89,6 +89,7 @@ internal sealed class ToastsSurface : ISurface
     Grid _root = null!;
     StackPanel _stack = null!;
     Button? _more;
+    Grid? _moreSlot;   // what stands in the stack for it: this slides, the button in it gives under a press (kept: a child does not hold its parent)
     // the banners' own brushes (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): one kept brush per token (K), shared by
     // every card; a button's Resources keys are written ONCE, when it is made (SmallButton, MoreButton, Build's Close),
     // before it is in the window; a theme change repaints them IN PLACE (SetTheme) and writes no Resources key. The fills
@@ -190,7 +191,7 @@ internal sealed class ToastsSurface : ISurface
         foreach (var it in _items) { it.Timer?.Dispose(); it.SayT?.Dispose(); it.LifeT?.Dispose(); it.Life?.Stop(); it.Slide?.Stop(); it.Glass?.Release(); }
         _items.Clear();
         WatchEsc();
-        var w = _win; _win = null; _more = null; _visible = false; _heldWhy = null; _lastLayout = "";
+        var w = _win; _win = null; _more = null; _moreSlot = null; _visible = false; _heldWhy = null; _lastLayout = "";
         try { w.Close(); } catch (Exception e) { _ctx.Log.Line("the window did not close cleanly (" + PlatformWords.Kind(e) + ")"); }
         _ctx.Log.Line("window closed (" + why + ")");
     }
@@ -237,6 +238,7 @@ internal sealed class ToastsSurface : ISurface
         if (pick.More > 0)
         {
             _more ??= MoreButton();
+            _moreSlot ??= new Grid { RenderTransform = new TranslateTransform(), HorizontalAlignment = HorizontalAlignment.Right, Children = { _more } };
             string label = $"+{pick.More} more";
             if (_more.Content as string != label)
             {
@@ -244,7 +246,7 @@ internal sealed class ToastsSurface : ISurface
                 AutomationProperties.SetName(_more, $"{pick.More} more in the notification list");
                 ToolTipService.SetToolTip(_more, BannerWords.More(pick.More));
             }
-            want.Add((Grid)_more.Parent);
+            want.Add(_moreSlot);
         }
         var fresh = new List<Item>();
         foreach (var it in _items.AsEnumerable().Reverse())
@@ -846,7 +848,6 @@ internal sealed class ToastsSurface : ISurface
         Noted(it, r.Error ?? "That did not open, and no reason came back.");
     }
 
-    /// "+N more". It stands in the stack inside a grid of its own (its Parent): that one slides, the button gives under a press.
     Button MoreButton()
     {
         var b = new Button { Height = Old ? 26 : 28, MinHeight = 0, MinWidth = 0, Padding = Old ? new Thickness(11, 0, 11, 0) : new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(Old ? 13 : 14), RenderTransform = new ScaleTransform(), RenderTransformOrigin = new(.5, .5),
@@ -864,7 +865,6 @@ internal sealed class ToastsSurface : ISurface
             // they are all in the list that is open now; Mantle's own are not, so they stay
             foreach (var it in _items.Where(i => !i.B.Own).ToList()) Leave(it, "the list is open");
         };
-        _ = new Grid { RenderTransform = new TranslateTransform(), HorizontalAlignment = HorizontalAlignment.Right, Children = { b } };
         return b;
     }
 
