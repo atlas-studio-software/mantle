@@ -133,13 +133,14 @@ public sealed partial class BarWindow
             CompositionTarget.Rendering += HideAfterFirstFrame;
             StartPoll();
             Host.Log.Line("bar keep zone: " + BarIntent.Describe(_g.Place()));
-            SayWatch(true, WatchHover);   // r19 item 5: each reveal's ArmWatch then says the real hook result
+            SayWatch(true, WatchHover);   // each reveal's ArmWatch then says the real hook result
         } else {
             _revealed = true;
             if (FrameMode == "dock") { _ = DockBar("start"); _live?.Reveal(_dark); }
-            // r19 item 5: up and dock never arm the watch (only a reveal does) and nothing re-raises the bar but an Explorer
-            // restart (ShellBack), so the Windows taskbar can really end up over it: unhealthy, in the words of what is seen
-            SayWatch(false, FrameMode == "dock" ? WatchDock : WatchUp);
+            // the bar is up for good here, so it is watched for good: Windows' taskbar is an always-on-top window too, and
+            // while it holds the front it puts itself over the bar less than a second after the bar came (BarCover)
+            if (Host.Quiet) SayWatch(true, WatchQuiet);
+            else { ArmWatch(); CheckOnTop("start"); }
         }
     }
 
@@ -509,15 +510,18 @@ public sealed partial class BarWindow
         if (over != _hwnd) { Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f); over = Over(); }
         _raiseTimes.Add(Environment.TickCount64);
         if (over != _hwnd) Host.Log.Line($"bar raise ({why}): still covered by a {Win32.ClassName(over)} window");
+        else if (FrameMode != "hover" && (++_upRaises <= 5 || _upRaises % 100 == 0)) Host.Log.Line($"bar raise ({why}): the bar is on top again (time {_upRaises})");
     }
+    int _upRaises;
 
     /// While up: something new over the pill is answered with a raise, at most 20 in 5 s so two always-on-top
-    /// apps cannot fight forever (said once).
+    /// apps cannot fight forever (said once). What is worth a raise is Core's BarCover; a raise never takes the front.
     void CheckOnTop(string why)
     {
-        if (!IsUp) return;
+        if (!IsUp || (Host.Quiet && FrameMode != "hover")) return;   // a quiet window is click-through: Windows never names it at a point
         IntPtr over = Over();
         if (over == _hwnd || over == IntPtr.Zero) return;
+        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read)) return;
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {
@@ -533,8 +537,8 @@ public sealed partial class BarWindow
         RaiseBar($"{why}: covered by a {Win32.ClassName(over)} window");
     }
 
-    /// Armed only while up (hidden = no hooks): a window shown or brought to the front, and the Windows taskbar's
-    /// own thread, trigger a CheckOnTop.
+    /// Armed only while up (hidden = no hooks; up for good in the up and dock modes): a window shown or brought to the
+    /// front, and the Windows taskbar's own thread, trigger a CheckOnTop.
     void ArmWatch()
     {
         if (_hookShow != IntPtr.Zero) return;
@@ -547,7 +551,7 @@ public sealed partial class BarWindow
             uint tid = Win32.GetWindowThreadProcessId(tray, out uint tpid);
             _hookTray = Win32.SetWinEventHook(0x8002, 0x800B, IntPtr.Zero, _hookProc, tpid, tid, OutOfContextSkipOwn);
         }
-        // r19 item 5: the "taskbar watch" piece (main.js armTrayWatch). Only from here and a give-up, never from DisarmWatch,
+        // the "taskbar watch" piece (main.js armTrayWatch). Only from here, the start and a give-up, never from DisarmWatch,
         // which runs on every hover hide (a report there would make the strip flicker)
         if (tray == IntPtr.Zero) SayWatch(false, "the Windows taskbar window (Shell_TrayWnd) was not found, so the bar cannot follow it");
         else if (_hookTray == IntPtr.Zero) SayWatch(false, "Windows refused the hook on the taskbar's own thread (SetWinEventHook returned 0)");
@@ -558,12 +562,7 @@ public sealed partial class BarWindow
 
     const string WatchOk = "the bar is kept above the Windows taskbar";
     const string WatchHover = "the bar is hidden at rest; it watches the Windows taskbar each time it shows";
-    /// Up (a test or scratch run): the window sits on the monitor's bottom edge (BarGeometry.For, rcMonitor), over the
-    /// Windows taskbar's own strip, which such a run never hides; HWND_TOPMOST is set only when it is placed (Move).
-    internal const string WatchUp = "the bar can end up under the Windows taskbar in this mode: it sits over the taskbar's strip and is not raised again when the taskbar comes to the front";
-    /// Dock: the slot Explorer gives sits above a shown taskbar, but a live run sets the taskbar to auto-hide (it then
-    /// slides up over the same bottom edge), and a refused reservation leaves the bar on the monitor's bottom edge.
-    internal const string WatchDock = "the docked bar can end up under the Windows taskbar: when the taskbar slides up or comes to the front over it, the bar is not raised again";
+    const string WatchQuiet = "this run shows nothing on the screen, so there is no bar to keep above the Windows taskbar";
     Action<string, bool, string>? _stateReport;
     (bool Ok, string Why)? _watchSaid;
 
@@ -591,10 +590,13 @@ public sealed partial class BarWindow
 
     void OnWinEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
-        if (idObject != 0 || hwnd == IntPtr.Zero || !IsUp) return;
+        if (hwnd == IntPtr.Zero || !IsUp) return;
         bool trayHook = hook == _hookTray;
+        // the taskbar raising itself is told as a new order of the desktop's windows (EVENT_OBJECT_REORDER from its thread,
+        // about the desktop's client area, so not idObject 0); every other event counts only about a window itself
+        if (idObject != 0 && !(trayHook && ev == 0x8004)) return;
         if (!trayHook && Win32.GetAncestor(hwnd, 2) != hwnd) return;
-        string src = trayHook ? "the Windows taskbar showed or moved" : ev == 3 ? "a window came to the front" : "a window was shown";
+        string src = trayHook ? "the Windows taskbar showed, moved or came up" : ev == 3 ? "a window came to the front" : "a window was shown";
         DispatcherQueue.PostUi("bar frame work", DispatcherQueuePriority.Low, () => CheckOnTop("watch: " + src));
     }
 }

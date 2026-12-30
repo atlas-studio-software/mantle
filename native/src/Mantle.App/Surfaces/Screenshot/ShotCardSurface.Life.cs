@@ -128,8 +128,8 @@ internal sealed partial class ShotCardSurface
     }
 
     /// The card never takes the keyboard by itself; a click on it gives it (Esc, arrows, Ctrl+S: SHOT-096, 104, 105). Until the
-    /// first one the window keeps NOACTIVATE, so that click does not put it in front before WinUI's Activate() has run: a window
-    /// already in front stays deaf to keys (TopBarSurface.Prime). Later clicks are Windows' own business.
+    /// first one the window keeps NOACTIVATE, so nothing but this puts it in front (Focus.Raise, which sees to its keys too).
+    /// Later clicks are Windows' own business.
     void Pressed(object sender, PointerRoutedEventArgs e)
     {
         if (_win == null || Mantle.App.Host.Quiet) return;

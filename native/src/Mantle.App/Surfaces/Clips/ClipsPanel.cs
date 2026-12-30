@@ -166,6 +166,8 @@ internal sealed class ClipsPanel
         Canvas.SetLeft(_card, M); Canvas.SetTop(_card, M);
         _root.Children.Add(_card);
 
+        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Pressed), true);
+
         _win = new Window { Title = Title, Content = _root };
         _hwnd = RecWindow.Shape(_win, _ctx, noActivate: true);
         RecWindow.HideFromCapture(_hwnd, _ctx);
@@ -179,6 +181,29 @@ internal sealed class ClipsPanel
         if (_card == null) return;
         _card.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
+    }
+
+    /// Shown, it leaves the front to the app it is about to record; a click on it gives it the keys (R, M, O, Esc), once the press
+    /// itself is dealt with. Until then the window refuses the front altogether (NOACTIVATE), so this is the only road.
+    void Pressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_win == null || !_shown || Mantle.App.Host.Quiet || (Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() & Win32.WS_EX_NOACTIVATE) == 0) return;
+        IntPtr h = _hwnd;
+        bool ground = !e.Handled;
+        _ctx.Dispatcher.PostUi("the record panel's keyboard", () =>
+        {
+            if (_win == null || _hwnd != h || !_shown) return;
+            NoFront(false);
+            string got = Mantle.App.Native.Focus.Raise(h);
+            if (Win32.GetForegroundWindow() != h) { _ctx.Log.Line("a click did not give the record panel the keyboard: " + got); return; }
+            if (ground) _card?.Focus(FocusState.Programmatic);
+        });
+    }
+
+    void NoFront(bool on)
+    {
+        long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64(), want = on ? ex | Win32.WS_EX_NOACTIVATE : ex & ~Win32.WS_EX_NOACTIVATE;
+        if (want != ex) Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(want));
     }
 
     static bool Caught(Exception e) => e is COMException or InvalidOperationException or ArgumentException or XamlParseException;
@@ -198,8 +223,9 @@ internal sealed class ClipsPanel
             _card!.UpdateLayout();
             if (_card.ActualHeight > 40) _h = (int)Math.Ceiling(_card.ActualHeight) + 2 * M;
             Place();
+            NoFront(true);
             IntPtr over = _fg;
-            QuietShow.Show(_win!, _hwnd, FrontKind.Never, "clips-record");   // in front, there would be no app to record
+            QuietShow.Show(_win!, _hwnd, FrontKind.WhenAsked, "clips-record");   // in front, there would be no app to record
             WindowKinds.StripFrame(_hwnd);
             Place();
             if (!again) LevitateMotion.Play(_card, Motion.PopIn, null, 1, 1);

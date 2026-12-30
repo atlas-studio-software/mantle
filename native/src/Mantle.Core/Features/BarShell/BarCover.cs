@@ -1,0 +1,23 @@
+using System;
+using Mantle.Core.Features.GameMode;
+
+namespace Mantle.Core.Features.BarShell;
+
+/// <summary>Something lies over the bar: is it worth raising the bar? Windows' taskbar is an always-on-top window like the
+/// bar, and of two such windows the one raised last is above. While the taskbar holds the front it raises itself less than a
+/// second after another always-on-top window came up, and then stays there: the bar would be covered and take no click for as
+/// long as it is up. A raise is a place in the order of windows and nothing more; it never takes the front.</summary>
+public static class BarCover
+{
+    /// <summary>Hover: the bar was asked for a moment ago, so it goes over anything. Up for good (up, dock): only over Windows'
+    /// taskbar, whose place it has, and not while a game or anything full screen is in front (what cannot be read counts as
+    /// one): there nothing on the screen changes order. <paramref name="front"/> is read only when it matters.</summary>
+    public static bool Raise(string mode, string coverClass, Func<FrontWindow> front)
+    {
+        if (mode == "hover") return true;
+        if (coverClass is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return false;
+        FrontWindow f = front();
+        if (f.Self || f is { Pid: 0, Error: null }) return true;
+        return f.Error == null && !f.Fullscreen && GameModePlan.DetectGame(new GameFg(f.Pid, f.Exe, f.Title), null).How != "known";
+    }
+}

@@ -80,27 +80,12 @@ internal sealed partial class LauncherSurface
         _ctx.Dispatcher.PostUi("launcher keys", () => { if (open == _openTs) LineTakesKeys("the window was activated"); });
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetFocus();
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr hwnd);
-    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
-    const string InputClass = "InputSiteWindowClass";                      // the window under the content's site that gets its keys
-
-    /// In front, Windows sends the keys to the window of this thread that has its focus. On the content's input window they
-    /// reach the line; on any other (the frame round it, or none) they are lost. Read, and moved there only when it is not.
+    /// Windows' half (the shared rule, KeysHome); the cursor again when it moved, because XAML may have dropped it.
     void KeysToTheLine(string when)
     {
-        if (Win32.GetForegroundWindow() != _hwnd) return;                   // not in front: the keys are another app's
-        IntPtr site = FindWindowExW(_hwnd, IntPtr.Zero, Mantle.App.Shell.Hosting.EarlyClicks.SiteClass, null);
-        IntPtr input = site == IntPtr.Zero ? IntPtr.Zero : FindWindowExW(site, IntPtr.Zero, InputClass, null);
-        IntPtr to = input != IntPtr.Zero ? input : site, had = GetFocus();
-        if (to == IntPtr.Zero) { _ctx.Log.Line("the window has no input window yet, so its keys have nowhere to go (" + when + ")"); return; }
-        if (had == to || IsChild(to, had)) return;
-        SetFocus(to);
+        if (Mantle.App.Shell.Windowing.KeysHome.Bring(_hwnd, "the search line") is not { } said) return;
         if (_q.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused) _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
-        IntPtr now = GetFocus();
-        string was = had == IntPtr.Zero ? "no window" : had == _hwnd ? "the launcher's frame" : "a " + Win32.ClassName(had);
-        _ctx.Log.Line((now == to || IsChild(to, now) ? "the keys now go to the search line" : "the keys could not be sent to the search line") + "; " + was + " had them (" + when + ")");
+        _ctx.Log.Line(said + " (" + when + ")");
     }
 
     /// The window lost the front (LAU-025). Another app's window has it: close. One of Mantle's own, or none: look again when

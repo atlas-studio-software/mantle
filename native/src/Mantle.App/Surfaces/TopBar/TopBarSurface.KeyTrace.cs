@@ -18,7 +18,6 @@ internal sealed partial class TopBarSurface
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) => SawKey("KeyDown", e)), true);
         _root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) => SawKey("KeyUp", e)), true);
         _win.Activated += (_, e) => _ctx.Log.Line($"key trace: window {e.WindowActivationState}; in front: {InFront()}");
-        Mantle.App.Shell.Windowing.KeyProbe.Install(_win, _hwnd, _root, "topbar");   // THROWAWAY
         _ctx.Log.Line("key trace: on (--test): every key the bar's root sees, handled or not");
     }
 
