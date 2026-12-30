@@ -67,9 +67,9 @@ public class ToastsHandTests : ClipsKit
         int under = Lum(ground) - Lum(Pixel(c.Left + c.Width / 2, c.Bottom + (int)(5 * s)));
         if (theme == "light") Assert.IsTrue(under >= 2, $"the light card has no shadow ({under})");
         else Assert.IsTrue(Math.Abs(under) <= 2, $"the dark card has a shadow ({under})");
-        FrameProbe.GetWindowRect(Handle(app, Banners), out var w);
-        var round = Win32.Grab(w.Left, w.Top, w.Right - w.Left, w.Bottom - w.Top);
-        int wide = w.Right - w.Left, high = w.Bottom - w.Top, worst = 0;
+        Rectangle w = FrameProbe.ShownPart(Handle(app, Banners));   // the window itself is as tall as the display
+        var round = Win32.Grab(w.Left, w.Top, w.Width, w.Height);
+        int wide = w.Width, high = w.Height, worst = 0;
         for (int y = 0; y < high; y++)
             foreach (int x in y == 0 || y == high - 1 ? Enumerable.Range(0, wide) : new[] { 0, wide - 1 })
                 if (w.Left + x < FrameProbe.ScreenW && w.Top + y >= Screen(plain).Top)
@@ -150,8 +150,13 @@ public class ToastsHandTests : ClipsKit
         film.Done().Save("toasts-hand-room");
         int up = Still(app, "toast-990002").Top;
         var tops = Tops(film, col, ground);
-        Assert.IsTrue(tops.Distinct().Count() >= 4, $"the banner above jumped to its place: {string.Join(" ", tops)}");
         int rest = tops[0];   // where this column first meets the card at rest: a little under its top, inside the round corner
+        string stood = $"it stood at {string.Join(" ", tops)} (its own top went from {one} to {up})";
+        Console.WriteLine("ROOM: " + stood);
+        // the window's old picture shown at a new place puts the card one card too high for a frame, and then back
+        Assert.IsTrue(tops.Min() >= tops[^1] - 2 && tops.Max() <= rest + 2, "the banner above left the way between its two places: " + stood);
+        Assert.IsFalse(tops.Zip(tops.Skip(1)).Any(p => p.Second > p.First + 2), "the banner above jumped up for a frame when another came: " + stood);
+        Assert.IsTrue(tops.Distinct().Count() >= 4, $"the banner above jumped to its place: {string.Join(" ", tops)}");
         Falls(tops, "the banner above on its way up", 1);
         Assert.IsTrue(one - up > 40, "the banner above did not move, so this proves nothing");
 
@@ -196,6 +201,34 @@ public class ToastsHandTests : ClipsKit
             Assert.AreEqual(1, Moves(app, "Still getting it ready"), "with animations off the line with no percent moves");
             Host.Screenshot("toasts-hand-still-line");
         }
+    }
+
+    /// The banners' window is taller than its cards: what is above them belongs to the app under it, until a card stands there.
+    [TestMethod]
+    public void Above_the_banners_a_click_goes_to_the_app_under_them_until_a_card_stands_there()
+    {
+        const string card = """{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"Build finished","body":"All checks passed."}""";
+        using BarApp app = Up("toastshand-under", "dark", card, card);
+        using var plain = Plain();
+        FrameProbe.MoveTo(5, 5);
+        Next(app, 990001);
+        Rectangle c = Still(app, "toast-990001");
+        IntPtr banners = Handle(app, Banners);
+        double s = Win32.GetDpiForWindow(banners) / 96.0;
+        int x = c.Left + c.Width / 2, y = c.Top - (int)(60 * s);
+        Assert.IsTrue(FrameProbe.GetWindowRect(banners, out var w) && w.Left < x && x < w.Right && w.Top < y && y < w.Bottom, $"({x}, {y}) is not inside the banners' window ({w.Left},{w.Top},{w.Right},{w.Bottom}), so this proves nothing");
+        Assert.AreEqual(banners, FrameProbe.TopAt(x, c.Top + c.Height / 2), "a click on the card does not reach it");
+        Assert.AreEqual(plain.Hwnd, FrameProbe.TopAt(x, y), $"a click 60 above the card does not reach the app there (the card: {c}; the window's part: {FrameProbe.ShownPart(banners)})");
+
+        Next(app, 990002);
+        Rectangle up = Still(app, "toast-990001");
+        Assert.IsTrue(up.Contains(x, y), $"the first card ({up}) does not stand at ({x}, {y}), so this proves nothing");
+        Assert.AreEqual(banners, FrameProbe.TopAt(x, y), $"a click on the card that moved up does not reach it (the window's part: {FrameProbe.ShownPart(banners)})");
+        Assert.IsTrue(FrameProbe.ShownPart(banners).Contains(up), $"the window's part ({FrameProbe.ShownPart(banners)}) cuts the upper card off ({up})");
+
+        El(app, "x-990002").AsButton().Invoke();
+        Assert.IsTrue(Host.Until(() => FrameProbe.TopAt(x, y) == plain.Hwnd, 5000), $"the place above the card that is left was not given back (the window's part: {FrameProbe.ShownPart(banners)})");
+        Assert.AreEqual(c, Still(app, "toast-990001"), "the card did not come back to its place");
     }
 
     /// The stack rides with a bar that comes and goes, turns round where it is, never touches the bar, and is not put on top
