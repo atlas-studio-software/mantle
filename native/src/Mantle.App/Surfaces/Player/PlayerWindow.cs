@@ -139,8 +139,8 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
         });
         ties.Changed(OnChanged);
-        ties.Closing((_, a) => { if (Closing) return; a.Cancel = true; CloseSoon("closed"); });
-        _win.Closed += (_, _) => { if (Closing) return; _win = null; CloseSoon("Windows closed it"); };
+        ties.Closing((_, a) => { if (_win == null) return; a.Cancel = true; CloseSoon("closed"); });   // asked twice, it still fades to its end
+        _win.Closed += (_, _) => { _win = null; if (!Closing) CloseSoon("Windows closed it"); };
         _root.SizeChanged += (_, _) => { Layout(); LevPlace(); };
         var nc = InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id);
         TypedHand over = (_, _) => { if (!Closing && _m.Mini) _m.Stirred(); };
@@ -225,7 +225,8 @@ internal sealed partial class PlayerWindow : IPlayerWindow
 
     public void CloseSoon(string why) => _ = CloseAsync(why);
 
-    /// The sound stops and the window goes at once; the thread is let go of when the place, the queue and the settings are written and no file is held.
+    /// The sound stops at once and the window fades out; the thread is let go of when the window is off the screen, the place, the
+    /// queue and the settings are written and no file is held.
     public Task CloseAsync(string why)
     {
         if (_closed != null) return _closed.Task;
@@ -234,6 +235,17 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         return _closed.Task;
     }
 
+    /// Mantle itself is leaving: the window goes without its fade, or in the middle of it, since a fade that ends after the exit
+    /// began never says so (WindowFade, UiExitGate).
+    public void CloseNow(string why)
+    {
+        _now = true;
+        _faded?.TrySetResult();
+        CloseSoon(why);
+    }
+    bool _now;
+    TaskCompletionSource? _faded;
+
     async void End(string why)
     {
         try
@@ -241,9 +253,20 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             _engine.Pause();
             _root.Pointer(true);
             _timers.Clear();
-            if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
+            _root.IsHitTestVisible = false;                                  // what is fading takes no click
+            var faded = Task.CompletedTask;
+            if (_win != null && !_minimized && !_m.Full && !_now && !Mantle.Core.Lifecycle.UiExitGate.App.Closed)
+            {
+                var off = _faded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); off.TrySetResult(); });
+                faded = off.Task;
+            }
             else if (_win != null) WindowFrame.Hide(_hwnd);
+            // the model lets go of the file, and a video's picture goes with it: that one waits until nobody sees it
+            bool film = _el is { Visibility: Visibility.Visible };
+            if (film) await Limit(faded, "its fade");
             await Limit(_m.CloseAsync(), "its places");
+            if (!film) await Limit(faded, "its fade");
             _session?.Close();
             await Limit(_engine.CloseAsync(), "its file");
         }

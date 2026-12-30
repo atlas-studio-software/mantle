@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using Mantle.UiTests.Clips;
 using Mantle.UiTests.Files;
@@ -71,6 +72,7 @@ public class WindowCloseTests : ClipsKit
         k.Open();
         using var p = new CloseProbe(k.Hwnd, "settings-" + theme);
         p.Closes(() => k.Press("settings.close", scroll: false));
+        Assert.IsTrue(p.Faded, "Settings went off the screen in one step, without its fade");
         p.OpensAgain(k.Open, () => Win32.WindowsOf(k.App.Proc.Id, SettingsRig.Title).FirstOrDefault());
     }
 
@@ -101,7 +103,31 @@ public class WindowCloseTests : ClipsKit
         Thread.Sleep(700);
         using var p = new CloseProbe(r.Hwnd, "player");
         p.Closes(() => r.Click("player.close"));
+        Assert.IsTrue(p.Faded, "the player went off the screen in one step, without its fade");
         p.OpensAgain(() => r.Open(), () => r.Windows().FirstOrDefault());
+    }
+
+    /// The fade is waited for when the window closes; when Mantle itself quits nobody waits, and the window is still let go of properly.
+    [TestMethod]
+    public void Mantle_quits_with_the_player_open_and_does_not_wait_for_its_fade()
+    {
+        using var moving = new WindowsAnimations(true);
+        using var r = new PlayerRun("quits", x => x.Song("Zephyr one.m4a"));
+        r.Open();
+        Thread.Sleep(700);
+        var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
+        string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + r.App.Profile);
+        foreach (var a in new[] { "--test", $"--profile-name={r.App.Profile}", $"--user-data={ud}", "--quit" }) psi.ArgumentList.Add(a);
+        var clock = Stopwatch.StartNew();
+        using var ask = Host.Track(Process.Start(psi)!);
+        Assert.IsTrue(r.App.Proc.WaitForExit(20000), "Mantle did not quit with its player open; log:\n" + r.Log());
+        string log = r.Log();
+        Console.WriteLine($"player at quit: Mantle was gone {clock.ElapsedMilliseconds} ms after it was asked");
+        foreach (var l in log.Split('\n').Where(l => l.Contains("player", StringComparison.OrdinalIgnoreCase) || l.Contains("exit:", StringComparison.Ordinal)).TakeLast(25)) Console.WriteLine(l.Trim());
+        int closed = log.LastIndexOf("closed: Mantle was asked to quit", StringComparison.Ordinal), gate = log.LastIndexOf("the UI gate is closed", StringComparison.Ordinal);
+        Assert.IsTrue(closed >= 0, "the player's window was never let go of");
+        Assert.IsTrue(gate > closed, "the player's window was still closing when the exit began");
+        Assert.IsFalse(log.Contains("took too long", StringComparison.Ordinal), "something of the player's was waited for in vain");
     }
 
     [TestMethod]
@@ -112,6 +138,7 @@ public class WindowCloseTests : ClipsKit
         Thread.Sleep(700);
         using var p = new CloseProbe(r.Hwnd, "files");
         p.Closes(() => r.Click("files-close"));
+        Assert.IsTrue(p.Faded, "Files went off the screen in one step, without its fade");
         p.OpensAgain(r.Open, () => Win32.WindowsOf(r.App.Proc.Id, FilesRun.Title).FirstOrDefault());
     }
 
