@@ -286,6 +286,34 @@ public sealed class FilesTabTests
     }
 
     [Fact]
+    public void A_view_pressed_while_the_folder_is_read_stays_and_keeps_the_rest_of_the_saved_one()
+    {
+        var t = new FilesTab("t1");
+        t.Go(@"C:\a", 1);
+        t.SetView("grid", null, 2);
+        Assert.True(t.ViewPressedEarly);
+        t.OnList(t.Ask, true, null, J(@"{'path':'C:\\a','job':'j1','view':{'view':'details','sort':'date','dir':'desc'}}"), 3);
+        Assert.Equal(("grid", "date", true, false), (t.View, t.Sort, t.Desc, t.ViewPressedEarly));
+        t.Go(@"C:\b", 4);
+        t.OnList(t.Ask, true, null, J(@"{'path':'C:\\b','job':'j2','view':{'view':'details'}}"), 5);
+        Assert.Equal("details", t.View);
+    }
+
+    [Theory]
+    [InlineData("grid", "grid")]
+    [InlineData("list", "details")]
+    [InlineData("details", "details")]
+    public void A_search_keeps_the_grid_sorts_by_name_and_gives_the_folders_view_back(string folder, string results)
+    {
+        var t = At(@"C:\a", "a.txt");
+        t.SetView(folder, "large", 5); t.SetSort("date", true, 6);
+        t.StartSearch("rep", false, 10);
+        Assert.Equal((results, "large", "name", false, "none"), (t.View, t.Size, t.Sort, t.Desc, t.Group));
+        t.EndSearch(20);
+        Assert.Equal((folder, "large", "date", true), (t.View, t.Size, t.Sort, t.Desc));
+    }
+
+    [Fact]
     public void Searching_shows_results_and_up_leads_back_to_the_folder()
     {
         var t = At(@"C:\a", "a.txt");

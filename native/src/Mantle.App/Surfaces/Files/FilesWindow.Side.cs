@@ -340,6 +340,8 @@ internal sealed partial class FilesWindow
             _playing = f;
             var p = _player = new MediaPlayer { AutoPlay = false, IsMuted = _ctx.Test };
             p.CommandManager.IsEnabled = false;
+            // the player's own button follows these two, and with the media keys off they would grey it for good
+            p.CommandManager.PlayBehavior.EnablingRule = p.CommandManager.PauseBehavior.EnablingRule = MediaCommandEnablingRule.Always;
             var el = new MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = false, Width = PaneInner, Height = kind == "video" ? 200 : 110 };
             el.TransportControls.IsCompact = true;
             el.TransportControls.IsZoomButtonVisible = false;

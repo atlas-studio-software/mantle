@@ -1,0 +1,165 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Text;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.Files;
+
+/// <summary>What a preview shows and plays, what a drag leaves behind, and the Recycle Bin's own page: rows of
+/// parity/files-taskmgr.md that only a hand on the mouse had checked.</summary>
+public partial class FilesHandTests
+{
+    /// Two pages, each with one large filled box of its own colour.
+    static byte[] Pdf()
+    {
+        var at = new List<int>(); var s = new StringBuilder("%PDF-1.4\n");
+        void Obj(string body) { at.Add(s.Length); s.Append(at.Count).Append(" 0 obj\n").Append(body).Append("\nendobj\n"); }
+        string Draw(string ink) { string c = ink + " rg 40 40 220 320 re f"; return $"<< /Length {c.Length} >>\nstream\n{c}\nendstream"; }
+        Obj("<< /Type /Catalog /Pages 2 0 R >>");
+        Obj("<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>");
+        Obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 5 0 R >>");
+        Obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 6 0 R >>");
+        Obj(Draw("1 0 0")); Obj(Draw("0 0 1"));
+        int x = s.Length;
+        s.Append("xref\n0 7\n0000000000 65535 f \n");
+        foreach (int o in at) s.Append(o.ToString("0000000000")).Append(" 00000 n \n");
+        s.Append("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n").Append(x).Append("\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(s.ToString());
+    }
+
+    static (int R, int G, int B) Pixel(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return (b[2], b[1], b[0]); }
+
+    [TestMethod]
+    public void The_preview_plays_a_film_and_a_song_and_shows_the_pages_of_a_PDF()
+    {
+        using var r = new FilesRun("hand-media", make: x =>
+        {
+            Directory.CreateDirectory(x.Dir);
+            var film = Wallpapers.Walls.Movie(20500);
+            File.WriteAllBytes(x.In("film.mp4"), film);
+            File.WriteAllBytes(x.In("song.m4a"), film);
+            File.WriteAllBytes(x.In("pages.pdf"), Pdf());
+        });
+        r.Sees("film.mp4,pages.pdf,song.m4a", "the test's folder");
+        r.ClickRow("pages.pdf");
+        r.Click("files-preview");
+        var one = r.El("files-pane-page-1", 10000);
+        r.Until(() => Pixel(r.Mid(r.El("files-pane-page-1"))) is { R: > 200, G: < 60, B: < 60 }, "the first page is not drawn");
+        r.El("files-pane-page-2");
+        r.Shot2("dark-preview-pdf");
+
+        foreach (string name in new[] { "film.mp4", "song.m4a" })
+        {
+            r.ClickRow(name);
+            r.Until(() => r.Text("files-pane-name") == name && r.Try("files-pane-player") != null, "no player for " + name + ": " + r.Text("files-pane-note"), 10000);
+            var player = r.El("files-pane-player");
+            FilesRun.MoveTo(r.Mid(player));
+            AutomationElement? Part(string id) => r.El("files-pane-player").FindFirstDescendant(cf => cf.ByAutomationId(id));
+            AutomationElement? Button() => new[] { "PlayPauseButton", "PlayPauseButtonOnLeft" }.Select(Part).FirstOrDefault(b => b != null && !b.BoundingRectangle.IsEmpty);
+            r.Note = () => "the player: " + string.Join(", ", r.El("files-pane-player").FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button)).Select(b => b.Properties.AutomationId.ValueOrDefault + (b.IsEnabled ? "" : " (greyed)")));
+            r.Until(() => Button() is { IsEnabled: true }, name + ": no play button", 10000);
+            string was = FilesRun.NameOf(Button()!);
+            double Far() => Part("ProgressSlider")?.Patterns.RangeValue.PatternOrDefault?.Value.ValueOrDefault ?? -1;
+            double at = Far();
+            Thread.Sleep(1200);
+            Assert.AreEqual(at, Far(), .01, name + " plays before anybody asked");
+            Mouse.Click(r.Mid(Button()!));
+            r.Until(() => Button() is { } b && FilesRun.NameOf(b) != was, name + ": the button did not turn into Pause");
+            r.Until(() => Far() > at, name + " does not get any further", 10000);
+            r.Shot2("dark-preview-" + (name[0] == 'f' ? "film" : "song"));
+        }
+        Assert.AreEqual("", r.Text("files-pane-note"), "the pane has something to say about a song that plays");
+    }
+
+    [TestMethod]
+    [DataRow("dark")]
+    [DataRow("light")]
+    public void A_see_through_picture_has_no_box_behind_it(string theme)
+    {
+        using var r = new FilesRun("hand-alpha-" + theme, theme, x => { Directory.CreateDirectory(x.Dir); FilesPicturesTests.Photo(x.In("clear.png"), 400, 400, Color.Red, clear: true); x.File("words.txt"); });
+        r.Sees("clear.png,words.txt", "the test's folder");
+        r.Click("files-view-icons");
+        r.Until(() => (r.Row("clear.png").Properties.ItemStatus.ValueOrDefault ?? "").Length > 0, "no picture was drawn", 10000);
+        PointAt(r.Mid(r.El("files-status")));
+        Thread.Sleep(900);
+        r.Shot2(theme + "-see-through");
+        // the picture's own see-through part looks like the page beside the tile; the gold disc is there
+        var b = r.Row("clear.png").BoundingRectangle;
+        var px = Win32.Grab(b.X, b.Y, b.Width, b.Height);
+        int gold = 0, box = 0;
+        var (pr, pg, pb) = Pixel(new Point(b.X + 3, b.Y + b.Height / 2));
+        for (int y = b.Height / 10; y < b.Height / 2; y++)
+        {
+            for (int x = b.Width / 4; x < b.Width * 3 / 4; x++)
+            {
+                int i = 4 * (y * b.Width + x);
+                if (px[i + 2] > 200 && px[i + 1] is > 150 and < 240 && px[i] < 90) gold++;
+                else if (Math.Abs(px[i + 2] - pr) + Math.Abs(px[i + 1] - pg) + Math.Abs(px[i] - pb) < 45) box++;
+            }
+        }
+        int all = (b.Height / 2 - b.Height / 10) * (b.Width * 3 / 4 - b.Width / 4);
+        Assert.IsTrue(gold > all / 40, $"the picture itself is not drawn: {gold} of {all}");
+        Assert.IsTrue(gold + box > all * 7 / 10, $"something is drawn behind the picture: only {box} of {all} look like the page");
+    }
+
+    [TestMethod]
+    public void A_drag_that_leaves_takes_its_mark_along()
+    {
+        using var r = new FilesRun("hand-drag", make: x => { Tree(x); x.File("Out/first.txt"); }, plain: true);
+        r.Until(() => r.Rows().Count == 6, "the test's folder");
+        using var d = new FilesDragSource(r, "Out/first.txt");
+        int plain = Host.Luminance(r.Row("Alpha").BoundingRectangle) is var l ? (int)l : 0;
+        d.CarryTo(r.On("Alpha"));
+        r.Until(() => Math.Abs((int)Host.Luminance(r.Row("Alpha").BoundingRectangle) - plain) >= 2 || r.Try("files-drop-mark") != null, "the folder under the drag is not marked");
+        r.Shot2("dark-drag-over-folder");
+        var w = Place(r.Hwnd);
+        d.Over(new Point(w.X + w.Width / 2, w.Bottom + 12));
+        r.Until(() => Math.Abs((int)Host.Luminance(r.Row("Alpha").BoundingRectangle) - plain) < 2 && r.Try("files-drop-mark") == null, "the mark stayed when the drag left the window", 2000);
+        d.CarryTo(r.On("Beta"));
+        d.Drop();
+        r.Until(() => File.Exists(r.In("Beta/first.txt")), "the drop into Beta");
+    }
+
+    [TestMethod]
+    public void Restore_all_empties_the_bin_page_and_a_message_waits_for_the_pointer()
+    {
+        string mark = "uitest-" + Guid.NewGuid().ToString("N")[..8];
+        using var r = new FilesRun("hand-bin", make: x => { x.File(mark + "-a.txt"); x.File(mark + "-b.txt"); x.File("stays.txt"); });
+        r.Until(() => r.Rows().Count == 3, "the test's folder");
+        r.Click("files-place-recycle-bin");
+        r.Until(() => r.Crumbs().EndsWith("Recycle Bin") && !r.State().StartsWith("Reading"), "the Recycle Bin");
+        Thread.Sleep(500);
+        bool ours = r.Rows().Count == 0;                                       // a cloud PC's bin is empty until this test fills it
+        if (ours)
+        {
+            Assert.IsTrue(r.State().StartsWith("The Recycle Bin is empty"), "an empty bin says: " + r.State());
+            Assert.IsTrue(r.Win.FindAllDescendants().Any(e => FilesRun.NameOf(e).Contains("Deleted files wait here until you empty it.")), "an empty bin does not say what it is for");
+            r.Shot2("dark-bin-empty");
+        }
+        r.Key(VirtualKeyShort.BACK);
+        r.Until(() => r.Rows().Count == 3, "back from the bin");
+        r.ClickRow(mark + "-a.txt");
+        Keyboard.Press(Ctrl); try { r.ClickRow(mark + "-b.txt"); } finally { Keyboard.Release(Ctrl); }
+        r.Key(VirtualKeyShort.DELETE);
+        r.Until(() => r.Names() == "stays.txt", "Delete");
+        r.Until(() => r.Toast().Length > 0, "nothing is said after Delete");
+
+        // a message being read waits; left alone it goes by itself
+        FilesRun.MoveTo(r.Mid(r.El("files-toast")));
+        Thread.Sleep(12500);
+        Assert.IsTrue(r.Toast().Length > 0, "the message went while the pointer was on it");
+        FilesRun.MoveTo(r.Mid(r.El("files-status")));
+        r.Until(() => r.Toast().Length == 0, "the message never went", 14000);
+
+        r.Click("files-place-recycle-bin");
+        r.Until(() => r.Rows().Count >= 2, "the bin does not list what was deleted", 10000);
+        if (!ours) Assert.Inconclusive("this PC's Recycle Bin held other files, so Restore all was not pressed");
+        r.Shot2("dark-bin-two");
+        r.Click("files-restore-all");
+        r.Until(() => File.Exists(r.In(mark + "-a.txt")) && File.Exists(r.In(mark + "-b.txt")), "Restore all did not put both back", 15000);
+        r.Until(() => r.State().StartsWith("The Recycle Bin is empty"), "the bin's page still lists something: " + r.State(), 10000);
+    }
+}

@@ -86,6 +86,21 @@ internal sealed partial class FilesWindow
         return b;
     }
 
+    /// A greyed button hears no pointer, so its tip would be gone just when a person asks what it is: a clear plate round it says it instead.
+    Border TipPlate(Button b)
+    {
+        var plate = new Border { Background = B(""), Child = b, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        b.IsEnabledChanged += (_, _) => PlateTip(b);
+        PlateTip(b);
+        return plate;
+    }
+    static void PlateTip(Button b) { if (b.Parent is Border plate) ToolTipService.SetToolTip(plate, b.IsEnabled ? null : ToolTipService.GetToolTip(b)); }
+    static void SetTip(Button b, string tip)
+    {
+        if (ToolTipService.GetToolTip(b) as string != tip) ToolTipService.SetToolTip(b, tip);
+        PlateTip(b);
+    }
+
     Button PillBtn(string words, string id, Action act)
     {
         var b = Dress(new Button
@@ -201,9 +216,9 @@ internal sealed partial class FilesWindow
         var g = new Grid { Padding = new Thickness(8, 0, 12, 0), ColumnSpacing = 2 };
         for (int i = 0; i < 4; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(_back = At(IconBtn("\uE72B", "Back", "files-back", Back, tip: "Back (Alt+Left)"), 0, 0));
-        g.Children.Add(_fwd = At(IconBtn("\uE72A", "Forward", "files-forward", Forward, tip: "Forward (Alt+Right)"), 0, 1));
-        g.Children.Add(_up = At(IconBtn("\uE74A", "Up", "files-up", Up, tip: "Up (Alt+Up)"), 0, 2));
+        g.Children.Add(At(TipPlate(_back = IconBtn("\uE72B", "Back", "files-back", Back, tip: "Back (Alt+Left)")), 0, 0));
+        g.Children.Add(At(TipPlate(_fwd = IconBtn("\uE72A", "Forward", "files-forward", Forward, tip: "Forward (Alt+Right)")), 0, 1));
+        g.Children.Add(At(TipPlate(_up = IconBtn("\uE74A", "Up", "files-up", Up, tip: "Up (Alt+Up)")), 0, 2));
         g.Children.Add(_refresh = At(IconBtn("\uE72C", "Refresh", "files-refresh", RefreshNow, tip: "Refresh (F5)"), 0, 3));
 
         _addr = At(new Grid { Height = 32, CornerRadius = new CornerRadius(16), Background = B("LvBarSunk"), Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 0, 6, 0) }, 0, 4);
@@ -366,12 +381,14 @@ internal sealed partial class FilesWindow
     }
     string GlyphOf(string path) => GlyphOf(path, _known, _drives);
 
+    static string TabName(FilesTab t) => t.Searching ? "Search: " + t.SearchText : t.Title;
+
     void TabRender()
     {
         double w = _root.ActualWidth > 0 ? _root.ActualWidth : WDip;
         double each = Math.Floor(Math.Max(44, Math.Min(200, (w - ControlsDip - 120) / _tabs.Count)));
         var sig = new StringBuilder().Append(_active).Append('|').Append(each).Append('|').Append(_known.Count + _drives.Count);
-        foreach (var t in _tabs) sig.Append('|').Append(t.Id).Append(t.Title).Append(t.Path);
+        foreach (var t in _tabs) sig.Append('|').Append(t.Id).Append(TabName(t)).Append(t.Path);
         if (sig.ToString() == _tabSig) return;
         _tabSig = sig.ToString();
         _tabBar.Children.Clear();
@@ -383,14 +400,14 @@ internal sealed partial class FilesWindow
             var c = new FilesCell(AutomationControlType.TabItem) { Width = each, Height = 32, IsOn = () => _tabs.IndexOf(t) == _active, Act = () => ToTab(_tabs.IndexOf(t)), Tag = t };
             c.Fill(on ? B("LvBarFillOn") : null, B(on ? "LvBarFillOn" : "LvBarFillHover"));
             c.Stop();
-            Named(c, t.Title, "files-tab-" + at);
-            ToolTipService.SetToolTip(c, FilesModel.IsVirtual(t.Path) ? t.Title : t.Path);
+            Named(c, TabName(t), "files-tab-" + at);
+            ToolTipService.SetToolTip(c, t.Searching || FilesModel.IsVirtual(t.Path) ? TabName(t) : t.Path);
             var g = new Grid { Padding = new Thickness(10, 0, 4, 0), ColumnSpacing = 8 };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.Children.Add(G(GlyphOf(t.Path), 14, on ? "LvBarInk" : "LvBarInk2"));
-            g.Children.Add(At(T(t.Title, 13, on ? "LvBarInk" : "LvBarInk2", on), 0, 1));
+            g.Children.Add(At(T(TabName(t), 13, on ? "LvBarInk" : "LvBarInk2", on), 0, 1));
             if (each >= 80 || on) g.Children.Add(At(IconBtn("\uE8BB", "Close tab", "files-tab-close-" + at, () => CloseTab(_tabs.IndexOf(t)), 22, 9, tip: "Close tab (Ctrl+W)"), 0, 2));
             c.Plate.Child = g;
             c.Tapped += (_, e) => { if (!e.Handled) ToTab(_tabs.IndexOf(t)); };

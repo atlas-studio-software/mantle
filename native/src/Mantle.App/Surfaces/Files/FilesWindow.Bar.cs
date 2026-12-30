@@ -35,16 +35,16 @@ internal sealed partial class FilesWindow
         var g = new Grid { Padding = new Thickness(12, 0, 12, 0) };
         _cmdLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Left };
         _cmdRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
-        void L(Button b) => _cmdLeft.Children.Add(b);
+        void L(Button b, bool plate = false) => _cmdLeft.Children.Add(plate ? TipPlate(b) : b);
         L(_new = Drops("New", "files-new", NewItems));
-        L(_cutBtn = IconBtn("\uE8C6", "Cut", "files-cut", () => Clip(cut: true), tip: "Cut (Ctrl+X)"));
-        L(_copyBtn = IconBtn("\uE8C8", "Copy", "files-copy", () => Clip(cut: false), tip: "Copy (Ctrl+C)"));
-        L(_pasteBtn = IconBtn("\uE77F", "Paste", "files-paste", Paste, tip: "Paste (Ctrl+V)"));
-        L(_renameBtn = IconBtn("\uE8AC", "Rename", "files-rename-btn", Rename, tip: "Rename (F2)"));
-        L(_deleteBtn = IconBtn("\uE74D", "Delete", "files-delete", Delete, hoverInk: "LvBarDown", tip: "Delete (Del)"));
+        L(_cutBtn = IconBtn("\uE8C6", "Cut", "files-cut", () => Clip(cut: true), tip: "Cut (Ctrl+X)"), plate: true);
+        L(_copyBtn = IconBtn("\uE8C8", "Copy", "files-copy", () => Clip(cut: false), tip: "Copy (Ctrl+C)"), plate: true);
+        L(_pasteBtn = IconBtn("\uE77F", "Paste", "files-paste", Paste, tip: "Paste (Ctrl+V)"), plate: true);
+        L(_renameBtn = IconBtn("\uE8AC", "Rename", "files-rename-btn", Rename, tip: "Rename (F2)"), plate: true);
+        L(_deleteBtn = IconBtn("\uE74D", "Delete", "files-delete", Delete, hoverInk: "LvBarDown", tip: "Delete (Del)"), plate: true);
         L(_restoreBtn = PillBtn("Restore", "files-restore", () => Restore(all: false)));
         L(_restoreAllBtn = PillBtn("Restore all items", "files-restore-all", () => Restore(all: true)));
-        L(_purgeBtn = IconBtn("\uE74D", "Delete permanently", "files-purge", Delete, hoverInk: "LvBarDown", tip: "Delete permanently (Del)"));
+        L(_purgeBtn = IconBtn("\uE74D", "Delete permanently", "files-purge", Delete, hoverInk: "LvBarDown", tip: "Delete permanently (Del)"), plate: true);
         L(_emptyBtn = PillBtn("Empty Recycle Bin", "files-empty", () => _ = EmptyBin()));
         Dress(_emptyBtn, "LvBarFillOn", "LvBarDown", "LvBarFillStrong", "LvBarDown");
         _cmdNote = T("", 12.5, "LvBarInk2");
@@ -54,7 +54,7 @@ internal sealed partial class FilesWindow
         L(_viewBtn = Drops("View", "files-view", ViewItems));
         L(_filterBtn = Drops("Filter", "files-filter", FilterItems));     // FilesWindow.Find.cs
         L(_moreBtn = IconBtn("\uE712", "More commands", "files-more", () => Under(_moreBtn, "More commands", MoreItems())));
-        _cmdRight.Children.Add(_undoBtn = IconBtn("\uE7A7", "Undo", "files-undo", Undo));
+        _cmdRight.Children.Add(TipPlate(_undoBtn = IconBtn("\uE7A7", "Undo", "files-undo", Undo)));
         _cmdRight.Children.Add(_redoBtn = IconBtn("\uE7A6", "Redo", "files-redo", Redo));
         g.Children.Add(_cmdLeft); g.Children.Add(_cmdRight);
         return g;
@@ -91,16 +91,16 @@ internal sealed partial class FilesWindow
         if (_cmdNote.Text != note) _cmdNote.Text = note;
         Show(_cmdNote, note.Length > 0);
         _undoBtn.IsEnabled = _undoLabel != null;
-        ToolTipService.SetToolTip(_undoBtn, _undoLabel != null ? $"Undo: {_undoLabel} (Ctrl+Z)" : "Undo (Ctrl+Z): nothing to undo");
+        SetTip(_undoBtn, _undoLabel != null ? $"Undo: {_undoLabel} (Ctrl+Z)" : "Undo (Ctrl+Z): nothing to undo");
         Show(_redoBtn, _redoLabel != null);
-        ToolTipService.SetToolTip(_redoBtn, $"Redo: {_redoLabel} (Ctrl+Y)");
+        SetTip(_redoBtn, $"Redo: {_redoLabel} (Ctrl+Y)");
 
-        static void Show(UIElement e, bool on) { var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
+        static void Show(FrameworkElement e, bool on) { if (e is Button && e.Parent is Border plate) e = plate; var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
     }
 
     // ---- what the menus hold ----
 
-    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list in the same place; <see cref="Stay"/>: this list again, changed;
+    /// <summary>One row of a menu; null in a list is a line. <see cref="Sub"/>: it opens another list beside it; <see cref="Stay"/>: this list again, changed;
     /// <see cref="Asking"/>: what it says while that list is slow to come; <see cref="Wrap"/>: a sentence, read whole.</summary>
     sealed record FilesMenuItem(string Words, Action? Act = null, string? Keys = null, bool On = true, bool Checked = false, bool Warn = false, string? Why = null, Func<Task<List<FilesMenuItem?>>>? Sub = null, bool Stay = false, ImageSource? Pic = null, string? Asking = null, bool Wrap = false);
 
@@ -376,7 +376,7 @@ internal sealed partial class FilesWindow
 
     // ---- the menu itself ----
 
-    sealed class MenuUp { public required Floating Card; public required Border Catch; public required List<FilesCell> Rows; /* the list this one came out of */ public Action? Back; }
+    sealed class MenuUp { public required Floating Card; public Border? Catch; public required List<FilesCell> Rows; /* the list this one came out of */ public Action? Back; public MenuUp? Under; public FilesCell? From; }
     MenuUp? _menu;
     int _menuGen;
 
@@ -386,51 +386,81 @@ internal sealed partial class FilesWindow
         ShowMenu(name, p.X, p.Y, items, fresh: fresh);
     }
 
-    void ShowMenu(string name, double x, double y, List<FilesMenuItem?> items, int at = -1, Action? back = null, Func<List<FilesMenuItem?>>? fresh = null)
+    void ShowMenu(string name, double x, double y, List<FilesMenuItem?> items, int at = -1, Action? back = null, Func<List<FilesMenuItem?>>? fresh = null, MenuUp? under = null, FilesCell? from = null, bool keys = true)
     {
-        CloseMenus();
+        CloseMenus(under);
         EndRename(true, left: true);
         if (_closing || _ask != null) return;
         if (items.Count == 0) items = new() { new("Nothing here", On: false) };
         double mark = items.Exists(i => i?.Pic != null) ? 16 : items.Exists(i => i is { Checked: true }) ? 14 : 0;
         var s = new StackPanel { Padding = new Thickness(6) };
         var rows = new List<FilesCell>();
+        MenuUp me = null!;
         foreach (var i in items)
         {
             if (i == null) { s.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 5, 8, 5), Background = B("LvBarHair") }); continue; }
             int row = rows.Count;
             var c = MenuRow(i, mark, () => Take(i, row));
             if (i.Sub != null) _menuSubs.Add(c);
+            Action rest = () => { CloseMenus(me); if (i is { Sub: not null, Stay: false }) { c.Focus(FocusState.Programmatic); Take(i, row, false); } };
+            c.PointerMoved += (_, e) => MenuOver(c, e, rest);
+            c.PointerEntered += (_, e) => MenuOver(c, e, rest);
+            c.PointerExited += (_, _) => { if (ReferenceEquals(_menuOver, c)) { _menuOver = null; _menuRest?.Stop(); } };
             rows.Add(c); s.Children.Add(c);
         }
-        var catcher = new Border { Background = new SolidColorBrush(default) };
-        catcher.PointerPressed += (_, e) => { e.Handled = true; CloseMenus(); FocusListSoon(); };
-        _over.Children.Add(catcher);
+        Border? catcher = null;
+        if (under == null)
+        {
+            catcher = new Border { Background = new SolidColorBrush(default) };
+            catcher.PointerPressed += (_, e) => { e.Handled = true; CloseMenus(); FocusListSoon(); };
+            _over.Children.Add(catcher);
+            _menuStill = null;
+        }
+        else AutomationProperties.SetAutomationId(under.Card.Box, "files-menu-under");   // "files-menu" is the list the keys are in
         var f = Float("menu", 14, new ScrollViewer { Content = s, IsTabStop = false, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, AutomationControlType.Menu, name, "files-menu");
         f.Box.MinWidth = 200; f.Box.MaxWidth = 380; f.Box.MaxHeight = Math.Max(120, _root.ActualHeight - 16);
         f.Box.HorizontalAlignment = HorizontalAlignment.Left; f.Box.VerticalAlignment = VerticalAlignment.Top;
-        _menu = new MenuUp { Card = f, Catch = catcher, Rows = rows, Back = back };
+        _menu = me = new MenuUp { Card = f, Catch = catcher, Rows = rows, Back = back, Under = under, From = from };
+        from?.Fill(B("LvBarFillOn"), B("LvBarFillOn"));                      // where the inner list came out of
         f.Box.Measure(new Size(380, f.Box.MaxHeight));
         double w = f.Box.DesiredSize.Width, h = f.Box.DesiredSize.Height;
+        if (from != null && under != null)
+        {
+            var p = from.TransformToVisual(_root).TransformPoint(new Point(0, 0));
+            double left = under.Card.Box.Margin.Left, right = left + under.Card.Box.ActualWidth;
+            x = right - 4 + w + 8 <= _root.ActualWidth ? right - 4 : left + 4 - w;   // beside its row, on the side with the room
+            y = p.Y - 6;
+        }
         x = Math.Clamp(x, 8, Math.Max(8, _root.ActualWidth - w - 8));
         y = Math.Clamp(y, 8, Math.Max(8, _root.ActualHeight - h - 8));       // whole, inside the window
         f.Box.Margin = new Thickness(x, y, 0, 0);
-        f.Box.Loaded += (_, _) => (at >= 0 && at < rows.Count ? rows[at] : rows.Find(r => r.IsEnabled))?.Focus(FocusState.Programmatic);
+        if (keys) f.Box.Loaded += (_, _) => (at >= 0 && at < rows.Count ? rows[at] : rows.Find(r => r.IsEnabled))?.Focus(FocusState.Programmatic);
         if (at < 0) LevitateMotion.PopIn(f.Box);
 
-        async void Take(FilesMenuItem i, int row)
+        async void Take(FilesMenuItem i, int row, bool into = true)
         {
+            void Inner(List<FilesMenuItem?> of) => ShowMenu(i.Words, x, y, of, back: () =>
+            {
+                if (fresh != null) { ShowMenu(name, x, y, fresh(), row, back, fresh, under); return; }
+                CloseMenus(me); rows[row].Focus(FocusState.Keyboard);
+            }, under: me, from: rows[row], keys: into);
             if (!i.On) return;
             if (i.Sub == null) { CloseMenus(); FocusListSoon(); i.Act?.Invoke(); return; }
+            if (!i.Stay && _menu?.From is { } open && ReferenceEquals(open, rows[row]))
+            {
+                if (into) _menu.Rows.Find(r => r.IsEnabled)?.Focus(FocusState.Programmatic);   // the pointer had opened it already
+                return;
+            }
             int gen = _menuGen;
             var asked = i.Sub();
             if (i.Asking != null && !ReferenceEquals(await Task.WhenAny(asked, Task.Delay(250)), asked) && gen == _menuGen && !_closing)
             {
-                ShowMenu(i.Words, x, y, new() { new(i.Asking, On: false) }, back: () => ShowMenu(name, x, y, fresh?.Invoke() ?? items, row, back, fresh));
+                Inner(new() { new(i.Asking, On: false) });
                 gen = _menuGen;
             }
             var sub = await asked;
-            if (gen == _menuGen && !_closing) ShowMenu(i.Stay ? name : i.Words, x, y, sub, i.Stay ? row : -1, i.Stay ? back : () => ShowMenu(name, x, y, fresh?.Invoke() ?? items, row, back, fresh));  // still the same menu up
+            if (gen != _menuGen || _closing) return;                         // another menu, or none, by now
+            if (i.Stay) ShowMenu(name, x, y, sub, row, back, fresh, under); else Inner(sub);
         }
     }
 
@@ -465,15 +495,52 @@ internal sealed partial class FilesWindow
         return new string((colon > 0 ? words[..colon] : words).ToLowerInvariant().Select(ch => char.IsAsciiLetterOrDigit(ch) ? ch : '-').ToArray());
     }
 
-    void CloseMenus()
+    /// Every menu, or only the lists that came out of <paramref name="to"/>.
+    void CloseMenus(MenuUp? to = null)
     {
+        if (to != null && ReferenceEquals(_menu, to)) return;
         _menuGen++;
-        if (_menu is not { } m) return;
-        _menu = null;
+        _menuRest?.Stop();
+        if (_menu == null) return;
+        for (var m = _menu; m != null && !ReferenceEquals(m, to); m = m.Under)
+        {
+            _menu = m.Under;
+            if (m.Catch != null) _over.Children.Remove(m.Catch);
+            m.From?.Fill(null, B("LvBarFillOn"));
+            Unfloat(m.Card);
+        }
+        if (_menu != null) { AutomationProperties.SetAutomationId(_menu.Card.Box, "files-menu"); return; }
         MoreGone();
         _menuSubs.Clear();
-        _over.Children.Remove(m.Catch);
-        Unfloat(m.Card);
+        _menuOver = null;
+    }
+
+    // The pointer that rests on a row opens its list, or shuts the list of the row beside it. One that only happens to
+    // lie where a menu came up says nothing.
+    DispatcherTimer? _menuRest;
+    Action? _menuRested;
+    FilesCell? _menuOver;
+    Point? _menuStill;
+    void MenuOver(FilesCell c, PointerRoutedEventArgs e, Action rest)
+    {
+        if (ReferenceEquals(_menuOver, c)) return;
+        var at = e.GetCurrentPoint(_root).Position;
+        if (_menuStill is not { } was) { _menuStill = at; return; }
+        if (Math.Abs(at.X - was.X) + Math.Abs(at.Y - was.Y) < 2) return;
+        _menuOver = c;
+        if (_menu is { From: { } open } && ReferenceEquals(open, c)) { _menuRest?.Stop(); return; }   // its list is up
+        _menuRested = rest;
+        if (_menuRest == null)
+        {
+            _menuRest = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            _menuRest.Tick += (_, _) =>
+            {
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                _menuRest.Stop();
+                if (!_closing && _menu != null) _menuRested?.Invoke();
+            };
+        }
+        _menuRest.Stop(); _menuRest.Start();
     }
 
     bool MenuKey(KeyRoutedEventArgs e)

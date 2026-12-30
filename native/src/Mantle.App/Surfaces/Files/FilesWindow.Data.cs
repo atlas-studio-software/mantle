@@ -193,7 +193,8 @@ internal sealed partial class FilesWindow
     {
         var r = await Call("list", new JsonObject { ["tab"] = t.Id, ["path"] = t.Path });
         if (_closing || !_tabs.Contains(t)) return;
-        t.OnList(ask, r.Ok, r.Error, r.Result, Now());
+        bool pressed = t.ViewPressedEarly;
+        if (t.OnList(ask, r.Ok, r.Error, r.Result, Now()) && pressed && r.Ok) SaveView(t);
         if (r.Ok && t.Kind == "home" && t.Ask == ask)
         {
             var h = await Call("home");
@@ -396,13 +397,14 @@ internal sealed partial class FilesWindow
         if (f >= 0) Reveal(f);
     }
 
-    void SaveView()
+    void SaveView() => SaveView(Cur);
+    void SaveView(FilesTab t)
     {
-        if (Cur.Searching) return;
+        if (t.Searching || t.ViewPressedEarly) return;                        // pressed too early: kept once the folder's own view is known
         _ = Save();
         async Task Save()
         {
-            var r = await Call("setview", Cur.ViewArgs());
+            var r = await Call("setview", t.ViewArgs());
             if (!r.Ok && !_closing) Toast("This folder's view was not remembered", r.Error);
         }
     }

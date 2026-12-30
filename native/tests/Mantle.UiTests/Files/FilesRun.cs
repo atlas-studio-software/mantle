@@ -87,6 +87,9 @@ internal sealed class FilesRun : IDisposable
 
     public List<IntPtr> Windows() => Win32.WindowsOf(App.Proc.Id, Title);
 
+    /// <summary>Another of the app's open windows is the one these calls look at from here on.</summary>
+    public void Look(IntPtr h) { Hwnd = h; Win = Host.Uia.FromHandle(h); }
+
     /// <summary>Win+E, and the new window it brings.</summary>
     public void Open()
     {
