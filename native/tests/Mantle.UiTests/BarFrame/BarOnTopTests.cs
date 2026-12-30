@@ -35,15 +35,7 @@ public sealed class BarOnTopTests
         guard.Front(tray, "the Windows taskbar could not be put in front");
         // an auto-hidden taskbar (Win32.TaskbarAutoHide) comes up and stays up while it holds the front; when it
         // did not come up by itself (run 20261230-051108-d6ee1e) it is brought up: auto-hide off, and on again while it has the front
-        if (!Host.Until(Win32.TaskbarUp, 3000))
-        {
-            Win32.TaskbarAutoHide(false);
-            bool shown = Host.Until(Win32.TaskbarUp, 5000);
-            guard.Front(tray, "the Windows taskbar could not be put in front after it came up");
-            Win32.TaskbarAutoHide(true, handOff: false);
-            Console.WriteLine("bar on top: the taskbar did not come up by itself; with auto-hide off it " + (shown ? "came up" : "did not come up"));
-        }
-        if (!Host.Until(Win32.TaskbarUp, 3000)) Assert.Inconclusive("the Windows taskbar holds the front and stays off the screen, so it cannot cover the bar");
+        if (!Host.Until(Win32.TaskbarUp, 3000)) BringUp("before the start");
         string dir = FrameProbe.NewDir("bar-on-top");
         using var app = BarApp.Launch("bar-on-top", extra: new[] { "--bench-out=" + dir });
         guard.Own(app.Proc.Id);
@@ -68,29 +60,46 @@ public sealed class BarOnTopTests
         Over("in front again");
         Console.WriteLine("bar on top: raises: " + string.Join(" | ", FrameProbe.Log(dir).Split('\n').Where(l => l.Contains("bar raise (", StringComparison.Ordinal)).Select(l => l.Trim())));
 
-        // The fault made on purpose: the taskbar raised in place and without the front, by its own thread as Explorer does it
-        // (ASYNCWINDOWPOS hands the raise to the thread the window belongs to). It counts only when it was seen over the bar, or
-        // the bar says it was.
+        void BringUp(string when)
+        {
+            Win32.TaskbarAutoHide(false);
+            bool shown = Host.Until(Win32.TaskbarUp, 5000);
+            guard.Front(tray, $"{when}: the Windows taskbar could not be put in front after it came up");
+            Win32.TaskbarAutoHide(true, handOff: false);
+            Console.WriteLine($"bar on top: {when} the taskbar was not up by itself; with auto-hide off it " + (shown ? "came up" : "did not come up"));
+            if (!Host.Until(Win32.TaskbarUp, 3000)) Assert.Inconclusive($"{when}: the Windows taskbar holds the front and stays off the screen, so it cannot cover the bar");
+        }
+
+        // The fault made on purpose: the taskbar raised in place, by its own thread as Explorer does it (ASYNCWINDOWPOS hands the
+        // raise to the thread the window belongs to). It counts only when it was seen over the bar, or the bar says it was.
+        // Windows slides an auto-hidden taskbar off the screen once the front goes elsewhere (run 20261230-105955-17b236); raised
+        // there it is over nothing, so it is brought up first. What the bar does about that is not counted.
         void Over(string when)
         {
+            if (!Win32.TaskbarUp()) BringUp(when);
             int had = Raises();
             guard.Require(SetWindowPos(tray, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x4013 /* NOSIZE | NOMOVE | NOACTIVATE | ASYNCWINDOWPOS */), $"{when}: the taskbar could not be raised (error {Marshal.GetLastWin32Error()})");
-            if (!Host.Until(() => ZOrder.IsAbove(tray, app.Hwnd) || Raises() > had, 5000)) Assert.Inconclusive($"{when}: the raised taskbar was never over the bar, so this test cannot see the fault. Log:\n" + Tail());
+            if (!Host.Until(() => Win32.TaskbarUp() && ZOrder.IsAbove(tray, app.Hwnd) || Raises() > had, 5000)) Assert.Inconclusive($"{when}: the raised taskbar was never over the bar, so this test cannot see the fault. Log:\n" + Tail());
             OnTop($"{when}, after the taskbar was raised");
             Console.WriteLine($"bar on top: {when} the taskbar was raised over the bar; raises by the bar since: {Raises() - had}");
         }
 
-        // steadily, not for a moment between two raises: two seconds without a break
+        // steadily, not for a moment between two raises: two seconds without a break. A taskbar that is off the screen may be
+        // above the bar in the window order: it covers nothing there, and the bar rightly leaves it.
         void OnTop(string when)
         {
             DateTime since = DateTime.UtcNow;
+            string fault = "";   // the last one seen
             bool steady = Host.Until(() =>
             {
-                if (FrameProbe.TopAt(x, y) != app.Hwnd || !ZOrder.IsAbove(app.Hwnd, tray)) since = DateTime.UtcNow;
+                IntPtr over = FrameProbe.TopAt(x, y);
+                bool up = Win32.TaskbarUp();
+                string now = over != app.Hwnd ? $"a click on Start goes to a {Win32.ClassOf(over)} window \"{Win32.Title(over)}\", not to the bar"
+                    : up && !ZOrder.IsAbove(app.Hwnd, tray) ? "a click on Start goes to the bar, but the taskbar is above the bar in the window order" : "";
+                if (now != "") { since = DateTime.UtcNow; fault = $"{now} (the taskbar was {(up ? "up" : "off the screen")})"; }
                 return DateTime.UtcNow - since > TimeSpan.FromSeconds(2);
             }, 10000);
-            IntPtr over = FrameProbe.TopAt(x, y);
-            guard.Require(steady, $"{when}: a click on Start goes to a {Win32.ClassOf(over)} window \"{Win32.Title(over)}\", not to the bar. Log:\n" + Tail());
+            guard.Require(steady, $"{when}: {fault}. Log:\n" + Tail());
             // Windows itself may give the front on, to its own desktop for one; what is promised is that Mantle never takes it
             IntPtr front = Win32.GetForegroundWindow();
             if (front != tray) Console.WriteLine($"bar on top: {when} the front is no longer the taskbar's but " + (front == IntPtr.Zero ? "nobody's" : $"a {Win32.ClassOf(front)} window's of process {Win32.PidOf(front)} (Mantle is {app.Proc.Id})"));
