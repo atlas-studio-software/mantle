@@ -292,7 +292,9 @@ public sealed class ShellGuard
     public void Unavailable(string reason)
     {
         Set(s => {
-            var n = s with { Tray = new TrayPiece(false, $"cannot read the notification area: {reason}", false, $"the Windows taskbar is not being watched, so it can come up over Mantle's bar: {reason}") };
+            // the watch on the Windows taskbar is the bar's own and goes on without the sidecar; the bar says only a changed
+            // answer, so a word written here would never be taken back
+            var n = s with { Tray = s.Tray with { Ok = false, Reason = $"cannot read the notification area: {reason}" } };
             if (_o.Test) return n;
             n = n with {
                 Taskbar = n.Taskbar with { Autohide = false, Reason = $"the Windows taskbar is untouched and still where you put it: {reason}" },
