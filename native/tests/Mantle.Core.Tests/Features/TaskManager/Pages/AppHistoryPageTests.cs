@@ -313,6 +313,35 @@ public sealed class AppHistoryPageTests
         Assert.Equal(0, r.Minimized);
     });
 
+    [Theory]
+    [InlineData(Pad, "11", 0)]      // its own dialog is in front already
+    [InlineData(Draw, "13", 150)]   // the list gives this one's handle as a number
+    public void A_refused_switch_that_worked_after_all_is_not_called_a_failure(string key, string hwnd, int late) => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(Make(time));
+        await All(r);
+        await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
+        var (said, _) = await r.Refused(ShellRig.KeptFront, ms => ms >= late, () => Do(r, "switch", key));
+        Assert.True(said.Ok, said.Reason);
+        Assert.Equal(("", 1), (Said(r, key), r.Minimized));
+        Assert.All(r.Looked, h => Assert.Equal(hwnd, h));
+        Assert.InRange(r.Looked.Count, late == 0 ? 1 : 2, late == 0 ? 1 : 7);
+    });
+
+    [Theory]
+    [InlineData(ShellRig.KeptFront, false, 2, 7)]                                         // another app stays in front
+    [InlineData("that window closed before Mantle could switch to it", false, 0, 0)]      // a refusal it does not look at the front for
+    [InlineData(ShellRig.KeptFront, true, 0, 0)]                                          // a test run
+    public void A_refused_switch_is_said_and_the_task_manager_stays(string words, bool test, int least, int most) => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(Make(time), test);
+        await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
+        var (said, ms) = await r.Refused(words, _ => least == 0, () => Do(r, "switch", Pad));
+        Assert.Equal((false, "Contoso Notes did not open: " + words, 0), (said.Ok, Said(r, Pad), r.Minimized));
+        Assert.InRange(r.Looked.Count, least, most);
+        if (least > 0) Assert.InRange(ms, FrontWindow.WaitMs, FrontWindow.WaitMs + 200);
+    });
+
     [Fact]
     public void Delete_usage_history() => HostLoop.Run(async (loop, time) =>
     {

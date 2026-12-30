@@ -331,6 +331,8 @@ public sealed partial class ProcessesPage
         var a = op is "minimize" or "maximize"
             ? await Shell.Calls.AskAsync("topbar.window", new JsonObject { ["hwnd"] = w.Hwnd, ["action"] = op == "minimize" ? "minimize" : "zoom", ["dryRun"] = Shell.Test }, wait, retry: false).ConfigureAwait(true)
             : await Shell.Calls.AskAsync("taskview.activate", new JsonObject { ["hwnd"] = w.Hwnd, ["dry"] = Shell.Test, ["dryRun"] = Shell.Test }, wait, retry: false).ConfigureAwait(true);
+        if (!a.Ok && !a.NeedsAdmin && op is "switch" or "front"
+            && await FrontWindow.CameAfterAll(w.Hwnd, a.Reason, Shell.Host.InFront, Shell.Host.Clock, Shell.Test).ConfigureAwait(true)) a = OpAnswer.Yes;
         if (a.Ok && op == "switch" && !Shell.Test && Shell.Settings.MinimizeOnUse) Shell.Host.Minimize();
         return Shell.Test && a.Ok ? a with { DryRun = true } : a;
     }

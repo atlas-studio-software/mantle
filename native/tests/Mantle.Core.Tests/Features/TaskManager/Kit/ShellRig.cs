@@ -29,6 +29,9 @@ internal sealed class ShellRig
     /// Mantle Files, for "Open file location": null = this Mantle has none.
     public Func<string, string?>? Files;
     public int MantlePid, Minimized;
+    /// Whether that window (or its dialog) is in front, and each time it was asked.
+    public Func<string, bool> Front = _ => false;
+    public readonly List<string> Looked = new();
     /// What the last shell left for the next one.
     public LastSeen? Kept;
     public Browsed Picked = new((string?)null);
@@ -69,6 +72,7 @@ internal sealed class ShellRig
             Log = Log.Add, Browse = () => new(Picked),
             Open = (w, a) => { Opened.Add((w, a)); return new(OpenWhy); },
             InFiles = Files is null ? null : p => new(Files(p)),
+            InFront = h => { Looked.Add(h); return Front(h); },
         };
         Shell = new TaskShell(host, pages.Select(p => new TaskPageSource(p.Id, p.Make)).ToArray());
         return this;
@@ -78,6 +82,26 @@ internal sealed class ShellRig
     /// Runs what is waiting, without the clock.
     public Task Settle() => Pass(0);
     public async Task Pass(int ms) { Time.Advance(TimeSpan.FromMilliseconds(ms)); for (var i = 0; i < 12; i++) await Task.Yield(); }
+
+    public const string KeptFront = "Windows kept another window in front";
+    /// A switch the helper refuses in these <paramref name="words"/>. <paramref name="front"/> gets the ms since the first look and
+    /// says whether the window (or its dialog) is in front. The answer, and how long it took.
+    public async Task<(OpAnswer Said, double Ms)> Refused(string words, Func<double, bool> front, Func<Task<OpAnswer>> go)
+    {
+        Fail("taskview.activate", words);
+        Looked.Clear();
+        DateTimeOffset from = Time.GetUtcNow(), first = default;
+        Front = _ =>
+        {
+            Xunit.Assert.Equal(0, Minimized);   // the task manager is still there while it looks
+            if (Looked.Count == 1) first = Time.GetUtcNow();
+            return front((Time.GetUtcNow() - first).TotalMilliseconds);
+        };
+        var asked = go();
+        for (var i = 0; i < 100 && !asked.IsCompleted; i++) await Pass(5);
+        Xunit.Assert.True(asked.IsCompleted, "the switch never got its answer");
+        return (await asked, (Time.GetUtcNow() - from).TotalMilliseconds);
+    }
 }
 
 internal sealed record Row(string Id, string Name);

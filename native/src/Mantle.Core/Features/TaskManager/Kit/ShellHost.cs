@@ -39,6 +39,8 @@ public sealed record TaskShellHost(Func<string, JsonObject, TimeSpan, ValueTask<
     public Func<string, ValueTask<string?>> Icon { get; init; } = _ => new((string?)null);
     /// Puts the task manager's window away ("Minimize on use").
     public Action Minimize { get; init; } = () => { };
+    /// The window in front is this one (its handle in digits) or belongs to it, as its dialog does. Never asked in a test run.
+    public Func<string, bool>? InFront { get; init; }
     /// Windows' open-file box, for "Browse...".
     public Func<ValueTask<Browsed>> Browse { get; init; } = () => new(new Browsed(null, "this Mantle has no file box yet"));
 }
