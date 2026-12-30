@@ -130,7 +130,6 @@ internal sealed partial class TopBarSurface : ISurface
         _subs.Add(ctx.On<TopBarNote>("topbar.note", n => SetNote(n.Text)));
         InstallMenus();
         Place("made");
-        Prime();   // TOP-221: the one Activate, now, before the first show can meet a pop-up
         ctx.Log.Line("made hidden and parked (" + (Host.Quiet ? "test: quiet" : _test ? "test: visible" : "live") + ")");
     }
 
@@ -757,68 +756,21 @@ internal sealed partial class TopBarSurface : ISurface
         if (v.Show) ShowWin(v.Why); else HideWin(v.Why);
     }
 
-    /// TOP-221: WinUI takes keys into a window's XAML only once Window.Activate() has run on it: a bar first shown
-    /// inactive and then clicked was in front with the XAML focus on the pressed button, and no key came (runs
-    /// 43866395320..43869659697, even with an Activate at the first press). So the bar is activated ONCE here, at its
-    /// making: parked off-screen, before its first show (that waits for the sidecar), the foreground handed straight
-    /// back, then hidden again. Its first show is then inactive like every later one ("first show: shown inactive").
-    /// The Activated / Deactivated this raises are not the user's: _priming keeps them from the menus' handler.
-    /// Never from under a game or anything else full screen (Core's FrontHold): for a moment the Activate takes the front, and
-    /// that is enough to throw one out. Then it waits for the next time the bar comes up, still hidden (ShowWin); a bar that is
-    /// up without it takes its Activate as the mouse first presses it (KeysOnPress).
-    void Prime()
-    {
-        if (_primed) return;
-        if (Mantle.Core.Features.BarShell.FrontHold.Why(Mantle.App.Surfaces.Bar.Frame.BarFront.Read()) is { } held)
-        {
-            if (held != _heldWhy) _ctx.Log.Line("not made ready for keys yet: " + held + "; tried again when the bar comes up");
-            _heldWhy = held;
-            return;
-        }
-        _primed = true;
-        Win32.SetWindowPos(_hwnd, IntPtr.Zero, -32000, -32000, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
-        IntPtr prev = Win32.GetForegroundWindow();
-        _priming = true;
-        _win.Activate();
-        bool took = Win32.GetForegroundWindow() == _hwnd;
-        if (took && prev != IntPtr.Zero && prev != _hwnd) Win32.SetForegroundWindow(prev);
-        Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
-        Place("primed");
-        _ctx.Dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _priming = false);
-        if (_test) _ctx.Log.Line("primed: activated once off-screen and hidden again (" + (took ? (prev != IntPtr.Zero && Win32.GetForegroundWindow() == prev ? "the foreground handed back" : "the foreground NOT handed back") : "it never took the foreground") + ")");
-    }
-    bool _priming, _primed;
-    string? _heldWhy;
-
-    /// The mouse presses a bar that came up while its Activate had to wait. Now, before Windows puts the bar in front: a window
-    /// already there gets no message from Activate and stays deaf to keys (QuietShow.Keys, the same rule).
-    void KeysOnPress()
-    {
-        if (_primed || !_shown || Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-        _primed = true;
-        try { _win.Activate(); _ctx.Log.Line("made ready for keys as it was pressed"); }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { _ctx.Log.Line("could not be made ready for keys: " + PlatformWords.Kind(e)); }
-    }
-
     void ShowWin(string why)
     {
         if (_shown && Win32.IsWindowVisible(_hwnd)) return;
-        if (!Win32.IsWindowVisible(_hwnd)) Prime();   // only when it had to wait at the making
         Place("before show");   // never drawn out of place (TOP-232)
         if (_timerRun != null) TickCell();   // TIMER-007: the time stood still while hidden, so it is right before the bar is seen
         if (!_activated)
         {
-            // TOP-221 showInactive, the FIRST show too: an Activate here (handing the foreground back after) took the
-            // keyboard for a moment, so a pop-up the user opened in Mantle's first second lost it and closed (the
-            // downloads shelf, the notification centre; lane native-r8-startup run 43859364384). A non-resizable
-            // presenter draws without an Activate (DesktopSurface's finding). The one Activate WinUI needs for keys ran at
-            // the making (Prime), off-screen, or waits for a press; from here the window is activated only by the user: a click on it, or its
-            // keys (the "window activated; keys go to" road).
+            // TOP-221 showInactive, the FIRST show too: an Activate takes the front, if only for a moment. That closed a pop-up
+            // the user opened in Mantle's first second (run 43859364384) and would throw a full-screen game out. The bar never
+            // takes the front by itself; a click on it does, and its keys work then (KeysHome).
             _activated = true;
-            _win.AppWindow.Show(false);
+            Mantle.App.Shell.Windowing.QuietShow.Show(_win, _hwnd, FrontKind.WhenAsked, "topbar");
             if (_test) _ctx.Log.Line(Win32.GetForegroundWindow() == _hwnd ? "first show: the bar took the foreground" : "first show: shown inactive, the foreground stays where it was");
         }
-        else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        else Mantle.App.Shell.Windowing.QuietShow.Show(_win, _hwnd, FrontKind.WhenAsked, "topbar");
         WindowKinds.StripFrame(_hwnd);
         if (!_test) Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         else if (Host.Quiet) Win32.SetWindowPos(_hwnd, new IntPtr(1) /* HWND_BOTTOM */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);   // TOP-222
@@ -910,7 +862,6 @@ internal sealed partial class TopBarSurface : ISurface
 
     IntPtr Proc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, IntPtr data)
     {
-        if (msg == 0x0021 /* WM_MOUSEACTIVATE */) KeysOnPress();
         var res = FrameNative.DefSubclassProc(hwnd, msg, wp, lp);
         string? kind = null; string[]? changed = null;
         switch (msg)

@@ -24,11 +24,18 @@ internal static class Focus
         return Raise(target);
     }
 
+    /// Puts it in front; one of Mantle's own windows then hears its keys, whichever way Windows gave it the front (KeysHome).
     public static string Raise(IntPtr hwnd)
+    {
+        string how = ToFront(hwnd);
+        Mantle.App.Shell.Windowing.KeysHome.Raised(hwnd);
+        return how;
+    }
+
+    static string ToFront(IntPtr hwnd)
     {
         if (!Win32.IsWindow(hwnd)) return "window gone";
         if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SW_RESTORE);
-        Mantle.App.Shell.Windowing.QuietShow.Keys(hwnd);
         if (Win32.SetForegroundWindow(hwnd)) return "focused";
         IntPtr fg = Win32.GetForegroundWindow();
         uint me = Win32.GetCurrentThreadId();
