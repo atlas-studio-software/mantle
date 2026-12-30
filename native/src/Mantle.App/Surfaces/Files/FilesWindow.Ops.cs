@@ -132,14 +132,15 @@ internal sealed partial class FilesWindow
 
     void TakeUndo(JsonElement e)
     {
-        _undoLabel = Label("undo") ?? Str(e, "label");
-        _redoLabel = Label("redo") ?? Str(e, "redo");
+        _undoLabel = Bare(Label("undo") ?? Str(e, "label"), "Undo ");
+        _redoLabel = Bare(Label("redo") ?? Str(e, "redo"), "Redo ");
         BarRender();
         string? Label(string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var u) && u.ValueKind == JsonValueKind.Object ? Str(u, "label") : null;
     }
 
     /// "Undo delete (1 item)" is what the job was called; the toast has already said "Undone".
-    static string Bare(string label, string verb) => label.StartsWith(verb, StringComparison.Ordinal) && label.Length > verb.Length ? char.ToUpperInvariant(label[verb.Length]) + label[(verb.Length + 1)..] : label;
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(label))]
+    static string? Bare(string? label, string verb) => label != null && label.StartsWith(verb, StringComparison.Ordinal) && label.Length > verb.Length ? char.ToUpperInvariant(label[verb.Length]) + label[(verb.Length + 1)..] : label;
 
     void Ended(Job j, JsonElement e)
     {
