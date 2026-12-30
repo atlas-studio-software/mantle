@@ -164,6 +164,7 @@ public sealed partial class BarWindow : Window
         });
         Tick();
         StartFrame();
+        EnterTopBand("start");   // the SetWindowPos above can say "done" and change nothing (Surfaces/Bar/Frame/BarWindow.TopBand.cs)
         StartQuickSettings();   // lane native-bar-qs: Volume / Network / Battery open the quick-settings pop-up (Surfaces/Bar/QuickSettings)
         StartNetwork();         // lane r13-bar-islands: the network button says when the machine is offline (Surfaces/Bar/QuickSettings/BarWindow.Network.cs)
         StartCalendar();        // lane native-r7-calendar: a left or right click on the clock opens the calendar (Surfaces/Bar/Calendar)

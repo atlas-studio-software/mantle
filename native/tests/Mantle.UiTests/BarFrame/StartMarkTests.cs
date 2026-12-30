@@ -10,7 +10,8 @@ namespace Mantle.UiTests.BarFrame;
 [TestClass]
 public class StartMarkTests
 {
-    static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(350); }
+    // guarded: the runner's own taskbar over the bar would take the click, and Mantle would hear nothing
+    static void ClickEl(AutomationElement e) => QuickSettings.QsClick.Click(e);
 
     /// An empty Start Menu: the launcher indexes this folder, never the machine's.
     static Dictionary<string, string> Env(params (string K, string V)[] more)

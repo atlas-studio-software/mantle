@@ -23,6 +23,7 @@ public sealed class TestClassAttribute : Microsoft.VisualStudio.TestTools.UnitTe
         public override TestResult[] Execute(ITestMethod testMethod)
         {
             int mark = Host.Mark();
+            QuickSettings.QsClick.CloseStanding(testMethod.TestMethodName);
             try { return test.Execute(testMethod); }
             finally
             {

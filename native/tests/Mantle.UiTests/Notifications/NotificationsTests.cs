@@ -42,10 +42,18 @@ public class NotificationsTests
         "{\"id\":\"n:7\",\"title\":\"Lettered\",\"icon\":null,\"promoted\":null,\"clickable\":false,\"reason\":\"Windows did not say whether it can be clicked\"}," +
         "{\"id\":\"n:3\",\"title\":\"Tailscale\",\"icon\":\"" + Png(Color.FromArgb(255, 47, 111, 224)) + "\",\"promoted\":false,\"clickable\":false,\"reason\":\"Tailscale " + Hid + "\"}]";
 
-    static void ClickEl(AutomationElement e) { var r = e.BoundingRectangle; ZOrder.Click(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(350); }
+    // guarded: Windows' taskbar over the bar would take the press, and its clock there opens Windows' own notification centre
+    static void ClickEl(AutomationElement e) => QuickSettings.QsClick.Click(e);
     // UI Automation Invoke: a button scrolled out of the list (it caps at 300) cannot be reached by the mouse
     static void Press(AutomationElement e) { e.Patterns.Invoke.Pattern.Invoke(); Thread.Sleep(350); }
-    static void RightClickEl(AutomationElement e) { var r = e.BoundingRectangle; FlaUI.Core.Input.Mouse.RightClick(new Point(r.Left + r.Width / 2, r.Top + r.Height / 2)); Thread.Sleep(350); }
+    static void RightClickEl(AutomationElement e)
+    {
+        var r = e.BoundingRectangle;
+        var at = new Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+        QuickSettings.QsClick.Clear(at, e.Properties.ProcessId.ValueOrDefault, e.Properties.AutomationId.ValueOrDefault ?? "a right click");
+        FlaUI.Core.Input.Mouse.RightClick(at);
+        Thread.Sleep(350);
+    }
 
     static (BarApp App, string Dir) Launch(string profile, string theme = "light", bool notifs = true, bool tray = false)
     {
