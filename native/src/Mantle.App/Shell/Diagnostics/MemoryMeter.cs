@@ -52,7 +52,8 @@ internal static unsafe class MemoryMeter
     public static void Write(string tag, Action<string> log)
     {
         if (!Host.Args.Test) return;
-        if (tag.StartsWith("shrink", StringComparison.Ordinal)) { Shrink(log); return; }   // TEMP mem-2
+        if (tag.StartsWith("probe-", StringComparison.Ordinal)) { MemoryProbe.Run(tag[6..], log); return; }   // TEMP mem-3
+        MemoryProbe.Listen();   // TEMP mem-3
         void Say(string what, Func<string> text)
         {
             string s;
@@ -61,6 +62,8 @@ internal static unsafe class MemoryMeter
         }
         Say("total", Total);
         foreach (var l in Blocks()) log($"memory meter ({tag}): {l}");
+        Say("handles", Handles);
+        Say("made since the last reading", MemoryProbe.Made);   // TEMP mem-3
         Say("heaps", Heaps);
         Say("graphics", Graphics);
         Say("pictures", Pictures);
@@ -145,7 +148,7 @@ internal static unsafe class MemoryMeter
         return lines;
     }
 
-    static string Heaps()
+    internal static string Heaps()
     {
         var hs = new nint[256];
         uint n = GetProcessHeaps((uint)hs.Length, hs);
@@ -238,23 +241,35 @@ internal static unsafe class MemoryMeter
         return sb.ToString();
     }
 
-    // TEMP mem-2: what each parked window's size costs: made 1x1 one by one, what the program holds said after each
-    static void Shrink(Action<string> log)
+    // ------------------------------------------------------------------ handles, by the kind of thing they are to Windows
+    internal static string Handles()
     {
-        uint me = (uint)Environment.ProcessId;
-        var text = new char[128];
-        nint h = 0;
-        var all = new List<(nint H, string Name, int W, int Ht)>();
-        while ((h = FindWindowExW(0, h, null, null)) != 0)
+        uint size = 1 << 20;
+        nint all = Marshal.AllocHGlobal((int)size);
+        nint name = Marshal.AllocHGlobal(4096);
+        try
         {
-            GetWindowThreadProcessId(h, out uint pid);
-            if (pid != me) continue;
-            if (!new string(text, 0, GetClassNameW(h, text, text.Length)).StartsWith("WinUI", StringComparison.Ordinal)) continue;
-            string title = new(text, 0, GetWindowTextW(h, text, text.Length));
-            GetClientRect(h, out var r);
-            all.Add((h, title.StartsWith("Mantle", StringComparison.Ordinal) && !title.StartsWith("Mantle pop-up", StringComparison.Ordinal) ? title : "a window", r.R - r.L, r.B - r.T));
+            int hr;
+            while ((hr = NtQueryInformationProcess(-1, 51, all, size, out uint need)) == unchecked((int)0xC0000004) && size < 1 << 26) { size = Math.Max(size * 2, need); all = Marshal.ReAllocHGlobal(all, (nint)size); }
+            if (hr < 0) return $"not told (0x{hr:X8})";
+            var by = new Dictionary<uint, (int N, nint One)>();
+            nint n = *(nint*)all;
+            for (nint i = 0; i < n; i++)
+            {
+                byte* e = (byte*)all + 16 + i * 40;                          // PROCESS_HANDLE_TABLE_ENTRY_INFO: value, two counts, access, type, attributes
+                uint type = *(uint*)(e + 28);
+                by.TryGetValue(type, out var was);
+                by[type] = (was.N + 1, *(nint*)e);
+            }
+            var said = new List<(int N, string Name)>();
+            foreach (var (type, (count, one)) in by)
+            {
+                bool ok = NtQueryObject(one, 2, name, 4096, out _) >= 0;     // the kind's own name, never the thing's
+                said.Add((count, ok ? new string((char*)*(nint*)(name + 8), 0, *(ushort*)name / 2) : "kind " + type));
+            }
+            return string.Join(", ", said.OrderByDescending(k => k.N).Take(16).Select(k => $"{k.Name} {k.N}"));
         }
-        MemoryShrink.Run(log, all.OrderByDescending(w => (long)w.W * w.Ht).Select(w => { int c = 0; DwmGetWindowAttribute(w.H, 14, &c, 4); return (w.H, $"{w.Name} {w.W}x{w.Ht} visible {IsWindowVisible(w.H)} cloaked {c}: one picture {Mb(4.0 * w.W * w.Ht)}"); }).ToList());
+        finally { Marshal.FreeHGlobal(all); Marshal.FreeHGlobal(name); }
     }
 
     static string Loaded() => string.Join(", ", new[] { "EmbeddedBrowserWebView.dll", "d3d10warp.dll", "d3d11.dll", "d2d1.dll", "mf.dll", "mfplat.dll", "msmpeg2vdec.dll", "Windows.Media.Playback.MediaPlayer.dll", "Microsoft.ui.xaml.dll" }
@@ -267,6 +282,8 @@ internal static unsafe class MemoryMeter
     [DllImport("kernel32.dll")] static extern uint GetProcessHeaps(uint n, [Out] nint[] heaps);
     [DllImport("kernel32.dll")] static extern bool HeapSummary(nint heap, uint flags, ref HEAP_SUMMARY s);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern nint GetModuleHandleW(string name);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(nint process, int what, nint to, uint size, out uint need);
+    [DllImport("ntdll.dll")] static extern int NtQueryObject(nint handle, int what, nint to, uint size, out uint need);
     [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(Guid* iid, nint* factory);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint FindWindowExW(nint parent, nint after, string? cls, string? title);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint h, out uint pid);
@@ -275,20 +292,4 @@ internal static unsafe class MemoryMeter
     [DllImport("user32.dll")] static extern bool GetClientRect(nint h, out RC r);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint h);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint h, int what, int* value, int size);
-}
-
-// TEMP mem-2
-internal static class MemoryShrink
-{
-    static double P() { using var p = System.Diagnostics.Process.GetCurrentProcess(); return p.PrivateMemorySize64 / 1048576.0; }
-    public static async void Run(Action<string> log, List<(nint H, string Name)> all)
-    {
-        foreach (var (h, name) in all)
-        {
-            double was = P();
-            Mantle.App.Native.Win32.SetWindowPos(h, 0, 0, 0, 1, 1, Mantle.App.Native.Win32.SWP_NOMOVE | Mantle.App.Native.Win32.SWP_NOACTIVATE | Mantle.App.Native.Win32.SWP_NOZORDER);
-            await System.Threading.Tasks.Task.Delay(1500);
-            log(string.Create(CultureInfo.InvariantCulture, $"memory meter (shrink): {name}, given back {was - P():0.0} MB"));
-        }
-    }
 }

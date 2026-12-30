@@ -41,7 +41,7 @@ internal sealed partial class FilesWindow
     bool _dark, _closing, _ownMax, _fixing, _minimized, _focused;
     RectInt32 _beforeMax;
     double _scale = 1;
-    readonly List<DispatcherQueueTimer> _timers = new();
+    readonly WindowTimers _timers;
     DispatcherQueueTimer? _placeT;
 
     public string Id { get; private set; }
@@ -52,6 +52,7 @@ internal sealed partial class FilesWindow
     public FilesWindow(string id, Mantle.App.Shell.ISurfaceContext ctx, bool dark, Action<FilesWindow> gone)
     {
         Id = id; _ctx = ctx; _dark = dark; _gone = gone;
+        _timers = new(() => _ctx.Dispatcher, () => _closing);
     }
 
     void Log(string line) => _ctx.Log.Line(Id + ": " + line);
@@ -263,21 +264,7 @@ internal sealed partial class FilesWindow
     }
 
     /// A one-shot timer, made once by its owner and stopped with the window.
-    DispatcherQueueTimer Once(double ms, Action act)
-    {
-        var t = _ctx.Dispatcher.CreateTimer();
-        t.Interval = TimeSpan.FromMilliseconds(ms);
-        t.IsRepeating = false;
-        t.Tick += (x, _) =>
-        {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (_closing) return;
-            x.Stop();
-            act();
-        };
-        _timers.Add(t);
-        return t;
-    }
+    DispatcherQueueTimer Once(double ms, Action act) => _timers.Once(ms, act);
     static void Again(DispatcherQueueTimer t) { t.Stop(); t.Start(); }
 
     void SavePlaceSoon() => Again(_placeT ??= Once(500, () =>
@@ -363,7 +350,7 @@ internal sealed partial class FilesWindow
         ForgetRows();
     }
 
-    void StopTimers() { foreach (var t in _timers) t.Stop(); }
+    void StopTimers() => _timers.Clear();
 
     public void Theme(bool dark)
     {

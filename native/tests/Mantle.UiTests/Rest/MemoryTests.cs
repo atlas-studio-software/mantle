@@ -57,7 +57,7 @@ public class MemoryTests
                 Thread.Sleep(1500);
                 Read(w, $"r{round} {s} closed");
             }
-            Thread.Sleep(round == 1 ? 60000 : 20000);
+            Thread.Sleep(75000);                           // the last window went, Mantle has tidied up after it
             after.Add(Read(w, $"r{round} rest"));
         }
         w.Second("--test-gc");
@@ -67,35 +67,26 @@ public class MemoryTests
         Thread.Sleep(8000);
         double rest = Read(w, "resting for a game");
         Console.WriteLine($"MEMORY (private MB): 30 s after the start {start:0.0}; at rest after round 1 {after[0]:0.0}, round 2 {after[1]:0.0}, round 3 {after[2]:0.0}; after a full collection {swept:0.0}; resting for a game {rest:0.0}");
+        foreach (string l in w.Log.Split('\n').Where(l => l.Contains("tidy: "))) Console.WriteLine(l.TrimEnd());
+        foreach (var g in w.Log.Split('\n').Where(l => l.Contains("tidy move: ")).GroupBy(l => l[(l.IndexOf("tidy move: ") + 11)..].TrimEnd()).OrderByDescending(g => g.Count()).Take(25)) Console.WriteLine($"MOVE {g.Count()} {g.Key}");   // TEMP mem-3
+        string[] all = w.Log.Split('\n'); int at = Array.FindIndex(all, l => l.Contains("memory meter (r2 switcher closed): loaded")), to = Array.FindIndex(all, l => l.Contains("memory meter (r2 rest): total"));   // TEMP mem-3
+        foreach (string l in all.Skip(at).Take(to - at).Take(120)) Console.WriteLine("REST " + (l.Length > 170 ? l[..170] : l.TrimEnd()));   // TEMP mem-3
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("test-surface") && l.Contains("NOT ok")).Distinct()) Console.WriteLine(l.TrimEnd());
     }
 
-    // TEMP mem-2: which of the three lettings-go frees a closed window
+    // TEMP mem-3: which part of a bare window stays after it closed
     [TestMethod]
-    public void Temp_which_letting_go_frees_a_closed_window()
+    public void Temp_what_a_bare_window_leaves()
     {
-        byte[] picture = Photo(1920, 1080);
-        string dir = Path.Combine(Path.GetTempPath(), "mantle-ties-" + Guid.NewGuid().ToString("N")[..6]), sandbox = Path.Combine(dir, "sandbox");
-        Directory.CreateDirectory(Path.Combine(sandbox, "Alpha"));
-        string still = Path.Combine(dir, "still.png");
-        File.WriteAllBytes(still, picture);
-        int presses = 0;
-        foreach (string skip in new[] { "ecb", "cb", "eb", "b", "-" })
+        using var w = Walls.Up("probe", "light", new Dictionary<string, string>(), ("p1", "picture", "a.png", Photo(1920, 1080)));
+        Thread.Sleep(8000);
+        foreach (string p in new[] { "bare", "bare", "hidden", "grid", "backdrop", "strips", "frame", "all", "letgo", "timers" })
         {
-            var env = new Dictionary<string, string> { ["LOOK_SYNC_DIR"] = GlassTests.Fixture("ties" + skip.Trim('-'), still), ["MANTLE_FILES_SANDBOX"] = sandbox, ["MANTLE_TEST_TIES"] = skip };
-            using var w = Walls.Up("ties" + skip.Trim('-'), "light", env, ("p1", "picture", "a.png", picture));
-            Thread.Sleep(5000);
-            for (int i = 0; i < 4; i++)
-            {
-                foreach (string s in new[] { "settings", "taskmgr", "files" })
-                { Turn(w, s, true, "", ref presses); Thread.Sleep(1800); Turn(w, s, false, "", ref presses); Thread.Sleep(1200); }
-                if (i is 0 or 3) { w.Second("--test-gc"); Thread.Sleep(2500); w.Second("--test-gc"); Thread.Sleep(2500); Read(w, $"skip[{skip}] after {i + 1}"); }
-            }
-            if (skip != "-") continue;
-            w.Second("--test-memory=shrink");
-            Thread.Sleep(40000);
-            foreach (string l in w.Log.Split('\n').Where(l => l.Contains("memory meter (shrink)"))) Console.WriteLine(l.TrimEnd());
+            int had = w.Log.Split($"probe ({p}) after 10").Length;
+            w.Second("--test-memory=probe-" + p);
+            Assert.IsTrue(Host.Until(() => w.Log.Split($"probe ({p}) after 10").Length > had, 40000), "no answer to " + p);
         }
+        foreach (string l in w.Log.Split('\n').Where(l => l.Contains("probe ("))) Console.WriteLine(l.TrimEnd());
     }
 
     static void Turn(Walls w, string s, bool open, string script, ref int presses)

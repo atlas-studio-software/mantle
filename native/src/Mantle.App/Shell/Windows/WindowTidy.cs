@@ -39,8 +39,9 @@ internal static partial class WindowTidy
             int more = Plan.Due(Environment.TickCount64);
             if (more > 0) Set(more); else _ = TidyAsync();
         };
-        _on = (_, _, _, what, child, _, _) => {
+        _on = (_, ev, h, what, child, _, _) => {
             if (what != 0 || child != 0 || UiExitGate.App.Closed) return;   // a window itself, not a part of one
+            if (Host.Args.Test) { Mantle.App.Surfaces.Bar.Frame.FrameNative.GetWindowRect(h, out var r); Host.Log.Line($"tidy move: {ev:X} {Win32.ClassName(h)} {r.Right - r.Left}x{r.Bottom - r.Top}"); }   // TEMP mem-3
             if (Plan.Moved(Environment.TickCount64) is { } wait) Set(wait);
         };
         uint me = (uint)Environment.ProcessId;

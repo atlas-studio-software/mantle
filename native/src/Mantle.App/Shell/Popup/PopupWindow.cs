@@ -221,7 +221,7 @@ internal sealed class PopupWindow
         var q = Win.DispatcherQueue;
         batch.Completed += (_, _) => q.TryEnqueue(() => {
             var t = q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(LeaveTailMs); t.IsRepeating = false;
-            t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); if (seq == _motion) done(); };
+            t.Tick += (x, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; x.Stop(); if (seq == _motion) done(); };   // x, not t: a timer whose own handler holds it is never freed
             t.Start();
         });
     }

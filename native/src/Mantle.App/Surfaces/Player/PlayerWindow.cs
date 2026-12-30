@@ -33,7 +33,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     readonly Action<PlayerWindow, string> _gone;
     readonly PlayerEngine _engine;
     readonly PlayerModel _m;
-    readonly List<DispatcherQueueTimer> _timers = new();
+    readonly WindowTimers _timers;
     PlayerSession? _session;
     TaskUi _ui, _tui;                                                        // _tui: the transport's inks, which go white over a picture
     LevitatePanel? _lev;
@@ -51,6 +51,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     public PlayerWindow(ISurfaceContext ctx, bool dark, IPlayerBackend back, Action<PlayerWindow, string> gone)
     {
         _ctx = ctx; _dark = dark; _gone = gone;
+        _timers = new(() => _ctx.Dispatcher, () => Closing);
         _ui = new TaskUi(dark, Log); _tui = new TaskUi(dark, Log); _sui = new TaskUi(dark, Log);
         _engine = new PlayerEngine(ctx.Dispatcher, Log, ctx.Test);
         var clock = new Mantle.Core.Features.HostClock(null, SynchronizationContext.Current ?? new DispatcherQueueSynchronizationContext(ctx.Dispatcher));
@@ -239,7 +240,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         {
             _engine.Pause();
             Cursor(true);
-            foreach (var t in _timers) t.Stop();
+            _timers.Clear();
             if (_win != null && !_minimized && !_m.Full) { WindowFrame.Off(_hwnd); Move(false, () => { if (_win != null) WindowFrame.Hide(_hwnd); }); }
             else if (_win != null) WindowFrame.Hide(_hwnd);
             await Limit(_m.CloseAsync(), "its places");
@@ -402,15 +403,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
 
     // ---- small helpers ----
 
-    DispatcherQueueTimer Once(double ms, Action act)
-    {
-        var t = _ctx.Dispatcher.CreateTimer();
-        t.IsRepeating = false;
-        t.Interval = TimeSpan.FromMilliseconds(ms);
-        t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (!Closing) act(); };
-        _timers.Add(t);
-        return t;
-    }
+    DispatcherQueueTimer Once(double ms, Action act) => _timers.Once(ms, act);
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
     void Cursor(bool shown)
