@@ -6,6 +6,7 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using Mantle.UiTests.Desktop;
+using Microsoft.Win32;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.HostTests;
@@ -29,8 +30,10 @@ public class ReadmePicturesTests
         bool icons = DesktopLiveTests.IconsShown();
         var hidden = new List<IntPtr>();
         var apps = new List<Process>();
+        string? listen = null;
         try
         {
+            listen = NotificationAccess("Allow");
             Assert.AreEqual(0, ScreenSize.Set(Screen), "the screen does not take " + Screen);
             Assert.IsTrue(Host.Until(() => FrameProbe.ScreenW == Screen.Width && FrameProbe.ScreenH == Screen.Height, 5000), "the screen did not become " + Screen);
             DesktopLiveTests.ShowIcons(false);
@@ -50,6 +53,7 @@ public class ReadmePicturesTests
             foreach (var p in apps) Host.Kill(p);
             foreach (var h in hidden) ShowWindow(h, 8 /* SW_SHOWNA */);
             ScreenSize.Back();
+            if (listen != null) NotificationAccess(listen);
             try { DesktopLiveTests.ShowIcons(icons); } catch (AssertFailedException e) { Console.WriteLine(e.Message); }
         }
     }
@@ -64,12 +68,16 @@ public class ReadmePicturesTests
         Assert.IsTrue(Host.Until(() => FrameProbe.Showing(top = FrameProbe.Find(m.Proc.Id, "Mantle top bar")), 15000), "the top bar is not shown");
         Assert.IsTrue(Host.Until(() => Host.AppButtons(Host.Uia.FromHandle(bar)).Any(), 15000), "the bar has no apps");
         Assert.IsTrue(Host.Until(() => Texts(layer).Any(t => Regex.IsMatch(t, @"^\d{1,2}:\d\d")), 15000), "the desktop has no clock");
+        Assert.IsTrue(Host.Until(() => Host.Uia.FromHandle(top).FindFirstDescendant(cf => cf.ByAutomationId("topbar.stat.cpu")) != null, 20000), "the top bar has no numbers");
+        // what is still starting leaves the desktop's list of troubles by itself; what stays on it is said, and is in the picture
+        string Strip() => Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").LastOrDefault()?.Value ?? "none";
+        Host.Until(() => Strip().Contains("strip: hidden"), 30000);
+        Console.WriteLine("the desktop's list of troubles: " + Strip());
         // a note of the start goes away by itself; the picture waits for it
         Assert.IsTrue(Host.Until(() => Win32.WindowsOf(m.Proc.Id, Toasts).All(h => FrameProbe.Cloaked(h) || Texts(h).Count == 0), 30000), "a notification stays on the screen");
         var over = Others().Where(h => !Win32.IsIconic(h)).Select(h => Win32.ClassOf(h) + " \"" + Win32.Title(h) + "\"").ToList();
         Assert.AreEqual(0, over.Count, "over the desktop: " + string.Join(", ", over));
         foreach (var h in new[] { layer, bar, top }) Drawn(h);
-        Console.WriteLine("the desktop's list of troubles: " + (Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").LastOrDefault()?.Value ?? "none"));
         Shot(m, "readme-desktop");
         Park();
         Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(bar), 10000), "the bar does not hide again");
@@ -138,13 +146,30 @@ public class ReadmePicturesTests
         Shot(m, "readme-taskmgr");
     }
 
-    /// Dark, on Mantle's own photo, nothing brought over from another wallpaper program.
+    /// Dark (in the shared look too: a missing one starts Mantle on Match Windows), on Mantle's own photo, nothing brought over
+    /// from another wallpaper program.
     static void Profile(string dir)
     {
         File.WriteAllText(Path.Combine(dir, "theme.json"), "{\"mode\":\"dark\"}");
+        string look = Path.Combine(Path.GetDirectoryName(dir)!, "look-sync");
+        Directory.CreateDirectory(look);
+        const string Glass = "{\"blurPx\":0,\"dim\":0.2,\"panel\":0}";
+        File.WriteAllText(Path.Combine(look, "look.json"),
+            "{\"schema\":1,\"rev\":3,\"writer\":{\"app\":\"mantle\",\"instance\":\"uitest-seed\",\"pid\":1,\"at\":\"2026-01-02T03:04:05.000Z\"},\"look\":{"
+            + "\"theme\":{\"v\":\"dark\",\"rev\":3,\"by\":\"mantle\"},\"accent\":{\"v\":{\"hue\":null},\"rev\":2,\"by\":\"mantle\"},"
+            + "\"glass\":{\"v\":{\"dark\":" + Glass + ",\"light\":" + Glass + ",\"render\":\"picture\"},\"rev\":1,\"by\":\"mantle\"}}}");
         Directory.CreateDirectory(Path.Combine(dir, "wallpapers"));
         File.WriteAllText(Path.Combine(dir, "wallpapers", "library.json"),
             "{\"version\":1,\"selected\":\"" + Photo + "\",\"items\":[],\"removed\":[],\"lively\":{\"importedAt\":\"2026-03-04T12:00:00.000Z\"}}");
+    }
+
+    /// Windows' "Let apps access your notifications": on for most people, off on the cloud PC. Gives back what it was.
+    static string NotificationAccess(string to)
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener");
+        string was = k.GetValue("Value") as string ?? "";
+        if (to == "") k.DeleteValue("Value", false); else k.SetValue("Value", to);
+        return was;
     }
 
     /// Near the left edge at mid-height: no widget and no window of these pictures is there, and the bottom bar hides again.
@@ -166,9 +191,16 @@ public class ReadmePicturesTests
         try { apps.Add(Host.Track(Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })!)); }
         catch (System.ComponentModel.Win32Exception e) { Console.WriteLine($"{exe} is not on this PC ({e.NativeErrorCode})"); return; }
         if (!Host.Until(() => Others().Any(h => !before.Contains(h)), 20000)) { Console.WriteLine(exe + " showed no window"); return; }
+        // an app that is still starting may bring its window up again: down until it has stayed down for two seconds
+        int down = 0;
+        Assert.IsTrue(Host.Until(() => {
+            var up = Others().Where(h => !before.Contains(h) && !Win32.IsIconic(h)).ToList();
+            foreach (var h in up) ShowWindow(h, 7 /* SW_SHOWMINNOACTIVE */);
+            down = up.Count == 0 ? down + 1 : 0;
+            return down >= 10;
+        }, 20000, 200), exe + " does not stay down on the bar");
         foreach (var h in Others().Where(h => !before.Contains(h)))
         {
-            ShowWindow(h, 7 /* SW_SHOWMINNOACTIVE */);
             // the window may be another process's than the one started
             int pid = Win32.PidOf(h);
             if (apps.Any(a => a.Id == pid)) continue;
