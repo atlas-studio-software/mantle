@@ -659,8 +659,12 @@ public class PlayerModelTests
                 if (l.Contains("CreateTimer(", StringComparison.Ordinal)) { timers.Add(name); if (name == "PlayerWindow.cs") Assert.Contains("IsRepeating = false", lines[i + 1], StringComparison.Ordinal); }
             }
         }
-        // the engine's is the clock of a song without a sound device, which stops with the song; the window's runs once
-        Assert.Equal(["PlayerEngine.cs", "PlayerWindow.cs"], timers.Order(StringComparer.Ordinal));
+        // the engine's is the clock of a song without a sound device, which stops with the song; the window's are the shared one-shot ones
+        Assert.Equal(["PlayerEngine.cs"], timers);
+        string shared = System.IO.File.ReadAllText(System.IO.Path.Combine(NativeDir(), "src", "Mantle.App", "Shell", "Windows", "WindowTimers.cs"));
+        Assert.Equal(2, shared.Split("CreateTimer(").Length);
+        Assert.Contains("IsRepeating = false", shared, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsRepeating = true", shared, StringComparison.Ordinal);
     }
     static string NativeDir([System.Runtime.CompilerServices.CallerFilePath] string here = "") => System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", "..", "..", ".."));
 
