@@ -7,10 +7,9 @@ time.
 Mantle is a native Windows app, written in C# with WinUI 3. Versions up to 0.1.1 were built on
 Electron: see [The older Electron version](#the-older-electron-version).
 
-![A bar along the bottom of the screen with a quick settings panel open over a dark water wallpaper](docs/screenshot.png)
+![Mantle's desktop: a menu bar with PC stats along the top, a clock and a system card, and the bar along the bottom, over a night photo of a lake between mountains](docs/desktop.jpg)
 
-*This picture was made from the older Electron version, with made-up data. It is not a capture of a
-real desktop.*
+*Mantle on a test PC, with one of the wallpapers that come with it.*
 
 > **At your own risk.** Mantle takes over parts of the Windows shell: the taskbar, the Win key and
 > other shortcuts, Alt+Tab, notification banners and the desktop. Read
@@ -118,6 +117,8 @@ Most parts have their own switch in the tray menu under **Features** and in Mant
 - **Mantle Files** (Win+E): a file manager.
 - **Mantle Player:** plays music and video files.
 
+![The launcher with "power" typed in: settings, apps and Shut down in one list](docs/launcher.jpg)
+
 **Windows**
 
 - **Alt+Tab switcher** and **Task View** (Win+Tab).
@@ -133,6 +134,8 @@ Most parts have their own switch in the tray menu under **Features** and in Mant
 - **Quick notes** (Win+Alt+N).
 - **Task Manager**, with limits per app and a way to free memory before a game.
 - **Game mode.**
+
+![Mantle's Task Manager on its Performance page, with the CPU graph](docs/task-manager.jpg)
 
 **Notifications and system pop-ups**
 
