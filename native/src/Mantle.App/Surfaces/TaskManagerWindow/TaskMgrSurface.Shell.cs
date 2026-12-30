@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Mantle.App.Shell.Windowing;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Files;
@@ -708,5 +709,12 @@ internal sealed partial class TaskMgrSurface
         foreach (var f in _floats) f.Lev.Release();
         _floats.Clear(); _menus.Clear(); _ask = null;
         _railLev?.Release(); _railLev = null;
+    }
+
+    /// The window is closed: its pages go with it.
+    void Emptied()
+    {
+        _pages.Clear(); _railRows.Clear(); _back = null; _menu = null;
+        WindowTies.Empty(_root, _panel, _panelGrid, _body, _header, _middle, _area, _state, _over, _rail, _railHost, _findPlate, _railCatch, _caption, _bar, _notes);
     }
 }

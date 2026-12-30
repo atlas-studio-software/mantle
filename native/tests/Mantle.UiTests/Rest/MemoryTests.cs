@@ -80,13 +80,21 @@ public class MemoryTests
     {
         using var w = Walls.Up("probe", "light", new Dictionary<string, string>(), ("p1", "picture", "a.png", Photo(1920, 1080)));
         Thread.Sleep(8000);
-        foreach (string p in new[] { "bare", "bare", "hidden", "grid", "backdrop", "strips", "frame", "all", "letgo", "timers" })
+        foreach (string p in new[] { "plain", "plain", "noboth", "notitle", "notitle+nobuttons", "notitle+strips", "notitle+undo", "notitle+undoboth", "notitle+kill", "notitle+dispose" })
         {
             int had = w.Log.Split($"probe ({p}) after 10").Length;
             w.Second("--test-memory=probe-" + p);
             Assert.IsTrue(Host.Until(() => w.Log.Split($"probe ({p}) after 10").Length > had, 40000), "no answer to " + p);
         }
         foreach (string l in w.Log.Split('\n').Where(l => l.Contains("probe ("))) Console.WriteLine(l.TrimEnd());
+        int none = 0;                                      // the same window over and over: what each open leaves
+        foreach (string s in new[] { "settings", "wallpapers", "taskmgr", "launcher" })
+            for (int group = 0; group < 3; group++)
+            {
+                for (int i = 0; i < 4 * Math.Min(group, 1); i++) { Turn(w, s, true, "", ref none); Thread.Sleep(2000); Turn(w, s, false, "", ref none); Thread.Sleep(1200); }
+                w.Second("--test-gc"); Thread.Sleep(2500);
+                Read(w, $"{s} after {group * 4}");
+            }
     }
 
     static void Turn(Walls w, string s, bool open, string script, ref int presses)

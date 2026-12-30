@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
 
 namespace Mantle.App.Shell.Windowing;
@@ -51,6 +52,19 @@ internal sealed class WindowTies
         if (!skip.Contains('b')) Try(() => _win.SystemBackdrop = null);
         if (!skip.Contains('c')) Try(() => _win.Content = null);
         Diagnostics.MemoryMeter.Closed(_win);
+    }
+
+    /// <summary>For a surface that keeps its last window's parts in fields until the next one is made: the parts let go of what is in them, so
+    /// the pictures, rows and drawings go with the window. Emptied, not cleared, so a late answer finds a part it may still write to.</summary>
+    public static void Empty(params ReadOnlySpan<UIElement?> parts)
+    {
+        foreach (var part in parts)
+            switch (part)
+            {
+                case Panel p: p.Children.Clear(); break;
+                case Border b: b.Child = null; break;
+                case ContentControl c: c.Content = null; break;
+            }
     }
 
     static readonly string Skip = Host.Args.Test ? Environment.GetEnvironmentVariable("MANTLE_TEST_TIES") ?? "" : "";   // TEMP mem-2

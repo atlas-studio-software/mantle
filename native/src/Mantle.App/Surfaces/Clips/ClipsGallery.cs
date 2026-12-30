@@ -344,6 +344,7 @@ internal sealed partial class ClipsGallery
         StopView(); StopList();
         WindowFrame.Close(win);                                 // off the screen first, then taken down
         _lev?.Release(); _lev = null;
+        WindowTies.Empty(_panel, _body, _tabs, _board, _banner, _scroll, _viewer, _stage, _line, _rowTrim, _range, _toast);
         _win = null; _hwnd = IntPtr.Zero; _panel = null;
         _closing = false;
     }

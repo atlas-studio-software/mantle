@@ -150,6 +150,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         WindowFrame.Close(win);
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _focused = false; _minimized = false; _ownMax = false;
+        Emptied();
         _closing = false;
         _ctx.Log.Line($"let the window go ({why}); the next open makes a new one");
     }
@@ -427,7 +428,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             if (_keep && ReferenceEquals(_win, win) && _shell != null) { HideKept(win); return; }
             if (ReferenceEquals(_win, win)) ForgetShell();                  // the switch went off on the way out
             WindowFrame.Close(win);                                         // off the screen first, then taken down
-            if (ReferenceEquals(_win, win)) { _lev?.Release(); _lev = null; _win = null; _hwnd = IntPtr.Zero; _ownMax = false; _minimized = false; _pages.Clear(); }
+            if (ReferenceEquals(_win, win)) { _lev?.Release(); _lev = null; _win = null; _hwnd = IntPtr.Zero; _ownMax = false; _minimized = false; Emptied(); }
             bool gone = _win == null;
             _closing = false;
             _ctx.Log.Line("destroyed");

@@ -249,6 +249,8 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _minimized = false; _ownMax = false;
         ForgetFrame();
+        WindowTies.Empty(_root, _panel, _panelGrid, _body, _left, _views, _over, _foot, _adds, _news, _newsLines, _newsPlate, _warnings, _empty, _chips, _canvas, _scroll,
+            _side, _preview, _previewPhoto, _deeds, _livelyDeeds, _card, _stateBad, _notes, _pageNotes, _editor, _pauseBody, _pauseNotes, _rules, _livelyBody);
     }
 
     void Make()

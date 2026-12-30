@@ -274,6 +274,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         _lev?.Release(); _lev = null;
         _win = null; _hwnd = IntPtr.Zero; _focused = false; _minimized = false; _ownMax = false;
         ForgetFrame();
+        WindowTies.Empty(_root, _panel, _panelGrid, _side, _crumb, _links, _cards, _foot, _said, _fault, _down, _found, _foundNone, _page, _scroll);
     }
 
     void Make()

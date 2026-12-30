@@ -42,32 +42,42 @@ internal static partial class MemoryProbe
 
     static async Task Clear() { for (int i = 0; i < 3; i++) { await Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); GC.WaitForPendingFinalizers(); }); await Task.Delay(300); } }
 
+    static string Kids(nint of)
+    {
+        var said = new List<string>(); nint c = 0;
+        while ((c = FindWindowExW(of, c, null, null)) != 0) said.Add(Mantle.App.Native.Win32.ClassName(c) + (FindWindowExW(c, 0, null, null) != 0 ? " (" + Kids(c) + ")" : ""));
+        return string.Join(", ", said);
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern nint FindWindowExW(nint parent, nint after, string? cls, string? title);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyWindow(nint h);
+
     public static async void Run(string what, Action<string> log)
     {
         try
         {
             await Clear();
             log($"probe ({what}) before: {MemoryMeter.Handles()}; {MemoryMeter.Heaps()}");
+            var k = what.Split('+');
             for (int i = 0; i < 10; i++)
             {
-                if (what == "timers")
-                {
-                    for (int k = 0; k < 20; k++) { var t = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer(); t.IsRepeating = false; t.Interval = TimeSpan.FromMilliseconds(5); t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; t.Stop(); }; t.Start(); }
-                    await Task.Delay(200);
-                    continue;
-                }
                 var w = new Window();
-                bool all = what is "all" or "letgo";
-                if (all || what is "grid" or "hidden") w.Content = new Grid { Children = { new TextBlock { Text = "Sample" } } };
-                if (all || what == "backdrop") w.SystemBackdrop = new Mantle.App.Native.TransparentBackdrop();
-                if (all || what == "frame") { w.ExtendsContentIntoTitleBar = true; }
                 nint h = WinRT.Interop.WindowNative.GetWindowHandle(w);
+                if (k.Contains("plain")) w.AppWindow.SetPresenter(Microsoft.UI.Windowing.OverlappedPresenter.Create());
+                var p = (Microsoft.UI.Windowing.OverlappedPresenter)w.AppWindow.Presenter;
+                if (k.Contains("nobuttons")) { p.IsMaximizable = false; p.IsMinimizable = false; }
+                if (k.Contains("notitle")) p.SetBorderAndTitleBar(true, false);
+                if (k.Contains("noboth")) p.SetBorderAndTitleBar(false, false);
                 w.AppWindow.MoveAndResize(new(-4000, 100, 900, 600));
-                if (what != "hidden") w.AppWindow.Show(false);
-                if (all || what == "strips") InputNonClientPointerSource.GetForWindowId(w.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, new global::Windows.Graphics.RectInt32[] { new(0, 0, 300, 30) });
-                await Task.Delay(400);
-                if (what == "letgo") { w.SystemBackdrop = null; w.Content = null; }
-                w.Close();
+                if (k.Contains("backdrop")) w.SystemBackdrop = new Mantle.App.Native.TransparentBackdrop();
+                w.AppWindow.Show(false);
+                if (k.Contains("strips")) InputNonClientPointerSource.GetForWindowId(w.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, new global::Windows.Graphics.RectInt32[] { new(0, 0, 300, 30) });
+                await Task.Delay(300);
+                if (i == 0) log($"probe ({what}) children: {Kids(h)}");
+                if (k.Contains("undo")) { p.SetBorderAndTitleBar(true, true); await Task.Delay(50); }
+                if (k.Contains("undoboth")) { p.SetBorderAndTitleBar(false, false); await Task.Delay(50); }
+                if (k.Contains("kill")) { nint c = 0; while ((c = FindWindowExW(h, 0, "ReunionWindowingCaptionControls", null)) != 0 && DestroyWindow(c)) { } }
+                if (i == 0 && k.Length > 1) log($"probe ({what}) children before it closes: {Kids(h)}");
+                if (k.Contains("dispose")) { var a = w.AppWindow; w.Close(); a.Destroy(); } else w.Close();
                 await Task.Delay(200);
             }
             await Clear();

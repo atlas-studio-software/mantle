@@ -27,8 +27,10 @@ internal static partial class WindowTidy
     static IntPtr _shown, _cloaked;
     static bool _busy;
 
-    /// UI thread, once.
-    public static void Start(DispatcherQueue ui)
+    /// Any thread. Windows calls a hook on the thread that asked for it, so the UI thread asks: it reads its messages, a start thread does not.
+    public static void Start(DispatcherQueue ui) => ui.PostUi("following Mantle's own windows", () => { if (!UiExitGate.App.Closed) Follow(ui); });
+
+    static void Follow(DispatcherQueue ui)
     {
         if (_on != null) return;
         _ui = ui;
