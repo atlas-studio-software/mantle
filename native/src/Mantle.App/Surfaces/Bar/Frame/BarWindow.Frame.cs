@@ -537,7 +537,7 @@ public sealed partial class BarWindow
         if (!IsUp || (Host.Quiet && FrameMode != "hover")) return;   // a quiet window is click-through: Windows never names it at a point
         IntPtr over = Over();
         if (over == _hwnd || over == IntPtr.Zero) return;
-        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read)) return;
+        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read, Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd))) return;
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {

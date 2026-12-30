@@ -35,11 +35,13 @@ public sealed partial class BarWindow
     Pose _poseFrom = RestPose, _pose = RestPose;
     bool _poseUp = true, _poseFades, _poseRuns;
     double _poseAt;
+    List<double>? _shadeMs;           // a --test run: what the shadow took of each frame of this move, ms
 
     void SetUpShape()
     {
         if (FrameMode == "hover") _pose = _poseFrom = DownPose;   // nothing shows before the first reveal
         if (!Host.Quiet) _barShade = new ClickThroughPicture("Mantle shadow (bar)");
+        if (_barShade != null && Host.Args.Kind == Mantle.Core.RunKind.Test) _shadeMs = new(64);
         Closed += (_, _) => { StopPose(); _shapeTimer?.Stop(); _barShade?.Dispose(); _barShade = null; };
     }
 
@@ -136,9 +138,10 @@ public sealed partial class BarWindow
         else if (up && fromHidden) now = DownPose with { Opacity = now.Opacity };
         (_poseFrom, _pose, _poseUp, _poseAt) = (now, now, up, BarFollow.Now);
         _shapeTimer?.Stop();
+        _shadeMs?.Clear();
         if (!_poseRuns) { _poseRuns = true; CompositionTarget.Rendering += PoseFrame; }
         CutToPath();
-        PutBarShade();
+        TimedShade();
     }
 
     /// The bar has arrived (Animate's own end).
@@ -149,6 +152,10 @@ public sealed partial class BarWindow
         _pose = _poseUp ? RestPose : _poseFades ? RestPose with { Opacity = 0 } : DownPose;
         if (_poseUp) CutToRest();
         PutBarShade();
+        if (_shadeMs is not { Count: > 0 } ms) return;
+        ms.Sort();
+        Host.Log.Line(FormattableString.Invariant($"bar shadow ({(_poseUp ? "up" : "down")}): {ms.Count} frames, median {ms[ms.Count / 2]:0.00} ms, worst {ms[^1]:0.00} ms of each on the shadow"));
+        ms.Clear();
     }
 
     void StopPose()
@@ -162,7 +169,14 @@ public sealed partial class BarWindow
     {
         if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
         _pose = PoseNow();
+        TimedShade();
+    }
+
+    void TimedShade()
+    {
+        long t = _shadeMs == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         PutBarShade();
+        _shadeMs?.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
     }
 
     Pose PoseNow()

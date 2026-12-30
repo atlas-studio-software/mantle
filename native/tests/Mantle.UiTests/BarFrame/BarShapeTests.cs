@@ -26,6 +26,39 @@ public class BarShapeTests
 
     static string Tail(string dir, int n = 25) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - n))); }
 
+    /// A window by its class, title and place in the order, never by a number alone.
+    static string Who(IntPtr h) => $"a {Win32.ClassOf(h)} window \"{Win32.Title(h)}\" ({(ZOrder.IsTopmost(h) ? "always on top" : "an ordinary one")})";
+
+    /// Who has the bar's place, and what the app said about being on top.
+    static string Order(IntPtr top, IntPtr bar, string dir) => $"There is {Who(top)}; the bar is {Who(bar)}. It said:\n"
+        + string.Join("\n", FrameProbe.Log(dir).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal) || l.Contains("bar raise", StringComparison.Ordinal))) + "\nLog:\n" + Tail(dir);
+
+    /// The bar has this point; a raise after a click elsewhere may take one beat of its clock.
+    static void IsTheBars(string what, int x, int y, IntPtr bar, string dir)
+    {
+        IntPtr top = FrameProbe.TopAt(x, y);
+        if (top == bar) return;
+        string at = Order(top, bar, dir);
+        bool late = Host.Until(() => FrameProbe.TopAt(x, y) == bar, 2500);
+        Assert.IsTrue(late, $"{what} is not the bar's. {at}");
+        Console.WriteLine($"{what} was covered for a moment. {at}");
+    }
+
+    /// What the shadow took of the frames of each reveal and hide, as the app said it.
+    static void ShadowCost(string dir, int moves)
+    {
+        Host.Until(() => FrameProbe.Count(dir, "bar shadow (") >= moves, 3000);
+        var m = Regex.Matches(FrameProbe.Log(dir), @"bar shadow \((up|down)\): (\d+) frames, median ([\d.]+) ms, worst ([\d.]+) ms");
+        foreach (Match x in m) Console.WriteLine(x.Value);
+        Assert.IsTrue(m.Count >= moves, $"{m.Count} of {moves} moves said what the shadow took. Log:\n" + Tail(dir));
+        double V(Match x, int i) => double.Parse(x.Groups[i].Value, CultureInfo.InvariantCulture);
+        foreach (Match x in m)
+        {
+            Assert.IsTrue(V(x, 2) >= 3, "the shadow did not go with the bar: " + x.Value);
+            Assert.IsTrue(V(x, 3) <= 4 && V(x, 4) <= 16, "the shadow takes too much of a frame: " + x.Value);
+        }
+    }
+
     /// The islands as the app last said them, on the screen (px).
     static Rectangle[] Islands(string dir, double s)
     {
@@ -54,12 +87,12 @@ public class BarShapeTests
             IntPtr top = FrameProbe.TopAt(p.X, p.Y);
             Mouse.Down(MouseButton.Left); Thread.Sleep(40); Mouse.Up(MouseButton.Left);
             Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == under.Hwnd, 2500, 30),
-                $"{what}, {where}: the click at {p} did not reach the app under it; there is {(top == bar ? "the bar" : top == under.Hwnd ? "that app" : "window " + top)}. Log:\n" + Tail(dir));
+                $"{what}, {where}: the click at {p} did not reach the app under it; there was {(top == bar ? "the bar" : top == under.Hwnd ? "that app" : Who(top))}. Log:\n" + Tail(dir));
         }
         for (int n = 0; n < 3; n++)
-            Assert.AreEqual(bar, FrameProbe.TopAt(i[n].Left + i[n].Width / 2, mid), $"{what}: island {n} is not the bar's. Log:\n" + Tail(dir));
+            IsTheBars($"{what}: island {n}", i[n].Left + i[n].Width / 2, mid, bar, dir);
         foreach (var (x, side) in new[] { (i[0].Left + 6, "left"), (i[2].Right - 6, "right") })
-            Assert.AreEqual(bar, FrameProbe.TopAt(x, mid), $"{what}: the {side} end is cut off");
+            IsTheBars($"{what}: the {side} end", x, mid, bar, dir);
     }
 
     static void Behind(Host.Fixture under, Host.Fixture other)
@@ -122,6 +155,7 @@ public class BarShapeTests
         Assert.IsFalse(FrameProbe.Showing(shade), "the shadow of a hidden bar is on the screen");
         for (int round = 0; round < 2; round++)
         {
+            FilmStrip? film = round == 1 ? new FilmStrip(new Rectangle(0, FrameProbe.ScreenH - 130, 220, 130)) : null;
             FrameProbe.CursorToEdge();
             Assert.IsTrue(Host.Until(() => FrameProbe.Showing(bar), 3000, 10), "the bar did not come up. Log:\n" + Tail(dir));
             var i = Islands(dir, 1);
@@ -132,19 +166,22 @@ public class BarShapeTests
                 foreach (var r in i)
                     Assert.AreEqual(under.Hwnd, FrameProbe.TopAt(r.Left + r.Width / 2, r.Top - 20), $"{t.ElapsedMilliseconds} ms after it came, 20 px above an island is not the app's");
                 looks++;
-                if (round == 0 && looks is 2 or 6 or 12) Host.Screenshot("bar-shape-rise-" + looks);
             }
             Console.WriteLine($"round {round}: {looks} looks while it rose");
+            film?.Done().Save("bar-shape-rise", 14);
             Assert.IsTrue(FrameProbe.Showing(shade), "the bar is up without its shadow. Log:\n" + Tail(dir));
             foreach (var r in i) Assert.AreEqual(bar, FrameProbe.TopAt(r.Left + r.Width / 2, r.Top + 22), "an island is not the bar's once it is up");
             Assert.AreNotEqual(0, GetWindowRgnBox(bar, out var box), "the bar has no shape");
             FrameProbe.GetWindowRect(bar, out var w);
             Assert.AreEqual(i[0].Top - w.Top, box.Top, 2, "the shape does not begin at the islands");
             Host.Screenshot("bar-shape-up-" + round);
+            film = round == 1 ? new FilmStrip(new Rectangle(0, FrameProbe.ScreenH - 130, 220, 130)) : null;
             FrameProbe.CursorAway();
             Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(bar), 5000, 20), "the bar did not go. Log:\n" + Tail(dir));
             Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(shade), 200, 10), "the shadow stayed when the bar had gone. Log:\n" + Tail(dir));
+            film?.Done().Save("bar-shape-sink", 10);
         }
+        ShadowCost(dir, 4);
         Assert.IsFalse(FrameProbe.Log(dir).Contains("was not drawn by Windows", StringComparison.Ordinal), "the shadow failed. Log:\n" + Tail(dir));
     }
 }
