@@ -1,7 +1,7 @@
-// BarWindow.TopBand.cs - the bar is an always-on-top window (BAR-031, BAR-078). While the desktop itself is in front, which is how
-// a sign-in starts Mantle, Windows answers "done" to SetWindowPos(HWND_TOPMOST) and leaves WS_EX_TOPMOST off, and no other way of
-// asking changes that (PlainWindow.SayWhatMovingDoes tries them). So the bit is read back, and while it is missing it is asked for
-// again each time another window comes to the front: nothing but the desktop is behind the bar until then.
+// BarWindow.TopBand.cs - the bar is an always-on-top window (BAR-031, BAR-078). At some starts with only the desktop in front Windows
+// answers "done" to SetWindowPos(HWND_TOPMOST) and leaves WS_EX_TOPMOST off; at others it gives it. What decides that is not known
+// (not simply the desktop being in front). So the bit is read back, and while it is missing it is asked for again each time another
+// window comes to the front.
 using System;
 using Mantle.App.Native;
 using Mantle.App.Shell.Windowing;
