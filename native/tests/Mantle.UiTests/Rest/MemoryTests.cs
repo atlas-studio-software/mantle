@@ -15,7 +15,7 @@ namespace Mantle.UiTests.Rest;
 /// them are printed. A runner has no graphics chip, so what a chip would hold sits in the program's own memory here.
 /// </summary>
 [TestClass]
-public class MemoryTests
+public partial class MemoryTests
 {
     [TestCleanup]
     public void Cleanup() { FrameProbe.CursorAway(); Host.KillAll(); }
