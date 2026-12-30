@@ -176,6 +176,16 @@ public static partial class AppPowerRules
         return own.Length > 0 ? own : "This app";
     }
 
+    /// <summary>A meter row's name in people's words, "Google Chrome (12)", from the row as the meters send it: the same
+    /// words before App power has answered, and while it is off, as after (TOP-103).</summary>
+    public static string RowName(string? name, string? exe, string? path, long? n, string? ownExe = null)
+    {
+        var x = ExeOf(exe, name);
+        if (x.Length == 0) return name ?? "";
+        long count = CountOf(n, name);
+        return FriendlyName(x, path, ownExe) + (count > 1 ? $" ({count.ToString(CultureInfo.InvariantCulture)})" : "");
+    }
+
     /// <summary>Why a row gets no controls, or null when it may be changed.</summary>
     public static string? ProtectedWhy(string? exe, string? path, string? access, string label, string? ownExe)
     {

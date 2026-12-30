@@ -28,11 +28,11 @@ public sealed partial class TopBarFeatureTests
     public void Stat_dropdowns_say_what_Electrons_say_for_each_meter_TOP_103_104_105_106_108_138()
     {
         var s = TopBarFixtures.Stats("ok");
-        Assert.Equal("# CPU · 23% | cores 22,61,9,14,37,5,71,18 | # Top processes | Code = 11% | chrome = 6% | Mantle = 1% | MsMpEng = 1% | explorer = 0% | --- | Open Task Manager [Ctrl+Shift+Esc]",
+        Assert.Equal("# CPU · 23% | cores 22,61,9,14,37,5,71,18 | # Top processes | Visual Studio Code = 11% | Google Chrome = 6% | Mantle = 1% | Microsoft Defender = 1% | File Explorer = 0% | --- | Open Task Manager [Ctrl+Shift+Esc]",
             Words(TopBarStatMenu.Rows("cpu", s)));
-        Assert.Equal("# Memory · 9.7 of 15.7 GB | Committed = 13.1 of 23.4 GB | # Top processes | chrome = 2.1 GB | Code = 1.4 GB | Mantle = 0.3 GB | --- | Open Task Manager [Ctrl+Shift+Esc]",
+        Assert.Equal("# Memory · 9.7 of 15.7 GB | Committed = 13.1 of 23.4 GB | # Top processes | Google Chrome = 2.1 GB | Visual Studio Code = 1.4 GB | Mantle = 0.3 GB | --- | Open Task Manager [Ctrl+Shift+Esc]",
             Words(TopBarStatMenu.Rows("mem", s)));
-        Assert.Equal("# GPU · 8% · Intel(R) UHD Graphics | 3D = 8% | VideoDecode = 2% | Copy = 0% | Dedicated memory = 0.1 GB | Shared memory = 1.2 GB | # Top processes | dwm = 4% | chrome = 3% | --- | Open Task Manager [Ctrl+Shift+Esc]",
+        Assert.Equal("# GPU · 8% · Intel(R) UHD Graphics | 3D = 8% | VideoDecode = 2% | Copy = 0% | Dedicated memory = 0.1 GB | Shared memory = 1.2 GB | # Top processes | Desktop Window Manager = 4% | Google Chrome = 3% | --- | Open Task Manager [Ctrl+Shift+Esc]",
             Words(TopBarStatMenu.Rows("gpu", s)));
         Assert.Equal("# Network · ↓2.4 MB/s ↑88 KB/s | Wi-Fi = ↓2.4 MB/s ↑88 KB/s | --- | Open Task Manager [Ctrl+Shift+Esc]",
             Words(TopBarStatMenu.Rows("net", s)));
@@ -151,7 +151,14 @@ public sealed partial class TopBarFeatureTests
         var plain = await Next();      // App power is off or not up: the sample as it came
         Assert.False(plain.ContainsKey("apppower") || ((JsonObject)plain["cpu"]!["top"]![0]!).ContainsKey("label"));
         await r.Bus.CallAsync("topbar.menuState", new JsonObject { ["open"] = true, ["height"] = 300 });      // its rows are only drawn in an open menu
-        live.Running = true;
+        Assert.Equal("Google Chrome (12)", TopBarStatMenu.Rows("cpu", plain).First(x => x.Kind == StatRowKind.Row).Text);      // the name does not change when App power answers
+        int before = r.Events.Published.Count(p => p.Name == "topbar.stats");
+        live.Running = true;      // App power answers with the menu open: the menu is drawn again at once, on the same sample
+        await Tick(r, 1);
+        Assert.Equal(before + 1, r.Events.Published.Count(p => p.Name == "topbar.stats"));
+        Assert.Contains("\"label\":\"Google Chrome\"", ((TopBarStats)r.Events.Published.Last(p => p.Name == "topbar.stats").Payload!).Json!);
+        live.Running = true;      // said twice: nothing more is sent
+        Assert.Equal(before + 1, r.Events.Published.Count(p => p.Name == "topbar.stats"));
         var o = await Next();
         var top = o["cpu"]!["top"]!;
         Assert.Equal(("Google Chrome", true, 12), ((string)top[0]!["label"]!, (bool)top[0]!["ctl"]!, (int)top[0]!["n"]!));
