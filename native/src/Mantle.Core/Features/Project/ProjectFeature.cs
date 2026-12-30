@@ -23,11 +23,16 @@ public sealed class ProjectFeature : IFeature
 {
     /// Replayed: everything the window and the tile draw from (see <see cref="StateOf"/>).
     public const string StateEvent = "project.state";
-    /// Said once in Mantle's small result pop-up (App/Surfaces/OnTop): neither Mantle's Project pop-up nor Windows' own opened.
+    /// Said once in Mantle's small result pop-up (App/Surfaces/OnTop): neither Mantle's Project pop-up nor Windows' own opened,
+    /// or Windows' Cast panel did not open after the pop-up had closed for it.
     public const string NoticeEvent = "project.notice";
     public const string NothingOpened = "Project did not open";
     public const string KeysRefused = "Windows did not take the key press for its own Project panel either";
     public const string KeysNoAnswer = "Mantle's helper did not answer, so Windows' own may not have opened either";
+    public const string CastNothing = "The Cast panel did not open";
+    public const string CastRefused = "Windows did not take the key press. Press Win+K yourself";
+    public const string CastNoAnswer = "Mantle's helper did not answer. Press Win+K yourself";
+    public const string CastStarting = "Mantle's helper is starting. Press Win+K yourself";
     public const string ReadyWords = "Win+P opens Mantle's Project pop-up";
     public const string NoPopup = "the Project pop-up has not started, so Win+P stays Windows' own";
     public const string OffWords = "Mantle's Project pop-up is switched off in the tray, so Win+P is Windows' own";
@@ -261,11 +266,12 @@ public sealed class ProjectFeature : IFeature
         if (_stopped) return;
         if (r.Ok) { _ctx.Log("Windows' Project panel was opened instead"); return; }
         _ctx.Log($"Windows' Project panel did not open either ({r.Outcome}: {r.Error})");
-        _ctx.Broadcast(NoticeEvent, El(new JsonObject {
-            ["did"] = OnTop.OnTopToast.LookDid, ["tone"] = "warn", ["text"] = NothingOpened,
-            ["reason"] = r.Outcome == PlatformOutcome.Failed ? KeysRefused : KeysNoAnswer,   // the helper's own words are for the log
-        }));
+        Notice(NothingOpened, r.Outcome == PlatformOutcome.Failed ? KeysRefused : KeysNoAnswer);   // the helper's own words are for the log
     }
+
+    void Notice(string text, string reason) => _ctx.Broadcast(NoticeEvent, El(new JsonObject {
+        ["did"] = OnTop.OnTopToast.LookDid, ["tone"] = "warn", ["text"] = text, ["reason"] = reason,
+    }));
 
     void Destroy()
     {
@@ -447,10 +453,21 @@ public sealed class ProjectFeature : IFeature
 
     async Task<CommandResult> CastAsync()
     {
-        if (Open && _st.Phase == "choose") Destroy();
-        if (_test) return Done(say: "test run: would open Windows' Cast panel (Win+K)");
-        if (!_ctx.Platform.Status.Ready) return CommandResult.Fail(Starting + "; press Win+K for Windows' Cast panel");
+        bool gone = Open && _st.Phase == "choose";   // nobody is left to hear the result, so a failure is said in a notice
+        if (gone) Destroy();
+        if (_test) {
+            _ctx.Log("test run: would open Windows' Cast panel (Win+K)");
+            return Done(say: "test run: would open Windows' Cast panel (Win+K)");
+        }
+        if (!_ctx.Platform.Status.Ready) {
+            if (gone) Notice(CastNothing, CastStarting);
+            return CommandResult.Fail(Starting + "; press Win+K for Windows' Cast panel");
+        }
         PlatformReply r = await _ctx.Platform.CallAsync("keys", new JsonObject { ["combo"] = "win+k" }, TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
+        if (!_stopped) {
+            _ctx.Log(r.Ok ? "Windows' Cast panel was opened" : $"Windows' Cast panel did not open ({r.Outcome}: {r.Error})");
+            if (!r.Ok && gone) Notice(CastNothing, r.Outcome == PlatformOutcome.Failed ? CastRefused : CastNoAnswer);
+        }
         return r.Ok ? Done() : CommandResult.Fail($"Windows' Cast panel did not open ({ProjectCore.PlainError(r.Error)}); press Win+K");
     }
 

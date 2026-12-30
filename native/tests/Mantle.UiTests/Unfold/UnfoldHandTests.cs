@@ -13,6 +13,7 @@ public class UnfoldHandTests
     const string Title = "Mantle unfold";
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
 
     static bool Above(IntPtr a, IntPtr b)
     {
@@ -50,8 +51,10 @@ public class UnfoldHandTests
                 Assert.IsTrue(Host.Until(() => Mine().Count > 0, 5000, 20), "the lock did not put it up");
                 Thread.Sleep(300);
                 var over = Mine()[0];
-                var others = FrameProbe.All(app.Proc.Id).Where(w => w.Title != Title && FrameProbe.Showing(w.Hwnd)).ToList();
-                Console.WriteLine($"OVER {show}: " + string.Join(", ", others.Select(w => $"\"{w.Title}\" {(Above(over, w.Hwnd) ? "under it" : "OVER IT")}")));
+                // a window parked off every screen (the switcher's, made shortly after the start) may turn topmost after the overlay went up; it covers nothing
+                var all = FrameProbe.All(app.Proc.Id).Where(w => w.Title != Title && FrameProbe.Showing(w.Hwnd)).Select(w => (w.Title, w.Hwnd, Parked: MonitorFromWindow(w.Hwnd, 0) == IntPtr.Zero)).ToList();
+                var others = all.Where(w => !w.Parked).ToList();
+                Console.WriteLine($"OVER {show}: " + string.Join(", ", all.Select(w => $"\"{w.Title}\" {(w.Parked ? "parked" : Above(over, w.Hwnd) ? "under it" : "OVER IT")}")));
                 Assert.IsTrue(others.Any(w => w.Hwnd == bar), "the bar is not among the windows looked at");
                 foreach (var w in others) Assert.IsTrue(Above(over, w.Hwnd), $"show {show}: \"{w.Title}\" lies over the black");
                 Send("fire", "unlock");

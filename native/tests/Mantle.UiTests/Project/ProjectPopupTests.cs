@@ -138,6 +138,7 @@ public class ProjectPopupTests
         using var r = Rig.Up("uitest-project-one", One, keys: null);
         var w = r.Open();
         Says(w, "project.note", "Only one display is connected. Connect another display to duplicate or extend.");
+        Assert.AreEqual(LiveSetting.Polite, El(w, "project.note").Properties.LiveSetting.ValueOrDefault, "a screen reader does not hear the note");
         foreach (string id in new[] { "clone", "extend", "external" }) Assert.IsFalse(Row(w, id).IsEnabled, id + " can be picked with one display");
         Click(Row(w, "clone"));
         Thread.Sleep(300);
@@ -193,7 +194,6 @@ public class ProjectPopupTests
         var cast = El(w, "project.cast");
         Assert.AreEqual("Connect to a wireless display", cast.Name);
         Assert.AreEqual("Opens Windows' own Cast panel (Win+K)", cast.Properties.HelpText.ValueOrDefault);
-        Assert.AreEqual(LiveSetting.Polite, El(w, "project.note").Properties.LiveSetting.ValueOrDefault, "a screen reader does not hear the note");
         r.Has("opened (cold) via Win+P: shown ", "the opening is not logged with its times");
 
         Click(Row(w, "clone"));
