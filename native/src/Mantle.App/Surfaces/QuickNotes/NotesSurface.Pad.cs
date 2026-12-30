@@ -397,10 +397,18 @@ internal sealed partial class NotesSurface
         {
             // the caret stays where it was in this note; with find open too, as Electron's (find's own steps never ask for it)
             _focusText = false;
-            _text.Focus(FocusState.Programmatic);
+            ToText();
         }
         if (_shown) _timing?.Rows();                                       // the notes, or the notice that says why there are none
         if (scroll is { } to) ScrollText(_ => to.Y);                       // after the focus, which would scroll to the caret
+    }
+
+    bool _wantText;   // the text was refused the keyboard: asked again when the window is active, and at the 80 ms look
+
+    void ToText()
+    {
+        _wantText = !_text.Focus(FocusState.Programmatic);
+        if (_wantText) _ctx.Log.Line("the text did not take the keyboard yet; it is asked again");
     }
 
     /// "Opening notes…" with the text empty and read-only, if the copy has not come in 300 ms.
@@ -735,7 +743,7 @@ internal sealed partial class NotesSurface
     void OpenFind()
     {
         if (_view is not { Loaded: true }) return;                         // no notes to look through yet, or they were not read
-        _focusText = false;                                                // the pad was opened a moment ago: the keyboard is find's now
+        _focusText = _wantText = false;                                    // the pad was opened a moment ago: the keyboard is find's now
         bool was = _findRow.Visibility == Visibility.Visible;
         if (!was)
         {
