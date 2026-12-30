@@ -362,6 +362,21 @@ public class FilesShellTests
     });
 
     [Fact]
+    public void Several_things_are_compressed_into_one_Archive_that_never_takes_the_place_of_another() => Real(async (k, b, w) =>
+    {
+        string a = b.File_(b.P("a.txt"), "alpha"), c = b.File_(b.P(@"in\c.txt"), "gamma");
+        var d = await End(k, await k.From(w, "zip", Many("items", a, b.P("in"))));
+        Assert.Equal((true, b.P("Archive.zip")), (Yes(d, "ok"), S(d.GetProperty("results")[0], "dst")));
+        d = await End(k, await k.From(w, "zip", Many("items", a, c)));
+        Assert.Equal(b.P("Archive (2).zip"), S(d.GetProperty("results")[0], "dst"));
+        d = await End(k, await k.From(w, "unzip", One("path", b.P("Archive.zip"))));
+        Assert.True(Yes(d, "ok"), d.GetRawText());
+        Assert.Equal(("alpha", "gamma"), (b.Text(b.P(@"Archive\a.txt")), b.Text(b.P(@"Archive\in\c.txt"))));
+        d = await End(k, await k.From(w, "zip", Many("items", a)));     // one file gives its own name, without its ending
+        Assert.Equal(b.P("a.zip"), S(d.GetProperty("results")[0], "dst"));
+    });
+
+    [Fact]
     public void A_drag_carries_only_what_is_there() => Play(async k =>
     {
         string w = await k.Window();
@@ -381,6 +396,9 @@ public class FilesShellTests
         var s = Assert.Single(k.Started);
         Assert.Equal(dir, s.Dir);
         Assert.DoesNotContain("calc", s.Args);
+        bool wt = s.Exe.EndsWith(@"\wt.exe", System.StringComparison.OrdinalIgnoreCase);        // Windows Terminal where there is one, else PowerShell, which stays open
+        Assert.True(wt || s.Exe.EndsWith(@"\powershell.exe", System.StringComparison.OrdinalIgnoreCase), s.Exe);
+        Assert.Equal(wt ? "-d ." : "-NoExit -NoLogo", string.Join(" ", s.Args));
         Assert.Equal("that is not a folder", (await k.From(w, "terminal", One("path", b.File_(b.P("a.txt"), "x")))).Error);
         Assert.Contains(FilesWords.Gone, (await k.From(w, "terminal", One("path", b.P("never")))).Error);
         Assert.Equal("a terminal opens in a real folder", (await k.From(w, "terminal", One("path", "mantle:pc"))).Error);

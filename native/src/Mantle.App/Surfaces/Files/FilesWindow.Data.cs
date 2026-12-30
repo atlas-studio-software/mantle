@@ -271,14 +271,14 @@ internal sealed partial class FilesWindow
 
     void GoTo(string path, string? select = null)
     {
-        KeepScroll();
+        Leaving();
         Cur.Go(path, Now(), select: select == null ? null : new[] { FilesModel.BaseName(select) });
         CloseMenus();
         Moved();
     }
-    void Back() { KeepScroll(); if (Cur.Back(Now())) Moved(); }
-    void Forward() { KeepScroll(); if (Cur.Forward(Now())) Moved(); }
-    void Up() { KeepScroll(); if (Cur.Up(Now())) Moved(); }
+    void Back() { Leaving(); if (Cur.Back(Now())) Moved(); }
+    void Forward() { Leaving(); if (Cur.Forward(Now())) Moved(); }
+    void Up() { Leaving(); if (Cur.Up(Now())) Moved(); }
     void RefreshNow() { if (Cur.Searching) { _ = Find(Cur, Cur.SearchText); return; } ThumbsAnew(); Cur.Refresh(Now()); _ = Roots(true); Changed(); }
 
     void Moved()
@@ -300,7 +300,7 @@ internal sealed partial class FilesWindow
     void NewTab(string path, bool behind = false)
     {
         var t = MakeTab();
-        KeepScroll();
+        Leaving();
         _tabs.Insert(_active + 1, t);
         t.Go(path, Now(), push: false);
         if (!behind) _active++;
@@ -312,7 +312,7 @@ internal sealed partial class FilesWindow
     {
         if (i < 0 || i >= _tabs.Count) return;
         if (_tabs.Count == 1) { CloseNow("its last tab was closed", told: false); return; }
-        KeepScroll();
+        Leaving();
         _asked.Remove(_tabs[i].Id);
         _tabs.RemoveAt(i);
         if (_active > i || _active >= _tabs.Count) _active--;
@@ -324,7 +324,7 @@ internal sealed partial class FilesWindow
     void ToTab(int i)
     {
         if (i == _active || i < 0 || i >= _tabs.Count) return;
-        KeepScroll();
+        Leaving();
         _active = i;
         _forceFill = true;
         _scrollBack = true;

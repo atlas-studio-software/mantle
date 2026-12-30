@@ -99,4 +99,30 @@ public class FilesPaneUiTests
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("files-pane") == null, "the second Esc did not close the pane");
     }
+
+    [TestMethod]
+    public void With_nothing_chosen_the_pane_counts_the_items_and_Alt_Enter_is_about_the_folder()
+    {
+        using var r = new FilesRun("panefolder", make: x => { x.File("one.txt", "1234"); x.File("old.wmv"); x.File("odd.zzz", "\0\u0001\u0002"); });
+        r.Until(() => r.Rows().Count == 3, "the test's folder");
+        bool Says(string words) => r.Try("files-pane")?.FindAllDescendants().Any(e => FilesRun.NameOf(e).StartsWith(words)) ?? false;
+        r.Click("files-properties");
+        r.Until(() => Says("3 items here. Select one to see its properties."), "nothing chosen");
+        r.ClickRow("one.txt");
+        r.Until(() => r.Text("files-prop-size").StartsWith("4 bytes"), "the file that was chosen");
+        r.Click("files-pane-close");
+        r.Until(() => r.Try("files-pane") == null, "the pane's close button");
+
+        r.Click("files-preview");
+        r.ClickRow("old.wmv");
+        r.Until(() => Says("Mantle cannot preview .wmv"), "a kind Mantle can't show");
+        r.ClickRow("odd.zzz");
+        r.Until(() => Says("A binary file: no text to show."), "a file that is not text");
+
+        r.Front();
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Picked() == "", "Esc clears the selection");
+        r.Key(VirtualKeyShort.RETURN, VirtualKeyShort.ALT);
+        r.Until(() => r.Text("files-pane-name") == Path.GetFileName(r.Dir) && r.Text("files-prop-contains").StartsWith("3 files"), "the folder itself: " + r.Text("files-pane-name"));
+    }
 }

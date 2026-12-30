@@ -525,6 +525,32 @@ namespace Mantle.Sidecar.Tests.Files {
       }
     }
 
+    /// A write that could land outside through something already inside: a link deep in the folder a merge writes into, a file with a twin, a path of another kind.
+    [TestMethod]
+    public void A_test_run_is_not_led_out_by_a_merge_a_twin_or_an_odd_path() {
+      using (var b = FilesBox.ForEngine()) {
+        string from = b.File_(b.P("from\\sub\\a.txt"), "new"), twin = b.File_(b.Outside("twin.txt"), "twin"), far = b.File_(b.Outside("far.txt"), "far");
+        string src = b.P("from");
+        // a merge of from into to\from: a junction in there leads out
+        b.Junction(b.Dir(b.P("to\\from")) + "\\sub", Path.GetDirectoryName(far));
+        var e = Note(b.Op("copy", One(src), b.P("to"), "replace"), "merge with a link");
+        StringAssert.Contains(e.Refused ?? "", "a link inside the folder the merge would write into");
+        // a file with a second name outside: inside a merge, and on its own
+        b.HardLink(b.P("two\\from\\sub\\a.txt"), twin);
+        e = Note(b.Op("copy", One(src), b.P("two"), "replace"), "merge with a twin");
+        StringAssert.Contains(e.Refused ?? "", "several hard links");
+        e = Note(b.Op("delete", One(b.P("two\\from\\sub\\a.txt")), confirmed: true), "delete a twin");
+        StringAssert.Contains(e.Refused ?? "", "several hard links");
+        // odd paths, each with its reason
+        e = Note(b.Op("copy", One("\\\\?\\" + from), b.P("to"), "skip"), "device path");
+        StringAssert.Contains(e.Refused ?? "", "device path");
+        e = Note(b.Op("copy", One(from + ":hidden"), b.P("to"), "skip"), "stream");
+        StringAssert.Contains(e.Refused ?? "", "hidden file stream");
+        Assert.AreEqual("twin", b.Text(twin)); Assert.AreEqual("far", b.Text(far)); Assert.AreEqual("new", b.Text(from));
+        Assert.AreEqual(2, b.Tree(Path.GetDirectoryName(far)).Count);
+      }
+    }
+
     /// The engine takes "note." as "note", which is why Core refuses such a name (FilesOpsTests).
     [TestMethod]
     public void What_a_name_that_ends_in_a_dot_does_is_known() {

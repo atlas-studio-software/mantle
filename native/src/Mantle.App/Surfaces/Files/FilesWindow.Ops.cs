@@ -156,8 +156,7 @@ internal sealed partial class FilesWindow
         {
             if (bad.Count > 0)
             {
-                string lines = string.Join("\n", bad.Take(3).Select(b => $"{b.Name}: {b.Why}")) + (bad.Count > 3 ? $"\nand {bad.Count - 3} more" : "");
-                Fail(res.Count == 1 ? $"{j.Label} failed" : $"{j.Label}: {FilesModel.FmtCount(bad.Count)} of {ItemsOf(res.Count)} failed", lines);
+                Fail(res.Count == 1 ? $"{j.Label} failed" : $"{j.Label}: {FilesModel.FmtCount(bad.Count)} of {ItemsOf(res.Count)} failed", FilesModel.FailWords(bad, note));
             }
             else Fail($"{j.Label} failed", FilesModel.PlainReason(Str(e, "reason") ?? (Num(e, "hr") is { } hr ? "0x" + ((uint)(int)hr).ToString("x") : null)));
         }
@@ -316,8 +315,8 @@ internal sealed partial class FilesWindow
         int n = here ? t.Items.Count : 0;
         if (here && n == 0 && !t.Loading && t.Error == null) { Toast("The Recycle Bin is already empty"); return; }
         // the size of what goes with it, and every drive: "empty" is wider than the rows on screen may look
-        string what = n == 0 ? "Everything in it" : $"All {ItemsOf(n)}" + (t.BinBytes is { } size && size > 0 ? $" ({FilesModel.FmtSize(size)})" : "");
-        if (!await Ask("empty", "Empty the Recycle Bin?", what + " will be deleted for good, from every drive. This cannot be undone.", "Empty the Recycle Bin") || _closing) return;
+        string body = FilesModel.EmptyWords(n, t.BinBytes, whole: !t.Loading && t.Error == null);
+        if (!await Ask("empty", "Empty the Recycle Bin?", body, "Empty the Recycle Bin") || _closing) return;
         await Run("recycle", new JsonObject { ["op"] = "empty", ["confirmed"] = true }, new Job { Label = "Emptying the Recycle Bin", Op = "empty", After = _ => { if (here) t.Refresh(Now()); } });
     }
 
@@ -366,8 +365,9 @@ internal sealed partial class FilesWindow
         if (each == null) { Toast($"Nothing was {did}"); return; }
         var groups = FilesModel.ConflictGroups(items, clash.Select(c => Str(c, "src") ?? "").Where(s => s.Length > 0), null, each);
         if (groups.Count == 0) { Toast($"Nothing was {did}", "Every item was skipped."); return; }
+        double left = Num(x, "left") ?? 0;                                  // what could not be taken at all: said with the first of them
         foreach (var (how, some) in groups)
-            _ = Run("op", new JsonObject { ["op"] = op, ["items"] = Words(some), ["dest"] = dest, ["conflict"] = how }, new Job
+            _ = Run("op", new JsonObject { ["op"] = op, ["items"] = Words(some), ["dest"] = dest, ["conflict"] = how, ["left"] = how == groups[0].Conflict ? left : 0 }, new Job
             {
                 Label = $"{(op == "move" ? "Moving" : "Copying")} {ItemsOf(some.Count)} to {NameOf(dest)}", Op = op, Undo = MovedWords(dest), After = PickNew(dest),
             });

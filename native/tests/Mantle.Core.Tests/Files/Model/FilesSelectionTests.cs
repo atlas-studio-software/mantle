@@ -115,6 +115,54 @@ public sealed class FilesSelectionTests
     }
 
     [Fact]
+    public void Ctrl_shift_adds_a_range_and_a_click_on_nothing_lets_go_unless_ctrl_is_held()
+    {
+        var s = Sel();
+        s.Only(1);
+        s.Down(5, true, false); s.Up(true, false);
+        s.Down(7, true, true); s.Up(true, true);
+        Assert.Equal("1,5,6,7", Is(s));                         // the range came to it, 1 stayed
+        s.Right(-1, true);
+        Assert.Equal("1,5,6,7", Is(s));
+        s.BandDown(0, 0, true, false); s.BandUp();
+        Assert.Equal("1,5,6,7", Is(s));
+        s.Right(-1, false);
+        Assert.Equal("", Is(s));
+        s.All();
+        s.BandDown(0, 0, false, false); s.BandUp();
+        Assert.Equal("", Is(s));
+    }
+
+    [Fact]
+    public void The_band_scrolls_the_list_only_near_an_edge_faster_further_out_and_never_too_fast()
+    {
+        Assert.Equal(0, FilesSelection.EdgeScroll(300, 100, 500));
+        double near = FilesSelection.EdgeScroll(499, 100, 500), past = FilesSelection.EdgeScroll(540, 100, 500);
+        Assert.True(near > 0 && past > near, $"{near} {past}");
+        Assert.Equal(40, FilesSelection.EdgeScroll(5000, 100, 500));
+        Assert.Equal(-near, FilesSelection.EdgeScroll(101, 100, 500));
+        Assert.Equal(-40, FilesSelection.EdgeScroll(-5000, 100, 500));
+    }
+
+    [Fact]
+    public void Page_down_goes_a_screenful_space_takes_the_focused_row_and_left_and_right_do_nothing_in_details()
+    {
+        var l = Details(100);
+        var s = Sel(100);
+        s.Only(5);
+        s.Key(FilesKey.PageDown, false, false, l, 280, out int r);
+        Assert.Equal((5 + l.PageRows(280), true), (r, l.PageRows(280) > 1));
+        Assert.Equal(r.ToString(), Is(s));
+        Assert.False(s.Key(FilesKey.Left, false, false, l, 280, out _));
+        Assert.False(s.Key(FilesKey.Right, false, false, l, 280, out _));
+        Assert.Equal(r.ToString(), Is(s));
+        s.Key(FilesKey.Home, true, false, l, 280, out _);       // the focus alone
+        Assert.Equal((r.ToString(), 0), (Is(s), s.Focus));
+        Assert.True(s.Key(FilesKey.Space, false, false, l, 280, out _));
+        Assert.Equal("0", Is(s));
+    }
+
+    [Fact]
     public void Arrows_walk_the_grid_in_both_directions()
     {
         var l = new FilesLayout("grid", "medium", 132 * 4 + 20, 10, null);

@@ -30,6 +30,12 @@ public static partial class FilesModel
     public static string FmtDate(long ms) => ms <= 0 ? "" : Local(ms).ToString("M/d/yyyy h:mm tt", CultureInfo.InvariantCulture);
     public static string Plural(double n, string one, string? many = null) => FmtCount(n) + " " + (n == 1 ? one : many ?? one + "s");
 
+    /// <summary>What emptying the Recycle Bin takes. A number only when the whole list is in: a list still being read, or
+    /// one that broke off, would promise fewer items than go.</summary>
+    public static string EmptyWords(int n, double? bytes, bool whole) =>
+        (n == 0 || !whole ? "Everything in it" : $"All {Plural(n, "item")}" + (bytes > 0 ? $" ({FmtSize(bytes)})" : ""))
+        + " will be deleted for good, from every drive. This cannot be undone.";
+
     /* ---- columns ---- */
     public static readonly IReadOnlyDictionary<string, FileColumn> Cols = new[]
     {
@@ -226,4 +232,9 @@ public static partial class FilesModel
         string why = !string.IsNullOrEmpty(r.Why) ? PlainReason(r.Why) : r.Hr != 0 ? PlainReason($"0x{(uint)r.Hr:x8}") : "It failed and Windows gave no reason. Try again.";
         return (name.Length > 0 ? name : "an item", why);
     }).ToList();
+    public const int FailMax = 50;
+    /// <summary>What stands under "N of M items failed": what else has to be known first, then one line for each failed item, and how many more there are.</summary>
+    public static string FailWords(IReadOnlyList<(string Name, string Why)> bad, string? note = null) => string.Join("\n",
+        (string.IsNullOrEmpty(note) ? Array.Empty<string>() : new[] { note }).Concat(bad.Take(FailMax).Select(b => $"{b.Name}: {b.Why}"))
+        .Concat(bad.Count > FailMax ? new[] { $"and {FmtCount(bad.Count - FailMax)} more" } : Array.Empty<string>()));
 }

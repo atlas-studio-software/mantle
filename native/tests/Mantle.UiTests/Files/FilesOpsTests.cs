@@ -328,4 +328,199 @@ public class FilesOpsTests
         r.Click("files-menu-extract-all");
         r.Until(() => Directory.EnumerateFiles(r.In("Beta"), "one.txt", SearchOption.AllDirectories).Any(), "Extract all made no files", 15000);
     }
+
+    [TestMethod]
+    public void A_name_being_typed_is_kept_when_another_folder_comes_forward_and_lands_on_no_other_file()
+    {
+        using var r = Start("renameaway");
+        Mouse.MoveTo(r.On("Beta")); Mouse.Click(MouseButton.Middle);          // Beta has a one.txt and a two.txt of its own
+        r.El("files-tab-1");
+        r.ClickRow("one.txt");
+        r.Key(VirtualKeyShort.F2);
+        Type(r, "kept.txt");
+        r.Click("files-tab-1");
+        r.Sees("one.txt,two.txt", "Beta in the second tab");
+        OnDisk(r, "a tab switch while naming", "kept.txt", "Beta/one.txt");
+        OffDisk(r, "a tab switch while naming", "one.txt", "Beta/kept.txt");
+        Assert.IsNull(r.Try("files-rename"), "the name box came along to the other tab");
+
+        r.Go(r.In("Alpha")); r.Go(r.In("Beta"));                              // so that Back has somewhere to go
+        r.Sees("one.txt,two.txt", "Beta again");
+        r.ClickRow("two.txt");
+        r.Key(VirtualKeyShort.F2);
+        Type(r, "moved.txt");
+        Mouse.Click(MouseButton.XButton1);
+        OnDisk(r, "the mouse's Back while naming", "Beta/moved.txt", "two.txt");
+        OffDisk(r, "the mouse's Back while naming", "Beta/two.txt", "moved.txt");
+
+        r.Until(() => r.Try("files-rename") == null, "the name box stayed");
+        Says(r, "Renamed", "the rename");
+        r.Key(VirtualKeyShort.KEY_Z, Ctrl); OnDisk(r, "Ctrl+Z", "Beta/two.txt"); Says(r, "Undone", "Ctrl+Z");
+        r.Key(VirtualKeyShort.KEY_Y, Ctrl); OnDisk(r, "Ctrl+Y", "Beta/moved.txt"); Says(r, "Redone", "Ctrl+Y");
+        r.Key(VirtualKeyShort.KEY_Z, Ctrl); OnDisk(r, "Ctrl+Z again", "Beta/two.txt"); Says(r, "Undone", "Ctrl+Z again");
+        r.Key(VirtualKeyShort.KEY_Z, Ctrl, Shift); OnDisk(r, "Ctrl+Shift+Z", "Beta/moved.txt");
+    }
+
+    [TestMethod]
+    public void The_Recycle_Bin_puts_back_and_asks_before_it_deletes_for_good_and_a_test_never_empties_it()
+    {
+        using var r = Start("bin", "light");
+        string mark = Guid.NewGuid().ToString("N")[..6], a = "a " + mark + ".txt", b = "b " + mark + ".txt";   // the Bin also holds other tests' files
+        r.File(a, "to come back"); r.File(b, "to go for good");
+        foreach (string f in new[] { a, b }) { r.ClickRow(f); r.Key(VirtualKeyShort.DELETE); OffDisk(r, "Delete", f); }
+        r.Click("files-place-recycle-bin");
+        bool Has(string n) => r.Names().Split(',').Contains(n);
+        r.Until(() => Has(a) && Has(b), "the Bin does not list what was deleted", 8000);
+        Assert.IsTrue(r.Names().IndexOf(b) < r.Names().IndexOf(a), "the newest is not first");
+        foreach (string c in new[] { "name", "location", "deleted", "size", "type" }) r.El("files-col-" + c);
+        Assert.IsFalse(r.El("files-restore").IsEnabled || r.El("files-purge").IsEnabled, "nothing is chosen and Restore or Delete can be pressed");
+
+        r.Key(VirtualKeyShort.F10, Shift);
+        foreach (string id in new[] { "view", "sort-by", "group-by", "restore-all-items", "refresh" }) r.El("files-menu-" + id);
+        r.Click("files-menu-empty-recycle-bin");
+        r.El("files-dialog");
+        Assert.AreEqual("Empty the Recycle Bin?", r.Text("files-dialog-title"));
+        r.Until(() => r.El("files-dialog-cancel").Properties.HasKeyboardFocus.ValueOrDefault, "Cancel does not have the keys");
+        r.Click("files-dialog-yes");
+        Says(r, "test mode: emptying the Recycle Bin is never allowed", "emptying in a test");
+        Assert.IsTrue(Has(a) && Has(b), "the Bin was emptied");
+
+        r.Open(b);                                                            // it can't be opened from the Bin: its properties come
+        r.El("files-pane-title");
+        Assert.IsTrue(r.Try("files-pane")?.FindAllDescendants().Any(e => FilesRun.NameOf(e).Contains("deleted", StringComparison.OrdinalIgnoreCase)) ?? false, "the properties do not say when it was deleted");
+        r.Key(VirtualKeyShort.KEY_P, VirtualKeyShort.ALT);
+        r.Until(() => r.Win.FindAllDescendants().Any(e => FilesRun.NameOf(e).StartsWith("Items in the Recycle Bin have no preview")), "the preview pane does not say why it is empty");
+        r.Key(VirtualKeyShort.KEY_P, VirtualKeyShort.ALT);
+
+        Mouse.RightClick(r.On(a));
+        r.El("files-menu-delete-permanently"); r.El("files-menu-properties");
+        Assert.IsNull(r.Try("files-menu-cut"), "a file in the Bin can be cut");
+        r.Click("files-menu-restore");
+        OnDisk(r, "Restore", a);
+        Assert.AreEqual("to come back", File.ReadAllText(r.In(a)));
+        r.Until(() => !Has(a) && Has(b), "the restored file is still in the Bin's list", 8000);
+
+        r.ClickRow(b);
+        r.Key(VirtualKeyShort.DELETE);
+        r.El("files-dialog");
+        Assert.AreEqual($"Delete \"{b}\" for good?", r.Text("files-dialog-title"));
+        r.Until(() => r.El("files-dialog-cancel").Properties.HasKeyboardFocus.ValueOrDefault, "Cancel does not have the keys");
+        r.Key(VirtualKeyShort.RETURN);
+        r.Until(() => r.Try("files-dialog") == null, "Enter on Cancel did not close the question");
+        Assert.IsTrue(Has(b), "Cancel deleted it");
+        r.Click("files-purge");
+        r.Click("files-dialog-yes");
+        r.Until(() => !Has(b), "it is still in the Bin", 8000);
+        OffDisk(r, "Delete permanently in the Bin", b);
+    }
+
+    [TestMethod]
+    public void What_a_menu_offers_goes_with_what_is_chosen_and_each_does_it()
+    {
+        using var r = Start("menus");
+        using (var z = System.IO.Compression.ZipFile.Open(r.In("pack.zip"), System.IO.Compression.ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("packed.txt").Open())) w.Write("from the zip");
+        r.Until(() => r.Names().Contains("pack.zip"), "the zip is not in the list", 8000);
+        void Menu(string of, string[] has, string[] not)
+        {
+            Mouse.RightClick(r.On(of));
+            r.El("files-menu-open");
+            foreach (string id in has) r.El("files-menu-" + id);
+            foreach (string id in not) Assert.IsNull(r.Try("files-menu-" + id), $"the menu of {of} offers {id}");
+        }
+        void NoMenu() { r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("files-menu") == null, "Esc did not close the menu"); }
+        string[] always = { "cut", "copy", "copy-path", "rename", "delete", "compress-to-zip-file", "more", "properties" };
+        string[] folder = { "open-in-new-tab", "open-in-new-window", "open-in-terminal", "paste-into-this-folder", "pin-to-home" };
+
+        Menu("item 2.txt", always.Append("open-with").ToArray(), folder.Append("extract-all").ToArray());
+        r.Click("files-menu-copy");
+        Menu("Beta", always.Concat(folder).ToArray(), new[] { "open-with", "extract-all" });
+        r.Click("files-menu-paste-into-this-folder");
+        OnDisk(r, "Paste into this folder", "Beta/item 2.txt", "item 2.txt");
+        bool Pinned() => r.El("files-places").FindAllDescendants().Any(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-place-") && FilesRun.NameOf(e) == "Beta");
+        Mouse.RightClick(r.On("Beta")); r.Click("files-menu-pin-to-home");
+        r.Until(Pinned, "Pin to Home puts it among the places");
+        Mouse.RightClick(r.On("Beta")); r.Click("files-menu-unpin-from-home");
+        r.Until(() => !Pinned(), "Unpin from Home takes it out");
+        Mouse.RightClick(r.On("Beta")); r.Click("files-menu-open-in-new-tab");
+        r.El("files-tab-1");
+        Assert.IsTrue(r.Names().Contains("pack.zip"), "the new tab came to the front");
+
+        Menu("pack.zip", always.Append("extract-all").ToArray(), folder);
+        r.Click("files-menu-extract-all");
+        OnDisk(r, "Extract all", "pack/packed.txt");
+        Assert.AreEqual("from the zip", File.ReadAllText(r.In("pack/packed.txt")));
+
+        r.ClickRow("item 2.txt");
+        Keyboard.Press(Ctrl);
+        try { Mouse.Click(r.On("item 10.txt")); r.Until(() => r.Picked().Split(',').Length == 2, "Ctrl+click"); } finally { Keyboard.Release(Ctrl); }
+        Menu("item 2.txt", always, folder.Concat(new[] { "open-with", "extract-all" }).ToArray());
+        NoMenu();
+        Assert.AreEqual(2, r.Picked().Split(',').Length, "the right click let go of what was chosen");
+    }
+
+    [TestMethod]
+    public void The_commands_dim_with_what_can_be_done_and_More_chooses_all_none_or_the_others()
+    {
+        using var r = Start("commands");
+        bool Can(string id) => r.El(id).IsEnabled;
+        string[] forFiles = { "files-cut", "files-copy", "files-rename-btn", "files-delete" };
+        Assert.IsTrue(forFiles.All(x => !Can(x)) && Can("files-new") && Can("files-paste") && !Can("files-undo") && r.Try("files-redo") == null, "nothing chosen, nothing done yet");
+        r.ClickRow("item 2.txt");
+        r.Until(() => forFiles.All(Can), "a chosen file can be cut, copied, renamed and deleted");
+
+        r.Click("files-more"); r.El("files-menu-copy-path"); r.El("files-menu-compress-to-zip-file"); r.El("files-menu-open-in-terminal"); r.El("files-menu-refresh");
+        Assert.IsFalse(Can("files-menu-undo"), "Undo with nothing to undo");
+        r.Click("files-menu-invert-selection");
+        r.Picks("Alpha,Beta,Empty,item 10.txt,notes.md", "Invert selection");
+        r.Click("files-more"); r.Click("files-menu-select-all"); r.Picks(All, "Select all");
+        r.Click("files-more"); r.Click("files-menu-select-none"); r.Picks("", "Select none");
+
+        r.Click("files-new"); r.El("files-menu-folder"); r.Click("files-menu-text-document");
+        r.El("files-rename", 8000);
+        r.Key(VirtualKeyShort.ESCAPE);
+        OnDisk(r, "New, Text document", "New Text Document.txt");
+        r.Until(() => Can("files-undo"), "Undo after a new file");
+        r.Click("files-undo");
+        OffDisk(r, "the Undo button", "New Text Document.txt");
+        r.Until(() => r.Try("files-redo") != null, "no Redo button after an undo");
+        Assert.IsFalse(Can("files-undo"), "Undo with nothing left to undo");
+        r.Click("files-redo");
+        OnDisk(r, "the Redo button", "New Text Document.txt");
+
+        r.Click("files-place-home");
+        r.Until(() => !Can("files-new") && !Can("files-paste"), "New or Paste on Home, where nothing can be made");
+        r.Click("files-place-this-pc");
+        r.Until(() => r.Try("files-cut") == null && r.Try("files-new") == null && r.Try("files-sort") == null, "This PC shows commands for files");
+    }
+
+    /// FILES-240: a copy of which most could not be read names every file it left behind, and does the rest.
+    [TestMethod]
+    public void A_copy_that_fails_for_most_of_its_files_names_each_of_them_and_does_the_rest()
+    {
+        using var r = Start("failed");
+        string[] locked = { "in1.txt", "in2.txt", "in3.txt", "in4.txt", "in5.txt" };
+        foreach (string n in locked) r.File("From/" + n, "held");
+        r.File("From/free.txt", "free");
+        r.Folder("To");
+        var held = locked.Select(n => new FileStream(r.In("From/" + n), FileMode.Open, FileAccess.ReadWrite, FileShare.None)).ToArray();
+        try
+        {
+            r.Go(r.In("From"));
+            r.Sees("free.txt,in1.txt,in2.txt,in3.txt,in4.txt,in5.txt", "the files to copy");
+            r.Key(VirtualKeyShort.KEY_A, Ctrl);
+            r.Key(VirtualKeyShort.KEY_C, Ctrl);
+            r.Go(r.In("To"));
+            r.Until(() => r.Crumbs().EndsWith("To"), "opening the folder to copy to");
+            r.Key(VirtualKeyShort.KEY_V, Ctrl);
+            r.Until(() => r.Toast().EndsWith(": 5 of 6 items failed"), "how many failed is not said: " + r.Toast(), 15000);
+            string sub = r.Text("files-toast-sub");
+            foreach (string n in locked) StringAssert.Contains(sub, n + ": ", "a failed file has no line: " + sub);
+            Assert.IsFalse(sub.Contains("free.txt"), "the one that was copied is among the failed: " + sub);
+            Assert.IsNull(r.Try("files-job"), "the card of an ended copy stayed");
+        }
+        finally { foreach (var h in held) h.Dispose(); }
+        CollectionAssert.AreEqual(new[] { "free.txt" }, Directory.GetFiles(r.In("To")).Select(Path.GetFileName).ToArray(), "what could be copied is not there, or a failed one left a part");
+        Assert.AreEqual(6, Directory.GetFiles(r.In("From")).Length, "a copy took something away");
+    }
 }

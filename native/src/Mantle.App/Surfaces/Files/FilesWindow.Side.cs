@@ -89,6 +89,14 @@ internal sealed partial class FilesWindow
     /// The button or key: the same one again closes it.
     void TogglePane(string mode) { if (_side == mode) ClosePane(); else OpenPane(mode); }
 
+    /// Alt+Enter: what is chosen; with nothing chosen, the folder on show itself, like Properties in the menu of the page.
+    void PropsKey()
+    {
+        string? here = Cur.Sel.Count == 0 && Cur.Kind == "folder" && !FilesModel.IsVirtual(Cur.Path) ? Cur.Path : null;
+        if (here != null && !(_side == "properties" && _sideOver?.P == here)) OpenPane("properties", here);
+        else TogglePane("properties");
+    }
+
     /// `of`: something that is not a row (the folder on show, a place, a drive), until the selection moves.
     void OpenPane(string mode, string? of = null)
     {

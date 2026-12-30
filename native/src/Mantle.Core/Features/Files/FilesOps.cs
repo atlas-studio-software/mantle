@@ -32,6 +32,8 @@ public static class FilesOps
     public const string TooMany = "that is too many items at once (100,000 at most); select fewer and try again";
     public const string NotPath = "one of the items is not a file or folder Mantle Files can use";
     public const string BadDest = "the destination is not a folder Mantle Files can use";
+    /// Some of a paste or a drop had no path this window can use (another app may offer anything).
+    public static string LeftOut(int n) => $"{n} {(n == 1 ? "item was" : "items were")} left out: Mantle Files can't use {(n == 1 ? "its path" : "their paths")}";
     public const string SlipWords = "Windows cannot safely change an item whose name, or a folder in its path, ends with a dot or a space; Mantle Files left it alone";
     public const string IntoItself = "a folder cannot be moved or copied into itself";
     public const string AlreadyThere = "they are already in this folder";

@@ -31,6 +31,14 @@ namespace Mantle.Sidecar.Tests.Files {
       return new FilesBox();
     }
 
+    /// A second name for the same file, both inside the box.
+    public string HardLink(string at, string to) {
+      Guarded(to); Dir(Path.GetDirectoryName(Guarded(at)));
+      Sh("cmd.exe", "/c mklink /H \"" + at + "\" \"" + to + "\"");
+      if (!File.Exists(at)) throw new InvalidOperationException("the hard link was not made");
+      return at;
+    }
+
     /// A second drive: a small virtual disk kept in the box and mounted on a folder of the sandbox. Inconclusive when it cannot be made.
     public string Volume(string name, int mb) {
       string at = Dir(P(name)), vhd = Path.Combine(Home, name + ".vhdx");

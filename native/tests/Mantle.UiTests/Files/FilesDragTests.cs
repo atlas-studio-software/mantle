@@ -225,6 +225,7 @@ public class FilesDragTests
         Assert.IsFalse(r.Text("files-job-sum").Contains("KB"), "Windows' steps of work are shown as bytes: " + r.Text("files-job-sum"));
         r.Click("files-job-cancel");
         r.Until(() => r.Try("files-job") == null, "the card stayed after Cancel", 15000);
+        r.Until(() => r.Toast().EndsWith(": cancelled"), "nothing says that it was cancelled: " + r.Toast());
         r.Until(() => !File.Exists(r.In("Alpha/one.txt")), "a cancelled copy left a part file", 8000);
         Assert.IsTrue(File.Exists(r.In("one.txt")), "the original must stay");
     }

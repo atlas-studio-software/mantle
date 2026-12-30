@@ -400,6 +400,81 @@ public class FilesOpRunTests
         Assert.Equal("the clipboard has no files", (await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))).Error);
     });
 
+    /// Windows' clipboard was busy and still holds what was copied before: a paste takes neither of them for the other.
+    [Fact]
+    public void A_paste_never_takes_the_older_files_when_the_clipboard_could_not_be_written() => Go(async k =>
+    {
+        string w = await k.Window();
+        const string old = """{"paths":["C:\\Work\\old"],"cut":true}""", paste = """{"dest":"D:\\Pics"}""", copy = """{"op":"copy","paths":["C:\\Work\\new"]}""";
+        k.R.Platform.Answer("files.clip.get", old).Handle("files.clip.set", _ => PlatformReply.Fail(PlatformOutcome.Failed, "in use"));
+        await k.From(w, "clip", O(copy));
+        Job(await k.From(w, "paste", O(paste)));
+        Assert.Equal(("copy", @"C:\Work\new"), (S(k.LastSent("files.op"), "op"), k.LastSent("files.op").GetProperty("items")[0].GetString()));
+        // the user has copied something in another app since: that is what is pasted
+        k.R.Platform.Answer("files.clip.get", """{"paths":["C:\\Work\\later"],"cut":false}""");
+        Job(await k.From(w, "paste", O(paste)));
+        Assert.Equal(@"C:\Work\later", k.LastSent("files.op").GetProperty("items")[0].GetString());
+        // it could not be read either, and now it holds files that may be the older ones: nothing is guessed
+        k.R.Platform.Handle("files.clip.get", _ => PlatformReply.Fail(PlatformOutcome.Failed, "in use"));
+        await k.From(w, "clip", O(copy));
+        k.R.Platform.Answer("files.clip.get", old);
+        int sent = k.Sent("files.op");
+        Assert.Equal((FilesFeature.ClipUnsureWords, sent), ((await k.From(w, "paste", O(paste))).Error, k.Sent("files.op")));
+        k.R.Platform.Answer("files.clip.set", "{}").Answer("files.clip.get", """{"paths":["C:\\Work\\new"],"cut":false}""");
+        await k.From(w, "clip", O(copy));
+        Job(await k.From(w, "paste", O(paste)));
+    });
+
+    /// Windows' clipboard goes on holding a cut after it was pasted: a new file under the old name must not follow it.
+    [Fact]
+    public void A_cut_that_was_pasted_is_not_pasted_again_and_what_could_not_move_can_be() => Go(async k =>
+    {
+        string w = await k.Window();
+        const string paste = """{"dest":"D:\\Pics"}""";
+        string[] Sent() => k.LastSent("files.op").GetProperty("items").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        k.R.Platform.Answer("files.clip.get", """{"paths":["C:\\Work\\a","C:\\Work\\b"],"cut":true}""");
+        End(k, Job(await k.From(w, "paste", O(paste))), new[] { @"C:\Work\a>D:\Pics\a", @"C:\Work\b!in use" }, "\"ok\":false");
+        string again = Job(await k.From(w, "paste", O(paste)));
+        Assert.Equal(new[] { @"C:\Work\b" }, Sent());
+        End(k, again, new[] { @"C:\Work\b>D:\Pics\b" });
+        Assert.Equal("the clipboard has no files", (await k.From(w, "paste", O(paste))).Error);
+        // undone: b is back where it was cut, and the cut can be pasted once more
+        End(k, Job(await k.From(w, "undo")), new[] { @"D:\Pics\b>C:\Work\b" });
+        Job(await k.From(w, "paste", O(paste)));
+        Assert.Equal(2, Sent().Length);
+    });
+
+    /// The answer to a clash comes back as an operation of its own: that one uses the cut up too.
+    [Fact]
+    public void A_cut_is_used_up_when_its_name_clash_is_answered() => Go(async k =>
+    {
+        string w = await k.Window();
+        await k.From(w, "clip", O("""{"op":"cut","paths":["C:\\Work\\a","C:\\Work\\b"]}"""));
+        k.R.Platform.Answer("files.clip.get", """{"paths":["C:\\Work\\a","C:\\Work\\b"],"cut":true}""").Answer("files.conflicts", """{"conflicts":[{"src":"C:\\Work\\a","dst":"D:\\Pics\\a"}]}""");
+        Assert.True((await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))).Result.GetProperty("needConflict").GetBoolean());
+        Assert.Equal(2, k.Last("files.clip").GetProperty("count").GetInt32());          // nothing answered yet: still cut
+        End(k, Job(await k.From(w, "op", O("""{"op":"move","items":["C:\\Work\\a"],"dest":"D:\\Pics","conflict":"keepboth"}"""))), new[] { @"C:\Work\a>D:\Pics\a (2)" });
+        End(k, Job(await k.From(w, "op", O("""{"op":"move","items":["C:\\Work\\b"],"dest":"D:\\Pics","conflict":"ask"}"""))), new[] { @"C:\Work\b>D:\Pics\b" });
+        Assert.Equal(0, k.Last("files.clip").GetProperty("count").GetInt32());
+        Assert.Equal("the clipboard has no files", (await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))).Error);
+    });
+
+    /// Another app may offer a path Mantle cannot use: the rest is copied, and the person hears of what was not.
+    [Fact]
+    public void What_a_paste_or_drop_leaves_out_is_said() => Go(async k =>
+    {
+        string w = await k.Window();
+        k.R.Platform.Answer("files.clip.get", """{"paths":["C:\\Work\\a","notes.txt","::{12345}"],"cut":false}""");
+        End(k, Job(await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))), new[] { @"C:\Work\a>D:\Pics\a" });
+        Assert.Equal("2 items were left out: Mantle Files can't use their paths", S(k.Last("files.opdone"), "note"));
+        End(k, Job(await k.From(w, "drop", O("""{"paths":["C:\\Work\\a","notes.txt"],"dest":"D:\\Pics"}"""))), new[] { @"C:\Work\a>D:\Pics\a" });
+        Assert.Equal("1 item was left out: Mantle Files can't use its path", S(k.Last("files.opdone"), "note"));
+        k.R.Platform.Answer("files.conflicts", """{"conflicts":[{"src":"C:\\Work\\a","dst":"D:\\Pics\\a"}]}""");
+        Assert.Equal(2, (await k.From(w, "paste", O("""{"dest":"D:\\Pics"}"""))).Result.GetProperty("left").GetInt32());
+        End(k, Job(await k.From(w, "op", O("""{"op":"copy","items":["C:\\Work\\a"],"dest":"D:\\Pics","conflict":"keepboth","left":2}"""))), new[] { @"C:\Work\a>D:\Pics\a (2)" });
+        Assert.StartsWith("2 items were left out", S(k.Last("files.opdone"), "note"));
+    });
+
     [Fact]
     public void A_drop_moves_on_one_drive_and_copies_to_another() => Go(async k =>
     {

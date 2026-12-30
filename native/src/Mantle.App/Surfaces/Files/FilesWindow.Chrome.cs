@@ -33,6 +33,7 @@ internal sealed partial class FilesWindow
     TextBox _addrBox = null!;
     Button _back = null!, _fwd = null!, _up = null!, _max = null!;
     TextBlock _maxGlyph = null!, _status = null!, _bannerText = null!, _toastText = null!, _toastSub = null!;
+    ScrollViewer _toastScroll = null!;
     Border _banner = null!, _toast = null!, _asDetails = null!, _asIcons = null!;
     StackPanel _bannerActs = null!, _toastActs = null!;
     readonly List<(FilesCell Cell, Border Bar, string Path)> _places = new();
@@ -150,6 +151,7 @@ internal sealed partial class FilesWindow
         _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             var p = e.GetCurrentPoint(_root).Properties;
+            if ((p.IsXButton1Pressed || p.IsXButton2Pressed) && _ask != null) { e.Handled = true; return; }   // a question is about the rows under it
             if (p.IsXButton1Pressed) { e.Handled = true; Back(); }
             else if (p.IsXButton2Pressed) { e.Handled = true; Forward(); }
         }), true);
@@ -261,7 +263,8 @@ internal sealed partial class FilesWindow
         AutomationProperties.SetAutomationId(_toastText, "files-toast"); AutomationProperties.SetAutomationId(_toastSub, "files-toast-sub");
         AutomationProperties.SetLiveSetting(_toastText, AutomationLiveSetting.Polite);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(_toastText); words.Children.Add(_toastSub);
+        words.Children.Add(_toastText);
+        words.Children.Add(_toastScroll = new ScrollViewer { Content = _toastSub, MaxHeight = 132, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });    // fifty failed files are all named, and the list keeps its room
         _toastActs = At(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 }, 0, 1);
         g.Children.Add(words); g.Children.Add(_toastActs);
         g.Children.Add(At(IconBtn("\uE8BB", "Dismiss", "files-toast-close", NoToast, 24, 10), 0, 2));
@@ -295,6 +298,7 @@ internal sealed partial class FilesWindow
         var acts = line.More;
         _toastText.Text = text;
         _toastSub.Text = sub; _toastSub.Visibility = string.IsNullOrEmpty(sub) ? Visibility.Collapsed : Visibility.Visible;
+        _toastScroll.ChangeView(null, 0, null, true);
         _toastActs.Children.Clear();
         foreach (var (w, act) in acts) _toastActs.Children.Add(PillBtn(w, "files-toast-" + w.ToLowerInvariant().Replace(' ', '-'), () => { NoToast(); act(); }));
         _toast.Visibility = Visibility.Visible;
@@ -677,7 +681,7 @@ internal sealed partial class FilesWindow
             VK.Right when a => Forward,
             VK.Up when a => Up,
             VK.P when a => () => TogglePane(s ? "properties" : "preview"),
-            VK.Enter when a => () => TogglePane("properties"),
+            VK.Enter when a => PropsKey,
             VK.Back when !box => Back,
             VK.Number2 when c && s => () => SetView("grid", "large"),
             VK.Number3 when c && s => () => SetView("grid", "medium"),

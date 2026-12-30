@@ -33,6 +33,7 @@ public sealed partial class FilesFeature
         public bool Undo;                        // From came from the undo side (else the redo side)
         public Dictionary<string, FilesPaths.Kind>? There;   // what already had an item's name at the destination
         public bool ThereUnknown;                // that could not be checked in time: nothing of it is undoable
+        public int Left;                         // of a paste or drop: how many had a path Mantle cannot use
         public bool MayReplace => ThereUnknown || There is { Count: > 0 };     // looked at only for "replace" and "ask"
     }
 
@@ -40,6 +41,15 @@ public sealed partial class FilesFeature
     readonly List<FilesStep> _undo = new(), _redo = new();
     List<string> _clip = new();
     bool _clipCut, _clipOut;                     // _clipOut: Windows' clipboard holds what _clip holds
+    // When Windows' clipboard could not be written: the older files it still holds (null: it could not be read either).
+    // Those are not what the person copied last, so a paste never takes them.
+    List<string>? _clipOld;
+    bool _clipOldUnknown;
+    // A cut whose name clash is being asked about; one that was pasted, which Windows' clipboard goes on holding, and what of it has moved.
+    List<string>? _cutAsked, _cutPasted;
+    readonly HashSet<string> _cutMoved = new(StringComparer.OrdinalIgnoreCase);
+    public const string ClipUnsureWords = "Windows' clipboard was in use when you copied, so it is not known which files it holds now; copy them again";
+    static bool SameList(List<string> a, List<string> b) => a.Count == b.Count && new HashSet<string>(a, StringComparer.OrdinalIgnoreCase).SetEquals(b);
 
     string? UndoLabel => _undo.Count == 0 ? null : _undo[^1].Label;
     string? RedoLabel => _redo.Count == 0 ? null : _redo[^1].Label;
@@ -56,7 +66,11 @@ public sealed partial class FilesFeature
         Cmd("op", async (a, w) =>
         {
             var (spec, why) = FilesOps.Clean(a);
-            return spec == null ? No(why!) : await StartOpAsync(w, spec).ConfigureAwait(true);
+            if (spec == null) return No(why!);
+            var r = await StartOpAsync(w, spec, left: (int)Math.Clamp(Num(a, "left") ?? 0, 0, FilesOps.MaxItems)).ConfigureAwait(true);
+            // the answer to a name clash of a cut that was pasted: the cut is used up here
+            if (spec.Op == "move" && Str(r.Result, "job") != null && _cutAsked is { } cut && spec.Items.All(i => cut.Any(p => FilesPaths.Same(p, i.Src)))) CutUsed(cut);
+            return r;
         });
         Cmd("conflicts", async (a, _) =>
         {
@@ -74,12 +88,14 @@ public sealed partial class FilesFeature
             var (paths, why) = FilesOps.PathList(a, "paths");
             if (paths == null) return No(why!);
             bool cut = Str(a, "op") == "cut";
-            _clip = paths; _clipCut = cut; _clipOut = false;
+            _clip = paths; _clipCut = cut; _clipOut = false; _cutAsked = _cutPasted = null;
             ClipEvent(paths, cut);
             var o = new JsonObject { ["count"] = paths.Count, ["cut"] = cut };
             if (_test) { o["internal"] = true; return Yes(o); }
             var r = await Send("files.clip.set", new JsonObject { ["paths"] = PathsJson(paths), ["cut"] = cut }, 4000).ConfigureAwait(true);
-            if (r.Ok) { if (ReferenceEquals(_clip, paths)) _clipOut = true; return Yes(o); }
+            if (r.Ok) { if (ReferenceEquals(_clip, paths)) { _clipOut = true; _clipOld = null; _clipOldUnknown = false; } return Yes(o); }
+            var old = await WindowsClipAsync().ConfigureAwait(true);
+            if (ReferenceEquals(_clip, paths)) { _clipOld = old?.Paths; _clipOldUnknown = old == null; }
             o["internal"] = true;
             o["note"] = $"Windows' clipboard was not written ({r.Error}); paste works inside Mantle Files only";
             return Yes(o);
@@ -92,9 +108,11 @@ public sealed partial class FilesFeature
         Cmd("paste", async (a, w) =>
         {
             var c = await ClipAsync().ConfigureAwait(true);
+            if (c.From == "unsure") return No(ClipUnsureWords);
             if (c.Paths.Count == 0) return No("the clipboard has no files");
             var r = await TransferAsync(w, c.Paths, a, c.Cut ? "move" : "copy").ConfigureAwait(true);
-            if (r.Ok && c.Cut && Str(r.Result, "job") != null) { _clip = new(); _clipCut = false; _clipOut = false; ClipEvent(_clip, false); }
+            if (r.Ok && c.Cut && Str(r.Result, "job") != null) CutUsed(c.Paths);
+            else if (c.Cut && Is(r.Result, "needConflict")) _cutAsked = c.Paths;
             return r;
         });
         Cmd("drop", async (a, w) =>
@@ -137,17 +155,33 @@ public sealed partial class FilesFeature
     /// when the user has copied something else since (a cut from before would then move files nobody asked to move).</summary>
     async Task<(List<string> Paths, bool Cut, string From)> ClipAsync()
     {
-        if (!_test)
+        if (!_test && await WindowsClipAsync().ConfigureAwait(true) is { } win)
         {
-            var r = await Send("files.clip.get", new JsonObject(), 4000).ConfigureAwait(true);
-            if (r.Ok)
-            {
-                var paths = Get(r.Result, "paths", out var v) && v.ValueKind == JsonValueKind.Array
-                    ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
-                if (paths.Count > 0 || _clipOut) return (paths, Is(r.Result, "cut"), "windows");
-            }
+            if (win.Cut && _cutPasted != null && SameList(win.Paths, _cutPasted)) return (win.Paths.Where(p => !_cutMoved.Contains(p)).ToList(), true, "windows");
+            bool old = _clipOld != null && SameList(win.Paths, _clipOld);
+            if (win.Paths.Count > 0 && _clipOldUnknown) return (new(), false, "unsure");
+            if ((win.Paths.Count > 0 && !old) || _clipOut) return (win.Paths, win.Cut, "windows");
         }
         return (_clip.ToList(), _clipCut, "mantle");
+    }
+
+    /// What Windows' clipboard holds; null when it could not be read.
+    async Task<(List<string> Paths, bool Cut)?> WindowsClipAsync()
+    {
+        var r = await Send("files.clip.get", new JsonObject(), 4000).ConfigureAwait(true);
+        if (!r.Ok) return null;
+        return (Get(r.Result, "paths", out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>(), Is(r.Result, "cut"));
+    }
+
+    /// <summary>A cut is pasted once. Windows' clipboard goes on holding it, so what of it has moved is remembered: a second
+    /// paste does not move a file made since under the same name, only what could not be moved the first time. An undo gives it all back.</summary>
+    void CutUsed(List<string> cut)
+    {
+        _cutAsked = null;
+        if (_cutPasted == null || !cut.All(_cutPasted.Contains)) { _cutPasted = cut; _cutMoved.Clear(); }
+        _clip = new(); _clipCut = false; _clipOut = false;
+        ClipEvent(_clip, false);
     }
 
     /// <summary>Paste and drop: a name clash is asked of the window first (its own dialog), then the operation runs.</summary>
@@ -157,11 +191,13 @@ public sealed partial class FilesFeature
         if (dest == null) return No(bad!);
         if (given.Count > FilesOps.MaxItems) return No(FilesOps.TooMany);
         var items = new List<string>();
+        int left = 0;
         foreach (string g in given)
         {
             var (p, why) = FilesOps.OnePath(g);
             if (p != null) items.Add(p);
-            else if (why == FilesOps.SlipWords) return No(why);     // another app may offer a path Mantle cannot use (left out); this one is a real file
+            else if (why == FilesOps.SlipWords) return No(why);     // another app may offer a path Mantle cannot use (left out, and said); this one is a real file
+            else left++;
         }
         if (items.Count == 0) return No("nothing to paste");
         if (items.Any(p => FilesPaths.IsInside(p, dest))) return No(FilesOps.IntoItself);
@@ -174,14 +210,14 @@ public sealed partial class FilesFeature
             if (r.Ok && Arr(r.Result, "conflicts") is { Count: > 0 } clashes)
             {
                 ask.Remove("conflict");
-                ask["started"] = false; ask["needConflict"] = true; ask["conflicts"] = clashes;
+                ask["started"] = false; ask["needConflict"] = true; ask["conflicts"] = clashes; ask["left"] = left;
                 return Yes(ask);
             }
             ask["conflict"] = "ask";
         }
         var (spec, no) = FilesOps.Clean(El(ask));
         if (spec == null) return No(no!);
-        var s = await StartOpAsync(w, spec).ConfigureAwait(true);
+        var s = await StartOpAsync(w, spec, left: left).ConfigureAwait(true);
         if (!s.Ok || Str(s.Result, "job") == null) return s;
         var o = (JsonObject)Node(s.Result)!;
         o["count"] = items.Count;
@@ -201,7 +237,7 @@ public sealed partial class FilesFeature
         return No(say + OpUnknownWords, new JsonObject { ["job"] = j.Id });
     }
 
-    async Task<CommandResult> StartOpAsync(Win w, FilesSpec spec, FilesStep? from = null, bool undo = false)
+    async Task<CommandResult> StartOpAsync(Win w, FilesSpec spec, FilesStep? from = null, bool undo = false, int left = 0)
     {
         if (FilesOps.Check(spec) is { } no) return No(no);
         string op = spec.Op;
@@ -218,7 +254,7 @@ public sealed partial class FilesFeature
 
         var j = NewOp(w, op);
         var info = j.Op!;
-        info.From = from; info.Undo = undo;
+        info.From = from; info.Undo = undo; info.Left = left;
         if (spec.Dest != null) info.Dirs.Add(spec.Dest);
         foreach (var it in spec.Items) { if (FilesPaths.Parent(it.Src) is { } p) info.Dirs.Add(p); if (it.Dest != null) info.Dirs.Add(it.Dest); }
         if (op is "copy" or "move" && spec.Conflict is "ask" or "replace") await SeeWhatIsThereAsync(info, spec).ConfigureAwait(true);
@@ -353,6 +389,7 @@ public sealed partial class FilesFeature
         stack.RemoveAt(stack.Count - 1);
         var r = await StartOpAsync(w, top.Spec, top, undo).ConfigureAwait(true);
         string? job = Str(r.Result, "job");
+        if (job != null) _cutPasted = null;                         // what was cut may be back where it was
         if (job == null) PushStep(stack, top);                      // it did not start: still there to try again
         SendHistory();
         if (!r.Ok || job == null)
@@ -400,11 +437,14 @@ public sealed partial class FilesFeature
         bool aborted = Is(m, "aborted");
         // an item the user chose to skip is not a failure, though the helper counts one skipped in Windows' own dialog as one
         bool ok = failed == 0 && !aborted && (!IsFalse(m, "ok") || (results.Any(r => r.Skipped) && (Num(m, "hr") ?? 0) >= 0));
+        if (info.Op == "move" && _cutPasted != null) foreach (var x in results) if (x is { Ok: true, Skipped: false, Src: { } src }) _cutMoved.Add(src);
+        string? note = Str(m, "note");
+        if (info.Left > 0) note = FilesOps.LeftOut(info.Left) + (note == null ? "" : ". " + note);
         Push(j.Win, "files.opdone", new JsonObject
         {
             ["job"] = j.Id, ["op"] = info.Op, ["ok"] = ok, ["hr"] = Node(m, "hr"), ["reason"] = ok ? null : Str(m, "reason"),
             ["aborted"] = aborted, ["results"] = Marked(Arr(m, "results"), results), ["undoable"] = undo != null, ["undoLabel"] = undo?.Label,
-            ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo, ["note"] = Str(m, "note"),
+            ["wasUndo"] = info.From != null && info.Undo, ["wasRedo"] = info.From != null && !info.Undo, ["note"] = note,
         });
         SendHistory();
         var dirs = new HashSet<string>(info.Dirs, StringComparer.OrdinalIgnoreCase);

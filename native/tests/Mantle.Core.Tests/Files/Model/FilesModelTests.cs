@@ -17,6 +17,16 @@ public sealed class FilesModelTests
     static long At(int y, int mo, int d, int h = 12, int min = 0) => new DateTimeOffset(new DateTime(y, mo, d, h, min, 0, DateTimeKind.Local)).ToUnixTimeMilliseconds();
     static readonly TypedContext Ctx = new(@"C:\Users\kim\Documents", @"C:\Users\kim", new Dictionary<string, string> { ["downloads"] = @"C:\Users\kim\Downloads" });
 
+    [Fact]
+    public void Emptying_the_Bin_names_a_number_only_when_the_whole_list_is_in()
+    {
+        const string end = " will be deleted for good, from every drive. This cannot be undone.";
+        Assert.Equal("All 12 items (" + FilesModel.FmtSize(3072) + ")" + end, FilesModel.EmptyWords(12, 3072, whole: true));
+        Assert.Equal("All 1 item" + end, FilesModel.EmptyWords(1, 0, whole: true));
+        Assert.Equal("Everything in it" + end, FilesModel.EmptyWords(300, 3072, whole: false));     // still reading, or broke off
+        Assert.Equal("Everything in it" + end, FilesModel.EmptyWords(0, null, whole: true));        // asked from another folder
+    }
+
     [Theory]
     [InlineData("c:", @"C:\")]
     [InlineData("c:/Users//x/", @"C:\Users\x")]
@@ -215,6 +225,7 @@ public sealed class FilesModelTests
         Assert.Equal(new[] { "name", "date", "type", "size" }, M.ParseCols(null, "folder").Select(c => c.Id));
         Assert.Equal(new FileCol[] { new("name", 333), new("date", 200), new("size", 96) }, M.ParseCols(new[] { "date:200", "name:333", "bogus", "size" }, "folder"));
         Assert.Equal(120, M.ParseCols(new[] { "name:5" }, "folder")[0].Width);
+        Assert.Equal(1200, M.ParseCols(new[] { "name:99999" }, "folder")[0].Width);
         Assert.Equal(new[] { "name:250" }, M.EncodeCols(new FileCol[] { new("name", 250.4) }));
         Assert.Equal("Original location", M.ColLabel("location", "recycle"));
     }
@@ -343,6 +354,16 @@ public sealed class FilesModelTests
         Assert.True(p.Length > 9, p);
         Assert.DoesNotMatch(@"(?i)0x[0-9a-f]{4,}|Windows error|sidecar|dry ?run|undefined|\bnull\b|NaN", p);
         Assert.DoesNotMatch(@"\bE[A-Z]{3,}\b", p);
+    }
+
+    [Fact]
+    public void Fifty_failed_items_are_named_and_the_rest_are_counted()
+    {
+        List<(string, string)> Bad(int n) => Enumerable.Range(1, n).Select(i => ($"f{i}.txt", "It is in use.")).ToList();
+        Assert.Equal("f1.txt: It is in use.\nf2.txt: It is in use.\nf3.txt: It is in use.\nf4.txt: It is in use.", M.FailWords(Bad(4)));
+        string all = M.FailWords(Bad(50)), over = M.FailWords(Bad(1250), "2 links were left out");
+        Assert.Equal(50, all.Split('\n').Length); Assert.EndsWith("f50.txt: It is in use.", all);
+        Assert.StartsWith("2 links were left out\nf1.txt: ", over); Assert.EndsWith("f50.txt: It is in use.\nand 1,200 more", over);
     }
 
     [Fact]

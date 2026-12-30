@@ -284,4 +284,258 @@ public class FilesBrowseTests
         r.Until(() => r.State() == "Nothing here yet" || r.Rows().Count > 0, "Home");
         r.Shot("light-home");
     }
+
+    static void Middle(FilesRun r, AutomationElement e) { Mouse.MoveTo(r.Mid(e)); Mouse.Click(MouseButton.Middle); }
+    static bool Ticked(FilesRun r, string id) => r.El("files-menu-" + id).Properties.ItemStatus.ValueOrDefault == "on";
+    static AutomationElement[] Places(FilesRun r) =>
+        r.El("files-places").FindAllDescendants().Where(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-place-")).ToArray();
+
+    [TestMethod]
+    public void The_places_stand_in_order_open_behind_by_a_middle_click_and_their_menu_knows_what_a_place_can_do()
+    {
+        using var r = new FilesRun("places", make: Tree);
+        r.Sees(All, "the test's folder");
+        r.Until(() => Places(r).Any(p => FilesRun.NameOf(p).EndsWith("(C:)")), "the C: drive is not under This PC");
+        var names = Places(r).Select(FilesRun.NameOf).ToList();
+        int pc = names.IndexOf("This PC"), c = names.FindIndex(n => n.EndsWith("(C:)")), bin = names.IndexOf("Recycle Bin");
+        Assert.IsTrue(names[0] == "Home" && pc > 0 && c > pc && bin > c && names.IndexOf("Network") > bin, "the order of the places: " + string.Join(" | ", names));
+        AutomationElement C() => Places(r).Last(p => FilesRun.NameOf(p).EndsWith("(C:)"));
+        Assert.IsTrue((C().Properties.HelpText.ValueOrDefault ?? "").Contains(" free of "), "the drive's tip does not say how much is free");
+
+        Middle(r, r.El("files-place-recycle-bin"));
+        r.El("files-tab-1");
+        r.Sees(All, "a middle click opens the place behind");
+        Mouse.RightClick(r.Mid(r.El("files-place-home")));
+        Assert.IsTrue(r.El("files-menu-open").IsEnabled);
+        Assert.IsFalse(r.El("files-menu-pin-to-home").IsEnabled || r.El("files-menu-copy-path").IsEnabled, "Home can be pinned, or has a path to copy");
+        r.Click("files-menu-open-in-new-tab");
+        r.El("files-tab-2");
+        r.Sees(All, "Open in new tab opens it behind");
+
+        int n = Places(r).Length;
+        Mouse.RightClick(r.Mid(C()));
+        Assert.IsTrue(r.El("files-menu-copy-path").IsEnabled, "a drive has a path");
+        r.Click("files-menu-pin-to-home");
+        r.Until(() => Places(r).Length == n + 1, "the pinned drive is not among the places");
+        Mouse.RightClick(r.Mid(C()));
+        r.Click("files-menu-unpin-from-home");
+        r.Until(() => Places(r).Length == n, "the drive is still pinned");
+
+        Mouse.RightClick(r.Mid(C()));
+        r.Click("files-menu-open-in-new-window");
+        r.Until(() => r.Windows().Count == 2, "no second window", 8000);
+        r.Front();
+        Mouse.Click(r.Mid(C()));
+        r.Until(() => r.Crumbs().EndsWith("(C:)"), "a click does not open the drive");
+        r.Until(() => FilesRun.IsPicked(C()), "the open place is not marked");
+        Assert.IsFalse(FilesRun.IsPicked(r.El("files-place-home")), "two places are marked");
+    }
+
+    [TestMethod]
+    public void The_mouses_back_and_forward_work_anywhere_but_not_under_a_question_and_a_menu_goes_with_its_folder()
+    {
+        using var r = new FilesRun("mouseback", make: Tree);
+        r.Sees(All, "the test's folder");
+        const string beta = "Inner,inside one.txt,inside two.txt";
+        Assert.IsFalse(r.El("files-back").IsEnabled || r.El("files-forward").IsEnabled, "Back or Forward with nowhere to go");
+        r.Open("Beta"); r.Sees(beta, "Beta");
+        Assert.IsTrue(r.El("files-back").IsEnabled && !r.El("files-forward").IsEnabled, "Back after opening a folder");
+        Mouse.Click(r.Mid(r.El("files-status")), MouseButton.XButton1);
+        r.Sees(All, "the mouse's Back"); r.Picks("Beta", "the folder it came out of");
+        Assert.IsTrue(r.El("files-forward").IsEnabled, "Forward after Back");
+        Mouse.Click(r.On("Alpha"), MouseButton.XButton2);
+        r.Sees(beta, "the mouse's Forward");
+
+        r.ClickRow("inside one.txt");
+        r.Key(VirtualKeyShort.DELETE, VirtualKeyShort.SHIFT);
+        r.El("files-dialog");
+        Mouse.Click(r.Mid(r.El("files-dialog-title")), MouseButton.XButton1);
+        r.Key(VirtualKeyShort.KEY_T, VirtualKeyShort.CONTROL);
+        r.Key(VirtualKeyShort.F5);
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("files-dialog") == null, "Esc did not close the question");
+        r.Sees(beta, "the folder changed under the question");
+        Assert.IsNull(r.Try("files-tab-1"), "Ctrl+T made a tab under the question");
+
+        Mouse.RightClick(r.On("inside one.txt"));
+        Mouse.Click(r.Mid(r.El("files-menu-copy")), MouseButton.XButton1);
+        r.Sees(All, "the mouse's Back over a menu");
+        r.Until(() => r.Try("files-menu") == null, "the menu of a file stayed over another folder, where it would act on that folder");
+        r.Open("Beta"); r.Sees(beta, "Beta again");
+        r.Key(VirtualKeyShort.BACK); r.Sees(All, "Backspace");
+    }
+
+    [TestMethod]
+    public void The_windows_keys_the_path_bar_and_the_tabs_do_what_their_tips_say()
+    {
+        using var r = new FilesRun("keys", make: Tree);
+        r.Sees(All, "the test's folder");
+        const string beta = "Inner,inside one.txt,inside two.txt";
+        bool Has(string id) => r.Try(id)?.Properties.HasKeyboardFocus.ValueOrDefault ?? false;
+        bool Finding() => Has("files-search") || (r.Try("files-search")?.FindAllDescendants().Any(e => e.Properties.HasKeyboardFocus.ValueOrDefault) ?? false);
+        r.ClickRow("Beta");
+        r.Key(VirtualKeyShort.RETURN, VirtualKeyShort.CONTROL);
+        r.El("files-tab-1"); r.Sees(All, "Ctrl+Enter opens a folder behind");
+        Middle(r, r.El("files-tab-1"));
+        r.Until(() => r.Try("files-tab-1") == null, "a middle click does not close a tab");
+
+        foreach (var (k, with) in new[] { (VirtualKeyShort.KEY_F, true), (VirtualKeyShort.KEY_E, true), (VirtualKeyShort.F3, false) })
+        {
+            if (with) r.Key(k, VirtualKeyShort.CONTROL); else r.Key(k);
+            r.Until(Finding, k + " does not go to the search box");
+            Mouse.Click(r.On("Alpha"));
+            r.Until(() => !Finding(), "a click on the list leaves the keys in the search box");
+        }
+        foreach (var k in new[] { VirtualKeyShort.F4, VirtualKeyShort.KEY_D })
+        {
+            if (k == VirtualKeyShort.F4) r.Key(k); else r.Key(k, VirtualKeyShort.ALT);
+            r.El("files-address");
+            Mouse.Click(r.On("Alpha"));
+            r.Until(() => r.Try("files-address") == null, "a click elsewhere does not end typing a path");
+        }
+
+        r.Open("Beta"); r.Sees(beta, "Beta");
+        var up = r.El("files-crumbs").FindAllDescendants().Where(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-crumb-")).ToArray();
+        Middle(r, up[^2]);
+        r.El("files-tab-1"); r.Sees(beta, "a middle click on the path opens that folder behind");
+        r.Key(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        r.Until(Finding, "Ctrl+F");
+        FlaUI.Core.Input.Keyboard.Type("two");
+        r.Until(() => r.Text("files-crumb-search").Contains("two") && r.Names().Contains("inside two.txt") && !r.Names().Contains("one"), "the search is not at the end of the path", 8000);
+        var crumbs = r.El("files-crumbs").FindAllDescendants().Where(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-crumb-")).ToArray();
+        Mouse.Click(r.Mid(crumbs[^2]));
+        r.Sees(beta, "a click on the folder does not end the search");
+        r.Key(VirtualKeyShort.KEY_N, VirtualKeyShort.CONTROL);
+        r.Until(() => r.Windows().Count == 2, "Ctrl+N opens no window", 8000);
+    }
+
+    [TestMethod]
+    public void Every_view_by_its_keys_by_the_wheel_and_by_the_menu_and_the_hidden_items()
+    {
+        using var r = new FilesRun("views", make: Tree);
+        r.Sees(All, "the test's folder");
+        int High() => r.Row("Alpha").BoundingRectangle.Height;
+        int details = High();
+        void Is(string id, string why)
+        {
+            r.Click("files-view");
+            Assert.IsTrue(Ticked(r, id), why + ": the View menu does not tick " + id);
+            Assert.AreEqual(1, new[] { "large-icons", "medium-icons", "small-icons", "list", "details" }.Count(x => Ticked(r, x)), why + ": one view is ticked");
+            r.Key(VirtualKeyShort.ESCAPE);
+            r.Until(() => r.Try("files-menu") == null, "Esc did not close the menu");
+        }
+        var tall = new List<int>();
+        foreach (var (k, id) in new[] { (VirtualKeyShort.KEY_4, "small-icons"), (VirtualKeyShort.KEY_3, "medium-icons"), (VirtualKeyShort.KEY_2, "large-icons") })
+        {
+            int was = High();
+            r.Key(k, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+            r.Until(() => High() > was, id + " is not larger than the one before");
+            tall.Add(High());
+            Is(id, "Ctrl+Shift+" + k);
+        }
+        r.Key(VirtualKeyShort.KEY_6, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        r.Until(() => High() == details, "Ctrl+Shift+6 is not Details");
+        FilesRun.MoveTo(r.On("Alpha"));
+        Keyboard.Press(VirtualKeyShort.CONTROL);
+        try { for (int i = 0; i < 4; i++) { FilesRun.Wheel(1); int at = i; r.Until(() => at == 0 ? r.Try("files-col-name") == null : High() == tall[at - 1], $"the wheel's step {at + 1}"); } }
+        finally { Keyboard.Release(VirtualKeyShort.CONTROL); }
+        Is("large-icons", "the wheel");
+        r.Key(VirtualKeyShort.KEY_5, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        Is("list", "Ctrl+Shift+5");
+        r.Click("files-view-details");
+        r.Until(() => High() == details && r.Try("files-col-name") != null, "the button for Details");
+        r.Click("files-view"); r.Click("files-menu-compact-view");
+        r.Until(() => High() < details, "Compact view does not make the rows lower");
+
+        System.IO.File.SetAttributes(r.In("notes.md"), FileAttributes.Hidden);
+        r.Until(() => !r.Names().Contains("notes.md") && r.Status().Contains("(1 hidden)"), "a hidden file is still in the list", 8000);
+        r.Click("files-view"); r.Click("files-menu-show-hidden-items");
+        r.Sees(All, "Show hidden items");
+    }
+
+    [TestMethod]
+    public void Empty_folders_only_hidden_items_and_the_network_page_say_so()
+    {
+        using var r = new FilesRun("nothing", make: Tree);
+        System.IO.File.SetAttributes(r.File("Empty/secret.txt"), FileAttributes.Hidden);
+        r.Folder("Alpha/Bare");
+        r.Go(r.In("Alpha/Bare"));
+        r.Until(() => r.State() == "This folder is empty" && r.Text("files-state-sub").StartsWith("Drag files here"), "an empty folder: " + r.Text("files-state-sub"));
+        r.Go(r.In("Empty"));
+        r.Until(() => r.State() == "Only hidden items are here", "a folder with only hidden items");
+        r.Click("files-state-hidden");
+        r.Sees("secret.txt", "the button Show hidden items");
+        r.Click("files-place-network");
+        r.Until(() => r.Crumbs() == "Network", "the Network page");
+        r.Until(() => r.State() == "No network shortcuts yet." && r.Text("files-state-sub").Contains(@"\\server\share"), "an empty Network page does not say how to open a share: " + r.Text("files-state-sub"));
+    }
+
+    [TestMethod]
+    public void Items_are_grouped_from_the_sort_menu_and_a_groups_head_chooses_its_items()
+    {
+        using var r = new FilesRun("groups", make: Tree);
+        r.Sees(All, "the test's folder");
+        r.Click("files-sort");
+        Assert.IsTrue(Ticked(r, "name") && Ticked(r, "ascending"), "the sort in use is not ticked");
+        r.Click("files-menu-group-by"); r.Click("files-menu-first-letter");
+        var a = r.El("files-group-0");
+        static int Count(AutomationElement e) => int.Parse(System.Text.RegularExpressions.Regex.Match(FilesRun.NameOf(e), @", (\d+) item").Groups[1].Value);
+        int Picked() => r.Rows().Values.Count(FilesRun.IsPicked);
+        int one = Count(a);
+        Mouse.Click(r.Mid(a));
+        r.Until(() => Picked() == one, "a click on the first group's head chooses its items");
+        int two = Count(r.El("files-group-1"));
+        Keyboard.Press(VirtualKeyShort.CONTROL);
+        try { Mouse.Click(r.Mid(r.El("files-group-1"))); r.Until(() => Picked() == one + two, "Ctrl+click adds the second group"); }
+        finally { Keyboard.Release(VirtualKeyShort.CONTROL); }
+        r.Click("files-sort"); r.Click("files-menu-group-by");
+        Assert.IsTrue(Ticked(r, "first-letter"), "the grouping in use is not ticked");
+        r.Click("files-menu-none");
+        r.Until(() => r.Try("files-group-0") == null, "None does not end the groups");
+        r.Click("files-sort"); r.Click("files-menu-descending");
+        r.Until(() => r.Names().EndsWith("item 2.txt"), "Descending: " + r.Names());
+    }
+
+    [TestMethod]
+    public void A_folder_that_is_gone_says_so_until_F5_or_Try_again_and_the_tab_keys_work_while_typing()
+    {
+        using var r = new FilesRun("gone", make: Tree);
+        r.Sees(All, "the test's folder");
+        r.Open("Beta"); r.Sees("Inner,inside one.txt,inside two.txt", "Beta");
+        void GoneAndBack(string left)
+        {
+            r.Click("files-back"); r.Until(() => r.Names().Contains("notes.md"), "Back");
+            System.IO.Directory.Delete(r.In("Beta"), recursive: true);
+            r.Until(() => !r.Names().Contains("Beta"), "the deleted folder is still in the list", 8000);
+            r.Click("files-forward");
+            r.Until(() => r.Try("files-state-retry") != null && r.Rows().Count == 0, "a folder that is gone does not say so: " + r.State());
+            Assert.AreNotEqual("", r.Text("files-state-sub"), "it does not say why");
+            r.File("Beta/" + left);
+        }
+        GoneAndBack("back one.txt");
+        r.Key(VirtualKeyShort.F5);
+        r.Sees("back one.txt", "F5");
+        GoneAndBack("back two.txt");
+        r.Click("files-state-retry");
+        r.Sees("back two.txt", "Try again");
+        GoneAndBack("back three.txt");
+        r.Key(VirtualKeyShort.KEY_R, VirtualKeyShort.CONTROL);
+        r.Sees("back three.txt", "Ctrl+R");
+
+        bool Home() => r.Crumbs() == "Home";
+        void Typing() { r.Key(VirtualKeyShort.KEY_L, VirtualKeyShort.CONTROL); r.El("files-address"); }
+        Typing();
+        r.Key(VirtualKeyShort.KEY_T, VirtualKeyShort.CONTROL);
+        r.El("files-tab-1"); r.Until(Home, "Ctrl+T while typing a path");
+        Typing();
+        r.Key(VirtualKeyShort.TAB, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        r.Sees("back three.txt", "Ctrl+Shift+Tab while typing a path");
+        r.Key(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        r.Key(VirtualKeyShort.TAB, VirtualKeyShort.CONTROL);
+        r.Until(Home, "Ctrl+Tab from the search box");
+        Typing();
+        r.Key(VirtualKeyShort.F4, VirtualKeyShort.CONTROL);
+        r.Until(() => r.Try("files-tab-1") == null, "Ctrl+F4 while typing a path");
+        r.Sees("back three.txt", "the tab that is left");
+    }
 }

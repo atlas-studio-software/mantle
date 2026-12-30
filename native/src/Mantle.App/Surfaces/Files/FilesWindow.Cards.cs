@@ -265,6 +265,7 @@ internal sealed partial class FilesWindow
     TextBox? _nameBox;
     Border? _nameBack;
     string _nameId = "", _nameHidden = "";
+    (FilesTab? Tab, string Path) _nameAt = (null, "");
 
     void Rename()
     {
@@ -282,7 +283,7 @@ internal sealed partial class FilesWindow
         if (i < 0) return;
         Reveal(i);
         string shown = FilesModel.DisplayName(it.N, it.D, _showExt);
-        _nameId = it.Id; _nameHidden = it.N[shown.Length..];
+        _nameId = it.Id; _nameAt = (Cur, Cur.Path); _nameHidden = it.N[shown.Length..];
         var box = _nameBox = new TextBox
         {
             Text = shown, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 3, 6, 0), MinHeight = 0, MinWidth = 0, Height = 28, FontSize = 13,
@@ -319,7 +320,7 @@ internal sealed partial class FilesWindow
             return;
         }
         int i = Cur.Sel.IndexOf(_nameId);
-        if (i < 0 || _held || _lay.Count != Cur.Arr.Shown.Count) { EndRename(false); return; }
+        if (i < 0 || _held || !NameHere || _lay.Count != Cur.Arr.Shown.Count) { EndRename(false); return; }
         var (x, y) = _lay.At(i);
         if (_lay.Mode == "details") { _nameBack.Width = Math.Max(80, Cur.Cols.Count > 0 ? Cur.Cols[0].Width - 34 : 200); x += 27; y += (_lay.CellH - 28) / 2; }
         else if (_lay.Mode == "grid") { _nameBack.Width = Math.Max(80, _lay.CellW - 8); x += 2; y += FilesLayout.Tile(Cur.Size).Icon + 12; }
@@ -327,12 +328,19 @@ internal sealed partial class FilesWindow
         Canvas.SetLeft(_nameBack, x); Canvas.SetTop(_nameBack, y);
     }
 
+    /// Rows go by their names, and another folder may hold the same one: the box is only ever for the file it was opened on.
+    bool NameHere => ReferenceEquals(_nameAt.Tab, Cur) && _nameAt.Path == Cur.Path;
+
+    /// Before another tab or folder comes forward: what was typed is kept, as by Enter, and a menu goes, because its rows
+    /// act on what is chosen then (Back chooses the folder it came out of, so an open "Delete" would have meant that one).
+    void Leaving() { CloseMenus(); EndRename(true, left: true); _renameNext = null; KeepScroll(); }
+
     void EndRename(bool keep, bool left = false)
     {
         if (_nameBox is not { } box) return;
         string typed = box.Text.Trim() + _nameHidden, id = _nameId;
         int i = Cur.Sel.IndexOf(id);
-        var it = i >= 0 ? Cur.Arr.Shown[i] : null;
+        var it = i >= 0 && NameHere ? Cur.Arr.Shown[i] : null;
         if (keep && it != null && box.Text.Trim().Length > 0 && typed != it.N && FilesModel.ValidName(typed) is { } why)
         {
             Toast($"\"{it.N}\" was not renamed", Cap(why));
@@ -346,12 +354,14 @@ internal sealed partial class FilesWindow
         if (!keep || it == null || box.Text.Trim().Length == 0 || typed == it.N) return;
         bool found = Cur.Searching;
         var t = Cur;
+        string at = t.Path;
         _ = Run("op", new System.Text.Json.Nodes.JsonObject { ["op"] = "rename", ["items"] = Words(new[] { t.PathOf(it) }), ["name"] = typed }, new Job
         {
             Label = $"Renaming \"{it.N}\"", Op = "rename",
             After = e =>
             {
                 if (Results(e).FirstOrDefault(r => r.Ok).Dst is not { Length: > 0 } dst) return;
+                if (t.Path != at) return;       // this tab shows another folder by now, maybe with the same name in it
                 if (found) t.Renamed(it.Id, dst, Now()); else { t.Want(new[] { FilesModel.BaseName(dst) }, Now(), FilesModel.BaseName(dst)); t.Refresh(Now()); }
             },
         });
