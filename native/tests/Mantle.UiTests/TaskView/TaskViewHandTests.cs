@@ -132,7 +132,9 @@ public class TaskViewHandTests
         parts.Do("colours", () => {
             foreach (var (what, r) in new[] {
                 ("a tile's title", new Rectangle(tiles[0].X + 38, tiles[0].Bottom - 30, 110, 24)), ("another tile's title", new Rectangle(tiles[2].X + 38, tiles[2].Bottom - 30, 50, 24)),
-                ("this desktop's name", Mid(Need(w, "desktop.0").BoundingRectangle, 30, 20)), ("the other desktop's name", Mid(Need(w, "desktop.1").BoundingRectangle, 30, 20)) })
+                ("this desktop's name", Mid(Need(w, "desktop.0").BoundingRectangle, 30, 20)), ("the other desktop's name", Mid(Need(w, "desktop.1").BoundingRectangle, 30, 20)),
+                ("this desktop's window count", Under(Need(w, "desktop.0").BoundingRectangle)), ("the other desktop's window count", Under(Need(w, "desktop.1").BoundingRectangle)),
+                ("the filter's hint", Need(w, "filter").BoundingRectangle), ("the count of windows", Need(w, "count").BoundingRectangle) })
             {
                 // The ground is the wallpaper behind a veil, and the card in use is a step darker still, so no fixed brightness
                 // is right: the design asks 4.5:1 for the word on what is really under it. The word is looked for on the theme's
@@ -227,6 +229,8 @@ public class TaskViewHandTests
         parts.Judge();
     }
 
+    /// The small words under a desktop card's name ("3 windows").
+    static Rectangle Under(Rectangle r) => new(r.X + 11, r.Y + 55, 60, 16);
     static Rectangle Mid(Rectangle r, int inset, int half) => new(r.X + inset, r.Y + 28, r.Width - 2 * inset, half);
     static Color Px(int x, int y) { var b = Win32.Grab(x, y, 1, 1); return Color.FromArgb(b[2], b[1], b[0]); }
 

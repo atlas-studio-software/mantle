@@ -64,7 +64,6 @@ internal sealed class WindowEdges
     public void Drags(FrameworkElement root, RectInt32[] strips)
     {
         if (root.ActualWidth <= 0) return;
-        if (GetClientRect(_top, out var c) && Math.Abs(c.R - root.ActualWidth * Scale) > 1) _log($"edges: the page is {root.ActualWidth:0} wide, the window {c.R}");
         Put(strips);
         // The layout can come in the middle of filling the screen or going back, before the window says which it is: looked at once more.
         root.DispatcherQueue.TryEnqueue(() => { if (s_all.ContainsValue(this) && _strips is { } now && _off != _fixed()) Put(now); });

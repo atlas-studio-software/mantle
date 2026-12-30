@@ -77,7 +77,8 @@ public class PlayerHandTests
         using var r = new PlayerRun("hand-frame-" + theme, x => x.Song(A + ".m4a"), theme, hover: true);
         r.Open(Song(r, A)); r.Plays(A);
         Assert.AreEqual("Mantle Player", r.Win.Properties.Name.Value, "the window's title");
-        Assert.AreEqual("Mantle Player", r.Text("player.title"));
+        Assert.AreEqual("Mantle Player", Win32.Title(r.Hwnd), "what Alt+Tab and the taskbar call it while a song plays");
+        Assert.AreEqual(A, r.Text("player.title"), "the strip at the window's top says what plays, as Electron's did");
         Assert.AreEqual("Test copy", r.Text("player.test"));
         Assert.AreEqual("Mantle.Player", SettingsMantleRowsTests.AppId(r.Hwnd), "what the taskbar groups it by");
         Assert.AreNotEqual(IntPtr.Zero, SettingsMantleRowsTests.Icon(r.Hwnd), "the window has no icon");

@@ -101,6 +101,8 @@ internal sealed partial class TaskViewSurface
         IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
 
+    /// Words on it take the main ink, small ones too: the fill eats into the page's ground, and the second ink is then at 4.0 (light)
+    /// and 3.4 (dark) where 4.5:1 is asked. On the bare page the second ink is good (4.7 and 5.1).
     Grid Face() => new() { CornerRadius = new CornerRadius(8), Background = B("LvBarFillStrong"), BorderBrush = B("LvBarHair"), BorderThickness = new Thickness(1) };
 
     Border Drop() => new()
@@ -171,7 +173,7 @@ internal sealed partial class TaskViewSurface
         AutomationProperties.SetName(_add, "New desktop");
         ToolTipService.SetToolTip(_add, "New desktop");
         _desks.Children.Add(_add);
-        _stripWords = Line(12, "LvBarInk3");
+        _stripWords = Line(12, "LvBarInk2");
         _stripWords.MaxWidth = 900;
         AutomationProperties.SetAutomationId(_stripWords, "taskview.desktops.words");
         _stripGlyph = new Grid { VerticalAlignment = VerticalAlignment.Center };
@@ -194,7 +196,7 @@ internal sealed partial class TaskViewSurface
         AutomationProperties.SetAutomationId(_query, "taskview.filter");
         AutomationProperties.SetLiveSetting(_query, AutomationLiveSetting.Polite);
         _caret = new Border { Width = 1, Height = 14, Background = B("LvBarInk"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(1, 0, 0, 0) };
-        _count = Line(11.5, "LvBarInk3");
+        _count = Line(11.5, "LvBarInk");
         AutomationProperties.SetAutomationId(_count, "taskview.count");
         var row = new Grid { MinWidth = 252, ColumnSpacing = 0 };
         foreach (var w in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
@@ -308,8 +310,6 @@ internal sealed partial class TaskViewSurface
         DrawDesks();
         string q = _page.Query;
         Put(_query, q.Length > 0 ? q : "Type to filter windows");
-        var ink = B(q.Length > 0 ? "LvBarInk" : "LvBarInk3");
-        if (!ReferenceEquals(_query.Foreground, ink)) _query.Foreground = ink;
         int caretAt = q.Length > 0 ? 2 : 1, hintAt = q.Length > 0 ? 1 : 2;       // the caret stands before the hint, after what is typed
         if (Grid.GetColumn(_caret) != caretAt) { Grid.SetColumn(_caret, caretAt); Grid.SetColumn(_query, hintAt); }
         Put(_count, _page.CountWords);
@@ -352,7 +352,7 @@ internal sealed partial class TaskViewSurface
         Put(_stripWords, words);
         Show(_stripNote, words.Length > 0);
         Show(_stripGlyph, _page.StripWarn);
-        var ink = B(_page.StripWarn ? "LvBarWarn" : "LvBarInk3");
+        var ink = B(_page.StripWarn ? "LvBarWarn" : "LvBarInk2");
         if (!ReferenceEquals(_stripWords.Foreground, ink)) _stripWords.Foreground = ink;
         if (_page.Renaming is null && _rename is { } box)                          // the desktop being named is gone
         {
@@ -390,7 +390,7 @@ internal sealed partial class TaskViewSurface
         {
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             if (bad) { var m = new Grid { VerticalAlignment = VerticalAlignment.Center }; LauncherGlyphs.Warn(m, B("LvBarWarn")); line.Children.Add(m); }
-            var t = Line(12, bad ? "LvBarWarn" : "LvBarInk3");
+            var t = Line(12, bad ? "LvBarWarn" : "LvBarInk2");
             t.Text = words; t.MaxWidth = 880;
             AutomationProperties.SetAutomationId(t, id);
             line.Children.Add(t);
@@ -701,7 +701,7 @@ internal sealed partial class TaskViewSurface
             b.Resources["TextControlBackground" + s] = B("LvBarSunk");
             b.Resources["TextControlBorderBrush" + s] = B(OwnedInk.AccentKey);
             b.Resources["TextControlForeground" + s] = B("LvBarInk");
-            b.Resources["TextControlPlaceholderForeground" + s] = B("LvBarInk3");
+            b.Resources["TextControlPlaceholderForeground" + s] = B("LvBarInk2");
         }
         b.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
         AutomationProperties.SetAutomationId(b, "taskview.rename");
@@ -906,7 +906,7 @@ internal sealed partial class TaskViewSurface
             _mini = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Height = 30, VerticalAlignment = VerticalAlignment.Top };
             _name = v.Line(12.5, "LvBarInk", true);
             _name.VerticalAlignment = VerticalAlignment.Top; _name.Margin = new Thickness(0, 31, 0, 0);
-            _meta = v.Line(11, "LvBarInk3");
+            _meta = v.Line(11, "LvBarInk");
             _meta.VerticalAlignment = VerticalAlignment.Top; _meta.Margin = new Thickness(0, 48, 0, 0);
             _body = new Grid { Margin = new Thickness(11, 7, 11, 0) };
             _body.Children.Add(_mini); _body.Children.Add(_name); _body.Children.Add(_meta);
