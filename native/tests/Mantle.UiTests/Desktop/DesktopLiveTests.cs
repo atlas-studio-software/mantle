@@ -24,9 +24,9 @@ public class DesktopLiveTests
 
     static IntPtr View() => FindWindowExW(GetShellWindow(), IntPtr.Zero, "SHELLDLL_DefView", null);
     static IntPtr Icons() => FindWindowExW(View(), IntPtr.Zero, "SysListView32", null);
-    static bool IconsShown() => Icons() is var i && i != IntPtr.Zero && Win32.IsWindowVisible(i);
+    internal static bool IconsShown() => Icons() is var i && i != IntPtr.Zero && Win32.IsWindowVisible(i);
     /// Windows' own "Show desktop icons" switch.
-    static void ShowIcons(bool on)
+    internal static void ShowIcons(bool on)
     {
         if (IconsShown() == on) return;
         SendMessageW(View(), 0x111, (IntPtr)0x7402, IntPtr.Zero);
@@ -34,7 +34,7 @@ public class DesktopLiveTests
     }
 
     /// Mantle's layer, wherever it hangs under Windows' desktop.
-    static IntPtr Layer(LiveShell m)
+    internal static IntPtr Layer(LiveShell m)
     {
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(GetDesktopWindow(), (h, _) => {

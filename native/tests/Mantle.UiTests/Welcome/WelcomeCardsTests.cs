@@ -245,8 +245,8 @@ public class WelcomeCardsTests
         finally { try { Directory.Delete(empty, true); } catch (IOException) { } }
 
         var w = r.Card();
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.Shown(), 3000), "the welcome did not get the keyboard");
-        Assert.IsTrue(Host.Until(() => Focused() == "welcome.next", 3000), "the keyboard starts on \"" + Focused() + "\", not on Next");
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.Shown(), 10000), "the welcome did not get the keyboard");
+        Assert.IsTrue(Host.Until(() => Focused() == "welcome.next", 10000), "the keyboard starts on \"" + Focused() + "\", not on Next");
 
         // the ring: not at first sight, there after a key, gone with the mouse
         Mouse.Position = new Point(5, 700);

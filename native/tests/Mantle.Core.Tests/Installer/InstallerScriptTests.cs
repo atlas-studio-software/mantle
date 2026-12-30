@@ -332,7 +332,7 @@ public class InstallerScriptTests
     }
 
     [Fact]
-    public void The_install_test_goes_back_to_the_pinned_Electron_release_last_and_never_starts_it_there()
+    public void The_install_test_goes_back_to_the_pinned_Electron_release_last_and_starts_it_once_there()
     {
         string script = InstallerFiles.Read("native", "installer", "ci-install-test.ps1");
         Match tag = Regex.Match(CiInstaller(), @"(?m)^\$ElectronTag = 'v([\d.]+)'");
@@ -340,9 +340,14 @@ public class InstallerScriptTests
         Assert.Contains("$electronWant = '" + tag.Groups[1].Value + "'", script);
         string step = Between(script, "Step 'going back: ", "\n} catch {");
         Assert.InRange(script.IndexOf("Remove-Mantle 'removed after electron'", StringComparison.Ordinal), 1, script.IndexOf(step, StringComparison.Ordinal));
-        foreach (string want in new[] { "Run-Program $ElectronSetup '/S'", "$electronExe -PathType Leaf", "-not (Test-Path -LiteralPath $exe)", "-eq $electronWant", "Get-LogonTask 'Mantle Native'", "Remove-Mantle 'going back, removed' -notStarted" })
+        foreach (string want in new[] { "Run-Program $ElectronSetup '/S'", "$electronExe -PathType Leaf", "-not (Test-Path -LiteralPath $exe)", "-eq $electronWant", "Get-LogonTask 'Mantle Native'", "(Text-From $electronLog $from) -match 'features: (started|none started)'", "'Start Mantle'", "(Answer-Hash) -eq $given" })
             Assert.Contains(want, step);
-        Assert.DoesNotMatch(@"Open-Mantle|Go-Live|\bStep '(?!going back)", step);
+        // opened once, after the old setup, from where the log ended then; the removal finds it running, so it must be asked to quit
+        Assert.Equal("Open-Mantle $electronExe", Assert.Single(Regex.Matches(step, @"Open-Mantle \S+").Select(m => m.Value)));
+        int[] order = new[] { "Run-Program $ElectronSetup", "$from = Length-Of $electronLog", "Open-Mantle $electronExe", "Remove-Mantle 'going back, removed'" }.Select(s => step.IndexOf(s, StringComparison.Ordinal)).ToArray();
+        Assert.True(order[0] >= 0 && order.SequenceEqual(order.Order()), string.Join(", ", order));
+        Assert.DoesNotContain("-notStarted", script);
+        Assert.DoesNotMatch(@"Go-Live|\bStep '(?!going back)", step);
     }
 
     // ---- the start at sign-in, taken over from an Electron copy
