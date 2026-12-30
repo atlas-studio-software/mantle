@@ -60,14 +60,16 @@ public partial class StripTests
             Assert.IsTrue(Host.Until(() => (c = Named(Cells(app), front.Title))?.Status.Contains("kept on top", StringComparison.Ordinal) == true && PinX(c!) != null, 5000),
                 "the button does not show the pin: " + Describe(Cells(app)));
 
-            // the badge: a 13 DIP disc of the accent with its ring round it, not inside it
+            // the badge: a 13 DIP disc of the accent (the islands draw no ring round it)
             if (refusedFirst)
             {
                 var pin = c!.E.FindFirstDescendant(cf => cf.ByAutomationId("bar.ontop.pin")).BoundingRectangle;
                 double s = GetDpiForWindow(app.Hwnd) / 96.0;
                 FrameProbe.CursorAway();
                 double wide = 0;
-                Assert.IsTrue(Host.Until(() => (wide = Disc(pin, s)) >= 11.5 && wide <= 14.5, 3000), $"the badge's disc is {wide:0.0} DIP wide, not 13");
+                bool right = Host.Until(() => (wide = Disc(pin, s)) >= 11.5 && wide <= 14.5, 3000);
+                Enlarged(pin, s, "strip-ontop-badge-enlarged");
+                Assert.IsTrue(right, $"the badge's disc is {wide:0.0} DIP wide, not 13");
                 Host.Screenshot("strip-ontop-badge");
             }
 
@@ -102,6 +104,24 @@ public partial class StripTests
         var r = row.BoundingRectangle;
         double s = r.Height / 30.0;   // a row is about 30 DIP tall: near enough to stay left of the words
         return OnTopToastTests.Ink.At(r.Left + 4 * s, r.Top + 4 * s, 24 * s, r.Height - 8 * s);
+    }
+
+    /// The badge and what is round it, ten times as big, saved for a person to look at.
+    static void Enlarged(System.Drawing.Rectangle pin, double s, string name)
+    {
+        int n = (int)Math.Round(16 * s), side = 2 * n + 1;
+        int left = pin.Left + pin.Width / 2 - n, top = pin.Top + pin.Height / 2 - n;
+        var px = Win32.Grab(left, top, side, side);
+        using var big = new System.Drawing.Bitmap(side * 10, side * 10);
+        using (var g = System.Drawing.Graphics.FromImage(big))
+            for (int y = 0; y < side; y++)
+                for (int x = 0; x < side; x++)
+                {
+                    int i = (y * side + x) * 4;
+                    using var ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(px[i + 2], px[i + 1], px[i]));
+                    g.FillRectangle(ink, x * 10, y * 10, 10, 10);
+                }
+        big.Save(Path.Combine(Host.OutDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 
     /// How wide (DIP) the badge's disc is: the longest row of pixels round the pin whose colour is the disc's own.

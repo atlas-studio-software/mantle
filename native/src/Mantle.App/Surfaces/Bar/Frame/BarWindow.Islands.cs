@@ -352,7 +352,8 @@ public sealed partial class BarWindow
                 bool pin = i == 1, warn = i == 3;
                 disc.Background = warn ? _isWarn : _isAccent;
                 if (!warn) t.Foreground = _isAccentOn;
-                if (pin) continue;
+                // the ring round the pin is what makes it 16 in the template: without one the disc is .ontop-badge's own 13
+                if (pin) { disc.Width = 13; disc.Height = 13; disc.CornerRadius = new CornerRadius(6.5); continue; }
                 disc.MinWidth = 16; disc.Height = 16; disc.CornerRadius = new CornerRadius(8);
                 disc.Margin = new Thickness(-12, 2, -7, 0);   // 3 in and 2 down in the 40 x 36 cell; room for "99+" to the left
                 t.FontSize = 11;
