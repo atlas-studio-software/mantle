@@ -91,6 +91,7 @@ public sealed class LauncherPowerTests
         {
             var inputs = new IndexInputs
             {
+                Clock = new Mantle.Core.Tests.Features.ManualTime(),   // the wait for the Store list ends with the list, not with 4 real seconds
                 Roots = fx.Inputs.Roots, ProfileFiles = fx.Inputs.ProfileFiles, ReadStore = fx.Inputs.ReadStore,
                 ReadSleep = _ => Task.FromResult(new SleepStates(true, "", has, has ? "" : "hibernation is off", true, "S3", "", false)),
             };

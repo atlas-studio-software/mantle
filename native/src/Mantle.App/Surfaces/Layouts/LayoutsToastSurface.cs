@@ -37,8 +37,7 @@ internal sealed class LayoutsToastSurface : ISurface
     ISurfaceContext _ctx = null!;
     IDisposable? _sub, _themeSub;
     Window? _win;
-    IntPtr _hwnd, _front;  // _front: what was in front when the pointer came
-    FrameNative.SubclassProc? _proc;
+    IntPtr _hwnd;
     Grid? _root;
     Border? _pane;
     TextBlock? _text, _glyph;
@@ -106,7 +105,7 @@ internal sealed class LayoutsToastSurface : ISurface
         _undo.Click += (_, _) => Undo();
         Grid.SetColumn(_undo, 2);
         ((Grid)_pane.Child).Children.Add(_undo);
-        _pane.PointerEntered += (_, _) => { _over = true; if (Win32.GetForegroundWindow() is var f && f != _hwnd) _front = f; if (_undoing) return; _hold?.Stop(); _fade?.Stop(); _pane!.Opacity = 1; };
+        _pane.PointerEntered += (_, _) => { _over = true; if (_undoing) return; _hold?.Stop(); _fade?.Stop(); _pane!.Opacity = 1; };
         _pane.PointerExited += (_, _) => Left();
         _pane.SizeChanged += (_, _) => Shape();
         if (!LevitateMotion.Reduced()) _pane.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(LayoutsToast.FadeMs) };
@@ -124,7 +123,7 @@ internal sealed class LayoutsToastSurface : ISurface
         WindowKinds.Frameless(_hwnd);
         WindowKinds.StripFrame(_hwnd);
         ClickThrough(true);
-        FrameNative.SetWindowSubclass(_hwnd, _proc ??= Proc, new UIntPtr(0x4D4F), IntPtr.Zero);
+        NeverFront.Keep(_win, _hwnd, "the layouts pop-up", _ctx.Log.Line);   // SNAP-166: it never takes the front
         Win32.SetLayeredWindowAttributes(_hwnd, 0, (byte)(Host.Quiet ? 0 : 255), Win32.LWA_ALPHA);   // WIN-028: a quiet test window draws nothing
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         _ctx.Log.Line("made the pop-up window");
@@ -136,24 +135,6 @@ internal sealed class LayoutsToastSurface : ISurface
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED;
         ex = on || Host.Quiet ? ex | Win32.WS_EX_TRANSPARENT : ex & ~(long)Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-    }
-
-    /// SNAP-166: it never takes the front. NOACTIVATE holds while another app has it, but WinUI gives a pressed window the
-    /// keyboard focus, and Windows then puts it in front when Mantle's own bar was: the front goes straight back there.
-    IntPtr Proc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, IntPtr data)
-    {
-        var res = FrameNative.DefSubclassProc(hwnd, msg, wp, lp);
-        if (msg == 0x0006 /* WM_ACTIVATE */ && (wp.ToInt64() & 0xFFFF) != 0)
-        {
-            IntPtr back = lp != IntPtr.Zero ? lp : _front;
-            _ctx.Dispatcher.PostUi("the layouts pop-up's front", () =>
-            {
-                if (_hwnd != hwnd || Win32.GetForegroundWindow() != hwnd) return;
-                bool ok = back != IntPtr.Zero && back != hwnd && Win32.IsWindowVisible(back) && Win32.SetForegroundWindow(back);
-                _ctx.Log.Line(ok ? "a press put the pop-up in front; the front went back" : "a press put the pop-up in front, and the front could NOT be handed back");
-            });
-        }
-        return res;
     }
 
     /// The window is only the pane's shape: the see-through room round it takes no click and hides nothing.

@@ -198,7 +198,8 @@ internal sealed class PopupHost
     /// up over Mantle's bar (an auto-hidden one stays up while it holds it, and takes the next presses on the bar), the
     /// case of a PC or CI runner that shows it. Nor is a window that is gone, hidden or cloaked. Those fall back to the
     /// desktop (the shell's window), which is what has the keyboard when no app does; no desktop: nothing is raised.
-    static (IntPtr Hwnd, string Words) BackTarget(IntPtr prev)
+    /// (NeverFront asks here too.)
+    internal static (IntPtr Hwnd, string Words) BackTarget(IntPtr prev)
     {
         string why;
         if (prev == IntPtr.Zero) why = "no window had it";

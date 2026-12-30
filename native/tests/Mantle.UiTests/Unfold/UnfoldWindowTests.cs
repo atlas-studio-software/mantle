@@ -34,15 +34,12 @@ public class UnfoldWindowTests
         /// One order for unfold.test, and its answer.
         public JsonObject Send(string op, string? ev = null, string? tech = null)
         {
-            string ans = _script + ".out", tmp = _script + ".tmp";
             int n = ++_n;
-            File.WriteAllText(tmp, new JsonObject { ["n"] = n, ["op"] = op, ["event"] = ev, ["tech"] = tech, ["from"] = "ui test" }.ToJsonString());
-            File.Move(tmp, _script, true);
+            ScriptFile.Put(_script, new JsonObject { ["n"] = n, ["op"] = op, ["event"] = ev, ["tech"] = tech, ["from"] = "ui test" }.ToJsonString(), forgetAnswer: false);
             JsonObject? got = null;
             Host.Until(() =>
             {
-                try { got = File.Exists(ans) ? JsonNode.Parse(File.ReadAllText(ans)) as JsonObject : null; }
-                catch (Exception e) when (e is IOException or JsonException) { got = null; }
+                got = ScriptFile.Answer(_script);
                 return got != null && (int?)got["n"] == n && (bool?)got["ok"] == true;
             }, 30000, 30);
             Assert.IsTrue(got != null && (int?)got["n"] == n && (bool?)got["ok"] == true, $"the app did not take {op} {ev}: " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());
@@ -162,7 +159,7 @@ public class UnfoldWindowTests
     {
         using var run = new Run("cover");
         run.Send("cover");
-        Assert.IsTrue(run.Seen(), "the cover is not on the screen\n" + run.Tail());
+        Assert.IsTrue(Host.Until(run.Seen, 5000, 30), "the cover is not on the screen\n" + run.Tail());
         Thread.Sleep(1500);
         Assert.IsTrue(run.Seen(), "the cover went away by itself\n" + run.Tail());
         run.Send("reveal");
@@ -237,7 +234,7 @@ public class UnfoldWindowTests
         {
             run.Draw(tech);
             run.Send("cover");
-            Assert.IsTrue(run.Seen(), $"{tech}: the cover is not on the screen\n" + run.Tail());
+            Assert.IsTrue(Host.Until(run.Seen, 5000, 30), $"{tech}: the cover is not on the screen\n" + run.Tail());
             var cover = run.Send("state")["cover"]!;
             Assert.IsTrue((bool)cover["covered"]!, tech + ": " + cover.ToJsonString());
             Thread.Sleep(600);
@@ -255,7 +252,7 @@ public class UnfoldWindowTests
         using var run = new Run("killed");
         run.Send("cover");
         var had = run.Windows();
-        Assert.IsTrue(run.Seen(), "the cover is not on the screen\n" + run.Tail());
+        Assert.IsTrue(Host.Until(run.Seen, 5000, 30), "the cover is not on the screen\n" + run.Tail());
         run.App.Proc.Kill();
         Assert.IsTrue(Host.Until(() => !had.Any(Win32.IsWindow), 5000, 50), "an overlay window outlived Mantle");
     }

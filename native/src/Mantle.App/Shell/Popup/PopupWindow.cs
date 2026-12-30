@@ -84,6 +84,7 @@ internal sealed class PopupWindow
         Win32.SetWindowLongPtr(Hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(Hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(Hwnd);
+        if (!focusable) NeverFront.Keep(Win, Hwnd, "pop-up " + logName, Host.Log.Line);
         if (_glassFill is { } f) {
             // the layers sit at the window's top-left (the pop-up fills its window above the motion slack)
             Glass = new GlassLayer("pop-up " + logName, Hwnd, new CornerRadius(16), _ => (Rect.Left, Rect.Top), plain => f.Visibility = plain ? Visibility.Visible : Visibility.Collapsed);

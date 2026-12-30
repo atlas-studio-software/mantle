@@ -33,6 +33,9 @@ public sealed class ManualTime : TimeProvider
 
     public int PendingTimers { get { lock (_timers) return _timers.Count(t => t.Due != null); } }
 
+    /// How many timers go off in exactly this long: a test finds the one its own call set, whatever else is waiting.
+    public int DueIn(double ms) { lock (_timers) return _timers.Count(t => t.Due == _ticks + (long)(ms * TimeSpan.TicksPerMillisecond)); }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var t = new Timer(this, callback, state);

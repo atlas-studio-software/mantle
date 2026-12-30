@@ -154,6 +154,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        NeverFront.Keep(_win, _hwnd, "the volume pill", _ctx.Log.Line);
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
             // the pane paints the desktop still lined up with the screen under one tint, under its 1 px edge too; no still:
             // its own face (and the log says why)

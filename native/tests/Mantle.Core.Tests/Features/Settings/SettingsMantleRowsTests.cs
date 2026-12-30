@@ -35,7 +35,9 @@ public class SettingsMantleRowsTests
         await body(r, t);
     });
 
-    static async Task Settle(Rig r, PageTest t) { for (int i = 0; i < 40; i++) { await Task.Yield(); r.Time.AdvanceMs(10); t.AdvanceMs(10); } }
+    /// All of it on the test's own thread, like the page and the host here: a yield went to the pool (an open page has no
+    /// context), so on a busy PC each round waited for a free thread and a run of options took longer than the loop's guard.
+    static Task Settle(Rig r, PageTest t) { for (int i = 0; i < 40; i++) { r.Time.AdvanceMs(10); t.AdvanceMs(10); } return Task.CompletedTask; }
 
     static JsonElement? Saved(Rig r, string file, string key) => r.Stores.Get(file).TryGet(key, out var v) ? v : null;
 

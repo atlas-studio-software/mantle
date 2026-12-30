@@ -562,6 +562,30 @@ public class ScreenRecTests
         Assert.IsFalse(Ours(mid, y), "a closed card still takes the clicks where it was");
     }
 
+    /// With Mantle's own bar in front a press on the control or the card does its work and the bar keeps the front (NeverFront.cs).
+    [TestMethod]
+    public void A_press_on_the_control_and_the_card_leaves_the_front_with_the_bar()
+    {
+        using var si = Stand();
+        using var app = Launch("uitest-rec-front", si);
+        using var guard = new ForegroundGuard("uitest-rec-front", app.Proc.Id);
+        void Pressed(string id, string what, Func<bool> did)
+        {
+            guard.Require(Win32.GetForegroundWindow() == app.Hwnd, what + " took the front by being shown");
+            Click(El(app, id)!);
+            Assert.IsTrue(Host.Until(did, 20000), what + ": the press did nothing\n" + Tail(app));
+            Host.Until(() => Win32.GetForegroundWindow() == app.Hwnd, 2000);
+            Thread.Sleep(400);   // and it is still there a moment later
+            guard.Require(Win32.GetForegroundWindow() == app.Hwnd, what + ": the press left something else in front\n" + Tail(app));
+        }
+        guard.Front(app.Hwnd, "Mantle's bar was not given the front");
+        Second(app, "--test-surface=show:screenrec");
+        Running(app);
+        Pressed("rec.stop", "the recording control", () => Name(app, "rec.title") == "Recording saved");
+        Thread.Sleep(700);   // the card has grown to its size
+        Pressed("rec.copy", "the recording card", () => Name(app, "rec.status").StartsWith("Copied", StringComparison.Ordinal));
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint what, uint p, out int on, uint how);
     [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();

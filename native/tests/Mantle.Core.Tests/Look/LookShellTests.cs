@@ -14,9 +14,14 @@ using Xunit;
 
 namespace Mantle.Core.Tests.Look;
 
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LookShellAlone { public const string Name = "look shell alone"; }
+
 // The look as App.xaml.cs wires it (main.js getTheme + getLook + COMMANDS theme.* / look.*): the theme core and the
 // look host behind one lock, the generated commands, the "theme" / "look" rebroadcast on the host thread, Match
 // Windows through a scratch key, and the --theme pin. Real host thread, real folder watcher, scratch folders only.
+// Alone: four of these time a promise of one real second, which says nothing while the whole suite wants the processor.
+[Collection(LookShellAlone.Name)]
 public class LookShellTests
 {
     /// A log whose lines carry the ms since the rig was made, so a slow follow shows which step took the time.

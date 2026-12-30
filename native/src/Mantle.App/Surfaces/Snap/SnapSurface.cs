@@ -477,6 +477,7 @@ internal sealed partial class SnapSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        NeverFront.Keep(win, _hwnd, "the snap overlay", _ctx.Log.Line);
         void Gone(string why)
         {
             if (!ReferenceEquals(win, _win)) return;                       // our own DropWindow, or already said

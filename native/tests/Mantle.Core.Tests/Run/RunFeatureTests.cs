@@ -291,21 +291,26 @@ public sealed class RunFeatureTests
         using var asleep = new System.Threading.ManualResetEventSlim();
         try
         {
-            w.Stat = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return true; };
-            w.List = _ => { asleep.Wait(TimeSpan.FromSeconds(20)); return []; };
-            int idle = w.Time.PendingTimers;
-            async Task GivenUpAfter(Task asked, int ms)
+            w.Stat = _ => { asleep.Wait(TimeSpan.FromSeconds(60)); return true; };
+            w.List = _ => { asleep.Wait(TimeSpan.FromSeconds(60)); return []; };
+            async Task GivenUpAfter(Func<Task> ask, int ms)
             {
-                for (int i = 0; i < 400 && w.Time.PendingTimers <= idle; i++) await Task.Delay(5);
+                // the call's own timer, not any timer: one left from the start could end in the first call, and the second
+                // then waited for a count that never came, until the share itself woke up
+                int others = w.Time.DueIn(ms);
+                var since = System.Diagnostics.Stopwatch.StartNew();
+                var asked = ask();
+                while (w.Time.DueIn(ms) <= others && !asked.IsCompleted && since.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(5);
+                Assert.True(w.Time.DueIn(ms) > others, $"nothing was set to give up in {ms} ms (asked {since.ElapsedMilliseconds} ms ago, answered: {asked.IsCompleted})");
                 w.Time.AdvanceMs(ms - 1);
                 await Task.Delay(20);
                 Assert.False(asked.IsCompleted, "given up before " + ms + " ms");
                 w.Time.AdvanceMs(1);
                 await asked;
             }
-            await GivenUpAfter(w.Call("complete", new JsonObject { ["typed"] = @"\\sleepy\share\f" }), 800);
+            await GivenUpAfter(() => w.Call("complete", new JsonObject { ["typed"] = @"\\sleepy\share\f" }), 800);
             // "Documents" is asked of the disk once (from the profile), then it is a name for Windows
-            await GivenUpAfter(w.Exec("Documents"), 1500);
+            await GivenUpAfter(() => w.Exec("Documents"), 1500);
         }
         finally { asleep.Set(); }
     });

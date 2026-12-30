@@ -141,6 +141,55 @@ public class InstallerScriptTests
         Assert.Contains("-Uninstall -OnlyIfExe \"$INSTDIR\\${EXE}\"", Uninstall(nsi));
     }
 
+    [Fact]
+    public void INST001_the_setup_wears_the_icon_the_Electron_installer_draws_in_nine_sizes()
+    {
+        string nsi = Nsi(), build = InstallerFiles.Read("native", "installer", "build-installer.ps1");
+        Assert.Contains("Icon \"${ICON}\"\nUninstallIcon \"${ICON}\"\n", nsi);
+        Assert.Contains("& node (Join-Path $repo 'installer\\make-icon.js') $icon", build);
+        Assert.Contains("\"/DICON=$icon\"", build);
+        Assert.Contains("const SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64, 128, 256]);", InstallerFiles.Read("installer", "make-icon.js"));
+    }
+
+    [Fact]
+    public void INST006_the_Start_menu_starts_Mantle_with_no_flag_the_restore_entry_says_what_it_does_and_the_desktop_stays_clean()
+    {
+        string nsi = Nsi();
+        var made = Regex.Matches(nsi, @"(?m)^\s*CreateShortCut .+$").Select(m => m.Value.Trim()).ToArray();
+        Assert.Equal(new[] {
+            @"CreateShortCut ""${MENU}\Mantle.lnk"" ""$INSTDIR\${EXE}"" """" ""$INSTDIR\${EXE}"" 0",
+            @"CreateShortCut ""${MENU}\Restore Windows taskbar.lnk"" ""$INSTDIR\tools\restore-windows-native.cmd"" """" ""$INSTDIR\${EXE}"" 0 SW_SHOWNORMAL """" ""Puts the Windows taskbar back the way it was before Mantle, with no Mantle running""",
+        }, made);
+        Assert.Matches(@"!define MENU ""\$SMPROGRAMS\\Mantle""", nsi);
+        Assert.DoesNotContain("$DESKTOP", nsi);
+    }
+
+    [Fact]
+    public void INST007_the_restore_entry_goes_past_the_script_policy_says_how_it_ended_and_waits_for_a_key()
+    {
+        string cmd = Regex.Replace(InstallerFiles.Read("native", "tools", "restore-windows-native.cmd"), @"(?m)^rem .*\n", "");
+        Assert.Matches(@"(?s)powershell\.exe"" -NoProfile -ExecutionPolicy Bypass -File ""%~dp0restore-windows-native\.ps1"" %\*\nset ""MANTLE_RESTORE_CODE=%ERRORLEVEL%""\n" +
+            @".*if ""%MANTLE_RESTORE_CODE%""==""0"" \(\n  echo Windows is back the way it was\. You can close this window\.\n\) else \(\n" +
+            @"  echo The taskbar is not confirmed back yet\. Run this again, or press Ctrl\+Shift\+Esc,\n  echo select Windows Explorer, then Restart\.\n\)\n" +
+            @".*\npause\nexit /b %MANTLE_RESTORE_CODE%\n$", cmd);
+    }
+
+    [Fact]
+    public void INST013_the_box_says_the_reason_and_the_way_back_and_Retry_checks_again()
+    {
+        string back = Between(Nsi(), "Function ${UN}mantleBack", "FunctionEnd");
+        Assert.Matches(@"(?s)\$\{Do\}.*put-windows-back-native\.ps1.*MessageBox MB_RETRYCANCEL\|MB_ICONEXCLAMATION ""Mantle could not confirm that Windows is back the way it was, so none of Mantle's files were touched\." +
+            @"[^""]*\$R9[^""]*Start menu > Mantle > Restore Windows taskbar[^""]*Ctrl\+Shift\+Esc, select Windows Explorer, then Restart\."" /SD IDCANCEL IDRETRY again\s.*Quit\s+again:\s+\$\{Loop\}", back);
+    }
+
+    [Fact]
+    public void INST015_a_start_at_sign_in_that_stays_is_said_with_its_reason_and_the_removal_goes_on()
+    {
+        string part = Between(Uninstall(Nsi()), "-Uninstall -OnlyIfExe", "Call un.mantleBack");
+        Assert.Contains("Mantle's start at sign-in could not be taken away ($R9). Mantle is still being removed: delete the task named Mantle Native in Task Scheduler.", part);
+        Assert.DoesNotMatch(@"\b(Quit|Abort)\b", part);
+    }
+
     // ---- the one version number (docs/lanes/install.md "The version")
 
     [Fact]

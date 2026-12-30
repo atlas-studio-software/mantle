@@ -153,7 +153,8 @@ public class LookCameraTests
             var (cam, ear) = Start(() => new LookStills(dir), 600);
             Assert.True(ear.Next(LookSay.Seen).Sight.Face);
             Say("empty");
-            for (int i = 0; ear.Next(LookSay.Seen).Sight.Face; i++) Assert.True(i < 50);
+            var since = System.Diagnostics.Stopwatch.StartNew();   // not so many looks: they pile up while this thread is put aside
+            while (ear.Next(LookSay.Seen).Sight.Face) Assert.True(since.Elapsed < TimeSpan.FromSeconds(20), "it still shows the first still");
             Say("unplugged");
             Assert.Equal(LookCameraException.Gone, ear.Next(LookSay.Failed).Reason);
             Say("none");
@@ -164,7 +165,15 @@ public class LookCameraTests
         }
         finally { Directory.Delete(dir, true); }
 
-        void Say(string now) { string p = Path.Combine(dir, "next.txt"); File.WriteAllText(p, now); File.Move(p, Path.Combine(dir, "now.txt"), true); }
+        // Windows refuses the swap while the camera's thread is just reading the file: it is asked again
+        void Say(string now)
+        {
+            string p = Path.Combine(dir, "next.txt");
+            File.WriteAllText(p, now);
+            for (var since = System.Diagnostics.Stopwatch.StartNew(); ; Thread.Sleep(5))
+                try { File.Move(p, Path.Combine(dir, "now.txt"), true); return; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && since.Elapsed < TimeSpan.FromSeconds(20)) { }
+        }
     }
 
     [Fact]

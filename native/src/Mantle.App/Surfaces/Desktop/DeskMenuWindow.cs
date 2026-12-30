@@ -124,6 +124,7 @@ internal sealed class DeskMenuWindow
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        NeverFront.Keep(_win, _hwnd, "the desktop menu", ctx.Log.Line);
         // the see-through look (look.md SEE-013): the panel paints the desktop still lined up with the screen under one tint
         // (its own fill with no still); its picture's corner is the window's plus the clear margin
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook)
@@ -180,7 +181,8 @@ internal sealed class DeskMenuWindow
         _win.AppWindow.Resize(new global::Windows.Graphics.SizeInt32(W, H));
     }
 
-    /// The drop shadow round the panel, redrawn only when the size, scale or theme changed.
+    /// The drop shadow round the panel, redrawn only when the size, scale or theme changed. Drawn off the UI thread: the
+    /// first one fades in under the menu, a later one takes the place of the one before it.
     void Shadow()
     {
         if (_panel.ActualWidth <= 0 || _root.ActualWidth <= 0 || _root.XamlRoot == null) return;
@@ -190,12 +192,17 @@ internal sealed class DeskMenuWindow
         string key = FormattableString.Invariant($"{w}x{h}@{scale}:{box}:{_dark}");
         if (key == _shadowKey) return;
         _shadowKey = key;
-        var img = new Image {
-            Source = Mantle.App.Surfaces.Osd.CssShadow.Bitmap(w, h, scale, new[] { box }, _dark ? ShadowDark : ShadowLight),
-            Width = w / scale, Height = h / scale, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        };
-        _shadowHost.Children.Clear();
-        _shadowHost.Children.Add(img);
+        Mantle.App.Surfaces.Osd.CssShadow.Later(_win.DispatcherQueue, "the desktop menu's shadow", w, h, scale, new[] { box }, _dark ? ShadowDark : ShadowLight, (bmp, why) => {
+            if (_closed || key != _shadowKey) return;   // a newer size or theme is on its way
+            if (bmp == null) { _shadowKey = ""; _ctx.Log.Line("the menu's shadow could not be drawn (" + why + ")"); return; }
+            var img = new Image {
+                Source = bmp, Width = w / scale, Height = h / scale, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            };
+            bool first = _shadowHost.Children.Count == 0;
+            _shadowHost.Children.Clear();
+            _shadowHost.Children.Add(img);
+            if (first) Mantle.App.Surfaces.Osd.CssShadow.Arrive(img);
+        });
     }
 
     bool Inside(int x, int y) => x >= _at.X && x < _at.Right && y >= _at.Y && y < _at.Bottom;

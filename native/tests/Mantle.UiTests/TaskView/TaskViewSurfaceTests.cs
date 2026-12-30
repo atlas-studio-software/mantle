@@ -61,13 +61,11 @@ public class TaskViewSurfaceTests
         {
             var o = new JsonObject { ["n"] = ++_n, ["press"] = press };
             if (list != null) o["list"] = list;
-            string ans = _script + ".out", tmp = _script + ".tmp";
             JsonObject? got = null;
-            Assert.IsTrue(Host.Until(() => { try { File.Delete(ans); File.WriteAllText(tmp, o.ToJsonString()); File.Move(tmp, _script, true); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }, 3000, 20), "the script file could not be written");
+            ScriptFile.Put(_script, o.ToJsonString());
             Host.Until(() =>
             {
-                try { got = File.Exists(ans) ? JsonNode.Parse(File.ReadAllText(ans)) as JsonObject : null; }
-                catch (Exception e) when (e is IOException or JsonException) { got = null; }
+                got = ScriptFile.Answer(_script);
                 return got != null && (bool?)got["ok"] == true;
             }, 20000, 30);
             Assert.IsTrue(got != null && (bool?)got["ok"] == true, "the app did not take the press: " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());

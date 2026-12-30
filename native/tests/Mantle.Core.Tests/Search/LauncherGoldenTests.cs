@@ -101,6 +101,7 @@ public sealed class LauncherGoldenTests
             string powercfg = S(fx, "powercfg")!, store = S(fx, "store")!;
             Inputs = new IndexInputs
             {
+                Clock = new Mantle.Core.Tests.Features.ManualTime(),   // the wait for the Store list ends with the list, not with 4 real seconds
                 Roots = [new StartMenuRoot(Pd, "all users"), new StartMenuRoot(Ad, "you")],
                 ProfileFiles = ProfileCommands.Candidates(home, null),
                 ReadSleep = _ => Task.FromResult(PowerRows.ParseSleepStates(powercfg)),

@@ -172,6 +172,7 @@ internal sealed class ScreenRecSurface : ISurface
 
         _win = new Window { Title = "Mantle Recording", Content = _root };
         _hwnd = RecWindow.Shape(_win, _ctx, noActivate: true);
+        Mantle.App.Shell.Windowing.NeverFront.Keep(_win, _hwnd, "the recording control", _ctx.Log.Line);
         RecWindow.HideFromCapture(_hwnd, _ctx);
         _ctx.Log.Line("made the recording window");
     }

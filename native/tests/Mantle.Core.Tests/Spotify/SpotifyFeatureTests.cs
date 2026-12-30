@@ -193,6 +193,7 @@ public class SpotifyFeatureTests
         var log = new ListLog();
         var svc = new LauncherService(new IndexInputs
         {
+            Clock = k.T,   // the wait for the Store list ends with the list, never with 4 real seconds on a busy PC
             Roots = [], ProfileFiles = [], ReadSleep = _ => Task.FromResult(PowerRows.ParseSleepStates("")),
             ReadStore = _ => Task.FromResult(new StoreRead(true, [new StoreApp("Spotify", "Spotify.exe")], "")),
         }, test: false, log) { Seams = new LaunchSeams { Start = p => { opened.Add(p.FileName); return (1, null); } } };

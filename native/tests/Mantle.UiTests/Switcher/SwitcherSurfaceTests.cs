@@ -53,15 +53,11 @@ public class SwitcherSurfaceTests
         public JsonObject Play(params JsonObject[] events)
         {
             string text = new JsonObject { ["n"] = ++_n, ["events"] = new JsonArray(events.Select(e => (JsonNode)e).ToArray()) }.ToJsonString();
-            string ans = _script + ".out", tmp = _script + ".tmp";
-            File.Delete(ans);
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, _script, true);
+            ScriptFile.Put(_script, text);
             JsonObject? got = null;
             Host.Until(() =>
             {
-                try { got = File.Exists(ans) ? JsonNode.Parse(File.ReadAllText(ans)) as JsonObject : null; }
-                catch (Exception e) when (e is IOException or JsonException) { got = null; }
+                got = ScriptFile.Answer(_script);
                 return got != null && (bool?)got["ok"] == true;
             }, 8000, 40);
             Assert.IsTrue(got != null && (bool?)got["ok"] == true, "the app did not take the events: " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());

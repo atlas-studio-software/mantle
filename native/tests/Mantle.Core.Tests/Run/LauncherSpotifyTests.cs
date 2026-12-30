@@ -38,6 +38,7 @@ public sealed class LauncherSpotifyTests : IDisposable
     {
         var svc = new LauncherService(new IndexInputs
         {
+            Clock = new Mantle.Core.Tests.Features.ManualTime(),   // the wait for the Store list ends with the list, not with 4 real seconds
             Roots = _fx.Inputs.Roots, ProfileFiles = _fx.Inputs.ProfileFiles, ReadSleep = _fx.Inputs.ReadSleep,
             ReadStore = _ => Task.FromResult(new StoreRead(true, [new StoreApp("Spotify Store", StoreId), new StoreApp("Spotify By Id", "Spotify.exe")], "")),
         }, test, _log)

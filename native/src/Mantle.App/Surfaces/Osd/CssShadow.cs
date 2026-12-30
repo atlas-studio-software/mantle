@@ -1,7 +1,14 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading.Tasks;
+using Mantle.App.Shell;
+using Mantle.Core.Platform;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Mantle.App.Surfaces.Osd;
@@ -34,36 +41,17 @@ internal static class CssShadow
         new(0, 26, 56, -28, 14, 18, 38, .30),
     };
 
-    /// The bitmap (w x h physical px) of the layers round every box, at <paramref name="scale"/> px per DIP.
+    /// The layers round every box (w x h physical px, <paramref name="scale"/> px per DIP) into <paramref name="px"/>
+    /// (w x h x 4 bytes or more), on ANY thread and never on the UI thread: the three Gaussians are plain arithmetic, and
+    /// they held it for ~0.8 s at start on a CI runner (lane native-r8-startup). The bitmap is then made there with
+    /// <see cref="FromPixels"/>; <see cref="Later"/> is both, for a picture nobody keeps.
     /// <remarks>
-    /// No garbage: the working planes are unmanaged memory, freed before return, and the BGRA bytes go through one
-    /// reused buffer. The first version allocated ~90 bytes per pixel on the managed heap (about 9 MB per OSD size, more
+    /// No garbage: the working planes are unmanaged memory, freed before return, and the BGRA bytes go through a rented
+    /// or kept buffer. The first version allocated ~90 bytes per pixel on the managed heap (about 9 MB per OSD size, more
     /// per toast card), which brought the first full garbage collection to the first seconds of a run; after a full
     /// collection a theme change stopped Mantle (see SeeThroughBackdrop: the windows' backdrop handler is then called
     /// with no target; CI run 42777700651 forced one collection with no shadow code and crashed 4 of 4).
     /// </remarks>
-    public static WriteableBitmap Bitmap(int w, int h, double scale, IReadOnlyList<Box> boxes, IReadOnlyList<Layer> layers)
-    {
-        w = Math.Max(1, w); h = Math.Max(1, h);
-        var bmp = new WriteableBitmap(w, h);
-        lock (Gate)
-        {
-            int bytes = w * h * 4;
-            if (s_px.Length < bytes) s_px = new byte[bytes];
-            Pixels(w, h, scale, boxes, layers, s_px.AsSpan(0, bytes));
-            s_px.CopyTo(0, bmp.PixelBuffer, 0, bytes);
-        }
-        bmp.Invalidate();
-        return bmp;
-    }
-
-    static readonly object Gate = new();
-    static byte[] s_px = Array.Empty<byte>();   // the BGRA bytes, reused (grown to the largest size asked for)
-
-    /// The same pixels as <see cref="Bitmap"/> into <paramref name="px"/> (w x h x 4 bytes or more), on ANY thread: the
-    /// blur is pure arithmetic on its own unmanaged planes, so a caller can run it off the UI thread and make the bitmap
-    /// there with <see cref="FromPixels"/> (lane native-r8-startup: the OSD's light shadow held the UI thread ~0.8 s at
-    /// start on a CI runner).
     public static void Into(byte[] px, int w, int h, double scale, IReadOnlyList<Box> boxes, IReadOnlyList<Layer> layers)
     {
         w = Math.Max(1, w); h = Math.Max(1, h);
@@ -78,6 +66,43 @@ internal static class CssShadow
         px.CopyTo(0, bmp.PixelBuffer, 0, w * h * 4);
         bmp.Invalidate();
         return bmp;
+    }
+
+    /// <summary>The picture, drawn on a pool thread and handed to <paramref name="landed"/> on the UI thread: the bitmap, or
+    /// null and why it could not be drawn. The caller asks itself there whether it still wants this one.</summary>
+    /// <param name="what">What the picture is for ("the desktop menu's shadow"), as the exit gate's log names it.</param>
+    public static void Later(DispatcherQueue q, string what, int w, int h, double scale, Box[] boxes, Layer[] layers, Action<WriteableBitmap?, string> landed)
+    {
+        w = Math.Max(1, w); h = Math.Max(1, h);
+        _ = Task.Run(() =>
+        {
+            byte[]? px = null;
+            string why = "";
+            try { px = ArrayPool<byte>.Shared.Rent(w * h * 4); Into(px, w, h, scale, boxes, layers); }
+            catch (Exception e) { why = PlatformWords.Why(e); }
+            q.PostUi(what, () =>
+            {
+                var bmp = why.Length == 0 ? FromPixels(px!, w, h) : null;
+                if (px != null) ArrayPool<byte>.Shared.Return(px);
+                landed(bmp, why);
+            });
+        });
+    }
+
+    /// How long a shadow that comes after its panel takes to come in: about the panel's own fade.
+    public const int ArriveMs = 120;
+
+    /// A shadow whose panel is on the screen already comes in with a short fade instead of standing there from one frame to
+    /// the next. Opacity only, so it is the same with Windows' animation effects off. The picture's own visual: whatever
+    /// moves or fades the panel is on an element above it.
+    public static void Arrive(Image picture)
+    {
+        var v = ElementCompositionPreview.GetElementVisual(picture);
+        var a = v.Compositor.CreateScalarKeyFrameAnimation();
+        a.Duration = TimeSpan.FromMilliseconds(ArriveMs);
+        a.InsertKeyFrame(0, 0);
+        a.InsertKeyFrame(1, 1, v.Compositor.CreateLinearEasingFunction());
+        v.StartAnimation("Opacity", a);
     }
 
     /// The premultiplied BGRA pixels (w x h) into px: the planes live in one unmanaged block.

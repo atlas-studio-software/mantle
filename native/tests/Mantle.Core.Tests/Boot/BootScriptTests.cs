@@ -82,6 +82,21 @@ public class BootScriptTests
     }
 
     [Fact]
+    public void BOOT006_a_program_that_is_not_there_or_not_named_is_said_and_nothing_is_registered()
+    {
+        using var d = new TestDir("boot");
+        string gone = d.File("MantleNative.exe");
+        foreach (var (args, said) in new[] { (new[] { "-Exe", gone }, "install-autostart: no MantleNative.exe at " + gone), (Array.Empty<string>(), "install-autostart: -Exe <path to MantleNative.exe> is required") })
+        {
+            var r = DryRun("install-autostart.ps1", args);
+            if (r == null) return;
+            Assert.Equal(1, r.Value.Code);
+            Assert.Contains(r.Value.Lines, l => l.StartsWith(said, StringComparison.Ordinal));
+            Assert.DoesNotContain(r.Value.Lines, l => l.Contains("schtasks", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void BOOT008_the_installers_OnlyIfExe_says_what_LogonTask_OnlyIfExe_says()
     {
         const string exe = @"C:\Apps\Mantle Native\MantleNative.exe";

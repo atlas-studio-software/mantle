@@ -89,15 +89,11 @@ public class SnapSurfaceTests
         {
             o["n"] = ++_n;
             string text = o.ToJsonString();
-            string ans = _script + ".out", tmp = _script + ".tmp";
-            File.Delete(ans);
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, _script, true);
+            ScriptFile.Put(_script, text);
             JsonObject? got = null;
             Host.Until(() =>
             {
-                try { got = File.Exists(ans) ? JsonNode.Parse(File.ReadAllText(ans)) as JsonObject : null; }
-                catch (Exception e) when (e is IOException or JsonException) { got = null; }
+                got = ScriptFile.Answer(_script);
                 return got != null && (bool?)got["ok"] == true;
             }, ms, 40);
             Assert.IsTrue(got != null && (bool?)got["ok"] == true, bad + ": " + (got?.ToJsonString() ?? "no answer") + "\n" + Tail());

@@ -206,6 +206,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        NeverFront.Keep(_win, _hwnd, "the emoji panel", _ctx.Log.Line);
         Window made = _win;
         _win.AppWindow.Closing += (_, e) => { e.Cancel = true; Close("esc"); };
         _win.Closed += (_, _) => { if (made == _win && !_dropping) { _win = null; Broke("closed by itself"); } };

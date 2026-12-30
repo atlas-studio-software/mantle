@@ -68,6 +68,7 @@ internal sealed class ToastsSurface : ISurface
         public Mantle.App.Shell.Glass.GlassLayer? Glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
         public bool GlassUp;                               // the picture is painted, so the face's own fill is off
         public Image Shadow = null!;
+        public string ShadowKey = "";                      // the shadow it has or waits for, "" = none
         public Button X = null!;
         public TextBlock? Note, Say;
         public StackPanel? Buttons;                        // its row of buttons: an alarm's all rest while one is answered
@@ -172,6 +173,7 @@ internal sealed class ToastsSurface : ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
+        NeverFront.Keep(_win, _hwnd, "the notification cards", _ctx.Log.Line);
         _ctx.Log.Line("window made");
     }
 
@@ -974,14 +976,24 @@ internal sealed class ToastsSurface : ISurface
     static string Ink(object? b) => b is SolidColorBrush s ? OwnedInk.Hex(s.Color) : b == null ? "(none)" : b.GetType().Name;
 
     /// The light drop shadow of one card (--lg-shadow by CssShadow, moving with the card); dark has none (toasts.css).
+    /// Drawn off the UI thread: the first one fades in under its card, a later one takes the place of the one before it.
     void Shade(Item it)
     {
-        if (_dark || it.El.ActualWidth <= 0) { it.Shadow.Source = null; return; }
+        if (_dark || it.El.ActualWidth <= 0) { it.Shadow.Source = null; it.ShadowKey = ""; return; }
         double scale = _root?.XamlRoot?.RasterizationScale ?? 1;
         double w = it.El.ActualWidth + 2 * ShadowPad, h = it.El.ActualHeight + 2 * ShadowPad;
         // the ring (0 0 0 1px edge-out) is part of the box the shadow is cast from
         var box = new CssShadow.Box(ShadowPad - 1, ShadowPad - 1, it.El.ActualWidth + 2, it.El.ActualHeight + 2, D("LgRPop") + 1);
-        it.Shadow.Source = CssShadow.Bitmap((int)Math.Ceiling(w * scale), (int)Math.Ceiling(h * scale), scale, new[] { box }, CssShadow.LightLg);
+        string key = FormattableString.Invariant($"{box}@{scale}");
+        if (key == it.ShadowKey) return;
+        it.ShadowKey = key;
+        CssShadow.Later(_ctx.Dispatcher, "a notification card's shadow", (int)Math.Ceiling(w * scale), (int)Math.Ceiling(h * scale), scale, new[] { box }, CssShadow.LightLg, (bmp, why) => {
+            if (key != it.ShadowKey) return;   // a newer size, or dark by now
+            if (bmp == null) { it.ShadowKey = ""; _ctx.Log.Line("a card's shadow could not be drawn (" + why + ")"); return; }
+            bool first = it.Shadow.Source == null;
+            it.Shadow.Source = bmp;
+            if (first) CssShadow.Arrive(it.Shadow);
+        });
     }
 
     /// --hud-face: light = --lg-fill-strong three times over (one flat colour), dark = --lg-fill-pop.

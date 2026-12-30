@@ -29,8 +29,10 @@ internal sealed partial class TopBarSurface
     /// The room --lg-shadow's farthest layer needs under its box: 26 down + 56 blur - 28 spread.
     const double ShadowAir = 56;
     const int EdgesSettleMs = 100;
-    /// Made shadows by size, for the open menu only: a redraw per arrow key draws no picture again.
-    readonly Dictionary<(int W, int H, double Scale), WriteableBitmap> _shadows = new();
+    /// Made shadows by size, for the open menu only: a redraw per arrow key draws no picture again. null = being drawn, off
+    /// the UI thread.
+    readonly Dictionary<(int W, int H, double Scale), WriteableBitmap?> _shadows = new();
+    int _shadowsOf;   // one more with each menu closed or repainted: a picture asked for before it is not kept
     DispatcherQueueTimer? _edgesT;
     Dd? _edgesOf;
 
@@ -48,22 +50,38 @@ internal sealed partial class TopBarSurface
         }
         else if (!_dark && dd.Shadow == null)
         {
-            dd.Shadow = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, Opacity = dd.Box.Opacity };
+            // the picture in a box of its own: the box shows, moves and fades with the dropdown, the picture has its own fade
+            dd.Shadow = new Grid { IsHitTestVisible = false, Opacity = dd.Box.Opacity, Children = { new Image { Stretch = Stretch.Fill } } };
             _menus.Children.Insert(_menus.Children.IndexOf(dd.Box), dd.Shadow);
         }
         double w = dd.Box.ActualWidth, h = dd.Box.ActualHeight;
         if (w <= 0 || h <= 0) return;
         EdgesAt(dd, w, h);
-        if (dd.Shadow is not Image img) return;
+        if (dd.Shadow is not Grid { Children: [Image img] }) return;
         double scale = _root.XamlRoot?.RasterizationScale is double s && s > 0 ? s : 1;
         int pw = (int)Math.Ceiling((w + 2 * ShadowAir) * scale), ph = (int)Math.Ceiling((h + 2 * ShadowAir) * scale);
         if (!_shadows.TryGetValue((pw, ph, scale), out var bmp))
         {
-            bmp = _shadows[(pw, ph, scale)] = CssShadow.Bitmap(pw, ph, scale, new[] { new CssShadow.Box(ShadowAir, ShadowAir, w, h, dd.Box.CornerRadius.TopLeft) }, CssShadow.LightLg);
-            if (_test) _ctx.Log.Line(FormattableString.Invariant($"dropdown shadow drawn: {w:0} x {h:0} DIP"));
+            var key = (pw, ph, scale);
+            int of = _shadowsOf;
+            _shadows[key] = null;
+            CssShadow.Later(_win.DispatcherQueue, "a dropdown's shadow", pw, ph, scale, new[] { new CssShadow.Box(ShadowAir, ShadowAir, w, h, dd.Box.CornerRadius.TopLeft) }, CssShadow.LightLg, (made, why) =>
+            {
+                if (of != _shadowsOf) return;
+                if (made == null) { _shadows.Remove(key); _ctx.Log.Line("a dropdown's shadow could not be drawn (" + why + ")"); return; }
+                _shadows[key] = made;
+                if (_test) _ctx.Log.Line(FormattableString.Invariant($"dropdown shadow drawn: {w:0} x {h:0} DIP"));
+                _shadowLate = true;
+                try { foreach (var open in _dds.ToArray()) if (open.Shadow != null) Edges(open); }   // whatever has that size by now
+                finally { _shadowLate = false; }
+            });
         }
-        if (img.Source != bmp) img.Source = bmp;
+        if (bmp == null || img.Source == bmp) return;   // until it is made: none yet, or the one before it, stretched
+        bool first = img.Source == null;
+        img.Source = bmp;
+        if (first && _shadowLate) CssShadow.Arrive(img);
     }
+    bool _shadowLate;   // the shadow comes after its dropdown is up: it fades in
 
     void EdgesAt(Dd dd, double w, double h)
     {
@@ -92,7 +110,7 @@ internal sealed partial class TopBarSurface
         _edgesT.Stop(); _edgesT.Start();
     }
 
-    void EdgesDown() { _edgesT?.Stop(); _edgesOf = null; _shadows.Clear(); }
+    void EdgesDown() { _edgesT?.Stop(); _edgesOf = null; _shadows.Clear(); _shadowsOf++; }
 
     // ------------------------------------------------------------------ a row's face
     /// Light and dark: the wash under the chosen row. Dark also marks the row whose submenu is open, or that is held down:
@@ -134,7 +152,7 @@ internal sealed partial class TopBarSurface
     void RepaintOpen()
     {
         if (_open is not { } o) return;
-        _shadows.Clear();
+        _shadows.Clear(); _shadowsOf++;
         _root.UpdateLayout();
         if (o.Tool == null && o.Stat == null) o.Stack[0].X = TitleX(o.Ti);
         PaintTitles();
