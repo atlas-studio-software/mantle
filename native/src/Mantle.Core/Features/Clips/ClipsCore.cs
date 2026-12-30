@@ -47,6 +47,9 @@ public sealed record ClipsSpot(ClipsRect Low, int Height, int Full, int Reach, i
 
 public static class ClipsCore
 {
+    /// The Record panel's window title: also how the engine knows the panel itself from Mantle's other windows.
+    public const string PanelTitle = "Mantle Record";
+
     static readonly HashSet<string> VideoExt = new(StringComparer.Ordinal) { ".mp4", ".webm", ".mkv", ".mov" };
     static readonly HashSet<string> ImageExt = new(StringComparer.Ordinal) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
 

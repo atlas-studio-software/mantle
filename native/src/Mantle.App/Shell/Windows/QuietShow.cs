@@ -1,9 +1,9 @@
 // QuietShow.cs - the one road by which a window that Mantle shows by itself comes on the screen: without taking the front, the
 // first time too. A full-screen game that loses the front for a moment minimizes itself or drops out of full screen, and
-// handing the front back afterwards does not undo that. The rule is Mantle.Core FirstShow.
+// handing the front back afterwards does not undo that. The rule is Mantle.Core FirstShow; how a window that came this way
+// hears its keys once a person asks for them is KeysHome.cs.
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Mantle.App.Native;
 using Mantle.Core.Platform;
 using Microsoft.UI.Xaml;
@@ -22,6 +22,7 @@ internal static class QuietShow
         {
             s_windows[h] = w = (win, new FirstShow(kind));
             win.Closed += (_, _) => { if (s_windows.TryGetValue(h, out var now) && ReferenceEquals(now.Win, win)) s_windows.Remove(h); };
+            if (kind != FrontKind.Never) KeysHome.Watch(win, h, name);
         }
         switch (w.First.Show())
         {
@@ -36,13 +37,27 @@ internal static class QuietShow
         Host.Log.Line($"{name}: Windows put it in front although it was shown without that; " + (back ? "the front was handed back" : "the front could NOT be handed back"));
     }
 
-    /// A person asked for the keyboard in this window and it is about to be put in front (Focus.Raise): the one Activate() WinUI
-    /// needs, before the window is in front, because one that already is gets no message from it and stays deaf. For any
-    /// window that did not come through Show there is nothing to do.
-    public static void Keys(IntPtr h)
+    /// --test only: this app's visible window of that title, put in front on purpose. The tests that a show leaves the front
+    /// alone (FrontKeptTests) prove with it that a window taking the front there would have been counted.
+    public static string FrontOnPurpose(string title)
     {
-        if (!s_windows.TryGetValue(h, out var w) || !w.First.Asked()) return;
-        try { w.Win.Activate(); }
-        catch (Exception e) when (e is COMException or InvalidOperationException) { Host.Log.Line("a window could not be activated for the keyboard: " + PlatformWords.Kind(e)); }
+        IntPtr at = Mine(title);
+        if (at == IntPtr.Zero) return "no visible window of that title";
+        bool did = Win32.SetForegroundWindow(at);
+        return (did ? "put in front" : "Windows refused it the front") + (Win32.GetForegroundWindow() == at ? ", and it is there" : ", and another window is there");
+    }
+
+    /// --test only: this app's visible window of that title, or zero.
+    public static IntPtr Mine(string title)
+    {
+        IntPtr at = IntPtr.Zero;
+        Win32.EnumWindows((h, _) =>
+        {
+            Win32.GetWindowThreadProcessId(h, out uint pid);
+            if (pid != (uint)Environment.ProcessId || !Win32.IsWindowVisible(h) || Win32.WindowText(h) != title) return true;
+            at = h;
+            return false;
+        }, IntPtr.Zero);
+        return at;
     }
 }

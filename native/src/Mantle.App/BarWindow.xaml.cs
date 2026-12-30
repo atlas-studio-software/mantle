@@ -424,6 +424,7 @@ public sealed partial class BarWindow : Window
         string d = now.ToString("d", CultureInfo.CurrentCulture);
         if (ClockD.Text != d) ClockD.Text = d;
         // one timer, re-aimed at the next second boundary (+20 ms: never paint the previous second)
+        if (_started && FrameMode != "hover") CheckOnTop("clock");   // behind the watch: a look per beat, nothing to do nearly always
         _clock.Interval = ClockInterval(now);   // seconds while up, minutes while down (BAR-417)
         _clock.Start();
     }

@@ -221,15 +221,15 @@ public partial class TopBarSurfaceTests
         Press(app, win, "topbar.tool.timer", "topbar: tool pressed: timer");
         Assert.AreEqual("Quick notes", Find(win, "topbar.tool.notes").Name);
         Press(app, win, "topbar.tool.notes", "topbar: tool pressed: notes");
-        // TOP-174: the press opens the notes pad. When the pad can't open, the press is refused: the first refusal of the run
-        // puts a note on the strip; the second is one log line only (NotesRefusalNote: once per run).
+        // TOP-174: the press opens the notes pad. When the pad can't open, the press is refused, and every refused press
+        // says why on the strip (NotesRefusalNote).
         if (app.Log.Contains("topbar: tool pressed: notes (refused: ", StringComparison.Ordinal))
         {
             Host.LogContains(() => app.Log, "topbar: note: Quick notes: ", "the first refused notes press put no note on the strip", 4000);
-            Press(app, win, "topbar.tool.notes", "; said once on the strip already)");
-            Thread.Sleep(300);
-            int notes = System.Text.RegularExpressions.Regex.Matches(app.Log, "topbar: note: Quick notes: ").Count;
-            Assert.AreEqual(1, notes, "the refused-notes note was shown " + notes + " times in one run (want once)");
+            int Notes() => System.Text.RegularExpressions.Regex.Matches(app.Log, "topbar: note: Quick notes: ").Count;
+            int said = Notes();
+            Press(app, win, "topbar.tool.notes", "topbar: tool pressed: notes (refused: ");
+            Assert.IsTrue(Host.Until(() => Notes() > said, 4000), "the second refused notes press did not say why on the strip:\n" + Tail(app.Log));
             // the theme half reads the strip's face with no note on it: the note clears itself 8 s after it was set
             // (TopBarSurface.cs SetNote). Only a clear AFTER this note counts (a stat or menu note earlier may have cleared).
             bool cleared = Host.Until(() => app.Log is var l && l.LastIndexOf("topbar: note: Quick notes: ", StringComparison.Ordinal) is var at && at >= 0
