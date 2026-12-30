@@ -536,6 +536,9 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     void Report()
     {
         if (_win == null || _panes == null || _root?.XamlRoot == null || !_shown) return;
+        // no size: not laid out yet (its first layout asks again), or Windows Explorer ended and took the window with it a
+        // moment ago. Nobody sees widgets there, and "all of them at 0,0,0,0" was told as if somebody did
+        if (_root.ActualWidth <= 0 || _root.ActualHeight <= 0) return;
         double scale = _root.XamlRoot.RasterizationScale;
         var pos = Where().Pos;
         var parts = new List<string>();

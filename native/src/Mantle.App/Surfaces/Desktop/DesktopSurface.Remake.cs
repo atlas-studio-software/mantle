@@ -59,6 +59,7 @@ internal sealed partial class DesktopSurface
     void NoWindow(string rest, string menu)
     {
         _win = null; _shown = false; _held = false;
+        _lastRects = ""; _areas = Array.Empty<CoverArea>();   // the next window's widgets are told anew, also where they lie as these did
         _gate.Closed();   // a show still on its way for this window is dropped (DeskShowGate)
         LetGo(WallGone, "its wallpaper");
         LetGo(() => _panes?.GlassRelease(), "its panes' glass");   // its window is gone: the panes made with the next one get their own
