@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
+using Mantle.Core.Features.OnTop;
 using Mantle.Core.Features.Project;
 using Mantle.Core.Platform;
 using Mantle.Core.Tests.Features;
@@ -336,6 +337,85 @@ public class ProjectFeatureTests
         k.R.Platform.SetStatus(PlatformState.Down, "it crashed");
         Assert.Equal("Mantle's helper is starting; press Win+K for Windows' Cast panel", (await k.Do("cast")).Error);
     });
+
+    static JsonElement[] Notices(K k) => k.R.Events.Published.Where(e => e.Name == ProjectFeature.NoticeEvent).Select(e => (JsonElement)e.Payload!).ToArray();
+
+    /// The pop-up is gone by then, so the result pop-up says it, read here as that pop-up reads it.
+    static void SaidOnce(K k, string reason)
+    {
+        var said = OnTopToast.Read(Assert.Single(Notices(k)))!;
+        Assert.Equal(("The Cast panel did not open", reason, false, "warn", OnTopToast.LookDid), (said.Text, said.Line, said.LineIsHint, said.Tone, said.Did));
+    }
+
+    [Theory]
+    [InlineData(PlatformOutcome.Failed, "Windows accepted only 0 of the 4 keystrokes for win+k (Win32 error 5)", "Windows did not take the key press. Press Win+K yourself")]
+    [InlineData(PlatformOutcome.TimedOut, "no answer in 3000 ms", "Mantle's helper did not answer. Press Win+K yourself")]
+    [InlineData(PlatformOutcome.Refused, "the helper is down", "Mantle's helper did not answer. Press Win+K yourself")]
+    public void A_Cast_that_opened_nothing_is_said_once_in_plain_words(PlatformOutcome outcome, string error, string reason) => T(async k => {
+        k.R.Platform.Handle("keys", _ => PlatformReply.Fail(outcome, error));
+        await k.Open();
+        Assert.False((await k.Do("cast")).Ok);
+        k.Pass(5000); await Yield();
+        Assert.Single(k.Sent("keys"));                                    // never tried again
+        SaidOnce(k, reason);
+        Assert.True(k.R.Logged($"Windows' Cast panel did not open ({outcome}: {error})"));   // the helper's own words are for the log
+        Assert.False(k.R.Logged("Cast panel was opened"));
+    });
+
+    [Fact]
+    public void A_Cast_while_the_helper_is_starting_is_said_once_and_presses_nothing() => T(async k => {
+        await k.Open();
+        k.R.Platform.SetStatus(PlatformState.Down, "it crashed");
+        Assert.False((await k.Do("cast")).Ok);
+        Assert.False(k.B("open"));
+        Assert.Empty(k.Sent("keys"));
+        SaidOnce(k, "Mantle's helper is starting. Press Win+K yourself");
+    });
+
+    [Fact]
+    public void A_Cast_that_opened_is_only_logged() => T(async k => {
+        await k.Open();
+        Assert.True((await k.Do("cast")).Ok);
+        await Yield();
+        Assert.True(k.R.Logged("Windows' Cast panel was opened"));
+        Assert.Empty(Notices(k));
+    });
+
+    [Fact]
+    public void A_Cast_asked_without_the_pop_up_answers_the_one_who_asked_and_shows_no_notice() => T(async k => {
+        k.R.Platform.Handle("keys", _ => PlatformReply.Fail(PlatformOutcome.Failed, "blocked"));
+        Assert.False((await k.Do("cast")).Ok);
+        Assert.True(k.R.Logged("Windows' Cast panel did not open (Failed: blocked)"));
+        k.R.Platform.SetStatus(PlatformState.Down, "it crashed");
+        Assert.False((await k.Do("cast")).Ok);
+        await Yield();
+        Assert.Empty(Notices(k));
+    });
+
+    [Fact]
+    public void Stopped_before_the_Cast_answer_it_says_nothing_more() => T(async k => {
+        k.R.Platform.Handle("keys", _ => PlatformReply.Fail(PlatformOutcome.Failed, "blocked"));   // it would be told, had it not stopped
+        var answer = k.R.Platform.Hold("keys");
+        await k.Open();
+        var cast = k.Do("cast").AsTask();
+        await Yield();
+        Assert.Single(k.Sent("keys"));
+        await k.R.Host.StopAllAsync("quit");
+        answer();
+        await cast; await Yield();
+        Assert.False(k.R.Logged("Windows' Cast panel"));
+        Assert.Empty(Notices(k));
+    });
+
+    /// The screen test waits for this line.
+    [Fact]
+    public void A_test_run_logs_the_Cast_and_presses_nothing() => T(async k => {
+        await k.Open();
+        Assert.True((await k.Do("cast")).Ok);
+        Assert.True(k.R.Logged("test run: would open Windows' Cast panel (Win+K)"));
+        Assert.Empty(k.Sent("keys"));
+        Assert.Empty(Notices(k));
+    }, test: true, madeUp: Two);
 
     [Fact]
     public void Clicking_away_closes_only_a_pop_up_that_was_seen() => T(async k => {
