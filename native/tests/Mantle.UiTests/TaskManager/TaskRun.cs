@@ -73,16 +73,17 @@ internal sealed class TaskRun : IDisposable
         Until(() => Rows().Count > 3, "the list of processes never came", 20000);
         bool soon = sw.ElapsedMilliseconds < 3000;                           // after 3 s without rows the line says that instead of a time
         Front();
-        // NOTE-906, NOTE-907: this open wrote one line of its own, with all three times in it, the last never before the second
+        // NOTE-906, NOTE-907: this open wrote one timing line, with all three times in it, the last never before the second
         Until(() => Opens().Count > before, "the log has no line on how long this open took", 5000);
         var all = Opens();
-        Assert.AreEqual(before + 1, all.Count, "one open wrote more than one line: " + string.Join(" / ", all.Select(l => l.Trim())));
+        Assert.AreEqual(before + 1, all.Count, "one open wrote more than one timing line: " + string.Join(" / ", all.Select(l => l.Trim())));
         if (!soon && all[^1].Contains("interactive unknown (rows not drawn within 3 s)", StringComparison.Ordinal)) return;
         var m = System.Text.RegularExpressions.Regex.Match(all[^1], @": shown (\d+), painted (\d+), interactive (\d+) ms");
         Assert.IsTrue(m.Success, "the line on this open does not have its three times: " + all[^1].Trim());
         Assert.IsTrue(int.Parse(m.Groups[3].Value) >= int.Parse(m.Groups[2].Value), "its rows were there before its first frame: " + all[^1].Trim());
     }
-    List<string> Opens() => Log().Split('\n').Where(l => l.Contains("taskmgr: opened (", StringComparison.Ordinal)).ToList();
+    /// The timing lines only, "opened (cold|warm) via ...". The feature says at once, in a line of its own, by what it was opened: "opened (...)".
+    List<string> Opens() => Log().Split('\n').Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"taskmgr: opened \((cold|warm)[^)]*\) via ")).ToList();
     bool HasKeys() { try { return Host.Uia.FocusedElement()?.Properties.ProcessId.ValueOrDefault == App.Proc.Id; } catch (Exception) { return false; } }
     /// The window is in front with the keyboard in it, as in Files' tests: by itself, or by a click on its foot, where nothing is pressed.
     public void Front()
