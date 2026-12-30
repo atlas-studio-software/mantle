@@ -155,7 +155,7 @@ internal sealed class MediaCard
     public void Host(SpotifyCard card)
     {
         _spotify = card;
-        Spot = new SpotifySection(card, B);
+        Spot = new SpotifySection(card, B, _log, _test);
         _stack.Children.Insert(_stack.Children.IndexOf(_src), Spot.Root);
     }
 

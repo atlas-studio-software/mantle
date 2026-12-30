@@ -130,6 +130,53 @@ public class SpotifyCardUiTests
         Assert.AreEqual("Search below and press + to add a song.", El(w, "media.spot.state.line").Name);
     }
 
+    /// A track change with a long queue used to draw every row again and hold the whole shell for half a second.
+    [TestMethod]
+    public void A_long_queue_moves_on_by_drawing_only_what_is_new()
+    {
+        static string Song(int i) => "Song " + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        static string Made(int from, int n) => string.Join(",", Enumerable.Range(from, n).Select(i => "\"" + Song(i) + "|Ada\""));
+        static string Names(IEnumerable<int> of) => string.Join(",", of.Select(Song));
+        const string Draw = "media: the queue: ", Whole = "media: the queue is whole after ";
+
+        var (app, dir) = Launch("spot-long", "\"current\":\"Night Drive|The Testers\",\"queued\":[" + Made(1, 40) + "],\"nextUp\":[" + Made(41, 20) + "]");
+        using var _ = app;
+        var w = Opened(app, dir);
+        SongsAre(w, Names(Enumerable.Range(1, 60)), "the long queue, whole and in order");
+        Logged(dir, Whole, "the list never said that it is whole");
+        int whole = FrameProbe.Log(dir).IndexOf(Whole, StringComparison.Ordinal), before = FrameProbe.Log(dir).Length;
+        int full = Row(w, Song(1)).BoundingRectangle.Height;
+
+        ClickEl(Row(w, Song(1)));
+        SongsAre(w, Names(Enumerable.Range(2, 59)), "the queue after its first song was played");
+        // every draw since the press, not only the last: a list thrown away in between would be the freeze again
+        var draws = FrameProbe.Log(dir)[before..].Split('\n').Where(l => l.Contains(Draw, StringComparison.Ordinal)).ToList();
+        Console.WriteLine("draws after the press:\n" + string.Join("\n", draws));
+        Assert.AreNotEqual(0, draws.Count, "no draw of the list was logged after the press");
+        foreach (var l in draws)
+        {
+            var built = System.Text.RegularExpressions.Regex.Match(l, @" rows, (\d+) built, ");
+            Assert.IsTrue(built.Success && int.Parse(built.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) <= 3, "more than 3 rows were built for one track change: " + l);
+        }
+
+        // a row that was kept stands for itself: its own tool takes that very song out
+        var first = Row(w, Song(2)).BoundingRectangle;
+        Mouse.Position = new System.Drawing.Point(first.Left + 40, first.Top + first.Height / 2);
+        for (int i = 0; i < 12 && (Row(w, Song(6)).IsOffscreen || Row(w, Song(6)).BoundingRectangle.Height < full - 1); i++) { FrameProbe.Wheel(-1); Thread.Sleep(300); }
+        Tool(w, Song(6), "remove", "Remove: " + Song(6));
+        Note(w, "Removed “" + Song(6) + "” from the queue");
+        SongsAre(w, Names(Enumerable.Range(2, 59).Where(i => i != 6)), "the queue after the removal");
+
+        string log = FrameProbe.Log(dir);
+        var slow = new List<string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(log, "[^\n]*its \"media[^\"]*\" handler held the UI thread (\\d+) ms"))
+        {
+            Console.WriteLine((m.Index > whole ? "after" : "before") + " the list was whole: " + m.Value.Trim());
+            if (m.Index > whole && int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) > 150) slow.Add(m.Value.Trim());
+        }
+        Assert.AreEqual(0, slow.Count, "the card held the shell for over 150 ms:\n" + string.Join("\n", slow));
+    }
+
     [TestMethod]
     public void The_heart_shuffle_and_repeat_do_what_they_say_and_show_it()
     {

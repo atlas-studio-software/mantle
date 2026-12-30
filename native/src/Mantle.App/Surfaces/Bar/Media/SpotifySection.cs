@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Spotify;
+using Mantle.Core.Platform;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -70,13 +73,19 @@ internal sealed class SpotifySection
     readonly Dictionary<string, ImageSource> _pics = new(StringComparer.Ordinal);
     string _sig = "", _typed = "", _rove = "";
     bool _dark, _clearGone;
+    /// What a card shows without scrolling is drawn at once, the rest in slices.
+    const int FirstRows = 8, RowsATime = 2;
+    /// Which draw of the list the slices belong to.
+    int _gen;
+    readonly Action<string> _log;
+    readonly bool _test;
 
     /// The search box wants the keyboard (a click or Tab into it). The bar answers with <see cref="SpotifyCard.Typing"/>.
     public Action? WantKeys;
 
-    public SpotifySection(SpotifyCard card, Func<string, Brush> token)
+    public SpotifySection(SpotifyCard card, Func<string, Brush> token, Action<string> log, bool test)
     {
-        _card = card; _b = token;
+        _card = card; _b = token; _log = log; _test = test;
         Uia(Root, "media.spot", "Spotify");
         Root.Children.Add(_rule);
 
@@ -285,7 +294,9 @@ internal sealed class SpotifySection
         var sig = SpotifyCardView.Sig(items);
         if (sig == _sig && !flip) return;
         _sig = sig;
-        int at = _rows.FindIndex(r => r.Full && r.Main.FocusState != FocusState.Unfocused);
+        int gen = ++_gen;
+        long t0 = Stopwatch.GetTimestamp();
+        int at =_rows.FindIndex(r => r.Full && r.Main.FocusState != FocusState.Unfocused);
         string key = at >= 0 ? _rows[at].Row.Key : "";
 
         // a row drawn from the same things keeps its elements: a track change moves the list on, it does not draw it again
@@ -317,14 +328,44 @@ internal sealed class SpotifySection
             else want.Add(Waiting());
         }
         Settle(want);
-        foreach (var d in _rows) Fill(d);
+        bool some = _rows.Exists(d => !d.Full);
+        foreach (var d in _rows.Where(d => !d.Full).Take(FirstRows).ToList()) Fill(d);
 
         Rove(_rows.Find(r => r.Row.Key == _rove) ?? _rows.FirstOrDefault());
         // a removed row hands the focus to the one that took its place
         int now = SpotifyCardView.FocusAfter(_rows.ConvertAll(r => r.Row.Key), key, at);
-        if (now < 0) return;
-        var to = Fill(_rows[now]);
-        if (to.FocusState == FocusState.Unfocused) Take(to, FocusState.Programmatic);
+        if (now >= 0)
+        {
+            var to = Fill(_rows[now]);
+            if (to.FocusState == FocusState.Unfocused) Take(to, FocusState.Programmatic);
+        }
+        if (_test)
+        {
+            int kept = keep.Count(k => k >= 0);
+            _log(FormattableString.Invariant($"media: the queue: {_rows.Count} rows, {_rows.Count - kept} built, {kept} kept, {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms"));
+        }
+        if (some) FillRest(gen, t0);
+    }
+
+    /// The rows further down are drawn a few at a time while the UI thread has nothing better to do: a long list drawn in
+    /// one go holds the whole shell. A newer draw or a shut card ends it (<see cref="_gen"/>).
+    void FillRest(int gen, long t0)
+    {
+        if (_rows.TrueForAll(d => d.Full))
+        {
+            if (_test) _log(FormattableString.Invariant($"media: the queue is whole after {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms"));
+            return;
+        }
+        _list.DispatcherQueue.PostUi("bar media rows", DispatcherQueuePriority.Low, () =>
+        {
+            if (gen != _gen) return;
+            try
+            {
+                foreach (var d in _rows.Where(d => !d.Full).Take(RowsATime).ToList()) Fill(d);
+                FillRest(gen, t0);
+            }
+            catch (Exception e) { _log("media: the rest of the queue was not drawn: " + PlatformWords.Kind(e)); }
+        });
     }
 
     /// Makes the panel show exactly these, in this order. What stays is only ever moved, never taken out and put back:
@@ -490,6 +531,7 @@ internal sealed class SpotifySection
     /// The card or the section shut: the rows and their pictures are let go.
     public void Drop()
     {
+        _gen++;   // rows still to be drawn are not drawn any more
         if (_sig == "" && _pics.Count == 0) return;
         _sig = ""; _rove = ""; _rows.Clear(); _list.Children.Clear(); _pics.Clear();
     }
