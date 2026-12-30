@@ -5,6 +5,7 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Mantle.UiTests.Files;
+using Mantle.UiTests.Settings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests.TaskManager;
@@ -16,7 +17,6 @@ public class TaskHandTests
 {
     static (byte[] Px, int W, int H) Take(Rectangle r) => (Win32.Grab(r.X, r.Y, r.Width, r.Height), r.Width, r.Height);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
     static int Off(byte[] px, int i, int j) => Math.Abs(px[i] - px[j]) + Math.Abs(px[i + 1] - px[j + 1]) + Math.Abs(px[i + 2] - px[j + 2]);
 
     [TestMethod]
@@ -32,18 +32,12 @@ public class TaskHandTests
         r.Second("--test-chord=Win+E");
         r.Until(() => Win32.WindowsOf(r.App.Proc.Id, FilesRun.Title).Count == 1, "Win+E did not open Files", 10000);
 
-        // Windows' own taskbar: two windows of the same program under two buttons
-        List<(string Id, string Name)> Buttons()
-        {
-            IntPtr tray = FindWindowW("Shell_TrayWnd", null);
-            if (tray == IntPtr.Zero) return new();
-            return Host.Uia.FromHandle(tray).FindAllDescendants().Select(e => (e.Properties.AutomationId.ValueOrDefault ?? "", FilesRun.NameOf(e)))
-                .Where(x => x.Item1.StartsWith("Appid:") && x.Item2.StartsWith("Mantle")).ToList();
-        }
-        r.Until(() => Buttons().Count(b => b.Name.StartsWith("Mantle Task Manager") || b.Name.StartsWith("Mantle Files")) == 2,
-            () => "the taskbar's buttons: " + string.Join(" / ", Buttons()), 10000);
-        Assert.AreEqual(2, Buttons().Select(b => b.Id).Distinct().Count(), "both windows share one button: " + string.Join(" / ", Buttons()));
-        Host.Screenshot("taskmgr-hand-taskbar");
+        // Windows gives windows of one program a button each when their AppUserModelIDs differ. Its taskbar may be hidden while
+        // Mantle runs, so what it groups them by is read off the windows, not the buttons off the taskbar.
+        string task = SettingsMantleRowsTests.AppId(Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title).Single());
+        string files = SettingsMantleRowsTests.AppId(Win32.WindowsOf(r.App.Proc.Id, FilesRun.Title).Single());
+        Assert.AreEqual("Mantle.TaskManager", task, "what the taskbar groups Task Manager by");
+        Assert.AreEqual("Mantle.Files", files, "what the taskbar groups Files by");
     }
 
     [TestMethod]
