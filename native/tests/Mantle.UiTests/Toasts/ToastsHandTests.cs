@@ -276,6 +276,45 @@ public class ToastsHandTests : ClipsKit
         }
     }
 
+    /// A banner that comes while the bar is up is simply above it from its first moment: its page does not start at the bottom
+    /// and travel.
+    [TestMethod]
+    public void A_banner_that_comes_with_the_bar_up_stands_above_it_from_the_first_moment()
+    {
+        using var on = new WindowsAnimations(true);
+        FrameProbe.CursorAway();
+        using BarApp app = BarApp.Launch("toastshand-there", "dark", wait: false, env: new Dictionary<string, string> {
+            ["MANTLE_TEST_HOVER"] = "1", ["MANTLE_SIDECAR_EXE"] = Sidecar,
+            ["MANTLE_TEST_TOASTS"] = """[{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"Build finished","body":"All checks passed."}]""",
+        });
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("bar hidden: at rest"), 25000), "the bar never said it was at rest");
+        Host.Started(() => AppLog.Of(app));
+        using var plain = Plain();
+        IntPtr bar = FrameProbe.Find(app.Proc.Id, BarApp.WindowTitle);
+        FrameProbe.CursorToEdge();
+        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(bar), 5000), "the bar did not come");
+        Thread.Sleep(900);   // its own way up
+
+        int Foot()
+        {
+            IntPtr h = Handle(app, Banners);
+            return h != IntPtr.Zero && Win32.IsWindowVisible(h) && FrameProbe.GetWindowRect(h, out var r) ? r.Bottom : -1;
+        }
+        var task = Task.Run(() => FilmStrip.Watch(Foot, () => false, 6000));
+        Next(app, 990001);
+        Rectangle high = Still(app, "toast-990001");
+        var feet = task.Result.Where(x => x.V >= 0).ToList();
+        Assert.IsTrue(Win32.IsWindowVisible(bar), "the bar went, so this proves nothing");
+        Assert.IsTrue(feet.Count == 1, "the banner's window travelled on its first showing: " + string.Join(" ", feet.Select(x => $"{x.V}@{x.Ms:0}")));
+        Host.Screenshot("toasts-hand-there");
+
+        // the place without the bar is lower: so the first moment was already the one above the bar
+        FrameProbe.CursorAway();
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(bar), 5000), "the bar did not go");
+        Rectangle low = Still(app, "toast-990001");
+        Assert.IsTrue(low.Bottom - high.Bottom > 15, $"the banner stood at {high} with the bar and at {low} without it");
+    }
+
     /// Another display scale while a banner is up: it stands in the corner again, in the new size. A rest closes the window; a
     /// click opens the list, and a list that is open is not closed by the next banner.
     [TestMethod]
