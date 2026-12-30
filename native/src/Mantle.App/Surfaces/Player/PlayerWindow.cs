@@ -414,41 +414,14 @@ internal sealed partial class PlayerWindow : IPlayerWindow
 internal sealed partial class PlayerPage : Grid
 {
     bool _off;
-    // PROBE, not for keeping: which way really takes the pointer off (red-5).
-    static readonly string Way = Environment.GetEnvironmentVariable("MANTLE_POINTER_WAY") ?? "closed";
-    static InputCursor? _blank;
 
     public void Pointer(bool shown)
     {
         if (_off == !shown) return;
         _off = !shown;
-        if (Way.StartsWith("closed"))
-        {
-            var c = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
-            ProtectedCursor = c; c?.Dispose();
-        }
-        else if (Way.StartsWith("blank")) ProtectedCursor = shown ? null : _blank ??= Blank();
-        else foreach (var island in Microsoft.UI.Content.ContentIsland.FindAllForCurrentThread())
-            if (InputPointerSource.GetForIsland(island) is { } site)
-                site.Cursor = shown ? InputSystemCursor.Create(InputSystemCursorShape.Arrow) : Way.StartsWith("siteblank") ? _blank ??= Blank() : null;
-        if (Way.EndsWith("+") && GetCursorPos(out var p)) SetCursorPos(p.X, p.Y);
+        // A pointer let go of after it was set draws nothing; no pointer of its own (null) is the usual one again.
+        var none = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        ProtectedCursor = none;
+        none?.Dispose();
     }
-
-    static unsafe InputCursor Blank()
-    {
-        byte* and = stackalloc byte[128], xor = stackalloc byte[128];
-        new Span<byte>(and, 128).Fill(0xFF); new Span<byte>(xor, 128).Clear();
-        nint cursor = CreateCursor(0, 0, 0, 32, 32, and, xor), made = 0;
-        if (cursor == 0) throw new System.ComponentModel.Win32Exception();
-        using var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor", new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117"));
-        nint it = factory.ThisPtr;
-        // IInputCursorStaticsInterop::CreateFromHCursor, the first call after IInspectable's six.
-        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)(*(nint**)it)[6])(it, cursor, &made));
-        try { return WinRT.MarshalInspectable<InputCursor>.FromAbi(made); }
-        finally { Marshal.Release(made); }
-    }
-
-    [DllImport("user32.dll", SetLastError = true)] static extern unsafe nint CreateCursor(nint instance, int x, int y, int w, int h, byte* and, byte* xor);
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
 }

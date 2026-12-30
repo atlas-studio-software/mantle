@@ -300,17 +300,8 @@ public class PlayerUiTests
     static void Size(PlayerRun r, double w, double h) => SetWindowPos(r.Hwnd, 0, 20, 20, (int)(w * r.Scale), (int)(h * r.Scale), 0x14);
 
     [TestMethod]
-    [DataRow("closed")]
-    [DataRow("closed+")]
-    [DataRow("blank")]
-    [DataRow("blank+")]
-    [DataRow("site")]
-    [DataRow("site+")]
-    [DataRow("siteblank")]
-    [DataRow("siteblank+")]
-    public void In_full_screen_the_controls_and_the_pointer_go_when_the_mouse_rests_and_stay_while_paused(string way)
+    public void In_full_screen_the_controls_and_the_pointer_go_when_the_mouse_rests_and_stay_while_paused()
     {
-        Environment.SetEnvironmentVariable("MANTLE_POINTER_WAY", way);
         using var r = new PlayerRun("hide", x => x.Film("Zephyr film.mp4"), hover: true);
         r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
         var before = r.Box(); var screen = Win32.MonitorRect(r.Hwnd);
@@ -323,7 +314,6 @@ public class PlayerUiTests
         r.Until(Shown, "the controls are not over the film while the mouse moves", 2000);
         bool pointer = FrameProbe.PointerSeen();
         r.Until(Gone, "the controls stayed over the film", 5000);
-        Console.WriteLine($"POINTER {way}: there before {pointer}, " + FrameProbe.PointerTell());
         if (pointer) r.Until(() => !FrameProbe.PointerSeen(), "the pointer stayed over the film", 1500);
         r.Shot("full-idle");
         FrameProbe.MoveTo(midX + 60, midY); r.Until(Shown, "moving the mouse did not bring the controls back", 2000);
@@ -337,17 +327,8 @@ public class PlayerUiTests
     }
 
     [TestMethod]
-    [DataRow("closed")]
-    [DataRow("closed+")]
-    [DataRow("blank")]
-    [DataRow("blank+")]
-    [DataRow("site")]
-    [DataRow("site+")]
-    [DataRow("siteblank")]
-    [DataRow("siteblank+")]
-    public void The_hidden_pointer_is_back_over_another_app_when_the_film_loses_the_front_and_when_it_closes(string way)
+    public void The_hidden_pointer_is_back_over_another_app_when_the_film_loses_the_front_and_when_it_closes()
     {
-        Environment.SetEnvironmentVariable("MANTLE_POINTER_WAY", way);
         using var r = new PlayerRun("point", x => x.Film("Zephyr film.mp4"), hover: true);
         using var fx = new Host.Fixture("Mantle pointer fixture", 40, 40, Host.Fixture.Native);
         using var guard = new ForegroundGuard("player-pointer", r.App.Proc.Id, fx.Proc.Id);
@@ -357,13 +338,7 @@ public class PlayerUiTests
         guard.Front(r.Hwnd, "the film in front");
         FrameProbe.MoveTo(midX, midY); Thread.Sleep(300);
         if (!FrameProbe.PointerSeen()) Assert.Inconclusive("this PC draws no pointer");
-        void Rests(string when)
-        {
-            bool gone = Host.Until(() => !FrameProbe.PointerSeen(), 6000); string a = FrameProbe.PointerTell();
-            if (!gone) { mouse_event(1, 0, 0, 0, 0); Thread.Sleep(200); a += "; after a move of nothing " + FrameProbe.PointerTell(); mouse_event(1, 1, 0, 0, 0); Thread.Sleep(200); a += "; after one of 1 px " + FrameProbe.PointerTell(); }
-            Console.WriteLine($"POINTER {way} {when}: {a}");
-            Assert.IsTrue(gone, "the pointer stayed over the film " + when);
-        }
+        void Rests(string when) => r.Until(() => !FrameProbe.PointerSeen(), "the pointer stayed over the film " + when, 6000);
         Rests("at first");
 
         // Another app's window comes up under the resting mouse and does not take the front.
@@ -461,7 +436,8 @@ public class PlayerUiTests
         r.Until(Black, "the ground behind a film is not near-black in dark");
         double dark = Host.Luminance(title);
         r.Theme("light");
-        r.Until(() => Host.Luminance(title) > dark + 50, $"the window's title bar stayed dark ({dark:0}, now {Host.Luminance(title):0})"); r.Shot("light");
+        // The two flat panel colours lie about 77 apart on a PC without a picture under the glass; one that stayed dark would not move at all.
+        r.Until(() => Host.Luminance(title) > dark + 50, $"the window's title bar stayed dark ({dark:0})"); r.Shot("light");
         Assert.IsTrue(Black(), "the ground behind a film went light with the theme");
         r.Theme("dark");
         r.Until(() => Math.Abs(Host.Luminance(title) - dark) < 12, "the title bar did not go dark again");
@@ -591,7 +567,6 @@ public class PlayerUiTests
     }
 
     static bool Blue(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return b[0] > b[2] + 60; }   // BGRA; the film's first half is Walls.MovieA (70, 110, 160)
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, nint e);
     /// Either half of the film: which of its frames stands for a film is Windows' choice.
     static bool OfFilm(Point p) { var c = PlayerRun.Pixel(p.X, p.Y); return PlayerRun.Near(c, Wallpapers.Walls.MovieA, 30) || PlayerRun.Near(c, Wallpapers.Walls.MovieB, 30); }
     static bool Over(IntPtr bar, Point p, IntPtr player) { var h = GetAncestor(WindowFromPoint(p), 2); return h == bar && h != player; }

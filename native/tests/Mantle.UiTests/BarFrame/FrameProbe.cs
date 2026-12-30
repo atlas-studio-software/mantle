@@ -81,7 +81,6 @@ internal static class FrameProbe
     public static bool PointerShown() { var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() }; return GetCursorInfo(ref ci) && (ci.flags & 1) != 0; }
 
     [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, uint step, IntPtr brush, uint flags);
-    public static string PointerTell() { var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() }; GetCursorInfo(ref ci); return $"flags {ci.flags}, cursor {ci.hCursor:x}, seen {PointerSeen()}"; }
     /// Something of a pointer is really drawn: it is on, there is one, and its picture is not empty. One that is on and blank shows nothing.
     public static bool PointerSeen()
     {
