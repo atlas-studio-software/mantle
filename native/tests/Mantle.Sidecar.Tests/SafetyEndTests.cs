@@ -315,12 +315,11 @@ namespace Mantle.Sidecar.Tests {
     static void PostThreadQuit(IntPtr h) { PostThreadMessageW(GetWindowThreadProcessId(h, IntPtr.Zero), 0x0012, IntPtr.Zero, IntPtr.Zero); }
 
     // ---- ONTOP-049: ontop.set on a real window
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
     const string FixtureCs = @"using System; using System.Drawing; using System.Windows.Forms;
-class F : Form { protected override bool ShowWithoutActivation { get { return true; } }
-  protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } } }   // never activated, no taskbar button
-static class P { [STAThread] static void Main(string[] a) {
-  var f = new F(); f.Text = a[0]; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, -6000); f.Size = new Size(240, 160);
+static class P { [STAThread] static void Main(string[] a) {   // an ordinary window, on the screen, that may come to the front
+  var f = new Form(); f.Text = a[0]; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(120, 120); f.Size = new Size(240, 160);
   f.Shown += delegate { Console.Out.WriteLine(f.Handle.ToInt64()); Console.Out.Flush(); };
   var t = new Timer(); t.Interval = 60000; t.Tick += delegate { Application.Exit(); }; t.Start();
   Application.Run(f); } }";
@@ -345,15 +344,18 @@ static class P { [STAThread] static void Main(string[] a) {
       Dictionary<string, object> With(params (string, object)[] kv) { return kv.ToDictionary(x => x.Item1, x => x.Item2); }
       void Fine(string said, string doing) { Assert.IsTrue(said == null, doing + " was refused: " + said); }
 
-      Process mine = Open("Mantle ontop fixture"), other = Open("Another window");
+      Process mine = null, other = null;
       try {
-        string h = mine.StandardOutput.ReadLine(), h2 = other.StandardOutput.ReadLine();
+        // The window kept on top opens last, once the other one is there, so it is the one in front, as a person's would be.
+        other = Open("Another window"); string h2 = other.StandardOutput.ReadLine();
+        mine = Open("Mantle ontop fixture"); string h = mine.StandardOutput.ReadLine();
         System.Collections.IDictionary r, seen = null;
         // A window gives its handle before it is on the screen for certain: at most 5 s for that.
         for (int i = 0; i < 50 && !(Ask("ontop.info", h, With(), out seen) == null && seen["refuse"] == null); i++) System.Threading.Thread.Sleep(100);
         string facts = seen == null ? "nothing is known of the window" : "the test's own window: " + seen["fixture"] + ", program " + Path.GetFileName("" + seen["exe"]) +
           ", in the test folder: " + ("" + seen["exe"]).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase) +
-          ", class " + seen["cls"] + ", showing: " + seen["visible"] + ", hung: " + seen["hung"];
+          ", class " + seen["cls"] + ", showing: " + seen["visible"] + ", hung: " + seen["hung"] +
+          ", in front: " + (GetForegroundWindow().ToInt64().ToString() == h);
         bool Top() { Fine(Ask("ontop.info", h, With(), out var i), "asking about the window"); Fine((string)i["refuse"], "keeping this window on top"); return (bool)i["topmost"]; }
 
         Assert.AreEqual("ontop.set needs on: true (keep on top) or false (stop)", Ask("ontop.set", h, With(), out r));
@@ -381,7 +383,7 @@ static class P { [STAThread] static void Main(string[] a) {
 
         mine.Kill(); mine.WaitForExit();
         Assert.AreEqual("that window has closed", Ask("ontop.set", h, With(("on", false)), out r));
-      } finally { Child.End(mine); Child.End(other); }
+      } finally { if (mine != null) Child.End(mine); if (other != null) Child.End(other); }
     }
   }
 }
