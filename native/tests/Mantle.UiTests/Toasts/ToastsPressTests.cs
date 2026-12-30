@@ -10,7 +10,8 @@ namespace Mantle.UiTests.Toasts;
 
 /// <summary>A banner under the real mouse button. Every other banner test presses through UIA, which sends no pointer event, and
 /// so none of them saw that a real press ended Mantle (WinUI refuses UIElement.Scale and CenterPoint, E_ACCESSDENIED, on an
-/// element that has a RenderTransform). The banners are toasts.testShow's and toasts.testOwn's: made up, none of Windows'.</summary>
+/// element that has a RenderTransform). Windows' animation effects are switched on before Mantle starts: the cloud PC has them
+/// off, the card then does not give, and the tests would prove nothing. The banners are toasts.testShow's and toasts.testOwn's: made up, none of Windows'.</summary>
 [TestClass]
 public class ToastsPressTests : ClipsKit
 {
@@ -29,6 +30,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_on_a_banner_gives_a_little_and_opens_it()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-one", One);
         using var plain = Plain();
         Next(app, 990001);
@@ -49,10 +51,32 @@ public class ToastsPressTests : ClipsKit
         Fine(app);
     }
 
+    /// With Windows' animation effects off the press opens the banner as well, and the card stays as wide as it is.
+    [TestMethod]
+    public void A_press_with_animations_off_opens_the_banner_and_the_card_keeps_its_width()
+    {
+        using var off = new WindowsAnimations(false);
+        using BarApp app = Up("toastspress-still", One);
+        using var plain = Plain();
+        Next(app, 990001);
+        Rectangle c = Still(app, "toast-990001");
+        Point at = Body(app, 990001);
+        FrameProbe.MoveTo(at.X, at.Y);
+        Thread.Sleep(400);
+        int rest = Wide(c), held = rest;
+        Mouse.Down(MouseButton.Left);
+        for (int i = 0; i < 12; i++) { Thread.Sleep(50); held = Math.Min(held, Wide(c)); }
+        Mouse.Up(MouseButton.Left);
+        Clicked(app, 990001);
+        Fine(app);
+        Assert.IsTrue(rest - held <= 1, $"the card gave under the press with animations off: {rest} wide at rest, {held} held");
+    }
+
     /// Two banners up, the second one still coming in: only the pressed one opens.
     [TestMethod]
     public void A_press_on_a_banner_that_just_came_opens_only_that_one()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-two", One, One);
         using var plain = Plain();
         FrameProbe.MoveTo(5, 5);
@@ -74,6 +98,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_dragged_off_a_banner_does_nothing()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-off", One);
         using var plain = Plain();
         Next(app, 990001);
@@ -98,6 +123,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_on_the_X_closes_the_banner_and_opens_nothing()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-x", One);
         using var plain = Plain();
         Next(app, 990001);
@@ -121,6 +147,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_on_a_button_of_Mantles_own_banner_answers()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-own",
             """{"cmd":"testOwn","key":"u","dnd":0,"quns":5,"title":"Mantle has news","body":"Its own card.","actions":[{"id":"ok","label":"OK","primary":true}]}""");
         FrameProbe.MoveTo(5, 5);
@@ -139,6 +166,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_on_the_more_button_opens_the_list()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-more", """{"cmd":"testShow","n":4,"sticky":true,"app":"Harbor Notes"}""");
         FrameProbe.MoveTo(5, 5);
         Second(app, "--test-surface=show:toasts");
@@ -156,6 +184,7 @@ public class ToastsPressTests : ClipsKit
     [TestMethod]
     public void A_press_on_a_banner_outlives_another_window_taking_the_front()
     {
+        using var on = new WindowsAnimations(true);
         using BarApp app = Up("toastspress-front", One);
         using var other = new Host.Fixture("Front taker", 60, 60, "pwsh.exe");
         using var plain = Plain();
