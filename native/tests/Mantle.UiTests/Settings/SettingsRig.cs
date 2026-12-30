@@ -139,30 +139,44 @@ sealed class SettingsRig : IDisposable
         Rectangle r = default;
         // what is scrolled out of view has no place at all, whether it is above or below: down to the end first, then up
         bool down = true;
+        int downs = 0, ups = 0;
+        var way = new List<string> { "at the start " + Scroller(id).Words };
         for (int i = 0; i < 120; i++)
         {
             r = El(id).BoundingRectangle;
-            if (r.IsEmpty && AtEnd(id, down)) down = !down;
+            if (r.IsEmpty && Scroller(id) is { At: { } at } end && (down ? at >= 99.5 : at <= .5))
+            {
+                // the last turn may still have been moving it when its place was read: look again before turning round
+                Thread.Sleep(150);
+                r = El(id).BoundingRectangle;
+                if (r.IsEmpty) { down = !down; way.Add($"{(down ? "down" : "up")} from turn {i} at {end.Words}"); }
+            }
             bool under = r.IsEmpty ? down : r.Bottom > box.Bottom - 4, over = r.IsEmpty ? !down : r.Top < box.Top + 4;
             if (!under && !over) { Thread.Sleep(150); if (El(id).BoundingRectangle == r) return El(id); continue; }
+            if (under) downs++; else ups++;
             FrameProbe.Wheel(under ? -1 : 1);                               // FlaUI's own Mouse.Scroll(-1) sends nothing on .NET 9 and later
             Thread.Sleep(140);
         }
-        Assert.Fail($"the wheel never brought {id} into view: it is at {r}, between {box.Top} and {box.Bottom}\n{Tail()}");
+        way.Add("at the end " + Scroller(id).Words);
+        var p = Mouse.Position;
+        var top = FrameProbe.TopAt(p.X, p.Y);
+        string whose = top == Hwnd ? "Settings' own" : Win32.PidOf(top) == App.Proc.Id ? "another one of Mantle's" : "another program's";
+        Assert.Fail($"the wheel never brought {id} into view: it is at {r}, between {box.Top} and {box.Bottom}; {downs} turns down, {ups} up; " +
+            $"what scrolls it: {string.Join(", ", way)}; the pointer is at {p}, over a {Win32.ClassOf(top)} window, {whose}\n{Tail()}");
         return null!;
     }
 
-    /// Is what scrolls it at its lower (or upper) end? Nothing round it that scrolls = no.
-    bool AtEnd(string id, bool lower)
+    /// How far down what scrolls it is, in percent, and that in words; no number when nothing round it scrolls or it did not say.
+    (double? At, string Words) Scroller(string id)
     {
         try
         {
             for (var e = Try(id)?.Parent; e != null; e = e.Parent)
                 if (e.Patterns.Scroll.PatternOrDefault is { } s && s.VerticallyScrollable.ValueOrDefault)
-                    return lower ? s.VerticalScrollPercent.ValueOrDefault >= 99.5 : s.VerticalScrollPercent.ValueOrDefault <= .5;
+                    return s.VerticalScrollPercent.TryGetValue(out double at) && at >= 0 ? (at, $"{at:0.0}%") : (null, "a scroller that gave no percent");
         }
-        catch (Exception x) when (BarApp.Gone(x)) { }
-        return false;
+        catch (Exception x) when (BarApp.Gone(x)) { return (null, "a scroller that went away while it was read"); }
+        return (null, "no scroller found");
     }
 
     /// A real press in the middle of it, scrolled into view first when it is in the page or the sidebar.
