@@ -264,7 +264,7 @@ public abstract class ClipsKit
             IntPtr h = Handle(app, GalleryTitle);
             if (h == IntPtr.Zero) return new();
             return Host.Uia.FromHandle(h).FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
-                .Select(b => (Id: b.Properties.AutomationId.ValueOrDefault ?? "", b.Name)).Where(b => b.Id.StartsWith("clips.gal.card.", StringComparison.Ordinal))
+                .Select(b => (Id: b.Properties.AutomationId.ValueOrDefault ?? "", Name: b.Properties.Name.ValueOrDefault ?? "")).Where(b => b.Id.StartsWith("clips.gal.card.", StringComparison.Ordinal))
                 .OrderBy(b => int.Parse(b.Id["clips.gal.card.".Length..], CultureInfo.InvariantCulture)).ToList();
         } catch (Exception e) when (BarApp.Gone(e)) { return new(); }
     }

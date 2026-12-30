@@ -151,7 +151,7 @@ public class ScreenRecTests
         return e != null && !e.IsOffscreen ? e : null;
     }
 
-    static string Name(BarApp app, string id) { try { return El(app, id)?.Name ?? ""; } catch (Exception e) when (BarApp.Gone(e)) { return ""; } }
+    static string Name(BarApp app, string id) { try { return El(app, id)?.Properties.Name.ValueOrDefault ?? ""; } catch (Exception e) when (BarApp.Gone(e)) { return ""; } }
 
     static bool Counting(string clock) => clock.Length >= 4 && char.IsDigit(clock[0]) && clock.Contains(':');
 
@@ -551,11 +551,11 @@ public class ScreenRecTests
         Assert.IsTrue(Host.Until(() => Ours(mid, T + (int)(60 * k)), 3000), "the card is not where the control was");
         foreach (var (id, tip) in new[] { ("rec.open", "Open the recording"), ("rec.copy", "Copy the video file, to paste into Discord or a chat"), ("rec.folder", "Show the recording in its folder"), ("rec.close", "Close") })
             Assert.AreEqual(tip, El(app, id)!.HelpText, id);
-        uint clip = GetClipboardSequenceNumber();
+        uint clip = GetClipboardSequenceNumber();   // a --test run says what it would copy and leaves the user's clipboard alone
         Click(El(app, "rec.copy")!);
         Assert.IsTrue(Host.Until(() => Name(app, "rec.status").StartsWith("Copied", StringComparison.Ordinal), 5000), "Copy said nothing");
-        Assert.AreNotEqual(clip, GetClipboardSequenceNumber(), "the card says Copied and the clipboard is as it was");
-        Assert.IsTrue(IsClipboardFormatAvailable(15), "no file (CF_HDROP) is on the clipboard");
+        Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("TESTREC copy " + Path.GetFileName(Saved())), 3000), "the card says Copied and the saved file was not what it copied:\n" + Tail(app));
+        Assert.AreEqual(clip, GetClipboardSequenceNumber(), "a test run wrote to the clipboard");
         Assert.IsNotNull(El(app, "rec.open"), "the card went when Copy was pressed");
         Click(El(app, "rec.close")!);
         Assert.IsTrue(Host.Until(() => Win(app, ControlTitle) == null, 3000), "the X did not close the card");
@@ -587,7 +587,6 @@ public class ScreenRecTests
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint what, uint p, out int on, uint how);
-    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
 
     /// REC-076 and REC-098 (the dot), REC-087, REC-092, REC-096: a card with bad news is amber and has no buttons; a new recording takes its place at once.
@@ -596,15 +595,19 @@ public class ScreenRecTests
     {
         using var si = Stand();
         using var app = Launch("uitest-rec-amber", si, "dark", ("MANTLE_REC_TEST_SHOW", "1"));
-        // the round mark at the card's top left: warm (red over blue) for bad news, the accent for good
-        (int R, int B) Mark()
+        static int Warm(byte[] p)
+        {
+            int n = 0;
+            for (int i = 0; i + 3 < p.Length; i += 4) if (p[i + 2] > 150 && p[i + 2] > p[i] + 60) n++;
+            return n;
+        }
+        // the round mark at the card's top left: the pixels in the warning's colour. Counted, not averaged: the mark is a
+        // thin line on a faint disc, so over its whole box the average is the glass behind it whatever the line's colour
+        int Mark()
         {
             var t = El(app, "rec.title")!.BoundingRectangle;
             int s = Math.Max(1, t.Height / 18);
-            var p = Win32.Grab(t.X - 48 * s, t.Y, 36 * s, 36 * s);
-            long r = 0, b = 0;
-            for (int i = 0; i + 3 < p.Length; i += 4) { b += p[i]; r += p[i + 2]; }
-            return ((int)(r * 4 / p.Length), (int)(b * 4 / p.Length));
+            return Warm(Win32.Grab(t.X - 48 * s, t.Y, 36 * s, 36 * s));
         }
         Second(app, "--test-surface=show:screenrec");
         Running(app);
@@ -626,7 +629,7 @@ public class ScreenRecTests
         Thread.Sleep(500);   // the card has grown to its size
         var bad = Mark();
         Host.Screenshot("screenrec-card-failed");
-        Assert.IsTrue(bad.R > bad.B + 8, $"the failed card's mark is not in the warning's colour: red {bad.R}, blue {bad.B}");
+        Assert.IsTrue(bad >= 20, $"the failed card's mark is not in the warning's colour ({bad} such pixels)");
         foreach (var id in new[] { "rec.open", "rec.copy", "rec.folder" }) Assert.IsNull(El(app, id), id + " is offered for a file that is not there");
         var d = El(app, "rec.detail")!.BoundingRectangle;
         Assert.IsTrue(d.Width <= 342 * Win32.GetDpiForWindow(app.Hwnd) / 96.0, $"the reason is {d.Width} px wide");
@@ -640,11 +643,9 @@ public class ScreenRecTests
         Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), Tail(app));
         Thread.Sleep(500);
         var good = Mark();
-        Assert.IsTrue(good.R - good.B < bad.R - bad.B - 8, $"a saved card's mark is as amber as a failed one's: red {good.R}, blue {good.B}");
+        Assert.IsTrue(good * 4 < bad, $"a saved card's mark is in the warning's colour too: {good} such pixels, a failed one's has {bad}");
         var n = El(app, "rec.note")!.BoundingRectangle;
-        var px = Win32.Grab(n.X, n.Y, n.Width, n.Height);
-        int warm = 0;
-        for (int i = 0; i + 3 < px.Length; i += 4) if (px[i + 2] > 150 && px[i + 2] > px[i] + 60) warm++;
+        int warm = Warm(Win32.Grab(n.X, n.Y, n.Width, n.Height));
         Assert.IsTrue(warm > 40, $"why it stopped is not in the warning's colour ({warm} such pixels)");
     }
 

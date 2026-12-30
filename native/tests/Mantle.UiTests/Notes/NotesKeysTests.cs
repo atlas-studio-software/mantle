@@ -88,7 +88,8 @@ public class NotesKeysTests
     [TestMethod]
     public void The_pad_takes_the_keyboard_and_gives_it_back_to_the_app_it_came_from()
     {
-        using var rig = ToolRig.Launch("notes-keys-round", r => Seed(r, "Garden\nPlant the beans"), TakesKeys);
+        // no made-up app here: the button hands the pad the window the top bar sees in use, and that must be the real one
+        using var rig = ToolRig.Launch("notes-keys-round", r => Seed(r, "Garden\nPlant the beans"), new(TakesKeys) { ["MANTLE_TEST_TOPBAR"] = "" });
         using var app = new Host.Fixture("Notes keys app", 40, 260, Host.Fixture.Native);
         using var guard = new ForegroundGuard("notes-keys-round", rig.Proc.Id, app.Proc.Id);
         guard.Front(app.Hwnd, "the app to come back to is not in front");
@@ -309,6 +310,7 @@ public class NotesKeysTests
     // ---- 3. the window, with the switch off ----
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     [TestMethod]
@@ -318,13 +320,15 @@ public class NotesKeysTests
         using var app = new Host.Fixture("Notes look app", 40, 260, Host.Fixture.Native);
         using var guard = new ForegroundGuard("notes-keys-look", rig.Proc.Id, app.Proc.Id);
         guard.Front(app.Hwnd, "the app the pad opens over is not in front");
-        int lost = app.LostFront;
         var pad = OpenByButton(rig);
         IntPtr h = rig.Window(ToolRig.PadTitle);
         Host.Screenshot("notes-keys-look");
 
         long style = GetWindowLongPtr(h, -16).ToInt64(), ex = GetWindowLongPtr(h, -20).ToInt64();
-        Assert.AreEqual(0L, style & 0x00C00000, $"the pad has a title bar (style {style:x})");
+        // both bits are a title bar; the presenter keeps WS_DLGFRAME alone, and the pad answers that it has no frame
+        Assert.AreNotEqual(0x00C00000L, style & 0x00C00000, $"the pad has a title bar (style {style:x})");
+        Assert.IsTrue(GetClientRect(h, out var inner) & FrameProbe.GetWindowRect(h, out var outer), "the pad has no place");
+        Assert.AreEqual((outer.Right - outer.Left, outer.Bottom - outer.Top), (inner.Right, inner.Bottom), "Windows draws a frame round the pad");
         Assert.AreEqual(0L, style & 0x00040000, $"the pad can be resized (style {style:x})");
         Assert.AreNotEqual(0L, ex & 0x80, $"the pad is no tool window, so it stands on the taskbar (ex style {ex:x})");
         Assert.AreNotEqual(0L, ex & 0x08000000, $"a --test pad can be activated (ex style {ex:x})");
@@ -349,12 +353,17 @@ public class NotesKeysTests
         Assert.AreEqual(1, Tabs(pad).Length, "an empty pad does not have one blank note");
         Assert.IsFalse(rig.Find(pad, "notes.delete").IsEnabled, "Delete is on with one blank note");
 
-        // sunk by Windows, the next open lifts it again; the app in use keeps the keyboard through all of it
+        // sunk by Windows, the next open lifts it again. That open is by the shortcut: a press on the top bar brings the top bar
+        // itself to the front (it is a window that can be used by key, in the Electron app too), which says nothing about the pad.
+        // By the shortcut nothing but the pad could take the front, so the app in use must keep it without a break.
         rig.Press(rig.Bar, "topbar.tool.notes");
         Closed(rig, "the notes button did not close the pad");
         SetWindowPos(h, new IntPtr(-2) /* NOTOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
         Assert.IsFalse(ZOrder.IsTopmost(h), "the pad could not be sunk, so the next check would prove nothing");
-        OpenByButton(rig);
+        guard.Front(app.Hwnd, "the app the pad opens over is not in front again");
+        int lost = app.LostFront;
+        rig.Second("--test-chord=Win+Alt+N");
+        Opened(rig);
         Assert.AreEqual(h, rig.Window(ToolRig.PadTitle), "the second open made another window");
         Assert.IsTrue(Host.Until(() => ZOrder.IsTopmost(h) && ZOrder.IsAbove(h, app.Hwnd), 3000), $"the pad was not lifted again: topmost {ZOrder.IsTopmost(h)}, above the app {ZOrder.IsAbove(h, app.Hwnd)}\n{rig.Tail()}");
         guard.Require(Win32.GetForegroundWindow() == app.Hwnd && app.LostFront == lost, $"a --test pad took the front (the app lost it {app.LostFront - lost} times)");
