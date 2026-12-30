@@ -38,6 +38,7 @@ public partial class LauncherTests
         var bar = Host.Uia.FromHandle(Win32.WindowsOf(r.App.Proc.Id, BarApp.WindowTitle)[0]);
         var start = Host.Until(() => bar.FindFirstDescendant(cf => cf.ByAutomationId("bar.start")), 8000);
         Assert.IsNotNull(start, "no Start button on the bar");
+        QuickSettings.QsClick.Clear(Mid(start!), r.App.Proc.Id, "the Start button");
         Mouse.Click(Mid(start!));
         r.Is(() => r.Up_, "the Start button did not open the launcher", 8000);
         Thread.Sleep(600);
@@ -99,6 +100,7 @@ public partial class LauncherTests
         r.OpenIt();
         int hidden = r.Times(": launcher: hidden ("), shown = r.Times(": launcher: shown (");
         PointTo(start);
+        QuickSettings.QsClick.Clear(start, r.App.Proc.Id, "the Start button");
         ZOrder.Click(start.X, start.Y);
         Thread.Sleep(30);
         ZOrder.Click(start.X, start.Y);

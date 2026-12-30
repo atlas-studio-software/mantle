@@ -223,18 +223,40 @@ public class BarTests
     [TestMethod]
     public void The_bar_window_is_on_top_takes_no_focus_and_has_no_frame()
     {
+        long from = BarApp.LogLength("uitest-barstyles");
+        string front = Win32.GetForegroundWindow() is var f && f != IntPtr.Zero ? $"'{Win32.Title(f)}'" : "no window";
         using var app = BarApp.Launch("uitest-barstyles");
         app.Find("bar.pill");
         long style = 0, ex = 0;
         // the last strip runs just after the show, so the end state is waited for
         Host.Until(() => { style = WindowLong(app.Hwnd, -16).ToInt64(); ex = WindowLong(app.Hwnd, -20).ToInt64(); return (ex & 0x08000088) == 0x08000088 && (style & 0x00CF0000) == 0; }, 3000);
-        Assert.AreNotEqual(0L, ex & 0x8, $"not topmost: ex 0x{ex:X}");
+        string said = string.Join("\n", BarApp.LogSince("uitest-barstyles", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal) || l.Contains("bar raise", StringComparison.Ordinal)));
+        Console.WriteLine($"bar on top: in front as it started: {front}; the app said: [{said}]");
+        Assert.AreNotEqual(0L, ex & 0x8, $"not topmost: ex 0x{ex:X}; in front as it started: {front}; the app said: [{said}]");
         Assert.AreNotEqual(0L, ex & 0x08000000, $"a click would take the focus (no WS_EX_NOACTIVATE): ex 0x{ex:X}");
         Assert.AreNotEqual(0L, ex & 0x80, $"in the taskbar and Alt+Tab (no WS_EX_TOOLWINDOW): ex 0x{ex:X}");
         Assert.AreEqual(0L, ex & 0x40000, $"asks for a taskbar button (WS_EX_APPWINDOW): ex 0x{ex:X}");
         Assert.AreEqual(0L, style & 0x00CF0000, $"has a caption, a system menu, a sizing frame or min/max boxes: style 0x{style:X}");
     }
 
+    // WIN-001: a sign-in starts Mantle with the desktop in front. Windows then answers "done" when the bar asks to be always on
+    // top, and changes nothing; the bar has to end up on top all the same.
+    [TestMethod]
+    public void The_bar_is_on_top_when_the_desktop_was_in_front_as_it_started()
+    {
+        IntPtr desk = FindWindowW("Progman", null);
+        Assert.AreNotEqual(IntPtr.Zero, desk, "this PC has no desktop window");
+        ZOrder.Foreground(desk);
+        if (!Host.Until(() => Win32.GetForegroundWindow() == desk, 3000)) Assert.Inconclusive("the desktop could not be brought to the front");
+        long from = BarApp.LogLength("uitest-bardesk");
+        using var app = BarApp.Launch("uitest-bardesk");
+        app.Find("bar.pill");
+        bool top = Host.Until(() => ZOrder.IsTopmost(app.Hwnd), 3000);
+        string said = string.Join("\n", BarApp.LogSince("uitest-bardesk", from).Split('\n').Where(l => l.Contains("bar on top", StringComparison.Ordinal)));
+        Console.WriteLine($"bar on top: with the desktop in front as it started: {top}; the app said: [{said}]");
+        Assert.IsTrue(top, $"the bar is not always on top; the app said: [{said}]");
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? title);
 
     [TestMethod]
     public void Clock_shows_the_system_time_and_date()
