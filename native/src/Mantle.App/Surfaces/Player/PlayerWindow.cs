@@ -239,11 +239,11 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     /// began never says so (WindowFade, UiExitGate).
     public void CloseNow(string why)
     {
-        _now = true;
+        _leaving = true;
         _faded?.TrySetResult();
         CloseSoon(why);
     }
-    bool _now;
+    bool _leaving;
     TaskCompletionSource? _faded;
 
     async void End(string why)
@@ -255,7 +255,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             _timers.Clear();
             _root.IsHitTestVisible = false;                                  // what is fading takes no click
             var faded = Task.CompletedTask;
-            if (_win != null && !_minimized && !_m.Full && !_now && !Mantle.Core.Lifecycle.UiExitGate.App.Closed)
+            if (_win != null && !_minimized && !_m.Full && !_leaving && !Mantle.Core.Lifecycle.UiExitGate.App.Closed)
             {
                 var off = _faded = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); off.TrySetResult(); });
