@@ -144,6 +144,9 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         _subs.Add(ctx.On<ThemePayload>("theme", t => { _dark = t.Theme == "dark"; Paint(); ctx.Log.Line($"theme {t.Theme}: the panes repainted"); }));
         _subs.Add(ctx.OnState(s => Strip(s)));
         _subs.Add(ctx.On<DeskWidgets>("deskmenu.widgets", w => SetWidgets(w.On, "the switch")));
+        // with made-up readings the card counts as seen unless they say "never": what this PC remembers plays no part
+        if (_fx != null) { _mcSeen = !_fx.McNever; ShowMc(); }
+        else _subs.Add(ctx.On<DeskMcSeen>("deskmenu.mcseen", m => { _mcSeen = McProbe.Shown(_mcSeen, m.Answered); ShowMc(); }));
         _subs.Add(ctx.On<WidgetHideOn>("widgethide.on", w => { _coverOn = w.On; CoverSync(w.On ? "the feature is on" : "the feature is off"); }));
         _subs.Add(ctx.On<DeskMenuShow>("deskmenu.show", m => OpenMenu(m.X, m.Y, m.Seq, "a right-click on the desktop")));
         _subs.Add(ctx.On<DeskMenuHide>("deskmenu.hide", h => CloseMenu(h.Why)));
@@ -472,6 +475,8 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         int chain = ++_mcChain;
         _mcFails = 0;
         if (_fx != null) {
+            _mcSeen = McProbe.Shown(_mcSeen, _fx.McOk);   // made up, so nothing is kept
+            ShowMc();
             if (_fx.McOk) _panes?.SetMc(true, McNote.Live);
             else _panes?.SetMc(false, McProbe.Offline(_fx.McReason!, McProbe.NextDelayMs(1), _fx.Now ?? DateTime.Now));
             return;
@@ -496,7 +501,17 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
         _mcT?.Stop();
         _mcT = Timer(TimeSpan.FromMilliseconds(next), () => _ = ProbeAsync(chain));
         _mcT.Start();
+        bool first = ok && !_mcSeen;
+        _mcSeen = McProbe.Shown(_mcSeen, ok);
+        ShowMc();
+        if (!first) return;
+        var kept = await _ctx.CallAsync("deskmenu.mcSeen", new JsonObject());   // kept for the next start; a failed save is said there
+        if (!kept.Ok) _ctx.Log.Line("that Mission Control answered was not kept: " + kept.Error);
     }
+
+    /// Mission Control has answered on this PC, in an earlier run or this one: its card is drawn (McProbe.Shown).
+    bool _mcSeen;
+    void ShowMc() { if (_panes?.SetMcShown(_mcSeen) == true) QueueReport("the Mission Control card"); }
 
     static class McNote
     {
