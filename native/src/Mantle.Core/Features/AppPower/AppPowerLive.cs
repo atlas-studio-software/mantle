@@ -30,7 +30,14 @@ public sealed class AppPowerLive
     readonly OrderedDictionary<string, AppPowerKnown> _known = new(StringComparer.Ordinal);
 
     /// The feature is on and its helper has answered.
-    public bool Running { get; set; }
+    public bool Running
+    {
+        get => _running;
+        set { if (_running == value) return; _running = value; RunningChanged?.Invoke(); }
+    }
+    bool _running;
+    /// Its rows can be drawn from now on, or no more: a menu that is open already is drawn again at once.
+    public event Action? RunningChanged;
     /// Every write is a dry run.
     public bool Test { get; set; }
     public string? OwnExe { get; set; } = Environment.ProcessPath;

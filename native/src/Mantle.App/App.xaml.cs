@@ -1218,10 +1218,13 @@ public partial class MantleApp : Application
         _firstPing ??= new Mantle.Core.Args.FirstPing(_platform.ProtocolAgeAsync, () => _shutdown.Started || _tray?.Paused == true, Task.Delay, _guard.Waiting, Host.Log.Line);
         if (await _firstPing.AskAsync().ConfigureAwait(true) is not { } age) return;   // a newer start, a quit or a pause came meanwhile
         if (!age.Current) { Host.Log.Line("mantle: " + age.Reason); _guard.Unavailable(age.Reason); return; }
-        if (Host.Args.Kind != RunKind.Live) return;
+        // BAR-151 (lane n-hand5; Bar/Frame/BarWindow.Settle.cs): placed again at 300 ms, 1.5 s and 6 s of every live start (a test may ask for it)
+        void Settle() => _window?.SettleAfterStart(() => _shutdown.Started || _guard.Quitting);
+        if (Host.Args.Kind != RunKind.Live) { if (Host.Env("MANTLE_TEST_SETTLE") == "1") Settle(); return; }
         // ---- bar shell: paused (lane n-bar): after "Put Windows back" a new sidecar takes nothing again (BAR-155)
         if (!await _guard.SidecarReadyAsync().ConfigureAwait(true)) return;
         // ---- end bar shell: paused
+        Settle();
         if (_features != null) await _features.ApplyLiveAsync("the sidecar is ready").ConfigureAwait(true);
         // KEY-003 / LAU-258 (lane r17-wintap; main.js applyLive step 4): every sidecar start of a live run asks for the
         // solo-Win-tap hook once (a new sidecar holds none); RestCoordinator skips it while resting or blocked

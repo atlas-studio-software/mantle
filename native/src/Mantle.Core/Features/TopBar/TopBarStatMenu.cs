@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Mantle.Core.Features.AppPower;
 
 namespace Mantle.Core.Features.TopBar;
 
@@ -76,7 +77,9 @@ public static class TopBarStatMenu
             if (top == null) return;
             rows.Add(new StatRow(StatRowKind.Head, "Top processes"));
             if (TopBarApps.Owns(stat, d)) { rows.Add(new StatRow(StatRowKind.Apps)); return; }   // TOP-111
-            foreach (var p in top.OfType<JsonObject>()) Row(S(p, "name") ?? "", val(p));
+            // App power has not answered yet, or is off: the same names it gives (Electron says "Code" or "chrome (12)" here)
+            foreach (var p in top.OfType<JsonObject>())
+                Row(AppPowerRules.RowName(S(p, "name"), S(p, "exe"), S(p, "path"), N(p["n"]) is double n ? (long)n : null, Environment.ProcessPath), val(p));
         }
         bool ping = stat == "ping";
         switch (stat)

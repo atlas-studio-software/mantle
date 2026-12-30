@@ -120,7 +120,7 @@ public class TopBarAppsTests
         Assert.False(TopBarApps.Owns("cpu", (JsonObject)b.Json()["cpu"]!));
         var rows = TopBarStatMenu.Rows("cpu", b.Json());
         Assert.DoesNotContain(StatRowKind.Apps, rows.Select(r => r.Kind));
-        Assert.Contains(rows, r => r.Text == "quartz (13)" && r.Value == "5%");
+        Assert.Contains(rows, r => r.Text == "Quartz (13)" && r.Value == "5%");
         Assert.False(TopBarApps.Owns("cpu", null));
         // opened before the first sample: no rows, and no key taken from the menu
         b.M.Start("cpu"); b.M.Sample(null);

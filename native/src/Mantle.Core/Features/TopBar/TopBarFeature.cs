@@ -77,7 +77,14 @@ public sealed partial class TopBarFeature : IFeature
     /// running Mantle reads the live one; the tests hand in their own.
     public CornerClaims Corners { get; set; } = CornerClaims.Live;
     /// App power puts each CPU, RAM and GPU row's limits on the meters' sample (APW-022); the tests hand in their own.
-    public AppPowerLive AppLimits { get; set; } = AppPowerLive.Shared;
+    public AppPowerLive AppLimits
+    {
+        get => _limits;
+        set { _limits.RunningChanged -= LimitsChanged; _limits = value; if (_ctx != null) _limits.RunningChanged += LimitsChanged; }
+    }
+    AppPowerLive _limits = AppPowerLive.Shared;
+    /// App power answered (or was switched off) while a meter's menu may be open: its rows come at once, not a sample later.
+    void LimitsChanged() { if (_stats != null) Broadcast("topbar.stats", StatsPayload()); }
 
     public TopBarFeature() { _screen = new Win32TopBarScreen(); _shell = new ProcessTopBarShell(); _reserve = new(false, "not reserved yet"); }
     /// For the tests: a clock on manual time and a fake screen.
@@ -120,6 +127,7 @@ public sealed partial class TopBarFeature : IFeature
         ctx.Replay("topbar.visible", () => new TopBarVisible(_shown, _shown ? "shown" : "not shown yet", _kind, _peekShown, _seq));
         ctx.Replay("topbar.focus", FocusPayload);
         ctx.Replay("topbar.stats", StatsPayload);
+        _limits.RunningChanged += LimitsChanged;
 
         ctx.Command("hello", _ => Ok(new JsonObject
         {
@@ -701,6 +709,7 @@ public sealed partial class TopBarFeature : IFeature
     {
         if (_stopped) return;
         if (_current == this) _current = null;
+        _limits.RunningChanged -= LimitsChanged;
         StopHints();   // TopBarFeature.Hints.cs: kept hints forgotten, the pipe closed
         MediaStop();
         _burst?.Stop();
