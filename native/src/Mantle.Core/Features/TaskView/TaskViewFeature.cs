@@ -143,7 +143,7 @@ public sealed class TaskViewFeature : IFeature
                 TimeSpan.FromMilliseconds(ActTimeoutMs)).ConfigureAwait(true);
             if (!r.Ok)
             {
-                if (!await FrontWindow.CameAfterAll(hwnd, r.Error, _h.InFront, _clock, _test, () => _stopped).ConfigureAwait(true)) return Fail(TaskViewGuards.Plain(r.Error));
+                if (!await LateSwitch.CameAfterAll(hwnd, r.Error, _h.InFront, _clock, _test, () => _stopped).ConfigureAwait(true)) return Fail(TaskViewGuards.Plain(r.Error));
                 if (ReferenceEquals(_sess, s)) End("switched to a window (it or its dialog came to the front after all)", giveBack: false);
                 return Ok(new JsonObject { ["ok"] = true, ["how"] = "late" });
             }

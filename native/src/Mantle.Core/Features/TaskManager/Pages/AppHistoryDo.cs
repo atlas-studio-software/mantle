@@ -115,7 +115,7 @@ public sealed partial class AppHistoryPage
         if (!a.Ok)
         {
             if (a.NeedsAdmin) return a;
-            if (!await FrontWindow.CameAfterAll(hwnd.ToString(), a.Reason, Shell.Host.InFront, Shell.Host.Clock, Shell.Test).ConfigureAwait(true)) return No(a.Reason);
+            if (!await LateSwitch.CameAfterAll(hwnd.ToString(), a.Reason, Shell.Host.InFront, Shell.Host.Clock, Shell.Test).ConfigureAwait(true)) return No(a.Reason);
             a = OpAnswer.Yes;
         }
         Unwrite(r);

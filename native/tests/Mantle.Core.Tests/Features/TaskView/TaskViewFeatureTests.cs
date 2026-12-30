@@ -228,7 +228,7 @@ public class TaskViewFeatureTests
         Assert.False(said.Ok);
         Assert.Equal(words, said.Error);
         Assert.InRange(looks, 2, 7);
-        Assert.InRange(ms, FrontWindow.WaitMs, FrontWindow.WaitMs + 200);
+        Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
         Assert.StartsWith("open #1", s.Calls.Last());   // not ended
     });
 

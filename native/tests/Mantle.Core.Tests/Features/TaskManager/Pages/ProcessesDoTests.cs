@@ -418,7 +418,7 @@ public sealed class ProcessesDoTests
         var (said, ms) = await r.Refused(words, _ => false, () => r.Do("switch", Draw));
         Assert.Equal((false, "Not switched to: " + words, 0), (said.Ok, r.Said(Draw), r.Minimized));
         Assert.InRange(r.Looked.Count, 2, 7);
-        Assert.InRange(ms, FrontWindow.WaitMs, FrontWindow.WaitMs + 200);
+        Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
     });
 
     [Theory]

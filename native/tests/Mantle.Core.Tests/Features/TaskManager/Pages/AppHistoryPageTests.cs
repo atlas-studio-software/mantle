@@ -339,7 +339,7 @@ public sealed class AppHistoryPageTests
         var (said, ms) = await r.Refused(words, _ => least == 0, () => Do(r, "switch", Pad));
         Assert.Equal((false, "Contoso Notes did not open: " + words, 0), (said.Ok, Said(r, Pad), r.Minimized));
         Assert.InRange(r.Looked.Count, least, most);
-        if (least > 0) Assert.InRange(ms, FrontWindow.WaitMs, FrontWindow.WaitMs + 200);
+        if (least > 0) Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
     });
 
     [Fact]

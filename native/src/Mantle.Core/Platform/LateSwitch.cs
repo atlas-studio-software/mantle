@@ -7,7 +7,7 @@ namespace Mantle.Core.Platform;
 /// <summary>A switch to a window that Windows seemed to refuse. The helper looks at the front window the moment it asked, and
 /// Windows may be a little later, above all with a dialog the app has open: the window that was asked for, or one that belongs to
 /// it, in front a moment later is a switch that worked.</summary>
-public static class FrontWindow
+public static class LateSwitch
 {
     /// How long after "Windows kept another window in front" the front window is looked at again, and how often.
     public const int WaitMs = 300, StepMs = 50;
