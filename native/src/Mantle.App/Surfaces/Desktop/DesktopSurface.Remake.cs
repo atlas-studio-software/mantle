@@ -17,8 +17,9 @@ namespace Mantle.App.Surfaces.Desktop;
 // - A display change (DESK-016): the first of a burst sizes the layer to the main display at once, the rest become one
 //   more after 400 ms of quiet; through the sidecar's desktop {fit:true} (physical px, mapped into the window it is a child
 //   of), never while it is held hidden on its way under the icons (sized as soon as it is there), never in --test (an
-//   ordinary small window). Then its content is checked against the display at the display's scale; a mismatch gets one
-//   resize (1 px shorter, then back) so it re-reads the scale, and is said in words if that does not help.
+//   ordinary small window). Then its content is checked against the display at the display's scale. A layer inside the
+//   desktop that is at another scale than the display is made anew, once per scale (Windows never tells such a window);
+//   any other mismatch gets one resize (1 px shorter, then back), and is said in words if that does not help.
 // - Closed while Mantle runs (DESK-011): Explorer restarting takes its child windows with it. A new layer is made and put
 //   under the icons on a back-off of 1.5, 3, 5, 8, 12, 20 s, at most 5 remakes in ten minutes, held hidden until it is
 //   there; out of tries it is closed, never shown over the apps. Windows put back (DESK-013): not made again.
@@ -45,20 +46,61 @@ internal sealed partial class DesktopSurface
     void Gone(Microsoft.UI.Xaml.Window win, string how)
     {
         if (_destroyed || _win != win) return;   // our own Destroy, or a window already replaced
-        _win = null; _shown = false; _held = false;
-        _gate.Closed();   // a show still on its way for this window is dropped (DeskShowGate)
-        WallGone();
-        _panes?.GlassRelease();   // its window is gone: the panes made with the next one get their own
-        System.Threading.Interlocked.Exchange(ref s_attached, 0);
-        _recheckT?.Stop();
-        Rest("its window closed");
-        CloseMenu("the desktop layer closed");
+        NoWindow("its window closed", "the desktop layer closed");
         var v = DesktopLayer.Verdict(false, Paused(), _remakeAt, Environment.TickCount64);
         _remakeAt = v.At;
         if (v.Reason == null) return;
         SetDesktopPiece(new DesktopPiece(false, null, v.Reason));
         _ctx.Log.Line($"it closed while Mantle runs ({how}): {(v.Again ? $"making a new one ({v.At.Count} of {DesktopLayer.RemakeMax} in ten minutes)" : v.Reason)}");
         if (v.Again) ScheduleAttach(0, true, null);
+    }
+
+    /// The layer has no window from here on: what hung on it is let go, and nothing late may show it.
+    void NoWindow(string rest, string menu)
+    {
+        _win = null; _shown = false; _held = false;
+        _gate.Closed();   // a show still on its way for this window is dropped (DeskShowGate)
+        LetGo(WallGone, "its wallpaper");
+        LetGo(() => _panes?.GlassRelease(), "its panes' glass");   // its window is gone: the panes made with the next one get their own
+        System.Threading.Interlocked.Exchange(ref s_attached, 0);
+        _recheckT?.Stop();
+        Rest(rest);
+        CloseMenu(menu);
+    }
+
+    /// The scale the layer was last made anew for; 0 when it is right (DesktopLayer.Anew: once per scale).
+    double _anewFor;
+
+    /// The display's scale changed under a layer inside Explorer's desktop: this window is closed and a new one goes under
+    /// the icons at once, held hidden until it is there. Not one of the five remakes in ten minutes: those are for a layer
+    /// that keeps dying.
+    void MakeAnew(Microsoft.UI.Xaml.Window old, double own, double display, string why)
+    {
+        _anewFor = display;
+        string words = DesktopLayer.AnewWhy(own, display);
+        _ctx.Log.Line($"{words} ({why})");
+        NoWindow("it is made anew for the display's scale", "the desktop layer is made anew");
+        LetGo(() => old.Content = null, "its content");
+        LetGo(old.Close, "the old window");   // _win is null by now: its Closed does nothing
+        SetDesktopPiece(new DesktopPiece(false, null, words));
+        ScheduleAttach(0, true, "after the display's scale changed");
+        Ladder.TryNow();   // no back-off: nothing went wrong
+    }
+
+    /// Letting go of what hung on a window that is no longer there may be refused; the next layer is made all the same.
+    void LetGo(Action what, string name)
+    {
+        try { what(); } catch (Exception e) { _ctx.Log.Line($"{name} did not close with its window: {PlatformWords.Kind(e)}"); }
+    }
+
+    /// Explorer's end takes its child windows with it, and a XAML window whose window was taken is never told: no Closed
+    /// came for the layer, and nothing made it again.
+    bool Vanished(string how)
+    {
+        if (_win is not { } win || _hwnd == IntPtr.Zero || Win32.IsWindow(_hwnd)) return false;
+        Host.Torn ??= "Windows Explorer took the desktop layer's window along";
+        Gone(win, how);
+        return true;
     }
 
     /// The back-off, the retries and the give-up are Core's RemakeLadder (unit-tested on a hand-moved clock); this
@@ -132,6 +174,7 @@ internal sealed partial class DesktopSurface
         _ctx.Log.Line(when != null
             ? $"under the icons ({_lastMode ?? "mode not reported"}) on retry {n + 1} {when}"
             : $"made again and back under the icons ({_lastMode ?? "mode not reported"}) on attempt {n + 1}");
+        if (_anewFor != 0) await FitAsync("made anew for the display's scale", false);   // is it right now? said either way
     }
 
     bool DroppedLate(int gen, string what)
@@ -176,6 +219,7 @@ internal sealed partial class DesktopSurface
         _shellBackAt = now;
         _shellBackCount++;
         _ctx.Log.Line(DesktopLayer.ShellBackLine(how, _shellBackCount, _ctx.Test));
+        Vanished("Explorer took it along");   // the new one then waits for its next try, which goes now
         switch (DesktopLayer.ShellBack(_ctx.Test, _destroyed, Paused(), _ladder?.Pending == true, _win != null, _held)) {
             case "none": return;
             case "wait": _ctx.Log.Line("Explorer is back and a try to put it under the icons is already on its way"); return;
@@ -219,11 +263,13 @@ internal sealed partial class DesktopSurface
     bool _fitting;
     async Task FitAsync(string why, bool attached)
     {
+        if (Vanished("it was gone when the display changed")) return;   // the next one is made at the display's size
         var (act, reason) = DesktopLayer.FitVerdict(_win != null, _ctx.Test, Paused(), _held && !attached);
         if (act == "later") { _fitPending = why; _ctx.Log.Line($"not sized yet ({why}): {reason}"); return; }
         if (act == "skip") { _ctx.Log.Line($"not sized ({why}): {reason}"); return; }
         if (_fitting) { _fitPending = why; return; }   // runs never overlap: the one working picks this up
         _fitting = true; _fitPending = null;
+        int gen = _gate.Gen;   // the window this is about
         try {
             var r = await Sidecar("desktop", new JsonObject { ["hwnd"] = _hwnd.ToInt64().ToString(CultureInfo.InvariantCulture), ["fit"] = true });
             if (!r.Ok) {
@@ -242,6 +288,8 @@ internal sealed partial class DesktopSurface
             bool child = res.ValueKind == JsonValueKind.Object && res.TryGetProperty("child", out var cd) && cd.ValueKind == JsonValueKind.True;
             await Task.Delay(150);
             var fill = Fill();
+            double own = _root?.XamlRoot?.RasterizationScale ?? 0, display = DisplayScale(MainDisplay());
+            if (DesktopLayer.Anew(child, own, display, _anewFor) && MayMakeAnew(gen) && _win is { } old) { MakeAnew(old, own, display, why); return; }
             if (fill.Ok == false && rect.Length == 4 && rect[2] - rect[0] > 1 && rect[3] - rect[1] > 1) {
                 // a scale-only change keeps the physical size, and a child window is not told the scale changed: one resize
                 int w = rect[2] - rect[0], h = rect[3] - rect[1];
@@ -258,6 +306,7 @@ internal sealed partial class DesktopSurface
                     if (fill.Ok == false) fill = (false, $"{fill.Reason}; a resize to make it re-read the scale did not help");
                 }
             }
+            if (fill.Ok == true) _anewFor = 0;
             string size = rect.Length == 4 ? $"{rect[2] - rect[0]}x{rect[3] - rect[1]} px" : "size not reported";
             _ctx.Log.Line(changed
                 ? $"sized to the main display ({why}): now {size}{(child ? ", inside the desktop" : "")}; {fill.Reason}"
@@ -270,15 +319,24 @@ internal sealed partial class DesktopSurface
         }
     }
 
+    /// Asked again after the waits of a fit: the same window, still under the icons (a put-back and an exit let go of it
+    /// first, Releases), Windows not put back and Mantle not ending.
+    bool MayMakeAnew(int gen) => !_destroyed && !Paused() && !Mantle.Core.Lifecycle.UiExitGate.App.Closed && _gate.Late(gen) == null
+        && System.Threading.Interlocked.Read(ref s_attached) == _hwnd.ToInt64() && _hwnd != IntPtr.Zero;
+
+    static IntPtr MainDisplay() => Win32.MonitorFromPoint(new Win32.POINT { X = 0, Y = 0 }, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+
+    /// A display's scale (1.25 = 125 %), 0 when Windows does not say.
+    static double DisplayScale(IntPtr mon) => Win32.GetDpiForMonitor(mon, 0 /* MDT_EFFECTIVE_DPI */, out uint dx, out _) == 0 ? dx / 96.0 : 0;
+
     /// The layer's content against the main display at the display's scale (lib/display-fit.js pageFillVerdict).
     (bool? Ok, string Reason) Fill()
     {
         if (_root?.XamlRoot == null) return (null, "the desktop layer did not say how big it is");
-        var mon = Win32.MonitorFromPoint(new Win32.POINT { X = 0, Y = 0 }, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+        var mon = MainDisplay();
         var mi = new Win32.MONITORINFO { cbSize = Marshal.SizeOf<Win32.MONITORINFO>() };
         if (!Win32.GetMonitorInfoW(mon, ref mi)) return (null, "the main display reported no size");
-        double sf = Win32.GetDpiForMonitor(mon, 0 /* MDT_EFFECTIVE_DPI */, out uint dx, out _) == 0 && dx > 0 ? dx / 96.0 : 1;
         return DesktopLayer.PageFill(_root.ActualWidth, _root.ActualHeight, _root.XamlRoot.RasterizationScale,
-            mi.rcMonitor.Right - mi.rcMonitor.Left, mi.rcMonitor.Bottom - mi.rcMonitor.Top, sf);
+            mi.rcMonitor.Right - mi.rcMonitor.Left, mi.rcMonitor.Bottom - mi.rcMonitor.Top, DisplayScale(mon));
     }
 }

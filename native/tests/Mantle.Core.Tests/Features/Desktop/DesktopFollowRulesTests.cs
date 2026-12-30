@@ -77,6 +77,22 @@ public class DesktopFollowRulesTests
     }
 
     [Fact]
+    public void A_layer_inside_the_desktop_at_another_scale_is_made_anew_once_per_scale()
+    {
+        Assert.True(DesktopLayer.Anew(true, 1, 1.25, 0));
+        Assert.False(DesktopLayer.Anew(true, 1, 1.25, 1.25));   // made anew for it already and still wrong: said in words
+        Assert.True(DesktopLayer.Anew(true, 1.25, 1, 1.25));    // the next change is a new scale
+        Assert.True(DesktopLayer.Anew(true, 1.25, 1.5, 1.25));
+        Assert.False(DesktopLayer.Anew(true, 1.25, 1.25, 0));
+        Assert.False(DesktopLayer.Anew(true, 1.25, 1.254, 0));  // rounding is no change
+        Assert.False(DesktopLayer.Anew(false, 1, 1.25, 0));     // an ordinary window is told by Windows
+        Assert.False(DesktopLayer.Anew(true, 0, 1.25, 0));      // a scale nobody told
+        Assert.False(DesktopLayer.Anew(true, 1.25, 0, 0));
+        Assert.StartsWith("the scale changed from 1 to 1.25: ", DesktopLayer.AnewWhy(1, 1.25));
+        Assert.EndsWith("the desktop layer is made anew", DesktopLayer.AnewWhy(1, 1.25));
+    }
+
+    [Fact]
     public void The_remake_and_Explorer_back_words()
     {
         Assert.Equal("Explorer is back (TaskbarCreated, 1 this run): a test run never touches the shell, so nothing is re-attached", DesktopLayer.ShellBackLine("TaskbarCreated", 1, true));

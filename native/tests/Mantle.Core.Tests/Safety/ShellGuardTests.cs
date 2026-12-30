@@ -279,9 +279,22 @@ public class ShellGuardTests
         Assert.Equal("the Windows taskbar is untouched and still where you put it: sidecar gave up", r.S.Taskbar.Reason);
         Assert.StartsWith("Mantle's bar is not registered as an app bar", r.S.Workarea.Reason);
         Assert.StartsWith("the Win key still opens the Windows Start menu", r.S.Hotkey.Reason);
-        Assert.StartsWith("cannot read the notification area", r.S.Tray.Reason);
+        Assert.Equal(new TrayPiece(false, "cannot read the notification area: sidecar gave up", false, ShellState.NotStartedYet), r.S.Tray);   // the bar has said nothing yet
         Assert.False(r.S.EdgeClip.Applied);
         Assert.StartsWith("the Windows taskbar is visible again (the sidecar's guard clears its region", r.S.TbHide.Reason);
+    }
+
+    [Fact]
+    public void SAFE016_the_bars_own_watch_on_the_taskbar_goes_on_while_the_sidecar_is_down()
+    {
+        var r = new Rig();
+        r.Hub.Set(s => s with { Tray = new TrayPiece(true, "3 notification-area items", true, "watching") });
+        r.P.SetStatus(PlatformState.Down, "sidecar gave up");
+        Assert.Equal(new TrayPiece(false, "cannot read the notification area: sidecar gave up", true, "watching"), r.S.Tray);
+        r = new Rig();
+        r.Hub.Set(s => s with { Tray = new TrayPiece(true, "", false, "the bar gave up after 20 raises") });
+        r.P.SetStatus(PlatformState.Down, "sidecar gave up");
+        Assert.False(r.S.Tray.Watch); Assert.Equal("the bar gave up after 20 raises", r.S.Tray.WatchReason);   // the bar's own bad word stays too
     }
 
     [Fact]

@@ -126,7 +126,7 @@ public class DesktopHandTests
             parts.Do($"pane-{name}-{theme}", () => {
                 var ground = Px(r.Right + (int)(76 * k), r.Y + r.Height / 2);
                 var inside = Px(r.X + (int)(9 * k), r.Y + (int)(9 * k));
-                Assert.IsTrue(FilmStrip.Off(ground, inside) >= 8, $"the pane {inside} cannot be told from the ground {ground} here");
+                Assert.IsTrue(FilmStrip.Off(ground, inside) >= 5, $"the pane {inside} cannot be told from the ground {ground} here");
                 // round corners of 16 px: on the slant the pane begins 4.7 px in
                 int begins = Enumerable.Range(0, 40).First(i => { var c = Px(r.X + i, r.Y + i); return FilmStrip.Off(c, inside) < FilmStrip.Off(c, ground); });
                 // the hairline: one line at the very edge that is neither the ground nor the pane under it

@@ -1435,9 +1435,15 @@ public partial class MantleApp : Application
         if (!queued) Host.Log.Line($"exit: the UI thread's queue did not take the exit ({(_queue == null ? "there is none" : "it is shutting down")}); the exit guard ends the process if the app loop does not end");
     }
 
+    /// With a window of ours torn away (Host.Torn) the app loop is not ended: WinUI taking that window down crashed the exit (0xC0000005).
     void ExitOnUi(int code)
     {
         Host.Log.Line($"exit: on the UI thread: closing the bar and ending the app loop (exit code {code})");
+        if (Host.Torn is { } torn) {
+            Host.Log.Line($"exit: {torn}, and WinUI cannot take such a window down; everything is put back, so the process ends here with exit code {code}");
+            Program.EndNow(code);
+            return;
+        }
         ExitStep("the session window", () => SessionWindow.Destroy(_session));
         ExitStep("the bar window", () => _window?.Close());
         bool asked = ExitStep("Application.Exit", Exit);
