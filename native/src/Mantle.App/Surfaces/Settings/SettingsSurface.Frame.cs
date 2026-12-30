@@ -615,6 +615,7 @@ internal sealed partial class SettingsSurface
         {
             if (e.Key == VirtualKey.Escape && _q.Text.Length > 0) { _q.Text = ""; e.Handled = true; }
             else if (e.Key == VirtualKey.Down) e.Handled = FocusFirst(_page);
+            else if (e.Key == VirtualKey.Enter && (_qPending > 0 || _q.Text != _lastQ) && _q.Text.Trim().Length > 0) { string typed = _q.Text; SettingsDesk.Do(m => m.FollowFirst(typed)); e.Handled = true; }   // what is drawn answers what was typed before
             else if (e.Key == VirtualKey.Enter && _foundDrawn is { None: false } found && found.All.FirstOrDefault() is { } x) { SettingsDesk.Do(m => m.Follow(x.To, x.Uri)); e.Handled = true; }
             return;
         }

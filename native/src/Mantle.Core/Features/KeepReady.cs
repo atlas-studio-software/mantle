@@ -14,11 +14,11 @@ namespace Mantle.Core.Features;
 // A native decision (PLAN.md, windowing spike): park one window per instant pop-up only; these four
 // app surfaces open fresh unless the user turns this on.
 
-/// <summary>One surface that can be kept ready.</summary>
-public sealed record KeepReadySurface(string Surface, string Label, string Keys, int Mb);
+/// <summary>One surface that can be kept ready. Mb: what a kept one was measured to hold, null when nobody has measured it.</summary>
+public sealed record KeepReadySurface(string Surface, string Label, string Keys, int? Mb = null);
 
 /// <summary>One row for Mantle Settings.</summary>
-public sealed record KeepReadyRow(string Surface, string Key, bool On, int Mb, string Label, string Help);
+public sealed record KeepReadyRow(string Surface, string Key, bool On, int? Mb, string Label, string Help);
 
 /// <summary>A switch's answer: never thrown, always with words.</summary>
 public sealed record KeepReadyAnswer(bool Ok, string? Reason, bool On);
@@ -30,10 +30,10 @@ public sealed class KeepReady
     /// The surfaces, in Electron's order (Settings, Task Manager, Files, Task View).
     public static readonly IReadOnlyList<KeepReadySurface> Surfaces = new[]
     {
-        new KeepReadySurface("settings", "Mantle Settings", "Win+I", 45),
-        new KeepReadySurface("taskmgr", "Task Manager", "Ctrl+Shift+Esc", 35),
-        new KeepReadySurface("files", "Files", "Win+E", 35),
-        new KeepReadySurface("taskview", "Task View", "Win+Tab", 45),
+        new KeepReadySurface("settings", "Mantle Settings", "Win+I"),
+        new KeepReadySurface("taskmgr", "Task Manager", "Ctrl+Shift+Esc"),
+        new KeepReadySurface("files", "Files", "Win+E", 6),      // the FILES-SPARE line of FilesMeasureTests: 5.6 MB for the first one
+        new KeepReadySurface("taskview", "Task View", "Win+Tab"),
     };
 
     public static string KeyOf(string surface) => $"keepReady.{surface}";
@@ -46,7 +46,7 @@ public sealed class KeepReady
         var o = Find(surface);
         if (o == null) return null;
         return ($"Keep {o.Label} ready",
-            $"On: {o.Keys} opens it instantly, but it holds about {o.Mb} MB of memory all the time. " +
+            $"On: {o.Keys} opens it instantly, but {(o.Mb is { } mb ? $"holds about {mb} MB of memory" : "uses some memory")} all the time. " +
             "Off: it opens fresh in well under a second and uses no memory while closed.");
     }
 

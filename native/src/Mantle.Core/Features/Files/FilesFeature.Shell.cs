@@ -92,7 +92,7 @@ public sealed partial class FilesFeature
         Cmd("verb", async (a, w) =>
         {
             if (Str(a, "token") is not { Length: > 0 and <= 64 } token || !a.TryGetProperty("cmd", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out int cmd)) return No(FilesMenu.Stale);
-            if (_test) { Menus().Closed(token); return DryRun("test mode: would run that app's command"); }
+            if (_test) { if (!Menus().Has(token, cmd)) return No(FilesMenu.Stale); Menus().Closed(token); return DryRun("test mode: would run that app's command"); }
             _ = long.TryParse(w.Hwnd, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long near);
             return await Menus().RunAsync(token, cmd, near).ConfigureAwait(true) is { } why ? No(why) : Yes();
         });

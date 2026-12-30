@@ -251,7 +251,7 @@ public sealed partial class BarWindow
         if (_mediaLink == null) return;
         Host.Log.Line($"media: the card picked {label} ({aumid ?? "automatic"})");
         var r = await _mediaLink.CallAsync("media.select", new JsonObject { ["aumid"] = aumid });
-        if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject); }
+        if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(r.Object()); }
         else MediaSay(MediaView.NotSwitched(aumid, label, r.Error), "card");
     }
 
@@ -286,7 +286,7 @@ public sealed partial class BarWindow
         async System.Threading.Tasks.Task Refresh(SurfaceLink link)
         {
             var r = await link.CallAsync("media.get");
-            if (r.Ok) RenderMedia(JsonNode.Parse(r.Result.GetRawText()) as JsonObject);
+            if (r.Ok) RenderMedia(r.Object());
             else MediaSay(MediaView.NotRefreshed(r.Error), "card");
         }
     }

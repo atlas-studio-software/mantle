@@ -125,6 +125,24 @@ public class CommandContractTests
         }
     }
 
+    [Fact]
+    public void An_answer_is_read_the_same_way_whatever_it_is_and_never_throws()
+    {
+        static CommandResult Of(string json) { using var d = JsonDocument.Parse(json); return new CommandResult(true, d.RootElement.Clone(), null); }
+        var refused = CommandResult.Fail("it is \"off\"");
+        Assert.Equal((null, null, "it is \"off\""), (refused.Node(), refused.Object(), (string?)JsonNode.Parse(refused.Text())!["reason"]));
+        Assert.False((bool)JsonNode.Parse(refused.Text())!["ok"]!);
+        var nothing = new CommandResult(true, default, null);              // GetRawText throws on this one
+        Assert.Equal((null, null, "{\"ok\":true}"), (nothing.Node(), nothing.Object(), nothing.Text()));
+        Assert.Equal(3, (int)Of("{\"n\":3}").Object()!["n"]!);
+        Assert.Equal("{\"n\":3}", Of("{\"n\":3}").Text());
+        foreach (string other in new[] { "[1,2]", "\"words\"", "true", "null" })
+        {
+            Assert.Null(Of(other).Object());
+            Assert.Equal(other, Of(other).Text());
+        }
+    }
+
     sealed class Undo : IDisposable
     {
         Action? _undo;

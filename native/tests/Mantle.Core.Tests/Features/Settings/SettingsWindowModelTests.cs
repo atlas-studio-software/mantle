@@ -177,6 +177,24 @@ public class SettingsWindowModelTests
     }
 
     [Fact]
+    public void Enter_right_after_typing_goes_to_the_first_result_for_what_was_typed()
+    {
+        using var w = new W(); w.M.Show(true);
+        w.M.Search("laptop");
+        var now = w.V.Found!.All.First();
+        w.M.Search("beep");
+        var want = w.V.Found!.All.First();
+        Assert.NotEqual(now.To, want.To);
+        w.M.Search("laptop");                      // what the window has drawn
+        w.M.FollowFirst("beep");
+        Assert.Equal("", w.V.Query);
+        Assert.Equal((want.To.Section, want.To.Page), (w.V.At.Section, w.V.At.Page));
+        w.M.FollowFirst("zzzz");                   // nothing found: said on the page, nothing opened
+        Assert.True(w.V.Found!.None);
+        Assert.Equal("zzzz", w.V.Query);
+    }
+
+    [Fact]
     public void The_search_says_when_the_features_could_not_be_looked_through()
     {
         using var w = new W();

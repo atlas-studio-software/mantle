@@ -102,8 +102,7 @@ public sealed class FilesMenuHelper
     {
         if (_stopped) return FilesMenu.Stopped;
         if (_admin()) return FilesMenu.AsAdmin;
-        var l = _live.Find(x => x.Token.Length > 0 && x.Token == token);
-        if (l is null || l.Running || l.Child is null || _clock.NowMs - l.At > FilesMenu.Life.TotalMilliseconds || !l.Can.Contains(cmd)) return FilesMenu.Stale;
+        if (Find(token, cmd) is not { } l) return FilesMenu.Stale;
         int busy = 0;
         foreach (var o in _live) if (o.Running) busy++;
         if (busy >= FilesMenu.MaxBusy) return FilesMenu.Busy;
@@ -118,6 +117,12 @@ public sealed class FilesMenuHelper
         _log($"menu helper: a command {(a.Kind == "done" ? "ran" : "did not run")}, {_clock.NowMs - l.At} ms");
         return a.Kind == "done" ? null : a.Why;
     }
+
+    /// The open menu that listed this command, or null: it is over, too old, already running one, or never listed it.
+    Live? Find(string token, int cmd) => _live.Find(x => x.Token.Length > 0 && x.Token == token) is { Running: false, Child: not null } l
+        && _clock.NowMs - l.At <= FilesMenu.Life.TotalMilliseconds && l.Can.Contains(cmd) ? l : null;
+    /// Running this one would not be refused as stale.
+    public bool Has(string token, int cmd) => Find(token, cmd) != null;
 
     /// The menu was closed without a choice: its helper is not needed any more.
     public void Closed(string token) { if (_live.Find(x => x.Token.Length > 0 && x.Token == token && !x.Running) is { } l) Leave(l); }

@@ -44,10 +44,13 @@ Off by default (keep-ready.json, `keepReady.files`). `KeepReadyWindow` in Core s
 - One window, built and hidden, on top of the open ones. An open takes it and another is made 4 s later. A closed window is
   destroyed as always.
 - It has no tab and no folder, asks Core nothing, watches nothing and runs no timer.
-- Let go when: the switch goes off, a game runs, Windows says memory is low (its own signal, not a timer; tried again after ten
+- Let go when: the switch goes off, Windows says memory is low (its own signal, not a timer; tried again after ten
   minutes, and not made under 512 MB or a twentieth free), Files is switched off, Mantle ends.
-- "about 35 MB" in Settings is Electron's figure. `FILES-SPARE` lines from the measurement say what it really is: correct
-  `KeepReady.Surfaces` when they are known, and turn the row into `n/a` if `FILES-SPEED` shows no gain worth it.
+- A listed game in front takes nothing away: the one already there stays (low memory still lets it go) and none is made meanwhile;
+  one that was due is made a minute after.
+- Settings says "about 6 MB": the `FILES-SPARE` line measured 5.6 MB for the first one, and 0.4 to 8.7 MB beside an open window.
+  The other windows' figures were Electron's (35 to 45 MB) and nobody has measured the native ones, so they say no number:
+  add one to `KeepReady.Surfaces` when it is measured. Turn the row into `n/a` if `FILES-SPEED` shows no gain worth it.
 
 ## Tests
 

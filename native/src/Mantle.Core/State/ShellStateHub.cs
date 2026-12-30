@@ -89,6 +89,16 @@ public sealed class ShellStateHub : IShellStateHub
         => problems.Count == 0 ? "mantle-native: state: everything Mantle manages is working"
          : "mantle-native: state: " + string.Join("; ", problems.Select(p => $"{p.Piece}: {p.Reason}"));
 
+    /// The same line with only what is new since <paramref name="before"/>: a piece that is new on the list or has another
+    /// reason, then the pieces that came off it. "Everything is working" when none is left.
+    public static string ProblemChange(IReadOnlyList<Problem> before, IReadOnlyList<Problem> now)
+    {
+        if (now.Count == 0) return ProblemLine(now);
+        var bits = now.Where(p => !before.Contains(p)).Select(p => $"{p.Piece}: {p.Reason}").ToList();
+        bits.AddRange(before.Select(p => p.Piece).Distinct().Where(n => now.All(p => p.Piece != n)).Select(n => n + ": working now"));
+        return "mantle-native: state: " + (bits.Count > 0 ? string.Join("; ", bits) : "the same pieces, in another order") + $" ({now.Count} not working in all)";
+    }
+
     sealed class Unsub : IDisposable
     {
         Action? _undo;

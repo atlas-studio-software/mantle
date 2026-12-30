@@ -69,6 +69,17 @@ public sealed record CommandResult(bool Ok, JsonElement Result, string? Error)
         if (string.IsNullOrWhiteSpace(error)) throw new ArgumentException("a failed command needs its reason in plain words", nameof(error));
         return new(false, default, error);
     }
+
+    /// The answer as a node, or null: refused, or a command that returns nothing. Never throws (GetRawText on nothing does).
+    public JsonNode? Node() => Ok && Result.ValueKind != JsonValueKind.Undefined ? JsonNode.Parse(Result.GetRawText()) : null;
+
+    /// The answer as an object, or null when it is refused, nothing, or something else.
+    public JsonObject? Object() => Node() as JsonObject;
+
+    /// The answer as JSON text for a test's file: the result itself, {"ok":true} for a command that returns nothing, and
+    /// {"ok":false,"reason":...} for a refusal, so the test prints why instead of waiting for a file that never comes.
+    public string Text() => !Ok ? new JsonObject { ["ok"] = false, ["reason"] = Error }.ToJsonString()
+        : Result.ValueKind == JsonValueKind.Undefined ? "{\"ok\":true}" : Result.GetRawText();
 }
 
 /// The shape every command handler has.

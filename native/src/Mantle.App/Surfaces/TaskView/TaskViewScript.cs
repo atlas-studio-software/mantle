@@ -33,7 +33,7 @@ internal static class TaskViewScript
                 {
                     var r = await bus.CallAsync("taskview.lab", o, "a UI test").ConfigureAwait(true);
                     if (r.Ok) played = text;                               // not ok = the feature is not up yet: asked again
-                    File.WriteAllText(file + ".out", r.Ok ? r.Result.GetRawText() : new JsonObject { ["ok"] = false, ["reason"] = r.Error }.ToJsonString());
+                    File.WriteAllText(file + ".out", r.Text());
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }   // half written: read again

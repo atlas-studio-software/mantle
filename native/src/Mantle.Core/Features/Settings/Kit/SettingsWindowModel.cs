@@ -139,6 +139,13 @@ public sealed class SettingsWindowModel : IDisposable
     public void Back() { _said = null; _nav.Back(); }
     public void Forward() { _said = null; _nav.Forward(); }
     public void Search(string text) => _nav.Search(text.Length > SettingsModel.QueryMax ? text[..SettingsModel.QueryMax] : text);
+    /// <summary>Enter in the field before the window has drawn the results for what it says: the first one for exactly that.
+    /// Nothing found: the field's search stands, and the page says so.</summary>
+    public void FollowFirst(string text)
+    {
+        Search(text);
+        if (_nav.Searching && _search?.For(_nav.Query).All.FirstOrDefault() is { } x) Follow(x.To, x.Uri);
+    }
     /// The window scrolled; Back puts it there again.
     public void Scrolled(double y) { if (!_nav.Searching) _nav.Scroll = Math.Max(0, y); }
 

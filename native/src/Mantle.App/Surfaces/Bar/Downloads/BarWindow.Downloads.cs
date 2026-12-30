@@ -93,12 +93,14 @@ public sealed partial class BarWindow
     void DlUpdate(JsonElement s)
     {
         _dlState = s;
+        _dlRestHeard = default;
         if (_dl != null) _dl.State = s;
         RenderDlBtn();
         // a game rests the shelf: an open panel says so at once (the commands answer "is resting while")
         if (Popups?.OpenKey == DlKey && _dl != null) {
             // not while the shelf itself has just asked for the folder: that press wakes the feature (lane n-bar-panels)
-            if (Str(s, "state") is "resting" or "stopped") { if (_dlAsking == 0) { _dl.View = s; PaintDl(); } }
+            // ... but a rest that starts while that read runs is said when it ends (DlRefresh)
+            if (Str(s, "state") is "resting" or "stopped") { if (_dlAsking == 0) { _dl.View = s; PaintDl(); } else _dlRestHeard = s; }
             else if (DownloadsWords.ReadsAgain(_dl.View, s)) _ = DlRefresh(true);
         }
     }
@@ -160,6 +162,8 @@ public sealed partial class BarWindow
 
     /// The reads of the folder under way.
     int _dlAsking;
+    /// The rest the feature told of while a read was under way, if nothing newer came after it.
+    JsonElement _dlRestHeard;
 
     /// refresh(): cached = the feature's last read (a push said it changed); otherwise the folder is read again first.
     async System.Threading.Tasks.Task DlRefresh(bool cached)
@@ -168,7 +172,7 @@ public sealed partial class BarWindow
         _dl.Loading = _dl.View.ValueKind != JsonValueKind.Object;
         if (Popups?.OpenKey == DlKey) PaintDl();
         var ask = cached ? new JsonObject { ["cached"] = true } : new JsonObject();
-        _dlAsking++;
+        if (_dlAsking++ == 0) _dlRestHeard = default;
         var r = await _dlLink.CallAsync("downloads.list", Popups?.OpenKey == DlKey ? BarPress.For(DlKey, ask) : ask);
         _dlAsking--;
         _dl.Loading = false;
@@ -183,6 +187,7 @@ public sealed partial class BarWindow
             bool resting = m.Contains("is resting while", StringComparison.Ordinal);
             _dl.View = JsonDocument.Parse(new JsonObject { ["ok"] = false, ["state"] = resting ? "resting" : "error", ["reason"] = resting ? m : "could not read your downloads: " + m, ["items"] = new JsonArray() }.ToJsonString()).RootElement.Clone();
         }
+        if (_dlAsking == 0) _dl.View = DownloadsWords.AfterRead(_dl.View, _dlRestHeard);
         int count = _dl.View.TryGetProperty("items", out var its) && its.ValueKind == JsonValueKind.Array ? its.GetArrayLength() : 0;
         Host.Log.Line($"downloads: the shelf shows {count} rows ({Str(_dl.View, "state") ?? "?"}{(_dl.WasFresh.Count > 0 ? $", {_dl.WasFresh.Count} new" : "")})");
         if (Popups?.OpenKey == DlKey) PaintDl();

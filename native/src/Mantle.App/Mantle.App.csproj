@@ -80,6 +80,7 @@
     <None Include="..\..\..\assets\icons\mantle-files.ico" Link="icons\mantle-files.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="..\..\..\assets\icons\mantle-taskmgr.ico" Link="icons\mantle-taskmgr.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="..\..\..\assets\icons\mantle-player.ico" Link="icons\mantle-player.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\..\assets\icons\mantle-wallpapers.ico" Link="icons\mantle-wallpapers.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <!-- wallpapers wiring (lane n-wall-player): Mantle's built-in wallpapers, next to the exe -->
   <ItemGroup>

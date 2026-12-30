@@ -372,7 +372,8 @@ public sealed class SpotifyCard
         _searchAt = _now() + TypeWait;
         _changed();
     }
-    public void SearchNow() { _searchAt = null; _ = RunSearch(true); }
+    /// <summary>Enter: looks for what the box says now, which the card may not have been told of yet.</summary>
+    public void SearchNow(string? text) { Search(text); _searchAt = null; _ = RunSearch(true); }
     public void ClearSearch() { ClearText(); _changed(); }
     void ClearText(string typed = "")
     {
@@ -455,7 +456,7 @@ public sealed class SpotifyCard
             case "again": _qErr = null; _ = LoadStatus(); break;
             case "again:queue": _qErr = null; _changed(); _ = Refresh(); break;
             case "again:lib": _ = LoadLib(); _changed(); break;
-            case "again:search": SearchNow(); break;
+            case "again:search": SearchNow(_typed); break;
             case "start" or "restart": _ = Launch(id); break;
             case "openWindow" or "hideWindow": _ = Window(id); break;
             case "quit": _ = Quit(); break;

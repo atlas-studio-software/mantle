@@ -620,6 +620,25 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public void LOG015_the_log_gets_the_whole_problem_list_once_and_then_only_what_changed()
+    {
+        var hub = new ShellStateHub(ShellState.Initial(ShellMode.Test, BarEdge.Bottom));
+        var log = new List<string>();
+        using var b = new StateBroadcast(hub, new EventHub(_ => { }), log.Add);
+        hub.Set(s => s with { Desktop = s.Desktop with { Attached = false, Reason = "one" } });
+        Assert.Contains("desktop layer: one", Assert.Single(log));
+        Assert.Contains("window glass: ", log[0]);                          // the whole list, once
+        hub.Set(s => s with { Taskbar = s.Taskbar with { Reason = "not on the list in a test run" } });
+        Assert.Single(log);                                                 // nothing new in the list: no line
+        hub.Set(s => s with { Desktop = s.Desktop with { Reason = "two" } });
+        int left = ShellStateHub.Problems(hub.Current).Count;
+        Assert.Equal($"mantle: mantle-native: state: desktop layer: two ({left} not working in all)", log[1]);
+        hub.Set(s => s with { Desktop = s.Desktop with { Attached = true, Reason = "" } });
+        Assert.Equal($"mantle: mantle-native: state: desktop layer: working now ({left - 1} not working in all)", log[2]);
+        Assert.Equal("mantle-native: state: everything Mantle manages is working", ShellStateHub.ProblemChange(ShellStateHub.Problems(hub.Current), Array.Empty<Problem>()));
+    }
+
+    [Fact]
     public void SC_iconDiff_lists_get_their_icons_back_in_place_and_a_miss_is_counted()
     {
         var c = new WindowIconCache();

@@ -44,6 +44,30 @@ public class PlayerUiTests
     }
 
     [TestMethod]
+    public void Switched_off_a_file_opened_with_it_opens_nothing_and_the_tray_says_why_at_once()
+    {
+        using var r = new PlayerRun("off", Songs, features: "{\"player\":false}");
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        r.Send(Song(r, A));
+        Assert.IsTrue(Host.Until(() => r.Log().Contains("tray: Mantle Player did not open: Mantle Player is switched off (Settings > Mantle)"), 10000), "nobody said why:\n" + r.Tail());
+        Assert.IsTrue(took.ElapsedMilliseconds < 15000, $"it waited {took.ElapsedMilliseconds} ms for a player that is switched off");
+        Assert.AreEqual(0, r.Windows().Count, "a player window opened although it is switched off");
+        Assert.IsFalse(r.Log().Contains("so the ask waits for it"), "it waited although the player had already answered");
+        Assert.IsFalse(r.App.Proc.HasExited, "Mantle ended");
+    }
+
+    [TestMethod]
+    public void A_file_opened_while_Mantle_is_still_starting_waits_for_the_player_and_plays()
+    {
+        using var r = new PlayerRun("early", Songs, early: true);
+        r.Open(Song(r, B));
+        r.Plays(B);
+        Assert.AreEqual(1, r.Windows().Count, "two windows");
+        Assert.IsFalse(r.Log().Contains("did not open"), "it was refused first:\n" + r.Tail());
+        if (!r.Log().Contains("so the ask waits for it")) Assert.Inconclusive("it opened and plays, but the start was over before the file came, so the wait itself was not tested");
+    }
+
+    [TestMethod]
     public void Every_button_under_the_picture_does_its_job()
     {
         using var r = new PlayerRun("transport", Films);

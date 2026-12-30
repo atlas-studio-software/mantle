@@ -14,6 +14,7 @@ public sealed class StateBroadcast : IDisposable
 {
     public const string Event = "state";
     readonly List<IDisposable> _offs = new();
+    IReadOnlyList<Problem>? _told;   // the problems the log already has; null until it was given them all once
     string _lastProblems;
 
     public StateBroadcast(IShellStateHub hub, IEvents events, Action<string> log, Action? trayRequest = null)
@@ -23,8 +24,14 @@ public sealed class StateBroadcast : IDisposable
         _offs.Add(hub.OnChange(s => {
             events.Publish(Event, s);
             try { trayRequest?.Invoke(); } catch (Exception e) { log("mantle: the tray rebuild request failed: " + PlatformWords.Kind(e)); }
-            string line = ShellStateHub.ProblemLine(ShellStateHub.Problems(s));
-            if (line != _lastProblems) { _lastProblems = line; log("mantle: " + line); }
+            // Every piece reports in on its own during the start, so the whole list each time was the same words over and over:
+            // it is written once, and from then on only what changed.
+            var now = ShellStateHub.Problems(s);
+            string line = ShellStateHub.ProblemLine(now);
+            if (line == _lastProblems) return;
+            _lastProblems = line;
+            log("mantle: " + (_told == null ? line : ShellStateHub.ProblemChange(_told, now)));
+            _told = now;
         }));
     }
 

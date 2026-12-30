@@ -42,7 +42,7 @@ internal static class UnfoldScript
                     }
                     var r = await bus.CallAsync("unfold.test", o, "a UI test").ConfigureAwait(true);
                     if (r.Ok) played = text;                               // not ok = the feature is not up yet: asked again
-                    var said = new JsonObject { ["ok"] = r.Ok, ["n"] = o["n"]?.DeepClone(), ["reason"] = r.Error, ["result"] = r.Ok ? JsonNode.Parse(r.Result.GetRawText()) : null };
+                    var said = new JsonObject { ["ok"] = r.Ok, ["n"] = o["n"]?.DeepClone(), ["reason"] = r.Error, ["result"] = r.Node() };
                     File.WriteAllText(file + ".out", said.ToJsonString());
                 }
             }

@@ -51,6 +51,37 @@ public class FilesLastTests
         Assert.IsFalse(r.App.Proc.HasExited, "Mantle ended");
     }
 
+    /// FILES-203: a test run lists the commands and never runs one, but it refuses an old menu as a real run does.
+    [TestMethod]
+    [Timeout(300000)]
+    public void A_command_of_another_app_goes_through_its_row_and_an_old_menu_says_it_did_not_run()
+    {
+        using var r = new FilesRun("moreold", make: x => x.File("one.txt"), plain: true);
+        AutomationElement Row(int turn)
+        {
+            Mouse.RightClick(r.On("one.txt"));
+            r.Click("files-menu-more");
+            if (FilesPlainStart.Elevated(r.App.Proc)) Assert.Inconclusive("no list here: this PC started the app with administrator rights although it was started plain");
+            r.Until(() => Regex.Matches(r.AppLog(), @"menu helper: \d+ rows in \d+ ms").Count >= turn, "the other apps were never read: " + MenuText(r), 15000);
+            r.Until(() => r.Try("files-menu-copy") == null && MenuText(r).Length > 0, "More opened no list");
+            // one with a list of its own shows an arrow after its words, so it has more than one text
+            var one = r.Try("files-menu")!.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.MenuItem))
+                .FirstOrDefault(e => e.IsEnabled && !e.IsOffscreen && e.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)).Length == 1);
+            if (one == null) Assert.Inconclusive("no other app has a command of its own on this PC: " + MenuText(r));
+            return one!;
+        }
+        Mouse.Click(Row(1).GetClickablePoint());
+        r.Until(() => r.Toast().Contains("would run that app's command"), "the row asked for nothing: \"" + r.Toast() + "\"");
+        r.Click("files-toast-close");
+
+        var old = Row(2);
+        string words = old.Name;
+        Thread.Sleep(61000);                                                  // a menu's commands are good for a minute
+        Mouse.Click(old.GetClickablePoint());
+        r.Until(() => r.Toast() == $"\"{words}\" did not run", "nothing said it did not run: \"" + r.Toast() + "\"");
+        StringAssert.Contains(r.Text("files-toast-sub"), "right-click", "it does not say what to do");
+    }
+
     /// The build runner is an administrator, so the app started as it is says why, and starts nothing.
     [TestMethod]
     public void More_says_why_not_while_Mantle_runs_as_administrator()

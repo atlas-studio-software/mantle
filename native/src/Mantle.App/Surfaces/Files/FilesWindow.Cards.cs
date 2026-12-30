@@ -84,6 +84,7 @@ internal sealed partial class FilesWindow
         public required Floating Card;
         public required Border Catch;
         public string? Enter;                                               // the answer Enter in a text box gives
+        public Action? Fresh;                                               // draws the question for what its boxes say now: a box tells of a change late
         public readonly TaskCompletionSource<string?> Said = new();
     }
     Question? _ask;
@@ -102,7 +103,7 @@ internal sealed partial class FilesWindow
 
     /// <summary>Puts a question over the window and waits for the answer: the key of a choice, or null for Cancel and Esc.
     /// One at a time; the next waits its turn.</summary>
-    async Task<string?> AskAny(string name, string title, UIElement body, Choice[] choices, string focus, double width = 420, string? enter = null, FrameworkElement? first = null, Action<Dictionary<string, Button>>? ready = null)
+    async Task<string?> AskAny(string name, string title, UIElement body, Choice[] choices, string focus, double width = 420, string? enter = null, FrameworkElement? first = null, Action<Dictionary<string, Button>>? ready = null, Action? fresh = null)
     {
         while (_ask != null) await _ask.Said.Task;
         if (_closing || _win == null) return null;
@@ -125,7 +126,7 @@ internal sealed partial class FilesWindow
         var f = Float("question", 16, new ScrollViewer { Content = s, IsTabStop = false, HorizontalScrollMode = ScrollMode.Disabled }, AutomationControlType.Window, title, "files-dialog");
         f.Box.Width = width; f.Box.MaxWidth = Math.Max(320, _root.ActualWidth - 48); f.Box.MaxHeight = Math.Max(200, _root.ActualHeight - 48);
         f.Box.HorizontalAlignment = HorizontalAlignment.Center; f.Box.VerticalAlignment = VerticalAlignment.Center;
-        var q = _ask = new Question { Card = f, Catch = catcher, Enter = enter };
+        var q = _ask = new Question { Card = f, Catch = catcher, Enter = enter, Fresh = fresh };
         _all.Opacity = .35; _all.IsHitTestVisible = false;
         AutomationProperties.SetHelpText(f.Box, name);
         ready?.Invoke(btns);
@@ -413,7 +414,7 @@ internal sealed partial class FilesWindow
         name.Loaded += (_, _) => name.SelectAll();
         Draw();
         string? say = await AskAny("rename many", $"Rename {ItemsOf(rows.Count)}", body, new[] { new Choice("Cancel", "cancel"), new Choice("Rename", "yes", "main") }, "yes", 520, enter: "yes", first: name,
-            ready: b => { go = b["yes"]; go.IsEnabled = plan.Ok; });
+            ready: b => { go = b["yes"]; go.IsEnabled = plan.Ok; }, fresh: Draw);
         if (say != "yes" || _closing || !plan.Ok) return;
         var pairs = new System.Text.Json.Nodes.JsonArray();
         var names = new List<string>();
@@ -515,7 +516,7 @@ internal sealed partial class FilesWindow
         if (_ask is { } q)
         {
             if (e.Key == VK.Escape) { e.Handled = true; Answer(null); }
-            else if (e.Key == VK.Enter && q.Enter is { } yes && e.OriginalSource is TextBox) { e.Handled = true; if (_floats.Count > 0) PressEnter(yes); }
+            else if (e.Key == VK.Enter && q.Enter is { } yes && e.OriginalSource is TextBox) { e.Handled = true; q.Fresh?.Invoke(); if (_floats.Count > 0) PressEnter(yes); }
             return true;
         }
         return MenuKey(e) || _nameBox != null;                              // FilesWindow.Bar.cs

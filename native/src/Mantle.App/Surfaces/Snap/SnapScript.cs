@@ -47,7 +47,7 @@ internal static class SnapScript
         {
             var r = await bus.CallAsync("snap.lab", o, "a UI test").ConfigureAwait(true);
             if (r.Ok) played = text;                                       // not ok = the feature is not up yet: asked again
-            File.WriteAllText(file + ".out", r.Ok ? r.Result.GetRawText() : new JsonObject { ["ok"] = false, ["reason"] = r.Error }.ToJsonString());
+            File.WriteAllText(file + ".out", r.Text());
         }
 
         async Task Start(JsonObject ask)

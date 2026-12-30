@@ -23,7 +23,7 @@ internal sealed class PlayerRun : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _top;
 
-    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark", bool hover = false)
+    public PlayerRun(string name, Action<PlayerRun>? make = null, string theme = "dark", bool hover = false, string? features = null, bool early = false)
     {
         Host.Guard();
         _top = Path.Combine(Path.GetTempPath(), "mantle-player-uitest-" + Guid.NewGuid().ToString("N")[..8]);
@@ -32,11 +32,14 @@ internal sealed class PlayerRun : IDisposable
         make?.Invoke(this);
         string ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-player-" + name);
         if (Directory.Exists(ud)) Directory.Delete(ud, true);                 // the last run's playlists are not this run's
+        if (features != null) { Directory.CreateDirectory(ud); File.WriteAllText(Path.Combine(ud, "features.json"), features); }
         var env = new Dictionary<string, string> { ["MANTLE_FILES_SANDBOX"] = Dir, ["MANTLE_PLAYER_TEST_ROOTS"] = $"music={Music};videos={Videos}" };
         // hover: the bar as a live run has it, hidden until the pointer is on the bottom edge. A test run's bar is up for good.
         if (hover) { env["MANTLE_TEST_HOVER"] = "1"; FrameProbe.CursorAway(); }
         long before = BarApp.LogLength("player-" + name);
-        App = BarApp.Launch("player-" + name, theme, wait: !hover, env: env);
+        App = BarApp.Launch("player-" + name, theme, wait: !hover && !early, env: env);
+        // early: back as soon as it is the one Mantle of this profile, so a second start reaches it in the middle of its own start
+        if (early && !Host.Until(() => BarApp.LogSince("player-" + name, before).Contains("single instance: "), 20000, 10)) { App.Dispose(); Assert.Fail("Mantle never took its profile"); }
         if (hover) Host.Started(() => BarApp.LogSince("player-" + name, before));
     }
 
@@ -88,7 +91,7 @@ internal sealed class PlayerRun : IDisposable
     public void Open(params string[] files)
     {
         Send(files);
-        var h = Host.Until(() => Windows() is { Count: > 0 } w ? (object)w[0] : null, 12000);
+        var h = Host.Until(() => Windows() is { Count: > 0 } w ? (object)w[0] : null, 25000);           // a Mantle that is still starting takes the file up to 20 s later
         if (h == null) { Host.Screenshot(App.Profile + "-did-not-open"); Assert.Fail("no window of Mantle Player; log:\n" + Tail()); }
         Hwnd = (IntPtr)h!;
         Win = Host.Uia.FromHandle(Hwnd);
@@ -113,7 +116,7 @@ internal sealed class PlayerRun : IDisposable
         }
         return sb.ToString();
     }
-    string Tail() => string.Join("\n", Log().Split('\n').TakeLast(25));
+    public string Tail() => string.Join("\n", Log().Split('\n').TakeLast(25));
 
     // ---- finding and doing ----
 

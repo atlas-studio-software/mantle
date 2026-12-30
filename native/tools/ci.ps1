@@ -22,7 +22,7 @@
              Needs an interactive desktop.
     ui       if tests/Mantle.UiTests/*.csproj exists: dotnet test it (MANTLE_NATIVE_EXE, MANTLE_TEST_VISIBLE=1)
              -RequireDump (ON by default since gate g_667a40; lane crash-capture): the stage also FAILS unless every
-             crash probe that ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED" line).
+             crash probe that ran (CrashProbeTests) left a WER dump of its pid ("CRASH-CAPTURE: ok|FAILED|not checked" line; "not checked" = -UiFilter left them out).
              -RequireDump:$false turns it off: that line is not printed and the result does not depend on dumps.
              -UiRepeat <n> (1-50, default 1; lane flake-explain): the tests (with -UiFilter, the filtered ones) run n
              times in this one stage, each pass with its own trx (logs\ui-passes\ui-pass-NN.trx, so the artifacts'
@@ -563,7 +563,7 @@ function Stage-ui {
   # lane quit-stowed (EM t_65616e): what Windows Error Reporting saw of MantleNative.exe during this stage (events 1000
   # and 1001, dumps, the crash probe's pid) and, when a debugger is on the runner, each dump's stowed error and stack
   # lane crash-capture (EM t_750085): plus the av probe's pid, the error modes down the chain, and with -RequireDump one
-  # "CRASH-CAPTURE: ok|FAILED" line that this stage turns into its result
+  # "CRASH-CAPTURE: ok|FAILED|not checked" line that this stage turns into its result
   $ce = @(& "$PSScriptRoot\crash-events.ps1" -Since $uiStart -Dumps (Join-Path $logs 'dumps') -ProbePidFile (Join-Path $dir 'crash-probe-pid.txt') -AvProbePidFile (Join-Path $dir 'crash-probe-av-pid.txt') -ModesFile (Join-Path $dir 'crash-probe-modes.txt') -ExeDir (Split-Path -Parent $exe) -RequireDump:$RequireDump -Filtered:([bool]$UiFilter))
   $ce | ForEach-Object { Say ('    ' + (Short $_)) }
   $capture = @($ce | Where-Object { ([string]$_).StartsWith('CRASH-CAPTURE: ') }) | Select-Object -Last 1
@@ -585,7 +585,7 @@ function Stage-ui {
   if ($qeCode -ne 0) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $qeLast$incN)" }
   if ($RequireDump) {
     if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
-    if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { return "FAILED ($($t.Passed) of $($t.Total) passed, but $capture; $qeLast$incN)" }
+    if (([string]$capture) -notmatch '^CRASH-CAPTURE: (ok|not checked)') { return "FAILED ($($t.Passed) of $($t.Total) passed, but $capture; $qeLast$incN)" }
     return "ok ($($t.Passed) of $($t.Total) passed; $capture; $qeLast$incN)"
   }
   return "ok ($($t.Passed) of $($t.Total) passed; $qeLast$incN)"
@@ -634,7 +634,7 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
       if ($qeCode -ne 0) { $why += $qeLast }
       if ($RequireDump) {
         if (-not $capture) { $capture = 'CRASH-CAPTURE: FAILED (crash-events.ps1 printed no CRASH-CAPTURE line)' }
-        if (-not ([string]$capture).StartsWith('CRASH-CAPTURE: ok')) { $why += [string]$capture }
+        if (([string]$capture) -notmatch '^CRASH-CAPTURE: (ok|not checked)') { $why += [string]$capture }
       }
       # lane flake-explain (step 2): the 4th count, inconclusive, is APPENDED (total/passed/failed/inconclusive)
       $tc = if ($null -eq $t) { 'no trx' } else { "$($t.Total)/$($t.Passed)/$($t.Failed)/$($t.Inconclusive)" }
@@ -642,7 +642,7 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
       $counts += $tc
       if ($why.Count -eq 0) {
         $good++
-        Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed/inconclusive" + $(if ($RequireDump) { '; CRASH-CAPTURE ok' } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')
+        Say ("    UI-PASS $k/${UiRepeat}: ok ($tc total/passed/failed/inconclusive" + $(if ($RequireDump) { '; ' + (([string]$capture) -replace '^CRASH-CAPTURE: (ok|not checked).*$', 'CRASH-CAPTURE $1') } else { '' }) + '; QUIT-EXIT ' + $qeWord + ')')
       } else {
         $badPasses += $k
         Say ("    UI-PASS $k/${UiRepeat}: FAILED ($tc total/passed/failed/inconclusive; " + ($why -join '; ') + ')')
@@ -655,7 +655,7 @@ function Stage-ui-repeat([string]$projFile, [string]$dir) {
   if ($badPasses.Count -gt 0) { Say ('    UI-REPEAT: FAILED (' + $sum + '; failed: pass ' + ($badPasses -join ', ') + $incN + ')'); return "FAILED ($sum; failed: pass $($badPasses -join ', ')$incN)" }
   Say ('    UI-REPEAT: ok (' + $sum + $incN + ')')
   $qeSum = @($qeWords | Sort-Object -Unique) -join '/'
-  return "ok ($sum" + $(if ($RequireDump) { '; CRASH-CAPTURE ok in every pass' } else { '' }) + '; QUIT-EXIT ' + $qeSum + ' in every pass' + $incN + ')'
+  return "ok ($sum" + $(if ($RequireDump) { '; ' + (([string]$capture) -replace '^CRASH-CAPTURE: (ok|not checked).*$', 'CRASH-CAPTURE $1') + ' in every pass' } else { '' }) + '; QUIT-EXIT ' + $qeSum + ' in every pass' + $incN + ')'
 }
 
 # bench and parity: each stage calls its script by a literal path (Helm's guard reads what a run runs); Stage-tail

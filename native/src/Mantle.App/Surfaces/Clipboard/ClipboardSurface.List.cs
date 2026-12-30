@@ -603,6 +603,7 @@ internal sealed partial class ClipboardSurface
         e.Handled = true;
         if (a == "close") { _ = _ctx.CallAsync("clipboard.close"); return; }
         if (!_noKeyboard) NoticeOff();                                     // any key for the list puts the notice away
+        if (_q.Text != _query) Render();                                   // the box tells of a change late: a key acts on the rows for what is typed, never on the ones before it
         if (_visible.Count == 0) return;
         switch (a)
         {

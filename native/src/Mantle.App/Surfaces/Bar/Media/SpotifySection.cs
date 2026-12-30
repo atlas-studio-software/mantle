@@ -502,7 +502,7 @@ internal sealed class SpotifySection
         q.Tapped += (_, _) => WantKeys?.Invoke();
         q.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == VirtualKey.Enter) { e.Handled = true; _card.SearchNow(); }
+            if (e.Key == VirtualKey.Enter) { e.Handled = true; _typed = q.Text; _card.SearchNow(q.Text); }   // TextChanged comes late: what the box says at the press
             else if (e.Key == VirtualKey.Down && _rows.Count > 0) { e.Handled = true; GoTo(0); }
         };
         return q;

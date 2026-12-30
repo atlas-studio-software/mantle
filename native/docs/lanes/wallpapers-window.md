@@ -32,7 +32,4 @@ It is not on the bar or in the switcher, like Mantle's other own windows (SWI-03
 
 ## Left
 - Dragging files in from another window has no UI test; the model's half has Core tests.
-- The window's icon is drawn (`assets/icons/mantle-wallpapers.svg` and `-small.svg`) but `mantle-wallpapers.ico` is not made
-  yet: run `node tools/make-icons.js` on a PC with playwright, then link the `.ico` in `Mantle.App.csproj` like the others.
-  Until then the window says in the log that it has no icon.
 - Web wallpapers: `wallpapers-web.md`.

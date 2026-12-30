@@ -212,6 +212,19 @@ public class WallpapersWindowTests
         Assert.Equal(1, k.Closed);
     }
 
+    /// The line that asks for a pick is only there while cards are up and none is picked, and that never happens.
+    [Fact]
+    public void With_cards_up_one_is_always_picked_so_the_side_never_has_to_ask_for_one()
+    {
+        var k = WindowKit.Usual();
+        void Picked(string when) => Assert.True(k.W.Focused != null && k.S.Details is { Id: not null, Hint: "" }, when);
+        Picked("opened");
+        k.W.Switch(WallpaperView.BuiltIn); Picked("the other tab");
+        k.W.PickChip("Sea"); Picked("a category");
+        k.W.Switch(WallpaperView.Library); Picked("back");
+        k.W.Pick("b"); k.W.Key(K.Delete, P.Grid); Picked("the picked one removed");
+    }
+
     // ---- remove and undo ----
 
     [Fact]

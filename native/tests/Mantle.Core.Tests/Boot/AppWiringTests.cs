@@ -140,6 +140,42 @@ public class AppWiringTests
             Assert.Contains(@"Include=""..\..\..\" + shipped, csproj);
     }
 
+    /// A window whose icon file is missing shows Windows' blank one and only the log says so.
+    [Fact]
+    public void Every_icon_a_window_asks_for_is_there_in_every_size_and_is_copied_beside_the_exe()
+    {
+        string app = Path.Combine(NativeDir(), "src", "Mantle.App"), csproj = Read(app, "Mantle.App.csproj");
+        var asked = Directory.EnumerateFiles(Path.Combine(app, "Surfaces"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "\"(mantle-[a-z]+\\.ico)\"").Select(m => m.Groups[1].Value)).Distinct().Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "mantle-files.ico", "mantle-player.ico", "mantle-settings.ico", "mantle-taskmgr.ico", "mantle-wallpapers.ico" }, asked);
+        foreach (string n in asked)
+        {
+            Assert.Contains(@"Include=""..\..\..\assets\icons\" + n, csproj);
+            byte[] b = File.ReadAllBytes(Path.Combine(RepoDir, "assets", "icons", n));
+            Assert.Equal(1, BitConverter.ToUInt16(b, 2));                    // an icon, not a cursor
+            var sizes = Enumerable.Range(0, BitConverter.ToUInt16(b, 4)).Select(i => b[6 + 16 * i] is 0 ? 256 : (int)b[6 + 16 * i]).Order().ToArray();
+            Assert.Equal((n, "16 20 24 32 40 48 64 256"), (n, string.Join(' ', sizes)));
+        }
+    }
+
+    /// Something asked for from outside Mantle has no window to say in why it did not open, so the tray says it.
+    [Fact]
+    public void What_did_not_open_is_said_by_the_tray_and_the_player_is_waited_for_at_most_20_seconds()
+    {
+        string app = Read(NativeDir(), "src", "Mantle.App", "App.xaml.cs");
+        Assert.Contains("if (no != null) _tray?.Notice(req.Label + \" did not open\", no);", app);
+        Assert.Contains("WallpapersSurface.DidNotOpen = why => _hostLoop?.Post(() => _tray?.Notice(\"Wallpapers did not open\", why));", app);
+        Assert.Contains("const int PlayerWaitMs = 20000;", app);
+        int wait = app.IndexOf("async Task<string?> PlayerFromSecondAsync", StringComparison.Ordinal);
+        int closing = app.IndexOf("if (_shutdown.Started) return \"Mantle is closing\";", wait, StringComparison.Ordinal),
+            ready = app.IndexOf("PlayerFeature.Current is { } player && (!player.Ready ||", wait, StringComparison.Ordinal),
+            late = app.IndexOf("took.ElapsedMilliseconds > PlayerWaitMs) return \"Mantle Player did not start.", wait, StringComparison.Ordinal);
+        // a switched-off player answers at once with its own words; only one that is not there yet is waited for
+        Assert.True(wait > 0 && wait < closing && closing < ready && ready < late, $"{wait} {closing} {ready} {late}");
+        string walls = string.Concat(Directory.EnumerateFiles(Path.Combine(NativeDir(), "src", "Mantle.App", "Surfaces", "Wallpapers"), "*.cs").Select(File.ReadAllText));
+        Assert.Contains("DidNotOpen?.Invoke(", walls);
+    }
+
     [Fact]
     public void The_app_says_a_crash_once_reports_real_problems_and_logs_no_file_he_opened()
     {

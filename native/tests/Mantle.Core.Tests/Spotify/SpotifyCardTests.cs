@@ -213,10 +213,10 @@ public sealed class SpotifyCardTests
         Assert.Equal(0, r.Count("spotify.searchAll"));
         r.After(SpotifyCard.TypeWait);
         Assert.Equal("ab", (string?)r.Args("spotify.searchAll")["q"]);
-        r.Card.Search("abc");
         r.Held.Remove("spotify.searchAll");
         r.Answers["spotify.searchAll"] = "{\"ok\":true,\"tracks\":[{\"uri\":\"" + Track(5) + "\",\"kind\":\"track\",\"name\":\"Five\"}]}";
-        r.Card.SearchNow();
+        r.Card.SearchNow("abc");                   // Enter before the box has told the card of the "c"
+        Assert.Equal("abc", (string?)r.Args("spotify.searchAll")["q"]);
         first.SetResult(new SpotAnswer(true, J("{\"ok\":true}"), null));
         var v = r.Card.Paint();
         Assert.Contains(v.Items, i => i.Row?.Name == "Five");
@@ -231,8 +231,7 @@ public sealed class SpotifyCardTests
         using var r = new Rig().Opened();
         r.Answers["spotify.searchAll"] = "{\"ok\":true,\"tracks\":[{\"uri\":\"" + Track(5) + "\",\"kind\":\"track\",\"name\":\"Five\"}]}";
         r.Answers["spotify.add"] = "{\"ok\":true,\"verified\":false,\"reason\":\"not seen in the queue yet\"}";
-        r.Card.Search("five");
-        r.Card.SearchNow();
+        r.Card.SearchNow("five");
         r.Card.Tool(r.Row(0), "add");
         r.Card.Tool(r.Row(0), "add");
         Assert.Equal(1, r.Count("spotify.add"));

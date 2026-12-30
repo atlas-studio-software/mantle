@@ -142,7 +142,7 @@ internal sealed class NotifPanel
         _link = link;
         link.On<NotificationsPayload>(NotificationCentre.Event, p => {
             if (p == null) return;
-            Update(JsonNode.Parse(p.Body.GetRawText()) as JsonObject);
+            Update(p.Body.ValueKind == JsonValueKind.Object ? JsonNode.Parse(p.Body.GetRawText()) as JsonObject : null);
         }, why => Update(NotificationWords.Deaf(why)));
     }
 
@@ -214,7 +214,7 @@ internal sealed class NotifPanel
     async Task Get()
     {
         var r = await _link!.CallAsync("notifs.get");
-        if (r.Ok) Update(JsonNode.Parse(r.Result.GetRawText()) as JsonObject);
+        if (r.Ok) Update(r.Object());
         else { _note = NotificationWords.GetNote(r.Error); if (Open) { Paint(); Fit(); } }
     }
 
@@ -224,7 +224,7 @@ internal sealed class NotifPanel
             .Select(NotificationCentre.Id).Where(i => i != null).Select(i => (JsonNode)JsonValue.Create(i!.Value)).ToArray();
         if (ids.Length == 0 || _link == null) return;
         var r = await _link.CallAsync("notifs.seen", new JsonObject { ["ids"] = new JsonArray(ids) });
-        string why = NotificationWords.SeenNote(r.Ok ? null : r.Error ?? "no reason was given", r.Ok ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null);
+        string why = NotificationWords.SeenNote(r.Ok ? null : r.Error ?? "no reason was given", r.Object());
         if (why.Length > 0) { _note = why; if (Open) { Paint(); Fit(); } }
     }
 
@@ -236,7 +236,7 @@ internal sealed class NotifPanel
         Paint();
         var r = await _link.CallAsync(command, args);
         _busy.Remove(key);
-        var o = r.Ok ? JsonNode.Parse(r.Result.GetRawText()) as JsonObject : null;
+        var o = r.Object();
         string said = NotificationWords.ActNote(what, command, r.Ok ? null : r.Error ?? "no reason was given", o);
         if (said.Length > 0) _note = said;
         if (Open) { Paint(); Fit(); }

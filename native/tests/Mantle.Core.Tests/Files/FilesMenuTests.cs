@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features.Files.Menu;
+using Mantle.Core.Features.Files.Model;
 using Mantle.Core.Tests.Features;
 using Xunit;
 using static Mantle.Core.Tests.Files.FilesRig;
@@ -311,6 +312,13 @@ public sealed class FilesMenuTests
         var r = await Run(k, w, await Token(k, w));
         Assert.True(r.Ok); Assert.True(r.Result.GetProperty("dryRun").GetBoolean()); Assert.Contains("would run", r.Result.GetProperty("reason").GetString());
         Assert.Single(k.Menus.Last.Asked); Assert.True(k.Menus.Last.Bye);
+        // and it refuses what a real run refuses, so a test copy can show the words a person gets: made up, never listed, too old
+        Assert.Equal(FilesMenu.Stale, (await Run(k, w, "m99")).Error);
+        string t = await Token(k, w);
+        Assert.Equal(FilesMenu.Stale, (await Run(k, w, t, 8)).Error);
+        k.Time.Advance(FilesMenu.Life + TimeSpan.FromSeconds(1));
+        Assert.Equal(FilesMenu.Stale, (await Run(k, w, t)).Error);
+        Assert.Contains("right-click the item again", FilesModel.PlainReason(FilesMenu.Stale));
     }, test: true);
 
     [Fact]

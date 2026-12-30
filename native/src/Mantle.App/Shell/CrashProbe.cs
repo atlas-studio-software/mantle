@@ -44,7 +44,8 @@ internal static class CrashProbe
     {
         if (!Host.Args.Test) return;
         string? kind = Host.Env(Env);
-        if (kind != "stowed" && kind != "av") return;
+        if (string.IsNullOrEmpty(kind)) return;
+        if (kind != "stowed" && kind != "av") { Host.Log.Line("crash probe: " + Env + " names no probe there is (stowed or av); nothing started"); return; }
         Host.Log.Line("crash probe: " + Readings());
         if (kind == "av") { Av(); return; }
         Host.Log.Line("crash probe: --test asked for a stowed-error fail-fast (" + Env + "=stowed); the process ends now with 0xC000027B");
@@ -60,9 +61,9 @@ internal static class CrashProbe
     {
         string s;
         try { uint m = GetErrorMode(); s = "error mode 0x" + m.ToString("X4") + " (NOGPFAULTERRORBOX " + ((m & SemNoGpFaultErrorBox) != 0 ? "set" : "clear") + ")"; }
-        catch (Exception e) { s = "error mode unreadable (" + e.GetType().Name + ")"; }
+        catch (Exception e) { s = "error mode unreadable (" + Why(e) + ")"; }
         s += "; " + JobReading();
-        try { s += "; debugger " + (IsDebuggerPresent() != 0 ? "yes" : "no"); } catch (Exception) { s += "; debugger unreadable"; }
+        try { s += "; debugger " + (IsDebuggerPresent() != 0 ? "yes" : "no"); } catch (Exception e) { s += "; debugger unreadable (" + Why(e) + ")"; }
         return s;
     }
 
@@ -79,9 +80,12 @@ internal static class CrashProbe
             if (QueryInformationJobObject(IntPtr.Zero, JobObjectBasicLimitInformation, buf, 64, IntPtr.Zero) == 0) return "in a job, limits unreadable";
             return "job limits 0x" + ((uint)Marshal.ReadInt32(buf, 16)).ToString("X");
         }
-        catch (Exception e) { return "job unreadable (" + e.GetType().Name + ")"; }
+        catch (Exception e) { return "job unreadable (" + Why(e) + ")"; }
         finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); }
     }
+
+    /// The kind and the words: the kind alone does not say what is missing.
+    static string Why(Exception e) => e.GetType().Name + ": " + Mantle.Core.Platform.PlatformWords.Why(e);
 
     static void Av()
     {

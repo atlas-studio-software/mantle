@@ -47,6 +47,14 @@ public class DownloadsWordsTests
         Assert.Equal(reads, DownloadsWords.ReadsAgain(J(view), J(state)));
 
     [Theory]
+    [InlineData("{\"state\":\"resting\",\"reason\":\"a game\"}", "resting")]   // the rest came while the folder was being read: said when the read ends
+    [InlineData("{\"state\":\"stopped\"}", "stopped")]
+    [InlineData("null", "ok")]
+    [InlineData("{\"state\":\"ok\"}", "ok")]
+    public void BAR_897_a_rest_that_starts_during_the_read_is_shown_when_it_ends(string heard, string shown) =>
+        Assert.Equal(shown, DownloadsWords.AfterRead(J("{\"state\":\"ok\",\"rev\":3}"), J(heard)).GetProperty("state").GetString());
+
+    [Theory]
     [InlineData("null", "Downloads — reading…", "reading", 0)]
     [InlineData("{\"ok\":true,\"state\":\"ok\",\"newCount\":0}", "Downloads", "ok", 0)]
     [InlineData("{\"ok\":true,\"state\":\"ok\",\"newCount\":4}", "Downloads — 4 new", "new", 4)]

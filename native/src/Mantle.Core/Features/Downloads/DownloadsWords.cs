@@ -53,6 +53,10 @@ public static class DownloadsWords
         return Rev(state) is { } now && now != (Rev(view) ?? -1);
     }
 
+    /// <summary>What an open shelf shows when its last read ends: the read's answer, or the rest that started while the folder
+    /// was being read and still stands (nothing told, or anything but a rest: the answer).</summary>
+    public static JsonElement AfterRead(JsonElement read, JsonElement restHeard) => Str(restHeard, "state") is "resting" or "stopped" ? restHeard : read;
+
     static int? Rev(JsonElement e) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("rev", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
 
     /// <summary>The big line of a shelf that has no list to show.</summary>

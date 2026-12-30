@@ -33,7 +33,7 @@ internal static class SwitcherScript
                 {
                     var r = await bus.CallAsync("switcher.lab", o, "a UI test").ConfigureAwait(true);
                     if (r.Ok) played = text;                               // not ok = the feature is not up yet: asked again
-                    File.WriteAllText(file + ".out", r.Ok ? r.Result.GetRawText() : new JsonObject { ["ok"] = false, ["reason"] = r.Error }.ToJsonString());
+                    File.WriteAllText(file + ".out", r.Text());
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }   // half written: read again

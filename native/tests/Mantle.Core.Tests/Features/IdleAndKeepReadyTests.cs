@@ -158,8 +158,13 @@ public class KeepReadyTests
         var rows = new KeepReady(new MemoryStore(KeepReady.FileName)).View();
         Assert.Equal(new[] { "settings", "taskmgr", "files", "taskview" }, rows.Select(r => r.Surface));
         Assert.All(rows, r => Assert.Matches("^Keep .+ ready$", r.Label));
-        Assert.All(rows, r => Assert.Matches(@"holds about \d+ MB of memory all the time", r.Help));
-        Assert.Contains("Win+I opens it instantly", rows[0].Help);
+        // a number only where a kept window was measured (FILES-SPARE); the others say it without one
+        Assert.Equal(new int?[] { null, null, 6, null }, rows.Select(r => r.Mb));
+        Assert.All(rows.Where(r => r.Mb == null), r => { Assert.Contains("uses some memory all the time", r.Help); Assert.DoesNotContain("MB", r.Help); });
+        Assert.StartsWith("On: Win+E opens it instantly, but holds about 6 MB of memory all the time. Off: ", rows[2].Help);
+        Assert.StartsWith("On: Win+I opens it instantly, but uses some memory all the time. Off: ", rows[0].Help);
+        // a game leaves a kept window where it is (KeepReadyWindow.Game), so nothing here may promise its memory back
+        Assert.All(rows, r => Assert.DoesNotContain("game", r.Help));
         Assert.Equal("keepReady.taskview", rows[3].Key);
         Assert.Contains("Win+Tab opens it instantly", rows[3].Help);
     }

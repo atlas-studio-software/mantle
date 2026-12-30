@@ -139,9 +139,9 @@ public class MantlePageTests
 
     static JsonObject Ready => JsonNode.Parse("""
         {"ok":true,"reason":null,"rows":[
-          {"surface":"settings","label":"Mantle Settings","help":"Win+I opens at once. Uses about 45 MB","on":false},
-          {"surface":"taskmgr","label":"Task Manager","help":"Ctrl+Shift+Esc opens at once. Uses about 35 MB","on":false},
-          {"surface":"files","label":"Files","help":"Win+E opens at once. Uses about 35 MB","on":false}]}
+          {"surface":"settings","label":"Mantle Settings","help":"Win+I opens at once. Uses some memory","on":false},
+          {"surface":"taskmgr","label":"Task Manager","help":"Ctrl+Shift+Esc opens at once. Uses some memory","on":false},
+          {"surface":"files","label":"Files","help":"Win+E opens at once. Uses about 6 MB","on":false}]}
         """)!.AsObject();
 
     [Fact]
@@ -152,7 +152,7 @@ public class MantlePageTests
         Assert.Equal("Off: each opens fresh and uses no memory while closed", t["mantle.keepready"].Label);
         Assert.Equal(["Mantle Settings", "Task Manager", "Files"], new[] { "settings", "taskmgr", "files" }.Select(s => t["mantle.keepready." + s].Label));
         Assert.All(new[] { "settings", "taskmgr", "files" }, s => Assert.False(t["mantle.keepready." + s].Value.On));
-        Assert.Contains("45 MB", t["mantle.keepready.settings"].Help);
+        Assert.Contains("6 MB", t["mantle.keepready.files"].Help);
         t.Page.Change("mantle.keepready.files", true);
         Assert.Equal("""settings.keepReady {"surface":"files","on":true}""", pc.Road.Last("settings.keepReady"));
         Assert.True(t["mantle.keepready.files"].Value.On);
