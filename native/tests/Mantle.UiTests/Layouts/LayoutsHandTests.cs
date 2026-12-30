@@ -14,6 +14,7 @@ public sealed partial class LayoutsTests
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref Placement p);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+    [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 
     /// "Desk" (one window), "Two" (the same place and one to its right) and "Big" (the same window, maximized).
@@ -299,7 +300,7 @@ public sealed partial class LayoutsTests
     {
         using var motion = new WindowsAnimations(moves);
         string tag = moves ? "" : "-still";
-        using var app = Launch("layouts-dark" + tag, exe => Saved("Desk", exe, 0, 0, 1, 0.9), theme: "dark");
+        using var app = Launch("layouts-dark" + tag, exe => Saved("Desk", exe, 0, 0, 1, 0.94), theme: "dark");
         using var guard = new ForegroundGuard("layouts-dark" + tag, app.Proc.Id);
         Restore(app, 0, 4);
         IntPtr w = TheWindow(app, guard);
@@ -312,7 +313,8 @@ public sealed partial class LayoutsTests
         Told(app, "Desk: all 1 window is already in place");
         Thread.Sleep(400);
         Reads(pop, "layouts-hand-dark-light" + tag);
-        var area = Rect(pop);
+        var area = Pane(pop);
+        Assert.IsTrue(Rect(w).Bottom - 8 /* Windows' invisible border */ >= area.Bottom, $"the light window {Rect(w)} does not lie behind the whole pop-up {area}");
         Gone(app);
         OpenMenu(app);
         Sub(app, LayoutsMenu, "Layouts", 1, 4);
@@ -330,7 +332,7 @@ public sealed partial class LayoutsTests
         Gone(app);
 
         // over the bare desktop
-        Move(w, new Rectangle(area.Left, area.Bottom + 60, 420, 300));
+        Move(w, new Rectangle(area.Left, area.Top - 400, 420, 300));
         Restore(app, 0, 4);
         Told(app, "Desk: 1 placed");
         ShowWindow(w, 7);
@@ -341,12 +343,20 @@ public sealed partial class LayoutsTests
 
     static void Gone(App app) => Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, PopTitle)), 12000), "the pop-up did not go away:\n" + Tail(app.Log));
 
+    /// The part of the pop-up's window that is drawn: the window is a fixed, larger, see-through one, cut to the pane's shape.
+    static Rectangle Pane(IntPtr pop)
+    {
+        Assert.AreNotEqual(0, GetWindowRgnBox(pop, out var cut), "the pop-up's window is not cut to its pane");
+        var r = Rect(pop);
+        return new Rectangle(r.Left + cut.Left, r.Top + cut.Top, cut.Right - cut.Left, cut.Bottom - cut.Top);
+    }
+
     /// The pop-up's lightest marks against its ground, by the measure for readable text.
     static void Reads(IntPtr pop, string picture)
     {
         Assert.IsTrue(FrameProbe.Showing(pop), "the pop-up went before it was looked at");
         Host.Screenshot(picture);
-        var r = Rectangle.Inflate(Rect(pop), 0, 0);
+        var r = Pane(pop);
         byte[] px = Win32.Grab(r.X, r.Y, r.Width, r.Height);
         static double Lin(byte v) { double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
         var row = new List<double>();
