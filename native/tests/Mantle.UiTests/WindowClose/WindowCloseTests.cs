@@ -42,7 +42,12 @@ public class WindowCloseTests : ClipsKit
             window.Hide();
             clear.Hide();                                                  // from here on it is the probe's own colour that is read
         }
-        if (!flash) { p.Closes(Close); return; }
+        if (!flash)
+        {
+            p.Closes(Close);
+            Assert.IsFalse(p.Faded, "a window that went in one step was taken for one that fades");
+            return;
+        }
         string? said = null;
         try { p.Closes(Close); }
         catch (AssertFailedException e) { said = e.Message; }              // Inconclusive is not caught: it stays what it is

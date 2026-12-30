@@ -16,7 +16,7 @@ public class DesktopHandTests
 {
     const string Title = "Mantle desktop", MenuTitle = "Mantle desktop menu";
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 
     sealed class App : IDisposable
     {
@@ -87,8 +87,42 @@ public class DesktopHandTests
             else { SetWindowPos(plate, layer, at.X, at.Y, at.Width, at.Height, 0x10); calls++; steady = 0; }
             Thread.Sleep(100);
         }
+        if (steady < 6)
+        {
+            Console.WriteLine($"PLATE refused; plate topmost {ZOrder.IsTopmost(plate)}, layer topmost {ZOrder.IsTopmost(layer)}, layer visible {Win32.IsWindowVisible(layer)}, from the top: {Order(plate, layer)}");
+            void Try(string what, IntPtr h, IntPtr after)
+            {
+                bool ok = SetWindowPos(h, after, 0, 0, 0, 0, 0x13);
+                int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                bool now = Above(layer, plate); Thread.Sleep(300);
+                Console.WriteLine($"PLATE {what}: returned {ok}, error {err}; under at once {now}, 300 ms later {Above(layer, plate)}; from the top: {Order(plate, layer)}");
+            }
+            Try("after the layer", plate, layer);
+            Try("plate not topmost", plate, -2);
+            Try("after the layer again", plate, layer);
+            Try("layer to the top", layer, IntPtr.Zero);
+            Try("after the layer again", plate, layer);
+            Try("plate to the bottom", plate, 1);
+            Try("layer topmost", layer, -1);
+            Try("layer not topmost", layer, -2);
+        }
         Console.WriteLine($"PLATE under the layer after {calls} call(s), {sw.ElapsedMilliseconds} ms");
         Assert.IsTrue(steady >= 6, $"the test's plain window does not stay under the layer ({calls} calls in {sw.ElapsedMilliseconds} ms)");
+    }
+
+    /// Windows' order from the top down to the lower of the two: class names, never titles.
+    static string Order(IntPtr plate, IntPtr layer)
+    {
+        var l = new List<string>(); int left = 2, n = 0;
+        IntPtr h = GetWindow(layer, 0 /* GW_HWNDFIRST */), front = Win32.GetForegroundWindow();
+        for (; h != IntPtr.Zero && left > 0 && n++ < 3000; h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+        {
+            bool mine = h == plate || h == layer;
+            if (mine) left--;
+            if (!mine && !Win32.IsWindowVisible(h)) continue;
+            l.Add($"{(h == plate ? "THE PLATE " : h == layer ? "THE LAYER " : "")}{Win32.ClassOf(h)}{(ZOrder.IsTopmost(h) ? " (topmost)" : "")}{(h == front ? " (in front)" : "")}");
+        }
+        return string.Join(", ", l);
     }
 
     static Color Px(int x, int y) { var b = Win32.Grab(x, y, 1, 1); return Color.FromArgb(b[2], b[1], b[0]); }

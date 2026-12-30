@@ -258,10 +258,11 @@ internal sealed class CloseProbe : IDisposable
         Say($"gone {gone - pressed:0} ms after the press began; {close.Count} reads from the press on, the longest wait between two {Gap(close):0} ms; what was there before and after it went: " +
             string.Join(" | ", reads.Skip(Math.Max(0, at - 6)).Take(10).Select(r => $"{Shows(r):0} ms {Show(r.At)}")));
 
-        // half gone: the centre is neither what it was nor what is behind it
-        var half = close.Where(r => !r.At[0].Is(_rest[0].Colour, 6) && !r.At[0].Is(Backdrop, 6)).ToList();
+        // half gone: one of the five places is neither what it was nor what is behind it
+        int Half(Read r) => Enumerable.Range(0, Names.Length).FirstOrDefault(i => !r.At[i].Is(_rest[i].Colour, 6) && !r.At[i].Is(Backdrop, 6), -1);
+        var half = close.Where(r => Half(r) >= 0).ToList();
         Faded = half.Count > 0;
-        Say($"{half.Count} read(s) of the centre between {_rest[0]} and the colour behind" + (Faded ? $", from {Shows(half[0]) + gone - pressed:0} to {Shows(half[^1]) + gone - pressed:0} ms after the press: " + string.Join(" | ", half.Select(r => r.At[0])) : ""));
+        Say($"{half.Count} read(s) half way between what was there at rest and the colour behind" + (Faded ? $", from {Shows(half[0]) + gone - pressed:0} to {Shows(half[^1]) + gone - pressed:0} ms after the press: " + string.Join(" | ", half.Select(r => $"{Shows(r) + gone - pressed:0} ms {Names[Half(r)]} {r.At[Half(r)]}")) : ""));
 
         NoBareFrame(reads);
         if (Gap(close) > Flash) TooSeldom(close, $"a {Flash} ms flash could have slipped between two reads");
