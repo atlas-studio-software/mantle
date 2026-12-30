@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -27,7 +28,8 @@ namespace Mantle.App.Shell.Diagnostics;
 /// processor (<see cref="StallLooks"/>): that part is the PC's, not Mantle's. The meter's own thread can be what stood still, so
 /// it runs at the highest priority of a thread and every line also says how long queueing the job took, how long this thread went
 /// without waking, and the runtime's pause. The test keeps the same watch from its own process and lays the two over each other: the
-/// "on" line gives Main's time in the PC's own clock for that. At the end it logs
+/// "on" line gives Main's time in the PC's own clock for that, and says how the runtime clears up (Interactive: full collections run
+/// beside the app; Batch: never). At the end it logs the collections (<see cref="Collections"/>) and the memory, and then
 /// "stall meter: the longest UI-thread stall in the first 10 s was N ms ...", which the UI test reads.
 /// </summary>
 internal static class StallMeter
@@ -57,7 +59,7 @@ internal static class StallMeter
         // the awaits on the UI thread (a command's answer, a delay) are named too: their continuations come through here
         if (SynchronizationContext.Current is { } inner && inner is not TimedContext)
             SynchronizationContext.SetSynchronizationContext(new TimedContext(inner));
-        log($"stall meter: on ({TestEnv}=1): the UI thread is timed for {WindowMs / 1000} s from +{F(SinceMs(Stopwatch.GetTimestamp()))} ms after Main; a stall is {SayMs} ms or more; Main at {mainTicks.ToString(CultureInfo.InvariantCulture)} ticks");
+        log($"stall meter: on ({TestEnv}=1): the UI thread is timed for {WindowMs / 1000} s from +{F(SinceMs(Stopwatch.GetTimestamp()))} ms after Main; a stall is {SayMs} ms or more; Main at {mainTicks.ToString(CultureInfo.InvariantCulture)} ticks; the runtime clears up in {GCSettings.LatencyMode} mode");
         var t = new Thread(() => Loop(q, log, tid, th)) { IsBackground = true, Name = "stall meter", Priority = ThreadPriority.Highest };
         t.Start();
     }
@@ -69,6 +71,7 @@ internal static class StallMeter
             long ranAt = 0;
             double longest = 0, longestAt = 0, longestCpu = 0; string longestWhat = "", longestLooks = "";
             int stalls = 0, jobs = 0;
+            var collections = new Collections();
             bool first = true;
             long end = Stopwatch.GetTimestamp() + (long)(WindowMs * (double)Stopwatch.Frequency / 1000);
             while (Stopwatch.GetTimestamp() < end) {
@@ -95,6 +98,7 @@ internal static class StallMeter
                     double late = Ms(t0, woke);
                     if (late < SayMs) continue;
                     looks.Add(Look(th, late));
+                    collections.Look();
                     string now = UiSlice.Now ?? (UiSlice.Last is { } last ? "unnamed work after " + last : "");
                     if (now.Length > 0 && !seen.Contains(now)) seen.Add(now);
                     if (late >= nextChain && chains.Count < 4) {
@@ -126,8 +130,11 @@ internal static class StallMeter
                         (chains.Count == 0 ? "" : "; wait chain: " + string.Join(" | ", chains)));
                 }
                 if (ms > longest) { longest = ms; longestAt = SinceMs(t0); longestCpu = cpu; longestWhat = what; longestLooks = looked; }
+                collections.Look();
                 Thread.Sleep(RestMs);
             }
+            collections.Look();
+            log("stall meter: " + collections.Words());
             log($"stall meter: the longest UI-thread stall in the first {WindowMs / 1000} s was {F(longest)} ms (from +{F(longestAt)} ms after Main; its own CPU {F(longestCpu)} ms" +
                 (longest >= SayMs ? "; in: " + longestWhat + longestLooks : "") + $"); {stalls} stall(s) of {SayMs} ms or more in {jobs} queued job(s)");
         } catch (Exception e) {
@@ -135,6 +142,39 @@ internal static class StallMeter
         } finally {
             UiSlice.End();
             if (th != IntPtr.Zero) CloseHandle(th);
+        }
+    }
+
+    /// <summary>The runtime's collections since the process started. How many of each generation there were is the runtime's own count. It
+    /// keeps the pauses of only the last one of each kind, so the longest is of those seen: one overtaken by another of its kind between two looks is
+    /// missed, and the line gives both numbers. A pause is a time every thread is stopped; what a background collection holds WinUI for is not in it.</summary>
+    sealed class Collections
+    {
+        static readonly GCKind[] Kinds = { GCKind.Ephemeral, GCKind.FullBlocking, GCKind.Background };
+        readonly long[] _last = new long[3];                    // per kind
+        readonly int[] _seen = new int[4];                      // gen0, gen1, full blocking, background
+        readonly double[] _longest = new double[4];
+
+        public void Look()
+        {
+            for (int k = 0; k < Kinds.Length; k++) {
+                var one = GC.GetGCMemoryInfo(Kinds[k]);
+                if (one.Index == _last[k]) continue;
+                _last[k] = one.Index;
+                int i = k == 0 ? Math.Min(one.Generation, 1) : k + 1;
+                _seen[i]++;
+                foreach (var p in one.PauseDurations) _longest[i] = Math.Max(_longest[i], p.TotalMilliseconds);
+            }
+        }
+
+        public string Words()
+        {
+            static string M(double bytes) => (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+            string Seen(int i) => _seen[i] == 0 ? "0 seen" : $"{_seen[i]} seen, longest pause {_longest[i].ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+            using var p = Process.GetCurrentProcess();
+            return $"collections since the start: gen0 {g0 - g1} ({Seen(0)}); gen1 {g1 - g2} ({Seen(1)}); gen2 {g2} (full blocking: {Seen(2)}; background: {Seen(3)})" +
+                $"; all pauses {F(GC.GetTotalPauseDuration().TotalMilliseconds)} ms; managed heap {M(GC.GetTotalMemory(false))}, committed {M(GC.GetGCMemoryInfo().TotalCommittedBytes)}; private memory {M(p.PrivateMemorySize64)}";
         }
     }
 

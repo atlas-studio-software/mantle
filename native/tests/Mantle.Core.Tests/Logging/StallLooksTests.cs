@@ -107,6 +107,7 @@ public class StallLooksTests
         Assert.Equal(StallThread.Blocked, StallLooks.Of(5));
         foreach (int s in new[] { -1, 0, 4, 6, 99 }) Assert.Equal(StallThread.Unknown, StallLooks.Of(s));
         Assert.Equal("5 look(s): 2 blocked (a wait it asked for 2), 2 ready, 1 unknown", StallLooks.Words(Looks("RBBR?")));
+        Assert.Equal("1 look(s): 1 blocked (a lock inside Mantle 1), 0 ready, 0 unknown", StallLooks.Words(new[] { new StallLook(100, StallThread.Blocked, 37) }));
         Assert.Equal("0 look(s): 0 blocked, 0 ready, 0 unknown", StallLooks.Words(Looks("")));
     }
 }
