@@ -47,8 +47,8 @@ You can stop using Mantle at any moment:
 
 What makes this possible:
 
-- Mantle never replaces `explorer.exe`. It turns on the taskbar's own auto-hide setting and
-  registers its bar with Windows as an app bar. It does not hide the taskbar's window.
+- Mantle never replaces `explorer.exe`. It turns on the taskbar's own auto-hide setting, keeps the
+  taskbar out of sight while Mantle runs, and registers its bar with Windows as an app bar.
 - The state Windows was in is written to a file before Mantle changes it. The restore script reads
   that file.
 - If Mantle crashes, it starts itself again, at most 3 times in 10 minutes. After that it stays
@@ -97,8 +97,7 @@ Two things stay on your PC:
 
 ## What it does
 
-Every part below can be switched off in the tray menu under **Features** or in Mantle Settings,
-except the bar, the launcher and the desktop.
+Most parts have their own switch in the tray menu under **Features** and in Mantle Settings.
 
 **The bar and the desktop**
 
@@ -205,13 +204,15 @@ reporting. It does connect to other companies' servers, and the first two items 
 
 ### On its own, with the default settings
 
-- **The ping readout in the top bar: Amazon Web Services and Akamai (Linode).** To show how fast your
-  connection answers, Mantle contacts one server every 2 seconds, and compares all of them every 10
-  minutes. The servers are `dynamodb.us-east-1.amazonaws.com`, `dynamodb.us-west-1.amazonaws.com`,
+- **The ping readout in the top bar: Amazon Web Services and Akamai (Linode).** The readout is an
+  estimate of your ping to VALORANT's servers in the United States. Mantle does not contact those. It
+  asks other public servers that stand in for them. While the top bar shows its stats, it contacts one
+  server every 2 seconds. It compares all of them at the start, every 10 minutes, and more often when
+  they don't answer. The servers are `dynamodb.us-east-1.amazonaws.com`, `dynamodb.us-west-1.amazonaws.com`,
   `dynamodb.us-west-2.amazonaws.com`, `speedtest.atlanta.linode.com`, `speedtest.chicago.linode.com`
   and `speedtest.dallas.linode.com`. It sends a ping, or opens a connection to port 443 and closes
-  it. It sends nothing about you, but the servers see your IP address. To stop it, switch off **Top
-  menu bar** in the tray menu under Features.
+  it at once. It sends nothing about you, but the servers see your IP address. To stop it, switch off
+  **Top menu bar** in the tray menu under Features.
   [AWS privacy notice](https://aws.amazon.com/privacy/),
   [Akamai privacy statement](https://www.akamai.com/legal/privacy-statement).
 - **The update check: GitHub.** Two minutes after it starts, and then every 6 hours, Mantle asks
@@ -225,14 +226,17 @@ reporting. It does connect to other companies' servers, and the first two items 
   while it shows, from servers its maker chose. Mantle refuses it the camera, the microphone, your
   location, downloads and pictures of your screen. Only add web wallpapers you trust.
 - **Google Calendar.** After you sign in: `accounts.google.com`, `oauth2.googleapis.com` and
-  `www.googleapis.com`. Mantle asks for your events every 10 minutes, and can only read them.
+  `www.googleapis.com`. Mantle asks for your events every 10 minutes, and can only read them. **Sign
+  out** deletes the sign-in and the copy of your events from your PC and asks Google to end Mantle's
+  access.
   [Google's privacy policy](https://policies.google.com/privacy).
-- **Spotify pictures.** Album and artist pictures load from Spotify's picture servers
-  (`*.scdn.co`, `*.spotifycdn.com`).
+- **Spotify pictures.** With the Spotify controls in use, album and artist pictures load from
+  Spotify's picture servers (`*.scdn.co`, `*.spotifycdn.com`).
   [Spotify's privacy policy](https://www.spotify.com/legal/privacy-policy/).
 - **The ping test**, when you run it from the ping menu: `speed.cloudflare.com`, the ping servers
   above and other Linode speed test servers, and your own router.
   [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
+- **Windows Update.** **Check for updates** in Mantle Settings has Windows ask Microsoft for updates.
 - **Searching the web.** The launcher's web search opens Google in your browser. Task Manager's
   *Search online* opens Bing in your browser.
 
@@ -241,7 +245,8 @@ Microsoft by itself is up to Microsoft.
 
 ### What Mantle keeps on your PC
 
-These stay in `%APPDATA%\mantle` and are not sent anywhere:
+These are in `%APPDATA%\mantle`. Mantle sends none of them anywhere, except the Google sign-in, which
+goes to Google:
 
 - your settings, wallpapers, and the list and covers of Mantle Player
 - the clipboard entries you **pin**, encrypted for your Windows user. The rest of the clipboard
