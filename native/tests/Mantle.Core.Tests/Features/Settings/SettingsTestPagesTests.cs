@@ -64,4 +64,11 @@ public class SettingsTestPagesTests
         var (l, _) = Open("late");
         using (l) Assert.NotNull(l["ex.late"].Reason);
     }
+
+    [Fact]
+    public void A_search_beside_the_real_pages_finds_the_made_up_slider()
+    {
+        var found = new SettingsSearch(new SettingsMap([.. SettingsCatalog.All, SettingsTestPages.Source]), Reading.Waiting, []).For("volume").All;
+        Assert.Contains(found.Take(4), f => f.Id == "ex.slider");   // what the window's own test types, and then presses
+    }
 }

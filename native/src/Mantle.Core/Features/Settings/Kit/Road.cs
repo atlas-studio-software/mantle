@@ -58,6 +58,8 @@ public static class Words
     public const string TestRun = "Test run: nothing was changed";
     public const string WaitingForAdmin = "Waiting for the administrator prompt…";
     public const string NoAnswer = "Windows gave no answer. Try again in a moment";
+    /// What a list says while it is read: "The saved networks" makes "Reading the saved networks…".
+    public static string ReadingList(string lead) => lead.StartsWith("The ", StringComparison.Ordinal) ? $"Reading t{lead[1..]}…" : "Reading…";
     public const string AskAdmin = "Windows will ask for administrator permission to ";
     /// What is said of a page of Windows Settings that did not open: the one place that puts words in front of its reason.
     public static string WindowsDidNotOpen(string? reason) => "Windows Settings did not open: " + PlainWords.Of(string.IsNullOrWhiteSpace(reason) ? NoReason : reason);

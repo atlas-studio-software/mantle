@@ -322,4 +322,233 @@ public class NetworkPagesTests
         using var bad = PageTest.Open("internet", ProxyPage.Page, new FakeRoad().Answer("netproxy.get", """{"ok":false,"error":"no answer"}"""));
         Assert.All(new[] { "detect", "script", "manual" }, id => Assert.StartsWith("The proxy settings could not be read", bad["network.proxy." + id].Reason));
     }
+
+    // ---- the states, pace and words the tests above leave out
+    [Fact]
+    public void The_properties_are_of_the_adapter_that_carries_the_connection()
+    {
+        var eth = $$"""
+            {"adapter":"{{EthId}}","name":"Ethernet","kind":"ethernet","status":"connected","enabled":true,
+             "addressing":{"dns4":["192.0.2.1"],"dns6":["2001:db8::1"],"dnsManual":true,"dhcp":false,"reason":"Windows did not say every address"} }
+            """;
+        var road = Pc(Adapter(WifiId, "Wi-Fi", "wifi", "connected"), eth).Answer("net.get", """{"ok":true,"kind":"ethernet","internet":true}""");
+        using var t = PageTest.Open("internet", NetworkStatusPage.Page, road);
+        string At(string id) => t["network.status.props" + id].Value.ToString();
+        Assert.Equal(("Ethernet (Ethernet)", "—", "—", "—", "—"), (At(""), At(".speed"), At(".ipv4"), At(".ipv6"), At(".gateway")));
+        Assert.Equal(("192.0.2.1, 2001:db8::1 (typed in)", "Manual", "—", "—", "—"), (At(".dns"), At(".assign"), At(".mac"), At(".driver"), At(".traffic")));
+        Assert.Equal("Windows did not say every address", t["network.status.props.note"].Label);
+        using var other = PageTest.Open("internet", NetworkStatusPage.Page, Pc(Adapter(EthId, "Ethernet", "ethernet", "disconnected"), Adapter(WifiId, "Wi-Fi", "wifi", "connected"))
+            .Answer("net.get", """{"ok":true,"kind":"other"}"""));
+        Assert.Equal("Wi-Fi (Example wifi card)", other["network.status.props"].Value.ToString());   // none of its kind: any that is connected
+    }
+
+    [Fact]
+    public void Data_usage_has_every_adapter_with_its_kind()
+    {
+        static string Quiet(int n, string kind) => $$"""{"adapter":"{{n}}","name":"N{{n}}","kind":"{{kind}}","status":"connected","enabled":true}""";
+        var road = Pc(Adapter(EthId, "Ethernet", "ethernet", "disabled"), Quiet(1, "wifi"), Quiet(2, "bluetooth"), Quiet(3, "virtual"), Quiet(4, "other"), Quiet(5, "new")).Answer("net.get", """{"ok":true,"kind":"none"}""");
+        using var t = PageTest.Open("internet", NetworkStatusPage.Page, road);
+        Assert.Equal(["Ethernet · turned off", "Wi-Fi · no traffic counted", "Bluetooth network · no traffic counted", "Virtual adapter · no traffic counted", "Network adapter · no traffic counted", "Adapter · no traffic counted"],
+            t["network.status.usage"].Items.Select(i => i.Item.Help));
+        Assert.Equal(["Ethernet", "N1", "N2", "N3", "N4", "N5"], t["network.status.usage"].Items.Select(i => i.Item.Label));
+        using var none = PageTest.Open("internet", NetworkStatusPage.Page, new FakeRoad().Answer("netadapt.list", Adapters()).Answer("net.get", """{"ok":true,"kind":"none"}"""));
+        Assert.Equal("No network adapters", none["network.status.usage"].Empty);
+        var road2 = new FakeRoad(); road2.Hold("netadapt.list"); road2.Hold("net.get");
+        using var wait = PageTest.Open("internet", NetworkStatusPage.Page, road2);
+        Assert.Equal((true, "Reading the adapters…"), (wait["network.status"].Waiting, wait["network.status.usage"].Empty));
+    }
+
+    public static TheoryData<string, string, string> Unread => new()
+    {
+        { "network", "network.status", "The connection" }, { "network", "network.status.props", "The adapters" }, { "network", "network.status.usage", "The adapters" },
+        { "ethernet", "network.ethernet", "The adapters" }, { "vpn", "network.vpn.list", "The connections" }, { "dialup", "network.dialup.list", "The connections" },
+        { "airplane", "network.airplane", "Airplane mode" }, { "airplane", "network.airplane.wifi", "The radio" }, { "airplane", "network.airplane.bluetooth", "The radio" },
+        { "advanced", "network.advanced.adapters", "The adapters" }, { "proxy", "network.proxy.detect", "The proxy settings" }, { "proxy", "network.proxy.manual", "The proxy settings" },
+    };
+    static PageDef PageOf(string id) => id switch
+    {
+        "network" => NetworkStatusPage.Page, "ethernet" => EthernetPage.Page, "vpn" => VpnPage.Page, "dialup" => DialUpPage.Page, "airplane" => AirplanePage.Page,
+        "advanced" => AdvancedNetworkPage.Page, "proxy" => ProxyPage.Page, _ => throw new ArgumentException(id),
+    };
+    static readonly string[] Verbs = ["net.get", "netadapt.list", "netvpn.list", "netair.get", "qs.get", "netproxy.get"];
+
+    [Theory]
+    [MemberData(nameof(Unread))]
+    public void What_could_not_be_read_says_why_in_the_helpers_words(string page, string row, string lead)
+    {
+        FakeRoad All(string json) { var r = new FakeRoad(); foreach (var v in Verbs) r.Answer(v, json); return r; }
+        using var t = PageTest.Open("internet", PageOf(page), All("""{"ok":false,"error":"the network service is stopped"}"""));
+        Assert.Equal(lead + " could not be read: the network service is stopped", t[row].Reason);
+        if (t[row].Def is ToggleRow) Assert.True(t[row].Disabled);
+        using var dumb = PageTest.Open("internet", PageOf(page), All("""{"ok":false}"""));
+        Assert.StartsWith(lead + " could not be read: ", dumb[row].Reason);
+        Assert.True(dumb[row].Reason!.Length > (lead + " could not be read: ").Length);
+    }
+
+    [Theory]
+    [InlineData("network", "net.get", 8000, true)] [InlineData("network", "netadapt.list", 8000, true)] [InlineData("ethernet", "netadapt.list", 0, true)] [InlineData("advanced", "netadapt.list", 0, false)]
+    [InlineData("vpn", "netvpn.list", 6000, false)] [InlineData("dialup", "netvpn.list", 6000, false)] [InlineData("airplane", "netair.get", 5000, false)] [InlineData("airplane", "qs.get", 5000, false)]
+    [InlineData("proxy", "netproxy.get", 0, false)]
+    public void Each_page_reads_again_at_Electrons_pace_and_stops_when_it_is_not_shown(string page, string verb, int every, bool onNet)
+    {
+        var road = Pc().Answer("net.get", """{"ok":true,"kind":"wifi","internet":true}""").Answer("netvpn.list", Vpn(false)).Answer("netair.get", """{"ok":true,"airplane":false,"canSet":true}""")
+            .Answer("qs.get", Radios(true, true)).Answer("netproxy.get", Proxy);
+        using var t = PageTest.Open("internet", PageOf(page), road);
+        Assert.Equal(1, road.Count(verb));
+        if (every > 0)
+        {
+            t.AdvanceMs(every - 1);
+            Assert.Equal(1, road.Count(verb));
+            t.AdvanceMs(1);
+        }
+        else t.AdvanceMs(60_000);
+        int n = every > 0 ? 2 : 1;
+        Assert.Equal(n, road.Count(verb));
+        road.Push("net");
+        t.AdvanceMs(1000);
+        Assert.Equal(onNet ? n + 1 : n, road.Count(verb));
+        n = road.Count(verb);
+        t.Page.Hide();
+        road.Push("net");
+        t.AdvanceMs(60_000);
+        Assert.Equal(n, road.Count(verb));
+    }
+
+    [Theory]
+    [InlineData("connected", "Connected · 1 Gbps", Tone.Ok, null, "1 wired adapter, 1 connected")]
+    [InlineData("disabled", "Turned off", Tone.Warn, "Turn it back on under Advanced network settings", "1 wired adapter, 0 connected")]
+    [InlineData("disconnected", "Not connected (unplugged)", Tone.Warn, null, "1 wired adapter, 0 connected")]
+    public void A_wired_adapter_says_how_it_is_and_what_cannot_be_changed(string status, string words, Tone tone, string? info, string all)
+    {
+        using var t = PageTest.Open("internet", EthernetPage.Page, Pc(Adapter(EthId, "Ethernet", "ethernet", status)));
+        var pre = "network.ethernet." + NetworkParts.Key(EthId);
+        var row = t[pre + ".status"];
+        Assert.Equal((all, "Example ethernet card", words, tone, info), (t["network.ethernet"].Value.ToString(), row.Label, row.Value.ToString(), row.Tone, row.Info));
+        Assert.Equal(("Read-only", "Mantle cannot mark a wired network as metered: Windows keeps that setting inside its Data Usage service, which has no public way to change it"), (t[pre + ".metered"].Value.ToString(), t[pre + ".metered"].Reason));
+        Assert.Equal(("Automatic (DHCP)", "Mantle cannot change the IP assignment yet; it shows what Windows uses"), (t[pre + ".ipassign"].Value.ToString(), t[pre + ".ipassign"].Reason));
+        Assert.Equal(["1 Gbps", "192.0.2.10", "—", "192.0.2.1", "192.0.2.53 (automatic, from DHCP)", "Automatic (DHCP)", "02-00-5E-00-00-01", "Example ethernet card · Example · version 1.2.3 · 2026-01-02",
+            "1.0 MB sent · 1.5 KB received (since it was last turned on)"],
+            new[] { "speed", "ipv4", "ipv6", "gateway", "dns", "assign", "mac", "driver", "traffic" }.Select(id => t[$"{pre}.props.{id}"].Value.ToString()));
+        Assert.Contains(t.Page.View.Cards, c => c.Title == "Ethernet" && c.Rows.Any(r => r.Id == pre + ".status"));   // the group is named after it
+    }
+
+    // ---- a refusal is said where it was asked, in the helper's words
+    [Theory]
+    [InlineData("dns", "\"192.0.2\" is not an IP address (like 1.1.1.1 or 2606:4700:4700::1111)")]
+    [InlineData("dns", "at most 4 IPv4 DNS servers")] [InlineData("dns", "at most 4 IPv6 DNS servers")] [InlineData("dns", "at most 8 DNS servers")]
+    [InlineData("dns", "which adapter? (adapter: its {GUID})")] [InlineData("dns", "Windows has no network adapter with that GUID")]
+    [InlineData("toggle", "that adapter is not plugged in")] [InlineData("toggle", "change nothing: Ethernet is already on")] [InlineData("toggle", "Windows has no network adapter with that GUID")]
+    [InlineData("vpn", "the VPN refused the saved user name or password (error 691)")] [InlineData("vpn", "this VPN needs a sign-in typed in each time, which Mantle cannot do yet (error 703)")]
+    [InlineData("vpn", "Windows could not connect (RAS error 800)")] [InlineData("vpn", "Windows did not finish within 60 s")] [InlineData("vpn", "Windows has no VPN connection with that name")]
+    [InlineData("vpn", "Windows' dialer (rasdial) is missing")]
+    [InlineData("airplane", "Windows did not switch airplane mode (0x80070005)")] [InlineData("airplane", "change nothing: airplane mode is already on")]
+    [InlineData("script", "type the setup script's address first")] [InlineData("script.save", "the script address must be a web address like http://proxy.example/proxy.pac")]
+    [InlineData("manual", "type the proxy server's address and port first")] [InlineData("manual.save", "the proxy server must be a name or address (letters, digits, . - :)")]
+    [InlineData("manual.save", "the port must be 1 to 65535")] [InlineData("manual.save", "\"a b\" is not an address Windows can skip the proxy for (letters, digits, . - : and *)")]
+    [InlineData("manual.save", "change nothing: the proxy is already set that way")] [InlineData("manual.save", "Windows did not accept the proxy settings (error 5)")]
+    public void A_refusal_keeps_the_helpers_words_on_its_own_row(string what, string why)
+    {
+        var no = new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString();
+        var road = Pc().Answer("netvpn.list", Vpn(false)).Answer("netair.get", """{"ok":true,"airplane":false,"canSet":true}""").Answer("qs.get", Radios(true, true)).Answer("netproxy.get", Proxy);
+        foreach (var v in new[] { "network.setDns", "network.setAdapterEnabled", "netvpn.connect", "netair.set", "netproxy.set" }) road.Answer(v, no);
+        var page = what switch { "dns" => "ethernet", "toggle" => "advanced", "vpn" => "vpn", "airplane" => "airplane", _ => "proxy" };
+        using var t = PageTest.Open("internet", PageOf(page), road);
+        string? said;
+        switch (what)
+        {
+            case "dns": var row = "network.ethernet." + NetworkParts.Key(EthId) + ".dns.save"; t.Page.Press(row); said = t[row].Reason; break;
+            case "toggle": t.Page.Press("network.advanced.adapters", "disable", NetworkParts.Key(EthId)); said = t.ItemOf("network.advanced.adapters", NetworkParts.Key(EthId)).Reason; break;
+            case "vpn": t.Page.Press("network.vpn.list", "connect", NetworkParts.Key("Example VPN")); said = t.ItemOf("network.vpn.list", NetworkParts.Key("Example VPN")).Reason; break;
+            case "airplane": t.Page.Change("network.airplane", true); said = t["network.airplane"].Reason; Assert.False(t["network.airplane"].Value.On); break;
+            case "script" or "manual": t.Page.Change("network.proxy." + what, true); said = t["network.proxy." + what].Reason; Assert.False(t["network.proxy." + what].Value.On); break;
+            default: t.Page.Press("network.proxy." + what); said = t["network.proxy." + what].Reason; break;
+        }
+        // word for word, but for the code in brackets that no person can use
+        Assert.Contains(why.Replace(" (0x80070005)", ""), said, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("0x", said);
+    }
+
+    [Theory]
+    [InlineData("dns")] [InlineData("toggle")] [InlineData("reset")]
+    public void An_administrator_prompt_that_was_declined_changes_nothing_and_is_said_quietly(string what)
+    {
+        const string no = """{"ok":false,"cancelled":true}""";
+        var road = Pc().Answer("network.setDns", no).Answer("network.setAdapterEnabled", no).Answer("system.networkReset", no);
+        using var t = PageTest.Open("internet", what == "dns" ? EthernetPage.Page : AdvancedNetworkPage.Page, road);
+        var dns = "network.ethernet." + NetworkParts.Key(EthId) + ".dns.save";
+        const string quiet = "You said no to the administrator prompt; nothing changed.";
+        switch (what)
+        {
+            case "dns": t.Page.Press(dns); Assert.Equal((quiet, null), (t[dns].Info, t[dns].Reason)); break;
+            case "reset":
+                t.Page.Press("network.advanced.reset"); t.Page.Press("network.advanced.reset");
+                Assert.Equal((quiet, null, "Reset now"), (t["network.advanced.reset"].Info, t["network.advanced.reset"].Reason, t["network.advanced.reset"].Text)); break;
+            default:
+                t.Page.Press("network.advanced.adapters", "disable", NetworkParts.Key(EthId));
+                var i = t.ItemOf("network.advanced.adapters", NetworkParts.Key(EthId));
+                Assert.Equal((quiet, null), (i.Info, i.Reason)); break;
+        }
+        Assert.Equal(1, road.Calls.Count(c => c.StartsWith("network.set") || c.StartsWith("system.")));   // one prompt for one press
+    }
+
+    [Fact]
+    public void The_adapters_list_says_how_each_one_is_and_reads_again_after_a_change()
+    {
+        var road = Pc(Adapter(EthId, "Ethernet", "ethernet", "disabled"), Adapter(WifiId, "Wi-Fi", "wifi", "connected", toggle: false, speed: 0)).Answer("network.setAdapterEnabled", """{"ok":true}""");
+        using var t = PageTest.Open("internet", AdvancedNetworkPage.Page, road);
+        var items = t["network.advanced.adapters"].Items;
+        Assert.Equal(["Example ethernet card · Turned off · 1 Gbps", "Example wifi card · Connected"], items.Select(i => i.Item.Help));
+        Assert.Equal(["Details", "Enable"], items[0].Actions.Select(a => a.Text));
+        Assert.Equal((true, "Windows does not let this adapter be turned off"), (items[1].Actions[1].Disabled, items[1].Actions[1].Reason));
+        t.Page.Press("network.advanced.adapters", "details", NetworkParts.Key(EthId));
+        t.Page.Press("network.advanced.adapters", "enable", NetworkParts.Key(EthId));
+        int n = road.Count("netadapt.list");
+        t.AdvanceMs(1199);
+        Assert.Equal(n, road.Count("netadapt.list"));
+        road.Answer("netadapt.list", Adapters(Adapter(EthId, "Ethernet", "ethernet", "connected", speed: 2.5e9)));
+        t.AdvanceMs(1);
+        Assert.Equal(n + 1, road.Count("netadapt.list"));
+        Assert.Equal("2.5 Gbps", t["network.advanced.adapter.props.speed"].Value.ToString());   // the open card is the new reading
+        using var none = PageTest.Open("internet", AdvancedNetworkPage.Page, new FakeRoad().Answer("netadapt.list", Adapters()));
+        Assert.Equal("No network adapters", none["network.advanced.adapters"].Empty);
+        var late = new FakeRoad(); late.Hold("netadapt.list");
+        using var wait = PageTest.Open("internet", AdvancedNetworkPage.Page, late);
+        Assert.Equal("Reading the adapters…", wait["network.advanced.adapters"].Empty);
+    }
+
+    [Fact]
+    public void Each_connection_says_what_it_is_and_an_empty_page_says_there_is_none()
+    {
+        var road = new FakeRoad().Answer("netvpn.list", """
+            {"ok":true,"entries":[{"entry":"A","kind":"vpn","type":"SSTP","server":"a.example","connected":true},{"entry":"B","kind":"vpn","type":"Automatic","allUsers":true},
+             {"entry":"C","kind":"dialup","type":"Modem"},{"entry":"D","kind":"other"},{"entry":"E","kind":"broadband","type":"PPPoE","connected":true}]}
+            """);
+        using var v = PageTest.Open("internet", VpnPage.Page, road);
+        using var d = PageTest.Open("internet", DialUpPage.Page, road);
+        Assert.Equal([("A", "Connected · SSTP · a.example", "Disconnect"), ("B", "Not connected · Automatic · For everyone", "Connect")], v["network.vpn.list"].Items.Select(i => (i.Item.Label, i.Item.Help!, i.Actions.Single().Text)));
+        Assert.Equal([("C", "Not connected · Modem", "Connect"), ("D", "Not connected", "Connect"), ("E", "Connected · PPPoE", "Disconnect")], d["network.dialup.list"].Items.Select(i => (i.Item.Label, i.Item.Help!, i.Actions.Single().Text)));
+        road.Answer("netvpn.connect", """{"ok":true,"now":true}""");
+        d.Page.Press("network.dialup.list", "connect", NetworkParts.Key("C"));
+        Assert.Equal("""netvpn.connect {"entry":"C","on":true}""", road.Last("netvpn.connect"));
+        var none = new FakeRoad().Answer("netvpn.list", """{"ok":true,"entries":[]}""");
+        using var v0 = PageTest.Open("internet", VpnPage.Page, none);
+        using var d0 = PageTest.Open("internet", DialUpPage.Page, none);
+        Assert.Equal(("No VPN connections are set up on this PC", "No dial-up connections are set up on this PC"), (v0["network.vpn.list"].Empty, d0["network.dialup.list"].Empty));
+    }
+
+    [Fact]
+    public void Airplane_mode_is_read_again_a_moment_after_it_was_switched()
+    {
+        var road = new FakeRoad().Answer("netair.get", """{"ok":true,"airplane":false,"canSet":true}""").Answer("qs.get", Radios(true, false)).Answer("netair.set", """{"ok":true,"now":true}""");
+        using var t = PageTest.Open("internet", AirplanePage.Page, road);
+        Assert.Equal((true, false), (t["network.airplane.wifi"].Value.On, t["network.airplane.bluetooth"].Value.On));
+        road.Answer("netair.get", """{"ok":true,"airplane":true,"canSet":true}""");
+        t.Page.Change("network.airplane", true);
+        Assert.Equal((2, true), (road.Count("netair.get"), t["network.airplane"].Value.On));         // the switch itself is asked at once
+        road.Answer("qs.get", Radios(false, false));
+        t.AdvanceMs(799);
+        Assert.Equal((2, true), (road.Count("netair.get"), t["network.airplane.wifi"].Value.On));
+        t.AdvanceMs(1);
+        Assert.Equal((3, false), (road.Count("netair.get"), t["network.airplane.wifi"].Value.On));   // the radios it took with it
+    }
 }

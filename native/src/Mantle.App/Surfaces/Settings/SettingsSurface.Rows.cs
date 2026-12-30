@@ -138,8 +138,10 @@ internal sealed partial class SettingsSurface
             var old = _drawn ? V : null;
             V = v;
             _drawn = true;
-            if (Name.Text != v.Label) { Name.Text = v.Label; AutomationProperties.SetName(Root, v.Label); }
+            bool renamed = Name.Text != v.Label;
+            if (renamed) { Name.Text = v.Label; AutomationProperties.SetName(Root, v.Label); }
             if (!OwnShield && _shield != v.Shield) Shielded(v.Shield);
+            else if (!OwnShield && renamed && Teller is { } c) AutomationProperties.SetName(c, SettingsLook.Called(v.Label, v.Shield));
             SettingsSurface.Text(Help, v.Help);
             string lines = v.Reason + "\u0001" + v.Info;
             if (lines != _lines)
@@ -397,14 +399,14 @@ internal sealed partial class SettingsSurface
             if (on == _open || (on && V.Options.Count == 0)) return;
             _open = on;
             _chev.Text = on ? "\uE70E" : "\uE70D";
-            _view.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             if (!on)
             {
-                bool had = S.Has(_list);
-                if (had) _b.Focus(FocusState.Keyboard);
+                if (S.Has(_list)) _b.Focus(FocusState.Keyboard);   // before the list goes: hiding it sends the focus to some other control
+                _view.Visibility = Visibility.Collapsed;
                 _list.Children.Clear(); _opts.Clear();
                 return;
             }
+            _view.Visibility = Visibility.Visible;
             Fill();
             _view.UpdateLayout();
             var at = _opts.FirstOrDefault(o => o.Option.Value == V.Value).Button ?? _opts[0].Button;

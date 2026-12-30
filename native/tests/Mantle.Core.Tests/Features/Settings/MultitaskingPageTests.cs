@@ -167,4 +167,38 @@ public class MultitaskingPageTests
         Assert.True(t[P + "mantleAltTab"].Disabled);
         Assert.Equal("Mantle's switcher could not be read: it was stopped", t[P + "mantleAltTab"].Reason);
     }
+
+    [Theory]
+    [InlineData("""{"ok":false,"reason":"access denied"}""", "This setting could not be read: access denied")]
+    [InlineData("""{"ok":true,"rows":{}}""", "This setting could not be read: ")]
+    public void Every_Windows_row_that_was_not_read_is_off_and_says_so(string answer, string why)
+    {
+        var w = new SystemWorld();
+        w.Road.Answer("sysmulti.get", answer);
+        using var t = Open(w);
+        foreach (var key in new[] { "snap", "snapFlyout", "snapBar", "snapAssist", "snapGroups", "snapFill", "jointResize", "shake", "desktopsTaskbar", "desktopsAltTab", "altTabTabs" })
+        {
+            Assert.True(t[P + key].Disabled, key);
+            Assert.StartsWith(why, t[P + key].Reason);
+        }
+    }
+
+    [Fact]
+    public void Task_view_that_is_not_healthy_or_not_there_says_so()
+    {
+        var w = new SystemWorld();
+        w.FeatureNode("taskview")["ok"] = false; w.FeatureNode("taskview")["reason"] = "another program took the keys";
+        using var t = Open(w);
+        Assert.Equal((false, "another program took the keys"), (t[P + "mantleTaskView"].Disabled, t[P + "mantleTaskView"].Reason));
+        ((JsonArray)w.Mantle["features"]!).Clear();
+        w.Road.Push("settings.changed");
+        Assert.Equal((true, "Mantle's taskview feature is not installed"), (t[P + "mantleTaskView"].Disabled, t[P + "mantleTaskView"].Reason));
+    }
+
+    [Fact]
+    public void Both_desktop_choices_have_the_same_two_words()
+    {
+        using var t = Open(new());
+        Assert.Equal([(1d, "Only the desktop I'm using"), (0d, "All desktops")], t[P + "desktopsAltTab"].Options.Select(o => (o.Value.Number!.Value, o.Label)));
+    }
 }

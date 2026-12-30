@@ -27,6 +27,9 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the made-up machines of the Settings page walk: one set of files for these tests and for the UI tests -->
+    <Compile Include="..\Mantle.UiTests\Settings\MadeUpPc.cs" Link="Features\Settings\MadeUpPc.linked.cs" />
+    <Content Include="..\Mantle.UiTests\Settings\Machines\*.json" Link="Settings\Machines\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- lane r12-crash-restart: the supervisor's ONE crash rule for native (pure, C# 5) is linked here so the unit stage

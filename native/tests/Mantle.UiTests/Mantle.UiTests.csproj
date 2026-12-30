@@ -21,6 +21,11 @@
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the pages as plain words, for Settings/PageWalk.cs: what the window should show is worked out here from the same made-up machine -->
+    <ProjectReference Include="..\..\src\Mantle.Core\Mantle.Core.csproj" />
+    <None Include="Settings\Machines\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- built first, never referenced as code: the stand-in sidecar Sidecar/SidecarJobUiTests.cs runs from its own bin -->
     <ProjectReference Include="..\Mantle.SidecarStub\Mantle.SidecarStub.csproj" ReferenceOutputAssembly="false" />
     <!-- built first, never referenced as code: the "running app" Host.Fixture starts (Mantle.UiFixture.exe, Mantle.UiFixtureB.exe) -->

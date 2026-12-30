@@ -312,4 +312,108 @@ public class PowerPageTests
         t.Page.Press("power.gamemode");
         Assert.Equal([new Place("gaming", "game-mode")], t.Went);
     }
+
+    [Theory]
+    [InlineData("""{"ok":true,"state":{"mode":"performance","inForce":"efficiency"}}""", "Best power efficiency")]
+    [InlineData("""{"ok":true,"state":{"mode":"performance"}}""", "Best performance")]
+    [InlineData("""{"ok":true}""", "Best performance")]
+    public void A_picked_mode_shows_what_is_in_force_else_what_was_set(string answer, string shown)
+    {
+        var road = Pc().Answer("powermode.set", answer);
+        using var t = Open(road);
+        Assert.True(t["power.mode"].Segmented);
+        Assert.Equal("efficiency=Best power efficiency|balanced=Balanced|performance=Best performance", string.Join("|", t["power.mode"].Options.Select(o => o.Value + "=" + o.Label)));
+        road.Hold("powermode.get");   // the row shows the answer itself, before the page has read again
+        t.Page.Change("power.mode", "performance");
+        Assert.Equal(shown, Shown(t["power.mode"]));
+    }
+
+    [Theory]
+    [InlineData(""" "available":false,"settable":true,"reason":"Power mode works only on the Balanced power plan, and this PC is on \"Made-up plan\". Choose the Balanced plan to use it" """, "Power mode works only on the Balanced power plan, and this PC is on \"Made-up plan\". Choose the Balanced plan to use it")]
+    [InlineData(""" "available":true,"settable":false,"reason":"Energy saver is on, so Windows runs Best power efficiency and the power mode can't be set" """, "Energy saver is on, so Windows runs Best power efficiency and the power mode can't be set")]
+    [InlineData(""" "available":false,"settable":true """, "Windows will not let the power mode be set right now")]
+    [InlineData(""" "available":true,"settable":false,"reason":"" """, "Windows will not let the power mode be set right now")]
+    public void A_power_mode_that_cannot_be_set_is_off_with_why(string state, string why)
+    {
+        using var t = Open(Pc().Answer("powermode.get", $$"""{"ok":true,"mode":"balanced","saver":false,{{state}}}"""));
+        Assert.Equal((true, why, "Balanced"), (t["power.mode"].Disabled, t["power.mode"].Reason, Shown(t["power.mode"])));
+    }
+
+    [Fact]
+    public void Energy_saver_and_the_battery_wait_then_say_how_it_is()
+    {
+        var road = Pc(); var mode = road.Hold("powermode.get"); var battery = road.Hold("battery.get");
+        using var t = Open(road);
+        Assert.Equal((true, true), (t["power.saver"].Waiting, t["power.battery"].Waiting));
+        mode.Reply("""{"ok":true,"available":true,"settable":true,"mode":"balanced","saver":true}""");
+        battery.Reply("""{"ok":false,"reason":"it is off"}""");
+        Assert.Equal(("On: Windows is saving power", Tone.Warn), (t["power.saver"].Value.ToString(), t["power.saver"].Tone));
+        Assert.Equal("The battery could not be read: it is off", t["power.battery"].Reason);
+    }
+
+    [Theory]
+    [InlineData(100, 100, true)]
+    [InlineData(100, 30, false)]
+    [InlineData(0, 100, false)]
+    public void Energy_saver_is_always_on_only_when_both_halves_say_always(int ac, int dc, bool on)
+    {
+        var road = Pc(true, p => { p["settings"]!["saverAt"]!["ac"]!["value"] = ac; p["settings"]!["saverAt"]!["dc"]!["value"] = dc; }).Answer("syspower.set", """{"ok":true,"ac":0,"dc":0}""");
+        using var t = Open(road);
+        Assert.Equal(on, t["system.power.saverAlways"].Value.On);
+        if (!on) return;
+        t.Page.Change("system.power.saverAlways", false);
+        Assert.Equal("""syspower.set {"setting":"saverAt","source":"both","value":0}""", road.Last("syspower.set"));
+    }
+
+    [Fact]
+    public void Energy_savers_rows_follow_the_half_they_stand_for()
+    {
+        var road = Pc(true, p => p["settings"]!["saverAt"]!["ac"] = new JsonObject { ["value"] = 0, ["writable"] = false, ["why"] = "set by your organisation" })
+            .Answer("syspower.set", """{"ok":true,"ac":35,"dc":40}""");
+        using var t = Open(road);
+        Assert.Equal((true, "set by your organisation"), (t["system.power.saverAlways"].Disabled, t["system.power.saverAlways"].Reason?.ToLowerInvariant()));
+        Assert.False(t["system.power.saverAt"].Disabled);
+        Assert.Equal(70, t["system.power.saverBrightness"].Value.Number);
+        var slider = (SliderRow)t["system.power.saverBrightness"].Def;
+        Assert.Equal((0d, 100d, 5d, "%"), (slider.Min, slider.Max, slider.Step, slider.Unit));
+        road.Hold("syspower.get");   // what the answer read back is what shows, not what was asked for
+        t.Page.Change("system.power.saverBrightness", 45); t.AdvanceMs(1000);
+        Assert.Equal(40, t["system.power.saverBrightness"].Value.Number);
+    }
+
+    [Fact]
+    public void Without_hibernation_its_rows_say_what_to_turn_on()
+    {
+        const string Off = "hibernation is turned off on this PC (turn it on below first)", Fast = "fast start-up needs hibernation turned on";
+        using var t = Open(Pc(true, p =>
+        {
+            p["settings"]!["hibernate"]!["applies"] = false; p["settings"]!["hibernate"]!["why"] = Off;
+            p["fastStartup"] = new JsonObject { ["on"] = true, ["available"] = false, ["why"] = Fast };
+        }));
+        foreach (var (id, why) in new[] { ("hibernate.dc", Off), ("hibernate.ac", Off), ("fastStartup", Fast) })
+        {
+            Assert.True(t["system.power." + id].Disabled, id);
+            Assert.Equal(why, t["system.power." + id].Reason, ignoreCase: true);
+        }
+        Assert.False(t["system.power.hibernation"].Disabled);   // the way out of it
+    }
+
+    [Theory]
+    [InlineData("hibernation", true, "system.hibernate", "Hibernation is on; its file takes up disk space.")]
+    [InlineData("fastStartup", false, "system.fastStartup", "Takes effect the next time you shut down.")]
+    public void What_the_change_means_is_said_under_the_row(string key, bool to, string action, string note)
+    {
+        using var t = Open(Pc().Answer(action, $$"""{"ok":true,"on":{{(to ? "true" : "false")}},"note":"{{note}}"}"""));
+        t.Page.Change("system.power." + key, to);
+        Assert.Equal((note, (string?)null), (t["system.power." + key].Info, t["system.power." + key].Reason));
+    }
+
+    [Fact]
+    public void A_plan_that_cannot_be_read_greys_every_row_it_feeds()
+    {
+        using var t = Open(Pc().Answer("syspower.get", """{"ok":false,"reason":"the plan is locked"}"""));
+        var fed = t.Page.View.Rows.Where(r => r.Id.StartsWith("system.power.")).ToArray();
+        Assert.True(fed.Length >= 8, string.Join(" ", fed.Select(r => r.Id)));
+        Assert.All(fed, r => Assert.Equal((true, "This setting could not be read: the plan is locked"), (r.Disabled, r.Reason)));
+    }
 }

@@ -254,4 +254,96 @@ public class NotificationsPageTests
         }
         Assert.False(t["notifications.panels"].Disabled);
     }
+
+    // the sidecar's own words (SysNotify.cs)
+    [Theory]
+    [InlineData("notifications.dnd", "sysnotify.dnd", "the change was sent but could not be read back: it did not answer")]
+    [InlineData("notifications.dnd", "sysnotify.dnd", "Windows still reports Do not disturb off")]
+    [InlineData(P + "focus", "sysnotify.focus", "Windows did not start a focus session (another may be running)")]
+    [InlineData(P + "sound", "sysnotify.set", "access denied")]
+    public void A_refused_switch_springs_back_with_Windows_reason(string row, string verb, string why)
+    {
+        var w = new SystemWorld();
+        w.Road.Answer(verb, $$"""{"ok":false,"reason":"{{why}}"}""");
+        using var t = Open(w);
+        var was = t[row].Value.On;
+        t.Page.Change(row, !was);
+        Assert.Equal((was, false), (t[row].Value.On, t[row].Disabled));
+        Assert.Equal(why, t[row].Reason, ignoreCase: true);
+    }
+
+    [Theory]
+    [InlineData("Windows says focus sessions are not supported on this PC")]
+    [InlineData("Windows' focus sessions did not answer: it timed out")]
+    public void A_focus_session_this_pc_cannot_start_is_off_with_why(string why)
+    {
+        var w = new SystemWorld();
+        w.Notify["focus"] = new JsonObject { ["active"] = false, ["writable"] = false, ["why"] = why };
+        using var t = Open(w);
+        Assert.Equal((true, why), (t[P + "focus"].Disabled, t[P + "focus"].Reason));
+        Assert.False(t["notifications.dnd"].Disabled);
+    }
+
+    [Fact]
+    public void A_failed_read_greys_the_lock_screen_switches_too()
+    {
+        var w = new SystemWorld();
+        w.Road.Answer("sysnotify.get", """{"ok":false,"reason":"access denied"}""");
+        using var t = Open(w);
+        foreach (var id in new[] { P + "toasts", "notifications.dnd", P + "focus", P + "sound", P + "lockScreen", P + "criticalLock" })
+            Assert.Equal((true, "This setting could not be read: access denied"), (t[id].Disabled, t[id].Reason));
+    }
+
+    [Fact]
+    public void Banners_that_are_not_running_leave_the_switch_and_hide_the_way_to_the_access_setting()
+    {
+        using var t = Open(new() { Toasts = """{"ok":false,"reason":"it crashed"}""" });
+        Assert.Equal("Windows shows its own pop-ups. Mantle's banners could not be read: it crashed", t[B + ".state"].Help);
+        Assert.False(t.Has(B + ".access"));
+        Assert.Equal((true, false), (t[B].Value.On, t[B].Disabled));   // it can still be turned off
+    }
+
+    [Fact]
+    public void Mantles_panels_and_its_switches_that_did_not_answer()
+    {
+        var w = new SystemWorld();
+        using var t = Open(w);
+        t.Page.Change("notifications.panels", false);
+        Assert.Equal("""settings.switcher {"winKeys":false}""", w.Road.Last("settings.switcher"));
+        Assert.False(t["notifications.panels"].Value.On);
+        w.Mantle["switcher"] = SystemWorld.Parse("""{"ok":false,"reason":"it was stopped"}""");
+        t.AdvanceMs(10_000);
+        Assert.Equal((true, "Mantle's switches could not be read: it was stopped"), (t["notifications.panels"].Disabled, t["notifications.panels"].Reason));
+    }
+
+    [Fact]
+    public void The_senders_wait_then_stand_by_name_with_their_picture()
+    {
+        var w = new SystemWorld();
+        w.Notify["apps"] = new JsonArray(
+            new JsonObject { ["app"] = "a.last", ["name"] = "zebra", ["enabled"] = true, ["priority"] = 0 },
+            new JsonObject { ["app"] = "z.first", ["name"] = "Apple pie", ["enabled"] = true, ["priority"] = 0, ["icon"] = "data:made-up" },
+            new JsonObject { ["app"] = "m.middle", ["name"] = "mango", ["enabled"] = true, ["priority"] = 0 });
+        var read = w.Road.Hold("sysnotify.get");
+        using var t = Open(w);
+        Assert.True(t[P + "apps"].Waiting);
+        read.Reply(w.Notify.ToJsonString());
+        Assert.Equal(["Apple pie", "mango", "zebra"], t[P + "apps"].Items.Select(i => i.Item.Label));
+        Assert.Equal("data:made-up", t.ItemOf(P + "apps", "z.first").Item.Icon);
+    }
+
+    [Fact]
+    public void All_three_reads_go_out_together_and_again_every_ten_seconds()
+    {
+        var w = new SystemWorld();
+        using var t = Open(w);
+        void Each(int times) => Assert.All(new[] { "sysnotify.get", "settings.mantle", "toasts.state" }, n => Assert.Equal((n, times), (n, w.Road.Count(n))));
+        Each(1);
+        t.AdvanceMs(10_500); Each(2);
+        t.Page.Hide(); t.AdvanceMs(60_000); Each(2);
+        Assert.Equal(["Notifications", "Focus", "Sounds and lock screen", "Mantle", "Notifications from apps and other senders"], t.Page.View.Cards.Select(c => c.Title));
+        // the quiet line stands right under what the banners do now
+        var ids = t.Page.View.Rows.Select(r => r.Id).ToList();
+        Assert.Equal(ids.IndexOf(B + ".state") + 1, ids.IndexOf(B + ".status"));
+    }
 }

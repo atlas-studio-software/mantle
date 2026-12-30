@@ -1,0 +1,26 @@
+{
+"answers": {
+  "net.get": {"ok": true, "kind": "wifi", "internet": true},
+  "netadapt.list": {"ok": true, "adapters": [{"adapter": "{00000000-0000-0000-0000-00000000000e}", "name": "Ethernet", "description": "Example ethernet card", "kind": "ethernet", "status": "disconnected", "enabled": true, "canToggle": true, "toggleWhy": "Windows does not let this adapter be turned off", "speedBps": 1000000000, "addressing": {"ipv4": ["192.0.2.10"], "ipv6": [], "gateway": ["192.0.2.1"], "dns4": ["192.0.2.53"], "dns6": [], "dnsManual": false, "manualDns": [], "dhcp": true, "mac": "02-00-5E-00-00-01", "bytesIn": 1536, "bytesOut": 1048576}, "driver": {"provider": "Example", "version": "1.2.3", "date": "2026-01-02"}}, {"adapter": "{00000000-0000-0000-0000-00000000000f}", "name": "Wi-Fi", "description": "Example wifi card", "kind": "wifi", "status": "connected", "enabled": true, "canToggle": true, "toggleWhy": "Windows does not let this adapter be turned off", "speedBps": 866700000, "addressing": {"ipv4": ["192.0.2.10"], "ipv6": [], "gateway": ["192.0.2.1"], "dns4": ["192.0.2.53"], "dns6": [], "dnsManual": false, "manualDns": [], "dhcp": true, "mac": "02-00-5E-00-00-01", "bytesIn": 1536, "bytesOut": 1048576}, "driver": {"provider": "Example", "version": "1.2.3", "date": "2026-01-02"}}]},
+  "qs.get": {"ok": true, "wifi": {"ok": true, "present": true, "on": true, "connected": true, "ssid": "On"}, "bluetooth": {"ok": true, "present": true, "on": true}},
+  "qs.wifi.list": {"ok": true, "on": true, "networks": [{"ssid": "On", "hex": "4f6e", "action": "connect", "security": "WPA2", "signal": 90, "known": true, "connected": true, "secure": true}, {"ssid": "Saved", "hex": "5361766564", "action": "connect", "security": "WPA2", "signal": 70, "known": true, "secure": true}, {"ssid": "Locked", "hex": "4c6f636b6564", "action": "password", "security": "WPA3", "signal": 50, "secure": true}, {"ssid": "Work", "hex": "576f726b", "action": "none", "why": "It signs in with a company account", "security": "Enterprise", "secure": true}]},
+  "netwifi.props": {"ok": true, "connected": true, "ssid": "On", "protocol": "Wi-Fi 6", "security": "WPA2-Personal", "cipher": "AES", "band": "5 GHz", "channel": 36, "rxMbps": 866, "txMbps": 780, "signal": 90, "addressing": {"ipv4": ["192.0.2.10"], "dhcp": true}},
+  "netwifi.known": {"ok": true, "present": true, "iface": "{0}", "profiles": [{"profile": "Beta", "ssid": "Beta", "security": "WPA2", "autoConnect": true, "hidden": false, "allUsers": true, "keySaved": true, "canEdit": true, "editWhy": "Your organisation set this one", "randomMac": "off"}, {"profile": "On", "ssid": "On", "security": "WPA2", "autoConnect": true, "connected": true, "allUsers": false, "canEdit": true}]},
+  "netvpn.list": {"ok": true, "entries": [{"entry": "Example VPN", "kind": "vpn", "type": "IKEv2", "server": "vpn.example.org", "connected": false, "allUsers": true}, {"entry": "Example line", "kind": "broadband", "type": "PPPoE", "connected": false}]},
+  "netproxy.get": {"ok": true, "autoDetect": true, "script": {"on": false, "url": "http://proxy.example/a.pac"}, "manual": {"on": false, "server": "proxy.example", "port": 8080, "bypass": ["*.example.org", "10.*"], "local": true}},
+  "netair.get": {"ok": true, "airplane": false, "canSet": true}
+},
+"changes": {
+  "netproxy.set": {},
+  "netair.set": {"then": {"netair.get": {"airplane": true}}},
+  "netvpn.connect": {"answer": {"ok": false, "reason": "the server did not answer"}},
+  "network.setAdapterEnabled": {}
+},
+"presses": [
+  {"page": "airplane", "row": "network.airplane", "do": "turn", "value": true, "asked": "netair.set {\"on\":true}"},
+  {"page": "vpn", "row": "network.vpn.list", "do": "act", "value": "connect", "item": 0, "asked": "netvpn.connect {\"entry\":\"Example VPN\",\"on\":true}", "says": "the server did not answer"},
+  {"page": "proxy", "row": "network.proxy.manual.port", "do": "more", "value": 8081},
+  {"page": "proxy", "row": "network.proxy.manual.save", "do": "press", "asked": "netproxy.set {\"manual\":{\"on\":false,\"server\":\"proxy.example\",\"port\":8081,\"bypass\":[\"*.example.org\",\"10.*\"],\"local\":true}}"},
+  {"page": "advanced", "row": "network.advanced.adapters", "do": "act", "value": "disable", "item": 0, "asked": "network.setAdapterEnabled {\"adapter\":\"{00000000-0000-0000-0000-00000000000e}\",\"on\":false}"}
+]
+}

@@ -73,7 +73,7 @@ public static class PrintersPage
         },
         Act = (item, action) => action switch
         {
-            "queue" => Write.Keep("queue"),
+            "queue" => Write.Keep("queue") with { Go = new Place("devices", "printers", "devices.printers.queue") },   // it stands below, often out of sight
             "default" => One("printers.setDefault", item.Key, 12000),
             _ => One("printers.remove", item.Key, 20000),
         },

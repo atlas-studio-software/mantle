@@ -43,6 +43,6 @@ public static class UsbPage
             if (!u.Ok) return lead ? Look.Off("The USB settings could not be read: " + u.Reason) : Look.Hide;
             return u.List("settings").FirstOrDefault(s => s.Text("key") == key) is { } s ? new Look { Label = s.Text("label"), Value = s.Yes("on"), Reason = s.Text("reason") } : Look.Hide;
         },
-        Write = Write.Verb("usb.set", v => new() { ["key"] = key, ["value"] = v.On }, r => r.Value("now")) with { Reads = ["usb"] },
+        Write = Write.Verb("usb.set", v => new() { ["key"] = key, ["value"] = v.On }, r => r.Value("now"), 8000) with { Reads = ["usb"] },
     };
 }

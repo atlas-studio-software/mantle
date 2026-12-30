@@ -228,6 +228,33 @@ public class DisplayPageTests
         Assert.Equal([new MapScreen(D1, "Built-in display", 0, 0, 2560, 1600, true), new MapScreen(D2, "Studio Monitor 27 (made up)", 2560, 0, 3840, 2160, false)], screens);
     }
 
+    /// A screen that stands at none of the four places says where it is; "right" puts it back against the main one's edge.
+    [Fact]
+    public void A_screen_that_stands_elsewhere_says_where_and_can_be_put_beside_the_main_one()
+    {
+        var road = Pc(edit: o => { Outside(o)["bounds"]!["x"] = 2560; Outside(o)["bounds"]!["y"] = 300; }).Answer("sysdisplay.arrange", """{"ok":true}""");
+        using var t = Open(road);
+        var place = t["system.display.position.2"];
+        Assert.Equal("Where it is now (2560, 300)", Shown(place));
+        Assert.Equal(["Where it is now (2560, 300)", "Right of the main display", "Left of the main display", "Above the main display", "Below the main display"], Labels(place));
+        Assert.False(t.Has("system.display.position"));    // the main one stands where it is
+        t.Page.Change("system.display.position.2", "right");
+        Assert.Equal($$"""sysdisplay.arrange {"positions":[{"display":"{{D2}}","x":2560,"y":0}]}""", road.Last("sysdisplay.arrange"));
+        // beside it already: only the four; and with nowhere to measure from there is no row
+        using (var beside = Open(Pc())) Assert.Equal(("Right of the main display", 4), (Shown(beside["system.display.position.2"]), Labels(beside["system.display.position.2"]).Length));
+        using (var lost = Open(Pc(edit: o => Built(o)["bounds"] = null))) Assert.False(lost.Has("system.display.position.2"));
+    }
+
+    [Fact]
+    public void Displays_that_could_not_be_read_say_why_wherever_they_are_missed()
+    {
+        using var t = Open(Pc().Answer("sysdisplay.get", """{"ok":false,"reason":"the helper is starting"}"""));
+        foreach (string row in new[] { "display.monitor.0", "system.display.topology", "system.display.customScale", "system.display.arrange" })
+            Assert.Equal((row, "The displays could not be read: the helper is starting"), (row, t[row].Reason));
+        Assert.False(t["display.brightness"].Disabled);
+        Assert.False(t.Has("system.display.keep"));
+    }
+
     [Fact]
     public void One_screen_has_nothing_to_arrange_and_none_says_so()
     {

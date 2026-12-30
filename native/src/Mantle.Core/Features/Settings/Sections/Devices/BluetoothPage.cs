@@ -271,7 +271,7 @@ public static class BluetoothPage
             var fine = why?.StartsWith("no value stored", StringComparison.Ordinal) == true;   // Windows' default holds; that is not a fault
             return new Look { Label = o.Text("label"), Value = o.Value("value"), Help = o.Text("help"), Reason = fine ? null : why, Info = fine ? why : null, Disabled = !fine && why != null && !o.Has("value") };
         },
-        Write = WriteMore.VerbOrAdmin("devpair.setOption", (_, v) => new() { ["key"] = key, ["value"] = v.Node }, r => r.Value("value"))
+        Write = WriteMore.VerbOrAdmin("devpair.setOption", (_, v) => new() { ["key"] = key, ["value"] = v.Node }, r => r.Value("value"), 8000)
             with { Admin = key == "meteredDownload" ? "change whether devices download their software over metered connections" : null, Reads = ["options"] },
     };
 }

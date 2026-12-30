@@ -297,6 +297,201 @@ public class SystemSmallPagesTests
         using (var t = Open(RecoveryPage.Page, Rec(old: false))) Assert.Equal("Not available", t["system.recovery.goBack"].Value.Text);
     }
 
+    // ---- what the PC answered, in its own words ----
+    static string Said(PageTest t, string id) => t[id].Reason + "|" + t[id].Info;
+
+    /// A change that went well says what it did, one Windows refuses says why; neither is lost or reworded.
+    [Theory]
+    [InlineData("system.clipboard.clear", "sysmulti.clearClipboard", "Windows' clipboard history is cleared (pinned items stay). Mantle's own Win+V history is separate.", "Windows did not clear its clipboard history (it answered false)")]
+    [InlineData("system.remote.desktop", "system.remoteDesktop", "Remote Desktop is on, but its firewall rules could not be changed (access is denied)", "Windows' policy decides this")]
+    [InlineData("system.about.name", "system.renamePc", "The new name takes effect after a restart.", "Windows did not rename this PC (access is denied)")]
+    [InlineData("system.activation.key", "system.productKey", "The key is installed. Windows activates it online on its own; Activation shows the state.", "Windows did not accept that product key (it belongs to another edition)")]
+    [InlineData("system.troubleshoot.networkReset", "system.networkReset", "Network adapters were reset. Restart the PC to finish.", "Windows' network reset did not finish in 60 s; it may still be running")]
+    [InlineData("system.recovery.advanced", "sysabout.advancedStartup", "Restarting into the boot options menu now.", "Windows did not restart: another restart is under way")]
+    public void What_came_of_a_change_is_said_in_the_answers_own_words(string id, string verb, string note, string no)
+    {
+        PageTest At()
+        {
+            var w = new SystemWorld();
+            foreach (var (k, v) in new[] { ("sysabout.recovery", RecWords), ("sysabout.activation", Active), ("sysabout.get", new JsonObject { ["ok"] = true, ["device"] = Device() }.ToJsonString()) }) w.Road.Answer(k, v);
+            return Open(All.Single(p => p.Rows.Any(r => r.Id == id)), w.Road);
+        }
+        void Go(PageTest t)
+        {
+            if (t[id].Def is ToggleRow) t.Page.Change(id, true);
+            else if (t[id].Def is TextRow) t.Page.Change(id, "ABC");
+            else { t.Page.Press(id); if (t[id].Asking) t.Page.Press(id); }
+        }
+        using (var t = At())
+        {
+            t.Road.Answer(verb, new JsonObject { ["ok"] = true, ["note"] = note }.ToJsonString());
+            Go(t);
+            Assert.Equal(1, t.Road.Count(verb));
+            Assert.Null(t[id].Reason);
+            Assert.Contains(note, t[id].Info);
+        }
+        using (var t = At())
+        {
+            var before = t[id].Value;
+            t.Road.Answer(verb, new JsonObject { ["ok"] = false, ["reason"] = no }.ToJsonString());
+            Go(t);
+            Assert.Equal(1, t.Road.Count(verb));
+            Assert.Contains(no, t[id].Reason);
+            Assert.Equal(before, t[id].Value);
+        }
+        if (verb.StartsWith("sysmulti.") || verb.StartsWith("sysabout.")) return;                   // no administrator prompt to say no to
+        using (var t = At())
+        {
+            var before = t[id].Value;
+            t.Road.Answer(verb, """{"ok":false,"cancelled":true}""");
+            Go(t);
+            Assert.Contains("You said no to the administrator prompt; nothing changed.", Said(t, id));
+            Assert.Equal((before, null), (t[id].Value, t[id].Reason));
+        }
+    }
+    const string RecWords = """
+        {"ok":true,"windowsRE":"on","advancedStartup":{"writable":true},"reset":{"why":"Windows' own recovery engine runs this; no API lets another program drive it"},
+         "goBack":{"available":false,"why":"there is no previous version of Windows on this PC to go back to"},
+         "fixWithUpdate":{"why":"reinstalling the current version comes from Windows Update; no API lets another program start it"},
+         "troubleshooters":{"why":"Windows 11's troubleshooters now run inside Microsoft's Get Help app; there is no API for them"}}
+        """;
+
+    [Theory]
+    [InlineData("a PC name can be at most 15 characters (this one has 16)"), InlineData("a PC name cannot contain spaces"), InlineData("a PC name cannot be only numbers")]
+    [InlineData("a PC name can only use letters (A-Z), numbers and hyphens, not \"_\"")]
+    public void About_a_name_Windows_does_not_take_springs_back_with_the_rule_it_broke(string rule)
+    {
+        var road = Pc(Device()).Answer("system.renamePc", new JsonObject { ["ok"] = false, ["reason"] = rule }.ToJsonString());
+        using var t = Open(AboutPcPage.Page, road);
+        int rev = t["system.about.name"].Rev;
+        t.Page.Change("system.about.name", "A NAME IT REFUSES");
+        Assert.Contains(rule, t["system.about.name"].Reason);
+        Assert.Equal("TEST-PC", t["system.about.name"].Value.Text);
+        Assert.NotEqual(rev, t["system.about.name"].Rev);   // the box is written again, though the value never changed
+    }
+
+    [Fact]
+    public void About_the_running_name_typed_while_a_new_one_waits_is_a_rename_back()
+    {
+        var device = Device();
+        device["pendingName"] = "NEW-NAME";
+        var road = Pc(device);
+        using var t = Open(AboutPcPage.Page, road);
+        Assert.Equal("NEW-NAME", t["system.about.name"].Value.Text);
+        Assert.Contains("Renamed: the new name takes effect after a restart. Until then this PC is still called TEST-PC", t["system.about.name"].Info);
+        t.Page.Change("system.about.name", "new-name");
+        Assert.Equal(0, road.Count("system.renamePc"));     // that is the name shown
+        t.Page.Change("system.about.name", "TEST-PC");
+        Assert.Equal("""system.renamePc {"name":"TEST-PC"}""", road.Last("system.renamePc"));
+    }
+
+    [Fact]
+    public void About_reads_first_then_dashes_what_is_missing_and_a_failed_read_greys_the_name()
+    {
+        var road = new FakeRoad();
+        var late = road.Hold("sysabout.get");
+        string[] parts = [.. AboutPcPage.Page.Rows.Where(r => r is StatusRow).Select(r => r.Id)];
+        Assert.Equal(13, parts.Length);
+        using (var t = Open(AboutPcPage.Page, road))
+        {
+            Assert.All(parts, id => Assert.True(t[id].Waiting, id));
+            late.Reply("""{"ok":true,"device":{"name":"TEST-PC"},"windows":{}}""");
+            Assert.All(parts, id => Assert.Equal("—", t[id].Value.Text));
+        }
+        using (var t = Open(AboutPcPage.Page, new FakeRoad().Answer("sysabout.get", """{"ok":false,"reason":"access denied"}""")))
+            Assert.Equal((true, false, "The device could not be read: access denied"), (t["system.about.name"].Disabled, t["system.about.name"].Shield, t["system.about.name"].Reason));
+    }
+
+    [Theory]
+    [InlineData("Activated", true), InlineData("Not activated", false), InlineData("Grace period (hardware changed)", false), InlineData("Not activated (notification mode)", false)]
+    [InlineData("Unknown (9)", false), InlineData("No Windows product key is installed", false)]
+    public void Activation_shows_Windows_words_and_warns_unless_activated(string state, bool active)
+    {
+        using var t = Open(ActivationPage.Page, new FakeRoad().Answer("sysabout.activation", new JsonObject { ["ok"] = true, ["state"] = state, ["activated"] = active }.ToJsonString()));
+        Assert.Equal((state, active ? Tone.Ok : Tone.Warn), (t["system.activation.state"].Value.Text, t["system.activation.state"].Tone));
+        Assert.Equal("—", t["system.activation.channel"].Value.Text);
+    }
+
+    [Fact]
+    public void Activation_says_it_takes_a_moment_and_hints_at_the_shape_of_a_key()
+    {
+        var road = new FakeRoad();
+        road.Hold("sysabout.activation");
+        using var t = Open(ActivationPage.Page, road);
+        Assert.Equal("Reading… (Windows' licensing service takes a moment)", t["system.activation.state"].Value.Text);
+        var key = (TextRow)t["system.activation.key"].Def;
+        Assert.Equal(("XXXXX-XXXXX-XXXXX-XXXXX-XXXXX", true), (key.Placeholder, t["system.activation.key"].Shield));
+        Assert.Contains("change the Windows product key", t["system.activation.key"].Info);
+    }
+
+    [Theory]
+    [InlineData("system.troubleshoot.networkReset", "system.networkReset", "Reset every network adapter? VPN and virtual adapters are removed, and the PC must restart after.")]
+    [InlineData("system.recovery.advanced", "sysabout.advancedStartup", "Restart the PC now into the boot options menu? Save your work first: open apps are closed.")]
+    public void The_two_that_restart_or_remove_ask_in_full_and_a_question_left_alone_does_nothing(string id, string verb, string question)
+    {
+        var road = new FakeRoad().Answer("sysabout.recovery", RecWords);
+        using var t = Open(All.Single(p => p.Rows.Any(r => r.Id == id)), road);
+        t.Page.Press(id);
+        Assert.True(t[id].Asking);
+        Assert.Contains(question, Said(t, id));
+        t.AdvanceMs(60_000);
+        Assert.Equal(0, road.Count(verb));
+    }
+
+    [Fact]
+    public void Recovery_and_Troubleshoot_repeat_Windows_reasons_and_say_when_they_were_not_read()
+    {
+        (PageDef Page, string Id, string Shows, string Why)[] only =
+        [
+            (RecoveryPage.Page, "system.recovery.reset", "Windows only", "Windows' own recovery engine runs this; no API lets another program drive it"),
+            (RecoveryPage.Page, "system.recovery.goBack", "Not available", "there is no previous version of Windows on this PC to go back to"),
+            (RecoveryPage.Page, "system.recovery.fix", "Windows only", "reinstalling the current version comes from Windows Update; no API lets another program start it"),
+            (TroubleshootPage.Page, "system.troubleshoot.others", "Windows only", "Windows 11's troubleshooters now run inside Microsoft's Get Help app; there is no API for them"),
+        ];
+        foreach (var (page, id, shows, why) in only)
+            using (var t = Open(page, new FakeRoad().Answer("sysabout.recovery", RecWords)))
+                Assert.Equal((shows, why, Tone.Info), (t[id].Value.Text, t[id].Info, t[id].Tone));
+        var no = new FakeRoad().Answer("sysabout.recovery", """{"ok":false,"reason":"access denied"}""");
+        using (var t = Open(RecoveryPage.Page, no))
+        {
+            Assert.Equal("Recovery could not be read: access denied", t["system.recovery.re"].Reason);
+            Assert.Equal((true, "Recovery could not be read: access denied"), (t["system.recovery.advanced"].Disabled, t["system.recovery.advanced"].Reason));
+        }
+        using (var t = Open(TroubleshootPage.Page, no))
+        {
+            Assert.Equal("Troubleshooters could not be read: access denied", t["system.troubleshoot.others"].Reason);
+            Assert.False(t["system.troubleshoot.networkReset"].Disabled);   // the way out must not need the read
+        }
+    }
+
+    /// These pages read once when they are opened and never again by themselves; and their cards stand in this order.
+    [Theory]
+    [InlineData("multitasking", "Mantle|Snap windows|Title bar window shake|Desktops|Alt+Tab"), InlineData("nearby", "Nearby sharing"), InlineData("projecting", "Projecting to this PC"), InlineData("remote", "Remote Desktop")]
+    [InlineData("clipboard", "Mantle|Windows"), InlineData("aboutpc", "Device specifications|Windows specifications"), InlineData("activation", "Activation"), InlineData("troubleshoot", "Troubleshoot"), InlineData("recovery", "Recovery options")]
+    public void A_quiet_page_reads_once_and_its_cards_stand_in_order(string page, string cards)
+    {
+        var w = new SystemWorld();
+        w.Road.Answer("sysabout.recovery", RecWords).Answer("sysabout.activation", Active).Answer("sysabout.get", new JsonObject { ["ok"] = true, ["device"] = Device() }.ToJsonString());
+        var def = All.Single(p => p.Id == page);
+        using var t = Open(def, w.Road);
+        Assert.Equal(cards, string.Join("|", t.Page.View.Cards.Select(c => c.Title)));
+        int asked = w.Road.Calls.Count;
+        Assert.Equal(def.Reads.Count, asked);
+        t.AdvanceMs(120_000);
+        Assert.Equal(asked, w.Road.Calls.Count);
+    }
+
+    /// What search knows of these pages, row by row (the words themselves are held to Electron's by SettingsWordsTests).
+    [Theory]
+    [InlineData("multitasking", "shake snap altTabTabs desktopsTaskbar mantleSnap"), InlineData("clipboard", "clear history mantle"), InlineData("aboutpc", "name processor win.version")]
+    [InlineData("activation", "key state"), InlineData("troubleshoot", "networkReset others"), InlineData("recovery", "advanced goBack reset"), InlineData("nearby", "sharing"), InlineData("projecting", "available"), InlineData("remote", "desktop")]
+    public void Search_finds_these_rows_of_the_page(string page, string rows)
+    {
+        var found = All.Single(p => p.Id == page).Rows.Where(r => r.Keywords != null).Select(r => r.Id).ToArray();
+        Assert.All(rows.Split(' '), r => Assert.Contains(found, id => id.EndsWith("." + r)));
+        if (page != "multitasking") Assert.Equal(rows.Split(' ').Length, found.Length);              // that one also finds Mantle's own two switchers
+    }
+
     // ---- all ten: where they are and what search finds ----
     static readonly PageDef[] All = [NotificationsPage.Page, MultitaskingPage.Page, NearbyPage.Page, ProjectingPage.Page, RemotePage.Page, ClipboardPage.Page, AboutPcPage.Page, ActivationPage.Page, TroubleshootPage.Page, RecoveryPage.Page];
 

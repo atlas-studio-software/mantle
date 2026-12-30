@@ -197,4 +197,124 @@ public class PrintersPageTests
         t.Page.Change(Add, "not an address");
         Assert.Equal("Windows did not take this address: that is not an address", t["devices.printers.addDriver"].Reason);
     }
+
+    [Fact]
+    public void Opening_a_queue_goes_to_it()
+    {
+        using var t = Open(Pc());
+        t.Page.Press(List, "queue", Local);
+        Assert.Equal([new Place("devices", "printers", Queue)], t.Went);
+        t.Page.Press(List, "default", Shared);   // only the queue is somewhere else on the page
+        Assert.Single(t.Went);
+    }
+
+    [Fact]
+    public void The_printers_page_waits_part_by_part_and_says_what_failed()
+    {
+        var road = Pc();
+        var late = road.Hold("printers.list");
+        using var t = Open(road);
+        Assert.Contains("Reading the printers…", Said(t[List]));
+        Assert.Contains("Reading the scanners…", Said(t["devices.printers.scanners"]));
+        Assert.True(t["devices.printers.manage"].Disabled || t["devices.printers.manage"].Waiting);
+        late.Reply("""{"ok":false,"error":"the spooler is stopped"}""");
+        Assert.True(t["devices.printers.manage"].Disabled);
+        Assert.Equal("The printers could not be read: the spooler is stopped", t["devices.printers.manage"].Reason);
+        Assert.Equal("The scanners could not be read: the spooler is stopped", t["devices.printers.scanners"].Reason);
+    }
+
+    [Fact]
+    public void Windows_choosing_the_default_is_explained_only_while_it_is_on_and_a_half_saved_change_is_told()
+    {
+        const string manage = "devices.printers.manage";
+        using var t = Open(Pc().Answer("printers.manage", """{"ok":false,"error":"saved, but the WM_SETTINGCHANGE broadcast failed"}"""));
+        Assert.Equal((false, null), (t[manage].Value.On, t[manage].Info));
+        t.Page.Change(manage, true);
+        Assert.False(t[manage].Value.On);
+        Assert.Contains("saved, but", t[manage].Reason);
+    }
+
+    [Fact]
+    public void A_printer_says_where_it_is_and_what_is_wrong_with_it()
+    {
+        using var t = Open(Pc().Answer("printers.list", """
+            {"ok":true,"scanners":[],"printers":[
+             {"printer":"Example network printer","kind":"local","network":true,"jobs":0,"port":"","statusText":"Paper jam","isDefault":false,"reason":"the driver is missing"},
+             {"printer":"Example office printer","kind":"local","network":false,"jobs":3,"port":"PORT2","statusText":"Paused","isDefault":true}]}
+            """));
+        Assert.Equal(["Paper jam · Network", "Paused · Local · 3 in the queue · PORT2"], t[List].Items.Select(i => i.Item.Help));   // an empty queue is not counted out
+        Assert.Contains("the driver is missing", t[List].Items[0].Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(t[List].Items[1].Reason);
+    }
+
+    [Fact]
+    public void A_queue_waits_and_a_job_without_a_name_owner_or_pages_is_still_a_job()
+    {
+        var road = Pc();
+        var late = road.Hold("printers.queue");
+        using var t = Open(road);
+        t.Page.Press(List, "queue", Local);
+        Assert.Equal("Reading…", t[Queue].Info);
+        late.Reply("""{"ok":true,"printer":"Example printer","jobs":[{"job":3,"document":"","owner":"","pages":0,"submitted":"","statusText":"Waiting","reason":"the printer is out of paper"}]}""");
+        Assert.Equal(("Untitled", "Waiting"), (t[Queue].Items[0].Item.Label, t[Queue].Items[0].Item.Help));
+        Assert.Contains("the printer is out of paper", t[Queue].Items[0].Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_job_of_somebody_else_stays_with_the_reason_and_the_queue_is_read_again()
+    {
+        const string why = "only the job's owner or an administrator can cancel it";
+        var road = Pc().Answer("printers.cancelJob", new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
+        using var t = Open(road);
+        t.Page.Press(List, "queue", Local);
+        int n = road.Count("printers.queue");
+        t.Page.Press(Queue, "cancel", t[Queue].Items[0].Item.Key);
+        Assert.Contains(why, t[Queue].Items[0].Reason, StringComparison.OrdinalIgnoreCase);
+        n = Math.Max(n, road.Count("printers.queue"));
+        road.Answer("printers.cancelJob", """{"ok":true}""");
+        t.Page.Press(Queue, "cancel", t[Queue].Items[0].Item.Key);
+        Assert.Equal(n + 1, road.Count("printers.queue"));
+    }
+
+    [Theory]
+    [InlineData("the default read back as a different printer")]
+    [InlineData("Windows refused")]
+    public void A_default_that_did_not_take_is_told_on_the_printer(string why)
+    {
+        var road = Pc().Answer("printers.setDefault", new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
+        using var t = Open(road);
+        t.Page.Press(List, "default", Shared);
+        Assert.Contains(why, t.ItemOf(List, Shared).Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(t.ItemOf(List, Local).Reason);
+        Assert.Equal(["Default", null], t[List].Items.Select(i => i.Item.Value));
+    }
+
+    [Theory]
+    [InlineData("""{"ok":true,"already":true}""", null)]
+    [InlineData("""{"ok":false,"error":"that printer could not be reached: check the name, and that the other PC is on"}""", "that printer could not be reached: check the name, and that the other PC is on")]
+    public void A_shared_printer_that_is_here_already_is_fine_and_one_out_of_reach_says_why(string answer, string? says)
+    {
+        using var t = Open(Pc().Answer("printers.addNetwork", answer));
+        t.Page.Change(Add, @"\\example\other");
+        t.Page.Press(Go);
+        if (says == null) Assert.Equal(("", null), (t[Add].Value.ToString(), t[Go].Reason));
+        else { Assert.Equal(says, t[Go].Reason, ignoreCase: true); Assert.Equal(@"\\example\other", t[Add].Value.ToString()); }
+    }
+
+    [Fact]
+    public void A_test_run_leaves_the_printers_as_they_are_and_says_so()
+    {
+        const string manage = "devices.printers.manage", dry = """{"ok":true,"dryRun":true,"reason":"Test run, nothing changed"}""";
+        var road = Pc().Answer("printers.manage", dry).Answer("printers.setDefault", dry); road.Test = true;
+        using var t = Open(road);
+        t.Page.Change(manage, true);
+        Assert.False(t[manage].Value.On);
+        Assert.Contains("nothing changed", t[manage].Reason + "|" + t[manage].Info);
+        t.Page.Press(List, "default", Shared);
+        Assert.Equal(["Default", null], t[List].Items.Select(i => i.Item.Value));
+        Assert.Contains("nothing changed", t.ItemOf(List, Shared).Reason + "|" + t.ItemOf(List, Shared).Info);
+    }
+
+    /// All a row says, wherever it says it.
+    static string Said(RowView r) => string.Join("|", r.Help, r.Info, r.Reason, r.Empty, r.Value);
 }

@@ -342,4 +342,123 @@ public class DevicePagesTests
     static string[] SettingsMapFor(string section)
         => typeof(DevicesSection).Assembly.GetTypes().Where(x => x.GetCustomAttributes(typeof(PageOfAttribute), false).Cast<PageOfAttribute>().Any(a => a.Section == section))
             .Select(x => (PageDef)x.GetProperty("Page")!.GetValue(null)!).OrderBy(p => p.Order).Select(p => p.Id).ToArray();
+
+    // ---- waiting, missing and refused
+    [Theory]
+    [InlineData("mouse", "devices.mouse.present")]
+    [InlineData("touchpad", "devices.touchpad.present")]
+    [InlineData("pen", "devices.pen.present")]
+    public void A_device_that_is_still_being_read_shows_dots_then_not_read(string page, string row)
+    {
+        var road = Inputs();
+        var late = road.Hold("devinput.get");
+        using var t = Open(page, road);
+        Assert.Equal("…", t[row].Value.ToString());
+        Assert.Null(t[row].Reason);
+        late.Reply(Broken);
+        Assert.Equal(("Not read", Tone.Warn), (t[row].Value.ToString(), t[row].Tone));
+        Assert.Contains("no answer from the input settings", t[row].Reason);
+    }
+
+    [Theory]
+    [InlineData("the touchpad is switched off in the firmware")]
+    [InlineData("Windows could not be asked about the touchpad")]
+    public void A_missing_touchpad_gives_windows_reason(string why)
+    {
+        using var t = Open("touchpad", Inputs(o => o["touchpad"] = new JsonObject { ["present"] = false, ["reason"] = why }));
+        Assert.Equal(("None", Tone.Warn), (t["devices.touchpad.present"].Value.ToString(), t["devices.touchpad.present"].Tone));
+        Assert.Equal(why, t["devices.touchpad.present"].Reason, ignoreCase: true);
+    }
+
+    [Fact]
+    public void A_touchpad_that_is_there_but_not_in_use_and_touch_without_a_count_say_only_that()
+    {
+        using var t = Open("touchpad", Inputs(o => { o["touchpad"]!["active"] = false; o["touchpad"]!["maxContacts"] = 0; }));
+        Assert.Equal("Present", t["devices.touchpad.present"].Value.ToString());
+        using var p = Open("pen", Inputs(o => o["pen"] = new JsonObject { ["present"] = false, ["touch"] = true }));
+        Assert.Equal("Present", p["devices.pen.touch"].Value.ToString());
+    }
+
+    [Theory]
+    [InlineData("mouse", "devices.mouse.snap", true)]
+    [InlineData("mouse", "devices.mouse.speed", 14)]
+    [InlineData("touchpad", "devices.touchpad.tap", false)]
+    [InlineData("keyboard", "devices.keyboard.repeatRate", 12)]
+    public void A_test_run_of_an_input_setting_springs_back_and_says_so(string page, string row, object to)
+    {
+        using var t = Open(page, Inputs().Answer("devinput.set", """{"ok":true,"dryRun":true,"reason":"Test run, nothing changed"}"""));
+        var before = t[row].Value;
+        t.Page.Change(row, to is bool b ? (Val)b : (int)to);
+        Assert.Equal(before, t[row].Value);
+        Assert.Contains("nothing changed", t[row].Reason + "|" + t[row].Info);
+    }
+
+    [Fact]
+    public void The_repeat_rate_is_slow_at_one_end_and_the_cursor_waits_until_it_blinks()
+    {
+        using var t = Open("keyboard", Inputs(o => o["values"]!["keyboard.repeatRate"] = 0));
+        Assert.Equal("Slow", Words(t["devices.keyboard.repeatRate"]));
+        using var no = Open("keyboard", Inputs().Answer("devinput.set", """{"ok":false,"error":"it works now, but it could not be saved for the next sign-in"}"""));
+        no.Page.Change("devices.keyboard.caretBlink", false);
+        Assert.True(no["devices.keyboard.caretBlink"].Value.On);
+        Assert.Contains("could not be saved for the next sign-in", no["devices.keyboard.caretBlink"].Reason);
+        Assert.False(no["devices.keyboard.caretBlinkMs"].Disabled);
+    }
+
+    [Fact]
+    public void The_cameras_wait_ask_as_an_administrator_and_one_that_was_unplugged_says_so()
+    {
+        const string list = "devices.cameras.list";
+        var road = Cameras();
+        var late = road.Hold("devcam.list");
+        using var t = PageTest.Open("devices", CamerasPage.Page, road);
+        Assert.Contains("Reading the cameras…", string.Join("|", t[list].Help, t[list].Info, t[list].Empty));
+        late.Reply("""{"ok":true,"cameras":[{"device":"a","name":"Example camera","enabled":true}]}""");
+        Assert.Equal("switch this camera on or off", t[list].Items[0].Actions.Single().Admin);
+        using var none = PageTest.Open("devices", CamerasPage.Page, new FakeRoad().Answer("devcam.list", """{"ok":true,"cameras":[],"reason":"Windows lists no camera on this PC"}"""));
+        Assert.Equal((0, "Windows lists no camera on this PC"), (none[list].Items.Count, none[list].Info));
+    }
+
+    [Fact]
+    public void AutoPlay_keeps_windows_order_and_words_and_says_what_it_could_not_read()
+    {
+        using var t = PageTest.Open("devices", AutoPlayPage.Page, new FakeRoad().Answer("autoplay.get", """
+            {"ok":true,"enabled":null,"enabledReason":"the switch could not be opened","media":[
+             {"media":"CameraMemoryOnArrival","label":"Memory card","page":"settings","chosen":"TakeNoAction","choices":[{"handler":"TakeNoAction","label":"Take no action"}]},
+             {"media":"StorageOnArrival","label":"Removable drive","page":"settings","chosen":"ExampleHandler","choices":[{"handler":"ExampleHandler"}]},
+             {"media":"HandleBDMovie","label":"Blu-ray movie","page":"classic","chosen":"","choices":[{"handler":"TakeNoAction","label":"Take no action"}]}]}
+            """));
+        Assert.Equal([["Memory card", "Removable drive"], ["Blu-ray movie"]], t.Page.View.Cards.Skip(1).Select(c => c.Rows.Select(r => r.Label).ToArray()));
+        Assert.Equal("ExampleHandler", Words(t["devices.autoplay." + NetworkParts.Key("StorageOnArrival")]));   // a program that gave no name is named by its key
+    }
+
+    [Theory]
+    [InlineData("StorageOnArrival", "OpenFolder")]
+    [InlineData("PlayDVD", "Another")]
+    public void An_action_windows_does_not_offer_for_that_media_springs_back(string media, string pick)
+    {
+        const string why = "that handler is not one Windows offers for this media";
+        using var t = PageTest.Open("devices", AutoPlayPage.Page, new FakeRoad().Answer("autoplay.get", """
+            {"ok":true,"enabled":true,"media":[
+             {"media":"StorageOnArrival","label":"Removable drive","page":"settings","chosen":"TakeNoAction","choices":[{"handler":"OpenFolder","label":"Open folder to view files"},{"handler":"TakeNoAction","label":"Take no action"}]},
+             {"media":"PlayDVD","label":"DVD movie","page":"classic","chosen":"TakeNoAction","choices":[{"handler":"TakeNoAction","label":"Take no action"},{"handler":"Another","label":"Another action"}]}]}
+            """).Answer("autoplay.choose", new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString()));
+        var row = "devices.autoplay." + NetworkParts.Key(media);
+        t.Page.Change(row, pick);
+        Assert.Equal($$"""autoplay.choose {"media":"{{media}}","handler":"{{pick}}"}""", t.Road.Last("autoplay.choose"));
+        Assert.Equal("TakeNoAction", t[row].Value.Text);
+        Assert.Contains(why, t[row].Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_usb_switch_that_was_not_read_shows_off_with_its_own_reason_and_the_others_work()
+    {
+        using var t = PageTest.Open("devices", UsbPage.Page, Usb().Answer("usb.get", """
+            {"ok":true,"settings":[{"key":"notifyErrors","label":"Example errors","on":null,"reason":"the value could not be opened"},{"key":"notifyWeakCharger","label":"Example charger","on":true},{"key":"batterySaver","label":"Example saver","on":false}]}
+            """));
+        Assert.False(t["devices.usb.notifyErrors"].Value.On);
+        Assert.Contains("the value could not be opened", t["devices.usb.notifyErrors"].Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal((false, null, "Example charger"), (t["devices.usb.notifyWeakCharger"].Disabled, t["devices.usb.notifyWeakCharger"].Reason, t["devices.usb.notifyWeakCharger"].Label));
+        Assert.Equal("change USB battery saver for every user of this PC", t["devices.usb.batterySaver"].Def.Write!.Admin);
+    }
 }

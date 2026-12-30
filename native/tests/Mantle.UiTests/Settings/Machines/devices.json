@@ -1,0 +1,31 @@
+{
+"answers": {
+  "qs.get": {"ok": true, "bluetooth": {"ok": true, "present": true, "on": true}},
+  "qs.bt.list": {"ok": true, "devices": [{"id": "made-up#02:00:5e:00:00:01", "name": "Example buds", "kind": "headphones", "connected": true, "battery": 80, "canConnect": true}, {"id": "made-up#02:00:5e:00:00:02", "name": "Example pad", "kind": "gamepad", "connected": false, "canConnect": false, "connectWhy": "It connects itself when you press its button"}]},
+  "qs.bt.watch": {"ok": true},
+  "devpair.list": {"ok": true, "scanning": false, "nameless": 2, "devices": [{"device": "made-up#02:00:5e:00:00:09", "name": "Example speaker", "kind": "speaker", "protocol": "le", "signal": -50, "canPair": true}, {"device": "far", "name": "Far away", "kind": "", "protocol": "bt", "signal": -90, "canPair": false}]},
+  "devpair.options": {"ok": true, "options": [{"key": "swiftPair", "label": "Show notifications to connect using Swift Pair", "type": "toggle", "value": true}, {"key": "discoveryMode", "label": "Bluetooth devices discovery", "type": "choice", "choices": ["default", "advanced"], "value": "default", "reason": "no value stored, so Windows' default holds"}, {"key": "meteredDownload", "label": "Download over metered connections", "type": "toggle", "value": false}]},
+  "printers.list": {"ok": true, "letWindowsManage": false, "printers": [{"printer": "Example printer", "kind": "local", "port": "PORT1", "jobs": 1, "statusText": "Ready", "network": false, "isDefault": true}, {"printer": "\\\\example\\shared", "kind": "connection", "port": "", "jobs": 0, "statusText": "Ready", "network": false, "isDefault": false}], "scanners": [{"scanner": "wia1", "name": "Example scanner", "enabled": false, "isDefault": true}]},
+  "devinput.get": {"ok": true, "values": {"mouse.primary": "left", "mouse.speed": 10, "mouse.enhancePrecision": true, "mouse.scrollLines": 3, "mouse.scrollInactive": true, "mouse.scrollChars": 3, "mouse.doubleClickMs": 500, "mouse.clickLock": false, "mouse.trails": 0, "mouse.vanish": true, "mouse.sonar": false, "mouse.snapToDefault": false, "keyboard.repeatDelay": 1, "keyboard.repeatRate": 31, "keyboard.caretBlinkMs": 530}, "problems": [], "mouse": {"present": true, "buttons": 5, "wheel": true}, "touchpad": {"present": true, "active": true, "maxContacts": 5, "values": {"touchpad.enabled": true, "touchpad.whenMouse": true, "touchpad.speed": 10, "touchpad.sensitivity": 2, "touchpad.tap": true, "touchpad.twoFingerTap": true, "touchpad.tapDrag": true, "touchpad.rightClickZone": true, "touchpad.pan": true, "touchpad.scrollReversed": false, "touchpad.zoom": true}}, "pen": {"present": false, "reason": "No pen has been used on this PC", "touch": true, "maxTouches": 10}},
+  "devcam.list": {"ok": true, "cameras": [{"device": "USB\\EXAMPLE\\1", "name": "Example camera", "enabled": true, "where": "front"}, {"device": "", "name": "Virtual camera", "enabled": true, "reason": "Windows gives it no id"}], "defaultReason": "Each app chooses its own camera"},
+  "autoplay.get": {"ok": true, "enabled": true, "media": [{"media": "StorageOnArrival", "label": "Removable drive", "page": "settings", "chosen": "", "choices": [{"handler": "OpenFolder", "label": "Open folder to view files"}, {"handler": "TakeNoAction", "label": "Take no action"}]}, {"media": "PlayDVD", "label": "DVD movie", "page": "classic", "chosen": "TakeNoAction", "choices": [{"handler": "TakeNoAction", "label": "Take no action"}]}]},
+  "usb.get": {"ok": true, "settings": [{"key": "notifyErrors", "label": "notifyErrors in words", "on": true}, {"key": "notifyWeakCharger", "label": "notifyWeakCharger in words", "on": true}, {"key": "batterySaver", "label": "batterySaver in words", "on": false}]}
+},
+"changes": {
+  "devinput.set": [{"then": {"devinput.get": {"values": {"mouse.primary": "right"}}}}, {"then": {"devinput.get": {"values": {"mouse.speed": 11}}}}],
+  "autoplay.choose": {"answer": {"ok": false, "reason": "Windows kept the old choice"}},
+  "autoplay.enable": {"answer": {"now": false}, "then": {"autoplay.get": {"enabled": false}}},
+  "devpair.setOption": {"answer": {"value": false}, "then": {"devpair.options": {"options": [{"key": "swiftPair", "label": "Show notifications to connect using Swift Pair", "type": "toggle", "value": false}, {"key": "discoveryMode", "label": "Bluetooth devices discovery", "type": "choice", "choices": ["default", "advanced"], "value": "default", "reason": "no value stored, so Windows' default holds"}, {"key": "meteredDownload", "label": "Download over metered connections", "type": "toggle", "value": false}]}}},
+  "usb.set": {"answer": {"on": false}, "then": {"usb.get": {"settings": [{"key": "notifyErrors", "label": "notifyErrors in words", "on": false}, {"key": "notifyWeakCharger", "label": "notifyWeakCharger in words", "on": true}, {"key": "batterySaver", "label": "batterySaver in words", "on": false}]}}},
+  "printers.manage": {"then": {"printers.list": {"letWindowsManage": true}}}
+},
+"presses": [
+  {"page": "mouse", "row": "devices.mouse.primary", "do": "choose", "value": "right", "asked": "devinput.set {\"key\":\"mouse.primary\",\"value\":\"right\"}"},
+  {"page": "mouse", "row": "devices.mouse.speed", "do": "slide", "value": 11, "asked": "devinput.set {\"key\":\"mouse.speed\",\"value\":11}"},
+  {"page": "autoplay", "row": "devices.autoplay.komunqm", "do": "choose", "value": "OpenFolder", "asked": "autoplay.choose {\"media\":\"StorageOnArrival\",\"handler\":\"OpenFolder\"}", "says": "Windows kept the old choice", "shows": ""},
+  {"page": "autoplay", "row": "devices.autoplay.enabled", "do": "turn", "value": false, "asked": "autoplay.enable {\"on\":false}"},
+  {"page": "bluetooth", "row": "devices.bluetooth.swiftPair", "do": "turn", "value": false, "asked": "devpair.setOption {\"key\":\"swiftPair\",\"value\":false}"},
+  {"page": "usb", "row": "devices.usb.notifyErrors", "do": "turn", "value": false, "asked": "usb.set {\"key\":\"notifyErrors\",\"value\":false}"},
+  {"page": "printers", "row": "devices.printers.manage", "do": "turn", "value": true, "asked": "printers.manage {\"on\":true}"}
+]
+}

@@ -14,7 +14,7 @@ using static NetworkParts;
 public static class DeviceParts
 {
     /// Every value the mouse, touchpad, keyboard and pen pages show, in one answer.
-    public static Read Input => Read.Verb("input", "devinput.get", 6000);
+    public static Read Input => Read.Verb("input", "devinput.get");
 
     /// <summary>For rows that come out of an answer (<see cref="GroupDef.Live"/>) under a row that already says a failed read: this one is
     /// always there, so the page draws nothing in their place instead of saying the failure a second time.</summary>

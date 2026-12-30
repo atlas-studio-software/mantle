@@ -235,4 +235,268 @@ public class WifiPageTests
         locked.Page.Press("network.wifi.known", "edit", NetworkParts.Key("Beta"));
         Assert.All(new[] { "auto", "hidden", "random", "metered", "forget" }, id => Assert.Equal((true, "Your organisation set this one"), (locked["network.wifi.known." + id].Disabled, locked["network.wifi.known." + id].Reason)));
     }
+
+    // ---- the states, pace and words the tests above leave out
+    static string Net(string more) => """{"ok":true,"on":true,"networks":[{"hex":"41","action":"connect" """ + more + "}]}";
+
+    [Theory]
+    [InlineData(""","ssid":"A","security":"WPA2","signal":40,"secure":true""", "A", "WPA2 · Signal 40%")]
+    [InlineData(""","ssid":"A","secure":true""", "A", "Secured")]
+    [InlineData(""","ssid":"A","secure":false,"signal":5""", "A", "Open · Signal 5%")]
+    [InlineData(""","ssid":"","hidden":true,"known":true,"security":"WPA3" """, "Hidden network", "Saved · WPA3")]
+    [InlineData(""","ssid":"A","known":true,"connected":true,"security":"WPA3" """, "A", "Connected · WPA3")]
+    public void A_network_is_named_and_described(string net, string label, string help)
+    {
+        using var t = Open(Pc().Answer("qs.wifi.list", Net(net)));
+        var item = t["network.networks"].Items.Single().Item;
+        Assert.Equal((label, help), (item.Label, item.Help));
+    }
+
+    [Theory]
+    [InlineData("""{"ok":true,"present":true,"on":true,"connected":true,"ssid":"On"}""", true, false, "Connected to On", null)]
+    [InlineData("""{"ok":true,"present":true,"on":true,"connected":true,"ssid":""}""", true, false, "Connected to a network", null)]
+    [InlineData("""{"ok":true,"present":true,"on":true,"connected":false}""", true, false, "On, not connected", null)]
+    [InlineData("""{"ok":true,"present":true,"on":false}""", false, false, "Off", null)]
+    [InlineData("""{"ok":true,"present":false}""", false, true, null, "This PC has no Wi-Fi adapter")]
+    [InlineData("""{"ok":false,"present":true,"reason":"The WLAN service is stopped"}""", false, true, null, "The WLAN service is stopped")]
+    public void The_radio_says_what_it_does_or_why_it_cannot(string wifi, bool on, bool off, string? help, string? why)
+    {
+        using var t = Open(Pc().Answer("qs.get", $$"""{"ok":true,"wifi":{{wifi}} }"""));
+        var row = t["network.wifi"];
+        Assert.Equal((on, off, why), (row.Value.On, row.Disabled, row.Reason));
+        if (help != null) Assert.Equal(help, row.Help);
+    }
+
+    [Fact]
+    public void Each_part_waits_and_a_part_that_was_not_read_says_so_in_its_place()
+    {
+        var road = Pc();
+        FakeRoad.Late qs = road.Hold("qs.get"), nets = road.Hold("qs.wifi.list"), known = road.Hold("netwifi.known"), props = road.Hold("netwifi.props");
+        using var t = Open(road);
+        Assert.Equal(("Reading the radio…", true), (t["network.wifi"].Help, t["network.wifi"].Waiting));
+        Assert.Equal(("Reading the networks in range…", "Reading the saved networks…"), (t["network.networks"].Empty, t["network.wifi.known"].Empty));
+        const string no = """{"ok":false,"error":"the WLAN service is stopped"}""";
+        qs.Reply(no); nets.Reply(no); known.Reply(no); props.Reply(no);
+        Assert.True(t["network.wifi"].Disabled);
+        foreach (var (row, lead) in new[] { ("network.wifi", "The Wi-Fi radio"), ("network.networks", "The networks in range"), ("network.wifi.known", "The saved networks"), ("network.wifi.props", "The connected network") })
+            Assert.Equal(lead + " could not be read: the WLAN service is stopped", t[row].Reason);
+        Assert.Null(t["network.networks"].Empty);   // the reason alone, not "none" beside it
+        using var bare = Open(Pc().Answer("qs.get", """{"ok":true}"""));
+        Assert.Equal((true, "The Wi-Fi radio could not be read"), (bare["network.wifi"].Disabled, bare["network.wifi"].Reason));
+        using var none = Open(Pc().Answer("qs.wifi.list", """{"ok":true,"on":true,"networks":[]}""").Answer("netwifi.known", """{"ok":true,"present":true,"profiles":[]}""")
+            .Answer("netwifi.props", """{"ok":true,"connected":false}"""));
+        Assert.Equal(("No networks in range. Press Refresh to look again.", "No saved networks"), (none["network.networks"].Empty, none["network.wifi.known"].Empty));
+        Assert.Equal(("Not connected", "Wi-Fi is not connected"), (none["network.wifi.props"].Value.ToString(), none["network.wifi.props"].Info));
+    }
+
+    [Fact]
+    public void It_reads_again_every_five_seconds_and_when_the_network_changes()
+    {
+        using var t = Open(Pc());
+        (int, int, int, int) Asked() => (t.Road.Count("qs.get"), t.Road.Count("qs.wifi.list"), t.Road.Count("netwifi.props"), t.Road.Count("netwifi.known"));
+        var (qs, nets, props, known) = Asked();
+        t.AdvanceMs(4999);
+        Assert.Equal((qs, nets, props, known), Asked());
+        t.AdvanceMs(1);
+        Assert.Equal((qs + 1, nets + 1, props, known), Asked());
+        t.Road.Push("net");
+        t.AdvanceMs(1000);
+        Assert.Equal((qs + 2, nets + 1, props + 1, known), Asked());
+        t.Page.Hide();
+        var hidden = Asked();
+        t.AdvanceMs(20_000);
+        Assert.Equal(hidden, Asked());
+    }
+
+    [Theory]
+    [InlineData("connect", 500)] [InlineData("disconnect", 500)] [InlineData("radio", 900)]
+    public void What_was_done_is_read_again_a_moment_later(string what, int after)
+    {
+        var road = Pc().Answer("qs.set", """{"ok":true,"state":{"wifi":{"on":false}}}""");
+        using var t = Open(road);
+        if (what == "radio") { road.Answer("qs.get", """{"ok":true,"wifi":{"ok":true,"present":true,"on":false,"connected":false}}"""); t.Page.Change("network.wifi", false); Assert.Equal((false, 1), (t["network.wifi"].Value.On, road.Count("qs.set"))); }
+        else t.Page.Press("network.networks", what, what == "connect" ? Saved : On);
+        int qs = road.Count("qs.get"), nets = road.Count("qs.wifi.list"), props = road.Count("netwifi.props");
+        t.AdvanceMs(after - 1);
+        Assert.Equal((qs, nets, props), (road.Count("qs.get"), road.Count("qs.wifi.list"), road.Count("netwifi.props")));
+        t.AdvanceMs(1);
+        Assert.Equal((qs + 1, nets + 1, props + 1), (road.Count("qs.get"), road.Count("qs.wifi.list"), road.Count("netwifi.props")));
+    }
+
+    [Theory]
+    [InlineData("the Wi-Fi radio is off, so there is nothing to scan with")]
+    [InlineData("Windows refused to scan (access is denied)")]
+    public void A_look_around_lists_again_and_a_refused_one_says_why(string why)
+    {
+        var road = Pc().Answer("qs.wifi.scan", """{"ok":true,"on":true,"networks":[]}""");
+        using var t = Open(road);
+        int n = road.Count("qs.wifi.list");
+        t.Page.Press("network.wifi.scan");
+        Assert.Equal((n + 1, null), (road.Count("qs.wifi.list"), t["network.wifi.scan"].Reason));
+        road.Answer("qs.wifi.scan", new JsonObject { ["ok"] = false, ["reason"] = why }.ToJsonString());
+        t.Page.Press("network.wifi.scan");
+        Assert.Contains(why, t["network.wifi.scan"].Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void An_open_network_joins_at_once_without_a_password()
+    {
+        using var t = Open(Pc().Answer("qs.wifi.list", """{"ok":true,"on":true,"networks":[{"ssid":"Cafe","hex":"43616665","action":"open","secure":false,"signal":60}]}"""));
+        t.Page.Press("network.networks", "connect", t["network.networks"].Items.Single().Item.Key);
+        Assert.False(t.Has("network.wifi.join.password"));
+        Assert.Equal("""wlan {"op":"connect","auto":true,"hex":"43616665"}""", t.Road.Last("wlan"));
+    }
+
+    [Fact]
+    public void A_network_windows_cannot_join_says_so_even_without_a_reason_of_its_own()
+    {
+        using var t = Open(Pc().Answer("qs.wifi.list", """{"ok":true,"on":true,"networks":[{"ssid":"Work","hex":"576f726b","action":"none","secure":true}]}"""));
+        var a = t["network.networks"].Items.Single().Actions.Single();
+        Assert.Equal(("Connect", true, "Mantle cannot join this kind of network (enterprise sign-in)"), (a.Text, a.Disabled, a.Reason));
+    }
+
+    [Fact]
+    public void The_join_card_shows_its_security_joins_by_itself_later_and_closes()
+    {
+        using var t = Open(Pc());
+        t.Page.Press("network.networks", "connect", Locked);
+        Assert.Equal(("WPA3", true), (t["network.wifi.join"].Value.ToString(), t["network.wifi.join.auto"].Value.On));
+        t.Page.Change("network.wifi.join.password", Pass);
+        int nets = t.Road.Count("qs.wifi.list"), known = t.Road.Count("netwifi.known");
+        t.Page.Press("network.wifi.join.go");
+        Assert.Equal("""wlan {"op":"connect","auto":true,"hex":"4c6f636b6564","password":"made-up-pass-77"}""", t.Road.Last("wlan"));
+        t.AdvanceMs(500);
+        Assert.True(t.Road.Count("qs.wifi.list") > nets && t.Road.Count("netwifi.known") > known);
+    }
+
+    [Theory]
+    [InlineData("""“Locked” needs its password""")]
+    [InlineData("Windows refused the network profile (the key is not right)")]
+    [InlineData("Windows did not find or join the hidden network within 25 s")]
+    public void A_join_that_failed_says_so_where_it_was_pressed(string why)
+    {
+        var no = new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString();
+        using var t = Open(Pc().Answer("wlan", no));
+        t.Page.Press("network.networks", "connect", Saved);
+        Assert.Contains(why, t.ItemOf("network.networks", Saved).Reason, StringComparison.OrdinalIgnoreCase);
+        t.Page.Press("network.networks", "connect", Locked);
+        t.Page.Change("network.wifi.join.password", Pass);
+        t.Page.Press("network.wifi.join.go");
+        Assert.Contains(why, t["network.wifi.join.go"].Reason, StringComparison.OrdinalIgnoreCase);
+        t.Page.Change("network.wifi.hidden.name", "Example hidden");
+        t.Page.Change("network.wifi.hidden.password", Pass);
+        t.Page.Press("network.wifi.hidden");
+        Assert.Contains(why, t["network.wifi.hidden"].Reason, StringComparison.OrdinalIgnoreCase);
+        Clean(t);
+    }
+
+    [Fact]
+    public void A_hidden_network_starts_as_wpa2_and_its_password_is_gone_once_it_was_used()
+    {
+        using var t = Open(Pc());
+        Assert.Equal("wpa2", t["network.wifi.hidden.security"].Value.Text);
+        t.Page.Press("network.wifi.hidden");
+        Assert.Contains("which network? (its name)", t["network.wifi.hidden"].Reason, StringComparison.OrdinalIgnoreCase);
+        t.Page.Change("network.wifi.hidden.name", "Example hidden");
+        t.Page.Change("network.wifi.hidden.password", Pass);
+        int nets = t.Road.Count("qs.wifi.list");
+        t.Page.Press("network.wifi.hidden");
+        Assert.Contains(Pass, t.Road.Last("wlan"));
+        t.AdvanceMs(500);
+        Assert.True(t.Road.Count("qs.wifi.list") > nets);
+        t.Page.Press("network.wifi.hidden");
+        Assert.Equal(1, t.Road.Count("wlan"));   // it would need its password again
+        Assert.Contains("type the hidden network's password", t["network.wifi.hidden"].Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(true, "Test run, nothing changed: Mantle would turn Wi-Fi off", "Test run, nothing changed: Mantle would disconnect Wi-Fi from this network")]
+    [InlineData(false, "Test run, nothing changed: Mantle would turn Wi-Fi on", null)]
+    public void A_test_run_says_what_it_would_have_done(bool on, string radio, string? leave)
+    {
+        var road = Pc(on);
+        road.Test = true;
+        using var t = Open(road);
+        t.Page.Change("network.wifi", !on);
+        Assert.Equal((radio, on), (t["network.wifi"].Info ?? t["network.wifi"].Reason, t["network.wifi"].Value.On));
+        if (leave != null)
+        {
+            t.Page.Press("network.networks", "disconnect", On);
+            Assert.Equal(leave, t.ItemOf("network.networks", On).Info ?? t.ItemOf("network.networks", On).Reason);
+        }
+        t.Page.Change("network.wifi.hidden.name", "Example hidden");
+        t.Page.Change("network.wifi.hidden.security", "open");
+        t.Page.Press("network.wifi.hidden");
+        Assert.StartsWith("Test run, nothing changed: Mantle would join the hidden network", t["network.wifi.hidden"].Info ?? t["network.wifi.hidden"].Reason);
+        Assert.Equal((0, 0), (road.Count("wlan"), road.Count("qs.set")));
+    }
+
+    [Fact]
+    public void The_connected_network_shows_all_its_properties()
+    {
+        using var t = Open(Pc().Answer("netwifi.props", """
+            {"ok":true,"connected":true,"ssid":"","protocol":"Wi-Fi 4","security":"Open","band":"2.4 GHz","channel":6,"rxMbps":72,"txMbps":65,"signal":41,"description":"Example wifi card",
+             "addressing":{"ipv4":["192.0.2.10"],"ipv6":["2001:db8::2"],"gateway":["192.0.2.1"],"dns4":["192.0.2.53"],"dns6":["2001:db8::53"],"dnsManual":true,"dhcp":false,"mac":"02-00-5E-00-00-01","bytesIn":1024,"bytesOut":0},
+             "driver":{"provider":"Example","version":"1.2.3","date":"2026-01-02"} }
+            """));
+        Assert.Equal(["(not text)", "Wi-Fi 4", "Open", "2.4 GHz", "6", "72 / 65 Mbps", "41%", "192.0.2.10", "2001:db8::2", "192.0.2.1", "192.0.2.53, 2001:db8::53 (typed in)", "Manual",
+            "02-00-5E-00-00-01", "Example wifi card · Example · version 1.2.3 · 2026-01-02", "0 B sent · 1.0 KB received (since it was last turned on)"],
+            new[] { "ssid", "protocol", "security", "band", "channel", "speed", "signal", "ipv4", "ipv6", "gateway", "dns", "assign", "mac", "driver", "traffic" }.Select(id => t["network.wifi.props." + id].Value.ToString()));
+    }
+
+    static string One(string more) => """{"ok":true,"present":true,"iface":"{0}","profiles":[{"profile":"Beta" """ + more + "}]}";
+
+    [Fact]
+    public void Saved_networks_stand_connected_first_then_by_name_with_their_words()
+    {
+        using var t = Open(Pc().Answer("netwifi.known", """
+            {"ok":true,"present":true,"iface":"{0}","profiles":[
+             {"profile":"zeta","security":"WPA2","autoConnect":false,"hidden":true,"allUsers":true,"canEdit":true},
+             {"profile":"Alpha","ssid":"Alpha","allUsers":true,"autoConnect":true,"canEdit":true,"reason":"Windows gave a profile Mantle could not read"},
+             {"profile":"beta","security":"Open","allUsers":true,"autoConnect":true,"canEdit":false,"editWhy":"your organization's policy set up this network, so only it can change it"},
+             {"profile":"On","ssid":"On","security":"WPA3","connected":true,"autoConnect":true,"allUsers":false,"canEdit":true}]}
+            """));
+        var items = t["network.wifi.known"].Items;
+        Assert.Equal(["On", "Alpha", "beta", "zeta"], items.Select(i => i.Item.Label));
+        Assert.Equal(["Connected · WPA3 · Connects automatically · Only you", "Connects automatically", "Open · Connects automatically", "WPA2 · Connects when you choose · Hidden"], items.Select(i => i.Item.Help));
+        Assert.Equal([null, "Windows gave a profile Mantle could not read", "your organization's policy set up this network, so only it can change it", null], items.Select(i => i.Reason));
+        Assert.All(items, i => Assert.Equal("Properties", i.Actions.Single().Text));
+    }
+
+    [Theory]
+    [InlineData(""","canEdit":true,"security":"WPA2","keySaved":true,"randomMac":"daily" """, "WPA2", "A password is saved for it", "daily", null)]
+    [InlineData(""","canEdit":true,"randomMacWhy":"this saved network has no setting of its own, so Windows' default applies" """, "—", null, "off", "this saved network has no setting of its own, so Windows' default applies")]
+    public void A_saved_networks_card_shows_how_it_is_set(string more, string security, string? key, string mac, string? macWhy)
+    {
+        using var t = Open(Pc().Answer("netwifi.known", One(more)));
+        t.Page.Press("network.wifi.known", "edit", NetworkParts.Key("Beta"));
+        const string pre = "network.wifi.known.";
+        Assert.Equal((security, key, mac, macWhy), (t[pre + "security"].Value.ToString(), t[pre + "security"].Info, t[pre + "random"].Value.Text, t[pre + "random"].Info));
+        Assert.True(t[pre + "metered"].Value.IsNone);
+        Assert.Equal("Windows does not tell other apps what a saved network's metered setting is, so neither is shown as chosen; pick one to set it", t[pre + "metered"].Info);
+    }
+
+    [Fact]
+    public void What_windows_would_not_change_or_forget_says_why()
+    {
+        var road = Pc().Answer("netwifi.set", """{"ok":false,"error":"needs randomMac: off, on or daily"}""").Answer("netwifi.forget", """{"ok":false,"error":"Windows did not delete it"}""");
+        using var t = Open(road);
+        t.Page.Press("network.wifi.known", "edit", NetworkParts.Key("Beta"));
+        t.Page.Change("network.wifi.known.random", "daily");
+        Assert.Equal("off", t["network.wifi.known.random"].Value.Text);
+        Assert.Contains("needs randomMac: off, on or daily", t["network.wifi.known.random"].Reason, StringComparison.OrdinalIgnoreCase);
+        t.Page.Change("network.wifi.known.metered", "off");
+        Assert.Equal("""netwifi.set {"profile":"Beta","iface":"{0}","metered":false}""", road.Last("netwifi.set"));
+        Assert.Equal("Forget", t["network.wifi.known.forget"].Text);
+        t.Page.Press("network.wifi.known.forget");
+        Assert.Equal("Yes, forget it", t["network.wifi.known.forget"].Text);
+        t.Page.Press("network.wifi.known.forget");
+        Assert.Equal("Forget", t["network.wifi.known.forget"].Text);
+        Assert.Contains("Windows did not delete it", t["network.wifi.known.forget"].Reason, StringComparison.OrdinalIgnoreCase);
+        road.Answer("netwifi.forget", _ => { road.Answer("netwifi.known", """{"ok":true,"present":true,"profiles":[]}"""); return """{"ok":true}"""; });
+        t.Page.Press("network.wifi.known.forget"); t.Page.Press("network.wifi.known.forget");
+        t.AdvanceMs(1000);
+        Assert.False(t.Has("network.wifi.known.forget"));
+        Assert.Equal("No saved networks", t["network.wifi.known"].Empty);
+    }
 }

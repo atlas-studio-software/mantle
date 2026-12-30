@@ -27,7 +27,7 @@ public static class AutoPlayPage
             {
                 From = "autoplay", ReadLead = "AutoPlay", SearchLabel = "Use AutoPlay", Keywords = "autoplay autorun removable drive memory card", Uris = ["ms-settings:autoplay"],
                 Show = r => new Look { Value = r["autoplay"].Yes("enabled"), Reason = r["autoplay"].Text("reason") },
-                Write = Write.Verb("autoplay.enable", v => new() { ["on"] = v.On }, r => r.Value("now")),
+                Write = Write.Verb("autoplay.enable", v => new() { ["on"] = v.On }, r => r.Value("now"), 8000),
             }),
             GroupDef.Live("devices.autoplay.media", "always", r => !r["autoplay"].Ok ? [] :
             [
@@ -55,7 +55,7 @@ public static class AutoPlayPage
 
     static Write Choose(string? media)
     {
-        var send = Write.Verb("autoplay.choose", v => new() { ["media"] = media, ["handler"] = v.Text }, r => r.Value("now"));
+        var send = Write.Verb("autoplay.choose", v => new() { ["media"] = media, ["handler"] = v.Text }, r => r.Value("now"), 8000);
         return new((p, v) => v.Text is { Length: > 0 } ? send.Run(p, v) : Task.FromResult(Answer.No("Pick one of the actions; Windows has no way to go back to \"not chosen\"")));
     }
 }

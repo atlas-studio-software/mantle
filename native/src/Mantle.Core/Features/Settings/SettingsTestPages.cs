@@ -46,7 +46,7 @@ public static class SettingsTestPages
                 new ChoiceRow("ex.choice", "Primary button") { From = "x", Options = [new("left", "Left"), new("right", "Right")], Show = r => Of(r, "button"), Write = Set("button") },
                 new ChoiceRow("ex.many", "Pointer scheme")
                 { From = "x", Options = [new("a", "Plain"), new("b", "Plain, large"), new("c", "Plain, extra large"), new("d", "Inverted"), new("e", "Inverted, large")], Show = r => Of(r, "scheme"), Write = Set("scheme") },
-                new SliderRow("ex.slider", "Volume") { From = "x", Max = 100, Unit = "%", Live = true, Show = r => Of(r, "volume"), Write = Set("volume") },
+                new SliderRow("ex.slider", "Volume") { From = "x", Keywords = "loudness", Max = 100, Unit = "%", Live = true, Show = r => Of(r, "volume"), Write = Set("volume") },
                 new NumberRow("ex.number", "Lines to scroll") { From = "x", Min = 1, Max = 100, Show = r => Of(r, "lines"), Write = Set("lines") },
                 new TextRow("ex.text", "Name") { From = "x", Placeholder = "This PC", Show = r => Of(r, "name"), Write = Set("name") },
                 new FolderRow("ex.folder", "Save to") { From = "x", Show = r => Of(r, "folder"), Write = Set("folder") }),
@@ -138,6 +138,8 @@ public static class SettingsTestPages
     /// Host thread only.</summary>
     public sealed class Road(ISettingsRoad road, Func<long> nowMs) : ISettingsRoad
     {
+        /// A made-up PC under the real pages, when a test named one.
+        readonly ISettingsRoad _road = SettingsTestMachine.Over(road);
         readonly JsonObject _x = new()
         {
             ["hide"] = false, ["refuse"] = false, ["hibernation"] = true, ["button"] = "left", ["scheme"] = "a", ["volume"] = 40, ["lines"] = 3, ["name"] = "Example",
@@ -149,15 +151,15 @@ public static class SettingsTestPages
         int _late;
         string _joined = "";
 
-        public bool Test => road.Test;
-        public Task<Reading> VerbAsync(string verb, JsonObject? args, int timeoutMs) => Mine(verb) ? Task.FromResult(Answer(verb, args ?? new())) : road.VerbAsync(verb, args, timeoutMs);
-        public Task<Reading> ChangeAsync(string verb, JsonObject args, int timeoutMs) => Mine(verb) ? Task.FromResult(Answer(verb, args)) : road.ChangeAsync(verb, args, timeoutMs);
-        public Task<Reading> CommandAsync(string command, JsonObject? args) => road.CommandAsync(command, args);
-        public Task<Reading> ElevateAsync(string action, JsonObject args, string section) => road.ElevateAsync(action, args, section);
-        public Reading Prefs(string section) => road.Prefs(section);
-        public Task<Answer> SetPrefAsync(string section, string key, Val value) => road.SetPrefAsync(section, key, value);
-        public IDisposable On(string ev, Action<Reading> push) => road.On(ev, push);
-        public IDisposable HoldQs() => road.HoldQs();
+        public bool Test => _road.Test;
+        public Task<Reading> VerbAsync(string verb, JsonObject? args, int timeoutMs) => Mine(verb) ? Task.FromResult(Answer(verb, args ?? new())) : _road.VerbAsync(verb, args, timeoutMs);
+        public Task<Reading> ChangeAsync(string verb, JsonObject args, int timeoutMs) => Mine(verb) ? Task.FromResult(Answer(verb, args)) : _road.ChangeAsync(verb, args, timeoutMs);
+        public Task<Reading> CommandAsync(string command, JsonObject? args) => _road.CommandAsync(command, args);
+        public Task<Reading> ElevateAsync(string action, JsonObject args, string section) => _road.ElevateAsync(action, args, section);
+        public Reading Prefs(string section) => _road.Prefs(section);
+        public Task<Answer> SetPrefAsync(string section, string key, Val value) => _road.SetPrefAsync(section, key, value);
+        public IDisposable On(string ev, Action<Reading> push) => _road.On(ev, push);
+        public IDisposable HoldQs() => _road.HoldQs();
 
         static bool Mine(string verb) => verb.StartsWith("x.", StringComparison.Ordinal);
         static Reading Done(JsonObject body) { body["ok"] = true; using var d = JsonDocument.Parse(body.ToJsonString()); return Reading.Of(d.RootElement); }

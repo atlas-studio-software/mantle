@@ -126,6 +126,8 @@ public sealed record Write(Func<PageRun, Val, Task<Answer>> Run)
     public IReadOnlyList<string> Reads { get; init; } = Array.Empty<string>();
     /// The value stays on the page (<see cref="Keep"/>).
     public bool Keeps { get; internal init; }
+    /// Where a kept press goes: what it opened stands somewhere else on the page.
+    public Place? Go { get; init; }
 
     /// <summary>A sidecar verb that changes Windows. A test run sends it as a dry run. <paramref name="args"/> is given the
     /// page too (<c>p.Readings.ValueOf("...")</c> for kept rows). <paramref name="back"/> picks the value Windows has now

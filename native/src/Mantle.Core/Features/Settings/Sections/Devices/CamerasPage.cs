@@ -20,7 +20,7 @@ public static class CamerasPage
         [
             new("Connected cameras", new ListRow("devices.cameras.list", "Connected cameras")
             {
-                From = "cameras", ReadLead = "The cameras", Empty = "No cameras", Keywords = "webcam camera disable enable", Uris = ["ms-settings:camera"],
+                From = "cameras", ReadLead = "The cameras", Empty = "No cameras", Keywords = "webcam camera disable enable", SearchLabel = "Cameras", Uris = ["ms-settings:camera"],
                 Show = r => new Look
                 {
                     Info = r["cameras"].List("cameras").Count == 0 ? r["cameras"].Text("reason") : null,

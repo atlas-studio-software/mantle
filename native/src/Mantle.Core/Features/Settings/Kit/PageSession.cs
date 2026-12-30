@@ -444,7 +444,7 @@ public sealed class PageSession : IDisposable
         st.Asking = null; st.Said = null; s.Said = null;
         var w = list.Act == null ? null : Guard(() => list.Act(item, act.Id), s.Def.Id);
         if (w == null) { Refresh(); return; }
-        if (w.Keeps) { s.Kept = key; Now.SetValue(s.Def.Id, key); Depend(w.Reads); Refresh(); return; }
+        if (w.Keeps) { s.Kept = key; Now.SetValue(s.Def.Id, key); Depend(w.Reads); Refresh(); if (w.Go is { } to) _go?.Invoke(to); return; }
         st.Busy = true; st.Admin = w.Admin ?? act.Admin;
         Refresh();
         _ = Run(w, key, s.Def.Id, a =>
@@ -600,7 +600,7 @@ public sealed class PageSession : IDisposable
             Options = options,
             Segmented = def is ChoiceRow c && c.Style != ChoiceStyle.Dropdown && (c.Style == ChoiceStyle.Segmented || (options.Count <= 4 && options.All(o => o.Label.Length <= 14))),
             Items = def is ListRow list ? Items(s, list, look, seen, waiting || bad != null || look.Disabled) : Array.Empty<ItemView>(),
-            Empty = def is ListRow l && look.Items is not { Count: > 0 } ? (waiting ? "Reading…" : bad == null ? look.Empty ?? l.Empty : null) : null,
+            Empty = def is ListRow l && look.Items is not { Count: > 0 } ? (waiting ? Words.ReadingList(def.ReadLead) : bad == null ? look.Empty ?? l.Empty : null) : null,
             Data = look.Data,
             KeepOrBack = pending,
             Rev = s.Rev,

@@ -380,4 +380,276 @@ public class BluetoothPageTests
         Assert.StartsWith("These settings could not be read: no answer", all["devices.bluetooth.swiftPair"].Reason);
         Assert.False(all.Has("devices.bluetooth.meteredDownload"));
     }
+
+    [Fact]
+    public void The_radio_waits_and_says_why_it_could_not_be_read()
+    {
+        var pc = new Pc();
+        var late = pc.Road.Hold("qs.get");
+        using var t = Open(pc.Road);
+        Assert.Equal(("Reading the radio…", true), (t["bluetooth.radio"].Help, t["bluetooth.radio"].Waiting || t["bluetooth.radio"].Disabled));
+        late.Reply("""{"ok":false,"error":"the helper is not answering"}""");
+        Assert.True(t["bluetooth.radio"].Disabled);
+        Assert.StartsWith("The radio could not be read: the helper is not answering", t["bluetooth.radio"].Reason);
+        Assert.Equal(2, t[Paired].Items.Count);   // the paired devices were read all the same
+    }
+
+    [Fact]
+    public void A_switched_radio_reads_the_paired_devices_again_a_moment_later_and_a_refused_one_does_not()
+    {
+        var pc = new Pc();
+        using var t = Open(pc.Road);
+        t.Page.Change("bluetooth.radio", false);
+        int before = pc.Road.Count("qs.bt.list");
+        t.AdvanceMs(799);
+        Assert.Equal(before, pc.Road.Count("qs.bt.list"));
+        t.AdvanceMs(1);
+        Assert.Equal(before + 1, pc.Road.Count("qs.bt.list"));
+
+        var no = new Pc(); no.Road.Answer("bluetooth", """{"ok":false,"error":"the radio did not answer"}""");
+        using var n = Open(no.Road);
+        n.Page.Change("bluetooth.radio", false);
+        before = no.Road.Count("qs.bt.list");
+        n.AdvanceMs(2000);
+        Assert.Equal(before, no.Road.Count("qs.bt.list"));
+    }
+
+    [Fact]
+    public void The_paired_devices_wait_fail_or_are_none_in_words()
+    {
+        var pc = new Pc();
+        var late = pc.Road.Hold("qs.bt.list");
+        using var t = Open(pc.Road);
+        Assert.Contains("Reading the paired devices…", Said(t[Paired]));
+        late.Reply("""{"ok":false,"error":"the helper is not answering"}""");
+        Assert.StartsWith("The paired devices could not be read: the helper is not answering", t[Paired].Reason);
+
+        using var none = Open(new Pc().Road.Answer("qs.bt.list", """{"ok":true,"devices":[]}"""));
+        Assert.Equal(("No paired devices", 0, null), (none[Paired].Empty, none[Paired].Items.Count, none[Paired].Reason));
+    }
+
+    [Fact]
+    public void A_paired_device_without_a_name_kind_or_connection_is_still_told_apart()
+    {
+        using var t = Open(new Pc().Road.Answer("qs.bt.list", """
+            {"ok":true,"devices":[{"id":"a","name":"","kind":"","connected":false,"battery":55,"canConnect":false,"connectWhy":""},
+             {"id":"b","name":"Example keyboard","kind":"keyboard","connected":true,"canConnect":false}]}
+            """));
+        var (a, b) = (t[Paired].Items[0], t[Paired].Items[1]);
+        Assert.Equal(("Unnamed device", "Device · Not connected"), (a.Item.Label, a.Item.Help));   // an old battery level says nothing while it is away
+        Assert.Equal(("Connect", true, "Windows connects this device itself when it is used"), (a.Actions[0].Text, a.Actions[0].Disabled, a.Actions[0].Reason));
+        Assert.Equal(("Keyboard · Connected", "Connected", true), (b.Item.Help, b.Actions[0].Text, b.Actions[0].Disabled));
+    }
+
+    [Fact]
+    public void A_device_is_connected_through_its_own_button()
+    {
+        var on = false;
+        var pc = new Pc();
+        pc.Road.Answer("qs.bt.list", _ => "{\"ok\":true,\"devices\":[{\"id\":\"" + BudsId + "\",\"name\":\"Example buds\",\"kind\":\"headphones\",\"connected\":" + (on ? "true" : "false") + ",\"canConnect\":true}]}");
+        var late = pc.Road.Hold("btdevices");
+        using var t = Open(pc.Road);
+        t.Page.Press(Paired, "connect", Buds);
+        Assert.Equal((true, true), (t.ItemOf(Paired, Buds).Busy, t.ItemOf(Paired, Buds).Actions[0].Disabled));   // not a second time while it runs
+        on = true;
+        late.Reply("""{"ok":true}""");
+        Assert.Equal($$"""{"op":"connect","device":"{{BudsId}}"}""", Sent(pc.Road, "btdevices"));
+        Assert.Equal(("Headphones · Connected", "Disconnect"), (t.ItemOf(Paired, Buds).Item.Help, t.ItemOf(Paired, Buds).Actions[0].Text));
+    }
+
+    [Fact]
+    public void A_test_run_says_which_way_it_would_have_switched_a_device()
+    {
+        var pc = new Pc(); pc.Road.Test = true;
+        using var t = Open(pc.Road);
+        t.Page.Press(Paired, "disconnect", Buds);
+        Assert.Contains("Test run, nothing changed: Mantle would disconnect this device through its audio driver", t.ItemOf(Paired, Buds).Reason + "|" + t.ItemOf(Paired, Buds).Info);
+        Assert.Equal(0, pc.Road.Count("btdevices"));
+    }
+
+    [Fact]
+    public void The_question_before_a_removal_is_dropped_by_another_press_and_a_refusal_stands_on_the_device()
+    {
+        var pc = new Pc(); pc.Road.Answer("devpair.unpair", """{"ok":false,"error":"Windows is still using this device"}""");
+        using var t = Open(pc.Road);
+        t.Page.Press(Paired, "remove", Buds);
+        Assert.Contains("Remove this device? It has to be paired again to use it.", t.ItemOf(Paired, Buds).Reason);
+        t.Page.Press(Paired, "disconnect", Buds);
+        Assert.DoesNotContain("Remove this device?", t.ItemOf(Paired, Buds).Reason ?? "");
+        Assert.Equal(0, pc.Road.Count("devpair.unpair"));
+        t.Page.Press(Paired, "remove", Buds);   // asks again from the start
+        Assert.Equal(0, pc.Road.Count("devpair.unpair"));
+        t.Page.Press(Paired, "remove", Buds);
+        Assert.Equal($$"""{"device":"{{BudsId}}"}""", Sent(pc.Road, "devpair.unpair"));
+        Assert.Contains("Windows is still using this device", t.ItemOf(Paired, Buds).Reason);
+        int lists = pc.Road.Count("qs.bt.list");
+        t.AdvanceMs(1000);
+        Assert.Equal(lists, pc.Road.Count("qs.bt.list"));
+    }
+
+    [Fact]
+    public void A_removed_device_goes_and_the_list_is_read_again_a_moment_later()
+    {
+        var pc = new Pc();
+        using var t = Open(pc.Road);
+        t.Page.Press(Paired, "remove", Buds); t.Page.Press(Paired, "remove", Buds);
+        Assert.Equal(["Example pad"], t[Paired].Items.Select(i => i.Item.Label));
+        int lists = pc.Road.Count("qs.bt.list");
+        t.AdvanceMs(400);
+        Assert.Equal(lists + 1, pc.Road.Count("qs.bt.list"));
+    }
+
+    [Theory]
+    [InlineData("Bluetooth is off, so no device can be found: turn it on first")]
+    [InlineData("this machine has no Bluetooth radio")]
+    public void A_search_windows_refuses_stays_a_search_button_with_the_reason(string why)
+    {
+        var pc = new Pc(); pc.Road.Answer("devpair.scan", new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
+        using var t = Open(pc.Road);
+        t.Page.Press(Search);
+        Assert.Equal("Search", t[Search].Text); Assert.Equal(why, t[Search].Reason, ignoreCase: true);
+        Assert.Empty(t[Found].Items);
+    }
+
+    [Theory]
+    [InlineData(0, "Nothing found. Press Search with the device in pairing mode.")]
+    [InlineData(1, "Nothing found. Press Search with the device in pairing mode. (1 nameless device hidden, as Windows hides them)")]
+    [InlineData(3, "Nothing found. Press Search with the device in pairing mode. (3 nameless devices hidden, as Windows hides them)")]
+    public void A_search_without_a_result_says_so_and_why_it_ended(int nameless, string says)
+    {
+        var over = false;
+        var pc = new Pc();
+        pc.Road.Answer("devpair.list", _ => over ? "{\"ok\":true,\"scanning\":false,\"nameless\":" + nameless + ",\"reason\":\"the scan lapsed: nothing renewed it for 30 s\",\"devices\":[]}"
+            : "{\"ok\":true,\"scanning\":" + (pc.Scanning ? "true" : "false") + ",\"nameless\":0,\"devices\":[]}");
+        using var t = Open(pc.Road);
+        Assert.Equal("Nothing found yet", t[Found].Info);
+        t.Page.Press(Search);
+        Assert.Equal(("Stop", "Searching for about 30 seconds", "Searching… (put the device in pairing mode)"), (t[Search].Text, t[Search].Info, t[Found].Info));
+        over = true; pc.Road.Push("devpair", """{"kind":"stopped"}""");
+        Assert.Equal(("Search", says), (t[Search].Text, t[Found].Info));
+        Assert.Contains("the scan lapsed", t[Search].Info);
+    }
+
+    [Fact]
+    public void Found_devices_that_could_not_be_read_say_why()
+    {
+        var pc = new Pc(); pc.Road.Answer("devpair.list", """{"ok":false,"error":"the search broke off"}""");
+        using var t = Open(pc.Road);
+        Assert.StartsWith("The devices found could not be read: the search broke off", t[Found].Reason);
+        Assert.Empty(t[Found].Items);
+    }
+
+    [Fact]
+    public void While_one_device_pairs_the_others_wait()
+    {
+        var pc = new Pc();
+        pc.Road.Answer("devpair.list", _ => "{\"ok\":true,\"scanning\":" + (pc.Scanning ? "true" : "false") + ",\"devices\":[{\"device\":\"" + NewId + "\",\"name\":\"Example speaker\",\"signal\":-50,\"canPair\":true},{\"device\":\"second\",\"name\":\"Example lamp\",\"signal\":-60,\"canPair\":true}]}");
+        var late = pc.Road.Hold("devpair.pair");
+        using var t = Open(pc.Road);
+        t.Page.Press(Search);
+        var second = NetworkParts.Key("second");
+        Assert.False(t.ItemOf(Found, second).Actions[0].Disabled);
+        t.Page.Press(Found, "pair", New);
+        Assert.Equal(("Pair", true), (t.ItemOf(Found, second).Actions[0].Text, t.ItemOf(Found, second).Actions[0].Disabled));
+        t.Page.Press(Found, "pair", second);
+        Assert.Equal(1, pc.Road.Count("devpair.pair"));
+        late.Reply("""{"ok":true,"status":"NotReadyToPair","words":"the device is not ready to pair: put it in pairing mode and try again"}""");
+        Assert.Equal(("Pair", false), (t.ItemOf(Found, second).Actions[0].Text, t.ItemOf(Found, second).Actions[0].Disabled));
+        Assert.Contains("not ready to pair: put it in pairing mode and try again", t.ItemOf(Found, New).Reason);
+        Assert.Null(t.ItemOf(Found, second).Reason);
+    }
+
+    [Theory]
+    [InlineData("""{"ok":true,"status":"AlreadyPaired"}""", null)]
+    [InlineData("""{"ok":false,"error":"the check failed (a wrong PIN, or the codes did not match)"}""", "the check failed (a wrong PIN, or the codes did not match)")]
+    [InlineData("""{"ok":false,"error":"the device is paired with something else"}""", "the device is paired with something else")]
+    [InlineData("""{"ok":false,"error":"the pairing was cancelled"}""", "the pairing was cancelled")]
+    [InlineData("""{"ok":false,"error":"Windows is already pairing this device"}""", "Windows is already pairing this device")]
+    [InlineData("""{"ok":true,"status":"ConnectionRejected"}""", "ConnectionRejected")]
+    public void How_a_pairing_ended_is_said_on_that_device(string answer, string? says)
+    {
+        var pc = new Pc(); pc.Road.Answer("devpair.pair", answer);
+        using var t = Open(pc.Road);
+        t.Page.Press(Search);
+        t.Page.Press(Found, "pair", New);
+        if (says == null) { Assert.Equal(["Far away"], t[Found].Items.Select(i => i.Item.Label)); return; }
+        Assert.Contains(says, t.ItemOf(Found, New).Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(("Pair", false), (t.ItemOf(Found, New).Actions[0].Text, t.ItemOf(Found, New).Actions[0].Disabled));
+        pc.Road.Push("devpair", """{"kind":"signal"}""");   // the list is read again; the reason stays with the device
+        Assert.Contains(says, t.ItemOf(Found, New).Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_pin_question_names_its_two_answers_and_a_missing_pin_says_so()
+    {
+        var (pc, t, late) = Asking("""{"kind":"confirm","session":"s1","how":"confirmPinMatch"}""");
+        using var _ = t;
+        Assert.Equal(("Does this PIN match the one on the device?", "(no PIN came back)"), (t[Pin].Label, t[Pin].Value.ToString()));
+        Assert.Equal(("It matches", "Yes, pair"), (t[Pin + ".yes"].Label, t[Pin + ".yes"].Text));
+        Assert.Equal(("It does not match", "No"), (t[Pin + ".no"].Label, t[Pin + ".no"].Text));
+        late.Reply("""{"ok":true,"status":"Paired"}""");
+    }
+
+    [Theory]
+    [InlineData("displayPin", ".no", "devpair.cancel", """{"session":"s1"}""")]
+    [InlineData("confirmOnly", ".yes", "devpair.respond", """{"session":"s1","accept":true}""")]
+    [InlineData("confirmOnly", ".no", "devpair.respond", """{"session":"s1","accept":false}""")]
+    public void An_answer_that_was_not_taken_leaves_the_question_with_the_reason(string how, string button, string verb, string sent)
+    {
+        var pc = new Pc(); pc.Road.Answer(verb, """{"ok":false,"error":"the pairing had just ended"}""");
+        pc.Road.Hold("devpair.pair");
+        using var t = Open(pc.Road);
+        t.Page.Press(Search); t.Page.Press(Found, "pair", New);
+        pc.Road.Push("devpair", new JsonObject { ["kind"] = "confirm", ["session"] = "s1", ["how"] = how }.ToJsonString());
+        Assert.Equal("Stop pairing", t[Pin + ".no"].Label);
+        if (how == "confirmOnly") Assert.Equal("Allow it", t[Pin + ".yes"].Label);
+        t.Page.Press(Pin + button);
+        Assert.Equal(sent, Sent(pc.Road, verb));
+        Assert.True(t.Has(Pin));
+        Assert.Contains("the pairing had just ended", t[Pin + button].Reason, StringComparison.OrdinalIgnoreCase);
+        pc.Road.Answer(verb, """{"ok":true}""");
+        t.Page.Press(Pin + button);
+        Assert.False(t.Has(Pin));
+    }
+
+    [Fact]
+    public void A_pin_that_is_not_typed_after_all_is_answered_with_a_no()
+    {
+        var (pc, t, late) = Asking("""{"kind":"confirm","session":"s1","how":"providePin"}""");
+        using var _ = t;
+        Assert.Equal(("Type the PIN the device shows (often 0000 or 1234)", "Send the PIN", "Stop pairing", "Cancel"), (t[Pin].Label, t[Pin + ".yes"].Label, t[Pin + ".no"].Label, t[Pin + ".no"].Text));
+        t.Page.Press(Pin + ".no");
+        Assert.Equal("""{"session":"s1","accept":false}""", Sent(pc.Road, "devpair.respond"));
+        Assert.False(t.Has(Pin));
+        late.Reply("""{"ok":false,"error":"the pairing was cancelled"}""");
+        Assert.Contains("the pairing was cancelled", t.ItemOf(Found, New).Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_device_settings_take_windows_own_label_and_say_when_there_are_none()
+    {
+        const string swift = "devices.bluetooth.swiftPair", metered = "devices.bluetooth.meteredDownload";
+        using var t = Open(new Pc().Road.Answer("devpair.options", """{"ok":true,"options":[{"key":"swiftPair","label":"Another label","help":"Another help","type":"toggle","reason":"the value could not be opened"}]}"""));
+        Assert.Equal(("Another label", "Another help", true), (t[swift].Label, t[swift].Help, t[swift].Disabled)); Assert.Equal("the value could not be opened", t[swift].Reason, ignoreCase: true);
+        Assert.False(t.Has(metered));
+        using var none = Open(new Pc().Road.Answer("devpair.options", """{"ok":true,"options":[]}"""));
+        Assert.Equal((true, "Windows offered no Bluetooth settings to read"), (none[swift].Disabled, none[swift].Info));
+        Assert.False(none.Has(metered));
+        using var all = Open(new Pc().Road);
+        Assert.Equal((true, "change whether devices download their software over metered connections"), (all[metered].Shield, all[metered].Def.Write!.Admin));
+    }
+
+    [Fact]
+    public void Coming_back_to_the_page_reads_the_radio_the_devices_and_the_settings_together()
+    {
+        var pc = new Pc();
+        using var t = Open(pc.Road);
+        var reads = new[] { "qs.get", "qs.bt.list", "devpair.options" };
+        var before = reads.Select(pc.Road.Count).ToArray();
+        t.Page.Hide(); t.Page.Show();
+        Assert.All(reads.Zip(before), x => Assert.True(pc.Road.Count(x.First) > x.Second, x.First));
+    }
+
+    /// All a row says, wherever it says it.
+    static string Said(RowView r) => string.Join("|", r.Help, r.Info, r.Reason, r.Empty, r.Value);
 }
