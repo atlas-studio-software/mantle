@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  native-edits.xml: the few lines of sidecar/*.cs that read differently in native Mantle's helper.
+
+  sidecar/ is shared with the Electron Mantle and is never changed for native. native-edits.ps1 writes a copy of each file
+  named here with its lines replaced, and both native builds of the helper compile that copy instead of the original:
+    tools/build-helper.ps1   the Mantle.Sidecar.exe that ships and runs (csc.exe)
+    Mantle.Sidecar.csproj    the same sources under .NET, for the tests
+  (sidecar-edits.psd1 is something else: a proposal check.ps1 -ProveEdits tries out, never part of a build.)
+
+  Rules: C# 5 only (csc.exe). <find> must be in its file exactly once, on one line; if the file has moved on, the build stops
+  and names the file and the text. A new file here also needs its name in NativeEditedFiles in Mantle.Sidecar.csproj.
+  proof: a text that is in the built exe only when these edits are in it (publish.ps1 looks for it).
+-->
+<edits proof="WinUIDesktopWin32WindowClass">
+  <!-- Settings, Files, Task Manager and Player are WinUI windows here, and Chromium ones in Electron. Without this no list
+       of windows has them: Alt+Tab, Task View and the bar's running apps all ask this one function. -->
+  <edit file="AltTab.cs">
+    <find>return cls == "Chrome_WidgetWin_1" &amp;&amp; title != null &amp;&amp; MantleAppTitles.Contains(title);</find>
+    <replace>return (cls == "WinUIDesktopWin32WindowClass" || cls == "Chrome_WidgetWin_1") &amp;&amp; title != null &amp;&amp; MantleAppTitles.Contains(title);</replace>
+  </edit>
+  <!-- The windows on other desktops: Mantle's four app windows are windows like any app's there too. -->
+  <edit file="Desktops.cs">
+    <find>if (pid == ownPid || (parentPid &gt; 0 &amp;&amp; pid == parentPid)) return true;</find>
+    <replace>if ((pid == ownPid || (parentPid &gt; 0 &amp;&amp; pid == parentPid)) &amp;&amp; !Switcher.IsMantleApp(Win32.GetClassName(hwnd), title)) return true;</replace>
+  </edit>
+</edits>

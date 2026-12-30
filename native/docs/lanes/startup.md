@@ -73,6 +73,14 @@ Later (lane n-tools2) the surfaces made at start had grown to 24, all made in ON
   thread, on first open and per card. Neither is at start, but a first right-click on the desktop pays the blur. Not
   measured here; the same `Into`/`FromPixels` pair fits both.
 
+### Later: the bar's own shadow (2026-12-29)
+
+The same fault came back with the floating bar: each time the dock changed size, the shadow of its three islands was
+blurred for the whole strip on the UI thread. Two dock sizes follow each other at start, and
+`The_UI_thread_is_never_held_over_250_ms_in_the_first_10_s` read 322, 245 and 240 ms in three cloud runs (own CPU 219,
+219 and 156 ms), both drawings inside that one stretch. It is now drawn on a pool thread, one at a time
+(`BarWindow.Islands.cs` `DrawIslandShadow`), and the dock's size change is named in the stall log. The limit stays 250 ms.
+
 ## 2. The corners row race: a click before the host is up
 
 `CornersRowTests` failed once (run 43850529950): "This bar has no road to Mantle's commands", 0.3 s into the start.

@@ -34,7 +34,7 @@ $publish = Join-Path $native 'tools\publish.ps1'
 
 Write-Output "version $version (native/VERSION); the release tag is v$version"
 if ($DryRun) {
-  Write-Output 'would run: sidecar\build.ps1 -NoUnion'
+  Write-Output 'would run: tools\build-helper.ps1 -NoUnion'
   Write-Output "would run: node installer\make-icon.js $icon"
   Write-Output "would run: publish.ps1 -Mode $Mode -Out $app -Version $version -Icon $icon -Zip"
   Write-Output "would run: makensis /DVERSION=$version /DAPPDIR=$app /DICON=$icon /DOUTFILE=$setup $nsi"
@@ -46,12 +46,12 @@ New-Item -ItemType Directory -Force -Path $Out | Out-Null
 if (Test-Path -LiteralPath $setup) { Remove-Item -Force -LiteralPath $setup }
 
 # Built the way the Electron installer builds it (installer.yml): the same helper on every machine, and never one whose
-# Bluetooth and media parts were left out.
-$helper = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'sidecar\build.ps1') -NoUnion)
+# Bluetooth and media parts were left out. With native's own lines in it (src/Mantle.Sidecar/native-edits.xml).
+$helper = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $native 'tools\build-helper.ps1') -NoUnion)
 $code = $LASTEXITCODE
 $helper | ForEach-Object { Write-Output "$_" }
-if ($code -ne 0) { Fail "sidecar\build.ps1 ended with $code" }
-if (-not ($helper -match 'bluetooth and media use in-process WinRT through the split winmds')) { Fail 'the helper was built without its Bluetooth and media parts (see sidecar\build.ps1 above)' }
+if ($code -ne 0) { Fail "tools\build-helper.ps1 ended with $code" }
+if (-not ($helper -match 'bluetooth and media use in-process WinRT through the split winmds')) { Fail 'the helper was built without its Bluetooth and media parts (see tools\build-helper.ps1 above)' }
 & node (Join-Path $repo 'installer\make-icon.js') $icon
 if ($LASTEXITCODE -ne 0) { Fail 'the icon was not drawn (installer\make-icon.js)' }
 & $publish -Mode $Mode -Out $app -Version $version -Icon $icon -Zip

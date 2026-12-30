@@ -262,25 +262,26 @@ public class FilesShellTests
     public void Scrolling_fast_draws_the_newest_thumbnails_first_and_drops_the_oldest() => Play(async k =>
     {
         string w = await k.Window();
-        using var both = new System.Threading.ManualResetEventSlim();
         string rows = string.Join(",", Enumerable.Repeat("{\"png\":null,\"why\":\"no picture\"}", 24));
-        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var asked = new System.Collections.Generic.List<string>();
         k.R.Platform.Handle("files.thumbs", a =>
         {
-            asked.Enqueue(S(a.GetProperty("items")[0], "path"));
-            both.Wait(2000);                                      // nothing is answered before both were asked
+            asked.Add(S(a.GetProperty("items")[0], "path"));
             return PlatformReply.Success(FeatureJson($"{{\"results\":[{rows}]}}"));
         });
-        var old = k.From(w, "thumbs", Ask(0, 240));               // ten calls each; at most twelve wait
+        // Nothing is answered before both were asked: an answer in between would rightly draw one more old call.
+        var answer = k.R.Platform.Hold("files.thumbs");
+        var old = k.From(w, "thumbs", Ask(0, 240));               // ten calls each; two run, at most twelve wait
         var now = k.From(w, "thumbs", Ask(1000, 240));
-        both.Set();
+        Assert.Equal(new[] { @"C:\Work\216.png", @"C:\Work\192.png" }, asked);
+        answer();
         var o = (await old).Result.GetProperty("results").EnumerateArray().Select(r => S(r, "why")).ToArray();
         var n = (await now).Result.GetProperty("results").EnumerateArray().Select(r => S(r, "why")).ToArray();
         Assert.Equal((240, 240), (o.Length, n.Length));
         Assert.All(n, why => Assert.Equal("no picture", why));
         Assert.All(o[..144], why => Assert.Equal(FilesFeature.ScrolledAway, why));
         Assert.All(o[144..], why => Assert.Equal("no picture", why));
-        Assert.Equal(@"C:\Work\1216.png", asked.ElementAt(2));
+        Assert.Equal(@"C:\Work\1216.png", asked[2]);
     });
 
     [Fact]

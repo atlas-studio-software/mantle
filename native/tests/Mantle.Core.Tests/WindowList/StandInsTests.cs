@@ -61,6 +61,37 @@ public class StandInsTests
         Assert.Null(StandIns.ForWindow(null, @"C:\x\MantleNative.exe", "Mantle Settings - notes"));
     }
 
+    /// BAR-291, BAR-292: Files, with a folder of its own the pin stays File Explorer's
+    [Fact]
+    public async Task A_pin_of_file_explorer_opens_mantle_files_unless_it_has_a_folder_or_files_is_off()
+    {
+        Assert.Same(StandIns.Files, StandIns.ForWindow("mantle.files", null, "x"));
+        Assert.Same(StandIns.Files, StandIns.ForWindow(null, @"C:\x\MantleNative.exe", "Mantle Files"));
+        Assert.Null(StandIns.ForWindow(null, @"C:\x\MantleNative.exe", "Mantle Files - notes"));
+        Assert.Same(StandIns.Files, StandIns.StandInFor(P("a", aumid: "Microsoft.Windows.Explorer")));
+        Assert.Same(StandIns.Files, StandIns.StandInFor(P("a", target: @"C:\Windows\explorer.exe")));
+        var folder = P("a", target: @"C:\Windows\explorer.exe"); folder.Args = @"C:\Made up";
+        Assert.Null(StandIns.StandInFor(folder));
+        Assert.Null(StandIns.StandInFor(P("a", target: @"C:\Made up\myexplorer.exe")));
+
+        var pins = new[] { P("explorer.lnk", aumid: "Microsoft.Windows.Explorer") };
+        var it = Assert.Single((await Strip(Array.Empty<WinEntry>(), pins)).Items);
+        Assert.Equal("Mantle Files", it.Name); Assert.Same(StandIns.Files, it.Mantle);
+        var a = new Acts(); await TaskOpen.OpenAsync(await Strip(Array.Empty<WinEntry>(), pins), "explorer.lnk", false, a);
+        Assert.Equal(new[] { "files.open (the pinned icon)" }, a.Did);
+
+        // a running Mantle Files is that same icon, not a second one
+        it = Assert.Single((await Strip(new[] { W("5", @"C:\x\MantleNative.exe", "Mantle Files") }, pins)).Items);
+        Assert.Equal(new[] { "5" }, it.Windows.Select(w => w.Hwnd));
+        // its right-click menu is File Explorer's (BAR-330), from the pin and from a window without one
+        Assert.True(Mantle.Core.Features.JumpList.JumpRules.IsFiles(Mantle.Core.Features.JumpList.JumpApp.Of(it)));
+        it = Assert.Single((await Strip(new[] { W("5", @"C:\x\MantleNative.exe", "Mantle Files") }, Array.Empty<Pin>())).Items);
+        Assert.True(Mantle.Core.Features.JumpList.JumpRules.IsFiles(Mantle.Core.Features.JumpList.JumpApp.Of(it)));
+
+        var off = new Dictionary<string, FeaturePiece> { ["files"] = F(on: false) };
+        Assert.Equal("Mantle Files is switched off in the tray, so this opens File Explorer", (await Strip(Array.Empty<WinEntry>(), pins, off)).Items[0].StandInReason);
+    }
+
     [Fact]
     public void A_pin_of_windows_settings_or_task_manager_is_stood_in_for_and_mantles_own_pin_is_known_by_id_alone()
     {

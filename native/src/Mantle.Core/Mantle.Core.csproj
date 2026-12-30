@@ -43,10 +43,11 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\lib\features\_spotify-app.js" LogicalName="Mantle.Core.Spotify._spotify-app.js" Link="Features\Spotify\_spotify-app.js" />
   </ItemGroup>
-  <!-- lane n-bar: Mantle Settings', Task Manager's and Player's pictures for the bar (Features/WindowList/StandIns.cs), Electron's own files, embedded unchanged -->
+  <!-- lane n-bar: Mantle Settings', Task Manager's, Files' and Player's pictures for the bar (Features/WindowList/StandIns.cs), Electron's own files, embedded unchanged -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-settings-64.png" LogicalName="Mantle.Core.AppIcons.mantle-settings-64.png" Link="Features\WindowList\mantle-settings-64.png" />
     <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-taskmgr-64.png" LogicalName="Mantle.Core.AppIcons.mantle-taskmgr-64.png" Link="Features\WindowList\mantle-taskmgr-64.png" />
+    <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-files-64.png" LogicalName="Mantle.Core.AppIcons.mantle-files-64.png" Link="Features\WindowList\mantle-files-64.png" />
     <EmbeddedResource Include="..\..\..\assets\icons\png\mantle-player-64.png" LogicalName="Mantle.Core.AppIcons.mantle-player-64.png" Link="Features\WindowList\mantle-player-64.png" />
   </ItemGroup>
   <!-- lane n-wall-web: the bridge a web wallpaper talks to is Electron's own file, embedded unchanged (Features/Wallpapers/Web/WebWallServe.cs) -->
