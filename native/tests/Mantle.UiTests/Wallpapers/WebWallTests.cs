@@ -186,6 +186,52 @@ public class WebWallTests
         Assert.AreEqual(1, Regex.Matches(w.Log, "wallpaper w1: loading").Count, w.Tail());
     }
 
+    /// The page itself keeps the count: its own listener hears "pause" and "resume" right after Mantle's bridge has acted on them.
+    const string Clocks = """
+        var el=document.createElement('div');el.style.cssText='position:absolute;width:40px;height:40px;background:#fff';document.body.appendChild(el);
+        var spin=el.animate([{transform:'translateX(0)'},{transform:'translateX(200px)'}],{duration:60000,iterations:Infinity});
+        var wav=new Uint8Array(44+8000).fill(128),v=new DataView(wav.buffer);
+        [[0,0x52494646],[8,0x57415645],[12,0x666d7420],[36,0x64617461]].forEach(function(p){v.setUint32(p[0],p[1])});
+        v.setUint32(4,8036,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);v.setUint32(40,8000,true);
+        var snd=document.createElement('audio');snd.muted=true;snd.loop=true;snd.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));document.body.appendChild(snd);snd.play();
+        var frames=0,heldFrames=0,ran=[],late=0,held=false,said=false,at=0,was='';
+        (function frame(){frames++;if(held)heldFrames++;requestAnimationFrame(frame)})();
+        function mark(n){return function(){if(held)late++;ran.push(n)}}
+        window.addEventListener('message',function(e){
+          var k=e.data&&e.data.kind;
+          if(k==='pause'&&!held&&!said){
+            was=(frames>5?'moving':'still')+' '+(snd.currentTime>0?'sounding':'silent');
+            held=true;at=spin.currentTime;
+            requestAnimationFrame(function(){window.again=!held});
+            cancelAnimationFrame(requestAnimationFrame(mark('cancelled')));
+            window.other=requestAnimationFrame(mark('cancelled-late'));
+            setTimeout(mark('first'),150);setTimeout(mark('second'),300);
+            window.mid=(snd.paused?'quiet':'loud')+' '+spin.playState;
+          }
+          if(k==='resume'&&held){
+            held=false;said=true;cancelAnimationFrame(window.other);
+            var stood=Math.abs(spin.currentTime-at)<1,then=frames;
+            setTimeout(function(){tell('clocks: '+was+', '+window.mid+', '+(stood?'stood':'crept')+', frames '+(heldFrames<2?'held':heldFrames)+', late '+late+', '+(window.again?'frame ':'')+ran.join(' ')+', '+(snd.paused?'quiet':'loud')+' '+spin.playState+' '+(frames>then+5?'moving':'still')+'.')},700);
+          }
+        });
+        """;
+
+    [TestMethod]
+    public void Pause_holds_a_pages_frames_timers_sound_and_animations_and_lets_them_go_in_order()
+    {
+        using var w = Up("webclocks", new[] { new Page("w1", Html(Tell + Clocks, Grey)) });
+        Show(w, "w1");
+        Thread.Sleep(1000);   // it has to be moving before it can be held
+        w.Do("pause on");
+        w.Is("web paused w1 loaded 1", "it is held");
+        Thread.Sleep(1200);   // both of its timers come due while it is held
+        w.Do("pause off");
+        w.Is("web running w1 loaded 1", "it goes on");
+        string? note = Host.Until(() => Notes(w, "w1").FirstOrDefault(n => n.Contains("clocks: ")), 8000, 250);
+        Assert.IsNotNull(note, "the page told what it saw:\n" + w.Tail());
+        StringAssert.Contains(note, "clocks: moving sounding, quiet paused, stood, frames held, late 0, frame first second, loud running moving.");
+    }
+
     [TestMethod]
     public void A_page_that_throws_is_named_on_its_card_and_its_words_stay_out_of_the_log()
     {

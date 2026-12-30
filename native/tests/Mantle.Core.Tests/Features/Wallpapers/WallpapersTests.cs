@@ -53,6 +53,8 @@ public class WallpapersTests
         Assert.Equal("b", (string)k.OnDisk()["selected"]!);
         var p = w.Set("builtin:stone");
         Assert.True(p.Ok, p.Reason);
+        var still = w.Desktop().Item!;   // a built-in photo fills the screen as it is, and is told nothing
+        Assert.Equal((WallpaperLook.Plain, "cover", false, 0, false, false), (still.Look, still.Look.Fit, still.Look.HasFilter, still.Props?.Count ?? 0, still.SysInfo, still.Input));
         Assert.Equal((true, "picture", true), (w.Desktop().Item!.Preset, w.Desktop().Item!.Type, File.Exists(w.Desktop().Item!.File)));
         Assert.Equal(new[] { "b", "builtin:stone" }, told.Select(d => d.Item!.Id));
         Assert.Contains("set to b (picture)", k.Log);
@@ -279,5 +281,88 @@ public class WallpapersTests
         Assert.False(w.Import().Ok);
         Assert.Equal(before, File.ReadAllText(k.Lib.File));
         Assert.True(File.Exists(k.Dir.File(@"library\a\a.mp4")));
+    }
+
+    [Fact]
+    public void With_nothing_picked_the_desktop_names_the_window_to_pick_one_in()
+    {
+        var (k, w) = Three();
+        using var _ = k;
+        var none = k.OnDisk();
+        none["selected"] = null;
+        k.SeedJson(none);
+        var w2 = Make(k);
+        w2.Start();
+        Assert.Equal((true, true, "no wallpaper is chosen, so the desktop shows Windows' own wallpaper: pick one in the Wallpapers window"), (w2.Desktop().Ok, w2.Desktop().None, w2.Desktop().Reason));
+        Assert.Null(w2.Desktop().Item);
+    }
+
+    [Fact]
+    public void A_new_load_forgets_the_notes_and_a_reason_has_an_end()
+    {
+        var (k, w) = Three();
+        using var _ = k;
+        w.Status("c", "note", "a page's own trouble");
+        w.Status("c", "playing");
+        Assert.Equal(new[] { "a page's own trouble" }, w.Cards()[2].Runtime!.Notes);
+        w.Status("c", "loading");
+        Assert.Empty(w.Cards()[2].Runtime!.Notes);
+        w.Status("c", "note", new string('x', 900));
+        Assert.Equal(500, w.Cards()[2].Runtime!.Notes.Single().Length);
+        w.Status("c", "error", new string('y', 900));
+        Assert.Equal(500, w.Cards()[2].Runtime!.Reason.Length);
+        Assert.True(w.Status("builtin:stone", "ready").Ok, "a built-in photo may speak too");
+    }
+
+    [Fact]
+    public void A_picked_one_that_cannot_play_is_named_with_why_and_nothing_to_draw()
+    {
+        var (k, w) = Three();
+        using var _ = k;
+        File.Delete(Path.Combine(k.LibDir, "a", "a.mp4"));
+        var w2 = Make(k);
+        w2.Start();
+        Assert.False(w2.Desktop().Ok);
+        Assert.StartsWith("\"Title a\" can't play: ", w2.Desktop().Reason);
+    }
+
+    [Fact]
+    public void His_pause_is_still_held_after_a_restart()
+    {
+        var (k, w) = Three();
+        using var _ = k;
+        w.SetPaused(true);
+        var again = Make(k);
+        again.Start();
+        Assert.Equal((true, false, "you paused it"), (again.Desktop().Paused, again.Desktop().Unload, again.Desktop().PauseReason));
+        again.SetPaused(false);
+        var third = Make(k);
+        third.Start();
+        Assert.False(third.Desktop().Paused);
+    }
+
+    [Fact]
+    public void The_window_is_given_the_rules_as_they_are_applied_here()
+    {
+        var (k, w) = Three();
+        using var _ = k;
+        string Line(Mantle.Core.Features.Wallpapers.Window.WallpaperListing l, string label) => l.Rules.Single(r => r.Label == label).Value;
+        var card = new Mantle.Core.Features.Wallpapers.Window.LibraryShelf(w, true, () => true).Read();
+        var cpu = new Mantle.Core.Features.Wallpapers.Window.LibraryShelf(w, true, () => false).Read();
+        Assert.Equal(("on the graphics card", "on the processor"), (Line(card, "Video decoding"), Line(cpu, "Video decoding")));
+        Assert.Equal((false, "muted", "cursor position"), (card.RulesFromLively, Line(card, "Sound"), Line(card, "Mouse to web wallpapers")));
+        // Nobody has to tell it: left alone it asks Windows, so the line is never "not known yet".
+        Assert.NotEqual("not known yet", Line(new Mantle.Core.Features.Wallpapers.Window.LibraryShelf(w, true).Read(), "Video decoding"));
+    }
+
+    [Fact]
+    public void Nothing_that_plays_a_wallpaper_can_be_heard()
+    {
+        string dir = Path.Combine(WallKit.RepoRoot(), "native", "src", "Mantle.App", "Features", "Wallpapers");
+        var players = Directory.GetFiles(dir, "*.cs").SelectMany(File.ReadAllLines).Where(l => l.Contains("new MediaPlayer ") || l.Contains("new MediaPlayer(")).ToArray();
+        Assert.NotEmpty(players);
+        Assert.All(players, l => Assert.Contains("IsMuted = true", l));
+        Assert.Contains("c.IsMuted = true;", File.ReadAllText(Path.Combine(dir, "WebWall.cs")).Split("void Fence(")[1]);
+        Assert.DoesNotContain(Directory.GetFiles(dir, "*.cs").SelectMany(File.ReadAllLines), l => l.Contains("IsMuted = false") || l.Contains(".Volume ="));
     }
 }

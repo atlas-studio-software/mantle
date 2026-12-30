@@ -88,8 +88,15 @@ internal sealed class WallsWindow : IDisposable
         Until(() => { var b = find()?.BoundingRectangle ?? Rectangle.Empty; bool still = b == was && b.Width > 0; was = b; return still; }, what + " is not there to press");
         return new Point(was.X + was.Width / 2, was.Y + was.Height / 2);
     }
-    public void Click(string id) => Mouse.Click(Still(() => Try(id), id));
-    public void ClickCard(string title) => Mouse.Click(Still(() => Card(title), title));
+    public void Click(string id) => Press(Still(() => Try(id), id));
+    /// A click on a card gives it the keys: that is asked for here, every time.
+    public void ClickCard(string title)
+    {
+        Press(Still(() => Card(title), title));
+        Until(() => Card(title)?.Properties.HasKeyboardFocus.ValueOrDefault == true, "a click on " + title + " did not give it the keys");
+    }
+    /// Mouse.Click returns before the click is delivered, and a key sent in the same millisecond has come before it. No hand is that fast.
+    static void Press(Point at) { Mouse.Click(at); Wait.UntilInputIsProcessed(); }
     public void DoubleClickCard(string title) => Mouse.DoubleClick(Still(() => Card(title), title));
     public void RightClickCard(string title) => Mouse.RightClick(Still(() => Card(title), title));
     public void Key(VirtualKeyShort k) { Keyboard.Type(k); Thread.Sleep(60); }

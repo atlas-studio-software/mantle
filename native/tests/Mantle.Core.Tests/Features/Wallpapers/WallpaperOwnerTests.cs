@@ -28,10 +28,11 @@ public class WallpaperOwnerTests
         public int Told;
         public WallpaperOwner O;
 
-        public Kit(string? off = null, WriteGate? gate = null, string? presets = null, Action<Action>? worker = null, bool lively = false)
+        public Kit(string? off = null, WriteGate? gate = null, string? presets = null, Action<Action>? worker = null, bool lively = false, string? livelySettings = null)
         {
             K.Seed(("a", "video", "a.mp4"), ("b", "picture", "b.jpg"));
             P.Answer("foreground", Desk);
+            if (livelySettings != null) K.Dir.Write(@"lively\Settings.json", livelySettings);   // read once, when the library is made
             O = new WallpaperOwner(new WallpaperOwnerOptions {
                 Platform = P, Host = H, State = Said.Add, Log = K.Log.Add, Off = off, WorkArea = () => (0, 0, 1920, 1040), Worker = worker ?? (a => a()),
                 Library = new WallpapersOptions { Dir = K.LibDir, Files = gate == null ? K.Safe : new SafeFile(gate), OwnPid = 7, Log = K.Log.Add, Sleep = _ => { },
@@ -300,4 +301,56 @@ public class WallpaperOwnerTests
     [InlineData("""{"ok":true}""", null)]
     [InlineData("null", null)]
     public void On_battery_is_read_from_the_bars_own_reading(string json, bool? on) => Assert.Equal(on, FrontWatch.OnBattery(JsonNode.Parse(json) as JsonObject));
+
+    [Fact]
+    public void Lock_sleep_and_the_battery_pause_the_desk_and_each_end_asks_again_at_once()
+    {
+        using var t = new Kit(lively: true, livelySettings: """{ "AppFullscreenPause": 0, "BatteryPause": 0, "RemoteDesktopPause": 0 }""");
+        t.P.Start(); t.O.Start(); t.O.Walls!.Set("a"); t.H.Advance(10);
+        (string Word, Action<bool> Set)[] all = {
+            ("the screen is locked", t.O.Locked), ("the PC is going to sleep", t.O.Asleep),
+            ("the PC is on battery (your Lively rule)", on => t.O.Battery(new JsonObject { ["ok"] = true, ["present"] = true, ["ac"] = !on })),
+        };
+        foreach (var (word, set) in all) {
+            set(true);
+            Assert.Equal((true, false, word), (t.O.Now.Desk.Paused, t.O.Now.Desk.Unload, t.O.Now.Desk.PauseReason));
+            t.H.Advance(10);
+            int asked = t.Asked;
+            set(false);
+            t.H.Advance(1);
+            Assert.Equal((asked + 1, false), (t.Asked, t.O.Now.Desk.Paused));
+        }
+    }
+
+    [Fact]
+    public void Who_asks_later_gets_the_wallpaper_of_the_moment_and_every_kind_of_change_is_told()
+    {
+        using var t = new Kit();
+        t.P.Start(); t.O.Start(); t.H.Advance(100);
+        int Told(Action a) { int was = t.Told; a(); t.H.Advance(10); return t.Told - was; }
+        Assert.True(Told(() => t.O.Walls!.Set("b")) >= 1, "a pick");
+        Assert.True(Told(() => t.O.Walls!.SetPaused(true)) >= 1, "a pause");
+        Assert.True(Told(() => t.O.Walls!.SetPaused(false)) >= 1, "its end");
+        Assert.True(Told(() => t.O.Walls!.SetProp("b", "scaler", 1)) >= 1, "a look");
+        var (desk, _) = t.O.Now;   // what a desktop layer that is made again is given
+        Assert.Equal((true, "b", "fill"), (desk.Ok, desk.Item!.Id, desk.Item.Look.Fit));
+    }
+
+    /// The one Lively was showing is copied first and is on the desktop while the rest are still being copied.
+    [Fact]
+    public void The_first_start_brings_Livelys_library_over_with_its_own_pick_on_the_desktop_early()
+    {
+        using var t = new Kit(lively: true);
+        t.K.SeedJson(new JsonObject { ["version"] = 1, ["selected"] = null, ["items"] = new JsonArray(), ["removed"] = new JsonArray(), ["lively"] = new JsonObject { ["importedAt"] = null }, ["userPaused"] = false });
+        foreach (var id in new[] { "aaa", "bbb", "ccc" }) t.K.LivelyItem(id, $$"""{ "Title": "{{id}}", "Type": 11, "FileName": "{{id}}.jpg" }""", id + ".jpg");
+        t.K.Dir.Write(@"lively\WallpaperLayout.json", new JsonArray(new JsonObject { ["LivelyInfoPath"] = t.K.Dir.File(@"lively\Library\wallpapers\bbb") }).ToJsonString());
+        var seen = new List<(int?, string?)>();
+        t.O.Changed += () => seen.Add((t.O.Walls?.Importing?.Done, t.O.Now.Desk.Item?.Id));
+        t.O.Start();
+        t.H.Advance(100);
+        Assert.Contains((1, "bbb"), seen);
+        Assert.Null(t.O.Walls!.Importing);
+        Assert.Equal((3, "bbb"), (t.O.Walls.Cards().Count, t.O.Now.Desk.Item!.Id));
+        Assert.NotNull((string?)t.K.OnDisk()["lively"]!["importedAt"]);
+    }
 }

@@ -168,6 +168,61 @@ public class CornersFeatureTests
         Assert.Equal(2, k.Scans);
     });
 
+    [Theory]   // CORN-025: 1920 x 1080 at 125 % is 1536 x 864 to the corners; pixels taken as they are would never be in one
+    [InlineData(1919, 1079, 0, 0, 1.25, "br", 1536, 864)]
+    [InlineData(1700, 900, 0, 0, 1.25, null, 1536, 864)]
+    [InlineData(2, 1078, 0, 0, 1.5, "bl", 1280, 720)]
+    public void The_pointer_is_in_a_corner_at_every_scale(int x, int y, int left, int top, double scale, string? corner, int w, int h)
+    {
+        var p = Win32CornerPointer.InDip(x, y, left, top, scale);
+        Assert.Equal(corner, CornerRules.CornerAt(p, new DipRect(0, 0, w, h)));
+    }
+
+    [Fact]
+    public void On_a_second_display_the_pointer_is_counted_from_its_own_corner_at_its_own_scale()
+    {
+        var p = Win32CornerPointer.InDip(1920 + 300, 150, 1920, 0, 1.5);
+        Assert.Equal(new DipPoint(1280 + 200, 100), p);
+    }
+
+    [Theory]   // CORN-043
+    [InlineData("switched off")]
+    [InlineData("a game")]
+    [InlineData("the end")]
+    public void Stopped_while_the_window_in_front_is_checked_nothing_is_run(string how) => T(async k =>
+    {
+        var answer = k.R.Platform.Hold("gamemode.scan");
+        k.P.Pt = Br; k.Ms(400); await Task.Yield();
+        Assert.Equal(1, k.Scans);                           // the check is out, not answered
+        if (how == "switched off") k.R.Host.SetEnabled("corners", false, "the tray");
+        else if (how == "a game") await k.R.Host.RestAllAsync("a game runs");
+        else await k.R.Host.StopAllAsync("the test ended");
+        answer();
+        for (int i = 0; i < 5; i++) await Task.Yield();
+        Assert.DoesNotContain(k.R.Platform.Calls, c => c.Verb == "hotcorners.desktop");
+        Assert.True(k.R.Logged("bottom-right corner -> Show desktop: not run: the corners stopped while the window in front was checked"));
+    });
+
+    [Fact]   // CORN-029
+    public void Another_display_is_picked_up_at_the_next_look_after_two_seconds_and_no_list_keeps_the_last() => T(async k =>
+    {
+        var corner = new DipPoint(3454, 1078);              // the bottom right of a second display that is not there yet
+        k.P.Pt = corner; k.Ms(400); await Task.Yield();
+        Assert.Equal(0, k.Scans);
+        k.P.Pt = Mid;
+        k.P.Screens.Add(new DipRect(1536, 0, 1920, 1080));
+        k.Ms(2100);                                         // the list is read again at most every 2 s
+        k.P.Pt = corner; k.Ms(500); await Task.Yield();
+        Assert.Equal(1, k.Scans);
+        Assert.True(k.R.Logged("bottom-right corner -> Show desktop:"));
+
+        k.P.Pt = Mid;
+        k.P.Screens.Clear();                                // Windows gives no list: the last one stands
+        k.Ms(2100);
+        k.P.Pt = Tl; k.Ms(500); await Task.Yield();
+        Assert.Equal(2, k.Scans);
+    }, before: k => k.P.CanWatch = false);
+
     [Fact]
     public void A_pointer_that_cannot_be_watched_falls_back_to_the_100_ms_poll_and_says_why() => T(async k =>
     {

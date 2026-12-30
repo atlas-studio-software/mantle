@@ -125,9 +125,12 @@ public sealed class GlassKeeper(GlassKeeperOptions o)
         (_wall, _shared, _shares) = (wall, shared, shares);
         if (!another && !news && !record) return;
         if (another) { _turn++; _asking = false; }   // a newer wallpaper wins over the one that is being asked for
-        if (!Open) { if (another) { _got = null; _has = null; _jpeg = null; _last = null; } return; }
+        if (!Open) { if (another) { _got = null; _has = null; _jpeg = null; _last = null; Missed(); } return; }
         Choose(news, why);
     }
+
+    /// Nothing dark is open and no answer is coming any more: whoever waits is told, so the next dark layer asks afresh instead of waiting for ever.
+    void Missed() => End(new(false, "", null, "nothing dark is open"));
 
     /// <summary>The record's still will not open: choose again without it.</summary>
     public void SharedFailed()
@@ -155,7 +158,7 @@ public sealed class GlassKeeper(GlassKeeperOptions o)
         if (c.From == GlassFrom.Nothing && w.Starting) c = GlassStill.Choose(PlayerStill.Loading, Loading, _has, w.Key, w.Ok, shared, windows: false);
         else if (c.From == GlassFrom.Nothing && w.Resting == null) {
             long left = _shares ? (long)Share.TotalMilliseconds - (o.Clock() - _since) : 0;
-            if (left > 0) { _wait ??= new(); int t = ++_turn; o.Later(TimeSpan.FromMilliseconds(left), () => { if (t == _turn && Open) Choose(true, why); }); }
+            if (left > 0) { _wait ??= new(); int t = ++_turn; o.Later(TimeSpan.FromMilliseconds(left), () => { if (t != _turn) return; if (Open) Choose(true, why); else Missed(); }); }
             else Ask(w, why, changed);
             return;
         }

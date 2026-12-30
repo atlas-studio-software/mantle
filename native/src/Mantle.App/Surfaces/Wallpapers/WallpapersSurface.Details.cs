@@ -41,6 +41,7 @@ internal sealed partial class WallpapersSurface
 
         _hint = Words("walls.hint", 13, "LvBarInk2");
         _name = Words("walls.name", 16, "LvBarInk", semi: true);
+        AutomationProperties.SetHeadingLevel(_name, AutomationHeadingLevel.Level2);
         _meta = Words("walls.meta", 12, "LvBarInk2");
         _meta.Margin = new Thickness(0, 2, 0, 0);
         _sideCredit = LinkButton("walls.side.credit");

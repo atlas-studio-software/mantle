@@ -56,6 +56,34 @@ public class WallpaperShareTests
     }
 
     [TestMethod]
+    public void A_window_lies_on_the_wallpaper_in_the_dark_and_a_change_of_theme_asks_only_when_it_is_dark()
+    {
+        using var w = Walls.Up("glass-window", "dark", null, ("p1", "picture", "a.png", Walls.Png(Green)), ("p2", "picture", "b.png", Walls.Png(Purple)));
+        w.Do("set p1");
+        w.Is("picture running p1 loaded 1", "the picture is on the desktop");
+        w.Second("--test-surface=show:settings");
+        Host.LogContains(() => w.Log, "levitate settings: frost", "the window has the picture under it", 15000);
+        IntPtr h = IntPtr.Zero;
+        Assert.IsTrue(Host.Until(() => (h = Win32.WindowsOf(w.Proc.Id, "Mantle Settings").FirstOrDefault()) != IntPtr.Zero, 5000), "the Settings window is up");
+        Assert.IsTrue(GetWindowRect(h, out var r), "its place");
+        var top = new Rectangle(r.Left + (r.Right - r.Left) / 2, r.Top + 5, 4, 4);   // the empty strip over everything in it
+        Assert.IsTrue(Host.Until(() => Walls.At(top) is var c && c.G > c.R + 5 && c.G > c.B + 5, 8000), $"the green comes through the window, the screen has {Walls.At(top)}:\n{Glass(w)}");
+
+        int Shows() => w.Log.Split("glass: the glass now shows").Length - 1;
+        w.Second("--test-theme=light");
+        Host.LogContains(() => w.Log, "mantle: test-theme light: ok", "the theme is light", 8000);
+        int before = Shows();
+        w.Do("set p2");
+        w.Is("picture running p2 loaded 1", "the other one took over");
+        Assert.AreEqual(before, Shows(), "in light nothing asks for the wallpaper's picture:\n" + Glass(w));
+
+        w.Second("--test-theme=dark");
+        Assert.IsTrue(Host.Until(() => Shows() > before, 10000), "dark again: a fresh picture is asked for:\n" + Glass(w));
+        Assert.IsTrue(Host.Until(() => Walls.At(top) is var c && c.R > c.G + 5 && c.B > c.G + 5, 10000), $"and it is the new wallpaper's, the screen has {Walls.At(top)}:\n{Glass(w)}");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
+
+    [TestMethod]
     public void The_wallpaper_is_shared_with_its_fit_and_Windows_is_left_alone()
     {
         string windows = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-walls-windows-" + Guid.NewGuid().ToString("N")[..6] + ".png");
@@ -70,6 +98,9 @@ public class WallpaperShareTests
             var mine = Shared(w, r => (string?)r["id"] == "p1", "the wallpaper of the library is shared");
             Near(mine, 0.5, Green, "the wallpaper");
             Near(mine, 0.03, Green, "it fills the width: Fit is Cover");
+            byte[] file = File.ReadAllBytes((string)mine["still"]!);
+            int table = file.AsSpan().IndexOf(new byte[] { 0xFF, 0xDB });   // a JPEG's first number table: its first step is 3 at quality 90
+            Assert.IsTrue(table > 0 && file[table + 5] == 3, $"the still is a JPEG of quality 90, its first step is {(table > 0 ? file[table + 5] : -1)}");
             Host.LogContains(() => w.Log, "Test run: Windows' wallpaper is left alone", "Windows is not changed", 8000);
             Host.LogContains(() => w.Log, "Test run: the lock screen is left alone", "nor the lock screen", 8000);
             Rectangle bar = Island(w);

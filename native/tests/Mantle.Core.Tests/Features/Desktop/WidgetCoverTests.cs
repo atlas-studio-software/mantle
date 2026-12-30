@@ -46,6 +46,7 @@ public class WidgetCoverTests
         var c = WidgetCover.Decide(Areas, new[] { W("Small", 100, 50, 200, 100) }, Own);
         Assert.True(c.Is("clock")); Assert.False(c.Is("stats"));
         Assert.Equal("clock (by Small)", c.Words());
+        Assert.Equal("clock", c.Words(named: false));   // what a real run's log gets: no title of the user's windows
         Assert.Equal("clock=1,stats=0", c.Sig());
         // an untitled window is named by its class
         Assert.Equal("Chrome_WidgetWin_1", WidgetCover.Decide(Areas, new[] { W("", 0, 0, 999, 999, "Chrome_WidgetWin_1") }, Own).By["clock"]);

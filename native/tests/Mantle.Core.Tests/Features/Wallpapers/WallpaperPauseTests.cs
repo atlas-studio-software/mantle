@@ -158,4 +158,36 @@ public class WallpaperPauseTests
         p.OnBattery(true);
         Assert.Equal(2, asks);
     }
+
+    [Fact]
+    public void The_rules_say_what_Mantle_cannot_do_and_only_then()
+    {
+        WallpaperRuleLine At(WallpaperRules r, string label, bool? card = true) => WallpaperPause.Lines(r, card).Single(l => l.Label == label);
+        Assert.Equal(("pause", false, "Mantle cannot read battery saver, so this rule is not applied."),
+            (At(D with { PowerSave = "pause" }, "Battery saver").Value, At(D with { PowerSave = "pause" }, "Battery saver").Honoured, At(D with { PowerSave = "pause" }, "Battery saver").Note));
+        Assert.Equal((true, ""), (At(D, "Battery saver").Honoured, At(D, "Battery saver").Note));
+        foreach (string a in new[] { "all", "gamemode", "grid" }) {
+            var l = At(D with { Algorithm = a }, "Which windows count");
+            Assert.Equal(("the window in front", false), (l.Value, l.Honoured));
+            Assert.Contains($"\"{a}\"", l.Note);
+            Assert.Contains("a small window over a maximised one keeps the wallpaper playing", l.Note);
+        }
+        Assert.Equal("", At(D, "Which windows count").Note);
+        Assert.Equal(new[] { "An app is full screen or maximised", "Another app has focus", "Which windows count", "On battery", "Remote desktop", "Battery saver", "Per-app rules",
+            "Mouse to web wallpapers", "Video decoding", "Sound" }, WallpaperPause.Lines(D, true).Select(l => l.Label));
+        Assert.Equal("Checked when Mantle starts; a session that becomes remote later is not noticed.", At(D, "Remote desktop").Note);
+        Assert.Equal(("keep playing", "none", "muted"), (At(D, "Another app has focus").Value, At(D, "Per-app rules").Value, At(D, "Sound").Value));
+        Assert.Equal(("on the graphics card", "on the processor"), (At(D, "Video decoding").Value, At(D, "Video decoding", false).Value));
+        Assert.Contains("costs more processor time", At(D, "Video decoding", false).Note);
+        Assert.Equal(("off", "cursor position"), (At(D with { InputForward = 0 }, "Mouse to web wallpapers").Value, At(D, "Mouse to web wallpapers").Value));
+    }
+
+    [Fact]
+    public void Without_power_events_it_says_what_will_not_pause()
+    {
+        var (p, log) = Pauser();
+        p.NoPowerEvents("error 5");
+        Assert.Equal("power events are not available (error 5); lock and sleep do not pause the wallpaper", Assert.Single(log));
+        Assert.False(p.Now.Paused);
+    }
 }

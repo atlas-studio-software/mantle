@@ -45,6 +45,10 @@ public class WallpaperPropsTests
         var set = WallpaperProps.For(Item("gif", new JsonObject { ["scaler"] = 1, ["unknown"] = 2 }), "");
         Assert.Equal("{\"scaler\":1}", set.Values.ToJsonString());
         Assert.Equal(new[] { "None", "Stretch", "Fit", "Fill" }, set.Props[0].Items);
+        Assert.Equal("3", set.Props[0].Default!.ToJsonString());
+        Assert.Equal("None: actual size. Stretch: fill the screen, ignoring shape. Fit: whole picture, bars if needed. Fill: cover the screen, cropping the edges.", set.Props[0].Help);
+        Assert.Equal(new[] { "speed 0.25..5 by 0.01 from 1", "saturation -100..100 by 1 from 0", "hue -100..100 by 1 from 0", "brightness -100..100 by 1 from 0", "contrast -100..100 by 1 from 0" },
+            WallpaperProps.For(Item("video"), "").Props.Where(p => p.Type == "slider").Select(p => FormattableString.Invariant($"{p.Name} {p.Min}..{p.Max} by {p.Step} from {p.Default}")));
     }
 
     [Fact]

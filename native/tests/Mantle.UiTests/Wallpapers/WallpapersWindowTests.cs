@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Text;
 using System.Text.RegularExpressions;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Mantle.UiTests.Files;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -45,6 +46,36 @@ public class WallpapersWindowTests
         r.ClickCard("Made up p2");
         r.Key(VirtualKeyShort.ESCAPE);
         Assert.IsTrue(Host.Until(() => !r.IsUp(), 5000), "Esc did not close the window");
+    }
+
+    [TestMethod]
+    public void The_head_moves_the_window_its_buttons_do_not_and_Minimise_puts_it_away()
+    {
+        using var r = new WallsWindow("head", items: WallsWindow.Pictures(2));
+        Assert.AreEqual(WallsWindow.Title, r.Win.Name);
+        Assert.IsTrue(r.El("walls.island").BoundingRectangle.Top - r.Win.BoundingRectangle.Top < 10, "Windows' own title bar is above it");
+        int pct = FrameProbe.PrimaryScale();
+        void Drag(Point from)
+        {
+            FilesRun.MoveTo(from);
+            Mouse.Down(MouseButton.Left);
+            try { Thread.Sleep(80); FilesRun.MoveTo(new Point(from.X + 60, from.Y + 40), 20); }
+            finally { Mouse.Up(MouseButton.Left); }
+            Wait.UntilInputIsProcessed();
+        }
+        var was = r.Win.BoundingRectangle;
+        Drag(new Point(was.X + was.Width / 3, was.Y + 26 * pct / 100));       // the middle of its 52 px head
+        r.Until(() => Math.Abs(r.Win.BoundingRectangle.X - was.X - 60) <= 6 && Math.Abs(r.Win.BoundingRectangle.Y - was.Y - 40) <= 6, "the head did not move the window with the mouse");
+        was = r.Win.BoundingRectangle;
+        var b = r.El("walls.add").BoundingRectangle;
+        Drag(new Point(b.X + b.Width / 2, b.Y + b.Height / 2));
+        Thread.Sleep(300);
+        Assert.AreEqual(was, r.Win.BoundingRectangle, "a button in the head moved the window");
+        r.Click("walls.minimise");
+        var state = r.Win.Patterns.Window.Pattern.WindowVisualState;
+        r.Until(() => state.Value == FlaUI.Core.Definitions.WindowVisualState.Minimized, "Minimise did not put it away");
+        r.Open();
+        r.Until(() => state.Value == FlaUI.Core.Definitions.WindowVisualState.Normal && r.Win.BoundingRectangle == was, "opening it again did not bring it back to its place");
     }
 
     [TestMethod]
@@ -158,6 +189,38 @@ public class WallpapersWindowTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// One window for the wide layout, for a list that changes under the keyboard, and for the folder button.
+    [TestMethod]
+    public void The_wide_window_holds_its_places_and_a_folder_with_a_page_comes_in()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "mantle-walls-folder-" + Guid.NewGuid().ToString("N")[..8]), page = Path.Combine(dir, "Made up page");
+        Directory.CreateDirectory(page);
+        try
+        {
+            File.WriteAllText(Path.Combine(page, "index.html"), "<!doctype html><title>x</title><body style='background:#246'></body>");
+            File.WriteAllBytes(Path.Combine(page, "thumb.png"), WallsWindow.Scene(5));
+            using var r = new WallsWindow("folder", env: new Dictionary<string, string> { ["MANTLE_TEST_WALLS_FOLDER"] = page }, items: WallsWindow.Pictures(8));
+            double pct = FrameProbe.PrimaryScale() / 100.0;
+            r.ClickCard("Made up p2");
+            var (side, grid) = (r.El("walls.side").BoundingRectangle, r.El("walls.grid").BoundingRectangle);
+            Assert.IsTrue(side.Left >= grid.Right - 2 && Math.Abs(side.Width - 340 * pct) <= 40 * pct, $"the details are {side.Width / pct:0} wide, not about 340");
+            Assert.IsTrue(r.Cards().Min(c => c.BoundingRectangle.Width) >= 196 * pct - 2, "a card is narrower than 196");
+            Assert.IsTrue(r.El("walls.name").BoundingRectangle.Top - side.Top > 150 * pct, "there is no large picture over the title");
+            Assert.AreEqual("Made up p2", r.Text("walls.name"));
+            Assert.AreEqual(80052, Convert.ToInt32(r.El("walls.name").Properties.HeadingLevel.Value), "the title is not a heading");
+            r.Shot("wide");
+            // Something else changes the list: the cards stay the same cards, with the keyboard where it was.
+            r.Up.Do("set p3");
+            r.Until(() => r.Card("Made up p3") is { } c && WallsWindow.OnDesktop(c), "the card does not say it is on the desktop");
+            Assert.IsTrue(r.Card("Made up p2")!.Properties.HasKeyboardFocus.Value, "the change took the keyboard from the card");
+            r.Click("walls.addFolder");
+            r.Until(() => r.Cards().Count == 9, "the folder did not come in", 20000);
+            Assert.AreEqual("web", (string?)r.Library["items"]![8]!["type"]);
+            Assert.IsTrue(File.Exists(Path.Combine(page, "index.html")), "adding moved his folder instead of copying it");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestMethod]
     public void An_empty_library_says_so_and_leads_to_the_built_in_photos()
     {
@@ -174,6 +237,7 @@ public class WallpapersWindowTests
         r.Until(() => r.Selected is { Length: > 0 } && r.Cards().Any(WallsWindow.OnDesktop), "Shuffle put nothing on the desktop", 15000);
         Assert.IsFalse(r.Has("walls.remove"), "a built-in photo offers Remove");
         Assert.IsTrue(r.Has("walls.side.credit"), "a built-in photo does not name its photographer");
+        Assert.IsTrue(r.Has("walls.credit"), "the line under the photos is not there");
     }
 
     [TestMethod]
@@ -218,6 +282,14 @@ public class WallpapersWindowTests
         var win = r.Win.BoundingRectangle;
         foreach (var id in new[] { "walls.set", "walls.add", "walls.close" }) Assert.IsTrue(win.Contains(r.El(id).BoundingRectangle), id + " is cut off");
         r.Shot("narrow");
+        // The large picture gives its room to the buttons, and nothing is wider than the window.
+        Assert.IsTrue(r.El("walls.name").BoundingRectangle.Top - r.El("walls.side").BoundingRectangle.Top < 60 * pct / 100, "the large picture is still there");
+        r.Click("walls.tab.builtin");
+        r.Until(() => r.Has("walls.chip.city"), "the built-in photos did not come");
+        var chips = r.Ids().Where(i => i.StartsWith("walls.chip.")).Select(i => r.El(i).BoundingRectangle).ToArray();
+        Assert.IsTrue(chips.All(win.Contains), "a kind of photo is cut off");
+        Assert.IsTrue(chips.Select(c => c.Top).Distinct().Count() > 1, "the kinds do not wrap");
+        Assert.IsFalse(r.Has("walls.credit"), "the line under the photos is still there");
         r.Resize(200, 200);
         win = r.Win.BoundingRectangle;
         Assert.IsTrue(win.Width >= 760 * pct / 100 - 2 && win.Height >= 480 * pct / 100 - 2, $"the window went under its smallest size: {win.Width} x {win.Height}");

@@ -59,7 +59,7 @@ public interface IWallpaperShelf
 }
 
 /// <summary>The real library behind the window.</summary>
-/// <param name="videoOnGraphicsCard">What the player found: true, false, or null while it is not known</param>
+/// <param name="videoOnGraphicsCard">Whether this PC decodes video on its graphics card: true, false, or null when it cannot be told. For tests; normally <see cref="VideoOnCard"/></param>
 public sealed class LibraryShelf(Wallpapers walls, bool test, Func<bool?>? videoOnGraphicsCard = null) : IWallpaperShelf
 {
     public event Action? Changed { add => walls.LibraryChanged += value; remove => walls.LibraryChanged -= value; }
@@ -73,7 +73,7 @@ public sealed class LibraryShelf(Wallpapers walls, bool test, Func<bool?>? video
             BuiltInOk = walls.Presets.Ok, BuiltInReason = walls.Presets.Reason, BuiltInNote = walls.Presets.Note, Categories = walls.Presets.Categories,
             State = walls.State(), UserPaused = walls.Library.UserPaused, Importing = walls.Importing,
             Report = LivelyLibrary.LastReport(walls.Library), LivelyInstalled = walls.Lively.Installed,
-            Rules = WallpaperPause.Lines(rules, videoOnGraphicsCard?.Invoke()), RulesFromLively = rules.FromLively, LivelySettings = walls.Lively.SettingsReason,
+            Rules = WallpaperPause.Lines(rules, (videoOnGraphicsCard ?? VideoOnCard.Answer)()), RulesFromLively = rules.FromLively, LivelySettings = walls.Lively.SettingsReason,
             Dir = walls.Library.Dir, Test = test,
         };
     }

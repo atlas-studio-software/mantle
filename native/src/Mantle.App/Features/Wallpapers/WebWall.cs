@@ -140,6 +140,7 @@ internal sealed partial class WebWall : IWebWallBed, IDisposable
     /// Everything the page may not do. What is on this list is refused whatever the web view's own default is.
     void Fence(CoreWebView2 c)
     {
+        c.IsMuted = true;                                   // a wallpaper is not a speaker
         var s = c.Settings;
         s.AreHostObjectsAllowed = false;                    // nothing of Mantle's is in reach of a page
         s.IsWebMessageEnabled = true;                       // the bridge, for Mantle's own page only (Heard)

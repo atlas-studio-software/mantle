@@ -255,6 +255,41 @@ public class GlassKeeperTests
         Assert.Equal(new[] { "a", "b" }, r.Asked);
     }
 
+    /// Light = the layer goes down (DesktopUnder.Up with dark false): WALL-303, 305, 307.
+    [Fact]
+    public void A_flip_to_light_asks_nothing_and_a_flip_back_asks_afresh_for_the_wallpaper_of_now()
+    {
+        var r = new Rig { Still = p => new(true, new byte[p.Id == "a" ? 5 : 7], 8, 4, null) };
+        r.Keeper.Up(this);
+        r.Keeper.Moved(Wall("a"), null, false, "start");
+        r.Keeper.Want();                           // a's drawing is still being made
+        r.Keeper.Down(this);                       // light
+        r.Keeper.Moved(Wall("b"), null, false, "b");
+        r.Work();                                  // a's picture lands late
+        Assert.Equal(new[] { "a" }, r.Asked);      // and nobody asked for b
+        r.Keeper.Up(this);                         // dark
+        var t = r.Keeper.Want();
+        r.Work();
+        Assert.Equal(new[] { "a", "b" }, r.Asked);
+        Assert.Equal(7, t.Result.Jpeg!.Length);    // never a's
+    }
+
+    [Fact]
+    public void Light_while_the_record_has_its_time_and_dark_again_still_gives_a_picture()
+    {
+        var r = new Rig();
+        r.Keeper.Up(this);
+        r.Keeper.Moved(Wall("a"), null, true, "start");   // this run writes the record: it gets three seconds first
+        r.Keeper.Want();
+        r.Keeper.Down(this);
+        r.Fire(GlassKeeper.Share);                 // its time is up while nothing dark is open
+        r.Keeper.Up(this);
+        r.Keeper.Want();
+        r.Work();
+        Assert.Equal(new[] { "a" }, r.Asked);
+        Assert.NotNull(r.Got().Jpeg);
+    }
+
     [Fact]
     public void Letting_go_answers_who_still_waits_and_a_late_picture_is_not_kept()
     {

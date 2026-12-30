@@ -182,7 +182,8 @@ public sealed partial class WallpapersWindow : IDisposable
 
     /// <summary>A key press. True = it did something here, so nothing else may act on it.</summary>
     /// <param name="columns">How many cards are in a row now</param>
-    public bool Key(WallpaperKey key, WallpaperPlace place, int columns = 1)
+    /// <param name="held">The key was down already: arrows go on, but one press removes or sets one card</param>
+    public bool Key(WallpaperKey key, WallpaperPlace place, int columns = 1, bool held = false)
     {
         if (key == WallpaperKey.Escape) {
             if (place == WallpaperPlace.Typing) return false;
@@ -198,6 +199,7 @@ public sealed partial class WallpapersWindow : IDisposable
         var shown = Shown();
         if (shown.Count == 0) return false;
         int at = Math.Max(0, shown.ToList().FindIndex(c => c.Id == Focused));
+        if (held && key is WallpaperKey.Enter or WallpaperKey.Delete) return true;
         if (key is WallpaperKey.Enter) { Set(shown[at].Id); return true; }
         if (key is WallpaperKey.Delete) { Remove(shown[at].Id, keyboardInGrid: true); return true; }
         columns = Math.Max(1, columns);

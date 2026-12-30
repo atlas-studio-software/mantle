@@ -76,6 +76,7 @@ internal sealed class DeskPanes
         _stripHead = Head("Needs attention", _stripCount);
         AutomationProperties.SetAutomationId(_stripList, "desktop.strip.list");
         _stripScroll = new ScrollViewer { Content = _stripList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        AutomationProperties.SetAutomationId(_stripScroll, "desktop.strip.scroll");
         var stripBody = new Grid();
         stripBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         stripBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

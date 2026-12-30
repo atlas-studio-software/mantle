@@ -424,7 +424,12 @@ internal sealed partial class WallpapersSurface
         var at = _root.XamlRoot is { } x ? FocusManager.GetFocusedElement(x) : null;
         var place = at is TextBox ? WallpaperPlace.Typing : at is TaskButton { Tag: Tile } ? WallpaperPlace.Grid
             : at is TaskButton b && _tabs.Contains(b) ? WallpaperPlace.Tabs : WallpaperPlace.Elsewhere;
-        if (m.Key(k, place, _columns)) e.Handled = true;
+        bool held = e.KeyStatus.WasKeyDown;
+        if (place != WallpaperPlace.Grid) { if (m.Key(k, place, _columns, held)) e.Handled = true; return; }
+        // A key can be handed over before a click that came first. So a card's key waits for the input that is already here:
+        // Delete right after a click is about the card he clicked, never about the one before it.
+        e.Handled = true;
+        _root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (_shown && ReferenceEquals(m, _model)) m.Key(k, WallpaperPlace.Grid, _columns, held); });
     }
 
     void KeyboardTo(WallpaperGoTo to)

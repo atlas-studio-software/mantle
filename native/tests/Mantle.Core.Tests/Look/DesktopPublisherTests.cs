@@ -427,6 +427,69 @@ public class DesktopPublisherTests
         Assert.Equal(first.Rev, Num(rig.Record()["rev"]));
     }
 
+    [Theory]
+    [InlineData("another wallpaper")]
+    [InlineData("another kind")]
+    [InlineData("another file")]
+    [InlineData("the still is gone")]
+    public async Task A_record_from_the_last_run_that_no_longer_fits_is_published_again(string what)
+    {
+        using var rig = new Rig();
+        var first = await rig.Pub.CheckAsync("start");
+        var pick = rig.Source.Now.Pick!;
+        switch (what) {
+            case "another wallpaper": rig.Source.Now = rig.Source.Now with { Pick = pick with { Id = "windows:bbb" } }; break;
+            case "another kind": rig.Source.Now = rig.Source.Now with { Pick = pick with { Type = "gif" } }; break;
+            case "another file": rig.Source.Now = rig.Source.Now with { Pick = pick with { File = @"C:\pics\other.jpg" } }; break;
+            default: File.Delete(first.Still!); break;
+        }
+        var again = new DesktopPublisher(new DesktopPublisherOptions {
+            Sync = rig.Sync, Files = new SafeFile(WriteGate.Scratch(rig.Dir)), Source = rig.Source, Log = rig.Log.Line,
+        });
+        var o = await again.CheckAsync("start");
+        Assert.Equal("published", o.What);
+        Assert.Equal(first.Rev + 1, o.Rev);
+        Assert.True(File.Exists(LookSyncCore.Str(rig.Record()["still"])));
+    }
+
+    [Fact]
+    public async Task One_check_runs_at_a_time_and_asks_meanwhile_become_one_more_after_it()
+    {
+        using var rig = new Rig();
+        using var inside = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        rig.BeforeRecord = _ => { inside.Set(); go.Wait(10000); };
+        var first = rig.Pub.CheckAsync("start");
+        Assert.True(inside.Wait(10000), "the first check never came to its record");
+        rig.Source.Show("windows:b", "B");
+        var second = rig.Pub.CheckAsync("Windows' wallpaper changed");
+        var third = rig.Pub.CheckAsync("Windows' wallpaper changed");
+        Assert.Same(second, third);                                               // one waits, a later ask joins it
+        await Task.Delay(100);
+        Assert.False(second.IsCompleted);
+        lock (rig.Source.Calls) Assert.Equal(new[] { "current", "still windows:aaa" }, rig.Source.Calls);   // it has not looked yet
+        go.Set();
+        Assert.Equal("published", (await first).What);
+        Assert.Equal("published", (await second).What);
+        Assert.Equal(new[] { "current", "still windows:aaa", "current", "still windows:b" }, rig.Source.Calls);
+        Assert.Equal("B", LookSyncCore.Str(rig.Record()["title"]));               // it looked after the first was done, so it saw the change
+    }
+
+    [Fact]
+    public async Task A_theme_another_app_wrote_a_moment_ago_is_applied_before_the_record_is_written()
+    {
+        using var rig = new Rig();
+        Assert.Equal("published", (await rig.Pub.CheckAsync("start")).What);
+        using var helm = Other(rig.Dir, "helm");
+        rig.BeforeRecord = _ => { var w = helm.PublishAsync("theme", JsonValue.Create("dark")).GetAwaiter().GetResult(); Assert.True(w.Ok, w.Reason); };
+        var seen = new List<string>();
+        rig.Sync.Apply += a => { if (a.Changes["theme"] is { } t) seen.Add(t.GetValue<string>() + " while the record says " + LookSyncCore.Str(rig.Record()["title"])); };
+        rig.Source.Show("windows:b", "B");
+        Assert.Equal("published", (await rig.Pub.CheckAsync("Windows' wallpaper changed")).What);
+        Assert.Equal(new[] { "dark while the record says Snow" }, seen);          // applied once, and before the new record
+        Assert.Equal("B", LookSyncCore.Str(rig.Record()["title"]));
+    }
+
     [Fact]
     public async Task No_picture_publishes_ok_false_with_the_reason()
     {

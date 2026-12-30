@@ -76,7 +76,7 @@ internal sealed partial class DesktopSurface
             if (!c) Unpark(key);
             _panes.SetCovered(key, c, !Reduced, Parked);
         }
-        string words = a.Words();
+        string words = a.Words(named: _ctx.Test);
         if (words != _coverSaid) { _coverSaid = words; _ctx.Log.Line($"covered: {words} ({why})"); }
     }
 

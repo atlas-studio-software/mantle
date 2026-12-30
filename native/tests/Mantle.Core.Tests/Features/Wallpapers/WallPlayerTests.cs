@@ -141,7 +141,7 @@ public class WallPlayerTests
         Assert.Single(_s.On);
         _h.Advance(1000);
         Assert.Empty(_s.On);
-        Assert.Equal("a error " + WallPlayer.NoFrame, _said[^1]);
+        Assert.Equal("a error it did not show a single frame within 20 seconds", _said[^1]);
         _p.Apply(Desk(Item("p"), paused: true), 2);
         _p.Drawn(2);
         Assert.Equal("show p", _s.Take()[^1]);   // no fade while paused
@@ -323,7 +323,7 @@ public class WallPlayerTests
     {
         _p.Apply(Desk(Web("w", "still.jpg")), 1);
         _h.Advance(21_000);
-        Assert.Equal("w error " + WallPlayer.NoFrame, _said[^1]);
+        Assert.Equal("w error the page did not finish loading within 20 seconds", _said[^1]);   // a page's own words, not a video's
         Assert.Equal("picture", _s.On.Values.Single().Item.Type);
         _p.Failed(_s.Last, "the still is broken too");
         _h.Advance(120_000);

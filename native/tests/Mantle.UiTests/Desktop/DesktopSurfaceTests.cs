@@ -147,6 +147,37 @@ public class DesktopSurfaceTests
         } finally { Keep(app, "desktop"); }
     }
 
+    /// DESK-075: more trouble than a short screen has room for. Only the list moves; its heading stays, and all of it is on the screen.
+    [TestMethod]
+    public void A_long_list_of_trouble_scrolls_under_its_heading_in_a_short_window()
+    {
+        Win32.DpiAware();
+        string rows = string.Join(",", Enumerable.Range(1, 12).Select(i => $"[\"Piece {i}\",\"it stopped, so this part of Mantle is not there until it is started again\"]"));
+        string many = Regex.Replace(Fixture, "\"strip\":\\[\\[.*?\\]\\]", "\"strip\":[" + rows + "]");
+        Assert.AreNotEqual(Fixture, many, "the made-up desktop has no strip to fill");
+        using var app = Launch("desk-long", "light", new Dictionary<string, string> { ["MANTLE_TEST_DESKTOP"] = many });
+        Host.LogContains(() => app.Log, "desktop: panes (physical px on screen): clock=", "the panes are placed", 15000);
+        IntPtr h = Layer(app);
+        var win = Host.Uia.FromHandle(h);
+        var list = Find(win, "desktop.strip.scroll");
+        var scroll = list.Patterns.Scroll.Pattern;
+        Assert.IsTrue(Host.Until(() => scroll.VerticallyScrollable.ValueOrDefault, 5000), "twelve rows fit in a short window: nothing to scroll");
+        GetWindowRect(h, out var wr);
+        var pane = Find(win, "desktop.pane.strip");
+        Assert.IsTrue(pane.BoundingRectangle.Bottom <= wr.Bottom, $"the strip runs off the screen: it ends at {pane.BoundingRectangle.Bottom}, the desktop at {wr.Bottom}");
+        var head = win.FindFirstDescendant(cf => cf.ByName("Needs attention").And(cf.ByControlType(ControlType.Text)));
+        Assert.IsNotNull(head, "no heading");
+        var headAt = head!.BoundingRectangle;
+        Assert.IsTrue(headAt.Bottom <= list.BoundingRectangle.Top, "the heading is inside the part that scrolls");
+        int first = Find(win, "desktop.strip.row.0").BoundingRectangle.Top;
+        scroll.SetScrollPercent(-1, 100);
+        Assert.IsTrue(Host.Until(() => scroll.VerticalScrollPercent.ValueOrDefault > 99, 3000), "the list does not scroll to its end");
+        Assert.IsTrue(Host.Until(() => Find(win, "desktop.strip.row.11").BoundingRectangle.Bottom <= wr.Bottom, 3000), "the last row cannot be reached");
+        Assert.AreNotEqual(first, Find(win, "desktop.strip.row.0").BoundingRectangle.Top, "the rows did not move");
+        Assert.AreEqual(headAt, head.BoundingRectangle, "the heading moved with the list");
+        Keep(app, "desktop-long");
+    }
+
     [TestMethod]
     public void Desktop_menu_opens_placed_lists_its_rows_hides_the_widgets_and_keeps_a_failure_up()
     {

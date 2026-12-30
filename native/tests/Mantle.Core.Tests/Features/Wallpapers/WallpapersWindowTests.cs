@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Mantle.Core.Features.Wallpapers;
 using Mantle.Core.Features.Wallpapers.Window;
 using Xunit;
@@ -241,6 +243,21 @@ public class WallpapersWindowTests
         Assert.Equal((null, "No wallpapers yet"), (k.W.Focused, k.S.Empty!.Title));
         Assert.Equal("", k.S.Details.Hint);
         WindowKit.Words(k.W);
+    }
+
+    [Fact]
+    public void A_key_held_down_moves_on_but_removes_and_sets_only_one()
+    {
+        var k = WindowKit.Usual();
+        k.W.Pick("a");
+        Assert.True(k.W.Key(K.Right, P.Grid, 3, held: true));
+        Assert.Equal("b", k.W.Focused);
+        k.W.Key(K.Delete, P.Grid);
+        Assert.True(k.W.Key(K.Delete, P.Grid, 1, held: true));      // the next card has the keys now: Undo brings only one back
+        Assert.Equal(new[] { "a", "c" }, Ids(k));
+        string on = k.S.Subtitle;
+        Assert.True(k.W.Key(K.Enter, P.Grid, 1, held: true));
+        Assert.Equal(on, k.S.Subtitle);
     }
 
     [Fact]
@@ -497,6 +514,56 @@ public class WallpapersWindowTests
         WindowKit.Words(k.W);
     }
 
+    // ---- words and looks no other test reads ----
+
+    [Fact]
+    public void Each_button_and_tab_says_what_it_does()
+    {
+        var k = WindowKit.Usual(); k.Selected = "a";
+        Assert.Equal("Helm's photos, free under the Unsplash License", k.S.Tabs[1].Tip);
+        var d = k.S.Details;
+        Assert.Equal(("Stop the wallpaper moving until you press Play", "Delete (you can undo it)"), (d.Pause!.Tip, d.Remove!.Tip));
+        k.W.TogglePause();
+        Assert.Equal(("Play", "Play the wallpaper again"), (k.S.Details.Pause!.Text, k.S.Details.Pause.Tip));
+        k.W.Pick("b");
+        Assert.Equal(("Set as wallpaper", "Enter"), (k.S.Details.Set!.Text, k.S.Details.Set.Tip));
+        Assert.Equal("Also copies wallpapers you removed from Mantle", k.S.Lively!.Restore!.Tip);
+        var f = WindowKit.Usual(); f.Refuse["read"] = "";
+        Assert.Equal("Something went wrong inside Mantle. Close this window and open it again; if that does not help, restart Mantle.", f.S.Empty!.Text);
+    }
+
+    /// The window's own files, as they are compiled: what it may be painted with. Its colours, corners and rings are made in code.
+    [Fact]
+    public void It_is_painted_with_the_themes_brushes_and_the_accent_marks_the_picked_one_and_the_main_button()
+    {
+        string dir = Path.Combine(WallKit.RepoRoot(), "native", "src", "Mantle.App", "Surfaces");
+        var all = Directory.GetFiles(Path.Combine(dir, "Wallpapers"), "Wallpapers*.cs").SelectMany(File.ReadAllLines).Where(l => !l.TrimStart().StartsWith("//")).ToArray();
+        string[] With(string p) => all.Where(l => Regex.IsMatch(l, p)).Select(l => l.Trim()).ToArray();
+        // every brush asked for by name is one of the theme's
+        var names = all.SelectMany(l => Regex.Matches(l, @"_ui\.B\(""(\w*)""").Select(m => m.Groups[1].Value)).Distinct().ToArray();
+        Assert.True(names.Length >= 6, "the scan found next to nothing");
+        Assert.All(names.Where(n => n != ""), n => Assert.StartsWith("Lv", n));   // "" is the see-through one
+        // WALL-015: filled with the accent are the tick and the main button (as it is made, and as it can be pressed or not), nothing else
+        Assert.Single(With(@"Background = _ui\.B\(OwnedInk\.AccentKey\)"));
+        Assert.Equal(2, With(@"\.Fills\(.*AccentKey").Length);
+        Assert.Empty(With(@"(Background = _ui\.B|Fills)\(""LvBarWarn"));
+        Assert.Empty(With("GradientBrush|DropShadow|ThemeShadow"));
+        // WALL-043: the card in the details has the grey wash, a hovered one the faint wash; pressed is the shared button's own
+        Assert.Single(With(@"b\.Fills\(c\.Focused \? ""LvBarFillOn"" : """", c\.Focused \? ""LvBarFillOn"" : ""LvBarFillHover""\)"));
+        // WALL-016: one thing fades, and not for a person who asked for less movement
+        Assert.Contains("if (!LevitateMotion.Reduced())", Assert.Single(With("BrushTransition|Storyboard|KeyFrame|ImplicitAnimation|ThemeTransition")));
+        // WALL-046: the picture of a card that cannot play is dimmed
+        Assert.Single(With(@"Photo\.Opacity = c\.Bad \? \.45 : 1;"));
+        // WALL-017: the app's own font and the usual pointer everywhere
+        Assert.Empty(With("ProtectedCursor|InputSystemCursor|FontFamily"));
+        // WALL-018: the ring of the keyboard, on every button of the window
+        string button = File.ReadAllText(Path.Combine(dir, "TaskManagerWindow", "TaskUi.cs")).Split("class TaskButton : ContentControl")[1];
+        Assert.Contains("UseSystemFocusVisuals = true; FocusVisualPrimaryThickness = new Thickness(2)", button);
+        Assert.Contains("FocusVisualPrimaryBrush = ui.B(OwnedInk.AccentKey)", button);
+        Assert.Contains("_down ? \"LvBarFillPressed\"", button);
+        Assert.Empty(With(@"new (Button|HyperlinkButton|ToggleButton)\b"));
+    }
+
     // ---- adding ----
 
     [Fact]
@@ -549,6 +616,31 @@ public class WallpapersWindowTests
         k.W.Drop(new[] { "x" }, files: true);
         Assert.False(k.S.Dropping);
         Assert.Equal("add 1", k.Calls.Single());
+    }
+
+    [Fact]
+    public void A_drop_with_nothing_to_add_says_why()
+    {
+        foreach (var (files, why) in new[] { (true, "Mantle could not read where the dropped files are on disk. Drop files or folders from File Explorer."), (false, "only files and folders can be dropped here.") }) {
+            var k = WindowKit.Usual();
+            k.W.DragEnter(true);
+            k.W.Drop(Array.Empty<string>(), files);
+            Assert.False(k.S.Dropping);
+            Assert.Empty(k.Calls);
+            Assert.Equal(("Nothing was added:", why, true), (k.S.Notice!.Strong, k.S.Notice.Text, k.S.Notice.Bad));
+        }
+    }
+
+    /// The side is never left empty: the hint in it is only for a view that has cards and no focus, and there is none.
+    [Fact]
+    public void Something_is_always_in_the_details_while_there_is_a_card()
+    {
+        var k = WindowKit.Usual();
+        void Has() { Assert.NotNull(k.W.Focused); Assert.Equal("", k.S.Details.Hint); Assert.NotEqual("", k.S.Details.Title); }
+        Has();
+        k.W.Switch(WallpaperView.BuiltIn); Has();
+        k.W.Switch(WallpaperView.Library); Has();
+        k.W.Key(K.Delete, P.Grid); Has();
     }
 
     [Fact]

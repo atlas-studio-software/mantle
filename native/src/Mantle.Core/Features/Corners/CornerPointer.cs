@@ -81,8 +81,7 @@ public sealed class Win32CornerPointer : ICornerPointer
             if (!GetCursorPos(out var p)) return (null, "Windows would not say where it is (GetCursorPos failed: the sign-in or lock screen has the input)");
             IntPtr mon = MonitorFromPoint(p, 2 /* MONITOR_DEFAULTTONEAREST */);
             if (!Monitor(mon, out var r, out double s)) return (null, "the display under the cursor could not be read");
-            var o = DipOrigin(r, s);
-            return (new DipPoint(o.X + (p.X - r.Left) / s, o.Y + (p.Y - r.Top) / s), null);
+            return (InDip(p.X, p.Y, r.Left, r.Top, s), null);
         } catch (Exception e) { return (null, "the pointer could not be read: " + PlatformWords.Why(e)); }
     }
 
@@ -126,6 +125,8 @@ public sealed class Win32CornerPointer : ICornerPointer
 
     /// A monitor's DIP origin: its physical origin divided by its own scale (Electron's rule for a display at 0,0 and
     /// for same-scale neighbours; mixed-scale neighbours may gain a gap, see docs/lanes/desktop.md).
+    /// A point in physical pixels on a monitor whose top left is (left, top), at that monitor's scale.
+    public static DipPoint InDip(int x, int y, int left, int top, double s) => new(Math.Round(left / s) + (x - left) / s, Math.Round(top / s) + (y - top) / s);
     static DipPoint DipOrigin(RECT r, double s) => new(Math.Round(r.Left / s), Math.Round(r.Top / s));
 
     static bool Monitor(IntPtr mon, out RECT r, out double scale) => Monitor(mon, out r, out scale, out _);

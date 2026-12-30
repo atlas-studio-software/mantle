@@ -29,7 +29,7 @@ public interface IWallScreen
 public sealed class WallPlayer : IDisposable
 {
     public static readonly TimeSpan LoadWait = TimeSpan.FromSeconds(20), RetryWait = TimeSpan.FromSeconds(1.5), RetryGap = TimeSpan.FromSeconds(60), MoveWait = TimeSpan.FromSeconds(5);
-    public const string NoFrame = "it did not show a single frame within 20 seconds";
+    public const string NoFrame = "it did not show a single frame within 20 seconds", NoPage = "the page did not finish loading within 20 seconds";
     public const string NoKind = "this version of Mantle cannot show this kind of wallpaper, so the desktop shows Windows' own wallpaper";
     public const string Stuck = "it did not move again after a pause";
 
@@ -118,7 +118,7 @@ public sealed class WallPlayer : IDisposable
     void WatchLoad(Slot s)
     {
         _load?.Dispose(); _load = null;
-        if (!s.Held) _load = _after(LoadWait, () => { _load = null; if (_coming == s) Fail(s.Item, NoFrame, s.Still); });
+        if (!s.Held) _load = _after(LoadWait, () => { _load = null; if (_coming == s) Fail(s.Item, s.Item.Type == WallpaperKinds.Web ? NoPage : NoFrame, s.Still); });
     }
 
     void Settle(Slot s, DeskItem item, bool held)

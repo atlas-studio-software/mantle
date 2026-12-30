@@ -45,13 +45,14 @@ public sealed record CoverAnswer(bool On, IReadOnlyDictionary<string, bool> Cove
         return sb.ToString();
     }
 
-    /// For the log: "clock (by Notepad), stats (by Notepad)" or "nothing".
-    public string Words()
+    /// For the log: "clock (by Notepad), stats (by Notepad)" or "nothing". A window's title is the user's own (a letter, a page, a person),
+    /// so only a test run, whose windows are made up, asks for it by name.
+    public string Words(bool named = true)
     {
         var keys = new List<string>(Covered.Keys);
         keys.Sort(StringComparer.Ordinal);
         var parts = new List<string>();
-        foreach (var k in keys) if (Is(k)) parts.Add(By.TryGetValue(k, out var b) && !string.IsNullOrEmpty(b) ? $"{k} (by {b})" : k);
+        foreach (var k in keys) if (Is(k)) parts.Add(named && By.TryGetValue(k, out var b) && !string.IsNullOrEmpty(b) ? $"{k} (by {b})" : k);
         return parts.Count == 0 ? "nothing" : string.Join(", ", parts);
     }
 }

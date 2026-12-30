@@ -21,7 +21,9 @@ public class LivelyLibraryTests
     {
         using var k = new WallKit();
         var none = Of(k);
-        Assert.Equal(WallpaperRules.Defaults, none.ReadRules());
+        var d = none.ReadRules();
+        Assert.Equal(WallpaperRules.Defaults, d);
+        Assert.Equal(("pause", "ignore", "ignore", "pause", "ignore", "foreground", 1d, false), (d.Fullscreen, d.Focus, d.Battery, d.Remote, d.PowerSave, d.Algorithm, d.InputForward, d.FromLively));
         Assert.StartsWith("Lively Wallpaper is not installed", none.SettingsReason);
         k.Dir.Write(@"lively\Settings.json", "[]");
         var l = Of(k);
