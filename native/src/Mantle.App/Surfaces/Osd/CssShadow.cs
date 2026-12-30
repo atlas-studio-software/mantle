@@ -41,6 +41,13 @@ internal static class CssShadow
         new(0, 26, 56, -28, 14, 18, 38, .30),
     };
 
+    /// glass-light.css dark --lg-drop-dn: 0 2px 6px rgba(0,0,0,.30), 0 12px 32px rgba(0,0,0,.32).
+    public static readonly Layer[] DarkDropDn =
+    {
+        new(0, 2, 6, 0, 0, 0, 0, .30),
+        new(0, 12, 32, 0, 0, 0, 0, .32),
+    };
+
     /// The layers round every box (w x h physical px, <paramref name="scale"/> px per DIP) into <paramref name="px"/>
     /// (w x h x 4 bytes or more), on ANY thread and never on the UI thread: the three Gaussians are plain arithmetic, and
     /// they held it for ~0.8 s at start on a CI runner (lane native-r8-startup). The bitmap is then made there with

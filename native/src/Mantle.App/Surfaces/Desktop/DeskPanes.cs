@@ -18,7 +18,7 @@ namespace Mantle.App.Surfaces.Desktop;
 /// GlassBox, inside the pane so its fade carries it); no still: the fill --lg-fill-pop / --lg-fill-fb. Code-built (no XamlReader:
 /// AOT), every brush read from Theme/Tokens.xaml on each paint so a theme flip repaints all of it.
 /// </summary>
-internal sealed class DeskPanes
+internal sealed partial class DeskPanes
 {
     static FontFamily? _textFont;
     static FontFamily TextFont => _textFont ??= new("Segoe UI Variable Text, Segoe UI Variable, Segoe UI");   // a XAML object: made at its first use, on the UI thread
@@ -44,9 +44,9 @@ internal sealed class DeskPanes
     bool _batShown;
     readonly List<Mantle.App.Shell.Glass.GlassBox> _glass = new();   // one per pane; empty with MANTLE_TEST_GLASS=electron
 
-    public DeskPanes(Func<string, Brush> brush)
+    public DeskPanes(Func<string, Brush> brush, Action<string> log)
     {
-        _b = brush;
+        _b = brush; _log = log;
         _clock.Inlines.Add(_hm); _clock.Inlines.Add(_colon); _clock.Inlines.Add(_ss); _clock.Inlines.Add(_mer);
         _clock.CharacterSpacing = -20;   // letter-spacing -0.02em
         Typography.SetNumeralAlignment(_clock, FontNumeralAlignment.Tabular);
@@ -87,6 +87,7 @@ internal sealed class DeskPanes
 
         Cluster.Children.Add(Clock); Cluster.Children.Add(Stats); Cluster.Children.Add(Mc); Cluster.Children.Add(Strip);
         LayoutRows();
+        ShadeStart();
     }
 
     static Border Pane(string key, string name, UIElement body)
@@ -252,6 +253,7 @@ internal sealed class DeskPanes
         // WinUI's own opacity transition runs on the compositor and hands off from wherever a fade is when it turns
         p.OpacityTransition = animate ? new ScalarTransition { Duration = TimeSpan.FromMilliseconds(show ? WidgetCover.FadeInMs : WidgetCover.FadeOutMs) } : null;
         p.Opacity = show ? 1 : 0;
+        ShadeWith(p);
         if (show || !covered || fadedOut == null) return;
         if (!animate) { _faded.Add(key); fadedOut(key); return; }
         var ft = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -289,7 +291,7 @@ internal sealed class DeskPanes
     public void GlassDown() { foreach (var g in _glass) g.Layer.Down(); }
     /// The window moved or the panes were laid out again: each picture re-reads its place (said only when it moved).
     public void GlassMoved(string why) { foreach (var g in _glass) g.Layer.Moved(why); }
-    public void GlassRelease() { foreach (var g in _glass) g.Layer.Release(); _glass.Clear(); }
+    public void GlassRelease() { foreach (var g in _glass) g.Layer.Release(); _glass.Clear(); _shadeEnd = true; }
 
     // ---- the look ----
 
@@ -332,5 +334,6 @@ internal sealed class DeskPanes
                 else if (e is TextBlock t) { t.FontFamily = body; t.Foreground = _b("LgInk2"); if (t.Inlines.Count > 0) t.Inlines[0].Foreground = _b("LgInk"); }
             }
         foreach (var g in _glass) { g.Sync(); g.Layer.Theme(dark); }   // the fill, padding and hairline just set: under the picture
+        ShadeSync();
     }
 }
