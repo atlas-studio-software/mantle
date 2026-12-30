@@ -90,12 +90,16 @@ internal sealed partial class FilesWindow
     Border TipPlate(Button b)
     {
         var plate = new Border { Background = B(""), Child = b, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        _plates[b] = plate;
         b.IsEnabledChanged += (_, _) => PlateTip(b);
+        b.Loaded += (_, _) => PlateTip(b);                                  // greyed before the window was up
         PlateTip(b);
         return plate;
     }
-    static void PlateTip(Button b) { if (b.Parent is Border plate) ToolTipService.SetToolTip(plate, b.IsEnabled ? null : ToolTipService.GetToolTip(b)); }
-    static void SetTip(Button b, string tip)
+    /// The plate of each button that has one. Not asked of Button.Parent: that is null until the window is up, and the first render comes before.
+    readonly Dictionary<Button, Border> _plates = new();
+    void PlateTip(Button b) { if (_plates.TryGetValue(b, out var plate)) ToolTipService.SetToolTip(plate, b.IsEnabled ? null : ToolTipService.GetToolTip(b)); }
+    void SetTip(Button b, string tip)
     {
         if (ToolTipService.GetToolTip(b) as string != tip) ToolTipService.SetToolTip(b, tip);
         PlateTip(b);

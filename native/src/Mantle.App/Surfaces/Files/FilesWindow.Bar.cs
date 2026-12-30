@@ -95,7 +95,7 @@ internal sealed partial class FilesWindow
         Show(_redoBtn, _redoLabel != null);
         SetTip(_redoBtn, $"Redo: {_redoLabel} (Ctrl+Y)");
 
-        static void Show(FrameworkElement e, bool on) { if (e is Button && e.Parent is Border plate) e = plate; var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
+        void Show(FrameworkElement e, bool on) { if (e is Button b && _plates.TryGetValue(b, out var plate)) e = plate; var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
     }
 
     // ---- what the menus hold ----
