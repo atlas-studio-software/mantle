@@ -94,6 +94,10 @@ public static class McProbe
     public const string BootNote = "Checking 127.0.0.1:7373…";
     public const string NoReason = "it did not answer and did not say why";
 
+    /// The card is drawn only on a PC where Mission Control has answered once: before that "offline" is about a program the
+    /// person may never have heard of. The checks go on either way.
+    public static bool Shown(bool answeredBefore, bool answersNow) => answeredBefore || answersNow;
+
     /// 30 s while it answers; while down 30 s, then doubling, to 10 min at most.
     public static int NextDelayMs(int fails)
     {

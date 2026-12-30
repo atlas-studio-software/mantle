@@ -10,12 +10,13 @@ namespace Mantle.Core.Features.Desktop;
 /// MANTLE_TEST_DESKTOP (a --test run only): what the desktop layer shows in place of live readings, so every runner
 /// draws the same thing (UI tests, screenshot pairs). Every key is optional:
 /// <c>{"now":"2026-11-06T16:15:32", "stats":{"cpu":7,"memUsed":20830591385,"memTotal":34359738368,"battery":{"percent":81,"charging":true},"batteryReason":"ok"},
-/// "mc":"connect ECONNREFUSED 127.0.0.1:7373", "strip":[["Sidecar","..."]], "widgets":"off", "menuAt":[300,200], "short":true}</c>.
+/// "mc":"connect ECONNREFUSED 127.0.0.1:7373", "mcNever":true, "strip":[["Sidecar","..."]], "widgets":"off", "menuAt":[300,200], "short":true}</c>.
 /// <c>now</c> freezes the clock (it never ticks); <c>mc</c> is the probe's answer (absent = "ok": the dashboard answers);
+/// <c>mcNever</c> says it has not answered on this PC before (absent = it has, so its card shows whatever <c>mc</c> says);
 /// <c>strip</c> replaces the state's rows; <c>menuAt</c> is where a test opens the menu, in physical px from the layer's corner.
 /// </summary>
 public sealed record DeskFixture(DateTime? Now, DeskStats.View? Stats, string? McReason, bool McOk,
-    IReadOnlyList<DeskRow>? Strip, bool WidgetsOff, (int X, int Y)? MenuAt)
+    IReadOnlyList<DeskRow>? Strip, bool WidgetsOff, (int X, int Y)? MenuAt, bool McNever = false)
 {
     public static DeskFixture? Parse(string? json, out string? error)
     {
@@ -49,7 +50,8 @@ public sealed record DeskFixture(DateTime? Now, DeskStats.View? Stats, string? M
             bool off = r.TryGetProperty("widgets", out var w) && w.ValueKind == JsonValueKind.String && w.GetString() == "off";
             (int, int)? at = r.TryGetProperty("menuAt", out var ma) && ma.ValueKind == JsonValueKind.Array && ma.GetArrayLength() == 2
                 ? (ma[0].GetInt32(), ma[1].GetInt32()) : null;
-            return new DeskFixture(now, stats, mc is null or "ok" ? null : mc, mc is null or "ok", strip, off, at);
+            return new DeskFixture(now, stats, mc is null or "ok" ? null : mc, mc is null or "ok", strip, off, at,
+                r.TryGetProperty("mcNever", out var mn) && mn.ValueKind == JsonValueKind.True);
         } catch (Exception e) { error = "MANTLE_TEST_DESKTOP could not be read: " + PlatformWords.Why(e); return null; }
     }
 }

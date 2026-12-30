@@ -30,7 +30,8 @@ internal sealed class FilmStrip
             byte[]? last = null;
             while (!_stop && Frames.Count < 400)
             {
-                byte[] px = Win32.Grab(area.X, area.Y, area.Width, area.Height);
+                byte[]? px = Win32.TryGrab(area.X, area.Y, area.Width, area.Height);
+                if (px == null) continue;
                 if (last == null || !px.AsSpan().SequenceEqual(last)) lock (Frames) Frames.Add(new Frame(Now, last = px));
                 first.Set();
                 Thread.Sleep(4);

@@ -111,7 +111,7 @@ internal sealed class ToastsSurface : ISurface
     BannerCorner? _corner;            // the corner the window stands in (null: a test's own place)
     double _px = 1, _hDip, _wantDip;  // the window's scale and height; the shorter height it takes once the cards have slid
     int _x, _bottom, _hPx;            // _hPx: the window's own height, not the cards' (Stand)
-    const int DrawnMs = 50;           // a region is smaller at once, the picture under it a frame later
+    const int DrawnMs = 50;           // the window's region and the picture in it reach the screen a frame apart, either one first
     string _cutKey = "";              // the region the window has ("": none)
     bool _uncut, _relaid;             // Windows refused this window a region; the cards' glass is lined up after the next layout
     readonly Slip _slip = new();      // on the way to a new place for something that is not the bar
@@ -261,8 +261,8 @@ internal sealed class ToastsSurface : ISurface
             want.Add(it.El);
             if (!it.Shown && !it.Leaving) fresh.Add(it);
         }
-        if (!want.SequenceEqual(_stack.Children.OfType<FrameworkElement>())) Slide(want);
-        foreach (var it in fresh) { it.Shown = true; Enter(it); Arm(it); }
+        bool held = !want.SequenceEqual(_stack.Children.OfType<FrameworkElement>()) && Slide(want);
+        foreach (var it in fresh) { it.Shown = true; Enter(it, held ? DrawnMs : 0); Arm(it); }
         if (raise && pick.On.Count > 0 && _heldWhy == null) { Layout(); if (_heldWhy == null) Reveal(); }   // held back: Place brings them when there is room
         Layout();
         foreach (var it in _items) if (it.Shown && !it.Leaving && _visible) it.Glass?.Up(_dark);   // lined up where the stack put it
@@ -271,15 +271,21 @@ internal sealed class ToastsSurface : ISurface
     }
 
     /// The stack takes its new cards, and the ones that stay glide to their new place from where they are drawn now
-    /// (toasts.js flip): 240 ms, on their own transform, so nothing is laid out per frame. None with reduced motion.
-    void Slide(List<FrameworkElement> want)
+    /// (toasts.js flip): 240 ms, on their own transform, so nothing is laid out per frame. With reduced motion they are there
+    /// at once, but in a stack that grows only DrawnMs later: the window's region grows now and can reach the screen a frame
+    /// after the cards, which would cut the ones above off. True: they are held, so a new card must wait as long.
+    bool Slide(List<FrameworkElement> want)
     {
-        var was = _visible && !Reduced() ? Ups() : new();
+        bool reduced = Reduced();
+        var was = _visible ? Ups() : new();
+        double High(Dictionary<FrameworkElement, double> ups) => ups.Max(p => p.Value + p.Key.ActualHeight);
+        double high = was.Count > 0 ? High(was) : 0;
         _stack.Children.Clear();
         foreach (var e in want) _stack.Children.Add(e);
-        if (was.Count == 0) return;
+        if (was.Count == 0 || want.Count == 0) return false;
         _stack.UpdateLayout();
         var now = Ups();
+        if (reduced && High(now) <= high + 1) return false;
         foreach (var (el, up) in was)
         {
             if (!now.TryGetValue(el, out double at) || el.RenderTransform is not TranslateTransform tr) continue;
@@ -287,11 +293,13 @@ internal sealed class ToastsSurface : ISurface
             if (Math.Abs(from) <= 1) continue;
             var y = new DoubleAnimationUsingKeyFrames();
             y.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = from });
-            y.KeyFrames.Add(new SplineDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(BannerStack.SlideMs)), Value = 0,
+            if (reduced) y.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(DrawnMs)), Value = 0 });
+            else y.KeyFrames.Add(new SplineDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(BannerStack.SlideMs)), Value = 0,
                 KeySpline = new KeySpline { ControlPoint1 = new(.22, 1), ControlPoint2 = new(.36, 1) } });
             Storyboard.SetTarget(y, tr); Storyboard.SetTargetProperty(y, "Y");
             new Storyboard { Children = { y } }.Begin();
         }
+        return reduced;
     }
 
     /// How far above the corner each part of the stack stands (DIP): the window hangs from its bottom, so its top says nothing.
@@ -342,7 +350,8 @@ internal sealed class ToastsSurface : ISurface
 
     List<Item> Live() => _items.Where(i => !i.Leaving).ToList();
 
-    void Enter(Item it)
+    /// <paramref name="after"/>: ms it stays unseen first, while the cards above are still held where it will stand (Slide).
+    void Enter(Item it, int after)
     {
         bool reduced = Reduced();
         var tr = (TranslateTransform)it.El.RenderTransform;
@@ -352,7 +361,13 @@ internal sealed class ToastsSurface : ISurface
             var x = new DoubleAnimation { From = 12, To = 0, Duration = TimeSpan.FromMilliseconds(InMs), EasingFunction = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 6 } };
             Storyboard.SetTarget(x, tr); Storyboard.SetTargetProperty(x, "X"); sb.Children.Add(x);
         }
-        var o = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(reduced ? 120 : InMs * .4) };
+        Timeline o = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(reduced ? 120 : InMs * .4) };
+        if (after > 0)
+        {
+            var wait = new DoubleAnimationUsingKeyFrames();   // not a BeginTime: until that the card would be there in full
+            foreach (var (ms, v) in new[] { (0, 0d), (after, 0d), (after + 120, 1d) }) wait.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Value = v });
+            o = wait;
+        }
         Storyboard.SetTarget(o, it.El); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
         sb.Begin();
     }

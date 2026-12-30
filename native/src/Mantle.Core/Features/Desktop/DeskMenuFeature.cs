@@ -13,6 +13,8 @@ public sealed record DeskMenuShow(int Seq, int X, int Y, bool Test);
 public sealed record DeskMenuHide(string Why);
 /// <summary>The widgets switch (Electron's localStorage <c>mantle.desktop.widgets</c>, now in features\deskmenu.json).</summary>
 public sealed record DeskWidgets(bool On);
+/// <summary>Mission Control has answered on this PC, now or in an earlier run (features\deskmenu.json <c>mcSeen</c>): its card shows.</summary>
+public sealed record DeskMcSeen(bool Answered);
 
 /// <summary>
 /// lib/features/deskmenu.js: Mantle's own desktop right-click menu. The sidecar's DeskClick hook (WH_MOUSE_LL, its own
@@ -22,13 +24,16 @@ public sealed record DeskWidgets(bool On);
 /// right-click on any real window are never Mantle's.
 ///
 /// <para>A --test run never arms the hook (a dry run, logged): the menu opens only through the test road
-/// (<c>--test-surface=show:deskmenu</c>). It also owns the widgets switch, migrated from the page's localStorage.</para>
+/// (<c>--test-surface=show:deskmenu</c>). It also owns the widgets switch, migrated from the page's localStorage, and whether
+/// Mission Control has ever answered on this PC (its card is not drawn before that).</para>
 /// </summary>
 [Feature("deskmenu", "Desktop right-click menu (Shift+right-click: Windows' own)", true, Rest = true)]
 public sealed class DeskMenuFeature : IFeature
 {
     IFeatureContext _ctx = null!;
     bool _widgetsOn = true;
+    /// Mission Control has answered on this PC: read once at start, written once, at the first good answer.
+    bool _mcSeen;
     /// The helper that runs now has been asked to watch the clicks and has not been asked to stop: a stop must take it back.
     bool _mayHold;
     /// An arm is on its way: a second one says nothing new.
@@ -44,11 +49,14 @@ public sealed class DeskMenuFeature : IFeature
     {
         _ctx = ctx;
         _widgetsOn = !(ctx.Settings.TryGet("widgets", out var w) && w.ValueKind == JsonValueKind.String && w.GetString() == "off");
+        _mcSeen = ctx.Settings.TryGet("mcSeen", out var seen) && seen.ValueKind == JsonValueKind.True;   // unreadable = not answered
         ctx.Command("widgets", _ => new(CommandResult.Success(El(new JsonObject { ["on"] = _widgetsOn }))));
         ctx.Command("setWidgets", c => SetWidgetsAsync(c.Args));
+        ctx.Command("mcSeen", _ => McSeenAsync());
         ctx.Command("ack", c => ForwardAsync("deskmenu.ack", c.Args));
         ctx.Command("nack", c => ForwardAsync("deskmenu.nack", c.Args));
         ctx.Replay("deskmenu.widgets", () => new DeskWidgets(_widgetsOn));
+        ctx.Replay("deskmenu.mcseen", () => new DeskMcSeen(_mcSeen));
         ctx.Platform.On("deskmenu", e => OnHelper(e.Body));
         ctx.OnEnabled(on => _ = ArmAsync(on, on ? "switched on in the tray" : "switched off in the tray"));
         if (ctx.Flags.Test || !ctx.Enabled) _ = ArmAsync(ctx.Enabled, "Mantle started");
@@ -153,6 +161,20 @@ public sealed class DeskMenuFeature : IFeature
         _ctx.Log($"the desktop widgets are {(on ? "shown" : "hidden")} (the desktop menu)");
         _ctx.Broadcast("deskmenu.widgets", new DeskWidgets(on));
         return CommandResult.Success(El(new JsonObject { ["ok"] = true, ["on"] = on }));
+    }
+
+    /// The first good answer on this PC. The card shows for the rest of this run even if that could not be saved.
+    async ValueTask<CommandResult> McSeenAsync()
+    {
+        if (_mcSeen) return CommandResult.Success(El(new JsonObject { ["ok"] = true, ["first"] = false }));
+        _mcSeen = true;
+        _ctx.Log("Mission Control answered for the first time on this PC: its card shows from now on");
+        _ctx.Broadcast("deskmenu.mcseen", new DeskMcSeen(true));
+        var w = await _ctx.Settings.SetAsync("mcSeen", JsonValue.Create(true)).ConfigureAwait(true);
+        if (w.Ok) return CommandResult.Success(El(new JsonObject { ["ok"] = true, ["first"] = true }));
+        string why = $"that Mission Control answered could not be saved ({w.Reason})";
+        _ctx.Log(why + ": its card shows until Mantle closes, then again once it answers");
+        return CommandResult.Success(El(new JsonObject { ["ok"] = false, ["reason"] = why }));
     }
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();

@@ -353,6 +353,7 @@ internal sealed partial class TaskMgrSurface
         var next = s.Page is { } p ? Hold(p) : null;
         if (!ReferenceEquals(next, _here))
         {
+            bool turned = _here != null;                                        // from one page to another, not the first page of a window that opens
             if (_here != null) { _here.Table?.Show(false); _here.View?.Hidden(); _here.Root.Visibility = Visibility.Collapsed; }
             _here = next;
             var rest = _rest;
@@ -363,7 +364,9 @@ internal sealed partial class TaskMgrSurface
                 next.Root.Visibility = Visibility.Visible;
                 next.Table?.Show(true);
                 if (rest != null && next.Table is { } t) _ctx.Log.Line("the kept list: " + t.Whole());
-                if (_shown) LevitateMotion.Play(next.Root, Fade(true), null, 0.5, 0.5);
+                // The first page comes with its window, which fades in as one picture. With a fade of its own on top, begun a few frames
+                // late, the window stood there whole and empty for a moment (seen on a kept window: alpha 238 to 255, not one line of the list).
+                if (_shown && turned) LevitateMotion.Play(next.Root, Fade(true), null, 0.5, 0.5);
             }
             if (_shown) _ctx.Log.Line($"page {s.PageId}");
         }
