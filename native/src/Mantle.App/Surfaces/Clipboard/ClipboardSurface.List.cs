@@ -505,7 +505,7 @@ internal sealed partial class ClipboardSurface
                 using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
                 using (var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0))) { w.WriteBytes(bytes); await w.StoreAsync(); await w.FlushAsync(); w.DetachStream(); }
                 ms.Seek(0);
-                var b = new BitmapImage();
+                var b = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("clipboard", new BitmapImage());
                 await b.SetSourceAsync(ms);
                 img = b;
             }

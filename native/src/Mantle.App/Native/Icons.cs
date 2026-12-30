@@ -69,7 +69,7 @@ internal static class Icons
                 if (a == 255) continue;
                 color[i] = (byte)(color[i] * a / 255); color[i + 1] = (byte)(color[i + 1] * a / 255); color[i + 2] = (byte)(color[i + 2] * a / 255);
             }
-            var bmp = new WriteableBitmap(w, h);
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("bar icons", new WriteableBitmap(w, h));
             color.CopyTo(bmp.PixelBuffer);
             bmp.Invalidate();
             return bmp;

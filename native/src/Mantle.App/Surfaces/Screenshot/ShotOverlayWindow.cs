@@ -167,7 +167,7 @@ internal sealed class ShotOverlayWindow
     {
         WriteableBitmap? bmp = null;
         if (_kept?.TryGetTarget(out bmp) != true || bmp!.PixelWidth != pic.W || bmp.PixelHeight != pic.H)
-            _kept = new WeakReference<WriteableBitmap>(bmp = new WriteableBitmap(pic.W, pic.H));
+            _kept = new WeakReference<WriteableBitmap>(bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("screenshot", new WriteableBitmap(pic.W, pic.H)));
         pic.Into(bmp);
         _picture.Source = bmp;
     }

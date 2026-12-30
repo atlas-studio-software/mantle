@@ -537,6 +537,6 @@ internal sealed partial class PlayerWindow
     {
         if (at.Tag as string == (path ?? "")) return;
         at.Tag = path ?? "";
-        at.Source = path is null ? null : new BitmapImage { DecodePixelWidth = wide, DecodePixelType = DecodePixelType.Logical, UriSource = new Uri(path) };
+        at.Source = path is null ? null : Mantle.App.Shell.Diagnostics.MemoryMeter.Own("player", new BitmapImage { DecodePixelWidth = wide, DecodePixelType = DecodePixelType.Logical, UriSource = new Uri(path) });
     }
 }

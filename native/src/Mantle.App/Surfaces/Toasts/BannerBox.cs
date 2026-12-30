@@ -43,7 +43,7 @@ internal static class BannerPicture
         if (string.IsNullOrWhiteSpace(src)) return null;
         try
         {
-            var bmp = new BitmapImage();
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("toasts", new BitmapImage());
             bmp.ImageFailed += (_, _) => failed();
             if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {

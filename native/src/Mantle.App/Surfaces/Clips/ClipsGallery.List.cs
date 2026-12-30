@@ -376,7 +376,7 @@ internal sealed partial class ClipsGallery
                     string path = Str(paths, c.Name), why = path.Length > 0 ? "" : r.Ok ? Str(whys, c.Name) : Why(r);
                     if (!_index.TryGetValue(c.Name, out int i) || _clips[i] != c) { _asked.Remove(c.Name); continue; }   // it changed meanwhile
                     _thumbs[c.Name] = (c, path.Length > 0 ? path : null, why);
-                    if (c.Name == _view && c.Video && path.Length > 0 && _poster.Source == null) _poster.Source = new BitmapImage(new Uri(path));
+                    if (c.Name == _view && c.Video && path.Length > 0 && _poster.Source == null) _poster.Source = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("clips", new BitmapImage(new Uri(path)));
                     if (_cards.TryGetValue(c.Name, out Card? card)) Paint(card, path.Length > 0 ? path : null, why, fade: true);
                 }
             }
@@ -391,7 +391,7 @@ internal sealed partial class ClipsGallery
             ToolTipService.SetToolTip(c.At, c.Of.Name + "\nNo picture: " + (why.Length > 0 ? Bare(why) : "no reason given"));
             return;
         }
-        var bmp = new BitmapImage { DecodePixelWidth = (int)(320 * Math.Min(1.5, _scale)) };
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("clips", new BitmapImage { DecodePixelWidth = (int)(320 * Math.Min(1.5, _scale)) });
         bmp.ImageOpened += (_, _) => {
             c.Img.Opacity = 1; c.Film.Opacity = 0;
             AutomationProperties.SetItemStatus(c.At, "picture");

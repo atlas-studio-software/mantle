@@ -425,7 +425,7 @@ internal sealed partial class SwitcherSurface
             w.DetachStream();
         }
         ms.Seek(0);
-        var bmp = new BitmapImage();
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("switcher", new BitmapImage());
         await bmp.SetSourceAsync(ms);
         return bmp;
     }

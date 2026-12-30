@@ -211,7 +211,7 @@ public sealed partial class BarWindow
                 using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
                 using (var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0))) { w.WriteBytes(bytes); await w.StoreAsync(); await w.FlushAsync(); w.DetachStream(); }
                 ms.Seek(0);
-                var bmp = new BitmapImage();
+                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("jump list", new BitmapImage());
                 await bmp.SetSourceAsync(ms);
                 img.Source = bmp;
             }

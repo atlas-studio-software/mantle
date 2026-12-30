@@ -1294,6 +1294,7 @@ public partial class MantleApp : Application
             case SecondAsk.Memory:
                 if (_memory is { } mem) mem.Write(value ?? "asked");
                 else Host.Log.Line($"mantle: memory ({value}): {Environment.WorkingSet / 1048576.0:0.0} MB working set");
+                _queue?.PostUi("app work", () => Mantle.App.Shell.Diagnostics.MemoryMeter.Write(value ?? "asked", Host.Log.Line));
                 foreach (var f in _hub?.Current.Features ?? System.Collections.Immutable.ImmutableSortedDictionary<string, FeaturePiece>.Empty)
                     Host.Log.Line($"mantle: state ({value}): {f.Key}: {(f.Value.Ok ? "healthy" : "NOT healthy")}{(f.Value.Resting ? " RESTING" : "")}{(f.Value.Stopped ? " STOPPED" : "")}: {f.Value.Reason} | {f.Value.KeysReason}");
                 break;

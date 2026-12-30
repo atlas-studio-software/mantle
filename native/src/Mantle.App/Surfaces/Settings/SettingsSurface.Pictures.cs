@@ -33,7 +33,7 @@ internal sealed partial class SettingsSurface
                 if (await MediaPics.Load(source) is { } pic) good(pic); else bad();
                 return;
             }
-            var bmp = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = (int)Math.Ceiling(Math.Max(16, width)) };
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("settings", new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = (int)Math.Ceiling(Math.Max(16, width)) });
             bmp.ImageFailed += (_, _) => bad();
             bmp.UriSource = new Uri(source);
             good(bmp);

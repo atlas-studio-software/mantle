@@ -144,7 +144,7 @@ internal sealed partial class ClipsGallery
             (c.Video ? _play : _body.Named<Button>("Back")).Focus(FocusState.Programmatic);
         }
         if (!c.Video) { ShowPicture(c); return; }
-        if (_thumbs.TryGetValue(name, out var t) && t.Path is { } path) _poster.Source = new BitmapImage(new Uri(path));
+        if (_thumbs.TryGetValue(name, out var t) && t.Path is { } path) _poster.Source = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("clips", new BitmapImage(new Uri(path)));
         if (_viewLive) Note("This clip is still recording. It can be played and trimmed here once it stops.");
         else _ = StartPlayer(c);
     }
@@ -199,7 +199,7 @@ internal sealed partial class ClipsGallery
     void ShowPicture(Clip c)
     {
         int seq = _viewSeq;
-        var bmp = new BitmapImage();
+        var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("clips", new BitmapImage());
         bmp.ImageFailed += (_, e) => { if (seq == _viewSeq) Note($"This screenshot cannot be shown here ({Bare(e.ErrorMessage)}). Show in folder opens it with Windows.", bad: true); };
         bmp.ImageOpened += (_, _) => {
             if (seq != _viewSeq) return;

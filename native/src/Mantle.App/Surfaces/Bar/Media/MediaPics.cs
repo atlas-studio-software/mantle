@@ -100,11 +100,11 @@ internal static class MediaPics
                     w.DetachStream();
                 }
                 ms.Seek(0);
-                var bmp = new BitmapImage();
+                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage());
                 await bmp.SetSourceAsync(ms);
                 return bmp;
             }
-            return new BitmapImage(new Uri(src));
+            return Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage(new Uri(src)));
         } catch (Exception) {
             return null;   // the caller draws the note glyph or the app's letter, as an <img> onerror does
         }

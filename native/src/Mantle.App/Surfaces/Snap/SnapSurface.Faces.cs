@@ -521,7 +521,7 @@ internal sealed partial class SnapSurface
             w.DetachStream();
         }
         ms.Seek(0);
-        var img = new BitmapImage();
+        var img = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("snap", new BitmapImage());
         await img.SetSourceAsync(ms);
         return img;
     }
