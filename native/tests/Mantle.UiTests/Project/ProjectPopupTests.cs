@@ -103,51 +103,11 @@ public class ProjectPopupTests
         int told = FrameProbe.Count(r.Dir, "project: opened (");
         w = r.Open();
         Assert.IsTrue(Host.Until(() => FrameProbe.Count(r.Dir, "project: opened (") > told, 5000), "the second pop-up was never painted; the log ends: " + s_log?.Invoke());
-        Measured(r, w);
+        Click(Row(w, "internal"));
         Click(El(w, "project.keep"));
         Says(w, "project.note", "Test run: kept (nothing changed)");
         r.Gone("the pop-up stayed after Keep");
         Assert.IsFalse(r.App.Proc.HasExited, "the app exited during the test");
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
-
-    /// MEASURE46: the click as the test makes it, and what it hit.
-    static bool Measured(Rig r, AutomationElement w)
-    {
-        int picks = FrameProbe.Count(r.Dir, "project: internal was picked");
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var row = Row(w, "internal");
-        long found = sw.ElapsedMilliseconds;
-        var at = row.BoundingRectangle;
-        var p = new Point(at.X + at.Width / 2, at.Y + at.Height / 2);
-        IntPtr under = GetAncestor(WindowFromPoint(p), 2), shown = r.Shown();
-        long read = sw.ElapsedMilliseconds;
-        Mouse.Click(p);
-        long done = sw.ElapsedMilliseconds;
-        var after = row.BoundingRectangle;
-        var cur = Mouse.Position;
-        bool took = Host.Until(() => FrameProbe.Count(r.Dir, "project: internal was picked") > picks, 1500);
-        Console.WriteLine($"M46 {(took ? "counted" : "LOST")}: found {found} ms, rect {at} read {read} ms, click {p} over at {done} ms (cursor {cur}); under it {Win32.ClassOf(under)} {(under == shown ? "= the pop-up" : "NOT the pop-up")}; pop-up {Mantle.UiTests.Screenshot.ShotApp.RectOf(shown)}; rect after {after}; front {Win32.ClassOf(Win32.GetForegroundWindow())}");
-        return took;
-    }
-
-    [TestMethod]
-    public void Measure46()
-    {
-        using var r = Rig.Up("uitest-project-m46", Two, keys: null);
-        int lost = 0;
-        for (int i = 0; i < 14; i++)
-        {
-            int told = FrameProbe.Count(r.Dir, "project: opened (");
-            var w = r.Open();
-            Assert.IsTrue(Host.Until(() => FrameProbe.Count(r.Dir, "project: opened (") > told, 5000), "never painted");
-            if (!Measured(r, w)) { lost++; Click(Row(w, "internal")); }
-            Click(El(w, "project.revert"));
-            r.Gone("stayed");
-        }
-        Assert.AreEqual(0, lost, "clicks lost");
     }
 
     /// A press right after the pop-up shows is never lost. Eight openings, each clicked a little later after the first

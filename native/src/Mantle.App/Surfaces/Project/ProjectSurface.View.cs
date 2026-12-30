@@ -162,10 +162,6 @@ internal sealed partial class ProjectSurface
             e.Handled = true;
             Close("blur");
         };
-        // MEASURE46
-        foreach (var (ev, n) in new[] { (UIElement.PointerPressedEvent, "pressed"), (UIElement.PointerReleasedEvent, "released"), (UIElement.PointerCanceledEvent, "cancelled"), (UIElement.PointerCaptureLostEvent, "capture lost") })
-            _root.AddHandler(ev, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => _ctx.Log.Line($"measure46: {n} at {e.GetCurrentPoint(_root).Position} on {(e.OriginalSource as FrameworkElement)?.GetType().Name}")), true);
-        _root.AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) => _ctx.Log.Line($"measure46: tapped at {e.GetPosition(_root)}")), true);
         _root.PreviewKeyDown += OnKey;                                     // ProjectSurface.Keys.cs
     }
 
