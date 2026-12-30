@@ -20,11 +20,13 @@ internal sealed class TaskRun : IDisposable
     public AutomationElement Win { get; private set; } = null!;
     readonly string _ud;
 
-    public TaskRun(string name, string theme = "dark")
+    /// <param name="profile">Puts files into the app's own, empty test profile before it starts; it is given that folder.</param>
+    public TaskRun(string name, string theme = "dark", Action<string>? profile = null)
     {
         Host.Guard();
         _ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-taskmgr-" + name);
         if (Directory.Exists(_ud)) Directory.Delete(_ud, true);              // the last run's choices are not this run's
+        if (profile != null) { Directory.CreateDirectory(_ud); profile(_ud); }
         App = BarApp.Launch("taskmgr-" + name, theme);
         try { Open(); }
         catch { try { Host.Screenshot("taskmgr-" + name + "-did-not-open"); } finally { Dispose(); } throw; }
@@ -91,6 +93,15 @@ internal sealed class TaskRun : IDisposable
         if (!Host.Until(() => Win32.GetForegroundWindow() == Hwnd, 1500)) Mouse.Click(Mid(El("taskmgr.count")));
         Until(() => Win32.GetForegroundWindow() == Hwnd, () => "the task manager did not come to the front (" + Host.InFront(App.Proc) + ")");
         Until(HasKeys, "nothing in the task manager has the keyboard");
+    }
+    /// The window that a key of the test opened is the one looked at from now on.
+    public void Again()
+    {
+        Until(Up, "no window of the task manager");
+        Hwnd = Win32.WindowsOf(App.Proc.Id, Title)[0];
+        Win = Host.Uia.FromHandle(Hwnd);
+        El("taskmgr.island", 8000);
+        Front();
     }
     /// What the app itself said last that bears on a failure (counts, ids and states only), and whether it still runs.
     public string Tail()

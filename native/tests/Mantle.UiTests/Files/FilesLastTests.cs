@@ -39,7 +39,7 @@ public class FilesLastTests
             Assert.Inconclusive("the list itself was not tested: this PC started the app with administrator rights although it was started plain");
         }
         r.Until(() => Regex.IsMatch(r.AppLog(), @"menu helper: \d+ rows in \d+ ms"), "the other apps were never read: " + MenuText(r), 15000);
-        r.Until(() => r.Try("files-menu-copy") == null && MenuText(r).Length > 0, "More opened no list");
+        r.Until(() => MenuText(r) is { Length: > 0 } now && !now.Split('|').Contains("Copy"), "More opened no list");
         string words = MenuText(r);
         r.Shot2("dark-more");
         Console.WriteLine("FILES-MORE rows: " + words.Split('|').Length + "; " + Regex.Match(r.AppLog(), @"menu helper: \d+ rows in \d+ ms").Value);
@@ -63,7 +63,7 @@ public class FilesLastTests
             r.Click("files-menu-more");
             if (FilesPlainStart.Elevated(r.App.Proc)) Assert.Inconclusive("no list here: this PC started the app with administrator rights although it was started plain");
             r.Until(() => Regex.Matches(r.AppLog(), @"menu helper: \d+ rows in \d+ ms").Count >= turn, "the other apps were never read: " + MenuText(r), 15000);
-            r.Until(() => r.Try("files-menu-copy") == null && MenuText(r).Length > 0, "More opened no list");
+            r.Until(() => MenuText(r) is { Length: > 0 } now && !now.Split('|').Contains("Copy"), "More opened no list");
             // one with a list of its own shows an arrow after its words, so it has more than one text
             var one = r.Try("files-menu")!.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.MenuItem))
                 .FirstOrDefault(e => e.IsEnabled && !e.IsOffscreen && e.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)).Length == 1);
