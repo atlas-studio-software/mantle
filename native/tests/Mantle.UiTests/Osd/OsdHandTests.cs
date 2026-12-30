@@ -23,6 +23,7 @@ public class OsdHandTests
     static void OnTop(IntPtr h) => SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
 
     static string Tail(string dir) { var l = FrameProbe.Log(dir).Split('\n'); return string.Join("\n", l.Skip(Math.Max(0, l.Length - 30))); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out Win32.RECT r);
     static IntPtr Hwnd(BarApp app) => FrameProbe.Find(app.Proc.Id, Title);
     static Win32.RECT Rect(IntPtr h) { FrameProbe.GetWindowRect(h, out var r); return r; }
     static double Scale(IntPtr h) => Win32.GetDpiForWindow(h) / 96.0;
@@ -201,8 +202,11 @@ public class OsdHandTests
                 ZOrder.Click(80, 110);
                 Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == other.Hwnd, 3000), "the other window is not in front");
                 FrameProbe.MoveTo(p.X, p.Y); Thread.Sleep(80);
+                IntPtr top = FrameProbe.TopAt(p.X, p.Y);
+                string hit = top == under.Hwnd ? "the app under it" : top == h ? "the pop-up" : top == other.Hwnd ? "the other app" : "window " + top;
+                int kind = GetWindowRgnBox(h, out var cut);
                 Mouse.Down(MouseButton.Left); Thread.Sleep(40); Mouse.Up(MouseButton.Left);
-                Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == under.Hwnd, 2500, 30), $"{what}, {side}: the click on the shadow did not reach the app under it");
+                Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == under.Hwnd, 2500, 30), $"{what}, {side}: the click on the shadow did not reach the app under it. At {p.X},{p.Y} is {hit}; the pop-up is {q.Left},{q.Top}..{q.Right},{q.Bottom}, cut to {cut.Left},{cut.Top}..{cut.Right},{cut.Bottom} (kind {kind}); in front: {(Win32.GetForegroundWindow() is var f && f == other.Hwnd ? "still the other app" : f == h ? "the pop-up" : "window " + f)}. Log:\n" + Tail(dir));
                 Assert.IsTrue(FrameProbe.Showing(h), $"{what}, {side}: the pop-up went. Log:\n" + Tail(dir));
             }
         }
