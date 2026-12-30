@@ -197,7 +197,7 @@ public class SwitcherHandTests
         var t = w.FindFirstDescendant(cf => cf.ByName(text).And(cf.ByControlType(ControlType.Text)));
         if (t == null) return "no text";
         var r = t.Patterns.Text.Pattern.DocumentRange; var a = t.Automation.TextAttributeLibrary;
-        return $"{Convert.ToDouble(r.GetAttributeValue(a.FontSize), CultureInfo.InvariantCulture) * 96 / 72:0.#} px {r.GetAttributeValue(a.FontWeight)}";
+        return $"{Convert.ToDouble(r.GetAttributeValue(a.FontSize), CultureInfo.InvariantCulture):0.#} px {r.GetAttributeValue(a.FontWeight)}";
     }
 
     /// SWI-102

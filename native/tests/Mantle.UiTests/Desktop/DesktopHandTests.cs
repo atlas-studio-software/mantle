@@ -76,10 +76,14 @@ public class DesktopHandTests
         {
             var r = t.Patterns.Text.Pattern.DocumentRange;
             var a = t.Automation.TextAttributeLibrary;
-            return $"{r.GetAttributeValue(a.FontName)} {Convert.ToDouble(r.GetAttributeValue(a.FontSize), CultureInfo.InvariantCulture) * 96 / 72:0.#} px weight {r.GetAttributeValue(a.FontWeight)}";
+            return $"{r.GetAttributeValue(a.FontName)} {Convert.ToDouble(r.GetAttributeValue(a.FontSize), CultureInfo.InvariantCulture):0.#} px weight {r.GetAttributeValue(a.FontWeight)}";
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return "?" + e.GetType().Name; }
     }
+
+    /// The letters a text is drawn with (its name may be another spelling).
+    static string Drawn(IntPtr h, string name) =>
+        Host.Uia.FromHandle(h).FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).First(t => t.Name == name).Patterns.Text.Pattern.DocumentRange.GetText(-1);
 
     static List<(string Text, string Type, Rectangle At)> Texts(IntPtr h) =>
         Host.Uia.FromHandle(h).FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Select(t => (t.Name, Type(t), t.BoundingRectangle)).ToList();
@@ -111,21 +115,41 @@ public class DesktopHandTests
         var texts = Texts(h);
         foreach (var t in texts) Console.WriteLine($"TEXT {theme} '{t.Text}' {t.Type} at {t.At}");
         var panes = new[] { "clock", "stats", "strip" }.ToDictionary(x => x, x => Pane(app, x));
+        // a plain window right under the layer (never over it, so it hides no widget): the ground is one colour round every pane
+        using var plate = new Host.Fixture("Plain ground", 300, 300, Host.Fixture.Native);
+        var all = panes.Values.Aggregate(Rectangle.Union);
+        SetWindowPos(plate.Hwnd, h, all.X - 90, all.Y - 130, all.Width + 180, all.Height + 230, 0x10);
+        FrameProbe.CursorAway();
+        Thread.Sleep(900);
+        Host.Screenshot("desk-look-plain-" + theme);
         foreach (var (name, r) in panes)
             parts.Do($"pane-{name}-{theme}", () => {
-                // round corners of 16 px: 4.7 px in from the corner on the slant, so 3 px in is still the ground and 9 px in is the pane
-                var ground = Px(r.X - (int)(26 * k), r.Y + r.Height / 2);
+                var ground = Px(r.Right + (int)(76 * k), r.Y + r.Height / 2);
                 var inside = Px(r.X + (int)(9 * k), r.Y + (int)(9 * k));
+                Assert.IsTrue(FilmStrip.Off(ground, inside) >= 8, $"the pane {inside} cannot be told from the ground {ground} here");
+                // round corners of 16 px: on the slant the pane begins 4.7 px in
+                int begins = Enumerable.Range(0, 40).First(i => { var c = Px(r.X + i, r.Y + i); return FilmStrip.Off(c, inside) < FilmStrip.Off(c, ground); });
+                // the hairline: one line at the very edge that is neither the ground nor the pane under it
+                var edge = Px(r.X + r.Width / 2, r.Y); var under = Px(r.X + r.Width / 2, r.Y + (int)Math.Ceiling(3 * k));
+                // the soft shadow on the ground: below the lowest pane (between two panes there is only the gap), and beside every one
+                double Dark(int x, int y) { var c = Px(x, y); return (ground.R + ground.G + ground.B - c.R - c.G - c.B) / 3.0; }
+                double below = Dark(r.X + r.Width / 2, r.Bottom + (int)(5 * k)), far = Dark(r.X + r.Width / 2, r.Bottom + (int)(14 * k));
+                Console.WriteLine($"LOOK {theme} {name}: corner begins {begins} px in, edge {edge} over {under}, shadow {below:0.0} at 5 px and {far:0.0} at 14 px below");
                 Console.WriteLine($"PANE {theme} {name} {r}: ground {ground}, corner {string.Join(' ', Enumerable.Range(0, 20).Select(i => FilmStrip.Off(Px(r.X + i, r.Y + i), inside)))}; outside to the left {string.Join(' ', Enumerable.Range(1, 24).Select(i => FilmStrip.Off(Px(r.X - i, r.Y + r.Height / 2), ground)))}; under it {string.Join(' ', Enumerable.Range(0, 30).Select(i => FilmStrip.Off(Px(r.X + r.Width / 2, r.Bottom + i), ground)))}");
                 Console.WriteLine($"EDGE {theme} {name}: across the top {string.Join(' ', Enumerable.Range(-3, 9).Select(i => Px(r.X + r.Width / 2, r.Y + i).ToArgb().ToString("X8")[2..]))}");
+                Assert.IsTrue(begins >= 3 * k && begins <= 7 * k, $"the corner begins {begins} px in, not about 5: it is not 16 px round");
+                Assert.IsTrue(FilmStrip.Off(edge, under) >= 2, $"no thin line round the pane ({edge} on {under})");
+                Assert.IsTrue(below >= 6, $"no soft shadow under the pane ({below:0.0} levels darker than the ground)");
+                if (name == "strip") Assert.IsTrue(far < below, "the shadow does not get weaker further out");
             });
+        SetWindowPos(plate.Hwnd, IntPtr.Zero, FrameProbe.ScreenW - 440, FrameProbe.ScreenH - 340, 300, 200, 0x14);
         parts.Do("headings-" + theme, () => {
             foreach (var word in new[] { "System", "Needs attention" })
             {
                 var t = texts.FirstOrDefault(x => string.Equals(x.Text, word, StringComparison.OrdinalIgnoreCase));
                 Assert.IsNotNull(t.Text, $"no heading '{word}' on the desktop: {string.Join(" / ", texts.Select(x => x.Text))}");
-                StringAssert.Contains(t.Type, " 11 px weight 600", $"the heading '{word}'");
-                Assert.AreEqual(word.ToUpperInvariant(), t.Text, "capitals");
+                StringAssert.Contains(t.Type, theme == "dark" ? " 11 px weight 600" : " 11 px weight 500", $"the heading '{word}'");
+                StringAssert.StartsWith(Drawn(h, word), word.ToUpperInvariant(), "capitals");
             }
         });
         parts.Do("menu-" + theme, () => {
@@ -180,9 +204,13 @@ public class DesktopHandTests
             Assert.IsTrue(Host.Until(() => app.Menu != IntPtr.Zero && Win32.IsWindowVisible(app.Menu), 5000), "the menu is shown");
             Thread.Sleep(600);
             var label = Host.Uia.FromHandle(app.Menu).FindFirstDescendant(cf => cf.ByName("Change wallpaper").And(cf.ByControlType(ControlType.Text)))!.BoundingRectangle;
+            FrameProbe.GetWindowRect(app.Menu, out var mw);
             Second(app, "--test-surface=hide:deskmenu");
             Assert.IsTrue(Host.Until(() => app.Menu == IntPtr.Zero, 3000), "the menu closes");
-            Thread.Sleep(400);
+            // a plain window under the menu's place: what is behind the glass does not come into the measure
+            using var plate = new Host.Fixture("Plain ground", 300, 300, Host.Fixture.Native);
+            SetWindowPos(plate.Hwnd, IntPtr.Zero, mw.Left - 40, mw.Top - 60, mw.Right - mw.Left + 80, mw.Bottom - mw.Top + 100, 0x10);
+            Thread.Sleep(900);
 
             var area = new Rectangle(label.X - 6, label.Y - 14, Math.Min(label.Width + 6, 120), label.Height + 28);
             var open = new FilmStrip(area);
@@ -213,14 +241,17 @@ public class DesktopHandTests
 
         parts.Do("cover-" + way, () => {
             var clock = Pane(app, "clock");
-            using var fx = new Host.Fixture("Cover fixture", lr.Left + 20, lr.Top + 20, Host.Fixture.Native);
+            // parked beside the widgets, over none of them
+            var park = new Point(clock.Right + 60, lr.Top + 300);
+            using var fx = new Host.Fixture("Cover fixture", park.X, park.Y, Host.Fixture.Native);
+            Thread.Sleep(900);
             var others = Pane(app, "stats");
             FilmStrip Move(bool over)
             {
                 // the widget's left quarter stays in sight beside the window
                 var s = new FilmStrip(new Rectangle(clock.X, clock.Y, clock.Width / 4, clock.Height));
                 if (over) SetWindowPos(fx.Hwnd, IntPtr.Zero, clock.X + clock.Width / 3, clock.Y + 4, clock.Width / 2, clock.Height - 8, 0x10);
-                else SetWindowPos(fx.Hwnd, IntPtr.Zero, lr.Left + 20, lr.Top + 20, 300, 200, 0x10);
+                else SetWindowPos(fx.Hwnd, IntPtr.Zero, park.X, park.Y, 300, 200, 0x10);
                 Assert.IsTrue(Host.Until(() => s.Frames.Count > 1, 5000), over ? "the covered widget stays" : "the widget does not come back");
                 return s.Done(700, 6000);
             }

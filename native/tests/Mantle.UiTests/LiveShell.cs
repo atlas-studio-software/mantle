@@ -26,7 +26,7 @@ internal sealed class LiveShell : IDisposable
     }
 
     /// <param name="exe">another copy of the app (MarkedKeys), else the one under test</param>
-    public LiveShell(string tag, string theme = "light", string? exe = null)
+    public LiveShell(string tag, string? exe = null)
     {
         // stricter than the other tests: never on a PC somebody uses, whatever MANTLE_UITEST_LOCAL says
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"))) Assert.Inconclusive("refused: this test makes Mantle the shell, so it runs on the throwaway cloud PC only");
@@ -36,7 +36,7 @@ internal sealed class LiveShell : IDisposable
         Data = Path.Combine(_roaming, "mantle");
         Directory.CreateDirectory(Data);
         File.WriteAllText(Path.Combine(Data, "first-run.json"), "{\"state\":\"done\",\"how\":\"skipped\"}");
-        Proc = Host.Track(Process.Start(Start("--live", "--no-supervise", "--theme=" + theme))!);
+        Proc = Host.Track(Process.Start(Start("--live", "--no-supervise"))!);
         try { Host.Started(() => Log, 60000); }
         catch { Dispose(); throw; }
     }
