@@ -8,6 +8,7 @@
 // UI thread only.
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,7 +16,7 @@ using Windows.Foundation;
 
 namespace Mantle.App.Shell.Windowing;
 
-internal sealed class WindowTies
+internal sealed partial class WindowTies
 {
     readonly Window _win;
     readonly string _kind;
@@ -53,11 +54,32 @@ internal sealed class WindowTies
         Try(() => WindowFrame.Hide(_hwnd));
         // A window with the system's border and no title bar gets a hidden child window for its caption buttons, and that one outlives it
         // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again.
-        Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
+        // TEMPORARY: which way out ends Mantle when a screen reader still holds pieces of the window
+        string way = Environment.GetEnvironmentVariable("MANTLE_TEST_TIES") ?? "0";
+        if (way == "A") Try(LetReadersGo);
+        if (way != "B") Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
+        Host.Log.Line($"window ties: {_kind}: TRIAL way {way}");
         Try(() => _win.SystemBackdrop = null);
         Try(() => _win.Content = null);
         Diagnostics.MemoryMeter.Closed(_win);
     }
+
+    /// <summary>Tells UI Automation that this window and the windows in it are going, so it lets go of what they gave it while that still exists.</summary>
+    void LetReadersGo()
+    {
+        var all = new List<IntPtr>();
+        s_found = all;
+        try { unsafe { EnumChildWindows(_hwnd, &Found, 0); } } finally { s_found = null; }
+        all.Add(_hwnd);
+        foreach (var h in all)
+            if (GetWindowThreadProcessId(h, out uint pid) != 0 && pid == (uint)Environment.ProcessId) UiaReturnRawElementProvider(h, 0, 0, 0);
+        Host.Log.Line($"window ties: {_kind}: TRIAL let go of {all.Count} windows");
+    }
+    [ThreadStatic] static List<IntPtr>? s_found;
+    [UnmanagedCallersOnly] static int Found(IntPtr h, IntPtr l) { s_found?.Add(h); return 1; }
+    [LibraryImport("user32.dll")] private static unsafe partial int EnumChildWindows(IntPtr parent, delegate* unmanaged<IntPtr, IntPtr, int> each, IntPtr l);
+    [LibraryImport("user32.dll")] private static partial uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [LibraryImport("uiautomationcore.dll")] private static partial IntPtr UiaReturnRawElementProvider(IntPtr h, IntPtr wp, IntPtr lp, IntPtr provider);
 
     /// <summary>For a surface that keeps its last window's parts in fields until the next one is made: the parts let go of what is in them, so
     /// the pictures, rows and drawings go with the window. Emptied, not cleared, so a late answer finds a part it may still write to.</summary>

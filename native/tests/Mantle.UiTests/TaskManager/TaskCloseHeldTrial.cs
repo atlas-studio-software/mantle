@@ -58,31 +58,48 @@ public class TaskCloseHeldTrial
         }
     }
 
-    /// Which pieces are the ones: each kind alone, always dropped after "destroyed", with everything the opening left let go before the close.
+    /// Which way of closing ends Mantle: always dropped after "destroyed", with everything the opening left let go before the close.
     [TestMethod]
-    [DataRow("the window's own element only")]
-    [DataRow("the window's children")]
-    [DataRow("rows")]
-    [DataRow("all but the list")]
-    [DataRow("every element, no pattern")]
-    public void Which_held_pieces_end_it(string kind)
+    [DataRow("0", "the window's children")]
+    [DataRow("0", "every element, no pattern")]
+    [DataRow("A", "the window's children")]
+    [DataRow("A", "every element, no pattern")]
+    [DataRow("B", "the window's children")]
+    [DataRow("B", "every element, no pattern")]
+    public void Way(string way, string kind)
     {
-        using var r = new TaskRun("held");
-        for (int n = 1; n <= 8; n++)
+        const string Var = "MANTLE_TEST_TIES";
+        Environment.SetEnvironmentVariable(Var, way);
+        try
         {
-            if (n > 1) r.Open();
-            var held = new List<object>();
-            Collect();
-            int count = Pieces(r, kind, held), gone = Gone(r);
-            r.Click("taskmgr.close");
-            r.Until(() => Gone(r) > gone, "the window was not taken down", 8000);
-            held.Clear();
-            typeof(TaskRun).GetProperty(nameof(TaskRun.Win))!.SetValue(r, null);
-            Collect();
-            bool lives = Lives(r);
-            Console.WriteLine($"TRIAL kind \"{kind}\" round {n}: {count} held, {(lives ? "lives" : "ENDED")}");
-            Assert.IsTrue(lives, $"TRIAL kind \"{kind}\": Mantle ended in round {n}");
+            using var r = new TaskRun("held");
+            Console.WriteLine($"WAY {way} \"{kind}\" before: {Counts(r)}");
+            for (int n = 1; n <= 8; n++)
+            {
+                if (n > 1) r.Open();
+                var held = new List<object>();
+                Collect();
+                int count = Pieces(r, kind, held), gone = Gone(r);
+                r.Click("taskmgr.close");
+                r.Until(() => Gone(r) > gone, "the window was not taken down", 8000);
+                Assert.IsTrue(r.Log().Contains($"TRIAL way {way}"), "Mantle does not run way " + way);
+                held.Clear();
+                typeof(TaskRun).GetProperty(nameof(TaskRun.Win))!.SetValue(r, null);
+                Collect();
+                bool lives = Lives(r);
+                Console.WriteLine($"WAY {way} \"{kind}\" round {n}: {count} held, {(lives ? "lives; " + Counts(r) : "ENDED")}");
+                Assert.IsTrue(lives, $"WAY {way} \"{kind}\": Mantle ended in round {n}");
+            }
+            Console.WriteLine($"WAY {way} " + string.Join(" / ", r.Log().Split('\n').Where(l => l.Contains("TRIAL let go") || l.Contains("was not let go")).TakeLast(2).Select(l => l.Trim())));
         }
+        finally { Environment.SetEnvironmentVariable(Var, null); }
+    }
+
+    [DllImport("user32.dll")] static extern int GetGuiResources(IntPtr process, int which);
+    static string Counts(TaskRun r)
+    {
+        var p = r.App.Proc; p.Refresh();
+        return $"GDI {GetGuiResources(p.Handle, 0)}, USER {GetGuiResources(p.Handle, 1)}, handles {p.HandleCount}, private {p.PrivateMemorySize64 / 1048576.0:0.0} MB";
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
