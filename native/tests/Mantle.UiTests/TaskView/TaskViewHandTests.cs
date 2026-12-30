@@ -134,11 +134,13 @@ public class TaskViewHandTests
                 ("a tile's title", new Rectangle(tiles[0].X + 38, tiles[0].Bottom - 30, 110, 24)), ("another tile's title", new Rectangle(tiles[2].X + 38, tiles[2].Bottom - 30, 50, 24)),
                 ("this desktop's name", Mid(Need(w, "desktop.0").BoundingRectangle, 30, 20)), ("the other desktop's name", Mid(Need(w, "desktop.1").BoundingRectangle, 30, 20)) })
             {
+                // The ground is the wallpaper behind a veil, and the card in use is a step darker still, so no fixed brightness
+                // is right: the design asks 4.5:1 for the word on what is really under it. The word is looked for on the theme's
+                // own side (dark in light, light in dark), so the other theme's words fail here as well.
                 var t = new Shot(r).Tones();
                 double word = theme == "light" ? t.Low : t.High;
                 Console.WriteLine($"TONES {theme} {what}: ground {t.Ground:0.000} word {word:0.000} contrast {Contrast(word, t.Ground):0.0}");
-                Assert.IsTrue(theme == "light" ? t.Ground > 0.45 : t.Ground < 0.15, $"{what} is not on a {theme} ground ({t.Ground:0.00})");
-                Assert.IsTrue(Contrast(word, t.Ground) >= 4.5, $"{what} cannot be read well: contrast {Contrast(word, t.Ground):0.0}");
+                Assert.IsTrue(Contrast(word, t.Ground) >= 4.5, $"{what} cannot be read well in {theme}: contrast {Contrast(word, t.Ground):0.0} on a ground of {t.Ground:0.00}");
             }
         });
 
