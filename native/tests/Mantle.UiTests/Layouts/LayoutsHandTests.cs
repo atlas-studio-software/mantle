@@ -143,7 +143,10 @@ public sealed partial class LayoutsTests
         Replace(app, 2, 5);
         Told(app, "Replaced Desk: 2 windows");
         Assert.IsFalse(Read(app.LayoutsFile).Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase), "a window title was written to layouts.json");
-        Assert.IsFalse(app.Log.Split('\n').Any(l => l.Contains("layouts", StringComparison.Ordinal) && l.Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase)), "a window title was written to the log");
+        // only the lines window layouts writes itself: a --test run also traces the window in front by its title
+        var own = app.Log.Split('\n').Where(l => l.Contains("layouts: ", StringComparison.Ordinal)).ToList();
+        Assert.IsTrue(own.Any(l => l.Contains("replaced a layout of 2 windows", StringComparison.Ordinal)), "window layouts wrote nothing about the save, so its lines say nothing about titles");
+        Assert.IsFalse(own.Any(l => l.Contains(FixtureTitle, StringComparison.OrdinalIgnoreCase)), "window layouts wrote a window title to the log");
     }
 
     /// Ctrl+Win and one key.
