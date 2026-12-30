@@ -143,8 +143,9 @@ public sealed partial class GlassTests
         int said = Count(FrameProbe.Log(dir), "glass top bar");
         double perMs = CyclesPerMs();
         var before = ThreadCpu.Take(pid);
-        var withStill = (A: Rest(app.Proc, 6000, perMs), B: Rest(app.Proc, 6000, perMs));
-        string busy = "\nthe threads over both readings with the still:\n" + ThreadCpu.Diff(before, ThreadCpu.Take(pid)).Table();
+        // three readings each way: one short job of the app's own (a collection, a tick of the host's) can fall into any of them
+        var withStill = (A: Rest(app.Proc, 6000, perMs), B: Rest(app.Proc, 6000, perMs), C: Rest(app.Proc, 6000, perMs));
+        string busy = "\nthe threads over the readings with the still:\n" + ThreadCpu.Diff(before, ThreadCpu.Take(pid)).Table();
         Assert.AreEqual(said, Count(FrameProbe.Log(dir), "glass top bar"), "the top bar's look did work at rest:\n" + Tail(dir));
 
         // the same window without a still: look.json's desktop record says there is no picture (another rev, as Mantle writes it)
@@ -156,11 +157,12 @@ public sealed partial class GlassTests
         File.Move(Path.Combine(lookDir, "look.json.tmp"), Path.Combine(lookDir, "look.json"), overwrite: true);
         Host.LogContains(() => FrameProbe.Log(dir), "glass top bar: no picture, a plain fill: Mantle has no desktop picture (the at-rest comparison)", "the top bar did not drop the still for the comparison", 8000);
         Thread.Sleep(2500);   // the change has settled (the data files look every 2 s)
-        var noStill = (A: Rest(app.Proc, 6000, perMs), B: Rest(app.Proc, 6000, perMs));
+        var noStill = (A: Rest(app.Proc, 6000, perMs), B: Rest(app.Proc, 6000, perMs), C: Rest(app.Proc, 6000, perMs));
 
-        double tickWith = Math.Min(withStill.A.Tick, withStill.B.Tick), cyWith = Math.Min(withStill.A.Cy, withStill.B.Cy), cyWithout = Math.Min(noStill.A.Cy, noStill.B.Cy);
-        string line = FormattableString.Invariant($"GLASS-IDLE top bar {theme} (bottom bar hidden): with the still {withStill.A.Tick} % and {withStill.B.Tick} % of one core by ticks, ") +
-            FormattableString.Invariant($"{withStill.A.Cy:0.000} % and {withStill.B.Cy:0.000} % by cycles; without a still {noStill.A.Tick} % and {noStill.B.Tick} % by ticks, {noStill.A.Cy:0.000} % and {noStill.B.Cy:0.000} % by cycles; ") +
+        static double Least(double a, double b, double c) => Math.Min(a, Math.Min(b, c));
+        double tickWith = Least(withStill.A.Tick, withStill.B.Tick, withStill.C.Tick), cyWith = Least(withStill.A.Cy, withStill.B.Cy, withStill.C.Cy), cyWithout = Least(noStill.A.Cy, noStill.B.Cy, noStill.C.Cy);
+        string line = FormattableString.Invariant($"GLASS-IDLE top bar {theme} (bottom bar hidden): with the still {withStill.A.Tick} %, {withStill.B.Tick} % and {withStill.C.Tick} % of one core by ticks, ") +
+            FormattableString.Invariant($"{withStill.A.Cy:0.000} %, {withStill.B.Cy:0.000} % and {withStill.C.Cy:0.000} % by cycles; without a still {noStill.A.Tick} %, {noStill.B.Tick} % and {noStill.C.Tick} % by ticks, {noStill.A.Cy:0.000} %, {noStill.B.Cy:0.000} % and {noStill.C.Cy:0.000} % by cycles; ") +
             FormattableString.Invariant($"the still adds {cyWith - cyWithout:+0.000;-0.000} points (limit {StillAddsPoints}); {perMs:0} cycles/ms; strip {strip.N} points worst {strip.Worst}, menu {menu.N} points worst {menu.Worst}");
         Console.WriteLine(line);
         File.AppendAllLines(Path.Combine(Host.OutDir, "glass-idle.txt"), new[] { line });
@@ -171,7 +173,7 @@ public sealed partial class GlassTests
     }
 
     /// How much more of one core the top bar at rest may use with the still than without it, in percentage points of the
-    /// cycle count (the best of two 6 s readings each). Nothing of the look runs at rest, so the expected difference is 0;
+    /// cycle count (the best of three 6 s readings each). Nothing of the look runs at rest, so the expected difference is 0;
     /// this is the jitter of the app's own work at rest (the clock and stats ticks, a collection) between two windows.
     const double StillAddsPoints = 0.25;
 
