@@ -301,6 +301,10 @@ public class DesktopLiveTests
                 Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(now), 10000), "the new layer is not shown: " + Tail(m));
                 Assert.IsTrue(Host.Until(() => Count(m, "desktop: panes (") > panes, 10000), "the new layer's widgets were not laid out: " + Tail(m));
                 Assert.IsTrue(Host.Until(() => Host.Uia.FromHandle(now).FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(t => Regex.IsMatch(t.Name, @"^\d{1,2}:\d\d")), 10000), "the new layer has no clock");
+                foreach (Match x in Regex.Matches(m.Log, @"desktop: panes \([^\r\n]*").Skip(panes)) {
+                    Console.WriteLine("PANES " + x.Value);
+                    Assert.IsFalse(x.Value.Contains("clock=0,0,0,0"), "the app told of widgets that lie nowhere: " + x.Value);
+                }
                 var clock = Pane(m, "clock");
                 FrameProbe.GetWindowRect(now, out var nr);
                 Assert.IsTrue(Rectangle.FromLTRB(nr.Left, nr.Top, nr.Right, nr.Bottom).Contains(clock) && clock.Width > 60, $"the new layer's clock is at {clock}");

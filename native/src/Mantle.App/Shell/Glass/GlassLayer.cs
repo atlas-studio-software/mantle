@@ -96,7 +96,15 @@ internal sealed class GlassLayer
         _dark = dark;
         if (!_up) return;
         Count();
-        if (_pic != null || _over) { Tinted(); Relaid?.Invoke("the theme changed"); }
+        if (_pic != null || _over) {
+            var old = _wash;
+            var w = Tinted();
+            // a surface that is styled again asks here too, and its rows may have moved since the tint was last told: another
+            // tint is said, or the log would go on naming one that nobody sees any more
+            if (old == null || other || Math.Abs(old.Alpha - w.Alpha) > 1e-9)
+                Host.Log.Line($"glass {_name}: styled again: tint {(_dark ? "dark" : "light")} {w.Alpha:0.00} ({w.Text})");
+            Relaid?.Invoke("the theme changed");
+        }
         if (other && !_over && DesktopUnder.Own) Refresh("the theme changed");
     }
 

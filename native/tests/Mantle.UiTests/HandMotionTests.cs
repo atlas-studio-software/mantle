@@ -93,16 +93,19 @@ public class HandMotionTests
                 r.El("taskmgr.menu");
                 Gone("taskmgr.menu");
             }
-            // the question which columns to show
-            void Menu() { Mouse.RightClick(head); r.El("taskmgr.menu.columns"); Thread.Sleep(400); }
-            Menu();
+            // the question which columns to show. The menu it is asked from goes in one step and shows the list again, so only
+            // the part of the question under the menu's lower edge is looked at; the page behind dims in one step as well
+            Rectangle Menu() { Mouse.RightClick(head); r.El("taskmgr.menu.columns"); Thread.Sleep(400); return r.El("taskmgr.menu").BoundingRectangle; }
+            int under = Menu().Bottom + 4;
             r.Click("taskmgr.menu.columns");
             var a = r.El("taskmgr.ask").BoundingRectangle;
             Gone("taskmgr.ask");
+            int top = Math.Max(under, a.Bottom - 90), high = a.Bottom - 10 - top;
+            Assert.IsTrue(high >= 16, $"the menu (to {under - 4}) lies over the question's buttons (the question ends at {a.Bottom}): nothing to measure");
             for (int i = 0; i < 3; i++)
             {
                 Menu();
-                asks[on].Add(Frames.Travel(Frames.Burst(new Rectangle(a.X + 14, a.Bottom - 90, a.Width - 28, 80), 1500, () => r.Click("taskmgr.menu.columns"))));
+                asks[on].Add(Frames.TravelOverDim(Frames.Burst(new Rectangle(a.X + 14, top, a.Width - 28, high), 1500, () => r.Click("taskmgr.menu.columns"))));
                 r.El("taskmgr.ask");
                 Gone("taskmgr.ask");
             }

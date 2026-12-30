@@ -15,6 +15,7 @@ namespace Mantle.UiTests.Desktop;
 public class DesktopHandTests
 {
     const string Title = "Mantle desktop", MenuTitle = "Mantle desktop menu";
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 
     sealed class App : IDisposable
@@ -65,6 +66,29 @@ public class DesktopHandTests
         Assert.IsTrue(g.Success, $"the log does not say where the {key} is: {l}");
         int N(int i) => int.Parse(g.Groups[i].Value, CultureInfo.InvariantCulture);
         return new Rectangle(N(1), N(2), N(3), N(4));
+    }
+
+    /// Is a somewhere over b, as Windows stacks them?
+    static bool Above(IntPtr a, IntPtr b)
+    {
+        for (IntPtr h = GetWindow(b, 3 /* GW_HWNDPREV */); h != IntPtr.Zero; h = GetWindow(h, 3)) if (h == a) return true;
+        return false;
+    }
+
+    /// Puts a window of the test's own right under the layer and waits until it stays there: a new window is brought to the
+    /// front by Windows a moment after it is shown, which can come after the first call here.
+    static void PutUnder(IntPtr plate, IntPtr layer, Rectangle at)
+    {
+        int calls = 0, steady = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (steady < 6 && sw.ElapsedMilliseconds < 8000)
+        {
+            if (Above(layer, plate) && calls > 0) steady++;
+            else { SetWindowPos(plate, layer, at.X, at.Y, at.Width, at.Height, 0x10); calls++; steady = 0; }
+            Thread.Sleep(100);
+        }
+        Console.WriteLine($"PLATE under the layer after {calls} call(s), {sw.ElapsedMilliseconds} ms");
+        Assert.IsTrue(steady >= 6, $"the test's plain window does not stay under the layer ({calls} calls in {sw.ElapsedMilliseconds} ms)");
     }
 
     static Color Px(int x, int y) { var b = Win32.Grab(x, y, 1, 1); return Color.FromArgb(b[2], b[1], b[0]); }
@@ -118,9 +142,10 @@ public class DesktopHandTests
         // a plain window right under the layer (never over it, so it hides no widget): the ground is one colour round every pane
         using var plate = new Host.Fixture("Plain ground", 300, 300, Host.Fixture.Native);
         var all = panes.Values.Aggregate(Rectangle.Union);
-        SetWindowPos(plate.Hwnd, h, all.X - 90, all.Y - 130, all.Width + 180, all.Height + 230, 0x10);
+        PutUnder(plate.Hwnd, h, new Rectangle(all.X - 90, all.Y - 130, all.Width + 180, all.Height + 230));
         FrameProbe.CursorAway();
         Thread.Sleep(900);
+        Assert.IsTrue(Above(h, plate.Hwnd), "the test's plain window came over the layer again before the picture");
         Host.Screenshot("desk-look-plain-" + theme);
         foreach (var (name, r) in panes)
             parts.Do($"pane-{name}-{theme}", () => {
