@@ -151,7 +151,8 @@ public sealed partial class BarWindow : Window
         long frameBits = Win32.WS_CAPTION | Win32.WS_THICKFRAME | Win32.WS_SYSMENU | Win32.WS_MINIMIZEBOX | Win32.WS_MAXIMIZEBOX | Win32.WS_BORDER | Win32.WS_DLGFRAME;
         long st = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_STYLE).ToInt64();
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_STYLE, new IntPtr((st & ~frameBits) | Win32.WS_POPUP));
-        Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+        Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+        Shell.Windowing.WindowKinds.KeepOnTop(_hwnd, "the bar");
         long got = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_STYLE).ToInt64();
         _frameState += $"; after show 0x{st:X8} -> 0x{got:X8}" + ((got & frameBits) == 0 ? " (no frame bits)" : " (frame bits still set)");
         Host.Log.Line("frame: after show: " + _frameState);

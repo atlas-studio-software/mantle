@@ -531,7 +531,7 @@ public sealed partial class BarWindow
     void RaiseBar(string why)
     {
         const uint f = FrameNative.SWP_NOMOVE | FrameNative.SWP_NOSIZE | FrameNative.SWP_NOACTIVATE;
-        Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f);
+        Mantle.App.Shell.Windowing.WindowKinds.KeepOnTop(_hwnd, "the bar");
         IntPtr over = Over();
         if (over != _hwnd) { Win32.SetWindowPos(_hwnd, FrameNative.HWND_TOPMOST, 0, 0, 0, 0, f); over = Over(); }
         bool again = over != _hwnd && !Host.Quiet && Ordinary(over) && Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd) && WorthRaise(over);

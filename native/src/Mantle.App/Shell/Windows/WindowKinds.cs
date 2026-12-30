@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Mantle.App.Native;
+using Mantle.Core.Features.BarShell;
 
 namespace Mantle.App.Shell.Windowing;
 
@@ -46,13 +47,13 @@ internal static class WindowKinds
     /// check only that the window is topmost and visible.
     public static void Raise(IntPtr h, Microsoft.UI.Dispatching.DispatcherQueue q, string name, IntPtr over = default, Action<bool, string>? done = null)
     {
-        Once(h);
+        Once(h, name);
         var wait = TimeSpan.FromMilliseconds(60);
         int tries = 0;
         void Check()
         {
             string why = Covered(h, over);
-            if (why.Length > 0 && tries++ == 0) { Once(h); HeldTimer.Once(q, wait, Check); return; }
+            if (why.Length > 0 && tries++ == 0) { Once(h, name); HeldTimer.Once(q, wait, Check); return; }
             if (why.Length > 0 && s_said.Add(h))
                 Host.Log.Line(why == Gone || why == Hidden ? $"raise: {name} had left the screen before it was checked ({why})"
                     : why == OrderUnread ? $"raise: {name} is shown and always on top; {why}, so whether it covers the app in front is not known"
@@ -72,11 +73,57 @@ internal static class WindowKinds
             + (IsTopmost(over) ? ", itself always on top" : ", not always on top");
     }
 
-    static void Once(IntPtr h)
+    static void Once(IntPtr h, string name)
     {
-        const uint f = Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE;
-        Win32.SetWindowPos(h, Win32.HWND_TOPMOST, 0, 0, 0, 0, f);
-        Win32.SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, f);
+        KeepOnTop(h, name);
+        Win32.SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, Still);
+    }
+    const uint Still = Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE;
+
+    /// Makes the window an always-on-top one, first among them, and reads back whether Windows did: it can answer "done" and
+    /// leave it an ordinary window. Then the next way is tried (Core's TopLadder has the order and what may not be disturbed). The front and
+    /// the pointer never change. False = no way worked. The log says once per window which one did, or that none did.
+    public static bool KeepOnTop(IntPtr h, string name)
+    {
+        if (!Win32.IsWindow(h)) return false;
+        IntPtr front = Win32.GetForegroundWindow();
+        var got = TopLadder.Climb(() => IsTopmost(h), step => Ask(h, step), Host.Quiet, Mantle.App.Surfaces.Bar.Frame.BarFront.Read);
+        if (got == TopStep.Had) return true;
+        bool say;
+        lock (s_step) { say = !s_step.TryGetValue(h, out var last) || last != got; s_step[h] = got; }
+        if (say) Host.Log.Line($"{name} on top: " + got switch {
+            TopStep.Plain => "with the plain call",
+            TopStep.Behind => "only once it was put behind a window that is",
+            TopStep.Attached => "only while sharing the input of the window in front",
+            TopStep.Input => "only after an empty mouse input",
+            _ => "NO, no way worked" } + $" (a {Win32.ClassName(front)} window in front)");
+        return got != TopStep.None;
+    }
+    static readonly Dictionary<IntPtr, TopStep> s_step = new();
+
+    static void Ask(IntPtr h, TopStep step)
+    {
+        IntPtr fg = step == TopStep.Attached ? Win32.GetForegroundWindow() : IntPtr.Zero;
+        uint me = Win32.GetCurrentThreadId(), to = fg == IntPtr.Zero ? 0 : Win32.GetWindowThreadProcessId(fg, out _);
+        bool attached = to != 0 && to != me && !Win32.IsHungAppWindow(fg) && Win32.AttachThreadInput(me, to, true);   // as in Native/Focus.cs
+        try {
+            if (step == TopStep.Behind && AnyTopmost(h) is var top && top != IntPtr.Zero) Win32.SetWindowPos(h, top, 0, 0, 0, 0, Still);
+            if (step == TopStep.Input) { var none = default(Win32.MOUSEINPUT64); Win32.SendInput(1, ref none, Marshal.SizeOf<Win32.MOUSEINPUT64>()); }
+            if (step != TopStep.Behind || IsTopmost(h)) Win32.SetWindowPos(h, Win32.HWND_TOPMOST, 0, 0, 0, 0, Still);
+        } finally {
+            if (attached) Win32.AttachThreadInput(me, to, false);
+        }
+    }
+
+    /// Windows' taskbar when it is an always-on-top window, else the first one that is (they come first in the order).
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
+    static IntPtr AnyTopmost(IntPtr not)
+    {
+        IntPtr tray = FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null);
+        if (tray != IntPtr.Zero && IsTopmost(tray)) return tray;
+        int n = 0;
+        for (IntPtr h = Win32.GetWindow(not, 0 /* GW_HWNDFIRST */); h != IntPtr.Zero && n < 256; h = Win32.GetWindow(h, 2), n++) if (h != not && IsTopmost(h)) return h;
+        return IntPtr.Zero;
     }
 
     /// "" when the window is visible, not cloaked, topmost and (if given) above `over`; else the reason.

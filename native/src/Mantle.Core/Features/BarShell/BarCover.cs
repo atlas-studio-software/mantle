@@ -20,7 +20,12 @@ public static class BarCover
     {
         if (mode == "hover") return true;
         if (onTop && (coverOnTop || coverClass.Length == 0) && coverClass is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return false;
-        FrontWindow f = front();
+        return MayDisturb(front());
+    }
+
+    /// <summary>Nothing in front that has to be left alone: not a game, nothing full screen, and nothing that can't be read.</summary>
+    public static bool MayDisturb(FrontWindow f)
+    {
         if (f.Self || f is { Pid: 0, Error: null }) return true;
         return f.Error == null && !f.Fullscreen && GameModePlan.DetectGame(new GameFg(f.Pid, f.Exe, f.Title), null).How != "known";
     }

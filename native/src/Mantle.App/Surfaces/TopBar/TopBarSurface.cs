@@ -756,6 +756,8 @@ internal sealed partial class TopBarSurface : ISurface
         if (v.Show) ShowWin(v.Why); else HideWin(v.Why);
     }
 
+    TopKeeper? _top;
+
     void ShowWin(string why)
     {
         if (_shown && Win32.IsWindowVisible(_hwnd)) return;
@@ -772,7 +774,7 @@ internal sealed partial class TopBarSurface : ISurface
         }
         else Mantle.App.Shell.Windowing.QuietShow.Show(_win, _hwnd, FrontKind.WhenAsked, "topbar");
         WindowKinds.StripFrame(_hwnd);
-        if (!_test) Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        if (!_test) (_top ??= new TopKeeper(_hwnd, _ctx.Dispatcher, "the top bar", _ctx.Log.Line)).Ask("shown");
         else if (Host.Quiet) Win32.SetWindowPos(_hwnd, new IntPtr(1) /* HWND_BOTTOM */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);   // TOP-222
         // a VISIBLE --test strip (UI tests, pairs): handing the foreground back above raised that window over the strip
         // (a full-screen backdrop hid it), so the strip goes to the top of the plain z-order, still not topmost or active
@@ -790,6 +792,7 @@ internal sealed partial class TopBarSurface : ISurface
         if (!_shown && !Win32.IsWindowVisible(_hwnd)) return;
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         _shown = false;
+        _top?.Rest();   // asked again at the next show
         _timerTick?.Stop();   // TIMER-006: nothing ticks while the bar is hidden; ShowWin sets the time and starts it again
         NoteWholeDown();
         _glass?.Down();
@@ -894,6 +897,7 @@ internal sealed partial class TopBarSurface : ISurface
     public void Destroy(string why)
     {
         DriftStop();
+        _top?.Rest(); _top = null;   // the next one is another window
         NotesGone();   // TopBarSurface.Notes.cs: the notes pad stops reading this bar's button
         foreach (var s in _subs) s.Dispose();
         _subs.Clear();
