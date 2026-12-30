@@ -171,6 +171,7 @@ internal sealed class ClipsPanel
         _win = new Window { Title = Title, Content = _root };
         _hwnd = RecWindow.Shape(_win, _ctx, noActivate: true);
         RecWindow.HideFromCapture(_hwnd, _ctx);
+        NeverFront.Keep(_win, _hwnd, "the clips panel", _ctx.Log.Line);      // Pressed drops NOACTIVATE before it takes the keys, so those are left alone
         Theme(_dark);
         _ctx.Log.Line("made the record panel's window");
     }

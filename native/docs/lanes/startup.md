@@ -44,7 +44,7 @@ in a meter run it ends after 10 s, so nothing runs at rest.
 | none, `--no-backdrop` | 896 ms |
 
 The OSD alone. It is made hidden and parked at start; its first layout raises `SizeChanged`, and `Shadow()` drew the
-light `--lg-shadow` there with `CssShadow.Bitmap`: three Gaussian layers (sigma up to 28 px, 169 taps) in doubles over
+light `--lg-shadow` there with `CssShadow` (then on the spot; today `CssShadow.Later`, on a pool thread): three Gaussian layers (sigma up to 28 px, 169 taps) in doubles over
 the whole window, on the UI thread. Dark draws no shadow, which is why a dark start never showed it as clearly.
 It lines up with the sidecar only because both happen about 0.3 s into the start.
 
