@@ -165,8 +165,9 @@ internal sealed partial class DesktopSurface : Mantle.App.Shell.ISurface
     void MakeWindow()
     {
         var ctx = _ctx;
-        _panes = new DeskPanes(B);
+        _panes = new DeskPanes(B, ctx.Log.Line);
         _root = new Grid { Background = new SolidColorBrush() };
+        _root.Children.Add(_panes.Shade);
         _root.Children.Add(_panes.Cluster);
         WallMake();   // lane n-wall-player: Mantle's own wallpaper, under the panes
         AutomationProperties.SetAutomationId(_root, "desktop.layer");
