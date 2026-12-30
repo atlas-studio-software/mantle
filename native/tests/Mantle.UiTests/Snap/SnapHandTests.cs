@@ -425,35 +425,57 @@ public partial class SnapSurfaceTests
         Assert.AreEqual(Count, many.Count(m => Win32.IsWindow(m.Hwnd)), "a window went with the panel");
     }
 
-    /// SNAP-088: a window that ended before its page came has no picture: its tile says so, and when none on view has one the foot does.
+    /// SNAP-088: a window that ended has no picture, before its page comes or while it is on view: its tile says so without a
+    /// key being pressed, and when none on view has a picture the foot does. A tile off the page is not in the tree.
     [TestMethod]
     public void A_picture_that_cannot_be_drawn_says_why_in_its_tile_and_when_all_fail_at_the_foot()
     {
-        var (run, many, _, _) = Crowd("nopicture", 12);
+        const int Count = 17, Last = Count - 1, OnView2 = 10;               // the second page shows tiles 5 to 16
+        var (run, many, _, _) = Crowd("nopicture", Count);
         using var own = run;
         var w = Panel(run);
-        List<string> names = Tiles(w);
-        Assert.AreEqual(12, names.Count, "the windows offered\n" + run.Tail());
+        var names = new Dictionary<int, string>();
+        void Read() { foreach (var (i, _, el) in OnView(run)) names[i] = el.Name; }
         void End(string title)
         {
             var one = many.First(m => m.Title == title);
             Host.Kill(one.Proc);
             Assert.IsTrue(Host.Until(() => !Win32.IsWindow(one.Hwnd), 5000, 30), title + " did not end");
         }
-        End(names[11]);
-        Type(VirtualKeyShort.END);
-        WaitChosen(run, w, "snap.tile.11", "End");
         string[] Words(int i) => Need(w, "snap.tile." + i).FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? "").Where(n => n.Length > 3 && n != names[i]).ToArray();
-        string[] why = Array.Empty<string>();
-        Assert.IsTrue(Host.Until(() => (why = Words(11)).Length > 0, 4000, 60), "the tile of a window that ended says nothing\n" + run.Tail());
+
+        Read();
+        Assert.IsFalse(names.ContainsKey(Last), "the last window is on the first page: there is nothing to page");
+        Type(VirtualKeyShort.END);
+        WaitChosen(run, w, "snap.tile." + Last, "End");
+        Read();
+        Assert.AreEqual(Count, names.Count, "the windows offered on the two pages\n" + run.Tail());
+        Type(VirtualKeyShort.HOME);
+        WaitChosen(run, w, "snap.tile.0", "Home");
+        Assert.IsNull(Part(w, "snap.tile." + Last), "the last tile is still on view after Home");
+
+        // off view: said when its page comes
+        End(names[Last]);
+        Type(VirtualKeyShort.END);
+        WaitChosen(run, w, "snap.tile." + Last, "End again");
+        Assert.IsTrue(Host.Until(() => Words(Last).Length > 0, 4000, 60), "the tile of a window that ended off view says nothing\n" + run.Tail());
         Host.Screenshot("snap-hand-nopicture-one");
         Assert.IsFalse(Foot(w).Contains("No live pictures", StringComparison.Ordinal), "the foot warns although other pictures are drawn: " + Foot(w));
 
-        foreach (string n in names.Take(11)) End(n);
+        // on view: said by itself
+        Assert.AreEqual("", string.Join(" | ", Words(OnView2)), "a tile whose window runs already says why it is empty: the check proves nothing");
+        End(names[OnView2]);
+        Assert.IsTrue(Host.Until(() => Words(OnView2).Length > 0, 2000, 60), "the tile of a window that ended on view says nothing 2 s later\n" + run.Tail());
+        Host.Screenshot("snap-hand-nopicture-on-view");
+        Assert.AreEqual("", string.Join(" | ", Words(OnView2 - 1)), "the tile beside it, whose window runs, says why it is empty");
+        Assert.IsFalse(Foot(w).Contains("No live pictures", StringComparison.Ordinal), "the foot warns although other pictures are drawn: " + Foot(w));
+
+        foreach (var (i, n) in names) if (i is not (Last or OnView2)) End(n);
+        Assert.IsTrue(Host.Until(() => Foot(w).StartsWith("No live pictures: ", StringComparison.Ordinal), 4000, 60), $"no picture on view and the foot says '{Foot(w)}'\n" + run.Tail());
         Type(VirtualKeyShort.HOME);
         WaitChosen(run, w, "snap.tile.0", "Home");
-        Assert.IsTrue(Host.Until(() => Foot(w).StartsWith("No live pictures: ", StringComparison.Ordinal), 4000, 60), $"no picture on view and the foot says '{Foot(w)}'\n" + run.Tail());
-        Assert.IsTrue(Words(0).Length > 0, "the first tile says nothing");
+        Assert.IsTrue(Host.Until(() => Words(0).Length > 0, 2000, 60), "the first tile says nothing\n" + run.Tail());
+        StringAssert.StartsWith(Foot(w), "No live pictures: ", "the foot on the first page");
         Host.Screenshot("snap-hand-nopicture-all");
     }
 
