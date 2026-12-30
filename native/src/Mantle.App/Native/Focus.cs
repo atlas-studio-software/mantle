@@ -28,6 +28,7 @@ internal static class Focus
     {
         if (!Win32.IsWindow(hwnd)) return "window gone";
         if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SW_RESTORE);
+        Mantle.App.Shell.Windowing.QuietShow.Keys(hwnd);
         if (Win32.SetForegroundWindow(hwnd)) return "focused";
         IntPtr fg = Win32.GetForegroundWindow();
         uint me = Win32.GetCurrentThreadId();

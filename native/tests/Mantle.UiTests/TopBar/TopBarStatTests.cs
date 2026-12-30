@@ -80,13 +80,17 @@ public partial class TopBarSurfaceTests
         // after the island has put its own focus back; sending them sooner was the race of runs 43064259180 and others)
         bool wasFront = Win32.GetForegroundWindow() == bar;
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        // Only a bar already in front before the click is not activated again. ArrowRight was lost here once, with the bar in
+        // front, and nothing said which of the two it was: so that, and what the pressed cell says about the focus, is printed.
         // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
         using var guard = new ForegroundGuard("topbar-stat", app.Proc.Id);
         ZOrder.Click(cell.Left + cell.Width / 2, cell.Top + cell.Height / 2);
         Host.LogContains(() => app.Log, "topbar: stat pressed: cpu (open;", "a real click on CPU did not open its dropdown", 4000);
         if (Win32.GetForegroundWindow() != bar) { wasFront = false; guard.Front(bar, "the bar never took the foreground, so it cannot get keys"); }
         if (!wasFront) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the activated bar never said where its keys go");
-        Host.LogContains(() => app.Log, "topbar: drag armed: topbar.stat.cpu (focus ", "the pressed cell never said it has the keyboard focus", 4000);
+        Host.LogContains(() => app.Log, "topbar: drag armed: topbar.stat.cpu (focus ", "the pressed cell never said where the keyboard focus is", 4000);
+        string armed = app.Log.Split('\n').Last(l => l.Contains("topbar: drag armed: topbar.stat.cpu (focus ", StringComparison.Ordinal)).Trim();
+        Console.WriteLine($"keys: the bar was {(wasFront ? "already in front" : "activated by the click")}; {armed}");
         FrameProbe.Tap(0x27);
         // the log's end says where the key went (the key trace, or a menu closed before it came)
         bool arrived = Host.Until(() => app.Log.Contains("topbar: key: ArrowRight", StringComparison.Ordinal), 4000);

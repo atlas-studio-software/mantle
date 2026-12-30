@@ -35,7 +35,7 @@ internal sealed partial class ShotCardSurface : ISurface
     DispatcherQueueTimerHandle? _idle;
     Window? _win;
     IntPtr _hwnd;
-    bool _dark = true, _activated, _visible;
+    bool _dark = true, _visible;
     /// The card on screen; null when there is none.
     ShotCard? _card;
 
@@ -145,7 +145,7 @@ internal sealed partial class ShotCardSurface : ISurface
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         _win.Activated += OnActivated;
         _win.Closed += (_, _) => { if (_win != null) { _win = null; Forget(); _ctx.Log.Line("the window was closed from outside"); } };
-        _activated = false; _visible = false; _flat = false;
+        _visible = false; _flat = false;
         ShotCardWindow.Set(_hwnd);
         _ctx.Log.Line($"window made in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms");
     }
@@ -155,17 +155,7 @@ internal sealed partial class ShotCardSurface : ISurface
     {
         IntPtr over = Win32.GetForegroundWindow();
         if (over == _hwnd) over = IntPtr.Zero;
-        if (!_activated)
-        {
-            _activated = true;
-            _win!.Activate();   // the first showing is WinUI's own; it can take the foreground, so that goes straight back
-            if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-            // From here on the window is shown with SW_SHOWNOACTIVATE. Without NOACTIVATE a click on the card gives it the
-            // keyboard (Esc, arrows, Ctrl+S: SHOT-096, 104, 105); it still never takes it by itself.
-            if (!Mantle.App.Host.Quiet)
-                Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() & ~Win32.WS_EX_NOACTIVATE));
-        }
-        else if (!_visible) Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        if (!_visible) QuietShow.Show(_win!, _hwnd, FrontKind.WhenAsked, "screenshot-card");   // its keys: the first click on it (Pressed)
         WindowKinds.StripFrame(_hwnd);
         _visible = true;
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "screenshot-card", over, (ok, why) =>

@@ -56,7 +56,8 @@ lib/corner.js), ported. Rows: docs/parity/shell.md DESK-001..127 and CORN-001..1
   screenshot pair caught it). What fixed it: its presenter is no longer resizable (the one setting it did not share
   with the windows that draw, the menu and the OSD). An Activate on first show was tried too and dropped: it made
   the layer the app's front window ahead of the bar (ci smoke reads MainWindowHandle) and moved the foreground (bench
-  focus checks). The menu's first show is an Activate that hands the foreground straight back (PopupWindow.Show).
+  focus checks). The menu's first show is
+  inactive (QuietShow): an Activate there takes the front from a full-screen game for a moment.
 - The strip's room (what the other three panes leave) was worked out once, while the Mission Control tile still had
   its 132 DIP frame, so the two rows were cut short when the tile shrank to its note; it now follows their sizes.
 - The layer's root Grid had only an automation id, and a panel with no name has no automation peer, so the theme

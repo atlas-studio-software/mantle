@@ -176,6 +176,7 @@ internal sealed partial class ShotCardSurface
         var glide = new Grid { RenderTransform = _lift, Children = { _slide } };
         _root = new Grid { RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, Children = { glide } };
         _root.PreviewKeyDown += OnKey;
+        _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Pressed), true);
     }
 
     // ------------------------------------------------------------------ the card's words

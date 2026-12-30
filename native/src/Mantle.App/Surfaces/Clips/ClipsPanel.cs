@@ -59,7 +59,7 @@ internal sealed class ClipsPanel
     ToggleButton? _mic;
     DispatcherQueueTimer? _tick, _watch, _paint;
     PopupWatch? _pop;
-    bool _dark, _shown, _activated, _busy, _square, _micUnknown, _dim;
+    bool _dark, _shown, _busy, _square, _micUnknown, _dim;
     int _seq, _animSeq, _paintSeq = -1, _h = 260;
     string _note = "", _micSaid = "", _thumbPath = "", _lastName = "";
     JsonElement _s, _lastClip;
@@ -134,7 +134,7 @@ internal sealed class ClipsPanel
         _swOn = body.Named<Border>("SwitchOn"); _region = body.Named<Button>("Region"); _last = body.Named<Button>("Last"); _open = body.Named<Button>("Open");
         _img = body.Named<Image>("Img"); _play = body.Named<FrameworkElement>("Play");
         _lastTitle = body.Named<TextBlock>("LastTitle"); _lastWhen = body.Named<TextBlock>("LastWhen"); _noLast = body.Named<TextBlock>("NoLast");
-        _square = false; _thumbPath = ""; _activated = false; _clip = default;
+        _square = false; _thumbPath = ""; _clip = default;
 
         Id(_app, "clips.rec.app", null, "The window Windows will record"); Id(_clock, "clips.rec.clock"); Id(_status, "clips.rec.status"); Id(_hintText, "clips.rec.hint"); Id(_warn, "clips.rec.warn");
         Id(_x, "clips.rec.close", "Close (Esc)", "Close (Esc)"); Id(_rec, "clips.rec.rec", "Record"); Id(_mic, "clips.rec.mic", "Microphone", "Record the microphone too (M)");
@@ -199,11 +199,7 @@ internal sealed class ClipsPanel
             if (_card.ActualHeight > 40) _h = (int)Math.Ceiling(_card.ActualHeight) + 2 * M;
             Place();
             IntPtr over = _fg;
-            if (!_activated) {
-                _activated = true;
-                _win!.Activate();                       // WinUI draws from the first Activate; the foreground goes straight back
-                if (over != IntPtr.Zero && over != _hwnd && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-            } else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+            QuietShow.Show(_win!, _hwnd, FrontKind.Never, "clips-record");   // in front, there would be no app to record
             WindowKinds.StripFrame(_hwnd);
             Place();
             if (!again) LevitateMotion.Play(_card, Motion.PopIn, null, 1, 1);

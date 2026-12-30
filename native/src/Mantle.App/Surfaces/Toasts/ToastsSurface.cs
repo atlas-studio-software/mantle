@@ -97,7 +97,7 @@ internal sealed class ToastsSurface : ISurface
     readonly SolidColorBrush _plainOver = new(), _plainPress = new(), _moreFace = new(), _moreOver = new();
     readonly List<Item> _items = new();   // newest first
     readonly List<IDisposable> _subs = new();
-    bool _dark, _hover, _activated, _visible;
+    bool _dark, _hover, _visible;
     int _steps;
     (int X, int Y)? _at;
     DispatcherQueueTimerHandle? _idle;
@@ -172,7 +172,6 @@ internal sealed class ToastsSurface : ISurface
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         if (Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
         TransparentBackdrop.MakeSeeThrough(_hwnd);
-        _activated = false;
         _ctx.Log.Line("window made");
     }
 
@@ -550,14 +549,7 @@ internal sealed class ToastsSurface : ISurface
         if (_win == null) return;
         IntPtr over = Win32.GetForegroundWindow();
         if (over == _hwnd) over = IntPtr.Zero;
-        if (!_activated)
-        {
-            // shown without being activated: a banner never takes the keyboard (the line after it is for a Windows that gives it anyway)
-            _activated = true;
-            _win.AppWindow.Show(false);
-            if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-        }
-        else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        QuietShow.Show(_win, _hwnd, FrontKind.Never, "toasts");
         WindowKinds.StripFrame(_hwnd);
         _visible = true;
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "toasts", over, (ok, why) => { if (_ctx.Test) _ctx.Log.Line(ok ? "raised: on top of everything" + (over != IntPtr.Zero ? " (above the app in front)" : "") : "raised: NOT on top: " + why); });

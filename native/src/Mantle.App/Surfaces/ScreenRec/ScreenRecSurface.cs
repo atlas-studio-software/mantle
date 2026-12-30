@@ -51,7 +51,7 @@ internal sealed class ScreenRecSurface : ISurface
     FrameworkElement? _dot, _ring, _noteRow, _glyphOk, _glyphWarn, _acts;
     Button? _stop, _open, _copy, _folder, _close;
     DispatcherQueueTimer? _tick, _life, _out, _idle;
-    bool _dark, _shown, _activated, _hover, _leaving, _bright;
+    bool _dark, _shown, _hover, _leaving, _bright;
     string _face = "none", _phase = "idle";
     long _startedAt = -1, _lifeEnds;
     int _seq = -1;
@@ -205,11 +205,7 @@ internal sealed class ScreenRecSurface : ISurface
         // the shape sits TopPad under the window's edge, so the window starts that much higher
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, wa.X + (wa.Width - w) / 2, wa.Y + (int)Math.Round((Gap - TopPad) * scale), w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         IntPtr over = Win32.GetForegroundWindow();
-        if (!_activated) {
-            _activated = true;
-            _win!.Activate();   // WinUI draws from the first Activate; the foreground goes straight back
-            if (over != IntPtr.Zero && over != _hwnd && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-        } else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        QuietShow.Show(_win!, _hwnd, FrontKind.Never, "screenrec");
         WindowKinds.StripFrame(_hwnd);
         _shown = true;
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "screenrec", over, (ok, why) => { if (!ok) _ctx.Log.Line("the control is NOT on top: " + why); });
@@ -396,7 +392,7 @@ internal sealed class ScreenRecSurface : ISurface
     void Drop(string why)
     {
         _tick?.Stop(); _life?.Stop(); _out?.Stop(); _idle?.Stop();
-        _shown = _activated = _leaving = _hover = false;
+        _shown = _leaving = _hover = false;
         _face = "none";
         _clip = default;
         if (_win == null) return;

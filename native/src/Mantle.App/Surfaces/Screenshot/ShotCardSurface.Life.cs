@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Commands;
@@ -124,6 +125,27 @@ internal sealed partial class ShotCardSurface
         _hover = on;
         _lev?.Hover(on);
         Judge();
+    }
+
+    /// The card never takes the keyboard by itself; a click on it gives it (Esc, arrows, Ctrl+S: SHOT-096, 104, 105). Until the
+    /// first one the window keeps NOACTIVATE, so that click does not put it in front before WinUI's Activate() has run: a window
+    /// already in front stays deaf to keys (TopBarSurface.Prime). Later clicks are Windows' own business.
+    void Pressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_win == null || Mantle.App.Host.Quiet) return;
+        IntPtr h = _hwnd;
+        long ex = Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE).ToInt64();
+        if ((ex & Win32.WS_EX_NOACTIVATE) == 0) return;
+        bool ground = !e.Handled;
+        // once the press is dealt with: a button's own press comes first
+        _ctx.Dispatcher.PostUi("the screenshot card's keyboard", () =>
+        {
+            if (_win == null || _hwnd != h || !_visible || _leaving) return;
+            Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, new IntPtr(ex & ~Win32.WS_EX_NOACTIVATE));
+            string got = Focus.Raise(h);
+            if (Win32.GetForegroundWindow() != h) { _ctx.Log.Line("a click did not give the card the keyboard: " + got); return; }
+            if (ground) _cardEl.Focus(FocusState.Programmatic);
+        });
     }
 
     void OnActivated(object sender, WindowActivatedEventArgs e)

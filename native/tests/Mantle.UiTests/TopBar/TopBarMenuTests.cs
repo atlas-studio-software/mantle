@@ -103,9 +103,13 @@ public partial class TopBarSurfaceTests
         FrameProbe.Tap(0x0D);
         Host.LogContains(() => app.Log, "topbar: menu pick: Windows Settings… -> topbar.winSettings: dry run (--test): would have opened Windows Settings (ms-settings:)", "Enter did not run the second row", 4000);
         // Right walks to the next title; Escape closes and hands the keyboard back (TOP-084, TOP-086)
+        // (a bar that lost the front at Enter is activated again by this click: the same wait as above)
         var appT = Find(win, "topbar.title.app").BoundingRectangle;
+        frontBefore = Win32.GetForegroundWindow() == bar;
+        acts = Count(app.Log, "topbar: window activated; keys go to ");
         ZOrder.Click(appT.Left + appT.Width / 2, appT.Top + appT.Height / 2);
         Host.LogContains(() => app.Log, "topbar: title pressed: app (open;", "a real click on the app's name did not open its menu", 4000);
+        if (!frontBefore) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the bar never said where its keys go after the click on the app's name");
         FrameProbe.Tap(0x27);
         Host.LogContains(() => app.Log, "topbar: key: ArrowRight", "ArrowRight never arrived", 4000);
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0"))?.Name == "m0", 3000), "ArrowRight did not walk to File");

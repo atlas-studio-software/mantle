@@ -58,7 +58,7 @@ internal sealed class OnTopToastSurface : ISurface
     GlassLayer? _glass;
     Storyboard? _fade;
     DispatcherQueueTimerHandle? _hold, _fading, _backstop, _idle;
-    bool _dark, _shown, _activated, _broken, _hint;
+    bool _dark, _shown, _broken, _hint;
     double _h = OnTopToast.WindowH;
 
     public bool Shown => _shown;
@@ -263,14 +263,7 @@ internal sealed class OnTopToastSurface : ISurface
         _pane.VerticalAlignment = _at.Find(_pt, OnTopToast.WindowW, _h).Spot.Below ? VerticalAlignment.Top : VerticalAlignment.Bottom;   // beside the bar, whichever edge it is on
         _at.Put(_hwnd);
         IntPtr over = Win32.GetForegroundWindow();
-        if (!_activated)
-        {
-            // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back (OsdSurface)
-            _activated = true;
-            _win!.Activate();
-            if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-        }
-        else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        QuietShow.Show(_win!, _hwnd, FrontKind.Never, "ontop");
         WindowKinds.StripFrame(_hwnd);
         _shown = true;
         // on top EVERY time: the window just pinned is at the top of the topmost band (ontop.js raiseWin.up)
@@ -322,7 +315,7 @@ internal sealed class OnTopToastSurface : ISurface
     {
         _hold?.Dispose(); _fading?.Dispose(); _backstop?.Dispose(); _idle?.Dispose();
         _hold = _fading = _backstop = _idle = null; _fade = null;
-        _shown = false; _activated = false;
+        _shown = false;
         if (_follow != null) _follow.On = false;
         _glass?.Release(); _glass = null;
         _shadowKey = "";

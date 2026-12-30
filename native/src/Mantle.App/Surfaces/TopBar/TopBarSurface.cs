@@ -763,9 +763,19 @@ internal sealed partial class TopBarSurface : ISurface
     /// making: parked off-screen, before its first show (that waits for the sidecar), the foreground handed straight
     /// back, then hidden again. Its first show is then inactive like every later one ("first show: shown inactive").
     /// The Activated / Deactivated this raises are not the user's: _priming keeps them from the menus' handler.
+    /// Never from under a game or anything else full screen (Core's FrontHold): for a moment the Activate takes the front, and
+    /// that is enough to throw one out. Then it waits for the next time the bar comes up, still hidden (ShowWin); a bar that is
+    /// up without it takes its Activate as the mouse first presses it (KeysOnPress).
     void Prime()
     {
-        if (_activated) return;
+        if (_primed) return;
+        if (Mantle.Core.Features.BarShell.FrontHold.Why(Mantle.App.Surfaces.Bar.Frame.BarFront.Read()) is { } held)
+        {
+            if (held != _heldWhy) _ctx.Log.Line("not made ready for keys yet: " + held + "; tried again when the bar comes up");
+            _heldWhy = held;
+            return;
+        }
+        _primed = true;
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, -32000, -32000, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER);
         IntPtr prev = Win32.GetForegroundWindow();
         _priming = true;
@@ -777,11 +787,23 @@ internal sealed partial class TopBarSurface : ISurface
         _ctx.Dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _priming = false);
         if (_test) _ctx.Log.Line("primed: activated once off-screen and hidden again (" + (took ? (prev != IntPtr.Zero && Win32.GetForegroundWindow() == prev ? "the foreground handed back" : "the foreground NOT handed back") : "it never took the foreground") + ")");
     }
-    bool _priming;
+    bool _priming, _primed;
+    string? _heldWhy;
+
+    /// The mouse presses a bar that came up while its Activate had to wait. Now, before Windows puts the bar in front: a window
+    /// already there gets no message from Activate and stays deaf to keys (QuietShow.Keys, the same rule).
+    void KeysOnPress()
+    {
+        if (_primed || !_shown || Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        _primed = true;
+        try { _win.Activate(); _ctx.Log.Line("made ready for keys as it was pressed"); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { _ctx.Log.Line("could not be made ready for keys: " + PlatformWords.Kind(e)); }
+    }
 
     void ShowWin(string why)
     {
         if (_shown && Win32.IsWindowVisible(_hwnd)) return;
+        if (!Win32.IsWindowVisible(_hwnd)) Prime();   // only when it had to wait at the making
         Place("before show");   // never drawn out of place (TOP-232)
         if (!_activated)
         {
@@ -789,7 +811,7 @@ internal sealed partial class TopBarSurface : ISurface
             // keyboard for a moment, so a pop-up the user opened in Mantle's first second lost it and closed (the
             // downloads shelf, the notification centre; lane native-r8-startup run 43859364384). A non-resizable
             // presenter draws without an Activate (DesktopSurface's finding). The one Activate WinUI needs for keys ran at
-            // the making (Prime), off-screen; from here the window is activated only by the user: a click on it, or its
+            // the making (Prime), off-screen, or waits for a press; from here the window is activated only by the user: a click on it, or its
             // keys (the "window activated; keys go to" road).
             _activated = true;
             _win.AppWindow.Show(false);
@@ -886,6 +908,7 @@ internal sealed partial class TopBarSurface : ISurface
 
     IntPtr Proc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp, UIntPtr id, IntPtr data)
     {
+        if (msg == 0x0021 /* WM_MOUSEACTIVATE */) KeysOnPress();
         var res = FrameNative.DefSubclassProc(hwnd, msg, wp, lp);
         string? kind = null; string[]? changed = null;
         switch (msg)

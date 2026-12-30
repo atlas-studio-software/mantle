@@ -76,7 +76,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
     Viewbox _glyphBox = null!, _chev = null!;
     readonly List<IDisposable> _subs = new();
     OsdFader _fader = null!;
-    bool _dark, _shown, _open, _pinned, _mutePending, _below, _activated, _glyphHover, _moreHover;
+    bool _dark, _shown, _open, _pinned, _mutePending, _below, _glyphHover, _moreHover;
     string _kind = "volume";
     string? _why_;
     string? _glyphDrawn, _chevDrawn;
@@ -123,7 +123,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone
         _glass?.Release(); _glass = null; _glassUp = false;
         _views.Clear(); _block = null;
         _shadowKey = ""; _glyphDrawn = _chevDrawn = null;
-        _activated = false; _shown = false; _open = false;
+        _shown = false; _open = false;
         var w = _win; _win = null;
         try { w?.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
     }

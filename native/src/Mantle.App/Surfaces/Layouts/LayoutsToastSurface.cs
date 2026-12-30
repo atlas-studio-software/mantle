@@ -47,7 +47,7 @@ internal sealed class LayoutsToastSurface : ISurface
     DispatcherQueueTimer? _hold, _fade, _backstop, _idle;
     LayoutsToast.Shown? _now;
     int _gen;              // one per result shown: an Undo's late answer never writes over a newer one
-    bool _dark, _shown, _activated, _over, _undoing;
+    bool _dark, _shown, _over, _undoing;
 
     public bool Shown => _shown;
 
@@ -258,12 +258,7 @@ internal sealed class LayoutsToastSurface : ISurface
         _at.Put(_hwnd);
         IntPtr over = Win32.GetForegroundWindow();
         if (over == _hwnd) over = IntPtr.Zero;
-        if (!_activated) {
-            // shown without being activated: the pop-up never takes the keyboard (the line after it is for a Windows that gives it anyway)
-            _activated = true;
-            _win!.AppWindow.Show(false);
-            if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-        } else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        QuietShow.Show(_win!, _hwnd, FrontKind.Never, "layouts");
         WindowKinds.StripFrame(_hwnd);
         _shown = true;
         _root!.UpdateLayout();
@@ -290,7 +285,7 @@ internal sealed class LayoutsToastSurface : ISurface
         if (_follow != null) _follow.On = false;
         if (_win == null) return;
         try { _win.Close(); } catch (Exception e) when (e is InvalidOperationException or COMException) { }
-        _win = null; _activated = false; _root = null; _pane = null; _text = _glyph = null; _lines = null; _undo = null; _ink = null; _hwnd = IntPtr.Zero;
+        _win = null; _root = null; _pane = null; _text = _glyph = null; _lines = null; _undo = null; _ink = null; _hwnd = IntPtr.Zero;
         _ctx.Log.Line("the pop-up window was destroyed (" + why + ")");
     }
 

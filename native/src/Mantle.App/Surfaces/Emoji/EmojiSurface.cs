@@ -49,7 +49,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
     IntPtr _hwnd;
     Image _shadow = null!;
     LevitatePanel? _lev;
-    bool _dark = true, _shown, _activated, _askedReady, _kbSelf, _closeAfter, _noteOnly, _dropping, _touched;
+    bool _dark = true, _shown, _askedReady, _kbSelf, _closeAfter, _noteOnly, _dropping, _touched;
     int _seq;
     bool _above;
     string _shadowKey = "";
@@ -216,14 +216,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
     {
         Place(_noteOnly ? NoteHeight() : EmojiModel.PanelH);
         IntPtr over = Win32.GetForegroundWindow();
-        if (!_activated)
-        {
-            // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back (OsdSurface)
-            _activated = true;
-            _win!.Activate();
-            if (over != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(over);
-        }
-        else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+        QuietShow.Show(_win!, _hwnd, FrontKind.WhenAsked, "emoji");   // its keys: TakeKeyboard, through Focus.Raise
         WindowKinds.StripFrame(_hwnd);
         _shown = true;
         Play(true, null);
@@ -373,7 +366,7 @@ internal sealed partial class EmojiSurface : Mantle.App.Shell.ISurface
         WindowFrame.Close(w);
         _lev?.Release(); _lev = null;
         _dropping = false;
-        _hwnd = IntPtr.Zero; _shadowKey = ""; _shown = _activated = _noteOnly = false;
+        _hwnd = IntPtr.Zero; _shadowKey = ""; _shown = _noteOnly = false;
         ViewGone();                                                        // EmojiSurface.View.cs
         _ctx.Log.Line("its window is gone (" + why + ")");
         if (tell) TellWindow("");

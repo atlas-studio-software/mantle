@@ -40,7 +40,8 @@ internal static class WindowKinds
     // ------------------------------------------------------------------ on top (lib/raise.js, WIN-011)
     /// Every pop-up is put at the very top on EVERY show: HWND_TOPMOST (into the topmost band) then HWND_TOP
     /// (first in it), both without activation. 60 ms later Windows is asked whether it worked: covered ->
-    /// raised once more and checked again; still covered -> ONE plain log line per window, never silent.
+    /// raised once more and checked again; still covered -> ONE plain log line per window, never silent. A window closed
+    /// or hidden before the check is not a fault: it says so to its caller and logs nothing as covered.
     /// `over` names the window that should be under it (the app in front when it opened), or zero to
     /// check only that the window is topmost and visible.
     public static void Raise(IntPtr h, Microsoft.UI.Dispatching.DispatcherQueue q, string name, IntPtr over = default, Action<bool, string>? done = null)
@@ -55,12 +56,24 @@ internal static class WindowKinds
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
             string why = Covered(h, over);
             if (why.Length > 0 && tries++ == 0) { Once(h); t.Start(); return; }
-            if (why.Length > 0 && s_said.Add(h)) Host.Log.Line($"raise: {name} is shown but NOT on top ({why}), after a second raise");
+            if (why.Length > 0 && s_said.Add(h))
+                Host.Log.Line(why == Gone || why == Hidden ? $"raise: {name} had left the screen before it was checked ({why})"
+                    : why == OrderUnread ? $"raise: {name} is shown and always on top; {why}, so whether it covers the app in front is not known"
+                    : $"raise: {name} is shown but NOT on top ({why}{(why == Under ? ": " + Who(over) : "")}), after a second raise");
             done?.Invoke(why.Length == 0, why);
         };
         t.Start();
     }
     static readonly HashSet<IntPtr> s_said = new();
+    const string Gone = "the window is gone", Hidden = "the window is not visible", Under = "the app in front is still above it", OrderUnread = "the order of the windows could not be read";
+
+    /// Who is above, for the log: whose window it is and whether it is always on top; never a name or a title.
+    static string Who(IntPtr over)
+    {
+        Win32.GetWindowThreadProcessId(over, out uint pid);
+        return (pid == (uint)Environment.ProcessId ? "a window of Mantle's own" : Win32.ClassName(over) == "Shell_TrayWnd" ? "the Windows taskbar" : "another app, pid " + pid)
+            + (IsTopmost(over) ? ", itself always on top" : ", not always on top");
+    }
 
     static void Once(IntPtr h)
     {
@@ -72,12 +85,12 @@ internal static class WindowKinds
     /// "" when the window is visible, not cloaked, topmost and (if given) above `over`; else the reason.
     public static string Covered(IntPtr h, IntPtr over)
     {
-        if (!Win32.IsWindow(h)) return "the window is gone";
-        if (!Win32.IsWindowVisible(h)) return "the window is not visible";
+        if (!Win32.IsWindow(h)) return Gone;
+        if (!Win32.IsWindowVisible(h)) return Hidden;
         if (IsCloaked(h)) return "the window is cloaked";
         if (!IsTopmost(h)) return "Windows did not make it topmost";
-        if (over != IntPtr.Zero && Win32.IsWindow(over) && !IsAbove(h, over)) return "the app in front is still above it";
-        return "";
+        if (over == IntPtr.Zero || over == h || !Win32.IsWindowVisible(over)) return "";   // nothing there to be under
+        return Mantle.Core.Platform.StackOrder.Above(() => IsAbove(h, over), () => IsAbove(over, h)) switch { true => "", false => Under, null => OrderUnread };
     }
 
     // ------------------------------------------------------------------ no frame line

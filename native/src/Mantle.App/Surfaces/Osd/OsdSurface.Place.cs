@@ -7,6 +7,7 @@ using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
+using Mantle.Core.Platform;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Osd;
 
@@ -53,15 +54,7 @@ internal sealed partial class OsdSurface
         if (over == _hwnd) over = IntPtr.Zero;
         if (fresh)
         {
-            if (!_activated)
-            {
-                // WinUI starts drawing at the first Activate; a no-focus window gives the foreground straight back
-                _activated = true;
-                IntPtr prev = over;
-                _win!.Activate();
-                if (prev != IntPtr.Zero && Win32.GetForegroundWindow() == _hwnd) Win32.SetForegroundWindow(prev);
-            }
-            else Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+            QuietShow.Show(_win!, _hwnd, FrontKind.Never, "osd");
             WindowKinds.StripFrame(_hwnd);
         }
         // EVERY show, first or not: a pop-up already up can have been sunk since (osd.js raise)

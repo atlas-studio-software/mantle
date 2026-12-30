@@ -464,6 +464,9 @@ this area.
   also part 9's other casualties at 3fe8a087: the strip menu's bottom-rows test and the quick settings password-field
   test). Its artifacts did not come back (the laptop's disk was full); the judgement is the log's NATIVE-CI line.
   TOP-221 (showInactive) is done on this branch.
+- **Not from under a game (lane n-front):** `Prime` first asks Core's `FrontHold`. With a game, a full-screen app or a window of
+  Mantle's own in front it waits, says why once, and runs when the hidden bar next comes up. A bar already up without it takes the
+  Activate at WM_MOUSEACTIVATE, before Windows puts it in front (`KeysOnPress`; not proven in a run yet).
 - **Open:** a rest / wake (game mode) makes the AtStart surfaces again, so the bar's Prime runs then too. Outside CI
   it can take the foreground for a moment and hand it back, as the old first show did at that point. A pop-up open at
   that very moment would lose the keyboard. Live start: the bar is made when the surfaces start (before the
