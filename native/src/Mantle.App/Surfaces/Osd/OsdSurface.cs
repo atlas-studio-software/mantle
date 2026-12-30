@@ -75,7 +75,6 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     Grid _why = null!;   // glyph | words: a Grid, so the words get the pane's width and wrap (a horizontal StackPanel measures them unbounded: one line, clipped)
     TextBlock _num = null!, _whyText = null!, _dev = null!;
     Border _devBox = null!;               // round the speaker's name: the one that is moved, and that its tooltip is on
-    ToolTip? _devTip;
     Viewbox _glyphBox = null!, _chev = null!;
     readonly List<IDisposable> _subs = new();
     OsdHud _hud = null!;   // what it shows, when it goes and whose level counts (Mantle.Core); this window draws it

@@ -240,10 +240,13 @@ public class OsdPanelTests
         Assert.IsNotNull(name, "the head does not name the speaker. Log:\n" + Tail(dir));
         var at = Still(name!);
         FrameProbe.MoveTo(at.X, at.Y);
-        Assert.IsTrue(Tip(app, "Playing on Test speakers"), $"the speaker's name has no tooltip: the pointer went to {at}, the name is at {name!.BoundingRectangle}, the panel at {Rect(h).Left},{Rect(h).Top}, and the point is {(FrameProbe.TopAt(at.X, at.Y) == h ? "the panel's" : "a " + Win32.ClassOf(FrameProbe.TopAt(at.X, at.Y)) + "'s")}; the pointer {(FrameProbe.Count(dir, "osd: pointer on the speaker's name") > 0 ? "entered it" : "never entered it")}, its tooltip {(FrameProbe.Count(dir, "osd: tooltip open") > 0 ? "opened" : "never opened")}; tooltips there are: {TipsNow(app)}. Log:\n" + Tail(dir));
+        bool speaker = Tip(app, "Playing on Test speakers");
+        string there = $"the pointer went to {at}, the name is at {name!.BoundingRectangle}, the panel at {Rect(h).Left},{Rect(h).Top}, and the point is {(FrameProbe.TopAt(at.X, at.Y) == h ? "the panel's" : "a " + Win32.ClassOf(FrameProbe.TopAt(at.X, at.Y)) + "'s")}; the pointer {(FrameProbe.Count(dir, "osd: pointer on the speaker's name") > 0 ? "entered it" : "never entered it")}; tooltips there were: {TipsNow(app)}";
         at = Mid(Part(App(w, "a1", dir), "aname", dir));
         FrameProbe.MoveTo(at.X, at.Y);
-        Assert.IsTrue(Tip(app, "App 1", "C:/fake/one.exe", "3 audio sessions, one slider"), "the app's name has no tooltip with its path and sessions. Log:\n" + Tail(dir));
+        bool appTip = Tip(app, "App 1", "C:/fake/one.exe", "3 audio sessions, one slider");
+        // both are looked at before either fails, so a failure says whether one is missing or both
+        Assert.IsTrue(speaker && appTip, $"the speaker's name {(speaker ? "has its tooltip" : "has no tooltip")} ({there}); the first app's name {(appTip ? "has its tooltip" : "has no tooltip with its path and sessions")} (the pointer went to {at}; tooltips there are: {TipsNow(app)}). Log:\n" + Tail(dir));
 
         var before = Rect(h);
         int floor = App(w, "a1", dir).BoundingRectangle.Top + (int)(337 * Scale(h));   // the list's own height, 336
