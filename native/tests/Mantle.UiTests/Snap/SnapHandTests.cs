@@ -32,8 +32,7 @@ public partial class SnapSurfaceTests
 
     static void ToFront(IntPtr h, string what)
     {
-        Host.Uia.FromHandle(h).AsWindow().SetForeground();
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000, 30), what + " is in front");
+        Assert.IsTrue(ZOrder.Foreground(h), what + " is in front");
     }
 
     static void NoticeSays(Run run, string words, string what)

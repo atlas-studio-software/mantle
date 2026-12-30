@@ -256,7 +256,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             }
         }
         double painted = Since(t0);
-        await DrawnAsync();
+        await DrawnAsync(w);
         if (!Is(f)) return;
         w.Ready = true;
         double ms = Since(t0);
@@ -267,15 +267,34 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         await CallAsync(Shot.ReadyCmd, args);
     }
 
-    /// Two frames of the UI thread: the one that lays out and draws the picture, and the one after it, by when it is with DWM.
-    async Task DrawnAsync()
+    /// Two frames of the UI thread (the one that lays out and draws the picture, and the one after it), then the compositor's
+    /// word that it has handed them over, then DWM's that it has shown them. Two frames alone let the page's plain dark
+    /// background through now and then. One deadline for all of it: a late picture never keeps the capture waiting.
+    async Task DrawnAsync(ShotOverlayWindow w)
     {
+        var late = Task.Delay(DrawnMs);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int n = 0;
         void Tick(object? s, object e) { if (++n >= 2) done.TrySetResult(); }
         CompositionTarget.Rendering += Tick;
-        try { await Task.WhenAny(done.Task, Task.Delay(DrawnMs)); }
+        try { await Task.WhenAny(done.Task, late); }
         finally { CompositionTarget.Rendering -= Tick; }
+        if (late.IsCompleted) return;
+        try
+        {
+            var commit = w.Compositor.RequestCommitAsync().AsTask();
+            if (await Task.WhenAny(commit, late) != commit)
+            {
+                _ = commit.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);   // nobody waits for it any more
+                return;
+            }
+            await commit;
+        }
+        catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
+        {
+            _ctx.Log.Line($"screen {w.Number}: the compositor did not say when its picture was handed over ({PlatformWords.Why(e)}); it counts as done");
+        }
+        await Task.WhenAny(Task.Run(ShotNative.Flush), late);
     }
 
     // ---- in front ----

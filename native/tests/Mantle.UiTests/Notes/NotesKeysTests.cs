@@ -42,7 +42,36 @@ public class NotesKeysTests
         catch (Exception e) when (e is COMException or TimeoutException) { return ""; }
     }
 
-    static void Has(ToolRig rig, string id, string why) => Assert.IsTrue(Host.Until(() => FocusId() == id, 3000), $"{why}: the keyboard is on \"{FocusId()}\", not {id}\n{rig.Tail()}");
+    /// What the control itself answers, in a pad that is in front: UIA's "focused element" can come back empty while the caret
+    /// is where it should be.
+    static bool Own(ToolRig rig, string id)
+    {
+        IntPtr h = rig.Window(ToolRig.PadTitle);
+        if (h == IntPtr.Zero || Win32.GetForegroundWindow() != h) return false;
+        try { return ToolRig.Peek(Host.Uia.FromHandle(h), id)?.Properties.HasKeyboardFocus.ValueOrDefault == true; }
+        catch (Exception e) when (e is COMException or TimeoutException) { return false; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThread { public int Size, Flags; public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public Win32.RECT CaretRect; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThread info);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
+    /// The class of the window that has the keyboard, in the thread of the window in front.
+    static string KeyboardWindow()
+    {
+        IntPtr front = Win32.GetForegroundWindow();
+        if (front == IntPtr.Zero) return "no window in front";
+        var g = new GuiThread { Size = Marshal.SizeOf<GuiThread>() };
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(front, out _), ref g)) return $"not told by {Win32.ClassOf(front)}";
+        return g.Focus == IntPtr.Zero ? $"none in {Win32.ClassOf(front)}" : Win32.ClassOf(g.Focus);
+    }
+
+    static void Has(ToolRig rig, string id, string why)
+    {
+        if (Host.Until(() => FocusId() == id || Own(rig, id), 3000)) return;
+        Assert.Fail($"{why}: the keyboard is on \"{FocusId()}\", not {id}, which itself says {(Own(rig, id) ? "it has it" : "it has it not")}; the window with the keyboard: {KeyboardWindow()}\n{rig.Tail()}");
+    }
 
     /// One key press with its Ctrl, Shift or Alt, and a moment for the app to hear it.
     static void Chord(params VirtualKeyShort[] keys) { Keyboard.TypeSimultaneously(keys); Thread.Sleep(80); }

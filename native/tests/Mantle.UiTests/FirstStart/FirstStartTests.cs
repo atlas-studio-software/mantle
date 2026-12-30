@@ -112,7 +112,7 @@ public class FirstStartTests
     {
         var a = Open("first-no-" + how);
         if (how == "button") a.Press("first.notnow");
-        else if (how == "esc") { a.Window.SetForeground(); Keyboard.Press(VirtualKeyShort.ESCAPE); Keyboard.Release(VirtualKeyShort.ESCAPE); }
+        else if (how == "esc") { Assert.IsTrue(ZOrder.Foreground(a.Hwnd), "the window is in front"); Keyboard.Press(VirtualKeyShort.ESCAPE); Keyboard.Release(VirtualKeyShort.ESCAPE); }
         else Win32.PostMessageW(a.Hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);        // WM_CLOSE
         Ends(a, 0);
         Assert.IsFalse(File.Exists(a.ConsentFile));

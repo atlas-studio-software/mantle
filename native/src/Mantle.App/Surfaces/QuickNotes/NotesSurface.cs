@@ -155,7 +155,11 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
             // no refocus (NotesFeature.Blurred; NOTE-007, NOTE-042). The window really in front decides (FrontWatch): with none
             // there the text still saves and the pad stays. A --test pad is never active.
             if (!_shown || !TakesKeys || _front == null) return;
-            if (e.WindowActivationState != WindowActivationState.Deactivated) _front.Look();
+            if (e.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                _front.Look();
+                if (_wantText) ToText();
+            }
             else if (!_front.Deactivated()) OnHost(f => f.Blurred(closes: false), copy: false);
         };
         _win.AppWindow.Closing += (w, a) =>
@@ -241,9 +245,19 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         t.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (seq != _seq || !_shown || Win32.GetForegroundWindow() == _hwnd) return;
+            if (seq != _seq || !_shown) return;
+            if (Win32.GetForegroundWindow() == _hwnd)
+            {
+                if (_focusText) return;                                    // the notes are not here yet: the text is asked as they come
+                // find, a tab or a button may rightly have the keyboard; nothing at all having it is a pad that hears no key
+                bool nowhere = _root.XamlRoot is { } x && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(x) is null;
+                if (!_wantText && !nowhere) return;
+                _ctx.Log.Line("the pad is in front but its text has no keyboard; the text is asked once more");
+                ToText();
+                return;
+            }
             string r = Focus.Raise(_hwnd);
-            if (Win32.GetForegroundWindow() == _hwnd) { _text.Focus(FocusState.Programmatic); _ctx.Log.Line("the pad took the keyboard on the second ask"); }
+            if (Win32.GetForegroundWindow() == _hwnd) { ToText(); _ctx.Log.Line("the pad took the keyboard on the second ask"); }
             else _ctx.Log.Line("the pad could not take the keyboard (" + r + "); click in it to type");
         };
         t.Start();
@@ -314,7 +328,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
     void HideNow(string why)
     {
         if (!_shown) return;
-        _shown = false;
+        _shown = _wantText = false;
         _front?.Close();                                                   // before the keyboard goes back
         _timing?.Gone();
         int seq = ++_seq;
@@ -364,7 +378,7 @@ internal sealed partial class NotesSurface : Mantle.App.Shell.ISurface
         StopTimers();
         _front?.Close();
         _lev?.Release(); _lev = null;
-        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false; _focusTab = null;
+        _win = null; _hwnd = IntPtr.Zero; _activated = false; _shadowKey = ""; _view = null; _lost = null; _deleting = false; _focusTab = null; _wantText = false;
     }
 
     public void Destroy(string why)
