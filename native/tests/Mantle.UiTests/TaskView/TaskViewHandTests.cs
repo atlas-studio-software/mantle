@@ -544,8 +544,20 @@ public class TaskViewLiveTests
                 Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == a.Hwnd, 4000, 20), "the window clicked is not in front: " + Host.InFront(m.Proc));
             });
             parts.Do("dialog", () => {
-                ClickTile(Open("dialog"), "Report");
-                Closed("a click on a tile");
+                var w = Open("dialog");
+                IntPtr view = Shown();
+                string Who(IntPtr h) => h == IntPtr.Zero ? "none" : h == main ? "main" : h == dialog ? "dialog" : h == view ? "taskview" : $"{Win32.ClassOf(h)} of {Win32.PidOf(h)}{(Win32.PidOf(h) == p.Id ? " (the dialog's program)" : "")}";
+                Console.WriteLine($"TV-DIALOG owner of the dialog: {Who(TaskViewLiveNative.GetAncestor(dialog, 3))}, last popup of its owner: {Who(TaskViewLiveNative.GetLastActivePopup(main))}, owner enabled: {TaskViewLiveNative.IsWindowEnabled(main)}, dialog enabled: {TaskViewLiveNative.IsWindowEnabled(dialog)}");
+                var fronts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                bool stop = false;
+                var clock = Stopwatch.StartNew();
+                var look = new Thread(() => {
+                    IntPtr last = new(-1);
+                    while (!Volatile.Read(ref stop)) { var h = Win32.GetForegroundWindow(); if (h != last) fronts.Enqueue($"{clock.ElapsedMilliseconds}:{Who(last = h)}"); Thread.Sleep(3); }
+                }) { IsBackground = true };
+                look.Start();
+                try { ClickTile(w, "Report"); Closed("a click on a tile"); }
+                finally { Volatile.Write(ref stop, true); look.Join(1000); Console.WriteLine("TV-DIALOG in front: " + string.Join(" ", fronts)); }
                 Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == dialog, 4000, 20), $"the open dialog does not have the keyboard ({(Win32.GetForegroundWindow() == main ? "its owner has" : Host.InFront(m.Proc))})");
             });
             parts.Do("minimised", () => {
@@ -596,4 +608,10 @@ public class TaskViewLiveTests
     }
 }
 
-static class TaskViewLiveNative { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd); }
+static class TaskViewLiveNative
+{
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+}

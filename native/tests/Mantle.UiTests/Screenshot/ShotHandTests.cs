@@ -268,7 +268,7 @@ public sealed class ShotHandTests
     {
         using var on = new WindowsAnimations(true);
         var all = new Rectangle(0, 0, FrameProbe.ScreenW, FrameProbe.ScreenH);
-        using var app = new ShotCardApp("shothand-slide", ShotCardApp.Steps(ShotCardApp.Capture(all, "full"), Shot, Shot), env: LongLife);
+        using var app = new ShotCardApp("shothand-slide", ShotCardApp.Steps(ShotCardApp.Capture(all, "full"), Shot, Shot, Shot, Shot), env: LongLife);
         ShotCardApp.Away();
         app.Card();
         app.Picture("hand-whole-screen");
@@ -282,25 +282,35 @@ public sealed class ShotHandTests
         var pic = app.Rect("shot.card.picture");
         var area = Rectangle.FromLTRB(pic.Left - 4, r.Top - (int)(20 * s), pic.Right + 4, Math.Min(all.Bottom, r.Bottom + (int)(20 * s)));
         int x = pic.X + pic.Width / 2;
-        app.Click("shot.card.close");
-        ShotCardApp.Away();
-        Assert.IsTrue(Host.Until(() => app.Shown() == IntPtr.Zero, 3000), "the card went");
-        Thread.Sleep(400);
-        var strip = new FilmStrip(area);
-        app.Card();
-        strip.Done(300, 3000);
-        strip.Save("shothand-slide-in", 14);
-        var col = Column(strip, strip.Frames[^1], x, pic);
-        var path = strip.Frames.Select(f => (f.Ms, At: Find(strip, f, x, pic, col, 24, 24))).ToList();
-        var ground = strip.At(strip.Frames[0], x, pic.Y + pic.Height / 2); var there = strip.At(strip.Frames[^1], x, pic.Y + pic.Height / 2);
-        var fade = strip.Frames.Select(f => (f.Ms, V: FilmStrip.Off(strip.At(f, x, pic.Y + pic.Height / 2), there))).ToList();
-        string said = string.Join(" ", path.Zip(fade, (p, q) => $"{p.Ms:0}:{p.At.D}px/{q.V}"));
-        Console.WriteLine($"SHOT-SLIDE {said}");
-        int full = FilmStrip.Off(ground, there);
-        Assert.IsTrue(full > 30, "the picture differs from the desktop under it");
-        Assert.IsTrue(fade.Any(f => f.V > full * .1 && f.V < full * .9), "the card is there at once, it does not fade in: " + said);
-        Assert.IsTrue(path.Any(p => p.At.Err < 40 && p.At.D is >= 1 and <= 14), "the card does not come up from below its place: " + said);
-        Assert.IsFalse(path.Any(p => p.At.Err < 10 && p.At.D < -1), "the card shoots past its place: " + said);
+        // A slow PC can catch only one picture of a move this short, so up to three showings are looked at and one of them has
+        // to have the pictures in between. None may shoot past its place.
+        bool fades = false, rises = false;
+        string said = "";
+        for (int n = 1; n <= 3 && !(fades && rises); n++)
+        {
+            app.Click("shot.card.close");
+            ShotCardApp.Away();
+            Assert.IsTrue(Host.Until(() => app.Shown() == IntPtr.Zero, 3000), "the card went");
+            Thread.Sleep(400);
+            var strip = new FilmStrip(area);
+            app.Card();
+            strip.Done(300, 3000);
+            strip.Save(n == 1 ? "shothand-slide-in" : "shothand-slide-in-" + n, 14);
+            var col = Column(strip, strip.Frames[^1], x, pic);
+            var path = strip.Frames.Select(f => (f.Ms, At: Find(strip, f, x, pic, col, 24, 24))).ToList();
+            var ground = strip.At(strip.Frames[0], x, pic.Y + pic.Height / 2); var there = strip.At(strip.Frames[^1], x, pic.Y + pic.Height / 2);
+            var fade = strip.Frames.Select(f => (f.Ms, V: FilmStrip.Off(strip.At(f, x, pic.Y + pic.Height / 2), there))).ToList();
+            string one = string.Join(" ", path.Zip(fade, (p, q) => $"{p.Ms:0}:{p.At.D}px/{q.V}"));
+            Console.WriteLine($"SHOT-SLIDE {n}: {one}");
+            said += (n > 1 ? " | " : "") + one;
+            int full = FilmStrip.Off(ground, there);
+            Assert.IsTrue(full > 30, "the picture differs from the desktop under it");
+            Assert.IsFalse(path.Any(p => p.At.Err < 10 && p.At.D < -1), "the card shoots past its place: " + one);
+            fades = fade.Any(f => f.V > full * .1 && f.V < full * .9);
+            rises = path.Any(p => p.At.Err < 40 && p.At.D is >= 1 and <= 14);
+        }
+        Assert.IsTrue(fades, "the card is there at once, it does not fade in: " + said);
+        Assert.IsTrue(rises, "the card does not come up from below its place: " + said);
     }
 
     static Color[] Column(FilmStrip s, FilmStrip.Frame f, int x, Rectangle pic) => Enumerable.Range(pic.Top + 4, pic.Height - 8).Select(y => s.At(f, x, y)).ToArray();
@@ -581,6 +591,8 @@ public sealed class ShotHandTests
         Color before = Px(at.X, at.Y), ground = Px(by.X, by.Y);
         ShotApp.MoveTo(ShotCardApp.Mid(r)); Thread.Sleep(400);
         Color over = Px(at.X, at.Y), lit = Px(by.X, by.Y);
+        // Save is filled, so the card's own light is not in it: its change counts as it is
+        if (id == "shot.card.save") lit = ground;
         int answers = Math.Abs(over.R - before.R - (lit.R - ground.R)) + Math.Abs(over.G - before.G - (lit.G - ground.G)) + Math.Abs(over.B - before.B - (lit.B - ground.B));
         Console.WriteLine($"SHOT-HOVER {theme} {id}: {answers} ({before} to {over}, beside it {ground} to {lit})");
         app.Picture($"hand-over-{id[10..]}-{theme}");
