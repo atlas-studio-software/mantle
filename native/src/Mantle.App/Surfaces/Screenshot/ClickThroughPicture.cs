@@ -54,7 +54,7 @@ internal sealed partial class ClickThroughPicture : IDisposable
         {
             var at = new Win32.POINT { X = x, Y = y }; var size = new Win32.POINT { X = _w, Y = _hgt }; var from = default(Win32.POINT);
             var blend = new BLEND { Alpha = a, Format = 1 /* AC_SRC_ALPHA */ };
-            if (!UpdateLayeredWindow(_h, IntPtr.Zero, ref at, ref size, _dc, ref from, 0, ref blend, ULW_ALPHA)) return false;
+            if (!UpdateLayeredWindow(_h, IntPtr.Zero, ref at, ref size, _posedDc != IntPtr.Zero ? _posedDc : _dc, ref from, 0, ref blend, ULW_ALPHA)) return false;
             (_x, _y, _alpha, _drawn) = (x, y, a, true);
         }
         if (!Visible) { Visible = true; Win32.SetWindowPos(_h, under, 0, 0, 0, 0, Keep | SWP_SHOWWINDOW); }
@@ -77,6 +77,7 @@ internal sealed partial class ClickThroughPicture : IDisposable
 
     void Free()
     {
+        FreePosed();
         if (_dc != IntPtr.Zero) { if (_old != IntPtr.Zero) SelectObject(_dc, _old); DeleteDC(_dc); }
         if (_bmp != IntPtr.Zero) DeleteObject(_bmp);
         _dc = _bmp = _old = IntPtr.Zero;

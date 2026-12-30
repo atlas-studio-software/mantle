@@ -305,6 +305,7 @@ public sealed partial class BarWindow
     {
         var v = _vis!; var c = v.Compositor;
         int seq = ++_animSeq;
+        PoseGoes(up, fromHidden);   // the window's shape and its shadow (BarWindow.Shape.cs)
         var batch = c.CreateScopedBatch(CompositionBatchTypes.Animation);
         var op = c.CreateScalarKeyFrameAnimation();
         if (ReducedMotion) {
@@ -344,12 +345,13 @@ public sealed partial class BarWindow
             v.StartAnimation("Opacity", op);
         }
         batch.End();
-        batch.Completed += (_, _) => DispatcherQueue.PostUi("bar frame work", () => { if (seq == _animSeq && !up && _hiding) HideDone(); });
+        batch.Completed += (_, _) => DispatcherQueue.PostUi("bar frame work", () => { if (seq == _animSeq) PoseArrived(); if (seq == _animSeq && !up && _hiding) HideDone(); });
     }
 
     /// The down pose, set before the first frame (hover mode only).
     void PoseDown()
     {
+        if (BarGeometry.Islands) SetUpShape();   // BarWindow.Shape.cs
         // up and dock never move, so Root's composition visual is not touched there at all
         if (FrameMode != "hover") return;
         _vis = ElementCompositionPreview.GetElementVisual(Root);
@@ -472,7 +474,9 @@ public sealed partial class BarWindow
                 if (wp.ToInt64() == 0x0014) Mantle.App.Shell.Glass.DesktopPublish.WallpaperChanged();   // lane r10-look: the desktop record follows
                 break;
         }
-        return FrameNative.DefSubclassProc(h, msg, wp, lp);
+        IntPtr done = FrameNative.DefSubclassProc(h, msg, wp, lp);
+        ShapeHeard(msg);   // BarWindow.Shape.cs
+        return done;
     }
 
     /// main.js displayBurst: the first change re-places at once, the rest of a burst become one "N changes: ..." re-place after
@@ -509,8 +513,7 @@ public sealed partial class BarWindow
     // ------------------------------------------------------------------ staying on top (BAR-031)
     IntPtr Over()
     {
-        var c = new Win32.POINT { X = (_g.Pill.Left + _g.Pill.Right) / 2, Y = (_g.Pill.Top + _g.Pill.Bottom) / 2 };
-        IntPtr w = FrameNative.WindowFromPoint(c);
+        IntPtr w = FrameNative.WindowFromPoint(PointOnBar());
         return w == IntPtr.Zero ? w : Win32.GetAncestor(w, 2 /* GA_ROOT */);
     }
 
@@ -534,7 +537,7 @@ public sealed partial class BarWindow
         if (!IsUp || (Host.Quiet && FrameMode != "hover")) return;   // a quiet window is click-through: Windows never names it at a point
         IntPtr over = Over();
         if (over == _hwnd || over == IntPtr.Zero) return;
-        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read)) return;
+        if (!BarCover.Raise(FrameMode, Win32.ClassName(over), BarFront.Read, Mantle.App.Shell.Windowing.WindowKinds.IsTopmost(_hwnd))) return;
         long now = Environment.TickCount64;
         _raiseTimes.RemoveAll(t => now - t > 5000);
         if (_raiseTimes.Count >= 20) {

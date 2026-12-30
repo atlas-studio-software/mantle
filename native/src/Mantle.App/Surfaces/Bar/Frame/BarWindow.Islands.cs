@@ -21,7 +21,7 @@ namespace Mantle.App;
 /// <item>The pill's own layers (Glass, Tint, Lip, Edge) are collapsed: no hairline, lip, tint or sheen at rest. Each
 /// island wears a <see cref="LevitatePanel"/> (frost by size, dim, the v2.1 dark film or, in light, the lift toward #F4F7F8; the sheen on hover
 /// only), placed from the geometry on every layout, geometry or theme change.</item>
-/// <item>One float shadow bitmap (<see cref="LevitateShadow"/>) round the three boxes, in ShadowHost, in both themes.</item>
+/// <item>One float shadow bitmap (<see cref="LevitateShadow"/>) round the three boxes, in a window of its own under the bar, in both themes (BarWindow.Shape.cs, which also ends the bar's window at the islands).</item>
 /// <item>The dock is centred on the screen; when its right edge + 12 would pass the right island, it sits 12 after the M
 /// (<see cref="BarIslands.Layout"/>). The island is placed by its layout margin (the frost lines up from the layout).</item>
 /// <item>Inks (lane r15-bar-light): one theme-dependent set, Theme/Levitate.xaml's LvBar* (dark as before, light from
@@ -46,7 +46,6 @@ public sealed partial class BarWindow
     string _islandShadowKey = "", _islandsSaid = "";
     Action? _islandShadowNext;
     bool _islandShadowBusy; // a shadow is being drawn off the UI thread (DrawIslandShadow); a newer one waits for it
-    Image? _islandShadow;   // the float shadow bitmap's one Image in ShadowHost (IslandShadow)
 
     /// The islands' kept brushes, made once (Theme/Levitate.xaml's LvBar* and the islands accent); PaintIslandInks puts
     /// them in the bar's theme.
@@ -207,6 +206,7 @@ public sealed partial class BarWindow
         bool empty = DockRow.ActualWidth < 1;
         DockIsland.Opacity = empty ? 0 : 1;
         DockIsland.IsHitTestVisible = !empty;
+        ShapeIslands(l, empty);   // BarWindow.Shape.cs
         IslandShadow(l, empty);
         string said = FormattableString.Invariant($"left {l.Left.X:0.#}+{l.Left.W:0.#}, dock {l.Dock.X:0.#}+{l.Dock.W:0.#}{(l.DockLeft ? " (after the M: centred it would run into the status island)" : " (centred)")}, right {l.Right.X:0.#}+{l.Right.W:0.#} in a {_pillW:0.#} DIP band");
         if (said != _islandsSaid) { _islandsSaid = said; Host.Log.Line($"bar islands ({why}): {said}"); ReanchorPopup(why); }
@@ -230,14 +230,6 @@ public sealed partial class BarWindow
         string key = FormattableString.Invariant($"{wp}x{hp}@{s}:{noDock}:{left}:{dock}:{right}");
         if (key == _islandShadowKey) return;
         _islandShadowKey = key;
-        // One Image, made once and given each new bitmap in place. A new Image on every dock-width change (several
-        // times while the dock fills at start-up) took a live automation peer out of the tree each time, under any
-        // UI Automation client that had just listed it (its next read: UIA_E_ELEMENTNOTAVAILABLE, 0x80040201).
-        if (_islandShadow == null) {
-            _islandShadow = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
-            ShadowHost.Children.Clear();
-            ShadowHost.Children.Add(_islandShadow);
-        }
         DrawIslandShadow(key, wp, hp, s, boxes);
     }
 
@@ -260,12 +252,9 @@ public sealed partial class BarWindow
             dq.PostUi("the bar's shadow", () =>
             {
                 _islandShadowBusy = false;
-                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _islandShadow == null) return;
-                if (px != null) {
-                    _islandShadow.Source = CssShadow.FromPixels(px, wp, hp);
-                    _islandShadow.Width = wp / s;
-                    _islandShadow.Height = hp / s;
-                } else {
+                if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+                if (px != null) ShadeDrawn(px, wp, hp);
+                else {
                     Host.Log.Line($"bar islands: the shadow could not be drawn ({why}); the one before it stays until the next change");
                     if (key == _islandShadowKey) _islandShadowKey = "";
                 }

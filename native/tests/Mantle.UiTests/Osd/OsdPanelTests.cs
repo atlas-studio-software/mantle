@@ -209,6 +209,14 @@ public class OsdPanelTests
         .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
         .Any(t => words.All(x => t.Name.Contains(x, StringComparison.Ordinal) || t.FindAllDescendants().Any(c => c.Name.Contains(x, StringComparison.Ordinal)))), 5000);
 
+    /// The middle of a part once the panel has grown to its size and stands still.
+    static Point Still(AutomationElement e)
+    {
+        var at = Mid(e);
+        Host.Until(() => { Thread.Sleep(250); var now = Mid(e); bool same = now == at; at = now; return same; }, 5000);
+        return at;
+    }
+
     /// Nine apps at once: the head names the speaker, the tooltips say the rest, and the list stops at its height and scrolls
     /// to the last app without moving the panel or the level.
     [TestMethod]
@@ -220,9 +228,9 @@ public class OsdPanelTests
         IntPtr h = Hwnd(app);
         var name = Host.Until(() => w.FindFirstDescendant(cf => cf.ByName("Test speakers")), 4000);
         Assert.IsNotNull(name, "the head does not name the speaker. Log:\n" + Tail(dir));
-        var at = Mid(name!);
+        var at = Still(name!);
         FrameProbe.MoveTo(at.X, at.Y);
-        Assert.IsTrue(Tip(app, "Playing on Test speakers"), "the speaker's name has no tooltip. Log:\n" + Tail(dir));
+        Assert.IsTrue(Tip(app, "Playing on Test speakers"), $"the speaker's name has no tooltip: the pointer went to {at}, the name is at {name!.BoundingRectangle}, the panel at {Rect(h).Left},{Rect(h).Top}, and the point is {(FrameProbe.TopAt(at.X, at.Y) == h ? "the panel's" : "a " + Win32.ClassOf(FrameProbe.TopAt(at.X, at.Y)) + "'s")}. Log:\n" + Tail(dir));
         at = Mid(Part(App(w, "a1", dir), "aname", dir));
         FrameProbe.MoveTo(at.X, at.Y);
         Assert.IsTrue(Tip(app, "App 1", "C:/fake/one.exe", "3 audio sessions, one slider"), "the app's name has no tooltip with its path and sessions. Log:\n" + Tail(dir));

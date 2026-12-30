@@ -48,6 +48,7 @@ internal sealed class BarApp : IDisposable
     public static BarApp Launch(string profile, string theme = "light", bool wait = true, IDictionary<string, string>? env = null, IEnumerable<string>? extra = null, bool started = true)
     {
         Host.Guard();
+        Win32.TaskbarAutoHide(true);   // else Windows' own taskbar lies over Mantle's bar on a test PC
         if (!File.Exists(Host.ExePath))
             Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
         var ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile);

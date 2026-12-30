@@ -36,6 +36,16 @@ public class BarCoverTests
     [Theory]
     [InlineData("up")]
     [InlineData("dock")]
+    public void A_bar_Windows_took_out_of_its_always_on_top_windows_goes_over_any_app_but_not_over_a_game(string mode)
+    {
+        Assert.True(BarCover.Raise(mode, "SomeApp", Front(App), onTop: false));
+        Assert.False(BarCover.Raise(mode, "SomeApp", Front(App with { Fullscreen = true }), onTop: false));
+        Assert.False(BarCover.Raise(mode, "SomeApp", Front(new FrontWindow(0, Error: "no answer")), onTop: false));
+    }
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("dock")]
     public void Nothing_changes_order_under_a_game_a_full_screen_app_or_what_cannot_be_read(string mode)
     {
         Assert.False(BarCover.Raise(mode, Taskbar, Front(App with { Fullscreen = true })));

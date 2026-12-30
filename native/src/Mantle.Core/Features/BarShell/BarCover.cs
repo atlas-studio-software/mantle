@@ -11,11 +11,13 @@ public static class BarCover
 {
     /// <summary>Hover: the bar was asked for a moment ago, so it goes over anything. Up for good (up, dock): only over Windows'
     /// taskbar, whose place it has, and not while a game or anything full screen is in front (what cannot be read counts as
-    /// one): there nothing on the screen changes order. <paramref name="front"/> is read only when it matters.</summary>
-    public static bool Raise(string mode, string coverClass, Func<FrontWindow> front)
+    /// one): there nothing on the screen changes order. <paramref name="front"/> is read only when it matters.
+    /// <paramref name="onTop"/> false: Windows does not keep the bar among its always-on-top windows, so any app can lie over it,
+    /// and each is worth a raise like the taskbar.</summary>
+    public static bool Raise(string mode, string coverClass, Func<FrontWindow> front, bool onTop = true)
     {
         if (mode == "hover") return true;
-        if (coverClass is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return false;
+        if (onTop && coverClass is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return false;
         FrontWindow f = front();
         if (f.Self || f is { Pid: 0, Error: null }) return true;
         return f.Error == null && !f.Fullscreen && GameModePlan.DetectGame(new GameFg(f.Pid, f.Exe, f.Title), null).How != "known";
