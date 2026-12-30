@@ -1,5 +1,8 @@
 # PERF.md: how fast Mantle's surfaces must be, and how that is checked
 
+> **These are the numbers and rules of the older Electron version** (`main.js`, `lib/`, `ui/`). Native Mantle
+> (`native/`) is measured by `native/bench`; nothing below was measured on it.
+
 Every new or changed surface meets these rules. A surface is anything the user opens with a key or a click:
 Settings, Task Manager, Files, the launcher, clipboard, notes, and every pop-up after them.
 `tools/perf-budget.js` (the gate) measures them; a broken budget fails it.

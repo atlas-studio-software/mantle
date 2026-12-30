@@ -2,7 +2,7 @@
 
 **The rule above all others:** Mantle changes Windows' shell. Its files are never replaced or removed while Windows is not confirmed back, and Mantle is never killed first: it is asked to quit, then the restore script runs, then its answer must start with `verified`. If that fails nothing is changed, the reason is shown, and a silent run exits 3.
 
-**State:** the installer script was never compiled and the installer never ran. Core tests check what the text of the scripts can prove, and play `put-windows-back-native.ps1`, `take-over-autostart.ps1` and `take-out-player.ps1` with made-up answers. The rest needs one run of `ci-installer.ps1` on a GitHub runner (below).
+**State:** the setup has run in the cloud many times, on throwaway GitHub runners. The last full trial passed 138 of 138 checks: install, first start, quit, update over a live copy, install over the published Electron 0.1.1, a refusal when Windows is not confirmed back, and uninstall. Core tests check what the text of the scripts can prove, and play `put-windows-back-native.ps1`, `take-over-autostart.ps1` and `take-out-player.ps1` with made-up answers.
 
 ## The pieces
 
@@ -79,12 +79,14 @@ Environment variables that Electron Mantle knows, and whether native reads them:
 | `MANTLE_DEV_CONFIG` | no | native is not started from a clone's config file |
 | `MANTLE_TEST_MIN_FREE_GB` | no | belongs to Electron's test runner |
 
-## README promises that are not true of native yet
+## What the README leaves out on purpose
 
-- **Hidden windows cost no more than 0.1 % of one core** (PERF.md): the last side-by-side run measured 0.63 to 0.65 % for native in test mode, which includes a beat only test runs have. (PKG-046)
-- **A surface that cannot show within 1 s hands over to Windows' own**: built for Task Manager, Files, Settings, Project, the emoji panel and clipboard history, but not yet seen with real windows, and a late one says why in the log only. (PKG-048)
-- **An open-time gate** like `tools/perf-budget.js`: not built. `native/bench` measures memory, CPU and the first paint of the bar only. (PKG-040 to 043, 049, 050)
+The README describes native Mantle and makes no promise about these. The Electron version's PERF.md does; its numbers are not native's.
 
-Two smaller things:
+- **Hidden windows and the CPU:** the last side-by-side run measured 0.63 to 0.65 % of one core for native in test mode, which includes a beat only test runs have. Electron's limit was 0.1 %. (PKG-046)
+- **Handing over to Windows' own surface after 1 s:** built for Task Manager, Files, Settings, Project, the emoji panel and clipboard history, but not yet seen with real windows, and a late one says why in the log only. (PKG-048)
+- **Opening times:** there is no gate like `tools/perf-budget.js`. `native/bench` measures memory, CPU and the first paint of the bar only. (PKG-040 to 043, 049, 050)
+
+Two things the README does say:
 - The administrator helper, if it was installed, stays after an uninstall, because removing it needs an administrator prompt. The uninstaller says so.
-- `MediaPics.Load` would load a picture from any web address. Only the caller in `SpotifyApp.cs` limits it to Spotify's own hosts.
+- Pictures for Spotify come from Spotify's own hosts. `MediaPics.Load` would load a picture from any web address; only the caller in `SpotifyApp.cs` sets that limit, so a new caller has to set its own.
