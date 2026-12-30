@@ -7,7 +7,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
+using Mantle.App.Surfaces.Player;
+using Mantle.App.Surfaces.TaskManagerWindow;
 using Mantle.Core.Features.Files.Model;
+using Mantle.Core.Features.Player;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -48,6 +51,7 @@ internal sealed partial class FilesWindow
     TextBlock? _sizeText, _holdsText;
     MediaPlayer? _player;
     IDisposable? _playing;
+    TaskUi? _playUi;
     string _hash = "sha256";
 
     Border BuildPane()
@@ -329,7 +333,8 @@ internal sealed partial class FilesWindow
         _ => kind + "/*",
     };
 
-    /// Plays nothing until its button is pressed, and never takes the keyboard's media keys.
+    /// Plays nothing until its button is pressed, and never takes the keyboard's media keys. Those need the player's command manager off, and
+    /// with it off Windows' own player controls no longer reach the player: so the row under the picture is ours.
     async Task<string?> Media(string url, string kind, FileItem it, int run)
     {
         string cannot = $"this {kind} format does not play here";
@@ -340,50 +345,95 @@ internal sealed partial class FilesWindow
             _playing = f;
             var p = _player = new MediaPlayer { AutoPlay = false, IsMuted = _ctx.Test };
             p.CommandManager.IsEnabled = false;
-            var el = new MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = false, Width = PaneInner, Height = kind == "video" ? 200 : 110 };
-            el.TransportControls.IsCompact = true;
-            el.TransportControls.IsZoomButtonVisible = false;
-            Named(el, it.N, "files-pane-player");
+            var all = new StackPanel { Spacing = 8, Width = PaneInner };
             p.MediaFailed += (_, _) => _ctx.Dispatcher.TryEnqueue(() =>
             {
                 if (Late(run)) return;
                 StopMedia();
-                _paneBody.Children.Remove(el);
+                _paneBody.Children.Remove(all);
                 None(it, Sentence(cannot));
             });
-            PlayButton(el, p, run);
+            if (kind == "video")
+            {
+                var el = new MediaPlayerElement { AreTransportControlsEnabled = false, AutoPlay = false, IsTabStop = false, Width = PaneInner, Height = 200 };
+                Named(el, it.N, "files-pane-player");
+                el.SetMediaPlayer(p);
+                all.Children.Add(el);
+            }
+            all.Children.Add(PlayRow(p, run));
             p.Source = MediaSource.CreateFromStream(f.AsRandomAccessStream(), Mime(it.N, kind));
-            el.SetMediaPlayer(p);
-            _paneBody.Children.Add(el);
+            _paneBody.Children.Add(all);
             return null;
         }
         catch (Exception e) { Log($"preview: no player ({e.GetType().Name})"); if (Late(run)) return null; StopMedia(); return cannot; }
     }
 
-    /// The player's own Play follows the media keys' commands, so with those off Windows greys it at every change of state, though a press on it
-    /// still plays and pauses. From the moment the file is open it is lit again each time.
-    void PlayButton(MediaPlayerElement el, MediaPlayer p, int run)
+    /// Play, the line to seek on, the time and the sound. Grey until the file is open.
+    Grid PlayRow(MediaPlayer p, int run)
     {
-        bool open = false;
-        var parts = new List<Control>();
-        void Light() { if (open && !Late(run)) foreach (var b in parts) if (!b.IsEnabled) b.IsEnabled = true; }
-        void Look(DependencyObject at)
+        var ses = p.PlaybackSession;
+        bool on = false, drag = false;
+        double dur = 0, at = 0;
+        _playUi ??= new TaskUi(_ink.Dark, Log);
+        var line = new PlayerSlider(_playUi) { IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
+        var time = T("", 12, "LvBarInk2");
+        Named(line, "Position", "files-pane-seek");
+        AutomationProperties.SetAutomationId(time, "files-pane-time");
+        Button play = null!, mute = null!;
+
+        void Say(Button b, string glyph, string word)
         {
-            for (int i = 0, n = VisualTreeHelper.GetChildrenCount(at); i < n; i++)
-            {
-                var c = VisualTreeHelper.GetChild(at, i);
-                if (c is Control { Name: "PlayPauseButton" or "PlayPauseButtonOnLeft" } b)
-                {
-                    if (parts.Contains(b)) continue;
-                    parts.Add(b);
-                    b.AllowFocusWhenDisabled = true;                        // Space on it must not send the keys elsewhere
-                    b.IsEnabledChanged += (_, _) => _ctx.Dispatcher.TryEnqueue(Light);
-                }
-                else Look(c);
-            }
+            ((TextBlock)b.Content).Text = glyph;
+            AutomationProperties.SetName(b, word); SetTip(b, word);
         }
-        el.TransportControls.Loaded += (_, _) => { el.TransportControls.ApplyTemplate(); Look(el.TransportControls); Light(); };
-        p.MediaOpened += (_, _) => _ctx.Dispatcher.TryEnqueue(() => { if (Late(run)) return; open = true; Look(el.TransportControls); Light(); });
+        void Draw()
+        {
+            line.Max = dur; line.Value = dur > 0 ? at / dur : 0;
+            time.Text = PlayerFormats.Clock(at) + " / " + PlayerFormats.Clock(dur > 0 ? dur : double.NaN);
+        }
+        void Sound() { if (p.IsMuted) Say(mute, "\uE74F", "Unmute"); else Say(mute, "\uE767", "Mute"); }
+        void State(bool plays) { on = plays; if (on) Say(play, "\uE769", "Pause"); else Say(play, "\uE768", "Play"); }
+        void Seek(double to) { at = Math.Clamp(to, 0, dur); ses.Position = TimeSpan.FromSeconds(at); Draw(); }
+        // The player speaks on its own thread, and may do so once more after it was let go.
+        void Tell(Action what) => _ctx.Dispatcher.TryEnqueue(() => { if (!Late(run) && ReferenceEquals(_player, p)) what(); });
+
+        play = IconBtn("\uE768", "Play", "files-pane-play", () =>
+        {
+            if (!ReferenceEquals(_player, p)) return;
+            if (on) p.Pause();
+            else { if (dur > 0 && at >= dur - .05) Seek(0); p.Play(); }
+            State(!on);
+        });
+        play.IsEnabled = false;
+        mute = IconBtn("\uE767", "Mute", "files-pane-mute", () => { if (!ReferenceEquals(_player, p)) return; p.IsMuted = !p.IsMuted; Sound(); });
+
+        void Carry(double f) { drag = true; at = f * dur; Draw(); }
+        line.Down = Carry; line.Move = Carry;
+        line.Up = () => { drag = false; if (ReferenceEquals(_player, p)) Seek(at); };
+        line.Lost = () => { drag = false; if (ReferenceEquals(_player, p)) { at = ses.Position.TotalSeconds; Draw(); } };
+        line.SetTo = f => { if (ReferenceEquals(_player, p)) Seek(f * dur); };
+        line.KeyDown += (_, e) =>
+        {
+            double? to = e.Key switch
+            {
+                global::Windows.System.VirtualKey.Left => at - 5, global::Windows.System.VirtualKey.Right => at + 5,
+                global::Windows.System.VirtualKey.Home => 0, global::Windows.System.VirtualKey.End => dur, _ => null,
+            };
+            if (to is not { } t || !line.IsEnabled || !ReferenceEquals(_player, p)) return;
+            e.Handled = true; Seek(t);
+        };
+
+        p.MediaOpened += (_, _) => Tell(() => { dur = ses.NaturalDuration.TotalSeconds; play.IsEnabled = true; line.IsEnabled = dur > 0 && ses.CanSeek; Draw(); });
+        p.MediaEnded += (_, _) => Tell(() => { State(false); if (drag) return; at = dur; Draw(); });
+        ses.PlaybackStateChanged += (_, _) => Tell(() => { if (ses.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Paused) State(ses.PlaybackState == MediaPlaybackState.Playing); });
+        ses.PositionChanged += (_, _) => Tell(() => { if (drag) return; at = ses.Position.TotalSeconds; Draw(); });
+
+        Sound(); Draw();
+        var row = new Grid { ColumnSpacing = 6 };
+        foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        int col = 0;
+        foreach (var e in new FrameworkElement[] { play, line, time, mute }) { Grid.SetColumn(e, col++); row.Children.Add(e); }
+        return row;
     }
 
     /// A page of text at a time: the next is laid out when the end of the last comes near.

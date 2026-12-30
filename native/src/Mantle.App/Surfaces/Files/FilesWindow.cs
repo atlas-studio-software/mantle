@@ -346,7 +346,7 @@ internal sealed partial class FilesWindow
         _root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         _lev?.Theme(dark);
         foreach (var f in _floats) f.Lev.Theme(dark);
-        _ink.Theme(dark);
+        _ink.Theme(dark); _playUi?.Theme(dark);
     }
 
     internal static string? Str(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

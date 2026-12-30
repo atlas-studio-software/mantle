@@ -32,6 +32,8 @@ public partial class FilesHandTests
 
     static (int R, int G, int B) Pixel(Point p) { var b = Win32.Grab(p.X, p.Y, 1, 1); return (b[2], b[1], b[0]); }
 
+    static bool Near((int R, int G, int B) p, Color c) => Math.Abs(p.R - c.R) + Math.Abs(p.G - c.G) + Math.Abs(p.B - c.B) < 60;
+
     [TestMethod]
     public void The_preview_plays_a_film_and_a_song_and_shows_the_pages_of_a_PDF()
     {
@@ -54,22 +56,29 @@ public partial class FilesHandTests
         foreach (string name in new[] { "film.mp4", "song.m4a" })
         {
             r.ClickRow(name);
-            r.Until(() => r.Text("files-pane-name") == name && r.Try("files-pane-player") != null, "no player for " + name + ": " + r.Text("files-pane-note"), 10000);
-            var player = r.El("files-pane-player");
-            FilesRun.MoveTo(r.Mid(player));
-            AutomationElement? Part(string id) => r.El("files-pane-player").FindFirstDescendant(cf => cf.ByAutomationId(id));
-            AutomationElement? Button() => new[] { "PlayPauseButton", "PlayPauseButtonOnLeft" }.Select(Part).FirstOrDefault(b => b != null && !b.BoundingRectangle.IsEmpty);
-            r.Note = () => "the player: " + string.Join(", ", r.El("files-pane-player").FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button)).Select(b => b.Properties.AutomationId.ValueOrDefault + (b.IsEnabled ? "" : " (greyed)")));
-            r.Until(() => Button() is { IsEnabled: true }, name + ": no play button", 10000);
-            string was = FilesRun.NameOf(Button()!);
-            double Far() => Part("ProgressSlider")?.Patterns.RangeValue.PatternOrDefault?.Value.ValueOrDefault ?? -1;
-            double at = Far();
+            r.Until(() => r.Text("files-pane-name") == name && r.Try("files-pane-play") is { IsEnabled: true }, "no player for " + name + ": " + r.Text("files-pane-note"), 10000);
+            Assert.AreEqual(name == "film.mp4", r.Try("files-pane-player") != null, name + ": the picture of a film, none for a song");
+            double Far() => r.El("files-pane-seek").Patterns.RangeValue.Pattern.Value.Value;
+            r.Note = () => $"the button: {r.Text("files-pane-play")}, the time: {r.Text("files-pane-time")}";
+            Assert.AreEqual("Play", r.Text("files-pane-play"), name + " before it is played");
             Thread.Sleep(1200);
-            Assert.AreEqual(at, Far(), .01, name + " plays before anybody asked");
-            Mouse.Click(r.Mid(Button()!));
-            r.Until(() => Button() is { } b && FilesRun.NameOf(b) != was, name + ": the button did not turn into Pause");
-            r.Until(() => Far() > at, name + " does not get any further", 10000);
+            Assert.AreEqual(0, Far(), .01, name + " plays before anybody asked");
+            r.Click("files-pane-play");
+            r.Until(() => r.Text("files-pane-play") == "Pause", name + ": the button did not turn into Pause");
+            r.Until(() => Far() > 1, name + " does not get any further", 10000);
             r.Shot2("dark-preview-" + (name[0] == 'f' ? "film" : "song"));
+            if (name == "film.mp4") Assert.IsTrue(Near(Pixel(r.Mid(r.El("files-pane-player"))), Wallpapers.Walls.MovieA), "the film's own picture is not drawn");
+            // a click on the line goes there: the film's second half has the other colour
+            var line = r.El("files-pane-seek").BoundingRectangle;
+            Mouse.Click(new Point(line.X + line.Width * 3 / 4, line.Y + line.Height / 2));
+            r.Until(() => Far() is > 14 and < 19, name + ": a click on the line does not go there");
+            if (name == "film.mp4") r.Until(() => Near(Pixel(r.Mid(r.El("files-pane-player"))), Wallpapers.Walls.MovieB), "the picture did not follow the line");
+            r.Click("files-pane-play");
+            r.Until(() => r.Text("files-pane-play") == "Play", name + ": the button did not turn back into Play");
+            Thread.Sleep(400);
+            double held = Far();
+            Thread.Sleep(1200);
+            Assert.AreEqual(held, Far(), .01, name + " goes on after Pause");
         }
         Assert.AreEqual("", r.Text("files-pane-note"), "the pane has something to say about a song that plays");
     }
