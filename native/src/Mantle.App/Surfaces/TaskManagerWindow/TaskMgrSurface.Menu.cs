@@ -65,7 +65,7 @@ internal sealed partial class TaskMgrSurface
     void Catcher()
     {
         var c = new Border { Background = _ui.B("") };
-        c.PointerPressed += (_, e) => { e.Handled = true; if (_shell?.Menu != null) _shell.CloseMenu(); };
+        c.PointerPressed += (_, e) => { _ctx.Log.Line($"diag: press beside the menu, made at {e.GetCurrentPoint(null).Timestamp / 1000}, now {Environment.TickCount64}"); e.Handled = true; if (_shell?.Menu != null) _shell.CloseMenu(); };
         _over.Children.Add(c);
     }
 
@@ -103,6 +103,7 @@ internal sealed partial class TaskMgrSurface
         if (!ReferenceEquals(now, _menu))
         {
             bool had = _menu != null;
+            _ctx.Log.Line($"diag: menu {(now == null ? "closed" : "opened")} at {Environment.TickCount64}");
             _menu = now;
             _subT?.Stop();
             while (_menus.Count > 0) PopMenu();
