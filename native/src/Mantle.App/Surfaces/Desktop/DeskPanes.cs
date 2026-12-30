@@ -72,6 +72,7 @@ internal sealed partial class DeskPanes
         _mcNote = Note("desktop.mc.note"); _mcNote.Text = McProbe.BootNote; _mcNote.Visibility = Visibility.Visible; _mcNote.Margin = new Thickness(0);
         var mcBody = new StackPanel(); mcBody.Children.Add(_mcHead); mcBody.Children.Add(_mcNote);
         Mc = Pane("mc", "Mission Control", mcBody);
+        Mc.Visibility = Visibility.Collapsed;   // until Mission Control has answered once on this PC (SetMcShown)
 
         _stripHead = Head("Needs attention", _stripCount);
         AutomationProperties.SetAutomationId(_stripList, "desktop.strip.list");
@@ -180,6 +181,16 @@ internal sealed partial class DeskPanes
         if (AutomationProperties.GetItemStatus(Mc) != st) AutomationProperties.SetItemStatus(Mc, st);
     }
 
+    /// The Mission Control card is there, or not at all: no room, no picture, no element a reader finds. True when it changed.
+    public bool SetMcShown(bool on)
+    {
+        if (on == (Mc.Visibility == Visibility.Visible)) return false;
+        Mc.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on && _glassUp) _mcGlass?.Layer.Up(_dark);
+        else if (!on) _mcGlass?.Layer.Down();
+        return true;
+    }
+
     /// False when the strip already shows these rows (nothing rebuilt, nothing repainted).
     public bool SetStrip(IReadOnlyList<DeskRow> rows, bool test)
     {
@@ -274,7 +285,8 @@ internal sealed partial class DeskPanes
     public void FitHeight(double windowHeight)
     {
         var c = DesktopLayer.ClusterFor(windowHeight);
-        Strip.MaxHeight = Math.Max(60, c.MaxHeight - Clock.ActualHeight - Stats.ActualHeight - Mc.ActualHeight - 3 * c.Gap);
+        double mc = Mc.Visibility == Visibility.Visible ? Mc.ActualHeight + c.Gap : 0;
+        Strip.MaxHeight = Math.Max(60, c.MaxHeight - Clock.ActualHeight - Stats.ActualHeight - mc - 2 * c.Gap);
     }
 
     // ---- the see-through look (look.md SEE-013) ----
@@ -283,15 +295,25 @@ internal sealed partial class DeskPanes
     public void Glass(IntPtr hwnd)
     {
         if (Mantle.App.Shell.Glass.DesktopGlass.ElectronLook || _glass.Count > 0) return;
-        foreach (var p in Panes) _glass.Add(Mantle.App.Shell.Glass.GlassBox.Make("desktop pane " + (string)p.Tag, hwnd, p));
+        foreach (var p in Panes) {
+            var g = Mantle.App.Shell.Glass.GlassBox.Make("desktop pane " + (string)p.Tag, hwnd, p);
+            _glass.Add(g);
+            if (p == Mc) _mcGlass = g;
+        }
     }
-    public void GlassUp(bool dark) { foreach (var g in _glass) g.Layer.Up(dark); }
+    Mantle.App.Shell.Glass.GlassBox? _mcGlass;
+    bool _glassUp;
+    public void GlassUp(bool dark)
+    {
+        _glassUp = true;
+        foreach (var g in _glass) if (g != _mcGlass || Mc.Visibility == Visibility.Visible) g.Layer.Up(dark);   // no picture for a card that is not there
+    }
     /// Mantle's own wallpaper plays under the panes, or does not any more.
     public void GlassOver(bool on) { foreach (var g in _glass) g.Layer.Over(on); }
-    public void GlassDown() { foreach (var g in _glass) g.Layer.Down(); }
+    public void GlassDown() { _glassUp = false; foreach (var g in _glass) g.Layer.Down(); }
     /// The window moved or the panes were laid out again: each picture re-reads its place (said only when it moved).
     public void GlassMoved(string why) { foreach (var g in _glass) g.Layer.Moved(why); }
-    public void GlassRelease() { foreach (var g in _glass) g.Layer.Release(); _glass.Clear(); _shadeEnd = true; }
+    public void GlassRelease() { foreach (var g in _glass) g.Layer.Release(); _glass.Clear(); _mcGlass = null; _glassUp = false; _shadeEnd = true; }
 
     // ---- the look ----
 

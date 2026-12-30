@@ -206,6 +206,7 @@ internal sealed partial class DesktopSurface
         Paint();
         Strip(_ctx.State);
         PaintClock();
+        ShowMc();
         if ((_fx?.Stats ?? _lastStats) is { } st) _panes?.SetStats(st);
         _panes?.SetWidgets(_widgetsOn);   // the Mission Control check starts again when the new layer is shown (Wake)
     }
