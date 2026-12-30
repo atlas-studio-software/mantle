@@ -123,7 +123,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             Join();
             if (Commands is { } c) c.Buttons = act => _ctx.Dispatcher.TryEnqueue(() => Button(act));
             step = "Show";
-            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             WindowFrame.Arrive(_hwnd, _panel);

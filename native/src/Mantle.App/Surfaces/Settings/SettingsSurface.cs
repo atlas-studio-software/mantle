@@ -221,7 +221,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
             _closing = false;
             Draw();
             step = "Show";
-            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
             _timing?.Shown();

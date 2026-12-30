@@ -181,7 +181,7 @@ internal sealed partial class ClipsGallery
             _timing.Start(asked, warm: false, "clips.open");   // a new window every time
             Make();
             Spot();
-            WindowFrame.Unseen(_hwnd);                             // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                          // nothing of it before it can be seen whole
             if (_ctx.Test) _win!.AppWindow.Show(false); else _win!.Activate();
             Front();
             _shown = true;

@@ -63,37 +63,41 @@ public class WindowCloseTests : ClipsKit
     [TestMethod]
     [DataRow("dark")]
     [DataRow("light")]
-    public void Settings_leaves_nothing_behind(string theme)
+    public void Settings_leaves_nothing_behind_and_opens_without_a_bare_frame(string theme)
     {
         using var moving = new WindowsAnimations(true);
         using var k = new SettingsRig("settings-leaves-" + theme, theme);
         k.Open();
         using var p = new CloseProbe(k.Hwnd, "settings-" + theme);
         p.Closes(() => k.Press("settings.close", scroll: false));
+        p.OpensAgain(k.Open, () => Win32.WindowsOf(k.App.Proc.Id, SettingsRig.Title).FirstOrDefault());
     }
 
     [TestMethod]
-    public void Files_leaves_nothing_behind()
+    public void Files_leaves_nothing_behind_and_opens_without_a_bare_frame()
     {
         using var moving = new WindowsAnimations(true);
         using var r = new FilesRun("leaves", make: f => f.File("a.txt"));
         Thread.Sleep(700);
         using var p = new CloseProbe(r.Hwnd, "files");
         p.Closes(() => r.Click("files-close"));
+        p.OpensAgain(r.Open, () => Win32.WindowsOf(r.App.Proc.Id, FilesRun.Title).FirstOrDefault());
     }
 
     [TestMethod]
-    public void Wallpapers_leaves_nothing_behind()
+    public void Wallpapers_leaves_nothing_behind_and_opens_without_a_bare_frame()
     {
         using var moving = new WindowsAnimations(true);
         using var r = new WallsWindow("leaves", items: WallsWindow.Pictures(3));
         Thread.Sleep(700);
+        r.Up.LayerBehind();
         using var p = new CloseProbe(r.Hwnd, "wallpapers");
         p.Closes(() => r.Click("walls.close"));
+        p.OpensAgain(r.Open, () => Win32.WindowsOf(r.Up.Proc.Id, WallsWindow.Title).FirstOrDefault());
     }
 
     [TestMethod]
-    public void The_clips_gallery_leaves_nothing_behind()
+    public void The_clips_gallery_leaves_nothing_behind_and_opens_without_a_bare_frame()
     {
         using var moving = new WindowsAnimations(true);
         using BarApp app = Launch("clips-leaves");
@@ -101,5 +105,6 @@ public class WindowCloseTests : ClipsKit
         Thread.Sleep(700);
         using var p = new CloseProbe(Handle(app, GalleryTitle), "clips-gallery");
         p.Closes(() => Press(app, GalleryTitle, "clips.gal.close"));
+        p.OpensAgain(() => OpenGallery(app), () => Win32.WindowsOf(app.Proc.Id, GalleryTitle).FirstOrDefault());
     }
 }

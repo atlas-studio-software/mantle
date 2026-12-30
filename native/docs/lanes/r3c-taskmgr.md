@@ -115,7 +115,8 @@ Spec: apps-r3/native/TASK-MANAGER.md (proto/designs b1854f3). FUNCTION is from E
     - Delete = Close, Shift+Delete = Force (the confirm). F5 samples.
     - Esc elsewhere does nothing.
   - UIA: the list is a List. Each row is a ListItem named "<name>, <memory>" with ItemStatus = its outcome. The outcome line is a polite live region, raised when it changes.
-  - Motion: LiftIn on open, SinkOut on close; reduced motion is a 120 ms fade.
+  - Motion: LiftIn on open while the whole window fades in, a fade of the whole window on close (`WindowFrame.Arrive`/`Leave`);
+    reduced motion is a 120 ms fade.
 - **App** `App.xaml.cs`: `TaskMgrFeature.Configure(Window: true, Clock, Icon: an IconResolver on the sidecar, MantlePid)` and `launcher.OpenTaskMgr`.
 
 ### Spec over Electron (Core b0906ba5's words changed here, with their facts)

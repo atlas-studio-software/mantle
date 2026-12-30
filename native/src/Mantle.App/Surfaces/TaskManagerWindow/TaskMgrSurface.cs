@@ -107,7 +107,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
             step = "Show";
-            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
             if (Quiet) _win!.AppWindow.Show(false);
             // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it

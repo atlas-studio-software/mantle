@@ -105,7 +105,8 @@ What it does:
   - Size: 560 wide, radius 20. Height is the whole list's, between 320 and the work area less 96. It is centred on the work area of the monitor under the pointer.
   - It has the Levitate layers and the float shadow.
   - It is a tool window: not in Alt+Tab, not on the bar.
-  - It opens with LiftIn and closes with SinkOut, about its centre. Reduced motion is handled by `Motion.Reduce`.
+  - It opens with LiftIn, about its centre, while the whole window fades in; it closes by fading out whole (`WindowFrame.Arrive`/`Leave`).
+    Reduced motion: a 120 ms fade.
   - Header 56, with the title (16/600 Display) and Close (32).
   - Find field 36, radius 8, on fill-2, with its own clear button.
   - Rows are 56, each a ToggleButton (UIA Toggle, Name = the feature, ItemStatus = the status line) restyled with lightweight resources: rest clear, hover LvBarFillHover, pressed LvBarFillPressed, and press scale .985. The focus ring is the system focus visual: accent, 2 thick, offset 2.

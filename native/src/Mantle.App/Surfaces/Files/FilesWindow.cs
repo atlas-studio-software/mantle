@@ -73,7 +73,7 @@ internal sealed partial class FilesWindow
             step = "Place";
             Place(e);
             step = "Show";
-            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
             WindowFrame.Arrive(_hwnd, _panel);
             Log("shown (" + (Str(e, "via") ?? "open") + ")");

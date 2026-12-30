@@ -76,7 +76,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             Layout();
             Render((PlayerPart)~0);
             step = "showing it";
-            WindowFrame.Unseen(_hwnd);                                         // nothing of it before it can be seen whole
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
             WindowFrame.Arrive(_hwnd, _panel);
             step = "starting";

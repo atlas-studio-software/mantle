@@ -124,6 +124,11 @@ internal sealed class Walls : IDisposable
     /// Where the layer is on the screen, in physical px.
     public Rectangle LayerAt() { Assert.IsTrue(GetWindowRect(Layer(), out var w), "the layer's place"); return Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom); }
 
+    /// The layer goes where a desktop belongs, behind every window: Up raises it for the tests that read it, and there it would
+    /// stand between a window and what a test puts behind that window. Who stands where is for the test to read back.
+    public void LayerBehind() =>
+        Assert.IsTrue(SetWindowPos(Layer(), new IntPtr(1) /* HWND_BOTTOM */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010), "Windows would not put the desktop layer behind the other windows");
+
     /// A square of the layer with no pane near it.
     public Rectangle Spot()
     {
