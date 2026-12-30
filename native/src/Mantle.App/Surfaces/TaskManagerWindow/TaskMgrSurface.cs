@@ -107,7 +107,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
             step = "Show";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            FlashLab.BeforeShow(_hwnd);                                     // no bare frame before the island is there
             Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
             if (Quiet) _win!.AppWindow.Show(false);
             // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it
@@ -117,7 +117,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             _shown = true;
             _closing = false;
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            Play(true, FlashLab.AfterShow(_hwnd));
             step = "Open the page";
             if (kept) _shell!.Open(Str(e, "view"));                         // still asleep: it reads once, at View
             View();                                                         // before the page opens: it may read at once
@@ -217,6 +217,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         TransparentBackdrop.MakeSeeThrough(_hwnd);
         Crumb("make: DwmSetWindowAttribute dark frame");
         WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
+        FlashLab.Made(_hwnd, _ctx.Log.Line);
         Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Crumb("make: WindowIdentity.Set (icon, taskbar group)");
@@ -420,10 +421,9 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _ = _ctx.CallAsync("taskmgr.view", new JsonObject { ["visible"] = false, ["focused"] = false, ["minimized"] = false });
         if (!told) _ = _ctx.CallAsync("taskmgr.closed");
         var win = _win;
-        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
-        Play(false, () =>
+        Action went = () =>
         {
-            if (_keep && ReferenceEquals(_win, win) && _shell != null) { HideKept(win); return; }
+            if (_keep && !FlashLab.On && ReferenceEquals(_win, win) && _shell != null) { HideKept(win); return; }
             if (ReferenceEquals(_win, win)) ForgetShell();                  // the switch went off on the way out
             WindowFrame.Close(win);                                         // off the screen first, then taken down
             if (ReferenceEquals(_win, win)) { _lev?.Release(); _lev = null; _win = null; _hwnd = IntPtr.Zero; _ownMax = false; _minimized = false; _pages.Clear(); }
@@ -431,7 +431,10 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             _closing = false;
             _ctx.Log.Line("destroyed");
             if (gone) _saysGone?.Invoke();
-        });
+        };
+        if (FlashLab.Closing(_hwnd, Play, went)) return;
+        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
+        Play(false, went);
     }
 
     public void Show(string why) => _ = _ctx.CallAsync("taskmgr.open", new JsonObject { ["via"] = why });
