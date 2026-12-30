@@ -254,12 +254,19 @@ public sealed partial class LayoutsTests
         using var mine = new Host.Fixture("Typing goes here", work.Left + 340, work.Top + 60, Host.Fixture.NativeB);
         guard.Own(mine.Proc.Id);
 
-        Move(first, new Rectangle(work.Left + 120, work.Top + 90, 420, 300));
+        // both refuse the size they are asked for, which keeps the placing busy for about 2 s each: time to type in
+        foreach (var h in new[] { first, second })
+        {
+            int narrow = Rect(h).Width;
+            Win32.PostMessageW(h, 0x100, (IntPtr)0x74 /* F5 */, 0);
+            Assert.IsTrue(Host.Until(() => Rect(h).Width >= 640 && Rect(h).Width > narrow, 3000), $"the test's window took no smallest size: {Rect(h)}");
+        }
+        Move(first, new Rectangle(work.Left + 120, work.Top + 90, 660, 470));
         ShowWindow(second, 7);
         Assert.IsTrue(Host.Until(() => Win32.IsIconic(second), 3000), "the test could not minimize its own window");
-        guard.Front(mine.Hwnd, "the test's typing window never came to the front");
-        TypeThrough(mine, () => Restore(app, 1, 6), "putting back an open and a minimized window");
-        Told(app, "Two: 2 placed");
+        TypeThrough(app, guard, mine, 1, 300, "putting back an open and a minimized window", first, second);
+        var told = Told(app, "Two: 2 placed");
+        Assert.IsTrue(told.Lines.Any(l => l.Contains("it kept a bigger size (", StringComparison.Ordinal)), "no window kept its bigger size, so the placing was not slowed: " + string.Join(" | ", told.Lines));
         Assert.IsTrue(!Win32.IsIconic(second), "the minimized window did not come back");
 
         // only a window that must be maximized may come to the front; once it is, nothing does
@@ -267,26 +274,73 @@ public sealed partial class LayoutsTests
         Restore(app, 2, 6);
         IntPtr big = Host.Until(() => FrameProbe.IsZoomed(first) || FrameProbe.IsZoomed(second), 3000) ? (FrameProbe.IsZoomed(first) ? first : second) : IntPtr.Zero;
         Assert.AreNotEqual(IntPtr.Zero, big, "no window was maximized");
-        guard.Front(mine.Hwnd, "the test's typing window never came to the front again");
-        TypeThrough(mine, () => Restore(app, 2, 6), "a maximized window that is in place");
+        TypeThrough(app, guard, mine, 2, 500, "a maximized window that is in place");
         Told(app, "Big: all 1 window is already in place");
         Assert.IsTrue(FrameProbe.IsZoomed(big), "the maximized window was touched");
     }
 
-    static void TypeThrough(Host.Fixture mine, Action act, string what)
+    /// Picks a layout from the menu (which has the keyboard while it is open), puts the typing window in front again (a --test
+    /// run does not give the front back after a pick) and types from then until so long after the result.
+    /// <param name="placed">the windows that must move meanwhile, the minimized one last; none = nothing moves, so there is
+    /// no placing to type in</param>
+    static void TypeThrough(App app, ForegroundGuard guard, Host.Fixture mine, int row, int after, string what, params IntPtr[] placed)
     {
         const ushort Key = 0x4A;
-        int lost = mine.LostFront, had = mine.Keys.Count(k => k == Key), sent = 0;
+        const string Result = "layouts: shown (";
+        guard.Front(mine.Hwnd, "the test's typing window never came to the front");
+        OpenMenu(app);
+        Sub(app, LayoutsMenu, "Layouts", 1, 6);
+
+        var start = DateTime.Now;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string At(long ms) => ms < 0 ? "never" : start.AddMilliseconds(ms).ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+        var was = placed.Select(Rect).ToArray();
+        var moved = placed.Select(_ => -1L).ToArray();   // when each window was first seen somewhere else
+        var keys = new List<long>();
         bool stop = false;
-        var typing = new Thread(() => { while (!Volatile.Read(ref stop)) { FrameProbe.Tap(Key); sent++; Thread.Sleep(40); } }) { IsBackground = true };
-        typing.Start();
-        try { act(); Thread.Sleep(300); }
-        finally { Volatile.Write(ref stop, true); typing.Join(3000); }
+        var watching = new Thread(() => {
+            while (!Volatile.Read(ref stop))
+            {
+                for (int i = 0; i < placed.Length; i++) if (moved[i] < 0 && Rect(placed[i]) != was[i]) moved[i] = clock.ElapsedMilliseconds;
+                Thread.Sleep(10);
+            }
+        }) { IsBackground = true };
+        var typing = new Thread(() => { while (!Volatile.Read(ref stop)) { keys.Add(clock.ElapsedMilliseconds); FrameProbe.Tap(Key); Thread.Sleep(40); } }) { IsBackground = true };
+
+        int results = Count(app.Log, Result), lost, had;
+        long ended = -1;
+        watching.Start();
+        try
+        {
+            Press(app, "topbar.menu.1." + row);
+            guard.Front(mine.Hwnd, "the test's typing window never came to the front after the pick");
+            lost = mine.LostFront;
+            had = mine.Keys.Count(k => k == Key);
+            typing.Start();
+            if (Host.Until(() => Count(app.Log, Result) > results, 30000, 20)) ended = clock.ElapsedMilliseconds;
+            Thread.Sleep(after);
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            watching.Join(3000);
+            if (typing.IsAlive) typing.Join(3000);
+        }
+        int sent = keys.Count;
+        long began = moved.Length == 0 || moved.Contains(-1) ? -1 : moved.Min();
+        Console.WriteLine($"{what}: picked {At(0)}; windows first moved {string.Join(", ", moved.Select(At))}; result {At(ended)}; {sent} keys, the first {At(sent > 0 ? keys[0] : -1)}, the last {At(sent > 0 ? keys[^1] : -1)}, {keys.Count(t => began >= 0 && t >= began && t <= ended)} of them during the placing; the app's lines:\n"
+            + string.Join("\n", app.Log.Split('\n').Where(l => l.Contains("layouts: ", StringComparison.Ordinal)).TakeLast(3)));
+        Assert.IsTrue(ended >= 0, $"{what}: the layout gave no result; the app's log:\n{Tail(app.Log)}");
+
         Host.Until(() => mine.Keys.Count(k => k == Key) - had >= sent, 2000);
-        Assert.IsTrue(sent >= 10, $"{what}: only {sent} keys were typed, too few to tell");
+        Assert.IsTrue(sent >= (placed.Length > 0 ? 10 : 5), $"{what}: only {sent} keys were typed, too few to tell");
         Assert.AreEqual(sent, mine.Keys.Count(k => k == Key) - had, $"{what}: keys got lost");
         Assert.AreEqual(lost, mine.LostFront, $"{what}: the typing window lost the front");
         Assert.AreEqual(mine.Hwnd, Win32.GetForegroundWindow(), $"{what}: another window is in front");
+        if (placed.Length == 0) return;
+        Assert.IsTrue(began >= 0, $"{what}: a window was never seen to move");
+        Assert.IsTrue(keys.Any(t => t >= began && t <= ended), $"{what}: says nothing: no key was typed while the windows were being placed");
+        Assert.IsTrue(keys[0] < moved[^1], $"{what}: says nothing: the minimized window was back before the first key");
     }
 
     // ------------------------------------------------------------------ the pop-up
