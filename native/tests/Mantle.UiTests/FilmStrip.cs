@@ -13,20 +13,25 @@ internal sealed class FilmStrip
 
     public readonly Rectangle Area;
     public readonly List<Frame> Frames = new();
+    readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly Thread _thread;
     volatile bool _stop;
+
+    /// The time on the clock its pictures are stamped by.
+    public double Now => _clock.Elapsed.TotalMilliseconds;
+    /// The newest picture, also while it still films.
+    public Frame Newest { get { lock (Frames) return Frames[^1]; } }
 
     public FilmStrip(Rectangle area)
     {
         Area = area;
-        var clock = Stopwatch.StartNew();
         var first = new ManualResetEventSlim();
         _thread = new Thread(() => {
             byte[]? last = null;
             while (!_stop && Frames.Count < 400)
             {
                 byte[] px = Win32.Grab(area.X, area.Y, area.Width, area.Height);
-                if (last == null || !px.AsSpan().SequenceEqual(last)) Frames.Add(new Frame(clock.Elapsed.TotalMilliseconds, last = px));
+                if (last == null || !px.AsSpan().SequenceEqual(last)) lock (Frames) Frames.Add(new Frame(Now, last = px));
                 first.Set();
                 Thread.Sleep(4);
             }

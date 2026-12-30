@@ -530,19 +530,27 @@ public sealed class ShotHandTests
         var area = Rectangle.FromLTRB(x - 1, pic.Top - reach, x + 2, Math.Min(FrameProbe.ScreenH, pic.Bottom + (int)(16 * s)));
         var strip = new FilmStrip(area);
         var col = Column(strip, strip.Frames[0], x, pic);
+        // every picture, those the card was not found in too: ms:place, or ms:?how far off the best match was
+        string Way(FilmStrip film) => string.Join(" ", film.Frames.Select(f => (f.Ms, F: Find(film, f, x, pic, col, reach - 6, 10))).Select(q => q.F.Err < 25 ? $"{q.Ms:0}:{q.F.D}" : $"{q.Ms:0}:?{q.F.Err:0}"));
         BarUp(app, "the bar comes");
         strip.Done(500, 4000);
         var high = app.Rect();
         var up = Path(strip, pic, col, reach - 6, 10);
+        string said = "up " + Way(strip);
         strip = new FilmStrip(area);
         BarDown(app, "the bar goes");
-        strip.Done(700, 4000);
+        double went = strip.Now;   // about: the log is read every 100 ms
+        // a slow moment can end the film before the card is drawn in its place: film on until it is there
+        Host.Until(() => Find(strip, strip.Newest, x, pic, col, reach - 6, 10) is { D: 0, Err: < 25 }, 4000, 20);
+        strip.Done(300, 1000);
         var down = Path(strip, pic, col, reach - 6, 10);
-        string said = $"up {string.Join(" ", up.Select(q => $"{q.Ms:0}:{q.D}"))}; down {string.Join(" ", down.Select(q => $"{q.Ms:0}:{q.D}"))}";
+        said += $"; down {Way(strip)}; the log said \"the bar went\" at about {went:0}";
         Console.WriteLine("SHOT-STILL " + said);
         Assert.IsTrue(high.Y < low.Y - 20 * s, $"the card went up: {low} to {high}");
         Assert.AreEqual($"0 {high.Y - low.Y}", string.Join(" ", up.Select(q => q.D).Distinct()), "up is one jump: " + said);
         Assert.AreEqual($"{high.Y - low.Y} 0", string.Join(" ", down.Select(q => q.D).Distinct()), "down is one jump: " + said);
+        double there = down.First(q => q.D == 0).Ms;
+        Assert.IsTrue(there - went <= 1000, $"the card was back in its place only {there - went:0} ms after the bar went: {said}");
         Assert.AreEqual(low, app.Rect(), "back in the corner");
 
         // everything works where the card is drawn while it is lifted
