@@ -42,6 +42,11 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <!--
+      No collection beside the app: WinUI holds a lock for the whole of a background one, so the UI thread stops at the first XAML
+      object it makes or drops until it is over (docs/lanes/startup.md). A blocking one is shorter.
+    -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!--
       Native AOT is what CI tests and what ships (native/tools/publish.ps1 -Mode aot; bench/README.md has the
       numbers). Under AOT a trim or CsWinRT warning is a crash or a silent no-op at run time, so these are
       build errors in every build, not only in the AOT publish: CsWinRT1028 = a class that implements a WinRT
