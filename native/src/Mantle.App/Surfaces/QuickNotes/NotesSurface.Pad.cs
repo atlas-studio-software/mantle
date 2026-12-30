@@ -386,7 +386,7 @@ internal sealed partial class NotesSurface
             _focusTab = null;
             if (tab == v.ActiveId) _tabButtons.FirstOrDefault(b => (string)b.Tag == tab)?.Focus(FocusState.Keyboard);
         }
-        _text.IsReadOnly = v.ReadOnly || _deleting;
+        _text.IsReadOnly = NotesPadLook.TypingOff(v, _deleting);
         _delBtn.IsEnabled = v.CanDelete && !_deleting;                     // greyed while a delete is on its way (NOTE-078)
         if (_undoShown && !v.CanUndo) { _undoShown = false; _undoT?.Stop(); }
         if (_findRow.Visibility == Visibility.Visible) RunFind(keepCurrent: true);
@@ -519,8 +519,8 @@ internal sealed partial class NotesSurface
                 var b = new NoteTab
                 {
                     Tag = n.Id, Height = TabDip, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(TabDip / 2),
-                    BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, TabIndex = 0,
-                    Content = new TextBlock { FontSize = 12, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
+                    BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, TabIndex = 0, MaxWidth = NotesPadLook.TabMaxDip,
+                    Content = new TextBlock { FontSize = 12, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
                 };
                 // written once, while the new tab is not yet in the window, with brushes of its own (never the theme
                 // dictionary's instances); a theme change makes the tabs again (PadTheme), it never re-writes these keys
@@ -544,11 +544,11 @@ internal sealed partial class NotesSurface
         foreach (var b in _tabButtons)
         {
             var n = v.Notes.First(x => x.Id == (string)b.Tag);
-            var (words, tip, _) = NotesPadLook.TabOf(n.Text);
+            var (words, tip, empty) = NotesPadLook.TabOf(n.Text);
             bool on = n.Id == v.ActiveId;
             var t = (TextBlock)b.Content;
             t.Text = words;
-            t.Foreground = Lv(on ? "LvBarInk" : "LvBarInk2");
+            t.Foreground = Lv(NotesPadLook.TabInk(on, empty));
             b.Open = on;
             ToolTipService.SetToolTip(b, tip);
             AutomationProperties.SetName(b, words);                        // the tab's own first line only (Core rule)
@@ -679,10 +679,10 @@ internal sealed partial class NotesSurface
         var q = _ctx.Dispatcher;
         var post = HostPost;
         _deleting = true; _deleteRefused = null;
-        _text.IsReadOnly = true;                                           // no key lands in a note on its way out
+        _text.IsReadOnly = NotesPadLook.TypingOff(_view, _deleting);       // no key lands in a note on its way out
         _delBtn.IsEnabled = false;
         Foot();
-        void Unanswered() { _deleting = false; _text.IsReadOnly = _view?.ReadOnly ?? true; _delBtn.IsEnabled = _view?.CanDelete ?? false; _deleteRefused = "Mantle did not answer"; Foot(); }
+        void Unanswered() { _deleting = false; _text.IsReadOnly = NotesPadLook.TypingOff(_view, _deleting); _delBtn.IsEnabled = _view?.CanDelete ?? false; _deleteRefused = "Mantle did not answer"; Foot(); }
         if (post == null) { Unanswered(); return; }
         post(() =>
         {

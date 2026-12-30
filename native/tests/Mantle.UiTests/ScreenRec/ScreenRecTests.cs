@@ -460,6 +460,33 @@ public class ScreenRecTests
         shot.Gone("Esc");
     }
 
+    /// REC-077: a Stop that did not work is said in the control, under the clock, and the recording and its Stop go on.
+    [TestMethod]
+    public void A_Stop_that_is_refused_says_why_in_the_control_and_the_next_one_saves()
+    {
+        using var si = Stand();
+        using var app = Launch("uitest-rec-refused", si, "dark", ("MANTLE_REC_TEST_STOPWHY", "the recorder is busy"));
+        Second(app, "--test-surface=show:screenrec");
+        Running(app);
+        Assert.IsNull(El(app, "rec.why"), "the control gives a reason before anything went wrong");
+        int low = El(app, "rec.stop")!.BoundingRectangle.Bottom;
+        Click(El(app, "rec.stop")!);
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.why") == "Not stopped: the recorder is busy", 5000), $"the control says \"{Name(app, "rec.why")}\"\n{Tail(app)}");
+        var said = El(app, "rec.why")!.BoundingRectangle;
+        Assert.IsTrue(said.Top >= low - 2 && said.Height > 8, $"the reason is at {said}, Stop ends at {low}");
+        IntPtr h = Win32.WindowsOf(app.Proc.Id, ControlTitle).Single(Win32.IsWindowVisible);
+        Assert.IsTrue(Host.Until(() => Screenshot.ShotApp.At(said.X + said.Width / 2, said.Y + said.Height / 2) == h, 3000), "the reason is outside the control's shape, so nobody sees it");
+        var stop = El(app, "rec.stop")!;
+        Assert.IsTrue(stop.IsEnabled, "Stop cannot be pressed again");
+        Assert.AreEqual("Stop recording (Win+Shift+S)", stop.HelpText);
+        string was = Name(app, "rec.clock");
+        Assert.IsTrue(Host.Until(() => Counting(Name(app, "rec.clock")) && Name(app, "rec.clock") != was, 5000), "the clock stands still, and the recording runs on");
+
+        Click(El(app, "rec.stop")!);
+        Assert.IsTrue(Host.Until(() => Name(app, "rec.title") == "Recording saved", 20000), $"\"{Name(app, "rec.title")}: {Name(app, "rec.detail")}\"\n{Tail(app)}");
+        Assert.IsNull(El(app, "rec.why"), "the saved card still says why the first Stop did not work");
+    }
+
     /// The control as a person sees it, in both themes. It is left out of every capture, so this run alone leaves that off.
     [TestMethod]
     public void Pictures_of_the_control_and_the_card_in_both_themes()

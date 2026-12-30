@@ -391,8 +391,14 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     {
         var fg = Native.Win32.GetForegroundWindow();
         // While the overlay is still the foreground window Mantle may hand the keyboard on; once it is hidden Windows picks.
-        if (giveBack != 0 && !_ctx.Test && Mine(fg)) Native.Win32.SetForegroundWindow(new IntPtr(giveBack));
         int seq = _f?.Seq ?? 0;
+        if (giveBack != 0 && !_ctx.Test && Mine(fg))
+        {
+            var had = new IntPtr(giveBack);
+            var (to, no) = ShotWords.GiveBack(giveBack, Native.Win32.IsWindow(had), Native.Win32.IsWindowVisible(had), Native.Win32.IsCloaked(had));
+            if (to != 0 && !Native.Win32.SetForegroundWindow(new IntPtr(to))) no = "Windows refused";
+            if (no != null) _ctx.Log.Line($"#{seq}: the keyboard was not handed back ({no}): Windows picks the next window");
+        }
         _f = null; _turn++; _verified = false; _warning = null;
         foreach (var w in _wins) if (w.Monitor != null) w.Park(_park == Parking.Cloaked);
         if (_park == Parking.Fresh) CloseAll();

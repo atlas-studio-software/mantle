@@ -87,6 +87,29 @@ public class NotesPadLookTests
         Assert.Equal(("New note", (string?)null, true), NotesPadLook.TabOf("  \n "));
     }
 
+    [Theory]
+    [InlineData(true, false, "LvBarInk")]
+    [InlineData(true, true, "LvBarInk2")]
+    [InlineData(false, false, "LvBarInk2")]
+    [InlineData(false, true, "LvBarInk2")]
+    public void Only_an_open_tab_with_words_has_the_full_ink_NOTE_025(bool open, bool empty, string token) => Assert.Equal(token, NotesPadLook.TabInk(open, empty));
+
+    [Fact]
+    public void Nothing_can_be_typed_before_the_notes_are_there_when_they_were_not_read_and_while_a_delete_is_on_its_way_NOTE_071()
+    {
+        Assert.False(NotesPadLook.TypingOff(V(), deleting: false));
+        Assert.True(NotesPadLook.TypingOff(V(), deleting: true));
+        Assert.True(NotesPadLook.TypingOff(V(loaded: false, loadError: "it is in use"), deleting: false));
+        Assert.True(NotesPadLook.TypingOff(null, deleting: false));
+    }
+
+    [Fact]
+    public void The_pads_waits_are_Electrons()
+    {
+        Assert.Equal((700, 300, 80, 120, 8000), (NotesPadLook.SlowMs, NotesPadLook.LoadingMs, NotesPadLook.KeyboardMs, NotesPadLook.FindWaitMs, (int)NotesPadLook.UndoMs));
+        Assert.Equal(150, NotesPadLook.TabMaxDip);
+    }
+
     [Fact]
     public void The_find_count_reads_k_of_N_or_No_matches()
     {

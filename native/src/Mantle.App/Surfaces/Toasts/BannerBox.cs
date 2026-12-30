@@ -43,19 +43,18 @@ internal static class BannerPicture
         if (string.IsNullOrWhiteSpace(src)) return null;
         try
         {
-            var bmp = new BitmapImage();
-            bmp.ImageFailed += (_, _) => failed();
             if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
                 int at = src.IndexOf(";base64,", StringComparison.OrdinalIgnoreCase);
                 if (at < 0) return null;
+                var bmp = new BitmapImage();
+                bmp.ImageFailed += (_, _) => failed();
                 Read(bmp, Convert.FromBase64String(src[(at + 8)..]), failed);
                 return bmp;
             }
             if (Path.IsPathRooted(src)) { if (!File.Exists(src)) return null; }
             else if (!Uri.TryCreate(src, UriKind.Absolute, out var u) || u.Scheme is not ("file" or "ms-appx")) return null;
-            bmp.UriSource = new Uri(src);
-            return bmp;
+            return PictureFile.Open(src, failed: _ => failed());
         }
         catch (Exception) { return null; }
     }

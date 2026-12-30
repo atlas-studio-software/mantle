@@ -33,10 +33,7 @@ internal sealed partial class SettingsSurface
                 if (await MediaPics.Load(source) is { } pic) good(pic); else bad();
                 return;
             }
-            var bmp = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = (int)Math.Ceiling(Math.Max(16, width)) };
-            bmp.ImageFailed += (_, _) => bad();
-            bmp.UriSource = new Uri(source);
-            good(bmp);
+            good(PictureFile.Open(source, (int)Math.Ceiling(Math.Max(16, width)), DecodePixelType.Logical, failed: _ => bad()));
         }
         catch (Exception) { bad(); }                                         // the caller draws its stand-in and says so
     }

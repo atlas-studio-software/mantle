@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Nodes;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Files;
 
@@ -52,7 +53,7 @@ public static class FilesPreview
             if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) { var o = None(IsFolder); o["folder"] = true; return o; }
             long size = new FileInfo(path).Length;
             string k = Kind(path);
-            if (k is "image" or "video" or "audio" or "pdf") return new JsonObject { ["kind"] = k, ["url"] = new Uri(path).AbsoluteUri, ["size"] = size };
+            if (k is "image" or "video" or "audio" or "pdf") return new JsonObject { ["kind"] = k, ["url"] = PictureSource.AddressOf(path), ["size"] = size };
             if (k == "none") return None(WhyNot(path));
             if (k == "sniff" && size > SniffMax) return None(NoKind);
             byte[] b;

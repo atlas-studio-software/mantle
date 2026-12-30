@@ -106,6 +106,47 @@ public partial class ScreenshotFeatureTests
     });
 
     [Fact]
+    public void While_Try_again_saves_the_card_no_longer_says_Not_saved() => T(async k =>
+    {
+        await k.Up();
+        await k.Ok("commit", k.Box());
+        k.R.Platform.Handle("shot.save", _ => PlatformReply.Fail(PlatformOutcome.TimedOut, "sidecar \"shot.save\" timed out after 10000 ms"));
+        await k.No("cardSave", k.S());
+        Assert.StartsWith("Not saved: ", k.Card.Warn);
+
+        string? during = "nobody asked";
+        bool canSave = false;
+        k.R.Platform.Handle("shot.save", _ => { (during, canSave) = (k.Card.Warn, k.Card.CanSave); return PlatformReply.Fail(PlatformOutcome.TimedOut, "sidecar \"shot.save\" timed out after 10000 ms"); });
+        await k.No("cardSave", k.S());
+        Assert.Equal((null, true), (during, canSave));                 // the save is under way: the last try's words are gone, its button is not
+        Assert.StartsWith("Not saved: ", k.Card.Warn);                 // and this try failed too, which is said again
+        Assert.Equal("Try again", k.Card.SaveLabel);
+    });
+
+    [Theory]
+    [InlineData(0, false, false, false, 0, null)]                                                       // no window had it
+    [InlineData(900, true, true, false, 900, null)]
+    [InlineData(900, false, false, false, 0, "the window that had it is closed")]
+    [InlineData(900, true, false, false, 0, "the window that had it is not on the screen any more")]    // a pop-up the capture put away
+    [InlineData(900, true, true, true, 0, "the window that had it is not on the screen any more")]      // parked, or on another desktop
+    public void The_keyboard_goes_back_only_to_a_window_a_person_can_see(long prev, bool exists, bool visible, bool cloaked, long to, string? why) =>
+        Assert.Equal((to, why), ShotWords.GiveBack(prev, exists, visible, cloaked));
+
+    [Fact]
+    public void A_recording_that_does_not_stop_on_the_chord_says_so_on_a_card() => T(async k =>
+    {
+        k.Rec!.Active = true;
+        k.Rec.RefuseStop = "the recorder is busy";
+        Assert.Equal("The recorder is busy", ShotWords.Cap(await k.No("start")));
+        Assert.Equal(("note", "Recording not stopped", "The recorder is busy"), (k.Card.Kind, k.Card.Title, k.Card.Warn));
+        Assert.False(k.R.Logged("stopped the screen recording"));
+        Assert.Empty(k.Verb("shot.grab"));                             // and it is not a screenshot either
+        k.Rec.RefuseStop = null;
+        await k.Ok("start");
+        Assert.True(k.R.Logged("stopped the screen recording"));
+    }, before: k => k.Rec = new Recorder());
+
+    [Fact]
     public void A_buttons_press_for_an_older_card_or_one_with_no_picture_is_refused_and_does_nothing() => T(async k =>
     {
         await k.Up();

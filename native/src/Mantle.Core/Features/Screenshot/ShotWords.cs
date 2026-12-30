@@ -130,6 +130,13 @@ public static class ShotWords
         return new(false, $"capture #{seq} was open but not in front ({(verified ? "verified earlier, now: " : "")}{(string.IsNullOrEmpty(why) ? "it could not be measured" : why)})");
     }
 
+    /// <summary>Which window gets the keyboard when the overlay goes. A window that closed, or that nobody can see any more (a
+    /// pop-up the capture itself put away, a window on another desktop), would take it and keep it where no key does
+    /// anything: then nobody is handed it, and Windows gives it to the next window by itself once the overlay is hidden.
+    /// Why = null when it is handed back, or when no window had it.</summary>
+    public static (long Hwnd, string? Why) GiveBack(long prev, bool exists, bool visible, bool cloaked) =>
+        prev == 0 ? (0, null) : !exists ? (0, "the window that had it is closed") : !visible || cloaked ? (0, "the window that had it is not on the screen any more") : (prev, null);
+
     static bool Under(string dir, string root)
     {
         var d = Path.GetFullPath(dir).TrimEnd('\\', '/');

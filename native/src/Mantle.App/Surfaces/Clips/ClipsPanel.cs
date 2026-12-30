@@ -448,7 +448,7 @@ internal sealed class ClipsPanel
             string thumb = Str(_lastClip, "thumb");
             if (thumb != _thumbPath) {
                 _thumbPath = thumb;
-                _img!.Source = thumb.Length > 0 && Uri.TryCreate(thumb, UriKind.Absolute, out Uri? u) ? new BitmapImage(u) { DecodePixelWidth = 128 } : null;
+                _img!.Source = PictureSource.FileOf(thumb) is { } file ? PictureFile.Open(file, 128) : null;
             }
         }
         Clocked();

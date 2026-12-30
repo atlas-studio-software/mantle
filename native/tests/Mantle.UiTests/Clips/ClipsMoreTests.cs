@@ -76,6 +76,39 @@ public class ClipsMoreTests : ClipsKit
         Assert.AreEqual("", S(app, "title"));
     }
 
+    /// CLIPS-088: a clip shows its thumbnail until it plays, and when playing is refused it shows it again beside the reason.
+    [TestMethod]
+    public void A_play_that_is_refused_says_why_over_the_clips_picture_and_Play_tries_again()
+    {
+        AddVideo("Harbor", DateTime.Now.AddSeconds(-30));
+        using BarApp app = Launch("clips-refuse", playWhy: "the made-up reason");
+        OpenGallery(app);
+        TitlesAre(app, "Harbor", 15000);
+        Assert.IsTrue(Host.Until(() => S(app, "card.0") == "picture", 20000), "the clip has no thumbnail, so there is no poster to see\n" + Tail(app));
+        OpenClip(app, "Harbor");
+        Plays(app);
+        // the made-up movie is one flat blue, then one flat orange (clips.synth); the stage under the poster is neither
+        Rectangle all = At(app, GalleryTitle, "clips.gal");
+        double s = Win32.GetDpiForWindow(Handle(app, GalleryTitle)) / 96.0;
+        var spots = new[] { -150, 150 }.Select(dx => new Point(all.X + all.Width / 2 + (int)(dx * s), all.Y + all.Height / 2)).ToArray();
+        static bool Near(byte[] p, int r, int g, int b) => Math.Abs(p[2] - r) < 26 && Math.Abs(p[1] - g) < 26 && Math.Abs(p[0] - b) < 26;
+        bool Pictured() => spots.All(at => Win32.Grab(at.X, at.Y, 1, 1) is var p && (Near(p, 70, 110, 160) || Near(p, 200, 150, 90)));
+        string Seen() => string.Join(" and ", spots.Select(at => Win32.Grab(at.X, at.Y, 1, 1)).Select(p => $"{p[2]},{p[1]},{p[0]}"));
+        Assert.IsTrue(Host.Until(Pictured, 5000), "the clip at rest shows no picture of it: " + Seen());
+        Assert.IsTrue(Shown(app, "bigplay"), "no big play button on a clip at rest");
+
+        Press(app, GalleryTitle, "clips.gal.bigplay");
+        NameIs(app, GalleryTitle, "clips.gal.bad", w => w == "It did not play (the made-up reason).", "why it did not play");
+        Assert.AreEqual("Play", G(app, "play"));
+        Assert.IsFalse(Shown(app, "bigplay"), "the big button still stands over a clip that did not play");
+        Assert.IsTrue(Host.Until(Pictured, 5000), "the player is gone and the clip's picture is not back: " + Seen());
+
+        Press(app, GalleryTitle, "clips.gal.play");
+        NameIs(app, GalleryTitle, "clips.gal.play", w => w == "Pause", "\"Pause\": the second Play opens the clip anew");
+        Assert.AreEqual("", G(app, "bad"), "the old reason is still up while the clip plays");
+        Assert.IsTrue(Host.Until(() => Value(app, GalleryTitle, "clips.gal.seek") > 300, 6000), "the clip does not move\n" + Tail(app));
+    }
+
     [TestMethod]
     public void An_undo_that_was_refused_says_why_and_can_be_pressed_again()
     {

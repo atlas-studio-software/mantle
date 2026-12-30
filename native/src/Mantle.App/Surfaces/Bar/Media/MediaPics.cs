@@ -104,7 +104,10 @@ internal static class MediaPics
                 await bmp.SetSourceAsync(ms);
                 return bmp;
             }
-            return new BitmapImage(new Uri(src));
+            if (Mantle.Core.Platform.PictureSource.FileOf(src) is not { } file) return PictureFile.Open(src);
+            var pic = new BitmapImage();
+            await PictureFile.Read(pic, file);
+            return pic;
         } catch (Exception) {
             return null;   // the caller draws the note glyph or the app's letter, as an <img> onerror does
         }

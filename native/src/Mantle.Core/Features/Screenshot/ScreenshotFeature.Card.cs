@@ -219,6 +219,12 @@ public sealed partial class ScreenshotFeature
     async Task<CommandResult> SaveAsync(Held h)
     {
         long t0 = _clock.Time.GetTimestamp();
+        if (h.Facts.SaveError != null)
+        {
+            // tried again: the last try's "Not saved" is not true of this one, so it does not stand next to "Saving…"
+            h.Facts = h.Facts with { SaveError = null, OpenError = null };
+            if (_held == h) ShowCard(h, Extended(h, ShotCards.AfterFailMs));
+        }
         var to = SaveTarget();
         string? why = to.Dir == null ? to.Why : null;
         ShotSaved? saved = null;

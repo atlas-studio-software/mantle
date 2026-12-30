@@ -30,7 +30,7 @@ namespace Mantle.App.Surfaces.ScreenRec;
 // It never takes focus, never covers a click outside its shape, and is left out of every capture, so it is not in the recording.
 // No window exists until the first recording, and none after 30 s unused. The dot dims once a second with the clock instead of
 // breathing all the time: a running recording makes the screen redraw for it 12 frames a second instead of 60.
-// UI Automation / tests: window "Mantle Recording"; rec.clock, rec.stop, rec.title, rec.detail, rec.name, rec.note, rec.open,
+// UI Automation / tests: window "Mantle Recording"; rec.clock, rec.stop, rec.why (a refused Stop), rec.title, rec.detail, rec.name, rec.note, rec.open,
 // rec.copy, rec.folder, rec.status, rec.close.
 [Surface("screenrec", AtStart = true)]
 internal sealed class ScreenRecSurface : ISurface
@@ -47,7 +47,7 @@ internal sealed class ScreenRecSurface : ISurface
     Grid? _root;
     Border? _shape;
     FrameworkElement? _pill, _card;
-    TextBlock? _clock, _title, _detail, _name, _note, _status, _glyph;
+    TextBlock? _clock, _why, _title, _detail, _name, _note, _status, _glyph;
     FrameworkElement? _dot, _ring, _noteRow, _glyphOk, _glyphWarn, _acts;
     Button? _stop, _open, _copy, _folder, _close;
     DispatcherQueueTimer? _tick, _life, _out, _idle;
@@ -111,12 +111,13 @@ internal sealed class ScreenRecSurface : ISurface
         "<Grid x:Name='Light' CornerRadius='19' Background='{ThemeResource LgFillStrong}'><Grid Background='{ThemeResource LgFillStrong}'/><Grid Background='{ThemeResource LgFillStrong}'/></Grid>" +
         "<Grid x:Name='Dark' CornerRadius='19' Background='{ThemeResource LgFillPop}'/>" +
         // the pill
-        "<StackPanel x:Name='Pill' Orientation='Horizontal' Spacing='9' Padding='14,0,4,0' Height='38' HorizontalAlignment='Center'>" +
+        "<StackPanel x:Name='Pill'><StackPanel Orientation='Horizontal' Spacing='9' Padding='14,0,4,0' Height='38' HorizontalAlignment='Center'>" +
         "<Grid Width='9' Height='9' VerticalAlignment='Center'><Ellipse x:Name='Dot' Fill='{ThemeResource LgDanger}'/><Ellipse x:Name='Ring' Stroke='{ThemeResource LgInk3}' StrokeThickness='1.5'/></Grid>" +
         Txt("Clock", "13", "LgInk", "MinWidth='38' FontWeight='SemiBold' VerticalAlignment='Center' Typography.NumeralAlignment='Tabular'") +
         "<Border Width='1' Height='18' Background='{ThemeResource LgEdgeOut}' VerticalAlignment='Center'/>" +
         $"<Button x:Name='Stop' Style='{{StaticResource {StopStyle}}}' Height='30' Padding='10,0,12,0' VerticalAlignment='Center'><StackPanel Orientation='Horizontal' Spacing='7'>" +
         "<Border Width='11' Height='11' CornerRadius='2.5' Background='{ThemeResource LgDanger}' VerticalAlignment='Center'/><TextBlock Text='Stop' FontSize='12.5' VerticalAlignment='Center'/></StackPanel></Button></StackPanel>" +
+        Txt("Why", "12", "LgWarn", "Visibility='Collapsed' LineHeight='16' Margin='14,0,14,9' TextWrapping='WrapWholeWords' MaxWidth='300' HorizontalAlignment='Center' AutomationProperties.LiveSetting='Polite'") + "</StackPanel>" +
         // the card
         "<Grid x:Name='Card' Visibility='Collapsed' MinWidth='300' MaxWidth='420' Padding='14' ColumnSpacing='12'><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
         "<Grid Width='36' Height='36' VerticalAlignment='Top'><Border x:Name='GlyphOk' CornerRadius='18' Background='{ThemeResource LgAccSoft}'/><Border x:Name='GlyphWarn' CornerRadius='18' Background='{ThemeResource LgWarnSoft}'/>" +
@@ -148,11 +149,11 @@ internal sealed class ScreenRecSurface : ISurface
         _shape = Get<Border>("Shape");
         _pill = Get<FrameworkElement>("Pill"); _card = Get<FrameworkElement>("Card");
         _dot = Get<FrameworkElement>("Dot"); _ring = Get<FrameworkElement>("Ring");
-        _clock = Get<TextBlock>("Clock"); _title = Get<TextBlock>("Title"); _detail = Get<TextBlock>("Detail"); _name = Get<TextBlock>("Name");
+        _clock = Get<TextBlock>("Clock"); _why = Get<TextBlock>("Why"); _title = Get<TextBlock>("Title"); _detail = Get<TextBlock>("Detail"); _name = Get<TextBlock>("Name");
         _note = Get<TextBlock>("Note"); _noteRow = Get<FrameworkElement>("NoteRow"); _status = Get<TextBlock>("Status");
         _glyph = Get<TextBlock>("Glyph"); _glyphOk = Get<FrameworkElement>("GlyphOk"); _glyphWarn = Get<FrameworkElement>("GlyphWarn"); _acts = Get<FrameworkElement>("Acts");
         _stop = Get<Button>("Stop"); _open = Get<Button>("Open"); _copy = Get<Button>("Copy"); _folder = Get<Button>("Folder"); _close = Get<Button>("Close");
-        Id(_clock, "rec.clock"); Id(_title, "rec.title"); Id(_detail, "rec.detail"); Id(_name, "rec.name"); Id(_note, "rec.note"); Id(_status, "rec.status");
+        Id(_clock, "rec.clock"); Id(_why, "rec.why"); Id(_title, "rec.title"); Id(_detail, "rec.detail"); Id(_name, "rec.name"); Id(_note, "rec.note"); Id(_status, "rec.status");
         Id(_stop, "rec.stop", "Stop", "Stop recording (Win+Shift+S)");
         Id(_open, "rec.open", "Open", "Open the recording");
         Id(_copy, "rec.copy", "Copy", "Copy the video file, to paste into Discord or a chat");
@@ -240,7 +241,7 @@ internal sealed class ScreenRecSurface : ISurface
             Windows.Foundation.Rect from = At(_shape!);
             string was = _shown ? _face : "none";
             _face = show;
-            if (show == "pill") Pill(v); else Card(v);
+            if (show == "pill") Pill(v, fresh); else Card(v);
             if (!fresh) return;
             _root!.UpdateLayout();
             Place(ScreenRecCore.Obj(v, "rect"));
@@ -261,7 +262,7 @@ internal sealed class ScreenRecSurface : ISurface
     static Windows.Foundation.Rect At(FrameworkElement e) => new((WinW - e.ActualWidth) / 2, TopPad, e.ActualWidth, e.ActualHeight);
     static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
-    void Pill(JsonElement v)
+    void Pill(JsonElement v, bool fresh)
     {
         _pill!.Visibility = Visibility.Visible;
         _card!.Visibility = Visibility.Collapsed;
@@ -273,6 +274,7 @@ internal sealed class ScreenRecSurface : ISurface
         _dot.Opacity = saving ? 0.5 : 1;
         _stop!.IsEnabled = !saving;
         Id(_stop, "rec.stop", "Stop", saving ? "Saving the recording" : "Stop recording (Win+Shift+S)");
+        if (fresh || !on) Why("");   // a refused Stop is said until the recording ends or Stop is pressed again
         if (on) Tick();
         else { _tick?.Stop(); _clock!.Text = saving ? "Saving…" : "Starting…"; }
     }
@@ -334,10 +336,36 @@ internal sealed class ScreenRecSurface : ISurface
     async Task StopAsync()
     {
         _stop!.IsEnabled = false;
-        CommandResult r = await _ctx.CallAsync("screenrec.pillStop");
-        if (r.Ok) return;
-        _ctx.Log.Line("Stop was refused: " + r.Error);
-        if (_stop != null && _face == "pill") { _stop.IsEnabled = true; Id(_stop, "rec.stop", "Stop", "Not stopped: " + r.Error); }
+        Why("");
+        string? no = TestRefusal();
+        if (no == null)
+        {
+            CommandResult r = await _ctx.CallAsync("screenrec.pillStop");
+            if (r.Ok) return;
+            no = r.Error ?? "it gave no reason";
+        }
+        _ctx.Log.Line("Stop was refused: " + no);
+        if (_stop == null || _face != "pill" || _phase == "stopping") return;
+        _stop.IsEnabled = true;
+        Why("Not stopped: " + no);
+    }
+
+    /// Why the recording is still running, under the clock and Stop, where the person who pressed it is looking.
+    void Why(string words)
+    {
+        if (_why == null || _why.Text == words) return;
+        _why.Text = words;
+        _why.Visibility = If(words.Length > 0);
+    }
+
+    bool _refusedOnce;
+
+    /// A test's first Stop is refused with these words: nothing a person can do makes the recorder refuse on purpose.
+    string? TestRefusal()
+    {
+        if (!_ctx.Test || _refusedOnce) return null;
+        _refusedOnce = true;
+        return Environment.GetEnvironmentVariable("MANTLE_REC_TEST_STOPWHY") is { Length: > 0 } words ? words : null;
     }
 
     async Task ActAsync(string verb, bool closes)

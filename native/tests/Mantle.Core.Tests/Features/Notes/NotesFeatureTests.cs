@@ -395,6 +395,32 @@ public sealed class NotesFeatureTests : IDisposable
         Assert.True(k.R.Logged("the notes pad responds again"));
     });
 
+    /// NOTE-040: everything Mantle does with a paste between the key and the drawing, the quickest of five so a busy PC does
+    /// not decide it. The text box's own part is Windows'.
+    [Fact]
+    public void A_paste_of_3_8_MB_is_taken_and_its_copy_made_in_under_150_ms() => T(async k =>
+    {
+        await Call(k, "open");
+        string line = "a line of a long made-up text, about as long as lines are\n";
+        string big = string.Concat(System.Linq.Enumerable.Repeat(line, 3_800_000 / line.Length + 1));
+        string id = k.F.Pad.Active.Id;
+        double best = double.MaxValue;
+        for (int i = 0; i < 5; i++)
+        {
+            string text = "take " + i + "\n" + big;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Assert.True(k.F.Edit(id, text));
+            var v = k.F.View();
+            var tab = NotesPadLook.TabOf(v.Notes.Single(n => n.Id == id).Text);
+            var foot = NotesPadLook.FootOf(v, v.NowMs, undoShown: false);
+            best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
+            Assert.Equal("take " + i, tab.Words);
+            Assert.False(foot.Warn);
+            Assert.Equal(text.Length, k.F.Pad.Active.Text.Length);
+        }
+        Assert.True(best < 150, "the quickest of five took " + best + " ms");
+    });
+
     int _drops;
 
     // ---- round 3b, App half: the copy the pad surface reads, the slow-save clock, Try again ----

@@ -151,7 +151,7 @@ public sealed partial class ClipsEngine
             string path = Path.Combine(Folder, i.Name);
             items.Add((JsonNode)new JsonObject {
                 ["name"] = i.Name, ["kind"] = i.Kind, ["title"] = i.Title, ["at"] = i.At, ["size"] = i.Size, ["sizeWords"] = i.SizeWords, ["mtimeMs"] = i.MtimeMs,
-                ["durationMs"] = i.DurationMs, ["width"] = i.Width, ["height"] = i.Height, ["growing"] = i.Growing, ["path"] = path, ["url"] = new Uri(path).AbsoluteUri,
+                ["durationMs"] = i.DurationMs, ["width"] = i.Width, ["height"] = i.Height, ["growing"] = i.Growing, ["path"] = path, ["url"] = PictureSource.AddressOf(path),
             });
         }
         var groups = new JsonArray();

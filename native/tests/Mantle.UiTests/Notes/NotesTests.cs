@@ -167,11 +167,108 @@ public class NotesTests
         Assert.IsNull(ToolRig.Peek(pad, "notes.retry"), "Try again (which reads the file) is offered for a refused save");
         rig.Find(pad, "notes.delete");   // the foot keeps its usual button
         Assert.AreEqual("Keep these words", Text(pad), "the words left the pad after a refused save");
+        int warn = Warmth(rig, pad);
         Host.Screenshot("notes-not-saved");
 
         File.Delete(rig.NotesDir);
         Saved(rig, "Keep these words", "the words were not saved once the folder was free");
         rig.NameIs(pad, "notes.status", s => s.StartsWith("1 note · Saved ", StringComparison.Ordinal), "the foot still says not saved");
         Assert.AreEqual("Keep these words", Text(pad), "the words left the pad after the save worked");
+        // NOTE-051: the refused save's line is drawn in the warning ink (red well over blue), the saved line in the quiet one
+        int quiet = Warmth(rig, pad);
+        Assert.IsTrue(warn - quiet >= 30, $"the refused save's line is not in a warning colour: red over blue is {warn} there and {quiet} once saved");
+    }
+
+    // ---- how it is drawn: measured on the screen ----
+
+    static (byte[] Px, int W, int H) Grab(AutomationElement e)
+    {
+        var r = e.BoundingRectangle;
+        Assert.IsTrue(r.Width > 8 && r.Height > 8, "there is nothing to measure: " + r);
+        return (Win32.Grab(r.Left, r.Top, r.Width, r.Height), r.Width, r.Height);
+    }
+
+    static int Lum(byte[] px, int i) => (114 * px[i] + 587 * px[i + 1] + 299 * px[i + 2]) / 1000;
+
+    /// The pixel of a line of text that stands out most from the ground beside it: how far, and how much redder than blue it is.
+    static (int Contrast, int Warm) Ink(AutomationElement e)
+    {
+        var (px, w, h) = Grab(e);
+        int ground = Lum(px, (h / 2 * w + 2) * 4), most = -1, warm = 0;
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            int d = Math.Abs(Lum(px, i) - ground);
+            if (d > most) { most = d; warm = px[i + 2] - px[i]; }
+        }
+        return (most, warm);
+    }
+
+    static int Warmth(ToolRig rig, AutomationElement pad) => Ink(rig.Find(pad, "notes.status")).Warm;
+
+    /// The ground of a tab, left of its words.
+    static int Ground(AutomationElement tab)
+    {
+        var (px, w, h) = Grab(tab);
+        int x = Math.Max(4, h / 4);
+        return (Lum(px, (h / 2 * w + x) * 4) + Lum(px, ((h / 2 + 1) * w + x) * 4)) / 2;
+    }
+
+    /// NOTE-033 and NOTE-085: which tab is open is seen from its fill, wide letters do not make a wide tab, and while a query
+    /// is set the tabs of notes without a match step back.
+    [TestMethod]
+    public void The_open_tab_is_filled_a_tab_is_held_narrow_and_tabs_without_a_match_step_back()
+    {
+        using var rig = ToolRig.Launch("notes-look", r => Seed(r, "Den\nbeans", new string('W', 18) + "\nplums", "Shed\nbeans"));
+        var pad = OpenByButton(rig);
+        void Open(int tab, int other)
+        {
+            Tabs(pad)[tab].AsButton().Invoke();
+            string said = "";
+            Assert.IsTrue(Host.Until(() =>
+            {
+                int on = Ground(Tabs(pad)[tab]), off = Ground(Tabs(pad)[other]);
+                said = $"its ground is {on}, the other's {off}";
+                return off - on >= 8;                                       // the run's theme is light: the fill is darker
+            }, 4000), $"tab {tab} is open and not filled: {said}");
+        }
+        Open(2, 0);
+        Open(0, 2);
+        Host.Screenshot("notes-open-tab");
+
+        double scale = Win32.GetDpiForWindow(rig.Window(ToolRig.PadTitle)) / 96.0;
+        int wide = Tabs(pad)[1].BoundingRectangle.Width;
+        Assert.IsTrue(wide <= 150 * scale + 2, $"eighteen wide letters make a tab of {wide} px, more than 150 at scale {scale}");
+
+        int plums = Ink(Tabs(pad)[1]).Contrast, beans = Ink(Tabs(pad)[2]).Contrast;
+        Assert.IsTrue(plums >= 60 && beans >= 60, $"the tabs' words can hardly be read before a query: {plums} and {beans}");
+        rig.Press(pad, "notes.find");
+        rig.Find(pad, "notes.find.field").AsTextBox().Text = "beans";
+        rig.NameIs(pad, "notes.find.count", s => s == "2 in 2 notes", "the matches are not counted");
+        int p = 0, b = 0;
+        Assert.IsTrue(Host.Until(() => (p = Ink(Tabs(pad)[1]).Contrast) <= plums * 0.65, 3000), $"the tab without a match did not step back: {plums} before, {p} now");
+        Assert.IsTrue((b = Ink(Tabs(pad)[2]).Contrast) >= beans * 0.85, $"a tab with a match stepped back too: {beans} before, {b} now");
+        Host.Screenshot("notes-find-dim");
+        rig.Press(pad, "notes.find.close");
+        Assert.IsTrue(Host.Until(() => (p = Ink(Tabs(pad)[1]).Contrast) >= plums * 0.85, 3000), $"the tab stayed dim after find was closed: {plums} before, {p} now");
+    }
+
+    /// NOTE-022: Windows can close the pad's window while the pad is closed (an open pad takes the close as its own, NotesKeysTests).
+    [TestMethod]
+    public void A_pad_window_that_was_closed_from_outside_is_made_again_on_the_next_open_with_its_words()
+    {
+        using var rig = ToolRig.Launch("notes-remade", r => Seed(r, "Garden\nPlant the beans"));
+        OpenByButton(rig);
+        IntPtr first = rig.Window(ToolRig.PadTitle);
+        rig.Press(rig.Bar, "topbar.tool.notes");
+        Closed(rig, "a second press on the notes button did not close the pad");
+        Win32.PostMessageW(first, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+        Assert.IsTrue(Host.Until(() => rig.Window(ToolRig.PadTitle) == IntPtr.Zero, 5000), "the hidden pad's window is still there after it was told to close:\n" + rig.Tail());
+        rig.Says("the pad's window was closed from outside; it is made again on the next open", "the log does not say the window went");
+        Assert.IsFalse(rig.Proc.HasExited, "Mantle ended with the pad's window");
+
+        var pad = OpenByButton(rig);
+        Assert.AreEqual("Garden\nPlant the beans", Text(pad), "the new window has other words");
+        Write(rig, pad, "Garden\nPlant the peas");
+        Saved(rig, "Plant the peas", "words typed in the new window were not saved");
     }
 }

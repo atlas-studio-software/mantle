@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 using static Mantle.Core.Features.Files.FilesArgs;
 
 namespace Mantle.Core.Features.Files;
@@ -90,7 +91,7 @@ public sealed partial class FilesFeature
         });
         if (ThumbDir != null) _clock.Later(TimeSpan.FromSeconds(60), () => { if (!_stopped) _ = PruneThumbsAsync(); });
     }
-    static string Url(string dir, string key, string k) => new Uri(Path.Combine(dir, $"{key}.{k}.png")).AbsoluteUri;
+    static string Url(string dir, string key, string k) => PictureSource.AddressOf(Path.Combine(dir, $"{key}.{k}.png"));
 
     /// Nothing waits for an answer that will not come: what was still queued ends with the reason.
     void StopThumbs()

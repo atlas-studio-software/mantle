@@ -39,9 +39,9 @@ public partial class ScreenshotFeatureTests
         public event Action? Changed;
         public readonly List<PickResult> Started = new();
         public readonly List<string> Stopped = new();
-        public string? Refuse;
+        public string? Refuse, RefuseStop;
         public ValueTask<string?> StartAsync(PickResult r) { if (Refuse != null) return new(Refuse); Started.Add(r); Active = true; Changed?.Invoke(); return new((string?)null); }
-        public ValueTask StopAsync(string why) { Stopped.Add(why); Active = false; Changed?.Invoke(); return default; }
+        public ValueTask<string?> StopAsync(string why) { Stopped.Add(why); if (RefuseStop != null) return new(RefuseStop); Active = false; Changed?.Invoke(); return new((string?)null); }
     }
 
     sealed class Clip : IOcrClipboard

@@ -357,11 +357,11 @@ public sealed partial class ScreenRecFeatureTests
         int news = k.News;
         k.P.Say("{\"ev\":\"tick\",\"secs\":5,\"frames\":150,\"late\":1,\"bytes\":2000}\n");
         Assert.Equal(news, k.News);   // a tick is no news
-        ValueTask stop = k.Join.StopAsync("Win+Shift+S");
+        ValueTask<string?> stop = k.Join.StopAsync("Win+Shift+S");
         Assert.Equal("stop", k.P.Lines[1]);
         k.P.Say(Done);
         k.P.Exit(0);
-        await stop;
+        Assert.Null(await stop);
         Assert.False(k.Join.Active);
         k.R.Host.SetEnabled("screenrec", false, "test");
         Assert.Equal((false, ScreenRecFeature.Off), (k.Join.Available, k.Join.Why));

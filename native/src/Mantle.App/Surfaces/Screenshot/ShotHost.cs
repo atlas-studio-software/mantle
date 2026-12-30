@@ -65,7 +65,7 @@ internal sealed class ShotTestRecorder : IRegionRecorder
     public bool Active => false;
     public event Action? Changed { add { } remove { } }
     public ValueTask<string?> StartAsync(PickResult region) => new((string?)null);
-    public ValueTask StopAsync(string why) => default;
+    public ValueTask<string?> StopAsync(string why) => new((string?)null);
 }
 
 /// <summary>Null = opened; else why not. Off the caller's thread: ShellExecute can take its time.</summary>

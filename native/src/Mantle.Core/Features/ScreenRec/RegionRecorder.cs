@@ -72,10 +72,12 @@ public sealed class RegionRecorder : IRegionRecorder, IDisposable
         return r.Error ?? "it did not say why";
     }
 
-    public async ValueTask StopAsync(string why)
+    public async ValueTask<string?> StopAsync(string why)
     {
         CommandResult r = await _bus.CallAsync("screenrec.stop", null, "screenshot").ConfigureAwait(true);
-        if (!r.Ok) _log($"the recording did not stop ({why}): {r.Error}");
+        if (r.Ok) return null;
+        _log($"the recording did not stop ({why}): {r.Error}");
+        return Active ? r.Error ?? "it did not say why" : null;   // over by itself meanwhile: its own card says how it went
     }
 
     /// <summary>Open Win+Shift+S's overlay with Record on. Null = it is open; else why not.</summary>

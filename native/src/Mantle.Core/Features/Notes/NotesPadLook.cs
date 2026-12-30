@@ -103,6 +103,16 @@ public static class NotesPadLook
         return (words, full.Length > 0 ? full : words, false);
     }
 
+    /// A tab is never wider than this, however wide its letters are (Electron ui/notes/notes.css .tab; NOTE-033).
+    public const double TabMaxDip = 150;
+
+    /// The token a tab's words are drawn with: only the open tab has the full ink, and "New note" of a blank note stays
+    /// quiet even when it is the open one (notes.css .tab.on.empty; NOTE-025).
+    public static string TabInk(bool open, bool empty) => open && !empty ? "LvBarInk" : "LvBarInk2";
+
+    /// No typing: before the first copy, over notes that were not read, and while a delete is on its way (NOTE-071).
+    public static bool TypingOff(NotesPadView? v, bool deleting) => v == null || v.ReadOnly || deleting;
+
     /// <summary>The pad drops in from the bar: Motion.LiftIn's timings and curve, but from translateY -8 (spec: "LiftIn with
     /// its origin at the top centre, translate Y -8 to 0"); the origin is the surface's (0.5, 0).</summary>
     public static readonly Track[] DropIn =

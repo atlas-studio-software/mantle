@@ -145,7 +145,7 @@ internal sealed partial class ClipsGallery
             (c.Video ? _play : _body.Named<Button>("Back")).Focus(FocusState.Programmatic);
         }
         if (!c.Video) { ShowPicture(c); return; }
-        if (_thumbs.TryGetValue(name, out var t) && t.Path is { } path) _poster.Source = new BitmapImage(new Uri(path));
+        if (_thumbs.TryGetValue(name, out var t) && t.Path is { } path) _poster.Source = PictureFile.Open(path);
         if (_viewLive) Note("This clip is still recording. It can be played and trimmed here once it stops.");
         else _ = StartPlayer(c);
     }
@@ -197,18 +197,14 @@ internal sealed partial class ClipsGallery
         if (_poster != null) _poster.Source = null;
     }
 
-    /// From the file's bytes, not its address: a "#" or "%" in a name (Windows names a capture after the window's title) cuts an
-    /// address short. The file is free again before the picture is decoded.
     async void ShowPicture(Clip c)
     {
         int seq = _viewSeq;
         AutomationProperties.SetItemStatus(_vTitle, "");
         string why;
         try {
-            byte[] bytes = await File.ReadAllBytesAsync(c.Path);
-            if (seq != _viewSeq || _win == null || _closing) return;
             var bmp = new BitmapImage();
-            using (var mem = new MemoryStream(bytes, writable: false).AsRandomAccessStream()) await bmp.SetSourceAsync(mem);
+            await PictureFile.Read(bmp, c.Path);
             if (seq != _viewSeq || _win == null || _closing) return;
             _poster.Source = bmp;
             _picture = (c.Name, bmp.PixelWidth, bmp.PixelHeight);   // the list does not open every picture for its size; here it is known
@@ -216,10 +212,11 @@ internal sealed partial class ClipsGallery
             AutomationProperties.SetItemStatus(_vTitle, "picture");
             return;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = ClipsWords.Of(e); }
-        catch (Exception e) when (Caught(e)) { why = "it is not a picture Windows can read"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || Caught(e)) { why = Unread(e); }
         if (seq == _viewSeq && _win != null && !_closing) Note($"This screenshot cannot be shown here ({why}). Show in folder opens it with Windows.", bad: true);
     }
+
+    static string Unread(Exception e) => e is UnauthorizedAccessException || e is IOException ? ClipsWords.Of(e) : "it is not a picture Windows can read";
 
     /// Under the buttons: what is going on, or (in the warning ink) what did not work and why.
     void Note(string text, bool bad = false)
@@ -261,8 +258,13 @@ internal sealed partial class ClipsGallery
             p.MediaOpened += (s, _) => _ctx.Dispatcher.PostUi("a clip opened", () => { if (seq == _playSeq) Opened(s); });
             p.MediaEnded += (_, _) => _ctx.Dispatcher.PostUi("a clip ended", () => { if (seq == _playSeq) { Pause(); _pos = _dur; DrawTime(); } });
             p.MediaFailed += (_, a) => {
-                string why = string.IsNullOrWhiteSpace(a.ErrorMessage) ? $"{a.Error}, 0x{(a.ExtendedErrorCode?.HResult ?? 0):X8}" : Bare(a.ErrorMessage);
-                _ctx.Dispatcher.PostUi("a clip did not play", () => { if (seq == _playSeq) Failed(why); });
+                string code = $"{a.Error}, 0x{(a.ExtendedErrorCode?.HResult ?? 0):X8}";
+                string why = a.Error switch {
+                    MediaPlayerError.SourceNotSupported => "it is damaged, or made in a way Windows cannot play",
+                    MediaPlayerError.DecodingError => "part of it is damaged",
+                    _ => "Windows stopped playing it and gave no reason",
+                };
+                _ctx.Dispatcher.PostUi("a clip did not play", () => { if (seq == _playSeq) Failed(why, code); });
             };
             _mp = p;
             _mpEl = new MediaPlayerElement { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, IsHitTestVisible = false };
@@ -271,7 +273,7 @@ internal sealed partial class ClipsGallery
             p.Source = MediaSource.CreateFromStorageFile(f);
         }
         catch (Exception e) when (Caught(e) || e is IOException or UnauthorizedAccessException) {
-            if (seq == _playSeq) Failed(e is FileNotFoundException ? "the file is not there any more" : e is UnauthorizedAccessException ? "Windows does not let it be read" : $"0x{e.HResult:X8}");
+            if (seq == _playSeq) Failed(e is FileNotFoundException ? "the file is not there any more" : e is UnauthorizedAccessException ? "Windows does not let it be read" : "Windows could not open it", $"0x{e.HResult:X8}");
         }
     }
 
@@ -282,22 +284,36 @@ internal sealed partial class ClipsGallery
         if (real > 0) { bool whole = _b >= _dur - 50; _dur = real; if (whole || _b > real) _b = real; }
         if (_pos > 0) p.PlaybackSession.Position = TimeSpan.FromMilliseconds(_pos);
         DrawTrim();
+        if (_again) { _again = false; PlayPause(); }
     }
 
-    void Failed(string why)
+    void Failed(string why, string code)
     {
         bool opened = _opened;
         StopPlayer();
+        _poster.Visibility = Visibility.Visible;                // the player and its picture are gone: never an empty stage
+        _refused = opened;
         Note(opened ? $"It did not play ({why})." : $"This clip cannot be played here ({why}). Show in folder opens it with Windows.", bad: true);
         DrawTime();
-        _ctx.Log.Line("a clip did not play: " + why);
+        _ctx.Log.Line($"a clip did not play: {why} ({code})");
+    }
+
+    bool _refused, _again;                                      // it was open and stopped working: Play opens it anew, then plays
+    bool _testRefused;
+
+    /// A test's first Play is refused with these words: no file made up by a test opens and then fails for certain.
+    string? TestRefusal()
+    {
+        if (!_ctx.Test || _testRefused) return null;
+        _testRefused = true;
+        return Environment.GetEnvironmentVariable("MANTLE_CLIPS_TEST_PLAYWHY") is { Length: > 0 } words ? words : null;
     }
 
     void StopPlayer()
     {
         _playSeq++;
         _tickT?.Stop();
-        _playing = _opened = false;
+        _playing = _opened = _refused = _again = false;
         if (_mpEl is { } el) { el.SetMediaPlayer(null); _stage.Children.Remove(el); }
         _mpEl = null;
         LetGo(ref _mp);
@@ -308,7 +324,14 @@ internal sealed partial class ClipsGallery
     void PlayPause()
     {
         if (_playing) { Pause(); return; }
-        if (_mp is not { } p) return;                           // a screenshot, a live clip, or one whose note says why not
+        if (_mp is not { } p) {                                 // a screenshot, a live clip, or one whose note says why not
+            if (!_refused || !_index.TryGetValue(_view, out int i)) return;
+            _refused = false; _again = true;
+            Note("");
+            _ = StartPlayer(_clips[i]);
+            return;
+        }
+        if (TestRefusal() is { } no) { Failed(no, "test"); return; }
         if (Changed ? _pos < _a - 20 || _pos >= _b - 50 : _dur > 0 && _pos >= _dur - 50) Seek(_a);
         _playing = true;
         _poster.Visibility = Visibility.Collapsed;

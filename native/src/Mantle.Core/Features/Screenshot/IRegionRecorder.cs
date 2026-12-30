@@ -16,5 +16,7 @@ public interface IRegionRecorder
     /// <summary>Starts recording the picked region. Null = it started, or the recorder told the user itself why not; else why
     /// not, in plain words, for the caller to say.</summary>
     ValueTask<string?> StartAsync(PickResult region);
-    ValueTask StopAsync(string why);
+    /// <summary>Stops and saves it. Null = it stopped (or there was nothing to stop); else why it still records, in plain words,
+    /// for the caller to say.</summary>
+    ValueTask<string?> StopAsync(string why);
 }

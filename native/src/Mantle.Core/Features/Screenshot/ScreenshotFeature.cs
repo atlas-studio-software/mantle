@@ -245,7 +245,13 @@ public sealed partial class ScreenshotFeature : IFeature
         if (_h.Recorder is { Active: true } rec)
         {
             if (record) return "a recording is already running: press Win+Shift+S or Stop to end it";
-            await rec.StopAsync(chord).ConfigureAwait(true);
+            if (await rec.StopAsync(chord).ConfigureAwait(true) is { } no)
+            {
+                no = OcrWords.PlainError(no);
+                _ctx.Log($"{chord}: the screen recording did not stop ({OcrWords.NoPaths(no)})");
+                if (!_stopped) ShowNote(_seq, "Recording not stopped", ShotWords.Cap(no));
+                return no;
+            }
             _ctx.Log($"{chord}: stopped the screen recording");
             return null;
         }
