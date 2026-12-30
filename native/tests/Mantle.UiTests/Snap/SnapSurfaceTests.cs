@@ -24,7 +24,7 @@ namespace Mantle.UiTests.Snap;
 /// monitor and a window running as administrator are not provable here.</para>
 /// </summary>
 [TestClass]
-public class SnapSurfaceTests
+public partial class SnapSurfaceTests
 {
     const string Title = "Mantle snap", Chord = "Win+Z";
 
