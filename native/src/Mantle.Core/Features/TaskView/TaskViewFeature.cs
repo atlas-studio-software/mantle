@@ -129,7 +129,8 @@ public sealed class TaskViewFeature : IFeature
             if (_sess is { } s && TaskViewGuards.IsCurrent(SeqOf(a), s.Seq))
             {
                 string? why = Str(a, "why");
-                End(why == "esc" ? "Esc" : why == "click-away" ? "clicked away" : string.IsNullOrEmpty(why) ? "dismissed" : why);
+                End(why == "esc" ? "Esc" : why == "click-away" ? "clicked away" : string.IsNullOrEmpty(why) ? "dismissed" : why,
+                    giveBack: why != TaskViewRules.EndSwitchedWhy);
             }
             return Task.FromResult(Ok(new JsonObject { ["ok"] = true }));
         }));

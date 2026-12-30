@@ -13,6 +13,8 @@ public enum TaskViewBlur
     EndMantle,
     /// A window on another screen has it (the user clicked there): close.
     EndOtherScreen,
+    /// The window a switch was asked for is in front after all: over, and the keyboard stays there.
+    EndSwitched,
     /// A window opened by itself on this screen: take the keyboard back, once.
     TakeBack,
     /// It happened again: stay open without the keyboard and say so.
@@ -31,6 +33,7 @@ public static class TaskViewRules
     public const string TypingLost = "Windows kept the keyboard on another window, so typing won't reach Task View. Click a window to switch to it, or click an empty spot to close.";
     public const string TypingTaken = "Another window took the keyboard, so typing won't reach Task View. Click a window to switch to it, or click an empty spot to close.";
     public const string EndMantleWhy = "another Mantle window took the keyboard", EndOtherScreenWhy = "a window on another screen took the keyboard";
+    public const string EndSwitchedWhy = "switched to a window (it came to the front after all)";
 
     static (long X, long Y) Centre(PhysRect r) => (r.X + r.W / 2L, r.Y + r.H / 2L);
     static bool Holds(PhysRect r, long x, long y) => x >= r.X && x < (long)r.X + r.W && y >= r.Y && y < (long)r.Y + r.H;
@@ -54,10 +57,12 @@ public static class TaskViewRules
     }
 
     /// <summary>onBlur(), after its 120 ms grace. A window whose place cannot be read counts as on this screen.</summary>
-    public static TaskViewBlur Blur(bool haveKeyboard, TaskViewFront? front, long self, PhysRect screen, bool retook, bool switching = false)
+    /// <param name="asked">The window in front is the one the last switch was for: Windows refused, then did it late.</param>
+    public static TaskViewBlur Blur(bool haveKeyboard, TaskViewFront? front, long self, PhysRect screen, bool retook, bool switching = false, bool asked = false)
     {
         // while a switch it asked for is under way the front is meant to leave: taking it back would make the switch fail
         if (haveKeyboard || switching) return TaskViewBlur.Ignore;
+        if (asked) return TaskViewBlur.EndSwitched;
         if (front is { Hwnd: not 0 } f)
         {
             if (f.Hwnd == self) return TaskViewBlur.Ignore;

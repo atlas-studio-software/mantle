@@ -312,6 +312,20 @@ public class TaskViewFeatureTests
     });
 
     [Fact]
+    public void A_switch_that_lands_late_ends_it_and_the_keyboard_stays_with_that_window() => T(async r =>
+    {
+        var s = new Surface();
+        await Up(r, s);
+        await WinTab(r, () => s.Calls.Count == 1);
+        await Call(r, "dismiss", "{\"seq\":1,\"why\":\"" + TaskViewRules.EndSwitchedWhy + "\"}");
+        Assert.StartsWith("end #1 switched to a window (it came to the front after all)", s.Calls.Last());
+        Assert.DoesNotContain("+keyboard", s.Calls.Last());
+        await WinTab(r, () => s.Calls.Count == 3);
+        await Call(r, "dismiss", "{\"seq\":2,\"why\":\"esc\"}");
+        Assert.Contains("+keyboard", s.Calls.Last());
+    });
+
+    [Fact]
     public void A_window_still_there_after_a_close_is_said_on_screen_and_a_test_run_never_closes() => T(async r =>
     {
         var s = new Surface();

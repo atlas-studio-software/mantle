@@ -404,18 +404,30 @@ public class TaskViewPageTests
         Assert.Equal(TaskViewBlur.TakeBack, B(null));
     }
 
+    static readonly (TaskViewFront? F, bool Retook, TaskViewBlur After)[] Fronts =
+    {
+        (new(9, false, Main), false, TaskViewBlur.TakeBack), (new(9, false, Main), true, TaskViewBlur.StayWithout), (null, false, TaskViewBlur.TakeBack),
+        (new(9, true, Main), false, TaskViewBlur.EndMantle), (new(9, false, Left), false, TaskViewBlur.EndOtherScreen),
+    };
+
     [Fact]
     public void While_a_switch_is_under_way_no_front_ends_it_or_takes_the_keyboard_back()
     {
-        var fronts = new (TaskViewFront? F, bool Retook, TaskViewBlur After)[]
-        {
-            (new(9, false, Main), false, TaskViewBlur.TakeBack), (new(9, false, Main), true, TaskViewBlur.StayWithout), (null, false, TaskViewBlur.TakeBack),
-            (new(9, true, Main), false, TaskViewBlur.EndMantle), (new(9, false, Left), false, TaskViewBlur.EndOtherScreen),
-        };
-        foreach (var (f, retook, after) in fronts)
+        foreach (var (f, retook, after) in Fronts)
         {
             Assert.Equal(TaskViewBlur.Ignore, TaskViewRules.Blur(false, f, 7, Main, retook, switching: true));
             Assert.Equal(after, TaskViewRules.Blur(false, f, 7, Main, retook));
+        }
+    }
+
+    [Fact]
+    public void The_window_a_switch_was_for_in_front_after_all_ends_it()
+    {
+        foreach (var (f, retook, _) in Fronts)
+        {
+            Assert.Equal(TaskViewBlur.EndSwitched, TaskViewRules.Blur(false, f, 7, Main, retook, asked: true));
+            Assert.Equal(TaskViewBlur.Ignore, TaskViewRules.Blur(true, f, 7, Main, retook, asked: true));
+            Assert.Equal(TaskViewBlur.Ignore, TaskViewRules.Blur(false, f, 7, Main, retook, switching: true, asked: true));
         }
     }
 
