@@ -19,6 +19,22 @@ public class TaskHandTests
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
     static int Off(byte[] px, int i, int j) => Math.Abs(px[i] - px[j]) + Math.Abs(px[i + 1] - px[j + 1]) + Math.Abs(px[i + 2] - px[j + 2]);
 
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+    /// How far a window that fades has come: its layered alpha, "none" when it has none.
+    static string Alpha(IntPtr h) => GetLayeredWindowAttributes(h, out _, out byte a, out uint f) && (f & 2) != 0 ? a.ToString() : "none";
+
+    /// Saves the pixels a test judged, not a new look at the screen, and gives their commonest colour with its share.
+    static string Keep(byte[] px, int w, int h, string name)
+    {
+        using var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        var bits = bmp.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+        Marshal.Copy(px, 0, bits.Scan0, px.Length);
+        bmp.UnlockBits(bits);
+        bmp.Save(Path.Combine(Host.OutDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        var most = Enumerable.Range(0, px.Length / 4).CountBy(i => (px[4 * i + 2], px[4 * i + 1], px[4 * i])).MaxBy(c => c.Value);
+        return $"{name}.png, commonest colour {most.Key} on {100.0 * most.Value / (w * h):0}%";
+    }
+
     [TestMethod]
     public void Ctrl_Shift_Esc_opens_it_and_it_has_its_own_button_on_the_taskbar()
     {
@@ -48,7 +64,8 @@ public class TaskHandTests
             using var r = new TaskRun(keep ? "hand-kept" : "hand-cold", profile: d => { if (keep) File.WriteAllText(Path.Combine(d, "keep-ready.json"), "{\"keepReady.taskmgr\":true}"); });
             for (int i = 0; i < 2; i++)
             {
-                GetWindowRect(Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title)[0], out var w);
+                IntPtr hwnd = Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title)[0];
+                GetWindowRect(hwnd, out var w);
                 // one picture holds both: the names at its left, the numbers at its right (dashes until the second list)
                 int wide = w.Right - w.Left, from = w.Left + wide * 22 / 100;
                 var list = Rectangle.FromLTRB(from, w.Top + (w.Bottom - w.Top) * 2 / 5, w.Right - 40, w.Bottom - 80);
@@ -69,16 +86,24 @@ public class TaskHandTests
                 Assert.IsTrue(Host.Until(r.Up, 15000), "Ctrl+Shift+Esc did not open it");
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var kept = new List<(long At, int Names, int Numbers, bool There)>();
+                var faint = new List<(long At, int Names, byte[] Px, string Before, string After)>();   // the window is there and its list is not, or not much of it
                 while (sw.ElapsedMilliseconds < 2500)                          // long enough that numbers that come a normal beat late are in the last picture
                 {
                     long at = sw.ElapsedMilliseconds;
+                    // a window that is not kept is made anew: the old one is gone
+                    if (!Win32.IsWindow(hwnd) && Win32.WindowsOf(r.App.Proc.Id, TaskRun.Title) is { Count: > 0 } made) hwnd = made[0];
+                    string before = Alpha(hwnd);
                     var (px, _, _) = Take(list);
+                    string after = Alpha(hwnd);
                     kept.Add((at, Ink(px, 0, namesEnd), Ink(px, numbersStart, list.Width), Frames.Apart(px, bare) > 2));
+                    if (kept[^1].There && kept[^1].Names < 4000 && faint.Count < 20) faint.Add((at, kept[^1].Names, px, before, after));
                     if (keep && kept[^1].There && kept.Count(k => k.There) == 1) Host.Screenshot($"taskmgr-hand-kept-{i}-first");
                     Thread.Sleep(15);
                 }
                 if (keep) Host.Screenshot($"taskmgr-hand-kept-{i}-end");
                 var (_, names, numbers, there) = kept[^1];
+                foreach (var f in faint.Where(f => f.Names <= names / 4))
+                    Console.WriteLine($"TASKMGR-FAINT keep={keep} #{i} at {f.At} ms: {f.Names} names, alpha {f.Before} before and {f.After} after; " + Keep(f.Px, list.Width, list.Height, $"taskmgr-hand-faint-{(keep ? "kept" : "cold")}-{i}-{f.At}-{DateTime.Now:HHmmss}"));
                 Assert.IsTrue(names > 300 && numbers > 300, $"no list after two and a half seconds: {names} names, {numbers} numbers");
                 Assert.IsTrue(there, "the window is not where it was before");
                 // a quarter, not half: the first picture can catch the window still fading in, its list there but fainter (3106 of 7426; the bare desktop has 136)

@@ -35,28 +35,54 @@ internal static class Win32
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
-    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint rop);
+    [DllImport("gdi32.dll", SetLastError = true)] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint rop);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [StructLayout(LayoutKind.Sequential)]
     struct BITMAPINFOHEADER { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
     [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BITMAPINFOHEADER bi, uint usage);
 
-    /// <summary>BGRA bytes of a screen rectangle as DWM shows it (SRCCOPY | CAPTUREBLT: layered windows included).</summary>
-    public static byte[] Grab(int x, int y, int w, int h)
+    /// <summary>BGRA bytes of a screen rectangle as DWM shows it (SRCCOPY | CAPTUREBLT: layered windows included). Windows can
+    /// refuse a picture now and then; it is asked again, and a picture that never comes is a failure that says so, not a black one.</summary>
+    public static byte[] Grab(int x, int y, int w, int h) =>
+        TryGrab(x, y, w, h) ?? throw new InvalidOperationException($"Windows gave no picture of the screen at {x},{y} {w} x {h}, asked for half a second");
+
+    /// <summary>The same, null when no picture came: for a thread that films, where a throw would end the whole run.</summary>
+    public static byte[]? TryGrab(int x, int y, int w, int h)
+    {
+        if (w <= 0 || h <= 0) return new byte[w * h * 4];
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        for (int refused = 0; ; refused++)
+        {
+            byte[]? px = GrabOnce(x, y, w, h, out string why);
+            if (px != null && refused > 0) Console.WriteLine($"GRAB {x},{y} {w} x {h}: refused {refused} times, came after {t.ElapsedMilliseconds} ms");
+            if (px != null) return px;
+            if (refused == 0 || t.ElapsedMilliseconds > 500) Console.WriteLine($"GRAB {x},{y} {w} x {h}: refused at {DateTime.Now:HH:mm:ss.fff} ({why})");
+            if (t.ElapsedMilliseconds > 500) return null;
+            Thread.Sleep(4);
+        }
+    }
+
+    static byte[]? GrabOnce(int x, int y, int w, int h, out string why)
     {
         IntPtr s = GetDC(IntPtr.Zero), m = CreateCompatibleDC(s), b = CreateCompatibleBitmap(s, w, h);
-        IntPtr old = SelectObject(m, b);
+        why = s == 0 ? "no screen DC" : m == 0 ? "no memory DC" : b == 0 ? "no bitmap" : "";
         try
         {
-            BitBlt(m, 0, 0, w, h, s, x, y, 0x00CC0020 | 0x40000000);
+            if (why.Length > 0) return null;
+            IntPtr old = SelectObject(m, b);
+            bool drawn = BitBlt(m, 0, 0, w, h, s, x, y, 0x00CC0020 | 0x40000000);
+            int error = Marshal.GetLastPInvokeError();
             SelectObject(m, old);
+            if (!drawn) { why = $"BitBlt, error {error}"; return null; }
             var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
             var bits = new byte[w * h * 4];
-            GetDIBits(m, b, 0, (uint)h, bits, ref bi, 0);
-            return bits;
+            int lines = GetDIBits(m, b, 0, (uint)h, bits, ref bi, 0);
+            if (lines == h) return bits;
+            why = $"GetDIBits gave {lines} of {h} lines";
+            return null;
         }
-        finally { DeleteObject(b); DeleteDC(m); ReleaseDC(IntPtr.Zero, s); }
+        finally { if (b != 0) DeleteObject(b); if (m != 0) DeleteDC(m); if (s != 0) ReleaseDC(IntPtr.Zero, s); }
     }
 
     public static void DpiAware() => SetProcessDpiAwarenessContext(new IntPtr(-4));   // per-monitor v2: physical px

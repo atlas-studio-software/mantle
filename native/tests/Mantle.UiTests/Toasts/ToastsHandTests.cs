@@ -117,7 +117,7 @@ public class ToastsHandTests : ClipsKit
     {
         using var on = new WindowsAnimations(true);
         string Card(string t) => $$"""{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"{{t}}","body":"Same size every time."}""";
-        using BarApp app = Up("toastshand-motion", "dark", Card("one"), Card("two"), Card("three"), Card("four"), Card("five"),
+        using BarApp app = Up("toastshand-motion", "dark", Card("one"), Card("two"), Card("three"), Card("four"), Card("five"), Card("six"), Card("seven"), Card("eight"), Card("nine"), Card("ten"),
             """{"cmd":"testIds","ids":[]}""",
             """{"cmd":"testOwn","key":"u","dnd":0,"quns":5,"title":"Updating Mantle","progress":"Getting it ready"}""",
             """{"cmd":"testOwn","key":"u","title":"Updating Mantle","progress":"Still getting it ready"}""");
@@ -170,27 +170,33 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(tops.Distinct().Count() >= 4 && Math.Abs(tops[^1] - rest) <= 1, $"the banner above did not slide down to {rest}: {string.Join(" ", tops)}");
         Falls(tops.Select(t => -t), "the banner above on its way down", 1);
 
-        // ---- animations off: a fade in its place, and the one above is there at once
+        // ---- animations off: a fade in its place, and the one above is there at once, whole. Six times: a banner cut off by the
+        // window's old shape stood there for one frame, and not every time
         using (new WindowsAnimations(false))
         {
+            for (int n = 0; n < 6; n++) OneComesOneGoes(990004 + n, n == 0 ? "" : "-" + (n + 1));
+            Next(app, 990010);
+        }
+
+        void OneComesOneGoes(int id, string nth)
+        {
             film = new FilmStrip(around);
-            Next(app, 990004);
-            film.Done().Save("toasts-hand-reduced");
+            Next(app, id);
+            film.Done().Save("toasts-hand-reduced" + nth);
             tops = Tops(film, col, ground).Distinct().ToList();
-            Assert.IsTrue(tops.Count <= 2, $"with animations off the banner above still slides: {string.Join(" ", tops)}");
+            Assert.IsTrue(tops.Count <= 2, $"with animations off the banner above still slides, or is cut off for a frame ({id}): {string.Join(" ", tops)}");
             film = new FilmStrip(around);
-            El(app, "x-990004").AsButton().Invoke();
-            film.Done().Save("toasts-hand-reduced-leave");
+            El(app, "x-" + id).AsButton().Invoke();
+            film.Done().Save("toasts-hand-reduced-leave" + nth);
             lefts = film.Frames.Select(f => film.Left(f, midY, ground)).Where(l => l >= 0).Distinct().ToList();
             Assert.IsTrue(lefts.Max() - edge <= 1, $"with animations off the banner still goes to the right: {string.Join(" ", lefts)}");
             tops = Tops(film, col, ground).Distinct().ToList();
-            Assert.IsTrue(tops.Count <= 2, $"with animations off the banner above slides down: {string.Join(" ", tops)}");
-            Next(app, 990005);
+            Assert.IsTrue(tops.Count <= 2, $"with animations off the banner above slides down, or is cut off for a frame ({id}): {string.Join(" ", tops)}");
         }
 
         // ---- a line with no percent: it slides, and stands still with animations off
         Second(app, "--test-surface=show:toasts");
-        Assert.IsTrue(Host.Until(() => Find(app, "toast-990005") == null, 6000), "the apps' cards are still there:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => Find(app, "toast-990010") == null, 6000), "the apps' cards are still there:\n" + Said(app));
         Next(app, -1);
         Still(app, "toast--1");
         Assert.IsTrue(Moves(app, "Getting it ready") >= 8, "the line with no percent stands still");
