@@ -123,6 +123,12 @@ without a processor (the three over 1 s) and waits Windows calls "a file or a dr
 stalls), which also hold starts with it on. Those are not traced. Two cloud PCs are not one PC twice, so the stall lengths
 compare loosely.
 
+Kept (2026-12-30): the UI thread goes first on the processor while Mantle starts (`Shell/Timers/StartTurn.cs`). Shipping build,
+12 starts each: 11 of 12 stay under the 250 ms limit with it (run `20261230-153003-3a5704`), 7 of 12 without (run
+`20261230-151707-479408`), and the looks "ready", a thread waiting for its turn, are gone. It is `Highest` for that one thread,
+from the first lines of Main until 15 s later, then `Normal` for good; the log has a line for each. The runtime, the helpers and
+every other program keep their own priority. The second launch that only hands over (`--open`, `--quit`) never asks for it.
+
 `UnfoldFeature.ParkAsync` asks for a non-blocking full collection after an unfold: on the host thread, once the overlay windows are
 hidden or have not answered in time, and only when there was a picture. With background collections on it can hold WinUI's lock as above; with them off it would
 stop every thread for the pause instead. Not changed. It is the only non-blocking `GC.Collect` in the app.

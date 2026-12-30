@@ -100,6 +100,7 @@ internal static class Program
             Say(Console.Out, StartLines.LiveGate);   // CORE-001: before any window or platform exists
             return ExitCodes.BadArgs;
         }
+        if (args.Kind is RunKind.Live or RunKind.Test or RunKind.Scratch) StartTurn.Take();   // not a --quit or --open message: those leave at once
         // Restart Mantle (CORE-030, lane n-ends): before the log, the data and the claim, wait for the Mantle that started this one
         string? followed = null;
         if (args.AfterExit is { } old && args.Kind is RunKind.Live or RunKind.Test or RunKind.Scratch) {
@@ -247,6 +248,7 @@ internal static class Program
             Microsoft.UI.Xaml.Application.Start(p => {
                 var ctx = new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
                 SynchronizationContext.SetSynchronizationContext(ctx);
+                StartTurn.GiveBackLater(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), log.Line);
                 _ = new MantleApp();
             });
             exit.LoopEnded();
