@@ -139,6 +139,27 @@ public class TaskViewLayoutTests
     }
 
     [Fact]
+    public void A_row_of_desktops_that_does_not_fit_keeps_the_wanted_one_whole()
+    {
+        const double room = 1824;                                                         // a 1920 screen minus 48 on each side
+        Assert.Equal((1824 - (3 * 168 + 56 + 3 * 12)) / 2, TaskViewLayout.StripLeft(3, true, room, 0, -500));   // three fit: centred
+        Assert.Equal(0, TaskViewLayout.StripLeft(20, true, room, 0, 0));                  // the first is in use: the row starts at the edge
+        Assert.Equal(0, TaskViewLayout.StripLeft(20, true, room, 0, -900));               // and comes back to it
+        Assert.Equal(0, TaskViewLayout.StripLeft(20, true, room, -1, 0));
+        double all = 20 * 168 + 56 + 20 * 12;
+        Assert.Equal(room - all, TaskViewLayout.StripLeft(20, true, room, 20, 0));        // the plus card, last
+        Assert.Equal(room - all, TaskViewLayout.StripLeft(20, true, room, -1, -99999));   // never past its end
+        for (int want = 0; want <= 20; want++)
+            foreach (double from in new[] { 0.0, -700, room - all })
+            {
+                double left = TaskViewLayout.StripLeft(20, true, room, want, from), a = left + want * 180, b = a + (want == 20 ? 56 : 168);
+                Assert.True(a >= 0 && b <= room, $"card {want} from {from}: {a}..{b}");
+                if (from + want * 180 >= 0 && from + want * 180 + (want == 20 ? 56 : 168) <= room) Assert.Equal(from, left);   // whole already: it stays
+            }
+        Assert.Equal(-3 * 180, TaskViewLayout.StripLeft(20, false, 100, 3, 0));           // narrower than one card: its start is seen
+    }
+
+    [Fact]
     public void Layout_and_place_of_60_windows_is_well_under_a_millisecond()
     {
         for (int k = 0; k < 20; k++) TaskViewLayout.Place(TaskViewLayout.Layout(60, 1536, 864), 0);   // warm the JIT

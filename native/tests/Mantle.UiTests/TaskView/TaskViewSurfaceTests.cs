@@ -697,6 +697,16 @@ public class TaskViewSurfaceTests
         Assert.IsTrue(cards.All(c => c.Y == cards[0].Y && c.X >= page.X && c.X < page.Right), "the desktops wrap or run out of the page: " + string.Join(" ", cards));
         Assert.AreEqual("Current desktop", Need(run, w, "desktop.0").Properties.ItemStatus.ValueOrDefault, "the desktop in use is the one cut off");
         Host.Screenshot("taskview-cards-many");
+
+        // The one in use far to the right: the row stands so that it is whole on the page, wherever it is in it.
+        Key(VirtualKeyShort.ESCAPE); run.Gone("Escape");
+        var far = Desks(true, many); far["current"] = many[14].Item1;
+        w = run.Open("the fifteenth of twenty", Made(far, Win("7001", "Quarterly plan")));
+        page = w.BoundingRectangle;
+        var used = Need(run, w, "desktop.14");
+        Assert.AreEqual("Current desktop", used.Properties.ItemStatus.ValueOrDefault, "the fifteenth is not the desktop in use");
+        Assert.IsTrue(used.BoundingRectangle is { Width: > 0 } u && page.Contains(u), $"the desktop in use is cut off ({used.BoundingRectangle} in {page})");
+        Host.Screenshot("taskview-cards-far");
     }
 
     /// TV-030: a window that takes the keyboard a second time leaves Task View up, and the page says what that means.

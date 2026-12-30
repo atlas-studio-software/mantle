@@ -321,6 +321,10 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         {
             string got = Focus.Raise(_hwnd);
             if (!got.StartsWith("focused", StringComparison.Ordinal)) return got;
+            // Windows can say yes and leave the other window in front (a window that has just opened). No front window at all is
+            // the change on its way.
+            var now = Win32.GetForegroundWindow();
+            if (now != _hwnd && now != IntPtr.Zero) return "Windows said yes and kept the other window in front";
         }
         _holder.Focus(FocusState.Programmatic);
         return null;
@@ -456,6 +460,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             case TaskViewBlur.TakeBack:
                 _retook = true;
                 if (TakeKeyboard() is { } why) { Say($"the keyboard could not be taken back ({why})"); Typing(TaskViewRules.TypingTaken); }
+                else Deactivated();                 // looked at once more: without the front, no other loss is ever told
                 break;
             case TaskViewBlur.StayWithout: Typing(TaskViewRules.TypingTaken); break;
         }

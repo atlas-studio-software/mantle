@@ -187,6 +187,8 @@ public class WebWallTests
     }
 
     /// The page itself keeps the count: its own listener hears "pause" and "resume" right after Mantle's bridge has acted on them.
+    /// An animation told to pause stops at its next frame, not in the same breath (Web Animations: a pending pause, over when
+    /// "ready" is), so where it stands is read then; read at once, it was the time before the last step.
     const string Clocks = """
         var el=document.createElement('div');el.style.cssText='position:absolute;width:40px;height:40px;background:#fff';document.body.appendChild(el);
         var spin=el.animate([{transform:'translateX(0)'},{transform:'translateX(200px)'}],{duration:60000,iterations:Infinity});
@@ -194,14 +196,14 @@ public class WebWallTests
         [[0,0x52494646],[8,0x57415645],[12,0x666d7420],[36,0x64617461]].forEach(function(p){v.setUint32(p[0],p[1])});
         v.setUint32(4,8036,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);v.setUint32(40,8000,true);
         var snd=document.createElement('audio');snd.muted=true;snd.loop=true;snd.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));document.body.appendChild(snd);snd.play();
-        var frames=0,heldFrames=0,ran=[],late=0,held=false,said=false,at=0,was='';
+        var frames=0,heldFrames=0,ran=[],late=0,held=false,said=false,at=null,was='';
         (function frame(){frames++;if(held)heldFrames++;requestAnimationFrame(frame)})();
         function mark(n){return function(){if(held)late++;ran.push(n)}}
         window.addEventListener('message',function(e){
           var k=e.data&&e.data.kind;
           if(k==='pause'&&!held&&!said){
             was=(frames>5?'moving':'still')+' '+(snd.currentTime>0?'sounding':'silent');
-            held=true;at=spin.currentTime;
+            held=true;at=null;spin.ready.then(function(){if(held)at=spin.currentTime});
             requestAnimationFrame(function(){window.again=!held});
             cancelAnimationFrame(requestAnimationFrame(mark('cancelled')));
             window.other=requestAnimationFrame(mark('cancelled-late'));
@@ -210,8 +212,8 @@ public class WebWallTests
           }
           if(k==='resume'&&held){
             held=false;said=true;cancelAnimationFrame(window.other);
-            var stood=Math.abs(spin.currentTime-at)<1,then=frames;
-            setTimeout(function(){tell('clocks: '+was+', '+window.mid+', '+(stood?'stood':'crept')+', frames '+(heldFrames<2?'held':heldFrames)+', late '+late+', '+(window.again?'frame ':'')+ran.join(' ')+', '+(snd.paused?'quiet':'loud')+' '+spin.playState+' '+(frames>then+5?'moving':'still')+'.')},700);
+            var now=spin.currentTime,stood=at===null?'never settled':Math.abs(now-at)<1?'stood':'crept '+Math.round(now-at)+' ms',then=frames;
+            setTimeout(function(){tell('clocks: '+was+', '+window.mid+', '+stood+', frames '+(heldFrames<2?'held':heldFrames)+', late '+late+', '+(window.again?'frame ':'')+ran.join(' ')+', '+(snd.paused?'quiet':'loud')+' '+spin.playState+' '+(frames>then+5?'moving':'still')+'.')},700);
           }
         });
         """;

@@ -274,7 +274,8 @@ public sealed class ShotCardTests
     {
         using var app = new ShotCardApp("shotcard-tips", ShotCardApp.Steps(Shot));
         int seq = app.Card();
-        double Light() { var r = app.Rect("shot.card.picture"); r.Inflate(-6, -6); return Host.Luminance(r); }
+        // The left half: the open mark comes up in the right bottom corner in the accent colour, and its light is not the picture's.
+        double Light() { var r = app.Rect("shot.card.picture"); r.Inflate(-6, -6); r.Width /= 2; return Host.Luminance(r); }
         double rest = Light();
         Tip(app, "shot.card.picture", "Copied: press Save to keep it as a file");
         Thread.Sleep(200);

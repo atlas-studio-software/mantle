@@ -262,7 +262,14 @@ internal sealed partial class PlayerWindow
             _main.CornerRadius = new CornerRadius(plain ? 12 : full ? 0 : 8);
             Vis(_searchBox, !_narrow);
             Vis(_openT, !_narrow);
-            foreach (var n in _nav.Values) { Vis(n.T, !_narrow); Vis(n.N, !_narrow); }
+            foreach (var (v, n) in _nav)
+            {
+                Vis(n.T, !_narrow); Vis(n.N, !_narrow);
+                // The name as a tooltip only where the line does not show it: over the open list it said the same word twice
+                // and lay on the line above, where it took the next click.
+                ToolTipService.SetPlacement(n.B, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Right);
+                ToolTipService.SetToolTip(n.B, _narrow ? PlayerModel.ViewName(v) : null);
+            }
             var r = new CornerRadius(full ? 0 : 8);
             _panel.CornerRadius = r; _panelGrid.CornerRadius = r; _lev?.Radius(r);
             Vis(_backB, mini);

@@ -209,6 +209,10 @@ public class PlayerUiTests
         r.Click("player.menu.0"); r.Until(() => r.Try("player.subtitle") == null, "Off did not take the line away");
         r.Click("player.subtitles"); r.Click("player.menu.1"); r.Until(() => r.Text("player.subtitle") == "A made-up line", "English did not bring it back");
         Assert.IsFalse(r.El("player.sound").IsEnabled, "a choice of sound track where there is none to choose");
+        Rectangle Of(string id) => r.El(id).BoundingRectangle;
+        var win = r.Box();
+        foreach (var id in new[] { "player.subtitles", "player.sound", "player.speed", "player.mute", "player.volume", "player.full" })
+            Assert.IsTrue(Of(id).Left >= Of("player.duration").Right && Of(id).Right <= win.Right, $"{id} is cut off or under the bar ({Of(id)} in {win})");
 
         var bar = r.El("player.seek").BoundingRectangle;
         FrameProbe.MoveTo(bar.X + bar.Width / 2, bar.Y + bar.Height / 2);
@@ -247,6 +251,9 @@ public class PlayerUiTests
         r.Key(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL); r.Key(VirtualKeyShort.BACK); r.Until(() => r.Try("player.song.2") != null, "the songs again");
         r.Click("player.nav.videos"); r.Until(() => r.Text("player.videos.none") == "No videos yet", "an empty Videos folder"); r.Shot("no-videos");
         r.Song("Zephyr four.m4a");
+        // The pointer rests on Videos longer than a tooltip needs: nothing may come up over the line above and take its click.
+        var rest = r.El("player.nav.videos").BoundingRectangle;
+        FrameProbe.MoveTo(rest.X + rest.Width / 2, rest.Y + rest.Height / 2); Thread.Sleep(2000);
         r.Click("player.nav.songs"); r.Click("player.songs.rescan"); r.Until(() => r.Try("player.song.3") != null, "Rescan did not find the new song", 15000);
         r.Click("player.nav.queue"); r.Click("player.queue.clear");
         r.Until(() => r.Text("player.queue.none") == "The play queue is empty" && !r.El("player.queue.clear").IsEnabled && !r.El("player.queue.save").IsEnabled, "an empty queue");

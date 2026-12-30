@@ -125,7 +125,9 @@ internal sealed class ShotOverlayWindow
         _page.PointerPressed += (_, e) => Pressed(e);
         _page.PointerReleased += (_, e) => Released(e);
         _page.PointerCaptureLost += (_, _) => { if (Pick is { Selecting: true, Done: false } s) { s.LostPointer(); Draw(); } };
-        _page.PointerExited += (_, _) => Leave();
+        // A pressed button of the bar lets go of the pointer it held, which XAML tells as the pointer leaving the page: the
+        // ring and the size went although it never left the screen. Only a pointer that is somewhere else has left.
+        _page.PointerExited += (_, _) => { if (!OverScreen()) Leave(); };
         _page.KeyDown += Key;
         _hud.ModePressed += m => _host.Pressed(this, m);
         _hud.RecordPressed += _host.PressedRecord;
@@ -266,6 +268,8 @@ internal sealed class ShotOverlayWindow
         if (_here) { var r = RegionGeometry.ToView(new PxRect(x, y, 0, 0), m.Rect, View); s.Move(new ViewPoint(r.X, r.Y)); }
         Draw();
     }
+
+    bool OverScreen() => ShotNative.Cursor() is { } c && Monitor is { } m && m.Rect.Holds(c.X, c.Y);
 
     /// The pointer is on another screen now.
     public void Leave()
