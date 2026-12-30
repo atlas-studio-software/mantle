@@ -222,8 +222,9 @@ internal sealed class CloseProbe : IDisposable
         Assert.Fail($"{_what}, {when}: {wrong}, so what is read there says nothing about the window. From the top: {order}");
     }
 
-    /// <summary>Press what closes the window; it is watched from before the press until a second after it is gone.</summary>
-    public void Closes(Action press)
+    /// <summary>Press what closes the window; it is watched from before the press until a second after it is gone.
+    /// <paramref name="cutShort"/> = something ends the fade early, so what is there last may be half of the window, never a bare frame.</summary>
+    public void Closes(Action press, bool cutShort = false)
     {
         double pressed = 0, up = 0, off = -1;
         var reads = While(() =>
@@ -260,7 +261,7 @@ internal sealed class CloseProbe : IDisposable
         if (Gap(close) > Flash) TooSeldom(close, $"a {Flash} ms flash could have slipped between two reads");
         // the island is clear before the window goes: what is there then is what is behind it, not a frame of either colour
         if (Shows(reads[at]) < -Seldom) TooSeldom(close, "nothing was read in the last moment before the window went");
-        All(reads[at], "was still on the screen without its island", 30);
+        if (!cutShort) All(reads[at], "was still on the screen without its island", 30);
         // and once it is gone nothing of it is left (one frame for the screen to be drawn)
         var left = reads.Where(r => Shows(r) >= 60).ToList();
         Assert.IsTrue(left.Count > 0, "nothing was read after the window went");

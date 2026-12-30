@@ -1,6 +1,7 @@
 using System.Drawing;
 using Mantle.UiTests.Clips;
 using Mantle.UiTests.Files;
+using Mantle.UiTests.Player;
 using Mantle.UiTests.Settings;
 using Mantle.UiTests.TaskManager;
 using Mantle.UiTests.Wallpapers;
@@ -71,6 +72,36 @@ public class WindowCloseTests : ClipsKit
         using var p = new CloseProbe(k.Hwnd, "settings-" + theme);
         p.Closes(() => k.Press("settings.close", scroll: false));
         p.OpensAgain(k.Open, () => Win32.WindowsOf(k.App.Proc.Id, SettingsRig.Title).FirstOrDefault());
+    }
+
+    /// Alt+F4 twice: the second one ends the window in the middle of its fade.
+    [TestMethod]
+    public void A_window_closed_twice_shows_no_bare_frame_and_opens_again()
+    {
+        using var moving = new WindowsAnimations(true);
+        using var k = new SettingsRig("settings-twice", "dark");
+        k.Open();
+        using var p = new CloseProbe(k.Hwnd, "settings-twice");
+        IntPtr h = k.Hwnd;
+        p.Closes(() =>
+        {
+            Win32.PostMessageW(h, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            Thread.Sleep(80);
+            Win32.PostMessageW(h, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }, cutShort: true);
+        p.OpensAgain(k.Open, () => Win32.WindowsOf(k.App.Proc.Id, SettingsRig.Title).FirstOrDefault());
+    }
+
+    [TestMethod]
+    public void The_player_leaves_nothing_behind_and_opens_without_a_bare_frame()
+    {
+        using var moving = new WindowsAnimations(true);
+        using var r = new PlayerRun("leaves", x => x.Song("Zephyr one.m4a"));
+        r.Open();
+        Thread.Sleep(700);
+        using var p = new CloseProbe(r.Hwnd, "player");
+        p.Closes(() => r.Click("player.close"));
+        p.OpensAgain(() => r.Open(), () => r.Windows().FirstOrDefault());
     }
 
     [TestMethod]
