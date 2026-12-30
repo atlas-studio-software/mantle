@@ -16,7 +16,7 @@ namespace Mantle.UiTests.Layouts;
 /// app starts no other program there). Nothing here depends on what else is open on the runner.</para>
 /// </summary>
 [TestClass]
-public sealed class LayoutsTests
+public sealed partial class LayoutsTests
 {
     const string BarTitle = "Mantle top bar", PopTitle = "Mantle window layouts", FixtureTitle = "Mantle layouts fixture";
     const string FixtureExe = "mantle-layouts-fixture.exe";
@@ -65,7 +65,7 @@ public sealed class LayoutsTests
 
     /// <param name="saved">layouts.json before the start (given the fixture's path); null = none.</param>
     /// <param name="features">features.json before the start; null = none.</param>
-    static App Launch(string profile, Func<string, string>? saved = null, string? features = null)
+    static App Launch(string profile, Func<string, string>? saved = null, string? features = null, string theme = "light", bool seen = true)
     {
         Host.Guard();
         Win32.DpiAware();
@@ -81,8 +81,8 @@ public sealed class LayoutsTests
         if (saved != null) File.WriteAllText(app.LayoutsFile, saved(app.Fixture));
         if (features != null) File.WriteAllText(Path.Combine(app.Ud, "features.json"), features);
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false };
-        foreach (var a in new[] { "--test", "--profile-name=" + profile, "--user-data=" + app.Ud, "--theme=light" }) psi.ArgumentList.Add(a);
-        psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
+        foreach (var a in new[] { "--test", "--profile-name=" + profile, "--user-data=" + app.Ud, "--theme=" + theme }) psi.ArgumentList.Add(a);
+        if (seen) psi.Environment["MANTLE_TEST_VISIBLE"] = "1"; else psi.Environment.Remove("MANTLE_TEST_VISIBLE");
         psi.Environment["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok";
         app.Proc = Host.Track(Process.Start(psi)!);
         Assert.IsTrue(Host.Until(() => (app.Bar = FrameProbe.Find(app.Proc.Id, BarTitle)) != IntPtr.Zero || app.Proc.HasExited, 30000) && !app.Proc.HasExited,
