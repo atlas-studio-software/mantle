@@ -178,7 +178,11 @@ public class ProjectPopupTests
         Assert.AreEqual(340 * scale, c.Width, 2, "the card's width");
         Assert.AreEqual(work.Right - 12 * scale, c.Right, 2, "the card is not 12 in from the right");
         var pill = r.App.Find("bar.pill").BoundingRectangle;
-        Assert.IsTrue(c.Top >= pill.Bottom && c.Top - pill.Bottom <= 24 * scale, $"the card's top {c.Top} is not just under the bar's {pill.Bottom}");
+        // under a bar at the top, else under the work area's top (ProjectCore.Place)
+        if (pill.Bottom <= work.Top + 80 * scale)
+            Assert.IsTrue(c.Top >= pill.Bottom && c.Top - pill.Bottom <= 24 * scale, $"the bar is at the top: the card's top {c.Top} is not just under the bar's {pill.Bottom}");
+        else
+            Assert.AreEqual(work.Top + 8 * scale, c.Top, 2, $"the bar is not at the top (its bottom is {pill.Bottom}): the card is not 8 under the work area's top {work.Top}");
 
         Assert.IsTrue(card.Properties.IsDialog.ValueOrDefault, "a screen reader is not told it is a dialog");
         Assert.AreEqual("Project", card.Name, "the dialog has no name");
@@ -226,7 +230,8 @@ public class ProjectPopupTests
 
         w = r.Open();
         Front();
-        // the pop-up gives its chosen row the keyboard once more when it has been drawn, so one ask right after the open can be undone
+        // the opening is over (its last look at the keyboard comes before this line), so nothing moves the keyboard after the ask
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(r.Dir, "project: opened (") >= 2, 5000), "the second opening is not logged");
         Assert.IsTrue(Host.Until(() => { El(w, "project.cast").Focus(); return Try(w, "project.cast")?.Properties.HasKeyboardFocus.ValueOrDefault == true; }, 3000), "the Cast button cannot take the keyboard");
         Keyboard.Type(VirtualKeyShort.ENTER);
         r.Has("would open Windows' Cast panel (Win+K)", "Enter on the Cast button did not ask for Windows' own panel");

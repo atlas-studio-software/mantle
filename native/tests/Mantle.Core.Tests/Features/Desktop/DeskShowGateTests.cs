@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -201,8 +202,23 @@ public class DeskShowGateTests
         var under = Member(remake, "async Task UnderTheIconsAsync(");
         Assert.Equal(2, Regex.Matches(under, @"DroppedLate\(gen").Count);   // before the fit and after it
         Assert.True(under.IndexOf("DroppedLate(gen, what + ", StringComparison.Ordinal) < under.IndexOf("Show(", StringComparison.Ordinal));
-        Assert.Contains("_gate.Closed();", Member(remake, "void Gone("));
+        Assert.Contains("_gate.Closed();", Member(remake, "void NoWindow("));
+        Assert.Contains("NoWindow(", Member(remake, "void Gone("));
+        Assert.Contains("NoWindow(", Member(remake, "void MakeAnew("));
         Assert.Contains("_gate.Closed();", Member(remake, "void GiveUp("));
         Assert.Contains("catch (Exception e)", Member(remake, "async Task<RemakeTry?> AttemptAsync("));
+    }
+
+    /// The sidecar's fit answers child:false whenever the size stayed the same, and a scale-only change keeps the size: with
+    /// that answer the layer was never made anew and its widgets kept the old size.
+    [Fact]
+    public void FitAsync_asks_Windows_itself_whether_the_layer_is_inside_the_desktop()
+    {
+        var fit = Member(Src("DesktopSurface.Remake.cs"), "async Task FitAsync(");
+        Assert.Contains("bool inside = IsChild();", fit);
+        Assert.Contains("DesktopLayer.Anew(inside, ", fit);
+        Assert.DoesNotContain("TryGetProperty(\"child\"", fit);
+        Assert.True(fit.IndexOf("Task.Delay(150)", StringComparison.Ordinal) < fit.IndexOf("IsChild()", StringComparison.Ordinal), "asked before the wait, in which the window can change");
+        Assert.Contains("Win32.GWL_STYLE", Src("DesktopSurface.cs").Split('\n').Single(l => l.Contains("bool IsChild() =>")));
     }
 }

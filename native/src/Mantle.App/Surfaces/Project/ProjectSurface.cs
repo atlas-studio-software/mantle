@@ -16,6 +16,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace Mantle.App.Surfaces.Project;
@@ -152,6 +153,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
             CompositionTarget.Rendering += Frame;
             _paintTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, PaintedByMs, () => Painted(open));   // a hidden test window draws no frames
             FocusNow();
+            _focusAtOpen = _root.XamlRoot is { } xr ? FocusManager.GetFocusedElement(xr) : null;   // ProjectSurface.Keys.cs
         });
     }
 
@@ -337,6 +339,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
         KeyboardDone();
         Window? w = _win;
         _win = null;                                                       // first: its Closed is then ours
+        _focusAtOpen = null;
         WindowFrame.Close(w);
         _lev?.Release(); _lev = null;
         _hwnd = IntPtr.Zero; _shadowKey = _placeKey = ""; _closing = false; _shown = false;

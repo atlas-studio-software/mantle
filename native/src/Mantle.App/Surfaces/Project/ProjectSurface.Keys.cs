@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Mantle.App.Native;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.App.Surfaces.Clipboard;
 using Mantle.App.Surfaces.Launcher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
@@ -77,19 +78,19 @@ internal sealed partial class ProjectSurface
     void KeyboardCheck(int open, Action<bool> verdict)
     {
         if (!_takeKeys) { verdict(true); return; }                         // not asked for (test): nothing to say
-        if (!_refuseKeys && Win32.GetForegroundWindow() == _hwnd) { FocusNow(); verdict(true); return; }
+        if (!_refuseKeys && Win32.GetForegroundWindow() == _hwnd) { FocusUnlessMoved(); verdict(true); return; }
         _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardCheckMs, () =>
         {
             _kbTimer = null;
             if (!_shown || open != _seq) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { FocusNow(); verdict(true); return; }
+            if (Win32.GetForegroundWindow() == _hwnd) { FocusUnlessMoved(); verdict(true); return; }
             if (!_refuseKeys) Focus.Raise(_hwnd);
             _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
             {
                 _kbTimer = null;
                 if (!_shown || open != _seq) return;
                 bool has = Win32.GetForegroundWindow() == _hwnd;
-                if (has) FocusNow(); else Refused();
+                if (has) FocusUnlessMoved(); else Refused();
                 verdict(has);
             });
         });
@@ -122,7 +123,7 @@ internal sealed partial class ProjectSurface
 
     void KeyboardArrived()
     {
-        FocusNow();
+        FocusUnlessMoved();
         if (!_noKeyboard) return;
         KeyboardDone();
         Redraw();
@@ -146,6 +147,16 @@ internal sealed partial class ProjectSurface
         if (prev == IntPtr.Zero || !_takeKeys || Win32.GetForegroundWindow() != _hwnd) return;
         if (!Win32.IsWindow(prev) || !Win32.IsWindowVisible(prev) || Win32.IsCloaked(prev) || Win32.ClassName(prev) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return;
         if (!Win32.SetForegroundWindow(prev)) _ctx.Log.Line("Windows refused to hand the keyboard back to the window that had it");
+    }
+
+    object? _focusAtOpen;   // a button that has the focus as the pop-up opens (its first FocusNow was refused) is not the user's choice
+
+    /// Once the window has the keyboard: not when the user is on one of its buttons already (Cast, Revert), whose place an
+    /// Enter would then miss. Only the chosen row is a tab stop, so a row never counts as moved on.
+    void FocusUnlessMoved()
+    {
+        if (_win != null && _root.XamlRoot is { } xr && FocusManager.GetFocusedElement(xr) is ClipButton on && !ReferenceEquals(on, _focusAtOpen)) return;
+        FocusNow();
     }
 
     /// The question's own answer first, else the chosen row.

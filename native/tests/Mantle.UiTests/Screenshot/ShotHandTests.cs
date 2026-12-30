@@ -454,8 +454,9 @@ public sealed class ShotHandTests
         int reach = (int)(100 * s), x = pic.X + pic.Width / 2;
         var area = Rectangle.FromLTRB(x - 1, pic.Top - reach, x + 2, Math.Min(FrameProbe.ScreenH, pic.Bottom + (int)(16 * s)));
 
-        void Smooth(List<(double Ms, int D)> p, int from, int to, string why)
+        void Smooth(FilmStrip film, Color[] col, int from, int to, string why)
         {
+            var p = Path(film, pic, col, reach - 6, 10);
             string said = string.Join(" ", p.Select(q => $"{q.Ms:0}:{q.D}"));
             Console.WriteLine($"SHOT-GLIDE {why}: {said}");
             int way = Math.Abs(to - from), sign = Math.Sign(to - from);
@@ -466,7 +467,9 @@ public sealed class ShotHandTests
             int first = p.FindIndex(q => !At(q.D, from) && !At(q.D, to));
             int left = first < 0 ? -1 : p.FindLastIndex(first, q => At(q.D, from)), there = first < 0 ? -1 : p.FindIndex(first, q => At(q.D, to));
             bool slow = left >= 0 && there >= 0 && p[there].Ms - p[left].Ms >= 100;
-            Assert.IsTrue(mid.Count >= 3 || mid.Count >= 2 && slow, $"{why}: a jump, not a glide: {said}");
+            // Fewer than 4 pictures taken on the way (counted before the card is looked for in them) cannot be asked for two places.
+            int taken = slow ? film.Frames.Count(f => f.Ms > p[left].Ms && f.Ms < p[there].Ms) : 0;
+            Assert.IsTrue(mid.Count >= 3 || slow && mid.Count >= (taken < 4 ? 1 : 2), $"{why}: a jump, not a glide ({taken} pictures on a slow way): {said}");
             int best = from;
             foreach (var q in p)
             {
@@ -481,12 +484,12 @@ public sealed class ShotHandTests
         BarUp(app, "the bar comes");
         strip.Done(500, 4000);
         var high = app.Rect();
-        Smooth(Path(strip, pic, col, reach - 6, 10), 0, high.Y - low.Y, "up");
+        Smooth(strip, col, 0, high.Y - low.Y, "up");
         app.Picture("hand-lifted");
         strip = new FilmStrip(area);
         BarDown(app, "the bar goes");
         strip.Done(500, 4000);
-        Smooth(Path(strip, pic, col, reach - 6, 10), high.Y - low.Y, 0, "down");
+        Smooth(strip, col, high.Y - low.Y, 0, "down");
         Assert.AreEqual(low, app.Rect(), "back in its place");
 
         // a card shown while the bar is on its way out never stays where the bar was
