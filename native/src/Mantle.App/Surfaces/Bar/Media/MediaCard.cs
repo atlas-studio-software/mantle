@@ -207,6 +207,9 @@ internal sealed class MediaCard
                 var can = MediaView.Can(s, a);
                 string g = a == "toggle" ? (playing ? "pause" : "play") : a;
                 var ink = B(can.Ok ? "LgInk" : Lv ? "LvBarInk4" : "LgInk3");
+                string label = a == "toggle" ? (playing ? "Pause" : "Play") : a == "next" ? "Next track" : "Previous track";
+                string tip = can.Ok ? label : label + ": " + can.Why;
+                if (Same(b, string.Join('\u0001', g, can.Ok, tip, Busy == a, _dark, Hex(ink)))) continue;
                 var glyph = MediaPics.Glyph(g, a == "toggle" ? 16 : 14, ink);
                 if (!can.Ok && !Lv) glyph.Opacity = .45;
                 b.Content = glyph;
@@ -215,8 +218,6 @@ internal sealed class MediaCard
                 if (!can.Ok) Fills(b, a == "toggle" ? "LvBarFillOn" : null, a == "toggle" ? "LvBarFillOn" : null);   // it cannot act: no answer to the pointer
                 else Fills(b, a == "toggle" ? "LvBarFillStrong" : "LvBarFillHover", a == "toggle" ? "LvBarFillOn" : "LvBarFillPressed");
                 b.Opacity = Busy == a ? .55 : 1;
-                string label = a == "toggle" ? (playing ? "Pause" : "Play") : a == "next" ? "Next track" : "Previous track";
-                string tip = can.Ok ? label : label + ": " + can.Why;
                 ToolTipService.SetToolTip(b, tip);
                 AutomationProperties.SetName(b, tip);
                 AutomationProperties.SetItemStatus(b, (can.Ok ? "on" : "off") + (Busy == a ? "; busy" : "") + "; " + g);
@@ -291,8 +292,8 @@ internal sealed class MediaCard
             if (_srcKeys != null) _settle.Rebuilt(_now0());
             _srcKeys = keys;
             _srcList.Children.Clear();
-            foreach (var old in _srcBtns.Values) _fills.Remove(old);
-            if (_srcAuto != null) _fills.Remove(_srcAuto);
+            foreach (var old in _srcBtns.Values) { _fills.Remove(old); _drawn.Remove(old); }
+            if (_srcAuto != null) { _fills.Remove(_srcAuto); _drawn.Remove(_srcAuto); }
             _srcBtns.Clear();
             foreach (var r in v.Rows) {
                 var b = SrcButton("media.card.src." + r.Aumid.ToLowerInvariant());
@@ -317,11 +318,22 @@ internal sealed class MediaCard
         Moved();
     }
 
+    /// What each button was last drawn from: a repaint that would draw the same leaves it alone.
+    readonly Dictionary<Button, string> _drawn = new();
+    bool Same(Button b, string from)
+    {
+        if (_drawn.TryGetValue(b, out var was) && was == from) return true;
+        _drawn[b] = from;
+        return false;
+    }
+
     void PaintRow(Button b, string? icon, string? name, string text, string tip, bool on)
     {
+        var ink = B(!on ? "LgInk2" : Lv ? "LgInk" : "LgAcc");
+        if (Same(b, string.Join('\u0001', SpotifyCardView.PicSig(icon ?? ""), name, text, tip, on, _dark, Hex(ink)))) return;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (name != null) { var ico = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4) }; SetIcon(ico, icon, name); row.Children.Add(ico); }
-        row.Children.Add(new TextBlock { Text = text, FontSize = M(12.5, 12), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = B(!on ? "LgInk2" : Lv ? "LgInk" : "LgAcc") });
+        row.Children.Add(new TextBlock { Text = text, FontSize = M(12.5, 12), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = ink });
         if (Lv && name == null) row.Padding = new Thickness(24, 0, 0, 0);   // .mc-auto: its words under the apps' names
         b.Content = row;
         b.Background = on ? B(Lv ? "LvBarFillOn" : "LgAccSoft") : new SolidColorBrush();   // .mc-s.on: fill-2, the text ink
