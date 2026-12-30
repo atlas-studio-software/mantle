@@ -198,6 +198,7 @@ public class WebWallTests
         var snd=document.createElement('audio');snd.muted=true;snd.loop=true;snd.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));document.body.appendChild(snd);snd.play();
         var frames=0,heldFrames=0,ran=[],late=0,held=false,said=false,at=null,was='';
         (function frame(){frames++;if(held)heldFrames++;requestAnimationFrame(frame)})();
+        var up=setInterval(function(){if(frames>5&&snd.currentTime>0){clearInterval(up);tell('clock is up')}},50);
         function mark(n){return function(){if(held)late++;ran.push(n)}}
         window.addEventListener('message',function(e){
           var k=e.data&&e.data.kind;
@@ -223,7 +224,8 @@ public class WebWallTests
     {
         using var w = Up("webclocks", new[] { new Page("w1", Html(Tell + Clocks, Grey)) });
         Show(w, "w1");
-        Thread.Sleep(1000);   // it has to be moving before it can be held
+        // it has to be moving before it can be held, and a PC without a sound device takes its time to start the sound
+        Assert.IsTrue(Host.Until(() => Notes(w, "w1").Any(n => n.Contains("clock is up")), 15000, 250), "the page's sound or its pictures never started:\n" + w.Tail());
         w.Do("pause on");
         w.Is("web paused w1 loaded 1", "it is held");
         Thread.Sleep(1200);   // both of its timers come due while it is held

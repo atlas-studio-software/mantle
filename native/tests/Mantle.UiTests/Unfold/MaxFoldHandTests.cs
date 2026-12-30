@@ -215,8 +215,10 @@ public sealed class MaxFoldHandTests
             TestContext.WriteLine(what + " right half: " + seen);
             Assert.IsTrue(light[0] < light[^1] - 40, $"{what}: the right half did not start dim: {seen}");
             for (int i = 1; i < light.Count; i++) Assert.IsTrue(light[i] >= light[i - 1] - 4, $"{what}: the right half went back at picture {i}: {seen}");
-            // Few pictures a second make every step bigger; the last one is a jump only when it is bigger than the one before it.
-            Assert.IsTrue(light[^1] - light[^2] <= Math.Max(8, light[^2] - light[^3] + 4), $"{what}: it landed with a jump: {seen}");
+            // Few pictures a second make every step bigger, and it brightens fast in the middle and again at the end: the last step
+            // is a jump only when it is bigger than any step of the opening itself.
+            double most = Math.Max(8, Enumerable.Range(1, light.Count - 2).Max(i => light[i] - light[i - 1]));
+            Assert.IsTrue(light[^1] - light[^2] <= most, $"{what}: it landed with a jump: {seen}");
             Assert.IsTrue(light.Count(v => v > light[0] + 6 && v < light[^1] - 3) >= 3, $"{what}: it did not open step by step: {seen}");
             Gone(s, what);
         }

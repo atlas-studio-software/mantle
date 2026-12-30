@@ -461,7 +461,12 @@ public sealed class ShotHandTests
             int way = Math.Abs(to - from), sign = Math.Sign(to - from);
             Assert.IsTrue(way > 20 * s && Math.Abs(p[^1].D - to) <= 1, $"{why}: ends at {p[^1].D}, not {to}: {said}");
             var mid = p.Where(q => Math.Abs(q.D - from) > 2 && Math.Abs(q.D - to) > 2).Select(q => q.D).Distinct().ToList();
-            Assert.IsTrue(mid.Count >= 3, $"{why}: a jump, not a glide: {said}");
+            // A jump is over within one picture. A runner that misses most of the way still shows two places on it, and the time it took.
+            bool At(int d, int place) => Math.Abs(d - place) <= 2;
+            int first = p.FindIndex(q => !At(q.D, from) && !At(q.D, to));
+            int left = first < 0 ? -1 : p.FindLastIndex(first, q => At(q.D, from)), there = first < 0 ? -1 : p.FindIndex(first, q => At(q.D, to));
+            bool slow = left >= 0 && there >= 0 && p[there].Ms - p[left].Ms >= 100;
+            Assert.IsTrue(mid.Count >= 3 || mid.Count >= 2 && slow, $"{why}: a jump, not a glide: {said}");
             int best = from;
             foreach (var q in p)
             {
