@@ -290,7 +290,7 @@ public class TimerTests
         int sw = FrameProbe.ScreenW, sh = FrameProbe.ScreenH;
         Assert.IsTrue(SetWindowPos(front.Hwnd, new IntPtr(-1), sw / 2, sh / 3, sw / 2, sh * 2 / 3, 0x0040), "the test's own app could not be put on top");
         Assert.IsTrue(ZOrder.Foreground(front.Hwnd), "the test's own app could not be put in front");
-        Assert.IsTrue(ZOrder.IsTopmost(front.Hwnd), "the test's own app is not always on top");
+        Assert.IsTrue(ZOrder.KeepOnTop(front.Hwnd), "the test's own app is not always on top");
 
         var pop = Popped(rig, 1);
         IntPtr hwnd = rig.Window(ToolRig.ToastTitle);

@@ -17,7 +17,7 @@ namespace Mantle.UiTests.Snap;
 public partial class SnapSurfaceTests
 {
     const long ThickFrame = 0x00040000, Caption = 0x00C00000;
-    const uint NoActivate = 0x0010, NoZ = 0x0004, FrameChanged = 0x0020, NoSize = 0x0001, NoMove = 0x0002;
+    const uint NoZ = 0x0004, FrameChanged = 0x0020;
 
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 
@@ -178,7 +178,7 @@ public partial class SnapSurfaceTests
         using var top = new Host.Fixture("Always on top", 300, 180, exe: Host.Fixture.NativeB);
         using var run = new Run("above", "dark");
         var a = run.Start("Quarterly plan", 200, 160);
-        SetWindowPos(top.Hwnd, new IntPtr(-1), 0, 0, 0, 0, NoSize | NoMove | NoActivate);
+        Assert.IsTrue(ZOrder.KeepOnTop(top.Hwnd), "the test's own window is not always on top");
         ToFront(typed.Hwnd, "the window being typed in");
         Type(VirtualKeyShort.KEY_Q);
         Assert.IsTrue(Host.Until(() => typed.Keys.Contains((int)VirtualKeyShort.KEY_Q), 2000, 30), "the other window is not being typed in");

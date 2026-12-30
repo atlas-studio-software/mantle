@@ -39,6 +39,44 @@ internal static class ZOrder
 
     public static bool IsTopmost(IntPtr h) => (GetWindowLongPtr(h, -20).ToInt64() & 0x8) != 0;
 
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+    /// Makes a test's own window always on top and says whether it really is, now and 200 ms later. SetWindowPos can say yes
+    /// while Windows leaves the flag off; then it is asked again while sharing the input of the window in front, for at most
+    /// 3 s, as the app does (WindowKinds.Ask).
+    public static bool KeepOnTop(IntPtr h)
+    {
+        bool on = false;
+        int calls = 1;
+        string front = "";
+        var t = Stopwatch.StartNew();
+        AskOnTop(h, IntPtr.Zero);
+        while (true)
+        {
+            if (IsTopmost(h)) { Thread.Sleep(200); if (on = IsTopmost(h)) break; }
+            if (t.ElapsedMilliseconds >= 3000) break;
+            IntPtr fg = Win32.GetForegroundWindow();
+            front = fg == IntPtr.Zero ? "no" : Win32.ClassOf(fg);
+            AskOnTop(h, fg);
+            calls++;
+            if (!IsTopmost(h)) Thread.Sleep(100);
+        }
+        if (calls > 1) Console.WriteLine($"KEEP-ON-TOP: the plain call was not enough; {(on ? "on top" : "still not on top")} after {calls} calls ({front} window in front)");
+        return on;
+    }
+
+    static void AskOnTop(IntPtr h, IntPtr front)
+    {
+        uint me = GetCurrentThreadId(), to = front == IntPtr.Zero ? 0 : GetWindowThreadProcessId(front, out _);
+        bool attached = to != 0 && to != me && !IsHungAppWindow(front) && AttachThreadInput(me, to, true);
+        try { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */); }
+        finally { if (attached) AttachThreadInput(me, to, false); }
+    }
+
     /// Give `h` the foreground from the test process: an injected Alt tap makes this process the last
     /// input's owner, which lifts Windows' foreground lock for one SetForegroundWindow. A window that is in front already
     /// gets no tap: a lone Alt opens the menu state of a window with a system menu, and that state eats the next key.
