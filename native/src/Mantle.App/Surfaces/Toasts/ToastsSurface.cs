@@ -895,7 +895,7 @@ internal sealed class ToastsSurface : ISurface
             {
                 if (_giveSaid) return;
                 _giveSaid = true;
-                _ctx.Log.Line($"a press is not drawn on a card ({x.GetType().Name} 0x{x.HResult:X8}: {x.Message}); the press itself goes on");
+                _ctx.Log.Line($"a press is not drawn on a card ({Mantle.Core.Platform.PlatformWords.Trace(x)}); the press itself goes on");
             }
         }
         el.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => Only(() => {
