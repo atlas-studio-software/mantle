@@ -268,7 +268,10 @@ public sealed partial class BarWindow
                 : (onH != null ? "Mantle keeps this window above the others" : "Keep this window above all the others") + " (Win+Ctrl+T does the same for the window in front)";
             ToolTipService.SetToolTip(ot, otTip);
             AutomationProperties.SetHelpText(ot, otTip);
-            if (onH != null) AutomationProperties.SetItemStatus(ot, "kept on top");
+            if (onH != null) {
+                AutomationProperties.SetItemStatus(ot, "kept on top");
+                ((TextBlock)((Grid)ot.Content).Children[1]).Foreground = InkBrush("LgAcc");   // the pin is lit while it is kept (ui/bar/jumplist.css .ontop-on)
+            }
             m.Foot.Children.Add(ot);
             // close, politely: WM_CLOSE, the app may still ask to save (BAR-218, BAR-326)
             var hwnds = it.Windows.Select(w => w.Hwnd).ToArray();

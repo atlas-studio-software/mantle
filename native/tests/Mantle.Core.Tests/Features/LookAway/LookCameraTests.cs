@@ -16,7 +16,7 @@ public class LookCameraTests
 
     private sealed class Source : ILookSource
     {
-        public readonly LookStill Still = LookStill.Read(Path.Combine(Stills, "frontal.png"));
+        public LookStill Still = LookStill.Read(Path.Combine(Stills, "frontal.png"));
         public readonly ManualResetEventSlim Opening = new(), Go = new(true);
         public Exception? OpenThrows, WaitThrows, DisposeThrows;
         public bool Silent, Odd;
@@ -44,6 +44,54 @@ public class LookCameraTests
         var (cam, ear) = (new LookCamera(make, silentMs), new Ear());
         cam.Start(320, 240, 100, ear.Hear);
         return (cam, ear);
+    }
+
+    /// <summary>The picture turned round its middle, edges drawn out.</summary>
+    private static LookStill Tilted(double degrees)
+    {
+        (int w, int h, byte[] rgb) = LookStill.Rgb(File.ReadAllBytes(Path.Combine(Stills, "frontal.png")));
+        var o = new byte[rgb.Length];
+        (double sin, double cos) = Math.SinCos(degrees * Math.PI / 180);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                double dx = x - w / 2.0, dy = y - h / 2.0;
+                int fx = Math.Clamp((int)(w / 2.0 + cos * dx + sin * dy), 0, w - 1), fy = Math.Clamp((int)(h / 2.0 - sin * dx + cos * dy), 0, h - 1);
+                Array.Copy(rgb, (fy * w + fx) * 3, o, (y * w + x) * 3, 3);
+            }
+        return new LookStill(w, h, o);
+    }
+
+    [Fact]
+    public void A_face_that_does_not_sit_like_one_is_nobody_and_is_counted_LKA_024()
+    {
+        // The model still finds a head that lies half on its side; Mantle does not take it for somebody at the screen.
+        LookStill? lying = null;
+        FaceFinder finder = FaceFinder.Load();
+        for (int turn = 40; turn <= 75 && lying == null; turn += 5)
+        {
+            LookStill p = Tilted(turn);
+            finder.Look(p.Frame);
+            if (finder.Found.Length != 1) continue;
+            FaceBox b = finder.Found[0];
+            double lean = Math.Abs(Math.Atan2((b.Py[1] - b.Py[0]) * p.Height, (b.Px[1] - b.Px[0]) * p.Width) * 180 / Math.PI);
+            if (lean is > 38 and < 142) lying = p;
+        }
+        Assert.NotNull(lying);
+
+        var s = new Source { Still = lying };
+        var (cam, ear) = Start(() => s);
+        for (int i = 0; i < 3; i++) Assert.False(ear.Next(LookSay.Seen).Sight.Face);
+        cam.Stop();
+        ear.Next(LookSay.Stopped);
+        Assert.InRange(cam.Stats.Looked, 3, cam.Stats.Frames);
+        Assert.Equal(cam.Stats.Looked, cam.Stats.Rejected);   // one in every look
+
+        (cam, ear) = Start(() => new Source());
+        ear.Next(LookSay.Seen);
+        cam.Stop();
+        ear.Next(LookSay.Stopped);
+        Assert.Equal(0, cam.Stats.Rejected);                  // a face to the camera is none of them
     }
 
     [Fact]

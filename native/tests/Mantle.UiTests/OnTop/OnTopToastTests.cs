@@ -153,6 +153,72 @@ public class OnTopToastTests
         Assert.IsTrue(up.ElapsedMilliseconds > 2300, $"a refusal held only {up.ElapsedMilliseconds} ms");
     }
 
+    const string Quiet = "{\"did\":\"dry\",\"text\":\"Dry run: would keep Notes on top\",\"reason\":null,\"tone\":\"quiet\",\"hint\":\"test run: Mantle only changes its own test windows\"}";
+
+    /// What is drawn in a box of the screen, read against the box's own commonest shade: how far the ink is from grey
+    /// (0 = grey, 1 = one pure colour; summed over the box, so the colour fringes of thin lines cancel out), its strongest
+    /// pixel, how much blue and red it takes away, and how many pixels it covers.
+    internal readonly record struct Ink(double Tint, double Strong, double Blue, double Red, int Count)
+    {
+        public static Ink At(double x, double y, double w, double h)
+        {
+            int ww = (int)Math.Round(w), hh = (int)Math.Round(h);
+            var px = Win32.Grab((int)Math.Round(x), (int)Math.Round(y), ww, hh);
+            var bg = new double[3];
+            for (int c = 0; c < 3; c++) { var v = new List<byte>(); for (int i = c; i < px.Length; i += 4) v.Add(px[i]); v.Sort(); bg[c] = v[v.Count / 2]; }
+            var sum = new double[3]; double strong = 0; int n = 0;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                double far = Enumerable.Range(0, 3).Max(c => Math.Abs(px[i + c] - bg[c]));
+                if (far < 40) continue;
+                n++; strong = Math.Max(strong, far);
+                for (int c = 0; c < 3; c++) sum[c] += Math.Abs(px[i + c] - bg[c]);
+            }
+            return new Ink(n == 0 ? 0 : 1 - sum.Min() / sum.Max(), strong, sum[0], sum[2], n);
+        }
+    }
+
+    /// ONTOP-002, 003, 041: which pin each result draws, read from the screen: lit for a new pin, grey and struck through for
+    /// "no longer", a warning's colour with a small triangle before the reason for a refusal, paler for a dry run; and the
+    /// second line is the undo, nothing, the reason, or what a test run says.
+    [TestMethod]
+    public void Each_result_draws_its_own_pin_and_its_own_second_line()
+    {
+        var (app, dir) = Launch("ontop-inks", "[" + Pinned + "," + Stopped + "," + Refused + "," + Quiet + "]");
+        using var _ = app;
+        (Ink Glyph, Ink Strike, Ink Triangle) Draw(string text, string line)
+        {
+            var (h, pane) = Show(app, dir);
+            Assert.IsTrue(Host.Until(() => pane.Name == text, 2500), $"the pop-up says '{pane.Name}', not '{text}'. Log:\n" + Tail(dir));
+            StringAssert.StartsWith(pane.Properties.HelpText.ValueOrDefault ?? "", line);
+            if (line.Length == 0) Assert.AreEqual("", pane.Properties.HelpText.ValueOrDefault ?? "", "this result has a second line");
+            double s = Win32.GetDpiForWindow(h) / 96.0;
+            byte[] last = Array.Empty<byte>();
+            Assert.IsTrue(Host.Until(() => {
+                var r = pane.BoundingRectangle; var now = Win32.Grab(r.Left, r.Top, r.Width, r.Height);
+                bool same = now.AsSpan().SequenceEqual(last); last = now; return same;
+            }, 1500), "the pop-up never came to rest");
+            // the pane: a 1 DIP edge, 12 of room, the 16 DIP glyph in the middle of a 26 DIP column, 9 more to the words
+            var p = pane.BoundingRectangle; double x = p.Left + 18 * s, y = p.Top + p.Height / 2.0 - 8 * s;
+            // the strike runs corner to corner; the pin itself leaves the glyph's top left corner empty
+            return (Ink.At(x - s, y - s, 18 * s, 18 * s), Ink.At(x + 1 * s, y + 1 * s, 5 * s, 5 * s), Ink.At(p.Left + 47 * s, p.Top + p.Height / 2.0, 14 * s, p.Height / 2.0 - 5 * s));
+        }
+
+        var kept = Draw("Kept on top: Notes", "Win+Ctrl+T again to stop");
+        var stopped = Draw("No longer on top: Notes", "");
+        var refused = Draw("Can’t keep Notes on top", "Notes runs as administrator");
+        Host.Screenshot("ontop-refused-inks");
+        var quiet = Draw("Dry run: would keep Notes on top", "test run:");
+        string all = $"kept {kept}; stopped {stopped}; refused {refused}; quiet {quiet}";
+        Assert.IsTrue(kept.Glyph.Count > 10 && stopped.Glyph.Count > 10 && refused.Glyph.Count > 10 && quiet.Glyph.Count > 10, "a result has no pin: " + all);
+        Assert.IsTrue(kept.Glyph.Tint > stopped.Glyph.Tint + 0.25, "a new pin is not lit: " + all);
+        Assert.IsTrue(stopped.Strike.Count >= 3, "\"no longer on top\" is not struck through: " + all);
+        Assert.IsTrue(kept.Strike.Count == 0 && refused.Strike.Count == 0 && quiet.Strike.Count == 0, "a pin that is not a \"no longer\" is struck through: " + all);
+        Assert.IsTrue(refused.Glyph.Tint > stopped.Glyph.Tint + 0.2 && refused.Glyph.Blue > refused.Glyph.Red * 1.3, "a refusal's pin is not in the warning colour: " + all);
+        Assert.IsTrue(refused.Triangle.Count > 5 && refused.Triangle.Blue > refused.Triangle.Red * 1.3, "a refusal's reason has no warning mark before it: " + all);
+        Assert.IsTrue(quiet.Glyph.Tint < kept.Glyph.Tint - 0.25 && quiet.Glyph.Strong < stopped.Glyph.Strong * 0.95, "a dry run's pin is not the paler one: " + all);
+    }
+
     /// BAR-125, 128: over the hidden pill while the bar is away, and up with the bar when it comes.
     [TestMethod]
     public void It_rises_with_a_bar_that_comes_up_under_it()

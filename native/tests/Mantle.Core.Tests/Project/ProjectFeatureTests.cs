@@ -558,4 +558,35 @@ public class ProjectFeatureTests
             Assert.False(k.B("open"));
         });
     }
+
+    [Fact]
+    public void A_game_that_starts_on_the_question_puts_it_back_and_Win_P_is_Windows_own_until_it_ends_PROJ_002_003_049() => T(async k => {
+        Assert.Contains("Win+P", k.R.Host.Wanted().Chords);
+        await k.Open();
+        await k.Pick("clone");
+        await k.R.Host.RestAllAsync("a made-up game runs");
+        Assert.Equal(TimeSpan.FromSeconds(2), k.R.Platform.Calls.Single(c => c.Verb == "sysdisplay.revert").Timeout);
+        Assert.DoesNotContain("Win+P", k.R.Host.Wanted().Chords);
+        Assert.True(k.R.Logged("Win+P is Windows' own again"));
+        Assert.Equal((true, "resting while a made-up game runs"), k.Health);
+        k.Chord();                                                          // a press the helper still had on its way opens nothing over the game
+        await Yield();
+        Assert.False(k.B("open"));
+
+        await k.R.Host.WakeAllAsync("the made-up game ended");
+        Assert.DoesNotContain("Win+P", k.R.Host.Wanted().Chords);           // not before the pop-up is there again
+        await k.Do("ready", new JsonObject { ["ok"] = true });
+        Assert.Contains("Win+P", k.R.Host.Wanted().Chords);
+        k.Chord();
+        Assert.True(k.B("open"));
+    });
+
+    [Fact]
+    public void After_a_stop_opening_it_says_so_and_that_Windows_is_back_PROJ_050() => T(async k => {
+        await k.R.Host.StopAllAsync("quit");
+        var a = await k.Do("open");
+        Assert.False(a.Ok);
+        Assert.Equal("Project (Win+P) is stopped (Mantle put Windows back)", a.Error);
+        Assert.False(k.B("open"));
+    });
 }

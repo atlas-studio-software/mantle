@@ -19,7 +19,9 @@ namespace Mantle.Core.Features.OnTop;
 /// <c>pins</c> on every change and the next start keeps those still on top (adopt); a rest (a game) takes them off top
 /// and the wake puts back the ones that are still the same window. --test: the sidecar is passive, so a real window is a
 /// dry run. MANTLE_TEST_ONTOP_FAKE=1 (--test only) answers <c>ontop.set</c> and <c>ontop.check</c> as a made-up Windows
-/// that accepts every pin and changes nothing, so the badge and "Stop keeping on top" can be tested.
+/// that accepts every pin and changes nothing, so the badge and "Stop keeping on top" can be tested; with
+/// MANTLE_TEST_ONTOP_FIRST=&lt;words&gt; it thinks 2 s about the first one and refuses it in those words, so the menu's
+/// progress line and its refusal can be tested too.
 /// </summary>
 [Feature("ontop", "Keep a window on top (Win+Ctrl+T)", true, Chords = new[] { Chord }, Rest = true)]
 public sealed class OnTopFeature : IFeature
@@ -40,6 +42,7 @@ public sealed class OnTopFeature : IFeature
     string _lastSweepErr = "";
     readonly HashSet<string> _fakeTop = new(StringComparer.Ordinal);
     bool _fake;
+    string? _fakeRefusal;   // --test with the made-up Windows only: it refuses the first ontop.set in these words, after 2 s (null = none to refuse)
     string? _toastErr;   // why the last pop-up could not be drawn (ontop.js winErr); null = it draws
 
     JsonObject State() => new() {
@@ -54,6 +57,11 @@ public sealed class OnTopFeature : IFeature
         if (_fake && verb == "ontop.set") {
             string h = args["hwnd"]?.ToString() ?? "";
             bool on = args["on"]?.GetValue<bool>() ?? false;
+            if (_fakeRefusal is { } no) {
+                _fakeRefusal = null;
+                await Task.Delay(TimeSpan.FromSeconds(2), _time).ConfigureAwait(true);
+                return PlatformReply.Fail(PlatformOutcome.Failed, no);
+            }
             bool was = _fakeTop.Contains(h);
             if (on) _fakeTop.Add(h); else _fakeTop.Remove(h);
             _ctx.Log($"test fixture (MANTLE_TEST_ONTOP_FAKE): would {(on ? "keep" : "stop keeping")} window {h} on top; nothing in Windows changed");
@@ -84,6 +92,7 @@ public sealed class OnTopFeature : IFeature
         _ctx = ctx;
         _host = SynchronizationContext.Current;
         _fake = ctx.Flags.Test && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_FAKE") == "1";
+        _fakeRefusal = _fake && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_FIRST") is { Length: > 0 } first ? first : null;
         if (_fake) ctx.Log("a --test run with MANTLE_TEST_ONTOP_FAKE=1: keep on top answers as a made-up Windows; no window is changed");
         ctx.Health(true, "Win+Ctrl+T or right-click an app on the bar keeps its window on top");
         _core = new OnTopCore(Send, ctx.Log, l => {

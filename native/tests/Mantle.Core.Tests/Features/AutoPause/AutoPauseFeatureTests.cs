@@ -35,6 +35,11 @@ public class AutoPauseFeatureTests
         public Action<JsonObject>? OnMedia;
         public Func<Task<AutoPauseCoexist.Verdict>> Check = () => Task.FromResult(Free);
         public readonly List<int> Binds = new();
+        /// The link's network: none (every ask refused, nothing binds, no ports) unless a test gives a made-up one before the start.
+        public LinkGet? Get;
+        public AutoPauseBind? Bind;
+        public IReadOnlyList<int> Ports = Array.Empty<int>();
+        public HostClock Clock = null!;
         public void Ms(double ms) { for (double t = 0; t < ms; t += 50) T.AdvanceMs(Math.Min(50, ms - t)); }
         public List<JsonObject> Controls => R.Platform.Calls.Where(c => c.Verb == "media").Select(c => JsonNode.Parse(c.ArgsJson)!.AsObject()).ToList();
         public void Play(params JsonObject[] s) { Media = M(s); OnMedia?.Invoke(Media); }
@@ -47,14 +52,14 @@ public class AutoPauseFeatureTests
 
     static void T(Func<Kit, Task> body, Action<Kit>? before = null, int? quiet = null) => HostLoop.Run(async (loop, time) =>
     {
-        var k = new Kit { T = time, R = new Rig(time) };
+        var k = new Kit { T = time, R = new Rig(time), Clock = new HostClock(time, loop) };
         k.R.Platform.Start();
         k.R.Platform.Answer("media", "{\"ok\":true,\"dryRun\":true}");
         k.R.Platform.Answer("autopause.peaks", Loud);
         before?.Invoke(k);
-        var h = new AutoPauseFeature.Host(Clock: new HostClock(time, loop), Check: () => k.Check(),
-            Get: (port, route, ms, c) => Task.FromResult(LinkReply.Failed("ECONNREFUSED")),
-            Bind: (p, _) => { k.Binds.Add(p); return null; }, Ports: Array.Empty<int>(), StartQuietMs: quiet,
+        var h = new AutoPauseFeature.Host(Clock: k.Clock, Check: () => k.Check(),
+            Get: k.Get ?? ((port, route, ms, c) => Task.FromResult(LinkReply.Failed("ECONNREFUSED"))),
+            Bind: k.Bind ?? ((p, _) => { k.Binds.Add(p); return null; }), Ports: k.Ports, StartQuietMs: quiet,
             NowPlaying: new AutoPauseFeature.Media(() => k.Media, fn => { k.OnMedia = fn; return new Unsub(() => k.OnMedia = null); }));
         var a = typeof(AutoPauseFeature).GetCustomAttribute<FeatureAttribute>()!;
         k.R.Host.Load(new[] { FeatureDescriptor.Of(a, () => k.F = new AutoPauseFeature(h), AutoPauseFeature.Options) });
@@ -584,4 +589,239 @@ public class AutoPauseFeatureTests
         Assert.Equal("made-up reason", (await sp.Play()).Reason);
         Assert.Equal("playing", sp.State());                                          // a refused command changes nothing
     });
+
+    // ---- the switch, the option and the stop as a person meets them (AUTO-001, 003, 008..010, 025, 081, 083, 088, 093, 099)
+
+    static void Private(object o, string field, object? value) => o.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(o, value);
+    static object? Private(object o, string field) => o.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(o);
+    static async Task<(bool Ok, bool On, string? Reason)> Turn(Kit k, bool on)
+    {
+        var r = await Call(k, "autopause.switch", on ? "{\"on\":true}" : "{\"on\":false}");
+        return (r.GetProperty("ok").GetBoolean(), r.GetProperty("on").GetBoolean(), r.TryGetProperty("reason", out var w) ? w.GetString() : null);
+    }
+
+    [Fact]
+    public void Switched_off_it_is_still_off_after_a_restart_AUTO_001()
+    {
+        MemoryStores? left = null;
+        T(async k =>
+        {
+            Assert.Equal("idle", (await Call(k, "autopause.status")).GetProperty("state").GetString());   // a new PC: on by itself
+            Assert.Equal((true, false, null), await Turn(k, false));
+            left = k.R.Stores;
+        });
+        T(async k =>
+        {
+            Assert.Equal("off", (await Call(k, "autopause.status")).GetProperty("state").GetString());
+            k.Ms(300);
+            k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+            k.Ms(3000);
+            Assert.Empty(k.Controls);                                                   // off really is off: Spotify is left alone
+        }, before: k => { foreach (var kv in left!.All) k.R.Stores.All[kv.Key] = kv.Value; });
+    }
+
+    [Fact]
+    public void An_odd_stored_choice_counts_as_media_AUTO_003()
+    {
+        foreach (var (stored, mode) in new (JsonNode, string)[] { ("ANY", "media"), ("all", "media"), ("", "media"), (1, "media"), (true, "media"), ("any", "any") })
+            T(async k =>
+            {
+                var st = await Call(k, "autopause.status");
+                Assert.Equal((mode, mode), (st.GetProperty("apps").GetString(), st.GetProperty("mode").GetString()));
+                Assert.Equal(mode == "any" ? "On: Spotify pauses while any other app makes a sound" : "On: Spotify pauses while another app plays video or sound", st.GetProperty("words").GetString());
+            }, before: k => k.R.Stores.Get("features\\autopause.json").Put("apps", stored.DeepClone()));
+    }
+
+    /// The feature's own context with nothing changed but the feature list it is given (null = a host without one).
+    public interface IWithHost : IFeatureContext, IFeatureHostAccess { }
+    public class CtxProxy : DispatchProxy
+    {
+        public IFeatureContext Real = null!;
+        public IFeatureDirectory? List;
+        protected override object? Invoke(MethodInfo? m, object?[]? args) =>
+            m!.Name == "get_Features" ? List : m.Invoke(Real, args);
+    }
+    sealed class Directory : IFeatureDirectory
+    {
+        public Func<bool, FeatureAnswer> Set = null!;
+        public IReadOnlyList<FeatureInfo> List() => Array.Empty<FeatureInfo>();
+        public FeatureAnswer SetEnabled(string name, bool on) { Assert.Equal("autopause", name); return Set(on); }
+        public ValueTask<FeatureAnswer> SetOptionAsync(string name, string key, JsonElement value) => throw new NotSupportedException();
+        public ValueTask<FeatureAnswer> RestartAsync(string name) => throw new NotSupportedException();
+        public IDisposable OnChange(Action<string, string> handler) => new Unsub(() => { });
+    }
+
+    [Fact]
+    public void A_switch_that_is_refused_or_throws_says_why_and_stays_on_AUTO_008_009_010() => T(async k =>
+    {
+        var real = (IFeatureContext)Private(k.F, "_ctx")!;
+        var plain = DispatchProxy.Create<IFeatureContext, CtxProxy>();
+        ((CtxProxy)(object)plain).Real = real;
+        Private(k.F, "_ctx", plain);                                                    // a host with no feature list at all
+        Assert.Equal((false, true, "this Mantle can only switch it in Settings (Win+I)"), await Turn(k, false));
+
+        var with = DispatchProxy.Create<IWithHost, CtxProxy>();
+        var list = new Directory();
+        ((CtxProxy)(object)with).Real = real; ((CtxProxy)(object)with).List = list;
+        Private(k.F, "_ctx", with);
+        const string put = "Spotify auto-pause was stopped when Mantle put Windows back; it comes back when Mantle restarts";
+        list.Set = _ => new FeatureAnswer(false, put);
+        Assert.Equal((false, true, put), await Turn(k, false));
+        list.Set = _ => new FeatureAnswer(false, null);
+        Assert.Equal((false, true, "the switch did not move"), await Turn(k, false));
+        list.Set = _ => new FeatureAnswer(false, "");
+        Assert.Equal((false, true, "the switch did not move"), await Turn(k, false));
+        list.Set = _ => throw new Mantle.Core.Platform.SaidException("made-up: the settings file is locked");
+        Assert.Equal((false, true, "made-up: the settings file is locked"), await Turn(k, false));
+
+        Private(k.F, "_ctx", real);
+        Assert.Equal("idle", (await Call(k, "autopause.status")).GetProperty("state").GetString());
+        Assert.Equal((true, false, null), await Turn(k, false));                        // the real switch still moves
+    });
+
+    [Fact]
+    public void Nothing_but_another_apps_sound_or_media_session_ever_pauses_AUTO_025() => T(k =>
+    {
+        k.R.Platform.Answer("autopause.peaks", "{\"ok\":true,\"warming\":false,\"sessions\":[]}");   // no other app makes a sound
+        k.Ms(300);
+        var heard = (List<(string Ev, Action<Mantle.Core.Platform.PlatformEvent> Fn)>)Private(k.R.Platform, "_events")!;
+        Assert.Equal(new[] { "chord", "key", "switcher" }, heard.Select(h => h.Ev).OrderBy(v => v, StringComparer.Ordinal));   // the host's own three: the feature itself listens to no unplug, lock, call or device
+        foreach (var ev in new[] { "devices", "audio", "qs", "session", "lock", "power", "display", "focus" }) k.R.Platform.Raise(ev, "{\"locked\":true,\"present\":false}");
+        k.Ms(20000);
+        Assert.Empty(k.Controls);
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "paused", "Google Chrome"));    // a session that is not playing is no trigger either
+        k.Ms(5000);
+        Assert.Empty(k.Controls);
+        k.R.Platform.Answer("autopause.peaks", Loud);
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+        k.Ms(1000);
+        Assert.Contains(k.Controls, c => Str(c["action"]) == "pause");                  // and the one real trigger works in the same run
+        Assert.Equal(new[] { "autopause.peaks", "media" }, k.R.Platform.Calls.Select(c => c.Verb).Distinct().OrderBy(v => v, StringComparer.Ordinal));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Stopping_leaves_the_link_first_so_the_app_that_takes_over_keeps_the_pause_AUTO_081()
+    {
+        var net = new FakeNet(); var other = new FakeSpotify();
+        T(async k =>
+        {
+            k.Ms(1000);
+            Assert.Equal("host", (await Call(k, "autopause.status")).GetProperty("role").GetString());
+            var q = new LinkApp("quartz", Ap.Ports, other, net, k.Clock);
+            await q.Link.Start();
+            Assert.Equal("client", q.Link.Role);
+            Hold(k);
+            await q.Hold(true);                                                         // a video in the browser too
+            k.Ms(500);
+            other.State = "paused";                                                     // the one Spotify, as the other app sees it once it hosts
+            await k.R.Host.StopAllAsync("Mantle quits");
+            k.Ms(AutoPauseLink.ReelectMs + 1000);
+            Assert.DoesNotContain(k.Controls, c => Str(c["action"]) == "play");         // hand-back first would have started Spotify under the video
+            Assert.Equal(("host", true), (q.Link.Role, q.Engine.Snapshot(k.Clock.NowMs).WePaused));
+            await q.Hold(false);
+            Assert.Equal("quartz:1", Ap.J(other.Plays));                                // and it is the one that starts Spotify again
+            await q.Link.Stop("done");
+        }, before: k => { k.Ports = Ap.Ports; k.Get = net.GetFor("mantle"); k.Bind = net.BindFor("mantle"); });
+    }
+
+    [Fact]
+    public void A_look_or_a_hand_back_that_throws_is_logged_and_the_feature_goes_on_AUTO_083() => T(async k =>
+    {
+        k.Ms(300);
+        var pids = Private(k.F, "_pids");
+        Private(k.F, "_pids", null);                                                    // every look with a sound in it now throws
+        k.Play(S(Sp, "playing", "Spotify"), S("Chrome", "playing", "Google Chrome"));
+        k.Ms(1000);
+        Assert.True(k.R.Logged("a tick threw: "));
+        Assert.Empty(k.Controls);
+        Private(k.F, "_pids", pids);
+        k.Ms(1000);
+        Assert.Contains(k.Controls, c => Str(c["action"]) == "pause");                  // the next look works by itself
+
+        var tracks = (System.Collections.IDictionary)Private(Private(k.F, "_engine")!, "_tracks")!;
+        tracks["made-up"] = null;                                                       // the hand-back now throws
+        Assert.Equal((true, false, null), await Turn(k, false));
+        k.Ms(500);
+        Assert.True(k.R.Logged("handing Spotify back threw: "));
+        tracks.Remove("made-up");
+        Assert.Equal("off", (await Call(k, "autopause.status")).GetProperty("state").GetString());
+        Assert.Equal((true, true, null), await Turn(k, true));
+        k.Ms(1000);
+        Assert.Equal("holding", (await Call(k, "autopause.status")).GetProperty("state").GetString());   // still doing its job
+    });
+
+    [Fact]
+    public void The_helper_is_looked_for_every_15_s_and_at_once_when_switched_on_AUTO_088()
+    {
+        int looks = 0;
+        T(async k =>
+        {
+            Assert.Equal(1, looks);
+            await Turn(k, false);
+            Assert.Equal(1, looks);
+            await Turn(k, true);
+            Assert.Equal(2, looks);                                                     // no wait for the next round
+            k.Ms(14900); Assert.Equal(2, looks);
+            k.Ms(150); Assert.Equal(3, looks);
+            k.Ms(15000); Assert.Equal(4, looks);
+        }, before: k => k.Check = () => { looks++; return Task.FromResult(Free); });
+    }
+
+    [Fact]
+    public void While_the_helper_is_in_charge_Mantle_asks_and_answers_nobody_AUTO_093()
+    {
+        var net = new FakeNet();
+        async Task<bool> Answers(Kit k) { var r = await net.GetFor("someone")(Ap.Ports[0], "/ping", 600, default); k.Ms(50); return r.Code == 200; }
+        T(async k =>
+        {
+            k.Ms(16000);
+            Assert.DoesNotContain(net.Routes, r => r.StartsWith("mantle ", StringComparison.Ordinal));
+            Assert.False(await Answers(k));
+            k.Check = () => Task.FromResult(Free);
+            k.Ms(15000);
+            Assert.Equal(Ap.Ports.Select(p => $"mantle {p}/ping"), net.Routes.Where(r => r.StartsWith("mantle ", StringComparison.Ordinal)));   // all four asked once, nobody there
+            Assert.True(await Answers(k));
+            k.Check = () => Task.FromResult(Helper);
+            k.Ms(15000);
+            Assert.False(await Answers(k));                                             // the port is free again
+            Assert.Equal("standby", (await Call(k, "autopause.status")).GetProperty("state").GetString());
+        }, before: k => { k.Ports = Ap.Ports; k.Get = net.GetFor("mantle"); k.Bind = net.BindFor("mantle"); k.Check = () => Task.FromResult(Helper); });
+    }
+
+    [Fact]
+    public void Two_apps_playing_reach_the_host_as_one_hold_and_Mantle_leaves_Spotify_alone_AUTO_099()
+    {
+        var net = new FakeNet(); var sp = new FakeSpotify();
+        const string two = "{\"ok\":true,\"warming\":false,\"sessions\":[{\"pid\":500,\"sys\":false,\"active\":true,\"peak\":0.5,\"chain\":[{\"pid\":500,\"exe\":\"one.exe\",\"pkg\":null}]}," +
+            "{\"pid\":600,\"sys\":false,\"active\":true,\"peak\":0.5,\"chain\":[{\"pid\":600,\"exe\":\"two.exe\",\"pkg\":null}]}]}";
+        const string none = "{\"ok\":true,\"warming\":false,\"sessions\":[]}";
+        T(async k =>
+        {
+            var q = new LinkApp("quartz", Ap.Ports, sp, net, k.Clock);
+            await q.Link.Start();
+            k.Check = () => Task.FromResult(Free);
+            k.Ms(15000 + 5000);
+            Assert.Equal("client", (await Call(k, "autopause.status")).GetProperty("role").GetString());
+            k.R.Platform.Answer("autopause.peaks", two);
+            k.Ms(5000);
+            var st = await Call(k, "autopause.status");
+            Assert.Equal(2, st.GetProperty("detail").GetProperty("holds").GetArrayLength());
+            Assert.Equal("Paused while 2 apps play (Quartz pauses it)", st.GetProperty("words").GetString());
+            string[] Sent(string what) => net.Routes.Where(r => r.StartsWith("mantle ", StringComparison.Ordinal) && r.Contains(what)).ToArray();
+            Assert.Equal(new[] { $"mantle {Ap.Ports[0]}/pause?src=mantle&can=host" }, Sent("/pause"));
+            Assert.Equal(("paused", "quartz:1"), (sp.State, Ap.J(sp.Pauses)));
+            k.R.Platform.Answer("autopause.peaks", none);
+            k.Ms(10000);
+            Assert.Single(Sent("/resume?src=mantle"));
+            Assert.Equal(("playing", "quartz:1"), (sp.State, Ap.J(sp.Plays)));
+            Assert.Empty(k.Controls);                                                   // Mantle itself never touched Spotify
+            await q.Link.Stop("done");
+        }, before: k =>
+        {
+            k.Ports = Ap.Ports; k.Get = net.GetFor("mantle"); k.Bind = net.BindFor("mantle"); k.Check = () => Task.FromResult(Helper);
+            k.R.Platform.Answer("autopause.peaks", none);
+            k.R.Stores.Get("features\\autopause.json").Put("apps", "any");
+        });
+    }
 }

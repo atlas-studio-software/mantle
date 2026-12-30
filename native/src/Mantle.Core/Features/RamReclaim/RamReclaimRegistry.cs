@@ -54,7 +54,7 @@ public sealed class RamGuard : IRamRegistry
 
 /// <summary>Windows' registry, in process (Electron ran reg.exe for each step). A missing key or value is "not set"; a
 /// refusal is never read as "not set". Every change is flushed, so a power cut cannot bring Mantle's value back after its undo
-/// record is gone. Reached only through <see cref="RamGuard"/>; no test makes one.</summary>
+/// record is gone. Reached only through <see cref="RamGuard"/>; a test makes one only in the cloud, on a made-up key.</summary>
 sealed class WindowsRamRegistry : IRamRegistry
 {
     public RamValue Read(string hive, string key, string name)

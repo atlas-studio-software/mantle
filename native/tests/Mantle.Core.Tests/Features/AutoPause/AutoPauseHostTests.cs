@@ -457,4 +457,40 @@ public class AutoPauseHostTests
         Assert.StartsWith("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: ", text);
         Assert.EndsWith("\r\n\r\n{\"ok\":true,\"reason\":\"PC’s\"}", text);
     }
+
+    [Fact]
+    public void Now_carries_every_field_and_an_exact_empty_shape_AUTO_117() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time); r.Host.Start();
+        Assert.Equal("{\"ok\":true,\"source\":\"\",\"title\":\"\",\"artist\":\"\",\"album\":\"\",\"status\":\"none\",\"positionMs\":0,\"durationMs\":0,\"canNext\":false,\"canPrev\":false," +
+            "\"canPlayPause\":false,\"held\":false,\"art\":null,\"artHash\":\"\"}", (await r.Call("/now")).Json!.ToJsonString());
+        JsonObject Song(string can) => JsonNode.Parse("{\"sessions\":[{\"aumid\":\"Made.Up\",\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Album\",\"status\":\"paused\"," +
+            "\"timeline\":{\"positionMs\":61000,\"durationMs\":200000},\"can\":" + can + ",\"artKey\":\"k\",\"artwork\":\"data:image/png;base64,QUJD\"}]}")!.AsObject();
+        r.Media = Song("{\"next\":false,\"previous\":true,\"toggle\":false,\"play\":true}");
+        var a = (await r.Call("/now")).Json!;
+        Assert.Equal("{\"ok\":true,\"source\":\"Made.Up\",\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Album\",\"status\":\"paused\",\"positionMs\":61000,\"durationMs\":200000," +
+            "\"canNext\":false,\"canPrev\":true,\"canPlayPause\":true,\"held\":false,\"art\":\"QUJD\",\"artMime\":\"image/png\",\"artHash\":\"6b\"}", a.ToJsonString());
+        r.Media = Song("{\"next\":true}");
+        await r.Call("/pause?src=quartz");                                              // held while the song waits
+        var b = (await r.Call("/now")).Json!;
+        Assert.Equal((true, false, false, true), ((bool)b["canNext"]!, (bool)b["canPrev"]!, (bool)b["canPlayPause"]!, (bool)b["held"]!));
+        await r.Call("/resume?src=quartz");
+        Assert.False((bool)(await r.Call("/now")).Json!["held"]!);
+    });
+
+    [Fact]
+    public void A_route_that_throws_answers_500_in_plain_words_and_the_next_one_works_AUTO_123() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new Rig(loop, time);
+        bool broken = true;
+        var host = new AutoPauseHost(new AutoPauseHost.Deps(r.Engine, () => (true, "playing", "Spotify.exe"), () => broken ? throw new InvalidOperationException("made-up title") : null,
+            _ => Task.FromResult(SpotifyResult.Done), r.Logs.Add, () => r.Clock.NowMs, r.Clock, r.Net.BindFor("mantle"), P, "mantle"));
+        host.Start();
+        var a = (await host.Handle(Ap.Req("/now", P[0])))!;
+        Assert.Equal((500, false, "mantle could not do that"), (a.Code, (bool)a.Json!["ok"]!, (string)a.Json!["reason"]!));
+        Assert.Contains(r.Logs, l => l.StartsWith("a compatible-API request threw: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Logs, l => l.Contains("made-up title"));                // the log names no title
+        broken = false;
+        Assert.Equal(200, (await host.Handle(Ap.Req("/now", P[0])))!.Code);
+    });
 }

@@ -31,6 +31,49 @@ public class AutoPauseEngineTests
     static AutoPauseSource Browser(double peak, string status = "playing") => new("Chrome", "browser", "Chrome", status, null, peak);
     static AutoPauseSource AnyApp(double peak) => new("game.exe", "app", "Game", null, null, peak);
 
+    // AUTO-057. The windows are 3 s to the millisecond: a sound or a moving position counts up to and at 3,000 ms, not after.
+    [Fact]
+    public void A_sound_counts_for_3_s_and_a_position_only_while_it_really_moves()
+    {
+        static bool Real(Rig r) => Assert.Single(r.E.Snapshot(r.Now).Tracks).Real;
+
+        var a = new Rig { Now = 1000 };
+        a.Tick(Media(0.5));
+        a.Now = 4000; a.Tick(Media(0));
+        Assert.True(Real(a));
+        a.Now = 4001; a.Tick(Media(0));
+        Assert.False(Real(a));
+
+        // Three readings, two moves: the position alone is enough, and it too runs out after 3 s.
+        var b = new Rig { Now = 1000 };
+        b.Tick(Media(-1, "playing", 0));
+        b.Now = 2000; b.Tick(Media(-1, "playing", 51));
+        Assert.False(Real(b));                                                // one move proves nothing
+        b.Now = 3000; b.Tick(Media(-1, "playing", 102));
+        Assert.True(Real(b));
+        b.Now = 6000; b.Tick(Media(-1, "playing", 102));
+        Assert.True(Real(b));
+        b.Now = 6001; b.Tick(Media(-1, "playing", 102));
+        Assert.False(Real(b));
+
+        // Steps of 50 ms are a clock's jitter, not a video that plays.
+        var c = new Rig { Now = 1000 };
+        for (int i = 0; i < 6; i++) { c.Tick(Media(-1, "playing", i * 50)); c.Now += 1000; }
+        Assert.False(Real(c));
+
+        // Two moves more than 3 s apart are two jumps, not a video that plays.
+        var d = new Rig { Now = 1000 };
+        d.Tick(Media(-1, "playing", 0));
+        d.Now = 2000; d.Tick(Media(-1, "playing", 1000));
+        d.Now = 5001; d.Tick(Media(-1, "playing", 2000));
+        Assert.False(Real(d));
+
+        // A moving position on a paused page is somebody dragging the slider.
+        var e = new Rig { Now = 1000 };
+        for (int i = 0; i < 4; i++) { e.Tick(Media(-1, "paused", i * 1000)); e.Now += 500; }
+        Assert.False(Real(e));
+    }
+
     [Fact]
     public void Audio_above_the_threshold_pauses_within_one_tick_and_below_it_never()
     {

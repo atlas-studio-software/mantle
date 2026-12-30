@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -550,4 +551,23 @@ public class AppPowerFeatureTests
             t["apppower.rules"].Items.Select(i => i.Item.Label + ": " + i.Item.Help));
         Assert.False(t["apppower.reset"].Disabled || t.Has("apppower.off") || t.Has("apppower.test"));
     });
+
+    /// <summary>The helper's log goes to Mantle's log: its App power files have no line that writes to it, nor to any other
+    /// output. What a rule finds goes back as an answer, by the rule's key.</summary>
+    [Fact]
+    public void The_helpers_App_power_code_has_no_line_that_logs_APW_078()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "sidecar", "AppPower.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var writes = new Regex(@"\bLog\s*\(|\bConsole\.|\bTrace\.|\bDebug\.|\bEventLog\b|\bFile\.(Write|Append|Create|Open)|\bStreamWriter\b|\bstderr\b", RegexOptions.IgnoreCase);
+        var files = Directory.GetFiles(Path.Combine(dir!.FullName, "sidecar"), "AppPower*.cs");
+        Assert.True(files.Length >= 2, "only " + files.Length + " App power files");
+        foreach (string f in files) Assert.DoesNotMatch(writes, File.ReadAllText(f));
+        // it would see one: the helper's own log call, by its real name
+        Assert.Matches(writes, File.ReadAllText(Path.Combine(dir.FullName, "sidecar", "AltTab.cs")));
+        // the one event text it makes up itself holds the kind of error only
+        string code = File.ReadAllText(files.Single(f => Path.GetFileName(f) == "AppPower.cs"));
+        Assert.Contains("\"the App power watcher hit \" + ex.GetType().Name + \"; it carries on\"", code);
+    }
 }

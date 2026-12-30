@@ -352,12 +352,14 @@ internal sealed class OnTopToastSurface : ISurface
 
     // ------------------------------------------------------------------ ISurface
 
+    int _made;   // how many of a --test run's made-up results were drawn
     public void Show(string why)
     {
-        // a --test run with MANTLE_TEST_ONTOP_SHOW={json} draws that made-up result (--test-surface=show:ontop)
+        // a --test run with MANTLE_TEST_ONTOP_SHOW={json} draws that made-up result (--test-surface=show:ontop); a list
+        // draws its next one at every show, the last one from then on
         if (_ctx.Test && Environment.GetEnvironmentVariable("MANTLE_TEST_ONTOP_SHOW") is { Length: > 0 } raw)
         {
-            try { using var d = JsonDocument.Parse(raw); OnToast(d.RootElement.Clone()); }
+            try { using var d = JsonDocument.Parse(raw); var e = d.RootElement; OnToast((e.ValueKind == JsonValueKind.Array ? e[Math.Min(_made++, e.GetArrayLength() - 1)] : e).Clone()); }
             catch (JsonException e) { _ctx.Log.Line("MANTLE_TEST_ONTOP_SHOW is not JSON: " + PlatformWords.Kind(e)); }
             return;
         }

@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Mantle.UiTests.Clipboard;
@@ -152,5 +154,96 @@ public class ProjectPopupTests
         var mon = Win32.MonitorRect(r.App.Hwnd);
         Mouse.Click(new Point(Math.Max(mon.Left + 40, b.Left - 120), b.Top + b.Height / 2));
         r.Gone("a click outside did not close it");
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr WindowLong(IntPtr h, int index);
+
+    [TestMethod]
+    public void It_stands_under_the_bar_off_the_taskbar_and_says_what_each_choice_does()
+    {
+        using var r = Rig.Up("uitest-project-place", Two, keys: null);
+        var w = r.Open();
+        IntPtr h = r.Shown();
+        long style = WindowLong(h, -16).ToInt64(), ex = WindowLong(h, -20).ToInt64();
+        Assert.AreEqual(0L, style & 0x00470000L, $"it has a title bar, or can be sized, minimised or maximised (style {style:X})");
+        Assert.AreEqual(0x88L, ex & 0x88L, $"it is on the taskbar, or not on top (style {ex:X})");
+
+        double scale = Win32.GetDpiForWindow(h) / 96.0;
+        var card = El(w, "project.panel");
+        var c = card.BoundingRectangle;
+        var work = FrameProbe.WorkArea();
+        Assert.AreEqual(340 * scale, c.Width, 2, "the card's width");
+        Assert.AreEqual(work.Right - 12 * scale, c.Right, 2, "the card is not 12 in from the right");
+        var pill = r.App.Find("bar.pill").BoundingRectangle;
+        Assert.IsTrue(c.Top >= pill.Bottom && c.Top - pill.Bottom <= 24 * scale, $"the card's top {c.Top} is not just under the bar's {pill.Bottom}");
+
+        Assert.IsTrue(card.Properties.IsDialog.ValueOrDefault, "a screen reader is not told it is a dialog");
+        Assert.AreEqual("Project", card.Name, "the dialog has no name");
+        foreach (var (id, tip) in new[] {
+            ("internal", "Show everything on this screen only"), ("clone", "Show the same thing on both screens"),
+            ("extend", "Use both screens as one wide desktop"), ("external", "Show everything on the second screen only") })
+            Assert.AreEqual(tip, Row(w, id).Properties.HelpText.ValueOrDefault, "the tooltip of " + id);
+        var cast = El(w, "project.cast");
+        Assert.AreEqual("Connect to a wireless display", cast.Name);
+        Assert.AreEqual("Opens Windows' own Cast panel (Win+K)", cast.Properties.HelpText.ValueOrDefault);
+        Assert.AreEqual(LiveSetting.Polite, El(w, "project.note").Properties.LiveSetting.ValueOrDefault, "a screen reader does not hear the note");
+        r.Has("opened (cold) via Win+P: shown ", "the opening is not logged with its times");
+
+        Click(Row(w, "clone"));
+        Says(w, "project.title", "Keep these display settings?");
+        Assert.AreEqual(LiveSetting.Polite, El(w, "project.text").Properties.LiveSetting.ValueOrDefault, "a screen reader does not hear the question");
+    }
+
+    [TestMethod]
+    public void Up_Left_Right_End_Space_and_Enter_on_Revert_and_Cast_do_what_Windows_does()
+    {
+        using var r = Rig.Up("uitest-project-allkeys", Two, keys: "1");
+        var w = r.Open();
+        void Front() => Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.Shown(), 3000), "the pop-up did not get the keyboard");
+        void To(VirtualKeyShort key, string id) { Keyboard.Type(key); Assert.IsTrue(Host.Until(() => Chosen(w, id), 2000), $"{key} did not move to {id}"); }
+        Front();
+        Assert.IsTrue(Host.Until(() => Chosen(w, "extend"), 2000), "the layout in use is not the one chosen first");
+        To(VirtualKeyShort.UP, "clone");
+        To(VirtualKeyShort.LEFT, "internal");
+        To(VirtualKeyShort.UP, "external");                                 // round the top
+        To(VirtualKeyShort.RIGHT, "internal");                              // and the bottom
+        To(VirtualKeyShort.END, "external");
+        Keyboard.Type(VirtualKeyShort.SPACE);
+        Says(w, "project.title", "Keep these display settings?");
+
+        // the list and Cast are gone while it asks, Keep has the keyboard, and Enter on Revert is Revert
+        Assert.IsTrue(Host.Until(() => Try(w, "project.cast") == null && Try(w, "project.row.clone") == null, 2000), "the list or the Cast button is still there while it asks");
+        bool On(string id) => Host.Until(() => Try(w, id)?.Properties.HasKeyboardFocus.ValueOrDefault == true, 2000);
+        Assert.IsTrue(On("project.keep"), "Keep does not have the keyboard");
+        for (int i = 0; i < 3 && Try(w, "project.revert")?.Properties.HasKeyboardFocus.ValueOrDefault != true; i++) { Keyboard.Type(VirtualKeyShort.TAB); Host.Until(() => Try(w, "project.revert")?.Properties.HasKeyboardFocus.ValueOrDefault == true, 400); }
+        Assert.IsTrue(On("project.revert"), "Tab does not reach Revert");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        Says(w, "project.note", "Test run: put back (nothing changed)");
+        r.Gone("the pop-up stayed after Revert");
+
+        w = r.Open();
+        Front();
+        El(w, "project.cast").Focus();
+        Assert.IsTrue(On("project.cast"), "the Cast button cannot take the keyboard");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        r.Has("would open Windows' Cast panel (Win+K)", "Enter on the Cast button did not ask for Windows' own panel");
+        r.Gone("the pop-up stayed after Cast");
+    }
+
+    [TestMethod]
+    public void The_pointer_on_a_row_chooses_it_and_a_grey_row_is_left_alone()
+    {
+        using var r = Rig.Up("uitest-project-hover", Two.Replace("\"clone\",", "").Replace("{},", "{\"clone\":\"made-up reason\"},"), keys: null);
+        var w = r.Open();
+        Assert.IsTrue(Host.Until(() => Chosen(w, "extend"), 2000), "the layout in use is not the one chosen first");
+        void Over(string id) { var b = Row(w, id).BoundingRectangle; FrameProbe.MoveTo(b.X + b.Width / 2 - 4, b.Y + b.Height / 2); FrameProbe.MoveTo(b.X + b.Width / 2, b.Y + b.Height / 2); }
+        Over("internal");
+        Assert.IsTrue(Host.Until(() => Chosen(w, "internal"), 2000), "the pointer on PC screen only does not choose it");
+        Assert.AreEqual("Made-up reason", Row(w, "clone").Properties.HelpText.ValueOrDefault, "the grey row does not say why");
+        Over("clone");
+        Over("external");
+        Assert.IsTrue(Host.Until(() => Chosen(w, "external"), 2000), "the pointer on Second screen only does not choose it");
+        Assert.IsFalse(Chosen(w, "clone"), "a grey row was chosen");
+        Says(w, "project.title", "Project");
     }
 }

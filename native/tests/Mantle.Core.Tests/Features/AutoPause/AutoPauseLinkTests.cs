@@ -312,4 +312,30 @@ public class AutoPauseLinkTests
         Assert.Equal((403, 403, 403), (page!.Code, nocors!.Code, rebind!.Code));
         Assert.Equal((0, 0), (sp.TotalPauses, m.Engine.Snapshot(c.NowMs).Holds.Count));
     });
+
+    /// A host that answers every /watch at once (a broken one, or one whose status keeps changing) must not spin the client.
+    [Fact]
+    public void A_host_that_answers_every_watch_at_once_is_asked_at_most_every_40_ms_AUTO_102() => HostLoop.Run(async (loop, time) =>
+    {
+        var c = Ap.Clock(loop, time);
+        int watches = 0;
+        Task<LinkReply> Get(int port, string route, int ms, System.Threading.CancellationToken cancel)
+        {
+            if (port != P[0]) return Task.FromResult(LinkReply.Failed("ECONNREFUSED"));
+            if (route.StartsWith("/watch", System.StringComparison.Ordinal)) { watches++; Assert.Equal(250000, ms); }
+            return Task.FromResult(new LinkReply(200, new JsonObject { ["ok"] = true, ["app"] = "spotify-autopause", ["server"] = "quartz", ["protocol"] = 2, ["port"] = P[0], ["sig"] = "s" + watches }));
+        }
+        var link = new AutoPauseLink(new AutoPauseLink.Options("mantle", P, () => true, () => Task.FromResult((int?)null), _ => { }, _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, Get, c));
+        await link.Start();
+        Assert.Equal("client", link.Role);
+        int first = watches;
+        for (int i = 0; i < 100; i++) time.AdvanceMs(10);
+        Assert.InRange(watches - first, 10, 1000 / 40 + 1);                          // it keeps asking, and never faster
+        Assert.Equal("s" + watches, (string)link.HostStatus!["sig"]!);         // each answer is the client's newest copy
+        await link.Stop("done");
+        int end = watches;
+        for (int i = 0; i < 20; i++) time.AdvanceMs(10);
+        Assert.Equal(end, watches);
+    });
 }
