@@ -324,12 +324,81 @@ public class ShellTests
         r.Saved["tm"] = new JsonObject { ["updateSpeed"] = speed };
         r.Start(false, false, null, Pages);
         await Open(r);
-        Assert.Equal(1, r.Count("taskmgr.snapshot"));
-        await r.Pass(front - 1); Assert.Equal(1, r.Count("taskmgr.snapshot"));
-        await r.Pass(1); Assert.Equal(2, r.Count("taskmgr.snapshot"));
-        r.Shell.View(true, false);
-        await r.Pass(behind - 1); Assert.Equal(2, r.Count("taskmgr.snapshot"));
+        await r.Pass(300);                          // the early second one
+        Assert.Equal(2, r.Count("taskmgr.snapshot"));
+        await r.Pass(front - 1); Assert.Equal(2, r.Count("taskmgr.snapshot"));
         await r.Pass(1); Assert.Equal(3, r.Count("taskmgr.snapshot"));
+        r.Shell.View(true, false);
+        await r.Pass(behind - 1); Assert.Equal(3, r.Count("taskmgr.snapshot"));
+        await r.Pass(1); Assert.Equal(4, r.Count("taskmgr.snapshot"));
+    });
+
+    static async Task Next(ShellRig r, int ms)
+    {
+        var n = r.Count("taskmgr.snapshot");
+        await r.Pass(ms - 1); Assert.Equal(n, r.Count("taskmgr.snapshot"));
+        await r.Pass(1); Assert.Equal(n + 1, r.Count("taskmgr.snapshot"));
+    }
+
+    [Fact]
+    public void The_second_list_comes_300_ms_after_the_first_so_the_rates_are_there_and_then_the_normal_beat() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        await Open(r);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Null(r.Shell.World.Prev);
+            await Next(r, 300);
+            Assert.NotNull(r.Shell.World.Prev);
+            await Next(r, 1000);
+            await Next(r, 1000);
+            r.Shell.View(false, false);
+            await r.Pass(60000);
+            r.Shell.View(true, true);               // and the same when it is shown again
+            await r.Settle();
+        }
+    });
+
+    [Fact]
+    public void A_second_list_that_is_not_read_is_asked_for_again_at_the_normal_beat() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        await Open(r);
+        r.Fail("taskmgr.snapshot", "it broke");
+        await Next(r, 300);
+        await Next(r, 1000);
+        await Next(r, 1000);
+    });
+
+    [Fact]
+    public void A_first_list_that_is_not_read_is_asked_for_again_at_the_normal_beat_and_the_one_after_it_comes_soon() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        r.Fail("taskmgr.snapshot", "it broke");
+        await Open(r);
+        await Next(r, 1000);
+        r.Answer("taskmgr.snapshot", ShellRig.Snap(1000, ShellRig.Proc(10, "notes.exe")));
+        await Next(r, 1000);
+        await Next(r, 300);
+        await Next(r, 1000);
+    });
+
+    [Fact]
+    public void Paused_there_is_no_second_list_and_a_change_of_focus_keeps_the_short_wait() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = new ShellRig(time);
+        r.Saved["tm"] = new JsonObject { ["updateSpeed"] = "paused" };
+        r.Start(false, false, null, Pages);
+        await Open(r);
+        await r.Pass(60000);
+        Assert.Equal((1, false), (r.Count("taskmgr.snapshot"), r.Shell.Ticking));
+
+        r = Rig(time);
+        await Open(r);
+        await r.Pass(100);
+        r.Shell.View(true, false);
+        await Next(r, 300);
+        await Next(r, 3000);
     });
 
     [Fact]

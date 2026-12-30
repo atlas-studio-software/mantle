@@ -21,6 +21,9 @@ public sealed partial class TaskShell
     private bool _visible, _focused, _minimized, _closed;
     // the next list has nothing to be compared with: nobody watched since the one before
     private bool _stale = true;
+    // the first list after nobody watched has nothing to be compared with: the second one comes soon, so the rates are there at once
+    private const int SecondMs = 300;
+    private bool _soon;
     private IDisposable? _timer;
     private TaskCompletionSource? _running;
     private bool _again, _fresh;
@@ -53,7 +56,7 @@ public sealed partial class TaskShell
         {
             CloseMenu();
             if (Page is { } p) Guard(_here!, p.Hidden);
-            _stale = true;
+            (_stale, _soon) = (true, false);
             Disarm();
             LeaveNet();
         }
@@ -75,7 +78,9 @@ public sealed partial class TaskShell
     {
         Disarm();
         if (!Watching || _running is not null || TickMs is not (> 0 and var ms)) return;
-        _timer = Host.Clock.Later(TimeSpan.FromMilliseconds(ms), () => { _timer = null; _ = SampleAsync(false); });
+        if (_soon) ms = Math.Min(ms, SecondMs);
+        // once only: if that second list is not read, the next one comes at the normal beat
+        _timer = Host.Clock.Later(TimeSpan.FromMilliseconds(ms), () => { _timer = null; _soon = false; _ = SampleAsync(false); });
     }
 
     /// F5, and after something was done: everything is asked again, also while updates are paused.
@@ -170,6 +175,7 @@ public sealed partial class TaskShell
         var r = await AskedAsync("taskmgr.snapshot", new JsonObject(), SnapTime).ConfigureAwait(true);
         if (r.Ok && TaskSnapshot.Parse(r.Result) is { Procs.Count: > 0 } snap)
         {
+            _soon = _stale;
             World.Put(snap, r.Result, _stale);
             _stale = false;
             _list = ReadLook.Ready;
