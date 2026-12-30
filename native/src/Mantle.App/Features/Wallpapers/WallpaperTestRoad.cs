@@ -37,11 +37,19 @@ internal sealed partial class WallpaperTestRoad : IDisposable
         _log("the test road is open");
     }
 
+    /// The test gives the file its last name and can still hold it for a moment, so it is read sharing everything.
+    static string Read(string file)
+    {
+        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var r = new StreamReader(s);
+        return r.ReadToEnd();
+    }
+
     async Task RunAsync(string file)
     {
         string name = Path.GetFileNameWithoutExtension(file);
         try {
-            string[] a = File.ReadAllText(file).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string[] a = Read(file).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             _log($"wallpaper test {name}: {await DoAsync(name, a).ConfigureAwait(false)}");
         } catch (Exception e) { _log($"wallpaper test {name}: NOT ok: {PlatformWords.Kind(e)}"); }
     }

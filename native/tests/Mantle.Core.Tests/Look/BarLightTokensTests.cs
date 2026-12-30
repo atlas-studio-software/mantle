@@ -46,7 +46,7 @@ public class BarLightTokensTests
     static readonly string[] Keys = {
         "LvBarInk", "LvBarInk2", "LvBarInk3", "LvBarInk4", "LvBarWarn", "LvBarOk", "LvBarDown",
         "LvBarFillHover", "LvBarFillOn", "LvBarFillStrong", "LvBarFillPressed", "LvBarHair", "LvBarSheen", "LvBarSheenBig",
-        "LvBarRun", "LvBarTile", "LvBarTileInk", "LvBarSunk",
+        "LvBarRun", "LvBarTile", "LvBarTileInk", "LvBarSunk", "LvBarSunkHover",
         "LvEmojiTone0", "LvEmojiTone1", "LvEmojiTone2", "LvEmojiTone3", "LvEmojiTone4", "LvEmojiTone5",   // the emoji panel's skin-tone dot
         "PlStage", "PlOnStage", "PlOnStage2", "PlOver", "PlCue", "PlOverEdge",   // Mantle Player's picture and what is drawn over it
     };
@@ -101,6 +101,9 @@ public class BarLightTokensTests
         // .app-ic is fill-2, the "+N" at rest fill-1
         Assert.Equal(Black(.08), Bar("Light", "LvBarTile"));
         Assert.Equal(Black(.05), Bar("Light", "LvBarSunk"));
+        // a button that rests on it still answers the pointer
+        Assert.Equal(Black(.10), Bar("Light", "LvBarSunkHover"));
+        Assert.Equal(Bar("Dark", "LvBarFillHover"), Bar("Dark", "LvBarSunkHover"));
     }
 
     [Fact]

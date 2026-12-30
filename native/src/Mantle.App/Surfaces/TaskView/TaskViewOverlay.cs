@@ -30,8 +30,10 @@ internal sealed class TaskViewOverlay : ITaskViewSurface
     public static bool InFront(string hwnd)
     {
         if (!long.TryParse(hwnd, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long n) || n == 0) return false;
-        IntPtr want = new(n), front = Win32.GetForegroundWindow();
-        return front != IntPtr.Zero && (front == want || Win32.GetAncestor(front, 3 /* GA_ROOTOWNER */) == want);
+        // Up through the owners: a dialog belongs to its window whatever its style (GetAncestor follows only a pop-up's owner).
+        IntPtr want = new(n), at = Win32.GetForegroundWindow();
+        for (int i = 0; i < 32 && at != IntPtr.Zero; i++) { if (at == want) return true; at = Win32.GetWindow(at, Win32.GW_OWNER); }
+        return false;
     }
 
     /// One window's icon: a data url, or the reason there is none.

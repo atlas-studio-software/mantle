@@ -55,6 +55,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
     bool _up, _landed, _retook, _saidTyping;
     bool _switching;                             // a switch to a window is asked for and not answered yet
     string? _asked;                              // the window the last switch was for
+    int _nobody;                                 // looks in a row that found no window in front at all
     IntPtr _prev;
     PhysRect _screen;
     double _scale = 1;
@@ -282,7 +283,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
         TaskViewOverlay.Instance.Made(true);
         _s = s;
         _landed = _retook = _saidTyping = _switching = false;
-        _asked = null;
+        _asked = null; _nobody = 0;
         if (_up) Park();
         _screen = ScreenFor(s.List);
         _scale = ScaleOf(_screen);
@@ -491,6 +492,10 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
     void Blurred()
     {
         var f = Win32.GetForegroundWindow();
+        // No window at all is in front after a switch: Windows has given the front away and the window that gets it has not
+        // taken it yet. Taking the keyboard back now would undo that switch, so it is looked at again, for about a second.
+        if (f == IntPtr.Zero && _asked != null && _nobody < 10) { _nobody++; Deactivated(); return; }
+        _nobody = 0;
         TaskViewFront? front = null;
         if (f != IntPtr.Zero)
         {
@@ -506,7 +511,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             case TaskViewBlur.TakeBack:
                 _retook = true;
                 if (TakeKeyboard() is { } why) { Say($"the keyboard could not be taken back ({why})"); Typing(TaskViewRules.TypingTaken); }
-                else { Say("another window took the keyboard; it was taken back"); Deactivated(); }   // looked at once more: without the front, no other loss is ever told
+                else { Say($"another window took the keyboard; it was taken back ({(f == IntPtr.Zero ? "no window was in front" : "another program's window was in front")})"); Deactivated(); }   // looked at once more: without the front, no other loss is ever told
                 break;
             case TaskViewBlur.StayWithout:
                 Say("another window took the keyboard again; the page stays without it");
@@ -551,7 +556,7 @@ internal sealed partial class TaskViewSurface : Mantle.App.Shell.ISurface
             for (var ask = first; ask is not null;)
             {
                 bool switches = ask.Verb == "activate";
-                if (switches) { SwitcherOverlay.AllowForeground(-1); _switching = true; _asked = ask.Hwnd; }   // the right to come forward is this window's to give
+                if (switches) { SwitcherOverlay.AllowForeground(-1); _switching = true; _asked = ask.Hwnd; _nobody = 0; }   // the right to come forward is this window's to give
                 CommandResult r;
                 try { r = await _ctx.CallAsync("taskview." + ask.Verb, ask.Args(s.Seq)); }
                 finally { if (switches && _s?.Seq == s.Seq) _switching = false; }           // a newer open has its own

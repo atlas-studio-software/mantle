@@ -349,7 +349,7 @@ internal sealed partial class ShotCardSurface
             ((SolidColorBrush)b.Resources["ButtonBackgroundPointerOver"]).Opacity = .9;
             ((SolidColorBrush)b.Resources["ButtonBackgroundPressed"]).Opacity = .8;
         }
-        else _ink.Dress(b, "LvBarSunk", "LvBarInk", keep: true, disabled: true);
+        else _ink.Dress(b, "LvBarSunk", "LvBarInk", keep: true, hover: "LvBarSunkHover", disabled: true);
         Named(b, id, text);
         Focusable(b); Presses(b, LevitateTokens.PressScalePill);
         return b;
