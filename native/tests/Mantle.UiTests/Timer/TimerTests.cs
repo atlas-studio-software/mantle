@@ -154,11 +154,12 @@ public class TimerTests
     // ---- the cell itself (TIMER-003, 004, 006, 007, 009) -------------------------------------------------------------------
 
     /// The time stands in a field of a fixed width, so the strip does not twitch as it counts; paused it changes its glyph and
-    /// its ink and stands still; Esc and a second press close the menu. Esc asks for the app before to have the keyboard again;
+    /// stands still, its time as strong as before (the look contract: no paler ink on the bare bar, a state is shown by
+    /// content, never by dimming); Esc and a second press close the menu. Esc asks for the app before to have the keyboard again;
     /// a --test run stops at the asking (TOP-077 is live only, and the app on this bar is made up), the giving is
     /// TopBarMenuCommandsTests' in the Core tests.
     [TestMethod]
-    public void The_cell_keeps_its_width_as_it_counts_and_changes_its_glyph_and_ink_when_paused()
+    public void The_cell_keeps_its_width_as_it_counts_and_changes_its_glyph_when_paused()
     {
         using var rig = ToolRig.Launch("timer-cell");
         using var front = new Host.Fixture("Notes - Harbor", 300, 300, Host.Fixture.Native);
@@ -190,7 +191,7 @@ public class TimerTests
         Assert.AreEqual(1, seen.Select(x => (x.Left, x.Width)).Distinct().Count(), "the cell moves as the time counts: " + string.Join(" ", seen.Select(x => $"{x.Left}+{x.Width}").Distinct()));
         Assert.IsTrue(seen[0].Width >= (13 + 5 + 4.6 * 6) * s, $"the cell has no room for its glyph and 4.6 digits ({seen[0].Width} px at {s:0.##})");
 
-        // paused: another glyph, a paler time that stands still
+        // paused: another glyph, and a time that stands still in the same full ink
         var run = Cell(rig).Rect;
         var glyph = new System.Drawing.Rectangle(run.Left, run.Top, run.Width / 3, run.Height);
         var digits = new System.Drawing.Rectangle(run.Left + run.Width * 2 / 5, run.Top, run.Width * 3 / 5, run.Height);
@@ -203,7 +204,7 @@ public class TimerTests
         Thread.Sleep(600);
         Assert.IsFalse(glyphRun.SequenceEqual(Px(glyph)), "a paused timer has the running one's glyph");
         double inkPaused = Darkest(digits);
-        Assert.IsTrue(inkPaused > inkRun + 15, $"the paused time is not paler: its darkest reads {inkPaused:N0}, running {inkRun:N0}");
+        Assert.AreEqual(inkRun, inkPaused, 15, "the paused time is not drawn in the running one's full ink (darkest pixel, running then paused)");
         string still = Cell(rig).Ink;
         Thread.Sleep(2200);
         Assert.AreEqual(still, Cell(rig).Ink, "the paused time still counts");
