@@ -129,10 +129,10 @@ internal sealed partial class PlayerWindow
         AutomationProperties.SetAutomationId(_titleT, "player.title");
         _title.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Auto);
         _title.Children.Add(TaskUi.At(_titleT, 0, 1));
-        if (_m.Test)
+        if (_ctx.Test)   // not the model's: that one is only told in StartAsync, after the window is drawn
         {
-            var chip = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Background = _ui.B("LvBarFillStrong"), VerticalAlignment = VerticalAlignment.Center, Child = _ui.T("Test", 11, "LvBarInk2") };
-            _title.Children.Add(TaskUi.At(TaskUi.Named(chip, "Test copy", "player.test"), 0, 2));
+            var chip = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Background = _ui.B("LvBarFillStrong"), VerticalAlignment = VerticalAlignment.Center, Child = TaskUi.Named(_ui.T("Test", 11, "LvBarInk2"), "Test copy", "player.test") };   // on the words: a Border has no place in the automation tree
+            _title.Children.Add(TaskUi.At(chip, 0, 2));
         }
         var caps = new StackPanel { Orientation = Orientation.Horizontal };
         TaskButton Cap(TextBlock? g, string? icon, string name, string id, Action act)
@@ -282,7 +282,7 @@ internal sealed partial class PlayerWindow
             Pointer();
             if (_win != null) LevPlace();
         }
-        double room = Math.Max(40, w - 4 * 46 - (_m.Test ? 110 : 60));
+        double room = Math.Max(40, w - 4 * 46 - (_ctx.Test ? 110 : 60));
         if (w > 0 && _titleT.MaxWidth != room) _titleT.MaxWidth = room;
         Drags();
     }
