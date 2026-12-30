@@ -288,7 +288,10 @@ public class ClipsPanelTests : ClipsKit
         Assert.AreNotEqual(IntPtr.Zero, Overlay(), "the overlay did not open; the panel says why: " + why);
         var w = Host.Uia.FromHandle(Overlay());
         Assert.IsTrue(Host.Until(() => ShotApp.El(w, "shot.hint").Name == "Drag an area to record \u00B7 Esc to cancel", 3000), "the overlay is not on Record: " + ShotApp.El(w, "shot.hint").Name);
-        Assert.AreEqual(IntPtr.Zero, Handle(app, PanelTitle), "the panel is still up beside the overlay");
+        // it closes with a short motion (HideNow) and only then hides its window; a quick overlay is up before that ends (run 20261230-053436-26356c)
+        var beside = System.Diagnostics.Stopwatch.StartNew();
+        Gone(app, PanelTitle, "the overlay came up", 1500);
+        Console.WriteLine($"clips region: the panel's window was gone {beside.ElapsedMilliseconds} ms after the overlay was seen on Record");
         ShotApp.MoveTo(new Point(900, 700));                       // the keyboard, the way a person gives it: a click, which picks nothing
         Mouse.Click(new Point(900, 700));
         Thread.Sleep(150);
