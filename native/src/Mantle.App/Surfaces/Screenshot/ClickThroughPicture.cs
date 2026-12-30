@@ -62,10 +62,12 @@ internal sealed partial class ClickThroughPicture : IDisposable
         return true;
     }
 
-    /// Whatever put the other window on top: it stays right under it.
-    public void Under(IntPtr other)
+    /// Whatever put the other window on top: it stays right under it. True: it had to be put back.
+    public bool Under(IntPtr other)
     {
-        if (Visible && Win32.GetWindow(_h, GW_HWNDPREV) != other) Win32.SetWindowPos(_h, other, 0, 0, 0, 0, Keep);
+        if (!Visible || Win32.GetWindow(_h, GW_HWNDPREV) == other) return false;
+        Win32.SetWindowPos(_h, other, 0, 0, 0, 0, Keep);
+        return true;
     }
 
     public void Hide()

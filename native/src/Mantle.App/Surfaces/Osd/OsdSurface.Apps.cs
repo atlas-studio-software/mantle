@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.App.Native;
+using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Bar.Media;
 using Mantle.Core.Features.Osd;
 using Microsoft.UI.Xaml;
@@ -68,7 +70,35 @@ internal sealed partial class OsdSurface
         string d = _mix.Device;
         if (_dev.Text == d) return;
         _dev.Text = d;
-        ToolTipService.SetToolTip(_devBox, d.Length == 0 ? null : "Playing on " + d);
+        if (_devTip == null) return;
+        _devTip.Content = d.Length == 0 ? null : "Playing on " + d;
+        ToolTipService.SetToolTip(_devBox, d.Length == 0 ? null : _devTip);
+    }
+
+    ToolTip? _devTip;   // one for as long as the window lives: only its words change
+
+    /// --test: the pointer coming to and leaving the speaker's name, its tooltip opening and closing, and which of Mantle's windows lie under the pointer then.
+    void WatchTip()
+    {
+        _devBox.PointerEntered += (_, _) => _ctx.Log.Line("osd: pointer on the speaker's name, " + Under());
+        _devBox.PointerExited += (_, _) => _ctx.Log.Line("osd: pointer left the speaker's name, " + Under());
+        _devTip!.Opened += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip opened, " + Under());
+        _devTip.Closed += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip closed, " + Under());
+    }
+
+    /// Where the pointer is and Mantle's visible windows there, topmost first: classes and places, never a title.
+    static string Under()
+    {
+        FrameNative.GetCursorPos(out var p);
+        var there = new List<string>();
+        Win32.EnumWindows((h, _) =>
+        {
+            Win32.GetWindowThreadProcessId(h, out uint pid);
+            if (pid == (uint)Environment.ProcessId && Win32.IsWindowVisible(h) && FrameNative.GetWindowRect(h, out var r) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom)
+                there.Add(FormattableString.Invariant($"{Win32.ClassName(h)} {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}"));
+            return true;
+        }, IntPtr.Zero);
+        return FormattableString.Invariant($"at {p.X},{p.Y} over ") + (there.Count > 0 ? string.Join(" | ", there) : "nothing of Mantle's");
     }
 
     /// Theme change: the same elements in the other theme's colours.

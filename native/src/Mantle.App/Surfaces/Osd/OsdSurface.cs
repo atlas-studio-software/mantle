@@ -214,7 +214,8 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
         _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         _devBox = new Border { Child = _dev, Background = _fill0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        if (_ctx.Test) _devBox.PointerEntered += (_, _) => _ctx.Log.Line("osd: pointer on the speaker's name");
+        _devTip = new ToolTip();
+        if (_ctx.Test) WatchTip();
         BuildApps();
         // a plain StackPanel has no automation peer: its id and name would reach no screen reader (LauncherUia.cs)
         _panel = new Launcher.LauncherStack(Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.Group) { Padding = new Thickness(12, 10, 12, 4), Visibility = Visibility.Collapsed };

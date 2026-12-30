@@ -31,6 +31,7 @@ internal sealed partial class OsdSurface
     BarFollower? _follow;
     PopupWatch? _pop;
     IntPtr _fg;
+    int _putBack;   // --test: how often the shadow was put back since the last show
 
     void Place(bool fresh)
     {
@@ -57,6 +58,7 @@ internal sealed partial class OsdSurface
         {
             QuietShow.Show(_win!, _hwnd, FrontKind.Never, "osd");
             WindowKinds.StripFrame(_hwnd);
+            _putBack = 0;
         }
         // EVERY show, first or not: a pop-up already up can have been sunk since (osd.js raise)
         WindowKinds.Raise(_hwnd, _ctx.Dispatcher, "osd", over, (ok, why) => { if (_ctx.Test) _ctx.Log.Line(ok ? "raised: on top of everything" + (over != IntPtr.Zero ? " (above the app in front)" : "") : "raised: NOT on top: " + why); });
@@ -112,7 +114,7 @@ internal sealed partial class OsdSurface
         _peek?.Dispose(); _peek = null;
         if (!_shown) return;
         _peek = new DispatcherQueueTimerHandle(_ctx.Dispatcher, PeekMs, Peek);
-        _shade?.Under(_hwnd);   // whatever was put on top since
+        if (_shade?.Under(_hwnd) == true && _ctx.Test && _putBack++ < 20) _ctx.Log.Line("osd: its shadow was put back under it");   // whatever was put on top since
         (_follow ??= new BarFollower("the volume pop-up", WithBar)).On = true;
         if (_fixed == null)
         {
