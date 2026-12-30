@@ -73,6 +73,8 @@ internal sealed partial class DesktopSurface
     {
         if (_win is not { } win || _hwnd == IntPtr.Zero || Win32.IsWindow(_hwnd)) return false;
         Gone(win, how);
+        // WinUI keeps the dead window in its list until the app ends, and ending it with its content still there crashed the exit
+        LetGo(() => win.Content = null, "its content");
         return true;
     }
 
