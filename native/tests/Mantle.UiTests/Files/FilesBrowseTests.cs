@@ -325,11 +325,24 @@ public class FilesBrowseTests
         r.Click("files-menu-open-in-new-window");
         r.Until(() => r.Windows().Count == 2, "no second window", 8000);
         // it lies over the first one's places and is at the drive already: a click there would say nothing about the first
-        var second = Host.Uia.FromHandle(r.Windows().Single(h => h != r.Hwnd));
+        IntPtr two = r.Windows().Single(h => h != r.Hwnd);
+        var second = Host.Uia.FromHandle(two);
         var close = Host.Until(() => second.FindFirstDescendant(cf => cf.ByAutomationId("files-close")), 8000);
         Assert.IsNotNull(close, "the second window has no close button");
-        Mouse.Click(r.Mid(close));
-        r.Until(() => r.Windows().Count == 1, "the second window did not close");
+        // the button is there for UIA while the window is still coming in, and a click then can miss it
+        var was = Rectangle.Empty; int same = 0;
+        r.Until(() =>
+        {
+            var now = close.BoundingRectangle;
+            same = now.IsEmpty ? 0 : now == was ? same + 1 : 1;
+            was = now;
+            return same >= 4;
+        }, "the second window's close button does not come to rest", 8000);
+        var at = new Point(was.X + was.Width / 2, was.Y + was.Height / 2);
+        IntPtr under = FrameProbe.TopAt(at.X, at.Y);
+        string there = under == two ? "the second window" : under == r.Hwnd ? "the first window" : $"a window of class {Win32.ClassOf(under)}";
+        Mouse.Click(at);                                                   // once: a click that is lost is a fault
+        r.Until(() => r.Windows().Count == 1, $"the second window did not close (clicked at {at.X},{at.Y}; under that point just before: {there})");
         r.Front();
         Mouse.Click(r.Mid(C()));
         r.Until(() => r.Crumbs().EndsWith("(C:)"), "a click does not open the drive");
