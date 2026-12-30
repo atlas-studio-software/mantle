@@ -304,7 +304,7 @@ public partial class SnapSurfaceTests
         Assert.IsFalse(Win32.IsIconic(c.Hwnd), "the third window changed");
     }
 
-    /// Twelve windows in the bottom-left quarter, one more snapped to the top-left: Assist comes in the bare top-right quarter.
+    /// So many windows in the bottom-left quarter, one more snapped to the top-left: Assist comes in the bare top-right quarter.
     static (Run Run, List<StandIn> Many, Rectangle Quarter, byte[] Bare) Crowd(string profile, int count)
     {
         var run = new Run(profile, "dark");
@@ -370,17 +370,19 @@ public partial class SnapSurfaceTests
     }
 
     /// SNAP-083, 084, 087: icons, the "more below" line, the pages, each picture in its tile, and nothing left after Esc.
+    /// A quarter of a 1920x1080 display holds 15 tiles (5 by 3) at their smallest size, as Electron's does; the rest are paged.
     [TestMethod]
     public void Snap_Assist_pages_through_many_windows_with_every_picture_in_its_tile_and_leaves_none()
     {
-        var (run, many, q, bare) = Crowd("many", 12);
+        const int Count = 22, OnPage = 15;
+        var (run, many, q, bare) = Crowd("many", Count);
         using var own = run;
         var first = OnView(run);
         Host.Screenshot("snap-hand-page-1");
-        Assert.IsTrue(first.Count is > 0 and < 12, $"{first.Count} of 12 tiles on view: there is nothing to page");
+        Assert.AreEqual(OnPage, first.Count, $"the tiles on view of {Count}");
         Assert.AreEqual(0, first[0].I, "the first page starts with the first window");
         string? hint = Hint(run);
-        Assert.AreEqual($"{12 - first.Count} more below", hint, "the line at the bottom right");
+        Assert.AreEqual($"{Count - OnPage} more below", hint, "the line at the bottom right");
         PicturesStand(run, first, 1, "the first page");
 
         // the picture before each title: an icon or a letter, not bare ground
@@ -395,7 +397,7 @@ public partial class SnapSurfaceTests
 
         // down the rows, page by page, to the last window
         int pages = 1, last = first[^1].I;
-        for (int k = 0; k < 12 && last < 11; k++)
+        for (int k = 0; k < Count && last < Count - 1; k++)
         {
             int asked = Times(run.Log(), "live pictures: ");
             Type(VirtualKeyShort.DOWN);
@@ -409,9 +411,9 @@ public partial class SnapSurfaceTests
             PicturesStand(run, now, 1, "page " + pages);
             string h = Hint(run) ?? "";
             StringAssert.StartsWith(h, "more above", "the line once rows are above");
-            Assert.AreEqual(last < 11, h.Contains("more below", StringComparison.Ordinal), $"the line says '{h}' with window {last + 1} of 12 on view");
+            Assert.AreEqual(last < Count - 1, h.Contains("more below", StringComparison.Ordinal), $"the line says '{h}' with window {last + 1} of {Count} on view");
         }
-        Assert.AreEqual(11, last, "Down never came to the last window\n" + run.Tail());
+        Assert.AreEqual(Count - 1, last, "Down never came to the last window\n" + run.Tail());
         Host.Screenshot("snap-hand-page-last");
 
         Type(VirtualKeyShort.ESCAPE);
@@ -420,7 +422,7 @@ public partial class SnapSurfaceTests
         bool clean = Host.Until(() => Same(Win32.Grab(q.X, q.Y, q.Width, q.Height), bare, 0.995, out alike), 2000, 60);
         Host.Screenshot("snap-hand-after-esc");
         Assert.IsTrue(clean, $"after Esc the quarter is not the bare desktop it was ({alike:P1} alike)");
-        Assert.AreEqual(12, many.Count(m => Win32.IsWindow(m.Hwnd)), "a window went with the panel");
+        Assert.AreEqual(Count, many.Count(m => Win32.IsWindow(m.Hwnd)), "a window went with the panel");
     }
 
     /// SNAP-088: a window that ended before its page came has no picture: its tile says so, and when none on view has one the foot does.
