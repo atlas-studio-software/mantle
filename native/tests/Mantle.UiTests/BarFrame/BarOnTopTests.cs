@@ -3,9 +3,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Mantle.UiTests;
 
-/// Windows' taskbar is an always-on-top window like the bar, and while it holds the front it raises itself less than a second
-/// after another such window came up. The bar that came first was then under it for good and took no click (runs
-/// 20261230-012134-bec655 and 20261230-015018-36464e). So a bar that is up for good is watched for good (BarWindow.Frame.cs,
+/// Windows' taskbar is an always-on-top window like the bar, and of two such windows the one raised last is above. The top bar
+/// used to take the front once while Mantle started and hand it back; when the taskbar was the one in front, that raised it over
+/// the bar that was already up, which then took no click (runs 20261230-012134-bec655 and 20261230-015018-36464e). Nothing does
+/// that any more, but a click on the taskbar or Explorer itself can raise it too. So a bar that is up for good is watched for good (BarWindow.Frame.cs,
 /// Mantle.Core BarCover): covered by the taskbar it goes back on top, and that never takes the front.
 [TestClass]
 public sealed class BarOnTopTests
@@ -41,7 +42,7 @@ public sealed class BarOnTopTests
         string Tail() => string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(30));
         int Raises() => FrameProbe.Count(dir, Covered);
 
-        // as Windows does it by itself; it does not at every start, so this is said and not asked for
+        // whether the start alone puts the taskbar over the bar is said and not asked for
         bool itself = Host.Until(() => Raises() > 0 || ZOrder.IsAbove(tray, app.Hwnd), 3000);
         Console.WriteLine("bar on top: at the start the taskbar " + (itself ? "went over the bar by itself" : "stayed under the bar"));
         OnTop("after the start");
@@ -57,12 +58,13 @@ public sealed class BarOnTopTests
         Over("in front again");
         Console.WriteLine("bar on top: raises: " + string.Join(" | ", FrameProbe.Log(dir).Split('\n').Where(l => l.Contains("bar raise (", StringComparison.Ordinal)).Select(l => l.Trim())));
 
-        // The fault made on purpose: the taskbar raised as it raises itself, in place and without the front. It counts only when it
-        // was seen over the bar, or the bar says it was.
+        // The fault made on purpose: the taskbar raised in place and without the front, by its own thread as Explorer does it
+        // (ASYNCWINDOWPOS hands the raise to the thread the window belongs to). It counts only when it was seen over the bar, or
+        // the bar says it was.
         void Over(string when)
         {
             int had = Raises();
-            guard.Require(SetWindowPos(tray, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0013 /* NOSIZE | NOMOVE | NOACTIVATE */), $"{when}: the taskbar could not be raised (error {Marshal.GetLastWin32Error()})");
+            guard.Require(SetWindowPos(tray, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x4013 /* NOSIZE | NOMOVE | NOACTIVATE | ASYNCWINDOWPOS */), $"{when}: the taskbar could not be raised (error {Marshal.GetLastWin32Error()})");
             if (!Host.Until(() => ZOrder.IsAbove(tray, app.Hwnd) || Raises() > had, 5000)) Assert.Inconclusive($"{when}: the raised taskbar was never over the bar, so this test cannot see the fault. Log:\n" + Tail());
             OnTop($"{when}, after the taskbar was raised");
             Console.WriteLine($"bar on top: {when} the taskbar was raised over the bar; raises by the bar since: {Raises() - had}");

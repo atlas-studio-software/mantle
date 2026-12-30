@@ -4,9 +4,9 @@ using Mantle.Core.Features.GameMode;
 namespace Mantle.Core.Features.BarShell;
 
 /// <summary>Something lies over the bar: is it worth raising the bar? Windows' taskbar is an always-on-top window like the
-/// bar, and of two such windows the one raised last is above. While the taskbar holds the front it raises itself less than a
-/// second after another always-on-top window came up, and then stays there: the bar would be covered and take no click for as
-/// long as it is up. A raise is a place in the order of windows and nothing more; it never takes the front.</summary>
+/// bar, and of two such windows the one raised last is above. The taskbar comes up when it is given the front (a click on it, or an
+/// app that hands the front back to it) and whenever Explorer raises it, and then stays there: the bar would be covered and take
+/// no click for as long as it is up. A raise is a place in the order of windows and nothing more; it never takes the front.</summary>
 public static class BarCover
 {
     /// <summary>Hover: the bar was asked for a moment ago, so it goes over anything. Up for good (up, dock): only over Windows'

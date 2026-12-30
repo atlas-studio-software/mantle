@@ -456,6 +456,12 @@ this area.
   `Activate()` of the six windows tested there (the on-top toast, the screenshot card, the emoji panel, the volume pop-up, the
   desktop's menu, the banner) took the front never, so step 113 was tidying for them. The bottom bar's own first show at the
   app's start did take it, in 7 of 8 starts: there it was a real fault.
+- **What `Prime` did to the bottom bar** (same run, the starts with Windows' taskbar in front): it took the front and gave it
+  back to the taskbar, and a window that is given the front comes up. The taskbar is always on top too, so it lay over the
+  bar that was already up, and the first press on Start went to it. Without `Prime` the taskbar stays under (runs
+  20261230-023316-63109a and 20261230-034316-ff7e75). A click on the taskbar or Explorer can still raise it: a bar that is up
+  watches for that in every mode and goes back on top, without the front (`BarCover`, `BarWindow.Frame.cs`,
+  `BarOnTopTests`). A raise by another program is heard by nobody; the clock's next beat finds it.
 
 - **Cause.** WinUI takes keys into a window's XAML only once `Window.Activate()` has run on that window. Part 9's
   first show (`AppWindow.Show(false)`) never ran it. Later activations (a click, UIA's focus) still raised Activated, and the

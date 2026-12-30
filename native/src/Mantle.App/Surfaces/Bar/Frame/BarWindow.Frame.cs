@@ -137,8 +137,8 @@ public sealed partial class BarWindow
         } else {
             _revealed = true;
             if (FrameMode == "dock") { _ = DockBar("start"); _live?.Reveal(_dark); }
-            // the bar is up for good here, so it is watched for good: Windows' taskbar is an always-on-top window too, and
-            // while it holds the front it puts itself over the bar less than a second after the bar came (BarCover)
+            // the bar is up for good here, so it is watched for good: Windows' taskbar is an always-on-top window too, and it
+            // comes up over the bar when it is given the front or Explorer raises it (BarCover)
             if (Host.Quiet) SayWatch(true, WatchQuiet);
             else { ArmWatch(); CheckOnTop("start"); }
         }
@@ -593,7 +593,8 @@ public sealed partial class BarWindow
         if (hwnd == IntPtr.Zero || !IsUp) return;
         bool trayHook = hook == _hookTray;
         // the taskbar raising itself is told as a new order of the desktop's windows (EVENT_OBJECT_REORDER from its thread,
-        // about the desktop's client area, so not idObject 0); every other event counts only about a window itself
+        // about the desktop's client area, so not idObject 0); every other event counts only about a window itself. Raised by
+        // another program it is told from that one's thread and not heard here: the clock's next beat finds it (Tick)
         if (idObject != 0 && !(trayHook && ev == 0x8004)) return;
         if (!trayHook && Win32.GetAncestor(hwnd, 2) != hwnd) return;
         string src = trayHook ? "the Windows taskbar showed, moved or came up" : ev == 3 ? "a window came to the front" : "a window was shown";
