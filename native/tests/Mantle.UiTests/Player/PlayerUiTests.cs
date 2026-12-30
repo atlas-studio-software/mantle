@@ -329,7 +329,7 @@ public class PlayerUiTests
     [TestMethod]
     public void The_hidden_pointer_is_back_over_another_app_when_the_film_loses_the_front_and_when_it_closes()
     {
-        using var r = new PlayerRun("point", x => x.Film("Zephyr film.mp4"), hover: true);
+        using var r = new PlayerRun("point", x => x.Film("Zephyr film.mp4", 60500), hover: true);
         using var fx = new Host.Fixture("Mantle pointer fixture", 40, 40, Host.Fixture.Native);
         using var guard = new ForegroundGuard("player-pointer", r.App.Proc.Id, fx.Proc.Id);
         r.Open(Path.Combine(r.Videos, "Zephyr film.mp4")); r.Plays("Zephyr film");
@@ -341,12 +341,16 @@ public class PlayerUiTests
         void Rests(string when) => r.Until(() => !FrameProbe.PointerSeen(), "the pointer stayed over the film " + when, 6000);
         Rests("at first");
 
-        // Another app's window comes up under the resting mouse and does not take the front.
-        SetWindowPos(fx.Hwnd, new IntPtr(-1), midX - 60, midY - 60, 300, 200, 0x10);
-        r.Until(() => FrameProbe.PointerSeen(), "the pointer is hidden over another app's window", 2000);
-        guard.Require(Win32.GetForegroundWindow() == r.Hwnd, "the film lost the front");
-        SetWindowPos(fx.Hwnd, new IntPtr(-1), screen.Left + 40, screen.Top + 40, 300, 200, 0x10);
-        FrameProbe.MoveTo(midX + 80, midY); Rests("the second time");
+        // Another app's window comes up under the resting mouse and does not take the front. Five times: left to Windows alone the
+        // pointer stayed away about one time in three.
+        for (int i = 1; i <= 5; i++)
+        {
+            SetWindowPos(fx.Hwnd, new IntPtr(-1), midX - 60, midY - 60, 300, 200, 0x10);
+            r.Until(() => FrameProbe.PointerSeen(), $"the pointer is hidden over another app's window (time {i})", 2000);
+            guard.Require(Win32.GetForegroundWindow() == r.Hwnd, "the film lost the front");
+            SetWindowPos(fx.Hwnd, new IntPtr(-1), screen.Left + 40, screen.Top + 40, 300, 200, 0x10);
+            FrameProbe.MoveTo(midX + (i % 2 == 1 ? 80 : 0), midY); Rests($"after the other window had gone (time {i})");
+        }
 
         // The other app takes the front; the mouse still rests on the film.
         guard.Front(fx.Hwnd, "the other app in front");

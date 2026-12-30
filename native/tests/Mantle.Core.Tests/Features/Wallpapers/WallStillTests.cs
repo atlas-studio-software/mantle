@@ -13,6 +13,8 @@ public class WallStillTests
     {
         var cover = WallDraw.Still(4000, 2000, 1920, 1080, 1.25, "cover");
         Assert.Equal((2160, 1080, 0, 0, true), (cover.W, cover.H, cover.X, cover.Y, cover.Whole));
+        var tiny = WallDraw.Still(64, 36, 1920, 1080, 1.25, "cover");   // never made larger: whoever paints it does that
+        Assert.Equal((64, 36, true), (tiny.W, tiny.H, tiny.Whole));
         var fill = WallDraw.Still(4000, 2000, 1920, 1080, 1.25, "fill");
         Assert.Equal((1920, 1080, true), (fill.W, fill.H, fill.Whole));
         Assert.Equal((1920, 1080), (fill.Decode.ScaleW, fill.Decode.ScaleH));

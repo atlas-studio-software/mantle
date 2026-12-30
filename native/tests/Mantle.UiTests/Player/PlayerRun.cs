@@ -67,10 +67,10 @@ internal sealed class PlayerRun : IDisposable
     /// A film with no sound track: the walls' stand-in movie, blue for its first half and sand for its second. It is half a second over
     /// twenty, so its length reads 0:20 whether or not the encoder writes the last picture.
     /// </summary>
-    public string Film(string name) => Put(Videos, name);
+    public string Film(string name, int ms = 20500) => Put(Videos, name, ms);
     /// <summary>The same film under a song's ending: a song to the player, and the test runner, which has no sound device, can play it.</summary>
     public string Song(string name) => Put(Music, name);
-    static string Put(string dir, string name) { string p = Path.Combine(dir, name); File.WriteAllBytes(p, Wallpapers.Walls.Movie(20500)); return p; }
+    static string Put(string dir, string name, int ms = 20500) { string p = Path.Combine(dir, name); File.WriteAllBytes(p, Wallpapers.Walls.Movie(ms)); return p; }
 
     /// <summary>
     /// A song with tags and a one-colour cover: the silent film under a song's ending, with the tags in a box of their own at its end, where
