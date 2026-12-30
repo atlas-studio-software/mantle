@@ -24,8 +24,8 @@ namespace Mantle.Sidecar.Tests
 
         static IDictionary Peaks(int everyMs)
         {
-            object result;
-            string error = InProcess.Run("autopause.peaks", new Dictionary<string, object> { { "everyMs", everyMs } }, out result);
+            object result;                                                                            // a number off the wire is a double
+            string error = InProcess.Run("autopause.peaks", new Dictionary<string, object> { { "everyMs", (double)everyMs } }, out result);
             Assert.IsNull(error);
             return (IDictionary)result;
         }
@@ -119,6 +119,7 @@ namespace Mantle.Sidecar.Tests
             Assert.AreEqual(0, ((IEnumerable)old["sessions"]).Cast<object>().Count());
             Assert.AreEqual(false, ask(5000, 2000)["warming"]);                                       // four slow rounds are 8 s
             Assert.AreEqual(true, ask(9000, 2000)["warming"]);
+            Peaks(100);                                                                               // slow rounds keep the meter awake for 8 s: the next test waits for it to sleep
         }
 
         // ---- the thread
