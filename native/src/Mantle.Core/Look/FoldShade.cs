@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Mantle.Core.Look;
 
 /// <summary>The dim on the half that swings open (the launcher, Task View): how much black lies over it from the hinge (0) to the
