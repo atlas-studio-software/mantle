@@ -343,30 +343,36 @@ static class P { [STAThread] static void Main(string[] a) {
         string err = InProcess.Run(cmd, q, out object o); r = (System.Collections.IDictionary)o; return err;
       }
       Dictionary<string, object> With(params (string, object)[] kv) { return kv.ToDictionary(x => x.Item1, x => x.Item2); }
+      void Fine(string said, string doing) { Assert.IsTrue(said == null, doing + " was refused: " + said); }
 
       Process mine = Open("Mantle ontop fixture"), other = Open("Another window");
       try {
         string h = mine.StandardOutput.ReadLine(), h2 = other.StandardOutput.ReadLine();
-        System.Collections.IDictionary r;
-        bool Top() { Assert.IsNull(Ask("ontop.info", h, With(), out var i)); Assert.IsNull(i["refuse"]); return (bool)i["topmost"]; }
+        System.Collections.IDictionary r, seen = null;
+        // A window gives its handle before it is on the screen for certain: at most 5 s for that.
+        for (int i = 0; i < 50 && !(Ask("ontop.info", h, With(), out seen) == null && seen["refuse"] == null); i++) System.Threading.Thread.Sleep(100);
+        string facts = seen == null ? "nothing is known of the window" : "the test's own window: " + seen["fixture"] + ", program " + Path.GetFileName("" + seen["exe"]) +
+          ", in the test folder: " + ("" + seen["exe"]).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase) +
+          ", class " + seen["cls"] + ", showing: " + seen["visible"] + ", hung: " + seen["hung"];
+        bool Top() { Fine(Ask("ontop.info", h, With(), out var i), "asking about the window"); Fine((string)i["refuse"], "keeping this window on top"); return (bool)i["topmost"]; }
 
         Assert.AreEqual("ontop.set needs on: true (keep on top) or false (stop)", Ask("ontop.set", h, With(), out r));
         Assert.AreEqual("that window has closed (its handle now belongs to another program)", Ask("ontop.set", h, With(("on", true), ("pid", 4)), out r));
         Assert.IsFalse(Top(), "a refused question changed the window");
 
-        Assert.IsNull(Ask("ontop.set", h, With(("on", true), ("dryRun", true)), out r));
+        Fine(Ask("ontop.set", h, With(("on", true), ("dryRun", true)), out r), "a dry run (" + facts + ")");
         Assert.AreEqual("SetWindowPos HWND_TOPMOST", r["would"]);
         Assert.IsFalse(Top(), "a dry run changed the window");
 
-        Assert.IsNull(Ask("ontop.set", h, With(("on", true), ("pid", mine.Id)), out r));
+        Fine(Ask("ontop.set", h, With(("on", true), ("pid", mine.Id)), out r), "keeping it on top (" + facts + ")");
         CollectionAssert.AreEquivalent(new[] { "hwnd", "pid", "name", "was", "topmost", "changed", "tries", "fixture", "ms" }, r.Keys.Cast<string>().ToArray());
         Assert.AreEqual(h, r["hwnd"]); Assert.AreEqual(mine.Id, r["pid"]); Assert.AreEqual(false, r["was"]); Assert.AreEqual(true, r["topmost"]); Assert.AreEqual(true, r["changed"]);
         Assert.IsTrue(Top(), "it says on top and the window is not");
 
-        Assert.IsNull(Ask("ontop.set", h, With(("on", true)), out r));
+        Fine(Ask("ontop.set", h, With(("on", true)), out r), "keeping it on top a second time");
         Assert.AreEqual(false, r["changed"], "it was on top already"); Assert.AreEqual(0, r["tries"]);
 
-        Assert.IsNull(Ask("ontop.set", h, With(("on", false)), out r));
+        Fine(Ask("ontop.set", h, With(("on", false)), out r), "letting it go");
         Assert.AreEqual(true, r["was"]); Assert.AreEqual(false, r["topmost"]);
         Assert.IsFalse(Top(), "it is still on top");
 
