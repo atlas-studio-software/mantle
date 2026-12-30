@@ -113,6 +113,7 @@ internal sealed partial class PlayerWindow
     {
         var p = e.GetCurrentPoint(null).Position;
         if (Math.Abs(p.X - _lastAt.X) < 1 && Math.Abs(p.Y - _lastAt.Y) < 1) return;   // Windows says "moved" when only the picture under it did
+        if (_m.ControlsHidden) Log($"PTR-DIAG stir {_lastAt.X:0.0},{_lastAt.Y:0.0} to {p.X:0.0},{p.Y:0.0}");
         _lastAt = p;
         _m.Stirred();
     }
