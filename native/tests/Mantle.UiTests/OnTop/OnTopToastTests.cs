@@ -212,8 +212,10 @@ public class OnTopToastTests
         string all = $"kept {kept}; stopped {stopped}; refused {refused}; quiet {quiet}";
         Assert.IsTrue(kept.Glyph.Count > 10 && stopped.Glyph.Count > 10 && refused.Glyph.Count > 10 && quiet.Glyph.Count > 10, "a result has no pin: " + all);
         Assert.IsTrue(kept.Glyph.Tint > stopped.Glyph.Tint + 0.25, "a new pin is not lit: " + all);
-        Assert.IsTrue(stopped.Strike.Count >= 3, "\"no longer on top\" is not struck through: " + all);
-        Assert.IsTrue(kept.Strike.Count == 0 && refused.Strike.Count == 0 && quiet.Strike.Count == 0, "a pin that is not a \"no longer\" is struck through: " + all);
+        // a glyph drawn between two pixels leaves a faint touch in that corner; a strike is a line of strong ones
+        static bool Struck(Ink corner) => corner.Count >= 3 && corner.Strong >= 100;
+        Assert.IsTrue(Struck(stopped.Strike), "\"no longer on top\" is not struck through: " + all);
+        Assert.IsTrue(!Struck(kept.Strike) && !Struck(refused.Strike) && !Struck(quiet.Strike), "a pin that is not a \"no longer\" is struck through: " + all);
         Assert.IsTrue(refused.Glyph.Tint > stopped.Glyph.Tint + 0.2 && refused.Glyph.Blue > refused.Glyph.Red * 1.3, "a refusal's pin is not in the warning colour: " + all);
         Assert.IsTrue(refused.Triangle.Count > 5 && refused.Triangle.Blue > refused.Triangle.Red * 1.3, "a refusal's reason has no warning mark before it: " + all);
         Assert.IsTrue(quiet.Glyph.Tint < kept.Glyph.Tint - 0.25 && quiet.Glyph.Strong < stopped.Glyph.Strong * 0.95, "a dry run's pin is not the paler one: " + all);

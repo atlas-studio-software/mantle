@@ -402,8 +402,7 @@ public partial class SnapSurfaceTests
         const long ThickFrame = 0x00040000, MaximizeBox = 0x00010000;
         SetLong(a.Hwnd, -16, new IntPtr(GetLong(a.Hwnd, -16).ToInt64() & ~(ThickFrame | MaximizeBox)));
         using var run = new Run("notice", "dark", a, b);
-        Host.Uia.FromHandle(b.Hwnd).AsWindow().SetForeground();
-        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == b.Hwnd, 3000, 30), "the window being typed in is in front");
+        Assert.IsTrue(ZOrder.Foreground(b.Hwnd), "the window being typed in is in front");
         Rectangle before = Seen(a.Hwnd);
 
         var r = run.Press(a.Hwnd, Chord);
@@ -428,7 +427,7 @@ public partial class SnapSurfaceTests
         using var a = new Host.Fixture("Quarterly plan", 200, 160, exe: Host.Fixture.Native);
         using var run = new Run("notice-light", "light", a);
         Rectangle before = Seen(a.Hwnd);
-        Host.Uia.FromHandle(a.Hwnd).AsWindow().SetForeground();
+        Assert.IsTrue(ZOrder.Foreground(a.Hwnd), "the test window is in front");
         Assert.IsNull((string?)run.Press(null, Chord)["mode"], "a picker opened for the window in front, which the test did not name");
         run.Up("snap.notice", "a test run without a window");
         Thread.Sleep(300);
@@ -447,8 +446,7 @@ public partial class SnapSurfaceTests
         var a = run.Start("Quarterly plan", 200, 160);
         void Front(IntPtr h, string what)
         {
-            Host.Uia.FromHandle(h).AsWindow().SetForeground();
-            Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000, 30), what + " is in front");
+            Assert.IsTrue(ZOrder.Foreground(h), what + " is in front");
         }
         void Says(string words, string what)
         {

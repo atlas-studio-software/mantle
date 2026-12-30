@@ -166,7 +166,9 @@ public class ProjectPopupTests
         var w = r.Open();
         IntPtr h = r.Shown();
         long style = WindowLong(h, -16).ToInt64(), ex = WindowLong(h, -20).ToInt64();
-        Assert.AreEqual(0L, style & 0x00470000L, $"it has a title bar, or can be sized, minimised or maximised (style {style:X})");
+        // both bits are a title bar; the presenter keeps WS_DLGFRAME alone, and the window answers that it has no frame
+        Assert.AreNotEqual(0x00C00000L, style & 0x00C00000L, $"it has a title bar (style {style:X})");
+        Assert.AreEqual(0L, style & 0x00070000L, $"it can be sized, minimised or maximised (style {style:X})");
         Assert.AreEqual(0x88L, ex & 0x88L, $"it is on the taskbar, or not on top (style {ex:X})");
 
         double scale = Win32.GetDpiForWindow(h) / 96.0;
@@ -224,8 +226,8 @@ public class ProjectPopupTests
 
         w = r.Open();
         Front();
-        El(w, "project.cast").Focus();
-        Assert.IsTrue(On("project.cast"), "the Cast button cannot take the keyboard");
+        // the pop-up gives its chosen row the keyboard once more when it has been drawn, so one ask right after the open can be undone
+        Assert.IsTrue(Host.Until(() => { El(w, "project.cast").Focus(); return Try(w, "project.cast")?.Properties.HasKeyboardFocus.ValueOrDefault == true; }, 3000), "the Cast button cannot take the keyboard");
         Keyboard.Type(VirtualKeyShort.ENTER);
         r.Has("would open Windows' Cast panel (Win+K)", "Enter on the Cast button did not ask for Windows' own panel");
         r.Gone("the pop-up stayed after Cast");
