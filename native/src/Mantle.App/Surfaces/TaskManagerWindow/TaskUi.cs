@@ -146,7 +146,7 @@ internal sealed class TaskUi
         }
         b.CheckedMoved = Draw;
         b.Checked = on;
-        b.Act = () => set(b.Checked != true);
+        b.Act = () => { b.KeysHere(); set(b.Checked != true); };
         Draw();
         return Named(b, name, id);
     }
@@ -293,6 +293,10 @@ internal sealed partial class TaskButton : ContentControl
     public void Fills(string rest, string over = "LvBarFillHover") { if (_rest == rest && _over == over) return; _rest = rest; _over = over; Paint(); }
 
     public void Press() { if (!_off) Act?.Invoke(); }
+
+    /// A click on a setting gives it the keys, as Windows' own do: Tab and Space go on from there, and a menu it opened gives them
+    /// back to it. A button of a toolbar takes none: the list under it keeps them.
+    public void KeysHere() { if (FocusState == FocusState.Unfocused) Focus(FocusState.Pointer); }
 
     void Paint()
     {

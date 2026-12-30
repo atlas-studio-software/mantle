@@ -509,7 +509,7 @@ internal sealed partial class TaskMgrSurface
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing || !_keysWait || _over.Visibility == Visibility.Visible) return;
             FocusPage();
-            Crumb("the list is there; the keys are on " + (Focused() is { } f ? AutomationProperties.GetAutomationId(f) : "nothing"));
+            Crumb("the list is there; the keys are on " + KeysOn());
         });
         if (ready) return;
         if (st.Kind == StateKind.Reading)

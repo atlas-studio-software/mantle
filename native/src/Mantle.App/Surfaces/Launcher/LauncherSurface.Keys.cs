@@ -1,5 +1,6 @@
 using System;
 using Mantle.App.Native;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.Core.Features.Launcher;
 using Mantle.Core.Platform;
@@ -18,6 +19,7 @@ internal sealed partial class LauncherSurface
     IntPtr _kbPrev;                                                       // the window in front when it was asked open; zero = none, or Mantle's own
     DispatcherQueueTimerLike? _kbTimer;
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _kbPoll;
+    PopupWatch? _outside;                                                 // presses and Esc anywhere, only while it has no keyboard
     string? _noKeyboard;                                                  // the note in the footer; null = it has the keyboard
 
     /// Before the show. True: a test asks for a Windows that refuses the keyboard ("keyboard" in its answers).
@@ -125,23 +127,27 @@ internal sealed partial class LauncherSurface
 
     void KeyboardRefused(string? why)
     {
-        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8001) != 0;      // the low bit: a tap that began and ended between two looks
-        var watch = new OutsideWatch(Down(1), Down(2), Down(4), Down(0x1B));
         _kbPoll = _ctx.Dispatcher.CreateTimer();
         _kbPoll.Interval = TimeSpan.FromMilliseconds(KeyboardWatchMs);
         _kbPoll.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); LineTakesKeys("it came in front late"); return; }   // a click can bring it in front with no Activated: it was already its thread's active window
-            FrameNative.GetCursorPos(out var c);
-            FrameNative.GetWindowRect(_hwnd, out var w);
-            bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;
-            if (watch.Tick(Down(1), Down(2), Down(4), Down(0x1B), inside) is { } close) Hide(close);
+            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); LineTakesKeys("it came in front late"); }   // a click can bring it in front with no Activated: it was already its thread's active window
         };
         _kbPoll.Start();
+        // the bar pop-ups' watch hears every press; a look at the buttons now and then missed one another program had read
+        _outside ??= new PopupWatch(_ctx.Dispatcher, PressedAt, () => { if (_shown && _noKeyboard != null) Hide("Esc"); }, _ctx.Log.Line);
+        _outside.Arm(_hwnd);
         _noKeyboard = LauncherWords.NoKeyboard(why, watching: true);
         _ctx.Log.Line("no keyboard: " + (why ?? "Windows kept it on the app in front") + "; a click outside or Esc closes it");
         Footer();
+    }
+
+    void PressedAt(string button, Win32.POINT at)
+    {
+        if (!_shown || _noKeyboard == null) return;
+        FrameNative.GetWindowRect(_hwnd, out var w);
+        if (at.X < w.Left || at.X >= w.Right || at.Y < w.Top || at.Y >= w.Bottom) Hide("a click outside");
     }
 
     /// The window was activated (a click in it, or Windows gave it late): the note goes and the watch stops (LAU-024).
@@ -158,6 +164,7 @@ internal sealed partial class LauncherSurface
     {
         _kbTimer?.Stop(); _kbTimer = null;
         _kbPoll?.Stop(); _kbPoll = null;
+        _outside?.Disarm();
         _noKeyboard = null;
     }
 

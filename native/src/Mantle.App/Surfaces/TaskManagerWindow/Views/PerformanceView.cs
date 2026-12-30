@@ -24,7 +24,7 @@ internal sealed class PerformanceView : TaskPageView
     const double Wide = 640;
     const string ListOwner = "perf.list", GraphOwner = "perf.graph", EngineOwner = "perf.engine.";
 
-    sealed record Card(string Key, TaskButton Button, TextBlock Title, IReadOnlyList<PerfWordView> Lines, PerfGraphView Spark);
+    sealed record Card(string Key, string Shape, TaskButton Button, TextBlock Title, IReadOnlyList<PerfWordView> Lines, PerfGraphView Spark);
     sealed record Graph(PerfGraphView View, TextBlock? Left, PerfWordView? Right);
     sealed record Heading(TextBlock Left, TextBlock Right);
 
@@ -148,10 +148,7 @@ internal sealed class PerformanceView : TaskPageView
         if (said != _cardsSaid)
         {
             _cardsSaid = said;
-            bool had = _cards.Any(c => c.Button.FocusState != FocusState.Unfocused);
-            _cards.Clear(); _list.Children.Clear(); _chosen = "";
-            foreach (var c in p.Cards) { var made = MakeCard(c); _cards.Add(made); _list.Children.Add(made.Button); }
-            if (had) _root.DispatcherQueue.TryEnqueue(() => { if (!Mantle.Core.Lifecycle.UiExitGate.App.Closed) FocusChosen(); });
+            Arrange(p.Cards);
         }
         for (int i = 0; i < _cards.Count; i++)
         {
@@ -178,9 +175,39 @@ internal sealed class PerformanceView : TaskPageView
         }
     }
 
+    /// A device or a line of one came or went: only the cards that are different are made or taken away. The others stay the
+    /// elements they were, so the keys and what a screen reader reads stay on them.
+    void Arrange(IReadOnlyList<PerfCard> now)
+    {
+        string Shape(PerfCard c) => $"{c.Key}|{c.Lines.Count}|{string.Join(",", c.Spark.Select(t => t.Id))}|{_narrow}";
+        var had = _cards.FirstOrDefault(c => c.Button.FocusState != FocusState.Unfocused);
+        var how = had?.Button.FocusState ?? FocusState.Unfocused;
+        int before = _cards.Count, made = 0;
+        bool lost = false;                                                   // the card with the keys left the list, if only to stand elsewhere
+        Card Out(int i) { var c = _cards[i]; lost |= ReferenceEquals(c, had); _cards.RemoveAt(i); _list.Children.RemoveAt(i); return c; }
+        var wanted = now.Select(Shape).ToHashSet();
+        for (int i = _cards.Count - 1; i >= 0; i--) if (!wanted.Contains(_cards[i].Shape)) Out(i);
+        int kept = _cards.Count;
+        for (int i = 0; i < now.Count; i++)
+        {
+            var shape = Shape(now[i]);
+            int at = _cards.FindIndex(i, c => c.Shape == shape);
+            if (at == i) continue;
+            Card card;
+            if (at > i) card = Out(at);
+            else { card = MakeCard(now[i], shape); made++; }
+            _cards.Insert(i, card); _list.Children.Insert(i, card.Button);
+        }
+        while (_cards.Count > now.Count) Out(_cards.Count - 1);
+        _chosen = "";                                                        // drawn on all of them once more, the new ones too
+        if (before > 0) Ui.Log($"performance: the devices changed: {made} card(s) made, {before - kept} taken away, {kept} kept{(lost ? "; the one with the keys was one of them" : "")}");
+        // the same device has the keys again when its new card is in the window; the chosen one has them when the device is gone
+        if (lost) _root.DispatcherQueue.TryEnqueue(() => { if (!Mantle.Core.Lifecycle.UiExitGate.App.Closed && !FocusCard(had!.Key, how)) FocusChosen(); });
+    }
+
     double CardLow => _narrow ? 52 : 62;
 
-    Card MakeCard(PerfCard c)
+    Card MakeCard(PerfCard c, string shape)
     {
         var key = c.Key;
         var title = Ui.T(c.Title, 14);
@@ -203,7 +230,7 @@ internal sealed class PerformanceView : TaskPageView
         b.DoubleTapped += (_, e) => { e.Handled = true; Do("sumv"); };
         b.RightTapped += (_, e) => { e.Handled = true; P.Select(key); Menu(ListOwner, P.ListMenu(), e.GetPosition(_root)); };
         AutomationProperties.SetAutomationId(b, "taskmgr.perf.card." + key);
-        return new Card(key, b, title, lines, spark);
+        return new Card(key, shape, b, title, lines, spark);
     }
 
     void Missing(PerformancePage p)
@@ -228,12 +255,15 @@ internal sealed class PerformanceView : TaskPageView
         FocusChosen();
     }
 
-    void FocusChosen()
+    void FocusChosen() => FocusCard(P.Here?.Key, FocusState.Keyboard);
+
+    bool FocusCard(string? key, FocusState how)
     {
-        if (_cards.FirstOrDefault(c => c.Key == P.Here?.Key) is not { } card) return;
+        if (_cards.FirstOrDefault(c => c.Key == key) is not { } card) return false;
         card.Button.IsTabStop = true;
-        card.Button.Focus(FocusState.Keyboard);
+        card.Button.Focus(how);
         card.Button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        return true;
     }
 
     public override void Focus() { if (P.GraphOnly) _pane.Focus(FocusState.Programmatic); else FocusChosen(); }

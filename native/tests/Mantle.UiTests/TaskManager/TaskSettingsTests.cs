@@ -12,6 +12,16 @@ public class TaskSettingsTests
 {
     static bool On(TaskRun r, string key) => r.El("taskmgr.settings." + key).Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On;
 
+    /// The setting is higher up the page than what shows of it. One that is scrolled out has no place on the screen at all (an
+    /// empty rectangle, whichever way it left), so its place in the page is what says which way to turn.
+    static bool Above(TaskRun r, string id)
+    {
+        var all = r.El("taskmgr.settings").FindAllDescendants()
+            .Select(e => (Id: e.Properties.AutomationId.ValueOrDefault ?? "", Shows: e.BoundingRectangle.Height > 0))
+            .Where(e => e.Id.StartsWith("taskmgr.settings.") && !e.Id.StartsWith("taskmgr.settings.why.")).ToList();
+        return all.FindIndex(e => e.Id == id) <= all.FindIndex(e => e.Shows);
+    }
+
     /// Turns the wheel until the setting is in the part of the page that shows: a click lands on the screen, not on the element.
     static void See(TaskRun r, string id)
     {
@@ -21,8 +31,8 @@ public class TaskSettingsTests
         r.Until(() =>
         {
             var b = r.El(id).BoundingRectangle;
-            if (b.Height > 0 && b.Top >= page.Top && b.Bottom <= page.Bottom) return true;
-            Mantle.UiTests.FrameProbe.Wheel(b.Top < page.Top ? 1 : -1);
+            if (b.Height > 0 && b.Top > page.Top && b.Bottom < page.Bottom) return true;   // one that touches the edge is cut off by it
+            Mantle.UiTests.FrameProbe.Wheel(Above(r, id) ? 1 : -1);
             System.Threading.Thread.Sleep(350);                              // the page glides to its new place
             return false;
         }, id + " never came into view", 10000);

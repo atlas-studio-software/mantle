@@ -38,6 +38,9 @@ internal sealed class GameModeRow
 
     public readonly StackPanel Root = new() { Margin = new Thickness(0, 2, 0, 9) };
     readonly TextBlock _head, _sub2, _swText, _moreText, _why;
+    /// The heading's two texts and the line under the row: the More page gives all four rows the same ones
+    /// (QsPanel.MoreSettings.cs). Paint below writes only words and colours, so what it sets there stands.
+    public (TextBlock Name, TextBlock Value, FrameworkElement Why) Lines => (_head, _sub2, _why);
     readonly Button _sw, _more;
     readonly Border _track, _knob;
     readonly Canvas _chev = new() { Width = 8, Height = 8 };

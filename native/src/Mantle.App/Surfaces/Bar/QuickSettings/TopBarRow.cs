@@ -36,6 +36,9 @@ internal sealed partial class TopBarRow : IDisposable
 
     public readonly StackPanel Root = new() { Margin = new Thickness(0, 2, 0, 9) };
     readonly TextBlock _head, _status, _btnText, _why;
+    /// The heading's two texts and the line under the row: the More page gives all four rows the same ones
+    /// (QsPanel.MoreSettings.cs). Paint below writes only words and colours, so what it sets there stands.
+    public (TextBlock Name, TextBlock Value, FrameworkElement Why) Lines => (_head, _status, _why);
     readonly Button _btn;
 
     public TopBarRow(Func<string, Brush> brush, FontFamily font, Action<string> log, Action refit)

@@ -1,11 +1,11 @@
 using System;
 using System.Text.Json;
 using Mantle.App.Native;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Clipboard;
-using Mantle.Core.Features.Launcher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -164,8 +164,6 @@ internal sealed partial class ClipboardSurface
 
     void KeyboardRefused(string? why)
     {
-        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8001) != 0;   // the low bit: a tap between two looks
-        var watch = new OutsideWatch(Down(1), Down(2), Down(4), Down(0x1B));
         _noKeyboard = true;
         Notice("No keyboard", ClipWords.NoKeyboard(why), KeyboardNoticeMs);
         _kbPoll = _ctx.Dispatcher.CreateTimer();
@@ -173,16 +171,28 @@ internal sealed partial class ClipboardSurface
         _kbPoll.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); return; }
-            FrameNative.GetCursorPos(out var c);
-            FrameNative.GetWindowRect(_hwnd, out var w);
-            bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;
-            if (watch.Tick(Down(1), Down(2), Down(4), Down(0x1B), inside) is not { } close) return;
-            KeyboardDone();
-            _ctx.Log.Line("closing without the keyboard: " + close);
-            _ = _ctx.CallAsync("clipboard.close");
+            if (Win32.GetForegroundWindow() == _hwnd) KeyboardArrived();
         };
         _kbPoll.Start();
+        // the bar pop-ups' watch hears every press; a look at the buttons now and then missed one another program had read
+        _outside ??= new PopupWatch(_ctx.Dispatcher, PressedAt, () => CloseWithoutKeys("Esc"), _ctx.Log.Line);
+        _outside.Arm(_hwnd);
+    }
+
+    PopupWatch? _outside;   // presses and Esc anywhere, only while the panel has no keyboard
+
+    void PressedAt(string button, Win32.POINT at)
+    {
+        FrameNative.GetWindowRect(_hwnd, out var w);
+        if (at.X < w.Left || at.X >= w.Right || at.Y < w.Top || at.Y >= w.Bottom) CloseWithoutKeys("a click outside");
+    }
+
+    void CloseWithoutKeys(string why)
+    {
+        if (!_shown || !_noKeyboard) return;
+        KeyboardDone();
+        _ctx.Log.Line("closing without the keyboard: " + why);
+        _ = _ctx.CallAsync("clipboard.close");
     }
 
     /// A click in it, or Windows gave it late: the note goes and the watch stops.
@@ -199,6 +209,7 @@ internal sealed partial class ClipboardSurface
     {
         _kbTimer?.Stop(); _kbTimer = null;
         _kbPoll?.Stop(); _kbPoll = null;
+        _outside?.Disarm();
         _noKeyboard = false;
     }
 

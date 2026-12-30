@@ -189,8 +189,9 @@ public sealed partial class BarWindow
         }
         if (_dlAsking == 0) _dl.View = DownloadsWords.AfterRead(_dl.View, _dlRestHeard);
         int count = _dl.View.TryGetProperty("items", out var its) && its.ValueKind == JsonValueKind.Array ? its.GetArrayLength() : 0;
-        Host.Log.Line($"downloads: the shelf shows {count} rows ({Str(_dl.View, "state") ?? "?"}{(_dl.WasFresh.Count > 0 ? $", {_dl.WasFresh.Count} new" : "")})");
-        if (Popups?.OpenKey == DlKey) PaintDl();
+        bool open = Popups?.OpenKey == DlKey;
+        Host.Log.Line($"downloads: the shelf shows {count} rows ({Str(_dl.View, "state") ?? "?"}{(_dl.WasFresh.Count > 0 ? $", {_dl.WasFresh.Count} new" : "")}){(open ? "" : "; it closed while they were read, so they are not painted")}");
+        if (open) PaintDl();
         bool stateNew = _dlState.ValueKind == JsonValueKind.Object && _dlState.TryGetProperty("newCount", out var nc) && nc.TryGetInt32(out var n) && n > 0;
         if (r.Ok && (any || stateNew)) {
             var s = await _dlLink.CallAsync("downloads.seen", Popups?.OpenKey == DlKey ? BarPress.For(DlKey) : null);

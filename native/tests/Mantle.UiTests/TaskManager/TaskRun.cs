@@ -80,7 +80,7 @@ internal sealed class TaskRun : IDisposable
         Until(HasKeys, "nothing in the task manager has the keyboard");
     }
     /// What the app itself said last that bears on a failure (counts, ids and states only), and whether it still runs.
-    string Tail()
+    public string Tail()
     {
         string gone = "";
         try { if (App.Proc.HasExited) gone = "Mantle has ENDED (" + App.Proc.ExitCode + "); "; } catch (InvalidOperationException) { }

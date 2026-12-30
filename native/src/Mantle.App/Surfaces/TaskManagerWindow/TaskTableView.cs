@@ -135,6 +135,8 @@ internal sealed partial class TaskTableView
     void OnChanged(TableChange c)
     {
         if (!_on) return;
+        // a question on a row is over: the list takes the keys while its buttons still stand, for XAML drops them with the button that has them
+        if (_question != null && AskedAt() < 0 && FocusLost()) Focus();
         if (c.Heads) { Measure(); HeadsNow(); }
         if (c.Order) { Places(); PatchAll(); }
         else if (c.Items.Count > 0)
@@ -157,12 +159,14 @@ internal sealed partial class TaskTableView
         r.Fill(_t.Items[i], i);
     }
 
+    /// The row that asks something, or -1.
+    int AskedAt() { for (int i = 0; i < _t.Items.Count; i++) if (_t.Items[i].Note?.No != null) return i; return -1; }
+
     /// A question on a row takes the keys when it appears, its No first, and gives them back to the list when it goes.
     void Question()
     {
-        TableItem? asked = null;
-        int at = -1;
-        for (int i = 0; i < _t.Items.Count; i++) if (_t.Items[i].Note?.No != null) { asked = _t.Items[i]; at = i; break; }
+        int at = AskedAt();
+        var asked = at < 0 ? null : _t.Items[at];
         if (asked == null)
         {
             if (_question == null) return;

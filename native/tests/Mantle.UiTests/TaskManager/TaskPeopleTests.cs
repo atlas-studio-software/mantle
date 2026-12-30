@@ -23,6 +23,14 @@ public class TaskPeopleTests
         Go(r, "users", "Users");
         r.Until(() => r.Names().Any(n => Regex.IsMatch(n, @" \(\d+\)$")), "nobody signed in was listed", 15000);
     });
+    /// What a user's row says of a job, as a person sees it: the words in its Status column (a screen reader hears them after the
+    /// heading's name) and the line under it. The user's own name is not in it.
+    static string[] Said(AutomationElement row)
+    {
+        var said = Regex.Matches(TaskRun.NameOf(row), @", Status ([^,]+)").Select(m => m.Groups[1].Value).ToList();
+        said.AddRange(row.FindAllDescendants(cf => cf.ByAutomationId("taskmgr.row.note")).Where(TaskRun.Shown).Select(TaskRun.NameOf).Where(n => n.Length > 0));
+        return said.ToArray();
+    }
     /// Everything the list shows of its headings stays inside the window.
     static void Fits(TaskRun r)
     {
@@ -64,7 +72,10 @@ public class TaskPeopleTests
         r.Shot("users-question");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => !r.Has("taskmgr.ask.ok"), "Esc did not answer the question");
-        r.Until(() => r.Rows().Count > 0 && TaskRun.Status(r.Rows()[0]) == "", "something was said of a user nothing happened to");
+        // the row's Status column is empty and no line stands under it: "Asking Windows..." went, and nothing took its place
+        r.Until(() => r.Rows().Count > 0 && Said(r.Rows()[0]).Length == 0, () => "something was said of a user nothing happened to: " + string.Join(" + ", r.Rows().Take(1).SelectMany(Said)));
+        Assert.AreEqual("closed", TaskRun.Status(r.Rows()[0]), "the question opened the user");
+        r.Until(() => r.FocusedId() == "taskmgr.list", "the keys did not go back to the list");
     }
 
     [TestMethod]

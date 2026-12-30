@@ -278,6 +278,18 @@ public class QuickSettingsTests
         Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("qs.power")) == null && w.FindFirstDescendant(cf => cf.ByAutomationId("qs.more.row")) == null, 2000),
             "the main view (its footer, the More settings row) is still drawn under the More settings view");
         Host.Screenshot("qs-more-settings-light");
+        // one heading for all four rows, and the line under a row starts where its heading does (quick.css .qs-head, .qs-why)
+        var page = El(w, "qs.view.more-settings").BoundingRectangle;
+        string heads = "";
+        Assert.IsTrue(Host.Until(() => {
+            var seen = new[] { "Power mode", "Game mode", "Top bar", "Hot corners" }
+                .Select(n => (Name: n, Box: w.FindFirstDescendant(cf => cf.ByName(n).And(cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)))?.BoundingRectangle ?? default))
+                .Append((Name: "the line under Game mode", Box: w.FindFirstDescendant(cf => cf.ByAutomationId("qs.gamemode.why"))?.BoundingRectangle ?? default))
+                .Where(h => h.Box.Height > 0 && h.Box.Bottom < page.Bottom).ToArray();   // the last rows can be scrolled out
+            heads = string.Join(", ", seen.Select(h => $"{h.Name} {h.Box}"));
+            var names = seen.Where(h => !h.Name.StartsWith("the line")).ToArray();
+            return names.Length >= 2 && names.All(h => h.Box.Height == names[0].Box.Height) && seen.All(h => Math.Abs(h.Box.Left - names[0].Box.Left) <= 1);
+        }, 2000), $"the rows' headings are not one size and one left edge (the view is {page}): {heads}");
 
         ClickEl(back);
         Assert.IsTrue(FrameProbe.LogHas(dir, "qs: the More settings view closed (the back arrow)", 2000), "the back arrow did not leave the view. Log:\n" + Tail(dir));

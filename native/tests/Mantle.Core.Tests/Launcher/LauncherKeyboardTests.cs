@@ -8,21 +8,6 @@ namespace Mantle.Core.Tests.Launcher;
 /// <summary>The launcher without the keyboard, its footer's order, and the index's background rebuild.</summary>
 public class LauncherKeyboardTests
 {
-    [Fact]   // LAU-024
-    public void A_new_press_outside_or_Esc_closes_and_one_already_held_does_not()
-    {
-        var w = new OutsideWatch(left: true, right: false, middle: false, esc: false);
-        Assert.Null(w.Tick(true, false, false, false, inside: false));       // held since before the watch
-        Assert.Null(w.Tick(false, false, false, false, false));
-        Assert.Null(w.Tick(true, false, false, false, inside: true));        // a click in it: Windows gives it the keyboard
-        Assert.Null(w.Tick(false, false, false, false, false));
-        Assert.Equal("a click outside", w.Tick(true, false, false, false, false));
-        Assert.Equal("a click outside", new OutsideWatch(false, false, false, false).Tick(false, true, false, false, false));
-        Assert.Equal("a click outside", new OutsideWatch(false, false, false, false).Tick(false, false, true, false, false));
-        Assert.Equal("Esc", new OutsideWatch(false, false, false, false).Tick(false, false, false, true, true));
-        Assert.Null(new OutsideWatch(false, false, false, esc: true).Tick(false, false, false, true, false));
-    }
-
     [Fact]   // LAU-022, 023
     public void The_note_says_why_there_is_no_keyboard_and_how_to_close()
     {

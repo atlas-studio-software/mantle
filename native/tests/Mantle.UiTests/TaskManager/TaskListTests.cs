@@ -118,6 +118,7 @@ public class TaskListTests
         r.Shot("row-question");
         r.Key(VirtualKeyShort.RETURN);
         r.Until(() => !r.Has("taskmgr.row.yes"), "Enter on Cancel did not take the question away");
+        r.Until(() => r.FocusedId() == "taskmgr.list", "the keys did not go back to the list");
         Assert.IsFalse(fixture.Proc.HasExited, "the process was ended though the answer was Cancel");
     }
 

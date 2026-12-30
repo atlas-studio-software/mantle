@@ -56,6 +56,9 @@ public sealed class PlayerBackend : IPlayerBackend
     IDisposable? _placeTimer;
     long? _scanned;
     bool _loaded, _stopped, _oldPlaces;
+    /// The folders are being read and the new list is still to be announced. Kept on the loop, not asked of the library:
+    /// a reading that ends between its start and the answer to it would answer "read" with the list from before.
+    bool _reading;
     long _thumbs;
 
     internal PlayerBackend(PlayerFeature.Host host, HostClock clock, IFeatureContext ctx, Action<LibraryAnswer> libraryRead)
@@ -228,27 +231,29 @@ public sealed class PlayerBackend : IPlayerBackend
     public Task<LibraryAnswer> LibraryAsync(string? query) => On(async () => {
         if (_library is not { } lib) return new LibraryAnswer(LibraryView.Empty with { Reason = NoLibrary }, false, []);
         if (!_loaded) { await Task.Run(lib.Load).ConfigureAwait(true); _loaded = true; }
-        if (WindowOpen && !lib.Scanning && (_scanned is not { } at || _clock.NowMs - at > (long)ScanEvery.TotalMilliseconds)) Scan(lib, false);
+        if (WindowOpen && !_reading && (_scanned is not { } at || _clock.NowMs - at > (long)ScanEvery.TotalMilliseconds)) Scan(lib, false);
         return Answer(lib, query);
     });
 
     public Task<(LibraryAnswer? Library, string? Reason)> RescanAsync() => On(async () => {
         if (_library is not { } lib) return ((LibraryAnswer?)null, (string?)NoLibrary);
         if (!_loaded) { await Task.Run(lib.Load).ConfigureAwait(true); _loaded = true; }
-        if (!lib.Scanning) Scan(lib, true);
+        if (!_reading) Scan(lib, true);
         return (Answer(lib, null), null);
     });
 
     LibraryAnswer Answer(PlayerLibrary lib, string? query)
     {
         LibraryView v = lib.View();
-        return new(string.IsNullOrWhiteSpace(query) ? v : v.Search(query), lib.Scanning, lib.Roots.Select(r => r.Label).ToArray());
+        return new(string.IsNullOrWhiteSpace(query) ? v : v.Search(query), _reading, lib.Roots.Select(r => r.Label).ToArray());
     }
 
     async void Scan(PlayerLibrary lib, bool force)
     {
         _scanned = _clock.NowMs;
+        _reading = true;
         LibraryScan r = await lib.ScanAsync(force, _stop.Token).ConfigureAwait(true);
+        _reading = false;
         if (_stopped) return;
         _ctx.Log($"library {(force ? "rescan" : "scan")}: " + (r.Ok ? $"{r.Added} new, {r.Changed} changed, {r.Removed} gone, {r.Kept} unchanged in {r.Ms} ms" : "failed: " + r.Reason));
         _libraryRead(Answer(lib, null));

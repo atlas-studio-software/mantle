@@ -42,6 +42,9 @@ internal sealed class CornersRow
     readonly Dictionary<string, (Button B, TextBlock Cap, TextBlock Act)> _tiles = new(StringComparer.Ordinal);
     readonly ChipWrap _pick = new() { Gap = 4, Margin = new Thickness(0, 6, 0, 0) };
     readonly StackPanel _why = new() { Margin = new Thickness(0, 6, 0, 0), Spacing = 2 };
+    /// The heading's two texts and the line under the row: the More page gives all four rows the same ones
+    /// (QsPanel.MoreSettings.cs). Paint below writes only words and colours, so what it sets there stands.
+    public (TextBlock Name, TextBlock Value, FrameworkElement Why) Lines => (_head, _subText, _why);
 
     public CornersRow(Func<string, Brush> brush, FontFamily font, Action<string> log, Action refit)
     {

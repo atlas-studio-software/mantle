@@ -10,7 +10,7 @@
     LvQsTileGap 8: .qs-grid gap (15). LvQsTileH 48, LvQsTilePad 12 left 8 right, LvQsTileIco 20, LvQsTileIcoGap 8:
       .qs-tile (16, 17). LvQsLblFs 13 / LvQsLblLh 18, LvQsSubFs 11 / LvQsSubLh 15: .qs-lbl, .qs-sub (23, 24).
     LvQsChevW 24, LvQsSplitGap 2: .qs-split (29). LvQsRowGap 4: .qs-row (39). LvQsHeadPad 0 4, LvQsHeadFs 13,
-      LvQsValFs 12: .qs-head, .qs-val (40, 41). LvQsLineH 28, LvQsLineGap 4, LvQsIBtn 28: .qs-line, .qs-ibtn (42, 44).
+      LvQsValFs 12: .qs-head, .qs-val (40, 41). LvQsWhyPad 4 (the row's gap above it), 0 4: .qs-why (46). LvQsLineH 28, LvQsLineGap 4, LvQsIBtn 28: .qs-line, .qs-ibtn (42, 44).
     LvQsTrackH 4, LvQsThumb 16: the range track and thumb (51, 53). LvQsSegH 32, LvQsSegPad 2, LvQsSegBtnH 28: .qs-seg,
       .qs-segb (64, 65). LvQsGoRowH 40, LvQsGoRowPad 12 left 8 right, LvQsGoRowGap 12: .qs-gorow (119).
     LvQsHeadH 40, LvQsHeadPadX 8, LvQsBackSize 32, LvQsTitleFs 14: .qs-shead, .qs-stitle (127, 128, 129).
@@ -53,6 +53,7 @@
   <x:Double x:Key="LvQsSplitGap">2</x:Double>
   <x:Double x:Key="LvQsRowGap">4</x:Double>
   <Thickness x:Key="LvQsHeadPad">4,0,4,0</Thickness>
+  <Thickness x:Key="LvQsWhyPad">4,4,4,0</Thickness>
   <x:Double x:Key="LvQsHeadFs">13</x:Double>
   <x:Double x:Key="LvQsValFs">12</x:Double>
   <x:Double x:Key="LvQsLineH">28</x:Double>

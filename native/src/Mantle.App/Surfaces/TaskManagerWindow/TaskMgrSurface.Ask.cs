@@ -34,13 +34,19 @@ internal sealed partial class TaskMgrSurface
     {
         if (_closing || _shell is not { } s) return;
         var now = s.Asks.Now;
-        if (_ask != null && !ReferenceEquals(_ask.Ask, now)) { Unfloat(_ask.Card); _ask = null; }
-        if (now == null)
+        if (_ask != null && !ReferenceEquals(_ask.Ask, now))
         {
-            _body.Opacity = 1; _body.IsHitTestVisible = true;
-            GiveFocusBack();
-            return;
+            var gone = _ask.Card;
+            _ask = null;
+            if (now == null)
+            {
+                _body.Opacity = 1; _body.IsHitTestVisible = true;
+                GiveFocusBack();                                             // while the card still stands: see KeysAfterAsk
+            }
+            Unfloat(gone);
+            if (now == null) KeysAfterAsk();
         }
+        if (now == null) return;
         if (_ask == null)
         {
             s.CloseMenu();
@@ -53,6 +59,21 @@ internal sealed partial class TaskMgrSurface
         }
         DrawAsk(_ask);
     }
+
+    /// A question's boxes and buttons have the focus themselves (a menu's lines don't: the list keeps it), and XAML drops the focus
+    /// when the element that has it leaves the window. So once the card is gone the keys are looked for, and a window that has lost
+    /// them gives them to its page: the arrows go on where they were.
+    void KeysAfterAsk() => _root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed || _closing || _shell is not { } s || s.Asks.Now != null || s.Menu != null) return;
+        var was = KeysOn();
+        if (Focused() is { } on && Holds(_body, on)) { Crumb("the question closed; the keys are on " + was); return; }
+        FocusPage();
+        _ctx.Log.Line($"the question closed and the keys were on {was}; given to the page: they are on {KeysOn()}");
+    });
+
+    /// Which element has the keys, for the log: its id, or what it is.
+    string KeysOn() => Focused() is not { } f ? "nothing" : AutomationProperties.GetAutomationId(f) is { Length: > 0 } id ? id : "a " + f.GetType().Name;
 
     AskCard MakeAsk(OpenAsk ask)
     {

@@ -51,7 +51,8 @@ public class TaskPerformanceTests
         r.Until(() => r.FocusedId() == Mem, "the card did not take the focus it was given");
         var up = r.Text("taskmgr.perf.big.Up time");
         r.Until(() => r.Text("taskmgr.perf.big.Up time") != up, "the numbers stand still", 8000);
-        Assert.AreEqual(Mem, r.FocusedId(), "a new number took the focus away");
+        var on = r.FocusedId();
+        Assert.AreEqual(Mem, on, "a new number took the focus away" + r.Tail());
     }
 
     [TestMethod]

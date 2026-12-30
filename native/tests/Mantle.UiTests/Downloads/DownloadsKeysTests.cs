@@ -32,6 +32,10 @@ public class DownloadsKeysTests
         return Host.Uia.FromHandle(h);
     }
 
+    /// Whether the shelf is on screen, and all the log says of it, its pop-up and the rest: a wake writes far more than the last lines.
+    static string Story(BarApp app, string dir) => $"the shelf is {(FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")) ? "" : "not ")}on screen. The log on it and the rest:\n"
+        + string.Join("\n", FrameProbe.Log(dir).Split('\n').Where(l => new[] { "downloads: ", "pop-up", "surfaces: ", "rest", "keyboard", "the front" }.Any(k => l.Contains(k, StringComparison.Ordinal))).TakeLast(40));
+
     /// A second start of the same test profile (the host's test hooks), as RestTests does.
     static void Second(string profile, string arg)
     {
@@ -147,9 +151,9 @@ public class DownloadsKeysTests
             w = Shelf(app, dir);
             Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the shelf opened after the game did not list the folder");
             Second(profile, "--test-rest=on:uitest-game runs");
-            Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 10000), "the open shelf does not say it is paused");
+            Assert.IsTrue(Host.Until(() => El(w, "dl.empty.big").Name == "Paused while you play", 10000), "the open shelf does not say it is paused; " + Story(app, dir));
             Second(profile, "--test-rest=off:uitest-game exited");
-            Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the open shelf still says it is paused after the game; the log's end:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(25)));
+            Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the open shelf did not list the folder again after the game; " + Story(app, dir));
             string log = FrameProbe.Log(dir);
             Assert.IsFalse(log.Contains("old.txt") || log.Contains(folder, StringComparison.OrdinalIgnoreCase), "a file name or the folder reached the log");
         }

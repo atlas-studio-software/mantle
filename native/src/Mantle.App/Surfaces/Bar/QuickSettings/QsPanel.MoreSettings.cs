@@ -122,5 +122,16 @@ internal sealed partial class QsPanel
         Fill(_moreChev, ChevR, "LgInk2");
         if (_sysTitle != null) _sysTitle.Foreground = B("LgInk");
         if (_sysBack?.Content is Canvas c) Fill(c, ChevL, "LgInk");
+
+        // quick.css .qs-head / .qs-val / .qs-why: one heading for all four rows, the name 13 / 500 with its value at 12,
+        // and the lines under a row 4 in, as its heading is. Power mode's own heading is PaintIslands'
+        double headFs = L("LvQsHeadFs", 13), valFs = L("LvQsValFs", 12);
+        var whyPad = LT("LvQsWhyPad", new Thickness(4, 4, 4, 0));
+        foreach (var (name, value, why) in new[] { _gm.Lines, _tb.Lines, _corners.Lines }) {
+            Line(name, headFs, 18); Line(value, valFs, 18);
+            name.FontWeight = FontWeights.Medium;
+            why.Margin = whyPad;
+        }
+        foreach (var why in new[] { _pmWhy, _pmNote, _pmPlanNote }) { Line(why, valFs, 16.8); why.Margin = whyPad; }
     }
 }

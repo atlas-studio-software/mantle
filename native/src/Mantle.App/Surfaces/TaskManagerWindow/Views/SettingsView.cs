@@ -100,7 +100,7 @@ internal sealed class SettingsView : TaskPageView
             control.Plate.Padding = new Thickness(12, 0, 10, 0);
             control.Plate.Child = line;
             control.Fills("LvBarFillOn", "LvBarFillPressed");
-            control.Act = () => { if (((SettingsPage)Page).Cards.SelectMany(c => c.Rows).FirstOrDefault(x => x.Key == key) is { } now) Shell.ShowMenu(owner, SettingsPage.Menu(now)); };
+            control.Act = () => { control.KeysHere(); if (((SettingsPage)Page).Cards.SelectMany(c => c.Rows).FirstOrDefault(x => x.Key == key) is { } now) Shell.ShowMenu(owner, SettingsPage.Menu(now)); };
             control.Opened = () => Shell.Menu?.Owner == owner;
             control.VerticalAlignment = VerticalAlignment.Center;
             Ui.Anchor(owner, control);

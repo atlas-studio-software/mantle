@@ -147,6 +147,9 @@ public class TaskWindowTests
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("taskmgr.ask") == null, "Esc did not close it");
         r.Until(() => r.FocusedId() == "taskmgr.list", "the keys did not go back to the list");
+        var was = r.Picked() is { } p ? TaskRun.NameOf(p) : "";
+        r.Key(VirtualKeyShort.DOWN);
+        r.Until(() => r.Picked() is { } n && TaskRun.NameOf(n) != was, "Down did not go on from the row that was chosen");
     }
 
     [TestMethod]

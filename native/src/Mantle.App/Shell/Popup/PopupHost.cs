@@ -253,7 +253,16 @@ internal sealed class PopupHost
         int seq = _seq;
         bool queued = _q.PostUi("pop-up keyboard", () => {
             if (_st == St.Hidden || seq != _seq || _kbWin != null) return;   // closed, replaced or typing again since
-            if (Win32.GetForegroundWindow() != _bar.Hwnd) { CloseAway(why); return; }
+            IntPtr fg = Win32.GetForegroundWindow();
+            if (_win != null && fg == _win.Hwnd) {
+                // a window Mantle makes can take the front and give it back in one call (all of them are made again when a
+                // rest ends): nobody went anywhere, so the pop-up stays, with its keyboard
+                _kbWin = _win;
+                NoActivate(_win, false);
+                Host.Log.Line($"pop-up {_win.LogName}: another of Mantle's windows took the keyboard and gave it back; it stays");
+                return;
+            }
+            if (fg != _bar.Hwnd) { CloseAway(why); return; }
             if (PressDecides()) return;
             _barLook?.Stop();
             _barLook = DispatcherQueueTimerLike.After(_q, BarPressLateMs, () => {
