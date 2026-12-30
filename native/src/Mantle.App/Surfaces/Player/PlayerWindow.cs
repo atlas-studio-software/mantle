@@ -39,7 +39,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     Window? _win;
     OverlappedPresenter? _frame;
     IntPtr _hwnd;
-    bool _dark, _fixing, _minimized, _ownMax, _started, _noCursor;
+    bool _dark, _fixing, _minimized, _ownMax, _started, _front = true;
     double _scale = 1;
     RectInt32? _beforeMax, _beforeMini;
     PlayerPart _owed;
@@ -130,6 +130,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             bool off = a.WindowActivationState == WindowActivationState.Deactivated;
             if (Closing) return;
             Vis(_idle, off);
+            _front = !off; Pointer();
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
         };
         _win.AppWindow.Changed += OnChanged;
@@ -233,7 +234,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         try
         {
             _engine.Pause();
-            Cursor(true);
+            _root.Pointer(true);
             foreach (var t in _timers) t.Stop();
             if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
             else if (_win != null) WindowFrame.Hide(_hwnd);
@@ -402,16 +403,52 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     }
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
-    void Cursor(bool shown)
-    {
-        if (_noCursor == !shown) return;
-        _noCursor = !shown;
-        if (!Quiet) PlayerNative.ShowCursor(shown);
-    }
+    /// No pointer over a film that fills the screen while the mouse rests, and only while this window is the one in use.
+    void Pointer() => _root.Pointer(!(_front && _m.Full && _m.ControlsHidden));
 }
 
-internal static partial class PlayerNative
+/// <summary>
+/// The window's page, which says whether the pointer is drawn over it. The pointer over a WinUI page is the page's own to set:
+/// Windows' ShowCursor changes nothing there. It holds over this page only, never over another window.
+/// </summary>
+internal sealed partial class PlayerPage : Grid
 {
-    /// Counts for this thread's windows only: each "no" is taken back by one "yes".
-    [DllImport("user32.dll")] public static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
+    bool _off;
+    // PROBE, not for keeping: which way really takes the pointer off (red-5).
+    static readonly string Way = Environment.GetEnvironmentVariable("MANTLE_POINTER_WAY") ?? "closed";
+    static InputCursor? _blank;
+
+    public void Pointer(bool shown)
+    {
+        if (_off == !shown) return;
+        _off = !shown;
+        if (Way.StartsWith("closed"))
+        {
+            var c = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+            ProtectedCursor = c; c?.Dispose();
+        }
+        else if (Way.StartsWith("blank")) ProtectedCursor = shown ? null : _blank ??= Blank();
+        else foreach (var island in Microsoft.UI.Content.ContentIsland.FindAllForCurrentThread())
+            if (InputPointerSource.GetForIsland(island) is { } site)
+                site.Cursor = shown ? InputSystemCursor.Create(InputSystemCursorShape.Arrow) : Way.StartsWith("siteblank") ? _blank ??= Blank() : null;
+        if (Way.EndsWith("+") && GetCursorPos(out var p)) SetCursorPos(p.X, p.Y);
+    }
+
+    static unsafe InputCursor Blank()
+    {
+        byte* and = stackalloc byte[128], xor = stackalloc byte[128];
+        new Span<byte>(and, 128).Fill(0xFF); new Span<byte>(xor, 128).Clear();
+        nint cursor = CreateCursor(0, 0, 0, 32, 32, and, xor), made = 0;
+        if (cursor == 0) throw new System.ComponentModel.Win32Exception();
+        using var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor", new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117"));
+        nint it = factory.ThisPtr;
+        // IInputCursorStaticsInterop::CreateFromHCursor, the first call after IInspectable's six.
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)(*(nint**)it)[6])(it, cursor, &made));
+        try { return WinRT.MarshalInspectable<InputCursor>.FromAbi(made); }
+        finally { Marshal.Release(made); }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)] static extern unsafe nint CreateCursor(nint instance, int x, int y, int w, int h, byte* and, byte* xor);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
 }

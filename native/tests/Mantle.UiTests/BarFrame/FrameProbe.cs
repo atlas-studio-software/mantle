@@ -80,6 +80,28 @@ internal static class FrameProbe
     /// Windows draws a pointer now. A runner without a mouse may never draw one, so the game cases ask before they judge.
     public static bool PointerShown() { var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() }; return GetCursorInfo(ref ci) && (ci.flags & 1) != 0; }
 
+    [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, uint step, IntPtr brush, uint flags);
+    public static string PointerTell() { var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() }; GetCursorInfo(ref ci); return $"flags {ci.flags}, cursor {ci.hCursor:x}, seen {PointerSeen()}"; }
+    /// Something of a pointer is really drawn: it is on, there is one, and its picture is not empty. One that is on and blank shows nothing.
+    public static bool PointerSeen()
+    {
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return false;
+        foreach (var ground in new[] { System.Drawing.Color.White, System.Drawing.Color.Black })
+        {
+            using var b = new System.Drawing.Bitmap(64, 64);
+            using (var g = System.Drawing.Graphics.FromImage(b))
+            {
+                g.Clear(ground);
+                IntPtr dc = g.GetHdc();
+                try { if (!DrawIconEx(dc, 0, 0, ci.hCursor, 0, 0, 0, IntPtr.Zero, 3)) return true; }   // a pointer nobody can draw here counts as seen
+                finally { g.ReleaseHdc(dc); }
+            }
+            for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { var c = b.GetPixel(x, y); if (c.R != ground.R || c.G != ground.G || c.B != ground.B) return true; }
+        }
+        return false;
+    }
+
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
     /// The top-level window that takes a click at this place.

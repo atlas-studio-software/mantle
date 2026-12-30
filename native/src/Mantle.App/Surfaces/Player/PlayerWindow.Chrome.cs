@@ -24,7 +24,8 @@ internal sealed partial class PlayerWindow
 {
     const double TitleH = 40, BarH = 84, RailW = 212, RailSmall = 64, MiniBarH = 64;
 
-    Grid _root = null!, _body = null!, _over = null!, _title = null!, _rail = null!;
+    PlayerPage _root = null!;
+    Grid _body = null!, _over = null!, _title = null!, _rail = null!;
     LauncherGrid _panelGrid = null!;
     Border _panel = null!, _main = null!;
     TextBlock _titleT = null!;
@@ -98,7 +99,7 @@ internal sealed partial class PlayerWindow
         _panelGrid.Children.Add(_over);
         BuildOver();
         _panel = new Border { CornerRadius = r, Child = _panelGrid };
-        _root = new Grid { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
+        _root = new PlayerPage { Children = { _panel }, RequestedTheme = _dark ? ElementTheme.Dark : ElementTheme.Light, AllowDrop = true };
         _root.PreviewKeyDown += OnKey;
         _root.PointerMoved += OnStir;
         _root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { MouseDown(); _m.Stirred(); }), true);
@@ -279,7 +280,7 @@ internal sealed partial class PlayerWindow
             LayNotice();
             RoomChanged();
             Inks();
-            Cursor(!(full && _m.ControlsHidden));
+            Pointer();
             if (_win != null) LevPlace();
         }
         double room = Math.Max(40, w - 4 * 46 - (_m.Test ? 110 : 60));
