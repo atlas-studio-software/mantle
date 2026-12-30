@@ -108,7 +108,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
             step = "Show";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
             if (Quiet) _win!.AppWindow.Show(false);
             // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it
@@ -118,7 +118,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             _shown = true;
             _closing = false;
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel);
             step = "Open the page";
             if (kept) _shell!.Open(Str(e, "view"));                         // still asleep: it reads once, at View
             View();                                                         // before the page opens: it may read at once
@@ -211,11 +211,10 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         Crumb("make: ex-style (GetWindowLongPtr, SetWindowLongPtr)");
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
-        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        Crumb("make: TransparentBackdrop.MakeSeeThrough");
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        Crumb("make: WindowFrame.Make");
+        WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Crumb("make: DwmSetWindowAttribute dark frame");
         WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         Crumb("make: GetDpiForWindow");
@@ -414,16 +413,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         DrawFoot();                                                         // it says the real rate
     }
 
-    /// LiftIn on open, SinkOut on close (about the centre); reduced motion: a 120 ms fade only.
-    void Play(bool inward, Action? done)
-    {
-        Track[] tracks = LevitateMotion.Reduced()
-            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
-            : inward ? Motion.LiftIn : Motion.SinkOut;
-        LevitateMotion.Play(_panel, tracks, done, 0.5, 0.5);
-    }
-
-    /// <summary>Close: the island sinks out, then the window is destroyed (or hidden, .Keep.cs) and the feature told (unless it asked).</summary>
+    /// <summary>Close: it fades out, then the window is destroyed (or hidden, .Keep.cs) and the feature told (unless it asked).</summary>
     void CloseNow(string why, bool told)
     {
         if (_win == null || _closing || !_shown) return;
@@ -435,8 +425,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _ = _ctx.CallAsync("taskmgr.view", new JsonObject { ["visible"] = false, ["focused"] = false, ["minimized"] = false });
         if (!told) _ = _ctx.CallAsync("taskmgr.closed");
         var win = _win;
-        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
-        Play(false, () =>
+        WindowFrame.Leave(_hwnd, () =>
         {
             if (_keep && ReferenceEquals(_win, win) && _shell != null) { HideKept(win); return; }
             if (ReferenceEquals(_win, win)) ForgetShell();                  // the switch went off on the way out

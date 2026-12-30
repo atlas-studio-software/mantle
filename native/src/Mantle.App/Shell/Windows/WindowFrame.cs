@@ -1,28 +1,38 @@
-// WindowFrame.cs - the system frame of Mantle's own windows, and the one way they leave the screen.
+// WindowFrame.cs - the system frame of Mantle's own windows, and the one way they come to the screen and leave it.
 //
 // Task Manager, Settings, Files, Wallpapers, the clips gallery and the player keep the system's border (resize grips, shadow,
-// round corners) and spread it over the whole window (TransparentBackdrop.MakeSeeThrough). So a whole sheet of system frame lies
-// under the island. It is light unless the window asks for the dark one, and it is all that is left where the window was once
-// the island has faded: a white rectangle for a moment after every close (and before the island is there, on opening).
-//   - Off / BackAfter: no frame while the island comes or goes. Without the frame bits the window is see-through, as the pop-ups are.
+// round corners) round an island that Mantle draws. Something of the window therefore lies under the island: a solid sheet of
+// frame, once, all that was left on the screen when the island had faded by itself: a white (light) or black (dark) rectangle
+// for a quarter of a second at every close, and before the island was there at every open. The first two keep that away, and either
+// is enough by itself:
+//   - Make: nothing is drawn under the island (TransparentBackdrop.MakeFramedSeeThrough), at rest too: the four corners outside it.
+//   - Unseen / Arrive / Leave: the window comes and goes as ONE picture, blended by Windows. The island is never taken away from
+//     over what lies under it, whatever that is on some other PC: it stands still and whole while the window fades.
 //   - Keep / Close: off the screen first (cloaked, then hidden: neither plays a motion of Windows'), only then torn down.
-//   - Theme: the dark frame in the dark theme, for what is at rest (the corners outside the island).
+//   - Theme: the dark frame in the dark theme, for what Windows does draw of it.
+// The frame itself is never taken off: snapping, resizing, the taskbar and the window order know the same window all the time.
 // UI thread only.
 using System;
-using System.Collections.Generic;
 using Mantle.App.Native;
+using Mantle.App.Shell.Levitate;
+using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Xaml;
 
 namespace Mantle.App.Shell.Windowing;
 
 internal static class WindowFrame
 {
-    const long Bits = Win32.WS_CAPTION | Win32.WS_THICKFRAME | Win32.WS_SYSMENU | Win32.WS_MINIMIZEBOX | Win32.WS_MAXIMIZEBOX;
     const int SwHide = 0;
 
-    /// The windows whose frame is off: the bits they had, and which turn it is (a motion that was overtaken puts nothing back).
-    static readonly Dictionary<IntPtr, (long Had, int Turn)> s_off = new();
-    static int s_turn;
+    /// <summary>For a window that was just made and not shown: nothing under its island, and a layered window for good (put on and
+    /// taken off at each motion, Windows would build the window's picture anew each time). It is not there until it arrives.
+    /// <paramref name="quiet"/> = it never is: a test's window, which must not be seen.</summary>
+    public static void Make(IntPtr h, bool quiet, Action<string> log)
+    {
+        if (!TransparentBackdrop.MakeFramedSeeThrough(h, out int hr)) log($"the ground under the window stays solid: refused (0x{hr:X8})");
+        Layered(h);
+        WindowFade.Add(h, quiet);
+    }
 
     /// <summary>The frame of a dark window is dark. The four corners outside the island were solid white in the dark theme on a PC
     /// where Windows does not round the window; asking for the dark frame ended it. A caption colour of "none" is taken by
@@ -34,40 +44,38 @@ internal static class WindowFrame
         if (r < 0) log($"no dark frame: refused (0x{r:X8}), the window's corners may show white");
     }
 
-    /// <summary>The frame goes and nothing else changes: same place, same size (the client is the whole window either way), still
-    /// maximised or minimised. Called before a show, and before an island sinks out. Twice is as good as once.</summary>
-    public static void Off(IntPtr h)
+    /// <summary>Before a show: Windows shows the window, with the keyboard and its place in the taskbar, and nothing of it is seen
+    /// before <see cref="Arrive"/>.</summary>
+    public static void Unseen(IntPtr h)
     {
-        if (h == IntPtr.Zero || !Win32.IsWindow(h)) return;
-        long now = Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64();
-        long had = s_off.TryGetValue(h, out var o) ? o.Had : now & (Bits | Win32.WS_POPUP);
-        s_off[h] = (had, ++s_turn);
         Motions(h, false);
-        Style(h, now, (now & ~Bits) | Win32.WS_POPUP);
+        Layered(h);
+        WindowFade.Empty(h);
     }
 
-    /// <summary>For a window that was just shown (the presenter puts frame bits back at a show): the frame off again, and what
-    /// brings it back once the island is there. That does nothing if the window started to close, or went, meanwhile.</summary>
-    public static Action BackAfter(IntPtr h)
+    /// <summary>After a show: the window fades in as one picture from its first drawn frame on, while <paramref name="island"/>
+    /// lifts into place in it.</summary>
+    public static void Arrive(IntPtr h, UIElement island)
     {
-        Off(h);
-        int turn = s_turn;
-        return () => { if (s_off.TryGetValue(h, out var o) && o.Turn == turn) Back(h); };
+        LevitateMotion.Play(island, WindowMotion.Island, null, 0.5, 0.5);
+        WindowFade.Run(h, true, last => { if (last) Motions(h, true); });
     }
 
-    static void Back(IntPtr h)
+    /// <summary>The window fades out as one picture, from however much of it is there; then <paramref name="gone"/>, which takes it off
+    /// the screen (<see cref="Keep"/>, <see cref="Hide"/> or <see cref="Close"/>). It always comes, also when the window was opened
+    /// again meanwhile: the caller knows which window it let go.</summary>
+    public static void Leave(IntPtr h, Action gone)
     {
-        if (!s_off.Remove(h, out var o) || !Win32.IsWindow(h)) return;
-        long now = Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64();
-        Style(h, now, (now & ~(Bits | Win32.WS_POPUP)) | o.Had);
-        Motions(h, true);
+        Motions(h, false);
+        WindowFade.Run(h, false, _ => gone());
     }
 
-    /// <summary>Off the screen at once, and it stays made for the next open, with its frame back on and nothing cloaked.</summary>
+    /// <summary>Off the screen at once, and it stays made for the next open: nothing of it there, and nothing cloaked.</summary>
     public static void Keep(IntPtr h)
     {
         Hide(h);
-        Back(h);
+        WindowFade.Empty(h);
+        Motions(h, true);
         WindowKinds.Cloak(h, false);
     }
 
@@ -88,18 +96,17 @@ internal static class WindowFrame
         try {
             IntPtr h = WinRT.Interop.WindowNative.GetWindowHandle(win);
             Hide(h);
-            s_off.Remove(h);
+            WindowFade.Forget(h);
             win.Close();
             return true;
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ObjectDisposedException) { return false; }
     }
 
-    static void Style(IntPtr h, long now, long want)
+    static void Layered(IntPtr h)
     {
-        if (now == want) return;
-        Win32.SetWindowLongPtr(h, Win32.GWL_STYLE, new IntPtr(want));
-        Win32.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+        long ex = Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE).ToInt64();
+        if ((ex & Win32.WS_EX_LAYERED) == 0) Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, new IntPtr(ex | Win32.WS_EX_LAYERED));
     }
 
     /// Windows' own fade of a window that is shown or hidden: off while Mantle plays its own.

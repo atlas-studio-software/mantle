@@ -124,6 +124,17 @@ internal sealed class Walls : IDisposable
     /// Where the layer is on the screen, in physical px.
     public Rectangle LayerAt() { Assert.IsTrue(GetWindowRect(Layer(), out var w), "the layer's place"); return Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom); }
 
+    /// The layer is taken off the screen. A desktop belongs behind every window, but a test's stands among them and Up raises it, so
+    /// it would be between a window and the colour a test puts behind that window; and Windows does not move another program's
+    /// window down for a program that isn't in front (it says it did). Who stands where is still for the test to read back.
+    public void LayerAway()
+    {
+        IntPtr layer = Layer();
+        Assert.AreNotEqual(IntPtr.Zero, layer, "the desktop layer is not there to be taken away");
+        ShowWindow(layer, 0 /* SW_HIDE */);
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(layer), 3000), "the desktop layer stayed on the screen");
+    }
+
     /// A square of the layer with no pane near it.
     public Rectangle Spot()
     {
@@ -302,4 +313,5 @@ internal sealed class Walls : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string? device, uint i, ref DISPLAY_DEVICE d, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 }

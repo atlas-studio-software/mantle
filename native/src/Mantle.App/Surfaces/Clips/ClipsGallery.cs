@@ -126,10 +126,9 @@ internal sealed partial class ClipsGallery
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
-        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Mantle.App.Host.Quiet) ex |= Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Make(_hwnd, Mantle.App.Host.Quiet, _ctx.Log.Line);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) => {
@@ -182,12 +181,12 @@ internal sealed partial class ClipsGallery
             _timing.Start(asked, warm: false, "clips.open");   // a new window every time
             Make();
             Spot();
-            WindowFrame.Off(_hwnd);                             // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                          // nothing of it before it can be seen whole
             if (_ctx.Test) _win!.AppWindow.Show(false); else _win!.Activate();
             Front();
             _shown = true;
             _timing.Shown();
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel!);
             Tell();
             _ = LoadAsync();
             _ctx.Log.Line("the gallery is up");
@@ -308,14 +307,6 @@ internal sealed partial class ClipsGallery
         catch (Exception e) when (Caught(e)) { _ctx.Log.Line($"the header could not be made the drag area ({e.GetType().Name}); the window moves only by keyboard (Alt+Space)"); }
     }
 
-    void Play(bool inward, Action? done)
-    {
-        Track[] tracks = LevitateMotion.Reduced()
-            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
-            : inward ? Motion.LiftIn : Motion.SinkOut;
-        LevitateMotion.Play(_panel!, tracks, done, 0.5, 0.5);
-    }
-
     public void Close(string why)
     {
         if (_win == null || _closing) return;
@@ -324,8 +315,7 @@ internal sealed partial class ClipsGallery
         _ctx.Log.Line("the gallery closes (" + why + ")");
         StopView(); StopList();
         Window win = _win;
-        WindowFrame.Off(_hwnd);                                 // nothing but the island sinks out
-        Play(false, () => { if (ReferenceEquals(_win, win)) Gone(win); });
+        WindowFrame.Leave(_hwnd, () => { if (ReferenceEquals(_win, win)) Gone(win); });
         ClipsBridge.It.GalleryGone();
     }
 

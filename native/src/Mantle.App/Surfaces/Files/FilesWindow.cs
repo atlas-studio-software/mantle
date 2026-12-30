@@ -73,9 +73,9 @@ internal sealed partial class FilesWindow
             step = "Place";
             Place(e);
             step = "Show";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel);
             Log("shown (" + (Str(e, "via") ?? "open") + ")");
             TellShown(true, null, warm);
             _ = BootSafely();
@@ -140,10 +140,9 @@ internal sealed partial class FilesWindow
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
-        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         Identity();                                                         // FilesWindow.Drag.cs
@@ -317,14 +316,6 @@ internal sealed partial class FilesWindow
         RectInt32 R(double x, double y, double w, double h) => new((int)Math.Round(x * _scale), (int)Math.Round(y * _scale), (int)Math.Round(w * _scale), (int)Math.Round(h * _scale));
     }
 
-    void Play(bool inward, Action? done)
-    {
-        Track[] tracks = LevitateMotion.Reduced()
-            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
-            : inward ? Motion.LiftIn : Motion.SinkOut;
-        LevitateMotion.Play(_panel, tracks, done, 0.5, 0.5);
-    }
-
     public void CloseNow(string why, bool told)
     {
         if (_win == null || _closing) return;
@@ -334,8 +325,7 @@ internal sealed partial class FilesWindow
         Log("closing (" + why + ")");
         if (!told) _ = Call("closed");
         _gone(this);
-        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
-        Play(false, () => LetGo());
+        WindowFrame.Leave(_hwnd, () => LetGo());
     }
 
     /// Without the motion: the app is ending, or the window failed while it was made.

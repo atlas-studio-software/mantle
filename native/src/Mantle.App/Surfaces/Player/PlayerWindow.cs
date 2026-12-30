@@ -76,9 +76,9 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             Layout();
             Render((PlayerPart)~0);
             step = "showing it";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false); else _win!.Activate();
-            Move(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel);
             step = "starting";
             await _m.StartAsync();
             if (Closing) return;
@@ -117,10 +117,9 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         Corners(true);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
-        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-player.ico", "Mantle.Player", Log);
@@ -236,7 +235,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             _engine.Pause();
             Cursor(true);
             foreach (var t in _timers) t.Stop();
-            if (_win != null && !_minimized && !_m.Full) { WindowFrame.Off(_hwnd); Move(false, () => { if (_win != null) WindowFrame.Hide(_hwnd); }); }
+            if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
             else if (_win != null) WindowFrame.Hide(_hwnd);
             await Limit(_m.CloseAsync(), "its places");
             _session?.Close();
@@ -272,12 +271,6 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         var w = _win;
         _win = null;
         if (!WindowFrame.Close(w)) Log("the window was gone already");
-    }
-
-    void Move(bool inward, Action? done)
-    {
-        if (LevitateMotion.Reduced()) LevitateMotion.Play(_panel, new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }, done, 0.5, 0.5);
-        else LevitateMotion.Play(_panel, inward ? Motion.LiftIn : Motion.SinkOut, done, 0.5, 0.5);
     }
 
     public void Theme(bool dark)

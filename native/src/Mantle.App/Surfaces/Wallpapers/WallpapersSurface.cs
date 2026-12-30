@@ -123,10 +123,10 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             Join();
             if (Commands is { } c) c.Buttons = act => _ctx.Dispatcher.TryEnqueue(() => Button(act));
             step = "Show";
-            WindowFrame.Off(_hwnd);                                         // no bare frame before the island is there
+            WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             if (Quiet) _win!.AppWindow.Show(false);
             else { _win!.Activate(); Raise(); }
-            Play(true, WindowFrame.BackAfter(_hwnd));
+            WindowFrame.Arrive(_hwnd, _panel);
             _ctx.Log.Line($"shown ({via}) in {clock.ElapsedMilliseconds} ms");
         }
         catch (Exception x) when (x is not OutOfMemoryException)       // async void: whatever gets past here takes the whole of Mantle down
@@ -268,10 +268,9 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         int round = Win32.DWMWCP_ROUND; Win32.DwmSetWindowAttribute(_hwnd, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64();
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
-        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
+        if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
-        if (Quiet) Win32.SetLayeredWindowAttributes(_hwnd, 0, 0, Win32.LWA_ALPHA);
-        TransparentBackdrop.MakeSeeThrough(_hwnd);
+        WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         var win = _win;
@@ -480,16 +479,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         lev.Place(o.Width / s, o.Height / s, (a.Position.X - o.X) / s + p.X, (a.Position.Y - o.Y) / s + p.Y, at.ActualWidth, at.ActualHeight, _dark);
     }
 
-    /// LiftIn on open, SinkOut on close; reduced motion: a 120 ms fade only.
-    void Play(bool inward, Action? done)
-    {
-        Track[] tracks = LevitateMotion.Reduced()
-            ? new[] { new Track("opacity", inward ? 0 : 1, inward ? 1 : 0, 120, 0, LevitateTokens.Ease) }
-            : inward ? Motion.LiftIn : Motion.SinkOut;
-        LevitateMotion.Play(_panel, tracks, done, 0.5, 0.5);
-    }
-
-    /// Close (its button, Esc, Alt+F4, the bar): the model stops, the window sinks out, then it and its pictures are gone.
+    /// Close (its button, Esc, Alt+F4, the bar): the model stops, the window fades out, then it and its pictures are gone.
     void CloseNow(string why)
     {
         if (_win == null || _closing) return;
@@ -501,8 +491,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         if (Commands is { } c) c.Buttons = null;
         var win = _win;
         var lev = _lev;
-        WindowFrame.Off(_hwnd);                                             // nothing but the island sinks out
-        Play(false, () =>
+        WindowFrame.Leave(_hwnd, () =>
         {
             WindowFrame.Close(win);                                         // off the screen first, then taken down
             if (!ReferenceEquals(_win, win)) { lev?.Release(); return; }   // it was opened again meanwhile
