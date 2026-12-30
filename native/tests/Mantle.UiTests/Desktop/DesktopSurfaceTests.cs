@@ -147,6 +147,110 @@ public class DesktopSurfaceTests
         } finally { Keep(app, "desktop"); }
     }
 
+    /// The panes' rects as last reported: clock, stats, mc, strip, four numbers each (physical px on screen).
+    static int[]? Rects(App app) => Regex.Matches(app.Log, @"desktop: panes \(physical px on screen\): clock=(-?\d+),(-?\d+),(\d+),(\d+) stats=(-?\d+),(-?\d+),(\d+),(\d+) mc=(-?\d+),(-?\d+),(\d+),(\d+) strip=(-?\d+),(-?\d+),(\d+),(\d+)")
+        .LastOrDefault() is { } m ? Enumerable.Range(1, 16).Select(i => int.Parse(m.Groups[i].Value)).ToArray() : null;
+
+    /// DESK-035: a PC where Mission Control has never answered has no card about it, and nothing else moves but the strip, up.
+    [TestMethod]
+    public void The_Mission_Control_card_is_not_there_until_it_has_answered_once()
+    {
+        Win32.DpiAware();
+        const string down = "\"mc\":\"connect ECONNREFUSED 127.0.0.1:7373\"";
+        Dictionary<string, string> Env(string mc) => new() { ["MANTLE_TEST_DESKTOP"] = Fixture.Replace(down, mc + ",\"mcNever\":true") };
+        int[] seen, never;
+        using (var app = Launch("desk-mc-seen")) {
+            seen = Host.Until(() => Rects(app) is { } r && r[11] > 0 && r[15] > 0 ? r : null, 15000)!;
+            Assert.IsNotNull(seen, "the usual four cards are not there");
+        }
+        using (var app = Launch("desk-mc-never", "light", Env(down))) {
+            never = Host.Until(() => Rects(app) is { } r && r[15] > 0 ? r : null, 15000)!;
+            Assert.IsNotNull(never, "the strip was never drawn");
+            IntPtr h = Layer(app);
+            double scale = Win32.GetDpiForWindow(h) / 96.0;
+            CollectionAssert.AreEqual(new[] { 0, 0, 0, 0 }, never[8..12], "the card still takes a place");
+            CollectionAssert.AreEqual(seen[..8], never[..8], "the clock or the System card moved");
+            Assert.AreEqual(never[5] + never[7] + Math.Round(11 * scale), never[13], 2, "the strip is 11 DIP under the System card");
+            var win = Host.Uia.FromHandle(h);
+            Find(win, "desktop.pane.stats");
+            Assert.IsNull(win.FindFirstDescendant(cf => cf.ByAutomationId("desktop.pane.mc")), "a reader still finds the card");
+            Assert.IsNull(win.FindFirstDescendant(cf => cf.ByAutomationId("desktop.mc.note")), "a reader still finds its words");
+            Host.Screenshot("desktop-mc-never");
+            Keep(app, "desktop-mc-never");
+        }
+        using (var app = Launch("desk-mc-first", "light", Env("\"mc\":\"ok\""))) {
+            var r = Host.Until(() => Rects(app) is { } x && x[11] > 0 && x[15] > 0 ? x : null, 15000);
+            Assert.IsNotNull(r, "it answered, but its card is not drawn");
+            Assert.AreEqual(seen[9], r![9], 1, "the card is not in its usual place");
+            Assert.AreEqual("live", Find(Host.Uia.FromHandle(Layer(app)), "desktop.pane.mc").Properties.ItemStatus.ValueOrDefault);
+        }
+    }
+
+    /// The same with the real check: nothing at the address, then something that answers there, then a restart with nothing
+    /// there again. In the cloud only: the address is the real one.
+    [TestMethod]
+    public void The_first_real_answer_brings_the_Mission_Control_card_and_a_restart_keeps_it()
+    {
+        LiveShell.CloudOnly();
+        Win32.DpiAware();
+        const string first = "Mission Control answered for the first time on this PC: its card shows from now on";
+        var ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-desk-mc-real-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(ud);
+        App Up()
+        {
+            var psi = Start("desk-mc-real", ud, "light", new Dictionary<string, string> { ["MANTLE_TEST_DESKTOP"] = "" });
+            psi.RedirectStandardOutput = false; psi.RedirectStandardError = false;
+            return new App { Proc = Host.Track(Process.Start(psi)!), Ud = ud, Profile = "desk-mc-real" };
+        }
+        static AutomationElement? Card(App app) => Host.Uia.FromHandle(Layer(app)).FindFirstDescendant(cf => cf.ByAutomationId("desktop.pane.mc"));
+        using (var app = Up()) {
+            Host.LogContains(() => app.Log, "topbar: shown (", "the start never finished", 30000);
+            Second(app, "--test-surface=show:desktop");
+            Assert.IsTrue(Host.Until(() => Rects(app) != null, 10000), "the cards are not drawn");
+            Thread.Sleep(5000);   // longer than one check may take (4 s): it has had its answer, and it is no
+            Assert.IsNull(Card(app), "nothing has ever answered, but the card is there");
+            Second(app, "--test-surface=hide:desktop");
+            using (new Answers(7373)) {
+                Second(app, "--test-surface=show:desktop");   // shown again, it asks at once
+                Host.LogContains(() => app.Log, first, "the first answer is not said", 10000);
+                Assert.IsTrue(Host.Until(() => Rects(app) is { } r && r[11] > 0, 5000), "it answered, but its card is not drawn");
+                Assert.AreEqual("live", Card(app)?.Properties.ItemStatus.ValueOrDefault);
+            }
+            Assert.IsTrue(Host.Until(() => Directory.GetFiles(ud, "deskmenu.json", SearchOption.AllDirectories).Any(f => Regex.IsMatch(File.ReadAllText(f), "\"mcSeen\"\\s*:\\s*true")), 5000), "the answer is not kept");
+            Keep(app, "desktop-mc-real");
+        }
+        using (var app = Up()) {
+            // the log may go on in the same file: only what this start wrote counts
+            Assert.IsTrue(Host.Until(() => Regex.Matches(app.Log, @"topbar: shown \(").Count >= (app.Log.Contains(first) ? 2 : 1), 30000), "the second start never finished");
+            Second(app, "--test-surface=show:desktop");
+            Assert.IsTrue(Host.Until(() => Layer(app) != IntPtr.Zero && Card(app) != null, 10000), "after a restart the card is gone");
+            StringAssert.StartsWith(Host.Until(() => Find(Host.Uia.FromHandle(Layer(app)), "desktop.mc.note").Name is { } n && n.StartsWith("Mission Control offline") ? n : null, 10000) ?? "", "Mission Control offline: ");
+            Assert.IsTrue(Regex.Matches(app.Log, first).Count <= 1, "the first answer is said again");
+        }
+    }
+
+    /// Something that answers every request on a local port with an empty page.
+    sealed class Answers : IDisposable
+    {
+        readonly System.Net.Sockets.TcpListener _at;
+        public Answers(int port)
+        {
+            _at = new(System.Net.IPAddress.Loopback, port);
+            _at.Start();
+            _ = Task.Run(async () => {
+                try {
+                    while (true) {
+                        using var c = await _at.AcceptTcpClientAsync();
+                        var s = c.GetStream();
+                        _ = await s.ReadAsync(new byte[4096]);
+                        await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                    }
+                } catch (Exception) { /* stopped */ }
+            });
+        }
+        public void Dispose() => _at.Stop();
+    }
+
     /// DESK-075: more trouble than a short screen has room for. Only the list moves; its heading stays, and all of it is on the screen.
     [TestMethod]
     public void A_long_list_of_trouble_scrolls_under_its_heading_in_a_short_window()

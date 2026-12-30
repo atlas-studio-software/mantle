@@ -256,6 +256,55 @@ public class DeskMenuFeatureTests
         await r.Host.StopAllAsync("the test ended");
     });
 
+    const string FirstAnswer = "Mission Control answered for the first time on this PC: its card shows from now on";
+
+    [Fact]
+    public void The_first_answer_of_Mission_Control_is_kept_told_and_written_once() => HostLoop.Run(async (_, time) =>
+    {
+        var r = Load(time);
+        await r.Host.Installed;
+        await Task.Yield();
+        DeskMcSeen? late = null;
+        using (r.Events.Subscribe<DeskMcSeen>("deskmenu.mcseen", m => late = m)) { }
+        Assert.Equal(new DeskMcSeen(false), late);   // nothing has answered here yet
+
+        int before = r.Stores.All.Values.Sum(s => s.Writes);
+        Assert.Contains("\"ok\":true", (await r.Bus.CallAsync("deskmenu.mcSeen")).Result.GetRawText());
+        Assert.Contains("\"ok\":true", (await r.Bus.CallAsync("deskmenu.mcSeen")).Result.GetRawText());
+        Assert.Equal(before + 1, r.Stores.All.Values.Sum(s => s.Writes));
+        Assert.Equal(new[] { new DeskMcSeen(true) }, Told<DeskMcSeen>(r, "deskmenu.mcseen").ToArray());
+        Assert.Single(r.Lines, l => l.Contains(FirstAnswer));
+        await r.Host.StopAllAsync("the test ended");
+
+        // the next Mantle, on the same settings: known at once, nothing said or written again
+        var n = new Rig(time, test: true);
+        foreach (var kv in r.Stores.All) n.Stores.All[kv.Key] = kv.Value;
+        var a = typeof(DeskMenuFeature).GetCustomAttribute<FeatureAttribute>()!;
+        n.Host.Load(new[] { FeatureDescriptor.Of(a, () => new DeskMenuFeature(time)) });
+        await n.Host.Installed;
+        using (n.Events.Subscribe<DeskMcSeen>("deskmenu.mcseen", m => late = m)) { }
+        Assert.Equal(new DeskMcSeen(true), late);
+        await n.Bus.CallAsync("deskmenu.mcSeen");
+        Assert.Equal(before + 1, n.Stores.All.Values.Sum(s => s.Writes));
+        Assert.False(n.Logged(FirstAnswer));
+        await n.Host.StopAllAsync("the test ended");
+    });
+
+    [Fact]
+    public void A_first_answer_that_cannot_be_saved_says_so_and_the_card_still_shows() => HostLoop.Run(async (_, time) =>
+    {
+        var r = Load(time);
+        await r.Host.Installed;
+        await Task.Yield();
+        foreach (var store in r.Stores.All.Values) store.FailWrites = "the disk is full";
+        var no = (await r.Bus.CallAsync("deskmenu.mcSeen")).Result.GetRawText();
+        Assert.Contains("\"ok\":false", no);
+        Assert.Contains("could not be saved (the disk is full)", no);
+        Assert.True(r.Logged("could not be saved (the disk is full): its card shows until Mantle closes"));
+        Assert.Equal(new[] { new DeskMcSeen(true) }, Told<DeskMcSeen>(r, "deskmenu.mcseen").ToArray());
+        await r.Host.StopAllAsync("the test ended");
+    });
+
     [Fact]
     public void A_test_run_never_arms_the_hook_and_never_answers_the_helper() => HostLoop.Run(async (_, time) =>
     {

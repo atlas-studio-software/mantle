@@ -76,6 +76,13 @@ public class DesktopRulesTests
         Assert.Equal("Mission Control offline: x. Next check in 4 min, at 4:19 PM. Checks slow down while it stays down, to one every 10 min at most.", McProbe.Offline("x", 240000, now));
     }
 
+    [Theory]
+    [InlineData(false, false, false)]   // nothing has ever answered: no card about a program nobody here knows
+    [InlineData(false, true, true)]     // the first good answer
+    [InlineData(true, false, true)]     // offline later, or after a restart: still there, and says so
+    [InlineData(true, true, true)]
+    public void The_mission_control_card_shows_from_its_first_answer_on(bool before, bool now, bool shown) => Assert.Equal(shown, McProbe.Shown(before, now));
+
     static ShellState State(ShellMode mode = ShellMode.Live) => ShellState.Initial(mode, BarEdge.Bottom);
 
     static ShellState Healthy(ShellMode mode = ShellMode.Live)
@@ -261,6 +268,7 @@ public class DesktopRulesTests
         Assert.Equal(new DeskRow("Sidecar", "it exited"), f.Strip!.Single());
         Assert.True(f.WidgetsOff); Assert.Equal((300, 200), f.MenuAt);
         Assert.True(DeskFixture.Parse("{\"mc\":\"ok\"}", out _)!.McOk);
+        Assert.False(f.McNever); Assert.True(DeskFixture.Parse("{\"mcNever\":true}", out _)!.McNever);
         Assert.Null(DeskFixture.Parse(null, out err)); Assert.Null(err);
         Assert.Null(DeskFixture.Parse("[1]", out err)); Assert.Contains("not a JSON object", err);
         Assert.Null(DeskFixture.Parse("{", out err)); Assert.Contains("could not be read", err);
