@@ -71,6 +71,9 @@ public partial class SnapSurfaceTests
 
     // ------------------------------------------------------------ the refusals
 
+    /// The window has not moved yet: once Windows stops counting it as maximized, the edge it reports takes in the frame that hangs a few px over the screen.
+    static bool StillMaximized(Rectangle p, Rectangle full, double scale) => p.Contains(full) && Rectangle.Inflate(full, (int)(10 * scale), (int)(10 * scale)).Contains(p);
+
     /// SNAP-036: a maximized window goes to its half in one movement: no stop at its own size on the way.
     [TestMethod]
     public void A_maximized_window_goes_to_its_half_in_one_movement()
@@ -92,7 +95,7 @@ public partial class SnapSurfaceTests
         Thread.Sleep(700);
         Volatile.Write(ref stop, true);
         eye.Join(2000);
-        Assert.AreEqual(2, places.Count, "the window stood at more than its first and its last place: " + string.Join(" then ", places) + "\n" + run.Tail());
+        Assert.AreEqual(1, places.Count(p => !StillMaximized(p, full, Win32.GetDpiForWindow(a.Hwnd) / 96.0)), "the window stood at more than its first and its last place: " + string.Join(" then ", places) + "\n" + run.Tail());
         Assert.IsTrue(Times(run.Log(), " 1 move(s)") > one, "the snap was not one move\n" + run.Tail());
     }
 
