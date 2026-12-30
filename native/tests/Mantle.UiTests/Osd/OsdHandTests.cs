@@ -206,6 +206,8 @@ public class OsdHandTests
                 Assert.IsTrue(FrameProbe.Showing(h), $"{what}, {side}: the pop-up went. Log:\n" + Tail(dir));
             }
         }
+        Thread.Sleep(500);
+        Host.Screenshot("osd-hand-shadow-pill");
         Beside("the pill");
         Part(w, "more", dir).AsButton().Invoke();
         Assert.IsTrue(Host.Until(() => Math.Abs(Rect(h).Right - Rect(h).Left - 384 * Scale(h)) <= 2, 4000), "the panel did not open. Log:\n" + Tail(dir));
