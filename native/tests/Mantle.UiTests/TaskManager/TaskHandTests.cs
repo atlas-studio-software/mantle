@@ -72,13 +72,15 @@ public class TaskHandTests
                     int ink = 0;
                     for (int p = 4; p < px.Length; p += 4) if (Off(px, p, p - 4) > 60) ink++;
                     kept.Add((at, ink, Frames.Apart(px, bare) > 2));
+                    if (keep && kept[^1].There && kept.Count(k => k.There) == 1) Host.Screenshot($"taskmgr-hand-kept-{i}-first");
                     Thread.Sleep(15);
                 }
+                if (keep) Host.Screenshot($"taskmgr-hand-kept-{i}-end");
                 int full = kept[^1].Ink;
                 Assert.IsTrue(full > 300, "no list after a second and a half: " + full);
                 Assert.IsTrue(kept[^1].There, "the window is not where it was before");
                 var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Ink > full / 2);
-                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms; " + string.Join(" ", kept.Take(12).Select(k => k.At + ":" + k.Ink)));
+                Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms; " + string.Join(" ", kept.Take(keep ? kept.Count : 12).Select(k => k.At + ":" + k.Ink)));
                 Assert.IsTrue(first.At == seen.At, $"the window stood empty for {first.At - seen.At} ms before its list came");
                 Assert.IsTrue(first.At <= (keep ? 250 : 700), $"the list came only {first.At} ms after the window opened");
                 chord.Wait();

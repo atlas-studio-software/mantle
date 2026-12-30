@@ -69,12 +69,15 @@ internal sealed partial class TaskMgrSurface
         s.View(false, false);
     }
 
-    /// It has faded out: hidden, its page tucked away so the next open shows the page it is asked for.
+    PageHold? _rest;                                                        // the page the hidden window stands on: laid out as it was, and drawing nothing
+
+    /// It has faded out: hidden. Its page stays laid out under it (a page folded away came back with half its list until the first
+    /// sample); the next open goes on with it, or puts it away for the page it is asked for.
     void HideKept(Window win)
     {
         WindowFrame.Keep(WinRT.Interop.WindowNative.GetWindowHandle(win));
         _lev?.Down();
-        if (_here is { } h) { h.Table?.Show(false); h.View?.Hidden(); h.Root.Visibility = Visibility.Collapsed; _here = null; }
+        if (_here is { } h) { h.Table?.Show(false); h.View?.Hidden(); _rest = h; _here = null; }
         _shell?.SetSearch("");
         _closing = false;
         _ctx.Log.Line("hidden: keep ready is on");

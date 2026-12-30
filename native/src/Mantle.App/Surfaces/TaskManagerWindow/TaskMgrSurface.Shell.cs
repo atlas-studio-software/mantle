@@ -355,10 +355,14 @@ internal sealed partial class TaskMgrSurface
         {
             if (_here != null) { _here.Table?.Show(false); _here.View?.Hidden(); _here.Root.Visibility = Visibility.Collapsed; }
             _here = next;
+            var rest = _rest;
+            _rest = null;
+            if (rest != null && !ReferenceEquals(rest, next)) rest.Root.Visibility = Visibility.Collapsed;
             if (next != null)
             {
                 next.Root.Visibility = Visibility.Visible;
                 next.Table?.Show(true);
+                if (rest != null && next.Table is { } t) _ctx.Log.Line("the kept list: " + t.Whole());
                 if (_shown) LevitateMotion.Play(next.Root, Fade(true), null, 0.5, 0.5);
             }
             if (_shown) _ctx.Log.Line($"page {s.PageId}");
@@ -705,6 +709,7 @@ internal sealed partial class TaskMgrSurface
         _shell = null;
         s.Changed -= OnShell; s.Asks.Changed -= OnAsk;
         if (_here != null) { _here.Table?.Show(false); _here.View?.Hidden(); _here = null; }
+        _rest = null;
         s.Close();
         foreach (var f in _floats) f.Lev.Release();
         _floats.Clear(); _menus.Clear(); _ask = null;

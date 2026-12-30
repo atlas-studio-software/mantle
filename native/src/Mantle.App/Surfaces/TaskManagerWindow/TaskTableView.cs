@@ -117,6 +117,16 @@ internal sealed partial class TaskTableView
         else { _t.Changed -= OnChanged; _over = false; _t.Held = false; }
     }
 
+    /// A kept window comes back: its last list is laid out now, whole, not in the frames after the first. How it stands, in numbers.
+    public string Whole()
+    {
+        Root.UpdateLayout();
+        Measure();
+        Root.UpdateLayout();
+        Pictures();
+        return $"{_live.Count} of {_t.Items.Count} rows stand, columns {Total:0} wide in {_scroll.ActualWidth:0} x {_scroll.ActualHeight:0}";
+    }
+
     /// The page is gone for good. The list holds the maker of its rows where the garbage collector cannot look, and the maker holds this
     /// view with every row and picture (about 9 MB for each window that was closed), so both let go of each other here.
     public void LetGo()
