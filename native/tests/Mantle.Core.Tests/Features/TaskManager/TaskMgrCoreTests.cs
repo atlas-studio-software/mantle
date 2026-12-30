@@ -150,4 +150,25 @@ public class TaskMgrCoreTests
         Assert.False(TaskMgrCore.Newer("0009", "10"));
         Assert.False(TaskMgrCore.Newer("x", "1"));
     }
+
+    [Theory]
+    [InlineData("explorer.exe")] [InlineData("svchost.exe")] [InlineData("services.exe")] [InlineData("wininit.exe")]
+    [InlineData("winlogon.exe")] [InlineData("userinit.exe")] [InlineData("sihost.exe")] [InlineData("smss.exe")]
+    public void What_only_starts_other_programs_never_takes_them_under_its_row(string launcher)
+    {
+        // else End task on Windows' own row would take a person's apps with it
+        var b = TaskMgrCore.BuildGroups(Snap(P(40, 1, launcher, 1), P(41, 40, "draw.exe", 5, windows: 1), P(42, 41, "drawtool.exe", 6)), null);
+        Assert.Equal((41, 2), (b.Groups.Single(g => g.File == "draw.exe").Root, b.Groups.Single(g => g.File == "draw.exe").Count));
+        Assert.Equal(1, b.Groups.Single(g => g.File == launcher).Count);
+    }
+
+    [Fact]
+    public void A_parent_in_session_0_or_of_Windows_own_takes_nothing_under_its_row()
+    {
+        var b = TaskMgrCore.BuildGroups(Snap(
+            P(50, 1, "agent.exe", 1, session: 0), P(51, 50, "draw.exe", 5, windows: 1),
+            P(60, 1, "runtimebroker.exe", 1), P(61, 60, "notes.exe", 5, windows: 1)), null);
+        foreach (var file in new[] { "agent.exe", "draw.exe", "runtimebroker.exe", "notes.exe" })
+            Assert.Equal(1, b.Groups.Single(g => g.File == file).Count);
+    }
 }

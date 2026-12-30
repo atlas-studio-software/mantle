@@ -136,8 +136,24 @@ public sealed class UsersPageTests
         r.Answer("taskmgr.perf", """{"totals":{"disk":null,"net":null},"why":{"disk":"the disk counters did not open"}}""");
         await r.Pass(1100);
         Assert.True(Of("mem")!.High);
-        Assert.Null(Of("disk")!.Text);
+        Assert.Equal("\u2014", Of("disk")!.Text);                              // a dash, not a blank heading
         Assert.StartsWith("Disk: ", Of("disk")!.Tip);
+    });
+
+    [Fact]
+    public void A_program_that_just_started_has_no_CPU_or_disk_use_yet_and_not_0() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(time);
+        await Do(r, "toggle", Alex);
+        var fresh = new[] { Proc(1, 90, "new.exe", 5, 9_000_000, 9_000_000), Proc(3, 91, "first.exe", 5, 9_000_000, 9_000_000) };
+        r.Answer("taskmgr.snapshot", ProcRig.Snap(2000, 0, Procs(10_000_000, 1048576).Concat(fresh).ToArray()));
+        await r.Pass(1100);
+        const string New = "u1>p90|630";
+        Assert.True(C(r, New, "cpu") is { Text: "\u2014", Missing: true, Tip.Length: > 0 });
+        Assert.True(C(r, New, "disk") is { Text: "\u2014", Missing: true, Tip.Length: > 0 });
+        // the person's own sums are of what is known; with nothing known there is no sum
+        Assert.Equal(("25%", "1.0 MB/s"), (C(r, Alex, "cpu").Text, C(r, Alex, "disk").Text));
+        Assert.Equal(("\u2014", "\u2014"), (C(r, "u3", "cpu").Text, C(r, "u3", "disk").Text));
     });
 
     [Fact]

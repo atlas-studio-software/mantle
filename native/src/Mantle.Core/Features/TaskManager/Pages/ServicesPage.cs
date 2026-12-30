@@ -152,7 +152,7 @@ public sealed partial class ServicesPage : TaskPage
         if (First() is { } key)
         {
             _choosing = true;
-            try { _table.Select(key); }
+            try { _table.Seek(key); }
             finally { _choosing = false; }
             (_chose, _want, _missed) = (key, false, 0);
             return;

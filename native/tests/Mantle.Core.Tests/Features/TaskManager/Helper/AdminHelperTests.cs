@@ -54,6 +54,21 @@ public sealed class AdminHelperTests
     });
 
     [Fact]
+    public void Its_state_is_looked_up_again_after_two_seconds_and_not_before() => HostLoop.Run((loop, time) =>
+    {
+        var (os, h, _) = Make(time, setUp: false);
+        Assert.False(h.Status().Installed);
+        os.Files[Path.Combine(FakeAdminOs.Install, "mantle.elevated.exe")] = "";
+        os.Files[Path.Combine(FakeAdminOs.Install, "version.txt")] = AdminHelper.Expected;
+        time.AdvanceMs(1900);
+        Assert.False(h.Status().Installed);
+        time.AdvanceMs(200);
+        Assert.True(h.Status().Ready);
+        Assert.Empty(os.Runs);      // looking never makes Windows ask
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void The_client_the_helper_and_the_set_up_script_agree()
     {
         var root = Root();

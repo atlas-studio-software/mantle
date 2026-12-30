@@ -313,9 +313,27 @@ public sealed class DetailsPageTests
         r.Shell.Go("details", new PageArg(10, "70")); await r.Settle(); await r.Settle();
         Assert.Equal(Pad, r.List().Selected?.Key);
         Assert.Equal("", r.Shell.Search);
+        Assert.Equal(1, r.List().Sought);                                    // the drawing brings it on screen
         r.Shell.Go("services"); await r.Settle();
         r.Shell.Go("details", new PageArg(20)); await r.Settle(); await r.Settle();   // without a start time
         Assert.Equal(Draw, r.List().Selected?.Key);
+        Assert.Equal(2, r.List().Sought);
+        r.List().Select(Pad);                                                // a person's own choice is on screen already
+        await r.Next();
+        Assert.Equal(2, r.List().Sought);
+        r.Shell.Go("services"); await r.Settle();
+        r.Shell.Go("details", new PageArg(10, "70")); await r.Settle(); await r.Settle();
+        Assert.Equal(3, r.List().Sought);                                    // the one already chosen, scrolled away since
+    });
+
+    [Fact]
+    public void The_lists_name_says_the_keys_that_work_in_it() => T(r =>
+    {
+        Assert.Equal("Details. Up and down to choose, Delete to end the task, the menu key for more.", r.Shell.Page!.ListWords);
+        Assert.Contains("Delete to end the task", new ProcessesPage().ListWords);
+        Assert.StartsWith("Users. ", new UsersPage().ListWords);
+        Assert.DoesNotContain("Delete", new UsersPage().ListWords + new ServicesPage().ListWords);   // nothing is ended there
+        return Task.CompletedTask;
     });
 
     [Fact]

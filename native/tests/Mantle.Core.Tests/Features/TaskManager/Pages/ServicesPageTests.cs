@@ -489,6 +489,7 @@ public class ServicesPageTests
     public void Arriving_with_names_marks_them_and_chooses_the_first() => T(async r =>
     {
         Assert.Equal("vAudioHub", Tab(r).Selected!.Key);
+        Assert.Equal(1, Tab(r).Sought);                                       // brought on screen, once
         Assert.Equal(new[] { "AudioHub", "Dial" }, Names(r).Where(n => Cell(r, n, "name").Mark is not null));
         Assert.Equal("Runs in the process you came from", Cell(r, "Dial", "name").Mark!.Tip);
         await r.Pass(3100);                                                   // a tick keeps them
@@ -540,4 +541,17 @@ public class ServicesPageTests
     [Fact]
     public void Both_pages_are_in_this_Mantle() =>
         Assert.Superset(new HashSet<string> { "services", "startup" }, Mantle.Generated.TaskPageCatalog.All.Select(p => p.Id).ToHashSet());
+
+    [Fact]
+    public void The_helper_program_asks_before_it_stops_a_service_Windows_needs()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "sidecar", "TaskMgrSvc.cs"))) dir = dir.Parent;
+        var source = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "sidecar", "TaskMgrSvc.cs"));
+        var from = source.IndexOf("HashSet<string> Critical =", StringComparison.Ordinal);
+        var list = source[from..source.IndexOf("};", from, StringComparison.Ordinal)];
+        foreach (var name in new[] { "RpcSs", "DcomLaunch", "EventLog", "Dhcp", "Dnscache", "AudioSrv", "WinDefend", "BFE" }) Assert.Contains($"\"{name}\"", list);
+        var asks = source.IndexOf("Critical.Contains(name) && !Json.GetBool(req, \"confirmed\", false)", StringComparison.Ordinal);
+        Assert.True(asks > 0 && asks < source.IndexOf("HostPassiveRefusal()", asks, StringComparison.Ordinal));     // the question comes before anything else
+    }
 }

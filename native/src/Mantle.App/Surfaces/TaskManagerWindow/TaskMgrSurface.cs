@@ -57,6 +57,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
     LevitatePanel? _lev;
     bool _dark, _shown, _closing, _focused, _minimized, _ownMax, _fixing;
     RectInt32 _beforeMax;
+    TaskMgrPlace.Box _grownAt;                                              // where "maximised" put it
     double _scale = 1;
     DispatcherQueueTimer? _placeT;
 
@@ -233,6 +234,17 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             CloseNow("closed", told: false);
         };
         _root.SizeChanged += (_, _) => Fit();
+        var root = _root;
+        root.Loaded += (_, _) =>
+        {
+            if (root.XamlRoot is not { } x) return;
+            x.Changed += (_, _) =>                                          // on another screen, or Windows' scale changed
+            {
+                if (_closing || !ReferenceEquals(root, _root) || root.XamlRoot is not { } now || Math.Abs(_scale - now.RasterizationScale) < .001) return;
+                _scale = now.RasterizationScale;
+                DragRegions(); LevPlace();
+            };
+        };
         OnTop();
         Crumb("make: ApplyTheme");
         ApplyTheme();
@@ -260,24 +272,22 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         _win!.AppWindow.MoveAndResize(r);
     }
 
-    /// Enough of its header is on a display to take hold of: 120 x 20 of the top 40.
     static bool CanGrab(RectInt32 r, double s)
     {
         var all = DisplayArea.FindAll();
-        for (int i = 0; i < all.Count; i++)                                 // by index: the projected list has no enumerator under AOT
-        {
-            var b = all[i].WorkArea;
-            int w = Math.Min(r.X + r.Width, b.X + b.Width) - Math.Max(r.X, b.X), h = Math.Min(r.Y + (int)(40 * s), b.Y + b.Height) - Math.Max(r.Y, b.Y);
-            if (w >= 120 * s && h >= 20 * s) return true;
-        }
-        return false;
+        var areas = new System.Collections.Generic.List<TaskMgrPlace.Box>();
+        for (int i = 0; i < all.Count; i++) areas.Add(BoxOf(all[i].WorkArea));   // by index: the projected list has no enumerator under AOT
+        return TaskMgrPlace.CanGrab(BoxOf(r), areas, s);
     }
 
     static RectInt32 Centred(RectInt32 work, double s)
     {
-        int w = (int)Math.Round(Math.Min(WDip * s, work.Width - 2 * Air * s)), h = (int)Math.Round(Math.Min(HDip * s, work.Height - 2 * Air * s));
-        return new RectInt32(work.X + (work.Width - w) / 2, work.Y + (work.Height - h) / 2, w, h);
+        var b = TaskMgrPlace.Centred(BoxOf(work), WDip, HDip, Air, s);
+        return new RectInt32(b.X, b.Y, b.W, b.H);
     }
+
+    static TaskMgrPlace.Box BoxOf(RectInt32 r) => new(r.X, r.Y, r.Width, r.Height);
+    static TaskMgrPlace.Box BoxOf(AppWindow w) => new(w.Position.X, w.Position.Y, w.Size.Width, w.Size.Height);
 
     /// <summary>Size, place and state changes: the minimum size held, "maximised" = the work area less 12 (never edge to
     /// edge), the place saved 500 ms after the last move, and the feature told when it is minimised or back.</summary>
@@ -304,7 +314,11 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
                 _fixing = true;
                 try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
             }
-            if (!_minimized && (e.DidSizeChange || e.DidPositionChange)) { SavePlaceSoon(); LevPlace(); }
+            if (!_minimized && (e.DidSizeChange || e.DidPositionChange))
+            {
+                if (_ownMax && !TaskMgrPlace.StillGrown(_ownMax, _grownAt, BoxOf(w))) { _ownMax = false; DrawMax(); }   // dragged or resized by hand
+                SavePlaceSoon(); LevPlace();
+            }
         }
     }
 
@@ -323,6 +337,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
                 var work = (DisplayArea.GetFromWindowId(w.Id, DisplayAreaFallback.Nearest) ?? DisplayArea.Primary).WorkArea;
                 int a = (int)Math.Round(Air * _scale);
                 w.MoveAndResize(new RectInt32(work.X + a, work.Y + a, work.Width - 2 * a, work.Height - 2 * a));
+                _grownAt = BoxOf(w);
                 _ownMax = true;
             }
         }

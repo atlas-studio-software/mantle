@@ -448,7 +448,13 @@ public sealed class DetailsDoTests
         var going = await r.Begin("dump", Pad);
         Assert.IsType<DumpBody>(Now(r).Question.Body);
         Assert.Equal(new[] { true, false }, r.Calls.Where(c => c.Is("taskmgr.dump")).Select(c => c.Flag("dryRun")));
-        Now(r).Cancel(); await going;
+        Assert.Equal(("Dump process", "The file has been created successfully.", @"C:\Dumps\notes.dmp"), (Now(r).Title, Now(r).Text, ((DumpBody)Now(r).Question.Body!).File));
+        Assert.Equal(new[] { "Open file location", "OK" }, Now(r).Buttons.Select(b => b.Label));
+        await Now(r).PressAsync("open");
+        Assert.Equal((Outside.Reveal, @"C:\Dumps\notes.dmp"), r.Opened.Single());
+        r.Opened.Clear();
+        if (r.Shell.Asks.Now is { } still) still.Cancel();
+        await going;
         Assert.Equal(@"The file has been created successfully: C:\Dumps\notes.dmp", r.NoteAt(Pad));
         var note = r.Item(Pad).Note!;
         Assert.Equal("Open file location", note.DoLabel);

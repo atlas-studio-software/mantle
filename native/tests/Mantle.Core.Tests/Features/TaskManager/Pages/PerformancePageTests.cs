@@ -168,6 +168,16 @@ public class PerformancePageTests
     });
 
     [Fact]
+    public void A_read_that_fails_says_why_in_place_of_the_graphs_and_the_first_numbers_take_its_place() => T(async (r, p) =>
+    {
+        Assert.Equal(StateKind.Failed, r.Shell.State.Kind);
+        Assert.Contains("no counters", r.Shell.State.Text);
+        r.Answer("taskmgr.perf", PerfData.Perf().ToJsonString());
+        for (var i = 0; i < 3; i++) await r.Pass(1000);
+        Assert.Equal(StateKind.Ready, r.Shell.State.Kind);
+    }, r => r.Fail("taskmgr.perf", "no counters"));
+
+    [Fact]
     public void A_summary_view_waits_for_the_first_numbers() => T((r, p) =>
     {
         Assert.False(r.Shell.Alone);

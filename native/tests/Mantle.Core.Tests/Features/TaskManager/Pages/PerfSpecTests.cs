@@ -107,6 +107,16 @@ public class PerfSpecTests
     }
 
     [Fact]
+    public void A_part_of_the_memory_that_was_not_said_is_a_dash_and_not_0_MB()
+    {
+        var s = new PerfSeries();
+        var said = PerfData.Perf();
+        Assert.True(said["mem"]!["composition"]!.AsObject().Remove("modified"));
+        s.TakePerf(said.El());
+        Assert.Equal(new[] { "In use (10.4 GB)", "Modified (\u2014)", "Standby (4.7 GB)", "Free (717 MB)" }, Pane(s, "mem").Split!.Parts.Select(x => x.Tip.Split('\n')[0]));
+    }
+
+    [Fact]
     public void Disk()
     {
         var p = Pane(Taken(), "disk:0");

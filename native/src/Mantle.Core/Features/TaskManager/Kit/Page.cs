@@ -118,6 +118,8 @@ public abstract class TaskPage
     public virtual ITaskTable? Table => null;
     /// The search box works here.
     public virtual bool Search => Table is not null;
+    /// What a screen reader says when the list takes the keys: the page and the keys that work on it.
+    public virtual string ListWords => $"{Title}. Up and down to choose, the menu key for more.";
     /// A few words beside the title.
     public virtual string? Extra => null;
     /// Shown when the list is empty and nothing is searched for.

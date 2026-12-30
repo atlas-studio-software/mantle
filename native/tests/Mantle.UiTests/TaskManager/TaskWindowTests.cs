@@ -1,3 +1,4 @@
+using System.Drawing;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
@@ -201,5 +202,187 @@ public class TaskWindowTests
         r.Second("--test-theme=light");
         Host.LogContains(r.Log, "taskmgr: theme light", "the window did not follow the theme back", 8000);
         Assert.IsTrue(r.Rows().Count > 3, "the list went with the theme");
+    }
+
+    [TestMethod]
+    public void Ctrl_Tab_walks_all_the_pages_and_round_and_the_list_has_the_keys_after_it()
+    {
+        using var r = new TaskRun("pages");
+        var pages = r.Ids().Where(i => i.StartsWith("taskmgr.rail.") && i != "taskmgr.rail.toggle").Select(i => i["taskmgr.rail.".Length..]).ToArray();
+        Assert.AreEqual(9, pages.Length, "the rail has " + string.Join(", ", pages));
+        string Here() => pages.FirstOrDefault(r.On) ?? "";
+        r.Click("taskmgr.rail.processes");
+        r.Until(() => Here() == "processes", "the rail did not open Processes");
+
+        var seen = new List<string>();
+        foreach (var _ in pages)
+        {
+            var was = Here();
+            r.Key(VirtualKeyShort.TAB, TaskRun.Ctrl);
+            r.Until(() => Here() is { Length: > 0 } now && now != was, "Ctrl+Tab did not leave " + was);
+            seen.Add(Here());
+            if (seen[^1] is "details" or "services" or "processes")            // the others have no list, or may have nothing in it here
+                r.Until(() => r.FocusedId() == "taskmgr.list", () => "the list of " + seen[^1] + " does not have the keys, \"" + r.FocusedId() + "\" has", 15000);
+        }
+        CollectionAssert.AreEquivalent(pages, seen, "Ctrl+Tab went " + string.Join(", ", seen));
+        Assert.AreEqual("processes", seen[^1], "it did not come round");
+        r.Key(VirtualKeyShort.TAB, TaskRun.Ctrl, TaskRun.Shift);
+        r.Until(() => Here() == seen[^2], () => "Ctrl+Shift+Tab went to " + Here() + ", not back round to " + seen[^2]);
+        r.Key(VirtualKeyShort.TAB, TaskRun.Ctrl, TaskRun.Shift);
+        r.Until(() => Here() == seen[^3], () => "Ctrl+Shift+Tab went to " + Here() + ", not to " + seen[^3]);
+
+        r.Click("taskmgr.rail.details");
+        r.Until(() => r.On("details") && r.Rows().Count > 3, "Details did not come", 15000);
+        r.Key(VirtualKeyShort.F3);
+        r.Until(() => r.FocusedId() == "taskmgr.find", "F3 did not go to the search box");
+    }
+
+    [TestMethod]
+    public void Lines_that_ran_are_under_Recent_newest_first_and_picking_one_fills_the_box()
+    {
+        using var r = new TaskRun("run-recent");
+        r.Pick(0);
+        List<AutomationElement> Lines() => r.Try("taskmgr.ask")?.FindAllDescendants(c => c.ByAutomationId("taskmgr.run.recent.line")).Where(TaskRun.Shown).ToList() ?? new();
+        void Ask()
+        {
+            r.Click("taskmgr.cmd.run");
+            r.Until(() => r.FocusedId() == "taskmgr.run.line", "the box does not have the keyboard");
+        }
+        Ask();
+        Assert.IsFalse(r.Has("taskmgr.run.recent"), "Recent is there with nothing in it");
+        r.Key(VirtualKeyShort.ESCAPE);
+        foreach (var line in new[] { "synthetic-one", "synthetic-two" })
+        {
+            r.Until(() => r.Try("taskmgr.ask") == null, "the question did not close");
+            Ask();
+            r.Key(VirtualKeyShort.KEY_A, TaskRun.Ctrl);                       // the last line is in the box: it is typed over
+            Keyboard.Type(line);
+            if (line == "synthetic-two") r.Click("taskmgr.run.admin");
+            r.Click("taskmgr.ask.ok");                                        // a test Mantle only says what it would run
+            r.Until(() => r.Text("taskmgr.note.said").Contains(line), () => "what came of it is not under the heading: \"" + r.Text("taskmgr.note.said") + "\"");
+        }
+        Assert.IsTrue(r.Text("taskmgr.note.test").StartsWith("Test Mantle: "), "the quiet line of a test Mantle is not there");
+        Assert.IsTrue(r.El("taskmgr.note.said").BoundingRectangle.Top < r.El("taskmgr.note.test").BoundingRectangle.Top, "what was said last is not the first line");
+        r.Shot("run-said");
+
+        Ask();
+        Assert.AreEqual(0, Lines().Count, "Recent stands open by itself");
+        r.Key(VirtualKeyShort.DOWN, TaskRun.Alt);
+        r.Until(() => Lines().Count == 2, "Alt+Down did not open Recent");
+        CollectionAssert.AreEqual(new[] { "synthetic-two", "synthetic-one" }, Lines().OrderBy(e => e.BoundingRectangle.Top).Select(TaskRun.NameOf).ToArray());
+        r.Shot("run-recent");
+        Mouse.Click(TaskRun.Mid(Lines().Single(e => TaskRun.NameOf(e) == "synthetic-one")));
+        r.Until(() => r.El("taskmgr.run.line").AsTextBox().Text == "synthetic-one" && Lines().Count == 0, "picking a line did not fill the box");
+        r.Until(() => r.FocusedId() == "taskmgr.run.line", "the keys did not go back to the box");
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("taskmgr.ask") == null, "Esc did not close it");
+    }
+
+    /// The header is the handle, and a window grown to the screen that is dragged away is an ordinary one again.
+    [TestMethod]
+    public void The_header_drags_the_window_and_a_grown_one_that_was_dragged_can_be_maximised_again()
+    {
+        using var r = new TaskRun("drag");
+        int pct = FrameProbe.PrimaryScale();
+        var first = r.Win.BoundingRectangle;
+        var work = FrameProbe.WorkArea();
+        Assert.IsTrue(Math.Abs(first.X + first.Width / 2 - (work.Left + work.Right) / 2) <= 3 && Math.Abs(first.Y + first.Height / 2 - (work.Top + work.Bottom) / 2) <= 3,
+            $"it did not open in the middle of the work area: {first}, work {work.Left},{work.Top} to {work.Right},{work.Bottom}");
+        r.Resize(720 * pct / 100, 520 * pct / 100);
+        // between the search box and the buttons, where there is no control
+        void DragBy(int dx, int dy)
+        {
+            var find = r.El("taskmgr.find").BoundingRectangle;
+            var minimise = r.El("taskmgr.minimise").BoundingRectangle;
+            var from = new Point((find.Right + minimise.Left) / 2, minimise.Top + minimise.Height / 2);
+            FilesRun.MoveTo(from);
+            Mouse.Down(MouseButton.Left);
+            try { FilesRun.MoveTo(new Point(from.X + dx, from.Y + dy)); } finally { Mouse.Up(MouseButton.Left); }
+        }
+        var was = r.Win.BoundingRectangle;
+        DragBy(-40, 50);
+        r.Until(() => { var b = r.Win.BoundingRectangle; return Math.Abs(b.X - was.X + 40) <= 12 && Math.Abs(b.Y - was.Y - 50) <= 12; }, () => $"the header did not drag the window: {was} to {r.Win.BoundingRectangle}");
+
+        r.Click("taskmgr.maximise");
+        r.Until(() => TaskRun.NameOf(r.Try("taskmgr.maximise")) == "Restore", "the window did not grow");
+        var grown = r.Win.BoundingRectangle;
+        DragBy(-60, 80);
+        r.Until(() => r.Win.BoundingRectangle != grown, "the grown window could not be dragged");
+        r.Until(() => TaskRun.NameOf(r.Try("taskmgr.maximise")) == "Maximise", "a grown window that was dragged away still says Restore");
+        r.Click("taskmgr.maximise");
+        r.Until(() => r.Win.BoundingRectangle == grown, () => $"it did not grow again: {r.Win.BoundingRectangle}, not {grown}");
+    }
+
+    /// What gives way in a small window: the title's words, the search box's width, the rail's names and the pages' list.
+    [TestMethod]
+    public void A_narrow_window_opens_its_rail_over_the_page_and_a_short_one_scrolls_its_pages()
+    {
+        using var r = new TaskRun("small");
+        int pct = FrameProbe.PrimaryScale();
+        int Dip(int px) => px * 100 / pct;
+        int wide = r.El("taskmgr.rail").BoundingRectangle.Width;
+        Assert.IsTrue(Dip(r.El("taskmgr.find").BoundingRectangle.Width) is > 340 and <= 420, $"the search box is {r.El("taskmgr.find").BoundingRectangle.Width} wide in a wide window");
+        Assert.IsTrue(r.Has("taskmgr.title"), "no title in a wide window");
+        r.Resize(640 * pct / 100, 420 * pct / 100);
+        bool Icons() => r.El("taskmgr.rail").BoundingRectangle.Width < wide / 2;
+        bool Over() => r.El("taskmgr.rail").BoundingRectangle.Width == wide;
+        r.Until(Icons, "a narrow window kept the wide rail");
+        Assert.IsFalse(r.Has("taskmgr.title"), "the title's words are still there in a narrow window");
+        var win = r.Win.BoundingRectangle;
+        var find = r.El("taskmgr.find").BoundingRectangle;
+        Assert.IsTrue(find.Left > r.El("taskmgr.rail.toggle").BoundingRectangle.Right && find.Right < r.El("taskmgr.minimise").BoundingRectangle.Left, $"the search box lies over the header's buttons: {find} in {win}");
+
+        // the last page of the list is reached by the wheel, and Settings stays under it, whole
+        var settings = r.El("taskmgr.rail.settings").BoundingRectangle;
+        FilesRun.MoveTo(TaskRun.Mid(r.El("taskmgr.rail.performance")));
+        FilesRun.Wheel(-5);
+        r.Until(() => { var b = r.El("taskmgr.rail.game").BoundingRectangle; return b.Height >= 34 * pct / 100 && b.Bottom <= settings.Top; }, () => $"the wheel did not bring the last page over Settings: {r.El("taskmgr.rail.game").BoundingRectangle}, Settings {settings}");
+        Assert.AreEqual(settings, r.El("taskmgr.rail.settings").BoundingRectangle, "Settings moved with the list");
+
+        int title = r.El("taskmgr.page.title").BoundingRectangle.X;
+        void Open() { r.Click("taskmgr.rail.toggle"); r.Until(Over, "the rail did not open"); Assert.AreEqual(title, r.El("taskmgr.page.title").BoundingRectangle.X, "the open rail pushed the page aside"); }
+        Open();
+        r.Shot("rail-over");
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(Icons, "Esc did not close the rail");
+        string picked = TaskRun.NameOf(r.Picked());
+        Open();
+        var b = r.Win.BoundingRectangle;
+        Mouse.Click(new Point(b.Right - 60 * pct / 100, b.Bottom - 90 * pct / 100));
+        r.Until(Icons, "a click beside the rail did not close it");
+        Assert.AreEqual(picked, TaskRun.NameOf(r.Picked()), "the click that closed the rail went through to the list");
+        Open();
+        r.Click("taskmgr.rail.users");
+        r.Until(() => r.On("users") && Icons(), "choosing a page left the rail over it");
+    }
+
+    [TestMethod]
+    public void See_more_opens_and_closes_its_menu_and_a_menu_stays_in_the_window_and_closes_when_that_changes()
+    {
+        using var r = new TaskRun("more");
+        int pct = FrameProbe.PrimaryScale();
+        r.Click("taskmgr.rail.performance");
+        r.El("taskmgr.more", 15000);
+        r.Click("taskmgr.more");
+        foreach (var id in new[] { "resmon", "copy", "gsv" }) r.El("taskmgr.menu." + id);
+        r.Shot("see-more");
+        r.Click("taskmgr.more");
+        r.Until(() => r.Try("taskmgr.menu") == null, "a second click on See more did not close its menu");
+        r.Click("taskmgr.more");
+        r.Click("taskmgr.menu.resmon");
+        r.Until(() => r.Has("taskmgr.note.said"), "Open Resource Monitor said nothing");   // a test Mantle only says what it would have opened
+
+        r.Click("taskmgr.rail.processes");
+        r.Until(() => r.On("processes") && r.Rows().Count > 3, "Processes did not come");
+        r.Pick(0);
+        var list = r.El("taskmgr.list").BoundingRectangle;
+        Mouse.RightClick(new Point(list.Right - 40 * pct / 100, r.Rows().Last(e => e.BoundingRectangle.Bottom <= list.Bottom).BoundingRectangle.Top + 6));   // low and far right
+        r.El("taskmgr.menu");
+        Thread.Sleep(400);                                                    // its slide has come to rest
+        var menu = r.El("taskmgr.menu").BoundingRectangle;
+        var win = r.Win.BoundingRectangle;
+        Assert.IsTrue(win.Contains(menu), $"the menu hangs out of the window: {menu} in {win}");
+        r.Resize(800 * pct / 100, 600 * pct / 100);
+        r.Until(() => r.Try("taskmgr.menu") == null, "the menu stayed when the window changed its size");
     }
 }

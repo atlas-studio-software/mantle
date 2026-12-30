@@ -313,7 +313,7 @@ public static class PerfSpec
         var size = V(m, "total", PerfUnits.Size);
         double sum = m.Split is { } s ? Parts.Sum(p => p.Of(s) ?? 0) : 0;
         var parts = sum <= 0 ? Array.Empty<PerfPart>()
-            : Parts.Select(p => new PerfPart(p.Name, (p.Of(m.Split!) ?? 0) / sum, $"{p.Name} ({PerfUnits.Size(p.Of(m.Split!) ?? 0)})\n{p.Words}")).ToArray();
+            : Parts.Select(p => new PerfPart(p.Name, (p.Of(m.Split!) ?? 0) / sum, $"{p.Name} ({PerfUnits.Size(p.Of(m.Split!)) ?? PerfWord.Dash})\n{p.Words}")).ToArray();
         var used = V(m, "used", PerfUnits.Size);
         var packed = V(m, "compressed", PerfUnits.Size);
         return new("Memory", size, One(new PerfGraph("u", new[] { Area("m", m.Hist, 100) }) { Left = "Memory usage", Right = size, Foot = true }), new[]

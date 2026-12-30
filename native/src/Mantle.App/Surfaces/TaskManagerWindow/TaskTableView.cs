@@ -47,6 +47,7 @@ internal sealed partial class TaskTableView
     TaskRow? _questionRow;
     bool _over, _on;
     (string Key, long At) _lastTap;
+    int _sought;
 
     public Grid Root { get; } = new();
     /// Heads and their pixel widths, as every row reads them.
@@ -84,7 +85,7 @@ internal sealed partial class TaskTableView
         _scroll.ViewChanged += (_, _) => _headShift.X = -_scroll.HorizontalOffset;
         _scroll.SizeChanged += (_, _) => Measure();
         _list = new TaskList(ui) { Content = _scroll };
-        TaskUi.Named(_list, page.Title, "taskmgr.list");
+        TaskUi.Named(_list, page.ListWords, "taskmgr.list");
         _list.GotFocus += (_, _) => Keys();
         _list.LostFocus += (_, _) => Keys();
         _list.KeyDown += OnKey;
@@ -112,7 +113,7 @@ internal sealed partial class TaskTableView
     {
         if (_on == on) return;
         _on = on;
-        if (on) { _t.Changed += OnChanged; Measure(); Places(); PatchAll(); HeadsNow(); }
+        if (on) { _t.Changed += OnChanged; Measure(); Places(); PatchAll(); HeadsNow(); Sought(); }
         else { _t.Changed -= OnChanged; _over = false; _t.Held = false; }
     }
 
@@ -142,6 +143,15 @@ internal sealed partial class TaskTableView
         else if (c.Items.Count > 0)
             foreach (var (i, r) in new List<KeyValuePair<int, TaskRow>>(_live)) if (r.Item is { } item && item.Version != r.Version) Fill(r, i);
         Question();
+        Sought();
+    }
+
+    /// The page chose a row the person did not press ("Go to details"): it is brought on screen, once the new lines are laid out.
+    void Sought()
+    {
+        if (_sought == _t.Sought) return;
+        _sought = _t.Sought;
+        _post(() => { if (_on) { _rep.UpdateLayout(); Reveal(); } });
     }
 
     void Places()

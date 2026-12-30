@@ -84,7 +84,15 @@ public sealed class World
         Io = Rates(Prev, snap);
         var cpu = TaskMgrCore.MachineCpu(Prev, snap);
         CpuTotal = cpu is { } c ? Clamp(c) : null;
-        Mem = Json.Obj(raw, "mem") is { } m && Json.Num(m, "total") is > 0 and var total ? new MemUse(Json.Num(m, "used") ?? 0, total) : null;
+        Mem = Json.Obj(raw, "mem") is { } m && Json.Num(m, "total") is > 0 and var total && Json.Num(m, "used") is { } used ? new MemUse(used, total) : null;
+    }
+
+    /// The sum of what is known of these processes; null when nothing is known of any, which is not 0.
+    internal static double? Known(IReadOnlyDictionary<string, double> by, IEnumerable<string> keys)
+    {
+        double? sum = null;
+        foreach (var k in keys) if (by.TryGetValue(k, out var v)) sum = (sum ?? 0) + v;
+        return sum;
     }
 
     /// Bytes each second between two samples; only for a process that was in both and whose count did not fall.

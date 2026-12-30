@@ -171,8 +171,29 @@ public sealed class TaskMgrActs
     static string RefusedWords(JsonElement x)
     {
         if (!(x.ValueKind == JsonValueKind.Object && x.TryGetProperty("refused", out var l) && l.ValueKind == JsonValueKind.Array && l.GetArrayLength() > 0)) return "";
-        var whys = l.EnumerateArray().Select(e => e.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString()! : "").Distinct().ToArray();
-        return $"{l.GetArrayLength()} of its processes were left alone ({string.Join("; ", whys)})";
+        return $"{l.GetArrayLength()} of its processes were left alone ({string.Join("; ", Whys(l))})";
+    }
+
+    /// Each reason once, in a person's words.
+    static string[] Whys(JsonElement list) => list.EnumerateArray().Select(e => Plain(Str(e, "why"))).OfType<string>().Distinct().ToArray();
+
+    /// <summary>Why nothing of it could be touched: the helper program then says only that nothing could, and gives the reason
+    /// with each process. Null = it gave none.</summary>
+    static string? NoneWhy(JsonElement x) =>
+        x.ValueKind == JsonValueKind.Object && x.TryGetProperty("refused", out var l) && l.ValueKind == JsonValueKind.Array && Whys(l) is { Length: > 0 } w ? string.Join("; ", w) : null;
+
+    /// <summary>The helper program's reason without the names and numbers only a programmer knows.</summary>
+    static string? Plain(string? why)
+    {
+        if (string.IsNullOrWhiteSpace(why)) return null;
+        bool Has(string s) => why.Contains(s, StringComparison.OrdinalIgnoreCase);
+        if (Has("WM_CLOSE could not")) return Has("(error 5") ? "it runs as administrator, so Windows does not pass on the request to close. End task ends it" : "Windows did not pass on the request to close";
+        if (Has("access denied") || Has("access is denied") || Has("(error 5)")) return "Windows did not allow it: it runs as administrator or as another user, or is protected";
+        if (Has("now a different process")) return "it has already ended";
+        if (Has("taskkill")) return Has("did not finish") ? "Windows did not finish ending it in time" : "Windows did not end it and gave no reason";
+        if (Has("EmptyWorkingSet failed")) return "Windows did not take its memory back";
+        if (Has("Windows would not open it")) return "Windows did not let Mantle reach it";
+        return why.StartsWith("refused: ", StringComparison.Ordinal) ? why["refused: ".Length..] : why;
     }
 
     static string? Str(JsonElement x, string k) => x.ValueKind == JsonValueKind.Object && x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -188,12 +209,12 @@ public sealed class TaskMgrActs
         if (!r.Ok)
         {
             var bare = r.Error == Passive ? "this is a test Mantle, which never closes anything" : r.Error;
-            Set(g.Key, new TaskRowState("failed", bare));
+            Set(g.Key, new TaskRowState("failed", bare, force ? "taskkill_force" : null));
             return Row(false, string.IsNullOrWhiteSpace(bare) ? "Not closed" : $"Not closed: {bare}");
         }
         var x = r.Result;
         var how = Str(x, "how");
-        var xWhy = Str(x, "why");
+        var xWhy = dry ? Str(x, "why") : how == "none" ? NoneWhy(x) ?? Str(x, "why") : Plain(Str(x, "why"));
         if (dry)
         {
             var refused = RefusedWords(x);
@@ -206,7 +227,7 @@ public sealed class TaskMgrActs
         {
             var r0 = RefusedWords(x);
             var bare = xWhy ?? (r0.Length > 0 ? r0 : "Windows gave no reason");
-            Set(g.Key, new TaskRowState("failed", bare));
+            Set(g.Key, new TaskRowState("failed", bare, force ? "taskkill_force" : null));
             return Row(false, $"Not closed: {bare}");
         }
         _pending[g.Key] = new Pending(g.Name, g.Root, g.Procs, g.Mem, how ?? "", g.Windows, _now());
@@ -239,7 +260,14 @@ public sealed class TaskMgrActs
             var rest = RefusedWords(x);
             var failed = x.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array
                 ? rows.EnumerateArray().Where(q => Str(q, "why") != null).ToArray() : Array.Empty<JsonElement>();
-            var parts = new[] { failed.Length > 0 ? $"{failed.Length} could not be trimmed ({Str(failed[0], "why")})" : null, rest.Length > 0 ? rest : null }.Where(s => s != null);
+            if (!dry && x.TryGetProperty("trimmed", out var n) && n.ValueKind == JsonValueKind.Number && n.GetInt64() == 0
+                && (failed.Length > 0 ? Plain(Str(failed[0], "why")) : NoneWhy(x)) is { } none)
+            {   // not one of them gave anything back: that is a no, not "0 MB"
+                Set(g.Key, new TaskRowState("failed", $"Not trimmed: {none}"));
+                _log($"trim pid {g.Root} ({g.Count} processes): failed, none could be");
+                return No($"Not trimmed: {none}");
+            }
+            var parts = new[] { failed.Length > 0 ? $"{failed.Length} could not be trimmed ({Plain(Str(failed[0], "why"))})" : null, rest.Length > 0 ? rest : null }.Where(s => s != null);
             var joined = string.Join("; ", parts);
             Set(g.Key, new TaskRowState(dry ? "dry" : "trimmed", dry ? $"Dry run: {Str(x, "why")}" : joined.Length > 0 ? joined : null));
             out_ = new JsonObject { ["ok"] = true, ["dryRun"] = dry, ["before"] = before, ["after"] = after,

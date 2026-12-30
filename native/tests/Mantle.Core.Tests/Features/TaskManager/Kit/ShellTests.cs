@@ -50,6 +50,16 @@ public class ShellTests
         Assert.Null(r.Shell.World.Prev);                           // and no rate is counted over the gap
     });
 
+    [Fact]
+    public void A_total_without_the_memory_in_use_is_no_number_and_not_0() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        r.Answer("taskmgr.snapshot", ShellRig.Snap(1000, ShellRig.Proc(10, "notes.exe")).Replace("\"used\":4,", ""));
+        await Open(r);
+        Assert.Single(r.Shell.World.Snap!.Procs);
+        Assert.Null(r.Shell.World.Mem);
+    });
+
     // ------------------------------------------------------------------ pages
 
     [Fact]
@@ -442,6 +452,7 @@ public class ShellTests
         r.Fail("taskmgr.snapshot", "it broke");
         await Open(r);
         Assert.Equal((StateKind.Failed, "Mantle could not read the list of running apps (it broke). Trying again."), (r.Shell.State.Kind, r.Shell.State.Text));
+        Assert.Contains("task manager: the list was not read (Failed)", r.Log);
         r.Fail("taskmgr.snapshot", "no answer", PlatformOutcome.TimedOut);
         await r.Pass(1000);
         Assert.Equal("Mantle could not read the list of running apps: Windows took too long to answer. Trying again.", r.Shell.State.Text);
@@ -515,6 +526,7 @@ public class ShellTests
         await r.Shell.PickAsync("end");
         var note = r.Shell.Notes.Single();
         Assert.Equal(("Windows needs administrator rights for this.", TaskShell.SetUpDo, "Set up administrator access"), (note.Text, note.Do, note.DoLabel));
+        Assert.Equal("One Windows prompt, once: Mantle then does admin tasks without asking again", note.DoTip);
         await r.Shell.PickAsync(note.Do!);
         Assert.Equal((1, "Administrator access was not set up: the prompt was closed"), (set, r.Shell.Notes.Single().Text));
         await r.Shell.PickAsync("nothing here knows this");
@@ -605,5 +617,23 @@ public class ShellTests
         await r.Pass(1000);
         Assert.NotNull(r.Shell.Icons.Of("C:\\Apps\\a7.exe").Why);
         Assert.NotNull(r.Shell.Icons.Of(null).Why);
+    });
+
+    [Fact]
+    public void The_network_trace_stops_when_the_window_is_put_away() => HostLoop.Run(async (loop, time) =>
+    {
+        _procs.Asks = new[] { PageRead.Net };
+        var r = Rig(time, admin: true);
+        r.Admin["taskmgr.netsample"] = a => new(ShellRig.Ok(a["action"]!.GetValue<string>() == "read" ? """{"running":true,"rows":[]}""" : "{}"));
+        await Open(r);
+        string Last() => r.Calls.Last(c => c.Is("taskmgr.netsample")).Args["action"]!.GetValue<string>();
+        Assert.Equal("read", Last());
+        r.Shell.View(false, false); await r.Settle();
+        Assert.Equal("stop", Last());
+        var sent = r.Count("taskmgr.netsample");
+        for (var i = 0; i < 5; i++) await r.Pass(1000);
+        Assert.Equal(sent, r.Count("taskmgr.netsample"));
+        r.Shell.View(true, true); await r.Pass(1000); await r.Pass(1000);
+        Assert.Equal("read", Last());
     });
 }

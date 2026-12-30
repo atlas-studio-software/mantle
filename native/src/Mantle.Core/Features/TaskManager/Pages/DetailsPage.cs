@@ -37,6 +37,7 @@ public sealed partial class DetailsPage : TaskPage
     }
 
     public override string Title => "Details";
+    public override string ListWords => "Details. Up and down to choose, Delete to end the task, the menu key for more.";
     public override string Icon => "M2.5 4h11 M2.5 8h11 M2.5 12h11 M6 4v8";
     public override int Order => 60;
     public override ITaskTable Table => _table;
@@ -100,7 +101,7 @@ public sealed partial class DetailsPage : TaskPage
         {
             _want = null;
             if (_table.Find.Length > 0) Shell.SetSearch("");
-            _table.Select(r.Key);
+            _table.Seek(r.Key);
         }
         else if (++_missed >= Misses)
         {

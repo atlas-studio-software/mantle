@@ -401,7 +401,7 @@ public sealed partial class ProcessesPage
                 var force = TaskMgrCore.ActionsFor(r.App).Force;
                 return new RowNote(state.Why ?? "It is still running.", NoteLook.Bad, force ? "force" : null, force ? "Force close" : null);
             default:
-                return new RowNote(state.Why is not { Length: > 0 } why ? "It did not work, and no reason came back." : why.StartsWith("Not ", StringComparison.Ordinal) ? why : "Not ended: " + why, NoteLook.Bad);
+                return new RowNote(state.Why is not { Length: > 0 } why ? "It did not work, and no reason came back." : why.StartsWith("Not ", StringComparison.Ordinal) ? why : (state.How == "taskkill_force" ? "Not force closed: " : "Not ended: ") + why, NoteLook.Bad);
         }
     }
 }

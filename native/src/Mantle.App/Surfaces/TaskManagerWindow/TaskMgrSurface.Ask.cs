@@ -127,7 +127,7 @@ internal sealed partial class TaskMgrSurface
     {
         var a = c.Ask;
         if (c.Title.Text != a.Title) { c.Title.Text = a.Title; AutomationProperties.SetName(c.Card.Box, a.Title); }
-        if (c.Text.Text != a.Text) c.Text.Text = a.Text;
+        if (c.Text.Text != a.Text) { c.Text.Text = a.Text; AutomationProperties.SetHelpText(c.Card.Box, a.Text); }
         c.Text.Visibility = a.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         c.Moved?.Invoke();
         var buttons = a.Buttons;

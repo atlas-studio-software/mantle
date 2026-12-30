@@ -6,7 +6,11 @@ using System.Text.Json.Nodes;
 namespace Mantle.Core.Features.TaskManager.Kit;
 
 /// The sum at the top of a column: the text, its tooltip, and whether it is high enough to be lit.
-public sealed record Total(string? Text, string? Tip = null, bool High = false);
+public sealed record Total(string? Text, string? Tip = null, bool High = false)
+{
+    /// Not measured: a dash with the reason, never a nought and never a blank.
+    public static Total None(string why) => new("—", why);
+}
 
 /// A small picture in a cell (SVG path data on a 16 x 16 grid), with its tooltip.
 public sealed record Mark(string Icon, string Tip);

@@ -112,6 +112,27 @@ public class DetailsTests
         Assert.IsFalse(fixture.Proc.HasExited, "the process was ended though the answer was Cancel");
     }
 
+    /// A test Mantle ends nothing, and here the answer is Cancel as well: only the question is looked at.
+    [TestMethod]
+    public void A_process_Windows_needs_is_not_ended_before_its_box_is_ticked()
+    {
+        using var r = Open("critical");
+        r.Search("csrss.exe");
+        r.Until(() => r.Rows().Count is > 0 and < 8 && TaskRun.Called(r.Rows()[0]).StartsWith("csrss.exe", StringComparison.OrdinalIgnoreCase), "Windows' own process is not in the list", 10000);
+        r.Pick(0);
+        r.Key(VirtualKeyShort.DELETE);
+        r.El("taskmgr.ask");
+        r.Until(() => r.FocusedId() == "taskmgr.ask.cancel", "Cancel does not have the keyboard");
+        Assert.IsFalse(r.El("taskmgr.ask.ok").IsEnabled, "it can be ended without the tick");
+        r.Click("taskmgr.ask.check");
+        r.Until(() => r.El("taskmgr.ask.ok").IsEnabled, "the tick did not allow the button");
+        r.Shot("details-critical");
+        r.Click("taskmgr.ask.check");
+        r.Until(() => !r.El("taskmgr.ask.ok").IsEnabled, "the button stayed on without the tick");
+        r.Click("taskmgr.ask.cancel");
+        r.Until(() => !r.Has("taskmgr.ask"), "Cancel did not close the question");
+    }
+
     [TestMethod]
     public void The_row_menu_has_the_six_priorities_and_opens_from_the_keyboard()
     {
@@ -192,5 +213,42 @@ public class DetailsTests
         r.Until(() => r.Text("taskmgr.state").StartsWith("No results"), "it does not say that nothing was found");
         r.Click("taskmgr.nomatch.clear");
         r.Until(() => r.Rows().Count > 3, "the list did not come back");
+    }
+
+    [TestMethod]
+    public void Go_to_details_from_Processes_chooses_the_process_and_brings_it_into_view()
+    {
+        using var fixture = Fixture();
+        using var r = new TaskRun("details-arrive");
+        r.Resize(200, 200);                                                   // the smallest window: only a few rows fit, so the list has to scroll
+        r.Search(Own);
+        r.Until(() => r.Rows().Count is > 0 and < 4 && TaskRun.Called(r.Rows()[0]).StartsWith(Own, StringComparison.OrdinalIgnoreCase), "the test's own app is not in the list", 10000);
+        r.Pick(0);
+        Menu(r, "details");
+        r.Until(() => r.On("details"), "it did not go to Details");
+        r.Until(() => r.Picked() is { } p && TaskRun.Called(p).StartsWith(Own, StringComparison.OrdinalIgnoreCase),
+            () => "the process is not the chosen row in view; in view: " + string.Join(", ", r.Names()), 10000);   // Rows() holds only what is whole inside the list
+        Assert.IsTrue(r.Rows().Count > 1, "the search of the other page is still on");
+        r.Shot("details-arrived");
+    }
+
+    [TestMethod]
+    public void A_double_click_does_nothing_and_a_dump_in_a_test_Mantle_names_the_file_it_did_not_write()
+    {
+        using var fixture = Fixture();
+        using var r = Open("dump");
+        Find(r);
+        Mouse.DoubleClick(TaskRun.On(r.Picked()!));
+        r.Key(VirtualKeyShort.F10, TaskRun.Shift);                            // comes after the double click: whatever that opened would be here by now
+        r.El("taskmgr.menu.dump");
+        Assert.IsTrue(r.On("details") && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something");
+        r.Click("taskmgr.menu.dump");
+        r.Until(() => r.Text("taskmgr.ask") == "Dump process", () => "the dialog is headed \"" + r.Text("taskmgr.ask") + "\"", 15000);
+        r.Until(() => r.El("taskmgr.ask").HelpText.StartsWith("Test Mantle: no dump file was written."), () => "the dialog says \"" + r.El("taskmgr.ask").HelpText + "\"");
+        Assert.IsFalse(r.Has("taskmgr.ask.open"), "it offers the folder of a file that is not there");
+        r.Shot("details-dump");
+        r.Click("taskmgr.ask.ok");
+        r.Until(() => r.Try("taskmgr.ask") == null, "OK did not close it");
+        Assert.IsFalse(fixture.Proc.HasExited, "the test's own process is gone");
     }
 }

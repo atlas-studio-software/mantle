@@ -178,4 +178,51 @@ public class TaskMgrActsTests
         Assert.Equal("Not trimmed: Windows gave no answer", trim["reason"]!.GetValue<string>());
         Assert.Equal("failed", acts.StateOf(Key(acts, "a.exe"))!.State);
     }
+
+    [Theory]   // exactly what the sidecar answers; the person reads why, never Windows' message names or numbers
+    [InlineData("""{"done":false,"how":"none","why":"nothing in the group could be closed","refused":[{"pid":1,"why":"access denied: it runs as administrator or another user"},{"pid":2,"why":"access denied: it runs as administrator or another user"}]}""",
+        "Windows did not allow it: it runs as administrator or as another user, or is protected")]
+    [InlineData("""{"done":false,"how":"none","why":"nothing in the group could be closed","refused":[{"pid":1,"why":"refused: a Windows service (session 0)"}]}""", "a Windows service (session 0)")]
+    [InlineData("""{"done":false,"how":"none","why":"nothing in the group could be closed","refused":[{"pid":1,"why":"refused: that pid is now a different process (Windows reused the number)"}]}""", "it has already ended")]
+    [InlineData("""{"done":false,"how":"wm_close","windows":1,"posted":0,"failed":1,"why":"WM_CLOSE could not be sent to 1 window(s) (error 5: it runs as administrator)","refused":[]}""",
+        "it runs as administrator, so Windows does not pass on the request to close. End task ends it")]
+    [InlineData("""{"done":false,"how":"taskkill","code":128,"why":"it has no window to close and would only end with Force close","refused":[]}""", "it has no window to close and would only end with Force close")]
+    [InlineData("""{"done":false,"how":"taskkill_force","code":1,"why":"access denied: it runs as administrator or is protected","refused":[]}""",
+        "Windows did not allow it: it runs as administrator or as another user, or is protected")]
+    [InlineData("""{"done":false,"how":"taskkill_force","code":128,"why":"taskkill /F answered 128: ERROR 0x1F","refused":[]}""", "Windows did not end it and gave no reason")]
+    public async Task A_close_that_reached_nothing_says_why_in_plain_words(string answer, string why)
+    {
+        var f = new Fake { Answer = answer }; var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        var no = await acts.ActAsync(A(chrome, "force", confirmed: true));
+        Assert.Equal((false, "Not closed: " + why), (no["ok"]!.GetValue<bool>(), no["reason"]!.GetValue<string>()));
+        Assert.Equal(("failed", why), (acts.StateOf(chrome)!.State, acts.StateOf(chrome)!.Why));
+    }
+
+    [Theory]   // it used to read "Memory trimmed: 0 MB -> 0 MB", as if it had worked
+    [InlineData("""{"trimmed":0,"before":0,"after":0,"rows":[],"refused":[{"pid":1,"why":"access denied: it runs as administrator or another user"}]}""",
+        "Not trimmed: Windows did not allow it: it runs as administrator or as another user, or is protected")]
+    [InlineData("""{"trimmed":0,"before":900,"after":900,"rows":[{"pid":1,"before":900,"after":900,"ok":false,"why":"EmptyWorkingSet failed (error 87)"}],"refused":[]}""",
+        "Not trimmed: Windows did not take its memory back")]
+    public async Task A_trim_that_reached_nothing_is_a_no_and_never_0_MB(string answer, string why)
+    {
+        var f = new Fake { Answer = answer }; var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        var no = await acts.ActAsync(A(chrome, "trim"));
+        Assert.Equal((false, why), (no["ok"]!.GetValue<bool>(), no["reason"]!.GetValue<string>()));
+        Assert.Equal(("failed", why), (acts.StateOf(chrome)!.State, acts.StateOf(chrome)!.Why));
+    }
+
+    [Fact]
+    public async Task A_trim_that_reached_some_says_how_many_it_left_alone()
+    {
+        var f = new Fake { Answer = """{"trimmed":1,"before":900,"after":300,"rows":[{"pid":1,"before":900,"after":300,"ok":true}],"refused":[{"pid":2,"why":"refused: a Windows or Mantle process"}]}""" };
+        var acts = f.Acts();
+        acts.Update(Desk());
+        var chrome = Key(acts, "chrome.exe");
+        Assert.True((await acts.ActAsync(A(chrome, "trim")))["ok"]!.GetValue<bool>());
+        Assert.Equal(("trimmed", "1 of its processes were left alone (a Windows or Mantle process)"), (acts.StateOf(chrome)!.State, acts.StateOf(chrome)!.Why));
+    }
 }

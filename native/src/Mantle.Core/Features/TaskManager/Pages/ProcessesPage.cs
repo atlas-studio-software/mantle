@@ -24,6 +24,7 @@ public sealed partial class ProcessesPage : TaskPage
         NoPublisher = "Windows did not report a publisher for this file",
         NoCmdline = "Windows did not let Mantle read its command line",
         NoRate = "the first sample has no rate yet",
+        JustStarted = "not measured yet: it takes two samples of a program to know its CPU use",
         DiskPercent = "Disk as a percent is not shown: Windows does not report how much of the disk one process uses, only its MB/s",
         NetPercent = "Network as a percent is not shown: the link speed per process is not measured, only its Mbps",
         MemPercent = "Total memory was not reported, so no percent can be worked out";
@@ -50,6 +51,7 @@ public sealed partial class ProcessesPage : TaskPage
     }
 
     public override string Title => "Processes";
+    public override string ListWords => "Processes. Up and down to choose, Right to open an app, Left to close it, Delete to end the task, the menu key for more.";
     public override string Icon => ProcIcons.Page;
     public override int Order => 10;
     public override ITaskTable Table => _table;
@@ -213,7 +215,7 @@ public sealed partial class ProcessesPage : TaskPage
         return new ProcRow
         {
             Kind = ProcKind.App, Key = g.Key, App = g, Pid = g.Root, Created = g.Created, Name = g.Name, File = g.File, Title = g.Title, Path = g.Path,
-            Windows = g.Windows, Mem = g.Mem, Cpu = g.Cpu, Disk = DiskOf(live), Net = NetOf(g.Procs.Select(p => p.Pid)), Gpu = gpu, Engine = engine,
+            Windows = g.Windows, Mem = g.Mem, Cpu = CpuOf(live), Disk = DiskOf(live), Net = NetOf(g.Procs.Select(p => p.Pid)), Gpu = gpu, Engine = engine,
             Hung = g.Hung, Suspended = live.Length > 0 && live.All(k => _live[k].Suspended),
             Efficiency = known.Length == 0 ? null : known.All(e => e!.Efficiency == true),
             Publisher = root?.Publisher ?? extras.FirstOrDefault(e => e?.Publisher is not null)?.Publisher, Cmdline = root?.Cmdline,
@@ -228,7 +230,7 @@ public sealed partial class ProcessesPage : TaskPage
         return new ProcRow
         {
             Kind = ProcKind.Child, Key = "p" + key, App = app.App, Parent = app, Pid = m.Pid, Created = m.Created, File = m.File, Windows = m.Windows,
-            Name = p is null ? m.File : TaskMgrCore.NameOf(p), Title = p?.Title, Path = p?.Path, Mem = m.Mem, Cpu = m.Cpu,
+            Name = p is null ? m.File : TaskMgrCore.NameOf(p), Title = p?.Title, Path = p?.Path, Mem = m.Mem, Cpu = CpuOf(new[] { key }),
             Disk = DiskOf(new[] { key }), Net = NetOf(new[] { m.Pid }), Gpu = gpu, Engine = engine,
             Hung = p is { Hung: > 0, Windows: > 0 } && p.Hung >= p.Windows, Suspended = p?.Suspended == true,
             Efficiency = _extra.GetValueOrDefault(key)?.Efficiency,
@@ -253,14 +255,10 @@ public sealed partial class ProcessesPage : TaskPage
     private IReadOnlyList<ProcRow>? ChildrenOf(ProcRow r) =>
         r.Kids ??= r.Several ? r.App.Members.Select(m => ChildRow(r, m)).ToArray() : WindowRows(r);
 
-    private double? DiskOf(IReadOnlyList<string> keys)
-    {
-        if (World.Io is not { } io) return null;
-        double sum = 0;
-        var any = false;
-        foreach (var k in keys) if (io.TryGetValue(k, out var v)) { sum += v; any = true; }
-        return any ? sum : null;
-    }
+    /// A process that was not in the sample before has no CPU use yet, and that is not 0.
+    private double? CpuOf(IReadOnlyList<string> keys) => World.Known(World.Cpu, keys) is { } sum ? Math.Round(World.Clamp(sum), 1, MidpointRounding.AwayFromZero) : null;
+
+    private double? DiskOf(IReadOnlyList<string> keys) => World.Io is { } io ? World.Known(io, keys) : null;
 
     private double? NetOf(IEnumerable<int> pids) => World.Net is { } net ? Math.Round(pids.Distinct().Sum(p => net.GetValueOrDefault(p)), MidpointRounding.AwayFromZero) : null;
 
@@ -313,7 +311,7 @@ public sealed partial class ProcessesPage : TaskPage
 
     private Total Sum(string label, double? pct, string? why) => pct is { } v
         ? new Total(Fmt.Pct0(v), $"{label}: {Fmt.Pct0(v)} in use", Math.Floor(v + .5) >= 80)
-        : new Total(null, $"{label}: {why ?? "not measured on this PC"}");
+        : Total.None($"{label}: {why ?? "not measured on this PC"}");
 
     private Column<ProcRow>[] Columns() => new[]
     {
@@ -348,7 +346,7 @@ public sealed partial class ProcessesPage : TaskPage
         new Column<ProcRow>("cmdline", "Command line")
         { Shown = false, Width = 280, Words = r => IsWindow(r) ? null : r.Cmdline, CellTip = r => r.Cmdline, Why = Blank(r => ExtraWhy(r, ChildCmdline, NoCmdline)) },
         new Column<ProcRow>("cpu", "CPU")
-        { Width = 76, Narrow = 56, Value = r => r.Cpu, Format = v => Fmt.Pct(v), Heat = r => CpuHeat(r.Cpu), Total = () => Attached ? Sum("CPU", World.CpuTotal, World.NotYet) : null, Why = Blank(_ => World.NotYet) },
+        { Width = 76, Narrow = 56, Value = r => r.Cpu, Format = v => Fmt.Pct(v), Heat = r => CpuHeat(r.Cpu), Total = () => Attached ? Sum("CPU", World.CpuTotal, World.NotYet) : null, Why = Blank(_ => World.Cpu.Count == 0 ? World.NotYet : JustStarted) },
         new Column<ProcRow>("mem", "Memory")
         {
             Width = 100, Narrow = 84, Tip = "Memory (active private working set)", Value = r => r.Mem, Heat = r => MbHeat(r.Mem, 50, 150, 400, 900, 1600),
@@ -392,9 +390,9 @@ public sealed partial class ProcessesPage : TaskPage
         var app = _apps.FirstOrDefault(r => r.App.Procs.Any(p => p.Pid == want.Pid && (want.Created is null || p.Created == want.Created)));
         if (app is null) { Shell.Say(OpAnswer.No(TaskCalls.Gone)); return; }
         if (_table.Find.Length > 0) Shell.SetSearch("");
-        if (app.Pid == want.Pid || !app.Several) { _table.Select(app.Key); return; }
+        if (app.Pid == want.Pid || !app.Several) { _table.Seek(app.Key); return; }
         if (_table[app.Key] is { Open: false }) _table.Toggle(app.Key);
         var child = app.App.Procs.First(p => p.Pid == want.Pid);
-        _table.Select($"{app.Key}>p{child.Pid}|{child.Created}");
+        _table.Seek($"{app.Key}>p{child.Pid}|{child.Created}");
     }
 }

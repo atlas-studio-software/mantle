@@ -128,6 +128,8 @@ public sealed partial class TaskCalls
 
     [GeneratedRegex(@"access (is )?denied|needs administrator|error 5\b|ERROR_ACCESS_DENIED", RegexOptions.IgnoreCase)]
     private static partial Regex Denied();
+    [GeneratedRegex(@"\s*\(error -?\d+\)", RegexOptions.IgnoreCase)]
+    private static partial Regex Code();
     [GeneratedRegex("unknown command|no such|not a command", RegexOptions.IgnoreCase)]
     private static partial Regex Unknown();
 
@@ -144,6 +146,7 @@ public sealed partial class TaskCalls
         var title = Json.Str(asks, "title");
         if (!ok) reason ??= confirm ? title ?? "It asks for a yes first." : "it did not work";
         var admin = !ok && !confirm && (Json.Bool(o, "needsAdmin") == true || Denied().IsMatch(reason ?? ""));
+        if (!ok) reason = Code().Replace(reason!, "");   // "(error 6)" says nothing to a person; Denied has had its look at it
         if (admin && !reason!.Contains("administrator", StringComparison.OrdinalIgnoreCase)) reason = "needs administrator: " + reason;
         return new OpAnswer(ok, reason)
         {

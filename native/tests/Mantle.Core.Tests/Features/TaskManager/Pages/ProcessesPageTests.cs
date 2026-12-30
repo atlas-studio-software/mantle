@@ -45,7 +45,7 @@ public sealed class ProcessesPageTests
     {
         var r = await Open(time);
         Total T(string id) => r.Table().Heads.Single(h => h.Id == id).Total!;
-        Assert.Null(T("cpu").Text);
+        Assert.Equal("\u2014", T("cpu").Text);                                    // a dash, not a blank heading
         Assert.StartsWith("CPU: ", T("cpu").Tip);
         r.Answer("taskmgr.snapshot", ProcRig.Snap(2000, 30_800_000, Procs()));
         await r.Pass(1000);
@@ -59,7 +59,7 @@ public sealed class ProcessesPageTests
         r.Answer("taskmgr.gpu", """{"totals":{"gpu":140},"byPid":{}}""");
         await r.Pass(1000);
         Assert.Equal(("80%", true), (T("disk").Text, T("disk").High));
-        Assert.Equal((null, "Network: No network adapter answered"), (T("net").Text, T("net").Tip));
+        Assert.Equal(("\u2014", "Network: No network adapter answered"), (T("net").Text, T("net").Tip));
         Assert.Equal("100%", T("gpu").Text);
     });
 
@@ -374,6 +374,20 @@ public sealed class ProcessesPageTests
     });
 
     [Fact]
+    public void A_program_that_just_started_has_no_CPU_use_yet_and_not_0() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Make(time);
+        r.Answer("taskmgr.snapshot", ProcRig.Snap(1000, 0, ShellRig.Proc(1010, "app.exe"), ShellRig.Proc(1020, "two.exe", desc: "Two"), ShellRig.Proc(1021, "three.exe", 10, 1020, desc: "Two")));
+        await Open(r);
+        Assert.Equal((Table<ProcRow>.Dash, World.NotYet), (r.Cell("1010|7070", "cpu").Text, r.Cell("1010|7070", "cpu").Tip));
+        // four processors for two seconds: 80,000,000
+        r.Answer("taskmgr.snapshot", ProcRig.Snap(3000, 0, ShellRig.Proc(1010, "app.exe"), ShellRig.Proc(1020, "two.exe", desc: "Two", cpu: 4_000_000), ShellRig.Proc(1040, "new.exe", cpu: 9_000_000)));
+        await r.Pass(1000);
+        Assert.Equal(("0%", "5.0%"), (r.Cell("1010|7070", "cpu").Text, r.Cell("1020|7140", "cpu").Text));
+        Assert.Equal((Table<ProcRow>.Dash, "not measured yet: it takes two samples of a program to know its CPU use"), (r.Cell("1040|7280", "cpu").Text, r.Cell("1040|7280", "cpu").Tip));
+    });
+
+    [Fact]
     public void Not_responding_wins_over_the_other_states() => HostLoop.Run(async (loop, time) =>
     {
         var r = Make(time);
@@ -408,6 +422,7 @@ public sealed class ProcessesPageTests
         Assert.Equal(MailChild, r.Table().Selected?.Key);
         r.Shell.Go("processes", new PageArg(20, "140"));
         Assert.Equal(Draw, r.Table().Selected?.Key);
+        Assert.Equal(2, r.Table().Sought);                 // both brought on screen
         r.Shell.Go("processes", new PageArg(20, "999"));   // the pid is another process now
         Assert.Contains(r.Shell.Notes, n => n.Text.Contains(TaskCalls.Gone));
     });

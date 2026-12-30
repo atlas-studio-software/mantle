@@ -47,6 +47,7 @@ public sealed partial class UsersPage : TaskPage
     }
 
     public override string Title => "Users";
+    public override string ListWords => "Users. Up and down to choose, Right to open a user, Left to close it, the menu key for more.";
     public override string Icon => UserIcons.Page;
     public override int Order => 50;
     public override ITaskTable Table => _table;
@@ -102,11 +103,14 @@ public sealed partial class UsersPage : TaskPage
         {
             Key = "u" + s.Session.ToString(CultureInfo.InvariantCulture), Session = s.Session, User = s.User, Domain = s.Domain, FullName = s.FullName, NameWhy = s.NameWhy,
             Logon = s.Logon, Status = s.Status, Self = s.Self, Procs = procs, Name = s.User,
-            Cpu = World.Prev is null ? null : Math.Round(Math.Min(100, procs.Sum(p => World.Cpu.GetValueOrDefault(p.Key))), 1, MidpointRounding.AwayFromZero),
-            Mem = known ? procs.Sum(p => (double)p.Pws) : null, Disk = World.Io is { } io ? procs.Sum(p => io.GetValueOrDefault(p.Key)) : null,
+            Cpu = World.Prev is not null && Known(World.Cpu, procs) is { } cpu ? Math.Round(Math.Min(100, cpu), 1, MidpointRounding.AwayFromZero) : null,
+            Mem = known ? procs.Sum(p => (double)p.Pws) : null, Disk = World.Io is { } io ? Known(io, procs) : null,
             Net = World.Net is { } net ? procs.Select(p => p.Pid).Distinct().Sum(p => net.GetValueOrDefault(p)) : null, Gpu = gpu, Engine = engine,
         };
     }
+
+    /// Nobody's processes use nothing; processes that were not in the sample before have no number yet, and that is not 0.
+    private static double? Known(IReadOnlyDictionary<string, double> by, TaskProc[] procs) => procs.Length == 0 ? 0 : World.Known(by, procs.Select(p => p.Key));
 
     private UserRow Process(UserRow of, TaskProc p, int rank)
     {
@@ -114,7 +118,7 @@ public sealed partial class UsersPage : TaskPage
         return new UserRow
         {
             Key = "p" + p.Key, Of = of, Session = of.Session, Pid = p.Pid, Created = p.Created, File = p.File, Path = p.Path, Name = TaskMgrCore.NameOf(p), Rank = rank,
-            Cpu = World.Prev is null ? null : World.Cpu.GetValueOrDefault(p.Key), Mem = p.Pws, Disk = World.Io is { } io ? io.GetValueOrDefault(p.Key) : null,
+            Cpu = World.Known(World.Cpu, new[] { p.Key }), Mem = p.Pws, Disk = World.Io is { } io ? World.Known(io, new[] { p.Key }) : null,
             Net = World.Net is { } net ? net.GetValueOrDefault(p.Pid) : null, Gpu = gpu, Engine = engine,
         };
     }
@@ -217,7 +221,7 @@ public sealed partial class UsersPage : TaskPage
     {
         if (!Attached) return null;
         var (pct, why) = of(World);
-        return pct is { } v ? new Total(Fmt.Pct0(v), $"{label}: {Fmt.Pct0(v)} in use", Math.Floor(v + .5) >= 80) : new Total(null, $"{label}: {why ?? "not measured on this PC"}");
+        return pct is { } v ? new Total(Fmt.Pct0(v), $"{label}: {Fmt.Pct0(v)} in use", Math.Floor(v + .5) >= 80) : Total.None($"{label}: {why ?? "not measured on this PC"}");
     }
 
     // the kit's own words when they are a reason; ours when they only say that nobody asked yet

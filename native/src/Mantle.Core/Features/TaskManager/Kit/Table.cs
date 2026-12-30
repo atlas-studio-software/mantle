@@ -111,6 +111,9 @@ public interface ITaskTable
     string Find { get; set; }
 
     bool Select(string? key);
+    /// Chooses a row the person did not press, so the list has to bring it on screen; <see cref="Sought"/> counts them.
+    bool Seek(string key);
+    int Sought { get; }
     TableAsk Press(TableKey key, int page);
     bool Letter(char c, long nowMs);
     bool Toggle(string key);
@@ -588,6 +591,16 @@ public sealed class Table<T> : ITaskTable where T : class
         if (was is not null) { was.Selected = false; Touch(was); }
         if (Selected is { } now) { now.Selected = true; Touch(now); }
         if (_changed is not null) Changed?.Invoke(new TableChange(false, false, _changed));
+        return true;
+    }
+
+    public int Sought { get; private set; }
+
+    public bool Seek(string key)
+    {
+        if (!Select(key)) return false;
+        Sought++;
+        Changed?.Invoke(TableChange.None);   // the row may have been the chosen one already
         return true;
     }
 

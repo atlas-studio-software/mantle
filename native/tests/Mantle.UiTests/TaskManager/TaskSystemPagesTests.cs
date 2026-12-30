@@ -103,4 +103,44 @@ public class TaskSystemPagesTests
         Host.LogContains(r.Log, "taskmgr: theme dark", "the window did not follow the theme", 8000);
         r.Shot("startup-smallest-dark");
     }
+
+    [TestMethod]
+    public void Go_to_details_and_back_by_Go_to_services_keeps_the_service_in_view()
+    {
+        using var r = Services("services-details");
+        r.Resize(200, 200);                                                   // only a few rows fit: both lists have to scroll to it
+        r.Search("eventlog");
+        r.Until(() => r.Names().Contains("EventLog"), "the search did not find the service");
+        r.Pick(r.Names().IndexOf("EventLog"));
+        Mouse.RightClick(TaskRun.On(r.Picked()!));
+        r.Click("taskmgr.menu.details");
+        r.Until(() => r.On("details") && r.Picked() is { } p && TaskRun.Called(p).StartsWith("svchost", StringComparison.OrdinalIgnoreCase),
+            () => "its process is not the chosen row in view; in view: " + string.Join(", ", r.Names()), 15000);
+        r.Shot("services-to-details");
+        Mouse.RightClick(TaskRun.On(r.Picked()!));
+        r.Click("taskmgr.menu.services");
+        r.Until(() => r.On("services") && r.Picked() != null, () => "no service of that process is the chosen row in view; in view: " + string.Join(", ", r.Names()), 15000);
+        Assert.IsTrue(r.Names().Contains("EventLog"), "the service it came from is not in view: " + string.Join(", ", r.Names()));
+        Assert.AreEqual("", r.El("taskmgr.find").AsTextBox().Text, "the search is still on");
+        r.Shot("services-came-back");
+    }
+
+    [TestMethod]
+    [DataRow("services", "Services")]
+    [DataRow("startup", "Startup apps")]
+    public void A_double_click_does_nothing_and_Shift_F10_opens_the_rows_menu(string page, string title)
+    {
+        using var r = On(page, title, page + "-double");
+        r.Until(() => r.Rows().Count > 0 || r.Text("taskmgr.state") == "There are no startup items to display.", "neither rows nor a word that there are none", 15000);
+        if (r.Rows().Count == 0) Assert.Inconclusive("nothing starts with Windows on this machine");
+        r.Pick(0);
+        var name = TaskRun.Called(r.Picked()!);
+        Mouse.DoubleClick(TaskRun.On(r.Picked()!));
+        r.Key(VirtualKeyShort.F10, TaskRun.Shift);                            // comes after the double click: whatever that opened would be here by now
+        r.El("taskmgr.menu");
+        Assert.IsTrue(r.On(page) && r.Try("taskmgr.ask") == null && r.Text("taskmgr.row.note") == "", "the double click did something");
+        Assert.AreEqual(name, TaskRun.Called(r.Picked()!), "the choice moved");
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("taskmgr.menu") == null && r.FocusedId() == "taskmgr.list", "Esc did not give the keys back to the list");
+    }
 }
