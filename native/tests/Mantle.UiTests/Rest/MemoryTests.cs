@@ -109,7 +109,14 @@ public partial class MemoryTests
     static double Read(Walls w, string tag)
     {
         w.Second("--test-memory=" + tag);
-        Assert.IsTrue(Host.Until(() => w.Log.Contains($"memory meter ({tag}): loaded: "), 15000), $"no reading \"{tag}\":\n{w.Tail()}");
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        bool Whole() => w.Log.Contains($"memory meter ({tag}): loaded: ");
+        if (!Host.Until(Whole, 15000))
+        {
+            string then = string.Join('\n', w.Log.Split('\n').TakeLast(40));
+            bool late = Host.Until(Whole, 45000);
+            Assert.Fail($"no reading \"{tag}\" in 15 s; {(late ? $"it came after {took.Elapsed.TotalSeconds:0} s" : "none in 60 s either")}; Mantle {(w.Proc.HasExited ? $"ended, code {w.Proc.ExitCode}" : "runs")}; the log's end after 15 s:\n{then}");
+        }
         string[] lines = w.Log.Split('\n').Where(l => l.Contains($"memory meter ({tag}): ") || l.Contains($"mantle: memory ({tag}): ")).ToArray();
         foreach (string l in lines) Console.WriteLine(l.TrimEnd());
         var m = Regex.Match(string.Join('\n', lines), @"total: private ([\d.]+) MB");

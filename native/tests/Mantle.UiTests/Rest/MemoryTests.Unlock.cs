@@ -142,11 +142,15 @@ public partial class MemoryTests
         {
             int had = (int)Send("state")["finishes"]!;
             Unlock();
-            Thread.Sleep(500);                                // into the opening, as a hand on the mouse comes
+            // into the opening, as a hand on the mouse comes; a play that input ends keeps no numbers, so that it was playing is what says it was drawn
+            bool playing = Host.Until(() => (string?)Send("state")["phase"] == "playing", 3000, 30);
+            Thread.Sleep(600);
+            playing &= (string?)Send("state")["phase"] == "playing";
             Assert.IsTrue(Host.Until(() => { if (!Seen()) return true; Send("fire", "input"); return false; }, 8000, 30), "the input did not take the overlay away\n" + _w.Tail());
             var state = Send("state");
             Assert.AreEqual(had + 1, (int)state["finishes"]!, "the input did not end the opening: " + state["history"]?.ToJsonString());
-            Drawn(state);
+            _table.Add("UNLOCK   ended by input " + (playing ? "while it played" : "before it played"));
+            if (playing) _drawn++;
         }
 
         /// WM_WTSSESSION_CHANGE to Mantle's own hidden window, as Windows posts it: the wallpaper pauses and plays again, the look is read again.
