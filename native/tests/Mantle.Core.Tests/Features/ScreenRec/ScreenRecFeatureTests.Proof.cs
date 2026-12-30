@@ -80,6 +80,19 @@ public sealed partial class ScreenRecFeatureTests
     });
 
     [Fact]
+    public void An_old_cut_off_recording_never_takes_the_place_of_the_card_of_one_just_saved() => T(async k => {
+        k.F.Left.Add(@"D:\v\Captures\Recording 2026-01-01 000000.mp4.part");
+        await k.Begin();
+        k.P.Say(Done);
+        await k.Until(() => k.Show == "card");
+        string saved = k.Words.GetRawText();
+        k.R.Time.AdvanceMs(8000);
+        await Task.Delay(60);
+        Assert.Equal(("card", saved), (k.Show, k.Words.GetRawText()));
+        Assert.False(k.Store.Snapshot().TryGetProperty(ScreenRecFeature.ToldKey, out _), "it is told after the next start, so it is not marked as told");
+    });
+
+    [Fact]
     public void A_long_file_is_not_killed_when_a_game_starts_and_the_recorder_finishes_alone() => T(async k => {
         await k.Begin();
         Task rest = k.R.Host.RestAllAsync("a game runs");

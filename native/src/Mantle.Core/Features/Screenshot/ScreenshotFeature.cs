@@ -438,6 +438,7 @@ public sealed partial class ScreenshotFeature : IFeature
             if (ShotReplies.Bool(c.Args, "lost")) { LostKeyboard(s, why, c.Args); return Ok(true, ""); }
             _ctx.Log($"#{s.Seq}: cancelled ({OcrWords.NoPaths(why)})");
             EndAndRelease($"cancelled ({why})");
+            PayOwed(s.Seq);
             return Ok(true, "");
         });
         _ctx.Command(Shot.GoneCmd, c => {

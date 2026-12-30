@@ -337,6 +337,56 @@ public sealed class ClipsMp4Tests : IDisposable
     }
 
     [Fact]
+    public void QuickInfo_reads_only_small_pieces_never_the_pictures_or_the_long_tables()
+    {
+        string p = _dir.File("long.mp4");
+        ClipsMovie.Write(p, new(Frames: 3600, Key: 60));
+        byte[] b = File.ReadAllBytes(p);
+        var top = M.Children(b, 0, b.Length);
+        var locked = new List<(long At, long Len)>();
+        M.Box mdat = top.First(x => x.Type == "mdat"), moov = top.First(x => x.Type == "moov");
+        locked.Add((mdat.At + 32, mdat.End - mdat.At - 32));
+        foreach (M.Box t in M.Children(b, moov.Body, moov.End).Where(x => x.Type == "trak")) locked.Add((t.At + 512, t.End - t.At - 512));
+        Assert.Equal(3, locked.Count);
+        Assert.All(locked, x => Assert.True(x.Len > 1000, "nothing worth locking"));
+        using var other = new FileStream(p, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        foreach (var (at, len) in locked) other.Lock(at, len);
+
+        Assert.Equal(new ClipsMp4Info(120000, 1280, 720), M.QuickInfo(p));      // Windows refuses any read that touches a locked byte
+
+        using (var f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            foreach (var (at, _) in locked) {
+                f.Position = at;
+                Assert.Throws<IOException>(() => f.ReadExactly(new byte[16]));
+            }
+        foreach (var (at, len) in locked) other.Unlock(at, len);
+    }
+
+    [Fact]
+    public void Cut_never_writes_over_a_file_that_appeared_meanwhile()
+    {
+        string src = _dir.File("big.mp4"), dst = _dir.File("cut.mp4");
+        ClipsMovie.Write(src, new(Frames: 20000, Key: 60));
+        ClipsMp4Exception? why = null;
+        for (int go = 0; go < 20 && why == null; go++) {
+            File.Delete(dst);
+            using var cut = new CancellationTokenSource();
+            var other = new Thread(() => {      // another app saves under the new name while the cut is on its way
+                while (!cut.IsCancellationRequested && !File.Exists(dst + ".part")) Thread.SpinWait(20);
+                if (cut.IsCancellationRequested) return;
+                try { using var f = new FileStream(dst, FileMode.CreateNew); f.Write("mine"u8); } catch (IOException) { }      // too late: the next go
+            });
+            other.Start();
+            try { M.Cut(src, dst, 0, 600_000); }
+            catch (ClipsMp4Exception e) { why = e; }
+            finally { cut.Cancel(); other.Join(); }
+        }
+        Assert.Equal("a file with the new name appeared while cutting; nothing was overwritten", why?.Message);
+        Assert.Equal("mine", File.ReadAllText(dst));
+        NoPart();
+    }
+
+    [Fact]
     public void Cut_keeps_the_first_real_edit_when_frames_are_reordered()
     {
         // the first trak gets an edit list: an empty edit (-1), then media time 3000 (one frame), as H.264 with B-frames has

@@ -413,6 +413,25 @@ public class ShotOverlayTests
     }
 
     [TestMethod]
+    public void Alt_F4_is_one_cancel_and_the_next_capture_still_comes_up()
+    {
+        using var app = new ShotApp("shot-altf4");
+        var s = app.Screen;
+        ShotApp.MoveTo(new Point(s.X + 700, s.Y + 500));
+        app.Open();
+        var h = app.Shown();
+        app.ClickAway(s.X + 700, s.Y + 500);
+        using (Keyboard.Pressing(VirtualKeyShort.ALT)) Keyboard.Type(VirtualKeyShort.F4);
+        app.Gone("Alt+F4");
+        app.Says("cancelled (Alt+F4)", "the feature hears why");
+        app.Open();                                                // it was the window's end: every later press went to Windows' own snip
+        Assert.AreEqual(h, app.Shown(), "the ready-made window was kept");
+        app.ClickAway(s.X + 700, s.Y + 500);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.Gone("Esc after it");
+    }
+
+    [TestMethod]
     public void The_bar_is_not_the_picture_Record_and_Copy_text_say_why_they_cannot_and_Tab_walks_the_buttons()
     {
         using var app = new ShotApp("shot-bar", off: "screenrec");     // the tray switch of Screen recording is off

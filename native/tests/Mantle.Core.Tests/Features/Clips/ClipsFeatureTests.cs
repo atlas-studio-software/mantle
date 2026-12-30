@@ -589,6 +589,18 @@ public sealed class ClipsFeatureTests
     });
 
     [Fact]
+    public void A_folder_that_is_never_quiet_still_reaches_the_page_every_few_seconds() => T(async k => {
+        await k.Do("open");
+        int had = k.Sent("changed").Length;
+        for (int i = 0; i < 100; i++) { k.Files.Changed!(); k.R.Time.AdvanceMs(100); }      // a recording being written for 10 s
+        Assert.InRange(k.Sent("changed").Length - had, 3, 4);
+        k.R.Time.AdvanceMs(1000);
+        int then = k.Sent("changed").Length;
+        k.R.Time.AdvanceMs(10_000);
+        Assert.Equal(then, k.Sent("changed").Length);      // quiet: nothing more
+    });
+
+    [Fact]
     public void A_lost_watch_is_said_and_tried_again_at_the_next_list() => T(async k => {
         await k.Do("open");
         k.Files.WatchFails = new IOException("x");

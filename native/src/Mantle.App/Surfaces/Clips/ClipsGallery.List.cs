@@ -145,6 +145,7 @@ internal sealed partial class ClipsGallery
         if (want.Length > 0) _filter = "all";
         if (_want == want) _want = "";
         _recording = Str(r.Result, "recording");
+        int wasAt = _index.TryGetValue(_sel, out int sat) ? sat : 0;
         _clips.Clear(); _index.Clear(); _groups.Clear();
         if (Get(r.Result, "items") is { ValueKind: JsonValueKind.Array } items)
             foreach (JsonElement i in items.EnumerateArray()) {
@@ -167,7 +168,7 @@ internal sealed partial class ClipsGallery
         // cards whose clip changed (it grew, or went) are made again; the others stay as they are
         foreach (var (name, card) in _cards.ToList()) if (!_index.TryGetValue(name, out int i) || _clips[i] != card.Of) Unmake(name);
         foreach (string gone in _thumbs.Keys.Where(k => !_index.TryGetValue(k, out int i) || _clips[i] != _thumbs[k].For).ToList()) { _thumbs.Remove(gone); _asked.Remove(gone); }
-        if (!_index.ContainsKey(_sel)) _sel = _clips.Count > 0 ? _clips[0].Name : "";
+        if (!_index.ContainsKey(_sel)) _sel = _clips.Count > 0 ? _clips[Math.Min(wasAt, _clips.Count - 1)].Name : "";    // the one that took its place
         Layout();
         if (top) _scroll.ChangeView(null, 0, null, true);
         Realize(top ? 0 : null);

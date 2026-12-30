@@ -68,7 +68,7 @@ internal sealed class ShotOverlayWindow
     readonly ShotHud _hud;
     WeakReference<WriteableBitmap>? _kept;
     ShotHudState? _shown;
-    bool _dark, _firstShown, _here, _rightDown;
+    bool _dark, _firstShown, _here, _rightDown, _closing;
 
     public int Number { get; }
     public IntPtr Hwnd { get; }
@@ -112,6 +112,8 @@ internal sealed class ShotOverlayWindow
         if (Mantle.App.Host.Quiet) Win32.SetLayeredWindowAttributes(Hwnd, 0, 0, Win32.LWA_ALPHA);
         WindowKinds.Cloak(Hwnd, true);
 
+        // Alt+F4 ends the capture like Esc. The window itself is kept: without it every later capture would be Windows' own.
+        _win.AppWindow.Closing += (_, a) => { if (_closing) return; a.Cancel = true; _host.Cancelled("Alt+F4"); };
         _win.Activated += (_, e) =>
         {
             bool on = e.WindowActivationState != WindowActivationState.Deactivated;
@@ -378,8 +380,12 @@ internal sealed class ShotOverlayWindow
         }
     }
 
+    /// Windows still has it.
+    public bool There => ShotNative.RectOf(Hwnd) != null;
+
     public void Close()
     {
+        _closing = true;
         bool there = WindowFrame.Close(_win);
         _region.Release(); _hud.Release();
         if (!there) _log("a capture overlay was gone already");

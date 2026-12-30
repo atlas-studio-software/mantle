@@ -528,6 +528,48 @@ public partial class ScreenshotFeatureTests
     });
 
     [Fact]
+    public void A_copy_that_fails_after_the_next_press_is_said_when_that_capture_is_cancelled_or_on_its_card() => T(async k =>
+    {
+        k.R.Platform.Handle("shot.copy", _ => PlatformReply.Fail(PlatformOutcome.Failed, "it timed out"));
+        async Task Late()
+        {
+            var back = k.R.Platform.Hold("shot.copy");
+            await k.Up();
+            var first = k.Call("commit", k.Box());
+            await k.Up();
+            back();
+            Assert.True((await first).Ok);
+        }
+        int cards = k.Sent<ShotCard>(Shot.CardEvent).Count();
+        await Late();
+        Assert.Equal(cards, k.Sent<ShotCard>(Shot.CardEvent).Count());          // nothing over the open overlay
+        await k.Ok("cancel", new() { ["seq"] = k.Seq, ["why"] = "Esc" });
+        Assert.Equal(("note", "Capture not copied"), (k.Card.Kind, k.Card.Title));
+        await Late();
+        k.R.Platform.Answer("shot.copy", """{"w":400,"h":300,"ms":{"total":9}}""");
+        await k.Ok("commit", k.Box());
+        Assert.Equal(("Screenshot copied", "The capture before this was not copied."), (k.Card.Title, k.Card.Warn));
+        await k.Up();
+        await k.Ok("commit", k.Box());
+        Assert.Null(k.Card.Warn);                                                // said once
+    });
+
+    [Fact]
+    public void A_slow_save_never_puts_an_older_card_over_a_newer_one() => T(async k =>
+    {
+        var back = k.R.Platform.Hold("shot.save");
+        await k.Up();
+        var first = k.Call("commit", k.Box());
+        await k.Up();
+        await k.Ok("commit", k.Box("text"));                                     // a card that waits for no file
+        int newer = k.Card.Seq;
+        back();
+        Assert.True((await first).Ok);
+        Assert.Equal(newer, k.Card.Seq);
+        Assert.Contains(k.Verb("shot.release"), c => c.ArgsJson == """{"grab":7}""");   // and its frame is let go
+    }, before: k => k.Store.Put(Shot.AutoSaveKey, JsonValue.Create(true)));
+
+    [Fact]
     public void The_cards_Save_cuts_the_same_box_from_the_held_frame_into_the_set_folder() => T(async k =>
     {
         await k.Up();

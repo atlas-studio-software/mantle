@@ -100,6 +100,8 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         bool changed = false;
         try
         {
+            // one that something outside closed is made again, not written off until the next start
+            foreach (var w in _wins.Where(w => !w.There).ToList()) { _wins.Remove(w); w.Close(); changed = true; }
             var fit = ShotScreens.Fit(_wins.Select(w => w.Rect).ToList(), rects);
             var have = _wins.ToList();
             foreach (int i in fit.Close) { _wins.Remove(have[i]); have[i].Close(); changed = true; }

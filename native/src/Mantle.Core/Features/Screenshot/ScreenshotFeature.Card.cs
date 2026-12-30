@@ -50,7 +50,9 @@ public sealed partial class ScreenshotFeature
         {
             End("captured (Copy text)");
             var o = await _ocr.CopyTextAsync(s.Seq, g.Id, new OcrRect(box.X, box.Y, box.W, box.H), via, () => new ValueTask(ReleaseAsync(s.Seq, g.Id))).ConfigureAwait(true);
-            if (!_stopped && _s == null) ShowCard(new Held { Seq = s.Seq }, ShotCards.Text(s.Seq, o, TestCardMs));
+            var card = ShotCards.Text(s.Seq, o, TestCardMs);
+            if (!_stopped && !Passed(s.Seq)) ShowCard(new Held { Seq = s.Seq }, WithOwed(card));
+            else if (card.Warn != null) Owe(s.Seq, "not copied");
             return CommandResult.Success();
         }
         if (ShotReplies.Bool(a, "record")) return await RecordAsync(s, g, box, a, via).ConfigureAwait(true);
@@ -85,9 +87,43 @@ public sealed partial class ScreenshotFeature
             + $"(copy {(copied != null ? $"{copied.TotalMs:0}" : "-")} ms in the sidecar{(saved != null ? $", save {saved.TotalMs:0}" : "")})");
 
         // A new press (or the switch) while the file was written: this capture has no card, so nothing holds its frame.
-        if (_stopped || _s != null || !_ctx.Enabled) { if (!_stopped) await ReleaseAsync(h.Seq, h.Grab).ConfigureAwait(true); return CommandResult.Success(); }
-        ShowCard(h, ShotCards.Picture(h.Facts, TestCardMs));
+        // What failed is said all the same, on the next capture's card or when that one is cancelled.
+        if (_stopped || Passed(s.Seq) || !_ctx.Enabled) {
+            if (copyError != null || saveError != null) Owe(h.Seq, copyError == null ? "not saved" : saveError == null ? "not copied" : "not copied or saved");
+            if (!_stopped) await ReleaseAsync(h.Seq, h.Grab).ConfigureAwait(true);
+            return CommandResult.Success();
+        }
+        ShowCard(h, WithOwed(ShotCards.Picture(h.Facts, TestCardMs)));
         return CommandResult.Success();
+    }
+
+    /// A failure whose capture had no card of its own: a newer one was open, or on its card, when it came.
+    string? _owed;
+
+    /// A newer capture is open or has its card up already.
+    bool Passed(int seq) => _s != null || _held is { } h && h.Seq > seq;
+
+    static string OwedWords(string what) => $"The capture before this was {what}.";
+
+    void Owe(int seq, string what)
+    {
+        if (_stopped) return;
+        _owed = what;
+        if (_s == null) PayOwed(seq);
+    }
+
+    void PayOwed(int seq)
+    {
+        if (_owed is not { } o) return;
+        _owed = null;
+        ShowNote(seq, "Capture " + o, OwedWords(o) + " Take it again.");
+    }
+
+    ShotCard WithOwed(ShotCard c)
+    {
+        if (_owed is not { } o) return c;
+        _owed = null;
+        return c with { Warn = c.Warn == null ? OwedWords(o) : $"{c.Warn} {OwedWords(o)}" };
     }
 
     async Task RememberAsync(string mode)

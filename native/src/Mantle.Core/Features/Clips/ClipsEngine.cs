@@ -45,7 +45,7 @@ public sealed record ClipsWorld(
 public sealed partial class ClipsEngine
 {
     public const int PanelIdleMs = 90_000, StartWaitMs = 15_000, RecPollMs = 1000, AwayPollMs = 5000, EndQuietMs = 4000, OpDoneMs = 15_000,
-        EncodeWaitMs = 30 * 60_000, FolderDebounceMs = 400, StartSlackMs = 1500, GrowLookMs = 700;
+        EncodeWaitMs = 30 * 60_000, FolderDebounceMs = 400, FolderLongestMs = 3000, StartSlackMs = 1500, GrowLookMs = 700;
     public const string GameBarUri = "ms-gamebar://launch/activate";
     public const string OffSetting = "the Win+G setting is off", Exclusive = "an exclusive full-screen app is in front";
     public const string NoSurface = "the Record panel is not in this version of Mantle yet, so Win+G is Windows' Game Bar";

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.Core.Commands;
+using Mantle.Core.Features.Clips;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -196,20 +197,28 @@ internal sealed partial class ClipsGallery
         if (_poster != null) _poster.Source = null;
     }
 
-    void ShowPicture(Clip c)
+    /// From the file's bytes, not its address: a "#" or "%" in a name (Windows names a capture after the window's title) cuts an
+    /// address short. The file is free again before the picture is decoded.
+    async void ShowPicture(Clip c)
     {
         int seq = _viewSeq;
-        var bmp = new BitmapImage();
-        bmp.ImageFailed += (_, e) => { if (seq == _viewSeq) Note($"This screenshot cannot be shown here ({Bare(e.ErrorMessage)}). Show in folder opens it with Windows.", bad: true); };
-        bmp.ImageOpened += (_, _) => {
-            if (seq != _viewSeq) return;
+        AutomationProperties.SetItemStatus(_vTitle, "");
+        string why;
+        try {
+            byte[] bytes = await File.ReadAllBytesAsync(c.Path);
+            if (seq != _viewSeq || _win == null || _closing) return;
+            var bmp = new BitmapImage();
+            using (var mem = new MemoryStream(bytes, writable: false).AsRandomAccessStream()) await bmp.SetSourceAsync(mem);
+            if (seq != _viewSeq || _win == null || _closing) return;
+            _poster.Source = bmp;
             _picture = (c.Name, bmp.PixelWidth, bmp.PixelHeight);   // the list does not open every picture for its size; here it is known
             DrawViewHead();
             AutomationProperties.SetItemStatus(_vTitle, "picture");
-        };
-        AutomationProperties.SetItemStatus(_vTitle, "");
-        bmp.UriSource = new Uri(c.Path);
-        _poster.Source = bmp;
+            return;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = ClipsWords.Of(e); }
+        catch (Exception e) when (Caught(e)) { why = "it is not a picture Windows can read"; }
+        if (seq == _viewSeq && _win != null && !_closing) Note($"This screenshot cannot be shown here ({why}). Show in folder opens it with Windows.", bad: true);
     }
 
     /// Under the buttons: what is going on, or (in the warning ink) what did not work and why.
@@ -517,7 +526,11 @@ internal sealed partial class ClipsGallery
         HideToast();
         CommandResult r = await _ctx.CallAsync("clips.undo", new JsonObject { ["token"] = token });
         if (_win == null || _closing) return;
-        if (!r.Ok) { Toast($"Not restored: {Bare(Why(r))}."); return; }
+        if (!r.Ok) {                                            // still in the bin: Undo is offered again, unless there is nothing left to bring back
+            string why = Bare(Why(r));
+            Toast($"Not restored: {why}.", why == ClipsEngine.NoUndo ? "" : token);
+            return;
+        }
         string name = Str(r.Result, "name");
         await LoadAsync();
         if (_win != null && !_closing && _view.Length == 0 && _index.ContainsKey(name)) Select(name, focus: true);

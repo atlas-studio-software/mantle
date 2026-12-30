@@ -407,7 +407,8 @@ public sealed class ScreenRecEngine
         if (dir == null) return Array.Empty<string>();
         IReadOnlyList<string> all = await Task.Run(() => _w.Files.Unfinished(dir)).ConfigureAwait(true);
         string[] fresh = all.Select(p => Path.GetFileName(p)).Where(n => !told.Contains(n)).ToArray();
-        if (fresh.Length == 0 || _rec != null || _closed) return Array.Empty<string>();
+        // a pill or a card that is up stays: these are not marked as told, so the next start says them
+        if (fresh.Length == 0 || _rec != null || _show != "none" || _closed) return Array.Empty<string>();
         string one = fresh.Length == 1 ? $"“{fresh[0]}” was" : $"{fresh.Length} recordings were";
         _last = new RecStatus("failed") { Error = $"{one} cut off before the video was finished (Windows or the recorder stopped), so it cannot be played. What is left is in {Path.GetFileName(dir)}." };
         _w.Log($"{fresh.Length} unfinished recording(s) from an earlier run are in the folder");

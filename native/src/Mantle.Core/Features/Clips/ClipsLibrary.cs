@@ -121,12 +121,19 @@ public sealed partial class ClipsEngine
         _watchGen++;
         _watch?.Dispose(); _watch = null;
         _debounce?.Dispose(); _debounce = null;
+        _changedAt = null;
     }
 
+    long? _changedAt;      // the first change the page has not heard of
+
+    /// One word to the page once the folder is quiet, and every 3 s while it is not: a recording being written is never quiet, and a
+    /// screenshot taken during it would else stay out of the open gallery until the recording ends.
     void FolderChanged()
     {
+        _changedAt ??= _w.Clock.NowMs;
+        long left = Math.Clamp(_changedAt.Value + FolderLongestMs - _w.Clock.NowMs, 0, FolderDebounceMs);
         _debounce?.Dispose();
-        _debounce = _w.Clock.Later(Ms(FolderDebounceMs), () => { _debounce = null; if (_galleryOpen) _w.Push("changed", new JsonObject()); });
+        _debounce = _w.Clock.Later(Ms((int)left), () => { _debounce = null; _changedAt = null; if (_galleryOpen) _w.Push("changed", new JsonObject()); });
     }
 
     // ---- the list ----------------------------------------------------------------------------------------------------------------
@@ -335,9 +342,11 @@ public sealed partial class ClipsEngine
         } catch (Exception e) when (IsFile(e)) { return Bad(ClipsWords.Of(e)); }
     }
 
+    public const string NoUndo = "there is nothing to undo";
+
     public async Task<CommandResult> UndoAsync(string? token)
     {
-        if (token == null || !_undo.Remove(token, out var was)) return Bad("there is nothing to undo");
+        if (token == null || !_undo.Remove(token, out var was)) return Bad(NoUndo);
         if (_w.TestBin != null) {
             CommandResult back = await TestMoveAsync(was.Key, Path.Combine(Folder, was.Name), () => new JsonObject { ["ok"] = true, ["name"] = was.Name }).ConfigureAwait(true);
             if (!back.Ok && !_stopped) _undo[token] = was;
