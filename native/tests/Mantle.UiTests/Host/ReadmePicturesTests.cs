@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using Mantle.UiTests.Desktop;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Mantle.UiTests.HostTests;
+
+/// <summary>The three pictures of the public page: Mantle as the shell of the throwaway cloud PC, dark, on one of its own photos,
+/// with nothing of anybody's in sight. A picture is saved only when what it shows is up, drawn and free of the PC's names.</summary>
+[TestClass]
+public class ReadmePicturesTests
+{
+    const string Photo = "builtin:night-fjord", Launcher = "Mantle launcher", TaskMgr = "Mantle Task Manager", Toasts = "Mantle notifications";
+    static readonly Size Screen = new(1920, 1080);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+
+    [TestMethod]
+    [Timeout(480000)]
+    public void The_three_pictures_of_the_public_page()
+    {
+        LiveShell.CloudOnly();          // before anything of the PC is touched
+        Win32.DpiAware();
+        bool icons = DesktopLiveTests.IconsShown();
+        var hidden = new List<IntPtr>();
+        var apps = new List<Process>();
+        try
+        {
+            Assert.AreEqual(0, ScreenSize.Set(Screen), "the screen does not take " + Screen);
+            Assert.IsTrue(Host.Until(() => FrameProbe.ScreenW == Screen.Width && FrameProbe.ScreenH == Screen.Height, 5000), "the screen did not become " + Screen);
+            DesktopLiveTests.ShowIcons(false);
+            foreach (var h in Others()) { hidden.Add(h); ShowWindow(h, 0 /* SW_HIDE */); }
+            foreach (string exe in new[] { "notepad.exe", "mspaint.exe" }) OpenSmall(exe, apps);
+
+            using var m = new LiveShell("readme", profile: Profile);
+            Host.LogContains(() => m.Log, "desktop: under the icons", "the layer never went under the icons", 30000);
+            Host.LogContains(() => m.Log, "desktop: panes (physical px on screen)", "the widgets were never laid out", 15000);
+            Host.LogContains(() => m.Log, $"wallpaper {Photo}: a picture of", "Mantle's photo was never drawn", 30000);
+            Park();
+            Desktop(m);
+            LauncherOverIt(m);
+            Performance(m);
+        }
+        finally
+        {
+            foreach (var p in apps) Host.Kill(p);
+            foreach (var h in hidden) ShowWindow(h, 8 /* SW_SHOWNA */);
+            ScreenSize.Back();
+            try { DesktopLiveTests.ShowIcons(icons); } catch (AssertFailedException e) { Console.WriteLine(e.Message); }
+        }
+    }
+
+    static void Desktop(LiveShell m)
+    {
+        IntPtr layer = IntPtr.Zero, bar = IntPtr.Zero, top = IntPtr.Zero;
+        Assert.IsTrue(Host.Until(() => (layer = DesktopLiveTests.Layer(m)) != IntPtr.Zero && Win32.IsWindowVisible(layer), 10000), "the desktop layer is not shown");
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(bar = FrameProbe.Find(m.Proc.Id, BarApp.WindowTitle)), 15000), "the bar is not shown");
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(top = FrameProbe.Find(m.Proc.Id, "Mantle top bar")), 15000), "the top bar is not shown");
+        Assert.IsTrue(Host.Until(() => Host.AppButtons(Host.Uia.FromHandle(bar)).Any(), 15000), "the bar has no apps");
+        Assert.IsTrue(Host.Until(() => Texts(layer).Any(t => Regex.IsMatch(t, @"^\d{1,2}:\d\d")), 15000), "the desktop has no clock");
+        // a note of the start goes away by itself; the picture waits for it
+        Assert.IsTrue(Host.Until(() => Win32.WindowsOf(m.Proc.Id, Toasts).All(h => FrameProbe.Cloaked(h) || Texts(h).Count == 0), 30000), "a notification stays on the screen");
+        var over = Others().Where(h => !Win32.IsIconic(h)).Select(h => Win32.ClassOf(h) + " \"" + Win32.Title(h) + "\"").ToList();
+        Assert.AreEqual(0, over.Count, "over the desktop: " + string.Join(", ", over));
+        foreach (var h in new[] { layer, bar, top }) Drawn(h);
+        Console.WriteLine("the desktop's list of troubles: " + (Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").LastOrDefault()?.Value ?? "none"));
+        Shot(m, "readme-desktop");
+    }
+
+    static void LauncherOverIt(LiveShell m)
+    {
+        IntPtr h = IntPtr.Zero;
+        Hand.Keys(Hand.Alt, 0x20 /* Space */);
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(m.Proc.Id, Launcher)), 10000), "Alt+Space did not open the launcher: " + Host.InFront(m.Proc));
+        var win = Host.Uia.FromHandle(h);
+        var q = Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("q")), 5000);
+        Assert.IsNotNull(q, "the launcher has no search line");
+        bool Keys() => Host.Until(() => q!.Properties.HasKeyboardFocus.ValueOrDefault, 3000);
+        if (!Keys())
+        {
+            var r = q!.BoundingRectangle;
+            Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 2);
+            Assert.IsTrue(Keys(), "the search line does not have the keyboard: " + Host.InFront(m.Proc));
+            Park();
+        }
+        Keyboard.Type("note");
+        Assert.IsTrue(Host.Until(() => q!.AsTextBox().Text == "note", 5000), "the search line holds \"" + q!.AsTextBox().Text + "\"");
+        List<string> Rows() => win.FindFirstDescendant(cf => cf.ByAutomationId("results"))?.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem)).Select(e => e.Properties.Name.ValueOrDefault ?? "").ToList() ?? [];
+        // the list grows while the sources answer: the picture is of the one that has stopped changing
+        string last = "";
+        int same = 0;
+        bool good = Host.Until(() => {
+            var rows = Rows();
+            string now = string.Join("\n", rows);
+            same = now == last ? same + 1 : 0;
+            last = now;
+            return same >= 5 && rows.Count >= 2 && rows.Any(r => r.Contains("note", StringComparison.OrdinalIgnoreCase));
+        }, 20000, 200);
+        Assert.IsTrue(good, "no good list for \"note\": " + last.Replace("\n", " / "));
+        Drawn(h);
+        Shot(m, "readme-launcher");
+        FrameProbe.Tap(Hand.Esc);
+        if (!Host.Until(() => !FrameProbe.Showing(h), 1500)) FrameProbe.Tap(Hand.Esc);   // the first one may only empty the line
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(h), 4000), "Esc did not close the launcher");
+    }
+
+    static void Performance(LiveShell m)
+    {
+        IntPtr h = IntPtr.Zero;
+        Hand.Keys(Hand.Ctrl, Hand.Shift, Hand.Esc);
+        Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(m.Proc.Id, TaskMgr)), 15000), "Ctrl+Shift+Esc did not open Mantle's Task Manager: " + Host.InFront(m.Proc));
+        var win = Host.Uia.FromHandle(h);
+        AutomationElement? El(string id) => win.FindFirstDescendant(cf => cf.ByAutomationId(id));
+        string Text(string id) => El(id)?.Properties.Name.ValueOrDefault ?? "";
+        string Status(string id) => El(id)?.Properties.ItemStatus.ValueOrDefault ?? "";
+        var page = Host.Until(() => El("taskmgr.rail.performance"), 15000);
+        Assert.IsNotNull(page, "the Task Manager has no Performance page");
+        Drawn(h);                       // it has stopped moving, so the button is where it says it is
+        var at = page!.BoundingRectangle;
+        Hand.Click(at.X + at.Width / 2, at.Y + at.Height / 2);
+        Assert.IsTrue(Host.Until(() => Status("taskmgr.rail.performance") == "open" && Text("taskmgr.perf.title").StartsWith("CPU"), 10000), "the Performance page did not open on the CPU");
+        Park();
+        Assert.AreNotEqual("open", Status("taskmgr.rail.users"), "the page with people's names is shown");
+        Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == h, 3000), "the Task Manager is not in front: " + Host.InFront(m.Proc));
+        Assert.IsTrue(win.FindAllDescendants().Any(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("taskmgr.perf.graph.")), "the page has no graph");
+        // half a minute of numbers, so that the graph has a line to show
+        var seen = new HashSet<string>();
+        Assert.IsTrue(Host.Until(() => { if (Text("taskmgr.perf.big.Up time") is { Length: > 0 } t) seen.Add(t); return seen.Count >= 30; }, 90000, 250), $"the numbers moved {seen.Count} times only");
+        Drawn(h);
+        Shot(m, "readme-taskmgr");
+    }
+
+    /// Dark, on Mantle's own photo, nothing brought over from another wallpaper program.
+    static void Profile(string dir)
+    {
+        File.WriteAllText(Path.Combine(dir, "theme.json"), "{\"mode\":\"dark\"}");
+        Directory.CreateDirectory(Path.Combine(dir, "wallpapers"));
+        File.WriteAllText(Path.Combine(dir, "wallpapers", "library.json"),
+            "{\"version\":1,\"selected\":\"" + Photo + "\",\"items\":[],\"removed\":[],\"lively\":{\"importedAt\":\"2026-03-04T12:00:00.000Z\"}}");
+    }
+
+    /// Near the left edge at mid-height: no widget, no bar and no window of these pictures is there.
+    static void Park() => FrameProbe.MoveTo(24, Screen.Height / 2);
+
+    /// Windows that a person would see, but Mantle's and those of Windows' own desktop and taskbar.
+    static List<IntPtr> Others()
+    {
+        int shell = Win32.PidOf(GetShellWindow());
+        return Win32.VisibleTitled().Where(h => !FrameProbe.Cloaked(h) && Win32.PidOf(h) != shell && Win32.ClassOf(h) != "Windows.UI.Core.CoreWindow" && !Win32.Title(h).StartsWith("Mantle", StringComparison.Ordinal)
+            && FrameProbe.GetWindowRect(h, out var r) && (Win32.IsIconic(h) || r.Right - r.Left > 1 && r.Bottom - r.Top > 1)).ToList();
+    }
+
+    /// One of Windows' own apps with nothing in it, down on the bar. A PC without it has one app less in the picture.
+    static void OpenSmall(string exe, List<Process> apps)
+    {
+        var before = Others().ToHashSet();
+        var since = DateTime.Now;
+        try { apps.Add(Host.Track(Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })!)); }
+        catch (System.ComponentModel.Win32Exception e) { Console.WriteLine($"{exe} is not on this PC ({e.NativeErrorCode})"); return; }
+        if (!Host.Until(() => Others().Any(h => !before.Contains(h)), 20000)) { Console.WriteLine(exe + " showed no window"); return; }
+        foreach (var h in Others().Where(h => !before.Contains(h)))
+        {
+            ShowWindow(h, 7 /* SW_SHOWMINNOACTIVE */);
+            // the window may be another process's than the one started
+            int pid = Win32.PidOf(h);
+            if (apps.Any(a => a.Id == pid)) continue;
+            var p = Process.GetProcessById(pid);
+            if (p.StartTime >= since) apps.Add(Host.Track(p));
+        }
+    }
+
+    /// The window has something on it and has stopped moving (a number or a graph may go on changing).
+    static void Drawn(IntPtr h)
+    {
+        FrameProbe.GetWindowRect(h, out var w);
+        var r = Rectangle.Intersect(Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom), new Rectangle(Point.Empty, Screen));
+        Assert.IsTrue(r.Width > 0 && r.Height > 0, $"\"{Win32.Title(h)}\" is off the screen");
+        byte[]? last = null;
+        double moved = 0;
+        int shades = 0;
+        bool ok = Host.Until(() => {
+            var px = Win32.Grab(r.X, r.Y, r.Width, r.Height);
+            var was = last;
+            last = px;
+            if (was == null) return false;
+            long sum = 0;
+            var seen = new HashSet<int>();
+            for (int i = 0; i < px.Length; i += 4) { sum += Math.Abs(px[i + 1] - was[i + 1]); seen.Add(px[i + 1]); }
+            (moved, shades) = (sum / (px.Length / 4.0), seen.Count);
+            return moved < 0.5 && shades > 16;
+        }, 15000, 250);
+        Assert.IsTrue(ok, $"\"{Win32.Title(h)}\" is not drawn or does not come to rest ({shades} shades, {moved:0.0} between two looks)");
+    }
+
+    /// Every word a window shows now.
+    static List<string> Texts(IntPtr h)
+    {
+        var l = new List<string>();
+        AutomationElement[] all;
+        try { all = Host.Uia.FromHandle(h).FindAllDescendants(); } catch (COMException) { return l; }
+        foreach (var e in all)
+            try
+            {
+                if (e.Properties.IsOffscreen.ValueOrDefault) continue;
+                if (e.Properties.Name.ValueOrDefault is { Length: > 0 } n) l.Add(n);
+                if (e.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault is { Length: > 0 } v) l.Add(v);
+            }
+            catch (Exception x) when (x is COMException or FlaUI.Core.Exceptions.FlaUIException) { /* gone meanwhile */ }
+        return l;
+    }
+
+    /// The whole screen, once no word on it names the PC or its user.
+    static void Shot(LiveShell m, string name)
+    {
+        var windows = Win32.WindowsOf(m.Proc.Id).Where(FrameProbe.Showing).Append(DesktopLiveTests.Layer(m)).ToList();
+        var words = windows.SelectMany(Texts).Concat(Others().Select(Win32.Title)).ToList();
+        Assert.IsTrue(words.Count > 5, name + ": the words on the screen could not be read");
+        foreach (string mine in new[] { Environment.UserName, Environment.MachineName })
+        {
+            string? bad = words.FirstOrDefault(w => w.Contains(mine, StringComparison.OrdinalIgnoreCase));
+            Assert.IsNull(bad, $"{name}: a name of this PC is on the screen: \"{bad}\"");
+        }
+        string file = Path.Combine(Host.OutDir, name + ".png");
+        File.Delete(file);
+        Host.Screenshot(name);
+        Assert.IsTrue(File.Exists(file), name + " was not saved");
+        using var b = new Bitmap(file);
+        Assert.AreEqual(Screen, b.Size, name + ": the size of the picture");
+    }
+}
