@@ -70,20 +70,18 @@ internal sealed partial class OsdSurface
         string d = _mix.Device;
         if (_dev.Text == d) return;
         _dev.Text = d;
-        if (_devTip == null) return;
-        _devTip.Content = d.Length == 0 ? null : "Playing on " + d;
-        ToolTipService.SetToolTip(_devBox, d.Length == 0 ? null : _devTip);
+        _devTip?.Says(d.Length == 0 ? "" : "Playing on " + d);
     }
 
-    ToolTip? _devTip;   // one for as long as the window lives: only its words change
+    RestTip? _devTip;   // made once with the window
 
     /// --test: the pointer coming to and leaving the speaker's name, its tooltip opening and closing, and which of Mantle's windows lie under the pointer then.
     void WatchTip()
     {
         _devBox.PointerEntered += (_, _) => _ctx.Log.Line("osd: pointer on the speaker's name, " + Under());
         _devBox.PointerExited += (_, _) => _ctx.Log.Line("osd: pointer left the speaker's name, " + Under());
-        _devTip!.Opened += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip opened, " + Under());
-        _devTip.Closed += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip closed, " + Under());
+        _devTip!.Tip.Opened += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip opened, " + Under());
+        _devTip.Tip.Closed += (_, _) => _ctx.Log.Line("osd: the speaker's tooltip closed, " + Under());
     }
 
     /// Where the pointer is and Mantle's visible windows there, topmost first: classes and places, never a title.
@@ -152,6 +150,7 @@ internal sealed partial class OsdSurface
         readonly TextBlock _val = new() { HorizontalAlignment = HorizontalAlignment.Right };
         readonly OsdRange _level;
         readonly Button _mute;
+        readonly RestTip _nameTip, _tileTip, _muteTip;
         readonly Viewbox _muteBox = new() { Width = 16, Height = 16 };
         readonly SolidColorBrush _muteFill = new(), _muteOver = new(), _mutePress = new(), _muteEdge = new();
         readonly Grid _err = new() { ColumnSpacing = 6, Visibility = Visibility.Collapsed };
@@ -195,6 +194,8 @@ internal sealed partial class OsdSurface
             _mute.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(_mute, 2); Grid.SetRowSpan(_mute, 2);
             Root.Children.Add(_mute);
+            var q = o._ctx.Dispatcher;
+            _nameTip = new RestTip(_nameBox, q); _tileTip = new RestTip(_tile, q); _muteTip = new RestTip(_mute, q);
 
             _err.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             _err.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -224,7 +225,7 @@ internal sealed partial class OsdSurface
             _name.FontSize = _val.FontSize = _letter.FontSize = _o.Small;
             _name.Foreground = _o._inkT;
             _stopped.Foreground = _val.Foreground = _o._inkT2;
-            Tip(_nameBox, _r.Tip);
+            _nameTip.Says(_r.Tip);
             Say(_val, _r.Level.ToString(CultureInfo.InvariantCulture));
 
             _level.Value = _r.Level;
@@ -242,7 +243,7 @@ internal sealed partial class OsdSurface
             _mute.BorderThickness = new Thickness(on && dark ? 1 : 0);
             _mute.Opacity = _r.MutePending ? .6 : 1;
             Name(_mute, _r.MuteTip);
-            Tip(_mute, _r.MuteTip);
+            _muteTip.Says(_r.MuteTip);
 
             string why = _r.Error is { } e ? Sentence(e) : "";
             if (_errText.Text != why) _errText.Text = why;
@@ -258,14 +259,14 @@ internal sealed partial class OsdSurface
             {
                 if (_tile.Child is not Image) _tile.Child = new Image { Width = 24, Height = 24, Source = _pic };
                 _tile.Background = null;
-                Tip(_tile, _r.Name);
+                _tileTip.Says(_r.Name);
                 return;
             }
             if (_letter.Text != _r.Letter) _letter.Text = _r.Letter;
             if (!ReferenceEquals(_tile.Child, _letter)) _tile.Child = _letter;
             _letter.Foreground = _o._inkT;
             _tile.Background = _o.B("LgTile");
-            Tip(_tile, _iconBad ?? (_icon != null ? _r.Name : _r.NoIcon));
+            _tileTip.Says(_iconBad ?? (_icon != null ? _r.Name : _r.NoIcon));
         }
 
         async Task LoadAsync(string src)
@@ -280,6 +281,5 @@ internal sealed partial class OsdSurface
         static void Say(TextBlock t, string s) { if (t.Text != s) t.Text = s; }
         static void Say(Run t, string s) { if (t.Text != s) t.Text = s; }
         static void Name(DependencyObject e, string s) { if (AutomationProperties.GetName(e) != s) AutomationProperties.SetName(e, s); }
-        static void Tip(DependencyObject e, string s) { if (ToolTipService.GetToolTip(e) as string != s) ToolTipService.SetToolTip(e, s); }
     }
 }

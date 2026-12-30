@@ -64,6 +64,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
     Mantle.App.Shell.Glass.GlassLayer? _glass;   // the see-through look (look.md SEE-011); null with MANTLE_TEST_GLASS=electron
     bool _glassUp;                               // the picture is painted, so the pane's own face is off
     Button _glyph = null!, _more = null!;
+    RestTip _glyphTip = null!;
     // the pop-up's own brushes (Shell/Levitate/OwnedInk.cs, the R3 windows' rule): made once in Build, before the window
     // has its content; a theme change repaints them IN PLACE, and no Resources key is written after Build. The text inks
     // are kept by _ink (one key each); the buttons' state fills change with the state too, so Paint sets their Color.
@@ -187,6 +188,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         foreach (var w in new[] { 28.0, -1, 30, 26 }) _pill.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
         _glyphBox = new Viewbox { Width = 16, Height = 16 };
         _glyph = Btn(_glyphBox, 28, "glyph", () => OnGlyph(), on => { _glyphHover = on; Paint(); }, _glyphFill, _glyphOver, _glyphPress, _glyphEdge);
+        _glyphTip = new RestTip(_glyph, _ctx.Dispatcher);
         _pill.Children.Add(_glyph);
 
         _level = new OsdRange(B("LgFill0")) { Set = _hud.Step, Held = _hud.Drag };
@@ -214,7 +216,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         // the panel (padding 10px 12px 4px): "Sound" + the device, then the apps (or a state block)
         _dev = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         _devBox = new Border { Child = _dev, Background = _fill0, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        _devTip = new ToolTip();
+        _devTip = new RestTip(_devBox, _ctx.Dispatcher);
         if (_ctx.Test) WatchTip();
         BuildApps();
         // a plain StackPanel has no automation peer: its id and name would reach no screen reader (LauncherUia.cs)
@@ -395,7 +397,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         _glyph.BorderThickness = new Thickness(on && _dark ? 1 : 0);
         _glyph.Opacity = _hud.MutePending ? .6 : 1;
         AutomationProperties.SetName(_glyph, _hud.GlyphName);
-        ToolTipService.SetToolTip(_glyph, AutomationProperties.GetName(_glyph));
+        _glyphTip.Says(_hud.GlyphName);
 
         // the chevron (brightness has none); points away from the bar, turned when open
         _more.Visibility = vol ? Visibility.Visible : Visibility.Collapsed;
@@ -560,6 +562,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
         UnwatchOutside();
         StopPlace();
         _level?.LetGo();
+        RestTip.CloseAny();
     }
 
     static bool Reduced() { try { return !new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled; } catch (Exception) { return false; } }
