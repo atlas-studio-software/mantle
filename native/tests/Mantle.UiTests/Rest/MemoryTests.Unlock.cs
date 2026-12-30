@@ -15,7 +15,8 @@ public partial class MemoryTests
     const int Debounce = 3000;   // UNF-017: an unlock within 3 s of the last one shows nothing, on purpose
 
     // The limits for rounds 3 to 8 together, at rest. Measured on a runner: -0.4 MB and 3 handles for the openings, 2.1 MB and 0 handles for the panels.
-    // What would trip them: an opening that keeps its picture of the screen (about 8 MB each at 1920x1080, so 6 of them), or a panel that keeps 10 handles a time.
+    // What would trip them: an opening that keeps its drawn picture of the screen (about 8 MB each at 1920x1080), or a panel that keeps
+    // more than 10 handles a time. The compressed copy alone (2.3 MB each, 14 MB in all) would pass.
     const double UnlocksLeaveAtMost = 15;
     const int UnlocksLeaveHandlesAtMost = 60;
 
@@ -23,7 +24,7 @@ public partial class MemoryTests
     public void Unlocks_do_not_climb_over_a_picture()
     {
         using var u = new Unlocks();
-        u.Take("start");
+        u.Rest("start");   // what the start itself left goes first, or it hides what the openings leave
         var opened = u.Group("A", "a whole opening", u.Whole);
         var panels = u.Group("D", "notifications, quick settings, closed", u.Panels);
         u.Say();
@@ -66,7 +67,7 @@ public partial class MemoryTests
             Send("tech", tech: "software");
         }
 
-        public (double Mb, int Handles, int Threads) Take(string tag)
+        (double Mb, int Handles, int Threads) Take(string tag)
         {
             double mb = Read(_w, tag);
             var m = Regex.Match(_w.Log, $@"memory meter \({Regex.Escape(tag)}\): total: .*threads (\d+), handles (\d+)");
@@ -79,7 +80,7 @@ public partial class MemoryTests
         string[] Tidied() => _w.Log.Split('\n').Where(l => l.Contains("tidy: ")).ToArray();
 
         /// The last window went, Mantle has tidied up after it: 10 s after that window, 60 s after the last tidy at most (TidyPlan).
-        (double Mb, int Handles, int Threads) Rest(string tag)
+        public (double Mb, int Handles, int Threads) Rest(string tag)
         {
             int had = Tidied().Length;
             Host.Until(() => Tidied().Length > had, 75000, 500);   // none: it ran before this line, and 75 s is past any other
