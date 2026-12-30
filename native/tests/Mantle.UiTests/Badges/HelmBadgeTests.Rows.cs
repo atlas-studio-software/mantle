@@ -64,6 +64,9 @@ public partial class HelmBadgeTests
             Tip("2 need you: 2 waiting", "two waiting");
             var cell = app.Find("bar.app.0");
             string app0 = cell.Name.Split(", ")[0];
+            // the pixels below are the screen's: the runner's taskbar must not lie over the bar (a --test run leaves it be)
+            var box = cell.BoundingRectangle;
+            QuickSettings.QsClick.Clear(new Point(box.X + box.Width / 2, box.Y + box.Height / 2), app.Proc.Id, "the badge's cell");
             void Spoken(string want) => Assert.IsTrue(Host.Until(() => cell.Name == want, 5000), $"a screen reader hears \"{cell.Name}\", not \"{want}\"");
             Spoken(app0 + ", 2 need you: 2 waiting");
             Assert.IsTrue(Host.Until(() => Ink(cell, acc).Count >= 40, 5000), $"{theme}: the disc is not {accent}: {Ink(cell, acc).Count} px of it");

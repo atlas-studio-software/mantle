@@ -35,7 +35,7 @@ public class ClipsMoreTests : ClipsKit
     /// Every word an element holds, in reading order.
     static List<string> Words(AutomationElement? of)
     {
-        try { return of == null ? new() : of.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Select(t => t.Name ?? "").ToList(); }
+        try { return of == null ? new() : of.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Select(t => t.Properties.Name.ValueOrDefault ?? "").ToList(); }
         catch (Exception e) when (BarApp.Gone(e)) { return new(); }
     }
     static List<string> AllWords(BarApp app) { IntPtr h = Handle(app, GalleryTitle); return h == IntPtr.Zero ? new() : Words(Host.Uia.FromHandle(h)); }
@@ -217,16 +217,16 @@ public class ClipsMoreTests : ClipsKit
         Rectangle line = At(app, GalleryTitle, "clips.gal.seek");
         int y = line.Y + line.Height / 2;
         double Head() => Value(app, GalleryTitle, "clips.gal.seek");
-        Mouse.Position = new Point(line.X + line.Width / 4, y);
+        // real moves: a Mouse.Position jump reaches a WinUI window as no pointer event, so no head could follow it
+        FrameProbe.MoveTo(line.X + line.Width / 4, y);
         Mouse.Down(MouseButton.Left);
         try {
             Assert.IsTrue(Host.Until(() => Math.Abs(Head() - 3000) < 250, 4000), $"pressing a quarter along went to {S(app, "seek")}");
-            Mouse.Position = new Point(line.X + line.Width / 2, y);
-            Mouse.Position = new Point(line.X + line.Width * 3 / 4, y);
+            FrameProbe.MoveTo(line.X + line.Width * 3 / 4, y);
             Assert.IsTrue(Host.Until(() => Math.Abs(Head() - 9000) < 250, 4000), $"the play head does not follow the mouse: {S(app, "seek")}");
         }
         finally { Mouse.Up(MouseButton.Left); }
-        Mouse.Position = new Point(line.X + line.Width / 3, y - 200);
+        FrameProbe.MoveTo(line.X + line.Width / 3, y - 200);
         Thread.Sleep(300);
         Assert.AreEqual(9000, Head(), 250, "the play head still follows the mouse after its button was let go");
         bool held = Held(file);

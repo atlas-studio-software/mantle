@@ -35,7 +35,7 @@ public class NotesTests
     internal static void Closed(ToolRig rig, string why) => Assert.IsTrue(Host.Until(() => !rig.Shown(ToolRig.PadTitle), 5000), why + ":\n" + rig.Tail());
 
     internal static AutomationElement[] Tabs(AutomationElement pad) => pad.FindAllDescendants(cf => cf.ByAutomationId("notes.tab"));
-    internal static string[] TabNames(AutomationElement pad) => Tabs(pad).Select(t => t.Name).ToArray();
+    internal static string[] TabNames(AutomationElement pad) => Tabs(pad).Select(t => t.Properties.Name.ValueOrDefault ?? "").ToArray();
     internal static string OpenTab(AutomationElement pad) => Tabs(pad).FirstOrDefault(t => t.Properties.ItemStatus.ValueOrDefault == "selected")?.Name ?? "(none)";
     internal static string Text(AutomationElement pad) => (ToolRig.Peek(pad, "notes.text")?.AsTextBox().Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
     static void Write(ToolRig rig, AutomationElement pad, string text) => rig.Find(pad, "notes.text").AsTextBox().Text = text;

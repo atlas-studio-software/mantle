@@ -88,7 +88,8 @@ public class NotesKeysTests
     [TestMethod]
     public void The_pad_takes_the_keyboard_and_gives_it_back_to_the_app_it_came_from()
     {
-        using var rig = ToolRig.Launch("notes-keys-round", r => Seed(r, "Garden\nPlant the beans"), TakesKeys);
+        // no made-up app here: the button hands the pad the window the top bar sees in use, and that must be the real one
+        using var rig = ToolRig.Launch("notes-keys-round", r => Seed(r, "Garden\nPlant the beans"), new(TakesKeys) { ["MANTLE_TEST_TOPBAR"] = "" });
         using var app = new Host.Fixture("Notes keys app", 40, 260, Host.Fixture.Native);
         using var guard = new ForegroundGuard("notes-keys-round", rig.Proc.Id, app.Proc.Id);
         guard.Front(app.Hwnd, "the app to come back to is not in front");
@@ -309,6 +310,7 @@ public class NotesKeysTests
     // ---- 3. the window, with the switch off ----
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Win32.RECT r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     [TestMethod]
@@ -324,7 +326,10 @@ public class NotesKeysTests
         Host.Screenshot("notes-keys-look");
 
         long style = GetWindowLongPtr(h, -16).ToInt64(), ex = GetWindowLongPtr(h, -20).ToInt64();
-        Assert.AreEqual(0L, style & 0x00C00000, $"the pad has a title bar (style {style:x})");
+        // both bits are a title bar; the presenter keeps WS_DLGFRAME alone, and the pad answers that it has no frame
+        Assert.AreNotEqual(0x00C00000L, style & 0x00C00000, $"the pad has a title bar (style {style:x})");
+        Assert.IsTrue(GetClientRect(h, out var inner) & FrameProbe.GetWindowRect(h, out var outer), "the pad has no place");
+        Assert.AreEqual((outer.Right - outer.Left, outer.Bottom - outer.Top), (inner.Right, inner.Bottom), "Windows draws a frame round the pad");
         Assert.AreEqual(0L, style & 0x00040000, $"the pad can be resized (style {style:x})");
         Assert.AreNotEqual(0L, ex & 0x80, $"the pad is no tool window, so it stands on the taskbar (ex style {ex:x})");
         Assert.AreNotEqual(0L, ex & 0x08000000, $"a --test pad can be activated (ex style {ex:x})");
