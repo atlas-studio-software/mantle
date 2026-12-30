@@ -443,6 +443,7 @@ internal sealed class ToastsSurface : ISurface
             _idle ??= new DispatcherQueueTimerHandle(_ctx.Dispatcher, IdleCloseMs, () => { _idle = null; if (Live().Count == 0) CloseWindow($"no banner for {IdleCloseMs / 1000} s"); });
             return;
         }
+        if (!_visible) WindowScale.Follow(_hwnd, _ctx.Log.Line);   // before the measure: text is rounded to the window's own pixels
         _stack.Measure(new global::Windows.Foundation.Size(CardW, double.PositiveInfinity));
         double h = _stack.DesiredSize.Height + RoomTop + Pad;
         if (_visible && BannerStack.ShrinkAfter(_hDip, h, Reduced()) is > 0 and var wait)
@@ -494,7 +495,6 @@ internal sealed class ToastsSurface : ISurface
 
     void Place(double hDip)
     {
-        if (!_visible) WindowScale.Follow(_hwnd, _ctx.Log.Line);
         double scale = Win32.GetDpiForWindow(_hwnd) / 96.0;
         if (scale <= 0) scale = 1;
         int w = (int)Math.Ceiling(WinW * scale);

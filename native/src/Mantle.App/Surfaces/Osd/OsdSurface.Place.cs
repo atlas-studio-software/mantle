@@ -238,6 +238,12 @@ internal sealed partial class OsdSurface
         if (!_ctx.Test || TestSpec() is not JsonObject o || o["at"] is not JsonArray a || a.Count != 2) return null;
         try { return ((int)a[0]!.GetValue<double>(), (int)a[1]!.GetValue<double>()); } catch (Exception) { return null; }
     }
+    /// --test: a bar that is not there, [x, y, w, h] in physical px. One at the top makes the pop-up open downwards.
+    OsdRect? TestBar()
+    {
+        if (!_ctx.Test || TestSpec() is not JsonObject o || o["bar"] is not JsonArray a || a.Count != 4) return null;
+        try { return new OsdRect(a[0]!.GetValue<double>(), a[1]!.GetValue<double>(), a[2]!.GetValue<double>(), a[3]!.GetValue<double>()); } catch (Exception) { return null; }
+    }
     static JsonObject? TestSpec()
     {
         var raw = Environment.GetEnvironmentVariable("MANTLE_TEST_OSD");

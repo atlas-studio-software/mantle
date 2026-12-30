@@ -54,13 +54,13 @@ public class TaskViewFeatureTests
     }
 
     // A test run is never live, so the host delivers no chord there: those tests open through the feature itself.
-    static async Task<TaskViewFeature> Up(Rig r, Surface? s, Func<string?>? windowsOwn = null, Func<bool>? keep = null)
+    static async Task<TaskViewFeature> Up(Rig r, Surface? s, Func<string?>? windowsOwn = null, Func<bool>? keep = null, Func<string, bool>? inFront = null)
     {
         var made = new List<TaskViewFeature>();
         r.Platform.Start();
         r.Platform.Answer("hotkey", "{\"ok\":true}");
         r.Platform.Answer("taskview.list", List);
-        r.Host.Load(new[] { D(new TaskViewFeature.Host(s, new HostClock(r.Time), keep, windowsOwn), made) });
+        r.Host.Load(new[] { D(new TaskViewFeature.Host(s, new HostClock(r.Time), keep, windowsOwn, InFront: inFront), made) });
         await r.Host.Installed;
         await Settle(r, () => false, 20);
         return made[^1];
@@ -179,6 +179,75 @@ public class TaskViewFeatureTests
         Assert.Contains(r.Platform.Calls, c => c.Verb == "taskview.activate" && c.ArgsJson.Contains("\"hwnd\":\"101\"", StringComparison.Ordinal) && c.ArgsJson.Contains("\"dry\":false", StringComparison.Ordinal));
         Assert.Equal("end #1 switched to a window (direct)", s.Calls.Last());   // no +keyboard
     });
+
+    const string KeptFront = "Windows kept another window in front";
+
+    /// The helper refuses; <paramref name="front"/> gets the ms since the first look and says whether the window (or its dialog)
+    /// is in front. What the page hears, what the surface was told, and how long and how often it was looked at.
+    static async Task<(Mantle.Core.Commands.CommandResult Said, Surface S, int Looks, long Ms)> Refused(Rig r, string words, Func<long, bool> front)
+    {
+        var s = new Surface();
+        int looks = 0;
+        long first = 0;
+        var clock = new HostClock(r.Time);
+        var f = await Up(r, s, inFront: h => { Assert.Equal("101", h); if (looks++ == 0) first = clock.NowMs; return front(clock.NowMs - first); });
+        r.Platform.Handle("taskview.activate", _ => PlatformReply.Fail(PlatformOutcome.Failed, words));
+        await f.Open("test");
+        long from = clock.NowMs;
+        var asked = Call(r, "activate", "{\"seq\":1,\"hwnd\":\"101\"}");
+        await Settle(r, () => asked.IsCompleted);
+        Assert.True(asked.IsCompleted, "the page never got its answer");
+        return (await asked, s, looks, clock.NowMs - from);
+    }
+
+    [Fact]
+    public void A_refused_switch_whose_dialog_is_in_front_worked() => T(async r =>
+    {
+        var (said, s, looks, _) = await Refused(r, KeptFront, _ => true);
+        Assert.True(said.Ok, said.Error);
+        Assert.Equal(1, looks);
+        Assert.StartsWith("end #1 switched to a window (", s.Calls.Last());
+        Assert.DoesNotContain("+keyboard", s.Calls.Last());
+    });
+
+    [Fact]
+    public void A_refused_switch_whose_window_comes_to_the_front_150_ms_later_worked() => T(async r =>
+    {
+        var (said, s, looks, _) = await Refused(r, KeptFront, ms => ms >= 150);
+        Assert.True(said.Ok, said.Error);
+        Assert.InRange(looks, 2, 7);
+        Assert.StartsWith("end #1 switched to a window (", s.Calls.Last());
+    });
+
+    [Theory]
+    [InlineData(KeptFront)]
+    [InlineData(KeptFront + ", and this window is not responding")]
+    public void A_refused_switch_with_another_app_in_front_is_said_and_the_page_stays(string words) => T(async r =>
+    {
+        var (said, s, looks, ms) = await Refused(r, words, _ => false);
+        Assert.False(said.Ok);
+        Assert.Equal(words, said.Error);
+        Assert.InRange(looks, 2, 7);
+        Assert.InRange(ms, TaskViewFeature.FrontWaitMs, TaskViewFeature.FrontWaitMs + 200);
+        Assert.StartsWith("open #1", s.Calls.Last());   // not ended
+    });
+
+    [Fact]
+    public void Another_refusal_is_said_at_once_and_the_front_window_is_not_looked_at() => T(async r =>
+    {
+        const string closed = "that window closed before Mantle could switch to it";
+        var (said, s, looks, _) = await Refused(r, closed, _ => true);
+        Assert.Equal((false, closed, 0), (said.Ok, said.Error, looks));
+        Assert.StartsWith("open #1", s.Calls.Last());
+    });
+
+    [Fact]
+    public void A_dry_run_never_looks_at_the_front_window() => T(async r =>
+    {
+        var (said, s, looks, _) = await Refused(r, KeptFront, _ => true);
+        Assert.Equal((false, KeptFront, 0), (said.Ok, said.Error, looks));
+        Assert.StartsWith("open #1", s.Calls.Last());
+    }, test: true);
 
     [Fact]
     public void Desktop_actions_are_checked_before_the_sidecar_and_are_dry_runs_in_a_test_run() => T(async r =>

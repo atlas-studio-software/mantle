@@ -790,7 +790,7 @@ internal sealed partial class TaskViewSurface
             _faintLetterBox = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(12), Background = v.B("LvBarTile"), Opacity = 0.7, Child = _faintLetter };
             _wordsGlyph = new Grid { VerticalAlignment = VerticalAlignment.Center };
             LauncherGlyphs.Warn(_wordsGlyph, v.B("LvBarWarn"));
-            _words = v.Line(11, "LvBarInk2");
+            _words = v.Line(11, "LvBarInk");
             _wordsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 8, 8), Visibility = Visibility.Collapsed };
             _wordsRow.Children.Add(_wordsGlyph); _wordsRow.Children.Add(_words);
             var inner = new Grid();

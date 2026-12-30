@@ -68,7 +68,14 @@ internal sealed partial class OsdSurface
         string d = _mix.Device;
         if (_dev.Text == d) return;
         _dev.Text = d;
-        ToolTipService.SetToolTip(_dev, d.Length > 0 ? "Playing on " + d : null);
+        if (d.Length == 0) { ToolTipService.SetToolTip(_devBox, null); return; }
+        if (_devTip == null)
+        {
+            _devTip = new ToolTip();
+            if (_ctx.Test) _devTip.Opened += (_, _) => _ctx.Log.Line("osd: tooltip open");
+        }
+        _devTip.Content = "Playing on " + d;
+        ToolTipService.SetToolTip(_devBox, _devTip);
     }
 
     /// Theme change: the same elements in the other theme's colours.
@@ -117,6 +124,7 @@ internal sealed partial class OsdSurface
         readonly Border _tile = new() { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         readonly TextBlock _letter = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly Border _nameBox = new();   // its tooltip is on this, not on the bare words
         readonly Run _nameRun = new(), _stopped = new();
         readonly TextBlock _val = new() { HorizontalAlignment = HorizontalAlignment.Right };
         readonly OsdRange _level;
@@ -147,7 +155,8 @@ internal sealed partial class OsdSurface
             AutomationProperties.SetAutomationId(_name, "aname");
             AutomationProperties.SetAutomationId(_val, "aval");
             Grid.SetColumn(_val, 1);
-            top.Children.Add(_name); top.Children.Add(_val);
+            _nameBox.Background = o._fill0; _nameBox.Child = _name;
+            top.Children.Add(_nameBox); top.Children.Add(_val);
             Grid.SetColumn(top, 1);
             Root.Children.Add(top);
 
@@ -192,7 +201,7 @@ internal sealed partial class OsdSurface
             _name.FontSize = _val.FontSize = _letter.FontSize = _o.Small;
             _name.Foreground = _o._inkT;
             _stopped.Foreground = _val.Foreground = _o._inkT2;
-            Tip(_name, _r.Tip);
+            Tip(_nameBox, _r.Tip);
             Say(_val, _r.Level.ToString(CultureInfo.InvariantCulture));
 
             _level.Value = _r.Level;

@@ -45,8 +45,10 @@ internal static class BarFollow
     internal static double Target(double reach, double rest) => Up ? reach : rest;
 
     /// The bar's pill at rest with the gap under it, whether the bar is up or not (physical px); null: there is no bar.
-    internal static OsdRect? Bar => BarMotion.Now?.Geometry is { } g
-        ? new OsdRect(g.Pill.Left, g.Pill.Top, g.Pill.Right - g.Pill.Left, g.Window.Bottom - g.Pill.Top) : null;
+    internal static OsdRect? Bar => Made ?? (BarMotion.Now?.Geometry is { } g
+        ? new OsdRect(g.Pill.Left, g.Pill.Top, g.Pill.Right - g.Pill.Left, g.Window.Bottom - g.Pill.Top) : null);
+    /// A --test run's made-up bar (MANTLE_TEST_OSD "bar"); null in every other run.
+    internal static OsdRect? Made;
     /// The pill alone (physical px): hidden, it is parked .81 of this lower.
     internal static double PillHeight => BarMotion.Now?.Geometry is { } g ? g.Pill.Bottom - g.Pill.Top : 0;
 

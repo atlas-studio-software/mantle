@@ -417,7 +417,7 @@ public partial class MantleApp : Application
             tvOverlay.Clock = clock;
             _offs.Add(swPlatform.On("windows", ev => tvOverlay.Windows(ev.Body)));
             bool tvLab = test && !Host.Quiet;
-            Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Surface: tvOverlay, Clock: clock,
+            Mantle.Core.Features.TaskView.TaskViewFeature.Configure(new(Surface: tvOverlay, Clock: clock, InFront: Mantle.App.Surfaces.TaskView.TaskViewOverlay.InFront,
                 KeepReady: () => _keepReady?.Get("taskview") ?? false,
                 OpenWindowsOwn: () => OpenWindowsPage("shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}", test, log), Lab: tvLab));
             if (tvLab) Mantle.App.Surfaces.TaskView.TaskViewScript.Watch(Host.Env("MANTLE_TEST_TASKVIEW"), clock, _bus!, log);

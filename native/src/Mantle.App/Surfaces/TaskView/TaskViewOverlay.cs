@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Surfaces.Switcher;
 using Mantle.Core.Features.Icons;
@@ -24,6 +25,14 @@ namespace Mantle.App.Surfaces.TaskView;
 internal sealed class TaskViewOverlay : ITaskViewSurface
 {
     public static TaskViewOverlay Instance { get; } = new();
+
+    /// The window in front is this one, or belongs to it (a dialog it has open).
+    public static bool InFront(string hwnd)
+    {
+        if (!long.TryParse(hwnd, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long n) || n == 0) return false;
+        IntPtr want = new(n), front = Win32.GetForegroundWindow();
+        return front != IntPtr.Zero && (front == want || Win32.GetAncestor(front, 3 /* GA_ROOTOWNER */) == want);
+    }
 
     /// One window's icon: a data url, or the reason there is none.
     public sealed record IconMsg(long Seq, string Hwnd, string? Url, string? Reason);

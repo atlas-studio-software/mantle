@@ -345,7 +345,13 @@ public class ToastsHandTests : ClipsKit
         Rectangle b = default;
         bool Stands() => Math.Abs(b.Width - 450) <= 2 && Math.Abs(FrameProbe.ScreenW - b.Right - (FrameProbe.ScreenW - a.Right) * 1.25) <= 3 && Math.Abs(FrameProbe.ScreenH - b.Bottom - (FrameProbe.ScreenH - a.Bottom) * 1.25) <= 4;
         Assert.IsTrue(Host.Until(() => { b = Find(app, "toast-990001")?.BoundingRectangle ?? default; return Stands(); }, 15000, 200), $"at 125 % the banner stands at {b} (at 100 %: {a}):\n" + Said(app));
+        Thread.Sleep(800);   // the change is over, and its last message heard
+        b = Find(app, "toast-990001")?.BoundingRectangle ?? default;
+        Assert.IsTrue(Stands(), $"at 125 % the banner does not stay where it stood: {b} (at 100 %: {a}):\n" + Said(app));
         Rectangle big = b;
+        // a card keeps the text height it was measured with, and one made at 125 % has its lines rounded up to whole pixels there:
+        // the same corner and width, up to 2 px in the height (at the wrong scale it is 23 off)
+        bool Like(Rectangle want) => b.X == want.X && b.Width == want.Width && Math.Abs(b.Bottom - want.Bottom) <= 1 && Math.Abs(b.Height - want.Height) <= 2;
         Host.Screenshot("toasts-hand-125");
         FrameProbe.SetScale(100);
         Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990001")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % the banner stands at {b}, not {a}:\n" + Said(app));
@@ -371,9 +377,10 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), "the display's scale could not be changed again: " + set);
         Thread.Sleep(1500);
         Next(app, 990007);
-        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) == big, 15000, 200), $"a banner that came after the change stands at {b}, not {big}:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) != default && Like(big), 15000, 200), $"a banner that came after the change stands at {b}, not {big}:\n" + Said(app));
+        Console.WriteLine($"SCALE 125: there through the change {big}, made after it {b}");
         FrameProbe.SetScale(100);
-        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) == a, 15000, 200), $"back at 100 % again it stands at {b}, not {a}:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => (b = Find(app, "toast-990007")?.BoundingRectangle ?? default) != default && Like(a), 15000, 200), $"back at 100 % again it stands at {b}, not {a}:\n" + Said(app));
         Console.WriteLine("SCALE log:\n" + Said(app));
         Second(app, "--test-rest=on:test");
         Assert.IsTrue(Host.Until(() => Find(app, "toast-990007") == null, 6000), "the banner stayed through the rest:\n" + Said(app));

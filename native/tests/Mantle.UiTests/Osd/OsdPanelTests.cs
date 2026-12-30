@@ -78,7 +78,7 @@ public class OsdPanelTests
     static double Scale(IntPtr h) => Win32.GetDpiForWindow(h) / 96.0;
 
     /// The bar's speaker, right clicked: the panel on screen with its rows drawn.
-    static AutomationElement OpenApps(BarApp app, string dir)
+    static AutomationElement OpenApps(BarApp app, string dir, bool down = false)
     {
         var vol = app.Find("bar.volume");
         Assert.IsTrue(Host.Until(() => vol.Name == "Volume 62%", 8000), "the speaker is named \"" + vol.Name + "\". Log:\n" + Tail(dir));
@@ -88,18 +88,18 @@ public class OsdPanelTests
         Mouse.RightClick(at);
         Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, "app volumes: opened by a right click on the speaker") > before, 4000), "the right click did not open the app volumes. Log:\n" + Tail(dir));
         var w = Shown(app, dir);
-        Over(app);   // the open panel goes after 1.5 s like the pill unless the pointer is on it (osd.js fader), as a user's would be
+        Over(app, down);   // the open panel goes after 1.5 s like the pill unless the pointer is on it (osd.js fader), as a user's would be
         Part(w, "panel", dir);
         return w;
     }
 
     /// The pointer onto the pop-up's level row: its lower edge stays where it is while the panel grows above it. No UI
     /// Automation here: the pop-up is up for 1.5 s, and a slow first search would use them.
-    static void Over(BarApp app)
+    static void Over(BarApp app, bool down = false)
     {
         IntPtr h = Hwnd(app);
         var r = Rect(h);
-        var at = new Point((r.Left + r.Right) / 2, r.Bottom - (int)(41 * Scale(h)));   // 18 of room for the shadow, then half the pill's row
+        var at = new Point((r.Left + r.Right) / 2, down ? r.Top + (int)(41 * Scale(h)) : r.Bottom - (int)(41 * Scale(h)));   // 18 of room for the shadow, then half the pill's row
         QsClick.Clear(at, app.Proc.Id, "the pop-up");
         FrameProbe.MoveTo(at.X, at.Y);
     }
@@ -204,9 +204,19 @@ public class OsdPanelTests
     static string Many(int n) => "\"sessionsDevice\":\"Test speakers\",\"sessions\":[" + string.Join(",", Enumerable.Range(1, n).Select(i =>
         $"{{\"key\":\"a{i}\",\"name\":\"App {i}\",\"active\":true,\"level\":{10 + i},\"muted\":false{(i == 1 ? ",\"path\":\"C:/fake/one.exe\",\"sessions\":3" : "")}}}")) + "]";
 
-    /// A tooltip of the app's with these words, in whichever small window it is drawn.
-    static bool Tip(BarApp app, params string[] words) => Host.Until(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.Proc.Id))
-        .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+    /// Every tooltip of the app's, in whichever small window it is drawn.
+    static IEnumerable<AutomationElement> Tips(BarApp app) => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.Proc.Id))
+        .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)));
+
+    /// The tooltips there are now, at most five, for a failure's words.
+    static string TipsNow(BarApp app)
+    {
+        try { return string.Join(", ", Tips(app).Take(5).Select(t => "\"" + t.Name + "\"")) is { Length: > 0 } s ? s : "none"; }
+        catch (Exception e) { return "not readable (" + e.GetType().Name + ")"; }   // one closed while it was read
+    }
+
+    /// A tooltip of the app's with these words.
+    static bool Tip(BarApp app, params string[] words) => Host.Until(() => Tips(app)
         .Any(t => words.All(x => t.Name.Contains(x, StringComparison.Ordinal) || t.FindAllDescendants().Any(c => c.Name.Contains(x, StringComparison.Ordinal)))), 5000);
 
     /// The middle of a part once the panel has grown to its size and stands still.
@@ -230,7 +240,7 @@ public class OsdPanelTests
         Assert.IsNotNull(name, "the head does not name the speaker. Log:\n" + Tail(dir));
         var at = Still(name!);
         FrameProbe.MoveTo(at.X, at.Y);
-        Assert.IsTrue(Tip(app, "Playing on Test speakers"), $"the speaker's name has no tooltip: the pointer went to {at}, the name is at {name!.BoundingRectangle}, the panel at {Rect(h).Left},{Rect(h).Top}, and the point is {(FrameProbe.TopAt(at.X, at.Y) == h ? "the panel's" : "a " + Win32.ClassOf(FrameProbe.TopAt(at.X, at.Y)) + "'s")}. Log:\n" + Tail(dir));
+        Assert.IsTrue(Tip(app, "Playing on Test speakers"), $"the speaker's name has no tooltip: the pointer went to {at}, the name is at {name!.BoundingRectangle}, the panel at {Rect(h).Left},{Rect(h).Top}, and the point is {(FrameProbe.TopAt(at.X, at.Y) == h ? "the panel's" : "a " + Win32.ClassOf(FrameProbe.TopAt(at.X, at.Y)) + "'s")}; the pointer {(FrameProbe.Count(dir, "osd: pointer on the speaker's name") > 0 ? "entered it" : "never entered it")}, its tooltip {(FrameProbe.Count(dir, "osd: tooltip open") > 0 ? "opened" : "never opened")}; tooltips there are: {TipsNow(app)}. Log:\n" + Tail(dir));
         at = Mid(Part(App(w, "a1", dir), "aname", dir));
         FrameProbe.MoveTo(at.X, at.Y);
         Assert.IsTrue(Tip(app, "App 1", "C:/fake/one.exe", "3 audio sessions, one slider"), "the app's name has no tooltip with its path and sessions. Log:\n" + Tail(dir));
@@ -246,6 +256,21 @@ public class OsdPanelTests
         Assert.AreEqual("62", Part(w, "num", dir).Name, "the wheel over the list moved the volume");
         Assert.AreEqual(before.Top, Rect(h).Top, "the panel moved while its list scrolled");
         Host.Screenshot("osd-many-light");
+    }
+
+    /// Under a bar at the top (a made-up one) the panel opens downwards: the level row on top, the head and the apps under it.
+    [TestMethod]
+    public void Under_a_bar_at_the_top_the_panel_opens_downwards()
+    {
+        var (app, dir) = Launch("osd-down", FormattableString.Invariant($"{{\"level\":62,\"ms\":8000,\"bar\":[{FrameProbe.ScreenW / 2 - 300},8,600,56]}}"));
+        using var _ = app;
+        var w = OpenApps(app, dir, down: true);
+        Still(Part(w, "panel", dir));
+        var pill = Part(w, "num", dir).BoundingRectangle;
+        var panel = Part(w, "panel", dir).BoundingRectangle;
+        Assert.IsTrue(panel.Height > 0 && pill.Bottom <= panel.Top, $"the panel is not under the level row: the number is at {pill}, the panel at {panel}. Log:\n" + Tail(dir));
+        Assert.IsFalse(app.Proc.HasExited, "Mantle ended. Log:\n" + Tail(dir));
+        Host.Screenshot("osd-down-light");
     }
 
     /// Nothing is playing: the panel says so instead of an empty space.

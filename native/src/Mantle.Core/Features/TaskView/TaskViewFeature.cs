@@ -83,13 +83,17 @@ public sealed class TaskViewFeature : IFeature
     public const string NoSurface = "the Task View window is not drawn in native Mantle yet, so Win+Tab stays Windows' own";
     public const string NotReady = "Win+Tab came before the Task View page was ready; nothing was opened";
     public const int ListTimeoutMs = 1500, ActTimeoutMs = 2500;
+    /// How long after "Windows kept another window in front" the front window is looked at again, and how often.
+    public const int FrontWaitMs = 300, FrontStepMs = 50;
+    const string KeptFront = "Windows kept another window in front";   // the helper's words (sidecar/Desktops.cs Activate)
     static readonly int[] CloseRecheckMs = { 350, 1600 };
 
     /// <summary>What the feature is given (tests: a fake surface, a manual clock). <c>KeepReady</c>: the user's switch
     /// for keeping the window made. <c>OpenWindowsOwn</c>: opens Windows' own Task View, null when it did, else the
     /// words; never called in a test run. <c>Lab</c>: a VISIBLE test run only: <c>taskview.lab</c> presses the key and names
-    /// the made-up windows and desktops.</summary>
-    public sealed record Host(ITaskViewSurface? Surface = null, HostClock? Clock = null, Func<bool>? KeepReady = null, Func<string?>? OpenWindowsOwn = null, bool Lab = false);
+    /// the made-up windows and desktops. <c>InFront</c>: the window in front is this one (its handle in digits) or belongs to
+    /// it, as its dialog does; never asked in a test run.</summary>
+    public sealed record Host(ITaskViewSurface? Surface = null, HostClock? Clock = null, Func<bool>? KeepReady = null, Func<string?>? OpenWindowsOwn = null, bool Lab = false, Func<string, bool>? InFront = null);
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
@@ -140,7 +144,12 @@ public sealed class TaskViewFeature : IFeature
             if (TaskViewGuards.CheckHwnd(hwnd, s.Hwnds) is { } bad) return Fail(bad);
             var r = await Call("taskview.activate", new JsonObject { ["hwnd"] = hwnd, ["dry"] = _test },
                 TimeSpan.FromMilliseconds(ActTimeoutMs)).ConfigureAwait(true);
-            if (!r.Ok) return Fail(TaskViewGuards.Plain(r.Error));
+            if (!r.Ok)
+            {
+                if (!await CameAfterAll(hwnd!, r.Error).ConfigureAwait(true)) return Fail(TaskViewGuards.Plain(r.Error));
+                if (ReferenceEquals(_sess, s)) End("switched to a window (it or its dialog came to the front after all)", giveBack: false);
+                return Ok(new JsonObject { ["ok"] = true, ["how"] = "late" });
+            }
             if (_test) ctx.Log($"#{s.Seq}: dry run, would switch to a window");
             End(_test ? "switched to a window (dry run)" : $"switched to a window ({HowOf(r.Result)})", giveBack: false);
             return CommandResult.Success(r.Result);
@@ -201,6 +210,19 @@ public sealed class TaskViewFeature : IFeature
         var asked = new JsonObject();
         foreach (var (verb, n) in _labAsked) asked[verb] = n;
         return Ok(new JsonObject { ["ok"] = true, ["open"] = _sess is not null, ["asked"] = asked });
+    }
+
+    /// The helper looks at the front window the moment it asked, and Windows may be a little later, above all with a dialog the
+    /// app has open: the window that was asked for, or one that belongs to it, in front a moment later is a switch that worked.
+    async Task<bool> CameAfterAll(string hwnd, string? refusal)
+    {
+        if (_test || _h.InFront is not { } inFront || refusal?.StartsWith(KeptFront, StringComparison.Ordinal) != true) return false;
+        for (int waited = 0; ; waited += FrontStepMs)
+        {
+            if (inFront(hwnd)) return true;
+            if (waited >= FrontWaitMs || _stopped) return false;
+            await Task.Delay(TimeSpan.FromMilliseconds(FrontStepMs), _clock.Time).ConfigureAwait(true);
+        }
     }
 
     JsonElement? _lab;
