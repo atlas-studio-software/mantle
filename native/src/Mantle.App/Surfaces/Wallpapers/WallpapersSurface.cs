@@ -191,19 +191,8 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         m?.Dispose();
     }
 
-    void Later(TimeSpan after, Action act)
-    {
-        var t = _ctx.Dispatcher.CreateTimer();
-        t.Interval = after > TimeSpan.Zero ? after : TimeSpan.FromMilliseconds(1);
-        t.IsRepeating = false;
-        t.Tick += (x, _) =>
-        {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            x.Stop();
-            act();
-        };
-        t.Start();
-    }
+    void Later(TimeSpan after, Action act) =>
+        HeldTimer.Once(_ctx.Dispatcher, after > TimeSpan.Zero ? after : TimeSpan.FromMilliseconds(1), act);
 
     /// Minimised, nothing is drawn: once when it comes back.
     void Redraw()

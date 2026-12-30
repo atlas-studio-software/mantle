@@ -124,6 +124,16 @@ menu. It is outside this lane's files (the start path in App.xaml.cs, the surfac
 `BarWindow.Tasks.cs` only says how long, not what. Next step: a test-only stopwatch around each UI-thread handler
 of the sidecar's ready/state change, to name it.
 
+## 5. A web page wallpaper that is never put to sleep or removed: a product bug (likely cause)
+
+`Wallpapers.WebWallTests.What_it_costs_playing_held_and_gone` ("its web view is closed" never logged after a switch to a
+picture) and `Pause_holds_its_counter_and_it_goes_on_from_there` ("its page is asleep" never logged) failed now and then.
+Both wait on a one-shot timer that only a local variable knew (`WallpaperPlayer.After`): such a timer can be collected
+before it fires, so its work never runs and nothing says so. For a user: the old web page goes on running behind the new
+wallpaper. Read from the code, not caught in the act. The same trap was in nine more places (a pop-up's leave, the check
+that a window is on top, the bar's glass, the calendar's keyboard, a menu's "Sure?", ...). Fix: `HeldTimer.Once` holds the
+timer until it fired or was disposed; `HeldTimerScanTests` (Core) fails on a new timer that nothing holds.
+
 ## The flake loop
 
 `tools/ci.ps1 -UiFilter "<dotnet test --filter>"` runs only those UI tests. ci.ps1 runs each named stage once (it

@@ -21,7 +21,7 @@ public class UiTimerExitTests
     static string AppDir => Path.Combine(NativeDir(), "src", "Mantle.App");
     static string Strip(string code) => Regex.Replace(code, @"//[^\r\n]*", "");
 
-    static IEnumerable<(string File, string Code)> Sources() => Directory.EnumerateFiles(AppDir, "*.cs", SearchOption.AllDirectories)
+    internal static IEnumerable<(string File, string Code)> Sources() => Directory.EnumerateFiles(AppDir, "*.cs", SearchOption.AllDirectories)
         .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
         .Select(f => (Path.GetRelativePath(AppDir, f).Replace('\\', '/'), Strip(File.ReadAllText(f))));
 

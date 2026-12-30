@@ -215,10 +215,8 @@ internal sealed partial class TopBarSurface
                 RenderMenus();
                 var it = o.Stack[s.Level].Items[s.Index];
                 _ctx.Log.Line(TopBarMenu.LogArmed(it, true));
-                var t = _win.DispatcherQueue.CreateTimer();
-                t.Interval = TimeSpan.FromMilliseconds(TopBarMenu.ArmMs); t.IsRepeating = false;
-                t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line(TopBarMenu.LogArmed(it, false)); } };
-                t.Start();
+                HeldTimer.Once(_win.DispatcherQueue, TimeSpan.FromMilliseconds(TopBarMenu.ArmMs),
+                    () => { if (_open == o && o.Disarm(it)) { RenderMenus(); _ctx.Log.Line(TopBarMenu.LogArmed(it, false)); } });
                 break;
             }
             case MenuDo.Call:

@@ -277,7 +277,7 @@ internal sealed class CalPanel
     {
         if (!Open || seq != _openSeq || !Active) return;
         var (ok, words) = _room.TakeKeys();
-        if (!ok && words == "the pop-up is not open" && tries < 20) { var t = _q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(50); t.IsRepeating = false; t.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; Keyboard(seq, tries + 1); }; t.Start(); return; }
+        if (!ok && words == "the pop-up is not open" && tries < 20) { HeldTimer.Once(_q, TimeSpan.FromMilliseconds(50), () => Keyboard(seq, tries + 1)); return; }
         _kbd = ok;
         _gridTip = ok ? "" : "Arrow keys do not reach this calendar: " + words.Split(", so ")[0];
         PaintGridTip();

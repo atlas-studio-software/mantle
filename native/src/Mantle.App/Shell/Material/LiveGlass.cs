@@ -72,9 +72,7 @@ internal sealed class LiveGlass
     {
         if (!_running || !_dark) return;
         int gen = _gen;
-        var t = _q.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(WallpaperWaitMs); t.IsRepeating = false;
-        t.Tick += (x, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; x.Stop(); if (gen == _gen) Refresh("the wallpaper changed"); };
-        t.Start();
+        HeldTimer.Once(_q, TimeSpan.FromMilliseconds(WallpaperWaitMs), () => { if (gen == _gen) Refresh("the wallpaper changed"); });
     }
 
     void Refresh(string? why)
@@ -83,10 +81,7 @@ internal sealed class LiveGlass
         _busy = true;
         int gen = _gen;
         bool excluded = FrameNative.SetWindowDisplayAffinity(_hwnd, FrameNative.WDA_EXCLUDEFROMCAPTURE);
-        var settle = _q.CreateTimer(); settle.Interval = TimeSpan.FromMilliseconds(SettleMs); settle.IsRepeating = false;
-        settle.Tick += (x, _) => {
-            if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            x.Stop();
+        HeldTimer.Once(_q, TimeSpan.FromMilliseconds(SettleMs), () => {
             var work = _prepare();
             Task.Run(() => {
                 long t0 = Stopwatch.GetTimestamp();
@@ -104,7 +99,6 @@ internal sealed class LiveGlass
                     if (why != null) _log($"glass: {why}: new picture ({Stats})");
                 });
             });
-        };
-        settle.Start();
+        });
     }
 }
