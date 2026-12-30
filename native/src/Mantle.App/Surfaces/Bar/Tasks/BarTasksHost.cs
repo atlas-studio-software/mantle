@@ -265,7 +265,8 @@ internal sealed partial class BarTasksHost : IDisposable
                     string text = o.TryGetProperty("text", out var t) ? t.ToString() : "";
                     string? why = o.TryGetProperty("reason", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.String ? w.GetString() : null;
                     string did = o.TryGetProperty("did", out var dd) ? dd.ToString() : "";
-                    r = new JumpAct(ok, ok ? text : (why != null ? $"{text}: {why}" : text), DryRun: did == "dry", Did: did);
+                    // a refusal gives its reason alone: the menu's own words go before it ("Keeping on top failed: …", jumplist.js callR)
+                    r = new JumpAct(ok, ok || string.IsNullOrEmpty(why) ? text : why, DryRun: did == "dry", Did: did);
                 }
             } catch (Exception e) { r = new JumpAct(false, PlatformWords.Why(e)); }
             _ui.PostUi("bar tasks work", () => done(r));
