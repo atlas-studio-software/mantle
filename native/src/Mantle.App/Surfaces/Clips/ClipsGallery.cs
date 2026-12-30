@@ -43,6 +43,7 @@ internal sealed partial class ClipsGallery
     LauncherGrid? _panel;
     LevitatePanel? _lev;
     bool _dark, _shown, _closing, _fixing, _ownMax;
+    WindowEdges? _edges;
     RectInt32 _beforeMax;
 
     Grid _body = null!;
@@ -130,6 +131,7 @@ internal sealed partial class ClipsGallery
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         WindowFrame.Make(_hwnd, Mantle.App.Host.Quiet, _ctx.Log.Line);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) => {
             if (_closing) return;
@@ -273,11 +275,6 @@ internal sealed partial class ClipsGallery
                 Fill(!_ownMax);
                 return;
             }
-        }
-        int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-        if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh)) {
-            _fixing = true;
-            try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
         }
         LevPlace();
         Tell();

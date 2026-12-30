@@ -56,6 +56,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
     Border _panel = null!;
     LevitatePanel? _lev;
     bool _dark, _shown, _closing, _focused, _minimized, _ownMax, _fixing;
+    WindowEdges? _edges;
     RectInt32 _beforeMax;
     TaskMgrPlace.Box _grownAt;                                              // where "maximised" put it
     double _scale = 1;
@@ -219,6 +220,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
         Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         Crumb("make: WindowIdentity.Set (icon, taskbar group)");
         if (!WindowIdentity.Set(_win.AppWindow, _hwnd, "mantle-taskmgr.ico", "Mantle.TaskManager", _ctx.Log.Line))
             _shell?.SetNote("icon", "The task manager's own icon is missing from Mantle's folder, so the bar shows the default one.");
@@ -306,12 +308,6 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
                     View();
                 }
                 if (p.State == OverlappedPresenterState.Maximized) { p.Restore(); ToggleMax(); return; }
-            }
-            int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-            if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-            {
-                _fixing = true;
-                try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
             }
             if (!_minimized && (e.DidSizeChange || e.DidPositionChange))
             {

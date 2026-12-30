@@ -149,6 +149,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
     Border _panel = null!;
     LevitatePanel? _lev;
     bool _dark, _closing, _ownMax, _fixing, _opening;
+    WindowEdges? _edges;
     int _drawQueued;
     RectInt32 _beforeMax;
     double _scale = 1;
@@ -298,6 +299,7 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
         WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         var win = _win;
         win.Activated += (_, a) => { if (ReferenceEquals(win, _win)) _focused = a.WindowActivationState != WindowActivationState.Deactivated; };   // not an old window's last word
         _win.AppWindow.Changed += OnChanged;
@@ -440,12 +442,6 @@ internal sealed partial class SettingsSurface : Mantle.App.Shell.ISurface, Mantl
                     finally { _fixing = false; }
                     return;
                 }
-            }
-            int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-            if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-            {
-                _fixing = true;
-                try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
             }
             if (!_minimized && (e.DidSizeChange || e.DidPositionChange)) { SavePlaceSoon(); LevPlace(); }
         }
