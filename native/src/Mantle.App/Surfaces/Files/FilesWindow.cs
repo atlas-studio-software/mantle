@@ -247,7 +247,7 @@ internal sealed partial class FilesWindow
     public void WinOp(string? op)
     {
         if (_win?.AppWindow.Presenter is not OverlappedPresenter p) return;
-        if (op == "min") p.Minimize();
+        if (op == "min") { if (Quiet) p.Minimize(false); else p.Minimize(); }   // a quiet test window never becomes the active one
         else if (op == "max") ToggleMax(_win.AppWindow, p);
     }
 
