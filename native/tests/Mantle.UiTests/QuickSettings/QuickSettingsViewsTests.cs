@@ -287,4 +287,80 @@ public class QuickSettingsViewsTests
         FlaUI.Core.Input.Mouse.Click(MouseButton.Right);
         Has(dir, "pop-up Quick settings: closed (a right click outside)", "a right click outside did not close the panel");
     }
+
+    /// A click made the moment the panel shows still counts (EarlyClicks, from PopupHost). Half of the rounds reuse the
+    /// parked window, half get a window that was just made (a fresh app: the panel's window is made once and then parked).
+    /// The chevron's place in the panel is read once and reused, so no UI Automation call sits between "shown" and the click.
+    [TestMethod]
+    public void A_click_the_moment_the_panel_shows_opens_the_view_every_time()
+    {
+        const string Shown = "pop-up Quick settings: shown at", Opened = "qs: the Wi-Fi view opened",
+            Passed = "pop-up Quick settings: input: a click on qs.more.wifi came before", Parked = "pop-up Quick settings: exit done, parked";
+        const int Each = 5;
+        System.Drawing.Point off = default;   // the chevron's middle, from the window's top-left
+        int clicks = 0, lost = 0, passed = 0;
+        var said = new List<string>();
+
+        (BarApp App, string Dir, System.Drawing.Point Bar) Start(int i)
+        {
+            string dir = FrameProbe.NewDir("qs-early-" + i);
+            var app = BarApp.Launch("qs-early-" + i, "light", env: new Dictionary<string, string> { ["MANTLE_TEST_QS"] = Fixture }, extra: new[] { "--bench-out=" + dir });
+            Host.LogContains(() => FrameProbe.Log(dir), "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken", 15000);
+            return (app, dir, Middle(app));
+        }
+        static System.Drawing.Point Middle(BarApp app) { var r = app.Find("bar.volume").BoundingRectangle; return new(r.Left + r.Width / 2, r.Top + r.Height / 2); }
+
+        void Round(BarApp app, string dir, System.Drawing.Point bar, string kind)
+        {
+            int shown = FrameProbe.Count(dir, Shown), opened = FrameProbe.Count(dir, Opened), given = FrameProbe.Count(dir, Passed);
+            ZOrder.Click(bar.X, bar.Y);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (FrameProbe.Count(dir, Shown) == shown) { Assert.IsTrue(sw.ElapsedMilliseconds < 4000, $"{kind}: quick settings did not show"); Thread.Sleep(1); }
+            Assert.IsTrue(FrameProbe.GetWindowRect(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings"), out var r), "no quick-settings window");
+            var at = DateTime.Now.TimeOfDay;
+            ZOrder.Click(r.Left + off.X, r.Top + off.Y);
+            clicks++;
+            bool heard = Host.Until(() => FrameProbe.Count(dir, Opened) > opened, 1500);
+            Thread.Sleep(100);   // room for a second, wrong press
+            string log = FrameProbe.Log(dir);
+            int line = log.LastIndexOf('\n', log.LastIndexOf(Shown, StringComparison.Ordinal)) + 1;
+            double ms = (at - TimeSpan.Parse(log.Substring(line, 12), System.Globalization.CultureInfo.InvariantCulture)).TotalMilliseconds;
+            int by = FrameProbe.Count(dir, Passed) - given, times = FrameProbe.Count(dir, Opened) - opened;
+            if (!heard) lost++;
+            if (by > 0) passed++;
+            said.Add($"round {clicks} ({kind}): clicked {ms:0} ms after shown: " + (!heard ? "LOST" : by > 0 ? "passed on by Mantle" : "taken by XAML"));
+            Console.WriteLine(said[^1]);
+            if (!heard) Console.WriteLine("  its log from shown on:\n" + log[line..]);
+            Assert.IsTrue(times <= 1 && by <= 1, $"one click opened the view {times} times (passed on {by} times)");
+        }
+
+        void Shut(BarApp app, string dir)
+        {
+            int parked = FrameProbe.Count(dir, Parked);
+            var bar = Middle(app);
+            ZOrder.Click(bar.X, bar.Y);
+            Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, Parked) > parked, 3000), "the panel did not close on its own button");
+        }
+
+        var (one, oneDir, _) = Start(0);
+        using (one) {
+            ClickEl(one.Find("bar.volume"));
+            Has(oneDir, Shown, "quick settings never said it was on screen");
+            IntPtr h = FrameProbe.Find(one.Proc.Id, "Mantle pop-up: Quick settings");
+            var e = El(Host.Uia.FromHandle(h), "qs.more.wifi");
+            Thread.Sleep(1500);   // its entrance and the bar's first readouts are done
+            var c = e.BoundingRectangle;
+            Assert.IsTrue(c.Width > 0, "the chevron has no place");
+            FrameProbe.GetWindowRect(h, out var r);
+            off = new(c.Left + c.Width / 2 - r.Left, c.Top + c.Height / 2 - r.Top);
+            for (int i = 0; i < Each; i++) { Shut(one, oneDir); Round(one, oneDir, Middle(one), "the parked window"); }
+        }
+        for (int i = 1; i <= Each; i++) {
+            var (app, dir, bar) = Start(i);
+            using (app) Round(app, dir, bar, "a new window");
+        }
+        string sum = $"{clicks} clicks, {lost} lost, {passed} passed on";
+        Console.WriteLine(sum);
+        Assert.AreEqual(0, lost, sum + "\n" + string.Join("\n", said));
+    }
 }
