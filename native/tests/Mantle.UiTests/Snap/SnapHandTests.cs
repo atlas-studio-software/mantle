@@ -487,26 +487,33 @@ public partial class SnapSurfaceTests
         using var run = new Run("scale", "dark");
         var a = run.Start("Quarterly plan", 60, 120);
         var b = run.Start("Team notes", 40, 330, Host.Fixture.NativeB);
-        Size Picker()
+        // the panel is the window less the room round it for its shadow (SnapSpot.RoomSide, RoomTop, RoomBelow); the face is
+        // what is inside the panel's padding. Electron's 400x268 holds 16 px of shadow on each side: a panel of 368x236.
+        (Size Panel, int Content) Picker(double scale)
         {
             run.Press(a.Hwnd, Chord);
             var w = run.Up("snap.picker", "Win+Z");
             run.HasKeys("Win+Z");
-            Rectangle face = Need(w, "snap.picker").BoundingRectangle;
-            Assert.IsTrue(Work(a.Hwnd).Contains(face), $"the picker {face} is not inside the work area");
-            return face.Size;
+            Rectangle all = w.BoundingRectangle, face = Need(w, "snap.picker").BoundingRectangle;
+            int By(double dip) => (int)Math.Round(dip * scale);
+            var panel = Rectangle.FromLTRB(all.Left + By(44), all.Top + By(26), all.Right - By(44), all.Bottom - By(88));
+            Assert.IsTrue(Work(a.Hwnd).Contains(panel), $"the picker {panel} is not inside the work area");
+            Assert.IsTrue(panel.Contains(face), $"the picker's content {face} is not inside its panel {panel}");
+            return (panel.Size, face.Width);
         }
-        Size at100 = Picker();
-        Assert.IsTrue(Math.Abs(at100.Width - 400) <= 2 && Math.Abs(at100.Height - 268) <= 2, $"at 100 % the picker is {at100}, not 400x268");
+        var (at100, in100) = Picker(1);
+        Assert.IsTrue(Math.Abs(at100.Width - 368) <= 2 && Math.Abs(at100.Height - 236) <= 2, $"at 100 % the picker is {at100}, not 368x236");
+        Assert.IsTrue(Math.Abs(in100 - 340) <= 2, $"at 100 % the picker's content is {in100} wide, not 340");
         Type(VirtualKeyShort.ESCAPE);
         run.Gone("Esc");
         string set = FrameProbe.SetScale(125);
         Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), "the display's scale could not be changed: " + set);
         Assert.IsTrue(Host.Until(() => FrameProbe.PrimaryScale() == 125, 8000), "the display is not at 125 %");
         Thread.Sleep(2500);
-        Size at125 = Picker();
+        var (at125, in125) = Picker(1.25);
         Host.Screenshot("snap-hand-125-picker");
-        Assert.IsTrue(Math.Abs(at125.Width - 500) <= 3 && Math.Abs(at125.Height - 335) <= 3, $"at 125 % the picker is {at125}, not 500x335\n" + run.Tail());
+        Assert.IsTrue(Math.Abs(at125.Width - 460) <= 3 && Math.Abs(at125.Height - 295) <= 3, $"at 125 % the picker is {at125}, not 460x295\n" + run.Tail());
+        Assert.IsTrue(Math.Abs(in125 - 425) <= 3, $"at 125 % the picker's content is {in125} wide, not 425\n" + run.Tail());
         Type(VirtualKeyShort.KEY_1);
         Type(VirtualKeyShort.RETURN);
         Fills(run, a, 0, 0, 0.5, 1, "the left half at 125 %");
