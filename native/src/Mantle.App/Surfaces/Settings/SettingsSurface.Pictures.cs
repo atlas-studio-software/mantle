@@ -210,15 +210,24 @@ internal sealed partial class SettingsSurface
 
     sealed class PictureCtl : RowCtl
     {
-        readonly Ellipse _pic = new() { Width = 96, Height = 96, Visibility = Visibility.Collapsed };
+        readonly FrameworkElement _pic;
         readonly TextBlock _stand, _t;
+        readonly double _w;
         string? _src = "\u0001";
-        public PictureCtl(SettingsSurface s, RowView v) : base(s, v)
+        public PictureCtl(SettingsSurface s, RowView v, PictureRow d) : base(s, v, wide: d.Wide)
         {
-            _stand = s.Glyph("\uE77B", 40);
+            bool wide = d.Wide;
+            _w = wide ? 320 : 96;
+            double h = wide ? 180 : 96;
+            _stand = s.Glyph(wide ? "\uE91B" : "\uE77B", 40);
             _stand.HorizontalAlignment = HorizontalAlignment.Center;
-            Side.Children.Add(new Ellipse { Width = 96, Height = 96, Fill = s.B("LvBarFillOn") });
-            Side.Children.Add(_stand); Side.Children.Add(_pic);
+            _pic = wide ? new Border { CornerRadius = new CornerRadius(8) } : new Ellipse();
+            _pic.Visibility = Visibility.Collapsed;
+            var box = new LauncherGrid(AutomationControlType.Image) { Width = _w, Height = h, HorizontalAlignment = HorizontalAlignment.Left };
+            Named(box, "settings.picture." + v.Id, v.Label.Length > 0 ? v.Label : "Picture");
+            box.Children.Add(wide ? new Border { CornerRadius = new CornerRadius(8), Background = s.B("LvBarFillOn") } : new Ellipse { Fill = s.B("LvBarFillOn") });
+            box.Children.Add(_stand); box.Children.Add(_pic);
+            Side.Children.Add(box);
             _t = ValueText(12, "LvBarInk2");
             Text.Children.Insert(1, _t);
         }
@@ -229,8 +238,9 @@ internal sealed partial class SettingsSurface
             string? src = (V.Data as PictureData)?.Source;
             if (src == _src) return;
             _src = src;
-            Picture(src, 96, pic => { if (_src == src) { _pic.Fill = new ImageBrush { ImageSource = pic, Stretch = Stretch.UniformToFill }; Seen(true); } }, () => { if (_src == src) Seen(false); });
+            Picture(src, _w, pic => { if (_src == src) { Paint(new ImageBrush { ImageSource = pic, Stretch = Stretch.UniformToFill }); Seen(true); } }, () => { if (_src == src) Seen(false); });
         }
+        void Paint(Brush b) { if (_pic is Border w) w.Background = b; else ((Ellipse)_pic).Fill = b; }
         void Seen(bool on) { _pic.Visibility = on ? Visibility.Visible : Visibility.Collapsed; _stand.Visibility = on ? Visibility.Collapsed : Visibility.Visible; }
     }
 

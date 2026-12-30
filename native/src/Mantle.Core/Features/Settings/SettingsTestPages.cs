@@ -100,7 +100,8 @@ public static class SettingsTestPages
                 new ThemeCardsRow("ex.themes", "Themes")
                 { From = "x", Write = Set("theme"), Show = r => new Look { Value = r["x"].Value("theme"), Data = new TilesData(
                   [new("day", "Day") { Colours = ["#F3F3F3", "#2F6FDE", "#1B1B1B"] }, new("night", "Night") { Colours = ["#202020", "#7FB0FF", "#FFFFFF"] }]) } },
-                new PictureRow("ex.picture", "Your picture") { From = "x", Show = _ => new Look { Value = "None", Data = new PictureData(null) } }),
+                new PictureRow("ex.picture", "Your picture") { From = "x", Show = _ => new Look { Value = "None", Data = new PictureData(null) } },
+                new PictureRow("ex.wall", "Your background") { Wide = true, From = "x", Show = _ => new Look { Data = new PictureData(System.IO.Path.Combine(AppContext.BaseDirectory, "icons", "mantle-settings.ico")) } }),
             new("Text",
                 new SliderRow("ex.textsize", "Text size") { From = "x", Min = 100, Max = 225, Unit = "%", Show = r => Of(r, "textsize"), Write = Set("textsize") },
                 new TextPreviewRow("ex.preview", "Preview") { Sample = "Sample text", Follows = "ex.textsize" },
@@ -124,7 +125,9 @@ public static class SettingsTestPages
     static PageDef Late() => new("late", "A read that fails first")
     {
         Order = 30, Reads = [Read.Verb("late", "x.late")],
-        Groups = [new(null, new StatusRow("ex.late", "Battery") { From = "late", ReadLead = "The battery", Show = r => Look.Of(r["late"].Value("state")) })],
+        Groups = [new(null, new StatusRow("ex.late", "Battery") { From = "late", ReadLead = "The battery", Show = r => Look.Of(r["late"].Value("state")) }),
+            // a link to a row its page does not have
+            new("Links", new ButtonRow("ex.lost", "A row that is gone") { Text = "Open", Go = new(Section, "rows", "ex.nothere") })],
     };
 
     /// The section as the generator would list it. Its last page throws while it is made: one page down, never the window.

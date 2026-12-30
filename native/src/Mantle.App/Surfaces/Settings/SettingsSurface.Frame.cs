@@ -361,7 +361,7 @@ internal sealed partial class SettingsSurface
     {
         if (_back.IsEnabled != v.CanBack) { _back.IsEnabled = v.CanBack; _back.Opacity = v.CanBack ? 1 : .45; }
         if (_qPending == 0 && v.Query != _lastQ) { _lastQ = v.Query; _q.Text = v.Query; _q.SelectionStart = v.Query.Length; }
-        IReadOnlyList<string> crumb = v.Found != null ? new[] { v.Title.Length > 0 ? v.Title : "Results for " + v.Query } : v.Crumb.Count > 0 ? v.Crumb : new[] { v.Title };
+        IReadOnlyList<string> crumb = v.Found != null ? new[] { "Results for \u201C" + v.Query + "\u201D" } : v.Crumb.Count > 0 ? v.Crumb : new[] { v.Title };
         if (_crumbDrawn != null && _crumbDrawn.SequenceEqual(crumb)) return;
         _crumbDrawn = crumb;
         _crumb.Children.Clear();
@@ -553,7 +553,7 @@ internal sealed partial class SettingsSurface
     {
         Text(_notSearched, v.NotSearched);
         var f = v.Found!;
-        if (_foundDrawn != null && f.None == _foundDrawn.None && f.All.SequenceEqual(_foundDrawn.All) && (!f.None || _foundNone.Tag as string == v.Query)) { _foundDrawn = f; return; }
+        if (_foundDrawn != null && f.None == _foundDrawn.None && f.All.SequenceEqual(_foundDrawn.All) && _foundNone.Tag as string == v.Query) { _foundDrawn = f; return; }
         _foundDrawn = f;
         var cells = new List<Blocks.Cell>();
         foreach (var (head, finds) in new[] { ("In Mantle Settings", f.Mantle), ("Windows Settings", f.Windows) })
@@ -561,7 +561,10 @@ internal sealed partial class SettingsSurface
             if (finds.Count == 0) continue;
             cells.Add(new("head " + head, head, () => Head(head)) { Height = 38 });
             foreach (var x in finds)
-                cells.Add(new(x.Id, x, () => LinkRow("settings.found." + x.Id, FindGlyph(x), x.Label, x.Sub, x.InWindows ? "\uE8A7" : null, () => SettingsDesk.Do(m => m.Follow(x.To, x.Uri)), 50)));
+            {
+                var mark = SettingsSearch.Marked(x.Label, v.Query);
+                cells.Add(new(x.Id, (x, mark), () => LinkRow("settings.found." + x.Id, FindGlyph(x), x.Label, x.Sub, x.InWindows ? "\uE8A7" : null, () => SettingsDesk.Do(m => m.Follow(x.To, x.Uri)), 50, mark: mark)));
+            }
         }
         _found.Set(cells);
         _found.Visibility = cells.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

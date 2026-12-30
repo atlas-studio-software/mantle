@@ -187,6 +187,7 @@ public class PersonalizationPagesTests
         using var t = Open(BackgroundPage.Page, road);
         Assert.Equal(("Picture", "lake.jpg", "Fit", "10 minutes"), (Shown(t[Bg + "kind"]), t[Bg + "picture"].Value.Text, Shown(t[Bg + "fit"]), Shown(t[Bg + "interval"])));
         Assert.True(t.Has(Bg + "preview"));
+        Assert.Equal((@"C:\Pics\lake.jpg", true), (((PictureData)t[Bg + "preview"].Data!).Source, ((PictureRow)t[Bg + "preview"].Def).Wide));
         t.Page.Change(Bg + "kind", "solid");
         Assert.Equal(Set("solid", "\"#112233\""), road.Last("perso.set"));
         Assert.False(t.Has(Bg + "preview")); Assert.False(t.Has(Bg + "picture"));
@@ -358,6 +359,7 @@ public class PersonalizationPagesTests
         using var t = Open(ColorsPage.Page, road);
         Assert.Equal(("own", 212d, true), (t[Co + "accent-mode"].Value.Text, t[Co + "accent-hue"].Value.Number, t[Co + "accent-hue"].Disabled));
         Assert.Equal("Pick Custom hue to choose one", t[Co + "accent-hue"].Info);
+        Assert.IsType<AccentData>(t[Co + "accent-mode"].Data);   // the spot of the accent now, before the choice
         t.Page.Change(Co + "accent-mode", "custom");
         Assert.Equal(("""look.accent {"hue":212}""", false), (road.Last("look.accent"), t[Co + "accent-hue"].Disabled));
         t.Page.Change(Co + "accent-hue", 40);
@@ -474,6 +476,7 @@ public class PersonalizationPagesTests
         using var t = Open(LockScreenPage.Page, road);
         Assert.Equal("lock.jpg", t[Lk + "picture"].Value.Text);
         Assert.True(t.Has(Lk + "preview"));
+        Assert.Equal((@"C:\Pics\lock.jpg", true), (((PictureData)t[Lk + "preview"].Data!).Source, ((PictureRow)t[Lk + "preview"].Def).Wide));
         Assert.Equal((false, "Not set yet: Windows' default applies", true), (t[Lk + "spotlight"].Value.On, t[Lk + "spotlight"].Info, t[Lk + "facts"].Value.On));
         t.Page.Change(Lk + "spotlight", true);
         Assert.Equal((Set("spotlight", "true"), true, null), (road.Last("perso.set"), t[Lk + "spotlight"].Value.On, t[Lk + "spotlight"].Info));

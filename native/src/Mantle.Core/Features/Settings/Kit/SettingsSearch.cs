@@ -110,6 +110,14 @@ public sealed class SettingsSearch
         return new(hits.Where(f => !f.InWindows).Take(most).ToArray(), hits.Where(f => f.InWindows).Take(most).ToArray());
     }
 
+    /// The part of a result's name that was typed, which is drawn marked. Null when it was found by its other words.
+    public static (int At, int Length)? Marked(string label, string? query)
+    {
+        var q = (query ?? "").Trim();
+        int at = q.Length == 0 ? -1 : label.IndexOf(q, StringComparison.OrdinalIgnoreCase);
+        return at < 0 ? null : (at, q.Length);
+    }
+
     internal static string Norm(string? s)
     {
         var b = new StringBuilder();

@@ -74,7 +74,7 @@ public static class BackgroundPage
                 },
                 new PictureRow(P + "preview", "Windows' background picture")
                 {
-                    From = "bg", ReadLead = Lead,
+                    Wide = true, From = "bg", ReadLead = Lead,
                     Show = r => r["bg"].Text("kind") == "picture" && r["bg"].Yes("pictureExists") ? new Look { Data = new PictureData(r["bg"].Text("picture")) } : Look.Hide,
                 },
                 new ChoiceRow(P + "fit", "Choose a fit for your desktop image")

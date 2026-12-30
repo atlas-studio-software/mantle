@@ -51,7 +51,7 @@ internal sealed partial class SettingsSurface
             ListRow => new ListCtl(this, v),
             DisplayMapRow => new MapCtl(this, v),
             TextPreviewRow t => new PreviewCtl(this, v, t),
-            PictureRow => new PictureCtl(this, v),
+            PictureRow p => new PictureCtl(this, v, p),
             WallpaperGridRow w => new WallpaperCtl(this, v, w),
             ThemeCardsRow => new ThemeCtl(this, v),
             FontListRow f => new FontCtl(this, v, f),
@@ -316,6 +316,7 @@ internal sealed partial class SettingsSurface
         readonly Grid _line = new() { ColumnSpacing = 2 };
         readonly LauncherGrid _track = new(AutomationControlType.List);
         readonly List<ToggleButton> _btns = new();
+        LauncherGrid? _spot;
         IReadOnlyList<Option> _options = Array.Empty<Option>();
         readonly bool _wide;
         static bool Wide(RowView v) => v.Options.Sum(o => o.Label.Length) > 34;
@@ -330,11 +331,23 @@ internal sealed partial class SettingsSurface
             Named(_track, "settings.row." + v.Id, v.Label);
             Side.Children.Add(_track);
         }
+
+        /// The accent as it is now: its brush is repainted in place, so the spot follows the hue by itself.
+        void Spot()
+        {
+            if (_spot != null || V.Data is not AccentData) return;
+            _spot = new LauncherGrid(AutomationControlType.Image) { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 12, 0), Background = S.B(OwnedInk.AccentKey), VerticalAlignment = VerticalAlignment.Center };
+            Named(_spot, "settings.accent." + V.Id, "Mantle's accent now");
+            Side.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); Side.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(_track, 1);
+            Side.Children.Add(_spot);
+        }
         protected override DependencyObject? Teller => _track;
         protected override void Enable(bool on) { foreach (var b in _btns) b.IsEnabled = on; }
         public override void Focus() => (_btns.FirstOrDefault(b => b.IsChecked == true) ?? _btns.FirstOrDefault())?.Focus(FocusState.Programmatic);
         protected override void Show(RowView? old)
         {
+            Spot();
             if (!_options.SequenceEqual(V.Options))
             {
                 bool had = S.Has(_line);

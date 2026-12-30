@@ -93,7 +93,7 @@ public static class ColorsPage
                 {
                     From = "look", ReadLead = LookLead, Help = "Mantle's own accent, or one hue for all three apps", Style = ChoiceStyle.Segmented,
                     Options = [new("own", "Mantle's own"), new("custom", "Custom hue")],
-                    Show = r => Bad(r) ?? Shut(r["look"], Own(r["look"]) ? "own" : "custom") with { Info = r["look"].Text("theme") == "light" ? "Applies to the dark look; light keeps its own colours" : null },
+                    Show = r => Bad(r) ?? Shut(r["look"], Own(r["look"]) ? "own" : "custom") with { Data = new AccentData(), Info = r["look"].Text("theme") == "light" ? "Applies to the dark look; light keeps its own colours" : null },
                     Write = Send("look.accent", (p, v) => new JsonObject { ["hue"] = v.Text == "own" ? null : (int)(p.Readings.ValueOf(P + "accent-hue").Number ?? Hue) }, x => Own(x) ? "own" : "custom"),
                     Keywords = "accent hue colour color custom mantle helm quartz look sync", SearchLabel = "Mantle accent",
                 },

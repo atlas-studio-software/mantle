@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -169,8 +170,17 @@ internal sealed partial class SettingsSurface
         return b;
     }
 
+    /// The typed part of a result's name, in the accent and heavier.
+    void Mark(TextBlock t, string s, int at, int length)
+    {
+        t.Text = "";
+        if (at > 0) t.Inlines.Add(new Run { Text = s[..at] });
+        t.Inlines.Add(new Run { Text = s.Substring(at, length), Foreground = B(OwnedInk.AccentKey), FontWeight = FontWeights.SemiBold });
+        if (at + length < s.Length) t.Inlines.Add(new Run { Text = s[(at + length)..] });
+    }
+
     /// A quiet, flat row that goes somewhere: icon, words, a second line, a glyph at the right.
-    internal Button LinkRow(string id, string? icon, string title, string? help, string? end, Action act, double height = 56, string? warn = null)
+    internal Button LinkRow(string id, string? icon, string title, string? help, string? end, Action act, double height = 56, string? warn = null, (int At, int Length)? mark = null)
     {
         var g = new Grid { ColumnSpacing = 14, Padding = new Thickness(16, 6, 16, 6) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -178,7 +188,9 @@ internal sealed partial class SettingsSurface
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (icon != null) g.Children.Add(Glyph(icon));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        text.Children.Add(Words(title));
+        var name = Words(title);
+        if (mark is { } m) Mark(name, title, m.At, m.Length);
+        text.Children.Add(name);
         if (!string.IsNullOrEmpty(help)) text.Children.Add(Words(help, 12, "LvBarInk2"));
         if (!string.IsNullOrEmpty(warn)) text.Children.Add(Words(warn, 12, "LvBarWarn"));
         Grid.SetColumn(text, 1);

@@ -68,7 +68,7 @@ public static class LockScreenPage
                 },
                 new PictureRow(P + "preview", "Lock screen picture now")
                 {
-                    From = "lock", ReadLead = Lead,
+                    Wide = true, From = "lock", ReadLead = Lead,
                     Show = r => r["lock"].Has("picture") && r["lock"].Yes("pictureExists") ? new Look { Data = new PictureData(r["lock"].Text("picture")) } : Look.Hide,
                 },
                 new TextRow(P + "path", "Use a picture from its path")

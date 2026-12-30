@@ -153,9 +153,15 @@ public sealed record TextPreviewRow(string Id, string Label) : RowDef(Id, Label)
 }
 
 /// A picture beside its words (the account picture). Value = the words ("Set", "Default").
-public sealed record PictureRow(string Id, string Label) : RowDef(Id, Label);
+public sealed record PictureRow(string Id, string Label) : RowDef(Id, Label)
+{
+    /// A wide picture under its words (a wallpaper), 16 to 9 with small round corners; else a round one at the right (a face).
+    public bool Wide { get; init; }
+}
 /// A picture file, or a <c>data:</c> address of one. Null = the drawn stand-in.
 public sealed record PictureData(string? Source) : RowData;
+/// A round spot of the colour Mantle accents with now, before a segmented choice.
+public sealed record AccentData : RowData;
 
 /// <summary>"Keep these display settings?": a change that goes back by itself unless it is kept. Nothing waiting (no
 /// <see cref="PendingData"/>) = no buttons, and no row either unless it has a value ("Put back"). The row only counts down and sends the answer. Whoever made the change
