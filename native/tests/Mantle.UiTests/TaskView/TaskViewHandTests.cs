@@ -559,6 +559,8 @@ public class TaskViewLiveTests
                 try { ClickTile(w, "Report"); Closed("a click on a tile"); }
                 finally { Volatile.Write(ref stop, true); look.Join(1000); Console.WriteLine("TV-DIALOG in front: " + string.Join(" ", fronts)); }
                 Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == dialog, 4000, 20), $"the open dialog does not have the keyboard ({(Win32.GetForegroundWindow() == main ? "its owner has" : Host.InFront(m.Proc))})");
+                var kept = Stopwatch.StartNew();
+                Assert.IsFalse(Host.Until(() => Win32.GetForegroundWindow() != dialog, 1500, 20), $"the dialog lost the keyboard again after {kept.ElapsedMilliseconds} ms ({Who(Win32.GetForegroundWindow())} has it)");
             });
             parts.Do("minimised", () => {
                 TaskViewLiveNative.ShowWindow(a.Hwnd, 6);

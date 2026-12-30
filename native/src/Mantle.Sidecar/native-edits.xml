@@ -53,4 +53,32 @@
     <find>ReportDpi();</find>
     <replace>ReportDpi(); GameMode.WarmScan(); Desktops.Warm();</replace>
   </edit>
+  <!-- A dialog belongs to its window whatever its style. GetAncestor(GA_ROOTOWNER) follows the owner only of a window with the
+       pop-up style; a Windows Forms dialog has an owner without it and counted as a stranger: raising its window was called
+       refused although the dialog was in front, and Alt+Tab ordered its list as if the window in front were none of them. Both hold
+       only windows without an owner, so the top owner is the listed window. -->
+  <edit file="Windows.cs">
+    <find>public static string Focus(IntPtr hwnd) { return Focus(hwnd, null); }</find>
+    <replace>public static string Focus(IntPtr hwnd) { return Focus(hwnd, null); } internal static IntPtr TopOwner(IntPtr h) { IntPtr at = h; for (int i = 0; i &lt; 32; i++) { IntPtr up = Win32.GetAncestor(at, Win32.GA_ROOTOWNER); if (up != IntPtr.Zero) at = up; up = Win32.GetWindow(at, Win32.GW_OWNER); if (up == IntPtr.Zero) break; at = up; } return at; }</replace>
+  </edit>
+  <edit file="Windows.cs">
+    <find>if (ForegroundRoot() == root) return true;</find>
+    <replace>if (ForegroundRoot() == root || TopOwner(Win32.GetForegroundWindow()) == root) return true;</replace>
+  </edit>
+  <edit file="AltTab.cs">
+    <find>IntPtr root = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
+    <replace>IntPtr root = WindowList.TopOwner(hwnd);</replace>
+  </edit>
+  <edit file="AltTab.cs">
+    <find>fgRoot = fg == IntPtr.Zero ? IntPtr.Zero : Win32.GetAncestor(fg, Win32.GA_ROOTOWNER);</find>
+    <replace>fgRoot = WindowList.TopOwner(fg);</replace>
+  </edit>
+  <edit file="AltTab.cs">
+    <find>IntPtr r = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
+    <replace>IntPtr r = WindowList.TopOwner(hwnd);</replace>
+  </edit>
+  <edit file="Desktops.cs">
+    <find>IntPtr r = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
+    <replace>IntPtr r = WindowList.TopOwner(hwnd);</replace>
+  </edit>
 </edits>

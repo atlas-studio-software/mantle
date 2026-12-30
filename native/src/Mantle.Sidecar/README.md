@@ -10,7 +10,8 @@ the **same files**, so the native app can use that code while the Electron build
   class library, in all three define variants of `build.ps1` (winmd, winrt, none). Nothing in
   `sidecar/` was edited and nothing is copied.
 - Since 2026-12-29 native's helper differs in a few lines (`native-edits.xml`, each with its reason: Mantle's own app windows
-  in the window lists; `keys` also knows win+v and win+p; the first game scan starts after the ready line). The files it
+  in the window lists; `keys` also knows win+v and win+p; the first game scan starts after the ready line;
+  a dialog belongs to its window whatever its style). The files it
   names are compiled from edited copies, here and in the exe that ships (`native/tools/build-helper.ps1`); `sidecar/`
   itself stays as Electron has it.
 - It takes **3 shim files** in `Shims/` (AclCompat, FileStreamShadow, WinRtCompat; this folder only,
@@ -53,7 +54,7 @@ and `tests/inproc.txt`; with `-ProveEdits` the same again under `native/out/side
 | setting | value | why |
 | --- | --- | --- |
 | `TargetFramework` | `net10.0-windows10.0.26100.0` | The CsWinRT projection of the Windows SDK replaces `build.ps1`'s raw winmd references. **26100, not 22621**: Recorder.cs uses `GraphicsCaptureSession.IncludeSecondaryWindows` / `MinUpdateInterval` (CS1061 on 22621). A project that references this library needs 26100+ too (Mantle.App is on 22621 today). `TargetPlatformMinVersion` stays 19041. |
-| `Compile` | `..\..\..\sidecar\*.cs` with `Link=` | linked; the files `native-edits.xml` names (`NativeEditedFiles`: AltTab.cs, Desktops.cs, Keys.cs, GameMode.cs, Program.cs) are compiled from the edited copy in `obj\native-edits`; `SidecarExcludeFiles` (empty) is the exclude list |
+| `Compile` | `..\..\..\sidecar\*.cs` with `Link=` | linked; the files `native-edits.xml` names (`NativeEditedFiles`: AltTab.cs, Desktops.cs, Keys.cs, GameMode.cs, Program.cs, Windows.cs) are compiled from the edited copy in `obj\native-edits`; `SidecarExcludeFiles` (empty) is the exclude list |
 | defines | `SidecarVariant`: winmd = `MANTLE_WINMD;MANTLE_UIA` (default, the shipped `-NoUnion` build), winrt = `MANTLE_WINRT;MANTLE_UIA` (a csc build on a box with the Windows SDK), none = `MANTLE_UIA` | the same code paths as each csc variant |
 | `UseWindowsForms`, `UseWPF` | true | WinForms (the message loop, Screen, Clipboard, Drawing); WPF only for UIAutomationClient/Types (TrayUia, MenuBar, Emoji) |
 | packages | System.Management, System.Data.OleDb, System.ServiceProcess.ServiceController 10.0.0 | GAC assemblies in the Framework (`/r:` in build.ps1), Windows-only packages in .NET |
