@@ -270,6 +270,6 @@ public partial class LauncherTests
         r.Press(VirtualKeyShort.RETURN);
         r.Is(() => r.Text("launcher.note").Contains("would open", StringComparison.OrdinalIgnoreCase), "Enter on the real web row said: " + r.Text("launcher.note"), 10000);
         Assert.IsTrue(r.Up_, "a rehearsal closed it");
-        Assert.AreEqual(0, r.Times("asked "), "an answer was the test's");
+        Assert.AreEqual(0, r.Times(": launcher: asked "), "an answer was the test's");   // not "icons for N app rows (N asked in …)"
     }
 }

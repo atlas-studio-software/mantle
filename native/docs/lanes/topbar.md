@@ -441,6 +441,22 @@ this area.
 
 ## Part 10 (lane native-r8-tbkeys, same branch): the inactive first show AND the bar's keys (TOP-221)
 
+- **CORRECTED 12-30 (lane n-keys): the cause below was wrong, and `Prime`, `FrontHold` and `KeysOnPress` are gone.** A window
+  that was never activated hears its keys: run 20261230-015018-36464e pressed ArrowRight on the bar primed, not primed and
+  hidden while in front, after a click and after being put in front, and each time the Win32 focus was on the
+  `InputSiteWindowClass` and the key arrived. The two red tests were not deaf bars either. The menus and the stat test took a
+  line of an earlier press for the answer to their own click, so their arrow keys went out before the click was handled
+  (keys and pointer reach XAML by separate queues; the keys were handled about 100 ms before the press); the held test
+  waited for a log sentence that nothing says when a click lands inside the window.
+- **The rule now** (`Shell/Windows/KeysHome.cs`, `Mantle.Core/Platform/KeysRule.cs`): after a press in a window, after its
+  activation and after `Focus.Raise`, look where the thread's keyboard focus is; in front with the focus on the frame or on
+  nothing it is put on the input window. That is the one deafness there is, and it can happen when Windows gives the front on
+  the second ask. It holds for every window shown by `QuietShow`, except those that never take keys.
+- **What the old first show took** (same run, `FrontKeptTests` with controls): with a full-screen window in front the old
+  `Activate()` of the six windows tested there (the on-top toast, the screenshot card, the emoji panel, the volume pop-up, the
+  desktop's menu, the banner) took the front never, so step 113 was tidying for them. The bottom bar's own first show at the
+  app's start did take it, in 7 of 8 starts: there it was a real fault.
+
 - **Cause.** WinUI takes keys into a window's XAML only once `Window.Activate()` has run on that window. Part 9's
   first show (`AppWindow.Show(false)`) never ran it. Later activations (a click, UIA's focus) still raised Activated, and the
   XAML focus sat on the pressed button, but no key arrived. An Activate at the first press, on a window
@@ -464,10 +480,7 @@ this area.
   also part 9's other casualties at 3fe8a087: the strip menu's bottom-rows test and the quick settings password-field
   test). Its artifacts did not come back (the laptop's disk was full); the judgement is the log's NATIVE-CI line.
   TOP-221 (showInactive) is done on this branch.
-- **Not from under a game (lane n-front):** `Prime` first asks Core's `FrontHold`. With a game, a full-screen app or a window of
-  Mantle's own in front it waits, says why once, and runs when the hidden bar next comes up. A bar already up without it takes the
-  Activate at WM_MOUSEACTIVATE, before Windows puts it in front (`KeysOnPress`; not proven in a run yet).
-- **Open:** a rest / wake (game mode) makes the AtStart surfaces again, so the bar's Prime runs then too. Outside CI
+- **Open (settled 12-30: there is no Prime any more, so nothing of this can happen):** a rest / wake (game mode) makes the AtStart surfaces again, so the bar's Prime runs then too. Outside CI
   it can take the foreground for a moment and hand it back, as the old first show did at that point. A pop-up open at
   that very moment would lose the keyboard. Live start: the bar is made when the surfaces start (before the
   sidecar is ready), so a pop-up opened in Mantle's first second meets only the inactive first show. The startup lane's

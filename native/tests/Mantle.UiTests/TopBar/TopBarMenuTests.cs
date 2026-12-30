@@ -67,6 +67,9 @@ public partial class TopBarSurfaceTests
         Assert.IsTrue(Host.Until(() => Height(bar) == barPx, 4000), "the window did not shrink back after the submenu's pick");
 
         // the keyboard after a real click on the glyph: Down x3, Enter runs "Windows Settings…" (TOP-083, TOP-087)
+        // A click and a key reach WinUI by two queues, so keys sent right behind a click can be handled before it (run
+        // 20261230-015018-36464e: three Downs 100 ms ahead of the press they were for, all lost to a menu not open yet). The
+        // glyph's menu was open earlier in this test, so only a line that is NEW since the click says the press was handled.
         // (as TopBarStatTests: a bar handed the foreground takes keys only once it says where they go; run 43825704178
         // sent them straight after Foreground and none arrived)
         // r3-all fix (t_c24578): the "keys go to" count is taken BEFORE the click, and after it the test ALWAYS waits for a
@@ -76,10 +79,11 @@ public partial class TopBarSurfaceTests
         var glyph = Find(win, "topbar.title.mantle").BoundingRectangle;
         bool frontBefore = Win32.GetForegroundWindow() == bar;
         int acts = Count(app.Log, "topbar: window activated; keys go to ");
+        int pressed = Count(app.Log, "topbar: title pressed: mantle (open;"), downs = Count(app.Log, "topbar: key: ArrowDown");
         // lane flake-explain (step 2): a foreign window in front ends the case Inconclusive, naming it
         using var guard = new ForegroundGuard("topbar-menus", app.Proc.Id);
         ZOrder.Click(glyph.Left + glyph.Width / 2, glyph.Top + glyph.Height / 2);
-        Host.LogContains(() => app.Log, "topbar: menu opened: mantle", "a real click on the glyph did not open its menu", 4000);
+        Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: title pressed: mantle (open;") > pressed, 4000), "a real click on the glyph did not open its menu. Log:\n" + Tail(app.Log));
         if (Win32.GetForegroundWindow() != bar)
         {
             Console.WriteLine("the click did not give the bar the foreground; asking for it");
@@ -99,7 +103,7 @@ public partial class TopBarSurfaceTests
         string keysSaid = $"SendInput took {sent} of 6 key events; in front before: {(fgBefore == bar ? "the top bar" : "'" + Win32.Title(fgBefore) + "'")} 0x{fgBefore.ToInt64():X}, " +
                           $"after: {(fgAfter == bar ? "the top bar" : "'" + Win32.Title(fgAfter) + "'")} 0x{fgAfter.ToInt64():X}";
         Console.WriteLine("keys: " + keysSaid);
-        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowDown", StringComparison.Ordinal), 4000), "the bar got no key (" + keysSaid + "). Log:\n" + Tail(app.Log));
+        guard.Require(Host.Until(() => Count(app.Log, "topbar: key: ArrowDown") >= downs + 3, 4000), "the bar's menu did not get the three keys (" + keysSaid + "). Log:\n" + Tail(app.Log));
         FrameProbe.Tap(0x0D);
         Host.LogContains(() => app.Log, "topbar: menu pick: Windows Settings… -> topbar.winSettings: dry run (--test): would have opened Windows Settings (ms-settings:)", "Enter did not run the second row", 4000);
         // Right walks to the next title; Escape closes and hands the keyboard back (TOP-084, TOP-086)
@@ -107,15 +111,17 @@ public partial class TopBarSurfaceTests
         var appT = Find(win, "topbar.title.app").BoundingRectangle;
         frontBefore = Win32.GetForegroundWindow() == bar;
         acts = Count(app.Log, "topbar: window activated; keys go to ");
+        pressed = Count(app.Log, "topbar: title pressed: app (open;");
+        int rights = Count(app.Log, "topbar: key: ArrowRight"), escapes = Count(app.Log, "topbar: menu closed (Escape; refocus yes)");
         ZOrder.Click(appT.Left + appT.Width / 2, appT.Top + appT.Height / 2);
-        Host.LogContains(() => app.Log, "topbar: title pressed: app (open;", "a real click on the app's name did not open its menu", 4000);
+        Assert.IsTrue(Host.Until(() => Count(app.Log, "topbar: title pressed: app (open;") > pressed, 4000), "a real click on the app's name did not open its menu. Log:\n" + Tail(app.Log));
         if (!frontBefore) guard.Require(Host.Until(() => Count(app.Log, "topbar: window activated; keys go to ") > acts, 4000), "the bar never said where its keys go after the click on the app's name");
         FrameProbe.Tap(0x27);
-        Host.LogContains(() => app.Log, "topbar: key: ArrowRight", "ArrowRight never arrived", 4000);
+        guard.Require(Host.Until(() => Count(app.Log, "topbar: key: ArrowRight") > rights, 4000), "ArrowRight never arrived. Log:\n" + Tail(app.Log));
         Assert.IsTrue(Host.Until(() => win.FindFirstDescendant(cf => cf.ByAutomationId("topbar.menu.0"))?.Name == "m0", 3000), "ArrowRight did not walk to File");
         Assert.AreEqual("New", NameOf(win, "topbar.menu.0.0"));
         FrameProbe.Tap(0x1B);
-        Host.LogContains(() => app.Log, "topbar: menu closed (Escape; refocus yes)", "Escape did not close the menu", 4000);
+        guard.Require(Host.Until(() => Count(app.Log, "topbar: menu closed (Escape; refocus yes)") > escapes, 4000), "Escape did not close the menu. Log:\n" + Tail(app.Log));
         Assert.IsTrue(Host.Until(() => Height(bar) == barPx, 4000), "the window did not shrink back after Escape");
         Assert.IsFalse(app.Proc.HasExited, "the app exited while its menus were used");
     }

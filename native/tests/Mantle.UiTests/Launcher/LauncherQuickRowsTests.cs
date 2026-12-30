@@ -23,7 +23,7 @@ public partial class LauncherTests
     public void Quick_links_is_a_fixed_page_of_three_groups_with_its_keys_at_the_foot_and_nothing_is_searched()
     {
         using var r = Rig.Up("uitest-launcher-quick-page", new() { ["quicklinks.open"] = Went(false, "not this time") });
-        int asked = r.Times("asked ");
+        int asked = r.Times(": launcher: asked ");
         QuickLinksOver(r);
         CollectionAssert.AreEqual(new[] { "Tools", "Open", "Power and desktop" }, Heads(r).ToArray());
         Assert.AreEqual("Letter Open  Enter Open  Esc Close", r.Hint.Trim());
@@ -36,7 +36,7 @@ public partial class LauncherTests
         Assert.AreEqual("Installed apps", r.Sel, "a key with no row moved the selection");
         Assert.AreEqual("", r.Typed, "a letter was typed in the box");
         Assert.AreEqual(18, r.Names.Count);
-        Assert.AreEqual(asked, r.Times("asked "), "Quick links asked for something");
+        Assert.AreEqual(asked, r.Times(": launcher: asked "), "Quick links asked for something");
     }
 
     [TestMethod]
