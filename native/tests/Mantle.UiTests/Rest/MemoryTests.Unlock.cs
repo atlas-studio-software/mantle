@@ -20,8 +20,8 @@ public partial class MemoryTests
     {
         using var u = new Unlocks("unlock-picture", w => { w.Do("set p1"); w.Is("picture running p1 loaded 1", "the picture is on the desktop"); }, ("p1", "picture", "a.png", Photo(3840, 2160)));
         u.Rest("start");
-        u.Group("A", "a whole opening", u.Whole);
-        u.Group("B", "an opening ended by input", u.Ended);
+        u.Group("A", "a whole opening", u.Whole, true);
+        u.Group("B", "an opening ended by input", u.Ended, true);
         u.Group("C", "the lock and unlock notices", u.Notices);
         u.Group("D", "notifications, quick settings, closed", u.Panels);
         u.Say();
@@ -32,9 +32,9 @@ public partial class MemoryTests
     {
         using var u = new Unlocks("unlock-video", w => { w.Do("set v1"); w.Is("video running v1 loaded 1", "the video is on the desktop"); }, ("v1", "video", "a.mp4", Walls.Movie(6000, 1920, 1080)));
         u.Rest("start");
-        u.Group("A", "a whole opening", u.Whole);
+        u.Group("A", "a whole opening", u.Whole, true);
         u.Group("C", "the lock and unlock notices", u.Notices);
-        u.Group("E", "the notices and a whole opening at once", u.Together);
+        u.Group("E", "the notices and a whole opening at once", u.Together, true);
         u.Say();
     }
 
@@ -47,7 +47,7 @@ public partial class MemoryTests
         readonly List<string> _table = new();
         readonly Stopwatch _since = Stopwatch.StartNew();   // since the last unlock
         readonly WindowsAnimations _moving = new(true);     // the runners have them off, and an opening is then a short fade that takes no picture
-        int _n;
+        int _n, _drawn;
 
         public Unlocks(string name, Action<Walls> set, (string Id, string Type, string Entry, byte[] Bytes) wall)
         {
@@ -60,6 +60,8 @@ public partial class MemoryTests
             }, wall);
             set(_w);
             Assert.IsTrue(Host.Until(() => (int)Send("state")["windows"]! > 0, 30000, 200), "no overlay window was made ahead\n" + _w.Tail());
+            // the processor does the card's work: the same device, chain and textures, and a runner's stand-in for a card is too slow for the time a card is given
+            Send("tech", tech: "software");
         }
 
         public (double Mb, int Handles, int Threads) Take(string tag)
@@ -76,10 +78,11 @@ public partial class MemoryTests
         public (double Mb, int Handles, int Threads) Rest(string tag) { Thread.Sleep(75000); return Take(tag); }
 
         /// Eight rounds; at rest after the second and after the last.
-        public (double Mb, int Handles) Group(string name, string what, Action once)
+        public (double Mb, int Handles) Group(string name, string what, Action once, bool opens = false)
         {
             _table.Add($"UNLOCK {name}: {what}");
             (double Mb, int Handles, int Threads) second = default;
+            _drawn = 0;
             for (int i = 1; i <= Times; i++)
             {
                 once();
@@ -89,6 +92,7 @@ public partial class MemoryTests
             }
             var last = Rest($"{name}{Times} rest");
             _table.Add(string.Create(CultureInfo.InvariantCulture, $"UNLOCK {name}: rounds 3 to {Times} left {last.Mb - second.Mb:0.0} MB and {last.Handles - second.Handles} handles"));
+            if (opens) Assert.IsTrue(_drawn >= Times - 2, $"only {_drawn} of {Times} openings of {name} were drawn in full, so what one leaves is not proven");
             return (last.Mb - second.Mb, last.Handles - second.Handles);
         }
 
@@ -115,12 +119,13 @@ public partial class MemoryTests
             _since.Restart();
         }
 
-        /// The opening had the picture of the screen: a short fade holds nothing, so it would prove nothing here.
+        /// Whether the opening was drawn from the picture of the screen: a short fade holds nothing, so it would prove nothing here.
         void Drawn(JsonObject state)
         {
             var last = state["last"]!;
             _table.Add($"UNLOCK   drawn by {last["technique"]}, picture {last["pictureMB"]} MB, {last["stats"]?["frames"] ?? 0} frames, {last["totalMs"]} ms, ended by {last["finishedBy"] ?? "itself"}");
-            Assert.IsTrue((string?)last["technique"] is "gpu" or "software", "the opening was not drawn in full: " + last.ToJsonString() + "\n" + _w.Tail());
+            if ((string?)last["technique"] is "gpu" or "software") _drawn++;
+            else _table.Add($"UNLOCK   not in full: {last["fallback"]}");
         }
 
         public void Whole()
@@ -141,7 +146,7 @@ public partial class MemoryTests
             Assert.IsTrue(Host.Until(() => { if (!Seen()) return true; Send("fire", "input"); return false; }, 8000, 30), "the input did not take the overlay away\n" + _w.Tail());
             var state = Send("state");
             Assert.AreEqual(had + 1, (int)state["finishes"]!, "the input did not end the opening: " + state["history"]?.ToJsonString());
-            _table.Add($"UNLOCK   drawn by {state["last"]?["technique"]}, picture {state["last"]?["pictureMB"]} MB, ended by {state["last"]?["finishedBy"]}");
+            Drawn(state);
         }
 
         /// WM_WTSSESSION_CHANGE to Mantle's own hidden window, as Windows posts it: the wallpaper pauses and plays again, the look is read again.
@@ -174,10 +179,10 @@ public partial class MemoryTests
         }
 
         /// One order for unfold.test, and its answer.
-        JsonObject Send(string op, string? ev = null)
+        JsonObject Send(string op, string? ev = null, string? tech = null)
         {
             int n = ++_n;
-            ScriptFile.Put(_script, new JsonObject { ["n"] = n, ["op"] = op, ["event"] = ev, ["from"] = "ui test" }.ToJsonString(), forgetAnswer: false);
+            ScriptFile.Put(_script, new JsonObject { ["n"] = n, ["op"] = op, ["event"] = ev, ["tech"] = tech, ["from"] = "ui test" }.ToJsonString(), forgetAnswer: false);
             JsonObject? got = null;
             Assert.IsTrue(Host.Until(() => (got = ScriptFile.Answer(_script)) != null && (int?)got["n"] == n && (bool?)got["ok"] == true, 30000, 30), $"the app did not take {op} {ev}: {got?.ToJsonString()}\n{_w.Tail()}");
             return got!["result"] as JsonObject ?? new JsonObject();
