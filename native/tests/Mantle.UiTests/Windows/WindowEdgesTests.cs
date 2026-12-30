@@ -125,7 +125,7 @@ public class WindowEdgesTests : ClipsKit
         Said(o);
     }
 
-    static void Said(One o) => Assert.IsFalse(o.Log().Contains("edges no smallest size"), o.Name + ": Windows refused the smallest size (see the log)");
+    static void Said(One o) => Assert.IsFalse(o.Log().Contains("has no smallest size"), o.Name + ": Windows refused the smallest size (see the log)");
 
     static Point Middle(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
 
