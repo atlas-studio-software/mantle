@@ -188,7 +188,7 @@ public partial class FilesHandTests
 
         // twelve levels deep in the smallest window: the last folders stay in view
         var b = Place(r.Hwnd);
-        var corner = new Point(b.Right - 9, b.Bottom - 9);
+        var corner = new Point(b.Right - 3, b.Bottom - 3);                  // the edges are 5 deep, as Electron's are
         FilesRun.MoveTo(corner);
         Mouse.Down(MouseButton.Left);
         try { FilesRun.MoveTo(new Point(b.X + 200, b.Y + 200), 16); Thread.Sleep(150); } finally { Mouse.Up(MouseButton.Left); }

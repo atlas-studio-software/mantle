@@ -90,6 +90,9 @@ public class WindowEdgesTests : ClipsKit
         }
         finally { Mouse.Up(MouseButton.Left); }
         Console.WriteLine($"{o.Name}, while it is sized: {sizes} sizes seen, at most {worst:P0} white along the edge");
+        string said = string.Join("; ", o.Log().Split('\n').Where(x => x.Contains("edges")).TakeLast(6).Select(x => x.Trim()));
+        if (said != "") Console.WriteLine(o.Name + ", its log on the edges: " + said);
+        Is(Rectangle.FromLTRB(a.Left, a.Top, a.Right + 24 * 6, a.Bottom + 24 * 4), At(h), $"{o.Name}, after a slow pull at the corner ({sizes} widths seen on the way; log: {said})");
         Assert.IsTrue(sizes >= 6, $"{o.Name}: the window was not drawn while it was sized ({sizes} sizes seen)");
         Assert.IsTrue(worst < .9, $"{o.Name}: a bare white band along the edge while it is sized ({worst:P0})");
         Thread.Sleep(300);
@@ -141,7 +144,8 @@ public class WindowEdgesTests : ClipsKit
         Thread.Sleep(1200);                                                // the place is kept half a second after the last change
         var kept = At(h);
         Is(Rectangle.FromLTRB(e.Left, e.Top, e.Right + 110, e.Bottom + 80), kept, o.Name + " pulled out again");
-        Reachable(o, h);
+        Reachable(o, h, false);
+        Reachable(o, h, true);
         Mouse.Click(Middle(o.El(o.Close)));
         Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(h), 5000), o.Name + ": a click in the middle of Close did not close it");
         o.Open();
@@ -182,9 +186,18 @@ public class WindowEdgesTests : ClipsKit
 
     static Point Middle(AutomationElement e) { var r = e.BoundingRectangle; return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
 
-    /// No button and no scroll bar has its middle in the band that belongs to the edges.
-    static void Reachable(One o, IntPtr h)
+    /// No button and no scroll bar has its middle in the band that belongs to the edges. A list goes on under the window's bottom,
+    /// so what the bottom cuts off counts only once the lists are at their end: then nothing may be left under the band.
+    static void Reachable(One o, IntPtr h, bool atTheEnd)
     {
+        if (atTheEnd)
+        {
+            foreach (var e in Host.Uia.FromHandle(h).FindAllDescendants(c => c.ByControlType(ControlType.Pane).Or(c.ByControlType(ControlType.List))))
+                try { if (Goes(e)) e.Patterns.Scroll.Pattern.SetScrollPercent(-1, 100); }
+                catch (Exception x) when (BarApp.Gone(x) || x is InvalidOperationException or COMException) { }
+            Thread.Sleep(600);
+            Host.Screenshot("edges-" + o.Name + "-lists-at-their-end");
+        }
         var w = At(h);
         var free = Rectangle.Inflate(w, -Px(5), -Px(5));
         var bad = new List<string>();
@@ -194,10 +207,20 @@ public class WindowEdgesTests : ClipsKit
                 var r = e.BoundingRectangle;
                 if (r.Width < 1 || r.Height < 1 || e.Properties.IsOffscreen.ValueOrDefault) continue;
                 var m = Middle(e);
-                if (w.Contains(m) && !free.Contains(m)) bad.Add($"{e.Properties.AutomationId.ValueOrDefault} {r}");
+                if (w.Contains(m) && !free.Contains(m) && !(r.Bottom >= w.Bottom - 1 && More(e))) bad.Add($"{e.Properties.AutomationId.ValueOrDefault} {r}");
             }
             catch (Exception x) when (BarApp.Gone(x)) { }
-        Assert.AreEqual("", string.Join("; ", bad), $"{o.Name}: these lie under the edges of {w}");
+        Assert.AreEqual("", string.Join("; ", bad), $"{o.Name}: these lie under the edges of {w}{(atTheEnd ? ", the lists at their end" : "")}");
+    }
+
+    static bool Goes(AutomationElement e) => e.Patterns.Scroll.PatternOrDefault is { } s && s.VerticallyScrollable.ValueOrDefault;
+
+    /// It stands in a list that can still go further down.
+    static bool More(AutomationElement e)
+    {
+        for (var up = e.Parent; up != null; up = up.Parent)
+            if (Goes(up) && up.Patterns.Scroll.Pattern.VerticalScrollPercent.ValueOrDefault < 99.5) return true;
+        return false;
     }
 
     /// The picture 200 ms after the drag has no bare band along the edges that grew: it is not one flat white or black, and it is
