@@ -391,6 +391,50 @@ public sealed class ProcessesDoTests
         Assert.StartsWith("Not minimized: Mantle could not list the windows", r.Said(Mail));   // a window's app says it
     });
 
+    [Theory]
+    [InlineData("switch", 0)]      // its own dialog is in front already
+    [InlineData("switch", 150)]
+    [InlineData("front", 150)]
+    public void A_refused_switch_that_worked_after_all_is_not_called_a_failure(string op, int late) => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(time);
+        await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
+        await r.Do("toggle", Mail);
+        await r.Do("toggle", MailChild); await r.Settle();
+        var (said, _) = await r.Refused(ShellRig.KeptFront, ms => ms >= late, () => r.Do(op, MailChild + ">w11:102"));
+        Assert.True(said.Ok, said.Reason);
+        Assert.Equal(("", op == "switch" ? 1 : 0), (r.Said(Mail), r.Minimized));
+        Assert.All(r.Looked, h => Assert.Equal("102", h));
+        Assert.InRange(r.Looked.Count, late == 0 ? 1 : 2, late == 0 ? 1 : 7);
+    });
+
+    [Theory]
+    [InlineData(ShellRig.KeptFront)]
+    [InlineData(ShellRig.KeptFront + ", and this window is not responding")]
+    public void A_refused_switch_with_another_app_in_front_is_said(string words) => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(time);
+        await r.Shell.SetAsync("minimizeOnUse", JsonValue.Create(true));
+        var (said, ms) = await r.Refused(words, _ => false, () => r.Do("switch", Draw));
+        Assert.Equal((false, "Not switched to: " + words, 0), (said.Ok, r.Said(Draw), r.Minimized));
+        Assert.InRange(r.Looked.Count, 2, 7);
+        Assert.InRange(ms, LateSwitch.WaitMs, LateSwitch.WaitMs + 200);
+    });
+
+    [Theory]
+    [InlineData("switch", "that window closed before Mantle could switch to it", false)]
+    [InlineData("switch", "access denied", false)]
+    [InlineData("switch", ShellRig.KeptFront, true)]
+    [InlineData("minimize", ShellRig.KeptFront, false)]
+    public void The_front_window_is_not_looked_at_for_another_refusal_or_in_a_test_run(string op, string words, bool test) => HostLoop.Run(async (loop, time) =>
+    {
+        var r = await Open(Make(time), test);
+        r.Fail("topbar.window", words);
+        var (said, _) = await r.Refused(words, _ => true, () => r.Do(op, Mail));
+        Assert.Equal((false, 0, 0), (said.Ok, r.Looked.Count, r.Minimized));
+        Assert.Contains(words, r.Said(Mail));
+    });
+
     // ------------------------------------------------------------------ the dump file
 
     [Fact]

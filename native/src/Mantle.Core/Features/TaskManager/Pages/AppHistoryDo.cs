@@ -112,7 +112,12 @@ public sealed partial class AppHistoryPage
         if (!list.Ok) return No($"Mantle could not list the windows ({list.Reason})");
         if (WindowOf(r, Json.Rows(list.Result, "windows").ToArray()) is not { } hwnd) return No($"{r.Name} is not running (no window of it is open on this desktop).");
         var a = await Shell.Calls.AskAsync("taskview.activate", new JsonObject { ["hwnd"] = hwnd, ["dry"] = Shell.Test, ["dryRun"] = Shell.Test }, wait, retry: false).ConfigureAwait(true);
-        if (!a.Ok) return a.NeedsAdmin ? a : No(a.Reason);
+        if (!a.Ok)
+        {
+            if (a.NeedsAdmin) return a;
+            if (!await LateSwitch.CameAfterAll(hwnd.ToString(), a.Reason, Shell.Host.InFront, Shell.Host.Clock, Shell.Test).ConfigureAwait(true)) return No(a.Reason);
+            a = OpAnswer.Yes;
+        }
         Unwrite(r);
         if (Shell.Test) return new OpAnswer(true, $"Test Mantle: {r.Name} was not opened.") { DryRun = true };
         if (Shell.Settings.MinimizeOnUse) Shell.Host.Minimize();

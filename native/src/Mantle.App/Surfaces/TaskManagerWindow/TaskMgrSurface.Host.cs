@@ -35,6 +35,7 @@ internal sealed partial class TaskMgrSurface
             Open = (what, arg) => OpenOutsideAsync(f, what, arg),
             InFiles = InFilesAsync,
             Minimize = MinimizeWindow,
+            InFront = TaskView.TaskViewOverlay.InFront,
             Browse = () => RunFileBox.PickAsync(_hwnd, _ctx.Test),
         }.WithAdminHelper());
     }
