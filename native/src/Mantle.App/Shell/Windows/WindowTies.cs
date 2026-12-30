@@ -28,6 +28,9 @@ internal sealed class WindowTies
         (_win, _kind, _hwnd) = (win, kind, WinRT.Interop.WindowNative.GetWindowHandle(win));
         Diagnostics.MemoryMeter.Made(kind, win);
         win.Closed += OnClosed;
+        CaptionWatch.Watch(_hwnd);
+        Activated((_, _) => CaptionWatch.Watch(_hwnd));
+        Changed((_, e) => { if (e.DidPresenterChange) CaptionWatch.Watch(_hwnd); });   // back from full screen it has new ones
     }
 
     public void Activated(TypedEventHandler<object, WindowActivatedEventArgs> on) { _win.Activated += on; _off.Add(() => _win.Activated -= on); }
@@ -52,8 +55,10 @@ internal sealed class WindowTies
         _off.Clear();
         Try(() => WindowFrame.Hide(_hwnd));
         // A window with the system's border and no title bar gets a hidden child window for its caption buttons, and that one outlives it
-        // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again.
-        Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
+        // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again,
+        // but not while a screen reader may still hold it: that would end Mantle (CaptionWatch.cs).
+        if (CaptionWatch.MayGo(_hwnd)) Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
+        else Host.Log.Line($"window ties: {_kind}: a program that reads windows asked for its hidden caption buttons, so they stay until Mantle ends");
         Try(() => _win.SystemBackdrop = null);
         Try(() => _win.Content = null);
         Diagnostics.MemoryMeter.Closed(_win);
