@@ -148,7 +148,8 @@ public class WallsHandTests
             Walls.Sees(at, shown, "the picture that is on the desktop as the still is taken");
             string file = w.RoadFile(w.Do("still", 30000) + ".jpg");
             using var jpg = new Bitmap(file);
-            Assert.AreEqual(Walls.ScreenW, jpg.Width, "the still is as wide as the screen");
+            // a covering picture smaller than the screen keeps its own size, as Electron's did (WallDraw.Still): whoever paints it covers the screen with it
+            Assert.AreEqual(new Size(64, 36), jpg.Size, "the still is the whole GIF, no smaller and no larger");
             for (int i = 0; i < 25; i++)
             {
                 Color c = jpg.GetPixel((i % 5 * 2 + 1) * jpg.Width / 10, (i / 5 * 2 + 1) * jpg.Height / 10);
