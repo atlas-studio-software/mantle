@@ -142,26 +142,4 @@ public class TaskSystemPagesTests
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("taskmgr.menu") == null && r.FocusedId() == "taskmgr.list", "Esc did not give the keys back to the list");
     }
-
-    [TestMethod]
-    public void Diag_a_key_soon_after_a_double_click()
-    {
-        using var r = On("services", "Services", "services-diag");
-        r.Until(() => r.Rows().Count > 0, "no rows", 15000);
-        var said = new List<string>();
-        foreach (int ms in new[] { 0, 0, 0, 0, 0, 10, 10, 10, 30, 30, 30, 60, 60, 60, 120, 120, 120, 250, 250 })
-        {
-            r.Pick(0);
-            Thread.Sleep(700);
-            Mouse.DoubleClick(TaskRun.On(r.Picked()!));
-            if (ms > 0) Thread.Sleep(ms);
-            r.Key(VirtualKeyShort.F10, TaskRun.Shift);
-            bool seen = Host.Until(() => r.Try("taskmgr.menu") != null, 1500, 20);
-            Thread.Sleep(500);
-            bool stays = r.Try("taskmgr.menu") != null;
-            said.Add($"{ms}: {(stays ? "open" : seen ? "gone" : "none")}");
-            if (stays) { r.Key(VirtualKeyShort.ESCAPE); r.Until(() => r.Try("taskmgr.menu") == null, "Esc did not close it"); }
-        }
-        Assert.Fail("diag " + string.Join(", ", said));
-    }
 }
