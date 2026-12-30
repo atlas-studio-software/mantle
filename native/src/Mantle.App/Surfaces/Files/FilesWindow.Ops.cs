@@ -228,13 +228,13 @@ internal sealed partial class FilesWindow
     void PasteInto(string dest)
     {
         if (FilesModel.IsVirtual(dest) || Cur.Kind is not ("folder" or "home")) { Toast("Nothing can be pasted here", "Open a folder first."); return; }
-        _ = Run("paste", new JsonObject { ["dest"] = dest }, new Job { Label = $"Pasting into {NameOf(dest)}", Op = "paste", Undo = MovedWords(dest), After = PickNew(dest) }, dest);
+        _ = Run("paste", new JsonObject { ["dest"] = dest }, new Job { Label = $"Pasting into “{NameOf(dest)}”", Op = "paste", Undo = MovedWords(dest), After = PickNew(dest) }, dest);
     }
 
     Func<JsonElement, string> MovedWords(string dest) => e =>
     {
         int n = Results(e).Count(x => x.Ok);
-        return (Str(e, "op") == "move" ? "Moved " : "Copied ") + $"{ItemsOf(n)} to {NameOf(dest)}";
+        return (Str(e, "op") == "move" ? "Moved " : "Copied ") + $"{ItemsOf(n)} to “{NameOf(dest)}”";
     };
 
     void Undo() => _ = Run("undo", new JsonObject(), new Job { Label = "Undoing", Op = "undo" });
@@ -371,7 +371,7 @@ internal sealed partial class FilesWindow
         foreach (var (how, some) in groups)
             _ = Run("op", new JsonObject { ["op"] = op, ["items"] = Words(some), ["dest"] = dest, ["conflict"] = how, ["left"] = how == groups[0].Conflict ? left : 0 }, new Job
             {
-                Label = $"{(op == "move" ? "Moving" : "Copying")} {ItemsOf(some.Count)} to {NameOf(dest)}", Op = op, Undo = MovedWords(dest), After = PickNew(dest),
+                Label = $"{(op == "move" ? "Moving" : "Copying")} {ItemsOf(some.Count)} to “{NameOf(dest)}”", Op = op, Undo = MovedWords(dest), After = PickNew(dest),
             });
     }
 

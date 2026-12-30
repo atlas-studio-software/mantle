@@ -66,6 +66,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
     Border _panel = null!;
     LevitatePanel? _lev;
     bool _dark, _closing, _ownMax, _fixing, _opening, _stale;
+    WindowEdges? _edges;
     RectInt32 _beforeMax;
     double _scale = 1;
     DispatcherQueueTimer? _placeT;
@@ -273,6 +274,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
         WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Identity();
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         var win = _win;
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) =>
@@ -410,12 +412,6 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
                     return;
                 }
             }
-            int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-            if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-            {
-                _fixing = true;
-                try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
-            }
             if (!_minimized && (e.DidSizeChange || e.DidPositionChange)) { SavePlaceSoon(); LevPlace(); }
         }
     }
@@ -454,7 +450,7 @@ internal sealed partial class WallpapersSurface : Mantle.App.Shell.ISurface, Man
             if (_adds is { ActualWidth: > 0 }) to = _adds.TransformToVisual(_root).TransformPoint(default).X;
             var strips = _over.Visibility == Visibility.Visible ? Array.Empty<RectInt32>()
                 : new[] { new RectInt32(0, 0, (int)Math.Round(Math.Max(0, to - 8) * _scale), (int)Math.Round(HeaderDip * _scale)) };
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, strips);
+            _edges?.Drags(_root, strips);
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {

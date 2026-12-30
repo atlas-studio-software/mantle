@@ -43,6 +43,7 @@ internal sealed partial class ClipsGallery
     LauncherGrid? _panel;
     LevitatePanel? _lev;
     bool _dark, _shown, _closing, _fixing, _ownMax;
+    WindowEdges? _edges;
     RectInt32 _beforeMax;
 
     Grid _body = null!;
@@ -130,6 +131,7 @@ internal sealed partial class ClipsGallery
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
         WindowFrame.Make(_hwnd, Mantle.App.Host.Quiet, _ctx.Log.Line);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
         _win.AppWindow.Changed += OnChanged;
         _win.AppWindow.Closing += (_, a) => {
             if (_closing) return;
@@ -274,11 +276,6 @@ internal sealed partial class ClipsGallery
                 return;
             }
         }
-        int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-        if (e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh)) {
-            _fixing = true;
-            try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
-        }
         LevPlace();
         Tell();
     }
@@ -301,7 +298,7 @@ internal sealed partial class ClipsGallery
             double At(FrameworkElement el) => el.TransformToVisual(_panel).TransformPoint(default).X;
             RectInt32 Rect(double from, double to) => new((int)Math.Round(from * s), 0, (int)Math.Round(Math.Max(0, to - from) * s), (int)Math.Round(HeaderDip * s));
             double tabs = At(_tabs) - 2, folder = At(_folder);
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption,
+            _edges?.Drags(_panel,
                 new[] { Rect(0, tabs), Rect(tabs + _tabs.ActualWidth + 4, folder), Rect(folder + _folder.ActualWidth, At(_winBtns)) });
         }
         catch (Exception e) when (Caught(e)) { _ctx.Log.Line($"the header could not be made the drag area ({e.GetType().Name}); the window moves only by keyboard (Alt+Space)"); }

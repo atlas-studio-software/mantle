@@ -188,16 +188,27 @@ public partial class FilesHandTests
 
         // twelve levels deep in the smallest window: the last folders stay in view
         var b = Place(r.Hwnd);
-        var corner = new Point(b.Right - 9, b.Bottom - 9);
+        var corner = new Point(b.Right - 3, b.Bottom - 3);                  // the edges are 5 deep, as Electron's are
         FilesRun.MoveTo(corner);
         Mouse.Down(MouseButton.Left);
         try { FilesRun.MoveTo(new Point(b.X + 200, b.Y + 200), 16); Thread.Sleep(150); } finally { Mouse.Up(MouseButton.Left); }
         r.Until(() => Place(r.Hwnd).Width < b.Width - 100, "the corner did not make the window smaller");
+        var small = Place(r.Hwnd);
+        Near(b.Width * 560 / 1080.0, small.Width, 3, "the smallest width"); Near(b.Height * 380 / 700.0, small.Height, 3, "the smallest height");
+        Assert.AreEqual((b.X, b.Y), (small.X, small.Y), "a corner dragged past the smallest size pushed the window along");
         r.Until(() => r.Crumbs().EndsWith("the last one") && r.Try("files-crumb-more") != null, "the path is not cut at its start: " + r.Crumbs());
         var bar = r.El("files-crumbs").BoundingRectangle;
         var last = r.Win.FindAllDescendants().Last(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("files-crumb-") && FilesRun.NameOf(e) == "the last one").BoundingRectangle;
         Assert.IsTrue(last.Width > 20 && last.Right <= bar.Right + 2 && last.X >= bar.X, $"the last folder is not in view: {last} in {bar}");
         r.Shot2("dark-deep-path");
+
+        // the left edge alone: wider, no higher, and the right edge stays
+        FilesRun.MoveTo(new Point(small.X + 2, small.Y + small.Height / 2));
+        Mouse.Down(MouseButton.Left);
+        try { FilesRun.MoveTo(new Point(small.X - 158, small.Y + small.Height / 2 + 40), 12); Thread.Sleep(150); } finally { Mouse.Up(MouseButton.Left); }
+        r.Until(() => Place(r.Hwnd).Width > small.Width + 100, "the left edge did not make the window wider");
+        var wide = Place(r.Hwnd);
+        Near(small.Right, wide.Right, 2, "the right edge while the left one is dragged"); Assert.AreEqual(small.Height, wide.Height, "the left edge changed the height");
 
         // back in the first tab everything is as it was
         r.Click("files-tab-0");
@@ -304,7 +315,7 @@ public partial class FilesHandTests
     [TestMethod]
     public void Menus_open_by_hand_stay_on_screen_and_leave_with_the_window()
     {
-        using var r = new FilesRun("hand-menus", make: x => { Tree(x); x.File("odd.zzqkind"); });
+        using var r = new FilesRun("hand-menus", make: x => { Tree(x); x.File("odd"); });
         r.Until(() => r.Rows().Count == 6, "the test's folder");
 
         // the Menu key: at the chosen row
@@ -325,7 +336,8 @@ public partial class FilesHandTests
         Assert.IsNotNull(r.Try("files-menu"), "Esc in Open with closed the whole menu");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => r.Try("files-menu") == null, "the second Esc did not close the menu");
-        Mouse.RightClick(r.On("odd.zzqkind"));
+        // a file with no ending: for an ending nobody knows Windows still offers its general apps (Notepad, Paint)
+        Mouse.RightClick(r.On("odd"));
         r.Click("files-menu-open-with");
         var none = r.El("files-menu-windows-lists-no-apps-for-this-kind-of-file", 10000);
         Assert.IsFalse(none.IsEnabled, "a line of news in the menu can be pressed");

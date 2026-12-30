@@ -62,7 +62,7 @@ public class HandMotionTests
             if (on) continue;
             r.Click("files-place-home");
             r.Until(() => r.State().Contains("Nothing here yet", StringComparison.Ordinal), "an empty Home says: " + r.State());
-            StringAssert.Contains(r.State(), "Pin to Home");
+            StringAssert.Contains(r.Text("files-state-sub"), "Pin to Home");         // the hint is a line of its own under the heading
             r.Shot("dark-home-empty");
         }
         Same("Files menu", menus[true], menus[false]);

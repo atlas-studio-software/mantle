@@ -40,6 +40,7 @@ internal sealed partial class FilesWindow
     OwnedInk _ink = null!;
     bool _dark, _closing, _ownMax, _fixing, _minimized, _focused;
     RectInt32 _beforeMax;
+    WindowEdges? _edges;
     double _scale = 1;
     readonly List<DispatcherQueueTimer> _timers = new();
     DispatcherQueueTimer? _placeT;
@@ -145,6 +146,7 @@ internal sealed partial class FilesWindow
         WindowFrame.Make(_hwnd, Quiet, Log);
         WindowFrame.Theme(_hwnd, _dark, Log);
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
+        _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, Log);
         Identity();                                                         // FilesWindow.Drag.cs
         _win.Activated += (_, a) =>
         {
@@ -212,12 +214,6 @@ internal sealed partial class FilesWindow
         {
             _minimized = p.State == OverlappedPresenterState.Minimized;
             if (p.State == OverlappedPresenterState.Maximized) { ToggleMax(w, p); return; }
-        }
-        int mw = (int)Math.Round(MinW * _scale), mh = (int)Math.Round(MinH * _scale);
-        if (!_minimized && e.DidSizeChange && (w.Size.Width < mw || w.Size.Height < mh))
-        {
-            _fixing = true;
-            try { w.Resize(new SizeInt32(Math.Max(mw, w.Size.Width), Math.Max(mh, w.Size.Height))); } finally { _fixing = false; }
         }
         if (!_minimized) { SavePlaceSoon(); LevPlace(); }
     }
@@ -307,7 +303,7 @@ internal sealed partial class FilesWindow
             double w = _root.ActualWidth, from = DragFrom(), to = w - ControlsDip;
             var rects = new List<RectInt32> { R(0, 0, Math.Max(0, to), 6) };
             if (to > from) rects.Add(R(from, 0, to - from, HeaderDip));
-            InputNonClientPointerSource.GetForWindowId(_win.AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, rects.ToArray());
+            _edges?.Drags(_root, rects.ToArray());
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
