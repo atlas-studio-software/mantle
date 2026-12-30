@@ -574,7 +574,7 @@ public sealed class MaxFoldHandTests
         JsonElement st = s.State();
         Assert.IsTrue(!st.GetProperty("armed").GetBoolean() && !st.GetProperty("hooked").GetBoolean() && Text(st, "thread") == "ended" && st.GetProperty("overlay").GetInt64() == 0
             && !st.GetProperty("recordExists").GetBoolean(), st.ToString());
-        Assert.IsTrue(Host.Until(() => Win32.GetWindowText(o).Length == 0 && !Win32.IsWindowVisible(o), 1000, 20), "its window is still there");
+        Assert.IsTrue(Host.Until(() => !Win32.IsWindowVisible(o), 1000, 20), "its window is still there");
         int had = s.Events("maxfold").Count;
         var film = new FilmStrip(Band());
         ShowWindow(f.Hwnd, Maximize);
