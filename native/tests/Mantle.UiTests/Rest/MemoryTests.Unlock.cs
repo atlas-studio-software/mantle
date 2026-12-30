@@ -16,8 +16,9 @@ public partial class MemoryTests
 
     // The limits for rounds 3 to 8 together, at rest. Measured on a runner: -0.4 MB and 3 handles for the openings, 2.1 MB and 0 handles for the panels.
     // What would trip them: an opening that keeps its drawn picture of the screen (about 8 MB each at 1920x1080), or a panel that keeps
-    // more than 10 handles a time. The compressed copy alone (2.3 MB each, 14 MB in all) would pass.
-    const double UnlocksLeaveAtMost = 15;
+    // more than 10 handles a time. An opening that keeps only the compressed copy (2.3 MB each, 14 MB in all) trips it too:
+    // the growth measured was -0.5 to +2.1 MB.
+    const double UnlocksLeaveAtMost = 10;
     const int UnlocksLeaveHandlesAtMost = 60;
 
     [TestMethod]

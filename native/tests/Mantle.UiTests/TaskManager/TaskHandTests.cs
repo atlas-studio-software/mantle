@@ -81,7 +81,8 @@ public class TaskHandTests
                 var (_, names, numbers, there) = kept[^1];
                 Assert.IsTrue(names > 300 && numbers > 300, $"no list after two and a half seconds: {names} names, {numbers} numbers");
                 Assert.IsTrue(there, "the window is not where it was before");
-                var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Names > names / 2);
+                // a quarter, not half: the first picture can catch the window still fading in, its list there but fainter (3106 of 7426; the bare desktop has 136)
+                var seen = kept.First(k => k.There); var first = kept.First(k => k.There && k.Names > names / 4);
                 var counted = kept.First(k => k.There && k.Numbers > numbers / 2);
                 Console.WriteLine($"TASKMGR-OPEN keep={keep} #{i}: window seen at {seen.At} ms, its list at {first.At} ms, its numbers at {counted.At} ms; " + string.Join(" ", kept.Select(k => $"{k.At}:{k.Names}/{k.Numbers}")));
                 Assert.IsTrue(first.At == seen.At, $"the window stood empty for {first.At - seen.At} ms before its list came");
