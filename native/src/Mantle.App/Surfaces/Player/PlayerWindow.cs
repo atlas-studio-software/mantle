@@ -39,7 +39,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     Window? _win;
     OverlappedPresenter? _frame;
     IntPtr _hwnd;
-    bool _dark, _fixing, _minimized, _ownMax, _started, _noCursor;
+    bool _dark, _fixing, _minimized, _ownMax, _started, _front = true;
     double _scale = 1;
     RectInt32? _beforeMax, _beforeMini;
     PlayerPart _owed;
@@ -130,6 +130,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
             bool off = a.WindowActivationState == WindowActivationState.Deactivated;
             if (Closing) return;
             Vis(_idle, off);
+            _front = !off; Pointer();
             if (off) _m.CloseMenu();                                         // a menu goes when another window comes, like Windows' own
         };
         _win.AppWindow.Changed += OnChanged;
@@ -233,7 +234,7 @@ internal sealed partial class PlayerWindow : IPlayerWindow
         try
         {
             _engine.Pause();
-            Cursor(true);
+            _root.Pointer(true);
             foreach (var t in _timers) t.Stop();
             if (_win != null && !_minimized && !_m.Full) WindowFrame.Leave(_hwnd, () => { if (_win != null) WindowFrame.Hide(_hwnd); });
             else if (_win != null) WindowFrame.Hide(_hwnd);
@@ -402,16 +403,25 @@ internal sealed partial class PlayerWindow : IPlayerWindow
     }
     void Again(ref DispatcherQueueTimer? t, double ms, Action act) { t ??= Once(ms, act); t.Stop(); t.Interval = TimeSpan.FromMilliseconds(ms); t.Start(); }
 
-    void Cursor(bool shown)
-    {
-        if (_noCursor == !shown) return;
-        _noCursor = !shown;
-        if (!Quiet) PlayerNative.ShowCursor(shown);
-    }
+    /// No pointer over a film that fills the screen while the mouse rests, and only while this window is the one in use.
+    void Pointer() => _root.Pointer(!(_front && _m.Full && _m.ControlsHidden));
 }
 
-internal static partial class PlayerNative
+/// <summary>
+/// The window's page, which says whether the pointer is drawn over it. The pointer over a WinUI page is the page's own to set:
+/// Windows' ShowCursor changes nothing there. It holds over this page only, never over another window.
+/// </summary>
+internal sealed partial class PlayerPage : Grid
 {
-    /// Counts for this thread's windows only: each "no" is taken back by one "yes".
-    [DllImport("user32.dll")] public static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
+    bool _off;
+
+    public void Pointer(bool shown)
+    {
+        if (_off == !shown) return;
+        _off = !shown;
+        // A pointer let go of after it was set draws nothing; no pointer of its own (null) is the usual one again.
+        var none = shown ? null : InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        ProtectedCursor = none;
+        none?.Dispose();
+    }
 }
