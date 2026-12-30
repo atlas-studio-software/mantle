@@ -150,6 +150,8 @@ public class WelcomeCardsTests
         using var r = Rig.Up("uitest-welcome-keys", keys: true);
         var w = r.Card();
         Assert.IsTrue(Host.Until(() => Win32.GetForegroundWindow() == r.Shown(), 3000), "the welcome did not get the keyboard");
+        // on a slow PC the card gives Next the keyboard a little after the window is in front; an Enter before that goes nowhere
+        Assert.IsTrue(Host.Until(() => Try(w, "welcome.next")?.Properties.HasKeyboardFocus.ValueOrDefault == true, 5000), "Next did not get the keyboard");
         Keyboard.Type(VirtualKeyShort.ENTER);
         Says(w, "welcome.count", "The keys");
         Keyboard.Type(VirtualKeyShort.RIGHT);
