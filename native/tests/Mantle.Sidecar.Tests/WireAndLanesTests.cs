@@ -381,10 +381,18 @@ namespace Mantle.Sidecar.Tests {
         string note = Path.Combine(dir, "shell-state.json");
         ShellState.Configure(note);
         Assert.IsNull(ShellState.Write());
-        var bad = 0; bool stop = false;
+        int bad = 0, whole = 0; bool stop = false;
+        // A write tries once to swap the note and once to copy over it (sidecar/State.cs#WriteLocked), then counts as failed. So the
+        // reader shares the file for both and rests between reads: it is here to catch a half-written note, not to block the writers.
         var reader = new Thread(() => {
           while (!Volatile.Read(ref stop)) {
-            try { JsonDocument.Parse(File.ReadAllText(note)); } catch (JsonException) { bad++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try {
+              using var f = new FileStream(note, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+              using var text = new StreamReader(f);
+              using var read = JsonDocument.Parse(text.ReadToEnd());
+              whole++;
+            } catch (JsonException) { bad++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Thread.Sleep(1);
           }
         });
         reader.Start();
@@ -392,6 +400,7 @@ namespace Mantle.Sidecar.Tests {
         Volatile.Write(ref stop, true); reader.Join();
         Assert.AreEqual(0, a.GetProperty("result").GetProperty("errors").GetInt32(), a.GetRawText());
         Assert.AreEqual(0, bad, "a half-written note was read");
+        Assert.IsTrue(whole > 0, "the note was never read while it was written, so this proved nothing");
         var n = JsonDocument.Parse(File.ReadAllText(note)).RootElement;
         Assert.AreEqual(Environment.ProcessId, n.GetProperty("pid").GetInt32());
         Assert.IsFalse(n.GetProperty("restored").GetBoolean());

@@ -24,4 +24,24 @@
     <find>if (pid == ownPid || (parentPid &gt; 0 &amp;&amp; pid == parentPid)) return true;</find>
     <replace>if ((pid == ownPid || (parentPid &gt; 0 &amp;&amp; pid == parentPid)) &amp;&amp; !Switcher.IsMantleApp(Win32.GetClassName(hwnd), title)) return true;</replace>
   </edit>
+  <!-- Clipboard and Project take Win+V and Win+P only while they can answer them. When one cannot show, it presses the chord
+       again for Windows' own panel, and the shared list refused both names. Two names more, still never a key code. -->
+  <edit file="Keys.cs">
+    <find>default: return false;</find>
+    <replace>case "win+v": vk = 0x56; return true; /* Windows' own clipboard history, when Mantle's cannot show */ case "win+p": vk = 0x50; return true; /* Windows' own Project panel, when Mantle's cannot show */ default: return false;</replace>
+  </edit>
+  <!-- "ready" is the first line, always (sidecar/README.md). The first game check started while the command table was built,
+       before that line, so a fault in it could be said first. It starts right after the line now, once, in every run. -->
+  <edit file="GameMode.cs">
+    <find>WarmScan();                                     // the first game check finds a finished read (THE SCAN WORKER)</find>
+    <replace>/* native: Program starts WarmScan right after its ready line, not here */</replace>
+  </edit>
+  <edit file="GameMode.cs">
+    <find>static void WarmScan() {</find>
+    <replace>internal static void WarmScan() {</replace>
+  </edit>
+  <edit file="Program.cs">
+    <find>ReportDpi();</find>
+    <replace>ReportDpi(); GameMode.WarmScan();</replace>
+  </edit>
 </edits>

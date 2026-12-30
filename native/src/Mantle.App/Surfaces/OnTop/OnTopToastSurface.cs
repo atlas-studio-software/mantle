@@ -13,6 +13,7 @@ using Mantle.App.Surfaces.Launcher;
 using Mantle.App.Surfaces.Osd;
 using Mantle.Core.Features.OnTop;
 using Mantle.Core.Features.Osd;
+using Mantle.Core.Features.Project;
 using Mantle.Core.Look;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -46,7 +47,7 @@ internal sealed class OnTopToastSurface : ISurface
         Warn = "M8 2.2l6.2 10.9H1.8z M8 6.4v3M8 11.2v.01";
 
     ISurfaceContext _ctx = null!;
-    IDisposable? _sub, _themeSub, _goneSub, _lookSub;
+    IDisposable? _sub, _themeSub, _goneSub, _lookSub, _projectSub;
     Window? _win;
     IntPtr _hwnd;
     Grid _root = null!, _shadowHost = null!, _inner = null!, _warnLine = null!;
@@ -68,6 +69,7 @@ internal sealed class OnTopToastSurface : ISurface
         _ctx = ctx;
         _sub = ctx.On<JsonElement>(OnTopFeature.ToastEvent, OnToast);
         _goneSub = ctx.On<JsonElement>(OnTopFeature.ToastGoneEvent, _ => Drop("keep on top stopped"));
+        _projectSub = ctx.On<JsonElement>(ProjectFeature.NoticeEvent, OnToast);   // Win+P opened neither Mantle's pop-up nor Windows' own
         // main.js lookToastShow: the shared look cannot be used, or Mantle restarted after a crash: said here because Mantle has one
         // small result pop-up, not two. One that failed to draw stays unseen, so ToastQueue says it another way.
         _lookSub = ctx.On<LookToast?>(LookShell.ToastEvent, t => { if (t is { Seen: false, Withdrawn: false }) t.Seen = Draw(OnTopToast.Look(t.Text, t.Reason, LookFallback.HoldMs)); });
@@ -368,7 +370,7 @@ internal sealed class OnTopToastSurface : ISurface
     public void Hide(string why) { if (_shown) HideNow(why); }
     public void Destroy(string why)
     {
-        _sub?.Dispose(); _goneSub?.Dispose(); _themeSub?.Dispose(); _lookSub?.Dispose();
+        _sub?.Dispose(); _goneSub?.Dispose(); _themeSub?.Dispose(); _lookSub?.Dispose(); _projectSub?.Dispose();
         Drop(why);
     }
 }

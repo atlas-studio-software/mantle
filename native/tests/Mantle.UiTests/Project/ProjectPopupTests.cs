@@ -31,11 +31,12 @@ public class ProjectPopupTests
         public string Log => FrameProbe.Log(Dir);
         public void Has(string needle, string why, int ms = 5000) => Host.LogContains(() => Log, needle, why, ms);
 
-        public static Rig Up(string profile, string displays, string? keys, string theme = "dark")
+        public static Rig Up(string profile, string displays, string? keys, string theme = "dark", bool fail = false)
         {
             string dir = FrameProbe.NewDir(profile);
             var env = new Dictionary<string, string> { ["MANTLE_TEST_PROJECT"] = displays };
             if (keys != null) env["MANTLE_TEST_PROJECT_KEYS"] = keys;
+            if (fail) env["MANTLE_TEST_PROJECT_FAIL"] = "1";
             var r = new Rig { Dir = dir, App = BarApp.Launch(profile, theme, env: env, extra: new[] { "--bench-out=" + dir }) };
             r.Has("told the Project feature the pop-up is ready", "the Project surface never said it was ready", 15000);
             return r;
@@ -245,5 +246,22 @@ public class ProjectPopupTests
         Assert.IsTrue(Host.Until(() => Chosen(w, "external"), 2000), "the pointer on Second screen only does not choose it");
         Assert.IsFalse(Chosen(w, "clone"), "a grey row was chosen");
         Says(w, "project.title", "Project");
+    }
+
+    /// PKG-048: neither Mantle's pop-up nor Windows' own opened, so the small result pop-up says so. Both failures are made up; no key is pressed.
+    [TestMethod]
+    public void When_Windows_own_does_not_open_either_the_result_pop_up_says_so()
+    {
+        using var r = Rig.Up("uitest-project-neither", Two, keys: null, fail: true);
+        r.Chord();
+        var h = Host.Until(() => FrameProbe.Find(r.App.Proc.Id, "Mantle keep on top") is var x && FrameProbe.Showing(x) ? (object)x : null, 5000);
+        Assert.IsNotNull(h, "nothing told the user that Win+P opened nothing");
+        var pane = Host.Until(() => Try(Host.Uia.FromHandle((IntPtr)h!), "ontop.toast"), 3000);
+        Assert.IsNotNull(pane, "the result pop-up has no pane");
+        Assert.AreEqual("Project did not open", pane!.Name);
+        Assert.AreEqual("Windows did not take the key press for its own Project panel either", pane.HelpText);
+        Host.Screenshot("project-neither-dark");
+        Assert.AreEqual(0, Win32.WindowsOf(r.App.Proc.Id, Title).Count, "the pop-up that failed is still there");
+        Assert.IsTrue(Host.Until(() => !FrameProbe.Showing((IntPtr)h!), 7000), "the message stayed");
     }
 }

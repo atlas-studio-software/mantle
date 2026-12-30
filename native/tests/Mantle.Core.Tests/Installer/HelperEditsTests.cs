@@ -31,6 +31,38 @@ public class HelperEditsTests
             Regex.Match(Src("Mantle.Sidecar.csproj"), "<NativeEditedFiles>(.*?)</NativeEditedFiles>").Groups[1].Value.Split(';').OrderBy(x => x, StringComparer.Ordinal));
     }
 
+    /// A sidecar file as native builds it: the edits put in, in the list's order, without // comments.
+    static string Edited(string file)
+    {
+        string s = InstallerFiles.Read("sidecar", file);
+        foreach (var e in XDocument.Parse(Src("native-edits.xml")).Root!.Elements("edit").Where(e => e.Attribute("file")!.Value == file))
+            s = s.Replace(e.Element("find")!.Value, e.Element("replace")!.Value);
+        return Regex.Replace(s, @"(?m)//.*$", "");
+    }
+
+    [Fact]
+    public void The_first_game_scan_starts_once_and_only_after_the_ready_line()
+    {
+        string game = Edited("GameMode.cs"), program = Edited("Program.cs");
+        Assert.Equal("internal static void WarmScan() {", Assert.Single(Regex.Matches(game, @".*\bWarmScan\(.*")).Value.Trim());   // where it is made, and no call
+        Assert.Single(Regex.Matches(program, @"\bWarmScan\("));
+        int table = program.IndexOf("var featureTable = Features.Table;", StringComparison.Ordinal), scan = program.IndexOf("GameMode.WarmScan();", StringComparison.Ordinal);
+        int ready = program.IndexOf("Emit(Json.Obj(\"ev\", \"ready\"", StringComparison.Ordinal);
+        Assert.True(0 < table && table < ready && ready < scan, $"table {table}, ready {ready}, scan {scan}");
+        // the very next statements after the ready line, so no start that says ready goes without it (--passive too)
+        Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); GameMode\.WarmScan\(\);", program[ready..]);
+        Assert.DoesNotContain(Directory.GetFiles(Path.Combine(InstallerFiles.Repo(), "sidecar"), "*.cs"),
+            f => Path.GetFileName(f) is not ("GameMode.cs" or "Program.cs") && File.ReadAllText(f).Contains("GameMode.WarmScan"));
+    }
+
+    [Fact]
+    public void The_key_list_native_ships_has_six_names_and_nothing_else()
+    {
+        string keys = Edited("Keys.cs");
+        Assert.Equal(new[] { "win+a", "win+n", "win+d", "win+k", "win+v", "win+p" }, Regex.Matches(keys, "case \"([^\"]*)\":").Select(m => m.Groups[1].Value));
+        Assert.Single(Regex.Matches(keys, @"default:\s*return false;"));
+    }
+
     [Theory]
     [InlineData("native", "installer", "build-installer.ps1")]
     [InlineData("native", "tools", "publish.ps1")]

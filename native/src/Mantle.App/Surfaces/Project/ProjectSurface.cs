@@ -172,6 +172,7 @@ internal sealed partial class ProjectSurface : Mantle.App.Shell.ISurface
 
     void Make()
     {
+        if (_ctx.Test && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(ProjectFeature.TestFailEnv))) throw new InvalidOperationException("a made-up failure");
         Build();                                                           // ProjectSurface.View.cs
         _win = new Window { Title = Title, Content = _root };
         var p = OverlappedPresenter.Create();

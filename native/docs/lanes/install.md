@@ -82,7 +82,7 @@ Environment variables that Electron Mantle knows, and whether native reads them:
 ## README promises that are not true of native yet
 
 - **Hidden windows cost no more than 0.1 % of one core** (PERF.md): the last side-by-side run measured 0.63 to 0.65 % for native in test mode, which includes a beat only test runs have. (PKG-046)
-- **A surface that cannot show within 1 s hands over to Windows' own**: not built. (PKG-048)
+- **A surface that cannot show within 1 s hands over to Windows' own**: built for Task Manager, Files, Settings, Project, the emoji panel and clipboard history, but not yet seen with real windows, and a late one says why in the log only. (PKG-048)
 - **An open-time gate** like `tools/perf-budget.js`: not built. `native/bench` measures memory, CPU and the first paint of the bar only. (PKG-040 to 043, 049, 050)
 
 Two smaller things:

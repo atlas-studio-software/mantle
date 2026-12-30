@@ -261,16 +261,16 @@ namespace Mantle.Sidecar.Tests {
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
 
-    /// A window that stands for the taskbar. It is never shown.
-    sealed class StandIn : NativeWindow {
-      public StandIn(string cls) { CreateHandle(new CreateParams { ClassName = cls, Style = unchecked((int)0x80000000), Width = 200, Height = 40 }); }
-    }
     delegate IntPtr WndProc(IntPtr h, uint m, IntPtr w, IntPtr l);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WNDCLASS {
       public uint style; public IntPtr proc; public int clsExtra, wndExtra; public IntPtr inst, icon, cursor, brush; public string menu, name; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WNDCLASS c);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
     static readonly WndProc Proc = DefWindowProcW;
+    // Made by hand, not by WinForms: its NativeWindow finds only the classes Windows itself brings.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+    const uint WS_POPUP = 0x80000000;
 
     [TestMethod]
     public void A_taskbar_left_invisible_by_a_Mantle_that_died_is_shown_again_once_SC_073() {
@@ -283,9 +283,12 @@ namespace Mantle.Sidecar.Tests {
         try {
           var wc = new WNDCLASS { proc = Marshal.GetFunctionPointerForDelegate(Proc), name = cls };
           if (RegisterClassW(ref wc) == 0) throw new InvalidOperationException("no window class of the test's own");
-          var w = new StandIn(cls); h = w.Handle; up.Set();
+          // It stands for the taskbar, and is never shown.
+          IntPtr w = CreateWindowExW(0, cls, null, WS_POPUP, 0, 0, 200, 40, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+          if (w == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+          h = w; up.Set();
           Application.Run();
-          w.DestroyHandle();
+          DestroyWindow(w);
         } catch (Exception ex) { broke = ex; up.Set(); }
       });
       pump.SetApartmentState(ApartmentState.STA); pump.IsBackground = true; pump.Start();
@@ -313,9 +316,10 @@ namespace Mantle.Sidecar.Tests {
     // ---- ONTOP-049: ontop.set on a real window
 
     const string FixtureCs = @"using System; using System.Drawing; using System.Windows.Forms;
-class F : Form { protected override bool ShowWithoutActivation { get { return true; } } }
+class F : Form { protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } } }   // never activated, no taskbar button
 static class P { [STAThread] static void Main(string[] a) {
-  var f = new F(); f.Text = a[0]; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, -6000); f.Size = new Size(240, 160); f.ShowInTaskbar = false;
+  var f = new F(); f.Text = a[0]; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, -6000); f.Size = new Size(240, 160);
   f.Shown += delegate { Console.Out.WriteLine(f.Handle.ToInt64()); Console.Out.Flush(); };
   var t = new Timer(); t.Interval = 60000; t.Tick += delegate { Application.Exit(); }; t.Start();
   Application.Run(f); } }";
@@ -333,7 +337,8 @@ static class P { [STAThread] static void Main(string[] a) {
         return Process.Start(new ProcessStartInfo(exe, "\"" + title + "\"") { UseShellExecute = false, RedirectStandardOutput = true });
       }
       string Ask(string cmd, string hwnd, Dictionary<string, object> more, out System.Collections.IDictionary r) {
-        var q = new Dictionary<string, object>(more) { ["hwnd"] = hwnd };
+        // Numbers go in as the wire brings them: Json.Parse gives every one as a double, and a plain int reads as "not given".
+        var q = more.ToDictionary(x => x.Key, x => x.Value is int n ? (double)n : x.Value); q["hwnd"] = hwnd;
         string err = InProcess.Run(cmd, q, out object o); r = (System.Collections.IDictionary)o; return err;
       }
       Dictionary<string, object> With(params (string, object)[] kv) { return kv.ToDictionary(x => x.Item1, x => x.Item2); }

@@ -23,6 +23,11 @@ public sealed class ProjectFeature : IFeature
 {
     /// Replayed: everything the window and the tile draw from (see <see cref="StateOf"/>).
     public const string StateEvent = "project.state";
+    /// Said once in Mantle's small result pop-up (App/Surfaces/OnTop): neither Mantle's Project pop-up nor Windows' own opened.
+    public const string NoticeEvent = "project.notice";
+    public const string NothingOpened = "Project did not open";
+    public const string KeysRefused = "Windows did not take the key press for its own Project panel either";
+    public const string KeysNoAnswer = "Mantle's helper did not answer, so Windows' own may not have opened either";
     public const string ReadyWords = "Win+P opens Mantle's Project pop-up";
     public const string NoPopup = "the Project pop-up has not started, so Win+P stays Windows' own";
     public const string OffWords = "Mantle's Project pop-up is switched off in the tray, so Win+P is Windows' own";
@@ -35,6 +40,8 @@ public sealed class ProjectFeature : IFeature
     /// whole pop-up can be tested on a machine with one display. With it, nothing here asks the helper anything.</param>
     public sealed record Host(HostClock? Clock = null, string? TestDisplays = null);
     public const string TestDisplaysEnv = "MANTLE_TEST_PROJECT";
+    /// --test only: the pop-up cannot make its window (App/Surfaces/Project) and Windows "refuses" its own; no key is pressed.
+    public const string TestFailEnv = "MANTLE_TEST_PROJECT_FAIL";
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
     readonly Host? _given;
@@ -103,7 +110,7 @@ public sealed class ProjectFeature : IFeature
             else if (_popupWhy != null && _popupWhy != NoPopup) { _popupWhy = null; Judge(); }   // off and on again tries again
             Emit();
         });
-        ctx.OnChord("Win+P", _ => { var r = OpenPopup("Win+P"); if (!r.Ok) { _ctx.Log("Win+P handed to Windows"); Windows("win+p"); } });
+        ctx.OnChord("Win+P", chord => { var r = OpenPopup("Win+P"); if (!r.Ok) { _ctx.Log("Win+P handed to Windows"); _ = WindowsAsync("win+p"); } });
         Judge();
         Emit();
         return ValueTask.CompletedTask;
@@ -223,7 +230,7 @@ public sealed class ProjectFeature : IFeature
         Destroy();
         Judge();
         // the press that asked for it must not end in nothing; the chord is handed back first
-        if (asked) _clock.Later(TimeSpan.FromMilliseconds(HandoverMs), () => Windows("win+p"));
+        if (asked) _clock.Later(TimeSpan.FromMilliseconds(HandoverMs), () => _ = WindowsAsync("win+p"));
     }
 
     /// <summary>Not painted within <see cref="PaintMs"/> (PKG-048): the pop-up goes and Windows' own opens, as after a failure.
@@ -240,11 +247,24 @@ public sealed class ProjectFeature : IFeature
         });
     }
 
-    void Windows(string combo)
+    /// The press goes to Windows, once. When that opens nothing either, the user is told: a press never ends in nothing.
+    async Task WindowsAsync(string combo)
     {
         if (_stopped) return;
-        if (_test) { _ctx.Log($"test run: would press {combo} for Windows' own"); return; }
-        _ = _ctx.Platform.CallAsync("keys", new JsonObject { ["combo"] = combo }, TimeSpan.FromMilliseconds(3000));
+        PlatformReply r;
+        if (_test) {
+            _ctx.Log($"test run: would press {combo} for Windows' own");
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(TestFailEnv))) return;
+            r = PlatformReply.Fail(PlatformOutcome.Failed, "a made-up refusal");
+        }
+        else r = await _ctx.Platform.CallAsync("keys", new JsonObject { ["combo"] = combo }, TimeSpan.FromMilliseconds(3000)).ConfigureAwait(true);
+        if (_stopped) return;
+        if (r.Ok) { _ctx.Log("Windows' Project panel was opened instead"); return; }
+        _ctx.Log($"Windows' Project panel did not open either ({r.Outcome}: {r.Error})");
+        _ctx.Broadcast(NoticeEvent, El(new JsonObject {
+            ["did"] = OnTop.OnTopToast.LookDid, ["tone"] = "warn", ["text"] = NothingOpened,
+            ["reason"] = r.Outcome == PlatformOutcome.Failed ? KeysRefused : KeysNoAnswer,   // the helper's own words are for the log
+        }));
     }
 
     void Destroy()
