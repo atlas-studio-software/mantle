@@ -244,7 +244,7 @@ internal sealed class ToastsSurface : ISurface
                 AutomationProperties.SetName(_more, $"{pick.More} more in the notification list");
                 ToolTipService.SetToolTip(_more, BannerWords.More(pick.More));
             }
-            want.Add(_more);
+            want.Add((Grid)_more.Parent);
         }
         var fresh = new List<Item>();
         foreach (var it in _items.AsEnumerable().Reverse())
@@ -599,7 +599,10 @@ internal sealed class ToastsSurface : ISurface
         it.Face = new Border { Padding = Old ? new Thickness(12, 10, 12, 12) : new Thickness(16, 12, 12, 16) };
         it.Lip = new Border { BorderThickness = new Thickness(0, 1, 0, 0), IsHitTestVisible = false };
         it.Box.Children.Add(it.Face); it.Box.Children.Add(it.Lip);
-        it.El.Children.Add(it.Shadow); it.El.Children.Add(it.Ring); it.El.Children.Add(it.Box);
+        // what gives a little under a press: a part of its own inside the card, so it never meets the slide on the card itself
+        var part = new Grid { RenderTransform = new ScaleTransform(), RenderTransformOrigin = new(.5, .5) };
+        part.Children.Add(it.Shadow); part.Children.Add(it.Ring); part.Children.Add(it.Box);
+        it.El.Children.Add(part);
         if (!Mantle.App.Shell.Glass.DesktopGlass.ElectronLook) {
             // the card paints the desktop still lined up with the screen under its own rows' tint; no still: its own face
             Mantle.App.Shell.Glass.GlassLayer? gl = null;
@@ -611,7 +614,6 @@ internal sealed class ToastsSurface : ISurface
         it.El.SizeChanged += (_, _) => Shade(it);
         it.El.PointerEntered += (_, _) => it.X.Opacity = 1;   // each card shows its own X
         it.El.PointerExited += (_, _) => it.X.Opacity = it.B.Sticky ? 1 : 0;
-        if (!b.Own) Pressing(it.El, .985f, it.X);
         it.Face.PointerEntered += (_, _) => { if (!it.B.Own) it.Face.Background = it.GlassUp ? B("LgHover") : Lift(Face(), "LgHover"); };
         it.Face.PointerExited += (_, _) => it.Face.Background = it.GlassUp ? null : Face();
         it.Face.Tapped += (_, e) => { if (e.OriginalSource is DependencyObject d && Inside(d, it.X)) return; Click(it); };
@@ -624,6 +626,7 @@ internal sealed class ToastsSurface : ISurface
         AutomationProperties.SetName(it.X, "Close");
         ToolTipService.SetToolTip(it.X, BannerWords.Close(b));
         it.X.Click += (_, _) => Close(it);
+        if (!b.Own) Pressing(it.El, (ScaleTransform)part.RenderTransform, .985, it.X);   // after its X is made: a press on that is not one on the card
         Fill(it);
         Paint(it);
     }
@@ -843,16 +846,17 @@ internal sealed class ToastsSurface : ISurface
         Noted(it, r.Error ?? "That did not open, and no reason came back.");
     }
 
+    /// "+N more". It stands in the stack inside a grid of its own (its Parent): that one slides, the button gives under a press.
     Button MoreButton()
     {
-        var b = new Button { Height = Old ? 26 : 28, MinHeight = 0, MinWidth = 0, Padding = Old ? new Thickness(11, 0, 11, 0) : new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(Old ? 13 : 14), RenderTransform = new TranslateTransform(),
+        var b = new Button { Height = Old ? 26 : 28, MinHeight = 0, MinWidth = 0, Padding = Old ? new Thickness(11, 0, 11, 0) : new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(Old ? 13 : 14), RenderTransform = new ScaleTransform(), RenderTransformOrigin = new(.5, .5),
             BorderThickness = new Thickness(1), FontSize = 12, FontWeight = Old ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Medium, FontFamily = TextFont, IsTabStop = false,
             Background = _moreFace, BorderBrush = K("LgEdgeOut"), Foreground = K("LgInk2") };
         // its lightweight styling, once, before it is in the window (the face and its hover are computed: Lifts)
         b.Resources["ButtonBackgroundPointerOver"] = _moreOver;
         b.Resources["ButtonForegroundPointerOver"] = K("LgInk");
         AutomationProperties.SetAutomationId(b, "more");
-        Pressing(b, .97f, null);
+        Pressing(b, (ScaleTransform)b.RenderTransform, .97, null);
         b.Click += async (_, _) => {
             var r = await _ctx.CallAsync("toasts.more");
             _ctx.Log.Line("\"+N more\": " + (r.Ok ? "the list opened" : r.Error));
@@ -860,26 +864,49 @@ internal sealed class ToastsSurface : ISurface
             // they are all in the list that is open now; Mantle's own are not, so they stay
             foreach (var it in _items.Where(i => !i.B.Own).ToList()) Leave(it, "the list is open");
         };
+        _ = new Grid { RenderTransform = new TranslateTransform(), HorizontalAlignment = HorizontalAlignment.Right, Children = { b } };
         return b;
     }
 
-    /// It gives a little under the pointer (the approved look); not with reduced motion.
-    static void Pressing(FrameworkElement el, float to, DependencyObject? not)
+    /// It gives a little under the pointer (the approved look); not with reduced motion. Drawn with a plain ScaleTransform:
+    /// WinUI refuses UIElement.Scale and CenterPoint (E_ACCESSDENIED) on an element that has a RenderTransform, and every card
+    /// has one. It is only a look, so whatever goes wrong in it is said once and never leaves the handler: an exception out of
+    /// one ends Mantle.
+    void Pressing(FrameworkElement el, ScaleTransform part, double to, DependencyObject? not)
     {
-        void Give(float s)
+        double at = 1;
+        void Give(double s)
         {
-            if (el.Scale.X == s) return;
-            el.CenterPoint = new((float)el.ActualWidth / 2, (float)el.ActualHeight / 2, 0);
-            el.ScaleTransition ??= new Vector3Transition { Duration = TimeSpan.FromMilliseconds(120) };
-            el.Scale = new(s, s, 1);
+            if (at == s) return;
+            at = s;
+            var sb = new Storyboard();
+            foreach (var (now, axis) in new[] { (part.ScaleX, "ScaleX"), (part.ScaleY, "ScaleY") })
+            {
+                var a = new DoubleAnimation { From = now, To = s, Duration = TimeSpan.FromMilliseconds(GiveMs), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                Storyboard.SetTarget(a, part); Storyboard.SetTargetProperty(a, axis);
+                sb.Children.Add(a);
+            }
+            sb.Begin();
         }
-        el.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => {
+        void Only(Action look)
+        {
+            try { look(); }
+            catch (Exception x)
+            {
+                if (_giveSaid) return;
+                _giveSaid = true;
+                _ctx.Log.Line($"a press is not drawn on a card ({x.GetType().Name} 0x{x.HResult:X8}: {x.Message}); the press itself goes on");
+            }
+        }
+        el.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => Only(() => {
             if (Old || Reduced() || (not != null && e.OriginalSource is DependencyObject d && Inside(d, not))) return;
             Give(to);
-        }), true);
-        var up = new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Give(1));
+        })), true);
+        var up = new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Only(() => Give(1)));
         foreach (var ev in new[] { UIElement.PointerReleasedEvent, UIElement.PointerExitedEvent, UIElement.PointerCanceledEvent, UIElement.PointerCaptureLostEvent }) el.AddHandler(ev, up, true);
     }
+    const int GiveMs = 120;
+    bool _giveSaid;
 
     Button SmallButton(string label, string id, bool primary)
     {
