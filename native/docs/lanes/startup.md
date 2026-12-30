@@ -92,6 +92,41 @@ chain's word: that says "running" for a thread that waits for a file or waits in
 The test judges every stall of the 10 s: 250 ms or more left without that time is red, as before; over the limit only with
 it is inconclusive, with the numbers. The limit stays 250 ms.
 
+### Later: the runtime's background collection holds WinUI's lock (2026-12-30)
+
+Two dumps taken in a stall show the UI thread in `Microsoft_ui_xaml!DirectUI::AutoReentrantReferenceLock` while the runtime's
+background collection marks or sweeps. WinUI takes that lock for the whole of a background collection, so the UI thread stops at
+the first XAML object it makes or drops until it is over. The runtime's own pause figure does not show it.
+
+The meter now says more. The "on" line gives the runtime's mode (`Interactive`: background collections are on; `Batch`: off). Wait
+reason 37 reads "a lock inside Mantle"; WinUI's lock is one of those, not the only one. The line before the last gives, per kind
+(gen0, gen1, full blocking, background), how many collections were seen and the longest pause, then the managed heap and the
+private memory. The runtime keeps the pauses of only the last collection of each kind, hence "seen" next to its own count.
+
+Tried: `ConcurrentGarbageCollection` off for Mantle.App. Shipping build, 12 starts each, on two cloud PCs:
+
+| | on (as now) | off |
+|---|---|---|
+| mode the app says | Interactive | Batch |
+| longest stall per start, ms | 303 248 69 497 61 309 306 186 287 214 109 83 | 345 166 1395 376 252 191 1280 1010 425 218 91 185 |
+| ok / red / inconclusive | 7 / 5 / 0 | 5 / 4 / 3 |
+| starts with a look at reason 37 (looks) | 5 (14) | 1 (1) |
+| full blocking collections, longest pause | 17, 47.9 ms | 24, 58.5 ms |
+| background collections, longest pause | 7, 42.8 ms | 0 |
+| all pauses in one start, mean | 77 ms | 71 ms |
+| managed heap | 15.1 to 18.2 MB | 14.0 to 18.5 MB |
+| private memory, mean | 79.0 MB | 77.6 MB |
+
+Not kept. The rule set before the runs was: no stall with reason 37 left, and no full pause of 50 ms or more. One look at 37 was
+left and one pause of 24 was 58.5 ms. The lock is mostly gone with it off, but the starts are not better: what is left is time
+without a processor (the three over 1 s) and waits Windows calls "a file or a driver" (6 looks each in the 252 and 425 ms
+stalls), which also hold starts with it on. Those are not traced. Two cloud PCs are not one PC twice, so the stall lengths
+compare loosely.
+
+`UnfoldFeature.ParkAsync` asks for a non-blocking full collection after an unfold: on the host thread, once the overlay windows are
+hidden or have not answered in time, and only when there was a picture. With background collections on it can hold WinUI's lock as above; with them off it would
+stop every thread for the pause instead. Not changed. It is the only non-blocking `GC.Collect` in the app.
+
 ## 2. The corners row race: a click before the host is up
 
 `CornersRowTests` failed once (run 43850529950): "This bar has no road to Mantle's commands", 0.3 s into the start.

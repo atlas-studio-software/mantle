@@ -84,6 +84,6 @@ public static class StallLooks
 
     static string Reason(int why) => why switch {
         0 or 7 => "a file or a driver", 2 or 9 => "a page from disk", 4 or 11 => "a sleep", 5 or 12 => "suspended", 6 => "a wait it asked for",
-        13 => "a window message", 15 => "a queue", 17 => "another process' answer", 27 or 28 or 29 or 34 => "a lock in Windows", _ => "reason " + why,
+        13 => "a window message", 15 => "a queue", 17 => "another process' answer", 27 or 28 or 29 or 34 => "a lock in Windows", 37 => "a lock inside Mantle", _ => "reason " + why,
     };
 }
