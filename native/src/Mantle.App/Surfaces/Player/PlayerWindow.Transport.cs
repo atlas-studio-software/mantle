@@ -129,7 +129,7 @@ internal sealed partial class PlayerWindow
         Vis(_names, !_tight || sound);
         bool some = !mini && !_tight;
         Vis(_shuf, some); Vis(_rep, some);
-        Vis(_t0, !(mini && over)); Vis(_t1, !(mini && over));
+        Vis(_t0, !mini); Vis(_t1, !mini);
         Vis(_vol, !_narrow); Vis(_speedB, !_narrow); Vis(_soundB, !_narrow && _m.CanSound);
         var c = _bar.ColumnDefinitions;
         c[0].Width = mini && over ? new GridLength(0) : _tight && !mini ? GridLength.Auto : new GridLength(1, GridUnitType.Star);

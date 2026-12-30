@@ -172,6 +172,80 @@ public class ToastsCardTests : ClipsKit
         Says(app, "card -1 left (");
     }
 
+    /// An alarm card (what a finished timer shows), made up: a title of many lines, the line that is its time, the buttons that rest
+    /// while one is answered, a refusal and a lost link in words. TIMER-062, 069, 070, 071, 077, 078, 079.
+    [TestMethod]
+    [DataRow("light", true), DataRow("dark", false)]
+    public void An_alarm_card_says_what_went_wrong_and_its_line_is_the_time_it_has_left(string theme, bool moves)
+    {
+        const string title = "Timer done: the soup on the back burner, the bread in the oven, the tea on the table and everything else that was started this morning before anyone came down to breakfast";
+        const string acts = """[{"id":"slow","label":"+1 min"},{"id":"refuse","label":"+5 min"},{"id":"again","label":"Restart"},{"id":"dismiss","label":"Dismiss","primary":true}]""";
+        using var effects = new WindowsAnimations(moves);
+        FrameProbe.MoveTo(5, 5);
+        using BarApp app = Up("toastscard-alarm-" + theme, theme,
+            Step($$"""{"cmd":"testOwn","key":"t","dnd":0,"quns":5,"alarm":true,"lifeMs":20000,"title":"{{title}}","body":"Ended at 9:41","actions":{{acts}}}"""),
+            Step($$"""{"cmd":"testOwn","key":"t","lost":true,"alarm":true,"lifeMs":60000,"title":"{{title}}","body":"Ended at 9:41","actions":{{acts}}}"""));
+        Next(app, -1);
+        double s = Win32.GetDpiForWindow(Handle(app, Banners)) / 96.0;
+        Rectangle c = Still(app, "toast--1"), t = El(app, "title--1").BoundingRectangle, b = El(app, "act--1-dismiss").BoundingRectangle;
+        Assert.IsTrue(t.Height > 18 * s + 3 && t.Height <= 2 * 18 * s + 3, $"the title is not cut at two lines ({t.Height})");
+        Assert.IsTrue(Find(app, "x--1") is not { } x || x.IsOffscreen || x.BoundingRectangle.IsEmpty, "an alarm card has an X beside its Dismiss");
+        double face = Host.Luminance(new Rectangle(c.Left + (int)(6 * s), c.Top + c.Height / 2, 4, 4));
+        Assert.IsTrue(theme == "dark" ? face < 110 : face > 180, $"the card's face reads {face:N0} in {theme}");
+        Host.Screenshot("toasts-alarm-" + theme);
+
+        // the line under the buttons: as long as the time that is left, and none at all without motion
+        int Line()
+        {
+            var r = Rectangle.FromLTRB(c.Left + (int)(12 * s), b.Bottom + (int)(3 * s), c.Right - (int)(12 * s), c.Bottom - (int)(3 * s));
+            byte[] px = Win32.Grab(r.Left, r.Top, r.Width, r.Height);
+            int most = 0;
+            for (int y = 0; y < r.Height; y++) {
+                int n = 0, plain = ((r.Height - 1) * r.Width) * 4;   // the lowest row is the card's bare face
+                for (int i = 0; i < r.Width; i++) { int p = (y * r.Width + i) * 4, q = plain + i * 4; if (Math.Abs(px[p] - px[q]) + Math.Abs(px[p + 1] - px[q + 1]) + Math.Abs(px[p + 2] - px[q + 2]) > 40) n++; }
+                most = Math.Max(most, n);
+            }
+            return most;
+        }
+        int first = Line();
+        if (moves) {
+            Assert.IsTrue(first > 200 * s, $"no line for the time that is left ({first} px)");
+            Assert.IsTrue(Host.Until(() => Line() is int now && now < first - 40 * s && now > 0, 6000), $"the line does not shrink: {first} px, then {Line()}");
+        } else {
+            Assert.AreEqual(0, first, "a line is drawn though Windows' animation effects are off");
+        }
+
+        // every button rests while one is answered, and all are back after it
+        string[] all = ["slow", "refuse", "again", "dismiss"];
+        bool On(string a) => Find(app, "act--1-" + a)?.IsEnabled == true;
+        El(app, "act--1-slow").AsButton().Invoke();
+        Assert.IsTrue(Host.Until(() => all.All(a => !On(a)), 1300, 30), "the buttons do not rest while one is answered: " + string.Join(" ", all.Where(On)));
+        Says(app, "card -1: \"slow\" answered ok=true keep=true");
+        Assert.IsTrue(Host.Until(() => all.All(On), 2000), "a button stayed grey after its answer");
+        El(app, "act--1-refuse").AsButton().Invoke();
+        Assert.IsTrue(Host.Until(() => Find(app, "note--1")?.Name.Contains("The test said no", StringComparison.Ordinal) == true, 4000), "a refused button does not say why:\n" + Said(app));
+        Assert.IsTrue(Host.Until(() => all.All(On), 2000), "a button stayed grey after a refusal");
+        Host.Screenshot("toasts-alarm-refused-" + theme);
+
+        // the whole title under the pointer
+        t = El(app, "title--1").BoundingRectangle;
+        FrameProbe.MoveTo(t.Left + t.Width / 3, t.Top + t.Height / 2);
+        Assert.IsTrue(Host.Until(() => Host.Uia.GetDesktop().FindAllChildren(cf => cf.ByProcessId(app.Proc.Id))
+            .SelectMany(w => w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ToolTip)))
+            .Any(e => e.Name.Contains(title, StringComparison.Ordinal)), 5000), "the cut title is not told whole under the pointer");
+        FrameProbe.MoveTo(5, 5);
+
+        // nobody answers any more: the card says so, only Dismiss is left, and it needs nobody
+        Second(app, "--test-surface=show:toasts");
+        Says(app, "\"lost\"", 6000);
+        El(app, "act--1-again").AsButton().Invoke();
+        Assert.IsTrue(Host.Until(() => Find(app, "note--1")?.Name.Contains("lost its link to Mantle", StringComparison.Ordinal) == true, 4000), "a dead button does not say so:\n" + Said(app));
+        Assert.IsTrue(On("dismiss") && !On("slow") && !On("refuse") && !On("again"), "of a card that lost its link not only Dismiss can be pressed: " + string.Join(" ", all.Where(On)));
+        Host.Screenshot("toasts-alarm-lost-" + theme);
+        El(app, "act--1-dismiss").AsButton().Invoke();
+        Says(app, "card -1 left (dismissed after it lost its link to Mantle)");
+    }
+
     // ---- how a banner is made, found and read ----------------------------------------------------------------------------------
 
     static string Step(string s) => s;

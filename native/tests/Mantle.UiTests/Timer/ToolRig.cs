@@ -34,11 +34,13 @@ internal sealed class ToolRig : IDisposable
     }
 
     Dictionary<string, string>? _env;   // this run's own switches, on every start of it
+    string _theme = "light";
+    string[] _more = [];
 
     ProcessStartInfo Start(params string[] extra)
     {
         var psi = new ProcessStartInfo(Host.ExePath) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "--test", $"--profile-name={Name}", $"--user-data={Ud}", "--theme=light" }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "--test", $"--profile-name={Name}", $"--user-data={Ud}", $"--theme={_theme}" }) psi.ArgumentList.Add(a);
         foreach (var a in extra) psi.ArgumentList.Add(a);
         psi.Environment["MANTLE_TEST_VISIBLE"] = "1";
         psi.Environment["MANTLE_TEST_TOPBAR"] = "app=npp&stats=ok";
@@ -49,15 +51,16 @@ internal sealed class ToolRig : IDisposable
 
     /// <param name="seed">puts files in the run's own folder before the app starts</param>
     /// <param name="env">more environment for the app, e.g. a surface's test switch</param>
-    public static ToolRig Launch(string name, Action<ToolRig>? seed = null, Dictionary<string, string>? env = null)
+    /// <param name="more">more arguments for the app itself, not for a second start</param>
+    public static ToolRig Launch(string name, Action<ToolRig>? seed = null, Dictionary<string, string>? env = null, string theme = "light", params string[] more)
     {
         Host.Guard();
         Win32.DpiAware();
         if (!File.Exists(Host.ExePath)) Assert.Fail($"no app at {Host.ExePath}: publish it first (native/tools/ci.ps1 -Stages build) or set MANTLE_NATIVE_EXE");
-        var rig = new ToolRig { Name = name, Ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + name + "-" + Guid.NewGuid().ToString("N")[..6]), _env = env };
+        var rig = new ToolRig { Name = name, Ud = Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + name + "-" + Guid.NewGuid().ToString("N")[..6]), _env = env, _theme = theme, _more = more };
         Directory.CreateDirectory(rig.Ud);
         seed?.Invoke(rig);
-        var psi = rig.Start();
+        var psi = rig.Start(rig._more);
         psi.RedirectStandardOutput = false; psi.RedirectStandardError = false;
         rig.Proc = Host.Track(Process.Start(psi)!);
         try

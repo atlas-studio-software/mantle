@@ -269,6 +269,7 @@ internal sealed partial class PlayerWindow
             Say(_maxB, _m.MaximizeTitle); Put(_maxG, _m.Maximized ? TaskUi.GlyphBack : TaskUi.GlyphMax);
             Say(_miniB, _m.MiniTitle);
             LayBar(over);
+            LayNotice();
             RoomChanged();
             Inks();
             Cursor(!(full && _m.ControlsHidden));
@@ -371,9 +372,18 @@ internal sealed partial class PlayerWindow
         g.Children.Add(TaskUi.At(IconButton(_ui, "x", "Dismiss", "player.notice.dismiss", _m.DismissNotice, 26, 12), 0, 2));
         _notice = NewCard("notice", words, AutomationControlType.Group, g, 18);
         _notice.Box.HorizontalAlignment = HorizontalAlignment.Center; _notice.Box.VerticalAlignment = VerticalAlignment.Top;
-        _notice.Box.Margin = new Thickness(20, _m.Full || _m.Mini ? 14 : TitleH + 14, 20, 0); _notice.Box.MaxWidth = 640;
+        _notice.Box.MaxWidth = 640;
+        LayNotice();
         LevitateMotion.PopIn(_notice.Box);
         TaskUi.Live(t, words);
+    }
+
+    /// It stands under the title bar, or at the top of a picture that has none. The mini window has no room for it, and it goes with the full screen's controls.
+    void LayNotice()
+    {
+        if (_notice?.Box is not { } box) return;
+        box.Margin = new Thickness(20, _m.Full ? 14 : TitleH + 14, 20, 0);
+        Vis(box, !_m.Mini && !(_m.Full && _m.ControlsHidden));
     }
 
     void DrawToast()

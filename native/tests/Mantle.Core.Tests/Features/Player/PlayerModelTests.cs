@@ -602,6 +602,69 @@ public class PlayerModelTests
     }
 
     [Fact]
+    public async Task The_big_play_is_only_over_a_paused_film()
+    {
+        var k = await new PlayerKit().Start(V("film")); Assert.False(k.M.ShowsBigPlay);         // asked for, not open yet
+        k.Open(); Assert.False(k.M.ShowsBigPlay);                                               // it plays
+        k.M.PlayPause(); Assert.True(k.M.ShowsBigPlay);
+        k.M.PlayPause(); Assert.False(k.M.ShowsBigPlay);
+
+        var song = (await new PlayerKit().Start(A("song"))).Open(); song.M.PlayPause();
+        Assert.False(song.M.Playing); Assert.False(song.M.ShowsBigPlay);
+
+        var none = await new PlayerKit().Start(); Assert.True(none.M.ShowsNothing); Assert.False(none.M.ShowsBigPlay);
+
+        var bad = new PlayerKit(); bad.Put(PlayerKit.File(V("bad"), verdict: new(PlayState.No, "why", null)));
+        await bad.Start(V("bad")); Assert.NotNull(bad.M.Cant); Assert.False(bad.M.Playing); Assert.False(bad.M.ShowsBigPlay);
+        var broke = (await new PlayerKit().Start(V("film"))).Open(); broke.M.PlayPause(); Assert.True(broke.M.ShowsBigPlay);
+        broke.M.EngineFailed(broke.Token, 3, null); Assert.NotNull(broke.M.Cant); Assert.False(broke.M.ShowsBigPlay);
+    }
+
+    [Fact]
+    public async Task Play_all_and_shuffle_are_on_only_with_songs()
+    {
+        var k = new PlayerKit { Lib = new(View(0, 2), false, ["Music", "Videos"]) }; Assert.False(k.M.CanPlayAll);
+        await k.Start(); Assert.False(k.M.CanPlayAll);                                          // films are not songs
+        k.Lib = new(View(3, 2), false, ["Music", "Videos"]); k.M.LibraryChanged(); Assert.True(k.M.CanPlayAll);
+        k.Lib = new(View(0, 0), false, ["Music", "Videos"]); k.M.LibraryChanged(); Assert.False(k.M.CanPlayAll);
+    }
+
+    [Fact]
+    public async Task Paused_it_leaves_no_timer_behind()
+    {
+        var k = (await new PlayerKit { Lib = new(View(3, 2), false, ["Music"]) }.Start(V("film"), A("song"))).Open();
+        k.M.SetFull(true); k.M.Search("so"); k.M.Thumb(V("film")); k.M.SetVolume(40); k.M.RemoveAt(1);
+        Assert.True(k.Time.PendingTimers > 0);
+        k.M.PlayPause(); Assert.False(k.M.Playing);
+        k.Wait(30);
+        Assert.Equal(0, k.Time.PendingTimers);
+    }
+
+    /// The window half of "idle is free" and of "no movement with animations off": how the window's own code may move things and may
+    /// wait. Every movement is one of LevitateMotion's, which is a quick fade with Windows' animations off (LevitateTests).
+    [Fact]
+    public void The_window_has_no_frame_loop_and_moves_only_through_the_shared_motion()
+    {
+        var files = System.IO.Directory.GetFiles(System.IO.Path.Combine(NativeDir(), "src", "Mantle.App", "Surfaces", "Player"), "*.cs");
+        Assert.True(files.Length >= 10, "the player's window moved: this test reads nothing");
+        var timers = new List<string>();
+        foreach (var path in files)
+        {
+            string name = System.IO.Path.GetFileName(path); var lines = System.IO.File.ReadAllLines(path);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string l = lines[i], at = $"{name}:{i + 1}: {l.Trim()}";
+                foreach (var loop in new[] { "CompositionTarget", "DispatcherTimer", "Storyboard", "StartAnimation", "PeriodicTimer", "System.Threading.Timer", "BackdropFilter" }) Assert.False(l.Contains(loop, StringComparison.Ordinal), at);
+                if (l.Contains("Transition {", StringComparison.Ordinal)) Assert.True(l.Contains("LevitateMotion.Reduced() ? null :", StringComparison.Ordinal), "it moves with animations off: " + at);
+                if (l.Contains("CreateTimer(", StringComparison.Ordinal)) { timers.Add(name); if (name == "PlayerWindow.cs") Assert.Contains("IsRepeating = false", lines[i + 1], StringComparison.Ordinal); }
+            }
+        }
+        // the engine's is the clock of a song without a sound device, which stops with the song; the window's runs once
+        Assert.Equal(["PlayerEngine.cs", "PlayerWindow.cs"], timers.Order(StringComparer.Ordinal));
+    }
+    static string NativeDir([System.Runtime.CompilerServices.CallerFilePath] string here = "") => System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", "..", "..", ".."));
+
+    [Fact]
     public async Task The_view_is_kept_for_the_next_start_but_not_now_playing()
     {
         var k = await new PlayerKit().Start(); k.M.Go(PlayerView.Playlists); k.M.Go(PlayerView.Now); k.Wait(0.5);
