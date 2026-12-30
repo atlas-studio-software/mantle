@@ -16,6 +16,10 @@ namespace Mantle.UiTests;
 /// Windows refuses the front to an app in the background, which would hide a window that asks for it. So right before each
 /// show the test, which had the last input, lets the app under test take the front (AllowSetForegroundWindow), the way a
 /// person's own click or key does.
+///
+/// And a count that never moves proves nothing by itself. So each test ends with its own control: the same window, in the same
+/// state, is put in front ON PURPOSE (--test-surface=front:&lt;title&gt;), and the full-screen window has to count that. If it
+/// does not, the test could not have seen the fault, and it ends Inconclusive with the reason, never passed.
 [TestClass]
 public sealed class FrontKeptTests
 {
@@ -69,10 +73,59 @@ public sealed class FrontKeptTests
         string since = log(); since = since.Length > logged ? since[logged..] : since;
         Console.WriteLine($"{which}: {share:P0} of its rectangle changed; the fixture lost the front {fx.LostFront - lost} times");
 
+        if (s_old) { OldRoad(app, which, title, log, fx, lost, since); return; }   // THROWAWAY
         guard.Require(fx.LostFront == lost, $"the first show of \"{title}\" took the front from the full-screen window {fx.LostFront - lost} times. Log:\n" + Tail(since));
         guard.Require(Win32.GetForegroundWindow() == fx.Hwnd, $"the full-screen window is not in front after \"{title}\" came up. Log:\n" + Tail(since));
         Assert.IsFalse(since.Contains(Net, StringComparison.Ordinal), $"\"{title}\" was put in front and handed it back. Log:\n" + Tail(since));
         Assert.IsTrue(drawn, $"\"{title}\" is up but nothing of it is drawn: {share:P1} of its rectangle changed. Log:\n" + Tail(since));
+        Control(app, which, title, log, fx);
+    }
+
+    /// The control: that window put in front on purpose, and the full-screen window counts it.
+    static void Control(BarApp app, string which, string title, Func<string> log, Host.Fixture fx)
+    {
+        if (!Up(app, title, out _, out _)) Assert.Inconclusive($"\"{title}\" was already gone again, so nothing shows that the full-screen window would have counted it taking the front");
+        int lost = fx.LostFront;
+        bool may = AllowSetForegroundWindow(app.Proc.Id);
+        string asked = $"mantle: test-surface front:{title}: ";
+        ClipboardSurfaceTests.Second(app, "--test-surface=front:" + title);
+        Host.Until(() => log().Contains(asked, StringComparison.Ordinal), 5000);
+        bool counted = Host.Until(() => fx.LostFront > lost, 3000);
+        string said = log().Split('\n').LastOrDefault(l => l.Contains(asked, StringComparison.Ordinal))?.Trim() ?? "the app never answered";
+        Console.WriteLine($"{which}: control: Windows lets the app take the front: {may}; {said}; the fixture counted {fx.LostFront - lost}");
+        if (!counted)
+            Assert.Inconclusive($"nothing took the front, but this run cannot tell: \"{title}\" put in front on purpose was not counted by the full-screen window either ({said}; Windows lets the app take the front: {may})");
+    }
+
+    // THROWAWAY from here: the road before step 113, for the record of what it did
+    static bool s_old;
+    static void OldRoad(BarApp app, string which, string title, Func<string> log, Host.Fixture fx, int lost, string since)
+    {
+        Console.WriteLine($"OLD {which}: the fixture lost the front {fx.LostFront - lost} times; in front now: [{Win32.ClassOf(Win32.GetForegroundWindow())}] '{Win32.Title(Win32.GetForegroundWindow())}'; the front may still be given: {AllowSetForegroundWindow(app.Proc.Id)}");
+        foreach (var l in log().Split('\n').Where(l => l.Contains("old show", StringComparison.Ordinal))) Console.WriteLine($"OLD {which}: app: {l.Trim()}");
+        ZOrder.Foreground(fx.Hwnd);
+        try { Control(app, which, title, log, fx); } catch (AssertInconclusiveException e) { Console.WriteLine($"OLD {which}: control: {e.Message}"); }
+    }
+
+    [TestMethod]
+    [DataRow("osd")] [DataRow("ontop")] [DataRow("banner")] [DataRow("emoji")] [DataRow("deskmenu")] [DataRow("shotcard")]
+    public void Probe_the_old_road(string which)
+    {
+        Environment.SetEnvironmentVariable("MANTLE_TEST_OLDSHOW", "1"); s_old = true;
+        try
+        {
+            switch (which)
+            {
+                case "osd": The_volume_pop_up_leaves_a_full_screen_window_in_front(); break;
+                case "ontop": The_keep_on_top_notice_leaves_a_full_screen_window_in_front(); break;
+                case "banner": A_banner_leaves_a_full_screen_window_in_front(); break;
+                case "emoji": The_emoji_panel_leaves_a_full_screen_window_in_front(); break;
+                case "deskmenu": The_desktop_menu_leaves_a_full_screen_window_in_front(); break;
+                default: The_screenshot_card_leaves_a_full_screen_window_in_front(); break;
+            }
+        }
+        catch (Exception e) { Console.WriteLine($"OLD {which}: stopped: {e.GetType().Name} {e.Message.Split('\n')[0]}"); }
+        finally { Environment.SetEnvironmentVariable("MANTLE_TEST_OLDSHOW", null); s_old = false; }
     }
 
     /// Its window, visible and with some of it on the screen (a hidden or parked one is not up).

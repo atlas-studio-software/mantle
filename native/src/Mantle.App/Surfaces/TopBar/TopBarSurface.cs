@@ -769,6 +769,7 @@ internal sealed partial class TopBarSurface : ISurface
     void Prime()
     {
         if (_primed) return;
+        if (Mantle.App.Shell.Windowing.KeyProbe.Prime == "none") { _primed = true; _ctx.Log.Line("primed: left out (probe)"); return; }   // THROWAWAY
         if (Mantle.Core.Features.BarShell.FrontHold.Why(Mantle.App.Surfaces.Bar.Frame.BarFront.Read()) is { } held)
         {
             if (held != _heldWhy) _ctx.Log.Line("not made ready for keys yet: " + held + "; tried again when the bar comes up");
@@ -781,7 +782,8 @@ internal sealed partial class TopBarSurface : ISurface
         _priming = true;
         _win.Activate();
         bool took = Win32.GetForegroundWindow() == _hwnd;
-        if (took && prev != IntPtr.Zero && prev != _hwnd) Win32.SetForegroundWindow(prev);
+        if (Mantle.App.Shell.Windowing.KeyProbe.Prime == "stay") { if (!took) took = Win32.SetForegroundWindow(_hwnd); _ctx.Log.Line("probe: before the hide: " + Mantle.App.Shell.Windowing.KeyProbe.State(_hwnd, _root)); Win32.ShowWindow(_hwnd, 0); _ctx.Log.Line("probe: after the hide: " + Mantle.App.Shell.Windowing.KeyProbe.State(_hwnd, _root)); }   // THROWAWAY
+        else if (took && prev != IntPtr.Zero && prev != _hwnd) Win32.SetForegroundWindow(prev);
         Win32.ShowWindow(_hwnd, 0 /* SW_HIDE */);
         Place("primed");
         _ctx.Dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _priming = false);

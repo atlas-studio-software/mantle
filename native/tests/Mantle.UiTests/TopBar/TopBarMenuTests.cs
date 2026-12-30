@@ -99,7 +99,7 @@ public partial class TopBarSurfaceTests
         string keysSaid = $"SendInput took {sent} of 6 key events; in front before: {(fgBefore == bar ? "the top bar" : "'" + Win32.Title(fgBefore) + "'")} 0x{fgBefore.ToInt64():X}, " +
                           $"after: {(fgAfter == bar ? "the top bar" : "'" + Win32.Title(fgAfter) + "'")} 0x{fgAfter.ToInt64():X}";
         Console.WriteLine("keys: " + keysSaid);
-        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowDown", StringComparison.Ordinal), 4000), "the bar got no key (" + keysSaid + ")");
+        guard.Require(Host.Until(() => app.Log.Contains("topbar: key: ArrowDown", StringComparison.Ordinal), 4000), "the bar got no key (" + keysSaid + "). Log:\n" + Tail(app.Log));
         FrameProbe.Tap(0x0D);
         Host.LogContains(() => app.Log, "topbar: menu pick: Windows Settings… -> topbar.winSettings: dry run (--test): would have opened Windows Settings (ms-settings:)", "Enter did not run the second row", 4000);
         // Right walks to the next title; Escape closes and hands the keyboard back (TOP-084, TOP-086)

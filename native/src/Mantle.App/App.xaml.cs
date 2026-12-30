@@ -1090,11 +1090,13 @@ public partial class MantleApp : Application
         }
     }
 
-    /// --test-surface=&lt;show|hide|toggle&gt;:&lt;name&gt; from a second start (test only): through the surface.* commands.
+    /// --test-surface=&lt;show|hide|toggle&gt;:&lt;name&gt; from a second start (test only): through the surface.* commands. front:&lt;title&gt;
+    /// puts Mantle's window of that title in front on purpose, for the tests that a quiet show does not (FrontKeptTests).
     async Task SurfaceFromSecondAsync(string spec)
     {
         int c = spec.IndexOf(':');
         string verb = c > 0 ? spec[..c] : "?", name = c > 0 ? spec[(c + 1)..] : spec;
+        if (verb == "front") { Host.Log.Line($"mantle: test-surface front:{name}: {Shell.Windowing.QuietShow.FrontOnPurpose(name)}"); return; }
         if (_bus == null) { Host.Log.Line($"mantle: test-surface {spec}: the command bus is not up"); return; }
         const string who = "a second instance (test)";
         var r = await _bus.CallAsync("surface." + verb, new System.Text.Json.Nodes.JsonObject { ["name"] = name, ["why"] = who }, who).ConfigureAwait(true);

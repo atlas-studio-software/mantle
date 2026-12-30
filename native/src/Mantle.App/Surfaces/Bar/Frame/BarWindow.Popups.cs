@@ -35,6 +35,8 @@ public sealed partial class BarWindow
         // lane n-bar-panels: a feature that this pop-up woke during a game goes back to resting with it
         Popups.Closed += (key, why) => { if (BarPress.Closed(key) is { } held) _ = _r7Link?.CallAsync("features.letGo", held).AsTask(); };
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Popups.BarPressed(e.OriginalSource as DependencyObject, _popAnchor)), true);
+        if (Host.Args.Test) Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Host.Log.Line("bar: probe: XAML heard a press on " + (e.OriginalSource?.GetType().Name ?? "nothing"))), true);   // THROWAWAY
+        Mantle.App.Shell.Windowing.KeyProbe.Install(this, _hwnd, Root, "bar");   // THROWAWAY
         // a click in the bar's first moments, before its island takes the pointer, still reaches its button (Shell/Host/EarlyClicks)
         _early = Mantle.App.Shell.Hosting.EarlyClicks.Watch(_hwnd, Root, "bar", Host.Log.Line, src => Popups.BarPressed(src, _popAnchor));
         if (live || Host.Env("MANTLE_TEST_POPUPS") != "1") return;

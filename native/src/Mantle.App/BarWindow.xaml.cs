@@ -124,6 +124,7 @@ public sealed partial class BarWindow : Window
         long want = (st & ~frameBits) | Win32.WS_POPUP;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_STYLE, new IntPtr(want));
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+        Mantle.App.Shell.Windowing.KeyProbe.Z(_hwnd, "set topmost"); Mantle.App.Shell.Windowing.KeyProbe.ZLater(_hwnd, DispatcherQueue);   // THROWAWAY
         long got = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_STYLE).ToInt64();
         _frameState = $"style 0x{st:X8} -> 0x{got:X8}" + ((got & frameBits) == 0 && (got & Win32.WS_POPUP) != 0 ? " (WS_POPUP, no frame bits)" : " (frame bits still set)");
         Host.Log.Line("frame: " + _frameState);
@@ -142,7 +143,9 @@ public sealed partial class BarWindow : Window
 
     internal void ShowBar()
     {
+        Mantle.App.Shell.Windowing.KeyProbe.Z(_hwnd, "before the show");   // THROWAWAY
         Mantle.App.Shell.Windowing.QuietShow.Show(this, _hwnd, FrontKind.Never, "bar");   // not focusable (WIN-001)
+        Mantle.App.Shell.Windowing.KeyProbe.Z(_hwnd, "shown");   // THROWAWAY
         // after the first show: a click on the bar must never take the focus from the app in front
         long ex = Win32.GetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE).ToInt64() | Win32.WS_EX_NOACTIVATE;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
