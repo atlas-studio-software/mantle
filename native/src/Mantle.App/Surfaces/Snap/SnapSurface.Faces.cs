@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.App.Native;
 using Mantle.App.Shell;
 using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Bar.Frame;
@@ -10,6 +11,7 @@ using Mantle.App.Surfaces.Bar.Tasks;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Snap;
 using Mantle.Core.Look.Levitate;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -506,6 +508,25 @@ internal sealed partial class SnapSurface
         }
         if (bad == on.Count) Foot(SnapPages.NoPictures(first), warn: true);
         _ctx.Log.Line($"live pictures: {on.Count - bad} of {on.Count} on view, {_offers.Count} offered");
+        _drawn.Clear();
+        foreach (var r in got) if (r.Ok) _drawn.Add(new IntPtr(long.Parse(r.Hwnd, System.Globalization.CultureInfo.InvariantCulture)));   // Thumbs read it already
+        WatchDrawn();
+    }
+
+    const int EndedMs = 400;
+    readonly List<IntPtr> _drawn = new();                                  // the windows whose pictures are on view
+    DispatcherQueueTimer? _ended;
+
+    /// A window can end while its picture is on view: Windows then draws nothing and says nothing. So it is looked at while
+    /// Snap Assist is open, and the tile says why it is empty.
+    void WatchDrawn()
+    {
+        if (_drawn.Count == 0) { _ended?.Stop(); return; }
+        After(ref _ended, EndedMs, "a window that ended", () =>
+        {
+            if (_mode != "assist") return;
+            if (_drawn.Exists(h => !Win32.IsWindow(h))) Pictures(); else WatchDrawn();
+        });
     }
 
     /// A "data:image/...;base64," icon; the letter stays when it cannot be read.

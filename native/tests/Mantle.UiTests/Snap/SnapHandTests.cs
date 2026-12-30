@@ -304,7 +304,7 @@ public partial class SnapSurfaceTests
         Assert.IsFalse(Win32.IsIconic(c.Hwnd), "the third window changed");
     }
 
-    /// Twelve windows in the bottom-left quarter, one more snapped to the top-left: Assist comes in the bare top-right quarter.
+    /// So many windows in the bottom-left quarter, one more snapped to the top-left: Assist comes in the bare top-right quarter.
     static (Run Run, List<StandIn> Many, Rectangle Quarter, byte[] Bare) Crowd(string profile, int count)
     {
         var run = new Run(profile, "dark");
@@ -370,17 +370,19 @@ public partial class SnapSurfaceTests
     }
 
     /// SNAP-083, 084, 087: icons, the "more below" line, the pages, each picture in its tile, and nothing left after Esc.
+    /// A quarter of a 1920x1080 display holds 15 tiles (5 by 3) at their smallest size, as Electron's does; the rest are paged.
     [TestMethod]
     public void Snap_Assist_pages_through_many_windows_with_every_picture_in_its_tile_and_leaves_none()
     {
-        var (run, many, q, bare) = Crowd("many", 12);
+        const int Count = 22, OnPage = 15;
+        var (run, many, q, bare) = Crowd("many", Count);
         using var own = run;
         var first = OnView(run);
         Host.Screenshot("snap-hand-page-1");
-        Assert.IsTrue(first.Count is > 0 and < 12, $"{first.Count} of 12 tiles on view: there is nothing to page");
+        Assert.AreEqual(OnPage, first.Count, $"the tiles on view of {Count}");
         Assert.AreEqual(0, first[0].I, "the first page starts with the first window");
         string? hint = Hint(run);
-        Assert.AreEqual($"{12 - first.Count} more below", hint, "the line at the bottom right");
+        Assert.AreEqual($"{Count - OnPage} more below", hint, "the line at the bottom right");
         PicturesStand(run, first, 1, "the first page");
 
         // the picture before each title: an icon or a letter, not bare ground
@@ -395,7 +397,7 @@ public partial class SnapSurfaceTests
 
         // down the rows, page by page, to the last window
         int pages = 1, last = first[^1].I;
-        for (int k = 0; k < 12 && last < 11; k++)
+        for (int k = 0; k < Count && last < Count - 1; k++)
         {
             int asked = Times(run.Log(), "live pictures: ");
             Type(VirtualKeyShort.DOWN);
@@ -409,9 +411,9 @@ public partial class SnapSurfaceTests
             PicturesStand(run, now, 1, "page " + pages);
             string h = Hint(run) ?? "";
             StringAssert.StartsWith(h, "more above", "the line once rows are above");
-            Assert.AreEqual(last < 11, h.Contains("more below", StringComparison.Ordinal), $"the line says '{h}' with window {last + 1} of 12 on view");
+            Assert.AreEqual(last < Count - 1, h.Contains("more below", StringComparison.Ordinal), $"the line says '{h}' with window {last + 1} of {Count} on view");
         }
-        Assert.AreEqual(11, last, "Down never came to the last window\n" + run.Tail());
+        Assert.AreEqual(Count - 1, last, "Down never came to the last window\n" + run.Tail());
         Host.Screenshot("snap-hand-page-last");
 
         Type(VirtualKeyShort.ESCAPE);
@@ -420,38 +422,60 @@ public partial class SnapSurfaceTests
         bool clean = Host.Until(() => Same(Win32.Grab(q.X, q.Y, q.Width, q.Height), bare, 0.995, out alike), 2000, 60);
         Host.Screenshot("snap-hand-after-esc");
         Assert.IsTrue(clean, $"after Esc the quarter is not the bare desktop it was ({alike:P1} alike)");
-        Assert.AreEqual(12, many.Count(m => Win32.IsWindow(m.Hwnd)), "a window went with the panel");
+        Assert.AreEqual(Count, many.Count(m => Win32.IsWindow(m.Hwnd)), "a window went with the panel");
     }
 
-    /// SNAP-088: a window that ended before its page came has no picture: its tile says so, and when none on view has one the foot does.
+    /// SNAP-088: a window that ended has no picture, before its page comes or while it is on view: its tile says so without a
+    /// key being pressed, and when none on view has a picture the foot does. A tile off the page is not in the tree.
     [TestMethod]
     public void A_picture_that_cannot_be_drawn_says_why_in_its_tile_and_when_all_fail_at_the_foot()
     {
-        var (run, many, _, _) = Crowd("nopicture", 12);
+        const int Count = 17, Last = Count - 1, OnView2 = 10;               // the second page shows tiles 5 to 16
+        var (run, many, _, _) = Crowd("nopicture", Count);
         using var own = run;
         var w = Panel(run);
-        List<string> names = Tiles(w);
-        Assert.AreEqual(12, names.Count, "the windows offered\n" + run.Tail());
+        var names = new Dictionary<int, string>();
+        void Read() { foreach (var (i, _, el) in OnView(run)) names[i] = el.Name; }
         void End(string title)
         {
             var one = many.First(m => m.Title == title);
             Host.Kill(one.Proc);
             Assert.IsTrue(Host.Until(() => !Win32.IsWindow(one.Hwnd), 5000, 30), title + " did not end");
         }
-        End(names[11]);
-        Type(VirtualKeyShort.END);
-        WaitChosen(run, w, "snap.tile.11", "End");
         string[] Words(int i) => Need(w, "snap.tile." + i).FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? "").Where(n => n.Length > 3 && n != names[i]).ToArray();
-        string[] why = Array.Empty<string>();
-        Assert.IsTrue(Host.Until(() => (why = Words(11)).Length > 0, 4000, 60), "the tile of a window that ended says nothing\n" + run.Tail());
+
+        Read();
+        Assert.IsFalse(names.ContainsKey(Last), "the last window is on the first page: there is nothing to page");
+        Type(VirtualKeyShort.END);
+        WaitChosen(run, w, "snap.tile." + Last, "End");
+        Read();
+        Assert.AreEqual(Count, names.Count, "the windows offered on the two pages\n" + run.Tail());
+        Type(VirtualKeyShort.HOME);
+        WaitChosen(run, w, "snap.tile.0", "Home");
+        Assert.IsNull(Part(w, "snap.tile." + Last), "the last tile is still on view after Home");
+
+        // off view: said when its page comes
+        End(names[Last]);
+        Type(VirtualKeyShort.END);
+        WaitChosen(run, w, "snap.tile." + Last, "End again");
+        Assert.IsTrue(Host.Until(() => Words(Last).Length > 0, 4000, 60), "the tile of a window that ended off view says nothing\n" + run.Tail());
         Host.Screenshot("snap-hand-nopicture-one");
         Assert.IsFalse(Foot(w).Contains("No live pictures", StringComparison.Ordinal), "the foot warns although other pictures are drawn: " + Foot(w));
 
-        foreach (string n in names.Take(11)) End(n);
+        // on view: said by itself
+        Assert.AreEqual("", string.Join(" | ", Words(OnView2)), "a tile whose window runs already says why it is empty: the check proves nothing");
+        End(names[OnView2]);
+        Assert.IsTrue(Host.Until(() => Words(OnView2).Length > 0, 2000, 60), "the tile of a window that ended on view says nothing 2 s later\n" + run.Tail());
+        Host.Screenshot("snap-hand-nopicture-on-view");
+        Assert.AreEqual("", string.Join(" | ", Words(OnView2 - 1)), "the tile beside it, whose window runs, says why it is empty");
+        Assert.IsFalse(Foot(w).Contains("No live pictures", StringComparison.Ordinal), "the foot warns although other pictures are drawn: " + Foot(w));
+
+        foreach (var (i, n) in names) if (i is not (Last or OnView2)) End(n);
+        Assert.IsTrue(Host.Until(() => Foot(w).StartsWith("No live pictures: ", StringComparison.Ordinal), 4000, 60), $"no picture on view and the foot says '{Foot(w)}'\n" + run.Tail());
         Type(VirtualKeyShort.HOME);
         WaitChosen(run, w, "snap.tile.0", "Home");
-        Assert.IsTrue(Host.Until(() => Foot(w).StartsWith("No live pictures: ", StringComparison.Ordinal), 4000, 60), $"no picture on view and the foot says '{Foot(w)}'\n" + run.Tail());
-        Assert.IsTrue(Words(0).Length > 0, "the first tile says nothing");
+        Assert.IsTrue(Host.Until(() => Words(0).Length > 0, 2000, 60), "the first tile says nothing\n" + run.Tail());
+        StringAssert.StartsWith(Foot(w), "No live pictures: ", "the foot on the first page");
         Host.Screenshot("snap-hand-nopicture-all");
     }
 
@@ -463,26 +487,33 @@ public partial class SnapSurfaceTests
         using var run = new Run("scale", "dark");
         var a = run.Start("Quarterly plan", 60, 120);
         var b = run.Start("Team notes", 40, 330, Host.Fixture.NativeB);
-        Size Picker()
+        // the panel is the window less the room round it for its shadow (SnapSpot.RoomSide, RoomTop, RoomBelow); the face is
+        // what is inside the panel's padding. Electron's 400x268 holds 16 px of shadow on each side: a panel of 368x236.
+        (Size Panel, int Content) Picker(double scale)
         {
             run.Press(a.Hwnd, Chord);
             var w = run.Up("snap.picker", "Win+Z");
             run.HasKeys("Win+Z");
-            Rectangle face = Need(w, "snap.picker").BoundingRectangle;
-            Assert.IsTrue(Work(a.Hwnd).Contains(face), $"the picker {face} is not inside the work area");
-            return face.Size;
+            Rectangle all = w.BoundingRectangle, face = Need(w, "snap.picker").BoundingRectangle;
+            int By(double dip) => (int)Math.Round(dip * scale);
+            var panel = Rectangle.FromLTRB(all.Left + By(44), all.Top + By(26), all.Right - By(44), all.Bottom - By(88));
+            Assert.IsTrue(Work(a.Hwnd).Contains(panel), $"the picker {panel} is not inside the work area");
+            Assert.IsTrue(panel.Contains(face), $"the picker's content {face} is not inside its panel {panel}");
+            return (panel.Size, face.Width);
         }
-        Size at100 = Picker();
-        Assert.IsTrue(Math.Abs(at100.Width - 400) <= 2 && Math.Abs(at100.Height - 268) <= 2, $"at 100 % the picker is {at100}, not 400x268");
+        var (at100, in100) = Picker(1);
+        Assert.IsTrue(Math.Abs(at100.Width - 368) <= 2 && Math.Abs(at100.Height - 236) <= 2, $"at 100 % the picker is {at100}, not 368x236");
+        Assert.IsTrue(Math.Abs(in100 - 340) <= 2, $"at 100 % the picker's content is {in100} wide, not 340");
         Type(VirtualKeyShort.ESCAPE);
         run.Gone("Esc");
         string set = FrameProbe.SetScale(125);
         Assert.IsTrue(set.StartsWith("ok", StringComparison.Ordinal), "the display's scale could not be changed: " + set);
         Assert.IsTrue(Host.Until(() => FrameProbe.PrimaryScale() == 125, 8000), "the display is not at 125 %");
         Thread.Sleep(2500);
-        Size at125 = Picker();
+        var (at125, in125) = Picker(1.25);
         Host.Screenshot("snap-hand-125-picker");
-        Assert.IsTrue(Math.Abs(at125.Width - 500) <= 3 && Math.Abs(at125.Height - 335) <= 3, $"at 125 % the picker is {at125}, not 500x335\n" + run.Tail());
+        Assert.IsTrue(Math.Abs(at125.Width - 460) <= 3 && Math.Abs(at125.Height - 295) <= 3, $"at 125 % the picker is {at125}, not 460x295\n" + run.Tail());
+        Assert.IsTrue(Math.Abs(in125 - 425) <= 3, $"at 125 % the picker's content is {in125} wide, not 425\n" + run.Tail());
         Type(VirtualKeyShort.KEY_1);
         Type(VirtualKeyShort.RETURN);
         Fills(run, a, 0, 0, 0.5, 1, "the left half at 125 %");
