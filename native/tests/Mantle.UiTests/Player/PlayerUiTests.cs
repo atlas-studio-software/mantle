@@ -342,13 +342,20 @@ public class PlayerUiTests
         Rests("at first");
 
         // Another app's window comes up under the resting mouse and does not take the front. Five times: left to Windows alone the
-        // pointer stayed away about one time in three.
+        // pointer stayed away about one time in three. The window is the test's own (another app to Mantle) and made always-on-top:
+        // asked to move there instead, one sometimes says yes and stays where it is.
+        using var other = new WindowClose.PlainWindow(Color.SeaGreen, new Rectangle(midX - 110, midY - 100, 300, 200), topmost: true);
+        string Who(IntPtr h) => h == other.Hwnd ? "the other window" : h == r.Hwnd ? "the film" : h == IntPtr.Zero ? "no window" : $"0x{h:X} ({Win32.ClassOf(h)})";
+        string There() => $"under the middle: {Who(FrameProbe.TopAt(midX, midY))}, in front: {Who(Win32.GetForegroundWindow())}";
         for (int i = 1; i <= 5; i++)
         {
-            SetWindowPos(fx.Hwnd, new IntPtr(-1), midX - 60, midY - 60, 300, 200, 0x10);
-            r.Until(() => FrameProbe.PointerSeen(), $"the pointer is hidden over another app's window (time {i})", 2000);
+            other.Show();
+            if (!Host.Until(() => FrameProbe.TopAt(midX, midY) == other.Hwnd, 2000, 20))
+                r.Until(() => false, $"SETUP: the other window never came over the film (time {i}; {There()}; the other window: {other.State()})", 0);
+            if (!Host.Until(() => FrameProbe.PointerSeen(), 2000, 50))
+                r.Until(() => false, $"the pointer is hidden over another app's window (time {i}; {There()})", 0);
             guard.Require(Win32.GetForegroundWindow() == r.Hwnd, "the film lost the front");
-            SetWindowPos(fx.Hwnd, new IntPtr(-1), screen.Left + 40, screen.Top + 40, 300, 200, 0x10);
+            other.Hide();
             FrameProbe.MoveTo(midX + (i % 2 == 1 ? 80 : 0), midY); Rests($"after the other window had gone (time {i})");
         }
 

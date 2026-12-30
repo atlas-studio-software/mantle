@@ -27,6 +27,7 @@ internal sealed class PlainWindow : IDisposable
     [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
     [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursorW(IntPtr inst, IntPtr name);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
@@ -54,7 +55,7 @@ internal sealed class PlainWindow : IDisposable
         {
             IntPtr inst = GetModuleHandleW(IntPtr.Zero), brush = CreateSolidBrush((uint)(c.R | c.G << 8 | c.B << 16));
             string cls = "MantleTestPlain" + Guid.NewGuid().ToString("N")[..8];
-            var wc = new WNDCLASS { proc = _proc, inst = inst, brush = brush, name = cls };
+            var wc = new WNDCLASS { proc = _proc, inst = inst, cursor = LoadCursorW(IntPtr.Zero, new IntPtr(32512) /* IDC_ARROW: with none, the pointer of the window before stays */), brush = brush, name = cls };
             RegisterClassW(ref wc);
             _hwnd = CreateWindowExW(topmost ? WS_EX_TOPMOST : 0, cls, "", WS_POPUP, r.X, r.Y, r.Width, r.Height, IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
             int off = 1;
