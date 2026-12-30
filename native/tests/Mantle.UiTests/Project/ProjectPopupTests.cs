@@ -178,7 +178,11 @@ public class ProjectPopupTests
         Assert.AreEqual(340 * scale, c.Width, 2, "the card's width");
         Assert.AreEqual(work.Right - 12 * scale, c.Right, 2, "the card is not 12 in from the right");
         var pill = r.App.Find("bar.pill").BoundingRectangle;
-        Assert.IsTrue(c.Top >= pill.Bottom && c.Top - pill.Bottom <= 24 * scale, $"the card's top {c.Top} is not just under the bar's {pill.Bottom}");
+        // under a bar at the top, else under the work area's top (ProjectCore.Place)
+        if (pill.Bottom <= work.Top + 80 * scale)
+            Assert.IsTrue(c.Top >= pill.Bottom && c.Top - pill.Bottom <= 24 * scale, $"the bar is at the top: the card's top {c.Top} is not just under the bar's {pill.Bottom}");
+        else
+            Assert.AreEqual(work.Top + 8 * scale, c.Top, 2, $"the bar is not at the top (its bottom is {pill.Bottom}): the card is not 8 under the work area's top {work.Top}");
 
         Assert.IsTrue(card.Properties.IsDialog.ValueOrDefault, "a screen reader is not told it is a dialog");
         Assert.AreEqual("Project", card.Name, "the dialog has no name");
