@@ -356,8 +356,7 @@ internal sealed partial class SettingsSurface
                     _rowSig = sig;
                     string? at = Rows.FirstOrDefault(p => S.Has(p.Value.Root)).Key;
                     var keys = S.Keys();
-                    Under.Children.Clear();
-                    foreach (var r in v.Rows) Under.Children.Add(S.RowFor(r, Rows).Root);
+                    Place(Under, v.Rows.Select(r => (UIElement)S.RowFor(r, Rows).Root).ToList());
                     foreach (var id in Rows.Keys.Where(k => v.Rows.All(r => r.Id != k)).ToList()) { Rows[id].Gone(); Rows.Remove(id); }
                     Under.Visibility = v.Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                     foreach (var r in v.Rows) Rows[r.Id].Put(r);

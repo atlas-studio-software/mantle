@@ -30,10 +30,7 @@ internal sealed partial class SettingsSurface
         if (kept.TryGetValue(v.Id, out var had))
         {
             if (had.V.Def.GetType() == v.Def.GetType() && had.V.Segmented == v.Segmented)
-            {
-                if (VisualTreeHelper.GetParent(had.Root) is Panel p) p.Children.Remove(had.Root);
-                return had;
-            }
+                return had;                                                  // where it stands is Place's business
             had.Gone();
         }
         RowCtl c = v.Def switch
