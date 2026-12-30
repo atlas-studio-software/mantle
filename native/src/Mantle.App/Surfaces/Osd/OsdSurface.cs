@@ -132,7 +132,7 @@ internal sealed partial class OsdSurface : ISurface, ISurfaceSaysGone, IOsdHudVi
 
     void Broke(string why, Exception e)
     {
-        _ctx.Log.Line($"it {why}: {PlatformWords.Kind(e)}" + (_ctx.Test ? ": " + e.Message : ""));
+        _ctx.Log.Line($"it {why}: {PlatformWords.Kind(e)}");
         _ = _ctx.CallAsync("osd.broke", new JsonObject { ["why"] = why });
     }
 
