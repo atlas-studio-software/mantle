@@ -5,6 +5,7 @@ using Mantle.App.Shell.Glass;
 using Mantle.App.Shell.Windowing;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Launcher;
+using Mantle.Core.Features.Launcher;
 using Mantle.Core.Look.Levitate;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -51,6 +52,7 @@ internal sealed class PopupHost
     St _st = St.Hidden;
     int _seq;
     string? _outsideKey; long _outsideAt; Win32.POINT _outsidePt;
+    string? _awayKey; long _awayAt = -1, _anchorPressAt = -1;   // closed because the keyboard or the front went elsewhere; the last press on a pop-up's button, until its click
     IntPtr _fgAtOpen, _fgHook;
     Win32.WinEventProc? _fgProc;
 
@@ -247,23 +249,24 @@ internal sealed class PopupHost
     {
         const string why = "another window took focus";
         if (_st == St.Hidden || _kind?.Key != key) return;
-        if (_kbToApp) { Close(why); return; }
+        if (_kbToApp) { CloseAway(why); return; }
         int seq = _seq;
         bool queued = _q.PostUi("pop-up keyboard", () => {
             if (_st == St.Hidden || seq != _seq || _kbWin != null) return;   // closed, replaced or typing again since
-            if (Win32.GetForegroundWindow() != _bar.Hwnd) { Close(why); return; }
+            if (Win32.GetForegroundWindow() != _bar.Hwnd) { CloseAway(why); return; }
             if (PressDecides()) return;
             _barLook?.Stop();
             _barLook = DispatcherQueueTimerLike.After(_q, BarPressLateMs, () => {
                 _barLook = null;
                 if (_st == St.Hidden || seq != _seq || _kbWin != null || PressDecides()) return;
                 if (_win != null && Win32.GetForegroundWindow() == _win.Hwnd) return;   // the user is back in it
-                Close("the bar took the keyboard without a press");
+                CloseAway("the bar took the keyboard without a press");
             });
         });
-        if (!queued) Close(why);
+        if (!queued) CloseAway(why);
     }
 
+    const int HeldPressMs = 5000;                        // a press on a button held longer than this is not matched to its click
     const int BarPressMs = 1000, BarPressLateMs = 300;   // a press this fresh took the keyboard; how long one may still be on its way
     long _barPressAt = -BarPressMs;                      // the last press seen on the bar (OnClick, BarPressed)
     DispatcherQueueTimerLike? _barLook;
@@ -277,10 +280,19 @@ internal sealed class PopupHost
 
     public void Toggle(PopupKind kind, FrameworkElement anchor)
     {
+        long press = _anchorPressAt >= 0 && Environment.TickCount64 - _anchorPressAt < HeldPressMs ? _anchorPressAt : -1;   // -1: no press (the keyboard, a screen reader)
+        _anchorPressAt = -1;
         if (_st != St.Hidden && _kind?.Key == kind.Key) { Close("its button was clicked again"); return; }
         if (_st == St.Hidden && _outsideKey == kind.Key && Environment.TickCount64 - _outsideAt < SameClickMs && OnAnchor(anchor, _outsidePt)) {
             Host.Log.Line($"pop-up {kind.LogName}: not reopened (the click that closed it from outside was this same click)");
             _outsideKey = null;
+            return;
+        }
+        // the press on the button can itself take the keyboard or the front away, and a busy moment (a game's rest ending) lets
+        // that close the pop-up before the press is heard: the click that follows has done its job then, it opens nothing
+        if (_st == St.Hidden && _awayKey == kind.Key && SameClick.Closed(press, _awayAt)) {
+            Host.Log.Line($"pop-up {kind.LogName}: not reopened (the press on its button had already closed it)");
+            _awayKey = null;
             return;
         }
         Open(kind, anchor);
@@ -407,6 +419,14 @@ internal sealed class PopupHost
         Host.Log.Line($"pop-up {_kind.LogName}: put back over its button ({why})");
     }
 
+    /// Closed because the keyboard or the front went elsewhere: maybe the press on the pop-up's own button did that (Toggle).
+    void CloseAway(string why)
+    {
+        if (_st == St.Hidden) return;
+        _awayKey = _kind?.Key; _awayAt = Environment.TickCount64;
+        Close(why);
+    }
+
     public void Close(string why) { if (_st != St.Hidden) CloseNow(why, motion: true); }
 
     /// Closed at once (state hidden, watches off); the window itself plays the exit (BAR-388) and is then parked
@@ -445,11 +465,15 @@ internal sealed class PopupHost
     public void BarPressed(DependencyObject? source, FrameworkElement? anchorOfOpen)
     {
         _barPressAt = Environment.TickCount64;                                 // before all else: an anchor's press counts too (BAR-401)
+        bool onAnchor = false;
+        for (var d = source; d != null && !onAnchor; d = VisualTreeHelper.GetParent(d))
+            onAnchor = d == anchorOfOpen || (d is FrameworkElement f && _anchors.Contains(f));
+        _anchorPressAt = onAnchor ? _barPressAt : -1;
         if (_st == St.Hidden) return;
+        if (onAnchor) Host.Log.Line($"pop-up {_kind?.LogName ?? "?"}: open while a pop-up's button is pressed; its click decides");
         // BAR-392: no anchor counts as outside, not only the open one's: each toggles itself, and another
         // pop-up's anchor opens its pop-up in place of this one (BAR-375: replaced, no exit)
-        for (var d = source; d != null; d = VisualTreeHelper.GetParent(d))
-            if (d == anchorOfOpen || (d is FrameworkElement f && _anchors.Contains(f))) return;
+        if (onAnchor) return;
         Close("a press on the bar outside the pop-up");
     }
 
@@ -474,7 +498,7 @@ internal sealed class PopupHost
             if (hwnd == IntPtr.Zero || hwnd == _fgAtOpen) return;
             Win32.GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == (uint)Environment.ProcessId) return;
-            _q.TryEnqueue(() => Close("another app came to the front"));
+            _q.TryEnqueue(() => CloseAway("another app came to the front"));
         };
         _fgHook = Win32.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, _fgProc, 0, 0, 0x2 /* OUTOFCONTEXT | SKIPOWNPROCESS */);
     }

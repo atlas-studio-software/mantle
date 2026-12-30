@@ -68,10 +68,12 @@ public sealed record PerfPane(string Title, PerfWord Model, IReadOnlyList<PerfGr
     /// The same words = the same parts in the same places, so the numbers are written into what is already there.
     public string Shape => string.Join("|",
         Split is not null,
-        string.Join(";", Groups.Select(g => $"{g.Shape}:{g.Columns}:{g.Left is not null}:" + string.Join(",", g.Graphs.Select(x =>
-            $"{x.Id}{(x.Left is null ? "" : "+")}{(x.Foot ? "_" : "")}{x.Slot}" + string.Concat(x.Traces.Select(t => $"{t.Id}{t.Ink}{t.Fill}")))))),
+        string.Join(";", Groups.Select(g => $"{g.Shape}:{g.Columns}:{g.Left is not null}:{Said(g.Asides)}:" + string.Join(",", g.Graphs.Select(x =>
+            $"{x.Id}{(x.Left is null ? "" : "+")}{(x.Foot ? "_" : "")}{x.Slot}" + string.Concat(x.Traces.Select(t => $"{t.Id}{t.Ink}{t.Fill}")) + Said(x.Asides))))),
         string.Join(";", Big.Select(r => string.Join(",", r.Select(s => s.Label + s.Line)))),
         string.Join(",", Facts.Select(f => f.Label)));
+
+    private static string Said(IReadOnlyList<PerfAside> asides) => string.Concat(asides.Select(a => $"({a.Words})"));
 
     /// What Ctrl+C puts on the clipboard: the same text Windows' Task Manager gives.
     public string Copy()
@@ -277,7 +279,7 @@ public static class PerfSpec
         }
         else
         {
-            if (choices.Logical) asides.Add(new("logical processors not reported", "Windows did not report each logical processor"));
+            if (choices.Logical) asides.Add(new("logical processors not reported", Why(c, "perCore")));
             bool kernel = choices.Kernel && c.Kernel.Any;
             if (choices.Kernel && !kernel) asides.Add(new("kernel times not reported", Why(c, "kernelPct")));
             group = new(PerfShape.One, new[] { new PerfGraph("u", Lines(c.Hist, kernel ? c.Kernel : null)) { Left = "% Utilization", Right = Said("100%"), Asides = asides, Foot = true } });

@@ -150,6 +150,24 @@ public class TaskWindowTests
     }
 
     [TestMethod]
+    public void Enter_straight_after_typing_runs_the_whole_line()
+    {
+        const string line = "synthetic-line";                                 // a test Mantle only says what it would run, and keeps the line
+        using var r = new TaskRun("run-enter");
+        r.Pick(0);
+        r.Click("taskmgr.cmd.run");
+        r.Until(() => r.FocusedId() == "taskmgr.run.line", "the box does not have the keyboard");
+        Keyboard.Type(line);
+        Keyboard.Press(VirtualKeyShort.RETURN);                               // no wait in between: XAML has not told of the last letters yet
+        Keyboard.Release(VirtualKeyShort.RETURN);
+        r.Until(() => r.Try("taskmgr.ask") == null, () => "Enter did not run the line; the question says \"" + r.Text("taskmgr.run.why") + "\"");
+        r.Click("taskmgr.cmd.run");
+        r.Until(() => r.Try("taskmgr.run.line")?.AsTextBox().Text == line, () => "the line that ran is \"" + r.Try("taskmgr.run.line")?.AsTextBox().Text + "\"");
+        r.Key(VirtualKeyShort.ESCAPE);
+        r.Until(() => r.Try("taskmgr.ask") == null, "Esc did not close it");
+    }
+
+    [TestMethod]
     public void It_opens_1000_by_700_with_its_own_icon_and_comes_back_where_it_was_left()
     {
         using var r = new TaskRun("place");

@@ -142,7 +142,7 @@ public class DownloadsKeysTests
             // a shelf the user opened during a game stays awake for as long as it is open, the next game too: close it, open it anew
             Has(dir, "downloads: stays up; its rest is over", "the shelf opened during the game did not outlast its rest");
             Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
-            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the shelf after the game");
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Downloads")), 5000), "a press did not close the shelf after the game; the log's end:\n" + string.Join("\n", FrameProbe.Log(dir).Split('\n').TakeLast(40)));
             Mantle.UiTests.Notifications.NotificationsTests.ClickOnBar(app, btn);
             w = Shelf(app, dir);
             Assert.IsTrue(Host.Until(() => w.FindFirstDescendant(cf => cf.ByAutomationId("dl.row.2")) != null, 8000), "the shelf opened after the game did not list the folder");

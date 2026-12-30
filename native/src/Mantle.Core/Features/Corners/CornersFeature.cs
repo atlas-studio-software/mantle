@@ -73,7 +73,7 @@ public sealed class CornersFeature : IFeature
         _actions = Load();
         ctx.Command("state", _ => new(CommandResult.Success(El(StateJson()))));
         ctx.Command("set", c => SetAsync(c.Args));
-        ctx.Replay("corners.state", () => StateJson());
+        ctx.Replay("corners.state", () => El(StateJson()));   // a JsonElement, as every feature's state: a listener for another type is never called
         ctx.OnEnabled(on => Restart(on ? "switched on in the tray" : "switched off in the tray"));
         Restart("Mantle started");
         if (ctx.Flags.Test && Environment.GetEnvironmentVariable("MANTLE_CORNERS_SELFTEST") == "1")
@@ -348,7 +348,7 @@ public sealed class CornersFeature : IFeature
         };
     }
 
-    void Broadcast() { try { _ctx.Broadcast("corners.state", StateJson()); } catch { /* stopped */ } }
+    void Broadcast() { try { _ctx.Broadcast("corners.state", El(StateJson())); } catch { /* stopped */ } }
 
     static string? Str(JsonElement a, string k) => a.ValueKind == JsonValueKind.Object && a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     static string? Clip(string? s) => s == null ? null : (s.Replace('\n', ' ').Replace('\r', ' ') is var one && one.Length > 40 ? one[..40] : one);

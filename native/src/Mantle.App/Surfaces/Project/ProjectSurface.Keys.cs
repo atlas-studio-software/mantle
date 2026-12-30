@@ -1,9 +1,9 @@
 using System;
 using System.Text.Json.Nodes;
 using Mantle.App.Native;
+using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Frame;
 using Mantle.App.Surfaces.Launcher;
-using Mantle.Core.Features.Launcher;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -26,6 +26,7 @@ internal sealed partial class ProjectSurface
     IntPtr _prev;
     DispatcherQueueTimerLike? _kbTimer;
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _kbPoll;
+    PopupWatch? _outside;
 
     void KeysMode()
     {
@@ -96,8 +97,6 @@ internal sealed partial class ProjectSurface
 
     void Refused()
     {
-        static bool Down(int vk) => (FrameNative.GetAsyncKeyState(vk) & 0x8001) != 0;
-        var watch = new OutsideWatch(Down(1), Down(2), Down(4), Down(0x1B));
         _noKeyboard = true;
         Redraw();
         _kbPoll = _ctx.Dispatcher.CreateTimer();
@@ -105,13 +104,20 @@ internal sealed partial class ProjectSurface
         _kbPoll.Tick += (_, _) =>
         {
             if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); return; }
-            FrameNative.GetCursorPos(out var c);
-            FrameNative.GetWindowRect(_hwnd, out var w);
-            bool inside = c.X >= w.Left && c.X < w.Right && c.Y >= w.Top && c.Y < w.Bottom;
-            if (watch.Tick(Down(1), Down(2), Down(4), Down(0x1B), inside) is { } close) Close(close == "Esc" ? "esc" : "blur");
+            if (Win32.GetForegroundWindow() == _hwnd) { KeyboardArrived(); _front?.Look(); }
         };
         _kbPoll.Start();
+        // the bar pop-ups' own watch: it hears every press. A look at the buttons now and then misses a click shorter than the
+        // gap when another program has read that button in between, and the pop-up stayed with nobody to close it
+        _outside ??= new PopupWatch(_ctx.Dispatcher, PressedAt, () => { if (_shown && _noKeyboard) Close("esc"); }, _ctx.Log.Line);
+        _outside.Arm(_hwnd);
+    }
+
+    void PressedAt(string button, Win32.POINT at)
+    {
+        if (!_shown || !_noKeyboard) return;
+        FrameNative.GetWindowRect(_hwnd, out var w);
+        if (at.X < w.Left || at.X >= w.Right || at.Y < w.Top || at.Y >= w.Bottom) Close("blur");
     }
 
     void KeyboardArrived()
@@ -127,6 +133,7 @@ internal sealed partial class ProjectSurface
     {
         _kbTimer?.Stop(); _kbTimer = null;
         _kbPoll?.Stop(); _kbPoll = null;
+        _outside?.Disarm();
         _noKeyboard = false;
     }
 

@@ -58,6 +58,7 @@ public class TaskPeopleTests
         r.Shot("users-menu");
         r.Key(VirtualKeyShort.ESCAPE);
         r.Until(() => !r.Has("taskmgr.menu"), "Esc did not close the menu");
+        Assert.IsTrue(r.El("taskmgr.cmd.disconnect").IsEnabled, "Disconnect is off for a chosen user");
         r.Click("taskmgr.cmd.disconnect");
         r.El("taskmgr.ask.ok", 10000);                                        // Windows is asked first, which may take up to 8 s
         r.Shot("users-question");

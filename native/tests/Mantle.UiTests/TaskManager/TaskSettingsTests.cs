@@ -16,7 +16,8 @@ public class TaskSettingsTests
     static void See(TaskRun r, string id)
     {
         var page = r.El("taskmgr.settings").BoundingRectangle;
-        Mouse.Position = new System.Drawing.Point(page.X + page.Width / 2, page.Y + page.Height / 2);
+        // a real move: the page hears the wheel only under a pointer it was told of, and setting the cursor's place tells it nothing
+        Mantle.UiTests.FrameProbe.MoveTo(page.X + page.Width / 2, page.Y + page.Height / 2);
         r.Until(() =>
         {
             var b = r.El(id).BoundingRectangle;
@@ -48,6 +49,38 @@ public class TaskSettingsTests
         r.Click("taskmgr.menu.set:updateSpeed=low");
         r.Until(() => r.Try("taskmgr.menu") == null && r.Text("taskmgr.settings.updateSpeed").EndsWith(": Low"), "the choice does not show");
         r.Until(() => r.FocusedId() == "taskmgr.settings.updateSpeed", "the keys did not go back to the choice");
+    }
+
+    [TestMethod]
+    public void The_wheel_scrolls_over_anything_and_Tab_brings_the_last_setting_into_view()
+    {
+        using var r = new TaskRun("settings-wheel");
+        r.Click("taskmgr.rail.settings");
+        r.Resize(560, 500);                                                   // the page is longer than the window
+        var first = "taskmgr.settings.alwaysOnTop";
+        int Top() => r.El(first).BoundingRectangle.Top;
+        var sw = r.El(first).BoundingRectangle;
+        var page = r.El("taskmgr.settings").BoundingRectangle;
+        foreach (var (what, x, y) in new[] {
+            ("a switch", sw.X + sw.Width / 2, sw.Y + sw.Height / 2),
+            ("a card", page.X + page.Width / 2, sw.Y + sw.Height / 2),
+            ("the space beside the cards", page.X + 3, page.Y + page.Height / 2) })
+        {
+            int was = Top();
+            Mantle.UiTests.FrameProbe.MoveTo(x, y);
+            Mantle.UiTests.FrameProbe.Wheel(-1);
+            r.Until(() => Top() < was, "the wheel over " + what + " does not scroll the page");
+            Mantle.UiTests.FrameProbe.Wheel(3);
+            r.Until(() => Top() == was, "the wheel over " + what + " does not scroll the page back");
+        }
+
+        var last = r.Ids().Last(i => i.StartsWith("taskmgr.settings.") && !i.StartsWith("taskmgr.settings.why."));
+        r.Click(first);                                                       // the keys start at the first setting
+        for (int i = 0; i < 30 && r.FocusedId() != last; i++) r.Key(VirtualKeyShort.TAB);
+        Assert.AreEqual(last, r.FocusedId(), "Tab never reached the last setting");
+        r.Until(() => { var b = r.El(last).BoundingRectangle; var p = r.El("taskmgr.settings").BoundingRectangle; return b.Height > 0 && b.Top >= p.Top && b.Bottom <= p.Bottom; },
+            "the last setting has the keys and is out of view");
+        r.Shot("settings-last");
     }
 
     [TestMethod]

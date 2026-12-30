@@ -116,8 +116,7 @@ internal sealed class CornersRow
     {
         _dark = dark; _alive = true; _note = null; _open = null; _busy = null;
         _sub?.Dispose();
-        // the feature publishes a JsonObject (ctx.Broadcast), so that is the type heard here
-        if (_link != null) _sub = _link.On<JsonObject>("corners.state", o => Take(JsonDocument.Parse(o.ToJsonString()).RootElement.Clone()));
+        if (_link != null) _sub = _link.On<JsonElement>("corners.state", Take);
         Paint();
         // opened before the host handed the panel its road (a click in Mantle's first moments): "Loading…" stays, and the
         // panel's Attach opens the row again once the road is there (QsPanel.Attach), so the row never says "no road"

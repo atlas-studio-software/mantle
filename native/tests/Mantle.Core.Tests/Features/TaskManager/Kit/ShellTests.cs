@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -205,6 +206,20 @@ public class ShellTests
     });
 
     // ------------------------------------------------------------------ the bar and the menus
+
+    [Fact]
+    public void The_bar_follows_the_chosen_row_at_once() => HostLoop.Run(async (loop, time) =>
+    {
+        var r = Rig(time);
+        await Open(r);
+        var told = new List<ShellPart>();
+        r.Shell.Changed += told.Add;
+        ShellPart Of(Action a) { told.Clear(); a(); return told.Aggregate((ShellPart)0, (x, y) => x | y); }
+
+        Assert.True(Of(() => _procs.List.Select("2")).HasFlag(ShellPart.Bar), "the buttons do not hear of the chosen row");
+        Assert.False(Of(() => _procs.List.Select("2")).HasFlag(ShellPart.Bar), "the same row again makes the buttons again");
+        Assert.True(Of(() => _procs.List.Select(null)).HasFlag(ShellPart.Bar), "the buttons do not hear that no row is chosen");
+    });
 
     [Fact]
     public void The_bar_starts_with_Run_new_task_and_the_rest_is_under_See_more() => HostLoop.Run(async (loop, time) =>

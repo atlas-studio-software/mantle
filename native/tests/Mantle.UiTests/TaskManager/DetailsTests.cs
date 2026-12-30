@@ -63,6 +63,7 @@ public class DetailsTests
         r.Click("taskmgr.menu.columns");
         r.El("taskmgr.ask");
         Assert.IsNull(r.Try("taskmgr.columns.name"), "the name can be taken away");
+        r.Until(() => r.FocusedId().StartsWith("taskmgr.columns."), "the columns do not have the keyboard");
         r.Shot("details-columns");
         r.Click("taskmgr.columns.status");
         r.Click("taskmgr.ask.ok");
@@ -139,6 +140,7 @@ public class DetailsTests
         Find(r);
         Menu(r, "affinity");
         r.Until(() => r.Has("taskmgr.affinity.cpu0"), "the processors are not there", 8000);
+        r.Until(() => r.FocusedId() == "taskmgr.affinity.all", "the processors do not have the keyboard");
         r.Shot("details-affinity");
         r.Click("taskmgr.affinity.all");
         r.Until(() => r.Has("taskmgr.affinity.wrong") && !r.El("taskmgr.ask.ok").IsEnabled, "OK can be pressed with no processor ticked");

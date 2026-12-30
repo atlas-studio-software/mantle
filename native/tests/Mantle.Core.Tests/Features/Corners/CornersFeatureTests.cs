@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -65,6 +66,14 @@ public class CornersFeatureTests
         Assert.Empty(a.Chords);
         Assert.True(k.R.Bus.Has("corners.state") && k.R.Bus.Has("corners.set"));
         Assert.True(k.R.Events.HasReplay("corners.state"));
+        // the row, the welcome card and the Settings page listen for a JsonElement: at once, and again after a change
+        var heard = new List<string?>();
+        using var sub = k.R.Events.Subscribe<JsonElement>("corners.state", e => heard.Add(S(e.GetProperty("actions"), "tr")));
+        Assert.Single(heard);
+        await Call(k, "corners.set", """{"corner":"tr","action":"lock"}""");
+        Assert.Equal("lock", heard[^1]);
+        Assert.True(heard.Count > 1, "a change is not told");
+        await Call(k, "corners.set", """{"corner":"tr","action":"off"}""");
         var st = await Call(k, "corners.state");
         foreach (var key in new[] { "enabled", "test", "actions", "corners", "names", "choices", "watching", "watch", "last", "fails", "zone", "dwell" })
             Assert.True(st.TryGetProperty(key, out _), "corners.state has no " + key);

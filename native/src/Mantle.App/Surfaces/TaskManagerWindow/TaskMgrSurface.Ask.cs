@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace Mantle.App.Surfaces.TaskManagerWindow;
@@ -126,17 +127,32 @@ internal sealed partial class TaskMgrSurface
             if (c.Buttons.Children[i] is TaskButton t) t.Off = buttons[i].Off || a.Busy;
     }
 
+    /// The keys go where the question wants them. Its body stands in a ScrollViewer, whose content is only in the window after
+    /// the first layout; until then XAML refuses it the focus, and says nothing. The body's own Loaded is the moment it can have them.
     void FocusAsk(AskCard c)
     {
         string want = c.Ask.Focus;
         if (want == "body" && c.Body != null)
         {
+            if (!c.Body.IsLoaded) { c.Body.Loaded += Later; return; }
             if (FocusManager.FindFirstFocusableElement(c.Body) is Control first && first.Focus(FocusState.Programmatic)) return;
-            want = "cancel";
+            want = "cancel";                                                 // nothing in it to have them (yet)
+        }
+        void Later(object _, RoutedEventArgs __)
+        {
+            c.Body!.Loaded -= Later;
+            if (ReferenceEquals(_ask, c) && !Holds(c.Card.Box, Focused())) FocusAsk(c);   // already in the question: the person put them there
         }
         foreach (var e in c.Buttons.Children)
             if (e is TaskButton b && (string?)b.Tag == want && b.Focus(FocusState.Programmatic)) return;
         if (c.Buttons.Children.Count > 0 && c.Buttons.Children[^1] is Control last) last.Focus(FocusState.Programmatic);
+    }
+
+    /// Is this element the box or somewhere in it?
+    internal static bool Holds(DependencyObject box, DependencyObject? at)
+    {
+        for (; at != null; at = VisualTreeHelper.GetParent(at)) if (ReferenceEquals(at, box)) return true;
+        return false;
     }
 
     void AskKeys(OpenAsk ask, KeyRoutedEventArgs e, bool alt)
@@ -227,6 +243,8 @@ internal sealed partial class TaskMgrSurface
         };
         card.Keys = (key, alt) =>
         {
+            // XAML tells of a change of the text a moment late: Enter straight after typing runs what stands in the box, not the text before it
+            if (key == VirtualKey.Enter && run.Line != box.Text) run.Line = box.Text;
             bool shown = recent.Visibility == Visibility.Visible;
             if (key == VirtualKey.Down && alt && toggle != null) { Recent(!shown); return true; }
             if (!shown) return false;

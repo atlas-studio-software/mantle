@@ -91,7 +91,14 @@ public sealed partial class TaskShell
         var key = "tbl." + page.Id;
         table.Restore(TableSave.Read(Host.Load(key)));
         table.Kept += () => Keep(key, table.Saved.Write());
-        table.Changed += _ => { if (page == Page) Tell(ShellPart.State); };
+        string? chosen = table.Selected?.Key;
+        table.Changed += _ =>
+        {
+            // what the buttons can do hangs on the chosen row: they follow it at once, not at the next sample
+            bool other = table.Selected?.Key != chosen;
+            chosen = table.Selected?.Key;
+            if (page == Page) Tell(other ? ShellPart.Bar | ShellPart.State : ShellPart.State);
+        };
     }
 
     private static string? Text(JsonNode? n) => n?.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : null;

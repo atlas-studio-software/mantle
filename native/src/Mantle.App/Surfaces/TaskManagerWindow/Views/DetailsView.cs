@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace Mantle.App.Surfaces.TaskManagerWindow.Views;
 
@@ -68,9 +69,15 @@ internal sealed class DetailsView : TaskPageView
                     boxes[cpu] = b;
                     list.Children.Add(b);
                 }
-                // the question opened with nothing to tick yet: the keys go to the first box now
+                // the question opened with nothing to tick yet, so Cancel got the keys: they go to the first box now, unless the
+                // person has moved them on to something else
                 var first = every;
-                first.Loaded += (_, _) => first.Focus(FocusState.Programmatic);
+                first.Loaded += (_, _) =>
+                {
+                    if (first.XamlRoot is { } x && FocusManager.GetFocusedElement(x) is DependencyObject on
+                        && AutomationProperties.GetAutomationId(on) is { } id && id.StartsWith("taskmgr.ask", System.StringComparison.Ordinal) && id != "taskmgr.ask.cancel") return;
+                    if (!TaskMgrSurface.Holds(all, FocusManager.GetFocusedElement(first.XamlRoot) as DependencyObject)) first.Focus(FocusState.Programmatic);
+                };
             }
             if (every == null) return;
             foreach (var (cpu, b) in boxes) b.Checked = body.IsOn(cpu);

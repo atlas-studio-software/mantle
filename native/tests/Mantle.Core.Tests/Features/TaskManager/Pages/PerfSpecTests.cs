@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Features.TaskManager.Kit;
 using Mantle.Core.Features.TaskManager.Pages;
 using Xunit;
 
@@ -59,6 +61,14 @@ public class PerfSpecTests
     }
 
     [Fact]
+    public void The_full_read_asks_for_the_processors_as_the_helper_reads_it()
+    {
+        // the helper takes "cores" as true or false only: a word is read as false, and no processor comes
+        var a = PageRead.FullPerf.Args!(true)!;
+        Assert.Equal((JsonValueKind.True, JsonValueKind.True), (a["full"]!.GetValueKind(), a["cores"]!.GetValueKind()));
+    }
+
+    [Fact]
     public void Logical_processors_are_a_graph_each_with_their_kernel_time()
     {
         var g = Pane(Taken(), "cpu", new(true, true)).Groups.Single();
@@ -75,6 +85,9 @@ public class PerfSpecTests
         Assert.Equal("kernel times: whole CPU only", Pane(noKernelEach, "cpu", new(true, true)).Groups[0].Asides.Single().Words);
         var noCores = Taken(p => p["cpu"]!.AsObject().Remove("perCore"));
         Assert.Equal("% Utilization 100% (logical processors not reported)", Graph(Pane(noCores, "cpu", new(true)).Groups[0].Graphs[0]));
+        // the pane is made again only when its shape changes, so what is said over a graph is part of the shape
+        Assert.NotEqual(Pane(noCores, "cpu", new(false)).Shape, Pane(noCores, "cpu", new(true)).Shape);
+        Assert.NotEqual(Pane(noKernelEach, "cpu", new(true)).Shape, Pane(noKernelEach, "cpu", new(true, true)).Shape);
         var noKernel = Taken(p => p["cpu"]!.AsObject().Remove("kernelPct"));
         Assert.Equal("% Utilization 100% (kernel times not reported)", Graph(Pane(noKernel, "cpu", new(false, true)).Groups[0].Graphs[0]));
         Assert.Equal(new[] { "m", "k" }, Pane(Taken(), "cpu", new(false, true)).Groups[0].Graphs[0].Traces.Select(t => t.Id));

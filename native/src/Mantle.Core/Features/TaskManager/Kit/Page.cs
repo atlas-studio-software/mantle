@@ -82,9 +82,9 @@ public sealed record PageRead(string Name, string Verb)
     public static PageRead Gpu { get; } = new(GpuName, "taskmgr.gpu") { Timeout = TimeSpan.FromSeconds(4) };
     /// Each process's network use (<see cref="World.Net"/>): the shell starts and stops Windows' trace itself.
     public static PageRead Net { get; } = new(NetName, "taskmgr.netsample") { Road = ReadRoad.Admin };
-    /// Every number of the Performance page in place of the short read each page gets.
+    /// Every number of the Performance page in place of the short read each page gets. The helper takes both only as true or false.
     public static PageRead FullPerf { get; } = new(PerfName, "taskmgr.perf")
-    { Args = _ => new JsonObject { ["full"] = true, ["cores"] = "full" }, Timeout = TimeSpan.FromSeconds(4) };
+    { Args = _ => new JsonObject { ["full"] = true, ["cores"] = true }, Timeout = TimeSpan.FromSeconds(4) };
     public static PageRead FullGpu { get; } = Gpu with { Args = _ => new JsonObject { ["full"] = true } };
 }
 
