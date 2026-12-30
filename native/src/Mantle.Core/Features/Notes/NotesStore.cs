@@ -122,13 +122,12 @@ public sealed class NotesStore
         lock (_one) {
             var s = StatOf(File);
             if (s.Error != null) return false;
-            if (Same(s, _known)) return false;
             if (!s.Exists) return _known is Stat k && k.Exists;
             try {
                 string? raw = ReadText(s);
                 if (raw != null && _lastText != null && raw == _lastText) { _known = s; return false; }
-            } catch (Exception) { /* unreadable: report it changed; the caller loads and says why */ }
-            return true;
+                return true;   // the text decides: a version of the same length can carry the same file time
+            } catch (Exception) { return !Same(s, _known); }   // unreadable: changed by its time or size = say so; the caller loads and says why
         }
     }
 
@@ -151,6 +150,8 @@ public sealed class NotesStore
         }
         return (null, $"too many copies named \"{b}\" already in {Dir}");
     }
+
+    const string Moved = "moved on";   // WriteAtomic's answer when notes.md is no longer the version that was checked
 
     static bool Held(string reason) => reason.StartsWith("EBUSY", StringComparison.Ordinal) || reason.StartsWith("EPERM", StringComparison.Ordinal) || reason.StartsWith("EACCES", StringComparison.Ordinal);
 
@@ -182,26 +183,32 @@ public sealed class NotesStore
             var s = StatOf(File);
             if (s.Error != null) return new(false, $"could not check {File} before saving: {s.Error}", outside);
             if (s.Exists && s.IsDir) return new(false, $"could not save: {File} is a folder, not a file", outside);
-            if (s.Exists && !Same(s, _known)) {
-                // Changed since it was last read or written (or never read, or refused): keep that version first.
-                string? raw;
-                try { raw = ReadText(s); }
-                catch (Exception e) { return new(false, $"{File} changed outside Mantle and could not be read ({NotesFormat.Why(e, File)}), so it was not overwritten", outside); }
-                if (raw != null && raw == out_) { _known = s; _lastText = raw; return new(true, null, outside, true, count, chars, bytes.LongLength); }
-                if (raw == null || _lastText == null || raw != _lastText) {
+            if (s.Exists) {
+                // The time and the size alone do not tell: a version of the same length saved within one tick of the PC's clock
+                // after Mantle's own has both the same. The text decides.
+                string? raw = null, unread = null;
+                try { raw = ReadText(s); } catch (Exception e) { unread = NotesFormat.Why(e, File); }
+                if (unread != null) {
+                    if (!Same(s, _known)) return new(false, $"{File} changed outside Mantle and could not be read ({unread}), so it was not overwritten", outside);
+                    if (out_ == _lastText) return new(true, null, outside, true, count, chars, bytes.LongLength);
+                    // held for a moment, and by its time and size still Mantle's own: the write below waits its turn
+                }
+                else if (raw != null && raw == out_) { _known = s; _lastText = raw; return new(true, null, outside, true, count, chars, bytes.LongLength); }
+                else if (raw == null || _lastText == null || raw != _lastText) {
+                    // Changed since it was last read or written (or never read, or refused): keep that version first.
                     var c = CopyAside();
                     if (c.Path == null) return new(false, $"{File} changed outside Mantle and a copy of that version could not be kept ({c.Reason}), so it was not overwritten", outside);
                     outside = c.Path;
                 }
-            } else if (s.Exists && out_ == _lastText) {
-                return new(true, null, outside, true, count, chars, bytes.LongLength);   // identical text on disk: nothing to write
             }
             _safe.Remove(TmpFile);   // a leftover (or a planted link) goes first
             string? err = null;
             bool changed = false;
             for (int i = 0; i < NotesFormat.RetryTries; i++) {
                 if (!Same(StatOf(File), s)) { changed = true; break; }   // notes.md must still be the version checked above
-                err = _safe.WriteAtomic(File, bytes, TmpFile);
+                // ... and still be it when the new copy is renamed over it: writing that copy takes a while on a busy disk
+                err = _safe.WriteAtomic(File, bytes, TmpFile, before: () => Same(StatOf(File), s) ? null : Moved);
+                if (err == Moved) { changed = true; err = null; break; }
                 if (err == null || !Held(err)) break;
                 _sleep(NotesFormat.RetryMs);
             }
