@@ -56,6 +56,39 @@ internal static class Frames
         return most;
     }
 
+    /// <summary>The same where the page behind dims at once while the card on it fades in: everything that may happen in one
+    /// place is allowed (the first picture, the last one and a plain colour, laid over each other in any strength), so what is
+    /// left was at another place or size.</summary>
+    public static double TravelOverDim(List<byte[]> f)
+    {
+        double[] from = Plain(f[0]), to = Plain(f[^1]);
+        double down = 0, ff = Dot(from, from), tt = Dot(to, to), ft = Dot(from, to), most = 0;
+        for (int i = 0; i < f[0].Length; i++) if ((i & 3) != 3) { double d = f[^1][i] - f[0][i]; down += d * d; }
+        if (down == 0) return 0;
+        double det = ff * tt - ft * ft;
+        bool two = det > 1e-6 * ff * tt;                                       // else one of them is all one colour, or they are alike
+        for (int n = 1; n < f.Count - 1; n++)
+        {
+            var now = Plain(f[n]);
+            double nf = Dot(now, from), nt = Dot(now, to), rest = 0;
+            double a = two ? (nf * tt - nt * ft) / det : tt > 0 ? 0 : ff > 0 ? nf / ff : 0, b = two ? (nt * ff - nf * ft) / det : tt > 0 ? nt / tt : 0;
+            for (int i = 0; i < now.Length; i++) { double d = now[i] - a * from[i] - b * to[i]; rest += d * d; }
+            most = Math.Max(most, Math.Sqrt(rest / down));
+        }
+        return most;
+
+        static double Dot(double[] x, double[] y) { double s = 0; for (int i = 0; i < x.Length; i++) s += x[i] * y[i]; return s; }
+        // the picture without its mean colour
+        static double[] Plain(byte[] p)
+        {
+            var mean = new double[4];
+            for (int i = 0; i < p.Length; i++) mean[i & 3] += p[i] * 4.0 / p.Length;
+            var o = new double[p.Length];
+            for (int i = 0; i < p.Length; i++) if ((i & 3) != 3) o[i] = p[i] - mean[i & 3];
+            return o;
+        }
+    }
+
     /// Where a line of this colour as wide as half the picture lies: its first row, or -1.
     public static int Line(byte[] px, int w, Color c)
     {
