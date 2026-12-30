@@ -38,7 +38,7 @@ internal sealed class PlayerSurface : ISurface
     {
         PlayerShell.Down(this);
         _theme?.Dispose();
-        _w?.CloseSoon(why);
+        _w?.CloseNow(why);
     }
 
     internal void Open(string via, IPlayerBackend back, PlayerRect? saved)
