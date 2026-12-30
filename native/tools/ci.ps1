@@ -6,7 +6,7 @@
                                               [-BuildMode aot|sc]
 
   Stages (default: all, in this order):
-    build    tools/build-helper.ps1 (Mantle.Sidecar.exe with native's own lines, to sidecar\bin), publish.ps1 -Mode
+    build    tools/build-helper.ps1 -NoUnion (Mantle.Sidecar.exe with native's own lines, to sidecar\bin), publish.ps1 -Mode
              <BuildMode> to <Out>/bin/MantleNative, then dotnet build of native/Mantle.Native.sln
              and of tests/Mantle.Sidecar.Tests and tests/Mantle.UiTests (not in the solution): the stage
              fails when any of the four does not compile, and names it.
@@ -178,8 +178,9 @@ function Coded([string]$name, [string]$kind) {
 
 function Stage-build {
   # The helper every later stage runs, and the one -Zip packs. A set-up step may have put sidecar/build.ps1's exe there:
-  # that one is Electron's, without native's own lines (src/Mantle.Sidecar/native-edits.xml). Same kind of build as before.
-  $helperCode = Run 'build-helper' 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'build-helper.ps1'))
+  # that one is Electron's, without native's own lines (src/Mantle.Sidecar/native-edits.xml). -NoUnion is the kind that ships:
+  # a runner has the Windows SDK, and a helper built against that has no media. One without its media part ends with exit 1.
+  $helperCode = Run 'build-helper' 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'build-helper.ps1'), '-NoUnion')
   $bin = Join-Path $Out 'bin\MantleNative'
   $pub = Join-Path $logs "publish-$BuildMode.txt"
   $zipArg = @(); if ($Zip) { $zipArg = @('-Zip') }

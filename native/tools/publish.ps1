@@ -148,13 +148,14 @@ if ($Zip) {
   # unpacked zip is no checkout, so without this copy the platform calls and the crash supervisor have no exe.
   $sidecar = Join-Path (Split-Path -Parent $native) 'sidecar\bin\Mantle.Sidecar.exe'
   if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
-    Write-Host "ZIP: FAILED (no $sidecar to put next to MantleNative.exe: build it first, native/tools/build-helper.ps1)"
+    Write-Host "ZIP: FAILED (no $sidecar to put next to MantleNative.exe: build it first, native/tools/build-helper.ps1 -NoUnion)"
     exit 1
   }
-  # an exe from sidecar/build.ps1 is Electron's: it would leave Mantle's own windows out of Alt+Tab and the bar
+  # an exe from sidecar/build.ps1 is Electron's: it would leave Mantle's own windows out of Alt+Tab and the bar; one built
+  # against the Windows SDK has no media. -Check refuses both
   $why = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-helper.ps1') -Check $sidecar
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "ZIP: FAILED ($why): run native/tools/build-helper.ps1"
+    Write-Host "ZIP: FAILED ($why): run native/tools/build-helper.ps1 -NoUnion"
     exit 1
   }
   Copy-Item -LiteralPath $sidecar -Destination (Join-Path $Out 'Mantle.Sidecar.exe') -Force

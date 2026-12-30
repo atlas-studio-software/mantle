@@ -236,7 +236,7 @@ internal sealed class ShotCardApp : IDisposable
     /// The lift the card says it stands at (DIP above the corner).
     public double Lift()
     {
-        var m = Regex.Matches(Log, @"screenshot-card: (?:placed: card \S+ DIP, lift (\d+)|(?:the bar came up|the bar went|a pop-up of the bar opened or closed): the card goes to (\d+) DIP)");
+        var m = Regex.Matches(Log, @"screenshot-card: (?:placed: card \S+ DIP, lift (\d+)|[^\r\n]*: the card goes to (\d+) DIP)");
         if (m.Count == 0) return 0;
         var g = m[^1].Groups;
         return double.Parse(g[1].Success ? g[1].Value : g[2].Value);

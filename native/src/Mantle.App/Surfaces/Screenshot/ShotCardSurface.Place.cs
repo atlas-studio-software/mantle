@@ -42,6 +42,9 @@ internal sealed partial class ShotCardSurface
     bool _flat;
     /// A pop-up of the bar holds it up; that pop-up is gone, but the pointer is on the card.
     bool _raised, _late;
+    /// How things stood when it last took its place: the bar's pop-up, the bar, and whether it waited for the pointer (Why).
+    Win32.RECT? _popWas;
+    bool _upWas, _waited;
     readonly Slip _slip = new();
     ClickThroughPicture? _shade;
     int _shadeW, _shadeH, _slides;   // 1: the card slides in, -1: out
@@ -180,16 +183,35 @@ internal sealed partial class ShotCardSurface
     {
         double was = LiftNow;
         TakePlace();
+        string why = Why();
         if (!_visible) _slip.Start(0, 0);
         else if (BarFollow.Slides) { _slip.Start(0, 0); _slip.Start(was - LiftNow, BarFollow.Now); }
         double now = LiftNow, to = BarFollow.Target(_reach, _rest);
         double low = Math.Min(now, to), high = Math.Max(now, to);
         if (!_visible) { _low = low; _high = high; _liftTo = to; return; }
-        if (_ctx.Test && Math.Abs(to - _liftTo) >= .5) _ctx.Log.Line(FormattableString.Invariant($"{(BarFollow.Slides ? "a pop-up of the bar opened or closed" : to > _liftTo ? "the bar came up" : "the bar went")}: the card goes to {to:0} DIP above the corner"));
+        if (_ctx.Test && Math.Abs(to - _liftTo) >= .5) _ctx.Log.Line(FormattableString.Invariant($"{why}: the card goes to {to:0} DIP above the corner"));
         _liftTo = to;
         if (low >= _low && high <= _high) return;
         _low = Math.Min(_low, low); _high = Math.Max(_high, high);
         ShapeFor(_low, _high);
+    }
+
+    /// What is different from the last time it took its place, for the test log. Asked every time, so that a change that did not
+    /// move the card is not named for a later one.
+    string Why()
+    {
+        var pop = BarMotion.Popup;
+        var (popWas, upWas, waited) = (_popWas, _upWas, _waited);
+        (_popWas, _upWas, _waited) = (pop, BarFollow.Up, _late);
+        if (pop is { } p)
+        {
+            if (popWas is not { } q) return "a pop-up of the bar opened";
+            if (p.Right - p.Left != q.Right - q.Left || p.Bottom - p.Top != q.Bottom - q.Top) return "a pop-up of the bar changed size";
+            if (!p.Equals(q)) return "a pop-up of the bar moved";
+        }
+        else if (popWas != null) return "a pop-up of the bar closed";
+        if (_upWas != upWas) return _upWas ? "the bar came up" : "the bar went";
+        return waited && !_late ? "the pointer left the card, and the pop-up under it had closed" : "the card or the bar was measured again";
     }
 
     /// The bar comes or goes under it, or was measured again.
@@ -258,7 +280,7 @@ internal sealed partial class ShotCardSurface
         _follow?.Stop();
         if (_bar != null) _bar.On = false;
         _landing?.Dispose(); _landing = null;
-        _raised = _late = false;
+        _raised = _late = _waited = false;
         StopSliding();
         CornerOccupants.Live.Set(CornerKey, null);
     }

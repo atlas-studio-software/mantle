@@ -475,10 +475,11 @@ public sealed class ShotCardTests
         using var app = new ShotCardApp("shotcard-popup", ShotCardApp.Steps("""{"card":{"kind":"text","title":"Copied 3 lines","preview":"Meeting moved to Thursday…","status":"Plain text on the clipboard","life":120000}}"""));
         app.Card();
         var low = app.Whole("nothing open");
+        double stood = app.Lift();
         IntPtr h = IntPtr.Zero;
         bool Showing() => FrameProbe.Showing(h = FrameProbe.Find(app.App.Proc.Id, "Mantle pop-up: Quick settings"));
         Assert.IsTrue(QsClick.Until(app.App.Find("bar.volume"), Showing, 3000), "quick settings did not open:\n" + app.Tail());
-        app.Says("screenshot-card: a pop-up of the bar opened or closed: the card goes to ", "the card did not make room");
+        app.Says("screenshot-card: a pop-up of the bar opened: the card goes to ", "the card did not make room");
         ShotCardApp.Away();
         Thread.Sleep(700);
         var high = app.Whole("quick settings is open");
@@ -489,6 +490,7 @@ public sealed class ShotCardTests
         app.Picture("dark-above-quick-settings");
 
         Assert.IsTrue(QsClick.Until(app.App.Find("bar.volume"), () => !Showing(), 3000), "quick settings did not close");
+        app.Says(FormattableString.Invariant($"screenshot-card: a pop-up of the bar closed: the card goes to {stood:0} DIP above the corner"), "the card did not come down with quick settings");
         ShotCardApp.Away();
         Assert.IsTrue(Host.Until(() => app.Rect() == low, 5000), $"the card ({app.Rect()}) did not come back down to {low}:\n{app.Tail()}");
         Assert.AreEqual(low, app.Whole("quick settings is closed again"), "back where it stood");

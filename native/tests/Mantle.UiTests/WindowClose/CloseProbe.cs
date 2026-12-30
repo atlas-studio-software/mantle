@@ -14,7 +14,8 @@ namespace Mantle.UiTests.WindowClose;
 /// Each read is two strips off the composed screen (a row and a column through the middle); a hosted runner, which draws in
 /// software, gets about 25 a second. Before the app's window is touched the probe proves itself with windows of the test's own:
 /// the colour behind is read where nothing covers it, a white window comes and goes (how long the screen takes to show that is
-/// measured), and a white window that is up for <see cref="Flash"/> ms is seen at every block, three times out of three.
+/// measured), and a white window that is up for <see cref="Flash"/> ms is seen at every block, three times. A time when one
+/// block missed it is said and done again, <see cref="Again"/> times at most: after that nothing is proven (Inconclusive).
 /// A screen that shows everything late only shifts a flash: <see cref="_lag"/> is that delay, and what a read shows is
 /// what was there that long before. A run that read too seldom to see such a flash ends Inconclusive, never passed.
 ///
@@ -33,6 +34,8 @@ internal sealed class CloseProbe : IDisposable
     const int Seldom = 70;
     /// The shortest white window the probe proves it can see, ms: what the fault left on the screen was about that.
     internal const int Flash = 100;
+    /// How many times of the white window may be done over, in all.
+    const int Again = 3;
     /// How long a change may take to reach the screen before the probe gives up, ms.
     const int Limit = 2000;
 
@@ -87,7 +90,9 @@ internal sealed class CloseProbe : IDisposable
     }
 
     /// A white window of the test's own over the colour behind. First as long as the screen needs, both ways; then, the window
-    /// having been shown once, for a tenth of a second, three times: every block has to catch it every time.
+    /// having been shown once, for a tenth of a second, until every block has caught it three times. The one read that fell in
+    /// that tenth can show the test's own window half painted: that says nothing about Mantle, so such a time is done again and
+    /// never fails the app. It hides no flash of Mantle's either: one white block in one read is enough there (NoBareFrame).
     void SeesWhite()
     {
         using var white = new PlainWindow(Color.White, _r, topmost: true);   // made after the colour, so over it
@@ -96,7 +101,8 @@ internal sealed class CloseProbe : IDisposable
         Turn(white, "the white window, hidden", white.Hide, p => p.Is(Backdrop, 10), all: true);
 
         List<double> came = new(), went = new();
-        for (int n = 1; n <= 3; n++)
+        var missed = new List<string>();
+        for (int n = 1; n <= 3 + missed.Count; n++)
         {
             double on = 0, off = 0;
             var reads = While(() =>
@@ -113,10 +119,12 @@ internal sealed class CloseProbe : IDisposable
             if (blind >= 0)
             {
                 double gap = Gap(reads);
-                string s = $"{_what}: a white window that was up for {off - on:0} ms was not seen at the {Names[blind]} (time {n} of 3); {reads.Count} reads, the longest wait between two {gap:0} ms: " +
+                string s = $"{_what}: a white window that was up for {off - on:0} ms was not seen at the {Names[blind]} (time {n}); {reads.Count} reads, the longest wait between two {gap:0} ms: " +
                            string.Join(" | ", reads.Where(r => r.Mid > on - 60 && r.Mid < off + 200).Select(r => $"{r.Mid - on:0} ms {Show(r.At)}"));
-                if (gap <= Flash) Assert.Fail(s);
-                Assert.Inconclusive(s + ": this PC reads its screen too slowly just now, so nothing was proven");
+                missed.Add(s);
+                if (missed.Count > Again) Assert.Inconclusive($"{n - missed.Count} of 3 white windows were seen at every block and {missed.Count} were not, so nothing was proven: " + string.Join(" || ", missed));
+                Say("done again: " + s);
+                continue;
             }
             if (Delay(reads, on, r => r.At.All(p => p.White)) is { } c) came.Add(c);
             if (Delay(reads, off, r => r.At.All(p => p.Is(Backdrop, 10))) is { } g) went.Add(g);
