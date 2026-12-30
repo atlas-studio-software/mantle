@@ -80,9 +80,11 @@ public class DesktopLiveTests
         var size = ScreenSize.Now();
         using var fx = new Host.Fixture("Desk fixture", W / 2 - 100, 120, Host.Fixture.Native);
         FrameProbe.GetWindowRect(fx.Hwnd, out var fr);
-        // an empty spot: left of the fixture and clear of the widgets at the bottom right
+        // left of the fixture
         int ex = 260, ey = H / 2;
         var parts = new Parts();
+        bool taskbarUp = !Host.Until(() => !Win32.TaskbarUp(), 3000);   // up all the time, not on auto-hide
+        Console.WriteLine("Windows' own taskbar before Mantle was started: " + (taskbarUp ? "up" : "on auto-hide"));
         using var m = new LiveShell("desk");
         try
         {
@@ -238,17 +240,31 @@ public class DesktopLiveTests
                     Thread.Sleep(1500);
                     Host.Screenshot($"desk-live-size-{s.Width}x{s.Height}");
                 }
+                // the widgets stand at the top left: every distance and size of theirs grows with the scale
+                Assert.AreEqual(100, FrameProbe.PrimaryScale(), "the cloud PC's scale before");
+                var at100 = Pane(m, "clock");
+                IntPtr old = Layer(m);
                 string ok = FrameProbe.SetScale(125);
                 Assert.IsTrue(ok.StartsWith("ok", StringComparison.Ordinal), "the scale did not change: " + ok);
                 try {
                     Fits(m, size, "at 125 %");
-                    var c = Host.Until(() => Pane(m, "clock") is var p && p.Right > size.Width - 60 ? (object)p : null, 8000);
+                    bool big = Host.Until(() => ClockIs(m, at100, 1.25), 20000);
                     Host.Screenshot("desk-live-125");
-                    Assert.IsNotNull(c, $"at 125 % the clock is not by the right edge: {Pane(m, "clock")}");
-                    Assert.IsTrue(Regex.IsMatch(m.Log, @"desktop: panes [^\r\n]*scale 1\.25"), "the widgets were not measured again at 125 %");
+                    Assert.IsTrue(big, $"at 125 % the clock is at {Pane(m, "clock")}, at 100 % it was at {at100}: {PanesLine(m)}; the log's end: {Tail(m)}");
+                    Stands(m, old, "at 125 %");
+                    OpensMantles(m, ex, ey, "at 125 %");
+                    FrameProbe.Tap(Hand.Esc);
+                    Gone(m, "Esc at 125 %");
+                    old = Layer(m);
                 }
                 finally { FrameProbe.SetScale(100); }
                 Fits(m, size, "back at 100 %");
+                bool back = Host.Until(() => ClockIs(m, at100, 1), 20000);
+                Host.Screenshot("desk-live-100-again");
+                Assert.IsTrue(back, $"back at 100 % the clock is at {Pane(m, "clock")}, it was at {at100}: {PanesLine(m)}; the log's end: {Tail(m)}");
+                Stands(m, old, "back at 100 %");
+                // how long the widgets are away: from the first line to "shown"
+                foreach (Match x in Regex.Matches(m.Log, @"[^\r\n]*desktop: (the scale changed from|shown |already the main display's size|sized to the main display)[^\r\n]*")) Console.WriteLine("SCALE " + x.Value);
                 Thread.Sleep(1500);
             });
 
@@ -261,6 +277,7 @@ public class DesktopLiveTests
                 Host.Screenshot("desk-live-strip-helper-gone");
                 Assert.IsTrue(Host.Until(() => m.Helpers().Count > 0, 40000), "the helper did not come back by itself");
                 Assert.IsTrue(Host.Until(() => Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").Last().Value is var l && !l.Contains("helper", StringComparison.OrdinalIgnoreCase) && !l.Contains("Sidecar"), 30000), "the row stayed after the helper came back: " + Tail(m));
+                Assert.IsTrue(Host.Until(() => !Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*").Last().Value.Contains("Taskbar watch"), 30000), "the list still says the taskbar is not watched after the helper came back: " + Tail(m));
                 Assert.IsTrue(Host.Until(() => Count(m, "desktop: panes (") > panes, 5000), "the widgets' places were not told again");
                 foreach (Match x in Regex.Matches(m.Log, @"desktop: strip: [^\r\n]*")) Console.WriteLine("STRIP " + x.Value);
                 Thread.Sleep(800);
@@ -302,7 +319,7 @@ public class DesktopLiveTests
                 Assert.AreNotEqual(IntPtr.Zero, h, "the layer is there before");
                 m.PickInTray("Put Windows back (keep Mantle open)");
                 Assert.IsTrue(Host.Until(() => !Win32.IsWindow(h) || GetAncestor(h, 2) != GetShellWindow() || !Win32.IsWindowVisible(h), 15000), "the layer still hangs under Windows' desktop: " + Tail(m));
-                Assert.IsTrue(Host.Until(Win32.TaskbarUp, 8000), "Windows' taskbar did not come back up");
+                if (taskbarUp) Assert.IsTrue(Host.Until(Win32.TaskbarUp, 8000), "Windows' taskbar did not come back up");
                 Thread.Sleep(4000);
                 Host.Screenshot("desk-live-put-back");
                 Assert.IsFalse(m.Proc.HasExited, "Mantle was to stay open");
@@ -333,9 +350,30 @@ public class DesktopLiveTests
         parts.Judge();
     }
 
+    static string PanesLine(LiveShell m) => Regex.Matches(m.Log, @"desktop: panes \(physical px on screen\): [^\r\n]*").LastOrDefault()?.Value ?? "";
+
+    /// The clock's left, top and width are the scale's times those at 100 %, and it was measured at that scale.
+    static bool ClockIs(LiveShell m, Rectangle at100, double scale)
+    {
+        var c = Pane(m, "clock");
+        bool Near(int now, int was) => Math.Abs(now - was * scale) <= 2;
+        return Near(c.X, at100.X) && Near(c.Y, at100.Y) && Near(c.Width, at100.Width)
+            && PanesLine(m).Contains("(scale " + scale.ToString("0.##", CultureInfo.InvariantCulture) + ",", StringComparison.Ordinal);
+    }
+
+    /// The layer is a new window, shown under Windows' desktop, and the one before it is gone.
+    static void Stands(LiveShell m, IntPtr old, string when)
+    {
+        IntPtr h = Layer(m);
+        Assert.AreNotEqual(IntPtr.Zero, h, when + ": no layer");
+        Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(h), 5000), when + ": the layer is not shown");
+        Assert.AreEqual(GetShellWindow(), GetAncestor(h, 2), when + ": the layer is not under Windows' desktop");
+        Assert.IsFalse(Win32.IsWindow(old), when + ": the layer from before the change is still there");
+    }
+
     static Rectangle Pane(LiveShell m, string key)
     {
-        var l = Regex.Matches(m.Log, @"desktop: panes \(physical px on screen\): [^\r\n]*").LastOrDefault()?.Value ?? "";
+        var l = PanesLine(m);
         var g = Regex.Match(l, key + @"=(-?\d+),(-?\d+),(\d+),(\d+)");
         Assert.IsTrue(g.Success, $"the log does not say where the {key} is: " + l);
         int N(int i) => int.Parse(g.Groups[i].Value, CultureInfo.InvariantCulture);
