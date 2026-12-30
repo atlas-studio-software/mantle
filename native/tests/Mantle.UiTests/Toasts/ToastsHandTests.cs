@@ -140,6 +140,7 @@ public class ToastsHandTests : ClipsKit
         int up = Still(app, "toast-990002").Top;
         var tops = Tops(film, col, ground);
         Assert.IsTrue(tops.Distinct().Count() >= 4, $"the banner above jumped to its place: {string.Join(" ", tops)}");
+        int rest = tops[0];   // where this column first meets the card at rest: a little under its top, inside the round corner
         Falls(tops, "the banner above on its way up", 1);
         Assert.IsTrue(one - up > 40, "the banner above did not move, so this proves nothing");
 
@@ -150,7 +151,7 @@ public class ToastsHandTests : ClipsKit
         var lefts = film.Frames.TakeWhile(f => film.Left(f, midY, ground) >= edge - 1).Select(f => film.Left(f, midY, ground)).ToList();
         Assert.IsTrue(lefts.Max() - edge is >= 3 and <= 13, $"the banner does not go to the right: its left edge was at {string.Join(" ", lefts)}");
         tops = Tops(film, col, ground);
-        Assert.IsTrue(tops.Distinct().Count() >= 4 && Math.Abs(tops[^1] - one) <= 1, $"the banner above did not slide down to {one}: {string.Join(" ", tops)}");
+        Assert.IsTrue(tops.Distinct().Count() >= 4 && Math.Abs(tops[^1] - rest) <= 1, $"the banner above did not slide down to {rest}: {string.Join(" ", tops)}");
         Falls(tops.Select(t => -t), "the banner above on its way down", 1);
 
         // ---- animations off: a fade in its place, and the one above is there at once
