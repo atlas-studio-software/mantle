@@ -194,7 +194,7 @@ public class ToastsHandTests : ClipsKit
         using var on = new WindowsAnimations(true);
         FrameProbe.CursorAway();
         using BarApp app = BarApp.Launch("toastshand-ride", "dark", wait: false, env: new Dictionary<string, string> {
-            ["MANTLE_TEST_HOVER"] = "1", ["MANTLE_SIDECAR_EXE"] = Sidecar,
+            ["MANTLE_TEST_HOVER"] = "1", ["MANTLE_SIDECAR_EXE"] = BuiltSidecar.Path,
             ["MANTLE_TEST_TOASTS"] = """[{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"Build finished","body":"All checks passed."}]""",
         });
         Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("bar hidden: at rest"), 25000), "the bar never said it was at rest");
@@ -284,7 +284,7 @@ public class ToastsHandTests : ClipsKit
         using var on = new WindowsAnimations(true);
         FrameProbe.CursorAway();
         using BarApp app = BarApp.Launch("toastshand-there", "dark", wait: false, env: new Dictionary<string, string> {
-            ["MANTLE_TEST_HOVER"] = "1", ["MANTLE_SIDECAR_EXE"] = Sidecar,
+            ["MANTLE_TEST_HOVER"] = "1", ["MANTLE_SIDECAR_EXE"] = BuiltSidecar.Path,
             ["MANTLE_TEST_TOASTS"] = """[{"cmd":"testShow","n":1,"sticky":true,"app":"Harbor Notes","title":"Build finished","body":"All checks passed."}]""",
         });
         Assert.IsTrue(Host.Until(() => AppLog.Of(app).Contains("bar hidden: at rest"), 25000), "the bar never said it was at rest");
