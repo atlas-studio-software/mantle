@@ -285,11 +285,12 @@ internal sealed partial class DesktopSurface
                 foreach (var v in rr.EnumerateArray()) rect[i++] = v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
             }
             bool changed = res.ValueKind == JsonValueKind.Object && res.TryGetProperty("changed", out var ch) && ch.ValueKind == JsonValueKind.True;
-            bool child = res.ValueKind == JsonValueKind.Object && res.TryGetProperty("child", out var cd) && cd.ValueKind == JsonValueKind.True;
             await Task.Delay(150);
             var fill = Fill();
             double own = _root?.XamlRoot?.RasterizationScale ?? 0, display = DisplayScale(MainDisplay());
-            if (DesktopLayer.Anew(child, own, display, _anewFor) && MayMakeAnew(gen) && _win is { } old) { MakeAnew(old, own, display, why); return; }
+            // asked of Windows itself: the sidecar's "child" is false whenever the size stayed the same, and a scale-only change keeps it
+            bool inside = IsChild();
+            if (DesktopLayer.Anew(inside, own, display, _anewFor) && MayMakeAnew(gen) && _win is { } old) { MakeAnew(old, own, display, why); return; }
             if (fill.Ok == false && rect.Length == 4 && rect[2] - rect[0] > 1 && rect[3] - rect[1] > 1) {
                 // a scale-only change keeps the physical size, and a child window is not told the scale changed: one resize
                 int w = rect[2] - rect[0], h = rect[3] - rect[1];
@@ -309,7 +310,7 @@ internal sealed partial class DesktopSurface
             if (fill.Ok == true) _anewFor = 0;
             string size = rect.Length == 4 ? $"{rect[2] - rect[0]}x{rect[3] - rect[1]} px" : "size not reported";
             _ctx.Log.Line(changed
-                ? $"sized to the main display ({why}): now {size}{(child ? ", inside the desktop" : "")}; {fill.Reason}"
+                ? $"sized to the main display ({why}): now {size}{(inside ? ", inside the desktop" : "")}; {fill.Reason}"
                 : $"already the main display's size ({why}): {size}; {fill.Reason}");
             bool on = System.Threading.Interlocked.Read(ref s_attached) != 0;
             SetDesktopPiece(new DesktopPiece(on, _mode, fill.Ok == false ? $"the desktop layer was sized to the display, but {fill.Reason}" : on ? DesktopLayer.Attached(_mode) : DesktopLayer.TestNeverAttached));
