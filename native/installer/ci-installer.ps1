@@ -6,7 +6,8 @@
 # It needs a Windows runner with the .NET SDK (native/global.json) and node; nothing else has to be set up. Steps:
 #   nsis       the pinned NSIS, sha256 checked before it is started
 #   electron   the published Electron Mantle-Setup.exe the native one is installed over, sha256 checked
-#   build      native/installer/build-installer.ps1 (publish, icon, makensis)
+#   build      native/installer/build-installer.ps1 (publish, icon, makensis), and the test's own setup with a short wait,
+#              in native/out/install-test-only: never beside the real one, in the logs or in an artifact
 #   desk       a quiet runner desktop: folder windows closed, nothing flashing, the taskbar NOT on auto-hide (the test's
 #              first check asks for that, so not desk.ps1 -Reset, which turns auto-hide on); a failure is said and the run goes on
 #   test       native/installer/ci-install-test.ps1 on the installer just built
@@ -40,6 +41,8 @@ $Out = [System.IO.Path]::GetFullPath($Out)
 $testOut = Join-Path $Out 'install-test'
 $buildOut = Join-Path $Out 'installer'
 $kept = Join-Path $testOut 'build'
+$onlyOut = Join-Path $Out 'install-test-only'
+$shortWait = Join-Path $onlyOut 'install-test-short-wait.exe'
 $temp = $env:RUNNER_TEMP
 if (-not $temp) { $temp = [System.IO.Path]::GetTempPath() }
 $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -106,7 +109,7 @@ function Save-Logs {
 
 $failed = ''
 try {
-  foreach ($d in $testOut, $buildOut) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+  foreach ($d in $testOut, $buildOut, $onlyOut) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
   New-Item -ItemType Directory -Force -Path $kept, $buildOut | Out-Null
 
   Invoke-Step 'nsis' {
@@ -129,10 +132,11 @@ try {
   }
 
   Invoke-Step 'build' {
-    $r = Invoke-Child 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-installer.ps1'), '-MakeNsis', $script:makensis, '-Out', $buildOut) (Join-Path $kept 'build-installer.log')
+    $r = Invoke-Child 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-installer.ps1'), '-MakeNsis', $script:makensis, '-Out', $buildOut, '-ShortWait', $shortWait) (Join-Path $kept 'build-installer.log')
     $last = [string]@($r.Lines | Where-Object { $_ -match '^INSTALLER: ' })[-1]
     if ($r.Code -ne 0 -or $last -notmatch '^INSTALLER: ok') { throw "build-installer.ps1 ended with $($r.Code): $(if ($last) { $last } else { 'it has no INSTALLER: line' })" }
     if (-not (Test-Path -LiteralPath $script:setup)) { throw "build-installer.ps1 said ok, but $script:setup is not there" }
+    if (-not (Test-Path -LiteralPath $shortWait)) { throw 'build-installer.ps1 said ok, but the setup with the short wait is not there' }
     $last
   }
 
@@ -156,7 +160,7 @@ try {
   } catch { Tell "INSTALLER-CI: desk not made quiet ($("$($_.Exception.Message)" -replace '\s+', ' ')); going on" }
 
   Invoke-Step 'test' {
-    $r = Invoke-Child $ps51 @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'ci-install-test.ps1'), '-Setup', $script:setup, '-ElectronSetup', $script:electron, '-Out', $testOut) (Join-Path $kept 'ci-install-test.log')
+    $r = Invoke-Child $ps51 @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'ci-install-test.ps1'), '-Setup', $script:setup, '-ElectronSetup', $script:electron, '-ShortWaitSetup', $shortWait, '-Out', $testOut) (Join-Path $kept 'ci-install-test.log')
     $last = [string]@($r.Lines | Where-Object { $_ -match '^INSTALL TEST: ' })[-1]
     # No line, a failed check or no passed one: not proven.
     if ($r.Code -ne 0 -or $last -notmatch '^INSTALL TEST: [1-9]\d* passed, 0 failed') { throw "ci-install-test.ps1 ended with $($r.Code): $(if ($last) { $last } else { 'it has no INSTALL TEST: line' })" }
