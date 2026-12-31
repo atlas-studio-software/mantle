@@ -71,12 +71,12 @@ public partial class SpotifyCardUiTests
         Logged(dir, "media: the chip shows Spotify (playing)", "the chip did not paint", 15000);
         Thread.Sleep(3000);   // the bar's start is not what is measured
         int song = 0;
-        var held = new List<double>(); var late = new List<double>();
+        var held = new List<double>(); var same = new List<double>(); var late = new List<double>();
         var wrong = new List<string>();
 
         void Presses(string when, string button, int times)
         {
-            held.Clear(); late.Clear();
+            held.Clear(); same.Clear(); late.Clear();
             for (int i = 0; i < times; i++)
             {
                 song++;
@@ -94,20 +94,20 @@ public partial class SpotifyCardUiTests
                 }
                 Thread.Sleep(1500);
                 string log = FrameProbe.Log(dir)[before..];
-                var parts = log.Split('\n').Where(l => l.Contains("media parts:", StringComparison.Ordinal)).ToList();
+                var parts = log.Split('\n').Where(l => l.Contains("media parts", StringComparison.Ordinal)).ToList();
                 foreach (string l in parts)
                 {
-                    Console.WriteLine($"{when} {i + 1}: {l.Trim()[l.Trim().IndexOf("media parts:", StringComparison.Ordinal)..]}");
-                    held.Add(double.Parse(Regex.Match(l, @"= ([\d.]+) ms").Groups[1].Value, CultureInfo.InvariantCulture));
+                    Console.WriteLine($"{when} {i + 1}: {l.Trim()[l.Trim().IndexOf("media parts", StringComparison.Ordinal)..]}");
+                    (l.Contains("(nothing new)", StringComparison.Ordinal) ? same : held).Add(double.Parse(Regex.Match(l, @"= ([\d.]+) ms").Groups[1].Value, CultureInfo.InvariantCulture));
                 }
-                if (parts.Count != 3) wrong.Add($"{when} {i + 1}: {parts.Count} payloads were told, not 3");
                 int drawn = Regex.Matches(log, "media: the chip shows").Count;
                 if (drawn != 1) wrong.Add($"{when} {i + 1}: one change was drawn {drawn} times");
                 string name = app.Find("bar.media.chip").Name, status = Status(app.Find("bar.media.toggle"));
                 if (name != $"Song {song % 4} · Artist {song % 4}" || status != (song % 2 == 0 ? "pause" : "play")) wrong.Add($"{when} {i + 1}: the chip says {name}, its button {status}");
             }
             double worst = held.Count == 0 ? 0 : held.Max();
-            Console.WriteLine(FormattableString.Invariant($"HELD {(pictures ? "with" : "without")} a cover, {when}: middle {Middle(held):0.0} ms, longest {worst:0.0} ms of {held.Count}; the picture came after {Middle(late):0} ms (middle)"));
+            Console.WriteLine(FormattableString.Invariant($"HELD {(pictures ? "with" : "without")} a cover, {when}: middle {Middle(held):0.0} ms, longest {worst:0.0} ms of {held.Count}; the picture came after {Middle(late):0} ms (middle); {same.Count} payloads with nothing new: middle {Middle(same):0.0} ms, longest {(same.Count == 0 ? 0 : same.Max()):0.0} ms"));
+            if (same.Count == 0) wrong.Add($"{when}: no change was told twice, so nothing was proven about it");
             if (Middle(held) > 12) wrong.Add($"{when}: a payload holds the UI thread for {Middle(held):0.0} ms (middle)");
         }
 

@@ -36,10 +36,11 @@ internal sealed class MediaParts
         if (ms >= .1) _said.Append(_said.Length > 0 ? ", " : "").Append(part).Append(' ').Append(Ms(ms));
     }
 
-    public void End()
+    /// <paramref name="drawn"/>: false for a payload that changed nothing on screen.
+    public void End(bool drawn)
     {
         Mark("rest");
-        string line = $"media parts: {_said} = {Ms(Stopwatch.GetElapsedTime(_from).TotalMilliseconds)} ms, gc {Ms(Gc() - _gc)}";
+        string line = $"media parts{(drawn ? "" : " (nothing new)")}: {_said} = {Ms(Stopwatch.GetElapsedTime(_from).TotalMilliseconds)} ms, gc {Ms(Gc() - _gc)}";
         new Thread(() => After(line)) { IsBackground = true, Name = "media parts" }.Start();
     }
 

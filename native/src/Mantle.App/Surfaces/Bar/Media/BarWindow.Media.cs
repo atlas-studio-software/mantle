@@ -28,7 +28,8 @@ public sealed partial class BarWindow
     SurfaceLink? _mediaLink;
     JsonObject? _mediaP;
     double _mediaAt;
-    string? _martSrc = "\u0001";
+    readonly PictureSlot _martPic = new();
+    string? _mediaKey, _mchipSaid, _mtogSaid;   // what the chip and its button were last drawn from
     DispatcherTimer? _mediaTick, _spotTick;
     SpotifyCard? _spot;
     bool _mediaIdle, _spotKeys;
@@ -91,12 +92,12 @@ public sealed partial class BarWindow
     {
         WatchChannels(link);   // BAR-191: the media link also carries downloads and the Helm badge
         _mediaLink = link;
-        link.On<JsonElement>(MediaService.Event, e => {
+        // read on the host thread, one after the other, so the newest is always the last one drawn
+        var reader = new MediaPayloadReader();
+        link.On<JsonElement, MediaPayload>(MediaService.Event, reader.Read, m => {
             _parts = MediaParts.Of(Host.Args.Test, Host.Log.Line, DispatcherQueue);
-            var p = e.ValueKind == JsonValueKind.Object ? JsonNode.Parse(e.GetRawText()) as JsonObject : null;
-            _parts?.Mark("text");
-            RenderMedia(p);
-            _parts?.End(); _parts = null;
+            bool drawn = RenderMedia(m);
+            _parts?.End(drawn); _parts = null;
         });
         link.On<JsonElement>(SpotifyFeature.StatusEvent, e => _spot?.Status(Obj(e)), why => _spot?.Unheard(why));
         link.On<JsonElement>(Mantle.Core.Features.AutoPause.AutoPauseFeature.StatusEvent, e => _spot?.AutoPause(Obj(e)));
@@ -162,16 +163,23 @@ public sealed partial class BarWindow
         return _spot.Escape(search, more);
     }
 
-    /// renderMedia(): keep the payload, raise or clear "Now playing not reading", paint the chip (and the open card).
-    void RenderMedia(JsonObject? p)
+    /// renderMedia(): keep the payload, raise or clear "Now playing not reading", paint the chip (and the open card). Windows
+    /// tells one change in several events: a payload that draws what is already there only moves the open card's position.
+    bool RenderMedia(MediaPayload m)
     {
-        _mediaP = p;
+        var p = _mediaP = m.Body;
         _mediaAt = Environment.TickCount64;
         if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok && p["pending"] == null) {
             if (_chips.Fail("media", "Now playing not reading", MediaService.Str(p["reason"]) ?? "what is playing could not be read, and no reason was given", "warn")) RenderPip(force: true);
         } else if (_chips.Clear("media")) RenderPip(force: true);
         _parts?.Mark("pip");
+        if (m.Key == _mediaKey) {
+            if (_mcard is { Open: true } && MediaShown() is { } s) Tick(_mcard.Place(p, s, _mediaAt));
+            return false;
+        }
+        _mediaKey = m.Key;
         PaintMediaChip();
+        return true;
     }
 
     void PaintMediaChip()
@@ -192,39 +200,42 @@ public sealed partial class BarWindow
         string? src = art ?? MediaService.Str(s["app"]?["icon"]);
         _parts?.Mark("picture's text");
         _mart.Background = MTok(Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile");   // islands: look.css .app-ic fill-2 (Theme/Levitate.xaml)
-        if (src != _martSrc) { _martSrc = src; _ = ChipArt(src, art != null ? 20 : 14); }
+        double size = art != null ? 20 : 14;
+        _ = _martPic.Put(src, MediaPics.Load, img => _mart.Child = img != null
+            ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 20 ? Stretch.UniformToFill : Stretch.Uniform }
+            : MediaPics.Glyph("note", 12, MTok(IslandIconKey("LgInk2"))));
         _parts?.Mark("picture");
         string tip = idle ? SpotifyCardView.IdleTip : MediaView.ChipTip(s);
-        ToolTipService.SetToolTip(_mchip, tip);
-        AutomationProperties.SetName(_mchip, idle ? tip.Split('\n')[0] : MediaView.Line(s));
-        AutomationProperties.SetHelpText(_mchip, tip);
-        AutomationProperties.SetItemStatus(_mchip, idle ? "idle" : playing ? "playing" : "paused");
+        string doing = idle ? "idle" : playing ? "playing" : "paused", said = doing + "\n" + tip;
+        if (said != _mchipSaid) {
+            _mchipSaid = said;
+            ToolTipService.SetToolTip(_mchip, tip);
+            AutomationProperties.SetName(_mchip, idle ? tip.Split('\n')[0] : MediaView.Line(s));
+            AutomationProperties.SetHelpText(_mchip, tip);
+            AutomationProperties.SetItemStatus(_mchip, doing);
+        }
         _parts?.Mark("chip's words");
         bool guarded = idle || MediaView.Guarded(s);   // idle: there is no song to play or pause
         _mtog.Visibility = guarded ? Visibility.Collapsed : Visibility.Visible;   // absent, not greyed
         if (!guarded) {
             var can = MediaView.Can(s, "toggle");
             string g = playing ? "pause" : "play";
-            var glyph = MediaPics.Glyph(g, 12, MTok(can.Ok ? IslandIconKey("LgInk") : "LgInk3"));   // a control that cannot act stays dimmed
-            if (!can.Ok) glyph.Opacity = .5;
-            _mtog.Content = glyph;
-            string tt = MediaView.ToggleTip(s);
-            ToolTipService.SetToolTip(_mtog, tt);
-            AutomationProperties.SetName(_mtog, tt);
-            AutomationProperties.SetItemStatus(_mtog, g + (can.Ok ? "" : "; off"));
+            var ink = MTok(can.Ok ? IslandIconKey("LgInk") : "LgInk3");   // a control that cannot act stays dimmed
+            string tt = MediaView.ToggleTip(s), from = string.Join('\n', g, can.Ok, tt, (ink as SolidColorBrush)?.Color);
+            if (from != _mtogSaid) {
+                _mtogSaid = from;
+                var glyph = MediaPics.Glyph(g, 12, ink);
+                if (!can.Ok) glyph.Opacity = .5;
+                _mtog.Content = glyph;
+                ToolTipService.SetToolTip(_mtog, tt);
+                AutomationProperties.SetName(_mtog, tt);
+                AutomationProperties.SetItemStatus(_mtog, g + (can.Ok ? "" : "; off"));
+            }
         }
         _parts?.Mark("play/pause");
-        Host.Log.Line($"media: the chip shows {MediaView.App(s)} ({(idle ? "idle" : playing ? "playing" : "paused")}{(guarded && !idle ? ", controls off" : "")})");
+        Host.Log.Line($"media: the chip shows {MediaView.App(s)} ({doing}{(guarded && !idle ? ", controls off" : "")})");
         _parts?.Mark("log");
         if (_mcard is { Open: true }) _spot?.Shown(s);   // answers with SpotChanged, which paints the card
-    }
-
-    async System.Threading.Tasks.Task ChipArt(string? src, double size)
-    {
-        var img = await MediaPics.Load(src);
-        if (_mart == null || src != _martSrc) return;
-        _mart.Child = img != null ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 20 ? Stretch.UniformToFill : Stretch.Uniform }
-            : MediaPics.Glyph("note", 12, MTok(IslandIconKey("LgInk2")));
     }
 
     /// mediaDo(): a press the app does not accept says why (in the card, or a chip from the bar); a second press while
@@ -265,7 +276,9 @@ public sealed partial class BarWindow
         if (_mediaLink == null) return;
         Host.Log.Line($"media: the card picked {label} ({aumid ?? "automatic"})");
         var r = await _mediaLink.CallAsync("media.select", new JsonObject { ["aumid"] = aumid });
-        if (r.Ok) { if (_mcard != null) _mcard.Note = ""; RenderMedia(r.Object()); }
+        // the answer is the payload that was just published: it came, in its turn, through AttachMedia. Drawn from here too, an
+        // older song could land on a newer one.
+        if (r.Ok) { if (_mcard is { Note.Length: > 0 }) { _mcard.Note = ""; if (Popups?.OpenKey == "media") PaintMediaCard(); } }
         else MediaSay(MediaView.NotSwitched(aumid, label, r.Error), "card");
     }
 
@@ -275,7 +288,7 @@ public sealed partial class BarWindow
     {
         // the chip, whenever a session is shown: its tile, play/pause glyph and (picture key reset) note glyph take the new
         // theme now, not at the next track update (PaintMediaChip also repaints an open card in place)
-        if (_media != null && MediaShown() != null) { _martSrc = "\u0001"; PaintMediaChip(); }
+        if (_media != null && MediaShown() != null) { _martPic.Forget(); PaintMediaChip(); }
         if (_mcard != null && Popups?.OpenKey == "media") _mcard.Theme(Dark);
     }
 
@@ -302,8 +315,7 @@ public sealed partial class BarWindow
         async System.Threading.Tasks.Task Refresh(SurfaceLink link)
         {
             var r = await link.CallAsync("media.get");
-            if (r.Ok) RenderMedia(r.Object());
-            else MediaSay(MediaView.NotRefreshed(r.Error), "card");
+            if (!r.Ok) MediaSay(MediaView.NotRefreshed(r.Error), "card");   // read: it came through AttachMedia, as every payload
         }
     }
 
@@ -323,8 +335,13 @@ public sealed partial class BarWindow
             _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         }
         _parts?.Mark("pop-up");
+        Tick(MediaView.Pos(s, 0) != null && MediaService.Bool(s["playing"]));
+    }
+
+    void Tick(bool on)
+    {
         _mediaTick ??= MakeTick();
-        if (MediaView.Pos(s, 0) != null && MediaService.Bool(s["playing"])) _mediaTick.Start(); else _mediaTick.Stop();
+        if (on) _mediaTick.Start(); else _mediaTick.Stop();
     }
 
     DispatcherTimer MakeTick()
