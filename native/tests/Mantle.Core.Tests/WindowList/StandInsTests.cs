@@ -170,15 +170,31 @@ public class StandInsTests
     sealed class Acts : ITaskActions
     {
         public readonly List<string> Did = new();
-        public bool Dry;
+        public bool Dry, Dialog;
         public string? MantleErr, WindowsErr;
         public bool DryRun => Dry;
+        public bool WaitsForDialog(TaskWindow w) => Dialog;
         public ValueTask<string?> OpenMantleAsync(OwnApp app, string via) { Did.Add($"{app.Command} ({via})"); return ValueTask.FromResult(MantleErr); }
         public ValueTask<string?> OpenWindowsOwnAsync(string target) { Did.Add("windows " + target); return ValueTask.FromResult(WindowsErr); }
         public ValueTask<string?> FocusAsync(TaskWindow w) { Did.Add("focus " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
         public ValueTask<string?> MinimizeAsync(TaskWindow w) { Did.Add("minimize " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
         public ValueTask<string?> CloseAsync(TaskWindow w) { Did.Add("close " + w.Hwnd); return ValueTask.FromResult<string?>(null); }
         public ValueTask<TaskOpenResult> LaunchAsync(TaskItem item, bool fresh) { Did.Add("launch " + item.Id); return ValueTask.FromResult(new TaskOpenResult(true, null, "launched")); }
+    }
+
+    [Theory]
+    [InlineData(true, false, "minimize 5")]   // the window you are in
+    [InlineData(true, true, "focus 5")]       // the same, with its own Open box over it: the box comes forward, nothing goes under it
+    [InlineData(false, false, "focus 5")]
+    [InlineData(false, true, "focus 5")]
+    public async Task A_click_never_minimises_a_window_whose_dialog_waits_for_an_answer(bool active, bool dialog, string want)
+    {
+        var one = new TaskItem("k", "Notes", "running", null, null, null, "none", new[] { new TaskWindow("5", 1, "page", active, false) });
+        var list = new TaskList(true, null, new[] { one });
+        var a = new Acts { Dialog = dialog };
+        Assert.True((await TaskOpen.OpenAsync(list, "k", false, a)).Ok);
+        Assert.True((await TaskOpen.WindowAsync(list, "5", "toggle", a)).Ok);   // the same click on its row or its card
+        Assert.Equal(new[] { want, want }, a.Did);
     }
 
     static async Task<TaskList> Pinned() => await Strip(Array.Empty<WinEntry>(), new[] { P("set.lnk", aumid: WinSettings), P("notes.lnk", exe: @"C:\x\notes.exe") });

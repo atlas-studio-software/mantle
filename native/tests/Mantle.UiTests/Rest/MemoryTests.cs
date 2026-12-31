@@ -102,7 +102,7 @@ public partial class MemoryTests
             others = Array.Empty<int>(),
             desktops = new { ok = true, canWrite = true, writeReason = (string?)null, current = id, list = new[] { new { id, name = "Desktop 1" } } } } });
         File.WriteAllText(script + ".tmp", json);
-        Assert.IsTrue(Host.Until(() => { try { File.Move(script + ".tmp", script, true); return true; } catch (IOException) { return false; } }, 3000), "Task View's script file stayed in use");
+        Assert.IsTrue(Host.Until(() => { try { File.Move(script + ".tmp", script, true); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }, 3000), "Task View's script file stayed in use");
     }
 
     /// The app's own reading; every line of it is printed. Answers its private bytes in MB.

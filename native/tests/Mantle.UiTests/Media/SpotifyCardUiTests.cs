@@ -10,7 +10,7 @@ namespace Mantle.UiTests.Media;
 /// (SpotifyFixture), so the machine's own is never read, started, restarted or quit. Ids: SpotifySection.
 /// </summary>
 [TestClass]
-public class SpotifyCardUiTests
+public partial class SpotifyCardUiTests
 {
     const string Playing = "{\"sessions\":[{\"aumid\":\"Spotify.exe\",\"app\":{\"name\":\"Spotify\",\"icon\":null},\"title\":\"Night Drive\",\"artist\":\"The Testers\"," +
         "\"status\":\"playing\",\"playing\":true,\"current\":true,\"can\":{\"play\":true,\"pause\":true,\"toggle\":true,\"next\":true,\"previous\":true}," +
