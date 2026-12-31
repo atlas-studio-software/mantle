@@ -202,4 +202,101 @@ public class AboutPageTests
         Assert.Equal("a test copy never looks", t["about.updates.last"].Help);
         Assert.True(t["about.updates.look"].Disabled);
     }
+
+    // ---- an installed Mantle, which updates itself
+
+    static string Installs(string view, string install = "", bool enabled = true, bool auto = true, string off = "null") => Update(view, enabled, off: off).TrimEnd()[..^1]
+        + ",\"install\":{\"can\":true,\"auto\":" + (auto ? "true" : "false") + (install.Length > 0 ? "," + install : "") + "}}";
+
+    [Theory]
+    [InlineData(true, """ "step":"none" """, "Mantle installs it when nobody is using the PC")]
+    [InlineData(false, """ "step":"none" """, "Press Update now to install it")]
+    [InlineData(true, """ "step":"none","reason":"the download failed: GitHub could not be reached" """, "The download failed: GitHub could not be reached")]
+    [InlineData(true, """ "step":"fetching" """, "Downloading…")]
+    [InlineData(true, """ "step":"ready" """, "Downloaded. Mantle installs it when nobody is using the PC")]
+    [InlineData(true, """ "step":"ready","reason":"sound is playing" """, "Downloaded. It waits: sound is playing")]
+    [InlineData(false, """ "step":"ready" """, "Downloaded. Press Update now to install it")]
+    public void The_offer_says_where_the_update_stands(bool auto, string install, string help)
+    {
+        var road = Pc().Answer("updates.state", Installs(Newer, install, auto: auto)).Answer("updates.update", """{"ok":true,"tag":"v0.3.0"}""");
+        using var t = Open(road);
+        var offer = t["about.updates.offer"];
+        Assert.Equal(("Mantle v0.3.0 is out", help, "Update now", false), (offer.Label, offer.Help, offer.Text, offer.Disabled));
+        t.Page.Press("about.updates.offer");
+        Assert.Equal((1, 0, (string?)null), (road.Count("updates.update"), road.Count("updates.show"), t["about.updates.offer"].Reason));
+    }
+
+    [Fact]
+    public void An_update_that_is_refused_says_why_and_one_that_starts_cannot_be_pressed_again()
+    {
+        var road = Pc().Answer("updates.state", Installs(Newer, "\"step\":\"ready\"")).Answer("updates.update", """{"ok":false,"reason":"Mantle was not updated: a game is running"}""");
+        using var t = Open(road);
+        t.Page.Press("about.updates.offer");
+        Assert.Equal(("Update now", false), (t["about.updates.offer"].Text, t["about.updates.offer"].Disabled));
+        Assert.Contains("a game is running", t["about.updates.offer"].Reason);
+
+        road.Answer("updates.state", Installs(Newer, "\"step\":\"starting\"")); road.Push("updates.state");
+        var offer = t["about.updates.offer"];
+        Assert.Equal(("Updating…", true, "The installer is starting. Mantle closes and starts again"), (offer.Text, offer.Disabled, offer.Help));
+
+        road.Answer("updates.state", Installs(Newer, "\"step\":\"none\",\"finishing\":true")); road.Push("updates.state");
+        Assert.True(t["about.updates.offer"].Disabled);
+        Assert.Contains("The last update is still being finished", t["about.updates.offer"].Reason);
+
+        // a later look that failed takes nothing away from an installer that is here
+        road.Answer("updates.state", Installs(Failed, "\"step\":\"ready\",\"tag\":\"v0.3.0\"")); road.Push("updates.state");
+        Assert.Equal(("Mantle v0.3.0 is out", "Update now"), (t["about.updates.offer"].Label, t["about.updates.offer"].Text));
+    }
+
+    [Fact]
+    public void A_version_Mantle_does_not_install_by_itself_has_its_banner_and_the_reason()
+    {
+        var road = Pc().Answer("updates.state", Installs(Newer, "\"step\":\"none\",\"byHand\":\"it did not start, so 0.2.0 was put back\"")).Answer("updates.show", """{"ok":true}""");
+        using var t = Open(road);
+        var offer = t["about.updates.offer"];
+        Assert.Equal(("Show", "Mantle does not install it by itself: it did not start, so 0.2.0 was put back"), (offer.Text, offer.Help));
+        t.Page.Press("about.updates.offer");
+        Assert.Equal((1, 0), (road.Count("updates.show"), road.Count("updates.update")));
+    }
+
+    [Fact]
+    public void Installing_has_a_switch_of_its_own_only_in_a_copy_that_installs()
+    {
+        var road = Pc().Answer("updates.state", Update(Current)).Answer("updates.auto", Installs(Current, auto: false));
+        using var t = Open(road);
+        Assert.False(t.Has("about.updates.auto"));
+        Assert.EndsWith("It asks GitHub for the latest release and downloads nothing", t["about.updates.on"].Help);
+
+        road.Answer("updates.state", Installs(Current)); road.Push("updates.state");
+        Assert.Equal(("On", false), (t["about.updates.auto"].Value.ToString(), t["about.updates.auto"].Disabled));
+        Assert.EndsWith("Switched off, Mantle does not update itself either", t["about.updates.on"].Help);
+        road.Answer("updates.state", Installs(Current, auto: false));
+        t.Page.Change("about.updates.auto", false);
+        Assert.Contains("\"on\":false", road.Last("updates.auto").Replace(" ", ""));
+        Assert.Equal("Off", t["about.updates.auto"].Value.ToString());
+
+        // with the looking off there is nothing to install
+        road.Answer("updates.state", Installs("""{"status":"off","reason":"turned off"}""", enabled: false)); road.Push("updates.state");
+        var auto = t["about.updates.auto"];
+        Assert.Equal(("Off", true, "Looking for new versions is switched off"), (auto.Value.ToString(), auto.Disabled, auto.Reason));
+        road.Answer("updates.state", Installs(Idle, off: "\"a test copy never looks\"")); road.Push("updates.state");
+        Assert.Equal((true, "a test copy never looks"), (t["about.updates.auto"].Disabled, t["about.updates.auto"].Reason));
+    }
+
+    [Theory]
+    [InlineData("updated", null, "Updated from 0.2.0 to 0.3.0", null, Tone.Ok)]
+    [InlineData("rolled-back", null, "0.3.0 did not start, so 0.2.0 was put back", null, Tone.Warn)]
+    [InlineData("refused", "a file is in use", "The installer for 0.3.0 stopped before it changed anything", "A file is in use", Tone.Warn)]
+    [InlineData("broken", "a file is in use", "0.3.0 did not start, and 0.2.0 could not be put back", "A file is in use", Tone.Warn)]
+    [InlineData("cut-off", null, "The update to 0.3.0 was cut off before it was done", null, Tone.Warn)]
+    public void What_became_of_the_last_update_has_a_row(string kind, string? reason, string label, string? help, Tone tone)
+    {
+        var road = Pc().Answer("updates.state", Installs(Current, "\"after\":null"));
+        using var t = Open(road);
+        Assert.False(t.Has("about.updates.after"));
+        string why = reason is null ? "null" : $"\"{reason}\"";
+        road.Answer("updates.state", Installs(Current, $$""" "after":{"kind":"{{kind}}","from":"0.2.0","to":"0.3.0","tag":"v0.3.0","reason":{{why}}} """)); road.Push("updates.state");
+        var row = t["about.updates.after"];
+        Assert.Equal((label, help, tone), (row.Label, row.Help, row.Tone));
+    }
 }
