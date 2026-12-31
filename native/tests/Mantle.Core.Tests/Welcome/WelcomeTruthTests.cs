@@ -11,6 +11,7 @@ using Mantle.Core.Features.Corners;
 using Mantle.Core.Features.Settings;
 using Mantle.Core.Features.Settings.Sections;
 using Mantle.Core.Features.Tray;
+using Mantle.Core.Features.Updates;
 using Mantle.Core.Features.Welcome;
 using Mantle.Core.Keys;
 using Xunit;
@@ -117,6 +118,12 @@ public class WelcomeTruthTests
         Assert.Equal(WelcomeCards.FootFor(updates != null), WelcomeCards.NetworkFoot);
         if (updates != null) Assert.Contains(updates.Label, WelcomeCards.NetworkFoot);
         else Assert.DoesNotContain("GitHub", WelcomeCards.NetworkFoot);
+
+        // an installed copy installs them itself: on until somebody switches it off, and never while the PC is in use
+        Assert.Contains("An installed Mantle installs them when nobody uses the PC (Settings: Install updates by itself).", WelcomeCards.FootFor(true));
+        Assert.True(UpdatesFeature.AutoDefault);
+        Assert.NotNull(UpdateMoment.WhyNot(new UpdateMoment { IdleSeconds = 1 }, asked: false));
+        Assert.Null(UpdateMoment.WhyNot(new UpdateMoment { IdleSeconds = UpdateMoment.IdleFor }, asked: false));
     }
 
     [Fact]

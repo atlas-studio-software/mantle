@@ -42,16 +42,16 @@ public class UpdateBannersTests
     {
         var b = UpdateCards.Offer(Out());
         Assert.Equal(("Mantle v0.4.0 is out", "info", "[Download*] [Release page] [Later]"), (b.Title, b.Tone, Buttons(b)));
-        Assert.Equal("A test release. This copy was installed with Mantle-Setup.exe. Download the new installer and run it: it asks Mantle to put Windows back and quit, installs the update and starts Mantle again.", b.Body);
-        Assert.StartsWith("This copy", UpdateCards.Offer(Out() with { Name = "v0.4.0" }).Body, StringComparison.Ordinal);   // the tag is not said twice
+        Assert.Equal("A test release. Download Mantle-Setup.exe and run it. It closes Mantle, installs the new version and starts it again. If you run Mantle from another folder, quit that one first.", b.Body);
+        Assert.StartsWith("Download Mantle-Setup.exe", UpdateCards.Offer(Out() with { Name = "v0.4.0" }).Body, StringComparison.Ordinal);   // the tag is not said twice
         Assert.Equal("[Download*] [Later]", Buttons(UpdateCards.Offer(Out() with { Page = null })));
         b = UpdateCards.Offer(Out() with { Name = null, Download = null, DownloadWhy = "the release has two installers." });
         Assert.Equal("[Open release page*] [Later]", Buttons(b));
-        Assert.Equal("This copy was installed with Mantle-Setup.exe, but Mantle cannot link the installer because the release has two installers. Open the release page to see the release on GitHub.", b.Body);
+        Assert.Equal("Mantle cannot link the installer because the release has two installers. Open the release page to see the release on GitHub.", b.Body);
         b = UpdateCards.Offer(Out() with { Download = null, Page = null });
         Assert.Equal("[Later]", Buttons(b));
         Assert.EndsWith("because the v0.4.0 release has no Mantle-Setup.exe yet. To update by hand:", b.Body, StringComparison.Ordinal);
-        Assert.Equal("1. Download Mantle-Setup.exe from the Mantle release page on GitHub\n2. Run it: it asks Mantle to put Windows back and quit, installs the update, and starts Mantle again.", b.Detail);
+        Assert.Equal("1. Download Mantle-Setup.exe from the Mantle release page on GitHub\n2. Run it. It closes Mantle, installs the new version and starts it again. If you run Mantle from another folder, quit that one first.", b.Detail);
     }
 
     [Theory]

@@ -55,6 +55,9 @@ public sealed partial class ClipsEngine
     readonly ClipsWorld _w;
     bool _stopped, _off, _winG = true;
     bool Gone => _stopped || _off;
+
+    /// Is a recording running or about to, or is a clip being cut? Null: one ran when Clips was switched off, and nothing looks at it since.
+    internal bool? Busy => _trimming ? true : !(_on || _pending != null) ? false : Gone ? null : true;
     string? _rest;                    // why Mantle rests, or null
 
     string? _folder;                  // from Windows; null = not read yet

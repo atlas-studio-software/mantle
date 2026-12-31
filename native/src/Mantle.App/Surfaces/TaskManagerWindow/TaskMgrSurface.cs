@@ -65,6 +65,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
     public bool Shown => _shown;
     /// An invisible test. A test the PC shows takes the keyboard like the real window, or no key test can reach it (as Files does).
     static bool Quiet => Mantle.App.Host.Quiet;
+    Mantle.App.Shell.Diagnostics.OpenParts? _parts;                         // --test: what an open spends the UI thread on
     Mantle.App.Shell.Diagnostics.OpenWatch? _timing;                         // NOTE-906..911: how long an open takes, one log line
 
     public void Create(Mantle.App.Shell.ISurfaceContext ctx)
@@ -105,32 +106,40 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             step = "Make";
             bool kept = Kept;
             _timing?.Start(Asked(e), kept, Str(e, "via") ?? "open", Str(e, "view") is { Length: > 0 } on ? " at " + on : "");
+            _parts = Mantle.App.Shell.Diagnostics.OpenParts.Of(_ctx.Test, kept ? "a kept Task Manager" : "a new Task Manager", _ctx.Log.Line, _ctx.Dispatcher);
             if (kept) Unfold(); else { ForgetShell(); Make(); }
+            _parts?.Mark(kept ? "Unfold" : "ApplyTheme");
             step = "Place";
             Place(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("place", out var p) ? p : default);
+            _parts?.Mark("Place");
             step = "Show";
             WindowFrame.Unseen(_hwnd);                                      // nothing of it before it can be seen whole
             Crumb(Quiet ? "show: AppWindow.Show(false)" : "show: Activate");
             if (Quiet) _win!.AppWindow.Show(false);
             // asked for from a shortcut, the launcher or the bar: Activate alone may leave the keyboard in the app before it
             else { _win!.Activate(); Win32.SetForegroundWindow(_hwnd); }
+            _parts?.Mark("Show");
             step = "after Show";
             _timing?.Shown();
             _shown = true;
             _closing = false;
             if (kept) LevPlace();                                           // the same size and place as last time raises no event of its own
             WindowFrame.Arrive(_hwnd, _panel);
+            _parts?.Mark("Arrive");
             step = "Open the page";
             if (kept) _shell!.Open(Str(e, "view"));                         // still asleep: it reads once, at View
             View();                                                         // before the page opens: it may read at once
             if (!kept) _shell!.Open(Str(e, "view"));
+            _parts?.Mark("the page");
             FocusPage();
             RowsSeen();
             _ctx.Log.Line("shown (" + (Str(e, "via") ?? "open") + (kept ? ", it was kept ready" : "") + ")");
             Told(true, null);
+            _parts?.End(); _parts = null;
         }
         catch (Exception x) when (x is not OutOfMemoryException)
         {
+            _parts = null;
             if (step != "again") _timing?.Failed();
             _ctx.Log.Line($"did not open at {step}: {Brief(x)}");
             foreach (var line in Details(x)) _ctx.Log.Line("  " + line);
@@ -188,8 +197,11 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
     {
         Crumb("make: Build (the island's contents)");
         Build();                                                            // TaskMgrSurface.Shell.cs: the island's contents
+        _parts?.Mark("Build");
+        if (_parts is { } first) { EventHandler<object>? laid = null; laid = (_, _) => { _root.LayoutUpdated -= laid; if (ReferenceEquals(first, _parts)) first.Note("laid out first"); }; _root.LayoutUpdated += laid; }
         Crumb("make: new Window");
         _win = new Window { Title = TaskMgrLook.WindowTitle, Content = _root };
+        _parts?.Mark("new Window");
         Crumb("make: OverlappedPresenter.Create");
         var p = OverlappedPresenter.Create();
         Crumb("make: presenter IsResizable/IsMaximizable/IsMinimizable");
@@ -197,13 +209,16 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         // the system's border (its resize grips round the edges) but no title bar: the island draws its own header
         Crumb("make: SetBorderAndTitleBar(true, false)");
         p.SetBorderAndTitleBar(true, false);
+        _parts?.Mark("the presenter made");
         Crumb("make: AppWindow.SetPresenter");
         _win.AppWindow.SetPresenter(p);
+        _parts?.Mark("SetPresenter");
         Crumb("make: AppWindow.IsShownInSwitchers");
         _win.AppWindow.IsShownInSwitchers = !_ctx.Test;                     // a real window: in Alt+Tab (TestQuiet: not)
         Crumb("make: SystemBackdrop = TransparentBackdrop");
         _win.SystemBackdrop = new TransparentBackdrop();
         var ties = new WindowTies(_win, "task manager");
+        _parts?.Mark("backdrop");
         Crumb("make: GetWindowHandle");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_win);
         Crumb("make: DwmSetWindowAttribute border colour");
@@ -216,10 +231,12 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
         if (_ctx.Test) ex |= Win32.WS_EX_TOOLWINDOW;
         if (Quiet) ex |= Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         Win32.SetWindowLongPtr(_hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
+        _parts?.Mark("styles");
         Crumb("make: WindowFrame.Make");
         WindowFrame.Make(_hwnd, Quiet, _ctx.Log.Line);
         Crumb("make: DwmSetWindowAttribute dark frame");
         WindowFrame.Theme(_hwnd, _dark, _ctx.Log.Line);
+        _parts?.Mark("WindowFrame.Make");
         Crumb("make: GetDpiForWindow");
         _scale = Math.Max(1, Win32.GetDpiForWindow(_hwnd)) / 96.0;
         _edges = WindowEdges.Give(_hwnd, MinW, MinH, () => _ownMax, _ctx.Log.Line);
@@ -249,6 +266,7 @@ internal sealed partial class TaskMgrSurface : Mantle.App.Shell.ISurface, Mantle
             };
         };
         OnTop();
+        _parts?.Mark("identity, handlers");
         Crumb("make: ApplyTheme");
         ApplyTheme();
         _ctx.Log.Line("made the window (" + (!_ctx.Test ? "live" : Quiet ? "test: never activated, alpha 0, click-through" : "test, visible: takes the keyboard") + ")");

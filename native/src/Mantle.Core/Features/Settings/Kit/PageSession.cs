@@ -597,7 +597,7 @@ public sealed class PageSession : IDisposable
             Reason = Lines(bad ?? (ready ? look.Reason : null), asking?.Warning, s.Said is { Warn: true } w ? w.Text : null),
             Info = Lines(s.Said is { Warn: false } i ? i.Text : admin == null || waiting || bad != null || look.Disabled ? null : s.Busy ? Words.WaitingForAdmin : Words.AskAdmin + admin + ".", null, look.Info),
             Shield = def.Write?.Admin != null && !(waiting || bad != null || look.Disabled),   // no question can follow from a row that can't be pressed
-            Text = asking?.Text ?? look.Text ?? button?.Text,
+            Text = asking?.Text ?? (s.Busy ? look.Working : null) ?? look.Text ?? button?.Text,
             Asking = asking != null,
             Options = options,
             Segmented = def is ChoiceRow c && c.Style != ChoiceStyle.Dropdown && (c.Style == ChoiceStyle.Segmented || (options.Count <= 4 && options.All(o => o.Label.Length <= 14))),

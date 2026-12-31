@@ -18,7 +18,7 @@ namespace Mantle.Core.Tests.Features.Notes;
 // The LOSS rows (saved on close, on quit, on session end, on blur; at most one debounce of typing at risk) are each
 // their own test, named Loss_...
 [Collection("notes feature")]
-public sealed class NotesFeatureTests : IDisposable
+public sealed partial class NotesFeatureTests : IDisposable
 {
     readonly string _root = Path.Combine(Path.GetTempPath(), "mantle-notesf-test-" + Guid.NewGuid().ToString("N")[..8]);
     const string Secret = "my bank PIN is 4321";

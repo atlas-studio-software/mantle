@@ -129,6 +129,7 @@ public class UpdateNetTests
             File.WriteAllText(file, "{\"apiBase\":\"http://127.0.0.1:8123/\",\"owner\":\"o\",\"repo\":\"r\",\"firstMs\":50,\"everyMs\":900,\"packaged\":{\"version\":\"1.0.0\"}}");
             var h = UpdateHook.Read(file, true).Hook!;
             Assert.Equal("http://127.0.0.1:8123/repos/o/r/releases/latest", h.From.Latest.AbsoluteUri);
+            Assert.Equal("http://127.0.0.1:8123/o/r/releases/download/v2.0.0/Mantle-Setup.exe", h.From.SetupOf("v2.0.0").AbsoluteUri);
             Assert.Equal((TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(900), "1.0.0"), (h.Pace.First, h.Pace.Every, h.Version));
             Assert.Equal((null, "MANTLE_UPDATE_TEST is ignored: it is honoured only with --test"), UpdateHook.Read(file, false));
             foreach (string api in new[] { "https://api.github.com", "http://127.0.0.1.example.com:80", "http://127.0.0.1:80@example.com", "x http://127.0.0.1:80", "http://127.0.0.1" })

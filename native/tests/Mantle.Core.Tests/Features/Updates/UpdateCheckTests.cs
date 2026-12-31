@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -15,11 +16,11 @@ public class UpdateCheckTests
     const long Now = 1_800_000_000_000;   // 2027-01-15 08:00 UTC
     static readonly UpdateSource Src = new();
 
-    internal static string Release(string tag = "v2.0.0", string? link = "https://example.com/Mantle-Setup.exe", string asset = "Mantle-Setup.exe", string? name = "A test release") =>
+    internal static string Release(string tag = "v2.0.0", string? link = "https://example.com/Mantle-Setup.exe", string asset = "Mantle-Setup.exe", string? name = "A test release", JsonNode? size = null, string? digest = null) =>
         new JsonObject
         {
             ["tag_name"] = tag, ["name"] = name, ["html_url"] = "https://example.com/release", ["published_at"] = "2027-01-01T00:00:00Z", ["target_commitish"] = "master",
-            ["assets"] = new JsonArray(new JsonObject { ["name"] = "notes.txt", ["browser_download_url"] = "https://example.com/notes.txt" }, new JsonObject { ["name"] = asset, ["browser_download_url"] = link }),
+            ["assets"] = new JsonArray(new JsonObject { ["name"] = "notes.txt", ["browser_download_url"] = "https://example.com/notes.txt" }, new JsonObject { ["name"] = asset, ["browser_download_url"] = link, ["size"] = size, ["digest"] = digest }),
         }.ToJsonString();
 
     static (UpdateView View, UpdateCache? Save) Read(UpdateAnswer a, UpdateCache? cache = null, string version = "1.0.0") =>
@@ -68,10 +69,26 @@ public class UpdateCheckTests
     public void A_saved_release_with_links_of_the_repositorys_old_address_is_used_as_it_is()
     {
         const string old = "https://github.com/old-address/mantle/releases/";
-        var kept = Json("{\"etag\":\"e\",\"at\":7,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"" + old + "tag/v2.0.0\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"" + old + "download/v2.0.0/Mantle-Setup.exe\",\"setupWhy\":null}}");
+        var kept = Json("{\"etag\":\"e\",\"at\":7,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"" + old + "tag/v2.0.0\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"" + old + "download/v2.0.0/Mantle-Setup.exe\",\"setupWhy\":null,\"size\":null,\"digest\":null}}");
         Assert.Equal("e", kept.Match);
         var v = Read(new(304), kept).View;
         Assert.Equal((UpdateStatus.Available, old + "tag/v2.0.0", old + "download/v2.0.0/Mantle-Setup.exe", null), (v.Status, v.Page, v.Download, v.DownloadWhy));
+    }
+
+    [Fact]
+    public void The_installers_size_and_sum_are_kept_and_without_them_Mantle_says_why_it_does_not_fetch_it_itself()
+    {
+        string sum = string.Concat(Enumerable.Repeat("0a1B", 16));
+        var (_, save) = Read(new(200, Release(size: 1234, digest: "sha256:" + sum), "e"));
+        Assert.Equal((1234L, sum.ToLowerInvariant(), null), (save!.Release!.Size, save.Release.Sha256, save.Release.NoSum));
+        Assert.Equal(save, Json(save.ToJson().ToJsonString()));
+        Assert.Equal("https://github.com/atlas-studio-software/mantle/releases/download/v2.0.0/Mantle-Setup.exe", Src.SetupOf("v2.0.0").AbsoluteUri);
+        string? Why(JsonNode? size, string? digest, string? link = "https://example.com/Mantle-Setup.exe") => Read(new(200, Release(link: link, size: size, digest: digest))).Save!.Release!.NoSum;
+        const string noSum = "GitHub gives no sha256 sum for the v2.0.0 release's Mantle-Setup.exe", noSize = "GitHub gives no usable size for the v2.0.0 release's Mantle-Setup.exe";
+        foreach (string? d in new[] { null, "", sum, "sha256:", "sha256:" + sum + "0", "sha256:" + sum[1..], "sha512:" + sum, "sha256:" + sum + "\n", "sha256:g" + sum[1..], " sha256:" + sum }) Assert.Equal(noSum, Why(1, d));
+        foreach (JsonNode? n in new JsonNode?[] { null, 0, -1, 1.5, "7", UpdateRelease.MaxSize + 1 }) Assert.Equal(noSize, Why(n, "sha256:" + sum));
+        Assert.Null(Why(UpdateRelease.MaxSize, "sha256:" + sum));
+        Assert.StartsWith("the v2.0.0 release's Mantle-Setup.exe link is not an https link", Why(1, "sha256:" + sum, "http://example.com/x"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -81,7 +98,8 @@ public class UpdateCheckTests
         var old = Json("{\"etag\":\"e\",\"at\":7," + rel + "}}");
         Assert.Null(old.Match);
         Assert.Equal("the saved copy of the v2.0.0 release has no link to its Mantle-Setup.exe", UpdateCheck.Compare(old.Release!, "1.0.0", Now).DownloadWhy);
-        Assert.Equal("e", Json("{\"etag\":\"e\",\"at\":7," + rel + ",\"setup\":null,\"setupWhy\":\"w\"}}").Match);
+        Assert.Null(Json("{\"etag\":\"e\",\"at\":7," + rel + ",\"setup\":null,\"setupWhy\":\"w\"}}").Match);   // from before the sum was kept
+        Assert.Equal("e", Json("{\"etag\":\"e\",\"at\":7," + rel + ",\"setup\":null,\"setupWhy\":\"w\",\"size\":null,\"digest\":null}}").Match);
         Assert.Null(Json("{\"etag\":\"e\",\"at\":7,\"release\":null}").Match);
         Assert.Equal(UpdateCache.Empty, Json("[]"));
         Assert.Null(Json("{\"etag\":\"e\",\"release\":{\"tag\":\"../x\"}}").Release);
