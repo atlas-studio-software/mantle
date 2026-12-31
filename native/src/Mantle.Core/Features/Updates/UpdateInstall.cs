@@ -109,8 +109,8 @@ public sealed class UpdateInstall : IAsyncDisposable
     public async Task TakeAsync(UpdateRelease release)
     {
         ArgumentNullException.ThrowIfNull(release);
+        _alone = true;   // also during an "Update now": refused, it goes on by itself
         if (_gone || _asked > 0 || State.Stage == UpdateStage.Starting || Now < _busyUntil) return;
-        _alone = true;
         if (_spent.Contains(release.Tag)) return;
         if (Ready is null || !Same(release))
             if (await Fetch(release, false) is not null) return;

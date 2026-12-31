@@ -557,6 +557,7 @@ public sealed class UpdatesFeature : IFeature
         if (r.NoSum is { } no) return CommandResult.Fail($"Mantle was not updated: {no}, so the download could not be checked");
         Said($"\"Update now\" was pressed for {r.Tag}");
         string? why = await _install.NowAsync(r);
+        if (why is not null && !_ctx.Enabled) _install.Drop();   // turned off meanwhile: nothing stays ready
         Tell();
         return why is null ? CommandResult.Success(El(new JsonObject { ["ok"] = true, ["tag"] = r.Tag })) : CommandResult.Fail("Mantle was not updated: " + why);
     }

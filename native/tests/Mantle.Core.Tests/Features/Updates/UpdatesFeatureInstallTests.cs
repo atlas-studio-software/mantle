@@ -378,6 +378,24 @@ public class UpdatesFeatureInstallTests
         Assert.Equal(refused, s.Pc.Folder.Setup is null);
     });
 
+    [Fact]
+    public void Turned_on_during_an_Update_now_that_is_then_refused_it_goes_on_by_itself() => T(async s =>
+    {
+        s.Pc.Download.Slow = true;
+        await s.Start();
+        await s.Auto(false);
+        await s.Pass(First);
+        var now = s.Now();
+        await s.Settle();
+        await s.Auto(true);
+        s.Records();
+        s.Pc.Download.Done();
+        Assert.NotNull(await now);
+        s.Pc.Moment = UpdateMomentTests.Quiet;
+        await s.Pass(Minute);
+        Assert.Single(s.Pc.Started);
+    });
+
     // ---- a copy that only offers
 
     [Fact]
