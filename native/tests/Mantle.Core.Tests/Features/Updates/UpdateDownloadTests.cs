@@ -46,6 +46,7 @@ public sealed class UpdateDownloadTests : IDisposable
     /// The real folder, but the disk says what a test wants.
     sealed class Disk(IUpdateFolder real) : IUpdateFolder
     {
+        public string Dir => real.Dir;
         public long? Room = 1L << 40;
         public Func<Stream, Stream>? Part;
         public long? Free() => Room;

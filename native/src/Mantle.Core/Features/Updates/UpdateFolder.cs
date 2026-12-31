@@ -16,6 +16,7 @@ namespace Mantle.Core.Features.Updates;
 /// </summary>
 public interface IUpdateFolder
 {
+    string Dir { get; }
     /// Free bytes on its drive; null = Windows does not say.
     long? Free();
     /// A new, empty Mantle-Setup.exe.part, the old one gone.
@@ -44,7 +45,7 @@ public sealed partial class UpdateFolder(string dir) : IUpdateFolder
     public static string UpOf(string id) => "up-" + id;
     public static string ResultOf(string id) => "result-" + id + ".txt";
 
-    [GeneratedRegex(@"^(pending\.json(\.tmp)?|up-[0-9a-f]{16}|result-[0-9a-f]{16}\.txt|Mantle-Setup\.exe(\.part)?)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(pending\.json(\.tmp)?|up-[0-9a-f]{16}|result-[0-9a-f]{16}\.(txt|part)|Mantle-Setup\.exe(\.part)?)\z", RegexOptions.CultureInvariant)]
     private static partial Regex Ours();
 
     public string Dir { get; } = Path.GetFullPath(dir);
