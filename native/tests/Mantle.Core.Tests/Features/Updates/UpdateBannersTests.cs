@@ -42,7 +42,7 @@ public class UpdateBannersTests
     {
         var b = UpdateCards.Offer(Out());
         Assert.Equal(("Mantle v0.4.0 is out", "info", "[Download*] [Release page] [Later]"), (b.Title, b.Tone, Buttons(b)));
-        Assert.Equal("A test release. Download Mantle-Setup.exe and run it. A Mantle it installed before puts Windows back, quits, is replaced and starts again; quit any other copy yourself first.", b.Body);
+        Assert.Equal("A test release. Download Mantle-Setup.exe and run it. It closes Mantle, installs the new version and starts it again. If you run Mantle from another folder, quit that one first.", b.Body);
         Assert.StartsWith("Download Mantle-Setup.exe", UpdateCards.Offer(Out() with { Name = "v0.4.0" }).Body, StringComparison.Ordinal);   // the tag is not said twice
         Assert.Equal("[Download*] [Later]", Buttons(UpdateCards.Offer(Out() with { Page = null })));
         b = UpdateCards.Offer(Out() with { Name = null, Download = null, DownloadWhy = "the release has two installers." });
@@ -51,7 +51,7 @@ public class UpdateBannersTests
         b = UpdateCards.Offer(Out() with { Download = null, Page = null });
         Assert.Equal("[Later]", Buttons(b));
         Assert.EndsWith("because the v0.4.0 release has no Mantle-Setup.exe yet. To update by hand:", b.Body, StringComparison.Ordinal);
-        Assert.Equal("1. Download Mantle-Setup.exe from the Mantle release page on GitHub\n2. Run it. A Mantle it installed before puts Windows back, quits, is replaced and starts again; quit any other copy yourself first.", b.Detail);
+        Assert.Equal("1. Download Mantle-Setup.exe from the Mantle release page on GitHub\n2. Run it. It closes Mantle, installs the new version and starts it again. If you run Mantle from another folder, quit that one first.", b.Detail);
     }
 
     [Theory]

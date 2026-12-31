@@ -29,7 +29,7 @@ public static class UpdateCards
         new(title, body, detail, "Mantle", tone, null, actions);
 
     /// What the installer does, true for a copy it made and for any other: it only closes and replaces the Mantle in its own folder.
-    const string Run = "A Mantle it installed before puts Windows back, quits, is replaced and starts again; quit any other copy yourself first.";
+    const string Run = "It closes Mantle, installs the new version and starts it again. If you run Mantle from another folder, quit that one first.";
 
     /// How to update by hand: the detail of an offer Mantle has no link for.
     public static string Steps(UpdateView v)

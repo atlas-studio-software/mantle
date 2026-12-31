@@ -36,7 +36,7 @@ public class UpdatesTests
         Assert.IsFalse(Tray(k).Contains(TrayRow), "the tray offers a version nobody has looked for");
         k.Press(Look);
         long id = Card(k, $"Mantle {Tag} is out");
-        Assert.IsTrue(Text(k, "body-" + id).Contains("Mantle 9. This copy was installed with Mantle-Setup.exe"), "the banner says: " + Text(k, "body-" + id));
+        Assert.IsTrue(Text(k, "body-" + id).Contains("Mantle 9. Download Mantle-Setup.exe and run it. It closes Mantle, installs the new version and starts it again."), "the banner says: " + Text(k, "body-" + id));
         foreach (var (act, says) in new[] { ("download", "Download"), ("page", "Release page"), ("later", "Later") })
             Assert.AreEqual(says, Text(k, $"act-{id}-{act}"));
         Rectangle card = Still(k, "toast-" + id);
