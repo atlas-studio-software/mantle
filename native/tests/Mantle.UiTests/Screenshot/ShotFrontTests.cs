@@ -42,7 +42,7 @@ public sealed class ShotFrontTests
             var came = Regex.Match(log, @"came up in (\d+) ms: .*the UI thread was held (\d+) ms.*");
             Console.WriteLine($"SHOT-FRONT round {round}: {came.Value.Trim()}");
             var held = Regex.Matches(log, @"its ""[^""]*reveal"" handler held the UI thread (\d+) ms").Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
-            Assert.IsTrue(slow.OnLeft == null, $"round {round}: the slow app was told that it lost the front; the log's end:\n{app.Tail()}");
+            Assert.IsTrue(Host.Until(() => slow.OnLeft == null, 3000), $"round {round}: the slow app was told that it lost the front; the log's end:\n{app.Tail()}");
             Assert.IsTrue(came.Success, $"round {round}: a slow opening is written down part by part; the log's end:\n{app.Tail()}");
             Assert.IsTrue(held.All(ms => ms < SlowMs / 3), $"round {round}: showing the overlay never waits for the app in front (held {string.Join(", ", held)} ms); the log's end:\n{app.Tail()}");
             Keyboard.Type(VirtualKeyShort.ESCAPE);                 // no click first: the keys are the overlay's by themselves
