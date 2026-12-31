@@ -407,18 +407,18 @@ internal sealed class MediaCard
         return Math.Ceiling(Root.DesiredSize.Height);
     }
 
-    void SetPic(string? src, double size) => _ = _artPic.Put(src, x => { _artBroken = false; return MediaPics.Load(x); }, img => {
+    void SetPic(string? src, double size) => _ = _artPic.Put(src, x => { _artBroken = false; return MediaPics.Read(x); }, img => {
         _artBroken = img == null && src != null;   // a picture that cannot be drawn: the note glyph, as with none
         if (_artBroken) AutomationProperties.SetHelpText(_art, "none");
         _art.Child = img != null ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 72 ? Stretch.UniformToFill : Stretch.Uniform }
             : MediaPics.Glyph("note", NoteSize, B("LgInk2"));
-    });
+    }, _log);
 
     /// The name's letter until the icon is read. A box that is used again brings its own <paramref name="slot"/>.
-    void SetIcon(Border box, string? icon, string name, PictureSlot? slot = null) => _ = (slot ?? new()).Put(icon, x => { box.Child = Letter(name); return MediaPics.Load(x); }, img => {
+    void SetIcon(Border box, string? icon, string name, PictureSlot? slot = null) => _ = (slot ?? new()).Put(icon, x => { box.Child = Letter(name); return MediaPics.Read(x); }, img => {
         if (img != null) box.Child = new Image { Source = img, Width = box.Width, Height = box.Height };
-        else box.Background = B("LgTile");
-    });
+        else { box.Child = Letter(name); box.Background = B("LgTile"); }
+    }, _log, name);
 
     TextBlock Letter(string name) => new() {
         Text = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?", FontSize = 9, FontWeight = FontWeights.SemiBold,

@@ -95,9 +95,9 @@ public class MediaPayloadTests
     public async Task An_older_songs_picture_that_is_ready_late_never_replaces_the_newer_one()
     {
         var slot = new PictureSlot();
-        var drawn = new List<string>();
-        var ready = new Dictionary<string, TaskCompletionSource<string>> { ["old"] = new(), ["new"] = new() };
-        Task Put(string src) => slot.Put(src, s => ready[s!].Task, drawn.Add);
+        var drawn = new List<string?>();
+        var ready = new Dictionary<string, TaskCompletionSource<string?>> { ["old"] = new(), ["new"] = new() };
+        Task Put(string src) => slot.Put(src, s => ready[s!].Task, drawn.Add, Quiet);
         var first = Put("old"); var second = Put("new");
         ready["new"].SetResult("the new one"); await second;
         ready["old"].SetResult("the old one"); await first;
@@ -106,5 +106,55 @@ public class MediaPayloadTests
         Assert.Single(drawn);   // asked for already
         slot.Forget(); await Put("new");
         Assert.Equal(2, drawn.Count);
+    }
+
+    static void Quiet(string line) => Assert.Fail(line);
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_picture_that_cannot_be_read_is_said_and_drawn_as_none(bool atOnce)
+    {
+        var drawn = new List<string?>(); var said = new List<string>();
+        Task<string?> Bad(string? s) => atOnce ? throw new FormatException("private words") : Task.FromException<string?>(new FormatException("private words"));
+        await new PictureSlot().Put("x", Bad, drawn.Add, said.Add);
+        Assert.Equal(new string?[] { null }, drawn);
+        string line = Assert.Single(said);
+        Assert.StartsWith("media: a picture could not be read (", line);
+        Assert.DoesNotContain("private words", line);
+    }
+
+    [Fact]
+    public async Task A_picture_that_cannot_be_drawn_is_said_and_drawn_as_none()
+    {
+        var drawn = new List<string?>(); var said = new List<string>();
+        void Draw(string? p) { if (p != null) throw new InvalidOperationException("private words"); drawn.Add(p); }
+        await new PictureSlot().Put("x", s => Task.FromResult(s), Draw, said.Add);
+        Assert.Equal(new string?[] { null }, drawn);
+        Assert.StartsWith("media: a picture could not be drawn (", Assert.Single(said));
+        // and when even that fails, both are said and nothing is thrown
+        said.Clear();
+        await new PictureSlot().Put<string>("x", s => Task.FromResult(s), _ => throw new InvalidOperationException("private words"), said.Add);
+        Assert.Equal(2, said.Count);
+        Assert.DoesNotContain(said, l => l.Contains("private words"));
+    }
+
+    [Fact]
+    public async Task A_late_failure_of_an_older_picture_draws_nothing()
+    {
+        var slot = new PictureSlot(); var drawn = new List<string?>(); var said = new List<string>();
+        var old = new TaskCompletionSource<string?>();
+        var first = slot.Put("old", _ => old.Task, drawn.Add, said.Add);
+        await slot.Put("new", s => Task.FromResult(s), drawn.Add, said.Add);
+        old.SetException(new FormatException()); await first;
+        Assert.Equal(new[] { "new" }, drawn);
+        Assert.Single(said);
+    }
+
+    [Fact]
+    public async Task Two_apps_without_an_icon_are_two_letters()
+    {
+        var slot = new PictureSlot(); var box = new List<string>();
+        Task App(string name) => slot.Put<string>(null, _ => { box.Add(name[..1]); return Task.FromResult<string?>(null); }, _ => { }, Quiet, name);
+        await App("Player"); await App("Player"); await App("Other");
+        Assert.Equal(new[] { "P", "O" }, box);
     }
 }

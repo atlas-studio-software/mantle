@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Media;
 
@@ -73,21 +74,29 @@ public sealed class MediaPayloadReader
 }
 
 /// <summary>One place a picture is drawn in. Pictures are decoded off the UI thread, so an older song's can be ready after a
-/// newer one's: only the newest source asked for is ever drawn. UI thread only.</summary>
+/// newer one's: only the newest one asked for is ever drawn. UI thread only.</summary>
 public sealed class PictureSlot
 {
-    const string None = "\u0001";
-    string? _src = None;
+    (string? Src, string? Stand)? _want;
 
     /// The next <see cref="Put"/> draws again, whatever its source.
-    public void Forget() => _src = None;
+    public void Forget() => _want = null;
 
-    /// Nothing when <paramref name="src"/> is the source already asked for.
-    public async Task Put<T>(string? src, Func<string?, Task<T>> load, Action<T> draw)
+    /// Nothing when this is what was already asked for. <paramref name="stand"/>: what stands in for a missing picture (an
+    /// app's name), so two apps without an icon are not taken for one. <paramref name="draw"/> gets null for no picture. One
+    /// that cannot be read or drawn is said in <paramref name="log"/> (its kind only) and drawn as none; this never throws.
+    public async Task Put<T>(string? src, Func<string?, Task<T?>> load, Action<T?> draw, Action<string> log, string? stand = null) where T : class
     {
-        if (src == _src) return;
-        _src = src;
-        var got = await load(src).ConfigureAwait(true);
-        if (src == _src) draw(got);
+        if (_want == (src, stand)) return;
+        _want = (src, stand);
+        T? got = null;
+        try { got = await load(src).ConfigureAwait(true); }
+        catch (Exception e) { log($"media: a picture could not be read ({PlatformWords.Kind(e)})"); }
+        if (_want != (src, stand)) return;
+        try { draw(got); return; }
+        catch (Exception e) { log($"media: a picture could not be drawn ({PlatformWords.Kind(e)})"); }
+        if (got == null) return;   // it was the stand-in that failed
+        try { draw(null); }
+        catch (Exception e) { log($"media: nor could what stands in for it ({PlatformWords.Kind(e)})"); }
     }
 }

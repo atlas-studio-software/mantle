@@ -95,7 +95,7 @@ public class OlderSurfacesInkTests
         Assert.Contains("MediaTheme();", Body(Src("BarWindow.xaml.cs"), "SetTheme"));
         string media = Src("Surfaces/Bar/Media/BarWindow.Media.cs");
         string hook = Body(media, "MediaTheme");
-        int reset = hook.IndexOf("_martSrc = \"\\u0001\";", StringComparison.Ordinal);
+        int reset = hook.IndexOf("_martPic.Forget();", StringComparison.Ordinal);
         int paint = hook.IndexOf("PaintMediaChip();", StringComparison.Ordinal);
         Assert.True(reset >= 0 && paint > reset, "MediaTheme does not repaint the chip (with its picture key reset first): " + hook);
         Assert.Contains("MediaShown() != null", hook);   // nothing shown: no repaint, no "chip is hidden" line per flip

@@ -86,31 +86,34 @@ internal static class MediaPics
     /// A data: URL (or a file path / http URL) as an image source; null when it cannot be read.
     public static async Task<ImageSource?> Load(string? src)
     {
+        try { return await Read(src); }
+        catch (Exception) { return null; }   // the caller draws the note glyph or the app's letter, as an <img> onerror does
+    }
+
+    /// The same, for a caller that says what went wrong; null only when there is no source.
+    public static async Task<ImageSource?> Read(string? src)
+    {
         if (string.IsNullOrEmpty(src)) return null;
-        try {
-            if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) {
-                int comma = src.IndexOf(',');
-                if (comma < 0 || !src[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase)) return null;
-                using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-                // a cover is about 100 KB of text: turned back into a picture file off the UI thread
-                await Task.Run(async () => {
-                    using var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0));
-                    w.WriteBytes(Convert.FromBase64String(src[(comma + 1)..]));
-                    await w.StoreAsync();
-                    await w.FlushAsync();
-                    w.DetachStream();
-                });
-                ms.Seek(0);
-                var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage());
-                await bmp.SetSourceAsync(ms);
-                return bmp;
-            }
-            if (Mantle.Core.Platform.PictureSource.FileOf(src) is not { } file) return PictureFile.Open(src);
-            var pic = new BitmapImage();
-            await PictureFile.Read(pic, file);
-            return pic;
-        } catch (Exception) {
-            return null;   // the caller draws the note glyph or the app's letter, as an <img> onerror does
+        if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) {
+            int comma = src.IndexOf(',');
+            if (comma < 0 || !src[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase)) throw new FormatException();
+            using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+            // a cover is about 100 KB of text: turned back into a picture file off the UI thread
+            await Task.Run(async () => {
+                using var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0));
+                w.WriteBytes(Convert.FromBase64String(src[(comma + 1)..]));
+                await w.StoreAsync();
+                await w.FlushAsync();
+                w.DetachStream();
+            });
+            ms.Seek(0);
+            var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage());
+            await bmp.SetSourceAsync(ms);
+            return bmp;
         }
+        if (Mantle.Core.Platform.PictureSource.FileOf(src) is not { } file) return PictureFile.Open(src);
+        var pic = new BitmapImage();
+        await PictureFile.Read(pic, file);
+        return pic;
     }
 }

@@ -201,9 +201,9 @@ public sealed partial class BarWindow
         _parts?.Mark("picture's text");
         _mart.Background = MTok(Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile");   // islands: look.css .app-ic fill-2 (Theme/Levitate.xaml)
         double size = art != null ? 20 : 14;
-        _ = _martPic.Put(src, MediaPics.Load, img => _mart.Child = img != null
+        _ = _martPic.Put(src, MediaPics.Read, img => _mart.Child = img != null
             ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 20 ? Stretch.UniformToFill : Stretch.Uniform }
-            : MediaPics.Glyph("note", 12, MTok(IslandIconKey("LgInk2"))));
+            : MediaPics.Glyph("note", 12, MTok(IslandIconKey("LgInk2"))), Host.Log.Line);
         _parts?.Mark("picture");
         string tip = idle ? SpotifyCardView.IdleTip : MediaView.ChipTip(s);
         string doing = idle ? "idle" : playing ? "playing" : "paused", said = doing + "\n" + tip;
