@@ -162,7 +162,11 @@ public sealed class SurfaceLink : IDisposable
     /// Subscribed on the host thread; every payload (the replayed current value first, when the event has a replay
     /// source) is re-posted to the UI thread. Disposing it (UI thread) stops deliveries at once. A subscription that
     /// cannot be made is logged and said: <paramref name="onFail"/> (the caller's own words), else <see cref="SubscribeFailed"/>.
-    public IDisposable On<T>(string ev, Action<T> handler, Action<string>? onFail = null)
+    public IDisposable On<T>(string ev, Action<T> handler, Action<string>? onFail = null) => On<T, T>(ev, p => p, handler, onFail);
+
+    /// The same, with the payload made ready by <paramref name="read"/> on the host thread, so a long text is not parsed on
+    /// the UI thread. What it gives belongs to the handler alone. A read that throws is logged and that payload is not delivered.
+    public IDisposable On<T, TRead>(string ev, Func<T, TRead> read, Action<TRead> handler, Action<string>? onFail = null)
     {
         var sub = new EventSub();
         _subs.Add(sub);
@@ -171,10 +175,12 @@ public sealed class SurfaceLink : IDisposable
             try {
                 sub.Host = _w.Events.Subscribe<T>(ev, p => {
                     if (sub.Off) return;
+                    TRead made;
+                    try { made = read(p); } catch (Exception e) { Log.Line($"its \"{ev}\" payload could not be read ({PlatformWords.Kind(e)})"); return; }
                     _w.PostUi(() => {
                         if (sub.Off || _gone) return;
                         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                        try { UiSlice.Run(ev, Name, handler, p); } catch (Exception e) { Log.Line($"its \"{ev}\" handler failed ({PlatformWords.Kind(e)})"); }
+                        try { UiSlice.Run(ev, Name, handler, made); } catch (Exception e) { Log.Line($"its \"{ev}\" handler failed ({PlatformWords.Kind(e)})"); }
                         // log-only: a handler that holds the UI thread long enough to be felt is named (look.md, the look.json timing)
                         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                         if (ms >= SlowUiMs) Log.Line(FormattableString.Invariant($"its \"{ev}\" handler held the UI thread {ms:0} ms"));

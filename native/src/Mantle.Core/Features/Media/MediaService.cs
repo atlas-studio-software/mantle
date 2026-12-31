@@ -60,6 +60,7 @@ public sealed class MediaService
     readonly List<Action<JsonObject>> _listeners = new();
     readonly JsonObject? _fixture;
     long _fixtureRev = 1;
+    int _song;
     bool _stopped;
 
     /// Set from the bar (media.card): the card is open, so position-only changes are read too.
@@ -70,7 +71,7 @@ public sealed class MediaService
     {
         _o = o;
         if (o.Test && o.Fixture is { Length: > 0 } fx) {
-            try { _fixture = JsonNode.Parse(fx) as JsonObject; } catch (JsonException e) { o.Log($"media: MANTLE_TEST_MEDIA is not JSON ({PlatformWords.Kind(e)}), so the sidecar is read"); }
+            try { _fixture = JsonNode.Parse(fx[0] == '@' ? System.IO.File.ReadAllText(fx[1..]) : fx) as JsonObject; } catch (Exception e) when (e is JsonException or System.IO.IOException) { o.Log($"media: MANTLE_TEST_MEDIA is not JSON ({PlatformWords.Kind(e)}), so the sidecar is read"); }
             if (_fixture != null) o.Log("media: a --test run with MANTLE_TEST_MEDIA: the sessions are its made-up ones, never the sidecar's");
         }
         o.Events.Replay(Event, () => El(_last ?? Unread()));
@@ -376,6 +377,15 @@ public sealed class MediaService
     {
         if (Str(_fixture!["endOn"]) == action) { _fixture["sessions"] = new JsonArray(); _fixtureRev++; return; }
         var s = (_fixture["sessions"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => MediaPick.SameAumid(Str(x["aumid"]), aumid));
+        // "again": Windows tells one change in several events, so the same payload comes more than once
+        if (_fixture["again"] is JsonValue an && an.TryGetValue<int>(out var again))
+            for (int i = 1; i <= again; i++) _o.Host.Delay(TimeSpan.FromMilliseconds(200 * i), () => _ = Push("the test fixture says it again"));
+        // "songs": what the presses go through, each laid over the session
+        if (s != null && _fixture["songs"] is JsonArray { Count: > 0 } songs && songs[_song++ % songs.Count] is JsonObject song) {
+            foreach (var kv in song) s[kv.Key] = kv.Value?.DeepClone();
+            _fixtureRev++;
+            return;
+        }
         if (s == null || action is not ("toggle" or "play" or "pause")) return;
         bool play = action == "play" || (action == "toggle" && !Bool(s["playing"]));
         s["playing"] = play;

@@ -57,7 +57,7 @@ internal sealed class MediaCard
     string? _srcKeys;
     readonly SourceSettle _settle = new();
     bool _artBroken;
-    string? _artSrc = "\u0001", _icoSrc = "\u0001";
+    readonly PictureSlot _artPic = new(), _icoPic = new();
 
     readonly Action<string> _log;
     readonly Func<double> _now0;
@@ -174,7 +174,7 @@ internal sealed class MediaCard
         string? artTip = given == artwork ? MediaView.ArtTip(s) : null;
         ToolTipService.SetToolTip(_art, artTip);
         AutomationProperties.SetItemStatus(_art, artTip ?? "");
-        if (src != _artSrc) { _artSrc = src; _artBroken = false; SetPic(_art, src, artwork != null ? 72 : 32, NoteSize); }
+        SetPic(src, artwork != null ? 72 : 32);
         AutomationProperties.SetHelpText(_art, _artBroken ? "none" : artwork != null ? "art" : src != null ? "app" : "none");
         _title.Text = idle ? SpotifyCardView.IdleTitle : MediaService.Str(s["title"]) is { Length: > 0 } t ? t : app;
         ToolTipService.SetToolTip(_title, MediaService.Str(s["title"]));
@@ -182,7 +182,7 @@ internal sealed class MediaCard
         _artist.Text = artistText; _artist.TextWrapping = why ? TextWrapping.Wrap : TextWrapping.NoWrap;
         _appTxt.Text = app + " · " + MediaView.Status(s);
         string? ico = MediaService.Str(s["app"]?["icon"]);
-        if (ico != _icoSrc) { _icoSrc = ico; SetIcon(_appIco, ico, app); }
+        SetIcon(_appIco, ico, app, _icoPic);
         foreach (var tb in new[] { _title, _lockHead }) tb.Foreground = B("LgInk");
         _artist.Foreground = B(why ? "LgInk3" : "LgInk2");
         foreach (var tb in new[] { _appTxt, _now, _dur, _progWhy, _lockHow, _srcWhy, _foot }) tb.Foreground = B("LgInk3");
@@ -260,6 +260,13 @@ internal sealed class MediaCard
     }
 
     static string Hex(Brush? b) => b is SolidColorBrush s ? $"#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : b?.GetType().Name ?? "(none)";
+
+    /// A payload that draws what is already there: only the position moves. True when it should tick again in 1 s.
+    public bool Place(JsonObject? p, JsonObject s, double readAt)
+    {
+        _p = p; _s = s; _readAt = readAt;
+        return PaintProgress(s, readAt);
+    }
 
     /// The progress hairline from the local clock; true when it should tick again in 1 s.
     public bool PaintProgress(JsonObject s, double readAt)
@@ -400,23 +407,18 @@ internal sealed class MediaCard
         return Math.Ceiling(Root.DesiredSize.Height);
     }
 
-    async void SetPic(Border box, string? src, double size, double glyph)
-    {
-        var img = await MediaPics.Load(src);
-        if (src != _artSrc) return;   // a newer source arrived meanwhile
+    void SetPic(string? src, double size) => _ = _artPic.Put(src, x => { _artBroken = false; return MediaPics.Read(x); }, img => {
         _artBroken = img == null && src != null;   // a picture that cannot be drawn: the note glyph, as with none
         if (_artBroken) AutomationProperties.SetHelpText(_art, "none");
-        box.Child = img != null ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 72 ? Stretch.UniformToFill : Stretch.Uniform }
-            : MediaPics.Glyph("note", glyph, B("LgInk2"));
-    }
+        _art.Child = img != null ? new Image { Source = img, Width = size, Height = size, Stretch = size >= 72 ? Stretch.UniformToFill : Stretch.Uniform }
+            : MediaPics.Glyph("note", NoteSize, B("LgInk2"));
+    }, _log);
 
-    async void SetIcon(Border box, string? icon, string name)
-    {
-        box.Child = Letter(name);
-        var img = await MediaPics.Load(icon);
+    /// The name's letter until the icon is read. A box that is used again brings its own <paramref name="slot"/>.
+    void SetIcon(Border box, string? icon, string name, PictureSlot? slot = null) => _ = (slot ?? new()).Put(icon, x => { box.Child = Letter(name); return MediaPics.Read(x); }, img => {
         if (img != null) box.Child = new Image { Source = img, Width = box.Width, Height = box.Height };
-        else box.Background = B("LgTile");
-    }
+        else { box.Child = Letter(name); box.Background = B("LgTile"); }
+    }, _log, name);
 
     TextBlock Letter(string name) => new() {
         Text = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?", FontSize = 9, FontWeight = FontWeights.SemiBold,

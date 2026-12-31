@@ -291,6 +291,52 @@ public partial class SurfaceHostTests
         link.Dispose();
     }
 
+    /// Songs may not change places on their way to the bar: the first read is held until the second song has reached the UI
+    /// thread, or has had plenty of time to.
+    [Fact]
+    public void Payloads_are_handed_over_in_the_order_they_were_published_even_when_the_first_read_is_slow()
+    {
+        var ui = new System.Collections.Concurrent.BlockingCollection<Action>();
+        using var host = new System.Collections.Concurrent.BlockingCollection<Action>();
+        var thread = new System.Threading.Thread(() => { foreach (var a in host.GetConsumingEnumerable()) a(); }) { IsBackground = true };
+        thread.Start();
+        bool PostUi(Action a) { ui.Add(a); return true; }
+        var ev = new EventHub(_ => { });
+        var log = new Lines();
+        var link = new SurfaceLink("bar", new SurfaceWires { PostUi = PostUi, PostHost = host.Add, Bus = new CommandBus(), Events = ev, Feed = new StateFeed(S0, PostUi, log.Line), Log = log });
+        var reader = new Mantle.Core.Features.Media.MediaPayloadReader();
+        var seen = new List<string?>();
+        using var second = new System.Threading.ManualResetEventSlim();
+        link.On<System.Text.Json.JsonElement, Mantle.Core.Features.Media.MediaPayload>("media", e => {
+            var m = reader.Read(e);
+            if ((string?)m.Body!["shown"]!["title"] == "Song 1") second.Wait(300);
+            return m;
+        }, m => { seen.Add((string?)m.Body!["shown"]!["title"]); if (seen[^1] == "Song 2") second.Set(); });
+        foreach (string title in new[] { "Song 1", "Song 2" }) {
+            var p = System.Text.Json.JsonSerializer.SerializeToElement(new { shown = new { title } });
+            host.Add(() => ev.Publish("media", p));
+        }
+        while (seen.Count < 2 && ui.TryTake(out var job, 10000)) job();
+        host.CompleteAdding(); thread.Join(10000);
+        Assert.Equal(new[] { "Song 1", "Song 2" }, seen);
+        Assert.Empty(log.All);
+    }
+
+    [Fact]
+    public void A_read_that_throws_is_said_and_only_that_payload_is_missing()
+    {
+        var t = new Threads(); var ev = new EventHub(_ => { }); var log = new Lines();
+        var seen = new List<int>(); string? readOn = null;
+        Link(t, new CommandBus(), ev, log).On<string, int>("n", s => { readOn = t.Running; return int.Parse(s); }, seen.Add);
+        t.Pump();
+        t.PostHost(() => { ev.Publish("n", "private words"); ev.Publish("n", "2"); });
+        t.Pump();
+        Assert.Equal(new[] { 2 }, seen);
+        Assert.Equal("host", readOn);
+        Assert.Contains("payload could not be read", Assert.Single(log.All));
+        Assert.DoesNotContain("private words", log.All[0]);
+    }
+
     sealed class RefusingEvents : IEvents
     {
         public void Publish<T>(string name, T payload) { }
