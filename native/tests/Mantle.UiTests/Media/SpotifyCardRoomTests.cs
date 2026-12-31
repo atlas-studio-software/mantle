@@ -88,7 +88,7 @@ public partial class SpotifyCardUiTests
         ClickEl(El(w, "media.spot.head"));
         Is(w, "media.spot.head", "open");
         SongsAre(w, "One,Two,Three", "the queue");
-        Inside(app, "media.spot.search", 20, "folded out");
+        Inside(app, "media.spot.search", 16, "folded out");
         ClickEl(El(w, "media.spot.head"));
         Is(w, "media.spot.head", "shut");
         Inside(app, "media.spot.head", tall, "folded in");
@@ -103,7 +103,7 @@ public partial class SpotifyCardUiTests
         w = Again(app, dir, "opened folded out", "with", still: false);
         SongsAre(w, "One,Two,Three", "the queue, opened folded out");
         Inside(app, "media.spot.head", tall, "opened folded out");
-        Inside(app, "media.spot.search", 20, "opened folded out");
+        Inside(app, "media.spot.search", 16, "opened folded out");
     }
 
     [TestMethod]
