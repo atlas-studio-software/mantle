@@ -497,6 +497,14 @@ function Put-Leftovers {
 # from its own level. On a PC all of it has one level, so what belongs to that Mantle is started by a task as well.
 $levelTask = 'Mantle CI Level'
 $levelDesk = Join-Path $env:TEMP 'ci-level-task'
+# The level of the program that runs this, in one line: Windows' own mark (8192 normal, 12288 elevated), whether the
+# administrators group counts for it, and who owns what it makes (that is what a --quit is let in or refused by).
+$whoAmI = @'
+$i = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$mark = [regex]::Match(((& "$env:SystemRoot\System32\whoami.exe" /groups) -join ' '), 'S-1-16-(\d+)').Groups[1].Value
+$admin = (New-Object System.Security.Principal.WindowsPrincipal($i)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+"level $mark; administrators group: $admin; owner: $(if ($i.Owner -eq $i.User) { 'the person' } else { $i.Owner.Value })"
+'@
 # A task like the real one, that runs a script in Windows PowerShell instead.
 function Add-CiTask([string]$name, [string]$folder, [string]$script, [string]$more) {
   $service = New-Object -ComObject Schedule.Service
@@ -524,6 +532,7 @@ function Ask-AtLevel([string]$file, [string]$arguments, [string]$folder) {
   if (Test-Path -LiteralPath $levelDesk) { Remove-Item -LiteralPath $levelDesk -Recurse -Force }
   New-Item -ItemType Directory -Path $levelDesk | Out-Null
   Set-Content -LiteralPath (Join-Path $levelDesk 'ask.txt') -Encoding UTF8 -Value $file, $arguments, $folder
+  Set-Content -LiteralPath (Join-Path $levelDesk 'who.ps1') -Encoding ascii -Value $whoAmI
   Set-Content -LiteralPath (Join-Path $levelDesk 'level.ps1') -Encoding ascii -Value @'
 param([string]$Desk)
 function Put([string]$name, [string]$text) {
@@ -531,8 +540,7 @@ function Put([string]$name, [string]$text) {
   Rename-Item -LiteralPath (Join-Path $Desk "$name.part") -NewName $name
 }
 try {
-  $me = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-  Put 'level' $(if ($me.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) { 'administrator' } else { 'normal' })
+  Put 'level' (& (Join-Path $Desk 'who.ps1'))
   $ask = @(Get-Content -LiteralPath (Join-Path $Desk 'ask.txt') -Encoding UTF8)
   $more = @{}
   if ($ask[1]) { $more.ArgumentList = $ask[1] }
@@ -847,7 +855,10 @@ try {
   $from = Length-Of $log
   $script:oldKept = $null
   $p = Start-Update $Setup $id $want -atLevel
-  Check 'the start at sign-in and this setup are at the normal level, and this test is not' ((Level-Says 'level') -eq 'normal' -and (New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) (Level-Says 'level')
+  $here = & ([scriptblock]::Create($whoAmI))
+  Say "in the task: $(Level-Says 'level')"
+  Say "this test: $here"
+  Check 'the start at sign-in and this setup are at the normal level, and this test is not' ((Level-Says 'level') -match '^level 8192;' -and $here -match '^level 12288;') "$(Level-Says 'level') | $here"
   $code = Wait-Update $p $id 600 {
     if ($null -eq $script:oldKept -and (Is-Swapped) -and (Is-Live $from)) {
       $script:oldKept = (Apps-Version) -eq $oldVersion -and -not $script:word
