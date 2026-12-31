@@ -39,7 +39,7 @@ public class UpdatesInstallTests
         {
             k.Turns(Auto, true, "at first");
             k.Press(Look);
-            Assert.IsTrue(Host.Until(() => Help(k, Named).StartsWith("Downloaded.", StringComparison.Ordinal), 20000), $"the new version's row reads \"{Help(k, Named)}\"\n{k.Tail()}");
+            Assert.IsTrue(Host.Until(() => Help(k, OfferRow).StartsWith("Downloaded.", StringComparison.Ordinal), 20000), $"the new version's row reads \"{Help(k, OfferRow)}\"\n{k.Tail()}");
             CollectionAssert.AreEqual(new[] { "Mantle-Setup.exe" }, Left(profile), "in the update folder: " + string.Join(", ", Left(profile)));
             CollectionAssert.AreEqual(setup, File.ReadAllBytes(Path.Combine(FolderOf(profile), "Mantle-Setup.exe")), "the file is not the one GitHub gave");
             Assert.IsNull(CardId(k.App, "is out"), "a card asks although Mantle does it by itself");
@@ -50,7 +50,7 @@ public class UpdatesInstallTests
             // it looks for a quiet moment once a minute, and to a test copy nobody is at the PC
             id = Started(k.App, 100_000);
             Assert.AreEqual(1, hub.Fetched, "the installer was fetched more than once");
-            Assert.IsTrue(Host.Until(() => Help(k, Named).StartsWith("The installer is starting", StringComparison.Ordinal), 5000), $"after the start: \"{Help(k, Named)}\"");
+            Assert.IsTrue(Host.Until(() => Help(k, OfferRow).StartsWith("The installer is starting", StringComparison.Ordinal), 5000), $"after the start: \"{Help(k, OfferRow)}\"");
             Assert.IsFalse(k.El(Offer).IsEnabled, "it can be pressed again while the installer starts");
             Host.Kill(k.App.Proc);   // as the installer closes it
         }
@@ -86,7 +86,7 @@ public class UpdatesInstallTests
         StringAssert.Contains(Text(k.App, "body-" + id), "Mantle can install it now. It closes and starts again, which takes about a minute.");
         foreach (var (act, says) in new[] { ("update", "Update now"), ("page", "What's new"), ("later", "Later") })
             Assert.AreEqual(says, Text(k.App, $"act-{id}-{act}"));
-        Assert.IsTrue(Host.Until(() => Help(k, Named) == "Press Update now to install it", 5000), $"the row reads \"{Help(k, Named)}\"");
+        Assert.IsTrue(Host.Until(() => Help(k, OfferRow) == "Press Update now to install it", 5000), $"the row reads \"{Help(k, OfferRow)}\"");
         Still(k.App, "toast-" + id);
         Host.Screenshot("updates-asked-card");
         Thread.Sleep(3000);
@@ -105,7 +105,7 @@ public class UpdatesInstallTests
         using var hub = new PretendGitHub(profile, setup: Setup(), sum: new string('a', 64));
         using var k = OpenAbout(hub, profile, "light");
         k.Press(Look);
-        Assert.IsTrue(Host.Until(() => Help(k, Named) == "The download failed: " + WrongSum, 20000), $"the row reads \"{Help(k, Named)}\"\n{k.Tail()}");
+        Assert.IsTrue(Host.Until(() => Help(k, OfferRow) == "The download failed: " + WrongSum, 20000), $"the row reads \"{Help(k, OfferRow)}\"\n{k.Tail()}");
         Assert.AreEqual(1, hub.Fetched);
         Nothing();
         k.Press(Offer);
@@ -144,7 +144,7 @@ public class UpdatesInstallTests
         Result(profile, id, "rolled-back");
         using (var app = BarApp.Launch(profile, "dark", env: Env(hub)))
         {
-            NotQuiet(app);
+            NotQuiet(app, HeldMs);   // the card about the update came with the start, before "not quiet" was said, and is held
             long card = Card(app, $"Mantle {New} did not start");
             StringAssert.Contains(Text(app, "body-" + card), $"{Old} was put back and works as before.");
             Still(app, "toast-" + card);
@@ -157,7 +157,7 @@ public class UpdatesInstallTests
         // the next start finds the same version by itself: not a word of the failure on its own, and Mantle leaves it to the user
         hub.Installed(Old, firstMs: 3000);
         using var next = BarApp.Launch(profile, "dark", env: Env(hub));
-        NotQuiet(next);
+        NotQuiet(next, HeldMs);   // this start's own look is 3 s in, so its card is held as well
         long offer = Card(next, $"Mantle {Tag} is out");
         StringAssert.Contains(Text(next, "body-" + offer), $"Mantle did not install it by itself: it did not start, so {Old} was put back.");
         Assert.IsNull(CardId(next, "did not start"), "the failure is said again");

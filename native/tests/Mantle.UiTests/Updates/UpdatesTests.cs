@@ -14,7 +14,7 @@ namespace Mantle.UiTests.Updates;
 public class UpdatesTests
 {
     const string Tag = PretendGitHub.Tag;
-    const string Looks = "settings.group.about.updates.on", Switch = "settings.row.about.updates.on";
+    const string Looks = "about.updates.on", Switch = "settings.row.about.updates.on";
 
     public TestContext TestContext { get; set; } = null!;
 
@@ -96,13 +96,13 @@ public class UpdatesTests
         // no usable answer: the row says it in words and Look now can be pressed again
         hub.Broken = true;
         k.Press(Look);
-        Assert.IsTrue(Host.Until(() => Help(k, Last).StartsWith("Couldn't check for updates: ", StringComparison.Ordinal), 8000), $"a failed look reads \"{k.Name(Last)}\", \"{Help(k, Last)}\"\n{k.Tail()}");
+        Assert.IsTrue(Host.Until(() => Help(k, LastRow).StartsWith("Couldn't check for updates: ", StringComparison.Ordinal), 8000), $"a failed look reads \"{k.Name(Last)}\", \"{Help(k, LastRow)}\"\n{k.Tail()}");
         k.See(Last);
         Host.Screenshot("updates-settings-failed-" + theme);
         hub.Broken = false;
         Assert.IsTrue(Host.Until(() => k.El(Look).IsEnabled, 5000), "Look now stays off after a failed look");
         k.Press(Look);
-        Assert.IsTrue(Host.Until(() => k.Name(Last).StartsWith("Last looked ", StringComparison.Ordinal) && Help(k, Last) == "There is a new version", 8000), $"after the look: \"{k.Name(Last)}\", \"{Help(k, Last)}\"\n{k.Tail()}");
+        Assert.IsTrue(Host.Until(() => k.Name(Last).StartsWith("Last looked ", StringComparison.Ordinal) && Help(k, LastRow) == "There is a new version", 8000), $"after the look: \"{k.Name(Last)}\", \"{Help(k, LastRow)}\"\n{k.Tail()}");
         Assert.IsTrue(Host.Until(() => k.Name(Named) == $"Mantle {Tag} is out", 5000), "the offer's row reads: " + k.Name(Named));
         Still(k.App, "toast-" + Card(k.App, "is out"));
         Host.Screenshot("updates-settings-offer-" + theme);
@@ -119,7 +119,7 @@ public class UpdatesTests
         Assert.IsTrue(Host.Until(() => k.Switch("updates") == "false", 5000), "the switch is not saved: " + k.Switch("updates"));
         Assert.IsTrue(Host.Until(() => CardId(k.App, "is out") == null && k.Try(Offer) == null, 5000), "the offer stays while the checks are off:\n" + k.Tail());
         Assert.IsFalse(Tray(k.App).Contains(TrayRow), "the tray still offers it: " + Tray(k.App));
-        Assert.IsTrue(Host.Until(() => Help(k, Last) == "Update checks are turned off", 5000), "the page does not say it is off: " + Help(k, Last));
+        Assert.IsTrue(Host.Until(() => Help(k, LastRow) == "Update checks are turned off", 5000), "the page does not say it is off: " + Help(k, LastRow));
         Assert.IsFalse(k.El(Look).IsEnabled, "Look now can be pressed while the checks are off");
         Assert.AreEqual(2, hub.Asked, "something asked by itself");
         k.Press(Switch);

@@ -14,6 +14,11 @@ static class UpdatesOnScreen
     public const string Banners = "Mantle notifications", TrayRow = "Update Mantle to " + PretendGitHub.Tag;
     public const string Last = "settings.group.about.updates.last", Named = "settings.group.about.updates.offer", Look = "settings.row.about.updates.look", Offer = "settings.row.about.updates.offer";
 
+    /// The keys of the two rows whose help is read (Help).
+    public const string LastRow = "about.updates.last", OfferRow = "about.updates.offer";
+    /// A card posted before the test said "not quiet" is held, and so is every card after it, until Mantle tries again a minute later (ToastsFeature.OwnRetryMs).
+    public const int HeldMs = 75_000;
+
     /// Where a test copy keeps everything (its --user-data).
     public static string DataOf(string profile) => Path.Combine(Path.GetTempPath(), "mantle-native-uitest-" + profile);
     public static string Log(BarApp app) => BarApp.LogSince(app.Profile, 0);
@@ -44,10 +49,10 @@ static class UpdatesOnScreen
     }
 
     /// From here on Windows is "not quiet", whatever the runner is: said by a card of the test's own that is taken away again.
-    public static void NotQuiet(BarApp app)
+    public static void NotQuiet(BarApp app, int ms = 15_000)
     {
         Second(app, "--test-surface=show:toasts");
-        Card(app, "Not quiet");
+        Card(app, "Not quiet", ms);
         Second(app, "--test-surface=show:toasts");
         Assert.IsTrue(Host.Until(() => CardId(app, "Not quiet") == null, 8000), "the test's own card stays:\n" + Tail(app));
     }
@@ -73,9 +78,10 @@ static class UpdatesOnScreen
     const string TrayLine = @"test-tray: [^\r\n]* \| [^\r\n]*";
     static int Count(string log) => Regex.Matches(log, TrayLine).Count;
 
-    public static string Help(SettingsRig k, string id)
+    /// What a screen reader hears of a row (its key, "about.updates.offer"): on its control, or on the row itself when it has none.
+    public static string Help(SettingsRig k, string row)
     {
-        try { return k.Try(id)?.Properties.HelpText.ValueOrDefault ?? ""; }
+        try { return (k.Try("settings.row." + row) ?? k.Try("settings.group." + row))?.Properties.HelpText.ValueOrDefault ?? ""; }
         catch (Exception e) when (BarApp.Gone(e)) { return ""; }
     }
 
@@ -113,9 +119,9 @@ static class UpdatesOnScreen
         return null;
     }
 
-    public static long Card(BarApp app, string words)
+    public static long Card(BarApp app, string words, int ms = 15_000)
     {
-        object? id = Host.Until(() => CardId(app, words), 15000);
+        object? id = Host.Until(() => CardId(app, words), ms);
         Assert.IsNotNull(id, $"no banner says \"{words}\":\n" + Tail(app));
         return (long)id!;
     }
