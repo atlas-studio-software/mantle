@@ -372,7 +372,8 @@ public partial class MantleApp : Application
             var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
             // Only the copy the setup made, live, installs updates itself (Features/Updates/UpdateSystem.cs); a test run with the hook pretends to.
             string? hook = Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable);
-            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, Host.Paths.DataRoot, log);
+            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, new(Host.Paths.DataRoot, Host.Files, _stores,
+                Ending: () => _shutdown.Started || _guard?.Quitting == true, Log: log));
             Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
                 Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
                 Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
