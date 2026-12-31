@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -23,7 +25,8 @@ public class UpdatesFeatureInstallTests
     const string Tag = "v2.0.0", Id = "0123456789abcdef", Later = "Mantle was not updated: the last update is still being finished; try again in a few minutes";
     static readonly TimeSpan First = TimeSpan.FromMinutes(2), Minute = TimeSpan.FromMinutes(1), Day = TimeSpan.FromDays(1);
 
-    static UpdateAnswer Out(string tag = Tag) => new(200, UpdateCheckTests.Release(tag, size: 5000, digest: "sha256:" + new string('a', 64)));
+    /// Each release has its own installer: the same size, another sum.
+    static UpdateAnswer Out(string tag = Tag) => new(200, UpdateCheckTests.Release(tag, size: 5000, digest: "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(tag)))));
 
     sealed class Web : IUpdateWeb
     {
@@ -591,14 +594,15 @@ public class UpdatesFeatureInstallTests
     [Fact]
     public void Updated_goes_by_itself_and_its_Whats_new_opens_the_page_in_Mantles_repository() => T(async s =>
     {
-        void Ended(Run x) { x.Begun(Minute, "ok"); x.Web.Says = Out(); }
-        var n = await s.Next("2.0.0", Ended);
+        // two updates, so two ids: the starts share the settings, and what became of one update is said once
+        Action<Run> Ended(string id) => x => { x.Begun(Minute, "ok", id); x.Web.Says = Out(); };
+        var n = await s.Next("2.0.0", Ended(Id));
         n.Own.Drew(new[] { n.Card!.Id });
         await n.Pass(TimeSpan.FromSeconds(14));
         Assert.Equal("updated", (await n.Up()).Kind);
         await n.Pass(TimeSpan.FromSeconds(1));
         Assert.Equal((None, null), (await n.Up(), n.Row));
-        n = await s.Next("2.0.0", Ended);
+        n = await s.Next("2.0.0", Ended("fedcba9876543210"));
         await n.Press("page");
         Assert.Equal(("https://github.com/atlas-studio-software/mantle/releases/tag/v2.0.0", None), (Assert.Single(n.Opened), await n.Up()));
     });

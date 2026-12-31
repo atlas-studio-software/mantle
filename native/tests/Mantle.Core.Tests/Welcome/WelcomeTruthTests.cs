@@ -14,6 +14,7 @@ using Mantle.Core.Features.Tray;
 using Mantle.Core.Features.Updates;
 using Mantle.Core.Features.Welcome;
 using Mantle.Core.Keys;
+using Mantle.Core.Tests.Features.Updates;
 using Xunit;
 
 namespace Mantle.Core.Tests.Welcome;
@@ -122,8 +123,10 @@ public class WelcomeTruthTests
         // an installed copy installs them itself: on until somebody switches it off, and never while the PC is in use
         Assert.Contains("An installed Mantle installs them when nobody uses the PC (Settings: Install updates by itself).", WelcomeCards.FootFor(true));
         Assert.True(UpdatesFeature.AutoDefault);
-        Assert.NotNull(UpdateMoment.WhyNot(new UpdateMoment { IdleSeconds = 1 }, asked: false));
-        Assert.Null(UpdateMoment.WhyNot(new UpdateMoment { IdleSeconds = UpdateMoment.IdleFor }, asked: false));
+        var quiet = UpdateMomentTests.Quiet with { IdleSeconds = UpdateMoment.IdleFor };   // nobody at the PC, and nothing going on
+        Assert.Null(UpdateMoment.WhyNot(quiet, asked: false));
+        Assert.NotNull(UpdateMoment.WhyNot(quiet with { IdleSeconds = 1 }, asked: false));
+        Assert.NotNull(UpdateMoment.WhyNot(quiet with { FullScreen = null }, asked: false));   // not known whether something is full screen: not by itself
     }
 
     [Fact]

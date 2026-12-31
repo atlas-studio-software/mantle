@@ -372,7 +372,7 @@ public sealed class UpdatesFeature : IFeature
     bool Can(UpdateView v) => _install is not null && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && ByHand(v) is null;
     bool Itself(UpdateView v) => _auto && Can(v);
 
-    UpdateRoad Road(UpdateView v) => new(Can(v), _auto, _install is not null && v.Tag is { } tag ? _fails.GivenUp(tag) : null, Overdue);
+    UpdateRoad Road(UpdateView v) => new(Can(v), _auto, _install is not null && v.Tag is { } tag ? _fails.GivenUp(tag) : null, Overdue && _readyTag == v.Tag);
 
     /// What a look found, put to work: Mantle installs it, or a card asks.
     void Act(UpdateView v, bool asked)
