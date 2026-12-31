@@ -96,7 +96,7 @@ public static class AutoPauseHttp
 /// The thin loopback server: a TcpListener on 127.0.0.1 ONLY (IPAddress.Loopback, never another interface, so no URL ACL and
 /// no firewall prompt), exclusive (binding is the election's lock), one request per connection. It reads, hands the request to
 /// <see cref="AutoPauseHost.Handle"/> on the host thread, and writes the answer. While a /watch waits it watches the socket:
-/// the client closing it is <c>gone</c>. Not unit-tested (socket code); the host's decisions are.
+/// the client closing it is <c>gone</c>.
 /// </summary>
 public sealed class AutoPauseServer : IDisposable
 {
@@ -122,22 +122,14 @@ public sealed class AutoPauseServer : IDisposable
             return null;
         }
         var s = new AutoPauseServer(l, host, clock, log);
-        _ = Task.Run(s.AcceptLoop);
+        _ = Task.Run(() => AcceptLoop.Run(l.AcceptTcpClientAsync, s.Take, code => log($"the bridge-compatible API could not take a connection ({code}); it goes on"), s._stop.Token));
         return s;
     }
 
-    async Task AcceptLoop()
+    void Take(TcpClient c)
     {
-        while (!_stop.IsCancellationRequested)
-        {
-            TcpClient c;
-            try { c = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            catch (ObjectDisposedException) { return; }
-            catch (SocketException e) { if (_stop.IsCancellationRequested) return; _log($"the bridge-compatible API stopped accepting: {e.SocketErrorCode}"); return; }
-            lock (_open) _open.Add(c);
-            _ = Task.Run(() => Serve(c));
-        }
+        lock (_open) _open.Add(c);
+        _ = Task.Run(() => Serve(c));
     }
 
     async Task Serve(TcpClient c)
