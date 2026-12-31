@@ -6,8 +6,9 @@ namespace Mantle.Core.Features.Updates;
 
 /// <summary>
 /// What is going on at the PC right now, as far as Mantle knows: is it a good moment to install an update, which closes Mantle
-/// for a minute? Every fact can be null = not known. Not known never holds an update back; which ones they were is in the
-/// log once (<see cref="Unknown"/>).
+/// for a minute? Every fact can be null = not known. Without the last input or the full screen fact no update goes on by itself:
+/// it could close Mantle under somebody's hands. The others hold nothing back when they are not known, and nothing holds back an
+/// "Update now"; which ones they were is in the log once (<see cref="Unknown"/>).
 /// </summary>
 public sealed record UpdateMoment
 {
@@ -59,6 +60,8 @@ public sealed record UpdateMoment
         if (asked) return null;
         if (m.Away == true) return "the screen is locked or off, or somebody else is signed in";
         if (m.UpSeconds < UpFor) return "Mantle started less than 10 minutes ago";
+        if (m.FullScreen is null) return "Mantle cannot tell whether something full screen is on";
+        if (m.IdleSeconds is null) return "Mantle cannot tell whether the PC is in use";
         if (m.IdleSeconds < IdleFor) return "the PC was used in the last 2 minutes";
         if (m.ControllerSeconds < ControllerFor) return "a controller was used in the last 5 minutes";
         if (m.Camera == true) return "the camera is in use";

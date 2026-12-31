@@ -18,8 +18,8 @@ namespace Mantle.Core.Features.Updates;
 /// It looks 2 min after start and every 6 h, 30 min after a failure, and when GitHub says after its limit.
 /// With what the app gives for it (<see cref="UpdateParts"/>) and the switch <c>auto</c> on, a newer release is fetched, checked
 /// against the size and sum GitHub gives, and installed at a quiet moment (<see cref="UpdateInstall"/>); what came of it is read
-/// at the next start (<see cref="UpdateAfter"/>). Otherwise, and for a version that failed (<see cref="UpdateFails"/>), the banner
-/// opens the installer or the release page in the browser.
+/// at the next start (<see cref="UpdateAfter"/>), once, on a card. With the switch off a card asks first. For a copy that cannot
+/// install, and for a version that failed (<see cref="UpdateFails"/>), the card opens the installer or the release page in the browser.
 /// Not in the way: while a game or something full screen is on nothing is asked (<see cref="InTheWay"/>), and the offer waits
 /// because the toasts surface holds Mantle's own banners then. After sleep a due look waits a minute for the network.
 /// A failed look is this feature's health; switched off, a test run and no-updates.local are not faults.
@@ -33,7 +33,7 @@ public sealed class UpdatesFeature : IFeature
     public const string OptOut = "no-updates.local";
     public const string OffSwitch = "Update checks are turned off", OffTest = "This is a test run, which never checks for updates",
         OffFolder = "Updates are turned off for this copy (" + OptOut + " is in its folder)",
-        Refuses = "Mantle was not updated: this copy does not install updates by itself. Download " + UpdateSource.Installer + " and run it.";
+        Refuses = UpdateCards.NotUpdated + "this copy does not install updates by itself. Download " + UpdateSource.Installer + " and run it.";
     /// "Install updates by itself", until somebody chooses.
     public const bool AutoDefault = true;
     /// An installer that has waited this long for a quiet moment is worth a word.
@@ -85,6 +85,7 @@ public sealed class UpdatesFeature : IFeature
     double _readyAt;
     bool _auto = AutoDefault, _settled, _unsaved;
     IDisposable? _waited;
+    Task<string?>? _now;                 // the last "Update now"
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
 
@@ -114,14 +115,15 @@ public sealed class UpdatesFeature : IFeature
         _version = hook?.Version ?? _h.Version ?? SettingsFeature.Build.Now().Version ?? "";
         _web = _h.Web ?? new UpdateNet(hook is not null);
         _off = ctx.Flags.Test && hook is null ? OffTest : File.Exists(Path.Combine(_h.AppDir ?? AppContext.BaseDirectory, OptOut)) ? OffFolder : null;
-        _cards = new UpdateBanners(_h.Banners ?? new OwnBanners(), new Later(ctx.Settings), Open, new HostToastClock(_clock), Said);
+        _cards = new UpdateBanners(_h.Banners ?? new OwnBanners(), new Later(ctx.Settings), Open, new HostToastClock(_clock), Said,
+            UpdateNow, () => _install?.Ready is { } r ? r == _release : _install?.State.Stage == UpdateStage.Starting);
 
         Prepare(hook is not null);
         ctx.Replay(StateEvent, () => El(State()));
         ctx.Command("state", _ => Done(State()));
         ctx.Command("check", Check);
         ctx.Command("show", ShowAgain);
-        ctx.Command("update", UpdateNow);
+        ctx.Command("update", Update);
         ctx.Command("auto", Auto);
         ctx.Command("resume", _ => { Resumed(); return Done(new JsonObject { ["ok"] = true }); });
         ctx.OnEnabled(Switched);
@@ -262,7 +264,7 @@ public sealed class UpdatesFeature : IFeature
         {
             Take(new UpdateView(UpdateStatus.Off, OffSwitch));   // first: a look stopped by Disarm answers with what is known now
             Disarm();
-            _cards.Drop();
+            _cards.Off();
             _install?.Drop();
             if (NoWait()) _ = Remember();
             Row(null);
@@ -342,12 +344,11 @@ public sealed class UpdatesFeature : IFeature
     JsonObject Installing()
     {
         var s = _install?.State;
-        bool ready = s?.Stage == UpdateStage.Ready && s.Tag == _readyTag;
         return new()
         {
             ["can"] = _install is not null, ["auto"] = _auto, ["itself"] = Itself(_view), ["byHand"] = ByHand(_view),
             ["step"] = s?.Word ?? "none", ["tag"] = s?.Tag, ["reason"] = s?.Why, ["finishing"] = !_settled,
-            ["readyAt"] = ready ? (long)_readyAt : null, ["waited"] = ready && Now.ToUnixTimeMilliseconds() - _readyAt >= Waited.TotalMilliseconds,
+            ["readyAt"] = Waiting ? (long)_readyAt : null, ["waited"] = Overdue,
             ["after"] = _after is not { Was: { } w } a ? null : new JsonObject
             {
                 ["kind"] = a.Kind switch
@@ -360,18 +361,24 @@ public sealed class UpdatesFeature : IFeature
         };
     }
 
+    /// The installer that is here has a day since when it waits.
+    bool Waiting => _install?.State is { Stage: UpdateStage.Ready } s && s.Tag == _readyTag;
+    bool Overdue => Waiting && Now.ToUnixTimeMilliseconds() - _readyAt >= Waited.TotalMilliseconds;
+
     /// Why Mantle does not install this release by itself although it would like to; null: nothing to say.
     string? ByHand(UpdateView v) => _install is null || v.Status != UpdateStatus.Available || v.Tag is null || _release?.Tag != v.Tag ? null
         : _release.NoSum ?? _fails.GivenUp(v.Tag);
 
-    bool Itself(UpdateView v) => _install is not null && _auto && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && ByHand(v) is null;
+    bool Can(UpdateView v) => _install is not null && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && ByHand(v) is null;
+    bool Itself(UpdateView v) => _auto && Can(v);
 
-    /// What a look found, put to work: Mantle installs it, or the offer is shown.
+    UpdateRoad Road(UpdateView v) => new(Can(v), _auto, _install is not null && v.Tag is { } tag ? _fails.GivenUp(tag) : null, Overdue);
+
+    /// What a look found, put to work: Mantle installs it, or a card asks.
     void Act(UpdateView v, bool asked)
     {
         bool itself = Itself(v);
-        string? gaveUp = _install is not null && _auto && v.Tag is not null ? _fails.GivenUp(v.Tag) : null;
-        _cards.Show(v, asked, itself, gaveUp);
+        _cards.Show(v, asked, Road(v));
         Row(_cards.TrayRow);
         if (_install is null || v.Status == UpdateStatus.Error) return;   // a failed look says nothing about an installer that is here
         if (itself) { if (_settled) Hand(_release!); return; }
@@ -420,6 +427,7 @@ public sealed class UpdatesFeature : IFeature
             Said($"{tag} is not installed by itself any more: {gave}");
             Act(_view, false);
         }
+        if (id is not null) _cards.Failed(why!);   // started from a card, and it closed nothing: that card said Mantle would close
         Tell();
     }
 
@@ -429,7 +437,16 @@ public sealed class UpdatesFeature : IFeature
         if (_readyTag != tag) (_readyTag, _readyAt) = (tag, Now.ToUnixTimeMilliseconds());
         _waited?.Dispose();
         var left = TimeSpan.FromMilliseconds(_readyAt - Now.ToUnixTimeMilliseconds()) + Waited;
-        _waited = left > TimeSpan.Zero && left <= Waited && !_stopped ? _clock.Later(left, Tell) : null;
+        _waited = left > TimeSpan.Zero && left <= Waited && !_stopped ? _clock.Later(left, Long) : null;
+        if (left <= TimeSpan.Zero) Long();   // over since before this start
+    }
+
+    /// It waited too long for a quiet moment: the card asks.
+    void Long()
+    {
+        if (_stopped || !_ctx.Enabled) return;
+        if (Itself(_view)) _cards.Show(_view, road: Road(_view));
+        Tell();
     }
 
     /// Switched off, nothing waits: on again, the three days begin anew. False: nothing had waited.
@@ -542,24 +559,35 @@ public sealed class UpdatesFeature : IFeature
                     break;
             }
             Said($"{line} (update {w.Id})");
+            _cards.After(a, _from);
         }
         if (_unsaved) await Remember();   // first: once the folder is empty nobody else knows
         if (a.Left && !_unsaved && !await parts.Aside(parts.Folder.Clear)) Said("a file of the last update is still in use, so it is deleted later");
     }
 
-    async ValueTask<CommandResult> UpdateNow(CommandCall c)
+    async ValueTask<CommandResult> Update(CommandCall c)
     {
-        if (_install is null) return CommandResult.Fail(Refuses);
-        if (_off is not null) return CommandResult.Fail(_off);
-        if (!_ctx.Enabled) return CommandResult.Fail(OffSwitch);
-        if (!_settled) return CommandResult.Fail("Mantle was not updated: " + Unfinished);
-        if ((_view.Status == UpdateStatus.Available && _release?.Tag == _view.Tag ? _release : _install.Ready) is not { } r) return CommandResult.Fail(_view.Reason);
-        if (r.NoSum is { } no) return CommandResult.Fail($"Mantle was not updated: {no}, so the download could not be checked");
+        string? tag = _view.Tag;
+        return await UpdateNow() is { } why ? CommandResult.Fail(why) : CommandResult.Success(El(new JsonObject { ["ok"] = true, ["tag"] = _install!.State.Tag ?? tag }));
+    }
+
+    /// Pressed on a card and in Settings at once, it is one update with one answer.
+    Task<string?> UpdateNow() => _now is { IsCompleted: false } same ? same : _now = Go();
+
+    /// Null: the installer was started; otherwise why not, as a sentence.
+    async Task<string?> Go()
+    {
+        if (_install is null) return Refuses;
+        if (_off is not null) return _off;
+        if (!_ctx.Enabled) return OffSwitch;
+        if (!_settled) return UpdateCards.NotUpdated + Unfinished;
+        if ((_view.Status == UpdateStatus.Available && _release?.Tag == _view.Tag ? _release : _install.Ready) is not { } r) return _view.Reason;
+        if (r.NoSum is { } no) return $"{UpdateCards.NotUpdated}{no}, so the download could not be checked";
         Said($"\"Update now\" was pressed for {r.Tag}");
         string? why = await _install.NowAsync(r);
         if (why is not null && !_ctx.Enabled) _install.Drop();   // turned off meanwhile: nothing stays ready
         Tell();
-        return why is null ? CommandResult.Success(El(new JsonObject { ["ok"] = true, ["tag"] = r.Tag })) : CommandResult.Fail("Mantle was not updated: " + why);
+        return why is null ? null : UpdateCards.NotUpdated + why;
     }
 
     async ValueTask<CommandResult> Auto(CommandCall c)
@@ -587,7 +615,7 @@ public sealed class UpdatesFeature : IFeature
     {
         if (_view.Status != UpdateStatus.Available) return CommandResult.Fail(_view.Reason);
         if (_h.Banners is null) return CommandResult.Fail("This Mantle cannot show banners");
-        var (ok, why) = _cards.ShowAgain();
+        var (ok, why) = _cards.ShowAgain(Road(_view));
         if (await new Later(_ctx.Settings).SaveAsync(_view.Tag, 0) is { } bad) _ctx.Log($"the end of \"Later\" was not saved ({bad})");
         Tell();
         return ok ? CommandResult.Success(El(new JsonObject { ["ok"] = true })) : CommandResult.Fail(why!);

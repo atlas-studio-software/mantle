@@ -190,10 +190,17 @@ public class UpdateInstallTests
         Assert.Equal((UpdateStage.Ready, UpdateInstall.NoMoment), s.At);
         Assert.DoesNotContain(s.Log, l => l.Contains("secret", StringComparison.Ordinal));
         s.Pc.Looks = null;
-        s.Pc.Moment = new UpdateMoment();                // nothing is known: nothing holds it back, and that is said once
+        s.Pc.Moment = new UpdateMoment();                // nothing is known: it waits, and what is missing is said once
+        s.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((UpdateStage.Ready, "Mantle cannot tell whether something full screen is on"), s.At);
+        s.Pc.Moment = new UpdateMoment { FullScreen = false };
+        s.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((UpdateStage.Ready, "Mantle cannot tell whether the PC is in use"), s.At);
+        Assert.Empty(s.Pc.Started);
+        s.Pc.Moment = new UpdateMoment { FullScreen = false, IdleSeconds = 120 };
         s.Time.Advance(TimeSpan.FromMinutes(1));
         Assert.Single(s.Pc.Started);
-        Assert.Single(s.Log, l => l.StartsWith("not known on this PC, so not waited for: the last input, ", StringComparison.Ordinal));
+        Assert.Single(s.Log, l => l.StartsWith("not known on this PC: the last input, ", StringComparison.Ordinal));
     });
 
     /// Each way a start ends without an installer: what is done to the PC, the words, and what the owner is told.

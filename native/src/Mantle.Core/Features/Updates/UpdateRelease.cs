@@ -18,6 +18,7 @@ public sealed record UpdateSource(string Owner = "atlas-studio-software", string
     public string Host => new Uri(Api).Host;
     /// The one address the installer is ever fetched from, made here and never taken from GitHub's answer.
     public Uri SetupOf(string tag) => new($"{Files}/{Owner}/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/{Installer}");
+    public string Releases => $"{Web}/{Owner}/{Repo}/releases";
     public string PageOf(string tag) => $"{Web}/{Owner}/{Repo}/releases/tag/{Uri.EscapeDataString(tag)}";
 }
 

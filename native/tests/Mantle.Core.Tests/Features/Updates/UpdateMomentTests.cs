@@ -27,6 +27,8 @@ public class UpdateMomentTests
         ["young"] = (Quiet with { UpSeconds = 599 }, "Mantle started less than 10 minutes ago", false),
         ["used"] = (Quiet with { IdleSeconds = 119 }, "the PC was used in the last 2 minutes", false),
         ["controller"] = (Quiet with { ControllerSeconds = 299 }, "a controller was used in the last 5 minutes", false),
+        ["no input fact"] = (Quiet with { IdleSeconds = null }, "Mantle cannot tell whether the PC is in use", false),
+        ["no full screen fact"] = (Quiet with { FullScreen = null }, "Mantle cannot tell whether something full screen is on", false),
         ["camera"] = (Quiet with { Camera = true }, "the camera is in use", false),
         ["microphone"] = (Quiet with { Microphone = true }, "the microphone is in use", false),
         ["sound"] = (Quiet with { Sound = true }, "sound is playing", false),
@@ -46,12 +48,13 @@ public class UpdateMomentTests
     }
 
     [Fact]
-    public void A_quiet_moment_goes_and_so_does_one_nobody_knows_anything_about()
+    public void A_quiet_moment_goes_and_an_unknown_one_only_for_Update_now_and_a_download()
     {
         Assert.Null(UpdateMoment.WhyNot(Quiet, false));
         Assert.Empty(Quiet.Unknown);
         var nothing = new UpdateMoment();
-        Assert.Null(UpdateMoment.WhyNot(nothing, false));
+        Assert.NotNull(UpdateMoment.WhyNot(nothing, false));
+        Assert.Null(UpdateMoment.WhyNot(new UpdateMoment { IdleSeconds = 120, FullScreen = false }, false));   // the other facts may be missing
         Assert.Null(UpdateMoment.WhyNot(nothing, true));
         Assert.Null(UpdateMoment.WhyNotFetch(nothing, false));
         Assert.Equal(15, nothing.Unknown.Count);
