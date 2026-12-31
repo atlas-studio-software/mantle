@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Mantle.Core.Features.Calendar;
+using Mantle.Core.Tests.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Calendar;
@@ -79,6 +80,27 @@ public class GcalAuthTests
         Assert.Contains(pages, p => p.StartsWith("200", StringComparison.Ordinal) && p.Contains("Mantle is connected", StringComparison.Ordinal));
         // the listener is gone once it is done
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => Browser.GetAsync("http://127.0.0.1:" + port + "/?code=x&state=y"));
+    }
+
+    [Fact]
+    public async Task Connections_that_are_dropped_before_they_are_taken_do_not_end_the_sign_in()
+    {
+        int port = 0;
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var url = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var signIn = GcalAuth.SignInAsync(new GcalAuthOptions {
+            Client = GcalFake.Client, Google = new Exchange(), WaitMs = 60_000, Listening = p => port = p, Log = said.Enqueue, OpenExternal = u => { url.TrySetResult(u); return null; },
+        });
+        string state = Param(await url.Task.WaitAsync(TimeSpan.FromSeconds(10)), "state"), at = "http://127.0.0.1:" + port;
+        for (int round = 0; round < 20; round++) {
+            await AcceptLoopTests.Burst(port);
+            using var stray = await Browser.GetAsync(at + "/favicon.ico");
+            Assert.Equal(404, (int)stray.StatusCode);
+        }
+        using var page = await Browser.GetAsync(at + "/?code=c&state=" + Uri.EscapeDataString(state));
+        Assert.Contains("Mantle is connected", await page.Content.ReadAsStringAsync());
+        Assert.Equal(GcalFake.Refresh, (await signIn.WaitAsync(TimeSpan.FromSeconds(20))).Refresh);
+        Assert.All(said, l => Assert.Matches(@"^the sign-in listener could not take a connection \(\w+\); it goes on$", l));   // the code and nothing else
     }
 
     [Fact]
