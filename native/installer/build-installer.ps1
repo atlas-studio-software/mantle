@@ -3,6 +3,8 @@
 
     pwsh -NoProfile -File native/installer/build-installer.ps1 [-MakeNsis <makensis.exe>] [-Out <dir>] [-Mode aot|sc]
     ... -DryRun     print the version and every command, build nothing
+    ... -ShortWait <file.exe>   also build the install test's own setup there, outside -Out: the same, but an update waits
+                    45 s and not 180 for the new copy. It is no release, and its properties say so.
 
   The ONE version number is native/VERSION. This script gives it to the program (publish.ps1 -Version, which passes
   -p:Version=) and to mantle.nsi (/DVERSION=: the setup's own properties and the entry in Settings > Apps). The release
@@ -15,6 +17,7 @@ param(
   [string]$MakeNsis = 'C:\Program Files (x86)\NSIS\makensis.exe',
   [string]$Out = '',
   [ValidateSet('aot', 'sc')][string]$Mode = 'aot',
+  [string]$ShortWait = '',
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -31,6 +34,10 @@ $icon = Join-Path $Out 'mantle.ico'
 $setup = Join-Path $Out 'Mantle-Setup.exe'
 $nsi = Join-Path $PSScriptRoot 'mantle.nsi'
 $publish = Join-Path $native 'tools\publish.ps1'
+if ($ShortWait) {
+  $ShortWait = [System.IO.Path]::GetFullPath($ShortWait)
+  if ($ShortWait.StartsWith($Out.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $ShortWait) -ieq 'Mantle-Setup.exe') { Fail "-ShortWait $ShortWait could be taken for the real setup" }
+}
 
 Write-Output "version $version (native/VERSION); the release tag is v$version"
 if ($DryRun) {
@@ -38,6 +45,7 @@ if ($DryRun) {
   Write-Output "would run: node installer\make-icon.js $icon"
   Write-Output "would run: publish.ps1 -Mode $Mode -Out $app -Version $version -Icon $icon -Zip"
   Write-Output "would run: makensis /DVERSION=$version /DAPPDIR=$app /DICON=$icon /DOUTFILE=$setup $nsi"
+  if ($ShortWait) { Write-Output "would run: makensis /DUPDATE_WAIT=45 and the same, /DOUTFILE=$ShortWait" }
   exit 0
 }
 
@@ -68,6 +76,15 @@ if (($carried -split '\+')[0] -ne $version) { Fail "MantleNative.exe carries ver
 & $MakeNsis /WX /V3 "/DVERSION=$version" "/DAPPDIR=$app" "/DICON=$icon" "/DOUTFILE=$setup" $nsi
 if ($LASTEXITCODE -ne 0) { Fail "makensis ended with $LASTEXITCODE" }
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { Fail 'makensis made no Mantle-Setup.exe' }
+$is = "$([System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup).FileDescription)".Trim()
+if ($is -ne 'Mantle Setup') { Fail "Mantle-Setup.exe says it is '$is': it was built with the install test's own settings" }
+
+if ($ShortWait) {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ShortWait) | Out-Null
+  & $MakeNsis /WX /V2 '/DUPDATE_WAIT=45' "/DVERSION=$version" "/DAPPDIR=$app" "/DICON=$icon" "/DOUTFILE=$ShortWait" $nsi
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ShortWait -PathType Leaf)) { Fail "makensis made no setup for the install test (it ended with $LASTEXITCODE)" }
+  Write-Output "for the install test only: $ShortWait"
+}
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
 Set-Content -LiteralPath ($setup + '.sha256') -Encoding ascii -Value ($hash + '  Mantle-Setup.exe')
 $mb = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 1)

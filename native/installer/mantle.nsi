@@ -56,9 +56,13 @@ Unicode true
 !define UNINSTALLER "Uninstall Mantle.exe"
 !define MENU "$SMPROGRAMS\Mantle"
 !define UPDATE_DIR "$LOCALAPPDATA\Mantle Update"
-; How long a new copy has to show that it is up. Only the install test's own setup is built with a shorter one.
+; How long a new copy has to show that it is up. Only the install test's own setup is built with a shorter one, and that
+; one says so in its properties: the build and the install test both read them.
 !ifndef UPDATE_WAIT
   !define UPDATE_WAIT 180
+  !define SETUP_IS "Mantle Setup"
+!else
+  !define SETUP_IS "Mantle Setup for the install test only (waits ${UPDATE_WAIT} s)"
 !endif
 
 Name "Mantle"
@@ -83,7 +87,7 @@ UninstPage instfiles
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Mantle"
-VIAddVersionKey /LANG=1033 "FileDescription" "Mantle Setup"
+VIAddVersionKey /LANG=1033 "FileDescription" "${SETUP_IS}"
 VIAddVersionKey /LANG=1033 "CompanyName" "Atlas Studio"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (C) 2026 Atlas Studio"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
