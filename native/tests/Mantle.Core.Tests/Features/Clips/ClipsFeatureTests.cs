@@ -29,7 +29,7 @@ public sealed class ClipsFeatureTests
     {
         public readonly Dictionary<string, ClipsFile> All = new(StringComparer.OrdinalIgnoreCase);
         public Exception? ListFails, WatchFails, CutFails;
-        public Action? Changed;
+        public Action? Changed, Cutting;
         public Action<string>? Lost;
         public int Watches, Lists, Infos;
 
@@ -43,6 +43,7 @@ public sealed class ClipsFeatureTests
         public ClipsMp4Info Info(string path) { Infos++; return new ClipsMp4Info(65_000, 1920, 1080, null); }
         public ClipsMp4Cut Cut(string src, string dst, long a, long b, CancellationToken stop)
         {
+            Cutting?.Invoke();
             if (CutFails != null) throw CutFails;
             Put(Path.GetFileName(dst), 10, 1);
             return new ClipsMp4Cut(a, b, 10, 1);
@@ -419,6 +420,30 @@ public sealed class ClipsFeatureTests
         CommandResult again = await k.Do("record");
         Assert.Equal("waiting for Windows to start", P(again.Result, "why").GetString());
         Assert.Equal(1, k.Count("record.keys"));
+    });
+
+    [Fact]
+    public void An_update_waits_from_the_press_on_until_the_recording_ends_or_never_began() => T(async k => {
+        Assert.False(ClipsFeature.Recording);
+        await k.Do("record");
+        Assert.True(ClipsFeature.Recording);                       // Windows has not made the file yet
+        k.E.Switch(false);
+        Assert.Null(ClipsFeature.Recording);                       // nothing looks at it any more: not known, and never a yes for ever
+        k.E.Switch(true);
+        Assert.True(ClipsFeature.Recording);
+        for (int i = 0; i < 16; i++) await k.Tick();
+        await k.Until(() => !k.E.Polling, "the wait ended");
+        Assert.False(ClipsFeature.Recording);
+    });
+
+    [Fact]
+    public void An_update_waits_for_a_trim() => T(async k => {
+        k.Files.Put("a.mp4", 5, 1000);
+        bool? during = null;
+        k.Files.Cutting = () => during = k.E.Busy;
+        Assert.True((await k.Do("trim", Part("a.mp4"))).Ok);
+        Assert.True(during);
+        Assert.False(ClipsFeature.Recording);
     });
 
     [Fact]

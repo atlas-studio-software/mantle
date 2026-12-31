@@ -30,7 +30,7 @@ public sealed partial record UpdateHook(UpdateSource From, UpdatePace Pace, stri
                 return (null, Variable + " is ignored: its apiBase must be http://127.0.0.1:<port>");
             var plain = new UpdateSource();
             var pace = new UpdatePace(Ms(o, "firstMs") ?? UpdatePace.Normal.First, Ms(o, "everyMs") ?? UpdatePace.Normal.Every);
-            return (new(new UpdateSource(Text(o, "owner") ?? plain.Owner, Text(o, "repo") ?? plain.Repo, api.TrimEnd('/')), pace,
+            return (new(new UpdateSource(Text(o, "owner") ?? plain.Owner, Text(o, "repo") ?? plain.Repo, api.TrimEnd('/')) { Files = api.TrimEnd('/') }, pace,
                 o.TryGetProperty("packaged", out var p) && p.ValueKind == JsonValueKind.Object ? Text(p, "version") : null), null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)

@@ -93,7 +93,7 @@ public sealed class Restarter
     /// <summary>Bar and tray. Allowed while paused (it is the way out of a pause) and while a game is on: it was pressed.</summary>
     public Task<RestartAnswer> RestartAsync(string why) => RunAsync(why, _o.ExePath);
 
-    /// <summary>For a program that replaced Mantle's files; nothing calls it today (native Mantle never updates itself). <paramref name="exePath"/>: the program to come back as, null = this one.
+    /// <summary>For a program that replaced Mantle's files; nothing calls it today (in an update the installer closes Mantle and starts the new one). <paramref name="exePath"/>: the program to come back as, null = this one.
     /// Not ok = nothing was closed, so the updater can put its files back.</summary>
     public Task<RestartAnswer> ForUpdateAsync(string? why = null, string? exePath = null)
         => !_o.ShuttingDown() && _o.Paused() ? Task.FromResult(Refuse(PausedForUpdate)) : RunAsync(why ?? "Mantle was updated", exePath ?? _o.ExePath);

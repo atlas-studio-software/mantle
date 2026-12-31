@@ -45,6 +45,10 @@ internal sealed class PlainWindow : IDisposable
 
     public IntPtr Hwnd => _hwnd;
 
+    /// Runs once, on the window's own thread, while Windows tells it that it is no longer the active window: an app that is
+    /// slow to answer that (a game that first gives the screen back).
+    public Action? OnLeft;
+
     /// Made hidden, in physical pixels. Windows' own fade of a window that comes or goes is off: it is there, or it isn't.
     public PlainWindow(Color c, Rectangle r, bool topmost = false)
     {
@@ -73,6 +77,7 @@ internal sealed class PlainWindow : IDisposable
     IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l)
     {
         if (m == Asked) { Interlocked.Exchange(ref _asked, null)?.Invoke(); return IntPtr.Zero; }
+        if (m == 0x0006 /* WM_ACTIVATE */ && (w.ToInt64() & 0xFFFF) == 0) Interlocked.Exchange(ref OnLeft, null)?.Invoke();
         if (m == Win32.WM_CLOSE) { DestroyWindow(h); return IntPtr.Zero; }
         if (m == 0x0002 /* WM_DESTROY */) PostQuitMessage(0);
         return DefWindowProcW(h, m, w, l);

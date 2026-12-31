@@ -626,10 +626,12 @@ internal sealed class ToastsSurface : ISurface
         _glide.Go(up, ms, Now, reduced);
         _drop?.Dispose(); _drop = null;
         if (_win == null || !(_visible || _heldWhy != null)) return;
+        bool moves = _glide.Moving(Now);   // asked before the layout: a slow one may outlast the hold, and has then drawn them held
         Layout();
-        if (!_glide.Moving(Now)) return;
-        // reduced motion: one step, once the bar has faded; nothing runs until then
-        if (reduced) { _drop = new DispatcherQueueTimerHandle(_ctx.Dispatcher, _glide.Ms, () => { _drop = null; Layout(); }); return; }
+        if (!moves) return;
+        // reduced motion: one step, once the bar has faded; nothing runs until then. The timer ends the hold itself: it may fire
+        // a hair before the clock says so, and a layout that still finds them held is the last one
+        if (reduced) { _drop = new DispatcherQueueTimerHandle(_ctx.Dispatcher, _glide.Ms, () => { _drop = null; _glide.Go(_glide.Up, 0, Now, false); Layout(); }); return; }
         Draw();
     }
 

@@ -124,6 +124,9 @@ internal sealed class PopupHost
         Host.Log.Line($"pop-up {_kind.LogName}: took the {(dark ? "dark" : "light")} theme in place");
     }
 
+    /// The height (DIP) the open pop-up has now; 0 when this one is not open.
+    public double HeightOf(string key) => _st != St.Hidden && _kind?.Key == key ? _kind.HeightDip : 0;
+
     /// Electron's `bar.popover {height}` re-ask: the open pop-up of <paramref name="key"/> takes a new height, its
     /// bottom kept 7 DIP above the pill (a view that changes, a note that arrives late), and a new width when one is
     /// given (a content-sized pop-up, re-centred on its anchor). False when it is not open.
