@@ -271,7 +271,7 @@ public sealed class UpdateInstall : IAsyncDisposable
             if (!_toldUnknown && m.Unknown is { Count: > 0 } not)
             {
                 _toldUnknown = true;
-                _log("not known on this PC, so not waited for: " + string.Join(", ", not));
+                _log("not known on this PC: " + string.Join(", ", not));
             }
             return read(m);
         }
