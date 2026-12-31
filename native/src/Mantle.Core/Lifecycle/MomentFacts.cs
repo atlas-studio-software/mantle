@@ -5,6 +5,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Mantle.Core.Commands;
+using Mantle.Core.Features.ScreenRec;
+using Mantle.Core.Features.Timers;
 using Mantle.Core.Platform;
 
 namespace Mantle.Core.Lifecycle;
@@ -20,10 +23,30 @@ public static class MomentFacts
         return s.TryGetProperty("endAt", out var end) && end.ValueKind == JsonValueKind.Number ? Math.Max(0, (end.GetDouble() - nowMs) / 1000) : null;
     }
 
+    /// The same of the timer's own state now. While the timer feature is off, none runs.
+    public static double? TimerSeconds(EventHub events, long nowMs)
+        => events.HasReplay(TimerFeature.StateEvent) ? TimerSeconds(Now(events, TimerFeature.StateEvent), nowMs) : double.PositiveInfinity;
+
     /// Is the screen being recorded, or a recording being written to its file?
     public static bool? ScreenRecording(JsonElement? view)
         => view is { ValueKind: JsonValueKind.Object } v && v.TryGetProperty("phase", out var p) && p.ValueKind == JsonValueKind.String
             ? p.GetString() is "checking" or "starting" or "recording" or "stopping" : null;
+
+    /// The same of the recorder's own state now. While the recorder is off, it records nothing.
+    public static bool? ScreenRecording(EventHub events)
+        => events.HasReplay(ScreenRecFeature.ViewEvent) ? ScreenRecording(Now(events, ScreenRecFeature.ViewEvent)) : false;
+
+    /// What a new subscriber is told at once; nothing stays subscribed.
+    static JsonElement? Now(EventHub events, string name)
+    {
+        JsonElement? now = null;
+        using (events.Subscribe<JsonElement>(name, e => now = e)) return now;
+    }
+
+    /// Which work of Mantle's own would be cut short; "" = none, null = not known.
+    public static string? HalfDone(bool? note, bool? files)
+        => note == true ? "a note is not saved yet" : files == true ? "Files is still working on a copy, a move or another job"
+            : note is null || files is null ? null : "";
 
     /// Does any app's sound session play? <paramref name="media"/> = the last look at all of them.
     public static bool? Sound(JsonObject? media)

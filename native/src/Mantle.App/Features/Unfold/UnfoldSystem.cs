@@ -11,14 +11,17 @@ namespace Mantle.App.Features.Unfold;
 internal static class UnfoldSystem
 {
     /// Is this session locked? Null = Windows did not say.
-    public static bool? Locked()
+    public static bool? Locked() => Session().Locked;
+
+    /// The same, and is this session the one at the screen (WTSActive)? Null = Windows did not say.
+    public static (bool? Locked, bool? InFront) Session()
     {
-        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, WTSSessionInfoEx, out IntPtr at, out int bytes)) return null;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, WTSSessionInfoEx, out IntPtr at, out int bytes)) return default;
         try
         {
             // WTSINFOEXW: the level (1), then from byte 8 the session id, its state and its flags.
-            if (bytes < 20 || Marshal.ReadInt32(at) != 1) return null;
-            return Marshal.ReadInt32(at, 16) switch { 0 => true, 1 => false, _ => null };
+            if (bytes < 20 || Marshal.ReadInt32(at) != 1) return default;
+            return (Marshal.ReadInt32(at, 16) switch { 0 => true, 1 => false, _ => null }, Marshal.ReadInt32(at, 12) == 0);
         }
         finally { WTSFreeMemory(at); }
     }

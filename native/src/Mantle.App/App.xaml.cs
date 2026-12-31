@@ -151,6 +151,8 @@ public partial class MantleApp : Application
     TrayController? _tray;
     volatile string? _updateRow;   // "Update Mantle to v1.2.3…" while one is out (lane n-updates)
     Mantle.App.Features.Updates.UpdateSystem? _updates;   // null: this copy does not install updates itself
+    Mantle.Core.Features.Media.MediaService? _media;   // null until the media controls are up
+    volatile bool _sessionEnding;   // Windows asked about the end of the session, and has not called it off
     readonly TrayReport.RecentLines _recent = new();   // the report's "warnings and errors this run"
     Mantle.Core.Features.Switcher.SwitcherTray? _switcherTray;   // switcher wiring (lane n-switch-audit): SWI-128
     Mantle.Core.Keys.IGlobalHotkeys? _hotkeys;
@@ -372,8 +374,9 @@ public partial class MantleApp : Application
             var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
             // Only the copy the setup made, live, installs updates itself (Features/Updates/UpdateSystem.cs); a test run with the hook pretends to.
             string? hook = Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable);
-            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, new(Host.Paths.DataRoot, Host.Files, _stores,
-                Ending: () => _shutdown.Started || _guard?.Quitting == true, Log: log));
+            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, new(Host.Paths.DataRoot, Host.Files, _stores, _platform, _events,
+                Ending: () => _shutdown.Started || _guard?.Quitting == true, SessionEnding: () => _sessionEnding,
+                Resting: () => _rest?.RestingWhy ?? Games.PlayingWhy, Media: () => _media?.Last, Log: log));
             Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
                 Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
                 Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
@@ -796,6 +799,7 @@ public partial class MantleApp : Application
                 FlagGuard = Host.Args.Has("media-guard"), FlagControls = Host.Args.Has("media-controls"),
                 Fixture = test ? Host.Env("MANTLE_TEST_MEDIA") : null,
             });
+            _media = media;
             _offs.Add(Mantle.Core.Features.Media.MediaCommands.Register(_bus, new Mantle.Core.Features.Media.MediaCommands(media)));
             // lane r10-autopause: [Feature("autopause")] reads NOW PLAYING through this MediaService (its newest payload and its
             // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
@@ -1342,8 +1346,9 @@ public partial class MantleApp : Application
     IntPtr OnSession(bool query, IntPtr wParam, IntPtr lParam)
     {
         ulong lp = unchecked((ulong)(long)lParam);
-        if (query) { _hostLoop?.Post(() => _sessionEnd?.Query(lp)); return (IntPtr)1; }
+        if (query) { _sessionEnding = true; _hostLoop?.Post(() => _sessionEnd?.Query(lp)); return (IntPtr)1; }
         bool ending = wParam != IntPtr.Zero;
+        _sessionEnding = ending;
         var se = _sessionEnd;
         if (se == null || _hostLoop == null) return IntPtr.Zero;
         if (ending) _hostLoop.Post(Mantle.Core.Features.TopBar.TopBarFeature.SessionEnding);   // TOP-258: the strip goes first
