@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features;
 using Mantle.Core.Features.AutoPause;
+using Mantle.Core.Tests.Platform;
 using Xunit;
 
 namespace Mantle.Core.Tests.Features.AutoPause;
@@ -31,14 +32,14 @@ public class AutoPauseSocketTests
         }
     }
 
-    static (AutoPauseHost Host, int Port) Serving()
+    static (AutoPauseHost Host, int Port) Serving(Action<string>? log = null)
     {
         int port = FreePort();
         var clock = HostClock.Inline();
         var sp = new FakeSpotify();
         var engine = new AutoPauseEngine(sp.For("mantle", () => true), () => clock.NowMs, _ => { });
         var host = new AutoPauseHost(new AutoPauseHost.Deps(engine, () => (true, sp.State, "Spotify.exe"), () => null, _ => Task.FromResult(SpotifyResult.Done),
-            _ => { }, () => clock.NowMs, clock, (p, h) => AutoPauseServer.TryStart(p, h, clock, _ => { }), new[] { port }, "mantle"));
+            _ => { }, () => clock.NowMs, clock, (p, h) => AutoPauseServer.TryStart(p, h, clock, log ?? (_ => { })), new[] { port }, "mantle"));
         Assert.Equal(port, host.Start());
         return (host, port);
     }
@@ -90,6 +91,23 @@ public class AutoPauseSocketTests
         }
         finally { host.Stop("done"); }
         Assert.DoesNotContain(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(), e => e.Port == port);
+    }
+
+    [Fact]
+    public async Task Connections_that_are_dropped_before_they_are_taken_do_not_end_it()
+    {
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var (host, port) = Serving(said.Enqueue);
+        try
+        {
+            for (int round = 0; round < 20; round++)
+            {
+                await AcceptLoopTests.Burst(port);
+                Assert.StartsWith("HTTP/1.1 200 ", await Ask(port, Head("GET", "/ping", port)));
+            }
+        }
+        finally { host.Stop("done"); }
+        Assert.All(said, l => Assert.Matches(@"^the bridge-compatible API could not take a connection \(\w+\); it goes on$", l));   // the code and nothing else
     }
 
     [Fact]

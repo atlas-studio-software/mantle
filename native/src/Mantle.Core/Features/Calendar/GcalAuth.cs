@@ -52,21 +52,19 @@ public static class GcalAuth
         using var reg = timeout.Token.Register(() => done.TrySetException(new GcalError("other", "the sign-in was not finished within 5 minutes")));
         int exchanging = 0;
         var serving = new List<Task>();
-        var loop = Task.Run(async () => {
-            while (!done.Task.IsCompleted) {
-                TcpClient c;
-                try { c = await listener.AcceptTcpClientAsync(timeout.Token).ConfigureAwait(false); }
-                catch (Exception) { return; }
-                lock (serving) serving.Add(Serve(c));
-            }
-        });
-        string url;
-        try { url = GcalCore.AuthUrl(o.Client.ClientId, redirectUri, pk.Challenge, state); }
-        catch (GcalError e) { listener.Stop(); throw new GcalError("other", e.Message); }
-        try { if (o.OpenExternal(url) is { } why) done.TrySetException(new GcalError("other", "your browser could not be opened (" + GcalCore.Cut(why, 60) + ")")); }
-        catch (Exception e) { done.TrySetException(new GcalError("other", "your browser could not be opened (" + PlatformWords.Why(e) + ")")); }
-        try { return await done.Task.ConfigureAwait(true); }
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        _ = Task.Run(() => AcceptLoop.Run(listener.AcceptTcpClientAsync, c => { lock (serving) serving.Add(Serve(c)); },
+            code => o.Log?.Invoke("the sign-in listener could not take a connection (" + code + "); it goes on"), over.Token));
+        try {
+            string url;
+            try { url = GcalCore.AuthUrl(o.Client.ClientId, redirectUri, pk.Challenge, state); }
+            catch (GcalError e) { throw new GcalError("other", e.Message); }
+            try { if (o.OpenExternal(url) is { } why) done.TrySetException(new GcalError("other", "your browser could not be opened (" + GcalCore.Cut(why, 60) + ")")); }
+            catch (Exception e) { done.TrySetException(new GcalError("other", "your browser could not be opened (" + PlatformWords.Why(e) + ")")); }
+            return await done.Task.ConfigureAwait(true);
+        }
         finally {
+            over.Cancel();
             try { listener.Stop(); } catch (Exception) { }
             Task[] left; lock (serving) left = serving.ToArray();
             try { await Task.WhenAll(left).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true); } catch (Exception) { }
@@ -166,6 +164,7 @@ public sealed class GcalAuthOptions
     public required Func<string, string?> OpenExternal { get; init; }
     public Func<int, byte[]>? RandomBytes { get; init; }
     public int? WaitMs { get; init; }
+    public Action<string>? Log { get; init; }
     /// The port the listener got (tests read it; nothing else).
     public Action<int>? Listening { get; init; }
 }
