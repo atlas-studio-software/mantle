@@ -346,6 +346,8 @@ internal sealed class BarTaskActions : ITaskActions
         return await OnUi(() => { var r = Focus.Raise(H(w)); return r.StartsWith("focused", StringComparison.Ordinal) ? null : r; }).ConfigureAwait(true);
     }
 
+    public bool WaitsForDialog(TaskWindow w) => Focus.WaitsForDialog(H(w));
+
     public async ValueTask<string?> MinimizeAsync(TaskWindow w)
     {
         if (_live) return await Sidecar("minimize", w).ConfigureAwait(true);

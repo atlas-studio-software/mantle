@@ -272,14 +272,16 @@ public sealed partial class BarWindow
         var s = MediaShown();
         _popAnchor = _mchip;
         bool closing = Popups.OpenKey == "media";
+        if (!closing) _spot?.Open(s);   // before the measuring, so the card opens with room for its Spotify part
         if (!closing && s != null) { _mcard.Note = ""; _mcard.Paint(_mediaP, s, _mediaAt, Dark); }
         double h = closing || s == null ? 200 : Math.Min(600, _mcard.Need());
         var card = _mcard;
         Popups.Toggle(new PopupKind("media", "Now playing", MediaCard.WidthDip, h, Focusable: false, Instant: true, Away: true, () => card.Root, Levitate: true, Pressable: e => card.Spot?.Pressable(e)), _mchip);
-        if (Popups.OpenKey != "media" || card.Open) return;
+        if (card.Open) return;
+        if (Popups.OpenKey != "media") { if (!closing) { _spot?.Close(); card.Spot?.Drop(); } return; }   // this same click had just closed it
         card.Open = true;
-        _spot?.Open(s);
-        Host.Log.Line($"media: the card opened ({MediaCard.WidthDip}x{h} DIP)");
+        SpotChanged();   // measured again now that it is in its window; the ticks start
+        Host.Log.Line($"media: the card opened ({MediaCard.WidthDip}x{Popups.HeightOf("media")} DIP, {(card.Spot?.Root.Visibility == Visibility.Visible ? "with" : "without")} the Spotify part; measured {h} before it was shown)");
         if (_mediaLink == null) return;
         _ = _mediaLink.CallAsync("media.card", new JsonObject { ["open"] = true });
         _ = Refresh(_mediaLink);
@@ -291,19 +293,18 @@ public sealed partial class BarWindow
         }
     }
 
-    double _mediaRoom;
-    /// mediaPaint(): repaint in place, re-ask for room when the height changed, and tick the progress while playing.
+    /// mediaPaint(): repaint in place, ask for the room it needs, and tick the progress while playing. The pop-up itself
+    /// knows the height it has: one remembered here was the last opening's, and the card stayed cut off.
     void PaintMediaCard()
     {
         var s = MediaShown();
         if (_mcard == null || s == null || Popups == null) return;
         _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         double h = Math.Min(600, _mcard.Need());
-        if (h != _mediaRoom && Popups.OpenKey == "media" && !Popups.Resize("media", h)) {
+        if (Popups.OpenKey == "media" && !Popups.Resize("media", h)) {
             _mcard.Note = MediaView.CutOff("the pop-up could not be made taller");
             _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         }
-        _mediaRoom = h;
         _mediaTick ??= MakeTick();
         if (MediaView.Pos(s, 0) != null && MediaService.Bool(s["playing"])) _mediaTick.Start(); else _mediaTick.Stop();
     }

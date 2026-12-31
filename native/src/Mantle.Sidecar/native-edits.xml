@@ -65,6 +65,11 @@
     <find>if (ForegroundRoot() == root) return true;</find>
     <replace>if (ForegroundRoot() == root || TopOwner(Win32.GetForegroundWindow()) == root) return true;</replace>
   </edit>
+  <!-- The bar's list: an app whose own dialog is in front (an Open box, a question) is the app in front, as on the Windows taskbar. -->
+  <edit file="Windows.cs">
+    <find>"foreground", hwnd == Win32.GetForegroundWindow(),</find>
+    <replace>"foreground", hwnd == TopOwner(Win32.GetForegroundWindow()),</replace>
+  </edit>
   <edit file="AltTab.cs">
     <find>IntPtr root = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
     <replace>IntPtr root = WindowList.TopOwner(hwnd);</replace>
