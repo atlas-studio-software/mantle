@@ -14,9 +14,35 @@
 ;
 ; The new files are unpacked beside the old ones and the folders are renamed, so a full disk or a file in use leaves
 ; the old copy whole. Exit codes of a silent run: 0 done, 2 stopped by NSIS itself, 3 refused and nothing changed.
+;
+; MANTLE UPDATES ITSELF with  /S /UPDATE=<id>  (id: 16 of 0-9a-f; anything else, or no /S, and this is a plain setup).
+; Mantle starts it from UPDATE_DIR and is closed by it, the same way as always. On top of what /S does:
+;   - the old copy stays in Mantle.old until the new one has written UPDATE_DIR\up-<id>. It is started here and has
+;     UPDATE_WAIT seconds for that, counted in looks and not by the clock, so a PC that sleeps meanwhile loses nothing.
+;   - it came: the old copy goes, then the Start menu and Settings > Apps are written. Exit 0, "ok".
+;   - it did not: Windows is put back once more, the old folder gets its place again and is started. The Start menu and
+;     Settings > Apps were not written yet, so they are still the old copy's. Exit 4, "rolled-back".
+;   - refused before the folders were swapped: the old copy is started again. Exit 3, "refused: <why>".
+;   - the old copy could not be put back: the one box a silent run shows. Exit 5, "broken: <why>".
+; The word goes to UPDATE_DIR\result-<id>.txt, always BEFORE a copy is started, because that copy reads it as it starts.
+;
+; THE POWER GOES, or the person signs out, at any point (Windows itself is back the way it was through all of it, until
+; the new copy is started, and what that one changes is undone by its own next start or by the restore entry):
+;   - before the first rename: the old copy is whole. Mantle.new is left, and the next setup deletes it.
+;   - between the two renames (a moment; up to 20 s while a virus scanner holds the new files): there is no Mantle folder,
+;     so nothing starts at sign-in and Windows has its own taskbar. The next setup puts Mantle.old back first.
+;   - after the swap, before the sign of life: the new copy is in place and starts at sign-in, the old one stays in
+;     Mantle.old, and Settings > Apps still says the old number. Nobody waits for the sign any more: if the new copy does
+;     not start, running any Mantle setup puts it right.
+;   - while the old folder is put back: as between the two renames, with the bad copy in Mantle.new.
+;   - after the sign of life: only leftovers of Mantle.old, and Settings > Apps may still say the old number.
+; A whole Mantle.old beside a standing Mantle at the start of an update is that third case. It is deleted all the same:
+; only a Mantle that has been up for a while asks for an update, so the copy in place has proven itself since, and
+; the older one would be the worse one to go back to.
 
 Unicode true
 !include LogicLib.nsh
+!include FileFunc.nsh
 
 !ifndef VERSION
   !error "no version: build with native/installer/build-installer.ps1"
@@ -29,6 +55,11 @@ Unicode true
 !define EXE "MantleNative.exe"
 !define UNINSTALLER "Uninstall Mantle.exe"
 !define MENU "$SMPROGRAMS\Mantle"
+!define UPDATE_DIR "$LOCALAPPDATA\Mantle Update"
+; How long a new copy has to show that it is up. Only the install test's own setup is built with a shorter one.
+!ifndef UPDATE_WAIT
+  !define UPDATE_WAIT 180
+!endif
 
 Name "Mantle"
 Caption "Mantle Setup"
@@ -62,6 +93,12 @@ Var PowerShell
 Var Renamed
 Var WasElectron
 Var AlsoDone
+Var UpdateId   ; "" = a plain setup
+Var Swapped    ; 1 = the new copy is in place and the old one is in Mantle.old
+Var Proven     ; 1 = the new copy has written its sign of life
+Var Reason     ; why an update was refused or broke, in plain words, one line, never a path
+Var Result
+Var Tries
 
 ; ---------------------------------------------------------------- the same functions for the setup and the uninstaller
 !macro sharedFunctions UN
@@ -75,6 +112,13 @@ Function ${UN}begin
   System::Call 'kernel32::CreateMutex(p 0, i 1, t "MantleSetup") p .r0 ?e'
   Pop $1
   ${If} $1 = 183
+    !if "${UN}" == ""
+      ${If} $UpdateId != ""
+        ; Said, and nothing is started: a Mantle would stand in the way of the setup or the removal that is at work.
+        StrCpy $Result "refused: another setup or removal of Mantle was at work"
+        Call writeResult
+      ${EndIf}
+    !endif
     MessageBox MB_OK|MB_ICONEXCLAMATION "Mantle is already being installed or removed. Nothing was changed. Let the other window finish first." /SD IDOK
     SetErrorLevel 3
     Quit
@@ -85,7 +129,10 @@ FunctionEnd
 Function ${UN}mantleBack
   Pop $R7
   InitPluginsDir
-  File "/oname=$PLUGINSDIR\put-windows-back-native.ps1" "put-windows-back-native.ps1"
+  ; Once: going back after a swap must not depend on room for one more file.
+  ${IfNot} ${FileExists} "$PLUGINSDIR\put-windows-back-native.ps1"
+    File "/oname=$PLUGINSDIR\put-windows-back-native.ps1" "put-windows-back-native.ps1"
+  ${EndIf}
   ${Do}
     DetailPrint "Putting Windows back before Mantle's files are touched"
     nsExec::ExecToStack /OEM /TIMEOUT=240000 '"$PowerShell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\put-windows-back-native.ps1" -InstallDir "$INSTDIR" -Why $R7 -Brief'
@@ -97,6 +144,15 @@ Function ${UN}mantleBack
     ${If} $R9 == ""
       StrCpy $R9 "The check could not be run ($R8)."
     ${EndIf}
+    !if "${UN}" == ""
+      ${If} $UpdateId != ""
+        ${If} $Swapped = 1
+          Return   ; to putOldBack, which reads $R8
+        ${EndIf}
+        StrCpy $Reason "Mantle could not confirm that Windows is back the way it was"
+        Call refuse
+      ${EndIf}
+    !endif
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Mantle could not confirm that Windows is back the way it was, so none of Mantle's files were touched.$AlsoDone$\r$\n$\r$\n$R9$\r$\n$\r$\nRetry checks again. Cancel stops here. To put the taskbar back by hand: Start menu > Mantle > Restore Windows taskbar. If it is still missing: Ctrl+Shift+Esc, select Windows Explorer, then Restart." /SD IDCANCEL IDRETRY again
     RMDir /r "$LOCALAPPDATA\Programs\Mantle.new"
     SetErrorLevel 3
@@ -141,9 +197,149 @@ FunctionEnd
 !insertmacro sharedFunctions "un."
 
 ; ---------------------------------------------------------------- the setup
-; Nothing was changed. In: $R9, the reason.
+; /UPDATE=<id> of a silent run into $UpdateId, or "" when there is none or it is not exactly one.
+Function readUpdate
+  StrCpy $UpdateId ""
+  StrCpy $Swapped 0
+  ${IfNot} ${Silent}
+    Return
+  ${EndIf}
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE=" $R1
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  StrLen $R2 $R1
+  ; how many characters from the start are one of these; capital letters are not
+  System::Call 'shlwapi::StrSpnW(w R1, w "0123456789abcdef") i .R3'
+  ${If} $R2 = 16
+  ${AndIf} $R3 = 16
+    StrCpy $UpdateId $R1
+  ${EndIf}
+FunctionEnd
+
+; $Result into result-<id>.txt, in one go: whoever reads it never sees half of it.
+Function writeResult
+  CreateDirectory "${UPDATE_DIR}"
+  ClearErrors
+  FileOpen $R0 "${UPDATE_DIR}\result-$UpdateId.part" w
+  ${IfNot} ${Errors}
+    FileWrite $R0 $Result
+    FileClose $R0
+    Delete "${UPDATE_DIR}\result-$UpdateId.txt"
+    Rename "${UPDATE_DIR}\result-$UpdateId.part" "${UPDATE_DIR}\result-$UpdateId.txt"
+  ${EndIf}
+  ${If} ${Errors}
+    StrCpy $R9 "The update ended with: $Result. That could not be written down for Mantle."
+    Call sayLeft
+  ${EndIf}
+FunctionEnd
+
+; Starts the installed Mantle of an update, unless one is live already (Mantle holds this lock while it is: LiveLock.cs).
+; Never from UPDATE_DIR as its current folder: Mantle empties that one.
+Function startMantle
+  SetOutPath "$TEMP"
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Mantle.LiveShell") p .R0'
+  ${If} $R0 <> 0
+    System::Call 'kernel32::CloseHandle(p R0)'
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+FunctionEnd
+
+; An update that stops before the swap: said, and the old copy runs again. In: $Reason.
+Function refuseUpdate
+  StrCpy $Result "refused: $Reason"
+  Call writeResult
+  Call startMantle
+FunctionEnd
+
+; Starts the new copy and waits for its sign of life. $Proven = 1 or 0.
+; It can come only from a copy that went live. One that asks its first-start question instead (the answer was deleted
+; since: Mantle asks for an update only when live, so it was given once) writes nothing, unless somebody answers it in time. Then the
+; old copy is put back, which closes the question, and asks it too.
+; Mantle opened from the Start menu meanwhile is this same new copy: beside a live one it ends by itself, and after a
+; crash it is one more chance.
+Function prove
+  StrCpy $Proven 0
+  Delete "${UPDATE_DIR}\up-$UpdateId"
+  Call startMantle
+  StrCpy $Tries 0
+  ${DoWhile} $Tries < ${UPDATE_WAIT}
+    Sleep 1000
+    ${If} ${FileExists} "${UPDATE_DIR}\up-$UpdateId"
+      StrCpy $Proven 1
+      ${ExitDo}
+    ${EndIf}
+    IntOp $Tries $Tries + 1
+  ${Loop}
+FunctionEnd
+
+; The old copy could not be put back. In: $Reason. The box waits for a person, silent or not: without it the PC would
+; just have no Mantle. The result is written first.
+Function broken
+  StrCpy $Result "broken: $Reason"
+  Call writeResult
+  SetErrorLevel 5
+  MessageBox MB_OK|MB_ICONSTOP|MB_TOPMOST|MB_SETFOREGROUND "Mantle ${VERSION} did not start, and the Mantle you had could not be put back: $Reason.$\r$\n$\r$\nRestart the PC, then download Mantle's setup and run it. Your settings are kept.$\r$\n$\r$\nIf the Windows taskbar is missing: Start menu > Mantle > Restore Windows taskbar. If it is still missing: Ctrl+Shift+Esc, select Windows Explorer, then Restart."
+FunctionEnd
+
+; The new copy gave no sign of life: Windows back first (the rule at the top), then the folders, then the old copy runs.
+; Three rounds, because Mantle can be opened again between the check and the rename.
+Function putOldBack
+  StrCpy $Tries 0
+  ${Do}
+    IntOp $Tries $Tries + 1
+    StrCpy $Renamed 0
+    Push "rollback"
+    Call mantleBack
+    ${If} $R8 == "0"
+      RMDir /r "$INSTDIR.new"
+      StrCpy $R1 "$INSTDIR"
+      StrCpy $R2 "$INSTDIR.new"
+      Call renameFolder
+    ${EndIf}
+    ${If} $Renamed = 1
+    ${OrIf} $Tries >= 3
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${If} $Renamed = 0
+    StrCpy $Reason "a file or window of the new one is in use"
+    ${If} $R8 != "0"
+      StrCpy $Reason "Mantle could not confirm that Windows is back the way it was"
+    ${EndIf}
+    Call broken
+    Return
+  ${EndIf}
+  StrCpy $R1 "$INSTDIR.old"
+  StrCpy $R2 "$INSTDIR"
+  Call renameFolder
+  ${If} $Renamed = 0
+    ; The new copy gets its place again: the Start menu's way back is a file in it.
+    StrCpy $R1 "$INSTDIR.new"
+    StrCpy $R2 "$INSTDIR"
+    Call renameFolder
+    StrCpy $Reason "a file of the old one is in use"
+    Call broken
+    Return
+  ${EndIf}
+  StrCpy $Result "rolled-back"
+  Call writeResult
+  SetErrorLevel 4
+  Call startMantle
+  RMDir /r "$INSTDIR.new"   ; what is still in use is deleted by the next setup
+FunctionEnd
+
+; Nothing was changed. In: $R9, the reason for the box, and $Reason, the one for an update's result.
 Function refuse
   RMDir /r "$INSTDIR.new"
+  ${If} $UpdateId != ""
+    Call refuseUpdate
+  ${EndIf}
   MessageBox MB_OK|MB_ICONSTOP "$R9$\r$\n$\r$\nNothing was replaced. If Mantle was running it was closed: start it again from the Start menu." /SD IDOK
   SetErrorLevel 3
   Quit
@@ -152,6 +348,16 @@ FunctionEnd
 Function .onInit
   ; One place only: the uninstaller removes this folder whole, so it is never one somebody typed (/D=).
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Mantle"
+  Call readUpdate
+  ${If} $UpdateId != ""
+    ; The very same update twice: the first one writes the result, so this one says nothing.
+    System::Call 'kernel32::CreateMutex(p 0, i 1, t "MantleSetup-$UpdateId") p .r0 ?e'
+    Pop $1
+    ${If} $1 = 183
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
+  ${EndIf}
   Call begin
   ReadRegStr $0 HKCU "${INSTALL_ENTRY}" "InstallLocation"
   ${If} $0 != ""
@@ -159,16 +365,34 @@ Function .onInit
     GetFullPathName /SHORT $1 "$0"
     GetFullPathName /SHORT $2 "$INSTDIR"
     ${If} $1 != $2
+      ${If} $UpdateId != ""
+        StrCpy $Reason "another Mantle is installed in a different folder"
+        Call refuseUpdate
+      ${EndIf}
       MessageBox MB_OK|MB_ICONSTOP "Another Mantle is installed in $0. Remove it first (Settings > Apps > Mantle), then run this again.$\r$\n$\r$\nNothing was changed." /SD IDOK
       SetErrorLevel 3
       Quit
     ${EndIf}
+  ${EndIf}
+  ; An update needs an old copy to go back to (Mantle.old: an earlier run was cut off between its two renames).
+  ${If} $UpdateId != ""
+  ${AndIfNot} ${FileExists} "$INSTDIR\${EXE}"
+  ${AndIfNot} ${FileExists} "$INSTDIR.old\${EXE}"
+    StrCpy $Reason "there is no installed Mantle to update"
+    Call refuseUpdate
+    SetErrorLevel 3
+    Quit
   ${EndIf}
 FunctionEnd
 
 ; NSIS itself stopped, which it can only do while unpacking: both places that unpack come before the folders are swapped.
 Function .onInstFailed
   RMDir /r "$INSTDIR.new"
+  ${If} $UpdateId != ""
+    StrCpy $Reason "the new files could not be unpacked: the disk may be full, or a virus scanner took one of them"
+    Call refuseUpdate
+    SetErrorLevel 3
+  ${EndIf}
 FunctionEnd
 
 Section "Mantle" SEC_MANTLE
@@ -187,12 +411,19 @@ Section "Mantle" SEC_MANTLE
     StrCpy $R2 "$INSTDIR"
     Call renameFolder
     ${If} $Renamed = 0
+      StrCpy $Reason "a file of an earlier Mantle is in use, and a restart of the PC frees it"
       StrCpy $R9 "An earlier Mantle is still in $INSTDIR.old and could not be moved back. Restart the PC, then run this again."
       Call refuse
     ${EndIf}
   ${EndIf}
   RMDir /r "$INSTDIR.old"
   RMDir /r "$INSTDIR.new"
+  ; What cannot be deleted there would only stop the swap below, after all the unpacking, with the wrong reason.
+  ${If} $UpdateId != ""
+  ${AndIf} ${FileExists} "$INSTDIR.old\*.*"
+    StrCpy $Reason "a file of an earlier Mantle is in use, and a restart of the PC frees it"
+    Call refuse
+  ${EndIf}
 
   ; The new copy, beside the old one.
   DetailPrint "Unpacking Mantle"
@@ -205,6 +436,7 @@ Section "Mantle" SEC_MANTLE
   ${OrIfNot} ${FileExists} "$INSTDIR.new\${EXE}"
   ${OrIfNot} ${FileExists} "$INSTDIR.new\${UNINSTALLER}"
   ${OrIfNot} ${FileExists} "$INSTDIR.new\tools\restore-windows-native.ps1"
+    StrCpy $Reason "the new files could not be unpacked: the disk may be full, or a virus scanner took one of them"
     StrCpy $R9 "Mantle's files could not be unpacked into $INSTDIR.new. The disk may be full, or a virus scanner took one of them."
     Call refuse
   ${EndIf}
@@ -222,6 +454,7 @@ Section "Mantle" SEC_MANTLE
     StrCpy $R2 "$INSTDIR.old"
     Call renameFolder
     ${If} $Renamed = 0
+      StrCpy $Reason "a file or window of Mantle's folder is in use"
       StrCpy $R9 "A file or window of $INSTDIR is in use, so Mantle could not be replaced. Close it, then run this again."
       Call refuse
     ${EndIf}
@@ -235,13 +468,28 @@ Section "Mantle" SEC_MANTLE
     ${If} ${FileExists} "$INSTDIR.old\*.*"
       Call renameFolder
       ${If} $Renamed = 0
+        ${If} $UpdateId != ""
+          StrCpy $Reason "its files are in use"
+          Call broken
+          Return
+        ${EndIf}
         MessageBox MB_OK|MB_ICONSTOP "The new Mantle could not be put in place, and the old one could not be moved back: it is in $INSTDIR.old. Windows itself is back the way it was. Restart the PC, then run this again." /SD IDOK
         SetErrorLevel 3
         Quit
       ${EndIf}
     ${EndIf}
+    StrCpy $Reason "the new files are in use: a virus scanner may be reading them"
     StrCpy $R9 "The new Mantle's files are in use (a virus scanner may be reading them), so they could not be put in place. Run this again in a minute."
     Call refuse
+  ${EndIf}
+  ; An update: from here the old copy is one rename away until the new one is proven, and nothing else is written yet.
+  ${If} $UpdateId != ""
+    StrCpy $Swapped 1
+    Call prove
+    ${If} $Proven = 0
+      Call putOldBack
+      Return
+    ${EndIf}
   ${EndIf}
   RMDir /r "$INSTDIR.old"
   ${If} ${FileExists} "$INSTDIR.old\*.*"
@@ -301,6 +549,11 @@ Section "Mantle" SEC_MANTLE
   ; No flags: Mantle asks its first-start question, or goes on if it was answered before. A silent install starts nothing.
   ${IfNot} ${Silent}
     Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+  ; An update has it running already. Last of all: Mantle empties UPDATE_DIR when it has read this.
+  ${If} $UpdateId != ""
+    StrCpy $Result "ok"
+    Call writeResult
   ${EndIf}
 SectionEnd
 
