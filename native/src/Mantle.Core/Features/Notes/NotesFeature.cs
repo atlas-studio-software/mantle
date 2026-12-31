@@ -321,6 +321,15 @@ public sealed class NotesFeature : IFeature
         if (closes && _open) { _blurClosedAt = Now(); Close(false, "blur"); }
     }
 
+    /// Unsaved text saves at once, as when the pad loses the keyboard, through the same gate.
+    public void SaveNow()
+    {
+        if (!_stopped && Pad.Dirty) { _auto.Sent(); Flush("update", force: false); }
+    }
+
+    /// Is there text that is not in its file, in the pad or waiting for a rest to end?
+    public static bool Unsaved => _carry != null || Current?.Pad.Dirty == true;
+
     void LoadFile()
     {
         var l = _store.Load();

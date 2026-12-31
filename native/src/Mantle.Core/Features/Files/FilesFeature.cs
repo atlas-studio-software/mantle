@@ -129,6 +129,8 @@ public sealed partial class FilesFeature : IFeature
 
     internal int WindowCount => _wins.Count;
     internal int JobCount => _jobs.Count;
+    /// Does a copy, a move or another change to files still run (host thread)? One goes on when its window closes; reading does not count.
+    public static bool Working => Current?._jobs.Values.Any(j => j.Kind == "op") == true;
     long Now() => _clock.Time.GetUtcNow().ToUnixTimeMilliseconds();
 
     public ValueTask InstallAsync(IFeatureContext ctx)

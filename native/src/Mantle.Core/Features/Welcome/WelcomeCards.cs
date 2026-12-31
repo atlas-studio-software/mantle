@@ -75,7 +75,7 @@ public static class WelcomeCards
     public static bool UpdateChecks => Commands.Catalogs.Features.Any(f => f.Name == "updates");
 
     public static string FootFor(bool updateChecks) => updateChecks
-        ? "On its own, Mantle checks GitHub for updates 2 minutes after it starts and every 6 hours, and the top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. Untick either under Features in the tray: Check for Mantle updates, Top menu bar."
+        ? "On its own, Mantle checks GitHub for updates 2 minutes after it starts and every 6 hours. An installed Mantle installs them when nobody uses the PC (Settings: Install updates by itself). The top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. Untick either under Features in the tray: Check for Mantle updates, Top menu bar."
         : "On its own, the top bar’s PING pings AWS and Akamai/Linode servers every 2 seconds while it shows. To stop it, untick Top menu bar under Features in the tray. This version does not look for updates by itself.";
 
     // ---- card 2 ----

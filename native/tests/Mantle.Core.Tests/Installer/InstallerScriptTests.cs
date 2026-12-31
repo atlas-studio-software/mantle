@@ -61,8 +61,15 @@ public class InstallerScriptTests
         Assert.Matches(@"/SD IDCANCEL IDRETRY again\s+RMDir /r ""\$LOCALAPPDATA\\Programs\\Mantle\.new""\s+SetErrorLevel 3\s+Quit", back);
 
         string[] lines = nsi.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        // the one box that does wait, silent or not: an update left the PC with no Mantle at all, and somebody has to be told
+        string[] waits = lines.Where(l => l.StartsWith("MessageBox ", StringComparison.Ordinal) && !l.Contains(" /SD ", StringComparison.Ordinal)).ToArray();
+        if (nsi.Contains("Function broken", StringComparison.Ordinal)) {
+            string broken = Between(nsi, "Function broken", "FunctionEnd");
+            Assert.Contains(Assert.Single(waits), broken);
+            Assert.Matches(@"Call writeResult\s+SetErrorLevel 5\s+MessageBox ", broken);   // the result is written before anybody has to press OK
+        } else Assert.Empty(waits);
         for (int i = 0; i < lines.Length; i++) {
-            if (lines[i].StartsWith("MessageBox ", StringComparison.Ordinal)) Assert.Matches(@" /SD ID(OK|CANCEL)\b", lines[i]);   // a silent run never waits for a person
+            if (lines[i].StartsWith("MessageBox ", StringComparison.Ordinal) && !waits.Contains(lines[i])) Assert.Matches(@" /SD ID(OK|CANCEL)\b", lines[i]);   // a silent run never waits for a person
             // the one Quit that is not a failure: the person's own Cancel on "Remove Mantle?"
             if (lines[i] == "Quit") Assert.True(lines[i - 1] == "SetErrorLevel 3" || lines[i - 1].Contains("Remove Mantle?"), "a Quit with no code after: " + lines[i - 1]);
         }
@@ -137,7 +144,14 @@ public class InstallerScriptTests
     {
         string nsi = Nsi();
         Assert.Matches(@"\$\{IfNot\} \$\{Silent\}\s+Exec '""\$INSTDIR\\\$\{EXE\}""'\s+\$\{EndIf\}", Setup(nsi));
-        Assert.Single(Regex.Matches(nsi, @"(?m)^\s*Exec\w* "));
+        // the only other start is the one of an update, which had closed Mantle; it is reached with an update's id only
+        int updates = 0;
+        if (nsi.Contains("Function startMantle", StringComparison.Ordinal)) {
+            Assert.Equal(@"Exec '""$INSTDIR\${EXE}""'", Assert.Single(Regex.Matches(Between(nsi, "Function startMantle", "FunctionEnd"), @"(?m)^\s*Exec\w* .*$")).Value.Trim());
+            Assert.DoesNotContain("Call startMantle", Setup(nsi));
+            updates = 1;
+        }
+        Assert.Equal(1 + updates, Regex.Matches(nsi, @"(?m)^\s*Exec\w* ").Count);
         Assert.Contains("-Uninstall -OnlyIfExe \"$INSTDIR\\${EXE}\"", Uninstall(nsi));
     }
 

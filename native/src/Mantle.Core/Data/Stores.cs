@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Linq;
 using System.Threading;
 using Mantle.Core.Logging;
 using Mantle.Core.Platform;
@@ -41,6 +43,12 @@ public sealed class Stores : IStores, IDisposable
             if (!_open.TryGetValue(spec.Name, out var s)) _open[spec.Name] = s = new JsonStore(_root, spec, _files, _log);
             return s;
         }
+    }
+
+    /// Done when every write asked of any open file so far has landed (or failed). Never faults, and writes nothing itself.
+    public Task WrittenAsync()
+    {
+        lock (_open) return Task.WhenAll(_open.Values.Select(s => s.Behind).ToArray());
     }
 
     /// Re-read every open file whose stamp moved since it was last read or written, and tell its listeners.
