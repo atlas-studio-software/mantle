@@ -6,11 +6,13 @@ using Microsoft.Win32;
 
 namespace Mantle.Core.Features.LookAway;
 
-/// <summary>How many other apps use the camera now, and whether this one does. Never which: only counts leave here.</summary>
+/// <summary>How many other apps use the camera (or the microphone) now, and whether this one does. Never which: only counts leave here.</summary>
 /// <param name="Error">Why Windows' record could not be read, or null.</param>
 public readonly record struct CameraUse(int Others, bool Self, string? Error = null)
 {
-    private const string Record = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam", Desktop = "NonPackaged";
+    /// <summary>Windows keeps one record for each kind, and both have the same shape.</summary>
+    internal const string Records = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\", Webcam = "webcam", Microphone = "microphone";
+    private const string Desktop = "NonPackaged";
 
     /// <summary>One app in Windows' record. A desktop app's key is its file path with # for \.</summary>
     internal readonly record struct Entry(string Key, bool Packaged, long Start, long Stop);
@@ -29,13 +31,21 @@ public readonly record struct CameraUse(int Others, bool Self, string? Error = n
         return new(others, self);
     }
 
-    /// <summary>Asks Windows' record. Only a live run may (the App passes this only then).</summary>
-    public static CameraUse Read()
+    /// <summary>Is it in use by anyone, this app too? Null = the record could not be read.</summary>
+    public bool? InUse => Error != null ? null : Others > 0 || Self;
+
+    /// <summary>Asks Windows' record of the camera. Only a live run may (the App passes this only then).</summary>
+    public static CameraUse Read() => Read(Webcam);
+
+    /// <summary>The same of the microphone. Only a live run may.</summary>
+    public static CameraUse ReadMicrophone() => Read(Microphone);
+
+    private static CameraUse Read(string kind)
     {
         try
         {
             var all = new List<Entry>();
-            using RegistryKey? root = Registry.CurrentUser.OpenSubKey(Record);
+            using RegistryKey? root = Registry.CurrentUser.OpenSubKey(Records + kind);
             if (root == null) return new(0, false, "Windows keeps no record of it");
             foreach (string name in root.GetSubKeyNames()) if (name != Desktop) Add(root, name, true);
             using RegistryKey? desktop = root.OpenSubKey(Desktop);
