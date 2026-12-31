@@ -199,12 +199,8 @@ internal sealed class ShotOverlayWindow
         return at;
     }
 
-    /// The keyboard to this page; raise: and the foreground, which a --test run never takes.
-    public void TakeKeyboard(bool raise)
-    {
-        if (raise) _ = Focus.Raise(Hwnd);
-        _page.Focus(FocusState.Programmatic);
-    }
+    /// The keyboard to this page, for when its window is in front (the surface asks for that: Front).
+    public void TakeKeyboard() => _page.Focus(FocusState.Programmatic);
 
     /// Off the screen at once (cloaked first, so Windows plays no animation), its picture dropped.
     public void Park(bool keepCloaked)

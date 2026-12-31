@@ -69,7 +69,9 @@ internal sealed partial class ShotCardSurface
         Aim();
         MoveWindow();
         _lift.Y = _flat ? 0 : -LiftNow;
+        _parts?.Mark("the window placed");
         _root.UpdateLayout();
+        _parts?.Mark("UpdateLayout");
         Settle();
         Follow();
     }
