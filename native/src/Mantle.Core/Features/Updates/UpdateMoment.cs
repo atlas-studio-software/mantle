@@ -19,9 +19,11 @@ public sealed record UpdateMoment
     public bool? FullScreen { get; init; }
     /// Mantle rests because a game runs, also when the game is not in front.
     public bool? Resting { get; init; }
-    /// The screen is locked, or another person's session is the one in front.
+    /// The screen is locked or off, or another person's session is the one in front. The new Mantle has to draw its bar to count as
+    /// started, and it cannot while the screen is off.
     public bool? Away { get; init; }
-    /// The screen is recorded, or clips are kept.
+    /// A screen recording is under way, or a clip is being written to its file. The clip feature only being on does not count:
+    /// it is on all day, so no moment would ever be good.
     public bool? Recording { get; init; }
     public bool? Camera { get; init; }
     public bool? Microphone { get; init; }
@@ -41,7 +43,7 @@ public sealed record UpdateMoment
     /// Windows is shutting down, restarting or signing out.
     public bool? Ending { get; init; }
 
-    public const double IdleFor = 5 * 60, TimerWithin = 5 * 60, UpFor = 10 * 60;
+    public const double IdleFor = 2 * 60, ControllerFor = 5 * 60, TimerWithin = 5 * 60, UpFor = 10 * 60;
     public const int BatteryLeast = 30;
 
     /// <summary>The first reason not to install now, in plain words; null = go. <paramref name="asked"/>: somebody pressed "Update now",
@@ -52,13 +54,13 @@ public sealed record UpdateMoment
         var m = moment;
         if (m.Ending == true) return "Windows is shutting down or signing out";
         if (Playing(m) is { } game) return game;
-        if (m.Recording == true) return "the screen is being recorded";
+        if (m.Recording == true) return "the screen is being recorded, or a clip is being saved";
         if (!string.IsNullOrEmpty(m.HalfDone)) return m.HalfDone;
         if (asked) return null;
-        if (m.Away == true) return "the screen is locked, or somebody else is signed in";
+        if (m.Away == true) return "the screen is locked or off, or somebody else is signed in";
         if (m.UpSeconds < UpFor) return "Mantle started less than 10 minutes ago";
-        if (m.IdleSeconds < IdleFor) return "the PC was used in the last 5 minutes";
-        if (m.ControllerSeconds < IdleFor) return "a controller was used in the last 5 minutes";
+        if (m.IdleSeconds < IdleFor) return "the PC was used in the last 2 minutes";
+        if (m.ControllerSeconds < ControllerFor) return "a controller was used in the last 5 minutes";
         if (m.Camera == true) return "the camera is in use";
         if (m.Microphone == true) return "the microphone is in use";
         if (m.Sound == true) return "sound is playing";

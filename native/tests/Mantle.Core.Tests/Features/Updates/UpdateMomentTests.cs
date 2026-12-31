@@ -11,7 +11,7 @@ public class UpdateMomentTests
     /// Nothing is going on, and everything is known.
     internal static readonly UpdateMoment Quiet = new()
     {
-        IdleSeconds = 300, ControllerSeconds = 300, FullScreen = false, Resting = false, Away = false, Recording = false, Camera = false, Microphone = false, Sound = false,
+        IdleSeconds = 120, ControllerSeconds = 300, FullScreen = false, Resting = false, Away = false, Recording = false, Camera = false, Microphone = false, Sound = false,
         TimerSeconds = double.PositiveInfinity, HalfDone = "", OnBattery = false, BatteryPercent = 100, Metered = false, UpSeconds = 600, Ending = false,
     };
 
@@ -21,11 +21,11 @@ public class UpdateMomentTests
         ["ending"] = (Quiet with { Ending = true }, "Windows is shutting down or signing out", true),
         ["full"] = (Quiet with { FullScreen = true }, "a game or something full screen is on", true),
         ["resting"] = (Quiet with { Resting = true }, "a game is running", true),
-        ["recording"] = (Quiet with { Recording = true }, "the screen is being recorded", true),
+        ["recording"] = (Quiet with { Recording = true }, "the screen is being recorded, or a clip is being saved", true),
         ["half"] = (Quiet with { HalfDone = "a note is being written" }, "a note is being written", true),
-        ["away"] = (Quiet with { Away = true }, "the screen is locked, or somebody else is signed in", false),
+        ["away"] = (Quiet with { Away = true }, "the screen is locked or off, or somebody else is signed in", false),
         ["young"] = (Quiet with { UpSeconds = 599 }, "Mantle started less than 10 minutes ago", false),
-        ["used"] = (Quiet with { IdleSeconds = 299 }, "the PC was used in the last 5 minutes", false),
+        ["used"] = (Quiet with { IdleSeconds = 119 }, "the PC was used in the last 2 minutes", false),
         ["controller"] = (Quiet with { ControllerSeconds = 299 }, "a controller was used in the last 5 minutes", false),
         ["camera"] = (Quiet with { Camera = true }, "the camera is in use", false),
         ["microphone"] = (Quiet with { Microphone = true }, "the microphone is in use", false),
