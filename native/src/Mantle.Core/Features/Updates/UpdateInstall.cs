@@ -66,6 +66,7 @@ public sealed class UpdateInstall : IAsyncDisposable
 
     UpdateRelease? _release;
     CancellationTokenSource? _fetching;
+    readonly CancellationTokenSource _end = new();                   // Mantle closes: nothing is waited for any more
     Task<string?> _last = Task.FromResult<string?>(null);            // the last work on the installer's file; the next one waits for it
     Task _starting = Task.CompletedTask;
     IDisposable? _timer, _still;
@@ -154,7 +155,8 @@ public sealed class UpdateInstall : IAsyncDisposable
         {
             // a download that began by itself is joined; if a game or metered data stopped that one, it is asked for again
             for (int i = 0; Ready is null || !Same(release); i++)
-                if (await Fetch(release, true) is { } why && (i > 0 || !PutOff)) return why;
+                if (State.Stage == UpdateStage.Starting) return $"Mantle {State.Tag} is being installed already";   // another "Update now" waited for the same download
+                else if (await Fetch(release, true) is { } why && (i > 0 || !PutOff)) return why;
                 else if (i > 1) return Stopped;
             _timer?.Dispose();
             _timer = null;
@@ -238,7 +240,7 @@ public sealed class UpdateInstall : IAsyncDisposable
     void Arm()
     {
         _timer?.Dispose();
-        _timer = !_gone && _alone && Ready is not null ? _clock.Later(Every, Minute) : null;
+        _timer = !_gone && _alone && Ready is { } r && !_spent.Contains(r.Tag) ? _clock.Later(Every, Minute) : null;
     }
 
     async void Minute()
@@ -260,7 +262,7 @@ public sealed class UpdateInstall : IAsyncDisposable
     {
         try
         {
-            var m = await _parts.Moment().WaitAsync(Patience, _clock.Time);
+            var m = await _parts.Moment().WaitAsync(Patience, _clock.Time, _end.Token);
             if (!_toldUnknown && m.Unknown is { Count: > 0 } not)
             {
                 _toldUnknown = true;
@@ -270,7 +272,7 @@ public sealed class UpdateInstall : IAsyncDisposable
         }
         catch (Exception e)
         {
-            _log($"the moment was not known ({PlatformWords.Kind(e)})");
+            if (!_gone) _log($"the moment was not known ({PlatformWords.Kind(e)})");
             return NoMoment;
         }
     }
@@ -293,19 +295,20 @@ public sealed class UpdateInstall : IAsyncDisposable
         bool written = false, lost = false;
         try
         {
-            await _parts.Off(async () => held = await _parts.Folder.HoldSetupAsync(r.Size!.Value, r.Sha256!, CancellationToken.None).ConfigureAwait(false));
+            await _parts.Off(async () => held = await _parts.Folder.HoldSetupAsync(r.Size!.Value, r.Sha256!, _end.Token).ConfigureAwait(false));
             if (held is null) (lost, why) = (true, "the downloaded installer is not the file that was checked any more");
             else
             {
                 written = true;   // also when the write breaks half way
                 await _parts.Off(() => { _parts.Folder.Write(UpdateFolder.Pending, was.ToText()); return Task.CompletedTask; });
-                await _parts.Finish().WaitAsync(Patience, _clock.Time);
+                await _parts.Finish().WaitAsync(Patience, _clock.Time, _end.Token);
                 why = await Look(m => UpdateMoment.WhyNot(m, asked));
                 if (_gone) why = "Mantle is closing";
                 else if (!asked && !_alone) why = "it was switched off";
                 if (why is null) why = failed = await _parts.Start(Path.Combine(_parts.Folder.Dir, UpdateSource.Installer), "/S /UPDATE=" + was.Id, _parts.Folder.Dir);
             }
         }
+        catch (OperationCanceledException) when (_gone) { why = "Mantle is closing"; }
         catch (Exception e)
         {
             _log($"the start of the installer broke ({PlatformWords.Kind(e)})");
@@ -378,6 +381,7 @@ public sealed class UpdateInstall : IAsyncDisposable
         _timer?.Dispose();
         _still?.Dispose();
         _fetching?.Cancel();
+        _end.Cancel();
         try { await _starting.WaitAsync(TimeSpan.FromSeconds(3), _clock.Time); }
         catch (Exception e) { _log($"the start of the installer did not end in time ({PlatformWords.Kind(e)})"); }
     }
