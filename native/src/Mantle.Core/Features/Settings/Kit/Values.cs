@@ -129,6 +129,8 @@ public sealed record Look
     public string? Help { get; init; }
     /// A button's words ("Start test" becomes "Stop").
     public string? Text { get; init; }
+    /// What the button says while a press on it is being done ("Updating…"); null = its own words stay.
+    public string? Working { get; init; }
     public Tone? Tone { get; init; }
     public IReadOnlyList<Option>? Options { get; init; }
     public IReadOnlyList<ListItem>? Items { get; init; }

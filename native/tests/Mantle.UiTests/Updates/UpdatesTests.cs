@@ -16,7 +16,7 @@ namespace Mantle.UiTests.Updates;
 public class UpdatesTests
 {
     const string Banners = "Mantle notifications", Tag = PretendGitHub.Tag, TrayRow = "Update Mantle to " + Tag;
-    const string Last = "settings.group.about.updates.last", Named = "settings.group.about.updates.offer", Look = "settings.row.about.updates.look", Offer = "settings.row.about.updates.offer", Switch = "settings.row.about.updates.on";
+    const string Last = "settings.group.about.updates.last", Named = "settings.group.about.updates.offer", Looks = "settings.group.about.updates.on", Look = "settings.row.about.updates.look", Offer = "settings.row.about.updates.offer", Switch = "settings.row.about.updates.on";
 
     public TestContext TestContext { get; set; } = null!;
 
@@ -93,6 +93,7 @@ public class UpdatesTests
         Assert.IsTrue(Host.Until(() => k.Name(Last) == "Not looked yet", 5000), "before any look: " + k.Name(Last));
         Assert.IsNull(k.Try(Offer), "there is a new Mantle before anybody looked");
         k.Turns(Switch, true, "at first");
+        Assert.IsTrue(Help(k, Looks).Contains("It asks GitHub for the latest release"), "the switch does not say what it does: " + Help(k, Looks));
 
         // no usable answer: the row says it in words and Look now can be pressed again
         hub.Broken = true;
