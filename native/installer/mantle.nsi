@@ -613,6 +613,14 @@ Section "Uninstall"
     Quit
   ${EndIf}
   RMDir /r "$INSTDIR.old"
+  ; What updates left: Mantle's own files by name. Anything else in there is not Mantle's, and then the folder stays too.
+  Delete "${UPDATE_DIR}\Mantle-Setup.exe"
+  Delete "${UPDATE_DIR}\Mantle-Setup.exe.part"
+  Delete "${UPDATE_DIR}\pending.json"
+  Delete "${UPDATE_DIR}\result-*.txt"
+  Delete "${UPDATE_DIR}\result-*.part"
+  Delete "${UPDATE_DIR}\up-*"
+  RMDir "${UPDATE_DIR}"
   Delete "${MENU}\Mantle.lnk"
   Delete "${MENU}\Restore Windows taskbar.lnk"
   RMDir "${MENU}"
