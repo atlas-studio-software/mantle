@@ -150,6 +150,7 @@ public partial class MantleApp : Application
     FeatureHost? _features;
     TrayController? _tray;
     volatile string? _updateRow;   // "Update Mantle to v1.2.3…" while one is out (lane n-updates)
+    Mantle.App.Features.Updates.UpdateSystem? _updates;   // null: this copy does not install updates itself
     readonly TrayReport.RecentLines _recent = new();   // the report's "warnings and errors this run"
     Mantle.Core.Features.Switcher.SwitcherTray? _switcherTray;   // switcher wiring (lane n-switch-audit): SWI-128
     Mantle.Core.Keys.IGlobalHotkeys? _hotkeys;
@@ -369,10 +370,13 @@ public partial class MantleApp : Application
         // browser, off the host thread; a --test run opens nothing and asks only the pretend GitHub its own test runs.
         parts.Run("updates", "Updates", () => {
             var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
+            // Only the copy the setup made, live, installs updates itself (Features/Updates/UpdateSystem.cs); a test run with the hook pretends to.
+            string? hook = Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable);
+            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, Host.Paths.DataRoot, log);
             Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
                 Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
                 Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
-                TestFile: Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable)));
+                TestFile: hook, Install: _updates?.Parts));
         });
         // ---- end updates wiring
         // ---- switcher wiring (lane n-switcher)
