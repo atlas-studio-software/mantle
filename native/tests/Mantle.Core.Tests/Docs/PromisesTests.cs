@@ -48,6 +48,7 @@ public class PromisesTests
             "native/src/Mantle.Core/Features/Calendar/GcalAuth.cs",              // the sign-in's answer, on this PC
             "native/src/Mantle.Core/Features/Calendar/GcalGoogle.cs",            // Google Calendar, after a sign-in
             "native/src/Mantle.Core/Features/Spotify/SpotifyNet.cs",             // this PC only
+            "native/src/Mantle.Core/Features/Updates/UpdateDownload.cs",         // the newer Mantle's installer, from GitHub only
             "native/src/Mantle.Core/Features/Updates/UpdateNet.cs",              // is there a newer Mantle: one GET at a time, GitHub only
             "sidecar/PingTest.cs",                                               // the ping test, when it is run
             "sidecar/TopbarPing.cs",                                             // the top bar's PING
@@ -58,8 +59,8 @@ public class PromisesTests
         var names = new[] { "schemas.microsoft.com", "www.microsoft.com", "example.com", "proxy.example", "xpui" };   // names in XML, examples and a pattern: nothing is fetched
         Assert.Equal(new[] {
             "accounts.google.com",
-            "api.github.com",                                                    // the newest release's number, never a download
-            "github.com",                                                        // that release's page, opened in the browser
+            "api.github.com",                                                    // the newest release's number, its installer's size and sum
+            "github.com",                                                        // that release's page, opened in the browser, and its installer
             "i.scdn.co", "oauth2.googleapis.com", "speed.cloudflare.com", "speedtest.{dc}.linode.com",
             "www.bing.com", "www.google.com",                                    // a search, opened in the browser
             "www.googleapis.com",

@@ -174,7 +174,7 @@ public class UpdatesFeatureTests
     public void The_Electron_Mantles_own_settings_are_read_and_its_other_keys_are_left_alone() => T(async s =>
     {
         long until = s.R.Time.GetUtcNow().ToUnixTimeMilliseconds() + 3_600_000;
-        s.Kept.Put("cache", JsonNode.Parse("{\"etag\":\"e9\",\"at\":1700000000000,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"https://example.com/r\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"https://example.com/s.exe\",\"setupWhy\":null}}"));
+        s.Kept.Put("cache", JsonNode.Parse("{\"etag\":\"e9\",\"at\":1700000000000,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"https://example.com/r\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"https://example.com/s.exe\",\"setupWhy\":null,\"size\":null,\"digest\":null}}"));
         s.Kept.Put("laterTag", "v2.0.0");
         s.Kept.Put("laterUntil", until);
         s.Kept.Put("skipTag", "v1.9.0");
