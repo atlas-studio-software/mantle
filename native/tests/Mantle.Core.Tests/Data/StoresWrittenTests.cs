@@ -23,7 +23,7 @@ public class StoresWrittenTests
         foreach (var (s, name) in open.Zip(Names))
         {
             Assert.Equal(0, s.WritesBehind);
-            Assert.Equal(20, (int)JsJson.Parse(File.ReadAllText(d.File(name)))!["n"]!);
+            Assert.Equal(20.0, (double)JsJson.Parse(File.ReadAllText(d.File(name)))!["n"]!);
         }
     }
 
