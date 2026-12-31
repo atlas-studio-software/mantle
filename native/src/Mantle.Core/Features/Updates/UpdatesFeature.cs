@@ -15,12 +15,15 @@ namespace Mantle.Core.Features.Updates;
 
 /// <summary>
 /// [Feature("updates")] (lib/features/updates.js for a copy installed with Mantle-Setup.exe): "a new Mantle is out".
-/// It looks 2 min after start and every 6 h, 30 min after a failure, and when GitHub says after its limit. Mantle never
-/// downloads or runs anything itself: the banner opens the installer or the release page in the browser.
+/// It looks 2 min after start and every 6 h, 30 min after a failure, and when GitHub says after its limit.
+/// With what the app gives for it (<see cref="UpdateParts"/>) and the switch <c>auto</c> on, a newer release is fetched, checked
+/// against the size and sum GitHub gives, and installed at a quiet moment (<see cref="UpdateInstall"/>); what came of it is read
+/// at the next start (<see cref="UpdateAfter"/>). Otherwise, and for a version that failed (<see cref="UpdateFails"/>), the banner
+/// opens the installer or the release page in the browser.
 /// Not in the way: while a game or something full screen is on nothing is asked (<see cref="InTheWay"/>), and the offer waits
 /// because the toasts surface holds Mantle's own banners then. After sleep a due look waits a minute for the network.
 /// A failed look is this feature's health; switched off, a test run and no-updates.local are not faults.
-/// Commands: updates.state / check / show / update (refuses) / resume. Event: updates.state.
+/// Commands: updates.state / check / show / update (now) / auto {on} / resume. Event: updates.state.
 /// </summary>
 [Feature("updates", "Check for Mantle updates", true)]
 public sealed class UpdatesFeature : IFeature
@@ -31,6 +34,13 @@ public sealed class UpdatesFeature : IFeature
     public const string OffSwitch = "Update checks are turned off", OffTest = "This is a test run, which never checks for updates",
         OffFolder = "Updates are turned off for this copy (" + OptOut + " is in its folder)",
         Refuses = "Mantle was not updated: this copy was installed with " + UpdateSource.Installer + "; download the new installer instead";
+    /// "Install updates by itself", until somebody chooses.
+    public const bool AutoDefault = true;
+    /// An installer that has waited this long for a quiet moment is worth a word.
+    public static readonly TimeSpan Waited = TimeSpan.FromDays(3);
+    public const string Unfinished = "the last update is still being finished; try again in a few minutes";
+    /// How often the folder is looked at while an update may still be under way.
+    static readonly TimeSpan Settling = TimeSpan.FromSeconds(5);
     /// A look that comes this long after it was due means the PC slept.
     static readonly TimeSpan Slept = TimeSpan.FromSeconds(10);
 
@@ -39,8 +49,9 @@ public sealed class UpdatesFeature : IFeature
     /// <param name="Tray">The tray's row, or null for none.</param>
     /// <param name="Step">A line for update.log.</param>
     /// <param name="TestFile">What MANTLE_UPDATE_TEST says.</param>
+    /// <param name="Install">What it takes to install an update; null for a copy the installer did not make. A test run without the hook never uses it.</param>
     public sealed record Host(HostClock? Clock = null, IUpdateWeb? Web = null, OwnBanners? Banners = null, Func<string, Task<string?>>? Open = null,
-        Action<string?>? Tray = null, Action<string>? Step = null, string? TestFile = null, string? Version = null, string? AppDir = null);
+        Action<string?>? Tray = null, Action<string>? Step = null, string? TestFile = null, string? Version = null, string? AppDir = null, UpdateParts? Install = null);
 
     static Host? _configured;
     public static void Configure(Host h) => _configured = h;
@@ -64,6 +75,15 @@ public sealed class UpdatesFeature : IFeature
     CancellationTokenSource? _asking;    // one look at a time
     Task<UpdateView>? _look;
     bool _resting, _held, _stopped;
+    UpdateParts? _parts;
+    UpdateInstall? _install;             // null: this copy only offers
+    UpdateFails _fails = new();
+    UpdateRelease? _release;             // the one the last good look found
+    UpdateAfter? _after;                 // what this start found out about an update before it
+    string? _said, _noSum, _readyTag;    // the update that was already reported; the tag whose missing sum was logged; the installer that is here
+    double _readyAt;
+    bool _auto = AutoDefault, _settled;
+    IDisposable? _waited;
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
 
@@ -95,11 +115,13 @@ public sealed class UpdatesFeature : IFeature
         _off = ctx.Flags.Test && hook is null ? OffTest : File.Exists(Path.Combine(_h.AppDir ?? AppContext.BaseDirectory, OptOut)) ? OffFolder : null;
         _cards = new UpdateBanners(_h.Banners ?? new OwnBanners(), new Later(ctx.Settings), Open, new HostToastClock(_clock), Said);
 
+        Prepare(hook is not null);
         ctx.Replay(StateEvent, () => El(State()));
         ctx.Command("state", _ => Done(State()));
         ctx.Command("check", Check);
         ctx.Command("show", ShowAgain);
-        ctx.Command("update", _ => new ValueTask<CommandResult>(CommandResult.Fail(Refuses)));
+        ctx.Command("update", UpdateNow);
+        ctx.Command("auto", Auto);
         ctx.Command("resume", _ => { Resumed(); return Done(new JsonObject { ["ok"] = true }); });
         ctx.OnEnabled(Switched);
         if (ctx is IFeatureHostAccess more) more.OnRest(s => Rests(s.On));
@@ -112,13 +134,14 @@ public sealed class UpdatesFeature : IFeature
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask StopAsync(FeatureStop stop)
+    public async ValueTask StopAsync(FeatureStop stop)
     {
         _stopped = true;
         Disarm();
+        _waited?.Dispose();
         _cards.Dispose();
         Row(null);
-        return ValueTask.CompletedTask;
+        if (_install is not null) await _install.DisposeAsync();
     }
 
     // ---- what is known, and who is told
@@ -151,6 +174,7 @@ public sealed class UpdatesFeature : IFeature
             ["downloadWhy"] = _view.DownloadWhy, ["page"] = _view.Page, ["checkedAt"] = _view.CheckedAt, ["retryAt"] = _view.RetryAt,
         },
         ["nextAt"] = _timer is null ? null : _due.ToUnixTimeMilliseconds(), ["posted"] = _cards.Posted, ["log"] = UpdateLog.Name,
+        ["install"] = Installing(),
     };
 
     static ValueTask<CommandResult> Done(JsonObject o) => new(CommandResult.Success(El(o)));
@@ -213,6 +237,7 @@ public sealed class UpdatesFeature : IFeature
     void Rests(bool on)
     {
         _resting = on;
+        if (on) _install?.Rest();
         if (!on && _held && !_stopped) Arm(UpdatePace.Soon);
     }
 
@@ -237,6 +262,7 @@ public sealed class UpdatesFeature : IFeature
             Take(new UpdateView(UpdateStatus.Off, OffSwitch));   // first: a look stopped by Disarm answers with what is known now
             Disarm();
             _cards.Drop();
+            _install?.Drop();
             Row(null);
         }
         Said(on ? "update checks were turned on" : "update checks were turned off");
@@ -252,8 +278,7 @@ public sealed class UpdatesFeature : IFeature
         Tell();
         var v = await look;
         if (_stopped || !_ctx.Enabled || v.Status == UpdateStatus.Off) return v;
-        _cards.Show(v, asked);
-        Row(_cards.TrayRow);
+        Act(v, asked);
         Tell();
         return v;
     }
@@ -274,6 +299,7 @@ public sealed class UpdatesFeature : IFeature
                 _ctx.Log($"the answer was not kept ({bad.Reason}), so the next check asks for all of it again");
             if (asking.IsCancellationRequested) return _view;
             Take(v);
+            if (save is not null) _release = save.Release;
             Said($"looked: {v.Word}: {v.Reason}");
             Arm(_pace.After(v, Now.ToUnixTimeMilliseconds()));
             return v;
@@ -288,6 +314,220 @@ public sealed class UpdatesFeature : IFeature
         if (!_ctx.Enabled) return CommandResult.Fail(OffSwitch);
         var v = await Look(true);
         if (v.Status is UpdateStatus.Error or UpdateStatus.Off) return CommandResult.Fail(v.Reason);
+        return CommandResult.Success(El(State()));
+    }
+
+    // ---- installing it
+
+    void Prepare(bool hooked)
+    {
+        _auto = _ctx.Settings.TryGet("auto", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False ? on.GetBoolean() : AutoDefault;
+        _parts = _ctx.Flags.Test && !hooked ? null : _h.Install;
+        if (_parts is null) { _settled = true; return; }
+        _fails = UpdateFails.Read(_ctx.Settings.TryGet("failed", out var f) ? f : null);
+        _said = Word("said");
+        _readyTag = Word("readyTag");
+        _readyAt = _ctx.Settings.TryGet("readyAt", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetDouble(out double ms) ? ms : 0;
+        _install = new UpdateInstall(_parts, _parts.Download ?? new UpdateDownload(_from, hooked), _clock, _version, Said, Tell, Told);
+        Settle(_parts);
+    }
+
+    string? Word(string key) => _ctx.Settings.TryGet(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    JsonObject Installing()
+    {
+        var s = _install?.State;
+        bool ready = s?.Stage == UpdateStage.Ready && s.Tag == _readyTag;
+        return new()
+        {
+            ["can"] = _install is not null, ["auto"] = _auto, ["itself"] = Itself(_view), ["byHand"] = ByHand(_view),
+            ["step"] = s?.Word ?? "none", ["tag"] = s?.Tag, ["reason"] = s?.Why, ["finishing"] = !_settled,
+            ["readyAt"] = ready ? (long)_readyAt : null, ["waited"] = ready && Now.ToUnixTimeMilliseconds() - _readyAt >= Waited.TotalMilliseconds,
+            ["after"] = _after is not { Was: { } w } a ? null : new JsonObject
+            {
+                ["kind"] = a.Kind switch
+                {
+                    UpdateOutcome.Updated => "updated", UpdateOutcome.RolledBack => "rolled-back", UpdateOutcome.Refused => "refused",
+                    UpdateOutcome.Broken => "broken", _ => "cut-off",
+                },
+                ["from"] = w.From, ["to"] = w.To, ["tag"] = w.Tag, ["reason"] = a.Why,
+            },
+        };
+    }
+
+    /// Why Mantle does not install this release by itself although it would like to; null: nothing to say.
+    string? ByHand(UpdateView v) => _install is null || v.Status != UpdateStatus.Available || v.Tag is null || _release?.Tag != v.Tag ? null
+        : _release.NoSum ?? _fails.GivenUp(v.Tag);
+
+    bool Itself(UpdateView v) => _install is not null && _auto && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && ByHand(v) is null;
+
+    /// What a look found, put to work: Mantle installs it, or the offer is shown.
+    void Act(UpdateView v, bool asked)
+    {
+        bool itself = Itself(v);
+        string? gaveUp = _install is not null && _auto && v.Tag is not null ? _fails.GivenUp(v.Tag) : null;
+        _cards.Show(v, asked, itself, gaveUp);
+        Row(_cards.TrayRow);
+        if (_install is null || v.Status == UpdateStatus.Error) return;   // a failed look says nothing about an installer that is here
+        if (itself) { if (_settled) Hand(_release!); return; }
+        _install.Drop();
+        if (_auto && v.Status == UpdateStatus.Available && _release?.Tag == v.Tag && _release!.NoSum is { } no && _noSum != v.Tag)
+        {
+            _noSum = v.Tag;
+            Said("not installed by itself: " + no);
+        }
+    }
+
+    async void Hand(UpdateRelease r)
+    {
+        try
+        {
+            await _install!.TakeAsync(r);
+            if (_stopped || !_install.PutOff || _timer is null) return;
+            _held = true;   // after a game it is asked for again at once
+            if (_due - Now > UpdatePace.Retry) Arm(UpdatePace.Retry);
+        }
+        catch (Exception e) { _ctx.Log($"the update could not be taken on ({PlatformWords.Kind(e)})"); }
+    }
+
+    async Task Told(UpdateTold what, string tag, string? why, string? id)
+    {
+        if (what == UpdateTold.Fetched)
+        {
+            _fails.Fetched(tag);
+            if (_readyTag != tag) (_readyTag, _readyAt) = (tag, Now.ToUnixTimeMilliseconds());
+            _waited?.Dispose();
+            var left = TimeSpan.FromMilliseconds(_readyAt - Now.ToUnixTimeMilliseconds()) + Waited;
+            _waited = left > TimeSpan.Zero && left <= Waited && !_stopped ? _clock.Later(left, Tell) : null;
+        }
+        else if (what == UpdateTold.FetchFailed) _fails.Fetch(tag, why!);
+        else { _fails.Stop(tag, why!); _said = id ?? _said; }
+        await Remember();
+        if (!_stopped && _ctx.Enabled && _view.Tag == tag && _fails.GivenUp(tag) is { } gave)
+        {
+            Said($"{tag} is not installed by itself any more: {gave}");
+            Act(_view, false);
+        }
+        Tell();
+    }
+
+    async Task<bool> Remember()
+    {
+        var w = await _ctx.Settings.UpdateAsync(o =>
+        {
+            o["failed"] = _fails.ToJson();
+            o["said"] = _said;
+            o["readyTag"] = _readyTag;
+            o["readyAt"] = (long)_readyAt;
+        });
+        if (!w.Ok) _ctx.Log($"what became of the update was not saved ({w.Reason})");
+        return w.Ok;
+    }
+
+    /// <summary>Was an update under way before this start? Says what became of it, once, and clears the folder. The new copy of an
+    /// update first says that it is up; until all that is over no other update begins.</summary>
+    async void Settle(UpdateParts parts)
+    {
+        var began = Now;
+        bool up = false, waits = false, broke = false;
+        try
+        {
+            for (;;)
+            {
+                try
+                {
+                    var a = await parts.Aside(() => UpdateAfter.Read(parts.Folder, _version, Now.ToUnixTimeMilliseconds()));
+                    if (_stopped) return;
+                    if (a.Kind != UpdateOutcome.Waiting) { await Ended(parts, a); break; }
+                    if (!waits) Said($"an update to {a.Was!.To} is still under way (update {a.Was.Id})");
+                    waits = true;
+                    if (a.Mine && !up)
+                    {
+                        await parts.Up.WaitAsync(_ctx.Stopping);
+                        await parts.Off(() => { parts.Folder.Write(UpdateFolder.UpOf(a.Was!.Id), ""); return Task.CompletedTask; });
+                        up = true;
+                        Said("this Mantle is up, and the installer was told so");
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (!broke) _ctx.Log($"the update folder could not be used ({PlatformWords.Kind(e)})");
+                    broke = true;
+                    if (Now - began > UpdateAfter.Over) break;
+                }
+                await Task.Delay(Settling, _clock.Time, _ctx.Stopping);
+            }
+        }
+        catch (OperationCanceledException) when (_ctx.Stopping.IsCancellationRequested) { return; }
+        catch (Exception e) { _ctx.Log($"the end of the last update could not be found out ({PlatformWords.Kind(e)})"); return; }
+        if (_stopped) return;
+        _settled = true;
+        if (_ctx.Enabled && _view.Status == UpdateStatus.Available) Act(_view, false);
+        Tell();
+    }
+
+    async Task Ended(UpdateParts parts, UpdateAfter a)
+    {
+        bool kept = true;
+        if (a.Kind != UpdateOutcome.Nothing && a.Was is { } w && w.Id != _said)
+        {
+            _after = a;
+            _said = w.Id;
+            string line;
+            switch (a.Kind)
+            {
+                case UpdateOutcome.Updated: _fails.Forget(w.Tag); line = $"Mantle was updated from {w.From} to {w.To}"; break;
+                case UpdateOutcome.RolledBack:
+                    _fails.Never(w.Tag, $"it did not start, so {w.From} was put back");
+                    line = $"Mantle {w.To} did not start, so {w.From} was put back";
+                    break;
+                case UpdateOutcome.Broken:
+                    _fails.Never(w.Tag, $"it did not start, and {w.From} could not be put back: {a.Why}");
+                    line = $"Mantle {w.To} did not start, and {w.From} could not be put back: {a.Why}";
+                    break;
+                case UpdateOutcome.Refused:
+                    _fails.Stop(w.Tag, a.Why!);
+                    line = $"the installer for {w.To} stopped before it changed anything: {a.Why}";
+                    break;
+                default:
+                    _fails.Stop(w.Tag, "the installation was cut off");
+                    line = $"the update to {w.To} was cut off";
+                    break;
+            }
+            Said($"{line} (update {w.Id})");
+            kept = await Remember();   // first: once the folder is empty nobody else knows
+        }
+        if (a.Left && kept && !await parts.Aside(parts.Folder.Clear)) Said("a file of the last update is still in use, so it is deleted later");
+    }
+
+    async ValueTask<CommandResult> UpdateNow(CommandCall c)
+    {
+        if (_install is null) return CommandResult.Fail(Refuses);
+        if (_off is not null) return CommandResult.Fail(_off);
+        if (!_ctx.Enabled) return CommandResult.Fail(OffSwitch);
+        if (!_settled) return CommandResult.Fail("Mantle was not updated: " + Unfinished);
+        if ((_view.Status == UpdateStatus.Available && _release?.Tag == _view.Tag ? _release : _install.Ready) is not { } r) return CommandResult.Fail(_view.Reason);
+        if (r.NoSum is { } no) return CommandResult.Fail($"Mantle was not updated: {no}, so the download could not be checked");
+        Said($"\"Update now\" was pressed for {r.Tag}");
+        string? why = await _install.NowAsync(r);
+        Tell();
+        return why is null ? CommandResult.Success(El(new JsonObject { ["ok"] = true, ["tag"] = r.Tag })) : CommandResult.Fail("Mantle was not updated: " + why);
+    }
+
+    async ValueTask<CommandResult> Auto(CommandCall c)
+    {
+        if (c.Args.ValueKind != JsonValueKind.Object || !c.Args.TryGetProperty("on", out var v) || v.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            return CommandResult.Fail("on must be true or false");
+        bool on = v.GetBoolean();
+        if (await _ctx.Settings.UpdateAsync(o => o["auto"] = on) is { Ok: false } bad) return CommandResult.Fail($"The switch was not saved: {bad.Reason}");
+        if (on != _auto)
+        {
+            _auto = on;
+            Said(on ? "installing updates by itself was turned on" : "installing updates by itself was turned off");
+            if (!on) _install?.Drop();
+            if (_install is not null && _off is null && _ctx.Enabled && _view.Status == UpdateStatus.Available) Act(_view, false);
+            Tell();
+        }
         return CommandResult.Success(El(State()));
     }
 

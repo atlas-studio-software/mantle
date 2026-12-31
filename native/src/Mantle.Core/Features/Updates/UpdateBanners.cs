@@ -37,11 +37,13 @@ public static class UpdateCards
     }
 
     /// The card for a release that is out.
-    public static OwnBannerPost Offer(UpdateView v)
+    /// <param name="byHand">Why Mantle does not install this one by itself any more; null: there is nothing to say about that.</param>
+    public static OwnBannerPost Offer(UpdateView v, string? byHand = null)
     {
         ArgumentNullException.ThrowIfNull(v);
         string tag = v.Tag ?? "the new version", named = !string.IsNullOrEmpty(v.Name) && v.Name != tag ? NoDot(v.Name) + ". " : "", title = $"Mantle {tag} is out";
         string installed = $"{named}This copy was installed with {UpdateSource.Installer}";
+        if (byHand is not null) installed = $"{named}Mantle did not install it by itself: {NoDot(byHand)}. This copy was installed with {UpdateSource.Installer}";
         if (v.Download is not null)
             return Card(title, $"{installed}. Download the new installer and run it: it asks Mantle to put Windows back and quit, installs the update and starts Mantle again.",
                 null, "info", v.Page is null ? [new("download", "Download", true), Later] : [new("download", "Download", true), new("page", "Release page"), Later]);
@@ -64,6 +66,7 @@ public sealed class UpdateBanners(OwnBanners banners, IUpdateLater later, Func<s
 
     readonly Action<string> _log = log ?? (_ => { });
     UpdateView? _view;
+    string? _byHand;
     bool _stopped;
 
     /// The kind of card that is up (null: none), for the state and the tests: "offer" or "link-failed".
@@ -77,23 +80,25 @@ public sealed class UpdateBanners(OwnBanners banners, IUpdateLater later, Func<s
     /// Take the card away (the switch was turned off, or the release is gone).
     public void Drop() { Posted = null; banners.Drop(Key); }
 
-    /// A check came back.
-    public void Show(UpdateView v, bool asked = false)
+    /// <summary>A check came back.</summary>
+    /// <param name="itself">Mantle installs this release by itself: no offer.</param>
+    /// <param name="byHand">Why it does not any more, for the offer.</param>
+    public void Show(UpdateView v, bool asked = false, bool itself = false, string? byHand = null)
     {
         ArgumentNullException.ThrowIfNull(v);
         if (_stopped) return;
-        _view = v;
+        (_view, _byHand) = (v, byHand);
         if (Posted == "link-failed" && !asked) return;   // the reason stays until it is read
-        if (v.Status != UpdateStatus.Available || v.Tag is null) { if (Posted is not null) Drop(); return; }
+        if (v.Status != UpdateStatus.Available || v.Tag is null || itself) { if (Posted is not null) Drop(); return; }
         if (!asked && later.Get() is var l && l.Tag == v.Tag && clock.NowMs < l.UntilMs) return;
-        Post("offer", UpdateCards.Offer(v));
+        Post("offer", UpdateCards.Offer(v, byHand));
     }
 
     /// The tray's row was pressed: the offer comes back whatever "Later" said.
     public (bool Ok, string? Reason) ShowAgain()
     {
         if (_view is not { Status: UpdateStatus.Available } v) return (false, _view?.Reason ?? UpdateView.Idle.Reason);
-        Show(v, true);
+        Show(v, true, byHand: _byHand);
         return (true, null);
     }
 
