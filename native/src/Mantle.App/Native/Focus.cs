@@ -7,6 +7,7 @@
 // the process that received the click is the one that asks, so Windows allows it outright. The
 // attach fallback is kept for the case where it does not.
 using System;
+using System.Diagnostics;
 
 namespace Mantle.App.Native;
 
@@ -36,7 +37,30 @@ internal static class Focus
     {
         if (!Win32.IsWindow(hwnd)) return "window gone";
         if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SW_RESTORE);
-        if (Win32.SetForegroundWindow(hwnd)) return "focused";
+        return Ask(hwnd, null).How;
+    }
+
+    /// What came of one Ask: the words for the log, the window that was in front before it, and how long each step took.
+    internal readonly record struct Asked(string How, IntPtr Before, double PlainMs, double SharedMs);
+
+    /// The two steps on the calling thread. The second one WAITS FOR THE APP IN FRONT: once the two threads share their input,
+    /// Windows tells that app's window it loses the front and comes back only when it has answered, and a full-screen game
+    /// may change the display mode first. So a window that opens over whatever is there asks from a thread that is not the UI
+    /// thread (the capture overlay). `still` is asked before the second step: nobody wants a front that came too late.
+    public static Asked Ask(IntPtr hwnd, Func<bool>? still)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        IntPtr fg = Win32.GetForegroundWindow();
+        bool got = Win32.SetForegroundWindow(hwnd);
+        double plain = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        if (got) return new("focused", fg, plain, 0);
+        if (still?.Invoke() == false) return new("no longer wanted", fg, plain, 0);
+        string how = Shared(hwnd);
+        return new(how, fg, plain, Stopwatch.GetElapsedTime(t0).TotalMilliseconds - plain);
+    }
+
+    static string Shared(IntPtr hwnd)
+    {
         IntPtr fg = Win32.GetForegroundWindow();
         uint me = Win32.GetCurrentThreadId();
         uint to = fg == IntPtr.Zero ? 0 : Win32.GetWindowThreadProcessId(fg, out _);
