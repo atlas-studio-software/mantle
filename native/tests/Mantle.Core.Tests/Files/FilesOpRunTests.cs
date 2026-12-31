@@ -66,6 +66,20 @@ public class FilesOpRunTests
     });
 
     [Fact]
+    public void An_update_waits_for_a_copy_also_when_its_window_is_closed_but_not_for_reading() => Go(async k =>
+    {
+        string w = await k.Window();
+        await k.From(w, "list", O("""{"path":"C:\\Work"}"""));
+        Assert.Equal((1, false), (k.F.JobCount, FilesFeature.Working));
+        var r = await k.From(w, "op", O("""{"op":"copy","items":["C:\\Work\\a.txt"],"dest":"D:\\Pics","conflict":"replace"}"""));
+        Assert.True(FilesFeature.Working);
+        await k.From(w, "closed");
+        Assert.Equal((1, true), (k.F.JobCount, FilesFeature.Working));
+        End(k, Job(r), new[] { @"C:\Work\a.txt>D:\Pics\a.txt" });
+        Assert.False(FilesFeature.Working);
+    });
+
+    [Fact]
     public void Nothing_refused_ever_reaches_the_helper() => Go(async k =>
     {
         string w = await k.Window();

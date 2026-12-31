@@ -45,6 +45,9 @@ public sealed class ClipsFeature : IFeature
     /// The live instance (the launcher's row opens the gallery through it, on the host thread).
     public static ClipsFeature? Current { get; private set; }
 
+    /// Is a clip being recorded or cut now (host thread)? Without Clips none is; null = not known.
+    public static bool? Recording => Current is { } f ? f._engine?.Busy : false;
+
     readonly Host? _given;
     IFeatureContext _ctx = null!;
     ClipsEngine _engine = null!;

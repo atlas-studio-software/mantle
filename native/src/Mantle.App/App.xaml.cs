@@ -150,6 +150,9 @@ public partial class MantleApp : Application
     FeatureHost? _features;
     TrayController? _tray;
     volatile string? _updateRow;   // "Update Mantle to v1.2.3…" while one is out (lane n-updates)
+    Mantle.App.Features.Updates.UpdateSystem? _updates;   // null: this copy does not install updates itself
+    Mantle.Core.Features.Media.MediaService? _media;   // null until the media controls are up
+    volatile bool _sessionEnding;   // Windows asked about the end of the session, and has not called it off
     readonly TrayReport.RecentLines _recent = new();   // the report's "warnings and errors this run"
     Mantle.Core.Features.Switcher.SwitcherTray? _switcherTray;   // switcher wiring (lane n-switch-audit): SWI-128
     Mantle.Core.Keys.IGlobalHotkeys? _hotkeys;
@@ -369,10 +372,23 @@ public partial class MantleApp : Application
         // browser, off the host thread; a --test run opens nothing and asks only the pretend GitHub its own test runs.
         parts.Run("updates", "Updates", () => {
             var updateLog = new Mantle.Core.Features.Updates.UpdateLog(Host.Files, Host.Paths.DataRoot);
+            // Only the copy the setup made, live, installs updates itself (Features/Updates/UpdateSystem.cs); a test run with the hook pretends to.
+            string? hook = Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable);
+            _updates = Mantle.App.Features.Updates.UpdateSystem.Make(live, test, hook, new(Host.Paths.DataRoot, Host.Files, _stores, _platform, _events,
+                Ending: () => _shutdown.Started || _guard?.Quitting == true, SessionEnding: () => _sessionEnding,
+                Resting: () => _rest?.RestingWhy ?? Games.PlayingWhy, Media: () => _media?.Last, Log: log));
             Mantle.Core.Features.Updates.UpdatesFeature.Configure(new(Clock: clock, Banners: Mantle.Core.Features.Toasts.ToastsFeature.Shared,
                 Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
                 Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
-                TestFile: Environment.GetEnvironmentVariable(Mantle.Core.Features.Updates.UpdateHook.Variable)));
+                TestFile: hook, Install: _updates?.Parts));
+            // Is this Mantle really up? The bar, the link (OnReadyAsync) and Windows' taskbar, each as it comes.
+            if (_updates?.Life is { } life)
+            {
+                Host.BarReady += life.BarDrawn;
+                if (Host.BarDrawn) life.BarDrawn();
+                _offs.Add(_hub.OnChange(s => life.Taskbar(s.Taskbar.Autohide)));
+                life.Taskbar(_hub.Current.Taskbar.Autohide);
+            }
         });
         // ---- end updates wiring
         // ---- switcher wiring (lane n-switcher)
@@ -783,6 +799,7 @@ public partial class MantleApp : Application
                 FlagGuard = Host.Args.Has("media-guard"), FlagControls = Host.Args.Has("media-controls"),
                 Fixture = test ? Host.Env("MANTLE_TEST_MEDIA") : null,
             });
+            _media = media;
             _offs.Add(Mantle.Core.Features.Media.MediaCommands.Register(_bus, new Mantle.Core.Features.Media.MediaCommands(media)));
             // lane r10-autopause: [Feature("autopause")] reads NOW PLAYING through this MediaService (its newest payload and its
             // watch; looked up again at every coexistence check, so it may arrive after the feature installed).
@@ -1237,10 +1254,11 @@ public partial class MantleApp : Application
         if (!age.Current) { Host.Log.Line("mantle: " + age.Reason); _guard.Unavailable(age.Reason); return; }
         // BAR-151 (lane n-hand5; Bar/Frame/BarWindow.Settle.cs): placed again at 300 ms, 1.5 s and 6 s of every live start (a test may ask for it)
         void Settle() => _window?.SettleAfterStart(() => _shutdown.Started || _guard.Quitting);
-        if (Host.Args.Kind != RunKind.Live) { if (Host.Env("MANTLE_TEST_SETTLE") == "1") Settle(); return; }
+        if (Host.Args.Kind != RunKind.Live) { _updates?.Life.LinkReady(); if (Host.Env("MANTLE_TEST_SETTLE") == "1") Settle(); return; }
         // ---- bar shell: paused (lane n-bar): after "Put Windows back" a new sidecar takes nothing again (BAR-155)
         if (!await _guard.SidecarReadyAsync().ConfigureAwait(true)) return;
         // ---- end bar shell: paused
+        _updates?.Life.LinkReady();
         Settle();
         if (_features != null) await _features.ApplyLiveAsync("the sidecar is ready").ConfigureAwait(true);
         // KEY-003 / LAU-258 (lane r17-wintap; main.js applyLive step 4): every sidecar start of a live run asks for the
@@ -1328,8 +1346,9 @@ public partial class MantleApp : Application
     IntPtr OnSession(bool query, IntPtr wParam, IntPtr lParam)
     {
         ulong lp = unchecked((ulong)(long)lParam);
-        if (query) { _hostLoop?.Post(() => _sessionEnd?.Query(lp)); return (IntPtr)1; }
+        if (query) { _sessionEnding = true; _hostLoop?.Post(() => _sessionEnd?.Query(lp)); return (IntPtr)1; }
         bool ending = wParam != IntPtr.Zero;
+        _sessionEnding = ending;
         var se = _sessionEnd;
         if (se == null || _hostLoop == null) return IntPtr.Zero;
         if (ending) _hostLoop.Post(Mantle.Core.Features.TopBar.TopBarFeature.SessionEnding);   // TOP-258: the strip goes first
@@ -1491,6 +1510,17 @@ public partial class MantleApp : Application
             if (n != null) try { Power?.Invoke(n); } catch (Exception) { }
         }
         internal static string NoLock = "";
+        // ---- updates wiring: this session's screen, on or off. Windows says the state at once, then each change; a live, installed Mantle only.
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, in Guid setting, int flags);
+        [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(IntPtr registration);
+        static IntPtr _screenNotes;
+        static void HearScreen(IntPtr h, Action<string> log)
+        {
+            if (!Host.Installed || Host.Args.Kind != RunKind.Live) return;
+            _screenNotes = RegisterPowerSettingNotification(h, Mantle.App.Features.Updates.UpdateWindows.SessionDisplay, 0 /* DEVICE_NOTIFY_WINDOW_HANDLE */);
+            if (_screenNotes == IntPtr.Zero) log($"updates: Windows did not promise to say when the screen goes off (error {Marshal.GetLastWin32Error()})");
+        }
+        // ---- end updates wiring
         static bool NoLockNotes(int error) { NoLock = $"Windows did not promise lock notices, error {error}"; try { Power?.Invoke(new(null, null, NoLock)); } catch (Exception) { } return true; }
         // ---- end wallpapers wiring
 
@@ -1508,15 +1538,17 @@ public partial class MantleApp : Application
                 // the same window hears resume (WM_POWERBROADCAST goes to every top-level window) and, once registered, unlock
                 if (!WTSRegisterSessionNotification(h, 0 /* NOTIFY_FOR_THIS_SESSION */) && NoLockNotes(Marshal.GetLastWin32Error()))
                     log($"mantle: unlock notices were not registered (error {Marshal.GetLastWin32Error()}); the shared look is still re-read on resume and on every change");
+                HearScreen(h, log);
                 return h;
             } catch (Exception e) { log("mantle: the session-end window failed: " + PlatformWords.Kind(e)); return null; }
         }
 
-        public static void Destroy(object? h) { if (h is IntPtr p && p != IntPtr.Zero) { WTSUnRegisterSessionNotification(p); DestroyWindow(p); } }
+        public static void Destroy(object? h) { if (h is IntPtr p && p != IntPtr.Zero) { if (_screenNotes != IntPtr.Zero) { UnregisterPowerSettingNotification(_screenNotes); _screenNotes = IntPtr.Zero; } WTSUnRegisterSessionNotification(p); DestroyWindow(p); } }
 
         static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l)
         {
             Note(m, (long)w);   // lane n-wall-player
+            if (m == WM_POWERBROADCAST && (long)w == Mantle.App.Features.Updates.UpdateWindows.PBT_POWERSETTINGCHANGE) { Mantle.App.Features.Updates.UpdateWindows.Heard(l); return (IntPtr)1; }
             if (m == WM_POWERBROADCAST && (long)w == PBT_APMRESUMEAUTOMATIC) { try { _wake?.Invoke(WakeCalls.Resume); } catch (Exception) { } return (IntPtr)1; }
             if (m == WM_WTSSESSION_CHANGE && (long)w == WTS_SESSION_UNLOCK) { try { _wake?.Invoke(WakeCalls.Unlock); } catch (Exception) { } return IntPtr.Zero; }
             if ((m == WM_QUERYENDSESSION || m == WM_ENDSESSION) && _on != null) {
