@@ -1295,7 +1295,7 @@ public partial class MantleApp : Application
 
     Task RestoreAsync(string why) => _guard?.RestoreAsync(why) ?? Task.CompletedTask;
 
-    // ---- Restart Mantle (CORE-030, 031, lane n-ends). Nothing calls _restarter.ForUpdateAsync: native Mantle never updates itself.
+    // ---- Restart Mantle (CORE-030, 031, lane n-ends). Nothing calls _restarter.ForUpdateAsync: in an update the installer closes Mantle and starts the new one.
     Restarter? _restarter;
     Restarter TheRestarter() => _restarter ??= new Restarter(new RestartOptions {
         ExePath = Environment.ProcessPath, Exists = System.IO.File.Exists, Argv = Host.Args.Raw, Pid = Environment.ProcessId,
