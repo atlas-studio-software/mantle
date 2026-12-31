@@ -71,6 +71,13 @@ public sealed class FactReader(Action<string> log, TimeProvider? time = null)
         catch (Exception e) { Tell(what, e); return default!; }
     }
 
+    /// The same for an answer that comes later, on the caller's thread.
+    public async Task<T> HereAsync<T>(string what, Func<Task<T>> read)
+    {
+        try { return await read().ConfigureAwait(true); }
+        catch (Exception e) { Tell(what, e); return default!; }
+    }
+
     /// Off the caller's thread, for at most <see cref="Limit"/>. A read that hangs is not asked a second time while it does.
     public async Task<T> Aside<T>(string what, Func<Task<T>> read)
     {

@@ -378,6 +378,14 @@ public partial class MantleApp : Application
                 Open: link => System.Threading.Tasks.Task.Run(() => OpenWindowsPage(link, test, log)),
                 Tray: row => { _updateRow = row; _tray?.Request(); }, Step: line => _ = updateLog.Step(line),
                 TestFile: hook, Install: _updates?.Parts));
+            // Is this Mantle really up? The bar, the link (OnReadyAsync) and Windows' taskbar, each as it comes.
+            if (_updates?.Life is { } life)
+            {
+                Host.BarReady += life.BarDrawn;
+                if (Host.BarDrawn) life.BarDrawn();
+                _offs.Add(_hub.OnChange(s => life.Taskbar(s.Taskbar.Autohide)));
+                life.Taskbar(_hub.Current.Taskbar.Autohide);
+            }
         });
         // ---- end updates wiring
         // ---- switcher wiring (lane n-switcher)
@@ -1242,10 +1250,11 @@ public partial class MantleApp : Application
         if (!age.Current) { Host.Log.Line("mantle: " + age.Reason); _guard.Unavailable(age.Reason); return; }
         // BAR-151 (lane n-hand5; Bar/Frame/BarWindow.Settle.cs): placed again at 300 ms, 1.5 s and 6 s of every live start (a test may ask for it)
         void Settle() => _window?.SettleAfterStart(() => _shutdown.Started || _guard.Quitting);
-        if (Host.Args.Kind != RunKind.Live) { if (Host.Env("MANTLE_TEST_SETTLE") == "1") Settle(); return; }
+        if (Host.Args.Kind != RunKind.Live) { _updates?.Life.LinkReady(); if (Host.Env("MANTLE_TEST_SETTLE") == "1") Settle(); return; }
         // ---- bar shell: paused (lane n-bar): after "Put Windows back" a new sidecar takes nothing again (BAR-155)
         if (!await _guard.SidecarReadyAsync().ConfigureAwait(true)) return;
         // ---- end bar shell: paused
+        _updates?.Life.LinkReady();
         Settle();
         if (_features != null) await _features.ApplyLiveAsync("the sidecar is ready").ConfigureAwait(true);
         // KEY-003 / LAU-258 (lane r17-wintap; main.js applyLive step 4): every sidecar start of a live run asks for the
