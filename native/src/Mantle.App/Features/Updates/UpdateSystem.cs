@@ -8,6 +8,8 @@ using Mantle.App.Features.Unfold;
 using Mantle.Core.Boot;
 using Mantle.Core.Commands;
 using Mantle.Core.Data;
+using Mantle.Core.Features.Clips;
+using Mantle.Core.Features.Files;
 using Mantle.Core.Features.LookAway;
 using Mantle.Core.Features.Notes;
 using Mantle.Core.Features.Updates;
@@ -79,13 +81,13 @@ internal sealed class UpdateSystem
             ControllerSeconds = pads.Result,
             FullScreen = full,
             Resting = _facts.Here<bool?>("a running game", () => _app.Resting() != null),
-            Away = MomentFacts.Away(session.Result.Locked, session.Result.InFront, screenOn: null),
-            Recording = _facts.Here<bool?>("a recording", () => MomentFacts.Any(MomentFacts.ScreenRecording(_app.Events), null)),
+            Away = MomentFacts.Away(session.Result.Locked, session.Result.InFront, UpdateWindows.ScreenOn),
+            Recording = _facts.Here<bool?>("a recording", () => MomentFacts.Any(MomentFacts.ScreenRecording(_app.Events), ClipsFeature.Recording)),
             Camera = camera.Result,
             Microphone = microphone.Result,
             Sound = _facts.Here<bool?>("sound", () => MomentFacts.Sound(_app.Media())),
             TimerSeconds = _facts.Here<double?>("timers", () => MomentFacts.TimerSeconds(_app.Events, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())),
-            HalfDone = _facts.Here<string?>("half-done work", () => MomentFacts.HalfDone(NotesFeature.Unsaved, null)),
+            HalfDone = _facts.Here<string?>("half-done work", () => MomentFacts.HalfDone(NotesFeature.Unsaved, FilesFeature.Working)),
             OnBattery = battery.Result.On,
             BatteryPercent = battery.Result.Percent,
             Metered = metered.Result,

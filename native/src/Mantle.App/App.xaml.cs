@@ -1510,6 +1510,17 @@ public partial class MantleApp : Application
             if (n != null) try { Power?.Invoke(n); } catch (Exception) { }
         }
         internal static string NoLock = "";
+        // ---- updates wiring: this session's screen, on or off. Windows says the state at once, then each change; a live, installed Mantle only.
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, in Guid setting, int flags);
+        [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(IntPtr registration);
+        static IntPtr _screenNotes;
+        static void HearScreen(IntPtr h, Action<string> log)
+        {
+            if (!Host.Installed || Host.Args.Kind != RunKind.Live) return;
+            _screenNotes = RegisterPowerSettingNotification(h, Mantle.App.Features.Updates.UpdateWindows.SessionDisplay, 0 /* DEVICE_NOTIFY_WINDOW_HANDLE */);
+            if (_screenNotes == IntPtr.Zero) log($"updates: Windows did not promise to say when the screen goes off (error {Marshal.GetLastWin32Error()})");
+        }
+        // ---- end updates wiring
         static bool NoLockNotes(int error) { NoLock = $"Windows did not promise lock notices, error {error}"; try { Power?.Invoke(new(null, null, NoLock)); } catch (Exception) { } return true; }
         // ---- end wallpapers wiring
 
@@ -1527,15 +1538,17 @@ public partial class MantleApp : Application
                 // the same window hears resume (WM_POWERBROADCAST goes to every top-level window) and, once registered, unlock
                 if (!WTSRegisterSessionNotification(h, 0 /* NOTIFY_FOR_THIS_SESSION */) && NoLockNotes(Marshal.GetLastWin32Error()))
                     log($"mantle: unlock notices were not registered (error {Marshal.GetLastWin32Error()}); the shared look is still re-read on resume and on every change");
+                HearScreen(h, log);
                 return h;
             } catch (Exception e) { log("mantle: the session-end window failed: " + PlatformWords.Kind(e)); return null; }
         }
 
-        public static void Destroy(object? h) { if (h is IntPtr p && p != IntPtr.Zero) { WTSUnRegisterSessionNotification(p); DestroyWindow(p); } }
+        public static void Destroy(object? h) { if (h is IntPtr p && p != IntPtr.Zero) { if (_screenNotes != IntPtr.Zero) { UnregisterPowerSettingNotification(_screenNotes); _screenNotes = IntPtr.Zero; } WTSUnRegisterSessionNotification(p); DestroyWindow(p); } }
 
         static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l)
         {
             Note(m, (long)w);   // lane n-wall-player
+            if (m == WM_POWERBROADCAST && (long)w == Mantle.App.Features.Updates.UpdateWindows.PBT_POWERSETTINGCHANGE) { Mantle.App.Features.Updates.UpdateWindows.Heard(l); return (IntPtr)1; }
             if (m == WM_POWERBROADCAST && (long)w == PBT_APMRESUMEAUTOMATIC) { try { _wake?.Invoke(WakeCalls.Resume); } catch (Exception) { } return (IntPtr)1; }
             if (m == WM_WTSSESSION_CHANGE && (long)w == WTS_SESSION_UNLOCK) { try { _wake?.Invoke(WakeCalls.Unlock); } catch (Exception) { } return IntPtr.Zero; }
             if ((m == WM_QUERYENDSESSION || m == WM_ENDSESSION) && _on != null) {
