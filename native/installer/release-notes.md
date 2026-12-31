@@ -26,7 +26,7 @@ Your notes, wallpapers, theme, feature switches and settings, pinned clipboard i
 ## What works differently
 
 - **Game mode is new.** It knows games from a list you can add to, and for each game you can choose a power mode. It changes nothing until you choose. It no longer slows other apps, frees memory, lifts Energy saver or closes Spotify when a game starts.
-- **Updates.** As with the 0.1.1 setup, Mantle tells you when a new version is out, and you run the setup yourself.
+- **Updates install by themselves.** Mantle downloads a new version and installs it once nobody has used the PC for 2 minutes and, as far as it can tell, no game, call, recording or sound is on. It checks the file against the size and SHA-256 that GitHub lists for the release, and it downloads nothing on a metered connection. If the new version doesn't start, the old one is put back. **Update now** installs it right away, and **Install updates by itself** in Settings > About Mantle turns this off. Only a Mantle that `Mantle-Setup.exe` installed updates itself.
 
 ## Getting Windows back
 

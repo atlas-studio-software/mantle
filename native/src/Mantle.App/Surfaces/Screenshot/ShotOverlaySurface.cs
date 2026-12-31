@@ -32,7 +32,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     /// of a core with hidden or cloaked windows and 0.8-0.9 % with fresh ones, and 145 / 153 / 152 MB. So: hidden.
     enum Parking { Hidden, Cloaked, Fresh }
 
-    const int VerifyMs = 800, VerifyShellMs = 1000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500;
+    const int VerifyMs = 800, VerifyShellMs = 1000, VerifyBusyMs = 3000, AgainMs = 300, StepMs = 15, DrawnMs = 250, StuckMs = 500, AskMs = 50, SayMs = 60;
 
     readonly List<IDisposable> _subs = [];
     readonly List<ShotOverlayWindow> _wins = [];
@@ -42,6 +42,8 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     DispatcherQueueTimer? _rebuild;
     readonly ShotRefit _refit = new();
     bool _dark = true, _noPicture, _noText, _gone, _asked, _telling, _tellAgain;
+    bool _takesKeys = true;                                      // a --test run never takes the keyboard, but in the one test about it
+    Task<Native.Focus.Asked>? _front;                            // the one question to Windows for the front that is still open
     string? _broken;
 
     // ---- one capture ----
@@ -60,6 +62,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     {
         _ctx = ctx;
         if (ctx.Test) _park = Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_PARK") switch { "fresh" => Parking.Fresh, "cloaked" => Parking.Cloaked, _ => _park };
+        _takesKeys = !ctx.Test || !Host.Quiet && Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_KEYS") == "1";
         _noPicture = ctx.Test && Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_NOPICTURE") == "1";
         _noText = ctx.Test && Environment.GetEnvironmentVariable("MANTLE_SHOT_TEST_NOTEXT") == "1";
         _subs.Add(ctx.On<ThemePayload>("theme", t => {
@@ -309,8 +312,13 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         if (main == null) { await ShownAsync(f, false, t0, "no screen had its picture ready", IntPtr.Zero); return; }
 
         if (cur is { } at) foreach (var w in up) w.Point(at.X, at.Y);
+        double pointed = Since(t0);
         foreach (var w in up) w.Raise();
-        Keys(main);
+        double raised = Since(t0);
+        var ask = Keys(f, main);
+        double held = Since(t0);                                // what this took of the UI thread
+        if (ask != null) await Task.WhenAny(ask, Task.Delay(AskMs));   // an app that answers at once is asked and looked at in one go
+        if (!Is(f) || turn != _turn) return;
         bool again = false;
         string? bad;
         IntPtr front;
@@ -322,20 +330,52 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             double ms = Since(t0);
             if (bad == null) break;
             bool shell = front != IntPtr.Zero && ShotWords.ShellHost(ShotNative.ExeOf(front), ShotNative.ClassOf(front)) is { Snip: false };
-            if (ms > (shell ? VerifyShellMs : VerifyMs)) break;
-            if (!again && ms > AgainMs) { again = true; foreach (var w in up) w.Raise(); Keys(main); }
+            // an app that is still being waited for gets longer: the front is ours as soon as it answers
+            if (ms > (ask is { IsCompleted: false } ? VerifyBusyMs : shell ? VerifyShellMs : VerifyMs)) break;
+            if (!again && ms > AgainMs) { again = true; foreach (var w in up) w.Raise(); ask = Keys(f, main) ?? ask; }
             await Task.Delay(StepMs);
             if (!Is(f) || turn != _turn) return;
         }
         if (bad == null) { _verified = true; _shownAt = Stopwatch.GetTimestamp(); }
+        if (Since(t0) is var all && all > SayMs)
+            _ctx.Log.Line($"#{f.Seq}: came up in {all:0} ms: pointer {pointed:0}, windows shown {raised - pointed:0}, page {held - raised:0} (the UI thread was held {held:0} ms); the front, beside it: "
+                + (ask == null ? "not asked for" : ask.IsCompletedSuccessfully ? $"{ask.Result.How}, plain call {ask.Result.PlainMs:0}, sharing the input {ask.Result.SharedMs:0}" : "the window that had it has not answered yet"));
         await ShownAsync(f, bad == null, t0, bad, front);
     }
 
     /// Gives the keyboard to one overlay, unless one of them has it already.
-    void Keys(ShotOverlayWindow main)
+    Task<Native.Focus.Asked>? Keys(ShotFrame f, ShotOverlayWindow main)
     {
-        if (!_ctx.Test && Mine(Native.Win32.GetForegroundWindow())) return;
-        main.TakeKeyboard(raise: !_ctx.Test);
+        if (_takesKeys && Mine(Native.Win32.GetForegroundWindow())) return null;
+        main.TakeKeyboard();
+        return _takesKeys ? Front(f, main) : null;
+    }
+
+    /// Asks Windows for the front on a thread that is not this one: it can wait for the app that has it (Focus.Ask), and a
+    /// full-screen game that was leaving the screen held Mantle's one UI thread for half a second here. One question at a time: a
+    /// second one would wait for the same app.
+    Task<Native.Focus.Asked> Front(ShotFrame f, ShotOverlayWindow w)
+    {
+        if (_front is { IsCompleted: false } open) return open;
+        IntPtr h = w.Hwnd;
+        var ask = _front = Task.Run(() => Is(f) ? Native.Focus.Ask(h, () => Is(f)) : new("no longer wanted", IntPtr.Zero, 0, 0));
+        _ = FrontCameAsync(f, w, ask);
+        return ask;
+    }
+
+    async Task FrontCameAsync(ShotFrame f, ShotOverlayWindow w, Task<Native.Focus.Asked> ask)
+    {
+        var got = await ask;
+        if (_gone) return;
+        if (w.Up && _f != null)
+        {
+            if (!Mine(Native.Win32.GetForegroundWindow())) return;
+            w.TakeKeyboard();
+            Shell.Windowing.KeysHome.Raised(w.Hwnd);
+        }
+        // It ended while the app in front was still being waited for: a put-away window must not keep the keys.
+        else if (_f == null && got.Before != IntPtr.Zero && Mine(Native.Win32.GetForegroundWindow()))
+            _ctx.Log.Line($"#{f.Seq}: the front came after the capture had ended: " + (Native.Win32.SetForegroundWindow(got.Before) ? "handed back" : "Windows refused to hand it back"));
     }
 
     bool Mine(IntPtr h) => _wins.Exists(w => w.Hwnd == h);
@@ -355,7 +395,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
             var at = ShotNative.At(want.X + want.W / 2, want.Y + want.H / 2);
             if (at != w.Hwnd) return ($"another window is over the middle of {s} ({ShotNative.Name(at)})", at);
         }
-        if (_ctx.Test) return (null, IntPtr.Zero);
+        if (!_takesKeys) return (null, IntPtr.Zero);
         var fg = Native.Win32.GetForegroundWindow();
         return Mine(fg) ? (null, IntPtr.Zero) : ($"the keyboard is still with another window ({ShotNative.Name(fg)})", fg);
     }
@@ -378,7 +418,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
     {
         if (_f is not { } f) return;
         if (on) _hadKeys = true;
-        else if (_hadKeys && _verified && !_ctx.Test) _ = LostAsync(f);
+        else if (_hadKeys && _verified && _takesKeys) _ = LostAsync(f);
     }
 
     /// The keyboard left. Within the first moments that is usually a late window of someone else's: take it back once. After
@@ -395,7 +435,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         {
             _retaken = true;
             _ctx.Log.Line($"#{f.Seq}: another window ({ShotNative.Name(fg)}) took the keyboard {Since(_shownAt):0} ms after the overlay came up: taking it back once");
-            (_wins.Find(x => x.Up && ShotNative.Cursor() is { } c && x.Rect.Holds(c.X, c.Y)) ?? _wins.Find(x => x.Up))?.TakeKeyboard(raise: true);
+            if ((_wins.Find(x => x.Up && ShotNative.Cursor() is { } c && x.Rect.Holds(c.X, c.Y)) ?? _wins.Find(x => x.Up)) is { } back) Keys(f, back);
             await Task.Delay(60);
             if (!Is(f) || Mine(Native.Win32.GetForegroundWindow())) return;
         }
@@ -411,7 +451,7 @@ internal sealed partial class ShotOverlaySurface : Mantle.App.Shell.ISurface, IS
         var fg = Native.Win32.GetForegroundWindow();
         // While the overlay is still the foreground window Mantle may hand the keyboard on; once it is hidden Windows picks.
         int seq = _f?.Seq ?? 0;
-        if (giveBack != 0 && !_ctx.Test && Mine(fg))
+        if (giveBack != 0 && _takesKeys && Mine(fg))
         {
             var had = new IntPtr(giveBack);
             var (to, no) = ShotWords.GiveBack(giveBack, Native.Win32.IsWindow(had), Native.Win32.IsWindowVisible(had), Native.Win32.IsCloaked(had));

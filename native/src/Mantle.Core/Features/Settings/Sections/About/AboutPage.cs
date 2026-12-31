@@ -65,11 +65,11 @@ public static class AboutPage
                 },
                 new ButtonRow("about.updates.offer", "A new Mantle is out")
                 {
-                    From = "updates", ReadLead = Updates, Text = "Show", Help = "Shows the banner with the download again",
-                    Show = r => r["updates"].Text("view.status") == "available"
-                        ? new() { Label = "Mantle " + (Say.Words(r["updates"], "view.tag") ?? "") + " is out" } : Look.Hide,
-                    Write = Write.Command("updates.show", _ => new JsonObject()),
+                    From = "updates", ReadLead = Updates, Text = "Show", Help = "Shows the banner with the download again", Show = Offered,
+                    // an installed Mantle updates itself from here; every other copy, and a version Mantle gave up on, has the banner
+                    Write = new Write((p, _) => (Hands(p.Readings["updates"]) ? Write.Command("updates.update", _ => new JsonObject()) : Write.Command("updates.show", _ => new JsonObject())).Run(p, default)),
                 },
+                new StatusRow("about.updates.after", "The last update") { From = "updates", ReadLead = Updates, Show = After },
                 new ButtonRow("about.updates.look", "Look for a new version")
                 {
                     From = "updates", ReadLead = Updates, Text = "Look now", Keywords = "check for updates now look now",
@@ -85,8 +85,21 @@ public static class AboutPage
                 new ToggleRow("about.updates.on", "Look for new versions by itself")
                 {
                     From = "updates", ReadLead = Updates, Keywords = "check for updates automatically switch turn off",
-                    Help = "2 minutes after Mantle starts and then every 6 hours, never during a game. It asks GitHub for the latest release and downloads nothing",
-                    Show = r => Look.Of(r["updates"].Yes("enabled")), Write = Write.Feature("updates") with { Reads = ["updates"] },
+                    Help = Looks,
+                    Show = r => Look.Of(r["updates"].Yes("enabled")) with
+                    {
+                        Help = Looks + (r["updates"].Yes("install.can") ? ". Switched off, Mantle does not update itself either" : " and downloads nothing"),
+                    },
+                    Write = Write.Feature("updates") with { Reads = ["updates"] },
+                },
+                new ToggleRow("about.updates.auto", "Install updates by itself")
+                {
+                    From = "updates", ReadLead = Updates, Keywords = "install updates automatically by itself automatic update switch turn off",
+                    Help = "When nobody is using the PC and no game, call or recording is on. Mantle closes and starts again, which takes about a minute. If the new version does not start, the old one is put back.",
+                    Show = r => r["updates"] is var u && !u.Yes("install.can") ? Look.Hide
+                        : Off(u) is { } off ? new() { Value = false, Disabled = true, Reason = off == UpdatesFeature.OffSwitch ? "Looking for new versions is switched off" : off }
+                        : Look.Of(u.Yes("install.auto")),
+                    Write = Write.Command("updates.auto", v => new JsonObject { ["on"] = v.On }, r => r.Has("install.auto") ? r.Yes("install.auto") : default),
                 }),
             new("Window",
                 new StatusRow("about.glass", "Window glass")
@@ -122,8 +135,57 @@ public static class AboutPage
     };
 
     const string Updates = "The update check";
+    const string Looks = "2 minutes after Mantle starts and then every 6 hours, never during a game. It asks GitHub for the latest release";
 
     static string? Off(Reading u) => Say.Words(u, "off") ?? (u.No("enabled") ? UpdatesFeature.OffSwitch : null);
+
+    /// Does "Update now" put this version in, or is it the user's to download?
+    static bool Hands(Reading u) => u.Yes("install.can") && Say.Words(u, "install.byHand") is null;
+
+    /// The newer version: where it stands, and the button that goes with it.
+    static Look Offered(Readings r)
+    {
+        var u = r["updates"];
+        string step = u.Text("install.step") ?? "none";
+        bool can = u.Yes("install.can"), here = can && step is "ready" or "starting";   // still installed when a later look failed
+        if (u.Text("view.status") != "available" && !here) return Look.Hide;
+        string label = "Mantle " + (Say.Words(u, "view.tag") ?? Say.Words(u, "install.tag") ?? "") + " is out";
+        if (!can) return new() { Label = label };
+        if (!Hands(u) && step != "starting") return new() { Label = label, Help = "Mantle does not install it by itself: " + Say.Words(u, "install.byHand") };
+        string? why = Say.Words(u, "install.reason");
+        bool auto = u.Yes("install.auto");
+        var look = new Look { Label = label, Text = "Update now", Working = "Updating…" };
+        if (step == "starting") return look with { Text = "Updating…", Disabled = true, Help = "The installer is starting. Mantle closes and starts again" };
+        if (u.Yes("install.finishing")) look = look with { Disabled = true, Reason = Say.Cap(UpdatesFeature.Unfinished) };
+        return look with
+        {
+            Help = step switch
+            {
+                "fetching" => "Downloading…",
+                "ready" when auto => why is null ? "Downloaded. Mantle installs it when nobody is using the PC" : "Downloaded. It waits: " + why,
+                "ready" => "Downloaded. Press Update now to install it",
+                _ when why is not null => Say.Cap(why),
+                _ => auto ? "Mantle installs it when nobody is using the PC" : "Press Update now to install it",
+            },
+        };
+    }
+
+    /// What became of the update before this start; there is a row only when there was one.
+    static Look After(Readings r)
+    {
+        var u = r["updates"];
+        string from = Say.Words(u, "install.after.from") ?? "the old version", to = Say.Words(u, "install.after.to") ?? "the new version";
+        string? why = Say.Words(u, "install.after.reason") is { } w ? Say.Cap(w) : null;
+        return u.Text("install.after.kind") switch
+        {
+            null or "" => Look.Hide,
+            "updated" => new() { Label = $"Updated from {from} to {to}", Tone = Tone.Ok },
+            "rolled-back" => new() { Label = $"{to} did not start, so {from} was put back", Tone = Tone.Warn },
+            "refused" => new() { Label = $"The installer for {to} stopped before it changed anything", Help = why, Tone = Tone.Warn },
+            "broken" => new() { Label = $"{to} did not start, and {from} could not be put back", Help = why, Tone = Tone.Warn },
+            _ => new() { Label = $"The update to {to} was cut off before it was done", Help = why, Tone = Tone.Warn },
+        };
+    }
 
     /// When Mantle last looked, and what it found or why it could not.
     static Look Looked(Readings r)

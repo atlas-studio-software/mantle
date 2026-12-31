@@ -219,6 +219,8 @@ public interface ITaskActions
     ValueTask<string?> FocusAsync(TaskWindow w);
     ValueTask<string?> MinimizeAsync(TaskWindow w);
     ValueTask<string?> CloseAsync(TaskWindow w);
+    /// A question or an Open box of the window's own is in front and it takes no click until that is answered.
+    bool WaitsForDialog(TaskWindow w) => false;
     /// Start the item (a pin's shortcut, else its AUMID); <paramref name="fresh"/> = another copy. Reply as main.js launchItem.
     ValueTask<TaskOpenResult> LaunchAsync(TaskItem item, bool fresh);
     /// A test or scratch run: nothing is started, only said.
@@ -247,6 +249,10 @@ public static class TaskOpen
         return why;
     }
 
+    /// A click on a window's icon, row or card: the one in front minimises, any other comes forward. While its own dialog waits for an
+    /// answer the click is for the dialog, as on the Windows taskbar: it comes to the front and nothing is minimised under it.
+    public static string ClickAction(TaskWindow w, ITaskActions act) => RunningWindows.IsActive(w) && !act.WaitsForDialog(w) ? "minimize" : "focus";
+
     /// main.js 'bar.open': middle-click (fresh) = a new instance; nothing running = launch; one window = the active one
     /// minimises, any other is focused; two or more = no window touched, action 'list' (the bar's own window list).
     public static async ValueTask<TaskOpenResult> OpenAsync(TaskList list, string? id, bool fresh, ITaskActions act, Action<string>? log = null,
@@ -265,7 +271,7 @@ public static class TaskOpen
         if (!fresh && wins.Count >= 2) return new TaskOpenResult(true, null, "list", Windows: wins);
         if (!fresh && wins.Count == 1) {
             var w = wins[0];
-            string action = RunningWindows.IsActive(w) ? "minimize" : "focus";
+            string action = ClickAction(w, act);
             string? err = action == "focus" ? await act.FocusAsync(w).ConfigureAwait(true) : await act.MinimizeAsync(w).ConfigureAwait(true);
             if (err == null) return new TaskOpenResult(true, null, action, w.Hwnd);
             return new TaskOpenResult(false, $"{item.Name} is running but Mantle could not {action} it: {err}");
@@ -312,7 +318,7 @@ public static class TaskOpen
         if (action is not ("focus" or "minimize" or "close" or "toggle"))
             return new TaskOpenResult(false, $"bar.window does not know the action \"{action}\" (it does focus, minimize, close and toggle)");
         var w = list.Items.SelectMany(i => i.Windows).FirstOrDefault(x => x.Hwnd == hwnd) ?? new TaskWindow(hwnd, 0, "", false, false);
-        string act2 = action == "toggle" ? (RunningWindows.IsActive(w) ? "minimize" : "focus") : action;
+        string act2 = action == "toggle" ? ClickAction(w, act) : action;
         string? err = act2 switch {
             "focus" => await act.FocusAsync(w).ConfigureAwait(true),
             "minimize" => await act.MinimizeAsync(w).ConfigureAwait(true),

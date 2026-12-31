@@ -67,7 +67,7 @@ public sealed class GcalFeature : IFeature
         IGcalGoogle google = _test ? new RefusingGoogle() : new GcalGoogle();
         _engine = new GcalEngine(new GcalEngineDeps {
             Store = store, Google = google,
-            SignIn = client => GcalAuth.SignInAsync(new GcalAuthOptions { Client = client, Google = google, OpenExternal = OpenUrl }),
+            SignIn = client => GcalAuth.SignInAsync(new GcalAuthOptions { Client = client, Google = google, OpenExternal = OpenUrl, Log = ctx.Log }),
             Choices = Choices, SaveChoices = SaveChoices,
             After = After,
             IsOnline = () => { try { return System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable(); } catch (Exception) { return true; } },

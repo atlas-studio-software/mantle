@@ -174,7 +174,7 @@ public class UpdatesFeatureTests
     public void The_Electron_Mantles_own_settings_are_read_and_its_other_keys_are_left_alone() => T(async s =>
     {
         long until = s.R.Time.GetUtcNow().ToUnixTimeMilliseconds() + 3_600_000;
-        s.Kept.Put("cache", JsonNode.Parse("{\"etag\":\"e9\",\"at\":1700000000000,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"https://example.com/r\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"https://example.com/s.exe\",\"setupWhy\":null}}"));
+        s.Kept.Put("cache", JsonNode.Parse("{\"etag\":\"e9\",\"at\":1700000000000,\"release\":{\"tag\":\"v2.0.0\",\"name\":\"n\",\"url\":\"https://example.com/r\",\"publishedAt\":null,\"target\":\"master\",\"setup\":\"https://example.com/s.exe\",\"setupWhy\":null,\"size\":null,\"digest\":null}}"));
         s.Kept.Put("laterTag", "v2.0.0");
         s.Kept.Put("laterUntil", until);
         s.Kept.Put("skipTag", "v1.9.0");
@@ -325,7 +325,7 @@ public class UpdatesFeatureTests
         s.Banners = false;
         s.Web.Says = Newer;
         await s.Up();
-        Assert.Equal("Mantle was not updated: this copy was installed with Mantle-Setup.exe; download the new installer instead", (await s.Call("update")).Error);
+        Assert.Equal("Mantle was not updated: this copy does not install updates by itself. Download Mantle-Setup.exe and run it.", (await s.Call("update")).Error);
         Assert.Equal("Mantle has not checked for updates yet", (await s.Call("show")).Error);
         await s.Pass(First);
         Assert.NotNull(s.Row);

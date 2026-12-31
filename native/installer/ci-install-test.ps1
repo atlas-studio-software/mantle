@@ -5,9 +5,10 @@
 # below is the first thing that runs, before anything is read or changed, and a Core test plays it.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File native/installer/ci-install-test.ps1 -Setup <Mantle-Setup.exe>
-#              -ElectronSetup <the published Electron Mantle-Setup.exe> [-Out <dir>]
+#              -ElectronSetup <the published Electron Mantle-Setup.exe> -ShortWaitSetup <the same setup with a 45 s wait> [-Out <dir>]
 #
-# Every check prints "ok" or "FAIL". The last line is the summary: "INSTALL TEST: n passed, m failed" (exit 0 / 1), or
+# Every check prints "ok" or "FAIL" (one that this PC cannot answer: "NOT CHECKED", counted as neither).
+# The last line is the summary: "INSTALL TEST: n passed, m failed" (exit 0 / 1), or
 # "INSTALL TEST: REFUSED (<why>)" (exit 3). The taskbar's state is read before anything is installed and must read the
 # same after every way out: quit, restore, refusal, update, uninstall.
 #
@@ -15,6 +16,7 @@
 param(
   [string]$Setup = '',
   [string]$ElectronSetup = '',
+  [string]$ShortWaitSetup = '',
   [string]$Out = 'native\out\install-test'
 )
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -356,10 +358,7 @@ function Answer-Hash { if (Test-Path -LiteralPath $consent) { return (Get-FileHa
 function Open-Mantle([string]$file) { $p = Start-Process -FilePath $file -WorkingDirectory $inst -PassThru; $null = $p.Handle; return $p }
 # Live = the log says so, the shell record is open, and the installed helper runs.
 function Wait-Live([long]$from) {
-  $up = Wait-Until 150 {
-    $t = Text-From $log $from
-    ($t -match 'live shell: holding') -and ($t -match 'first frame \d+') -and ((Shell-Restored) -eq $false) -and @(Running 'Mantle.Sidecar.exe').Count -ge 1
-  }
+  $up = Wait-Until 150 { Is-Live $from }
   if (-not $up) { Tail $log 'mantle-native.log'; Tail $askLog "the first-start question's log"; Say "running: $((From-Install | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', '); shell record restored: $(Shell-Restored)" }
   return $up
 }
@@ -404,6 +403,193 @@ function Remove-Mantle([string]$why) {
   Say-Left $why
   Check-NoneRuns $why
   Wait-Baseline $why
+}
+
+# ---------------------------------------------------------------- Mantle updating itself: /S /UPDATE=<id>
+$updates = Join-Path $env:LOCALAPPDATA 'Mantle Update'
+$oldMark = 'ci-old-copy.txt'                # both copies are the same build: this file, a number and a word tell the old one
+$oldVersion = '0.0.9'
+$never = '99.0.0'                           # an update to this one: no Mantle of this build is it, so none gives the sign of life
+$insideTask = 'Mantle CI Update'
+$script:word = $null                        # the result, read as soon as it is there: a Mantle that starts may clear it
+function Is-Live([long]$from) {
+  $t = Text-From $log $from
+  ($t -match 'live shell: holding') -and ($t -match 'first frame \d+') -and ((Shell-Restored) -eq $false) -and @(Running 'Mantle.Sidecar.exe').Count -ge 1
+}
+# The new copy is in Mantle's place and the marked old one is beside it.
+function Is-Swapped { (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath "$inst.old\$oldMark") -and -not (Test-Path -LiteralPath (Join-Path $inst $oldMark)) }
+function Nothing-Beside { -not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new") }
+function Beside { @(Get-ChildItem -LiteralPath (Split-Path -Parent $inst) -Directory -Filter 'Mantle*' | ForEach-Object { $_.Name }) -join ', ' }
+function Apps-Version { "$((@(Apps-Entries) | Select-Object -First 1 | ForEach-Object { $_.GetValue('DisplayVersion') }))" }
+function Apps-Text { @(Apps-Entries | ForEach-Object { $e = $_; $e.PSChildName; $e.GetValueNames() | Sort-Object | ForEach-Object { "$_=$($e.GetValue($_))" } }) -join ' | ' }
+# What the entries say, not their bytes: Windows itself may touch a shortcut that was opened.
+function Menu-Text {
+  $s = New-Object -ComObject WScript.Shell
+  @(Get-ChildItem -LiteralPath $menu -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $l = $s.CreateShortcut($_.FullName); "$($_.Name): $($l.TargetPath) $($l.Arguments) in $($l.WorkingDirectory), icon $($l.IconLocation), $($l.Description)" }) -join ' | '
+}
+function Same-Text([string]$a, [string]$b) { $a -ne '' -and $a -ceq $b }
+# Makes the installed copy the old one: a file, its number in Settings > Apps, and a word on its Start menu entry.
+function Mark-Old {
+  Set-Content -LiteralPath (Join-Path $inst $oldMark) -Value 'the old copy of the install test' -Encoding ascii
+  Set-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appGuid" -Name DisplayVersion -Value $oldVersion
+  $l = (New-Object -ComObject WScript.Shell).CreateShortcut($menuMantle)
+  $l.Description = 'the old copy of the install test'
+  $l.Save()
+}
+function Clear-Updates { if (Test-Path -LiteralPath $updates) { Remove-Item -LiteralPath $updates -Recurse -Force } }
+# What Mantle does before it starts the setup: the file in its own folder, and what the update is about. The new copy knows
+# itself by "to" and the old one by "from", and both are this build: so an update that works comes from the made-up old
+# number, and one that fails goes to a number no copy has.
+function Fill-Updates([string]$file, [string]$id, [string]$to) {
+  Clear-Updates
+  New-Item -ItemType Directory -Path $updates | Out-Null
+  Copy-Item -LiteralPath $file -Destination (Join-Path $updates 'Mantle-Setup.exe')
+  $was = if ($to -eq $want) { $oldVersion } else { $want }
+  $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Set-Content -LiteralPath (Join-Path $updates 'pending.json') -Encoding ascii -Value "{`"id`":`"$id`",`"from`":`"$was`",`"to`":`"$to`",`"tag`":`"v$to`",`"at`":$at}"
+  $script:word = $null
+  Clear-SetupLogs
+}
+function Start-Update([string]$file, [string]$id, [string]$to, [switch]$atLevel) {
+  Fill-Updates $file $id $to
+  if ($atLevel) { return (Start-AtLevel (Join-Path $updates 'Mantle-Setup.exe') "/S /UPDATE=$id" $updates) }
+  $p = Start-Process -FilePath (Join-Path $updates 'Mantle-Setup.exe') -ArgumentList '/S', "/UPDATE=$id" -WorkingDirectory $updates -PassThru
+  $null = $p.Handle
+  return $p
+}
+function Read-Word([string]$id) {
+  $f = Join-Path $updates "result-$id.txt"
+  if (-not $script:word -and (Test-Path -LiteralPath $f)) { try { $script:word = Text-From $f 0 } catch { } }   # being written: the next look reads it. Never in the way of Mantle, which deletes it
+}
+# The setup's exit code, or -999. Mantle deletes the result within 5 s, so the looks are close together. $each runs at every look. One that hangs is shown and ended, so the next step can begin.
+function Wait-Update($p, [string]$id, [int]$seconds, $each) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while (-not $p.WaitForExit(50)) {
+    Read-Word $id
+    if ($each) { [void](& $each) }
+    if ((Get-Date) -gt $end) {
+      Say "the setup did not end in $seconds s; $(What-Shows $p.Id)"
+      try { $p.Kill(); [void]$p.WaitForExit(10000) } catch { Say "it could not be ended: $($_.Exception.Message)" }
+      return -999
+    }
+  }
+  Read-Word $id
+  return $p.ExitCode
+}
+# The sign of life: only the updated Mantle writes it.
+function Has-Sign([string]$id) { Test-Path -LiteralPath (Join-Path $updates "up-$id") }
+# What Mantle itself says became of the update, in its own log.
+function Check-Said([string]$name, [long]$from, [string]$line) {
+  $ok = Wait-Until 30 { (Text-From $log $from).Contains($line) }
+  Check $name $ok "not in the log: $line"
+  if (-not $ok) { (Text-From $log $from) -split "`r?`n" | Where-Object { $_ -match 'updates: ' } | Select-Object -Last 10 | ForEach-Object { Say "  $_" } }
+}
+# Mantle empties the folder when it has read the result. A setup that has not quite ended then keeps its own file there:
+# Mantle says so, and the file goes at its first look for a new version, 2 minutes after the start.
+function Check-Emptied([string]$name, [long]$from) {
+  $empty = { @(Get-ChildItem -LiteralPath $updates -Force -ErrorAction SilentlyContinue).Count -eq 0 }
+  $ok = Wait-Until 30 $empty
+  if (-not $ok -and (Text-From $log $from).Contains('a file of the last update is still in use, so it is deleted later')) {
+    Say 'Mantle said that a file was still in use: its next look is waited for'
+    $ok = Wait-Until 180 $empty
+  }
+  Check $name $ok (@(Get-ChildItem -LiteralPath $updates -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')
+}
+function Keep-SetupLogs([string]$why) {
+  foreach ($f in Get-ChildItem -Path (Join-Path $env:TEMP 'mantle-setup-*.log') -ErrorAction SilentlyContinue) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $Out "update-$why-$($f.Name)") -Force }
+  Say-Left "the update ($why)"
+}
+
+# Windows' list of what keeps the PC awake: how often it has this update's setup (once for the PC, once for the screen).
+function Awake-List { (& powercfg.exe /requests | ForEach-Object { "$_" }) -join "`n" }
+function Keeps-Awake([string]$list) { [regex]::Matches($list, '(?i)\\Mantle Update\\Mantle-Setup\.exe').Count }
+# One of each kind of file that updates leave there.
+function Put-Leftovers {
+  Clear-Updates
+  New-Item -ItemType Directory -Path $updates | Out-Null
+  foreach ($n in 'Mantle-Setup.exe', 'Mantle-Setup.exe.part', 'pending.json', 'result-00000000000000d4.txt', 'result-00000000000000d4.part', 'up-00000000000000d4') { Set-Content -LiteralPath (Join-Path $updates $n) -Value 'left by the install test' -Encoding ascii }
+}
+
+# ---------------------------------------------------------------- programs at the level Mantle has on a person's PC
+# This test runs as administrator, and the start at sign-in starts Mantle at the normal level. Mantle takes a --quit only
+# from its own level. On a PC all of it has one level, so what belongs to that Mantle is started by a task as well.
+$levelTask = 'Mantle CI Level'
+$levelDesk = Join-Path $env:TEMP 'ci-level-task'
+# The level of the program that runs this, in one line: Windows' own mark (8192 normal, 12288 elevated), whether the
+# administrators group counts for it, and who owns what it makes (that is what a --quit is let in or refused by).
+$whoAmI = @'
+$i = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$mark = [regex]::Match(((& "$env:SystemRoot\System32\whoami.exe" /groups) -join ' '), 'S-1-16-(\d+)').Groups[1].Value
+$admin = (New-Object System.Security.Principal.WindowsPrincipal($i)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+"level $mark; administrators group: $admin; owner: $(if ($i.Owner -eq $i.User) { 'the person' } else { $i.Owner.Value })"
+'@
+# A task like the real one, that runs a script in Windows PowerShell instead.
+function Add-CiTask([string]$name, [string]$folder, [string]$script, [string]$more) {
+  $service = New-Object -ComObject Schedule.Service
+  $service.Connect()
+  $definition = (Get-LogonTask 'Mantle Native').Definition
+  $definition.Triggers.Clear()
+  $action = $definition.Actions.Item(1)
+  $action.Path = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $action.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$folder\$script`" $more"
+  $action.WorkingDirectory = $folder
+  # 6 = make or replace; 3 = as the person who is signed in
+  [void]$service.GetFolder('\').RegisterTaskDefinition($name, $definition, 6, $null, $null, 3)
+}
+# 4 = it runs: one that is deleted before its end could take its programs with it.
+function Remove-CiTask([string]$name) {
+  if (-not (Get-LogonTask $name)) { return }
+  if (-not (Wait-Until 30 { (Get-LogonTask $name).State -ne 4 })) { Say "the task $name still ran when it was deleted" }
+  $service = New-Object -ComObject Schedule.Service
+  $service.Connect()
+  [void]$service.GetFolder('\').DeleteTask($name, 0)
+}
+# What to start comes from a file: -File takes a value that starts with - for a parameter's name.
+function Ask-AtLevel([string]$file, [string]$arguments, [string]$folder) {
+  Remove-CiTask $levelTask
+  if (Test-Path -LiteralPath $levelDesk) { Remove-Item -LiteralPath $levelDesk -Recurse -Force }
+  New-Item -ItemType Directory -Path $levelDesk | Out-Null
+  Set-Content -LiteralPath (Join-Path $levelDesk 'ask.txt') -Encoding UTF8 -Value $file, $arguments, $folder
+  Set-Content -LiteralPath (Join-Path $levelDesk 'who.ps1') -Encoding ascii -Value $whoAmI
+  Set-Content -LiteralPath (Join-Path $levelDesk 'level.ps1') -Encoding ascii -Value @'
+param([string]$Desk)
+function Put([string]$name, [string]$text) {
+  Set-Content -LiteralPath (Join-Path $Desk "$name.part") -Encoding ascii -Value $text
+  Rename-Item -LiteralPath (Join-Path $Desk "$name.part") -NewName $name
+}
+try {
+  Put 'level' (& (Join-Path $Desk 'who.ps1'))
+  $ask = @(Get-Content -LiteralPath (Join-Path $Desk 'ask.txt') -Encoding UTF8)
+  $more = @{}
+  if ($ask[1]) { $more.ArgumentList = $ask[1] }
+  $p = Start-Process -FilePath $ask[0] -WorkingDirectory $ask[2] -PassThru @more
+  $null = $p.Handle
+  Put 'pid' $p.Id
+  $p.WaitForExit()
+  Put 'code' $p.ExitCode
+} catch { Put 'error' $_.Exception.Message }
+'@
+  Add-CiTask $levelTask $levelDesk 'level.ps1' "-Desk `"$levelDesk`""
+  [void](Get-LogonTask $levelTask).Run($null)
+}
+function Level-Says([string]$name) { $f = Join-Path $levelDesk $name; if (Test-Path -LiteralPath $f) { return (Get-Content -LiteralPath $f -Raw).Trim() }; return '' }
+# The process, to wait for and to read the exit code of. Then Remove-CiTask $levelTask.
+function Start-AtLevel([string]$file, [string]$arguments, [string]$folder) {
+  Ask-AtLevel $file $arguments $folder
+  if (-not (Wait-Until 60 { (Level-Says 'pid') -or (Level-Says 'error') }) -or -not (Level-Says 'pid')) { throw "$(Split-Path -Leaf $file) did not start in the task: $(Level-Says 'error')" }
+  $p = [System.Diagnostics.Process]::GetProcessById([int](Level-Says 'pid'))
+  $null = $p.Handle
+  return $p
+}
+# As Run-Program: the exit code, or -999.
+function Run-AtLevel([string]$file, [string]$arguments, [int]$seconds) {
+  Ask-AtLevel $file $arguments $env:TEMP
+  [void](Wait-Until $seconds { (Level-Says 'code') -or (Level-Says 'error') })
+  if (Level-Says 'error') { Say "$(Split-Path -Leaf $file) did not start in the task: $(Level-Says 'error')" }
+  $code = Level-Says 'code'
+  Remove-CiTask $levelTask
+  if ($code) { return [int]$code }
+  return -999
 }
 
 # The entries Settings > "Use Mantle Player for video and music" makes, for the installed copy, by the list in
@@ -451,9 +637,12 @@ try {
   Say "taskbar before anything: $script:baseline"
   Check 'the runner has a Windows taskbar to protect, and it is not on auto-hide' (($script:baseline -match 'tray=True visible=True') -and -not [MantleCi]::AutoHide())
   Check 'no Mantle is on the runner yet' (-not (Test-Path -LiteralPath $inst) -and -not (Test-Path -LiteralPath $profileDir) -and @(Apps-Entries).Count -eq 0)
-  foreach ($f in @($Setup, $ElectronSetup)) { if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "there is no installer at '$f'" } }
+  foreach ($f in @($Setup, $ElectronSetup, $ShortWaitSetup)) { if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "there is no installer at '$f'" } }
   $Setup = (Resolve-Path -LiteralPath $Setup).Path
   $ElectronSetup = (Resolve-Path -LiteralPath $ElectronSetup).Path
+  $ShortWaitSetup = (Resolve-Path -LiteralPath $ShortWaitSetup).Path
+  $is = @($Setup, $ShortWaitSetup | ForEach-Object { "$((Get-Item -LiteralPath $_).VersionInfo.FileDescription)".Trim() })
+  Check 'the real setup waits as long as it should, and only the one of this test is built with a short wait' ($is[0] -eq 'Mantle Setup' -and $is[1] -eq 'Mantle Setup for the install test only (waits 45 s)') ($is -join ' | ')
 
   # -------------------------------------------------------------- 1. a silent install on a clean machine
   Step 'a silent install on a clean machine'
@@ -472,6 +661,7 @@ try {
   Check 'Start menu: Mantle opens the installed program' ($target -ieq $exe) $target
   $target = ''; if (Test-Path -LiteralPath $menuRestore) { $target = $shell.CreateShortcut($menuRestore).TargetPath }
   Check 'Start menu: Restore Windows taskbar opens the .cmd' ($target -ieq (Join-Path $inst 'tools\restore-windows-native.cmd')) $target
+  $menuNew = Menu-Text                     # what a setup writes, to compare with later
   $entries = @(Apps-Entries)
   Check 'Settings > Apps lists Mantle once, for this user' ($entries.Count -eq 1 -and $entries[0].PSChildName -eq $appGuid) (($entries | ForEach-Object { $_.PSChildName }) -join ', ')
   if ($entries.Count -ge 1) {
@@ -673,10 +863,218 @@ try {
   Check 'file in use: nothing is left beside the folder' (-not (Test-Path -LiteralPath "$inst.old") -and -not (Test-Path -LiteralPath "$inst.new"))
   Wait-Baseline 'after the refusals'
 
+  # -------------------------------------------------------------- 6b. Mantle updates itself: /S /UPDATE=<id>
+  Step 'an update works: over a live Mantle that the start at sign-in started'
+  $from = Length-Of $log
+  [void](Get-LogonTask 'Mantle Native').Run($null)
+  Check 'the start at sign-in brings Mantle up live' (Wait-Live $from)
+  Mark-Old
+  $id = '00000000000000a1'
+  $from = Length-Of $log
+  $script:oldKept = $null
+  $p = Start-Update $Setup $id $want -atLevel
+  $here = & ([scriptblock]::Create($whoAmI))
+  Say "in the task: $(Level-Says 'level')"
+  Say "this test: $here"
+  $level = Level-Says 'level'
+  # A cloud PC gives a task the same level as this test. No level read at all is still a FAIL.
+  if ($level -match '^level (?!8192;)\d+;') { Say "NOT CHECKED: the start at sign-in and this setup are at the normal level, and this test is not (this PC has no normal level) -- $level | $here" }
+  else { Check 'the start at sign-in and this setup are at the normal level, and this test is not' ($level -match '^level 8192;' -and $here -match '^level 12288;') "$level | $here" }
+  $code = Wait-Update $p $id 600 {
+    # Mantle gives its sign 10 s after it is live at the earliest: what is read before that counts, and only that.
+    if ($null -eq $script:oldKept -and -not (Has-Sign $id) -and (Is-Swapped) -and (Is-Live $from)) {
+      $kept = (Apps-Version) -eq $oldVersion -and (Is-Swapped) -and -not $script:word
+      if (-not (Has-Sign $id)) { $script:oldKept = $kept }
+    }
+  }
+  Remove-CiTask $levelTask
+  Keep-SetupLogs 'works'
+  Check 'update by itself: it ends with 0' ($code -eq 0) "it ended with $code"
+  Check 'update by itself: the result is ok' ($script:word -ceq 'ok') "$script:word"
+  Check-Said 'update by itself: the new Mantle gave the sign of life itself' $from 'this Mantle is up, and the installer was told so'
+  Check-Said 'update by itself: Mantle says what became of it' $from "Mantle was updated from $oldVersion to $want (update $id)"
+  Check-Emptied 'update by itself: Mantle emptied the update folder' $from
+  Check 'update by itself: until the sign of life the old copy is kept, and Settings > Apps still has its number' ($script:oldKept -eq $true) "$script:oldKept"
+  Check 'update by itself: the new copy is in place and live' (-not (Test-Path -LiteralPath (Join-Path $inst $oldMark)) -and (Wait-Live $from))
+  Check 'update by itself: nothing is left beside the folder' (Nothing-Beside) (Beside)
+  Check "update by itself: one entry in Settings > Apps, version $want" (@(Apps-Entries).Count -eq 1 -and (Apps-Version) -eq $want) (Apps-Version)
+  Check 'update by itself: the Start menu entries are written new' (Same-Text $menuNew (Menu-Text)) (Menu-Text)
+  Check 'update by itself: Mantle was asked to quit and did, and Windows was confirmed back first' (((Setup-Log 'install') -match 'Mantle quit and put Windows back') -and ((Setup-Log 'install') -match 'Windows is back, and nothing runs from'))
+  Check "update by itself: Windows' taskbar is on auto-hide, as with any live Mantle" (Wait-Until 30 { [MantleCi]::AutoHide() }) ([MantleCi]::State())
+  Check 'update by itself: the answer, the settings and the start at sign-in are kept' ((Test-Path -LiteralPath $consent) -and (Test-Path -LiteralPath $keep) -and $null -ne (Get-LogonTask 'Mantle Native'))
+
+  # People do run setups as administrator. That one cannot ask this Mantle to quit, so its restore script ends it.
+  Step 'the setup, run as administrator, over a live Mantle at the normal level'
+  $fresh = Hash-Folder $inst
+  Mark-Old
+  Check 'as administrator: Mantle is live before it' ((Shell-Restored) -eq $false -and @(Running 'MantleNative.exe').Count -ge 1)
+  Run-Setup $Setup 'as administrator' 0
+  $said = Setup-Log 'install'
+  $said -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Say "  $_" }
+  Check 'as administrator: Windows was confirmed back' ($said -match 'Windows is back, and nothing runs from')
+  Check 'as administrator: the new copy is in place, byte for byte' (Same-Folder $fresh (Hash-Folder $inst))
+  Check 'as administrator: nothing of the old copy is left, in the folder or beside it' (-not (Test-Path -LiteralPath (Join-Path $inst $oldMark)) -and (Nothing-Beside)) (Beside)
+  Check "as administrator: one entry in Settings > Apps, version $want" (@(Apps-Entries).Count -eq 1 -and (Apps-Version) -eq $want) (Apps-Version)
+  Check-NoneRuns 'as administrator'
+  Check 'as administrator: the shell record says restored' ((Shell-Restored) -eq $true)
+  Wait-Baseline 'after the setup as administrator'
+  Go-Live 'before the update with no sign of life'
+
+  Step 'an update whose new copy gives no sign of life: the old one is put back'
+  Mark-Old
+  $before = Hash-Folder $inst
+  $apps = Apps-Text
+  $menuWas = Menu-Text
+  $id = '00000000000000b2'
+  $from = Length-Of $log
+  $p = Start-Update $ShortWaitSetup $id $never
+  Check 'no sign of life: the new copy gets its place' (Wait-Until 300 { $p.HasExited -or (Is-Swapped) })
+  # The wait is on now, 45 looks long, so the three intruders come one right after the other.
+  $awake = Awake-List
+  $code = Run-Program $Setup '/S' 60
+  Check 'during the wait: a second setup ends with 3' ($code -eq 3) "it ended with $code"
+  $code = Run-Program $ShortWaitSetup "/S /UPDATE=$id" 60
+  Check 'during the wait: the same update again ends with 3' ($code -eq 3) "it ended with $code"
+  Check 'during the wait: neither wrote a result' (-not (Test-Path -LiteralPath (Join-Path $updates "result-$id.txt")))
+  $up = Wait-Until 35 { Is-Live $from }
+  Check 'during the wait: the new copy is live' $up
+  Start-Process -FilePath $menuMantle | Out-Null
+  Start-Sleep -Seconds 4
+  Check 'during the wait: all of that came before its end' (-not $p.HasExited -and (Is-Swapped))
+  Check 'during the wait: the new copy, which is not the version of this update, gives no sign of life' (-not (Has-Sign $id))
+  Check 'during the wait: the setup keeps the PC and its screen awake' ((Keeps-Awake $awake) -eq 2) $awake
+  $from = Length-Of $log
+  $code = Wait-Update $p $id 400 $null
+  Keep-SetupLogs 'no-sign'
+  Check 'no sign of life: it ends with 4' ($code -eq 4) "it ended with $code"
+  Check 'no sign of life: the result is rolled-back' ($script:word -ceq 'rolled-back') "$script:word"
+  Check 'no sign of life: the old copy is back byte for byte' (Same-Folder $before (Hash-Folder $inst))
+  Check 'no sign of life: the old copy is live again' (Wait-Live $from)
+  Check-Said 'no sign of life: the old copy says so' $from "Mantle $never did not start, so $want was put back (update $id)"
+  Check-Emptied 'no sign of life: Mantle emptied the update folder' $from
+  Check 'no sign of life: nothing is left beside the folder' (Nothing-Beside) (Beside)
+  Check 'no sign of life: Settings > Apps is as before' (Same-Text $apps (Apps-Text)) (Apps-Text)
+  Check 'no sign of life: the Start menu entries are as before' (Same-Text $menuWas (Menu-Text)) (Menu-Text)
+  Check 'no sign of life: Windows was confirmed back before the folders were changed again' ((Setup-Log 'rollback') -match 'Windows is back, and nothing runs from') (Setup-Log 'rollback')
+
+  Step 'an update while a file of Mantle is in use: refused, and the old copy runs again'
+  $before = Hash-Folder $inst
+  $id = '00000000000000c3'
+  $from = Length-Of $log
+  $held = [System.IO.File]::Open((Join-Path $inst 'CREDITS.md'), 'Open', 'Read', 'Read')
+  try { $p = Start-Update $Setup $id $never; $code = Wait-Update $p $id 600 $null } finally { $held.Dispose() }
+  Keep-SetupLogs 'refused'
+  Check 'refused update: it ends with 3' ($code -eq 3) "it ended with $code"
+  Check 'refused update: the result has the reason in one line, and no path' ("$script:word" -cmatch '^refused: [^\\/:\r\n]*in use[^\\/:\r\n]*$') "$script:word"
+  Check 'refused update: the old copy is live again' (Wait-Live $from)
+  Check-Said 'refused update: the old copy says so' $from "the installer for $never stopped before it changed anything: "
+  Check-Emptied 'refused update: Mantle emptied the update folder' $from
+  Check 'refused update: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+  Check 'refused update: nothing is left beside the folder' (Nothing-Beside) (Beside)
+  Check 'refused update: Settings > Apps is as before' (Same-Text $apps (Apps-Text)) (Apps-Text)
+
+  Step 'an id that is none: a plain silent setup'
+  foreach ($bad in @(@{ Id = '0123456789abcde'; Is = '15 characters' }, @{ Id = '0123456789ABCDEF'; Is = 'capital letters' })) {
+    Clear-Updates
+    Mark-Old
+    Clear-SetupLogs
+    $code = Run-Program $Setup "/S /UPDATE=$($bad.Id)" 600
+    Check "$($bad.Is): it ends with 0" ($code -eq 0) "it ended with $code"
+    Check "$($bad.Is): the new copy is in place, and Settings > Apps says so" (-not (Test-Path -LiteralPath (Join-Path $inst $oldMark)) -and (Apps-Version) -eq $want -and (Nothing-Beside)) "$(Apps-Version); $(Beside)"
+    Check "$($bad.Is): there is no result, nor a folder for one" (-not (Test-Path -LiteralPath $updates))
+    Check-NoneRuns $bad.Is
+  }
+  Wait-Baseline 'after the setups with no real id'
+
+  Step 'an update whose old copy cannot be put back: the box, and a plain setup puts it right'
+  Go-Live 'before the update that breaks'
+  Mark-Old
+  $id = '00000000000000e5'
+  $p = Start-Update $ShortWaitSetup $id $never
+  $held = $null
+  try {
+    if (Wait-Until 300 { $p.HasExited -or (Is-Swapped) }) { $held = [System.IO.File]::Open("$inst.old\CREDITS.md", 'Open', 'Read', 'Read') }
+    Check 'broken update: a file of the old copy is held after the swap' ($null -ne $held)
+    $shown = Wait-Until 300 { Read-Word $id; $p.HasExited -or $null -ne (Box-Of $p.Id) }
+    Check 'broken update: a box shows, silent or not' ($shown -and -not $p.HasExited)
+    Check 'broken update: the result was written before the box' ("$script:word" -cmatch '^broken: [^\\/:\r\n]*in use[^\\/:\r\n]*$') "$script:word"
+    $awake = Awake-List
+    Check 'broken update: while the box waits, the PC may sleep again' ($shown -and $awake -and (Keeps-Awake $awake) -eq 0) $awake
+    if (-not $p.HasExited) {
+      $said = All-Text $p.Id
+      Check 'broken update: the box says what happened and the way back' ($said -match 'the Mantle you had could not be put back: a file of the old one is in use' -and $said -match 'Restore Windows taskbar') $said
+      $ok = By-Name $p.Id 'OK' 10
+      if ($ok) { [void](Press-InDialog $ok $p.Id 'broken update: OK') } else { Check 'broken update: the box has an OK' $false (What-Shows $p.Id) }
+    }
+    $code = Wait-Update $p $id 60 $null
+  } finally { if ($held) { $held.Dispose() } }
+  Keep-SetupLogs 'broken'
+  Check 'broken update: it ends with 5' ($code -eq 5) "it ended with $code"
+  Check 'broken update: the way back in the Start menu is there' (Test-Path -LiteralPath (Join-Path $inst 'tools\restore-windows-native.cmd') -PathType Leaf)
+  Check-NoneRuns 'after a broken update'
+  Wait-Baseline 'after a broken update'
+  Run-Setup $Setup 'the setup after a broken update' 0
+  Check 'after a broken update: a plain setup leaves one whole Mantle' (-not (Test-Path -LiteralPath (Join-Path $inst $oldMark)) -and (Test-Path -LiteralPath $exe) -and (Nothing-Beside)) (Beside)
+  Check "after a broken update: Settings > Apps says $want" (@(Apps-Entries).Count -eq 1 -and (Apps-Version) -eq $want) (Apps-Version)
+
+  Step 'the setup is started from inside the task that runs Mantle: ending Mantle does not end it'
+  # A second task, made from the real one: a small script in it starts Mantle live and then the setup, and ends when Mantle
+  # does. So task, Mantle and setup are together as they are when Mantle itself starts the setup.
+  Mark-Old
+  $id = '00000000000000f6'
+  $desk = Join-Path $env:TEMP 'ci-update-task'
+  if (Test-Path -LiteralPath $desk) { Remove-Item -LiteralPath $desk -Recurse -Force }
+  New-Item -ItemType Directory -Path $desk | Out-Null
+  Set-Content -LiteralPath (Join-Path $desk 'inside.ps1') -Encoding ascii -Value @'
+param([string]$Exe, [string]$Setup, [string]$Id, [string]$Desk)
+$m = Start-Process -FilePath $Exe -ArgumentList '--live' -WorkingDirectory $Desk -PassThru
+$null = $m.Handle
+while (-not $m.HasExited -and -not (Test-Path -LiteralPath (Join-Path $Desk 'go'))) { Start-Sleep -Milliseconds 300 }
+$s = Start-Process -FilePath $Setup -ArgumentList '/S', "/UPDATE=$Id" -WorkingDirectory (Split-Path -Parent $Setup) -PassThru
+$null = $s.Handle
+$m.WaitForExit()
+Set-Content -LiteralPath (Join-Path $Desk 'mantle-ended') -Encoding ascii -Value "setup still runs: $(-not $s.HasExited)"
+'@
+  $from = Length-Of $log
+  Add-CiTask $insideTask $desk 'inside.ps1' "-Exe `"$exe`" -Setup `"$updates\Mantle-Setup.exe`" -Id $id -Desk `"$desk`""
+  try {
+    [void](Get-LogonTask $insideTask).Run($null)
+    Check 'inside the task: Mantle is live' (Wait-Live $from)
+    # Now, as Mantle does it: one that starts with this file there takes itself for the new copy.
+    Fill-Updates $Setup $id $want
+    $from = Length-Of $log
+    Set-Content -LiteralPath (Join-Path $desk 'go') -Value 'go' -Encoding ascii
+    $end = (Get-Date).AddSeconds(600)
+    while (-not $script:word -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 50; Read-Word $id }
+    $note = ''; if (Test-Path -LiteralPath (Join-Path $desk 'mantle-ended')) { $note = (Get-Content -LiteralPath (Join-Path $desk 'mantle-ended') -Raw).Trim() }
+    Check 'inside the task: the setup still runs when Mantle has ended' ($note -eq 'setup still runs: True') $note
+    Check 'inside the task: the update is done, and the result is ok' ($script:word -ceq 'ok') "$script:word"
+    Check 'inside the task: the setup ends' (Wait-Until 60 { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$updates\", [System.StringComparison]::OrdinalIgnoreCase) }).Count -eq 0 })
+    $task = Get-LogonTask $insideTask
+    Check 'inside the task: the task is over, and the new copy lives on' ((Wait-Until 30 { $task.State -ne 4 }) -and (Is-Live $from) -and -not (Test-Path -LiteralPath (Join-Path $inst $oldMark))) "task state $($task.State)"
+    Check-Said 'inside the task: the new Mantle gave the sign of life itself' $from 'this Mantle is up, and the installer was told so'
+    Check-Said 'inside the task: Mantle says what became of it' $from "Mantle was updated from $oldVersion to $want (update $id)"
+    Check-Emptied 'inside the task: Mantle emptied the update folder' $from
+    Check 'inside the task: nothing is left beside the folder' (Nothing-Beside) (Beside)
+  } finally { Remove-CiTask $insideTask }
+  Keep-SetupLogs 'inside'
+
+  $code = Run-AtLevel $exe '--quit' 120
+  Check 'the updated Mantle can be asked to quit' ($code -eq 0) "it ended with $code"
+  Check-NoneRuns 'after the updates'
+  Wait-Baseline 'after the updates'
+  Clear-Updates
+  Remove-Item -LiteralPath $desk -Recurse -Force -ErrorAction SilentlyContinue
+
   # -------------------------------------------------------------- 7. removed while live
   Step 'removed while live'
   Go-Live 'before it is removed'
+  Put-Leftovers
+  Set-Content -LiteralPath (Join-Path $updates 'not-from-mantle.txt') -Value 'somebody else put this here' -Encoding ascii
   Remove-Mantle 'removed while live'
+  $still = @(Get-ChildItem -LiteralPath $updates -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '
+  Check "removed: of the update folder only the file that is not Mantle's is left" ($still -ceq 'not-from-mantle.txt') $still
+  Clear-Updates
   # The last thing the uninstaller does, so it can come after the folder is gone.
   $clean = Wait-Until 60 { @(Player-Entries).Count -eq 0 }
   Check "removed: Mantle Player is out of Windows' lists of apps" $clean ((Player-Entries) -join ', ')
@@ -750,7 +1148,9 @@ try {
   Check 'the answer given to the Electron Mantle counts: native did not ask' ($asked -gt 0 -and (Length-Of $askLog) -eq $asked)
 
   Step 'and removed again'
+  Put-Leftovers
   Remove-Mantle 'removed after electron'
+  Check "removed after electron: the update folder held only Mantle's files, and is gone" (-not (Test-Path -LiteralPath $updates))
   Check 'the settings are still kept' ((Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $consent))
 
   # -------------------------------------------------------------- 9. back to the published Electron Mantle
