@@ -48,7 +48,8 @@ public sealed class UpdateFails
     public void Fetch(string tag, string why) { var o = Of(tag); Put(o with { Fetches = o.Fetches + 1, Why = o.Never || o.Stops >= Most ? o.Why : why }); }
     /// The download worked: only failures in a row count.
     public void Fetched(string tag) { if (Of(tag) is { Fetches: > 0 } o) Put(o with { Fetches = 0 }); }
-    public void Stop(string tag, string why) { var o = Of(tag); Put(o with { Stops = o.Stops + 1, Why = why }); }
+    /// <param name="again">This try was counted before; only the reason is new.</param>
+    public void Stop(string tag, string why, bool again = false) { var o = Of(tag); Put(o with { Stops = o.Stops + (again ? 0 : 1), Why = why }); }
     public void Never(string tag, string why) => Put(Of(tag) with { Never = true, Why = why });
     public void Forget(string tag) => _all.RemoveAll(o => o.Tag == tag);
 

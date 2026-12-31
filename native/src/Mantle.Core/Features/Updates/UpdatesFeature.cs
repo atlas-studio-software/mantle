@@ -33,7 +33,7 @@ public sealed class UpdatesFeature : IFeature
     public const string OptOut = "no-updates.local";
     public const string OffSwitch = "Update checks are turned off", OffTest = "This is a test run, which never checks for updates",
         OffFolder = "Updates are turned off for this copy (" + OptOut + " is in its folder)",
-        Refuses = "Mantle was not updated: this copy was installed with " + UpdateSource.Installer + "; download the new installer instead";
+        Refuses = "Mantle was not updated: this copy does not install updates by itself. Download " + UpdateSource.Installer + " and run it.";
     /// "Install updates by itself", until somebody chooses.
     public const bool AutoDefault = true;
     /// An installer that has waited this long for a quiet moment is worth a word.
@@ -80,9 +80,10 @@ public sealed class UpdatesFeature : IFeature
     UpdateFails _fails = new();
     UpdateRelease? _release;             // the one the last good look found
     UpdateAfter? _after;                 // what this start found out about an update before it
-    string? _said, _noSum, _readyTag;    // the update that was already reported; the tag whose missing sum was logged; the installer that is here
+    string? _said, _counted;             // the update that was already reported; the one that counts as a failed try, its end still open
+    string? _noSum, _readyTag;           // the tag whose missing sum was logged; the installer that is here
     double _readyAt;
-    bool _auto = AutoDefault, _settled;
+    bool _auto = AutoDefault, _settled, _unsaved;
     IDisposable? _waited;
 
     static JsonElement El(JsonNode n) => JsonDocument.Parse(n.ToJsonString()).RootElement.Clone();
@@ -263,6 +264,7 @@ public sealed class UpdatesFeature : IFeature
             Disarm();
             _cards.Drop();
             _install?.Drop();
+            if (NoWait()) _ = Remember();
             Row(null);
         }
         Said(on ? "update checks were turned on" : "update checks were turned off");
@@ -277,6 +279,8 @@ public sealed class UpdatesFeature : IFeature
         var look = _look ??= Ask();
         Tell();
         var v = await look;
+        if (_stopped) return v;
+        if (_unsaved) await Remember();
         if (_stopped || !_ctx.Enabled || v.Status == UpdateStatus.Off) return v;
         Act(v, asked);
         Tell();
@@ -326,6 +330,7 @@ public sealed class UpdatesFeature : IFeature
         if (_parts is null) { _settled = true; return; }
         _fails = UpdateFails.Read(_ctx.Settings.TryGet("failed", out var f) ? f : null);
         _said = Word("said");
+        _counted = Word("counted");
         _readyTag = Word("readyTag");
         _readyAt = _ctx.Settings.TryGet("readyAt", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetDouble(out double ms) ? ms : 0;
         _install = new UpdateInstall(_parts, _parts.Download ?? new UpdateDownload(_from, hooked), _clock, _version, Said, Tell, Told);
@@ -383,6 +388,12 @@ public sealed class UpdatesFeature : IFeature
         try
         {
             await _install!.TakeAsync(r);
+            if (_install.Ready is { } here && here.Tag != _readyTag && _auto && _ctx.Enabled)   // fetched for an "Update now" while the switch was off
+            {
+                Waits(here.Tag);
+                await Remember();
+                Tell();
+            }
             if (_stopped || !_install.PutOff || _timer is null) return;
             _held = true;   // after a game it is asked for again at once
             if (_due - Now > UpdatePace.Retry) Arm(UpdatePace.Retry);
@@ -395,13 +406,14 @@ public sealed class UpdatesFeature : IFeature
         if (what == UpdateTold.Fetched)
         {
             _fails.Fetched(tag);
-            if (_readyTag != tag) (_readyTag, _readyAt) = (tag, Now.ToUnixTimeMilliseconds());
-            _waited?.Dispose();
-            var left = TimeSpan.FromMilliseconds(_readyAt - Now.ToUnixTimeMilliseconds()) + Waited;
-            _waited = left > TimeSpan.Zero && left <= Waited && !_stopped ? _clock.Later(left, Tell) : null;
+            if (_auto && _ctx.Enabled) Waits(tag);
         }
         else if (what == UpdateTold.FetchFailed) _fails.Fetch(tag, why!);
-        else { _fails.Stop(tag, why!); _said = id ?? _said; }
+        else
+        {
+            _fails.Stop(tag, why!);
+            if (what == UpdateTold.StartFailed) _said = id ?? _said; else _counted = id;
+        }
         await Remember();
         if (!_stopped && _ctx.Enabled && _view.Tag == tag && _fails.GivenUp(tag) is { } gave)
         {
@@ -411,29 +423,50 @@ public sealed class UpdatesFeature : IFeature
         Tell();
     }
 
-    async Task<bool> Remember()
+    /// An installer waits for its moment from now on, or since an earlier start.
+    void Waits(string tag)
+    {
+        if (_readyTag != tag) (_readyTag, _readyAt) = (tag, Now.ToUnixTimeMilliseconds());
+        _waited?.Dispose();
+        var left = TimeSpan.FromMilliseconds(_readyAt - Now.ToUnixTimeMilliseconds()) + Waited;
+        _waited = left > TimeSpan.Zero && left <= Waited && !_stopped ? _clock.Later(left, Tell) : null;
+    }
+
+    /// Switched off, nothing waits: on again, the three days begin anew. False: nothing had waited.
+    bool NoWait()
+    {
+        _waited?.Dispose();
+        _waited = null;
+        bool had = _readyTag is not null;
+        (_readyTag, _readyAt) = (null, 0);
+        return had;
+    }
+
+    async Task Remember()
     {
         var w = await _ctx.Settings.UpdateAsync(o =>
         {
             o["failed"] = _fails.ToJson();
             o["said"] = _said;
+            o["counted"] = _counted;
             o["readyTag"] = _readyTag;
             o["readyAt"] = (long)_readyAt;
         });
+        _unsaved = !w.Ok;   // then with the next look
         if (!w.Ok) _ctx.Log($"what became of the update was not saved ({w.Reason})");
-        return w.Ok;
     }
 
     /// <summary>Was an update under way before this start? Says what became of it, once, and clears the folder. The new copy of an
     /// update first says that it is up; until all that is over no other update begins.</summary>
     async void Settle(UpdateParts parts)
     {
-        var began = Now;
+        long began = _clock.Time.GetTimestamp();
         bool up = false, waits = false, broke = false;
         try
         {
             for (;;)
             {
+                bool stuck = false, waited = false;
                 try
                 {
                     var a = await parts.Aside(() => UpdateAfter.Read(parts.Folder, _version, Now.ToUnixTimeMilliseconds()));
@@ -443,36 +476,50 @@ public sealed class UpdatesFeature : IFeature
                     waits = true;
                     if (a.Mine && !up)
                     {
-                        await parts.Up.WaitAsync(_ctx.Stopping);
-                        await parts.Off(() => { parts.Folder.Write(UpdateFolder.UpOf(a.Was!.Id), ""); return Task.CompletedTask; });
-                        up = true;
-                        Said("this Mantle is up, and the installer was told so");
+                        stuck = waited = !parts.Up.IsCompleted;
+                        if (waited) await Task.WhenAny(parts.Up, Task.Delay(Settling, _clock.Time, _ctx.Stopping));
+                        _ctx.Stopping.ThrowIfCancellationRequested();
+                        if (parts.Up.IsCompleted)
+                        {
+                            await parts.Up;
+                            await parts.Off(() => { parts.Folder.Write(UpdateFolder.UpOf(a.Was!.Id), ""); return Task.CompletedTask; });
+                            up = true;
+                            stuck = false;
+                            Said("this Mantle is up, and the installer was told so");
+                        }
                     }
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (!_ctx.Stopping.IsCancellationRequested)
                 {
-                    if (!broke) _ctx.Log($"the update folder could not be used ({PlatformWords.Kind(e)})");
-                    broke = true;
-                    if (Now - began > UpdateAfter.Over) break;
+                    if (!broke) _ctx.Log(e is IOException or UnauthorizedAccessException ? $"the update folder could not be used ({PlatformWords.Kind(e)})"
+                        : $"what became of the last update could not be found out ({PlatformWords.Kind(e)})");
+                    stuck = broke = true;
                 }
-                await Task.Delay(Settling, _clock.Time, _ctx.Stopping);
+                // No installer works this long. The folder stays as it is: the next start looks at it again.
+                if (stuck && _clock.Time.GetElapsedTime(began) > UpdateAfter.Over)
+                {
+                    if (!broke) Said("this Mantle never got to say that it is up, so what became of the last update stays open");
+                    break;
+                }
+                if (!waited) await Task.Delay(Settling, _clock.Time, _ctx.Stopping);
             }
+            if (_stopped) return;
+            _settled = true;
+            if (_ctx.Enabled && _view.Status == UpdateStatus.Available) Act(_view, false);
+            Tell();
         }
-        catch (OperationCanceledException) when (_ctx.Stopping.IsCancellationRequested) { return; }
-        catch (Exception e) { _ctx.Log($"the end of the last update could not be found out ({PlatformWords.Kind(e)})"); return; }
-        if (_stopped) return;
-        _settled = true;
-        if (_ctx.Enabled && _view.Status == UpdateStatus.Available) Act(_view, false);
-        Tell();
+        catch (OperationCanceledException) when (_ctx.Stopping.IsCancellationRequested) { }
+        catch (Exception e) { _ctx.Log($"going on after the last update broke ({PlatformWords.Kind(e)})"); }
     }
 
     async Task Ended(UpdateParts parts, UpdateAfter a)
     {
-        bool kept = true;
         if (a.Kind != UpdateOutcome.Nothing && a.Was is { } w && w.Id != _said)
         {
             _after = a;
             _said = w.Id;
+            _unsaved = true;
+            bool again = w.Id == _counted;
             string line;
             switch (a.Kind)
             {
@@ -486,18 +533,18 @@ public sealed class UpdatesFeature : IFeature
                     line = $"Mantle {w.To} did not start, and {w.From} could not be put back: {a.Why}";
                     break;
                 case UpdateOutcome.Refused:
-                    _fails.Stop(w.Tag, a.Why!);
+                    _fails.Stop(w.Tag, a.Why!, again);
                     line = $"the installer for {w.To} stopped before it changed anything: {a.Why}";
                     break;
                 default:
-                    _fails.Stop(w.Tag, "the installation was cut off");
+                    _fails.Stop(w.Tag, "the installation was cut off", again);
                     line = $"the update to {w.To} was cut off";
                     break;
             }
             Said($"{line} (update {w.Id})");
-            kept = await Remember();   // first: once the folder is empty nobody else knows
         }
-        if (a.Left && kept && !await parts.Aside(parts.Folder.Clear)) Said("a file of the last update is still in use, so it is deleted later");
+        if (_unsaved) await Remember();   // first: once the folder is empty nobody else knows
+        if (a.Left && !_unsaved && !await parts.Aside(parts.Folder.Clear)) Said("a file of the last update is still in use, so it is deleted later");
     }
 
     async ValueTask<CommandResult> UpdateNow(CommandCall c)
@@ -524,7 +571,11 @@ public sealed class UpdatesFeature : IFeature
         {
             _auto = on;
             Said(on ? "installing updates by itself was turned on" : "installing updates by itself was turned off");
-            if (!on) _install?.Drop();
+            if (!on)
+            {
+                _install?.Drop();
+                if (NoWait()) await Remember();
+            }
             if (_install is not null && _off is null && _ctx.Enabled && _view.Status == UpdateStatus.Available) Act(_view, false);
             Tell();
         }

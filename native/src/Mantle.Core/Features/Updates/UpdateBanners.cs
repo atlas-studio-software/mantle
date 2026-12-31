@@ -28,12 +28,15 @@ public static class UpdateCards
     static OwnBannerPost Card(string title, string body, string? detail, string tone, params OwnButtonPost[] actions) =>
         new(title, body, detail, "Mantle", tone, null, actions);
 
+    /// What the installer does, true for a copy it made and for any other: it only closes and replaces the Mantle in its own folder.
+    const string Run = "A Mantle it installed before puts Windows back, quits, is replaced and starts again; quit any other copy yourself first.";
+
     /// How to update by hand: the detail of an offer Mantle has no link for.
     public static string Steps(UpdateView v)
     {
         ArgumentNullException.ThrowIfNull(v);
         string from = v.Download ?? (v.Page is { } page ? $"the release page: {page}" : "the Mantle release page on GitHub");
-        return $"1. Download {UpdateSource.Installer} from {from}\n2. Run it: it asks Mantle to put Windows back and quit, installs the update, and starts Mantle again.";
+        return $"1. Download {UpdateSource.Installer} from {from}\n2. Run it. {Run}";
     }
 
     /// The card for a release that is out.
@@ -42,13 +45,12 @@ public static class UpdateCards
     {
         ArgumentNullException.ThrowIfNull(v);
         string tag = v.Tag ?? "the new version", named = !string.IsNullOrEmpty(v.Name) && v.Name != tag ? NoDot(v.Name) + ". " : "", title = $"Mantle {tag} is out";
-        string installed = $"{named}This copy was installed with {UpdateSource.Installer}";
-        if (byHand is not null) installed = $"{named}Mantle did not install it by itself: {NoDot(byHand)}. This copy was installed with {UpdateSource.Installer}";
+        if (byHand is not null) named += $"Mantle did not install it by itself: {NoDot(byHand)}. ";
         if (v.Download is not null)
-            return Card(title, $"{installed}. Download the new installer and run it: it asks Mantle to put Windows back and quit, installs the update and starts Mantle again.",
+            return Card(title, $"{named}Download {UpdateSource.Installer} and run it. {Run}",
                 null, "info", v.Page is null ? [new("download", "Download", true), Later] : [new("download", "Download", true), new("page", "Release page"), Later]);
         string why = NoDot(string.IsNullOrWhiteSpace(v.DownloadWhy) ? $"the {tag} release has no {UpdateSource.Installer} yet" : v.DownloadWhy);
-        string body = $"{installed}, but Mantle cannot link the installer because {why}.";
+        string body = $"{named}Mantle cannot link the installer because {why}.";
         return v.Page is not null
             ? Card(title, body + " Open the release page to see the release on GitHub.", null, "info", new("page", "Open release page", true), Later)
             : Card(title, body + " To update by hand:", Steps(v), "info", Later);

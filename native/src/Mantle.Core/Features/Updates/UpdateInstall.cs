@@ -43,7 +43,12 @@ public sealed record UpdateInstallState(UpdateStage Stage, string? Tag = null, s
 }
 
 /// What <see cref="UpdateInstall"/> tells its owner, for what has to be remembered.
-public enum UpdateTold { Fetched, FetchFailed, StartFailed }
+public enum UpdateTold
+{
+    Fetched, FetchFailed, StartFailed,
+    /// The installer was started and has not said its last word: a failed try, whose end the next start reports.
+    NoAnswer,
+}
 
 /// <summary>
 /// Fetches one release's installer, waits for a quiet moment and starts it. One release and one step at a time, and only on the
@@ -359,16 +364,18 @@ public sealed class UpdateInstall : IAsyncDisposable
         {
             if (_gone) return;
             string why = "the installer was started, but it did not close Mantle";
+            bool last = false;
             try
             {
                 var after = await _parts.Aside(() => UpdateAfter.Read(_parts.Folder, _version, Now.ToUnixTimeMilliseconds()));
                 if (after.Why is { } said) why = "the installer stopped before it changed anything: " + said;
-                if (after.Kind != UpdateOutcome.Waiting) _busyUntil = default;   // it has said its last word
+                last = after.Kind is not (UpdateOutcome.Waiting or UpdateOutcome.CutOff);   // cut off is only what the clock says, as after a sleep
+                if (last) _busyUntil = default;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the plain words then */ }
             if (_gone) return;
             Set(UpdateStage.None, why);
-            await _told(UpdateTold.StartFailed, r.Tag, why, id);
+            await _told(last ? UpdateTold.StartFailed : UpdateTold.NoAnswer, r.Tag, why, id);
         }
         catch (Exception e) { _log($"the look after the installer broke ({PlatformWords.Kind(e)})"); }
     }

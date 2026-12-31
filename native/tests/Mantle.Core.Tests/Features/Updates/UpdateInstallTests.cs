@@ -308,7 +308,7 @@ public class UpdateInstallTests
         s.Time.Advance(TimeSpan.FromMinutes(5) - Second);
         Assert.Empty(s.Told);
         s.Time.Advance(Second);
-        Assert.Equal((UpdateTold.StartFailed, "v2.0.0", why, id), Assert.Single(s.Told));
+        Assert.Equal((busy ? UpdateTold.NoAnswer : UpdateTold.StartFailed, "v2.0.0", why, id), Assert.Single(s.Told));
         Assert.Equal((UpdateStage.None, why), s.At);
         Assert.Equal(true, !busy || await s.I.NowAsync(New) == "the installer Mantle started has not finished yet");
         s.Time.Advance(TimeSpan.FromMinutes(10));

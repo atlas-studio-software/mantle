@@ -325,7 +325,7 @@ public class UpdatesFeatureTests
         s.Banners = false;
         s.Web.Says = Newer;
         await s.Up();
-        Assert.Equal("Mantle was not updated: this copy was installed with Mantle-Setup.exe; download the new installer instead", (await s.Call("update")).Error);
+        Assert.Equal("Mantle was not updated: this copy does not install updates by itself. Download Mantle-Setup.exe and run it.", (await s.Call("update")).Error);
         Assert.Equal("Mantle has not checked for updates yet", (await s.Call("show")).Error);
         await s.Pass(First);
         Assert.NotNull(s.Row);
