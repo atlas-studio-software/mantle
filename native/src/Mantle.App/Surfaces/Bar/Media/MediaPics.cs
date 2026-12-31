@@ -91,14 +91,15 @@ internal static class MediaPics
             if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) {
                 int comma = src.IndexOf(',');
                 if (comma < 0 || !src[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase)) return null;
-                byte[] bytes = Convert.FromBase64String(src[(comma + 1)..]);
                 using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-                using (var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0))) {
-                    w.WriteBytes(bytes);
+                // a cover is about 100 KB of text: turned back into a picture file off the UI thread
+                await Task.Run(async () => {
+                    using var w = new global::Windows.Storage.Streams.DataWriter(ms.GetOutputStreamAt(0));
+                    w.WriteBytes(Convert.FromBase64String(src[(comma + 1)..]));
                     await w.StoreAsync();
                     await w.FlushAsync();
                     w.DetachStream();
-                }
+                });
                 ms.Seek(0);
                 var bmp = Mantle.App.Shell.Diagnostics.MemoryMeter.Own("media", new BitmapImage());
                 await bmp.SetSourceAsync(ms);
