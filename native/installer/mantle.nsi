@@ -223,8 +223,10 @@ Function readUpdate
   ${EndIf}
 FunctionEnd
 
-; $Result into result-<id>.txt, in one go: whoever reads it never sees half of it.
+; $Result into result-<id>.txt, in one go: whoever reads it never sees half of it. Every end of an update comes here, and
+; before any box that waits for a person, so the PC may sleep again from here.
 Function writeResult
+  System::Call 'kernel32::SetThreadExecutionState(i 0x80000000)'
   CreateDirectory "${UPDATE_DIR}"
   ClearErrors
   FileOpen $R0 "${UPDATE_DIR}\result-$UpdateId.part" w
@@ -400,6 +402,11 @@ Function .onInstFailed
 FunctionEnd
 
 Section "Mantle" SEC_MANTLE
+  ; An update runs with nobody at the PC, and a PC asleep in the middle has no Mantle: it stays awake, with the screen on,
+  ; until writeResult (ES_CONTINUOUS, ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED; Windows drops it too when this program ends).
+  ${If} $UpdateId != ""
+    System::Call 'kernel32::SetThreadExecutionState(i 0x80000003)'
+  ${EndIf}
   ; This program's own current folder must not be one it renames.
   SetOutPath "$TEMP"
   InitPluginsDir
