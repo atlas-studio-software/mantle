@@ -39,7 +39,8 @@ public class UpdatesFeatureInstallTests
         public readonly PretendPc Pc = new();
         public readonly Web Web = new();
         public readonly OwnBanners Own = new();
-        public readonly List<string> Log = new();
+        public readonly List<string> Log = new(), Opened = new();
+        public string? OpenSays, Row;   // why the browser did not open; the tray's row
         public bool Offers;      // a copy that only offers: the app gives no parts
         public string Folder = Path.Combine(Path.GetTempPath(), "mantle-no-such-folder");
 
@@ -49,7 +50,7 @@ public class UpdatesFeatureInstallTests
 
         public async Task<Run> Start()
         {
-            var h = new UpdatesFeature.Host(HostClock.Inline(time), Web, Own, _ => Task.FromResult<string?>(null), null, Log.Add, null, version,
+            var h = new UpdatesFeature.Host(HostClock.Inline(time), Web, Own, u => { Opened.Add(u); return Task.FromResult(OpenSays); }, row => Row = row, Log.Add, null, version,
                 Folder, Offers ? null : Pc.Parts);
             R.Platform.Start();
             R.Platform.Answer("hotkey", "{\"ok\":true}");
@@ -88,6 +89,11 @@ public class UpdatesFeatureInstallTests
         public async Task<JsonElement> Install() => (await Call("state")).Result.GetProperty("install");
         public async Task<bool> Is(string key) => (await Install()).GetProperty(key).GetBoolean();
         public async Task<string?> Word(string key) => (await Install()).GetProperty(key).GetString();
+        /// What the state says is up, and the card's title and message.
+        public async Task<(string? Kind, string? Title, string? Body)> Up() => ((await Call("state")).Result.GetProperty("posted").GetString(), Card?.Title, Card?.Body);
+        public async Task<OwnActResult> Press(string action) { var r = await Own.ActAsync(Card!.Id, action); await Settle(); return r; }
+        /// Hours of looks, one by one: a clock that jumps over one is a PC that slept.
+        public async Task Hours(int h) { for (int i = 0; i < h * 2; i++) await Pass(30 * Minute); }
         /// It may be fetched, not started.
         public void Busy() => Pc.Moment = UpdateMomentTests.Quiet with { Camera = true };
         /// Not even "Update now" may go on.
@@ -438,5 +444,196 @@ public class UpdatesFeatureInstallTests
             Assert.Equal((0, 0, 0), (n.Web.Asks, n.Pc.Folder.Files.Count, n.Pc.Started.Count));
         }
         finally { Directory.Delete(s.Folder, true); }
+    });
+
+    // ---- the cards
+
+    static readonly (string?, string?, string?) None = (null, null, null);
+    const string Title = "Mantle v2.0.0 is out", Row = "Update Mantle to v2.0.0…",
+        Now = "Mantle can install it now. It closes and starts again, which takes about a minute.",
+        Itself = "Mantle installs it by itself when nobody is using the PC. It closes and starts again, which takes about a minute.",
+        Waited = "It has waited 3 days for a moment when nobody uses the PC. It closes Mantle and starts it again, which takes about a minute.";
+
+    [Fact]
+    public void With_the_switch_off_a_card_asks_and_its_Later_is_a_day_also_over_a_restart() => T(async s =>
+    {
+        await s.Start();
+        await s.Auto(false);
+        await s.Pass(First);
+        Assert.Equal((("install", Title, Now), Row), (await s.Up(), s.Row));
+        await s.Press("later");
+        await s.Hours(12);
+        Assert.Equal((None, Row), (await s.Up(), s.Row));
+        var n = await s.Next();
+        await n.Hours(11);
+        Assert.Equal((None, Row), (await n.Up(), n.Row));
+        await n.Hours(8);                               // the next look after the day
+        Assert.Equal(("install", Title, Now), await n.Up());
+        Assert.Equal((0, 0), (s.Pc.Download.Asked.Count, n.Pc.Download.Asked.Count));
+    });
+
+    [Fact]
+    public void Installing_by_itself_it_says_nothing_for_three_days_and_then_that_it_is_ready() => T(async s =>
+    {
+        s.Busy();
+        await s.Start();
+        await s.Pass(First);
+        await s.Hours(71);
+        Assert.Equal((None, Row, "ready"), (await s.Up(), s.Row, await s.Word("step")));
+        await s.Hours(1);
+        Assert.Equal(("waited", "Mantle v2.0.0 is ready to install", Waited), await s.Up());
+        await s.Press("later");
+        await s.Hours(23);
+        Assert.Equal(None, await s.Up());
+        await s.Hours(7);
+        Assert.Equal("waited", (await s.Up()).Kind);
+        var n = await s.Next(before: x => x.Busy());    // it has waited since before this start
+        Assert.Equal(None, await n.Up());
+        await n.Pass(First);
+        Assert.Equal(("waited", 0), ((await n.Up()).Kind, n.Pc.Download.Asked.Count));
+        Assert.True((await n.Press("update")).Ok);
+        Assert.Equal((1, None), (n.Pc.Started.Count, await n.Up()));
+    });
+
+    [Fact]
+    public void A_newer_release_is_not_called_ready_because_the_one_before_it_waited() => T(async s =>
+    {
+        s.Busy();
+        await s.Start();
+        await s.Pass(First);
+        await s.Hours(72);
+        Assert.Equal("waited", (await s.Up()).Kind);
+        s.Web.Says = Out("v2.1.0");
+        s.Pc.Download.Slow = true;
+        await s.Look();
+        Assert.Equal(("fetching", "v2.1.0"), (await s.Word("step"), await s.Word("tag")));
+        Assert.Equal((None, "Update Mantle to v2.1.0…"), (await s.Up(), s.Row));
+        s.Pc.Download.Done();
+        await s.Hours(71);
+        Assert.Equal(None, await s.Up());
+        await s.Hours(2);
+        Assert.Equal(("waited", "Mantle v2.1.0 is ready to install", Waited), await s.Up());
+    });
+
+    [Fact]
+    public void Update_now_on_a_card_and_in_Settings_is_one_update_and_the_card_stays_through_a_look() => T(async s =>
+    {
+        s.Pc.Download.Slow = true;
+        await s.Start();
+        await s.Auto(false);
+        await s.Pass(First);
+        var press = s.Own.ActAsync(s.Card!.Id, "update");
+        Assert.True(press.IsCompletedSuccessfully);     // nothing is downloaded yet
+        await s.Settle();
+        var fetching = ("fetching", "Mantle v2.0.0 is being downloaded", "Mantle closes when it is done and starts again.");
+        Assert.Equal((fetching, "fetching"), (await s.Up(), await s.Word("step")));
+        var settings = s.Now();
+        Assert.Contains("no \"update\" button", (await s.Press("update")).Reason);
+        await s.Look();
+        Assert.True((await s.Call("show")).Ok);
+        Assert.Equal(fetching, await s.Up());
+        s.Pc.Download.Done();
+        Assert.Null(await settings);
+        Assert.Equal((1, 1, fetching), (s.Pc.Download.Asked.Count, s.Pc.Started.Count, await s.Up()));
+        await s.Pass(6 * Minute);                       // the installer closed nothing
+        var failed = ("failed", "Mantle was not updated", "The installer was started, but it did not close Mantle.");
+        Assert.Equal(failed, await s.Up());
+        await s.Look();
+        Assert.Equal(failed, await s.Up());
+        await s.Press("ok");
+        Assert.Equal(None, await s.Up());
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_Update_now_that_fails_says_why_on_the_card_and_it_stays_until_it_is_read(bool auto) => T(async s =>
+    {
+        s.Pc.Download.Says = new("the disk is full");
+        await s.Start();
+        await s.Auto(auto);
+        await s.Pass(First);
+        Assert.Equal(auto ? null : "install", (await s.Up()).Kind);
+        Assert.True((await s.Call("show")).Ok);
+        Assert.Equal(("install", Title, auto ? Itself : Now), await s.Up());
+        await s.Press("update");
+        var failed = ("failed", "Mantle was not updated", "The disk is full.");
+        Assert.Equal(failed, await s.Up());
+        await s.Look();
+        await s.Hours(7);
+        Assert.Equal((failed, 0), (await s.Up(), s.Pc.Started.Count));
+        await s.Press("ok");
+        Assert.Equal(None, await s.Up());
+        Assert.True((await s.Call("show")).Ok);         // the tray opens the offer again, by hand once Mantle has given up
+        Assert.Equal(await s.Word("byHand") is null ? "install" : "offer", (await s.Up()).Kind);
+    });
+
+    [Theory]
+    [InlineData("ok", "updated", "Mantle was updated to 2.0.0", "")]
+    [InlineData("rolled-back", "rolled-back", "Mantle 2.0.0 did not start", "1.0.0 was put back and works as before. Mantle does not try this version by itself again.")]
+    [InlineData("broken: a file is in use", "broken", "Mantle 2.0.0 did not start", "1.0.0 could not be put back: a file is in use. To install Mantle by hand:")]
+    [InlineData("refused: a file is in use", null, null, null)]
+    [InlineData(null, null, null, null)]
+    public void What_became_of_an_update_is_on_a_card_once(string? result, string? kind, string? title, string? body) => T(async s =>
+    {
+        string v = result == "ok" ? "2.0.0" : "1.0.0";
+        var n = await s.Next(v, x => { x.Begun(60 * Minute, result); x.Busy(); });
+        Assert.Equal((kind, title, body), await n.Up());
+        Assert.NotEqual(JsonValueKind.Null, (await n.Install()).GetProperty("after").ValueKind);
+        await n.Look();                                 // for the old copy the release is still out
+        Assert.Equal((kind, title, body), await n.Up());
+        n = await n.Next(v, x => x.Busy());
+        Assert.Equal(None, await n.Up());
+        await n.Pass(First);
+        Assert.Equal(kind is "rolled-back" or "broken" ? "offer" : null, (await n.Up()).Kind);
+    });
+
+    [Fact]
+    public void Updated_goes_by_itself_and_its_Whats_new_opens_the_page_in_Mantles_repository() => T(async s =>
+    {
+        void Ended(Run x) { x.Begun(Minute, "ok"); x.Web.Says = Out(); }
+        var n = await s.Next("2.0.0", Ended);
+        n.Own.Drew(new[] { n.Card!.Id });
+        await n.Pass(TimeSpan.FromSeconds(14));
+        Assert.Equal("updated", (await n.Up()).Kind);
+        await n.Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal((None, null), (await n.Up(), n.Row));
+        n = await s.Next("2.0.0", Ended);
+        await n.Press("page");
+        Assert.Equal(("https://github.com/atlas-studio-software/mantle/releases/tag/v2.0.0", None), (Assert.Single(n.Opened), await n.Up()));
+    });
+
+    [Theory]
+    [InlineData("https://example.com/release", "https://example.com/release")]   // the address GitHub gave for the release
+    [InlineData("http://example.com/release", "https://github.com/atlas-studio-software/mantle/releases/tag/v2.0.0")]
+    [InlineData("file:///X:/release", "https://github.com/atlas-studio-software/mantle/releases/tag/v2.0.0")]
+    public void Whats_new_opens_the_releases_page_and_never_one_that_is_not_https(string given, string opened) => T(async s =>
+    {
+        s.Web.Says = s.Web.Says with { Body = s.Web.Says.Body.Replace("https://example.com/release", given, StringComparison.Ordinal) };
+        await s.Start();
+        await s.Auto(false);
+        await s.Pass(First);
+        await s.Press("page");
+        Assert.Equal((opened, "install"), (Assert.Single(s.Opened), (await s.Up()).Kind));
+        Assert.DoesNotContain(s.Log.Concat(s.R.Lines), l => l.Contains("://", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_copy_that_cannot_install_and_a_version_given_up_on_have_the_download(bool gaveUp) => T(async s =>
+    {
+        var n = await s.Next(before: x => { x.Offers = !gaveUp; if (gaveUp) x.Begun(Minute, "rolled-back"); x.OpenSays = "no browser answered"; });
+        if (gaveUp) await n.Press("ok");
+        await n.Pass(First);
+        var (kind, title, body) = await n.Up();
+        Assert.Equal(("offer", Title, gaveUp), (kind, title, body!.Contains("Mantle did not install it by itself: it did not start, so 1.0.0 was put back. Download", StringComparison.Ordinal)));
+        Assert.Equal(new[] { "Download", "Release page", "Later" }, n.Card!.Actions.Select(a => a.Label));
+        await n.Press("download");
+        Assert.Equal(("link-failed", "Mantle could not open the download for v2.0.0", "No browser answered. Open the link below in a browser yourself."), await n.Up());
+        n.OpenSays = null;
+        Assert.True((await n.Call("show")).Ok);
+        await n.Press("download");
+        Assert.Equal((None, Row, 0), (await n.Up(), n.Row, n.Pc.Started.Count));
     });
 }
