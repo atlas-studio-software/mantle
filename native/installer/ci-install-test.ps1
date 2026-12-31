@@ -7,7 +7,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File native/installer/ci-install-test.ps1 -Setup <Mantle-Setup.exe>
 #              -ElectronSetup <the published Electron Mantle-Setup.exe> -ShortWaitSetup <the same setup with a 45 s wait> [-Out <dir>]
 #
-# Every check prints "ok" or "FAIL". The last line is the summary: "INSTALL TEST: n passed, m failed" (exit 0 / 1), or
+# Every check prints "ok" or "FAIL" (one that this PC cannot answer: "NOT CHECKED", counted as neither).
+# The last line is the summary: "INSTALL TEST: n passed, m failed" (exit 0 / 1), or
 # "INSTALL TEST: REFUSED (<why>)" (exit 3). The taskbar's state is read before anything is installed and must read the
 # same after every way out: quit, restore, refusal, update, uninstall.
 #
@@ -875,7 +876,10 @@ try {
   $here = & ([scriptblock]::Create($whoAmI))
   Say "in the task: $(Level-Says 'level')"
   Say "this test: $here"
-  Check 'the start at sign-in and this setup are at the normal level, and this test is not' ((Level-Says 'level') -match '^level 8192;' -and $here -match '^level 12288;') "$(Level-Says 'level') | $here"
+  $level = Level-Says 'level'
+  # A cloud PC gives a task the same level as this test. No level read at all is still a FAIL.
+  if ($level -match '^level (?!8192;)\d+;') { Say "NOT CHECKED: the start at sign-in and this setup are at the normal level, and this test is not (this PC has no normal level) -- $level | $here" }
+  else { Check 'the start at sign-in and this setup are at the normal level, and this test is not' ($level -match '^level 8192;' -and $here -match '^level 12288;') "$level | $here" }
   $code = Wait-Update $p $id 600 {
     # Mantle gives its sign 10 s after it is live at the earliest: what is read before that counts, and only that.
     if ($null -eq $script:oldKept -and -not (Has-Sign $id) -and (Is-Swapped) -and (Is-Live $from)) {

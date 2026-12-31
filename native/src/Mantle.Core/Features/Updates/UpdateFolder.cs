@@ -31,7 +31,7 @@ public interface IUpdateFolder
     string? Read(string name);
     void Write(string name, string text);
     void Remove(string name);
-    /// <summary>Everything an update left behind goes. False: something is still in use, and a later start tries again.</summary>
+    /// <summary>Everything an update left behind goes. False: a file is still in use and stays; see <see cref="UpdateFolder.Clear"/> for when it goes.</summary>
     bool Clear();
 }
 
@@ -123,7 +123,9 @@ public sealed partial class UpdateFolder(string dir) : IUpdateFolder
     {
         if (!Directory.Exists(Dir)) return true;
         bool all = true;
-        // pending.json last: while it stands, a later start knows there is something left to clear
+        // pending.json last: a clearing that is cut off is done again by the next start. It goes even when another file is in use,
+        // so the next start does not come back for that one: an installer goes at the next look that finds nothing to install, or the
+        // next download replaces it, and a small file (named after its own update) goes when the next update is cleared up.
         foreach (string file in Directory.EnumerateFiles(Dir).Where(f => Ours().IsMatch(Path.GetFileName(f))).OrderBy(f => Path.GetFileName(f) == Pending).ToArray())
             try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all = false; }
         return all;

@@ -95,7 +95,7 @@ public static class AboutPage
                 new ToggleRow("about.updates.auto", "Install updates by itself")
                 {
                     From = "updates", ReadLead = Updates, Keywords = "install updates automatically by itself automatic update switch turn off",
-                    Help = "When nobody is using the PC, never during a game. Mantle closes and starts again, which takes about a minute. If the new version does not start, the old one is put back.",
+                    Help = "When nobody is using the PC and no game, call or recording is on. Mantle closes and starts again, which takes about a minute. If the new version does not start, the old one is put back.",
                     Show = r => r["updates"] is var u && !u.Yes("install.can") ? Look.Hide
                         : Off(u) is { } off ? new() { Value = false, Disabled = true, Reason = off == UpdatesFeature.OffSwitch ? "Looking for new versions is switched off" : off }
                         : Look.Of(u.Yes("install.auto")),
