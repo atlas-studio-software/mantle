@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Mantle.Core.Commands;
 using Mantle.Core.Lifecycle;
 using Mantle.Core.Platform;
 using Xunit;
@@ -10,6 +11,43 @@ namespace Mantle.Core.Tests.Lifecycle;
 /// Made-up states and answers only: nothing of this PC is read.
 public class MomentFactsTests
 {
+    [Fact]
+    public void TheTimerAndTheRecorderAreReadFromTheirOwnStateNow()
+    {
+        var events = new EventHub(_ => { });
+        Assert.Equal(double.PositiveInfinity, MomentFacts.TimerSeconds(events, 1000));   // the features are off: known, not unknown
+        Assert.False(MomentFacts.ScreenRecording(events));
+
+        string timer = "{\"kind\":\"timer\",\"endAt\":61000}", view = "{\"phase\":\"recording\"}";
+        events.Replay("timer.state", () => El(timer)!.Value);
+        events.Replay("screenrec.view", () => El(view)!.Value);
+        Assert.Equal(60, MomentFacts.TimerSeconds(events, 1000));
+        Assert.True(MomentFacts.ScreenRecording(events));
+
+        timer = "{\"kind\":\"none\"}"; view = "{\"phase\":\"idle\"}";                    // read again each time, never remembered
+        Assert.Equal(double.PositiveInfinity, MomentFacts.TimerSeconds(events, 1000));
+        Assert.False(MomentFacts.ScreenRecording(events));
+    }
+
+    [Fact]
+    public void AStateThatCannotBeReadIsNotKnown()
+    {
+        var events = new EventHub(_ => { });
+        events.Replay<JsonElement>("timer.state", () => throw new InvalidOperationException());
+        events.Replay<JsonElement>("screenrec.view", () => throw new InvalidOperationException());
+        Assert.Null(MomentFacts.TimerSeconds(events, 1000));
+        Assert.Null(MomentFacts.ScreenRecording(events));
+    }
+
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(true, null, "a note is not saved yet")]
+    [InlineData(false, true, "Files is still working on a copy, a move or another job")]
+    [InlineData(null, true, "Files is still working on a copy, a move or another job")]
+    [InlineData(null, false, null)]
+    [InlineData(false, null, null)]
+    public void HalfDoneWork(bool? note, bool? files, string? says) => Assert.Equal(says, MomentFacts.HalfDone(note, files));
+
     static JsonElement? El(string? json) => json is null ? null : JsonDocument.Parse(json).RootElement;
 
     [Theory]
