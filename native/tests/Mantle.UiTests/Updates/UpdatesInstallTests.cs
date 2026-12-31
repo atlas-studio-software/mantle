@@ -157,7 +157,7 @@ public class UpdatesInstallTests
         // the next start finds the same version by itself: not a word of the failure on its own, and Mantle leaves it to the user
         hub.Installed(Old, firstMs: 3000);
         using var next = BarApp.Launch(profile, "dark", env: Env(hub));
-        NotQuiet(next, HeldMs);   // this start's own look is 3 s in, so its card is held as well
+        NotQuiet(next, HeldMs);   // this start's own look is 3 s in: when it comes first, its card is held as well
         long offer = Card(next, $"Mantle {Tag} is out");
         StringAssert.Contains(Text(next, "body-" + offer), $"Mantle did not install it by itself: it did not start, so {Old} was put back.");
         Assert.IsNull(CardId(next, "did not start"), "the failure is said again");
