@@ -26,7 +26,9 @@ has its own section at the end.
   `media: dry run (--test): <action> for <aumid> would ask the sidecar media {...}; nothing was sent`, never sent.
 - `MANTLE_TEST_MEDIA` (test runs only): JSON `{sessions:[full sidecar sessions], events?, eventsReason?, fail?}` read
   in place of the sidecar, so every runner draws the same chip and card. A dry-run play/pause/toggle moves the made-up
-  session (playing/status) so a test sees the chip follow, as qs.set's dry run does. `fail` makes the read fail.
+  session (playing/status) so a test sees the chip follow, as qs.set's dry run does. `fail` makes the read fail. `@<path>` reads
+  the JSON from a file (covers do not fit an environment variable), `songs:[...]` is what the presses go through, `again:n`
+  tells each change n more times.
 - Nothing in this lane starts, stops or talks to a real Spotify or Helm.
 
 ## UI Automation ids

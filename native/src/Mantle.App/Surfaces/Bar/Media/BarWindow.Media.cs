@@ -32,6 +32,7 @@ public sealed partial class BarWindow
     DispatcherTimer? _mediaTick, _spotTick;
     SpotifyCard? _spot;
     bool _mediaIdle, _spotKeys;
+    MediaParts? _parts;   // --test: the payload being drawn now
 
     /// Called once from the bar's start, after the pop-up framework (BarWindow.xaml.cs, after StartQuickSettings).
     void StartMedia()
@@ -90,7 +91,13 @@ public sealed partial class BarWindow
     {
         WatchChannels(link);   // BAR-191: the media link also carries downloads and the Helm badge
         _mediaLink = link;
-        link.On<JsonElement>(MediaService.Event, e => RenderMedia(e.ValueKind == JsonValueKind.Object ? JsonNode.Parse(e.GetRawText()) as JsonObject : null));
+        link.On<JsonElement>(MediaService.Event, e => {
+            _parts = MediaParts.Of(Host.Args.Test, Host.Log.Line, DispatcherQueue);
+            var p = e.ValueKind == JsonValueKind.Object ? JsonNode.Parse(e.GetRawText()) as JsonObject : null;
+            _parts?.Mark("text");
+            RenderMedia(p);
+            _parts?.End(); _parts = null;
+        });
         link.On<JsonElement>(SpotifyFeature.StatusEvent, e => _spot?.Status(Obj(e)), why => _spot?.Unheard(why));
         link.On<JsonElement>(Mantle.Core.Features.AutoPause.AutoPauseFeature.StatusEvent, e => _spot?.AutoPause(Obj(e)));
     }
@@ -163,6 +170,7 @@ public sealed partial class BarWindow
         if (p != null && p["ok"] is JsonValue v && v.TryGetValue<bool>(out var ok) && !ok && p["pending"] == null) {
             if (_chips.Fail("media", "Now playing not reading", MediaService.Str(p["reason"]) ?? "what is playing could not be read, and no reason was given", "warn")) RenderPip(force: true);
         } else if (_chips.Clear("media")) RenderPip(force: true);
+        _parts?.Mark("pip");
         PaintMediaChip();
     }
 
@@ -178,16 +186,20 @@ public sealed partial class BarWindow
             Host.Log.Line("media: the chip is hidden (no session shown)");
             return;
         }
+        _parts?.Mark("session");
         bool playing = MediaService.Bool(s["playing"]);
         string? art = MediaService.Str(s["artwork"]);
         string? src = art ?? MediaService.Str(s["app"]?["icon"]);
+        _parts?.Mark("picture's text");
         _mart.Background = MTok(Surfaces.Bar.Frame.BarGeometry.Islands ? "LvBarTile" : "LgTile");   // islands: look.css .app-ic fill-2 (Theme/Levitate.xaml)
         if (src != _martSrc) { _martSrc = src; _ = ChipArt(src, art != null ? 20 : 14); }
+        _parts?.Mark("picture");
         string tip = idle ? SpotifyCardView.IdleTip : MediaView.ChipTip(s);
         ToolTipService.SetToolTip(_mchip, tip);
         AutomationProperties.SetName(_mchip, idle ? tip.Split('\n')[0] : MediaView.Line(s));
         AutomationProperties.SetHelpText(_mchip, tip);
         AutomationProperties.SetItemStatus(_mchip, idle ? "idle" : playing ? "playing" : "paused");
+        _parts?.Mark("chip's words");
         bool guarded = idle || MediaView.Guarded(s);   // idle: there is no song to play or pause
         _mtog.Visibility = guarded ? Visibility.Collapsed : Visibility.Visible;   // absent, not greyed
         if (!guarded) {
@@ -201,7 +213,9 @@ public sealed partial class BarWindow
             AutomationProperties.SetName(_mtog, tt);
             AutomationProperties.SetItemStatus(_mtog, g + (can.Ok ? "" : "; off"));
         }
+        _parts?.Mark("play/pause");
         Host.Log.Line($"media: the chip shows {MediaView.App(s)} ({(idle ? "idle" : playing ? "playing" : "paused")}{(guarded && !idle ? ", controls off" : "")})");
+        _parts?.Mark("log");
         if (_mcard is { Open: true }) _spot?.Shown(s);   // answers with SpotChanged, which paints the card
     }
 
@@ -299,12 +313,16 @@ public sealed partial class BarWindow
     {
         var s = MediaShown();
         if (_mcard == null || s == null || Popups == null) return;
+        _parts?.Mark("card's session");
         _mcard.Paint(_mediaP, s, _mediaAt, Dark);
+        _parts?.Mark("card");
         double h = Math.Min(600, _mcard.Need());
+        _parts?.Mark("card's height");
         if (Popups.OpenKey == "media" && !Popups.Resize("media", h)) {
             _mcard.Note = MediaView.CutOff("the pop-up could not be made taller");
             _mcard.Paint(_mediaP, s, _mediaAt, Dark);
         }
+        _parts?.Mark("pop-up");
         _mediaTick ??= MakeTick();
         if (MediaView.Pos(s, 0) != null && MediaService.Bool(s["playing"])) _mediaTick.Start(); else _mediaTick.Stop();
     }
