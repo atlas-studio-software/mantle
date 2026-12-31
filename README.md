@@ -71,17 +71,35 @@ What makes this possible:
 
 ### Updating
 
-Mantle tells you when a new version is out. It does not download or install anything by itself.
+Mantle looks for a new version and installs it by itself. You can switch off the installing, or all of it.
 
-- The banner offers the download, the release page, and **Later**, which hides it for 24 hours. The
+- **Looking.** Two minutes after it starts, and then every 6 hours, Mantle asks GitHub for its latest
+  release. It waits while a game or something full screen is on.
+- **Downloading.** It downloads the new `Mantle-Setup.exe` in the background, but not during a game or
+  on a metered connection. It keeps the file only if its size and SHA-256 are the ones GitHub gives
+  for it.
+- **Installing.** It waits until nobody has used the PC for 2 minutes. As far as it can tell, it also
+  does not start while a game or something full screen is on, the screen is being recorded, the
+  camera or the microphone is in use, sound is playing, a timer is about to end, the screen is
+  locked or off, or the battery is low. Then the installer asks Mantle to put Windows back and quit,
+  checks that Windows is back, replaces the files and starts Mantle again. Your settings stay.
+- **If the new version does not start** within about 3 minutes, the installer puts the old one back
+  and starts it. Mantle does not try that version by itself again.
+
+Only a copy that `Mantle-Setup.exe` installed does this. Any other copy only tells you that a new
+version is out.
+
+To switch it off:
+
+- **Only the installing:** switch off **Install updates by itself** in Mantle Settings > About Mantle >
+  Updates. Mantle then shows a banner when a new version is out, and downloads nothing until you ask.
+  The banner offers the download, the release page, and **Later**, which hides it for 24 hours. The
   tray menu keeps an *Update Mantle to vX…* row.
-- Run the new `Mantle-Setup.exe`. It asks a running Mantle to put Windows back and quit, checks that
-  Windows is back, and only then replaces the files. If it cannot confirm that, it replaces nothing
-  and says why.
-- Your settings stay.
+- **All of it:** switch off **Check for Mantle updates** in the tray menu under Features. It is the same
+  switch as **Look for new versions by itself** in Mantle Settings.
 
-To stop the check, switch off **Check for Mantle updates** in the tray menu under Features, or in
-Mantle Settings.
+To update by hand, run the new `Mantle-Setup.exe`. It puts Windows back first in the same way. If it
+cannot confirm that Windows is back, it replaces nothing and says why.
 
 ### Uninstall
 
@@ -223,9 +241,13 @@ reporting. It does connect to other companies' servers, and the first two items 
   **Top menu bar** in the tray menu under Features.
   [AWS privacy notice](https://aws.amazon.com/privacy/),
   [Akamai privacy statement](https://www.akamai.com/legal/privacy-statement).
-- **The update check: GitHub.** Two minutes after it starts, and then every 6 hours, Mantle asks
-  `api.github.com` for its latest release. GitHub sees your IP address and the name
-  `mantle-updater`. To stop it, switch off **Check for Mantle updates**.
+- **Updates: GitHub.** Two minutes after it starts, and then every 6 hours, Mantle asks
+  `api.github.com` for its latest release. When there is a newer one, a Mantle that
+  `Mantle-Setup.exe` installed downloads the new installer from `github.com`, which passes it on to
+  GitHub's download servers (their names end in `.githubusercontent.com`). GitHub sees your IP
+  address and the name `mantle-updater`. Mantle sends no account and no cookies. To stop only the
+  downloads, switch off **Install updates by itself** in Mantle Settings > About Mantle > Updates. To
+  stop all of it, switch off **Check for Mantle updates** in the tray menu under Features.
   [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
 ### Only when you use the feature
