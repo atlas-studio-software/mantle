@@ -293,9 +293,11 @@ public class ToastsHandTests : ClipsKit
         Assert.IsTrue(Host.Until(() => Win32.IsWindowVisible(bar), 3000), "the bar did not come");
         Still(app, "toast-990001");
         int top = Bottom();
+        // turned after 20 px, so one pause of a slow PC cannot hide the whole way back
+        Assert.IsTrue(down - top >= 35, $"the banner only has {down - top} px to go, too few to turn it round after 20");
         FrameProbe.CursorAway();
         bool turned = false;
-        var trip = FilmStrip.Watch(Bottom, () => { if (!turned && Bottom() > top + 2) { turned = true; FrameProbe.CursorToEdge(); } return false; }, 2500);
+        var trip = FilmStrip.Watch(Bottom, () => { if (!turned && Bottom() >= top + 20) { turned = true; FrameProbe.CursorToEdge(); } return false; }, 2500);
         Assert.AreEqual(top, trip[^1].V, "the banner is not above the bar that came back: " + string.Join(" ", trip.Select(p => $"{p.Ms:0}:{p.V}")));
         int lowest = trip.Max(p => p.V), i0 = trip.FindIndex(p => p.V == lowest);
         Assert.IsTrue(lowest > top + 2 && lowest <= down, "the banner never started down");
