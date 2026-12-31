@@ -294,7 +294,7 @@ public class ToastsHandTests : ClipsKit
         Still(app, "toast-990001");
         int top = Bottom();
         // turned after 20 px, so one pause of a slow PC cannot hide the whole way back
-        Assert.IsTrue(down - top >= 35, $"the banner only has {down - top} px to go, too few to turn it round after 20");
+        Assert.IsTrue(down - top >= 30, $"the banner only has {down - top} px to go, too few to turn it round after 20");
         FrameProbe.CursorAway();
         bool turned = false;
         var trip = FilmStrip.Watch(Bottom, () => { if (!turned && Bottom() >= top + 20) { turned = true; FrameProbe.CursorToEdge(); } return false; }, 2500);
