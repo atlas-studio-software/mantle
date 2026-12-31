@@ -147,6 +147,21 @@ public class BarFollowTests
         Assert.False(g.Moving(300));                                                         // and later ones just stand there
     }
 
+    /// The timer of that one step may fire a hair before the clock says the hold is over, so it ends the hold itself.
+    [Fact]
+    public void With_animations_off_the_hold_ends_when_it_is_told_to_and_not_by_the_clock_BAR_126()
+    {
+        var g = new BannerGlide(p => p, true);
+        g.Go(false, 240, 1000, true);
+        double early = 1000 + g.Ms - 1;
+        Assert.True(g.Moving(early));
+        Assert.Equal(1, g.At(early));                                                        // still held over the bar
+        g.Go(g.Up, 0, early, false);
+        Assert.False(g.Moving(early));
+        Assert.Equal(0, g.At(early));
+        Assert.False(g.Up);
+    }
+
     [Fact]
     public void Banners_above_another_pop_up_go_up_and_down_with_it_BAR_125()
     {
