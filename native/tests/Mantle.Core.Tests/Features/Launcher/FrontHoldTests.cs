@@ -5,7 +5,7 @@ namespace Mantle.Core.Tests.Features.Launcher;
 
 public class FrontHoldTests
 {
-    static FrontSeen Seen(double ms = 90, FrontIs front = FrontIs.Other, UserAct act = UserAct.None, bool had = true, int asks = 0, bool held = false, bool full = false) => new(ms, front, act, had, asks, held, full);
+    static FrontSeen Seen(double ms = 90, FrontIs front = FrontIs.Other, UserAct act = UserAct.None, bool had = true, int asks = 0, bool full = false) => new(ms, front, act, had, asks, full);
 
     [Fact]
     public void A_front_lost_right_after_the_open_with_nothing_done_is_asked_for_again_and_only_so_often()
@@ -19,7 +19,7 @@ public class FrontHoldTests
     [Fact]
     public void Anything_the_user_did_closes_it_also_in_the_first_ms()
     {
-        foreach (var act in new[] { UserAct.Click, UserAct.Escape, UserAct.KeyChord, UserAct.OtherKey, UserAct.Unseen, UserAct.WinKey })
+        foreach (var act in new[] { UserAct.Click, UserAct.Escape, UserAct.KeyChord, UserAct.OtherKey })
             foreach (bool had in new[] { true, false })
                 Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: 1, act: act, had: had)));
     }
@@ -27,9 +27,9 @@ public class FrontHoldTests
     [Fact]
     public void A_second_Win_tap_is_left_to_close_it_by_itself()
     {
-        Assert.Equal(FrontDo.LookAgain, FrontHold.Decide(Seen(act: UserAct.WinKey, held: true)));   // closing it at the press would open it again at the release
-        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: FrontHold.HoldMs, act: UserAct.WinKey, held: true)));
-        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(act: UserAct.KeyChord, held: false)));   // Win+E
+        Assert.Equal(FrontDo.LookAgain, FrontHold.Decide(Seen(act: UserAct.WinKey)));   // closing it at the press would open it again at the release
+        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(ms: FrontHold.HoldMs, act: UserAct.WinKey)));
+        Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(act: UserAct.KeyChord)));   // Win+E
     }
 
     [Fact]
@@ -55,45 +55,39 @@ public class FrontHoldTests
         Assert.Equal(FrontDo.LookAgain, FrontHold.Decide(Seen(front: FrontIs.Nobody)));
         Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(ms: FrontHold.HoldMs / 2, front: FrontIs.Nobody)));
         Assert.Equal(FrontDo.Close, FrontHold.Decide(Seen(front: FrontIs.Mantle)));   // another panel of Mantle's took its place
+        Assert.Equal(FrontDo.Ask, FrontHold.Decide(Seen(front: FrontIs.Mantle, had: false)));   // opened over one of Mantle's own windows
+    }
+
+    static UserAct Did(params int[] keys)
+    {
+        var pressed = new bool[0xFF];
+        foreach (int vk in keys) pressed[vk] = true;
+        return FrontHold.Act(false, pressed);
     }
 
     [Fact]
     public void Typing_is_no_wish_to_leave_and_every_chord_is()
     {
-        foreach (int vk in new[] { 0x41, 0x35, 0x20, 0x08, 0x27, 0xBA, 0x10, 0xA2, 0xA4, 0xFF }) Assert.Equal(UserAct.None, FrontHold.Key(vk, false, false, false));
-        Assert.Equal(UserAct.KeyChord, FrontHold.Key(0x09, true, false, false));   // Alt+Tab
-        Assert.Equal(UserAct.KeyChord, FrontHold.Key(0x1B, false, true, false));   // Ctrl+Esc
-        Assert.Equal(UserAct.Escape, FrontHold.Key(0x1B, false, false, false));
-        Assert.Equal(UserAct.WinKey, FrontHold.Key(0x5B, false, false, false));
-        Assert.Equal(UserAct.OtherKey, FrontHold.Key(0x0D, false, false, false));   // Enter in another app
+        Assert.Equal(UserAct.None, Did());
+        foreach (int vk in new[] { 0x41, 0x35, 0x20, 0x08, 0x27, 0xBA, 0x10, 0xA2, 0xE8 }) Assert.Equal(UserAct.None, Did(vk));
+        Assert.Equal(UserAct.None, Did(0x11, 0xA2, 0x56));                  // Ctrl+V into the line
+        Assert.Equal(UserAct.KeyChord, Did(0x12, 0xA4));                   // Alt alone is the start of Alt+Tab
+        Assert.Equal(UserAct.KeyChord, Did(0x12, 0xA4, 0x09));
+        Assert.Equal(UserAct.Escape, Did(0x1B));
+        Assert.Equal(UserAct.Escape, Did(0x11, 0xA2, 0x1B));               // Ctrl+Esc
+        Assert.Equal(UserAct.OtherKey, Did(0x0D));                         // Enter in another app
+        Assert.Equal(UserAct.WinKey, Did(0x5B));
+        Assert.Equal(UserAct.WinKey, Did(0x5B, 0xE8));                     // Mantle's own masking key is no second key
+        Assert.Equal(UserAct.KeyChord, Did(0x5B, 0x45));                   // Win+E
+        Assert.Equal(UserAct.KeyChord, Did(0x5B, 0x1B));
     }
 
     [Fact]
-    public void The_first_act_stays_and_a_press_in_the_launcher_is_none()
+    public void A_click_outside_comes_first_and_the_buttons_themselves_are_no_keys()
     {
-        var a = new UserActs(1000);
-        Assert.False(a.Press(inside: true, 1010));
-        Assert.Equal(UserAct.None, a.Act);
-        Assert.True(a.Key(0x5B, true, false, false, 1020));
-        Assert.True(a.WinHeld);
-        Assert.True(a.Key(0x45, true, false, false, 1030), "Win+E is no tap");
-        Assert.Equal(UserAct.KeyChord, a.Act);
-        Assert.False(a.WinHeld);
-        Assert.False(a.Press(inside: false, 1040));
-        Assert.Equal(UserAct.KeyChord, a.Act);
-        Assert.Equal(1040, a.LastSeen);
-        var b = new UserActs(0);
-        b.Key(0x5B, true, false, false, 1); b.Key(0x5B, false, false, false, 2);
-        Assert.False(b.WinHeld, "let go");
-    }
-
-    [Fact]
-    public void Input_the_watch_never_saw_counts_also_when_the_clock_wraps()
-    {
-        Assert.True(FrontHold.Unseen(1200, 1000, 1000));
-        Assert.False(FrontHold.Unseen(1200, 1000, 1190));
-        Assert.False(FrontHold.Unseen(990, 1000, 1000), "the press that opened it");
-        Assert.True(FrontHold.Unseen(int.MinValue + 100, int.MaxValue - 10, int.MaxValue - 10));
+        Assert.Equal(UserAct.Click, FrontHold.Act(true, new bool[0xFF]));
+        foreach (int vk in new[] { 1, 2, 4, 5, 6 }) { Assert.True(FrontHold.IsButton(vk)); Assert.Equal(UserAct.None, Did(vk)); }
+        Assert.False(FrontHold.IsButton(3));
     }
 
     [Fact]

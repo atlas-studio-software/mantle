@@ -1,7 +1,9 @@
 using System;
+using System.Threading.Tasks;
 using Mantle.App.Native;
 using Mantle.App.Shell.Popups;
 using Mantle.App.Surfaces.Bar.Frame;
+using Mantle.Core.Features.BarShell;
 using Mantle.Core.Features.Launcher;
 using Mantle.Core.Platform;
 
@@ -14,13 +16,21 @@ namespace Mantle.App.Surfaces.Launcher;
 /// </summary>
 internal sealed partial class LauncherSurface
 {
-    const int KeyboardCheckMs = 80, KeyboardSettleMs = 120, KeyboardWatchMs = 50;
+    const int KeyboardWatchMs = 50, AfterLossMs = 200;
+    const string WinKeyOpens = "the Win key";                            // what App calls the open by a tap of the Win key
 
     IntPtr _kbPrev;                                                       // the window in front when it was asked open; zero = none, or Mantle's own
     DispatcherQueueTimerLike? _kbTimer;
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _kbPoll;
     PopupWatch? _outside;                                                 // presses and Esc anywhere, only while it has no keyboard
-    bool _asking, _firstAsk;                                              // in its own ask for the front right now; Windows' answer to the first one
+    bool _refused;                                                        // a test's Windows, which refuses every ask
+    bool _had, _full, _lost, _keysDue;                                    // this open: it was in front; a full-screen app was; the front was lost; the line is to take the keys
+    int _asks;                                                            // how often it asked again in this open
+    double _watchMs;                                                      // who is in front is looked at until then (ms since the open)
+    string? _how;                                                         // Windows' answer to the last of them
+    Task<(Focus.Asked Got, bool Had)>? _front;                            // the ask that is out, one at a time
+    readonly bool[] _pressed = new bool[0xFF], _heldAtOpen = new bool[0xFF];   // by virtual key; only ever read as "did the user do something"
+    bool _clicked;                                                        // a mouse button went down outside the launcher
     double OpenForMs => System.Diagnostics.Stopwatch.GetElapsedTime(_openTs).TotalMilliseconds;
     string? _noKeyboard;                                                  // the note in the footer; null = it has the keyboard
 
@@ -31,41 +41,156 @@ internal sealed partial class LauncherSurface
         uint pid = 0;
         if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
         _kbPrev = pid == (uint)Environment.ProcessId ? IntPtr.Zero : fg;
-        return _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
+        _had = _lost = _clicked = false;
+        _asks = 0; _how = null;
+        _full = FullScreen(fg);
+        ReadKeys(opening: true);
+        return _refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
     }
 
-    /// 80 ms after the show: has it the keyboard? ONE retry if not, 120 ms to settle, then the verdict (LAU-022/268).
+    /// What came of the ask in the show itself. `own`: Mantle sent the last input, or had no need to.
+    void FirstAsk(bool own)
+    {
+        _had = Win32.GetForegroundWindow() == _hwnd;
+        if (!_had) _ctx.Log.Line("Windows refused the front on the open" + (own ? "" : " and took no input from Mantle"));
+    }
+
+    /// After the show: who is in front, looked at for the first second (LAU-022/268). Over a full-screen app the first look is
+    /// at 80 ms, when a game that gives way has done so.
     void KeyboardCheck()
     {
         KeyboardDone();
+        _keysDue = true;
+        _watchMs = FrontHold.HoldMs;
+        if (_had || _full) { LookIn(FrontHold.FullScreenFirstMs); return; }
+        AskAgain(new FrontSeen(OpenForMs, FrontIs.Other, UserAct.None, false, _asks));   // at once: the next letter may be on its way
+    }
+
+    void LookIn(int ms)
+    {
         long open = _openTs;
-        _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardCheckMs, () =>
+        _kbTimer?.Stop();
+        _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, ms, () => { _kbTimer = null; if (_shown && open == _openTs) Look(); });
+    }
+
+    /// The one look at who is in front; what it means is FrontHold's to say.
+    void Look()
+    {
+        if (_noKeyboard != null) return;                                   // said already: the watch on the front has it from here
+        ReadKeys(opening: false);
+        IntPtr fg = Win32.GetForegroundWindow();
+        double ms = OpenForMs;
+        var front = Whose(fg);
+        if (front == FrontIs.Ours)
         {
-            _kbTimer = null;
-            if (!_shown || open != _openTs) return;
-            if (Win32.GetForegroundWindow() == _hwnd) { LineTakesKeys("80 ms after the show"); return; }
-            bool refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
-            _asking = true;
-            string how = refused ? "Windows refused the foreground change" : Focus.Raise(_hwnd);
-            _asking = false;
-            _ctx.Log.Line($"asked for the front again {OpenForMs:0} ms after the open: {how}");
-            if (!refused) LineTakesKeys("the second ask");                 // in this turn: the next key already finds the line
-            _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
+            _had = true;
+            if (_lost) _ctx.Log.Line($"in front again {ms:0} ms after the open: it stays");
+            if (_lost || _keysDue) LineTakesKeys(_lost ? "the front came back" : "the first look after the show");
+            _lost = _keysDue = false;
+            if (ms < _watchMs) LookIn(FrontHold.SettleMs);
+            return;
+        }
+        _full |= front == FrontIs.Other && FullScreen(fg);
+        var seen = new FrontSeen(ms, front, FrontHold.Act(_clicked, _pressed), _had, _asks, _full);
+        var what = FrontHold.Decide(seen);
+        // an ask that is out has not been answered yet, and a full-screen app is not asked before its time
+        if (what is FrontDo.Ask or FrontDo.SayNoKeyboard && ms < FrontHold.HoldMs && (_front is { IsCompleted: false } || (_full && ms < FrontHold.FullScreenFirstMs))) what = FrontDo.LookAgain;
+        switch (what)
+        {
+            case FrontDo.Ask: AskAgain(seen); break;
+            case FrontDo.SayNoKeyboard: KeyboardRefused(_how?.StartsWith("Windows", StringComparison.Ordinal) == true ? _how : null); break;
+            case FrontDo.Close:
+                _ctx.Log.Line($"the front is with {(front == FrontIs.Other ? "another app" : front == FrontIs.Mantle ? "another of Mantle's windows" : "no window")} {ms:0} ms after the open, {(seen.Act == UserAct.None ? "with no click or key of the user" : "after a click or key of the user")}: it closes");
+                Hide(_had ? "blur" : seen.Act switch { UserAct.Click => "a click outside", UserAct.Escape => "Esc", _ => "blur" });
+                break;
+            default: LookIn(FrontHold.GraceMs); break;
+        }
+    }
+
+    /// Asks Windows for the front on a thread that is not this one: it can wait for the app that has it (Focus.Ask).
+    void AskAgain(FrontSeen seen)
+    {
+        if (_front is not { IsCompleted: false })
+        {
+            long open = _openTs;
+            _ctx.Log.Line(FrontHold.Words(seen, ++_asks));
+            bool Still() => System.Threading.Volatile.Read(ref _shown) && System.Threading.Volatile.Read(ref _openTs) == open;
+            IntPtr h = _hwnd;
+            _front = _refused ? Task.FromResult((new Focus.Asked("Windows refused the foreground change", IntPtr.Zero, 0, 0), false)) : Task.Run(() =>
             {
-                _kbTimer = null;
-                if (!_shown || open != _openTs) return;
-                if (Win32.GetForegroundWindow() == _hwnd) { _ctx.Log.Line("got the keyboard on the second ask"); LineTakesKeys("the second ask"); return; }
-                KeyboardRefused(how.StartsWith("Windows", StringComparison.Ordinal) ? how : null);
+                var got = Still() ? Focus.Ask(h, Still) : new Focus.Asked("no longer wanted", IntPtr.Zero, 0, 0);
+                return (got, Win32.GetForegroundWindow() == h);
             });
-        });
+            _ = FrontCameAsync(open, _front);
+        }
+        LookIn(_full ? FrontHold.FullScreenSettleMs : FrontHold.SettleMs);
+    }
+
+    async Task FrontCameAsync(long open, Task<(Focus.Asked Got, bool Had)> ask)
+    {
+        var (got, had) = await ask;
+        if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return;
+        bool ours = Win32.GetForegroundWindow() == _hwnd;
+        if (_shown && open == _openTs)
+        {
+            _had |= had || ours;
+            _how = got.How;
+            _ctx.Log.Line($"asked for the front again, answered {OpenForMs:0} ms after the open: {got.How}");
+            if (!ours) return;                                             // the next look says what now
+            Mantle.App.Shell.Windowing.KeysHome.Raised(_hwnd);
+            LineTakesKeys("an ask for the front");                         // in this turn: the next key already finds the line
+        }
+        // It closed while the app in front was still being waited for: a put-away window must not keep the keys.
+        else if (!_shown && ours && got.Before != _hwnd) HandBack(got.Before, "the front came after the close");
+    }
+
+    FrontIs Whose(IntPtr fg)
+    {
+        if (fg == _hwnd) return FrontIs.Ours;
+        if (fg == IntPtr.Zero) return FrontIs.Nobody;
+        Win32.GetWindowThreadProcessId(fg, out uint pid);
+        return pid == (uint)Environment.ProcessId ? FrontIs.Mantle : FrontIs.Other;
+    }
+
+    /// A game or an app without a frame fills its display (the bar's own rule), and it is not Windows' desktop or taskbar.
+    static bool FullScreen(IntPtr h)
+    {
+        if (h == IntPtr.Zero || Win32.ClassName(h) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        var mi = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
+        IntPtr mon = FrameNative.MonitorFromWindow(h, 2 /* NEAREST */);
+        if (mon == IntPtr.Zero || !Win32.GetMonitorInfoW(mon, ref mi) || !FrameNative.GetWindowRect(h, out var r)) return false;
+        static BarBox Box(Win32.RECT b) => new(b.Left, b.Top, b.Right, b.Bottom);
+        return RevealGate.Covers(FrameNative.IsZoomed(h), Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64(), Box(r), Box(mi.rcMonitor));
+    }
+
+    /// What went down since the open, without a hook: Windows keeps "pressed since the last read" for every key. At the open
+    /// that is read away. Which key it was is never said anywhere.
+    void ReadKeys(bool opening)
+    {
+        for (int vk = 1; vk < _pressed.Length; vk++)
+        {
+            short s = FrameNative.GetAsyncKeyState(vk);
+            bool down = s < 0;
+            if (opening) { _pressed[vk] = false; _heldAtOpen[vk] = down; continue; }
+            if (_heldAtOpen[vk]) { _heldAtOpen[vk] = down; continue; }      // the press that opened it, still held or just let go
+            if (!down && (s & 1) == 0) continue;
+            if (!FrontHold.IsButton(vk)) _pressed[vk] = true;
+            else if (!_clicked) _clicked = FrameNative.GetCursorPos(out var at) && !Inside(at);
+        }
+    }
+
+    bool Inside(Win32.POINT at)
+    {
+        FrameNative.GetWindowRect(_hwnd, out var w);
+        return at.X >= w.Left && at.X < w.Right && at.Y >= w.Top && at.Y < w.Bottom;
     }
 
     /// The search line has the keyboard whenever the launcher is in front (LAU-046). That takes two things: the cursor (XAML's
     /// focus) and Windows' own keyboard focus on the window XAML reads its keys from (<see cref="KeysToTheLine"/>). With a
     /// game in front Windows gives the front only on the second ask, long after XAML gave the line its cursor, so the
     /// cursor alone says nothing: the window was in front, the line had its cursor, and neither a letter nor Escape reached
-    /// it. Looked at on the show, when the line is loaded, when the window is activated, at both looks at the keyboard and
-    /// when it arrives late; nothing is done, or said, while both are right.
+    /// it. Looked at on the show, when the line is loaded, when the window is activated, at the first look, after every ask and
+    /// when it comes back or arrives late; nothing is done, or said, while both are right.
     void LineTakesKeys(string when)
     {
         if (!_shown || (_ctx.Test && !_keys)) return;
@@ -95,25 +220,20 @@ internal sealed partial class LauncherSurface
         _ctx.Log.Line(said + " (" + when + ")");
     }
 
-    /// The window lost the front (LAU-025). Another app's window has it: close. One of Mantle's own, or none: look again when
-    /// this turn is over. A window Mantle makes takes the front for a moment and gives it back in the same call (the top bar,
-    /// made again when a game ends, closed the launcher that way and left the user's typing to the game).
+    /// Windows says the window is no longer the active one (LAU-025). Another app's window in front: looked at now. This one
+    /// still, one of Mantle's own, or none: when this turn is over, and for a moment after it. A window Mantle makes takes the
+    /// front for a moment and gives it back in the same call (the top bar, made again when a game ends, closed the launcher
+    /// that way and left the user's typing to the game), and an app that takes the front can be told so after this window is.
     void Blurred()
     {
-        _ctx.Log.Line($"the front was lost {OpenForMs:0} ms after the open ({(_asking ? "during its own ask" : "not during its own ask")}, the first ask was {(_firstAsk ? "granted" : "refused")})");
-        IntPtr fg = Win32.GetForegroundWindow();
-        uint pid = 0;
-        if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);
-        if (fg != IntPtr.Zero && fg != _hwnd && pid != (uint)Environment.ProcessId) { Hide("blur"); return; }
+        if (_noKeyboard != null) return;
+        double ms = OpenForMs;
+        _ctx.Log.Line($"the front was lost {ms:0} ms after the open");
+        _lost = true;
+        _watchMs = Math.Max(_watchMs, ms + AfterLossMs);
+        if (Whose(Win32.GetForegroundWindow()) == FrontIs.Other) { Look(); return; }
         long open = _openTs;
-        bool queued = _ctx.Dispatcher.PostUi("launcher focus", () =>
-        {
-            if (!_shown || open != _openTs) return;
-            if (Win32.GetForegroundWindow() != _hwnd) { Hide("blur"); return; }
-            _ctx.Log.Line("another of Mantle's windows took the front and gave it back: it stays");
-            LineTakesKeys("the front came back");
-        });
-        if (!queued) Hide("blur");
+        if (!_ctx.Dispatcher.PostUi("launcher focus", () => { if (_shown && open == _openTs) Look(); })) Hide("blur");
     }
 
     void KeyboardRefused(string? why)
@@ -137,15 +257,15 @@ internal sealed partial class LauncherSurface
     void PressedAt(string button, Win32.POINT at)
     {
         if (!_shown || _noKeyboard == null) return;
-        FrameNative.GetWindowRect(_hwnd, out var w);
-        if (at.X < w.Left || at.X >= w.Right || at.Y < w.Top || at.Y >= w.Bottom) Hide("a click outside");
+        if (!Inside(at)) Hide("a click outside");
     }
 
     /// The window was activated (a click in it, or Windows gave it late): the note goes and the watch stops (LAU-024).
     void KeyboardArrived()
     {
-        if (_noKeyboard == null) return;
+        if (_noKeyboard == null || Win32.GetForegroundWindow() != _hwnd) return;   // active, but not in front yet: the watch sees it come
         KeyboardDone();
+        _had = true;
         _ctx.Log.Line("the keyboard arrived");
         _q.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         Footer();
@@ -167,7 +287,13 @@ internal sealed partial class LauncherSurface
         IntPtr prev = _kbPrev;
         _kbPrev = IntPtr.Zero;
         if (rest || why == "launched" || prev == IntPtr.Zero || (_ctx.Test && !_keys)) return;
-        if (Win32.GetForegroundWindow() != _hwnd) return;
+        if (Win32.GetForegroundWindow() == _hwnd) HandBack(prev, null);
+    }
+
+    /// `late`: why now, when it is not the close itself.
+    void HandBack(IntPtr prev, string? late)
+    {
+        if (late != null) _ctx.Log.Line(late);
         if (!Win32.IsWindow(prev) || !Win32.IsWindowVisible(prev) || Win32.IsCloaked(prev)) { _ctx.Log.Line("the keyboard was not handed back: the window that had it is gone or hidden"); return; }
         if (Win32.ClassName(prev) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") { _ctx.Log.Line("the keyboard was not handed back: Windows' taskbar had it"); return; }
         _ctx.Log.Line(Win32.SetForegroundWindow(prev) ? "gave the keyboard back to the window that had it" : "Windows refused to hand the keyboard back to the window that had it");

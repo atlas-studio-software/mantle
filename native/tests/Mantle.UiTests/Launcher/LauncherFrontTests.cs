@@ -191,7 +191,7 @@ public class LauncherFrontTests
                 {
                     int ms = back[(i + i / 6) % back.Length];
                     s.AfterClick = takes ? () => s.App.Mode(1, ms) : null;
-                    all.Add(Press(s, i, gaps[i % gaps.Length], i % 2 == 1));
+                    all.Add(Press(s, i, gaps[i % gaps.Length], i / 6 % 2 == 1));   // every gap both ways, twice: the gap alone decides whether Windows refuses the front
                 }
                 string sum = $"{all.Count(o => o.Stayed)} of {all.Count} stayed open, {all.Count(o => o.Took)} took the typed letter, {all.Sum(o => o.Lost)} letters went to the other app";
                 Console.WriteLine($"FRONT-COUNT {(takes ? "an app that takes the front back once" : "a quiet app")}: {sum}");
