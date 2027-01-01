@@ -87,7 +87,8 @@ internal sealed class LiveShell : IDisposable
         Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 2);
     }
 
-    public void Dispose()
+    /// Ended the way a person ends it; Windows is left exactly as Mantle left it. Dispose does the rest.
+    public void Quit()
     {
         try
         {
@@ -99,6 +100,11 @@ internal sealed class LiveShell : IDisposable
             }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
+    public void Dispose()
+    {
+        Quit();
         Host.Kill(Proc);
         Win32.TaskbarAutoHide(false);
     }
