@@ -91,7 +91,7 @@ new FontListRow("ex.fonts", "Fonts") { From = "x", Show = r => new Look { Data =
 - Shuffle's write is given the pressed chip (`v.Text`, null = All). The chosen tile's `Credit` is a link when the row has a `Credit` write.
 - A greyed list refuses its item buttons too. A button whose write changes what ANOTHER row shows needs `From`, or nothing is read again.
 
-A tile with a `Reason` cannot be picked. `HomeTilesRow` is Home's. If none of these fits, ask the kit lane: never draw in a page.
+A tile with a `Reason` cannot be picked. `HomeTilesRow` is Home's. `ColumnsRow` is a small row of columns (hours, days), each 0..1 of the tallest: with `Write.Keep()` one is picked (value = its key), without a write they are only shown. If none of these fits, ask the kit lane: never draw in a page.
 
 ## 1. Rows made from an answer
 ```csharp

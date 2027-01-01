@@ -103,7 +103,7 @@ public static class ScreenTimePage
                     },
                     Write = new Write(async (p, _) =>
                     {
-                        var r = await p.Road.CommandAsync("usage.screentime.clear").ConfigureAwait(true);
+                        var r = await p.Road.CommandAsync("usage.screentime.clear", null).ConfigureAwait(true);
                         return !r.Ok ? Answer.No(r.Reason ?? "no answer came back") : r.Yes("dryRun") ? new Answer(true, r.Text("reason")) { DryRun = true } : new Answer(true) { Note = Words.Cleared(r) };
                     }) { Reads = [Get] },
                 }),
