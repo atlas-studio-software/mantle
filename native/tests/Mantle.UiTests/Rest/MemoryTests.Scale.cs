@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Mantle.UiTests.Wallpapers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -57,6 +58,66 @@ public partial class MemoryTests
         t.Rest("start");
         try { t.Group("L", "the live desktop layer made anew, twice a round", () => { To(125); To(100); }); }
         finally { if (FrameProbe.PrimaryScale() != 100) FrameProbe.SetScale(100); t.Say(); }
+    }
+
+    /// The live desktop layer made anew twice a round with a 4K video playing in it: does the old player go with the old layer?
+    [TestMethod]
+    public void Desktop_remake_rounds_with_a_4K_video_playing()
+    {
+        LiveShell.CloudOnly();
+        byte[] movie = Walls.Movie(6000, 3840, 2160);
+        using var m = new LiveShell("video-memory", profile: data =>
+        {
+            string library = Path.Combine(data, "wallpapers");
+            Directory.CreateDirectory(Path.Combine(library, "v1"));
+            File.WriteAllBytes(Path.Combine(library, "v1", "a.mp4"), movie);
+            var item = new JsonObject { ["id"] = "v1", ["title"] = "Made up v1", ["type"] = "video", ["entry"] = "a.mp4", ["thumb"] = null, ["addedAt"] = "2026-03-04T12:00:00.000Z" };
+            File.WriteAllText(Path.Combine(library, "library.json"), new JsonObject { ["version"] = 1, ["selected"] = "v1", ["items"] = new JsonArray(item), ["removed"] = new JsonArray(),
+                ["lively"] = new JsonObject { ["importedAt"] = "2026-03-04T12:00:00.000Z" } }.ToJsonString());
+        });
+        int Playing() => m.Log.Split("wallpaper v1: playing").Length - 1;
+        Assert.IsTrue(Host.Until(() => Playing() > 0, 60000, 200), "the video never played:\n" + string.Join('\n', m.Log.Split('\n').Where(l => l.Contains("wallpaper")).TakeLast(20)));
+        var t = new Rounds(() => m.Log, _ => { m.Proc.Refresh(); return (m.Proc.PrivateMemorySize64 / 1048576.0, m.Proc.HandleCount); });
+        void To(int percent)
+        {
+            int had = Playing();
+            Scale(percent);
+            Assert.IsTrue(Host.Until(() => Playing() > had, 40000, 100), $"the video did not play in a new layer at {percent} %\n{t.Table}");
+            Thread.Sleep(4000);
+        }
+        t.Rest("start");
+        try { t.Group("W", "the live desktop layer made anew with a 4K video in it, twice a round", () => { To(125); To(100); }); }
+        finally { if (FrameProbe.PrimaryScale() != 100) FrameProbe.SetScale(100); t.Say(); }
+    }
+
+    /// A 4K video held for 90 s, and played again, three times over.
+    [TestMethod]
+    public void A_4K_video_that_stands_still()
+    {
+        LiveShell.CloudOnly();
+        byte[] movie = Walls.Movie(6000, 3840, 2160);
+        using var w = Walls.Up("video-memory", ("v1", "video", "a.mp4", movie));
+        void Take(string tag) { w.Proc.Refresh(); Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"ROUNDS P {tag,-18} {w.Proc.PrivateMemorySize64 / 1048576.0,7:0.0} MB {w.Proc.HandleCount,6} handles")); }
+        Thread.Sleep(10000);
+        Take("no wallpaper");
+        w.Do("set v1");
+        w.Is("video running v1 loaded 1", "the video is on the desktop", 40000);
+        for (int i = 1; i <= 3; i++)
+        {
+            Thread.Sleep(15000);
+            Take($"playing {i}");
+            w.Do("pause on");
+            w.Is("video paused v1 loaded 1", "it is held");
+            Thread.Sleep(10000);
+            Take($"held 10 s {i}");
+            Thread.Sleep(80000);
+            Take($"held 90 s {i}");
+            w.Do("pause off");
+            w.Is("video running v1 loaded 1", "it goes on");
+        }
+        Thread.Sleep(15000);
+        Take("playing 4");
+        foreach (string l in w.Log.Split('\n').Where(l => l.Contains("wallpaper v1: "))) Console.WriteLine(l.TrimEnd());
     }
 
     static int Handles(Process p) { p.Refresh(); return p.HandleCount; }
