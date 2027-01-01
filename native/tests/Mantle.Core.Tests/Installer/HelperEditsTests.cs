@@ -23,7 +23,7 @@ public class HelperEditsTests
         {
             string file = e.Attribute("file")!.Value, find = e.Element("find")!.Value, put = e.Element("replace")!.Value;
             Assert.Equal(1, Regex.Matches(InstallerFiles.Read("sidecar", file), Regex.Escape(find)).Count);
-            Assert.DoesNotContain("\n", find + put);
+            Assert.DoesNotContain("\n", find);   // what is put there may span lines
             Assert.NotEqual(find, put);
         }
         Assert.Contains(edits, e => e.Element("replace")!.Value.Contains(root.Attribute("proof")!.Value));
@@ -53,6 +53,18 @@ public class HelperEditsTests
         Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); GameMode\.WarmScan\(\); Desktops\.Warm\(\);", program[ready..]);
         Assert.DoesNotContain(Directory.GetFiles(Path.Combine(InstallerFiles.Repo(), "sidecar"), "*.cs"),
             f => Path.GetFileName(f) is not ("GameMode.cs" or "Program.cs") && File.ReadAllText(f).Contains("GameMode.WarmScan"));
+    }
+
+    [Fact]
+    public void The_tray_listing_reads_with_the_COM_client_and_a_click_with_the_managed_one()
+    {
+        string tray = Edited("TrayUia.cs");
+        string Body(string from) { int at = tray.IndexOf(from, StringComparison.Ordinal); Assert.True(at > 0, from); return tray[at..tray.IndexOf("\n    }", at, StringComparison.Ordinal)]; }
+        Assert.Contains("fresh = ReadButtonsCom(tray, out why);", Body("static List<Button> CachedButtons("));
+        string click = Body("public static string Click(");      // it needs Button.Element, which only ReadButtons fills
+        Assert.Contains("ReadButtons(tray, out why)", click);
+        Assert.DoesNotContain("ReadButtonsCom", click);
+        Assert.Contains("return ReadButtons(tray, out why);", Body("static List<Button> ReadButtonsCom("));   // no COM client: the old way
     }
 
     [Fact]
