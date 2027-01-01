@@ -20,6 +20,8 @@ internal sealed partial class LauncherSurface
     DispatcherQueueTimerLike? _kbTimer;
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _kbPoll;
     PopupWatch? _outside;                                                 // presses and Esc anywhere, only while it has no keyboard
+    bool _asking, _firstAsk;                                              // in its own ask for the front right now; Windows' answer to the first one
+    double OpenForMs => System.Diagnostics.Stopwatch.GetElapsedTime(_openTs).TotalMilliseconds;
     string? _noKeyboard;                                                  // the note in the footer; null = it has the keyboard
 
     /// Before the show. True: a test asks for a Windows that refuses the keyboard ("keyboard" in its answers).
@@ -43,7 +45,10 @@ internal sealed partial class LauncherSurface
             if (!_shown || open != _openTs) return;
             if (Win32.GetForegroundWindow() == _hwnd) { LineTakesKeys("80 ms after the show"); return; }
             bool refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
+            _asking = true;
             string how = refused ? "Windows refused the foreground change" : Focus.Raise(_hwnd);
+            _asking = false;
+            _ctx.Log.Line($"asked for the front again {OpenForMs:0} ms after the open: {how}");
             if (!refused) LineTakesKeys("the second ask");                 // in this turn: the next key already finds the line
             _kbTimer = DispatcherQueueTimerLike.After(_ctx.Dispatcher, KeyboardSettleMs, () =>
             {
@@ -95,6 +100,7 @@ internal sealed partial class LauncherSurface
     /// made again when a game ends, closed the launcher that way and left the user's typing to the game).
     void Blurred()
     {
+        _ctx.Log.Line($"the front was lost {OpenForMs:0} ms after the open ({(_asking ? "during its own ask" : "not during its own ask")}, the first ask was {(_firstAsk ? "granted" : "refused")})");
         IntPtr fg = Win32.GetForegroundWindow();
         uint pid = 0;
         if (fg != IntPtr.Zero) Win32.GetWindowThreadProcessId(fg, out pid);

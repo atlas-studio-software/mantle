@@ -411,7 +411,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         Glass(Place());
         if (!takeKeys || refused) _win.AppWindow.Show(false);               // TestQuiet: never activated
         else if (!_activated) _win.Activate();
-        else { Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */); Win32.SetForegroundWindow(_hwnd); }
+        else { Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */); _firstAsk = Win32.SetForegroundWindow(_hwnd); }
         _activated = true;
         WindowKinds.StripFrame(_hwnd);
         ClearRoom();                                                       // LauncherSurface.Clear.cs
