@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Mantle.App.Shell.Levitate;
 using Mantle.App.Surfaces.Launcher;
 using Mantle.Core.Features.Settings.Kit;
 using Microsoft.UI.Xaml;
