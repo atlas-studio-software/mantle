@@ -39,11 +39,20 @@ public static partial class UsageWords
         NotYet = "Windows has not measured the battery draw yet",
         NoEnergy = "This PC does not report the processor's energy use",
         NoSplit = "Without the processor's energy reading the rest cannot be split out",
+        MeterRestarted = "the energy meter restarted",
+        MeterStill = "the energy meter did not move",
+        NoGraphics = "Windows did not report graphics use per app",
+        NoBatteryReading = "Windows did not report the battery",
+        NoSource = "Windows did not say whether this PC runs on battery",
         Windows = "Windows",
         ChipRest = "Rest of the processor",
         PcRest = "Screen and the rest of the PC",
         AppsAndWindows = "Apps and Windows",
         PerAppWhy = "Per-app history is kept only while Screen time is on",
+        PartOnMains = "Part of this time was on mains power, and Windows only reports total draw on battery",
+        PartNotYet = "Windows had not measured the battery draw for part of this time",
+        EmptyToday = "Nothing measured yet today: Mantle measures power use every 5 minutes while the PC is awake",
+        EmptyDay = "Nothing measured in the last 24 hours: Mantle measures power use every 5 minutes while the PC is awake",
         PerAppPart = "Per-app rows cover only the time Screen time was on. " + PerAppWhy;
 
     /// <summary>The line under every power view. shareOf: pc | chip | cpu | null.</summary>
