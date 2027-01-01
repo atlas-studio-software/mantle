@@ -16,8 +16,9 @@ using Windows.Storage.Streams;
 
 namespace Mantle.App.Features.Wallpapers;
 
-/// What the desktop shows, for another thread: the wallpaper, its video's player, the layer's size in pixels, and how to get a web page's picture.
-internal sealed record ShownNow(DeskItem Item, MediaPlayer? Player, int W, int H, Func<Task<byte[]>>? Page = null);
+/// What the desktop shows, for another thread: the wallpaper, its video's player (or where the video was let go), the layer's size in
+/// pixels, and how to get a web page's picture.
+internal sealed record ShownNow(DeskItem Item, MediaPlayer? Player, int W, int H, Func<Task<byte[]>>? Page = null, TimeSpan? At = null);
 
 internal sealed class WallpaperStills(Func<ShownNow?> shown) : IWallpaperStills
 {
@@ -119,15 +120,23 @@ internal sealed class WallpaperStills(Func<ShownNow?> shown) : IWallpaperStills
     static async Task<DesktopShot> Frame(ShownNow now, string file)
     {
         TimeSpan at = TimeSpan.Zero;
-        try { at = now.Player?.PlaybackSession.Position ?? at; } catch (Exception) { }   // let go a moment ago: its first frame then
+        try { at = now.At ?? now.Player?.PlaybackSession.Position ?? at; } catch (Exception) { }   // closed a moment ago: its first frame then
+        var (pic, vw, vh) = await Shot(file, at, now.W, now.H);
+        using var _ = pic;
+        if (pic == null) return DesktopShot.Fail("the video has no size");
+        return await Make(await BitmapDecoder.CreateAsync(pic), vw, vh, now.Item.Look, now.W, now.H, WindowsWallpaper.Primary().Scale);
+    }
+
+    /// A video's frame, no larger than covers the screen, and the video's own size; nothing when it has none.
+    internal static async Task<(IRandomAccessStream? Pic, int W, int H)> Shot(string file, TimeSpan at, int sw, int sh)
+    {
         var clip = await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(Path.GetFullPath(file)));
         var v = clip.GetVideoEncodingProperties();
-        var (w, h) = DesktopPublisher.CoverSize((int)v.Width, (int)v.Height, now.W, now.H);
-        if (w < 1 || h < 1) return DesktopShot.Fail("the video has no size");
+        var (w, h) = DesktopPublisher.CoverSize((int)v.Width, (int)v.Height, sw, sh);
+        if (w < 1 || h < 1) return default;
         if (at >= clip.OriginalDuration) at = TimeSpan.Zero;
         var film = new MediaComposition();
         film.Clips.Add(clip);
-        using var pic = await film.GetThumbnailAsync(at, w, h, VideoFramePrecision.NearestFrame);
-        return await Make(await BitmapDecoder.CreateAsync(pic), (int)v.Width, (int)v.Height, now.Item.Look, now.W, now.H, WindowsWallpaper.Primary().Scale);
+        return (await film.GetThumbnailAsync(at, w, h, VideoFramePrecision.NearestFrame), (int)v.Width, (int)v.Height);
     }
 }

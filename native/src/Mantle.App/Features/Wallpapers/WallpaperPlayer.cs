@@ -52,6 +52,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         public BitmapImage? Gif; public Image? GifEl; public InMemoryRandomAccessStream? GifData;
         public MediaPlayer? Player; public MediaPlayerElement? PlayerEl; public bool Opened;
         public bool Moved;                              // Windows' player has something to show
+        public TimeSpan? At; public bool Seeking;       // let go there (WallpaperPlayer.Rest.cs)
+        public Border? Still; public int Stills;
         public Border? ColourEl; public WallColours? Colours; public IDisposable? ColoursWait; public bool NoColours;
         public WebWall? Web;
     }
@@ -150,7 +152,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     {
         var s = _player.Showing is { } item ? _slots.Values.LastOrDefault(x => x.Revealed && !x.Gone && x.Item.Id == item.Id) : null;
         double k = Element.XamlRoot?.RasterizationScale ?? 1;
-        _shown = s == null ? null : new ShownNow(s.Item, s.Player, (int)(Element.ActualWidth * k), (int)(Element.ActualHeight * k), s.Web is { } web ? web.Frame : null);
+        _shown = s == null ? null : new ShownNow(s.Item, s.Player, (int)(Element.ActualWidth * k), (int)(Element.ActualHeight * k), s.Web is { } web ? web.Frame : null, s.At);
         if (!Host.Args.Test) return;
         string now = s == null ? $"none loaded {_player.Loaded}" : $"{s.Item.Type} {(s.Held ? "paused" : "running")} {s.Item.Id} loaded {_player.Loaded}";
         if (now == _state) return;
@@ -197,7 +199,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         s.Web?.Hold(held);
         if (s.Player != null) {
             if (held) s.Player.Pause();
-            else if (s.Opened) { Play(s); if (s.Colours == null) Colour(s); else Due(s); }
+            else if (s.Opened && !s.Seeking) { Play(s); if (s.Colours == null) Colour(s); else Due(s); }
         }
         Status();
     }
@@ -238,6 +240,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
 
     public double? Position(int n)
     {
+        if (Live(n) is { At: { } at }) return at.TotalSeconds;
         if (Live(n)?.Player is not { } p) return null;
         try { return p.PlaybackSession.Position.TotalSeconds; } catch (Exception) { return null; }
     }
@@ -253,18 +256,29 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         s.Web?.Dispose();
         s.Web = null;
         Element.Children.Remove(s.Box);
-        s.ColoursWait?.Dispose();
-        s.ColoursWait = null;
-        s.Colours?.Dispose();
-        s.Colours = null;
         if (s.Picture != null) s.Picture.ImageSource = null;
         if (s.GifEl != null) s.GifEl.Source = null;
         s.Gif?.Stop();
         s.Gif = null;
         s.GifData?.Dispose();
         s.GifData = null;
-        s.PlayerEl?.SetMediaPlayer(null);
+        ClosePlayer(s);
+        NoStill(s);
         s.Box.Children.Clear();
+    }
+
+    /// The video's element, its colours and Windows' player behind it.
+    void ClosePlayer(Slot s)
+    {
+        s.ColoursWait?.Dispose();
+        s.ColoursWait = null;
+        s.Colours?.Dispose();
+        s.Colours = null;
+        if (s.ColourEl is { } c) s.Box.Children.Remove(c);
+        s.ColourEl = null;
+        if (s.PlayerEl is { } el) { el.SetMediaPlayer(null); s.Box.Children.Remove(el); }
+        s.PlayerEl = null;
+        (s.Opened, s.Moved, s.Seeking) = (false, false, false);
         if (s.Player is not { } p) return;
         s.Player = null;
         _ = Task.Run(() => {                            // closing a decoder can take a while
@@ -362,15 +376,16 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
             var p = new MediaPlayer { AutoPlay = false, IsMuted = true, IsLoopingEnabled = true };
             p.CommandManager.IsEnabled = false;         // never in Windows' media controls, never takes the media keys
             s.Player = p;
-            p.MediaOpened += (_, _) => Back(s, "opened", () => Opened(s));
+            p.MediaOpened += (_, _) => Back(s, "opened", () => { if (s.Player == p) Opened(s); });
             p.MediaFailed += (_, a) => {
                 int code = (int)a.Error, hr = a.ExtendedErrorCode?.HResult ?? 0;
                 Back(s, "stopped", () => {
+                    if (s.Player != p) return;          // let go since
                     _log($"wallpaper {s.Item.Id}: Windows' player stopped (error {code}, 0x{hr:X8})");
                     _player.Failed(s.N, WallDraw.VideoError(code));
                 });
             };
-            s.PlayerEl = new MediaPlayerElement { AreTransportControlsEnabled = false, IsHitTestVisible = false, IsTabStop = false, Stretch = Fit(s.Item.Look) };
+            s.PlayerEl = new MediaPlayerElement { AreTransportControlsEnabled = false, IsHitTestVisible = false, IsTabStop = false, Stretch = Fit(s.Item.Look), Opacity = s.At == null ? 1 : 0 };
             s.PlayerEl.SetMediaPlayer(p);
             s.Box.Children.Add(s.PlayerEl);
             Colour(s);
@@ -391,6 +406,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         if (ses.NaturalVideoWidth == 0) { _player.Failed(s.N, WallDraw.VideoError(4)); return; }   // sound only: there is nothing to see
         _log($"wallpaper {s.Item.Id}: a video of {ses.NaturalVideoWidth}x{ses.NaturalVideoHeight}, {ses.NaturalDuration.TotalSeconds:0.#} s");
         Rate(s);
+        if (s.At is { } at) { GoTo(s, p, at); return; }
         Due(s);
         if (s.Held) { s.Moved = true; Seen(s); return; }     // Windows shows the first frame of one that stands still
         void First(MediaPlaybackSession x, object _)
@@ -418,7 +434,8 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
     /// There is something of it to see: the player has a frame and, when its colours were changed, one with those is drawn.
     void Seen(Slot s)
     {
-        if (s.Moved && s.Colours is not { Shown: false }) _player.Drawn(s.N);
+        if (!s.Moved || s.Colours is { Shown: false }) return;
+        if (s.At != null) Uncover(s); else _player.Drawn(s.N);
     }
 
     // ---- a video's colours
@@ -430,7 +447,7 @@ internal sealed partial class WallpaperPlayer : IWallScreen, IDisposable
         try {
             if (s.Colours is { } c) { c.Set(s.Item.Look); return; }
             if (!s.Item.Look.HasFilter || s.NoColours) return;
-            var on = new Border { IsHitTestVisible = false };
+            var on = new Border { IsHitTestVisible = false, Opacity = s.At == null ? 1 : 0 };
             s.Colours = new WallColours(_ui, p, on, s.Item.Look, () => Coloured(s), e => NotColoured(s, e));
             s.ColourEl = on;
             s.Box.Children.Add(on);

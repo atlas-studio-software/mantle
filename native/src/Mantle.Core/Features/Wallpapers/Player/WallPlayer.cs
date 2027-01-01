@@ -16,6 +16,14 @@ public interface IWallScreen
     void Reveal(int n, bool fade);
     /// Takes it away and lets its file and decoder go.
     void Drop(int n);
+    /// Puts a picture of the frame a held video stands on under it, and answers with <see cref="WallPlayer.Pictured"/>.
+    void Picture(int n);
+    /// Takes that picture away again, or stops making it: then there is no answer.
+    void NoPicture(int n);
+    /// Lets a video's file and decoder go; its picture stays, and where it was is kept.
+    void LetGo(int n);
+    /// Opens it again behind its picture, where it was. Answers as <see cref="Load"/> does.
+    void Return(int n, bool held);
     /// Where a video is, in seconds; null when it has no clock.
     double? Position(int n);
     /// A web page whose web view Windows is still making, so the page was not even asked for yet; false for every other kind.
@@ -26,14 +34,18 @@ public interface IWallScreen
 /// What is on the desktop and what happens next (lane n-wall-player; ui/desktop/desktop.js, the <c>#wall</c> part). At most the
 /// one shown, the one it fades over and one that is still loading exist. Whatever goes wrong, everything is taken away and the
 /// reason is told; what is seen then is the still picture of a web page that has one, or else Windows' own wallpaper.
+/// A video that stood still for a minute is let go, with a picture of its frame in its place: the decoder of a 4K one holds some 230 MB.
 /// One thread only (the UI thread).
 /// </summary>
 public sealed class WallPlayer : IDisposable
 {
-    public static readonly TimeSpan LoadWait = TimeSpan.FromSeconds(20), RetryWait = TimeSpan.FromSeconds(1.5), RetryGap = TimeSpan.FromSeconds(60), MoveWait = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan LoadWait = TimeSpan.FromSeconds(20), RetryWait = TimeSpan.FromSeconds(1.5), RetryGap = TimeSpan.FromSeconds(60), MoveWait = TimeSpan.FromSeconds(5), StillWait = TimeSpan.FromSeconds(60);
     public const string NoFrame = "it did not show a single frame within 20 seconds", NoPage = "the page did not finish loading within 20 seconds";
     public const string NoKind = "this version of Mantle cannot show this kind of wallpaper, so the desktop shows Windows' own wallpaper";
     public const string Stuck = "it did not move again after a pause";
+
+    /// A video's player: there, there while its picture is made, let go, or opening again behind the picture.
+    enum Body { Here, Pictured, Away, Returning }
 
     sealed class Slot
     {
@@ -43,6 +55,8 @@ public sealed class WallPlayer : IDisposable
         public bool Still;
         /// It got its one longer wait for the web view.
         public bool Longer;
+        public Body Body;
+        public double Asked;
         public bool Video => Item.Type == WallpaperKinds.Video;
     }
 
@@ -52,7 +66,7 @@ public sealed class WallPlayer : IDisposable
     readonly Action<string, string, string> _said;
     readonly Action<string>? _log;
     Slot? _top, _under, _coming;
-    IDisposable? _load, _retry, _move;
+    IDisposable? _load, _retry, _move, _rest, _return;
     DeskWallpaper? _desk;
     int _pick, _n, _w, _h;
     double _scale = 1;
@@ -81,7 +95,7 @@ public sealed class WallPlayer : IDisposable
     public void Visible(bool on) { if (_visible != on) { _visible = on; Sync(); } }
 
     /// <summary>The layer's size in pixels. A picture was decoded for the old one, so it is decoded again, without a fade.</summary>
-    public void Resized(int w, int h, double scale) { if ((_w, _h, _scale) != (w, h, scale)) { (_w, _h, _scale) = (w, h, scale); Sync(); } }
+    public void Resized(int w, int h, double scale) { if ((_w, _h, _scale) != (w, h, scale)) { (_w, _h, _scale) = (w, h, scale); if (_top is { } t) Anew(t); Sync(); } }
 
     string Key(DeskItem i) => i.Type == WallpaperKinds.Picture ? $"{i.Id}|{i.File}|{i.Look.Fit}|{_w}x{_h}@{_scale}" : $"{i.Id}|{i.File}";
 
@@ -140,7 +154,7 @@ public sealed class WallPlayer : IDisposable
     void Settle(Slot s, DeskItem item, bool held)
     {
         if (item.Type == WallpaperKinds.Web) _screen.Page(s.N, item);   // it does its own colours, from its settings
-        else if (s.Item.Look != item.Look) _screen.Look(s.N, item.Look);
+        else if (s.Item.Look != item.Look) { _screen.Look(s.N, item.Look); Anew(s); }
         s.Item = item;
         Hold(s, held);
     }
@@ -150,23 +164,95 @@ public sealed class WallPlayer : IDisposable
         if (s.Held == held) return;
         s.Held = held;
         if (held && s == _top) EndFade();
+        if (s.Body == Body.Away) { Return(s); return; }
+        if (s.Body == Body.Pictured) { s.Body = Body.Here; _screen.NoPicture(s.N); }
+        if (s.Body == Body.Returning) { s.Asked = _nowMs(); _screen.Hold(s.N, held); WatchReturn(s); return; }
         _screen.Hold(s.N, held);
+        Rest();
         if (s == _coming) { WatchLoad(s); return; }
         _move?.Dispose(); _move = null;
         if (held || !s.Video || _screen.Position(s.N) is not { } at) return;
         _move = _after(MoveWait, () => { _move = null; if (_top == s && !s.Held && _screen.Position(s.N) is { } now && now == at) Failed(s.N, Stuck); });
     }
 
+    // ---- a video that stands still is let go
+
+    /// Its minute starts now, if it stands still; whatever moved it starts the minute anew.
+    void Rest()
+    {
+        _rest?.Dispose(); _rest = null;
+        if (_top is not { Video: true, Held: true, Body: Body.Here } s) return;
+        _rest = _after(StillWait, () => {
+            _rest = null;
+            if (_top != s || !s.Held || s.Body != Body.Here) return;
+            s.Body = Body.Pictured;
+            _screen.Picture(s.N);
+        });
+    }
+
+    /// <summary>The picture of its frame is on the screen, under it; or there is none (<paramref name="why"/>), and then the player stays.</summary>
+    public void Pictured(int n, string? why)
+    {
+        if (_top is not { Body: Body.Pictured } s || s.N != n) return;
+        if (why != null) {
+            s.Body = Body.Here;                         // tried again the next time it stands still
+            _log?.Invoke($"wallpaper {s.Item.Id}: stands still, but is not let go: {why}");
+            return;
+        }
+        s.Body = Body.Away;
+        _screen.LetGo(n);
+        _log?.Invoke($"wallpaper {s.Item.Id}: let go after {StillWait.TotalSeconds:0} s standing still");
+    }
+
+    /// Its picture is no longer right (other settings, another size): the video itself has to show it.
+    void Anew(Slot s)
+    {
+        if (s.Body == Body.Away) Return(s);
+        else if (s.Body == Body.Pictured) { s.Body = Body.Here; _screen.NoPicture(s.N); Rest(); }
+    }
+
+    void Return(Slot s)
+    {
+        (s.Body, s.Asked) = (Body.Returning, _nowMs());
+        WatchReturn(s);
+        _screen.Return(s.N, s.Held);
+    }
+
+    /// As with a load, one that stands still may take as long as it likes: its picture is there.
+    void WatchReturn(Slot s)
+    {
+        _return?.Dispose(); _return = null;
+        if (!s.Held) _return = _after(LoadWait, () => { _return = null; if (_top == s && s.Body == Body.Returning) Failed(s.N, NoFrame); });
+    }
+
+    void Returned(Slot s)
+    {
+        _return?.Dispose(); _return = null;
+        s.Body = Body.Here;
+        _screen.NoPicture(s.N);
+        _log?.Invoke($"wallpaper {s.Item.Id}: {(s.Held ? "there again, standing still," : "playing again")} {_nowMs() - s.Asked:0} ms after it was asked");
+        Rest();
+    }
+
+    void NoRest()
+    {
+        _rest?.Dispose(); _rest = null;
+        _return?.Dispose(); _return = null;
+    }
+
     /// <summary>Its first frame is there.</summary>
     public void Drawn(int n)
     {
+        if (_top is { Body: Body.Returning } r && r.N == n) { Returned(r); return; }
         if (_coming is not { } c || c.N != n) return;
+        NoRest();
         _load?.Dispose(); _load = null;
         _move?.Dispose(); _move = null;
         bool again = _top is { } t && t.Item.Id == c.Item.Id && t.Item.File == c.Item.File, fade = !c.Held && !again;
         (_under, _top, _coming) = (_top, c, null);
         _screen.Reveal(n, fade);
         if (!fade) EndFade();
+        Rest();
         if (!again && !c.Still) _said(c.Item.Id, c.Video ? "playing" : "ready", "");
         Changed?.Invoke();
     }
@@ -222,6 +308,7 @@ public sealed class WallPlayer : IDisposable
     void Clear()
     {
         StopRetry();
+        NoRest();
         _move?.Dispose(); _move = null;
         DropComing();
         var (top, under) = (_top, _under);

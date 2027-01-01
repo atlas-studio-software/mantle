@@ -22,6 +22,10 @@ public class WallPlayerTests
         public void Hold(int n, bool held) { On[n] = On[n] with { Held = held }; Did.Add($"{(held ? "hold" : "go")} {On[n].Item.Id}"); }
         public void Reveal(int n, bool fade) { On[n] = On[n] with { Seen = true }; Did.Add($"{(fade ? "fade" : "show")} {On[n].Item.Id}"); }
         public void Drop(int n) { Did.Add($"drop {On[n].Item.Id}"); On.Remove(n); }
+        public void Picture(int n) => Did.Add($"picture {On[n].Item.Id}");
+        public void NoPicture(int n) => Did.Add($"no picture {On[n].Item.Id}");
+        public void LetGo(int n) => Did.Add($"let go {On[n].Item.Id}");
+        public void Return(int n, bool held) { On[n] = On[n] with { Held = held }; Did.Add($"return {On[n].Item.Id}{(held ? " held" : "")}"); }
         public double? Position(int n) => On[n].Item.Type == WallpaperKinds.Video ? At : null;
         public bool Making;
         public bool Starting(int n) => On.ContainsKey(n) && Making;
@@ -62,6 +66,174 @@ public class WallPlayerTests
         _p.Faded(2);
         Assert.Equal(new[] { "drop a" }, _s.Take());
         Assert.Equal(new[] { "a loading", "a ready", "b loading", "b playing" }, _said);
+    }
+
+    void Pause(bool on, WallpaperLook? look = null) => _p.Apply(Desk(Item("a", look: look), paused: on), 1);
+
+    /// "a" plays, is held, and is let go after its minute.
+    void Away()
+    {
+        Show(Item("a"));
+        Pause(true);
+        _h.Advance(60000);
+        _p.Pictured(_s.Last, null);
+        Assert.Equal(new[] { "hold a", "picture a", "let go a" }, _s.Take());
+        Assert.Contains("wallpaper a: let go after 60 s standing still", _log);
+    }
+
+    [Fact]
+    public void A_video_that_stands_still_for_60_s_is_let_go_and_comes_back_behind_its_picture()
+    {
+        Show(Item("a"));
+        Pause(true);
+        _h.Advance(59999);
+        Assert.Equal(new[] { "hold a" }, _s.Take());
+        _h.Advance(1);
+        Assert.Equal(new[] { "picture a" }, _s.Take());   // the player stays until the picture is on the screen
+        _h.Advance(5000);
+        _p.Pictured(_s.Last, null);
+        Assert.Equal(new[] { "let go a" }, _s.Take());
+        _h.Advance(3600000);
+        Assert.Empty(_s.Take());
+        Assert.Equal("a", _p.Showing!.Id);
+        Pause(false);
+        Assert.Equal(new[] { "return a" }, _s.Take());
+        _h.Advance(400);
+        Assert.Empty(_s.Take());                          // and the picture stays until the video's frame is there
+        _p.Drawn(_s.Last);
+        Assert.Equal(new[] { "no picture a" }, _s.Take());
+        Assert.Contains("wallpaper a: playing again 400 ms after it was asked", _log);
+        _h.Advance(600000);
+        Assert.Empty(_s.Take());                          // a playing one is never let go
+        Assert.Equal(new[] { "a loading", "a playing" }, _said);
+        Pause(true);
+        _h.Advance(60000);
+        Assert.Equal(new[] { "hold a", "picture a" }, _s.Take());
+    }
+
+    [Fact]
+    public void One_that_pauses_and_plays_every_few_seconds_is_never_let_go()
+    {
+        Show(Item("a"));
+        for (int i = 0; i < 40; i++) { Pause(true); _h.Advance(59000); Pause(true); Pause(false); _s.At++; _h.Advance(3000); }
+        Assert.DoesNotContain("picture a", _s.Take());
+    }
+
+    [Fact]
+    public void A_picture_or_a_gif_is_never_let_go()
+    {
+        foreach (string type in new[] { "picture", "gif", "web" }) {
+            Show(Item("a", type));
+            _p.Apply(Desk(Item("a", type), paused: true), 1);
+            _h.Advance(300000);
+            Assert.DoesNotContain("picture a", _s.Take());
+        }
+    }
+
+    [Fact]
+    public void One_loaded_while_everything_stands_still_is_let_go_a_minute_after_its_first_frame()
+    {
+        Pause(true);
+        _h.Advance(90000);
+        Assert.Equal(new[] { "load a held" }, _s.Take());
+        _p.Drawn(_s.Last);
+        _h.Advance(59999);
+        Assert.Equal(new[] { "show a" }, _s.Take());
+        _h.Advance(1);
+        Assert.Equal(new[] { "picture a" }, _s.Take());
+    }
+
+    [Fact]
+    public void Without_a_picture_the_player_stays_and_it_is_tried_again_at_the_next_pause()
+    {
+        Show(Item("a"));
+        Pause(true);
+        _h.Advance(60000);
+        _p.Pictured(_s.Last, "no picture of its frame (why)");
+        Assert.Contains("wallpaper a: stands still, but is not let go: no picture of its frame (why)", _log);
+        _h.Advance(600000);
+        Assert.Equal(new[] { "hold a", "picture a" }, _s.Take());
+        Pause(false);
+        Pause(true);
+        _h.Advance(60000);
+        Assert.Equal(new[] { "go a", "hold a", "picture a" }, _s.Take());
+    }
+
+    [Fact]
+    public void Played_while_its_picture_is_made_it_just_plays_on()
+    {
+        Show(Item("a"));
+        Pause(true);
+        _h.Advance(60000);
+        Pause(false);
+        _p.Pictured(_s.Last, null);   // too late
+        Assert.Equal(new[] { "hold a", "picture a", "no picture a", "go a" }, _s.Take());
+    }
+
+    [Fact]
+    public void Another_look_or_size_while_it_is_let_go_brings_the_video_back_standing_still_and_it_goes_again_after_a_minute()
+    {
+        Away();
+        Pause(true, WallpaperLook.Plain with { Fit = "contain" });
+        Assert.Equal(new[] { "look a contain 1", "return a held" }, _s.Take());
+        _h.Advance(300000);            // it may take its time: the picture is there
+        Assert.Empty(_s.Take());
+        _p.Drawn(_s.Last);
+        _h.Advance(60000);
+        _p.Pictured(_s.Last, null);
+        Assert.Equal(new[] { "no picture a", "picture a", "let go a" }, _s.Take());
+        _p.Resized(1280, 720, 1);
+        Assert.Equal(new[] { "return a held" }, _s.Take());
+        _p.Drawn(_s.Last);
+        _h.Advance(60000);
+        _p.Resized(1920, 1080, 1);     // the picture being made has the old size
+        Assert.Equal(new[] { "no picture a", "picture a", "no picture a" }, _s.Take());
+        _h.Advance(60000);
+        Assert.Equal(new[] { "picture a" }, _s.Take());
+    }
+
+    [Fact]
+    public void Another_wallpaper_a_rest_or_the_end_while_it_is_let_go_takes_it_away()
+    {
+        Away();
+        _p.Apply(Desk(Item("b"), paused: true), 2);
+        _p.Drawn(_s.Last);
+        Assert.Equal(new[] { "load b held", "show b", "show b", "drop a" }, _s.Take());
+        _h.Advance(60000);
+        _p.Pictured(_s.Last, null);
+        _p.Apply(Desk(Item("b"), paused: true, unload: true), 2);
+        Assert.Equal(new[] { "picture b", "let go b", "drop b" }, _s.Take());
+        _h.Advance(600000);
+        Assert.Empty(_s.Take());
+        Away();
+        _p.Dispose();
+        Assert.Equal(new[] { "drop a" }, _s.Take());
+        _h.Advance(600000);
+        Assert.Empty(_s.Take());
+    }
+
+    [Fact]
+    public void Paused_and_played_again_while_it_comes_back_it_opens_only_once()
+    {
+        Away();
+        Pause(false); Pause(true); _h.Advance(30000); Pause(false);
+        Assert.Equal(new[] { "return a", "hold a", "go a" }, _s.Take());
+        _p.Drawn(_s.Last);
+        Assert.Equal(new[] { "no picture a" }, _s.Take());
+    }
+
+    [Fact]
+    public void One_that_does_not_come_back_gets_a_new_start_and_then_says_why()
+    {
+        Away();
+        Pause(false);
+        _h.Advance(20000);
+        Assert.Equal(new[] { "return a", "drop a" }, _s.Take());
+        _h.Advance(1500);
+        Assert.Equal(new[] { "load a" }, _s.Take());
+        _h.Advance(20000);
+        Assert.Contains("a error " + WallPlayer.NoFrame, _said);
+        Assert.Equal(0, _p.Loaded);
     }
 
     [Fact]
@@ -123,7 +295,7 @@ public class WallPlayerTests
     {
         Show(Item("a"));
         _p.Apply(Desk(Item("a"), paused: true), 1);
-        _h.Advance(100_000);
+        _h.Advance(59_000);   // after its minute it is let go (below)
         Assert.Equal(new[] { "hold a" }, _s.Take());
         _p.Apply(Desk(Item("a")), 1);
         _s.At = 2;
