@@ -78,6 +78,7 @@ public sealed record RowView(RowDef Def)
         (DisplayMapData x, DisplayMapData y) => x.Screens.SequenceEqual(y.Screens),
         (FontListData x, FontListData y) => x.Fonts.SequenceEqual(y.Fonts),
         (TilesData x, TilesData y) => x.Tiles.Count == y.Tiles.Count && x.Tiles.Zip(y.Tiles).All(p => p.First.Colours.SequenceEqual(p.Second.Colours) && p.First with { Colours = p.Second.Colours } == p.Second),
+        (ColumnsData x, ColumnsData y) => x.Columns.SequenceEqual(y.Columns),
         (HomeTilesData x, HomeTilesData y) => x.Tiles.SequenceEqual(y.Tiles),
         _ => Equals(a, b),
     };

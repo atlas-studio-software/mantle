@@ -36,6 +36,16 @@ public static class WindowsPiecesSection
 }
 
 [Section]
+public static class ScreenTimeSection
+{
+    public static SectionDef Section => new("screentime", "Screen time")
+    {
+        Group = SectionGroup.Mantle, Icon = "clock", Order = 1007, Help = "How long you spend in each app, today and over the last week",
+        Keywords = "app time usage screen time foreground history apps hours week app usage time spent",
+    };
+}
+
+[Section]
 public static class ShortcutsSection
 {
     public static SectionDef Section => new("shortcuts", "Keyboard shortcuts")

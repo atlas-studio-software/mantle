@@ -118,6 +118,12 @@ public sealed record ListItem(string Key, string Label)
     public string? Value { get; init; }
     public string? Reason { get; init; }
     public bool Mono { get; init; }
+    /// A <c>data:</c> address of a small picture, drawn where the icon would be; the icon comes back when it can not be drawn.
+    public string? Picture { get; init; }
+    /// 0..1: a thin bar under the name, how much of the whole this item is. Null = no bar.
+    public double? Share { get; init; }
+    /// That bar for a screen reader: "12% of today".
+    public string? ShareName { get; init; }
     public IReadOnlyList<ListAction> Actions { get; init; } = Array.Empty<ListAction>();
     /// <summary>The rows drawn under the item while it is open (a password box and Connect, a printer's queue). One item of
     /// a list is open at a time; an action with <see cref="ListAction.Opens"/> does it, the page only gives the rows. A
@@ -151,6 +157,17 @@ public sealed record TextPreviewRow(string Id, string Label) : RowDef(Id, Label)
     /// The slider whose value (held ones too) the sample follows.
     public string? Follows { get; init; }
 }
+
+/// <param name="Label">Under the column; empty = nothing there.</param>
+/// <param name="Name">The whole name, for a screen reader: "Mon 16 Nov, 2 h 10 min".</param>
+/// <param name="Share">0..1 of the tallest column.</param>
+/// <param name="Value">The worded value, under the label. Null = none drawn.</param>
+public sealed record Column(string Key, string Label, string Name, double Share, string? Value = null);
+public sealed record ColumnsData(IReadOnlyList<Column> Columns) : RowData;
+/// <summary>A small row of columns side by side, left to right (the hours of a day, the days of a week). With a
+/// <see cref="RowDef.Write"/> one is picked (value = its key); without one they are only shown, and the row's
+/// <see cref="RowDef.Help"/> says in words what they show.</summary>
+public sealed record ColumnsRow(string Id, string Label) : RowDef(Id, Label);
 
 /// A picture beside its words (the account picture). Value = the words ("Set", "Default").
 public sealed record PictureRow(string Id, string Label) : RowDef(Id, Label)

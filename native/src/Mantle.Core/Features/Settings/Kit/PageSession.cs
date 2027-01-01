@@ -568,6 +568,7 @@ public sealed class PageSession : IDisposable
 
         var options = look.Options ?? (def as ChoiceRow)?.Options ?? Array.Empty<Option>();
         if (def is ChoiceRow && s.Kept is { } kept && ready && options.Count > 0 && options.All(o => o.Value != kept)) s.Kept = null;
+        if (def is ColumnsRow && s.Kept is { } column && look.Data is ColumnsData there && there.Columns.All(c => c.Key != column.Text)) s.Kept = null;   // that day is gone
         var value = def is TextPreviewRow { Follows: { } f } ? Now.ValueOf(f) : s.Value;
         bool pending = false;
         if (def is KeepRow)
