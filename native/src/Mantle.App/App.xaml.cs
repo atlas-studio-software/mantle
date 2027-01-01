@@ -329,6 +329,18 @@ public partial class MantleApp : Application
         // the feature host on the ONE write gate's stores
         _stores = Stores.For(Host.Paths, Host.Gate, Host.Log);
         var clock = new HostClock(null, loop);
+        // ---- usage wiring (Screen time and Power use): its files go through the ONE write gate. Asked of the app: which of Mantle's own
+        // windows is in front (off this thread, by its style bits) and a program's picture, over the launcher's road. The picture's
+        // own reason can name a file, so it goes no further.
+        var usagePlatform = _platform;
+        parts.Run("usage", "Power use and screen time", () => {
+            var icons = new Mantle.Core.Features.Icons.IconResolver(Mantle.Core.Features.Run.LauncherService.SidecarOf(usagePlatform), () => loop.NowMs,
+                () => usagePlatform.Status.Ready ? null : "it is not running");
+            Mantle.Core.Features.Usage.UsageFeature.Configure(new(Host.Paths.DataRoot, Host.Files, clock, UsageOwnWindow, async path => {
+                var (icon, _) = await icons.ForAsync([path]);
+                return new(icon != null || usagePlatform.Status.Ready, icon);
+            }));
+        });
         // ---- notes wiring (lane r11-notes-gate): [Feature("notes")] saves through the ONE write gate. Its profile is the gate's
         // own (Host.Gate.NotesProfile, the known-folder API via NotesPaths.UserProfile), so the pad's folder is exactly the
         // gate's allowed <profile>\Documents\Mantle Notes; only a --live run that is the only shell writes there. Rescue copies
@@ -974,6 +986,16 @@ public partial class MantleApp : Application
     }
 
     // ---- end bar presses during a rest
+
+    /// One of Mantle's own windows, for Screen time: can it take the keyboard, is it always on top. Null = not one (any more).
+    static Mantle.Core.Features.Usage.UsageOwnWindow? UsageOwnWindow(string hwnd)
+    {
+        if (Mantle.Core.Features.Usage.UsageApps.NormHwnd(hwnd) is not { } n || !long.TryParse(n, out long h)) return null;
+        _ = Native.Win32.GetWindowThreadProcessId((IntPtr)h, out uint pid);
+        if (pid != (uint)Environment.ProcessId) return null;
+        long ex = (long)Native.Win32.GetWindowLongPtr((IntPtr)h, Native.Win32.GWL_EXSTYLE);
+        return new(n, (ex & Native.Win32.WS_EX_NOACTIVATE) == 0, (ex & Native.Win32.WS_EX_TOPMOST) != 0);
+    }
 
     // ---- settings window wiring (lane n-settings-window)
     /// Windows' own Settings, for the few pages only it has. A --test run opens nothing. What comes back is the reason alone:
