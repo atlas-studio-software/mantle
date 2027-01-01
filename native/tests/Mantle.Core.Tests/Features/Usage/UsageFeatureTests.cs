@@ -285,7 +285,7 @@ public class UsageFeatureTests
         u.Fg();
         u.Minutes(11);
         Clean((string?)(await u.Do("power.now"))["reason"]);
-        Clean((await u.Do("screentime.get"))["notes"]!.ToJsonString());
+        foreach (var n in (await u.Do("screentime.get"))["notes"]!.AsArray()) Clean((string?)n);
         foreach (var w in (await u.Do("icons", new JsonObject { ["paths"] = new JsonArray(Folder + Secret) }.ToJsonString()))["why"]!.AsObject()) Clean((string?)w.Value);
         Assert.True(u.R.Logged("usage.watch failed: "));
         Assert.True(u.R.Logged("an icon could not be read"));
@@ -293,7 +293,7 @@ public class UsageFeatureTests
         u.R.Platform.Handle("usage.watch", _ => Good(new JsonObject { ["ok"] = false, ["reason"] = error }.ToJsonString()));
         u.Minutes(5);
         Assert.StartsWith("False: screen time cannot watch the window in front", u.Healths[^1]);
-        Clean((await u.Do("screentime.get"))["notes"]!.ToJsonString());
+        foreach (var n in (await u.Do("screentime.get"))["notes"]!.AsArray()) Clean((string?)n);
     });
 
     [Fact]

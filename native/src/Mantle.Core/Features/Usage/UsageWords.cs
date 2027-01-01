@@ -67,7 +67,7 @@ public static partial class UsageWords
     public static string Scrub(string? text) => Exe().Replace(AnyPath().Replace(text ?? "", "<a path>"), "<a program>");
 
     // JavaScript's \b counts only ASCII letters, digits and _ as a word; .NET's would let a path after an accented letter through
-    [GeneratedRegex("""(?:(?<![A-Za-z0-9_])[a-z]:|\\\\)[\\/][^"'<>|\r\n]*""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""(?:(?<![A-Za-z0-9_])[a-z]:[\\/]|\\\\)[^"'<>|\r\n]*""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AnyPath();
 
     [GeneratedRegex("""[^\s"'<>|\\/:*?]+\.exe(?![A-Za-z0-9_])""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

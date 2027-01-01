@@ -89,6 +89,7 @@ public sealed partial class UsageFeature : IFeature
     int _beat;
     IDisposable? _tick, _house;
     bool _stripped, _cleared;
+    bool _mayWatch;                                                  // the helper may be watching: told to, and not yet heard that it stopped
     readonly HashSet<string> _iconAsking = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _saidFailed = new(StringComparer.Ordinal);
 
@@ -109,7 +110,7 @@ public sealed partial class UsageFeature : IFeature
 
         ctx.Platform.On("usage", e => Post(() => OnEvent(EventOf(e.Body))));
         ctx.Platform.On("battery", e => { if (Text(e.Body, "via") == "ac") Post(() => { _acFlip = true; return Task.CompletedTask; }); });
-        ctx.Platform.OnStatus(s => { bool ready = s.Ready; Post(() => { _ready = ready; if (!ready) _watchSent = null; return Task.CompletedTask; }); });
+        ctx.Platform.OnStatus(s => { bool ready = s.Ready; Post(() => { _ready = ready; if (!ready) { _watchSent = null; _mayWatch = false; } return Task.CompletedTask; }); });
         ctx.Platform.OnReady(() => { var o = Read(); Post(() => OnHelper(o)); });
         ctx.OnEnabled(_ => Changed());
         ctx.OnOption("*", (_, _) => Changed());
@@ -121,7 +122,7 @@ public sealed partial class UsageFeature : IFeature
     public async ValueTask StopAsync(FeatureStop stop)
     {
         bool watching = await Run(() => {
-            bool was = _ready && _watchSent is { } sent && sent != "off";
+            bool was = _ready && _mayWatch;
             long now = Now();
             _stopped = true;
             Unschedule();
@@ -234,7 +235,7 @@ public sealed partial class UsageFeature : IFeature
         _st.SetOn(o.Counts, now);
         if (o.Wanted) { Go(() => SendWatch(true)); Schedule(now); }
         else {
-            if (_watchSent != null) Go(() => SendWatch(false));
+            if (_mayWatch) Go(() => SendWatch(false));
             Unschedule();
             _lastTickAt = null;
         }
@@ -338,6 +339,7 @@ public sealed partial class UsageFeature : IFeature
     {
         if (_stopped) return;
         PrivacyPass();
+        if (!_o.Wanted && _mayWatch) Go(() => SendWatch(false));     // an "off" that was not answered
         long now = Now();
         _st.Prune(now);
         _store.Prune(now);
@@ -383,12 +385,14 @@ public sealed partial class UsageFeature : IFeature
     async Task SendWatch(bool on)
     {
         if (!_ready) { _watchSent = null; return; }                  // OnHelper sends it
+        if (on) _mayWatch = true;
         string key = on ? "on:" + _o.IdleMin : "off";
         if (_watchSent == key) return;
         _watchSent = key;
         var r = await Call("usage.watch", new JsonObject { ["on"] = on, ["idleMs"] = _o.IdleMs });
         if (_stopped || _watchSent != key) return;                   // a newer one is under way
         if (!r.Ok) { _watchSent = null; _watchWhy = Refused(r, "usage.watch"); _watchNote = null; return; }
+        if (!on) _mayWatch = false;
         Answered("usage.watch");
         string? reason = Text(r.Result, "reason") is { Length: > 0 } s ? UsageWords.Scrub(s) : null;
         bool refused = on && Prop(r.Result, "ok").ValueKind == JsonValueKind.False;
