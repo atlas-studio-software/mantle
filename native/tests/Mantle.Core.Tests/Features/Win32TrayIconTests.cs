@@ -111,7 +111,7 @@ namespace Mantle.Core.Tests.Features
             var icon = new Win32TrayIcon(posted.Add, l => { lock (log) log.Add(l); });
             var chosen = new List<string>();
             icon.Chosen = i => chosen.Add(i.Id ?? "");
-            var inner = new TrayItem(TrayItemKind.Submenu, "More", null, true, false, new[] { Row("inner") });
+            var inner = new TrayItem(TrayItemKind.Submenu, "More", Submenu: new[] { Row("inner") });
             var longer = new[] { Row("health1"), Row("health2"), Row("first"), Row("second"), inner };
             var shorter = new[] { Row("first"), Row("second"), inner };
 
