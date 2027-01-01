@@ -98,7 +98,7 @@ public sealed partial class UsageFeature : IFeature
         // nobody said where its files live: a folder of its own, and a gate that refuses, so nothing is ever kept
         _h = _given ?? _configured ?? new Host(Path.GetTempPath(), new SafeFile(WriteGate.Never("this Mantle did not say where its usage files live")));
         _clock = _h.Clock ?? new HostClock();
-        _queue = _h.Queue ?? new UsageQueue(e => Say("a step failed: " + e.Message));
+        _queue = _h.Queue ?? new UsageQueue(e => Say("a step failed: " + PlatformWords.Kind(e)));
         _pid = _h.Pid != 0 ? _h.Pid : Environment.ProcessId;
         _days = new(_clock.Time.LocalTimeZone);
         _store = new(Path.Combine(_h.DataRoot, "usage"), _h.Files, _days, Say);
@@ -136,7 +136,7 @@ public sealed partial class UsageFeature : IFeature
         // not waited for: a helper that is slow or gone must not hold up the stop
         try { _ = _ctx.Platform.CallAsync("usage.watch", new JsonObject { ["on"] = false }, TimeSpan.FromMilliseconds(1500)).AsTask()
             .ContinueWith(static t => _ = t.Exception, TaskScheduler.Default); }
-        catch (Exception e) { _ctx.Log("usage: the watch could not be ended: " + UsageWords.Scrub(e.Message)); }
+        catch (Exception e) { _ctx.Log("usage: the watch could not be ended: " + PlatformWords.Kind(e)); }
     }
 
     // ---------------------------------------------------------------- the two threads
@@ -144,7 +144,7 @@ public sealed partial class UsageFeature : IFeature
     /// <summary>Work on the queue, in order. Never throws to the caller; a failure is said without an app's name.</summary>
     void Post(Func<Task> work) => _queue.Post(async _ => {
         try { await work(); }
-        catch (Exception e) { Say("a step failed: " + e.Message); }
+        catch (Exception e) { Say("a step failed: " + PlatformWords.Kind(e)); }
     }, null);
 
     /// <summary>Work on the queue whose answer someone waits for.</summary>
@@ -247,7 +247,7 @@ public sealed partial class UsageFeature : IFeature
     async void Go(Func<Task> work)
     {
         try { await work(); }
-        catch (Exception e) { Say("a step failed: " + e.Message); }
+        catch (Exception e) { Say("a step failed: " + PlatformWords.Kind(e)); }
     }
 
     /// <summary>What a switch that is off may not leave on the disk. Tried again at the next change and every day until it is done.</summary>

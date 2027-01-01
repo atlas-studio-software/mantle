@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Commands;
+using Mantle.Core.Platform;
 
 namespace Mantle.Core.Features.Usage;
 
@@ -36,7 +37,7 @@ public sealed partial class UsageFeature
     void Add(string verb, Func<JsonElement, Task<JsonObject>> work, bool evenOff = false) => _ctx.Command(verb, async c => {
         JsonObject reply;
         try { reply = await Run(() => _stopped ? Task.FromResult(No("Mantle is closing")) : !_o.Enabled && !evenOff ? Task.FromResult(WhenOff()) : work(c.Args)).ConfigureAwait(true); }
-        catch (Exception e) { reply = No(UsageWords.Scrub("Something went wrong: " + e.Message)); }
+        catch (Exception e) { reply = No(UsageWords.Scrub("Something went wrong: " + PlatformWords.Why(e))); }
         return CommandResult.Success(FeatureOptions.Parse(reply.ToJsonString()));
     });
 
@@ -118,7 +119,7 @@ public sealed partial class UsageFeature
                     got = r.DataUrl;
                     if (got == null) no = r.Known ? "Windows had no icon for it" : Restarting;
                 }
-                catch (Exception e) { Say("an icon could not be read: " + e.Message); no = "Windows had no icon for it"; }
+                catch (Exception e) { Say("an icon could not be read: " + PlatformWords.Kind(e)); no = "Windows had no icon for it"; }
             }
             if (icons.Count < IconsMax) icons[p] = got;
             if (no != null) why[p] = no;
