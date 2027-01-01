@@ -114,12 +114,7 @@
     <replace>          TopbarStats.WatchAway(); TryChangeEvent();</replace>
   </edit>
   <!-- The listing reads the tray's buttons through UI Automation's COM client: each read with the managed one kept about 3.5 KB
-       for good (native/tools/helper-rest measures both). And once a minute instead of every 15 s while no icon moved: only a
-       tooltip that changed by itself waits for it. -->
-  <edit file="TrayUia.cs">
-    <find>const int ButtonsMaxAgeMs = 15000;</find>
-    <replace>const int ButtonsMaxAgeMs = 60000;</replace>
-  </edit>
+       for good (native/tools/helper-rest measures both). How often it reads stays as it is, every 15 s while no icon moved. -->
   <edit file="TrayUia.cs">
     <find>List&lt;Button&gt; fresh = ReadButtons(tray, out why);</find>
     <replace>List&lt;Button&gt; fresh;
