@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
-using Mantle.Core.Features.Settings.Sections.ScreenTime;
+using Mantle.Core.Features.Settings.Sections;
 using Mantle.Core.Features.Usage;
 
 namespace Mantle.Core.Features.QuickSettings;
