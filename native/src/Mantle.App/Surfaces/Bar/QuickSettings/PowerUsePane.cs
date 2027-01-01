@@ -15,6 +15,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Mantle.App.Surfaces.Bar.QuickSettings;
 
@@ -88,7 +90,7 @@ internal sealed class PowerUsePane
         _wait = ui.CreateTimer();
         _wait.Interval = TimeSpan.FromMilliseconds(PowerUseView.PollMs);
         _wait.IsRepeating = false;
-        _wait.Tick += (_, _) => { if (Range == null) Read(); };
+        _wait.Tick += (_, _) => { if (Mantle.Core.Lifecycle.UiExitGate.App.Closed) return; if (Range == null) Read(); };
 
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

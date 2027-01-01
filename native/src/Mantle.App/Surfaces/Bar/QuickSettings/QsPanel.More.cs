@@ -290,6 +290,7 @@ internal sealed partial class QsPanel
 
     async Task<JsonObject> Call(string name, JsonObject? args = null)
     {
+        if (_test && MadeUp(name, args) is { } made) return made;
         if (_link == null) return QsParts.Fail("quick settings is still starting");
         var r = await _link.CallAsync(name, args);
         if (!r.Ok) return QsParts.Fail($"{name} was refused: {r.Error}");

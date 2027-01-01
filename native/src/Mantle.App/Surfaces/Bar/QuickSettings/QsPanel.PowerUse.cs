@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Mantle.Core.Features.QuickSettings;
 using Mantle.Core.Features.Unfold;
@@ -119,5 +120,21 @@ internal sealed partial class QsPanel
     {
         if (_pu?.Escape() != true) Back("Esc");
         return true;
+    }
+
+    JsonObject? _madeUp;
+
+    /// A --test run with MANTLE_TEST_QS_ANSWERS (verb -> one reply, or a list given one after the other, the last one stays;
+    /// the history by "usage.power.history:<range>"): the made-up reply, or null when there is none for this verb.
+    JsonObject? MadeUp(string verb, JsonObject? args)
+    {
+        if (!_test || Environment.GetEnvironmentVariable("MANTLE_TEST_QS_ANSWERS") is not { Length: > 0 } json) return null;
+        _madeUp ??= JsonNode.Parse(json) as JsonObject ?? [];
+        string key = args?["range"] is JsonValue range ? verb + ":" + range : verb;
+        var said = _madeUp[key];
+        if (said is JsonArray list) { said = list.Count > 0 ? list[0] : null; if (list.Count > 1) list.RemoveAt(0); }
+        if (said is not JsonObject reply) return null;
+        _log($"qs: test: a made-up answer for {key}");
+        return (JsonObject)reply.DeepClone();
     }
 }
