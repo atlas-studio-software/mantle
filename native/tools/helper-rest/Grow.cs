@@ -199,6 +199,44 @@ namespace Mantle {
       _out.WriteLine("GROW (d) " + seen + " tiles by COM, " + mine.Count + " by the managed client; the same ids: " + (ids == string.Join(",", mine.ToArray())));
     }
 
+    // ---- the reader that ships (ReadButtonsCom, native-edits.xml), beside the managed one
+
+    static IList Buttons(string reader, IntPtr tray) {
+      var a = new object[] { tray, null };
+      var l = typeof(TrayUia).GetMethod(reader, S).Invoke(null, a) as IList;
+      if (l == null) throw new InvalidOperationException("no list");
+      return l;
+    }
+
+    static object Of(object button, string field) { return button.GetType().GetField(field, I).GetValue(button); }
+
+    /// "same" or "different", and in what. Never a name.
+    static string Compare(IList a, IList b) {
+      if (a.Count != b.Count) return "different (count " + a.Count + " and " + b.Count + ")";
+      string bad = "";
+      for (int i = 0; i < a.Count; i++) {
+        if (((string)Of(a[i], "Name") ?? "").Length != ((string)Of(b[i], "Name") ?? "").Length) bad += " name length";
+        if (!Of(a[i], "Left").Equals(Of(b[i], "Left"))) bad += " left";
+        if (!Of(a[i], "Right").Equals(Of(b[i], "Right"))) bad += " right";
+        if (!Of(a[i], "RuntimeId").Equals(Of(b[i], "RuntimeId"))) bad += " runtime id";
+      }
+      return bad == "" ? "same" : "different:" + bad;
+    }
+
+    static void Shipped() {
+      IntPtr tray = Win32.FindWindowW("Shell_TrayWnd", null);
+      IList com = Buttons("ReadButtonsCom", tray);
+      _out.WriteLine("GROW tray buttons, as shipped: " + com.Count + " icons; against the managed client: " + Compare(com, Buttons("ReadButtons", tray)));
+      Measure("tray buttons (e) as shipped", 1000, delegate { Buttons("ReadButtonsCom", tray); });
+      // a client that died (Explorer restarted): the next read makes a new one by itself
+      FieldInfo client = typeof(TrayUia).GetField("_uia", S);
+      Marshal.FinalReleaseComObject(client.GetValue(null));
+      com = Buttons("ReadButtonsCom", tray);
+      _out.WriteLine("GROW tray buttons, after the client died: " + Compare(com, Buttons("ReadButtons", tray)) +
+        "; fell back to the managed client: " + typeof(TrayUia).GetField("_noClientSaid", S).GetValue(null));
+      _out.Flush();
+    }
+
     /// UI Automation's own COM client, as far as this read needs it. `void _n()` are the methods before the one that is called.
     static class Com {
       [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -303,16 +341,17 @@ namespace Mantle {
           Measure("tray icons (5 s)", 300, delegate { Tray.List(); });
         });
       });
-      Piece("tray buttons", delegate {                   // the list above keeps these for 15 s, so they are read by themselves
+      Piece("tray buttons", delegate {                   // the managed client: what the listing used before, and Click still does
         OnNew(ApartmentState.STA, delegate {
           MethodInfo read = typeof(TrayUia).GetMethod("ReadButtons", S);
           IntPtr tray = Win32.FindWindowW("Shell_TrayWnd", null);
           var a = new object[] { tray, null };
           var first = read.Invoke(null, a) as ICollection;
           _out.WriteLine("GROW tray buttons: " + (first == null ? "none (" + a[1] + ")" : first.Count.ToString()));
-          Measure("tray buttons (15 s)", 300, delegate { read.Invoke(null, new object[] { tray, null }); });
+          Measure("tray buttons (a) before: the managed client", 300, delegate { read.Invoke(null, new object[] { tray, null }); });
         });
       });
+      Piece("tray buttons, as shipped", delegate { OnNew(ApartmentState.STA, Shipped); });
       Piece("tray buttons, which part", delegate { OnNew(ApartmentState.STA, TrayParts); });
       Piece("tray buttons, MTA", delegate {
         OnNew(ApartmentState.MTA, delegate {

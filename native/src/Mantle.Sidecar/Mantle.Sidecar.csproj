@@ -78,7 +78,7 @@
          separated by ';' (each one says why in README.md). Empty means every sidecar file compiles. -->
     <SidecarExcludeFiles></SidecarExcludeFiles>
     <!-- The files native-edits.xml names, in its order (the script stops the build when they differ). -->
-    <NativeEditedFiles>AltTab.cs;Desktops.cs;Keys.cs;GameMode.cs;Program.cs;Windows.cs;TopbarStats.cs;Notifications.cs</NativeEditedFiles>
+    <NativeEditedFiles>AltTab.cs;Desktops.cs;Keys.cs;GameMode.cs;Program.cs;Windows.cs;TopbarStats.cs;Notifications.cs;TrayUia.cs</NativeEditedFiles>
     <NativeEditsDir>$(BaseIntermediateOutputPath)native-edits\</NativeEditsDir>
   </PropertyGroup>
 
