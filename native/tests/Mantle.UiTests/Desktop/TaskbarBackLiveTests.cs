@@ -11,6 +11,10 @@ namespace Mantle.UiTests.Desktop;
 public class TaskbarBackLiveTests
 {
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string? name);
+    [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h, IntPtr region);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint what, uint n, out Win32.RECT r, uint how);
 
     static string Tail(LiveShell m) { var l = m.Log; return l.Length > 1200 ? l[^1200..] : l; }
@@ -66,9 +70,24 @@ public class TaskbarBackLiveTests
 
     static int WorkBottom() { SystemParametersInfoW(0x30, 0, out var w, 0); return w.Bottom; }
 
+    /// The window region of Windows' taskbar, only read: 1 is the empty one Mantle gives it, 0 is none at all.
+    static int Region()
+    {
+        IntPtr bar = FindWindowW("Shell_TrayWnd", null), r = CreateRectRgn(0, 0, 0, 0);
+        try { return bar == IntPtr.Zero ? -1 : GetWindowRgn(bar, r); }
+        finally { DeleteObject(r); }
+    }
+
+    const string PutBackRow = "Put Windows back (keep Mantle open)";
+
     static void PutBack(LiveShell m)
     {
-        m.PickInTray("Put Windows back (keep Mantle open)");
+        m.PickInTray(PutBackRow);
+        Restored(m);
+    }
+
+    static void Restored(LiveShell m)
+    {
         Host.LogContains(() => m.Log, "mantle: restored: ", "Windows was not put back", 15000);
         Console.WriteLine("LOG " + Regex.Match(m.Log, @"mantle: restored: [^\r\n]*").Value);
     }
@@ -83,9 +102,14 @@ public class TaskbarBackLiveTests
         Say("when Windows Explorer came back");
         foreach (Match x in Regex.Matches(m.Log, @"[^\r\n]*(Explorer is back|taskbar hiding|tbhide)[^\r\n]*")) Console.WriteLine("LOG " + x.Value);
         Assert.IsTrue(again, "10 s after Windows Explorer came back its taskbar is not on auto-hide again, or a maximised window stops short of the bottom: " + Tail(m));
+        bool empty = Host.Until(() => Region() == 1, 5000);
         Thread.Sleep(5000);
         Say("5 s later");
+        int region = Region();
+        Console.WriteLine($"REGION of the new taskbar: {(empty ? "empty" : "NOT empty")} within 5 s, 5 s later {region} (1 empty, 0 none)");
+        foreach (Match x in Regex.Matches(m.Log, @"[^\r\n]*(taskbar hiding|tbhide|window region)[^\r\n]*")) Console.WriteLine("LOG 5 s later " + x.Value);
         Assert.IsTrue(Win32.TaskbarOnAutoHide() && WorkBottom() == FrameProbe.ScreenH, "the taskbar did not stay on auto-hide after Windows Explorer came back: " + Tail(m));
+        Assert.IsTrue(empty && region == 1, $"the new taskbar does not have Mantle's empty window region ({(empty ? "it had it and lost it" : "not within 5 s")}, now {region}), so it can slide up at the screen's edge: " + Tail(m));
     }
 
     static void IsBack(LiveShell m, string after)
@@ -107,6 +131,20 @@ public class TaskbarBackLiveTests
         EndHelper(m);
         PutBack(m);
         IsBack(m, "after Put Windows back");
+        Assert.IsFalse(m.Proc.HasExited, "Mantle was to stay open");
+    }
+
+    /// The rows of the tray menu come and go with the helper: a menu that was open all the while still does what its row says.
+    [TestMethod, Timeout(300000)]
+    public void Put_Windows_back_works_from_a_tray_menu_that_was_open_while_the_helper_was_ended()
+    {
+        Before(false);
+        using var m = Shell("tb-menu");
+        var row = m.OpenTray(PutBackRow);
+        EndHelper(m);
+        m.ClickInTray(row, PutBackRow);
+        Restored(m);
+        IsBack(m, "after Put Windows back from the menu that was open");
         Assert.IsFalse(m.Proc.HasExited, "Mantle was to stay open");
     }
 
