@@ -50,7 +50,7 @@ public class HelperEditsTests
         int ready = program.IndexOf("Emit(Json.Obj(\"ev\", \"ready\"", StringComparison.Ordinal);
         Assert.True(0 < table && table < ready && ready < scan, $"table {table}, ready {ready}, scan {scan}");
         // the very next statements after the ready line, so no start that says ready goes without it (--passive too)
-        Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); GameMode\.WarmScan\(\); Desktops\.Warm\(\);", program[ready..]);
+        Assert.Matches(@"^Emit\(Json\.Obj\(""ev"", ""ready""[^\n]*\);\s*ReportDpi\(\); ShellState\.SayLeftNote\(\); GameMode\.WarmScan\(\); Desktops\.Warm\(\);", program[ready..]);
         Assert.DoesNotContain(Directory.GetFiles(Path.Combine(InstallerFiles.Repo(), "sidecar"), "*.cs"),
             f => Path.GetFileName(f) is not ("GameMode.cs" or "Program.cs") && File.ReadAllText(f).Contains("GameMode.WarmScan"));
     }

@@ -144,6 +144,47 @@ public class ShellGuardTests
     }
 
     [Fact]
+    public async Task Explorer_back_puts_auto_hide_on_again_in_a_live_run_and_never_after_Windows_was_put_back()
+    {
+        static int Asked(Rig r) => r.P.Calls.Count(c => c.Verb == "taskbar" && c.ArgsJson.Contains("\"mode\":\"autohide\""));
+        var r = new Rig();
+        r.P.Answer("taskbar", "{\"autohide\":true,\"wasAutohide\":false}").Answer("edgeclip", "{}").Answer("tbhide", "{\"applied\":true}").Answer("hotkey", "{}");
+        await r.G.ExplorerBackAsync();
+        Assert.Equal(0, Asked(r));   // no live start yet: the taskbar was never taken
+        await r.G.ApplyLiveAsync();
+        int others = r.P.Calls.Count(c => c.Verb != "taskbar");
+        await r.G.ExplorerBackAsync();
+        Assert.Equal(2, Asked(r));
+        Assert.Equal(others, r.P.Calls.Count(c => c.Verb != "taskbar"));   // the auto-hide only
+        Assert.True(r.S.Taskbar.Autohide);
+        Assert.Contains("mantle: Explorer is back: its taskbar is on auto-hide again", r.Log);
+
+        r.Blocked = "the sidecar is not running";   // the next helper's start does it
+        await r.G.ExplorerBackAsync();
+        Assert.Equal(2, Asked(r));
+        r.Blocked = null;
+
+        // the new taskbar does not take it at once: the same ladder as at the start
+        r.P.Answer("taskbar", "{\"autohide\":false,\"wasAutohide\":false}");
+        await r.G.ExplorerBackAsync();
+        Assert.True(r.G.AutohideRetrying);
+
+        r.P.Answer("taskbar", "{\"restored\":true,\"verified\":true,\"state\":0}");
+        await r.G.RestoreAsync("the tray menu");
+        int asked = Asked(r);
+        await r.G.ExplorerBackAsync();
+        r.Host.Advance(300000);
+        Assert.Equal(asked, Asked(r));
+
+        var test = new Rig(test: true);
+        test.P.Answer("taskbar", "{\"autohide\":true}");
+        await test.G.ApplyLiveAsync();
+        asked = Asked(test);
+        await test.G.ExplorerBackAsync();
+        Assert.Equal(asked, Asked(test));
+    }
+
+    [Fact]
     public void R19_item6_the_taskbar_pip_rule_skips_the_start_gap_the_put_back_and_test_runs()
     {
         var live = ShellState.Initial(ShellMode.Live, BarEdge.Bottom);

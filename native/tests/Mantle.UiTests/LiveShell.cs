@@ -72,7 +72,10 @@ internal sealed class LiveShell : IDisposable
     }
 
     /// The right-click menu of Mantle's icon by the clock, opened as Windows opens it, with one row picked.
-    public void PickInTray(string row)
+    public void PickInTray(string row) => ClickInTray(OpenTray(row), row);
+
+    /// The menu, open and left open: the row that is to be picked.
+    public FlaUI.Core.AutomationElements.AutomationElement OpenTray(string row)
     {
         IntPtr tray = Win32.WindowsOf(Proc.Id, "Mantle tray", true).FirstOrDefault();
         Assert.AreNotEqual(IntPtr.Zero, tray, "Mantle has no tray icon window");
@@ -83,11 +86,25 @@ internal sealed class LiveShell : IDisposable
             return m == IntPtr.Zero ? null : Host.Uia.FromHandle(m).FindFirstDescendant(cf => cf.ByName(row));
         }, 5000);
         Assert.IsNotNull(item, $"the tray menu has no row '{row}'");
-        var r = item!.BoundingRectangle;
-        Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 2);
+        return item!;
     }
 
-    public void Dispose()
+    public void ClickInTray(FlaUI.Core.AutomationElements.AutomationElement item, string row)
+    {
+        // the pick is made only when the menu is gone: a menu just opened can still be without its final place, or not take the click yet
+        for (int go = 1; go <= 4; go++)
+        {
+            var r = item.BoundingRectangle;
+            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            if (r.Width > 0 && r.Height > 0) Hand.Click(cx, cy);
+            if (Host.Until(() => !Win32.WindowsOf(Proc.Id).Any(h => Win32.ClassOf(h) == "#32768"), 1500)) return;
+            Console.WriteLine($"TRAY pick {go}: the menu is still open; the row was at {r}, a {Win32.ClassOf(FrameProbe.TopAt(cx, cy))} window is there, in front a {Win32.ClassOf(Win32.GetForegroundWindow())} window");
+        }
+        Assert.Fail($"the tray menu did not take a click on '{row}'");
+    }
+
+    /// Ended the way a person ends it; Windows is left exactly as Mantle left it. Dispose does the rest.
+    public void Quit()
     {
         try
         {
@@ -99,6 +116,11 @@ internal sealed class LiveShell : IDisposable
             }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
+    public void Dispose()
+    {
+        Quit();
         Host.Kill(Proc);
         Win32.TaskbarAutoHide(false);
     }

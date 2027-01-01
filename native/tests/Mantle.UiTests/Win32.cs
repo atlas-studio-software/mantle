@@ -146,6 +146,12 @@ internal static class Win32
         if (GetWindowRect(d.hWnd, out var r) && GetCursorPos(out var p) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom)
             SetCursorPos((r.Left + r.Right) / 2, r.Top / 2);
     }
+    /// Windows' own "Automatically hide the taskbar" switch, read only.
+    public static bool TaskbarOnAutoHide()
+    {
+        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
+        return (SHAppBarMessage(0x00000004, ref d).ToInt64() & 1) != 0;
+    }
     /// The runner's own taskbar is up: more than the strip of 2 px an auto-hidden one leaves is on the screen.
     public static bool TaskbarUp()
     {

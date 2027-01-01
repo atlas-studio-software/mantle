@@ -23,6 +23,9 @@ public sealed partial class BarWindow
     static readonly uint TaskbarCreatedMsg = ShellBackNative.RegisterWindowMessageW("TaskbarCreated");
     readonly BarShellBack _shellBack = new();
 
+    /// Every time Explorer is back, also inside the 3 s below: the app puts the new taskbar on auto-hide again (ShellGuard).
+    internal Action? ExplorerBack;
+
     /// The bar subclass's one-line hook: true when this message is Explorer's TaskbarCreated (handled here, posted).
     bool HeardShellBack(uint msg)
     {
@@ -33,6 +36,7 @@ public sealed partial class BarWindow
 
     void ShellBack(string how)
     {
+        ExplorerBack?.Invoke();
         if (!_shellBack.Take(Environment.TickCount64)) return;
         bool up = IsUp, watching = _hookShow != IntPtr.Zero;
         Host.Log.Line(BarShellBack.Line(how, _shellBack.Count, FrameMode, up, watching, Host.Args.Kind != RunKind.Live));
