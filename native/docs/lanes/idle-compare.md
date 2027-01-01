@@ -134,6 +134,21 @@ Both apps pay for these, so they do not separate the two in a comparison; they d
 
 A test run does not start the live-only ones, so a comparison on a runner reads lower than a real day by those.
 
+### Native's own helper (lane helper59: `native/src/Mantle.Sidecar/native-edits.xml`, `sidecar/` itself unchanged)
+
+Measured by `native/tools/helper-rest/grow.ps1 -Live` on the cloud PC, whose notification area has one icon. Private memory
+after a full collection, in the second of two blocks of reads:
+
+| The tray's buttons, read every 15 s while no icon moved | a read | memory kept per read |
+|---|---|---|
+| before: the managed UI Automation client | 3.9 ms | 3.8 KB (3.5 KB in the run before), so about 20 MB a day by arithmetic |
+| now: the COM client, one kept on the thread that reads | 3.8 ms | none (2,000 reads: -136 KB in all) |
+
+Both readers gave the same icon: place, length of name and runtime id. After its client was killed, the next read made a new
+one by itself. A click still uses the managed client, as it needs the live button. Not covered there: an island with an
+InputSite pane (this cloud PC has none, so the whole island is searched), and a PC where the COM client cannot be made (the
+managed one is used then, and the log says so once).
+
 ### What holds it (Core tests, fake clock)
 
 `BarShell/HoverRestTests.cs` (7), `WatcherTests.cs` (7 new, `At_rest_the_files_are_checked_once_a_minute` among them),
