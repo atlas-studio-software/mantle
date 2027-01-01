@@ -32,6 +32,7 @@ internal sealed partial class LauncherSurface
     Task<(Focus.Asked Got, bool Had)>? _front;                            // the ask that is out, one at a time
     readonly bool[] _pressed = new bool[0xFF], _heldAtOpen = new bool[0xFF];   // by virtual key; only ever read as "did the user do something"
     bool _clicked;                                                        // a mouse button went down outside the launcher
+    FirstClicks? _first;                                                  // this open's first second: the presses another program read before this one
     double OpenForMs => System.Diagnostics.Stopwatch.GetElapsedTime(_openTs).TotalMilliseconds;
     string? _noKeyboard;                                                  // the note in the footer; null = it has the keyboard
 
@@ -46,6 +47,8 @@ internal sealed partial class LauncherSurface
         _asks = 0; _how = null; _lostMs = -1;
         _full = FullScreen(fg);
         ReadKeys(opening: true);
+        FirstClicksDone();
+        if (!_full) _first = FirstClicks.Start(_ctx.Dispatcher, _ctx.Log.Line);   // never a hook while a game is in front
         return _refused = _answers != null && Faked("keyboard") is { } k && !Bool(k, "ok");
     }
 
@@ -93,6 +96,7 @@ internal sealed partial class LauncherSurface
             return;
         }
         _full |= front == FrontIs.Other && FullScreen(fg);
+        if (_full) FirstClicksDone();
         if (_had && _lostMs < 0) _lostMs = ms;
         var seen = new FrontSeen(ms, front, FrontHold.Act(_clicked, _pressed), _had, _asks, _full, _lostMs);
         var what = FrontHold.Decide(seen);
@@ -167,8 +171,8 @@ internal sealed partial class LauncherSurface
         return RevealGate.Covers(FrameNative.IsZoomed(h), Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64(), Box(r), Box(mi.rcMonitor));
     }
 
-    /// What went down since the open, without a hook: Windows keeps "pressed since the last read" for every key. At the open
-    /// that is read away. Which key it was is never said anywhere.
+    /// What went down since the open: Windows keeps "pressed since the last read" for every key, and at the open that is read
+    /// away. For the mouse buttons the first second's own note counts too. Which key it was is never said anywhere.
     void ReadKeys(bool opening)
     {
         for (int vk = 1; vk < _pressed.Length; vk++)
@@ -181,7 +185,17 @@ internal sealed partial class LauncherSurface
             if (!FrontHold.IsButton(vk)) _pressed[vk] = true;
             else if (!_clicked) _clicked = FrameNative.GetCursorPos(out var at) && !Inside(at);
         }
+        if (!opening) ReadFirstClicks();
     }
+
+    /// A press is noted before any window hears of it, so a front lost to a click always finds it here.
+    void ReadFirstClicks()
+    {
+        while (!_clicked && _first?.Next(out var at) == true) _clicked = !Inside(at);
+        if (_clicked) FirstClicksDone();
+    }
+
+    void FirstClicksDone() { _first?.Stop(); _first = null; }
 
     bool Inside(Win32.POINT at)
     {
@@ -235,6 +249,7 @@ internal sealed partial class LauncherSurface
         _ctx.Log.Line($"the front was lost {ms:0} ms after the open");
         _lost = true;
         _lostMs = ms;
+        ReadFirstClicks();
         _watchMs = Math.Max(_watchMs, ms + AfterLossMs);
         if (Whose(Win32.GetForegroundWindow()) == FrontIs.Other) { Look(); return; }
         long open = _openTs;
@@ -289,6 +304,7 @@ internal sealed partial class LauncherSurface
     void KeyboardBack(string why, bool rest)
     {
         KeyboardDone();
+        FirstClicksDone();
         IntPtr prev = _kbPrev;
         _kbPrev = IntPtr.Zero;
         if (rest || why == "launched" || prev == IntPtr.Zero || (_ctx.Test && !_keys)) return;
@@ -357,6 +373,7 @@ internal sealed partial class LauncherSurface
     void UnwatchDisplay()
     {
         HelperMoved -= HelperNow;
+        FirstClicksDone();
         _dispTimer?.Stop();
         if (_dispProc != null) RemoveWindowSubclass(_hwnd, _dispProc, new UIntPtr(0x4D4C));
     }
