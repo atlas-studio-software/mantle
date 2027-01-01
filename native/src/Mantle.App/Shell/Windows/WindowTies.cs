@@ -58,7 +58,7 @@ internal sealed class WindowTies
         // (16 drawing surfaces, 16 memory sections and a heap each time). Without the border Windows takes the child away again,
         // but not while a screen reader may still hold it: that would end Mantle (CaptionWatch.cs).
         if (CaptionWatch.MayGo(_hwnd)) Try(() => { if (_win.AppWindow?.Presenter is OverlappedPresenter { HasBorder: true } p) p.SetBorderAndTitleBar(false, false); });
-        else Host.Log.Line($"window ties: {_kind}: a program that reads windows asked for its hidden caption buttons, so they stay until Mantle ends");
+        else Host.Log.Line($"window ties: {_kind}: a screen reader, or another program that reads windows, asked for its hidden caption buttons, so they stay until Mantle ends");
         Try(() => _win.SystemBackdrop = null);
         Try(() => _win.Content = null);
         Diagnostics.MemoryMeter.Closed(_win);
