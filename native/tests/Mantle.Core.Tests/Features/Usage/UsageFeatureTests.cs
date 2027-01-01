@@ -802,4 +802,204 @@ public class UsageFeatureTests
         Assert.Equal((disk, calls), (u.Disk, u.R.Platform.Calls.Count));
         await stop;
     });
+
+    // ---- 5. the commands --------------------------------------------------------------------------------------------------------
+
+    static string Fields(JsonNode? o) => string.Join(' ', o!.AsObject().Select(p => p.Key));
+    static string? Why(JsonObject r) { Assert.False((bool)r["ok"]!); return (string?)r["reason"]; }
+
+    [Fact]
+    public void State_gives_the_switches() => T(async u =>
+    {
+        await u.Start();
+        Assert.Equal("""{"ok":true,"on":true,"power":true,"screentime":false,"idleMin":5,"reason":null}""", (await u.Do("state")).ToJsonString());
+        await u.Option("screentime", true);
+        await u.Option("power", false);
+        await u.Option("idleMin", 12);
+        Assert.Equal("""{"ok":true,"on":true,"power":false,"screentime":true,"idleMin":12,"reason":null}""", (await u.Do("state")).ToJsonString());
+    });
+
+    [Fact]
+    public void Off_in_the_tray_menu_every_command_says_so() => T(async u =>
+    {
+        const string off = "Power use and screen time is off: turn it on in Mantle's tray menu";
+        await u.Start(options: ("screentime", true));
+        u.R.Host.SetEnabled("usage", false, "the test");
+        u.Loop.Drain();
+        int calls = u.R.Platform.Calls.Count;
+        foreach (string verb in new[] { "power.now", "power.history", "power.clear", "screentime.get", "screentime.set", "screentime.clear", "icons", "cost" }) {
+            var r = await u.Do(verb, """{"range":"today","on":false,"paths":[]}""");
+            Assert.Equal((verb, off, true), (verb, Why(r), (bool?)r["off"] ?? false));
+        }
+        var state = await u.Do("state");
+        Assert.Equal((true, false, true, off), ((bool)state["ok"]!, (bool)state["on"]!, (bool)state["off"]!, (string?)state["reason"]));
+        Assert.True((bool)state["screentime"]!);                                    // the switch itself is as it was
+        Assert.Equal(calls, u.R.Platform.Calls.Count);
+    });
+
+    [Fact]
+    public void Power_now_gives_the_chip_and_each_apps_share() => T(async u =>
+    {
+        await u.Start();
+        var r = await u.Do("power.now", wait: 1000);
+        Assert.Equal("ok at windowMs source battery total chip shareOf rows caption notes", Fields(r));
+        Assert.Equal("percent charging chargeMw secondsLeft why", Fields(r["battery"]));
+        Assert.Equal("mw why", Fields(r["total"]));
+        Assert.Equal("pkgMw coresMw gfxMw why", Fields(r["chip"]));
+        Assert.Equal((1000L, 80L, true), ((long)r["windowMs"]!, (long)r["battery"]!["percent"]!, (bool)r["battery"]!["charging"]!));
+        Assert.Equal((10_000d, 6_000d, 2_000d), (Math.Round((double)r["chip"]!["pkgMw"]!), Math.Round((double)r["chip"]!["coresMw"]!), Math.Round((double)r["chip"]!["gfxMw"]!)));
+        var rows = r["rows"]!.AsArray();
+        Assert.All(rows, x => Assert.Equal("key kind name path share mw why", Fields(x)));
+        var app = rows.Single(x => (string?)x!["key"] == Secret)!;
+        Assert.Equal((Product, Folder + Secret), ((string?)app["name"], (string?)app["path"]));
+        Assert.True((double)app["mw"]! > rows.Where(x => x != app).Max(x => (double?)x!["mw"] ?? 0));
+        Assert.DoesNotContain("zz-secret", u.Disk);                                 // shown live, never kept: Screen time is off
+        await u.Option("power", false);
+        Assert.Equal("Power use is off in Mantle Settings (Power use and screen time)", Why(await u.Do("power.now")));
+    });
+
+    [Fact]
+    public void Power_history_gives_the_hours_and_says_when_there_is_nothing_yet() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        var none = await u.Do("power.history", """{"range":"today"}""");
+        Assert.True((bool)none["empty"]!);
+        Assert.False(string.IsNullOrEmpty((string?)none["emptyWhy"]));
+        u.Minutes(11);
+        foreach (string range in new[] { "today", "24h" }) {
+            var r = await u.Do("power.history", $$"""{"range":"{{range}}"}""");
+            Assert.Equal("ok range from to shareOf hours perApp perAppWhy rows totals empty emptyWhy caption notes", Fields(r));
+            Assert.Equal("chipWh totalWh totalWhy coveredMs spanMs", Fields(r["totals"]));
+            Assert.All(r["hours"]!.AsArray(), h => Assert.Equal("t chipWh totalWh power covered", Fields(h)));
+            Assert.Equal((range, false, null, "all"), ((string?)r["range"], (bool)r["empty"]!, (string?)r["emptyWhy"], (string?)r["perApp"]));
+            Assert.Equal(u.Now - 11 * 60_000 - (range == "24h" ? 23 : 12) * 3_600_000, (long)r["from"]!);   // whole hours: 23 and the running one
+            Assert.Equal(u.Now, (long)r["to"]!);
+            Assert.Equal(600_000, (double)r["totals"]!["coveredMs"]!);
+            Assert.Equal(10 / 6.0, (double)r["totals"]!["chipWh"]!, 2);             // 10 W for 10 minutes
+            var app = r["rows"]!.AsArray().Single(x => (string?)x!["key"] == Secret)!;
+            Assert.Equal("key kind name path share wh why", Fields(app));
+            Assert.Equal((Product, Folder + Secret), ((string?)app["name"], (string?)app["path"]));
+        }
+        foreach (string wrong in new[] { "{}", """{"range":"7d"}""", """{"range":7}""", """{"range":null}""" })
+            Assert.Equal("Pick a range: today or the last 24 hours", Why(await u.Do("power.history", wrong)));
+        await u.Option("power", false);
+        var off = await u.Do("power.history", """{"range":"24h"}""");
+        Assert.Equal("Power use is off in Mantle Settings, so nothing was measured", (string?)off["emptyWhy"]);
+        Assert.Equal(["Power use is off in Mantle Settings, so nothing new is measured"], Notes(off));
+    });
+
+    [Fact]
+    public void Power_clear_deletes_the_readings_and_measuring_goes_on() => T(async u =>
+    {
+        await u.Start();
+        u.Minutes(11);
+        Assert.Equal("""{"ok":true,"cleared":2}""", (await u.Do("power.clear")).ToJsonString());
+        Assert.Empty(u.Files);
+        u.Minutes(5);
+        Assert.Empty(Kept(u));                                                      // nothing of the time before it comes back
+        u.Minutes(5);
+        Assert.Single(Kept(u));
+        using (u.Hold(PowerFile)) {
+            Assert.StartsWith("Power history was not fully deleted", Why(await u.Do("power.clear")));
+            var r = await u.Do("power.history", """{"range":"24h"}""");
+            Assert.True((bool)r["empty"]!);                                         // not shown any more, and the page says what is left
+            Assert.Contains(Notes(r), n => n.StartsWith("Power history was not fully deleted", StringComparison.Ordinal));
+        }
+        Assert.Equal("""{"ok":true,"cleared":0}""", (await u.Do("power.clear")).ToJsonString());
+        Assert.Empty(u.Files);
+        Assert.Empty(Notes(await u.Do("power.history", """{"range":"24h"}""")));
+    });
+
+    [Fact]
+    public void Screentime_get_gives_today_the_week_and_what_counts_now() => T(async u =>
+    {
+        await u.Start(options: [("screentime", true), ("idleMin", 8)]);
+        long began = u.Now;
+        u.Fg();
+        u.Minutes(6);
+        var r = await u.Do("screentime.get");
+        Assert.Equal("ok on idleMin keptDays today days since current paused notes", Fields(r));
+        Assert.Equal((true, 8L, 30L, began), ((bool)r["on"]!, (long)r["idleMin"]!, (long)r["keptDays"]!, (long)r["since"]!));
+        Assert.Equal("date totalSec hours apps", Fields(r["today"]));
+        Assert.Equal("2026-11-07", (string?)r["today"]!["date"]);
+        var hours = r["today"]!["hours"]!.AsArray();
+        Assert.Equal((24, 360d, 360d), (hours.Count, (double)hours[12]!, hours.Sum(h => (double)h!)));
+        Assert.Equal($$"""{"key":"{{Secret}}","name":"{{Product}}","icon":"data:image/png;base64,QUJD","seconds":360}""", r["today"]!["apps"]!.AsArray().Single()!.ToJsonString());
+        Assert.Equal(Enumerable.Range(1, 7).Select(d => $"2026-11-0{d}"), r["days"]!.AsArray().Select(d => (string)d!["date"]!));
+        Assert.All(r["days"]!.AsArray(), d => Assert.Equal("date totalSec apps", Fields(d)));
+        Assert.Equal($$"""{"key":"{{Secret}}","name":"{{Product}}"}""", r["current"]!.ToJsonString());
+    });
+
+    [Fact]
+    public void Screentime_set_keeps_the_switch_and_takes_only_true_or_false() => T(async u =>
+    {
+        u.InFront();
+        await u.Start();
+        foreach (string wrong in new[] { "{}", """{"on":"true"}""", """{"on":1}""", """{"on":null}""" })
+            Assert.Equal("Say whether screen time should be on or off", Why(await u.Do("screentime.set", wrong)));
+        Assert.False((bool)(await u.Do("state"))["screentime"]!);
+        Assert.Equal("""{"ok":true,"on":true}""", (await u.Do("screentime.set", """{"on":true}""")).ToJsonString());
+        Assert.True(u.R.Stores.Get(@"features\usage.json").Snapshot().GetProperty("screentime").GetBoolean());
+        u.Minutes(2);
+        Assert.Equal(120, Seconds(await u.Do("screentime.get"), Secret));
+        Assert.Equal("""{"ok":true,"on":false}""", (await u.Do("screentime.set", """{"on":false}""")).ToJsonString());
+        u.Minutes(2);
+        var r = await u.Do("screentime.get");
+        Assert.Equal((false, "off", 120L), ((bool)r["on"]!, Paused(r), Total(r)));  // the history stays until it is cleared
+    });
+
+    [Fact]
+    public void Screentime_clear_empties_the_file_and_the_app_in_front_starts_from_nothing() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(6);
+        using (u.Hold(ScreenFile)) Assert.False(string.IsNullOrEmpty(Why(await u.Do("screentime.clear"))));
+        Assert.Equal(0, Total(await u.Do("screentime.get")));
+        u.Minutes(11);                                                              // the file that would not go is written over
+        Assert.DoesNotContain("360", File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile)));
+        Assert.Equal("""{"ok":true,"cleared":1}""", (await u.Do("screentime.clear")).ToJsonString());
+        Assert.DoesNotContain(ScreenFile, u.Files);
+        u.Minutes(1);
+        var r = await u.Do("screentime.get");
+        Assert.Equal((60L, Secret), (Total(r), Current(r)));
+    });
+
+    [Fact]
+    public void Icons_are_given_by_path_and_every_one_missing_has_its_reason() => T(async u =>
+    {
+        await u.Start();
+        foreach (string wrong in new[] { "{}", """{"paths":"C:\\made-up\\a"}""", """{"paths":null}""" })
+            Assert.Equal("No program paths were given", Why(await u.Do("icons", wrong)));
+        u.Icon = p => p.EndsWith('n') ? Task.FromResult(new UsageIcon(true, null)) : p.EndsWith('l') ? Task.FromResult(new UsageIcon(false, null))
+            : Task.FromResult(new UsageIcon(true, "data:image/png;base64,QUJD"));
+        string yes = @"C:\made-up\yes", none = @"C:\made-up\n", later = @"C:\made-up\l";
+        string[] no = ["app", "", @"..\app", "https://made.up/app", @"C:\" + new string('a', 1100)];
+        var r = await u.Do("icons", new JsonObject { ["paths"] = new JsonArray([yes, yes, none, later, 7, .. no.Select(x => (JsonNode)x)]) }.ToJsonString());
+        Assert.Equal([yes, none, later], u.IconsAsked);                             // each once, and only programs on this PC
+        Assert.Equal("data:image/png;base64,QUJD", (string?)r["icons"]![yes]);
+        Assert.Equal(3 + no.Length, r["icons"]!.AsObject().Count);
+        Assert.Equal((null, "Windows had no icon for it", Restarting), ((string?)r["why"]![yes], (string?)r["why"]![none], (string?)r["why"]![later]));
+        Assert.All(no, x => Assert.Equal("This is not a program on this PC", (string?)r["why"]![x]));
+        r = await u.Do("icons", new JsonObject { ["paths"] = new JsonArray(Enumerable.Range(0, 70).Select(i => (JsonNode)$@"C:\made-up\{i}").ToArray()) }.ToJsonString());
+        Assert.Equal((64, 6, 67), (r["icons"]!.AsObject().Count, r["why"]!.AsObject().Count, u.IconsAsked.Count));
+        Assert.All(r["why"]!.AsObject(), w => Assert.Equal("Only 64 icons are handed over at a time", (string?)w.Value));
+    });
+
+    [Fact]
+    public void Cost_says_what_measuring_itself_uses() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        long began = u.Now;
+        u.Fg();
+        u.Minutes(11);
+        var r = await u.Do("cost");
+        Assert.Equal("ok since samples sampleMsAvg sidecarCpuMs nodeCpuMs watchCpuMs fgEvents avgCpuPct", Fields(r));
+        Assert.Equal((began, 3L, 20d, 15d, 12d, 1L), ((long)r["since"]!, (long)r["samples"]!, (double)r["sampleMsAvg"]!, (double)r["sidecarCpuMs"]!, (double)r["watchCpuMs"]!, (long)r["fgEvents"]!));
+        Assert.InRange((double)r["avgCpuPct"]!, 0, 1);
+        Gone(u);
+        int calls = u.R.Platform.Calls.Count;
+        Assert.True((bool)(await u.Do("cost"))["ok"]!);                             // without the helper: no question to it
+        Assert.Equal(calls, u.R.Platform.Calls.Count);
+    });
 }
