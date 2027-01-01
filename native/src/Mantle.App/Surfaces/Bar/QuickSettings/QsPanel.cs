@@ -248,7 +248,7 @@ internal sealed partial class QsPanel
         _subs.Add(link.On<JsonElement>("powermode.state", e => _pmc.Take(Obj(e))));
         _subs.Add(link.On<JsonElement>(QsService.BtEvent, OnBtPush));
         _subs.Add(link.On<JsonElement>(QsService.TilesEvent, e => { if (Obj(e) is JsonObject s) { _xState = s; if (Open) Paint(); } }));
-        _subs.Add(link.On<JsonElement>(UsageFeature.ChangedEvent, _ => _ = AskPowerUse()));   // a switch of it was changed: the next opening is right
+        _subs.Add(link.On<JsonElement>(UsageFeature.ChangedEvent, e => { _ = AskPowerUse(); }));   // a switch of it was changed: the next opening is right
         _gm.Attach(link);
         _tb.Attach(link);
         _corners.Attach(link);
