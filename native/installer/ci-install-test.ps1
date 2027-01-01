@@ -920,6 +920,60 @@ try {
   Wait-Baseline 'after the setup as administrator'
   Go-Live 'before the update with no sign of life'
 
+  Step 'Smart App Control is on: an update is refused before Mantle is closed, and the setup by hand asks'
+  # Only the value the setup reads: Windows itself reads it when it starts, so nothing else changes here.
+  $policyKey = 'SYSTEM\CurrentControlSet\Control\CI\Policy'
+  $policyName = 'VerifiedAndReputablePolicyState'
+  $hklm = [Microsoft.Win32.Registry]::LocalMachine
+  $hadKey = $false; $was = $null; $wasKind = 'DWord'
+  $k = $hklm.OpenSubKey($policyKey)
+  if ($k) { try { $hadKey = $true; $was = $k.GetValue($policyName); if ($null -ne $was) { $wasKind = $k.GetValueKind($policyName) } } finally { $k.Dispose() } }
+  Say "the value before: $(if ($null -eq $was) { 'none' } else { "$was" }); the key was there: $hadKey"
+  function Mantle-Ids { @('MantleNative.exe', 'Mantle.Sidecar.exe' | ForEach-Object { $name = $_; Running $name | ForEach-Object { "$name $($_.ProcessId)" } } | Sort-Object) -join ', ' }
+  $before = Hash-Folder $inst
+  $apps = Apps-Text
+  $ids = Mantle-Ids
+  $id = '00000000000000a7'
+  try {
+    $k = $hklm.CreateSubKey($policyKey)            # never New-Item -Force: that empties a key that is there
+    try { $k.SetValue($policyName, 1, 'DWord') } finally { $k.Dispose() }
+    Check 'Smart App Control: Mantle is live before it' ($ids -match 'MantleNative' -and $ids -match 'Sidecar' -and (Shell-Restored) -eq $false) $ids
+    $p = Start-Update $Setup $id $never
+    $code = Wait-Update $p $id 120 $null
+    Keep-SetupLogs 'smart-control'
+    Check 'Smart App Control, an update: it ends with 3' ($code -eq 3) "it ended with $code"
+    Check 'Smart App Control, an update: the result says why' ($script:word -ceq 'refused: Smart App Control is on in Windows, and it could stop the new Mantle from starting') "$script:word"
+    Check 'Smart App Control, an update: the same Mantle runs on, live' ((Mantle-Ids) -ceq $ids -and (Shell-Restored) -eq $false) "before: $ids; after: $(Mantle-Ids)"
+    Check 'Smart App Control, an update: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+
+    $p = Start-Process -FilePath $Setup -PassThru
+    $null = $p.Handle
+    $shown = Wait-Until 60 { $p.HasExited -or $null -ne (Box-Of $p.Id) }
+    Check 'Smart App Control, by hand: the setup asks' ($shown -and -not $p.HasExited)
+    if (-not $p.HasExited) {
+      $said = All-Text $p.Id
+      Check 'Smart App Control, by hand: the box says what can happen' ($said -match 'Smart App Control is on in Windows\. Mantle is not signed' -and $said -match 'nothing is changed') $said
+      $no = By-Name $p.Id 'No' 10
+      if ($no) { [void](Press-InDialog $no $p.Id 'Smart App Control, by hand: No') } else { Check 'Smart App Control, by hand: the box has a No' $false (What-Shows $p.Id) }
+    }
+    if ($p.WaitForExit(30000)) { Check 'Smart App Control, by hand, No: it ends with 3' ($p.ExitCode -eq 3) "it ended with $($p.ExitCode)" }
+    else { Check 'Smart App Control, by hand, No: it ends' $false (What-Shows $p.Id); try { $p.Kill(); [void]$p.WaitForExit(10000) } catch { Say "it could not be ended: $($_.Exception.Message)" } }
+    Check 'Smart App Control, by hand, No: the same Mantle runs on, live' ((Mantle-Ids) -ceq $ids -and (Shell-Restored) -eq $false) "before: $ids; after: $(Mantle-Ids)"
+    Check 'Smart App Control, by hand, No: every installed file is as it was' (Same-Folder $before (Hash-Folder $inst))
+    Check 'Smart App Control: nothing is beside the folder, and Settings > Apps is as before' ((Nothing-Beside) -and (Same-Text $apps (Apps-Text))) "$(Beside); $(Apps-Text)"
+  } catch { Check 'Smart App Control: the step could be run to its end' $false $_.Exception.Message }
+  finally {
+    if (-not $hadKey) { $hklm.DeleteSubKey($policyKey, $false) }
+    else {
+      $k = $hklm.OpenSubKey($policyKey, $true)
+      if ($k) { try { if ($null -eq $was) { $k.DeleteValue($policyName, $false) } else { $k.SetValue($policyName, $was, $wasKind) } } finally { $k.Dispose() } }
+    }
+  }
+  $k = $hklm.OpenSubKey($policyKey)
+  $now = if ($k) { try { $k.GetValue($policyName) } finally { $k.Dispose() } } else { $null }
+  Check 'Smart App Control: the value is as it was' ($now -eq $was -and ($null -eq $now) -eq ($null -eq $was)) "before: $was; now: $now"
+  Clear-Updates
+
   Step 'an update whose new copy gives no sign of life: the old one is put back'
   Mark-Old
   $before = Hash-Folder $inst

@@ -30,6 +30,7 @@
 ## The setup
 
 - One click, for this user, no administrator prompt, into `%LOCALAPPDATA%\Programs\Mantle`. People see "Mantle"; the program file stays `MantleNative.exe`.
+- First of all it looks at Windows' Smart App Control, which can stop unsigned files. On: an update is refused before Mantle is closed (exit code 3, so that Mantle runs on), and a setup by hand asks whether to go on. A silent setup that is no update goes on.
 - The new files are unpacked beside the old ones and the folders are then renamed. A full disk or a file in use leaves the old copy whole.
 - A silent run starts nothing. Exit codes: 0 done, 2 stopped by NSIS, 3 refused and nothing replaced.
 - After a refusal Mantle stays closed, because it was already asked to quit. The box says so.

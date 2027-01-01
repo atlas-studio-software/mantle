@@ -499,6 +499,42 @@ public class UpdatesFeatureInstallTests
     });
 
     [Fact]
+    public void With_Smart_App_Control_on_nothing_is_fetched_or_started_until_it_is_off() => T(async s =>
+    {
+        s.Pc.Moment = UpdateMomentTests.Quiet with { SmartControl = true };
+        await s.Start();
+        await s.Pass(First);
+        Assert.Equal((None, Row, "none", UpdateMoment.SmartControlOn), (await s.Up(), s.Row, await s.Word("step"), await s.Word("reason")));
+        int asks = s.Web.Asks;
+        await s.Hours(5);
+        Assert.Equal(asks, s.Web.Asks);                 // it does not pass soon, so there is no look each half hour
+        Assert.Equal("Mantle was not updated: " + UpdateMoment.SmartControlOn, await s.Now());
+        Assert.True((await s.Call("show")).Ok);
+        Assert.Equal(("offer", Title), ((await s.Up()).Kind, s.Card!.Title));
+        Assert.Contains(UpdateMoment.SmartControlOn + ". Download Mantle-Setup.exe and run it.", s.Card.Body, StringComparison.Ordinal);
+        await s.Press("later");
+        Assert.Equal((0, 0), (s.Pc.Download.Asked.Count, s.Pc.Started.Count));
+        s.Pc.Moment = UpdateMomentTests.Quiet;
+        await s.Hours(7);
+        Assert.Equal((1, 1), (s.Pc.Download.Asked.Count, s.Pc.Started.Count));
+    });
+
+    [Fact]
+    public void Smart_App_Control_turned_on_after_the_download_is_the_reason_on_the_card_and_not_a_busy_PC() => T(async s =>
+    {
+        s.Busy();
+        await s.Start();
+        await s.Pass(First);
+        s.Pc.Moment = UpdateMomentTests.Quiet with { SmartControl = true };
+        await s.Hours(71);
+        Assert.Equal((None, "ready", UpdateMoment.SmartControlOn), (await s.Up(), await s.Word("step"), await s.Word("reason")));
+        await s.Hours(1);
+        Assert.Equal(("offer", Title), ((await s.Up()).Kind, s.Card!.Title));
+        Assert.Contains(UpdateMoment.SmartControlOn, s.Card.Body, StringComparison.Ordinal);
+        Assert.Empty(s.Pc.Started);
+    });
+
+    [Fact]
     public void A_newer_release_is_not_called_ready_because_the_one_before_it_waited() => T(async s =>
     {
         s.Busy();

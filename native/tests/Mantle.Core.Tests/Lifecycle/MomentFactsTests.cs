@@ -117,4 +117,13 @@ public class MomentFactsTests
     [InlineData(255, 255, 255, null, null)]
     public void ABattery(int line, int flag, int percent, bool? on, int? left)
         => Assert.Equal((on, left), MomentFacts.Battery((byte)line, (byte)flag, (byte)percent));
+
+    [Theory]
+    [InlineData(null, false)]   // a Windows without it
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]      // it only watches
+    [InlineData("1", null)]
+    [InlineData(1L, null)]      // not the kind of number Windows writes there
+    public void SmartAppControlIsOnOnlyWhenWindowsSaysOne(object? state, bool? on) => Assert.Equal(on, MomentFacts.SmartControl(state));
 }

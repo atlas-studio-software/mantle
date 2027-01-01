@@ -197,6 +197,7 @@ public class UpdateBannersTests
     public static TheoryData<string, UpdateRoad> Roads => new()
     {
         { "offer", new() }, { "offer", new(Auto: true, ByHand: "it did not start") }, { "install", Asks }, { "waited", Waited },
+        { "offer", Waited with { Held = UpdateMoment.SmartControlOn } },
     };
 
     [Theory]
@@ -227,6 +228,21 @@ public class UpdateBannersTests
         r.B.Show(Out(), road: Waited);
         Assert.Equal(("waited", "Mantle v0.4.0 is ready to install"), r.Up);
         r.B.Show(Out("v0.5.0"), road: Itself);   // a newer one, which has not waited
+        Assert.Equal(None, r.Up);
+    }
+
+    [Fact]
+    public void What_does_not_pass_by_itself_is_a_download_by_hand_and_no_card_comes_earlier_for_it()
+    {
+        var r = new Rig();
+        var held = Itself with { Held = UpdateMoment.SmartControlOn };
+        r.B.Show(Out(), road: held);
+        Assert.Equal(None, r.Up);
+        Assert.True(r.B.ShowAgain(held).Ok);
+        r.B.Show(Out(), road: held);                 // the tray's card stays through a look
+        Assert.Equal(("offer", "Mantle v0.4.0 is out"), r.Up);
+        Assert.StartsWith("Mantle did not install it by itself: " + UpdateMoment.SmartControlOn + ". Download Mantle-Setup.exe and run it.", r.Card!.Body, StringComparison.Ordinal);
+        r.B.Show(Out(), road: Itself);               // switched off in Windows: Mantle goes on by itself
         Assert.Equal(None, r.Up);
     }
 
