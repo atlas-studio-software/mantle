@@ -190,6 +190,16 @@ namespace Mantle {
           Measure("tray icons (5 s)", 300, delegate { Tray.List(); });
         });
       });
+      Piece("tray buttons", delegate {                   // the list above keeps these for 15 s, so they are read by themselves
+        OnNew(ApartmentState.STA, delegate {
+          MethodInfo read = typeof(TrayUia).GetMethod("ReadButtons", S);
+          IntPtr tray = Win32.FindWindowW("Shell_TrayWnd", null);
+          var a = new object[] { tray, null };
+          var first = read.Invoke(null, a) as ICollection;
+          _out.WriteLine("GROW tray buttons: " + (first == null ? "none (" + a[1] + ")" : first.Count.ToString()));
+          Measure("tray buttons (15 s)", 300, delegate { read.Invoke(null, new object[] { tray, null }); });
+        });
+      });
       Piece("game look", delegate {                      // asked by Mantle every 3 or 12 s (GameModeFeature)
         long seq = 1L << 40;
         MethodInfo read = typeof(GameMode).GetMethod("ReadOnce", S);

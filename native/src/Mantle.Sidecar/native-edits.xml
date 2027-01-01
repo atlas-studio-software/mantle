@@ -86,4 +86,31 @@
     <find>IntPtr r = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
     <replace>IntPtr r = WindowList.TopOwner(hwnd);</replace>
   </edit>
+  <!-- Nobody can see a banner while the PC is locked or its screen is off, so new notifications are looked for every 2 s then,
+       and every 100 ms again from the moment it is unlocked or lit: that look is made at once, so what came meanwhile is in the
+       list. Windows' own change event, where there is one, still wakes the look at any time. -->
+  <edit file="TopbarStats.cs">
+    <find>static volatile bool _locked, _displayOff;</find>
+    <replace>static volatile bool _locked, _displayOff; internal static bool Away { get { return _locked || _displayOff; } } internal static void WatchAway() { Program.Post(delegate { if (_watch == null) _watch = WatchWindow.Create(); }); }</replace>
+  </edit>
+  <edit file="TopbarStats.cs">
+    <find>else if (code == 8 &amp;&amp; _locked) { _locked = false; _wake.Set(); }</find>
+    <replace>else if (code == 8 &amp;&amp; _locked) { _locked = false; _wake.Set(); Notifications.Back(); }</replace>
+  </edit>
+  <edit file="TopbarStats.cs">
+    <find>if (!_displayOff &amp;&amp; wasOff) _wake.Set();</find>
+    <replace>if (!_displayOff &amp;&amp; wasOff) { _wake.Set(); Notifications.Back(); }</replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>if (_watching) wait = _db != null ? PollMs : SlowPollMs;</find>
+    <replace>if (_watching) wait = _db == null ? SlowPollMs : TopbarStats.Away ? AwayPollMs : PollMs;</replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>const int SlowPollMs = 5000; </find>
+    <replace>const int AwayPollMs = 2000; internal static void Back() { _wake.Set(); } const int SlowPollMs = 5000; </replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>          TryChangeEvent();</find>
+    <replace>          TopbarStats.WatchAway(); TryChangeEvent();</replace>
+  </edit>
 </edits>
