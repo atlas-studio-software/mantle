@@ -52,7 +52,7 @@ electron-builder also keeps a copy of its installer in `%LOCALAPPDATA%\mantle-up
 
 `native/VERSION` is read by the program, the setup and the Apps entry; no other file types a number. A build that was given no version says it is a development build.
 
-**The first native release needs a higher number than the public Electron release, 0.1.1.** Both live in the same repository. A lower or equal number would make native's update check offer the Electron installer as an "update". The file says 0.2.0.
+**The first native release needs a higher number than the public Electron release, 0.1.1.** Both live in the same repository. A lower or equal number would make native's update check offer the Electron installer as an "update". The file says 0.2.1.
 
 ## The cloud run
 
