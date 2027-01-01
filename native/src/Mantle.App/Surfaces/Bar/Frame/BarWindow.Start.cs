@@ -66,8 +66,9 @@ public sealed partial class BarWindow
     void PowerSaid(long what)
     {
         const long Suspend = 0x04, ResumeAutomatic = 0x12;
-        if (what == Suspend) { _sleptAt = Environment.TickCount64; Host.Log.Line("bar: " + BarWake.Asleep); return; }
+        if (what == Suspend) { _qs?.Asleep(true); _sleptAt = Environment.TickCount64; Host.Log.Line("bar: " + BarWake.Asleep); return; }
         if (what != ResumeAutomatic) return;
+        _qs?.Asleep(false);
         Host.Log.Line("bar: " + BarWake.Say(_sleptAt < 0 ? null : Environment.TickCount64 - _sleptAt));
         _sleptAt = -1;
         Timer(ref _wake, BarWake.PutBackMs, () => PutBack(BarWake.Why));

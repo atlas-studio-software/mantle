@@ -177,9 +177,8 @@ internal sealed class PowerUsePane
         if (!_open) return;
         _open = false; _visit++; _gen++;
         _wait.Stop();
-        _nowView = null; _histView = null; _clearing = false;
-        ShowAsk(false); Put(_said, "");
-        Draw();
+        _clearing = false;
+        ShowAsk(false); Put(_said, "");   // the numbers stay while the view goes away; Open starts afresh
     }
 
     public void Awake(bool on)

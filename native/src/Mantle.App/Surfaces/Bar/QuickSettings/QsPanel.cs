@@ -236,6 +236,7 @@ internal sealed partial class QsPanel
         _foot = new Border { Child = foot, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 10 - 9, 0, 0), Padding = new Thickness(0, 9, 0, 0) };
         _stack.Children.Add(_foot);
         BuildIslands();   // the islands look's sizes and frame (QsPanel.Islands.cs); nothing in the Electron look
+        BuildPowerUse();  // the row and the view "Power use" (QsPanel.PowerUse.cs)
     }
 
     /// From the host (App.xaml.cs, block QuickSettingsWiring), on the UI thread: the road to the qs.* commands.
@@ -260,6 +261,7 @@ internal sealed partial class QsPanel
             _ = _gm.Opened(_dark);
             _ = _tb.Opened(_dark);
             _ = _corners.Opened(_dark);
+            _ = AskPowerUse();
             _ = link.CallAsync("qs.watch", new JsonObject { ["on"] = true });
         }
     }
@@ -310,6 +312,7 @@ internal sealed partial class QsPanel
         _ = _gm.Opened(_dark);
         _ = _tb.Opened(_dark);
         _ = _corners.Opened(_dark);
+        _ = AskPowerUse();
         if (_link != null) _ = _link.CallAsync("qs.watch", new JsonObject { ["on"] = true });
     }
 
@@ -459,6 +462,7 @@ internal sealed partial class QsPanel
             _soundMore.Background = B("LgTile");
             PaintChevron(_soundMore, "LgInk");
             PaintIslands();   // the islands look over the above (QsPanel.Islands.cs)
+            PaintPowerUse();
             PaintFrame();
         } finally { _painting = false; }
     }

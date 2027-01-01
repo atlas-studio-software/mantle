@@ -168,12 +168,14 @@ internal sealed partial class QsPanel
         (_vTitle.Text, _moreTarget, _moreWhat, string more) = kind switch {
             "wifi" => ("Wi-Fi", "ms-settings:network-wifi", "Wi-Fi settings", "More Wi-Fi settings"),
             "bt" => ("Bluetooth", "ms-settings:bluetooth", "Bluetooth settings", "More Bluetooth settings"),
+            "power" => (PowerUseView.Name, "", "", ""),   // no Windows page behind it: its footer button is hidden
             _ => ("Sound output", "ms-settings:apps-volume", "volume settings", "More volume settings"),
         };
         _vMore.Content = new TextBlock { Text = more, FontSize = 12.5 };
         AutomationProperties.SetName(_vMore, more);
         _vScan.Visibility = kind == "wifi" ? Visibility.Visible : Visibility.Collapsed;
         _vStatus.Text = "";
+        FramePowerUse(kind == "power");
         PaintFrame();
         _vList.Children.Clear();
         // a view keeps the panel's width (qs-more.js pins it, BAR-609); the way back re-fits the main view (never skipped)
@@ -184,6 +186,7 @@ internal sealed partial class QsPanel
         int g = _gen;
         if (kind == "wifi") { if (_wifiData != null) RenderWifi(true); else StateBlock(_vList, "Looking for networks…", null, null, null, false); _ = WifiOpen(g); }
         else if (kind == "bt") { if (_btData != null) RenderBt(true); else StateBlock(_vList, "Looking for devices…", null, null, null, false); _ = BtOpen(g); }
+        else if (kind == "power") OpenPowerUse();
         else SoundOpen(g);
     }
 
@@ -203,6 +206,7 @@ internal sealed partial class QsPanel
         SpinScan();
         if (_kbd) ReleaseKeys(closing ? "the panel closed" : "the view was left");
         if (left == "more") { BackMore(why, closing); return; }
+        if (left == "power") ClosePowerUse();
         if (left == "bt") _ = Call("qs.bt.watch", new JsonObject { ["on"] = false });   // always sent: a stop is idempotent
         _log($"qs: the {_vTitle.Text} view closed ({why})");
         _wPwFor = null; _pw = null; _pwProblem = null; _wSig = ""; _bSig = ""; _aDevSig = ""; _aKeys = "";
@@ -211,6 +215,7 @@ internal sealed partial class QsPanel
         if (closing) return;
         Paint();
         Fit();
+        if (left == "power") _puRow?.Focus(FocusState.Programmatic);   // back where the view was opened from
     }
 
     /// The main view's height re-asked from what it draws now (a note that arrives while it is open).
@@ -244,6 +249,7 @@ internal sealed partial class QsPanel
     void ThemeView()
     {
         if (_view is null or "more") return;
+        if (_view == "power") { _pu?.Theme(); return; }
         PaintNotesV();
         double y = _vScroll.VerticalOffset;
         if (_view == "wifi") {
@@ -578,6 +584,7 @@ internal sealed partial class QsPanel
         if (_escAt != 0 && now - _escAt < 120) return true;
         bool took = _wPwFor != null;
         if (took) { CancelPassword(); RenderWifi(true); }
+        else if (_view == "power") took = EscapePowerUse();
         else if (_view == "more" || (_view == null && _sys == null)) took = _corners.Escape() || _gm.Escape();
         if (took) _escAt = now;
         return took;
