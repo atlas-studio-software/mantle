@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Mantle.Core.Lifecycle;
+using Microsoft.Win32;
 using Windows.Networking.Connectivity;
 
 namespace Mantle.App.Features.Updates;
@@ -49,6 +50,13 @@ internal static class UpdateWindows
             ? cost.Roaming || cost.OverDataLimit || cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable ? true
                 : cost.NetworkCostType == NetworkCostType.Unrestricted ? false : null
             : null;
+
+    /// Is Smart App Control on? The setup reads the same value (installer/mantle.nsi).
+    public static bool? SmartControl()
+    {
+        using var policy = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CI\Policy");
+        return MomentFacts.SmartControl(policy?.GetValue("VerifiedAndReputablePolicyState"));
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct XINPUT_STATE { public uint Packet; public ushort Buttons; public byte LeftTrigger, RightTrigger; public short LeftX, LeftY, RightX, RightY; }

@@ -71,7 +71,8 @@ internal sealed class UpdateSystem
         var microphone = Ask("the microphone", () => CameraUse.ReadMicrophone().InUse);
         var battery = Ask("the battery", UpdateWindows.Battery);
         var metered = Ask("a metered connection", UpdateWindows.Metered);
-        await Task.WhenAll(pads, session, camera, microphone, battery, metered).ConfigureAwait(true);
+        var smart = Ask("Smart App Control", UpdateWindows.SmartControl);
+        await Task.WhenAll(pads, session, camera, microphone, battery, metered, smart).ConfigureAwait(true);
         bool? full = await _facts.HereAsync<bool?>("full screen", async () =>
             MomentFacts.FullScreen(await _app.Platform.CallAsync("toasts.quiet", new JsonObject(), QuietLimit).ConfigureAwait(true))).ConfigureAwait(true);
 
@@ -93,6 +94,7 @@ internal sealed class UpdateSystem
             Metered = metered.Result,
             UpSeconds = _test ? null : Stopwatch.GetElapsedTime(_started).TotalSeconds,
             Ending = _facts.Here<bool?>("the end of the session", () => _app.SessionEnding() || _app.Ending()),
+            SmartControl = smart.Result,
         };
     }
 

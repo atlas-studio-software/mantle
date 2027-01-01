@@ -23,7 +23,8 @@ public interface IUpdateLater
 /// <param name="Auto">Mantle installs updates by itself.</param>
 /// <param name="ByHand">Why Mantle gave this version up, for the offer to download it.</param>
 /// <param name="Waited">Its installer has waited for days for a quiet moment.</param>
-public sealed record UpdateRoad(bool Can = false, bool Auto = false, string? ByHand = null, bool Waited = false)
+/// <param name="Held">Why Mantle cannot install it now, when that does not pass by itself: a card offers the download instead.</param>
+public sealed record UpdateRoad(bool Can = false, bool Auto = false, string? ByHand = null, bool Waited = false, string? Held = null)
 {
     public bool Itself => Can && Auto;
 }
@@ -168,7 +169,7 @@ public sealed class UpdateBanners(OwnBanners banners, IUpdateLater later, Func<s
         if (v.Status != UpdateStatus.Available || v.Tag is null) { if (Posted is not (null or "updated")) Drop(); return; }
         if (_road.Itself && !_road.Waited)
         {
-            if (Posted == "install" && _wanted == v.Tag) Offer(v);
+            if (_wanted == v.Tag && (Posted == "install" || (Posted == "offer" && _road.Held is not null))) Offer(v);
             else if (Posted is not (null or "updated")) Drop();
             return;
         }
@@ -178,7 +179,7 @@ public sealed class UpdateBanners(OwnBanners banners, IUpdateLater later, Func<s
 
     void Offer(UpdateView v)
     {
-        if (!_road.Can) Post("offer", UpdateCards.Offer(v, _road.ByHand));
+        if (!_road.Can || _road.Held is not null) Post("offer", UpdateCards.Offer(v, _road.ByHand ?? _road.Held));
         else if (_road is { Itself: true, Waited: true }) Post("waited", UpdateCards.Install(v, true, true));
         else Post("install", UpdateCards.Install(v, _road.Auto));
     }
