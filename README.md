@@ -352,8 +352,8 @@ For both:
 - **The log.** Neither feature writes an app's name, a program's file name or its folder to Mantle's log.
 - **Uninstalling keeps it.** The uninstaller leaves `%APPDATA%\mantle` in place; delete
   `%APPDATA%\mantle\usage` yourself to remove this history.
-- If a file can't be deleted, for example because another program holds it, Mantle says so and tries
-  again later.
+- If a file can't be deleted, for example because another program holds it, Mantle says so. It tries
+  again later by itself, except after **Clear power history**: then it asks you to try again.
 
 ### The camera
 
