@@ -12,7 +12,8 @@ namespace Mantle.Core.Features.Notifications;
 
 // The bar's notification area (lane native-r7-notif): main.js startTrayPoll / trayForBar / 'tray.list' / 'tray.click' and
 // 'sys.keys'. The list is the sidecar's UI Automation tray ({id, title, icon, exe, promoted, clickable, reason}) minus
-// Mantle's own icon, read every 5 s (once a minute while it cannot be read) and published as the "tray" event
+// Mantle's own icon, read every 5 s (once a minute while it cannot be read; not at all while the PC is locked or its screen
+// is off, and at once when that ends) and published as the "tray" event
 // {status: ok|unavailable, reason, items} (replayed), only when it changed.
 //
 // --test: the runner's tray is never read or clicked. MANTLE_TEST_TRAY (a JSON list of icons, or {status, reason, items})
@@ -36,6 +37,8 @@ public sealed class NotificationAreaOptions
     public string? OwnExe { get; init; }
     /// r19 item 5: where the "tray" piece is reported (StatePieces.Tray; main.js state.set('tray', { status, reason })).
     public Mantle.Core.State.IShellStateHub? State { get; init; }
+    /// Windows' lock and unlock. None = not known, which counts as in use.
+    public Mantle.Core.Features.Unfold.SessionSignals? Session { get; init; }
 }
 
 public sealed class NotificationArea : IDisposable
@@ -52,7 +55,7 @@ public sealed class NotificationArea : IDisposable
     JsonObject _now;
     string _sig = "";
     IDisposable? _timer;
-    bool _gone, _started, _reading, _again;
+    bool _gone, _started, _reading, _again, _locked, _dark;
 
     public NotificationArea(NotificationAreaOptions o)
     {
@@ -81,15 +84,56 @@ public sealed class NotificationArea : IDisposable
         _offs.Add(_o.Events.Replay<TrayPayload?>(Event, () => new TrayPayload(NotificationCentre.El(_now))));
         if (_o.Test) { _o.Clock.Post(TestList); return; }
         // A helper that is only still starting is not a tray that cannot be read: its ready reads at once. The wait is for one that never gets there.
-        if (_o.Platform.Status.State == PlatformState.Starting) _timer = _o.Clock.Later(TimeSpan.FromMilliseconds(BackoffMs), () => _ = Tick());
+        if (_o.Platform.Status.State == PlatformState.Starting) Next(BackoffMs);
         else if (!_o.Platform.Status.Ready) _o.Clock.Post(() => _ = Tick());
         _offs.Add(_o.Platform.OnReady(() => _o.Clock.Post(ReadNow)));
+        // The screen's own signal is the unfold's (UnfoldFeature asks the helper for it); this only listens.
+        _offs.Add(_o.Platform.On("unfold", e => {
+            if (Word(e.Body, "what") != "display") return;
+            bool off = Word(e.Body, "state") == "off";
+            _o.Clock.Post(() => Away(_locked, off));
+        }));
+        _offs.Add(_o.Platform.OnStatus(s => { if (!s.Ready) _o.Clock.Post(HelperGone); }));
+        if (_o.Session != null) _o.Session.Locked += OnSession;
+    }
+
+    static string? Word(JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// Nobody can see the strip while the PC is locked or its screen is off: nothing is asked then, and at once when that ends.
+    bool IsAway => _locked || _dark;
+
+    void OnSession(bool locked) => Away(locked, locked && _dark);   // nobody unlocks a dark screen: its "on" may come after this
+
+    void Away(bool locked, bool dark)
+    {
+        bool was = IsAway;
+        (_locked, _dark) = (locked, dark);
+        if (_gone || was == IsAway) return;
+        if (IsAway) Next(0);
+        else if (_o.Platform.Status.State == PlatformState.Starting) Next(BackoffMs);   // its ready reads at once
+        else ReadNow();
+    }
+
+    /// Without the helper nobody says when the screen comes on again, so it counts as on. The next one's ready reads at once.
+    void HelperGone()
+    {
+        bool was = IsAway;
+        _dark = false;
+        if (was && !IsAway) Next(BackoffMs);
+    }
+
+    /// The one timer of the next read; none while nobody can see the strip.
+    void Next(int ms)
+    {
+        _timer?.Dispose();
+        _timer = _gone || IsAway ? null : _o.Clock.Later(TimeSpan.FromMilliseconds(ms), () => _ = Tick());
     }
 
     /// The helper is ready (again): read now instead of after the wait a failed read began.
     void ReadNow()
     {
-        if (_gone) return;
+        if (_gone || IsAway) return;
         if (_reading) { _again = true; return; }
         _timer?.Dispose();
         _timer = null;
@@ -118,7 +162,7 @@ public sealed class NotificationArea : IDisposable
 
     async Task Tick()
     {
-        if (_gone || _reading) return;
+        if (_gone || _reading || IsAway) return;
         int delay = PollMs;
         _reading = true;
         _again = false;
@@ -126,7 +170,7 @@ public sealed class NotificationArea : IDisposable
         try { r = await _o.Platform.CallAsync("tray", null, TimeSpan.FromSeconds(8)).ConfigureAwait(true); }
         finally { _reading = false; }
         if (_gone) return;
-        if (!r.Ok && _again) { _ = Tick(); return; }   // it was asked of the helper that went away
+        if (!r.Ok && (_again || IsAway)) { _ = Tick(); return; }   // it was asked of the helper that went away, or nobody is there: the unlock asks
         if (r.Ok) {
             var items = ForBar(r.Result.ValueKind == JsonValueKind.Array ? JsonNode.Parse(r.Result.GetRawText()) : null, _o.OwnExe);
             Set(new JsonObject { ["status"] = "ok", ["reason"] = $"{items.Count} notification-area items", ["items"] = items });
@@ -134,7 +178,7 @@ public sealed class NotificationArea : IDisposable
             delay = BackoffMs;   // a tray that cannot be read will not change by asking twelve times a minute
             Set(new JsonObject { ["status"] = "unavailable", ["reason"] = $"{r.Error}; retrying once a minute", ["items"] = (_now["items"] as JsonArray)?.DeepClone() ?? new JsonArray() });
         }
-        _timer = _o.Clock.Later(TimeSpan.FromMilliseconds(delay), () => _ = Tick());
+        Next(delay);
     }
 
     void Set(JsonObject o)
@@ -189,6 +233,7 @@ public sealed class NotificationArea : IDisposable
     {
         _gone = true;
         _timer?.Dispose(); _timer = null;
+        if (_o.Session != null) _o.Session.Locked -= OnSession;
         foreach (var o in _offs) o.Dispose();
         _offs.Clear();
     }

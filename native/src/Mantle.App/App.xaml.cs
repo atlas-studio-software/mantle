@@ -776,6 +776,7 @@ public partial class MantleApp : Application
             var area = new Mantle.Core.Features.Notifications.NotificationArea(new() {
                 Platform = _platform, Events = _events, Clock = clock, Test = test, Log = log, State = _hub,   // r19 item 5: the "tray" piece
                 Fixture = test ? FixtureOf("MANTLE_TEST_TRAY") : null, OwnExe = Environment.ProcessPath,
+                Session = Mantle.Core.Features.Unfold.SessionSignals.Shared,
             });
             _offs.Add(Mantle.Core.Features.Notifications.NotificationCommands.Register(_bus, new(notifs, area)));
             _offs.Add(notifs); _offs.Add(area);

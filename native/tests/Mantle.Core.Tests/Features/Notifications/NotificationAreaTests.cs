@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Mantle.Core.Commands;
 using Mantle.Core.Features;
 using Mantle.Core.Features.Notifications;
+using Mantle.Core.Features.Unfold;
 using Mantle.Core.Platform;
 using Mantle.Core.Tests.Platform;
 using Xunit;
@@ -102,14 +103,14 @@ public class NotificationAreaTests
         b.Dispose();
     }
 
-    static (NotificationArea A, FakePlatform P, ManualTime Time, List<JsonElement> Pushed) Live()
+    static (NotificationArea A, FakePlatform P, ManualTime Time, List<JsonElement> Pushed) Live(SessionSignals? session = null)
     {
         var p = new FakePlatform();
         var time = new ManualTime();
         var ev = new EventHub(_ => { });
         var pushed = new List<JsonElement>();
         ev.Subscribe<TrayPayload>(NotificationArea.Event, x => pushed.Add(x.Body));
-        return (new NotificationArea(new NotificationAreaOptions { Platform = p, Events = ev, Clock = HostClock.Inline(time) }), p, time, pushed);
+        return (new NotificationArea(new NotificationAreaOptions { Platform = p, Events = ev, Clock = HostClock.Inline(time), Session = session }), p, time, pushed);
     }
 
     static int Reads(FakePlatform p) => p.Calls.Count(c => c.Verb == "tray");
@@ -184,6 +185,124 @@ public class NotificationAreaTests
         Assert.True(System.Threading.SpinWait.SpinUntil(() => Reads(p) == 2, 5000));
         Assert.True(System.Threading.SpinWait.SpinUntil(() => pushed.Count > 0 && pushed[^1].GetProperty("status").GetString() == "ok", 5000));
         Assert.DoesNotContain(pushed.ToArray(), x => x.GetProperty("status").GetString() == "unavailable");
+        a.Dispose();
+    }
+
+    const string Off = "{\"what\":\"display\",\"state\":\"off\",\"initial\":false}", On = "{\"what\":\"display\",\"state\":\"on\",\"initial\":false}";
+
+    [Fact]
+    public void Nothing_is_asked_while_locked_and_once_right_at_the_unlock_then_every_5_s()
+    {
+        var s = new SessionSignals();
+        var (a, p, time, pushed) = Live(s);
+        p.Answer("tray", Tray);
+        a.Start(); p.Start();
+        time.AdvanceMs(2 * NotificationArea.PollMs);
+        Assert.Equal(3, Reads(p));                                          // in use: every 5 s
+        s.Raise(true);
+        time.AdvanceMs(3_600_000);
+        Assert.Equal(3, Reads(p));
+        p.Answer("tray", "[]");
+        s.Raise(false);
+        Assert.Equal(4, Reads(p));
+        Assert.Equal(0, pushed.Last().GetProperty("items").GetArrayLength());   // what went meanwhile is gone at once
+        time.AdvanceMs(NotificationArea.PollMs - 1);
+        Assert.Equal(4, Reads(p));
+        time.AdvanceMs(1);
+        Assert.Equal(5, Reads(p));
+        a.Dispose();
+        s.Raise(true); s.Raise(false);
+        Assert.Equal(5, Reads(p));
+    }
+
+    [Fact]
+    public void Nothing_is_asked_while_the_screen_is_off_and_an_unknown_state_counts_as_in_use()
+    {
+        var s = new SessionSignals();
+        var (a, p, time, _) = Live(s);
+        p.Answer("tray", Tray);
+        a.Start(); p.Start();
+        p.Raise("unfold", Off);
+        time.AdvanceMs(600_000);
+        Assert.Equal(1, Reads(p));
+        p.Raise("unfold", On);
+        Assert.Equal(2, Reads(p));
+        foreach (var body in new[] { "{\"what\":\"display\",\"state\":\"unknown\"}", "{\"what\":\"display\",\"state\":\"dim\"}", "{\"what\":\"display\"}", "{\"what\":\"lid\",\"open\":false}", "{\"what\":7}" })
+            p.Raise("unfold", body);
+        time.AdvanceMs(NotificationArea.PollMs);
+        Assert.Equal(3, Reads(p));
+        // dark, then locked, then unlocked before the screen's own "on" arrives: one ask, at the unlock
+        p.Raise("unfold", Off); s.Raise(true);
+        time.AdvanceMs(600_000);
+        s.Raise(false);
+        p.Raise("unfold", On);
+        Assert.Equal(4, Reads(p));
+        // lit but still locked (the lock screen): nothing
+        s.Raise(true); p.Raise("unfold", Off); p.Raise("unfold", On);
+        time.AdvanceMs(600_000);
+        Assert.Equal(4, Reads(p));
+        a.Dispose();
+    }
+
+    [Fact]
+    public void A_helper_that_starts_again_while_locked_is_asked_at_the_unlock_and_not_before()
+    {
+        var s = new SessionSignals();
+        var (a, p, time, pushed) = Live(s);
+        p.Answer("tray", Tray);
+        a.Start(); p.Start();
+        s.Raise(true);
+        p.SetStatus(PlatformState.Down, "the helper ended");
+        time.AdvanceMs(600_000);
+        p.Start();
+        time.AdvanceMs(600_000);
+        Assert.Equal(1, Reads(p));
+        s.Raise(false);
+        Assert.Equal(2, Reads(p));
+        Assert.DoesNotContain(pushed, x => x.GetProperty("status").GetString() == "unavailable");
+        a.Dispose();
+    }
+
+    /// The helper is the one that says when the screen is on: a dead one must not leave the strip dark for good.
+    [Fact]
+    public void A_helper_that_ends_while_the_screen_is_off_leaves_no_strip_that_is_never_read_again()
+    {
+        var (a, p, time, pushed) = Live();
+        p.Answer("tray", Tray);
+        a.Start(); p.Start();
+        p.Raise("unfold", Off);
+        p.SetStatus(PlatformState.Down, "the helper ended");
+        p.Start();
+        Assert.Equal(2, Reads(p));
+        p.Raise("unfold", Off);
+        p.Handle("tray", _ => PlatformReply.Fail(PlatformOutcome.Refused, "the helper ended"));
+        p.SetStatus(PlatformState.Down, "the helper ended");
+        time.AdvanceMs(NotificationArea.BackoffMs);
+        Assert.Equal("unavailable", pushed.Last().GetProperty("status").GetString());   // and one that stays away is said
+        a.Dispose();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_lock_that_comes_during_a_read_lets_it_end_and_asks_nothing_more(bool ok)
+    {
+        var s = new SessionSignals();
+        var (a, p, time, pushed) = Live(s);
+        if (ok) p.Answer("tray", Tray); else p.Handle("tray", _ => PlatformReply.Fail(PlatformOutcome.Refused, "the helper ended"));
+        var release = p.Hold("tray");
+        a.Start(); p.Start();
+        Assert.Equal(1, Reads(p));
+        s.Raise(true);
+        release();
+        if (ok) Assert.True(System.Threading.SpinWait.SpinUntil(() => pushed.ToArray().Any(x => x.GetProperty("items").GetArrayLength() == 3), 5000));
+        else System.Threading.Thread.Sleep(200);
+        time.AdvanceMs(600_000);
+        Assert.Equal(1, Reads(p));
+        Assert.DoesNotContain(pushed.ToArray(), x => x.GetProperty("status").GetString() == "unavailable");
+        p.Answer("tray", Tray);
+        s.Raise(false);
+        Assert.Equal(2, Reads(p));
         a.Dispose();
     }
 
