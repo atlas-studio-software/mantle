@@ -49,6 +49,16 @@ internal static class Focus
         return Ask(hwnd, null).How;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseIn { public uint Type, Pad; public int Dx, Dy; public uint Data, Flags, Time, Pad2; public IntPtr Extra; }   // INPUT with its mouse half, x64
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, in MouseIn input, int size);
+
+    /// A mouse event that does nothing: no move, no button. Windows gives the front to the process that sent the last input, and
+    /// a key that Mantle's helper took is not Mantle's own; with this right before it, the plain call is granted. Only right after
+    /// a key of the user's (the time of the last input is then his own anyway). False: Windows took no input from Mantle, as
+    /// when a window with more rights is in front.
+    public static bool OwnLastInput() => SendInput(1, new MouseIn(), Marshal.SizeOf<MouseIn>()) == 1;
+
     /// What came of one Ask: the words for the log, the window that was in front before it, and how long each step took.
     internal readonly record struct Asked(string How, IntPtr Before, double PlainMs, double SharedMs);
 

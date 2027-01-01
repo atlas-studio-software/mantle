@@ -410,8 +410,13 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         ClickThrough(false);
         Glass(Place());
         if (!takeKeys || refused) _win.AppWindow.Show(false);               // TestQuiet: never activated
-        else if (!_activated) _win.Activate();
-        else { Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */); Win32.SetForegroundWindow(_hwnd); }
+        else
+        {
+            if (_activated) Win32.ShowWindow(_hwnd, 5 /* SW_SHOW */);
+            bool own = why != WinKeyOpens || _full || Focus.OwnLastInput();   // LAU-268: the key came to the helper, so Windows would refuse Mantle the front
+            if (_activated) Win32.SetForegroundWindow(_hwnd); else _win.Activate();
+            FirstAsk(own);
+        }
         _activated = true;
         WindowKinds.StripFrame(_hwnd);
         ClearRoom();                                                       // LauncherSurface.Clear.cs
@@ -423,7 +428,7 @@ internal sealed partial class LauncherSurface : Mantle.App.Shell.ISurface, Mantl
         _ctx.Log.Line("shown (" + why + ")");
         if (_lv) LvIn();                                                   // the islands look: the pop-over in
         else _look?.Unfold(WidthDip - 2 * InsetDip);             // ui/shared/unfold-live.js open, size 'pop'
-        if (takeKeys) KeyboardCheck();                                       // LAU-268: looked at 80 ms from now
+        if (takeKeys) KeyboardCheck();                                       // LAU-268: is it in front, and does it stay there
         CheckIndex();                                                       // LAU-018: re-checked on every open
         if (QuickOpening() || RunOpening()) _timing?.Rows();                // drawn at once from what is known; a search says it in Apply
         else { RunSearch(_q.Text, 0, opening: true); if (_q.Text.Length > 0) QueueFiles(); }

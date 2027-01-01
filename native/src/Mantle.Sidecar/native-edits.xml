@@ -86,4 +86,177 @@
     <find>IntPtr r = Win32.GetAncestor(hwnd, Win32.GA_ROOTOWNER);</find>
     <replace>IntPtr r = WindowList.TopOwner(hwnd);</replace>
   </edit>
+  <!-- Nobody can see a banner while the PC is locked or its screen is off, so new notifications are looked for every 2 s then,
+       and every 100 ms again from the moment it is unlocked or lit: that look is made at once, so what came meanwhile is in the
+       list. Windows' own change event, where there is one, still wakes the look at any time. -->
+  <edit file="TopbarStats.cs">
+    <find>static volatile bool _locked, _displayOff;</find>
+    <replace>static volatile bool _locked, _displayOff; internal static bool Away { get { return _locked || _displayOff; } } internal static void WatchAway() { Program.Post(delegate { if (_watch == null) _watch = WatchWindow.Create(); }); }</replace>
+  </edit>
+  <edit file="TopbarStats.cs">
+    <find>else if (code == 8 &amp;&amp; _locked) { _locked = false; _wake.Set(); }</find>
+    <replace>else if (code == 8 &amp;&amp; _locked) { _locked = false; _wake.Set(); Notifications.Back(); }</replace>
+  </edit>
+  <edit file="TopbarStats.cs">
+    <find>if (!_displayOff &amp;&amp; wasOff) _wake.Set();</find>
+    <replace>if (!_displayOff &amp;&amp; wasOff) { _wake.Set(); Notifications.Back(); }</replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>if (_watching) wait = _db != null ? PollMs : SlowPollMs;</find>
+    <replace>if (_watching) wait = _db == null ? SlowPollMs : TopbarStats.Away ? AwayPollMs : PollMs;</replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>const int SlowPollMs = 5000; </find>
+    <replace>const int AwayPollMs = 2000; internal static void Back() { _wake.Set(); } const int SlowPollMs = 5000; </replace>
+  </edit>
+  <!-- a build without the notification centre (check.ps1's winrt and none) has no look to wake -->
+  <edit file="Notifications.cs">
+    <find>"so MANTLE_WINMD was not defined";</find>
+    <replace>"so MANTLE_WINMD was not defined"; internal static void Back() { }</replace>
+  </edit>
+  <edit file="Notifications.cs">
+    <find>          TryChangeEvent();</find>
+    <replace>          TopbarStats.WatchAway(); TryChangeEvent();</replace>
+  </edit>
+  <!-- The listing reads the tray's buttons through UI Automation's COM client: each read with the managed one kept about 3.5 KB
+       for good (native/tools/helper-rest measures both). How often it reads stays as it is, every 15 s while no icon moved. -->
+  <edit file="TrayUia.cs">
+    <find>List&lt;Button&gt; fresh = ReadButtons(tray, out why);</find>
+    <replace>List&lt;Button&gt; fresh;
+#if MANTLE_UIA
+      fresh = ReadButtonsCom(tray, out why);
+#else
+      fresh = ReadButtons(tray, out why);
+#endif</replace>
+  </edit>
+  <edit file="TrayUia.cs">
+    <find>static bool HasSystemTile(AutomationElementCollection found) {</find>
+    <replace>/// native: the same read through UI Automation's own COM client, for the listing. Each read with the managed client
+    /// kept about 3.5 KB for good; here one client is kept and all else is let go at once. Click stays with ReadButtons:
+    /// it needs the live element.
+    static List&lt;Button&gt; ReadButtonsCom(IntPtr tray, out string why) {
+      why = null;
+      IntPtr bridge = Win32.FindWindowExW(tray, IntPtr.Zero, BridgeClass, null);
+      if (bridge == IntPtr.Zero) {
+        why = "the taskbar has no XAML island (" + BridgeClass + "), so UI Automation has no tray buttons to read";
+        return null;
+      }
+      for (bool again = false; ; again = true) {
+        try { if (_site == null) OpenClient(); }
+        catch (Exception ex) {
+          CloseClient();
+          if (!_noClientSaid) {
+            _noClientSaid = true;
+            Program.EmitLog("warn", "tray: UI Automation's COM client could not be made (" + ex.Message + "), so the tray buttons are read with the managed one, which uses a little more memory each time");
+          }
+          return ReadButtons(tray, out why);
+        }
+        try { return ReadTiles(bridge); }
+        catch (Exception ex) {
+          CloseClient();                                 // Explorer may have restarted: once more with a new client
+          if (!again) continue;
+          why = "UI Automation could not read the taskbar's tray buttons: " + ex.Message;
+          return null;
+        }
+      }
+    }
+
+    static List&lt;Button&gt; ReadTiles(IntPtr bridge) {
+      IUiaElement root = null, site = null;
+      try {
+        var list = new List&lt;Button&gt;();
+        root = _uia.ElementFromHandleBuildCache(bridge, _request);
+        site = root.FindFirstBuildCache(2, _site, _request);           // 2 = children, 4 = descendants
+        // as in ReadButtons: no SystemTrayIcon at this level means the layout moved, not "no icons"
+        if (site == null || !AddTiles(site.FindAllBuildCache(2, _tile, _request), list)) {
+          list.Clear();
+          AddTiles(root.FindAllBuildCache(4, _tile, _request), list);
+        }
+        list.Sort(delegate (Button a, Button c) { return a.Left.CompareTo(c.Left); });
+        return list;
+      } finally { Free(site); Free(root); }
+    }
+
+    /// Adds the icons' buttons to the list and lets `found` go; true when one of Windows' own tiles is among them.
+    static bool AddTiles(IUiaArray found, List&lt;Button&gt; list) {
+      bool system = false;
+      if (found == null) return false;
+      try {
+        int n = found.Length();
+        for (int i = 0; i &lt; n; i++) {
+          IUiaElement el = found.GetElement(i);
+          try {
+            string aid = el.GetCachedPropertyValue(30011) as string;
+            if (aid == "SystemTrayIcon") system = true;
+            if (aid != "NotifyItemIcon") continue;
+            double[] r = el.GetCachedPropertyValue(30001) as double[];  // left, top, width, height
+            if (r == null || r.Length &lt; 4 || !(r[2] &gt; 0)) continue;
+            int[] rid = el.GetCachedPropertyValue(30000) as int[];
+            list.Add(new Button {
+              Name = el.GetCachedPropertyValue(30005) as string ?? "",
+              Left = r[0], Right = r[0] + r[2],
+              RuntimeId = rid == null ? "" : string.Join(".", Array.ConvertAll(rid, delegate (int x) { return x.ToString(CultureInfo.InvariantCulture); }))
+            });
+          } finally { Free(el); }
+        }
+      } finally { Free(found); }
+      return system;
+    }
+
+    // Made on a thread's first read and kept by it. _site is made last, so it says whether all of it is there.
+    [ThreadStatic] static IUia _uia;
+    [ThreadStatic] static IUiaRequest _request;
+    [ThreadStatic] static IUiaCondition _tile, _site;
+    static volatile bool _noClientSaid;
+
+    static void OpenClient() {
+      _uia = (IUia)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+      _request = _uia.CreateCacheRequest();
+      foreach (int id in new int[] { 30000, 30001, 30005, 30011 }) _request.AddProperty(id);   // runtime id, rectangle, name, automation id
+      IUiaCondition icon = null, system = null;
+      try {
+        icon = _uia.CreatePropertyCondition(30011, "NotifyItemIcon");
+        system = _uia.CreatePropertyCondition(30011, "SystemTrayIcon");
+        _tile = _uia.CreateOrCondition(icon, system);
+      } finally { Free(icon); Free(system); }
+      _site = _uia.CreatePropertyCondition(30012, "Windows.UI.Input.InputSite.WindowClass");    // class name
+    }
+
+    static void CloseClient() {
+      object[] all = { _site, _tile, _request, _uia };
+      _site = null; _tile = null; _request = null; _uia = null;
+      foreach (object o in all) Free(o);
+    }
+
+    static void Free(object o) { if (o != null) Marshal.ReleaseComObject(o); }
+
+    // The COM client as far as this read needs it. _n() are the methods before the one that is called.
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUia {
+      void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); void _7();
+      IUiaElement ElementFromHandleBuildCache(IntPtr hwnd, IUiaRequest cache);
+      void _9(); void _10(); void _11(); void _12(); void _13(); void _14(); void _15(); void _16(); void _17();
+      IUiaRequest CreateCacheRequest();
+      void _19(); void _20();
+      IUiaCondition CreatePropertyCondition(int id, [MarshalAs(UnmanagedType.Struct)] object value);
+      void _22(); void _23(); void _24(); void _25();
+      IUiaCondition CreateOrCondition(IUiaCondition a, IUiaCondition b);
+    }
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUiaElement {
+      void _1(); void _2(); void _3(); void _4();
+      IUiaElement FindFirstBuildCache(int scope, IUiaCondition c, IUiaRequest cache);
+      IUiaArray FindAllBuildCache(int scope, IUiaCondition c, IUiaRequest cache);
+      void _7(); void _8(); void _9();
+      [return: MarshalAs(UnmanagedType.Struct)] object GetCachedPropertyValue(int id);
+    }
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUiaArray { int Length(); IUiaElement GetElement(int i); }
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUiaCondition { }
+    [ComImport, Guid("b32a92b5-bc25-4078-9c08-d7ee95c48e03"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUiaRequest { void AddProperty(int id); }
+
+    static bool HasSystemTile(AutomationElementCollection found) {</replace>
+  </edit>
 </edits>
