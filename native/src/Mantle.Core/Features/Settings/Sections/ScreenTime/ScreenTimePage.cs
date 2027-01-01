@@ -69,7 +69,7 @@ public static class ScreenTimePage
                 {
                     Keywords = "app time usage week days history chart time spent", Write = Write.Keep(),
                     Show = r => Kind(r) == ScreenTimeKind.Shown
-                        ? new() { Value = Picked(r), Data = Words.Week(r[Get].List("days"), Today(r)) }
+                        ? new() { Value = Words.Day(r[Get].List("days"), Today(r), null), Data = Words.Week(r[Get].List("days"), Today(r)) }
                         : Look.Hide,
                 },
                 new StatusRow(Id + "day", "Today")
@@ -98,7 +98,7 @@ public static class ScreenTimePage
                     Show = r => Kind(r) switch
                     {
                         ScreenTimeKind.Shown => new() { Working = "Clearing…" },
-                        ScreenTimeKind.Empty or ScreenTimeKind.Invite => new() { Disabled = true, Info = "Nothing is kept yet" },
+                        ScreenTimeKind.Empty or ScreenTimeKind.Invite => new() { Disabled = true, Idle = "Nothing is kept yet" },
                         _ => new() { Disabled = true },
                     },
                     Write = new Write(async (p, _) =>
@@ -112,6 +112,7 @@ public static class ScreenTimePage
 
     static ScreenTimeKind Kind(Readings r) => Words.Kind(r[Get]);
     static string? Today(Readings r) => r[Get].Text("today.date");
+    /// The picked day, or today while none is: the row's own value is always today, so at midnight it goes to the new day.
     static string? Picked(Readings r) => Words.Day(r[Get].List("days"), Today(r), r.ValueOf(Week).Text);
     static Reading? Day(Readings r) => Picked(r) is { } day ? r[Get].List("days").First(d => d.Text("date") == day) : null;
 

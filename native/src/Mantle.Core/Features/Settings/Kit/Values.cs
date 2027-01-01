@@ -124,6 +124,8 @@ public sealed record Look
     public string? Reason { get; init; }
     /// A quiet line under the row that is not a problem.
     public string? Info { get; init; }
+    /// The same, but only while the row has no answer of its own to say ("Cleared 6 days" first, then "Nothing is kept yet").
+    public string? Idle { get; init; }
     public bool Hidden { get; init; }
     public string? Label { get; init; }
     public string? Help { get; init; }

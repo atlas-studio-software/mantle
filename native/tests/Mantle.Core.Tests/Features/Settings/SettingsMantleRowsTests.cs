@@ -177,7 +177,7 @@ public class SettingsMantleRowsTests
     {
         var all = new SettingsMap(SettingsMap.Real).Sections;
         Assert.Equal(["Home", "System", "Bluetooth & devices", "Network & internet", "Personalization", "Apps", "Accounts", "Time & language", "Gaming", "Accessibility", "Privacy & security", "Windows Update",
-            "Mantle", "App power", "Windows pieces", "Keyboard shortcuts", "About Mantle"], all.Select(s => s.Title));
+            "Mantle", "App power", "Windows pieces", "Screen time", "Keyboard shortcuts", "About Mantle"], all.Select(s => s.Title));
         Assert.Equal([SectionGroup.Home, SectionGroup.Windows, SectionGroup.Mantle], all.Select(s => s.Def.Group).Distinct());
     }
 

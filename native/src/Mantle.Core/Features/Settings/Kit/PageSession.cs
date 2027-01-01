@@ -596,7 +596,7 @@ public sealed class PageSession : IDisposable
             Disabled = waiting || bad != null || look.Disabled,
             Busy = s.Busy,
             Reason = Lines(bad ?? (ready ? look.Reason : null), asking?.Warning, s.Said is { Warn: true } w ? w.Text : null),
-            Info = Lines(s.Said is { Warn: false } i ? i.Text : admin == null || waiting || bad != null || look.Disabled ? null : s.Busy ? Words.WaitingForAdmin : Words.AskAdmin + admin + ".", null, look.Info),
+            Info = Lines(s.Said is { Warn: false } i ? i.Text : admin == null || waiting || bad != null || look.Disabled ? null : s.Busy ? Words.WaitingForAdmin : Words.AskAdmin + admin + ".", s.Said == null ? look.Idle : null, look.Info),
             Shield = def.Write?.Admin != null && !(waiting || bad != null || look.Disabled),   // no question can follow from a row that can't be pressed
             Text = asking?.Text ?? (s.Busy ? look.Working : null) ?? look.Text ?? button?.Text,
             Asking = asking != null,

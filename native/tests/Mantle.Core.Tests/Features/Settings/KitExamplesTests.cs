@@ -58,6 +58,8 @@ public class KitExamplesTests
                 new ButtonRow("ex.go", "Game mode options") { Go = new("mantle", null, "mantle.feature.gamemode") },     // or Windows = "ms-settings:..."
                 new FolderRow("ex.folder", "Save to") { From = "x", Show = r => Look.Of(r["x"].Value("folder")), Write = Set("folder") },
                 new NoteRow("ex.note", "Changes count from the next sign-in"),
+                new ColumnsRow("ex.columns", "Example week")              // value = the picked column's key; without a Write they are only shown
+                { From = "x", Show = _ => new Look { Value = "tue", Data = new ColumnsData([new("mon", "Mon", "Monday, 2 h", 1, "2 h"), new("tue", "Tue", "Tuesday, 1 h", 0.5, "1 h")]) }, Write = Write.Keep() },
                 new ListRow("ex.list", "Known devices")
                 { From = "x", Empty = "No devices yet",
                   Show = r => new Look { Items = r["x"].List("devices").Select(d => new ListItem(d.Text("id")!, d.Text("name")!) { Actions = [new("remove", "Remove")] }).ToArray() },

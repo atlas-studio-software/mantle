@@ -85,6 +85,12 @@ public static class SettingsTestPages
                 new ListRow("ex.nets", "Networks")
                 { From = "nets", Show = r => new Look { Items = r["nets"].List("nets").Select(n => new ListItem(n.Text("id")!, n.Text("name")!)
                     { Value = n.Text("state"), Actions = [new("open", "Connect") { Opens = true }], Rows = _ => Join(n.Text("id")!) }).ToArray() } }),
+            new("Columns",
+                new ColumnsRow("ex.columns", "Example week")
+                { From = "x", Write = Write.Keep(), Show = _ => new Look { Value = "tue", Data = new ColumnsData(
+                  [new("mon", "Mon", "Monday, 2 h", 1, "2 h"), new("tue", "Tue", "Tuesday, 1 h", 0.5, "1 h"), new("wed", "Wed", "Wednesday, 0 min", 0, "0 min")]) } },
+                new ColumnsRow("ex.shown", "Example day")
+                { From = "x", Help = "Most in the morning", Show = _ => new Look { Data = new ColumnsData([new("0", "12 am", "12 am, 0 min", 0), new("1", "", "1 am, 30 min", 1), new("2", "", "2 am, 3 min", 0.1)]) } }),
             new("Pictures",
                 new DisplayMapRow("ex.map", "Arrange your displays")
                 { From = "x", Show = r => new Look { Value = "a", Data = new DisplayMapData([new("a", "1", 0, 0, 1920, 1080, true), new("b", "2", r["x"].Num("bx") ?? 1920, r["x"].Num("by") ?? 0, 1920, 1080, false)]) },

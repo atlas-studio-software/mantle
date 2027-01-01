@@ -70,7 +70,7 @@ public class ScreenTimePageTests
     {
         var apps = Apps(Read("""{"a":[{"key":"b.exe","name":"B","seconds":60},{"key":"z.exe","name":"  ","seconds":60,"icon":"C:\\x\\z.png","title":"a secret"},{"key":"c.exe","name":"C","seconds":180,"icon":"data:image/png;base64,AA=="},{"key":"n.exe","name":"N","seconds":0}]}""").List("a"), 200, "today");
         Assert.Equal(["c.exe", "z.exe", "b.exe"], apps.Select(a => a.Key));   // the same time: by name
-        Assert.Equal((new string?[] { "data:image/png;base64,AA==", null, null }, "An app"), (apps.Select(a => a.Picture).ToArray(), apps[1].Label));
+        Assert.Equal(["data:image/png;base64,AA==", null, null], apps.Select(a => a.Picture)); Assert.Equal("An app", apps[1].Label);
         Assert.Equal((0.6, "60% of today", "3 min"), (apps[0].Share, apps[0].ShareName, apps[0].Value));   // 300 s of apps in a day said to be 200: of the 300
         Assert.DoesNotContain("secret", string.Join("|", apps));
     }
@@ -278,8 +278,9 @@ public class ScreenTimePageTests
         t.Page.Press("screentime.clear");
         Assert.Equal(1, road.Count("usage.screentime.clear"));
         Assert.Equal(["empty"], States(t));
-        Assert.Contains("Cleared 6 days of screen time", t["screentime.clear"].Info);
-        Assert.True(t["screentime.clear"].Disabled);
+        Assert.Equal((true, "Cleared 6 days of screen time"), (t["screentime.clear"].Disabled, t["screentime.clear"].Info));   // what it did, alone
+        t.AdvanceMs(60_000);
+        Assert.Equal("Nothing is kept yet", t["screentime.clear"].Info);   // and once that is gone, why it is grey
     }
 
     [Fact]
