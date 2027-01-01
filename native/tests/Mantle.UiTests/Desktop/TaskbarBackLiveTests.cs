@@ -64,13 +64,28 @@ public class TaskbarBackLiveTests
         foreach (Match x in Regex.Matches(m.Log, @"[^\r\n]*the helper before this one[^\r\n]*")) Console.WriteLine("LOG " + x.Value);
     }
 
-    static void EndExplorer()
+    static int WorkBottom() { SystemParametersInfoW(0x30, 0, out var w, 0); return w.Bottom; }
+
+    static void PutBack(LiveShell m)
+    {
+        m.PickInTray("Put Windows back (keep Mantle open)");
+        Host.LogContains(() => m.Log, "mantle: restored: ", "Windows was not put back", 15000);
+        Console.WriteLine("LOG " + Regex.Match(m.Log, @"mantle: restored: [^\r\n]*").Value);
+    }
+
+    static void EndExplorer(LiveShell m)
     {
         int old = Win32.PidOf(GetShellWindow());
         using (var p = Process.GetProcessById(old)) { p.Kill(); p.WaitForExit(5000); }
         if (!Host.Until(() => GetShellWindow() != IntPtr.Zero, 20000)) Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true })?.Dispose();
         Assert.IsTrue(Host.Until(() => GetShellWindow() is var s && s != IntPtr.Zero && Win32.PidOf(s) != old, 30000), "Windows Explorer did not come back");
-        foreach (int s in new[] { 3, 7, 10 }) { Thread.Sleep(s * 1000); Say($"{s} s further after Windows Explorer came back"); }
+        bool again = Host.Until(() => Win32.TaskbarOnAutoHide() && WorkBottom() == FrameProbe.ScreenH, 10000);
+        Say("when Windows Explorer came back");
+        foreach (Match x in Regex.Matches(m.Log, @"[^\r\n]*(Explorer is back|taskbar hiding|tbhide)[^\r\n]*")) Console.WriteLine("LOG " + x.Value);
+        Assert.IsTrue(again, "10 s after Windows Explorer came back its taskbar is not on auto-hide again, or a maximised window stops short of the bottom: " + Tail(m));
+        Thread.Sleep(5000);
+        Say("5 s later");
+        Assert.IsTrue(Win32.TaskbarOnAutoHide() && WorkBottom() == FrameProbe.ScreenH, "the taskbar did not stay on auto-hide after Windows Explorer came back: " + Tail(m));
     }
 
     static void IsBack(LiveShell m, string after)
@@ -80,6 +95,8 @@ public class TaskbarBackLiveTests
         Host.Screenshot("taskbar-back");
         Assert.IsTrue(back, $"{after}: Windows' taskbar was always visible before Mantle and is {(Win32.TaskbarOnAutoHide() ? "left on auto-hide" : "not up")}. The note: {Note(m)}; the log's end: {Tail(m)}");
         StringAssert.Contains(Note(m), "\"autohide\":false", after + ": the recovery note still says the taskbar is changed");
+        Thread.Sleep(3000);
+        Say("3 s later");
     }
 
     [TestMethod, Timeout(300000)]
@@ -88,7 +105,7 @@ public class TaskbarBackLiveTests
         Before(false);
         using var m = Shell("tb-back");
         EndHelper(m);
-        m.PickInTray("Put Windows back (keep Mantle open)");
+        PutBack(m);
         IsBack(m, "after Put Windows back");
         Assert.IsFalse(m.Proc.HasExited, "Mantle was to stay open");
     }
@@ -111,8 +128,7 @@ public class TaskbarBackLiveTests
         Before(true);
         using var m = Shell("tb-owner");
         EndHelper(m);
-        m.PickInTray("Put Windows back (keep Mantle open)");
-        Host.LogContains(() => m.Log, "mantle: restored: ", "Windows was not put back", 15000);
+        PutBack(m);
         bool changed = Host.Until(() => !Win32.TaskbarOnAutoHide(), 4000);
         Say("after Put Windows back");
         Assert.IsFalse(changed, "the owner's auto-hide was turned off by Put Windows back. The note: " + Note(m));
@@ -129,8 +145,8 @@ public class TaskbarBackLiveTests
         Before(false);
         using var m = Shell("tb-explorer");
         EndHelper(m);
-        EndExplorer();
-        m.PickInTray("Put Windows back (keep Mantle open)");
+        EndExplorer(m);
+        PutBack(m);
         IsBack(m, "after Put Windows back");
     }
 }

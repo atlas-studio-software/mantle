@@ -65,6 +65,7 @@ public sealed class ShellGuard
     IDisposable? _ahRetry;
     int _ahTries;
     bool _quitting;
+    bool _live;   // a live start took the taskbar: only then does Explorer's return ask for it again
     bool? _lastRestoreDone;
     double _readyAt;
 
@@ -105,11 +106,22 @@ public sealed class ShellGuard
     /// <summary>The shell part of a live start, in main.js's order: taskbar auto-hide, edge clip, taskbar hiding.</summary>
     public async Task ApplyLiveAsync()
     {
+        _live = true;
         await ApplyAutohideAsync(fresh: true).ConfigureAwait(true);
         if (!_o.Dock) {
             await ApplyEdgeClipAsync().ConfigureAwait(true);
             await ApplyTbHideAsync(fresh: true).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>Explorer is back with a new taskbar, as its owner keeps it: auto-hide is asked for again, or a maximised window
+    /// stops short of the bottom by the taskbar's height. Only in a live run that took the taskbar, and never once Windows was put
+    /// back or a quit began. With the helper down nothing is asked: the next one's start does it (ApplyLiveAsync).</summary>
+    public async Task ExplorerBackAsync()
+    {
+        if (!_live || _o.Test || _quitting || Blocked() != null) return;
+        await ApplyAutohideAsync(fresh: true).ConfigureAwait(true);
+        if (!_quitting && _s.Current.Taskbar.Autohide) _o.Log("mantle: Explorer is back: its taskbar is on auto-hide again");
     }
 
     async Task ApplyAutohideAsync(bool fresh = false)

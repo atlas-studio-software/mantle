@@ -83,8 +83,16 @@ internal sealed class LiveShell : IDisposable
             return m == IntPtr.Zero ? null : Host.Uia.FromHandle(m).FindFirstDescendant(cf => cf.ByName(row));
         }, 5000);
         Assert.IsNotNull(item, $"the tray menu has no row '{row}'");
-        var r = item!.BoundingRectangle;
-        Hand.Click(r.X + r.Width / 2, r.Y + r.Height / 2);
+        // the pick is made only when the menu is gone: a menu just opened can still be without its final place, or not take the click yet
+        for (int go = 1; go <= 4; go++)
+        {
+            var r = item!.BoundingRectangle;
+            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            if (r.Width > 0 && r.Height > 0) Hand.Click(cx, cy);
+            if (Host.Until(() => !Win32.WindowsOf(Proc.Id).Any(h => Win32.ClassOf(h) == "#32768"), 1500)) return;
+            Console.WriteLine($"TRAY pick {go}: the menu is still open; the row was at {r}, a {Win32.ClassOf(FrameProbe.TopAt(cx, cy))} window is there, in front a {Win32.ClassOf(Win32.GetForegroundWindow())} window");
+        }
+        Assert.Fail($"the tray menu did not take a click on '{row}'");
     }
 
     /// Ended the way a person ends it; Windows is left exactly as Mantle left it. Dispose does the rest.

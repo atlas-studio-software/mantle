@@ -282,6 +282,8 @@ public partial class MantleApp : Application
             MoreReleases = () => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(appBar.Releases("Windows was put back"), Mantle.App.Surfaces.Desktop.DesktopSurface.Releases())),
         });
 
+        if (_window != null) _window.ExplorerBack = () => _ = _guard.ExplorerBackAsync();
+
         // ---- toasts wiring (lane native-osd-toasts): where a --live run keeps the banner record (notif-banners.json, through
         // the ONE write gate) and finds tools/restore-banners.ps1. ToastsFeature makes its owner only in a --live run.
         parts.Run("toasts", "Banners", () => {
