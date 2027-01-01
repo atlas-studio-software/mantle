@@ -27,7 +27,7 @@ public sealed partial class UsageFeature : IFeature
 {
     internal const long Period = 300_000, Late = 150_000, First = 15_000, FlushEvery = 300_000, NowFresh = 10_000, NowGap = 1_000, Day = 86_400_000;
     internal const int IconsMax = 64;
-    /// <summary>Pushed without content when the feature or one of its options was switched: whoever shows its state asks again.</summary>
+    /// <summary>Pushed without content when the feature has started, or it or one of its options was switched: whoever shows its state asks again.</summary>
     public const string ChangedEvent = "usage.changed";
     internal const string
         Off = "Power use and screen time is off: turn it on in Mantle's tray menu",
@@ -117,6 +117,7 @@ public sealed partial class UsageFeature : IFeature
         ctx.OnEnabled(_ => Changed());
         ctx.OnOption("*", (_, _) => Changed());
         Commands();
+        Tell();                                                      // a panel that asked before this was up asks again
         return default;
     }
 
@@ -205,8 +206,10 @@ public sealed partial class UsageFeature : IFeature
     {
         var o = Read();
         Post(() => { Apply(o); return Task.CompletedTask; });
-        _ctx.Broadcast(ChangedEvent, FeatureOptions.Parse("{}"));    // who asks now is answered after the step above
+        Tell();                                                      // who asks now is answered after the step above
     }
+
+    void Tell() => _ctx.Broadcast(ChangedEvent, FeatureOptions.Parse("{}"));
 
     void Start(Opts o)
     {

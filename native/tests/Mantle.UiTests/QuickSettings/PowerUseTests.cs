@@ -85,11 +85,11 @@ public class PowerUseTests
         {
             Has(dir, "qs: a --test run with MANTLE_TEST_QS", "the fixture was not taken", 15000);
             Has(dir, "pop-ups: the outside watch arms while one is open", "--test-popwatch did not arm the watch");
+            Has(dir, "qs: test: a made-up answer for usage.state", "the panel did not ask at its start whether power use is on");
             QsClick.Click(app.Find("bar.volume"));
             IntPtr h = IntPtr.Zero;
             Assert.IsTrue(Host.Until(() => FrameProbe.Showing(h = FrameProbe.Find(app.Proc.Id, "Mantle pop-up: Quick settings")), 5000), "quick settings did not open");
             Has(dir, "pop-up Quick settings: shown at", "quick settings never said it was on screen");
-            Has(dir, "qs: test: a made-up answer for usage.state", "the panel did not ask whether power use is on");
             return (app, dir, Host.Uia.FromHandle(h), h);
         }
         catch { app.Dispose(); throw; }
@@ -118,6 +118,8 @@ public class PowerUseTests
         var caption = El(w, "qs.power.caption");
         var foot = caption.BoundingRectangle;
         var win = w.BoundingRectangle;
+        var list = El(w, "qs.power.list").BoundingRectangle;   // as wide as the pane; the tabs' strip is 2 px narrower at each side
+        Assert.IsTrue(list.Left >= win.Left && list.Right <= win.Right && list.Top >= win.Top && list.Bottom <= win.Bottom, $"{state}: the list {list} is not inside the pop-up {win}");
         Assert.IsTrue(foot.Height > 0 && foot.Top > tabs.Bottom && foot.Bottom <= win.Bottom && !caption.IsOffscreen, $"{state}: the caption is not on screen: {foot} in {win}");
         int seen = 0;
         foreach (var e in w.FindAllDescendants())
@@ -128,10 +130,9 @@ public class PowerUseTests
             var r = e.BoundingRectangle;
             if (r.Width <= 0 || r.Height <= 0 || id == "qs.power.clear") continue;   // clear: its empty padding hangs out on purpose, its words do not
             seen++;
-            Assert.IsTrue(r.Left >= tabs.Left - 1 && r.Right <= tabs.Right + 1, $"{state}: {id} is cut: {r}, the pane is {tabs.Left} to {tabs.Right}");
+            Assert.IsTrue(r.Left >= list.Left - 1 && r.Right <= list.Right + 1, $"{state}: {id} is cut: {r}, the pane is {list.Left} to {list.Right}");
         }
         Assert.IsTrue(seen > 5, $"{state}: only {seen} parts of the view are there");
-        var list = El(w, "qs.power.list").BoundingRectangle;
         Assert.IsTrue(list.Top >= tabs.Bottom && list.Bottom <= foot.Top + 1, $"{state}: the list {list} runs over the tabs {tabs} or the caption {foot}");
     }
 
@@ -149,9 +150,31 @@ public class PowerUseTests
     public void The_row_is_there_only_while_power_use_is_on_and_warns_when_that_is_not_known()
     {
         {
-            var (app, _, w, _) = Open("power-row-on", "light", Answers(("usage.state", [On])));
+            var (app, dir, w, h) = Open("power-row-on", "light", Answers(("usage.state", [On])));
             using var a = app;
             Assert.AreEqual("What is using power", Help(El(w, "qs.power.row")));
+            // it was there in the first frame: the panel is as high as it was shown
+            Thread.Sleep(1000);
+            string log = FrameProbe.Log(dir);
+            Assert.IsFalse(log.Contains("pop-up Quick settings: resized to", StringComparison.Ordinal), "the panel changed its height after it was shown");
+            var shown = System.Text.RegularExpressions.Regex.Match(log, @"pop-up Quick settings: shown at -?\d+,-?\d+ \d+x(\d+)");
+            Assert.IsTrue(shown.Success, "the log does not say how high the panel was shown");
+            Assert.IsTrue(FrameProbe.GetWindowRect(h, out var r), "the panel's size could not be read");
+            Assert.AreEqual(int.Parse(shown.Groups[1].Value), r.Bottom - r.Top, "the panel is not as high as it was shown");
+        }
+        {
+            // switched off while the panel is open: nothing moves under the pointer, the row goes when the panel is closed
+            const string Gone = "qs: power use: the row is gone";
+            var (app, dir, w, h) = Open("power-row-goes", "light", Answers(("usage.state", [On]), ("usage.state:open", ["""{"ok":true,"on":false,"power":true}"""])));
+            using var a = app;
+            Has(dir, "qs: test: a made-up answer for usage.state:open", "the opening did not ask whether power use is on");
+            El(w, "qs.power.row");
+            Thread.Sleep(1000);
+            Assert.IsNotNull(Find(w, "qs.power.row"), "the row went away under the pointer");
+            Assert.IsFalse(FrameProbe.Log(dir).Contains(Gone, StringComparison.Ordinal), "the row was taken away while the panel was open");
+            QsClick.Click(app.Find("bar.volume"));
+            Assert.IsTrue(Host.Until(() => !FrameProbe.Showing(h), 5000), "quick settings did not close");
+            Has(dir, Gone, "the row stayed after the panel was closed");
         }
         {
             var (app, _, w, _) = Open("power-row-off", "light", Answers(("usage.state", ["""{"ok":true,"on":false,"power":true}"""])));

@@ -232,6 +232,21 @@ public class UsageFeatureTests
     });
 
     [Fact]
+    public void The_start_and_every_switch_tell_who_shows_its_state_to_ask_again() => T(async u =>
+    {
+        int Told() => u.R.Events.Published.Count(e => e.Name == UsageFeature.ChangedEvent);
+        await u.Start();
+        Assert.Equal(1, Told());                                                    // a panel that asked before it was up asks again
+        await u.Option("power", false);
+        Assert.Equal(2, Told());
+        await u.Option("screentime", true);
+        Assert.Equal(3, Told());
+        u.R.Host.SetEnabled("usage", false, "the test");
+        u.Loop.Drain();
+        Assert.Equal(4, Told());
+    });
+
+    [Fact]
     public void Power_use_off_deletes_its_history() => T(async u =>
     {
         await u.Start();

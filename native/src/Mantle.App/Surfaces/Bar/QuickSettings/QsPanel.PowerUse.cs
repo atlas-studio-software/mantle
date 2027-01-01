@@ -88,7 +88,7 @@ internal sealed partial class QsPanel
         if (_puRow == null || _puSub == null) return;
         var (show, bad, sub) = said;
         bool moved = show != (_puRow.Visibility == Visibility.Visible);
-        _puKnown = true;
+        _puKnown |= !bad;                                // "could not check" (Mantle's first moments) does not pin the row
         if (bad && !_puBad) _log("qs: power use: usage.state could not be read (the row says why)");
         if (moved) _log("qs: power use: the row " + (show ? "is there now" : "is gone"));
         _puBad = bad;
@@ -147,12 +147,13 @@ internal sealed partial class QsPanel
     JsonObject? _madeUp;
 
     /// A --test run with MANTLE_TEST_QS_ANSWERS (verb -> one reply, or a list given one after the other, the last one stays;
-    /// the history by "usage.power.history:<range>"): the made-up reply, or null when there is none for this verb.
+    /// the history by "usage.power.history:<range>"; "<verb>:open" goes first while the panel is open): the made-up reply, or null when there is none for this verb.
     JsonObject? MadeUp(string verb, JsonObject? args)
     {
         if (!_test || Environment.GetEnvironmentVariable("MANTLE_TEST_QS_ANSWERS") is not { Length: > 0 } json) return null;
         _madeUp ??= JsonNode.Parse(json) as JsonObject ?? [];
         string key = args?["range"] is JsonValue range ? verb + ":" + range : verb;
+        if (Open && _madeUp.ContainsKey(key + ":open")) key += ":open";   // how often it is asked before that is not the test's to know
         var said = _madeUp[key];
         if (said is JsonArray list) { said = list.Count > 0 ? list[0] : null; if (list.Count > 1) list.RemoveAt(0); }
         if (said is not JsonObject reply) return null;
