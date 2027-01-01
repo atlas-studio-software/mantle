@@ -172,6 +172,64 @@ public class ToastsCardTests : ClipsKit
         Says(app, "card -1 left (");
     }
 
+    /// Mantle's own card gets more words and its buttons while it is up, the lower of two and then the upper one: nothing is cut off and
+    /// the cards make room for each other.
+    [TestMethod]
+    [DataRow("light"), DataRow("dark")]
+    public void A_card_that_grows_while_it_is_up_keeps_its_words_and_makes_room(string theme)
+    {
+        const string body = "The first part is done. The second part went on for a while and then stopped. Nothing was lost on the way. Look at the list to see what is left, then choose whether to go on with it now or to leave it for later.";
+        static string Grown(string key, string title) => $$"""{"cmd":"testOwn","key":"{{key}}","title":"{{title}}","body":"{{body}}","actions":[{"id":"ok","label":"Go on","primary":true},{"id":"later","label":"Later"}]}""";
+        using BarApp app = Up("toastscard-grow-" + theme, theme,
+            Step("""{"cmd":"testOwn","key":"a","dnd":0,"quns":5,"title":"The first job","body":"Short."}"""),
+            Step("""{"cmd":"testOwn","key":"b","title":"The second job","body":"Short."}"""),
+            Grown("b", "The second job"), Grown("a", "The first job"));
+        Next(app, -1);
+        Next(app, -2);
+        Rectangle low = Still(app, "toast--2"), up = Still(app, "toast--1");
+        Fit("before");
+
+        Rectangle low2 = Grow(-2, low);
+        Fit("the lower one grew", -2);
+        Assert.AreEqual(low.Bottom, low2.Bottom, 2, "the lower card left its place at the corner");
+        Assert.AreEqual(up.Height, Still(app, "toast--1").Height, 2, "the card that did not change has another height");
+        Host.Screenshot("toasts-grown-lower-" + theme);
+
+        Grow(-1, up);
+        Fit("both grew", -2, -1);
+        Assert.AreEqual(low2, Still(app, "toast--2"), "the lower card moved while the one above it grew");
+        Host.Screenshot("toasts-grown-both-" + theme);
+
+        Rectangle Grow(long id, Rectangle was)
+        {
+            Second(app, "--test-surface=show:toasts");
+            Assert.IsTrue(Host.Until(() => Find(app, $"act-{id}-ok") != null, 6000), $"card {id} did not get its buttons:\n" + Said(app));
+            Rectangle now = Still(app, "toast-" + id);
+            Assert.IsTrue(now.Height > was.Height + 40, $"card {id} did not grow ({was.Height}, then {now.Height})");
+            return now;
+        }
+
+        void Fit(string when, params long[] grown)
+        {
+            Rectangle a = Still(app, "toast--1"), b = Still(app, "toast--2"), win = FrameProbe.ShownPart(Handle(app, Banners));
+            win.Inflate(1, 1);   // a card's edge may fall between two pixels
+            Assert.IsTrue(a.Bottom < b.Top, $"{when}: the cards overlap ({a}, {b})");
+            Assert.IsTrue(win.Contains(a) && win.Contains(b), $"{when}: a card is cut off by its window ({a}, {b} in {win})");
+            foreach (long id in grown)
+            {
+                Rectangle card = id == -1 ? a : b, last = default;
+                foreach (string part in new[] { "title-" + id, "body-" + id, $"act-{id}-ok", $"act-{id}-later" })
+                {
+                    Rectangle r = El(app, part).BoundingRectangle;
+                    Assert.IsTrue(!r.IsEmpty && card.Contains(r), $"{when}: {part} is not inside its card ({r} in {card})");
+                    Assert.IsTrue(part.EndsWith("-later", StringComparison.Ordinal) || r.Top >= last.Bottom - 1, $"{when}: {part} lies over what is above it ({r}, {last})");
+                    last = r;
+                }
+                Assert.AreEqual(body, El(app, "body-" + id).Name, $"{when}: the words of card {id} are not the new ones");
+            }
+        }
+    }
+
     /// An alarm card (what a finished timer shows), made up: a title of many lines, the line that is its time, the buttons that rest
     /// while one is answered, a refusal and a lost link in words. TIMER-062, 069, 070, 071, 077, 078, 079.
     [TestMethod]
