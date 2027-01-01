@@ -53,6 +53,7 @@ internal sealed partial class SettingsSurface
             ThemeCardsRow => new ThemeCtl(this, v),
             FontListRow f => new FontCtl(this, v, f),
             HomeTilesRow => new HomeCtl(this, v),
+            ColumnsRow => new ColumnsCtl(this, v),
             _ => new StatusCtl(this, v),
         };
         kept[v.Id] = c;

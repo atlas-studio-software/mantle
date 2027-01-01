@@ -262,6 +262,9 @@ internal sealed partial class SettingsSurface
             string _rowSig = "";
             bool _narrow;
             public ItemView? V;
+            /// The picture as it was read, so an item drawn again for a new number does not blink back to its icon.
+            string? _picSrc;
+            ImageSource? _pic;
 
             public ItemBox(ListCtl l)
             {
@@ -292,13 +295,15 @@ internal sealed partial class SettingsSurface
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                if (SettingsLook.Glyph(i.Icon) is { } icon) g.Children.Add(S.Glyph(icon));
+                if (i.Picture != null) g.Children.Add(Face(i));
+                else if (SettingsLook.Glyph(i.Icon) is { } icon) g.Children.Add(S.Glyph(icon));
 
                 var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(i.Icon == null ? -14 : 0, 0, 0, 0) };
                 var name = S.Words(i.Label);
                 if (i.Mono) name.FontFamily = new FontFamily("Cascadia Mono, Consolas");
                 text.Children.Add(name);
                 if (!string.IsNullOrEmpty(i.Help)) text.Children.Add(S.Words(i.Help, 12, "LvBarInk2"));
+                if (i.Share is { } share) text.Children.Add(Part(share, i.ShareName));
                 TextBlock? why = null;
                 foreach (var line in SettingsLook.Lines(v.Reason)) { var t = S.Words(line, 12, "LvBarWarn"); why ??= t; AutomationProperties.SetAutomationId(t, "settings.why." + v.Id); text.Children.Add(t); }
                 foreach (var line in SettingsLook.Lines(v.Info)) text.Children.Add(S.Words(line, 12, "LvBarInk2"));
@@ -314,6 +319,7 @@ internal sealed partial class SettingsSurface
                     var val = S.Words(i.Value, 12, "LvBarInk2");
                     if (i.Mono) val.FontFamily = new FontFamily("Cascadia Mono, Consolas");
                     val.MaxWidth = 260; val.TextAlignment = TextAlignment.Right;
+                    if (i.Share != null) val.MinWidth = 96;                  // the bars of a list are as long as each other
                     AutomationProperties.SetAutomationId(val, "settings.value." + v.Id);
                     Grid.SetColumn(val, 2);
                     g.Children.Add(val);
@@ -346,6 +352,35 @@ internal sealed partial class SettingsSurface
                 if (!string.IsNullOrEmpty(focus)) { _head.UpdateLayout(); (ById(_head, focus) as Control)?.Focus(FocusState.Programmatic); }
                 if (old != null && old.Reason != v.Reason && why != null) Announce(why);
                 PutRows(v, opened: old != null && old.Rows.Count == 0 && focus != null);
+            }
+
+            /// The item's own small picture where its icon would be; the icon stays until there is one, and when there is none.
+            FrameworkElement Face(ListItem i)
+            {
+                var box = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+                if (SettingsLook.Glyph(i.Icon) is { } icon) box.Children.Add(S.Glyph(icon));
+                void draw(ImageSource pic)
+                {
+                    var image = new Image { Source = pic, Stretch = Stretch.Uniform };
+                    AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);   // the name beside it says it
+                    box.Children.Clear(); box.Children.Add(image);
+                }
+                string? src = i.Picture;
+                if (_picSrc == src && _pic != null) { draw(_pic); return box; }
+                _picSrc = src; _pic = null;
+                Picture(src, 16, pic => { if (_picSrc == src) { _pic = pic; draw(pic); } }, () => { });
+                return box;
+            }
+
+            /// How much of the whole it is: the thin bar of a status row (StatusCtl.Used).
+            LauncherGrid Part(double share, string? name)
+            {
+                share = Math.Clamp(share, 0, 1);
+                var bar = new LauncherGrid(AutomationControlType.ProgressBar) { Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 2), Background = S.B("LvBarFillOn") };
+                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
+                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - share, GridUnitType.Star) });
+                bar.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = S.B(OwnedInk.AccentKey), MinWidth = share > 0 ? 4 : 0 });
+                return Named(bar, "settings.share." + V!.Id, name ?? "");
             }
 
             void PutRows(ItemView v, bool opened)
