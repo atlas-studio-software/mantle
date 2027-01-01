@@ -38,7 +38,7 @@ public class PowerUseTests
          "rows":[{"key":"a","kind":"app","name":"Example Editor","path":"C:\\Apps\\editor.exe","share":0.3,"wh":2.2},
                  {"key":"b","kind":"app","name":"Example Player","path":"C:\\Apps\\player.exe","share":0.2,"wh":1.4},
                  {"key":"windows","kind":"windows","name":"Windows","path":null,"share":0.1,"wh":0.7}],
-         "totals":{"chipWh":7.2,"totalWh":null,"totalWhy":"Only on battery"}}
+         "totals":{"chipWh":7.2,"totalWh":null,"totalWhy":"Only on battery"} }
         """;
     }
 
