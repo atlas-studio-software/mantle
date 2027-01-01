@@ -110,7 +110,7 @@ public sealed partial class UsageFeature : IFeature
 
         ctx.Platform.On("usage", e => Post(() => OnEvent(EventOf(e.Body))));
         ctx.Platform.On("battery", e => { if (Text(e.Body, "via") == "ac") Post(() => { _acFlip = true; return Task.CompletedTask; }); });
-        ctx.Platform.OnStatus(s => { bool ready = s.Ready; Post(() => { _ready = ready; if (!ready) { _watchSent = null; _mayWatch = false; } return Task.CompletedTask; }); });
+        ctx.Platform.OnStatus(s => { bool ready = s.Ready; Post(() => { _ready = ready; if (!ready) Away(); return Task.CompletedTask; }); });
         ctx.Platform.OnReady(() => { var o = Read(); Post(() => OnHelper(o)); });
         ctx.OnEnabled(_ => Changed());
         ctx.OnOption("*", (_, _) => Changed());
@@ -218,6 +218,14 @@ public sealed partial class UsageFeature : IFeature
         _watchSent = null;
         Apply(o);
         return RefreshFg(restarted: true);
+    }
+
+    /// <summary>The helper is gone: nobody sees what is in front, so nothing counts until it is back and says so (Electron counted on).</summary>
+    void Away()
+    {
+        _watchSent = null;
+        _mayWatch = false;
+        if (!_stopped) _st.Apply(new("shell"), Now());
     }
 
     /// <summary>The switches as they are now. Harmless when nothing changed.</summary>
@@ -407,7 +415,7 @@ public sealed partial class UsageFeature : IFeature
     {
         if (_stopped || !_o.Counts || !_ready) return;
         var r = await Call("usage.fg");
-        if (_stopped || !_o.Counts) return;
+        if (_stopped || !_o.Counts || !_ready) return;
         if (!r.Ok) { Refused(r, "usage.fg"); return; }
         Answered("usage.fg");
         var ev = EventOf(r.Result);

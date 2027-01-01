@@ -63,8 +63,8 @@ public sealed partial class UsageFeature
         var v = _st.View(now);
         var notes = StoreNotes("Screen").ToList();
         if (_o.ScreenTime) {
-            if ((_healthCmds ?? _watchWhy) is { } why) notes.Add(why);
-            if (_watchNote != null) notes.Add(_watchNote);
+            if ((_ready ? _healthCmds ?? _watchWhy : Restarting) is { } why) notes.Add(why);
+            if (_ready && _watchNote != null) notes.Add(_watchNote);
         }
         static JsonObject Of(ScreenDayView d)
         {

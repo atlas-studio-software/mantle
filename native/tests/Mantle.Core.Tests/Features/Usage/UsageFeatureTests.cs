@@ -479,4 +479,177 @@ public class UsageFeatureTests
         var before = get["days"]!.AsArray().Single(d => (string?)d!["date"] == "2026-11-07")!;
         Assert.Equal(600, (long)before["totalSec"]!);
     });
+
+    // ---- 3. the helper ----------------------------------------------------------------------------------------------------------
+
+    const string Restarting = "Mantle's helper program is restarting; try again in a moment";
+    static string[] Notes(JsonObject get) => get["notes"]!.AsArray().Select(n => (string)n!).ToArray();
+    static void Gone(U u) { u.R.Platform.SetStatus(PlatformState.Down, "the helper stopped"); u.Loop.Drain(); }
+    static void Back(U u) { u.R.Platform.Start(); u.Loop.Drain(); }
+
+    [Fact]
+    public void While_the_helper_is_away_nothing_counts_and_the_watch_is_sent_again() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(4);
+        Gone(u);
+        u.Minutes(20);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((240L, null), (Total(get), Current(get)));                     // to the moment it went: nobody saw what came after
+        Assert.Equal([Restarting], Notes(get));
+        u.InFront();
+        Back(u);
+        Assert.Equal(["on:5", "on:5"], u.Watches);
+        u.Minutes(3);
+        get = await u.Do("screentime.get");
+        Assert.Equal((420L, 420L, Secret), (Total(get), Seconds(get, Secret), Current(get)));
+        Assert.Empty(Notes(get));
+    });
+
+    [Fact]
+    public void Another_app_in_front_when_the_helper_is_back_counts_from_then_on() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(4);
+        Gone(u);
+        u.Minutes(20);
+        u.InFront(Other, 300);
+        Back(u);
+        u.Minutes(2);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((240L, 120L), (Seconds(get, Secret), Seconds(get, Other)));
+    });
+
+    [Fact]
+    public void Switched_on_while_the_helper_is_away_the_app_it_saw_last_is_not_counted() => T(async u =>
+    {
+        await u.Start();
+        u.Fg();
+        u.Minutes(4);
+        Gone(u);
+        await u.Option("screentime", true);
+        u.Minutes(20);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((0L, null), (Total(get), Current(get)));
+        u.InFront(Other, 300);
+        Back(u);
+        u.Minutes(1);
+        get = await u.Do("screentime.get");
+        Assert.Equal((0L, 60L), (Seconds(get, Secret), Seconds(get, Other)));
+    });
+
+    [Fact]
+    public void Switched_off_while_the_helper_is_away_the_new_one_is_asked_nothing() => T(async u =>
+    {
+        await u.Start(options: [("screentime", true), ("power", false)]);
+        Gone(u);
+        await u.Option("screentime", false);
+        int calls = u.R.Platform.Calls.Count;
+        Back(u);
+        u.Minutes(60 * 25);
+        Assert.Equal(calls, u.R.Platform.Calls.Count);
+    });
+
+    [Theory]
+    [InlineData("lock", "locked", Secret, null)]                                    // a real app in front: the unlock was missed
+    [InlineData("lock", "locked", "LockApp.exe", "locked")]                         // still the lock screen
+    [InlineData("lock", "locked", "", "locked")]                                    // nothing to be seen: it may still be locked
+    [InlineData("suspend", "asleep", Secret, null)]                                 // it answers, so the PC is awake
+    [InlineData("suspend", "asleep", "", null)]
+    public void A_missed_unlock_or_wake_up_is_made_up_for_when_the_helper_is_back(string kind, string paused, string front, string? after) => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(4);
+        u.Event($$"""{"kind":"{{kind}}"}""");
+        Gone(u);
+        u.Minutes(10);
+        Assert.Equal(paused, Paused(await u.Do("screentime.get")));
+        if (front != "") u.InFront(front, 300, front == Secret ? Product : "Lock");
+        Back(u);
+        u.Minutes(2);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((after, 240L + (front == Secret ? 120 : 0)), (Paused(get), Total(get)));
+    });
+
+    [Fact]
+    public void An_answer_that_was_on_its_way_when_the_helper_went_starts_no_count() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.InFront();
+        var go = u.R.Platform.Hold("usage.fg");
+        u.Event("""{"kind":"unlock"}""");
+        Gone(u);
+        go();
+        u.Loop.Drain();
+        u.Minutes(10);
+        Assert.Equal(0, Total(await u.Do("screentime.get")));
+    });
+
+    [Fact]
+    public void An_old_helper_is_said_in_words_and_the_card_is_right_again_with_a_new_one() => T(async u =>
+    {
+        const string old = "Mantle's helper program is older than this feature; restart Mantle";
+        foreach (string v in new[] { "usage.watch", "usage.fg", "usage.sample" }) u.Helper(v, PlatformOutcome.Failed, "unknown command: " + v);
+        await u.Start(options: ("screentime", true));
+        Assert.Equal("False: " + old, u.Healths[^1]);
+        Assert.Equal(old, (string?)(await u.Do("state"))["reason"]);
+        Assert.Equal(old, (string?)(await u.Do("power.now"))["reason"]);
+        Assert.Equal([old], Notes(await u.Do("screentime.get")));
+        Gone(u);
+        u.Ready();
+        Back(u);
+        Assert.Equal("True: working", u.Healths[^1]);
+        Assert.Null((await u.Do("state"))["reason"]);
+        Assert.Empty(Notes(await u.Do("screentime.get")));
+    });
+
+    [Fact]
+    public void A_passive_helper_is_a_test_run_and_no_fault_of_the_feature() => T(async u =>
+    {
+        const string test = "This is a test run: the helper program does not watch Windows";
+        foreach (string v in new[] { "usage.watch", "usage.fg", "usage.sample" }) u.Helper(v, PlatformOutcome.Failed, v + " is refused in passive mode");
+        await u.Start(options: ("screentime", true));
+        Assert.Equal(test, (string?)(await u.Do("power.now"))["reason"]);
+        Assert.Equal([test], Notes(await u.Do("screentime.get")));
+        Assert.DoesNotContain(u.Healths, h => h.StartsWith("False", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_late_answer_has_its_own_words_and_the_same_failure_is_logged_once() => T(async u =>
+    {
+        int Logged() => u.R.Lines.Count(l => l.Contains("usage.sample failed", StringComparison.Ordinal));
+        await u.Start();
+        u.Helper("usage.sample", PlatformOutcome.TimedOut, "no reply to \"usage.sample\" within 8000ms");
+        Assert.Equal("Windows did not answer in time; try again in a moment", (string?)(await u.Do("power.now"))["reason"]);
+        u.Minutes(60);
+        Assert.Equal(1, Logged());
+        u.Helper("usage.sample", PlatformOutcome.Failed, "access is denied");         // another failure is news
+        Assert.Equal("Windows did not hand over the reading; try again in a moment", (string?)(await u.Do("power.now"))["reason"]);
+        Assert.Equal(2, Logged());
+        u.Ready();
+        u.Minutes(5);
+        u.Helper("usage.sample", PlatformOutcome.Failed, "access is denied");         // and so is the same one after it had gone
+        u.Minutes(30);
+        Assert.Equal(3, Logged());
+        Gone(u);
+        Assert.Equal(Restarting, (string?)(await u.Do("power.now"))["reason"]);
+        Assert.Equal(3, Logged());
+    });
+
+    [Fact]
+    public void A_watch_that_failed_is_asked_again_at_the_next_beat() => T(async u =>
+    {
+        u.Helper("usage.watch", PlatformOutcome.TimedOut, "no reply to \"usage.watch\" within 4000ms");
+        await u.Start(options: ("screentime", true));
+        Assert.Equal(["Windows did not answer in time; try again in a moment"], Notes(await u.Do("screentime.get")));
+        u.Ready();
+        u.Minutes(6);
+        Assert.Equal(["on:5", "on:5"], u.Watches);
+        Assert.Empty(Notes(await u.Do("screentime.get")));
+        await u.Option("idleMin", 9);
+        Assert.Equal("on:9", u.Watches[^1]);
+    });
 }
