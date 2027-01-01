@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -148,9 +149,31 @@ public class PowerUseViewTests
         Assert.Equal([null, 6.5, 2.5, null], v.Bars.Select(b => b.TotalWh));            // on mains a total is not believed
         Assert.Equal([(false, false), (false, false), (true, false), (true, true)], v.Bars.Select(b => (b.Part, b.None)));
         Assert.Equal(["9 am", "10 am", "11 am", "12 pm"], v.Bars.Select(b => b.Label));
-        Assert.Equal([false, false, false, true], v.Bars.Select(b => b.Tick));
+        Assert.Equal([true, false, false, true], v.Bars.Select(b => b.Tick));             // the first, the last and every sixth
+        Assert.Equal([false, false, false, true], v.Bars.Select(b => b.Sixth));
         Assert.Equal(["9 am: processor 4.2 Wh", "10 am: processor 2.0 Wh, whole PC 6.5 Wh", "11 am: processor 1.0 Wh, whole PC 2.5 Wh (partly recorded)", "12 pm: processor 0 Wh (not recorded)"],
             v.Bars.Select(b => b.Tip));
+    }
+
+    [Fact]
+    public void A_few_hours_without_a_sixth_one_still_name_the_first_and_the_last()
+    {
+        string Hour(int i) => H(i, "\"chipWh\":1,\"power\":\"ac\",\"covered\":1");
+        Assert.Equal([true, false, true], History("{\"hours\":[" + Hour(-1) + "," + Hour(0) + "," + Hour(1) + "]}").Bars.Select(b => b.Tick));   // 8, 9, 10
+        Assert.Equal([true], History("{\"hours\":[" + Hour(0) + "]}").Bars.Select(b => b.Tick));
+    }
+
+    [Fact]
+    public void Hour_names_never_touch_and_the_sixth_ones_go_first()
+    {
+        static IReadOnlyList<bool> Shown(params (double Left, double Width, bool Sixth)[] names) => PowerUseView.NamesShown(names);
+        Assert.Equal([false, true, true], Shown((0, 20, false), (25, 20, true), (100, 20, false)));   // 5 px from a sixth one
+        Assert.Equal([true, true, true], Shown((0, 20, false), (26, 20, true), (100, 20, false)));    // 6 px is enough
+        Assert.Equal([true, true, false], Shown((0, 20, false), (60, 20, true), (85, 20, false)));    // the last one gives way too
+        Assert.Equal([true, false], Shown((0, 20, false), (22, 20, false)));                          // two bars close together: the first
+        Assert.Equal([false, true, true], Shown((0, 20, false), (10, 20, true), (36, 20, false)));    // a hidden first one is in nobody's way
+        Assert.Equal([true], Shown((0, 20, false)));
+        Assert.Empty(Shown());
     }
 
     [Fact]

@@ -24,8 +24,9 @@ public sealed record PowerUseRow(string Key, string Kind, string Name, string? P
 public sealed record PowerNowTab(PowerUseKind Kind, string Title, string Why, string Big, string Line, string Sub, string Chip, bool ChipIsWhy,
     string ShareOf, IReadOnlyList<PowerUseRow> Rows, string Caption, IReadOnlyList<string> Notes);
 
-/// <summary>One hour. The heights are 0..1 of the tallest; TotalWh is null where Windows did not report the whole PC.</summary>
-public sealed record PowerUseBar(string Label, double ChipWh, double? TotalWh, double ChipHigh, double TotalHigh, bool Part, bool None, string Tip, bool Tick);
+/// <summary>One hour. The heights are 0..1 of the tallest; TotalWh is null where Windows did not report the whole PC.
+/// Tick: the hour is named under the chart when there is room (NamesShown); Sixth: it is one of the every-sixth hours, which go first.</summary>
+public sealed record PowerUseBar(string Label, double ChipWh, double? TotalWh, double ChipHigh, double TotalHigh, bool Part, bool None, string Tip, bool Tick, bool Sixth);
 
 /// <summary>The Today and Last 24 h tabs. Busiest is the chart's name, ChartMore what else it shows.</summary>
 public sealed record PowerHistoryTab(PowerUseKind Kind, string Title, string Why, IReadOnlyList<PowerUseBar> Bars, bool AnyTotal, bool AnyPart, string Busiest, string ChartMore,
@@ -165,7 +166,7 @@ public static class PowerUseView
         static string At(DateTimeOffset t) => ScreenTimeWords.Hour(t.Hour);
         var bars = read.Select((h, i) => new PowerUseBar(At(h.At), h.Chip, h.Total, High(h.Chip), High(h.Total ?? 0), h.Covered < 1, h.Covered <= 0,
             $"{At(h.At)}: processor {Wh(h.Chip)}{(h.Total is { } t ? ", whole PC " + Wh(t) : "")}{(h.Covered <= 0 ? " (not recorded)" : h.Covered < 1 ? " (partly recorded)" : "")}",
-            h.At.Hour % 6 == 0)).ToArray();
+            i == 0 || i == read.Length - 1 || h.At.Hour % 6 == 0, h.At.Hour % 6 == 0)).ToArray();
 
         int onBattery = read.Count(h => h.Total != null), part = read.Count(h => h.Covered < 1);
         var top = read.MaxBy(h => h.Chip);
@@ -178,6 +179,18 @@ public static class PowerUseView
             "Processor " + Or(Wh(Num(totals?["chipWh"])), "not measured") + (whole != null ? " · Whole PC " + Wh(whole) : ""),
             whole != null ? "" : Or(QsParts.Str(totals?["totalWhy"]), UsageWords.OnMains),
             ShareWords(r["shareOf"]), Str(r["perAppWhy"]), Rows(r, x => About(Wh(Num(x["wh"])))), Caption(r), Notes(r));
+    }
+
+    /// <summary>The least room between two hour names under the chart, in px.</summary>
+    public const double NameGap = 6;
+
+    /// <summary>Which hour names stand under the chart, so that no two touch: the every-sixth hours first, then the others from the left where there is room.</summary>
+    public static IReadOnlyList<bool> NamesShown(IReadOnlyList<(double Left, double Width, bool Sixth)> names)
+    {
+        var shown = new bool[names.Count];
+        foreach (int i in Enumerable.Range(0, names.Count).OrderByDescending(i => names[i].Sixth))
+            shown[i] = !names.Where((n, j) => shown[j] && n.Left < names[i].Left + names[i].Width + NameGap && names[i].Left < n.Left + n.Width + NameGap).Any();
+        return shown;
     }
 
     /// <summary>usage.power.clear's answer in words.</summary>

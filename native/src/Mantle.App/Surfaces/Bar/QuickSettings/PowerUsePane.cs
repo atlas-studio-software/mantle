@@ -70,7 +70,7 @@ internal sealed class PowerUsePane
     readonly Button _again, _clear, _keep, _yes;
     readonly Canvas _bars = new() { Height = ChartHigh }, _hours = new() { Height = 16, Margin = new Thickness(0, 3, 0, 0) };
     readonly StackPanel _keyTotal, _keyPart;
-    readonly List<(Grid Col, TextBlock? Hour)> _cols = [];
+    readonly List<(Grid Col, TextBlock? Hour, bool Sixth)> _cols = [];
     readonly List<Line> _rows = [];
     readonly List<TextBlock> _noteLines = [];
 
@@ -382,7 +382,7 @@ internal sealed class PowerUsePane
     /// One accent for the whole chart; what stands behind or was partly recorded is softer, as the key shows.
     void DrawBars()
     {
-        foreach (var (_, hour) in _cols) if (hour != null) _inks.Remove(hour);
+        foreach (var (_, hour, _) in _cols) if (hour != null) _inks.Remove(hour);
         _bars.Children.Clear(); _hours.Children.Clear(); _cols.Clear();
         if (Range == null || _histView is not { Kind: PowerUseKind.Ok } h) return;
         foreach (var bar in h.Bars) {
@@ -394,7 +394,7 @@ internal sealed class PowerUsePane
             _bars.Children.Add(col);
             TextBlock? hour = null;
             if (bar.Tick) { hour = Text(bar.Label, 10, "LgInk3"); hour.TextWrapping = TextWrapping.NoWrap; Raw(hour); _hours.Children.Add(hour); }
-            _cols.Add((col, hour));
+            _cols.Add((col, hour, bar.Sixth));
         }
         PlaceBars();
 
@@ -407,14 +407,21 @@ internal sealed class PowerUsePane
         double wide = _chart.ActualWidth;
         if (_cols.Count == 0 || wide <= 0) return;
         double each = Math.Clamp((wide - BarGap * (_cols.Count - 1)) / _cols.Count, 1, BarWidest);
+        List<TextBlock> hours = [];
+        List<(double Left, double Width, bool Sixth)> names = [];
         for (int i = 0; i < _cols.Count; i++) {
             double x = i * (each + BarGap);
             _cols[i].Col.Width = each;
             Canvas.SetLeft(_cols[i].Col, x);
             if (_cols[i].Hour is not { } t) continue;
+            t.Visibility = Visibility.Visible;   // a hidden one measures as nothing
             t.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            Canvas.SetLeft(t, Math.Clamp(x + (each - t.DesiredSize.Width) / 2, 0, Math.Max(0, wide - t.DesiredSize.Width)));
+            double left = Math.Clamp(x + (each - t.DesiredSize.Width) / 2, 0, Math.Max(0, wide - t.DesiredSize.Width));
+            Canvas.SetLeft(t, left);
+            hours.Add(t); names.Add((left, t.DesiredSize.Width, _cols[i].Sixth));
         }
+        var shown = PowerUseView.NamesShown(names);
+        for (int i = 0; i < hours.Count; i++) Show(hours[i], shown[i]);
     }
 
     Line MakeLine(int i)
