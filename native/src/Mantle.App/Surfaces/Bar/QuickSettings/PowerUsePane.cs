@@ -45,6 +45,7 @@ internal sealed class PowerUsePane
         public required Grid Share;
         public required ColumnDefinition Full, Rest;
         public string? Path;
+        public bool IsApp;
     }
 
     readonly Func<string, Brush> _b;
@@ -458,9 +459,8 @@ internal sealed class PowerUsePane
         Show(l.Share, r.Share != null);
         double s = r.Share ?? 0;
         l.Full.Width = new GridLength(s, GridUnitType.Star); l.Rest.Width = new GridLength(1 - s, GridUnitType.Star);
-        l.Path = r.Path;
+        l.Path = r.Path; l.IsApp = r.IsApp;
         PutIcon(l);
-        if (!r.IsApp) Show(l.NoIcon, false);   // "Other" and its like are no app: no square that waits for a picture
     }
 
     void PutIcon(Line l)
@@ -468,7 +468,7 @@ internal sealed class PowerUsePane
         var pic = l.Path != null ? _pics.GetValueOrDefault(l.Path) : null;
         if (!ReferenceEquals(l.Icon.Source, pic)) l.Icon.Source = pic;
         Show(l.Icon, pic != null);
-        Show(l.NoIcon, pic == null);
+        Show(l.NoIcon, pic == null && l.IsApp);   // "Other" and its like are no app: no square that waits for a picture
     }
 
     // ------------------------------------------------------------------ clearing the history

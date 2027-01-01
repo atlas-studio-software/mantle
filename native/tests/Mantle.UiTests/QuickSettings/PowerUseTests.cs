@@ -36,7 +36,7 @@ public class PowerUseTests
          "hours":[{"t":{{T(8)}},"chipWh":2.0,"totalWh":null,"power":"ac","covered":1},{"t":{{T(9)}},"chipWh":4.2,"totalWh":6.5,"power":"battery","covered":1},
                   {"t":{{T(10)}},"chipWh":1.0,"totalWh":2.5,"power":"mixed","covered":0.5},{"t":{{T(11)}},"chipWh":0,"totalWh":null,"power":"ac","covered":0}],
          "rows":[{"key":"a","kind":"app","name":"Example Editor","path":"C:\\Apps\\editor.exe","share":0.3,"wh":2.2},
-                 {"key":"b","kind":"app","name":"Example Player","path":"C:\\Apps\\player.exe","share":0.2,"wh":1.4},
+                 {"key":"b","kind":"app","name":"Example Player","path":"C:\\Apps\\player-today.exe","share":0.2,"wh":1.4},
                  {"key":"windows","kind":"windows","name":"Windows","path":null,"share":0.1,"wh":0.7}],
          "totals":{"chipWh":7.2,"totalWh":null,"totalWhy":"Only on battery"} }
         """;
@@ -136,6 +136,22 @@ public class PowerUseTests
         Assert.IsTrue(list.Top >= tabs.Bottom && list.Bottom <= foot.Top + 1, $"{state}: the list {list} runs over the tabs {tabs} or the caption {foot}");
     }
 
+    const int SquareSeen = 9;
+
+    /// How much the icon's column of a line differs from the gap beside it, at the most (the three colours added up).
+    static int Square(AutomationElement w, string id)
+    {
+        var r = El(w, id).BoundingRectangle;
+        double s = El(w, "qs.power.list").BoundingRectangle.Width / 344.0;
+        int wide = (int)(22 * s), most = 0;
+        var px = Win32.Grab(r.Left, r.Top, wide, r.Height);
+        for (int y = 0; y < r.Height; y++) {
+            int a = (y * wide + (int)(9 * s)) * 4, b = (y * wide + (int)(21 * s)) * 4;
+            most = Math.Max(most, Math.Abs(px[a] - px[b]) + Math.Abs(px[a + 1] - px[b + 1]) + Math.Abs(px[a + 2] - px[b + 2]));
+        }
+        return most;
+    }
+
     /// Scrolled to its end, <paramref name="id"/> is inside the list.
     static void Reaches(AutomationElement w, string id)
     {
@@ -159,8 +175,8 @@ public class PowerUseTests
             Assert.IsFalse(log.Contains("pop-up Quick settings: resized to", StringComparison.Ordinal), "the panel changed its height after it was shown");
             var shown = System.Text.RegularExpressions.Regex.Match(log, @"pop-up Quick settings: shown at -?\d+,-?\d+ \d+x(\d+)");
             Assert.IsTrue(shown.Success, "the log does not say how high the panel was shown");
-            Assert.IsTrue(FrameProbe.GetWindowRect(h, out var r), "the panel's size could not be read");
-            Assert.AreEqual(int.Parse(shown.Groups[1].Value), r.Bottom - r.Top, "the panel is not as high as it was shown");
+            // its region, not its window (that has room below for the motion); the region is the panel and 1 px around it
+            Assert.AreEqual(int.Parse(shown.Groups[1].Value), FrameProbe.ShownPart(h).Height, 2, "the panel is not as high as it was shown");
         }
         {
             // switched off while the panel is open: nothing moves under the pointer, the row goes when the panel is closed
@@ -244,6 +260,11 @@ public class PowerUseTests
         Says(w, "qs.power.item.2", "Windows, 10 %, ~0.7 Wh");
         Gone(w, "qs.power.item.3", "a line of Now is left over on Today");
         NothingCut(w, "Today");
+        // Today has an app Now had not, so icons are asked for again: that must not give Windows, which is no app, a square
+        Assert.IsTrue(Host.Until(() => FrameProbe.Count(dir, "qs: test: a made-up answer for usage.icons") >= 2, 5000), "Today did not ask for the icon of its new app");
+        Thread.Sleep(400);
+        Assert.IsTrue(Square(w, "qs.power.item.0") > SquareSeen, $"no square stands for an app without an icon ({Square(w, "qs.power.item.0")})");
+        Assert.IsTrue(Square(w, "qs.power.item.2") <= SquareSeen, $"Windows has an app's square ({Square(w, "qs.power.item.2")})");
         Host.Screenshot("qs-power-today-" + theme);
 
         // ---- Last 24 h: nothing recorded
