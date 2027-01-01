@@ -33,6 +33,19 @@ if ($LASTEXITCODE -ne 0) { Write-Output 'GROW: FAILED (build)'; exit 1 }
 & $exe look $Looks (Join-Path $dir 'db')
 if ($LASTEXITCODE -ne 0) { Write-Output 'GROW: FAILED (look)'; exit 1 }
 if ($Live) {
+  if (-not $env:GITHUB_ACTIONS) { Write-Output 'GROW: refused (-Live posts and reads notifications: the throwaway cloud PC only)'; exit 2 }
+  # ten made-up notifications, so the list that is read again has something in it
+  $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+  $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+  $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe')
+  1..10 | ForEach-Object {
+    $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>Made up $_</text><text>A line for the measurement</text></binding></visual></toast>")
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $x
+    $toast.Tag = "made$_"
+    $notifier.Show($toast)
+  }
+  Write-Output ('GROW: notifications are ' + $notifier.Setting + ' for the ten made-up ones')
   $psi = New-Object Diagnostics.ProcessStartInfo $exe, ('live "' + (Join-Path $dir 'live.txt') + '"')
   $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
   $p = [Diagnostics.Process]::Start($psi)

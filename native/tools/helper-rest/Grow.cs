@@ -7,6 +7,7 @@
 //   Grow.exe live <out file>         the whole helper (--passive), then the pieces that need Windows itself. Runner only.
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -27,26 +28,43 @@ namespace Mantle {
       return 2;
     }
 
-    /// Runs `one` n times and says what it cost: memory before, after, and after a full collection (what is left then is held
-    /// for good; what a collection gives back only waited for one), and processor time for each.
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr p, out ulong cycles);
+    static double _perMs;                                // processor cycles a millisecond, from a short spin
+
+    /// Processor time this process has used, in ms. Counted in cycles: the ordinary counter moves in 15.6 ms steps and
+    /// misses most of what runs for a moment ten times a second.
+    static double CpuMs() {
+      ulong c0, c1;
+      if (_perMs == 0) {
+        QueryProcessCycleTime(GetCurrentProcess(), out c0);
+        var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < 300) { }
+        QueryProcessCycleTime(GetCurrentProcess(), out c1);
+        _perMs = (c1 - c0) / sw.Elapsed.TotalMilliseconds;
+      }
+      QueryProcessCycleTime(GetCurrentProcess(), out c0);
+      return c0 / _perMs;
+    }
+
+    /// Runs `one` n times, then 2n times more, and says what each block cost: memory after a full collection, so what is
+    /// left is held for good. Something taken ONCE is in the first block only; something that GROWS is in both, twice as
+    /// much in the second. The last number is the second block's bytes a round.
     static void Measure(string name, int n, Action one) {
       for (int i = 0; i < 5; i++) one();                  // the first calls load code and open handles
-      Settle();
       var p = Process.GetCurrentProcess();
-      p.Refresh();
-      long priv0 = p.PrivateMemorySize64, man0 = GC.GetTotalMemory(false); int h0 = p.HandleCount, g0 = GC.CollectionCount(0);
-      TimeSpan c0 = p.TotalProcessorTime;
+      Settle(); p.Refresh();
+      long a = p.PrivateMemorySize64, ma = GC.GetTotalMemory(false); int ha = p.HandleCount;
+      double c0 = CpuMs();
       for (int i = 0; i < n; i++) one();
-      p.Refresh();
-      TimeSpan c1 = p.TotalProcessorTime;
-      long priv1 = p.PrivateMemorySize64, man1 = GC.GetTotalMemory(false); int h1 = p.HandleCount, g1 = GC.CollectionCount(0);
-      Settle();
-      p.Refresh();
-      long priv2 = p.PrivateMemorySize64, man2 = GC.GetTotalMemory(false);
-      _out.WriteLine("GROW " + name + ": " + n + " times, " + ((c1 - c0).TotalMilliseconds / n).ToString("0.00000") + " ms each; private KB " +
-        priv0 / 1024 + " -> " + priv1 / 1024 + " -> " + priv2 / 1024 + " after a collection (" + ((priv2 - priv0) / (double)n).ToString("0.0") +
-        " bytes each held); managed KB " + man0 / 1024 + " -> " + man1 / 1024 + " -> " + man2 / 1024 + "; collections " + (g1 - g0) +
-        "; handles " + h0 + " -> " + h1 + " -> " + p.HandleCount);
+      double c1 = CpuMs();
+      Settle(); p.Refresh();
+      long b = p.PrivateMemorySize64, mb = GC.GetTotalMemory(false); int hb = p.HandleCount;
+      for (int i = 0; i < 2 * n; i++) one();
+      Settle(); p.Refresh();
+      long c = p.PrivateMemorySize64, mc = GC.GetTotalMemory(false);
+      _out.WriteLine("GROW " + name + ": " + n + " then " + 2 * n + " times, " + ((c1 - c0) / n).ToString("0.00000") + " ms each; private KB " +
+        a / 1024 + " -> " + b / 1024 + " -> " + c / 1024 + "; managed KB " + ma / 1024 + " -> " + mb / 1024 + " -> " + mc / 1024 +
+        "; handles " + ha + " -> " + hb + " -> " + p.HandleCount + "; " + ((c - b) / (2.0 * n)).ToString("0.0") + " bytes a round in the second block");
       _out.Flush();
     }
 
@@ -110,19 +128,55 @@ namespace Mantle {
       try { a(); } catch (Exception ex) { _out.WriteLine("GROW " + name + ": NOT MEASURED (" + (ex.InnerException ?? ex).GetType().Name + ")"); _out.Flush(); }
     }
 
+    static void OnNew(ApartmentState how, Action a) {
+      Exception ex = null;
+      var t = new Thread(delegate () { try { a(); } catch (Exception e) { ex = e; } });
+      t.SetApartmentState(how); t.Start(); t.Join();
+      if (ex != null) throw ex;
+    }
+
+    static void Set(Type t, string field, object v) { t.GetField(field, S).SetValue(null, v); }
+
+    /// What the helper uses while nothing is asked of it, for `seconds`, and with what on.
+    static void Rest(string with, int seconds) {
+      Thread.Sleep(2000);
+      double c0 = CpuMs(); var sw = Stopwatch.StartNew();
+      Thread.Sleep(seconds * 1000);
+      double used = CpuMs() - c0;
+      _out.WriteLine("GROW rest, " + with + ": " + (used / sw.Elapsed.TotalSeconds).ToString("0.000") + " ms of processor a second = " +
+        (used / sw.Elapsed.TotalMilliseconds * 100).ToString("0.000") + " % of one core");
+      _out.Flush();
+    }
+
     static void Pieces() {
       Thread.Sleep(8000);                                // the helper's own start is over
+      Type n = typeof(Notifications), s = typeof(TopbarStats);
+      CpuMs();
+      Piece("rest", delegate {
+        Rest("nothing on", 30);
+        n.GetMethod("Watch", S).Invoke(null, new object[] { true });
+        Rest("+ the notification watch", 30);
+        typeof(NetState).GetMethod("Watch", S).Invoke(null, new object[] { true, false });
+        Rest("+ the network watch", 30);
+        OnUi(delegate { s.GetMethod("StatsCmd", S).Invoke(null, new object[] { new Dictionary<string, object>(), null }); });
+        Rest("+ the top bar's numbers", 30);
+        Set(s, "_locked", true);
+        Rest("the same, and told the screen is locked", 30);
+        Set(s, "_locked", false);
+        OnUi(delegate { s.GetMethod("StatsCmd", S).Invoke(null, new object[] { new Dictionary<string, object> { { "on", false } }, null }); });
+      });
       Piece("window list", delegate {
         var step = (Action<bool>)Delegate.CreateDelegate(typeof(Action<bool>), typeof(WindowList).GetMethod("Step", S));
         OnUi(delegate { Measure("window list (2 s)", 3000, delegate { step(true); }); });
       });
       Piece("notification list", delegate {
-        Type n = typeof(Notifications);
         var refresh = (Action<string>)Delegate.CreateDelegate(typeof(Action<string>), n.GetMethod("Refresh", S));
         var done = new ManualResetEvent(false);
         Exception ex = null;
         Func<IDictionary> work = delegate {
           try { Measure("notification list read again (60 s)", 2000, delegate { refresh(null); }); } catch (Exception e) { ex = e; }
+          _out.WriteLine("GROW notification list: " + ((ICollection)n.GetField("_toasts", S).GetValue(null)).Count + " in it; access " +
+            n.GetField("_access", S).GetValue(null) + "; " + (n.GetField("_snapReason", S).GetValue(null) ?? "no trouble"));
           done.Set();
           return null;
         };
@@ -130,8 +184,25 @@ namespace Mantle {
         done.WaitOne();
         if (ex != null) throw ex;
       });
+      Piece("tray icons", delegate {                     // asked by Mantle every 5 s (NotificationArea.PollMs)
+        OnNew(ApartmentState.STA, delegate {
+          _out.WriteLine("GROW tray icons: " + Tray.List().Count + " in the list");
+          Measure("tray icons (5 s)", 300, delegate { Tray.List(); });
+        });
+      });
+      Piece("game look", delegate {                      // asked by Mantle every 3 or 12 s (GameModeFeature)
+        long seq = 1L << 40;
+        MethodInfo read = typeof(GameMode).GetMethod("ReadOnce", S);
+        OnNew(ApartmentState.STA, delegate { Measure("game look (3-12 s)", 300, delegate { read.Invoke(null, new object[] { ++seq }); }); });
+      });
+      Piece("network look", delegate {
+        OnNew(ApartmentState.MTA, delegate {
+          object nlm = typeof(NetState).GetMethod("NewNlm", S).Invoke(null, null);
+          MethodInfo read = typeof(NetState).GetMethod("Read", S);
+          Measure("network look", 500, delegate { read.Invoke(null, new object[] { nlm, "tick", -1 }); });
+        });
+      });
       Piece("top bar numbers", delegate {
-        Type s = typeof(TopbarStats);
         object q = s.GetMethod("Open", S).Invoke(null, null);
         MethodInfo sample = s.GetMethod("Sample", S);
         long at = 0;
