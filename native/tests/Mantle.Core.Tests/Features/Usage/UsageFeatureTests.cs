@@ -652,4 +652,154 @@ public class UsageFeatureTests
         await u.Option("idleMin", 9);
         Assert.Equal("on:9", u.Watches[^1]);
     });
+
+    // ---- 4. the beat ------------------------------------------------------------------------------------------------------------
+
+    /// The readings kept on the disk, oldest first ("dur" in seconds).
+    static List<JsonObject> Kept(U u) => u.Files.Where(f => f.StartsWith("power-", StringComparison.Ordinal))
+        .SelectMany(f => File.ReadAllLines(Path.Combine(u.UsageDir, f))).Where(l => l.Contains("\"perApp\"", StringComparison.Ordinal)).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
+    static double Covered(U u) => Kept(u).Sum(b => (double)b["dur"]!);
+
+    [Fact]
+    public void The_first_reading_is_after_15_seconds_and_then_one_every_5_minutes() => T(async u =>
+    {
+        await u.Start();
+        u.Time.AdvanceMs(14_000);
+        Assert.Empty(u.Sent("usage.sample"));
+        u.Time.AdvanceMs(2_000);
+        Assert.Single(u.Sent("usage.sample"));
+        Assert.Empty(Kept(u));                                                      // one reading says nothing about a stretch of time
+        u.Minutes(5);
+        Assert.Equal(2, u.Sent("usage.sample").Count);
+        Assert.Equal([300d], Kept(u).Select(b => (double)b["dur"]!));
+        u.Minutes(60);
+        Assert.Equal(14, u.Sent("usage.sample").Count);
+        Assert.Equal(13 * 300d, Covered(u));
+    });
+
+    [Fact]
+    public void A_sleep_nobody_told_of_counts_nothing_after_the_last_beat() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(12);                                                              // beats at 0:15, 5:15 and 10:15
+        u.Clock.Off += TimeSpan.FromHours(8);
+        Assert.Equal(615, Total(await u.Do("screentime.get")));
+        u.Minutes(5);
+        var get = await u.Do("screentime.get");
+        Assert.Equal((915L, 915L, Secret), (Total(get), Seconds(get, Secret), Current(get)));
+        Assert.Equal(2 * 300d, Covered(u));                                     // the night is no stretch of power use
+        u.Minutes(10);
+        Assert.InRange(Covered(u), 3 * 300d, 4 * 300d);
+    });
+
+    [Fact]
+    public void The_clock_set_back_counts_nothing_twice_and_nothing_below_zero() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(12);
+        u.Clock.Off -= TimeSpan.FromHours(1);
+        foreach (int m in new[] { 0, 1, 5, 20, 34 }) {                              // the hour that comes a second time
+            u.Minutes(m);
+            var get = await u.Do("screentime.get");
+            Assert.InRange(Total(get), 0, 720);
+            Assert.All(get["today"]!["hours"]!.AsArray(), h => Assert.InRange((double)h!, 0, 720));
+        }
+        Assert.Equal(720, Total(await u.Do("screentime.get")));                     // as it was when the clock went back
+        u.Minutes(10);
+        Assert.Equal(1320, Total(await u.Do("screentime.get")));
+        Assert.All(Kept(u), b => Assert.InRange((double)b["dur"]!, 1, 300));
+        var h = await u.Do("power.history", """{"range":"24h"}""");
+        Assert.InRange((double)h["totals"]!["coveredMs"]!, 60_000, 82 * 60_000);
+        Assert.True((bool)(await u.Do("power.now", wait: 1000))["ok"]!);
+    });
+
+    [Fact]
+    public void Two_who_ask_at_once_share_one_reading() => T(async u =>
+    {
+        await u.Start();
+        var a = u.R.Bus.CallAsync("usage.power.now", new JsonObject()).AsTask();
+        u.Loop.Drain();
+        var b = u.R.Bus.CallAsync("usage.power.now", new JsonObject()).AsTask();
+        u.Loop.Drain();
+        u.Time.AdvanceMs(1000);
+        Assert.Equal((await a).Result.GetRawText(), (await b).Result.GetRawText());
+        Assert.Equal(2, u.Sent("usage.sample").Count);
+        Assert.True((bool)(await u.Do("power.now", wait: 1000))["ok"]!);            // and one that asks right after uses the last of them
+        Assert.Equal(3, u.Sent("usage.sample").Count);
+    });
+
+    [Fact]
+    public void Never_two_readings_at_the_same_time_however_slow_the_helper_is() => T(async u =>
+    {
+        await u.Start();
+        var go = u.R.Platform.Hold("usage.sample");
+        u.Minutes(0.5);
+        var asked = u.R.Bus.CallAsync("usage.power.now", new JsonObject()).AsTask();
+        u.Loop.Drain();
+        u.Minutes(20);
+        Assert.Single(u.Sent("usage.sample"));
+        go();
+        u.Loop.Drain();
+        Assert.Equal(2, u.Sent("usage.sample").Count);
+        u.Time.AdvanceMs(1000);
+        Assert.True((bool)JsonNode.Parse((await asked).Result.GetRawText())!["ok"]!);
+    });
+
+    [Fact]
+    public void Every_day_what_is_too_old_goes_also_with_both_switches_off() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(11);
+        u.Event("""{"kind":"shell"}""");
+        u.Minutes(60 * 24 * 4);
+        Assert.InRange(u.Files.Count(f => f.StartsWith("power-", StringComparison.Ordinal)), 1, 3);
+        Assert.DoesNotContain(PowerFile, u.Files);
+        await u.Option("screentime", false);
+        await u.Option("power", false);
+        u.Minutes(60 * 24 * 20);
+        Assert.Contains(Secret, u.Disk);
+        u.Minutes(60 * 24 * 8);
+        Clean(u.Disk);
+    });
+
+    [Fact]
+    public void A_file_that_refuses_is_written_at_the_next_beat() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(6);
+        string was = File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile));
+        using (u.Hold(ScreenFile)) {
+            u.Minutes(5);
+            Assert.NotEmpty(Notes(await u.Do("screentime.get")));
+        }
+        Assert.Equal(was, File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile)));
+        u.Minutes(5);
+        Assert.NotEqual(was, File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile)));
+        Assert.Empty(Notes(await u.Do("screentime.get")));
+    });
+
+    [Fact]
+    public void Quitting_saves_to_the_second_and_does_not_wait_for_a_slow_helper() => T(async u =>
+    {
+        await u.Start(options: ("screentime", true));
+        u.Fg();
+        u.Minutes(8);
+        var go = u.R.Platform.Hold("usage.watch");
+        var stop = u.R.Host.StopAllAsync("the test");
+        u.Loop.Drain();
+        Assert.True(stop.IsCompleted);
+        Assert.Equal(["on:5", "off"], u.Watches);
+        string disk = u.Disk;
+        Assert.Contains("480", File.ReadAllText(Path.Combine(u.UsageDir, ScreenFile)));
+        int calls = u.R.Platform.Calls.Count;
+        go();
+        u.Fg(Other, 300);
+        u.Minutes(60 * 25);
+        Assert.Equal((disk, calls), (u.Disk, u.R.Platform.Calls.Count));
+        await stop;
+    });
 }
