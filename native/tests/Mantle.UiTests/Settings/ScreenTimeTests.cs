@@ -178,9 +178,10 @@ public class ScreenTimeTests
         return foot;
     }
 
-    /// The day columns and the words under them. Returns how wide each day's short name is.
-    static int[] WeekIsDrawn(SettingsRig k, string picked)
+    /// The day columns and the words under them. Returns how wide each day's short name is, and how big its time.
+    static (int[] Names, Size[] Times) WeekIsDrawn(SettingsRig k, string picked)
     {
+        var times = new List<Size>();
         int foot = Bars(k, Week, Days.Select(d => Col(d.Date)).ToArray(), Days.Select(d => d.Seconds).ToArray(), 6);
         var wide = new List<int>();
         string[] brief = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Today"];
@@ -195,6 +196,7 @@ public class ScreenTimeTests
                 Assert.IsTrue(t.Width > 4 && t.Left >= at.Left && t.Right <= at.Right && t.Top > foot && t.Bottom <= at.Bottom, $"{Days[i].Date}: \"{text}\" at {t} is not in its column {at}, under the bars' foot {foot}");
             Assert.IsTrue(said[1].At.Top >= said[0].At.Bottom - 1, $"{Days[i].Date}: its two lines lie on each other: {said[0].At}, {said[1].At}");
             wide.Add(said[0].At.Width);
+            times.Add(said[1].At.Size);
         }
         // the picked day is told apart by its ground too, not only by its heavier name
         using var shot = FlaUI.Core.Capturing.Capture.Rectangle(k.El(Week).BoundingRectangle);
@@ -202,7 +204,7 @@ public class ScreenTimeTests
         Color Ground(string date) { var r = k.El(Col(date)).BoundingRectangle; return shot.Bitmap.GetPixel(r.Left + r.Width / 2 - box.Left, r.Top + (int)(3 * k.Scale) - box.Top); }
         var (on, off) = (Ground(picked), Ground(Days.First(d => d.Date != picked).Date));
         Assert.IsFalse(Near(on, off, 3), $"the picked day's ground is {on}, another's {off}");
-        return wide.ToArray();
+        return (wide.ToArray(), times.ToArray());
     }
 
     /// The 24 hours and the four words under them. Returns how wide those are.
@@ -237,10 +239,11 @@ public class ScreenTimeTests
         k.See(Record);
         Away(k);
         Host.Screenshot($"screentime-{name}-1-top");
+        int top = k.El("settings.group.screentime.today").BoundingRectangle.Top;
         k.See(Hours);
         k.See("settings.item.screentime.today.apps." + Editor);
         Away(k);
-        Host.Screenshot($"screentime-{name}-2-today");
+        if (k.El("settings.group.screentime.today").BoundingRectangle.Top != top) Host.Screenshot($"screentime-{name}-2-today");   // else it is the first one again
         k.See("settings.item.screentime.day.apps." + Player);
         k.See(Week);
         Away(k);
@@ -409,13 +412,24 @@ public class ScreenTimeTests
     {
         using var o = new Open("narrow", "dark", Full());
         var k = o.K;
-        int[] hours = HoursAreDrawn(k), week = WeekIsDrawn(k, Today);
+        int[] hours = HoursAreDrawn(k);
+        var week = WeekIsDrawn(k, Today);
+        int line = week.Times[0].Height;                                   // "0 min"
+        Assert.IsTrue(week.Times.All(t => t.Height == line), "a time takes more than a line in the normal window: " + string.Join(", ", week.Times));
         k.Size(400, 300);                                                  // it goes no smaller than its smallest
         Assert.IsTrue(Host.Until(() => Math.Abs(k.Bounds.Width - 760 * k.Scale) <= 4, 4000), $"the window is {k.Bounds} at {k.Scale}");
         Thread.Sleep(500);
         // words that are as wide as before are not cut
         CollectionAssert.AreEqual(hours, HoursAreDrawn(k), "the words under the hours are cut");
-        CollectionAssert.AreEqual(week, WeekIsDrawn(k, Today), "the names of the days are cut");
+        var now = WeekIsDrawn(k, Today);
+        CollectionAssert.AreEqual(week.Names, now.Names, "the names of the days are cut");
+        for (int i = 0; i < Days.Length; i++)
+        {
+            // a time keeps its one line whole, or breaks once between words: then neither line is less than the longer half needs
+            var (was, at) = (week.Times[i], now.Times[i]);
+            bool one = at == was, two = Math.Abs(at.Height - 2 * line) <= 1 && at.Width < was.Width && at.Width >= was.Width * 0.45;
+            Assert.IsTrue(one || two, $"{Days[i].Says}: its time is {at} here and {was} in the normal window, a line is {line} high");
+        }
         k.Press(Col("2026-11-15"));
         Shows(k, "2026-11-15", "Sun 15 Nov", "10 h 32 min", Long, Player);
         foreach (var app in new[] { Long, Player })

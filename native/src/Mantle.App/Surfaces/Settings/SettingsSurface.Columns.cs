@@ -105,8 +105,8 @@ internal sealed partial class SettingsSurface
             if (_picks)
             {
                 label.HorizontalAlignment = HorizontalAlignment.Center;
-                value.TextAlignment = TextAlignment.Center;
-                var b = S.Pressable(new StackPanel { Margin = new Thickness(4, 6, 4, 6), Children = { area, words } }, 8, () => Pick(key), on: "LvBarFillOn", onHover: "LvBarFillOn");
+                (value.TextAlignment, value.HorizontalAlignment) = (TextAlignment.Center, HorizontalAlignment.Center);
+                var b = S.Pressable(new StackPanel { Margin = new Thickness(4, 6, 4, 6), Children = { area, words } }, 8, () => Press(key), on: "LvBarFillOn", onHover: "LvBarFillOn");
                 b.VerticalAlignment = VerticalAlignment.Stretch;
                 b.KeyDown += (_, e) =>
                 {
@@ -125,7 +125,8 @@ internal sealed partial class SettingsSurface
                 while (i + span < at.Count && at[i + span].Label.Length == 0 && at[i + span].Value == null) span++;
                 bar.Margin = new Thickness(1.5, 0, 1.5, 0);
                 words.Margin = new Thickness(1.5, 4, 1.5, 0);
-                if (span == 1) { label.HorizontalAlignment = HorizontalAlignment.Center; value.TextAlignment = TextAlignment.Center; }
+                label.HorizontalAlignment = span == 1 ? HorizontalAlignment.Center : HorizontalAlignment.Left;   // as wide as its words
+                if (span == 1) value.TextAlignment = TextAlignment.Center;
                 var box = new LauncherGrid(AutomationControlType.Image) { Background = S.B("") , Children = { area } };
                 AutomationProperties.SetAutomationId(box, "settings.col." + V.Id + "." + key);
                 c = new Col { Key = key, Root = box, Bar = bar, Label = label, Value = value };
@@ -147,12 +148,23 @@ internal sealed partial class SettingsSurface
             if (V.Value.ToString() != key) Change(key);
         }
 
-        /// The keyboard goes to a column and picks it. A control that is no tab stop takes no focus, so it becomes one first.
-        bool To(int i)
+        /// Pressed: the arrows go on from there. A mouse draws no focus ring; a key pressed on the column keeps the one it has.
+        void Press(string key)
+        {
+            int i = _cols.FindIndex(c => c.Key == key);
+            if (i < 0) return;
+            var has = _cols[i].Button!.FocusState;
+            if (!To(i, has == FocusState.Unfocused ? FocusState.Pointer : has)) Pick(key);
+        }
+
+        /// The focus goes to a column and picks it. A control that is no tab stop takes no focus, so it becomes one first, and
+        /// the only one.
+        bool To(int i, FocusState how = FocusState.Keyboard)
         {
             if (i < 0 || i >= _cols.Count || _cols[i].Button is not { } b) return false;
+            bool was = b.IsTabStop;
             b.IsTabStop = true;
-            if (!b.Focus(FocusState.Keyboard)) return false;
+            if (!b.Focus(how)) { b.IsTabStop = was; return false; }
             foreach (var c in _cols) if (c.Button is { } o && !ReferenceEquals(o, b)) o.IsTabStop = false;
             Pick(_cols[i].Key);
             return true;
