@@ -4,7 +4,8 @@
 //
 //   Grow.exe look <looks> <folder>   the 100 ms look for new notifications, against a MADE-UP database in <folder>.
 //                                    Starts no helper and never opens Windows' own notification database.
-//   Grow.exe live <out file>         the whole helper (--passive), then the pieces that need Windows itself. Runner only.
+//   Grow.exe live <out file> [part]  the whole helper (--passive), then the pieces that need Windows itself. Runner only.
+//                                    [part]: only the pieces with this in their name.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,17 +15,19 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Automation;
 
 namespace Mantle {
   static class Grow {
     const BindingFlags S = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     const BindingFlags I = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     static TextWriter _out = Console.Out;
+    static string _only = "";
 
     static int Main(string[] a) {
       if (a.Length == 3 && a[0] == "look") return Look(int.Parse(a[1]), Path.GetFullPath(a[2]));
-      if (a.Length == 2 && a[0] == "live") return Live(Path.GetFullPath(a[1]));
-      Console.WriteLine("usage: Grow look <looks> <folder> | Grow live <out file>");
+      if ((a.Length == 2 || a.Length == 3) && a[0] == "live") { _only = a.Length == 3 ? a[2] : ""; return Live(Path.GetFullPath(a[1])); }
+      Console.WriteLine("usage: Grow look <looks> <folder> | Grow live <out file> [part]");
       return 2;
     }
 
@@ -125,6 +128,7 @@ namespace Mantle {
     }
 
     static void Piece(string name, Action a) {
+      if (name.IndexOf(_only, StringComparison.OrdinalIgnoreCase) < 0) return;
       try { a(); } catch (Exception ex) { _out.WriteLine("GROW " + name + ": NOT MEASURED (" + (ex.InnerException ?? ex).GetType().Name + ")"); _out.Flush(); }
     }
 
@@ -146,6 +150,115 @@ namespace Mantle {
       _out.WriteLine("GROW rest, " + with + ": " + (used / sw.Elapsed.TotalSeconds).ToString("0.000") + " ms of processor a second = " +
         (used / sw.Elapsed.TotalMilliseconds * 100).ToString("0.000") + " % of one core");
       _out.Flush();
+    }
+
+    // ---- the read of the tray's buttons, taken apart
+
+    static CacheRequest NewRequest() {
+      var cr = new CacheRequest();
+      cr.Add(AutomationElement.NameProperty); cr.Add(AutomationElement.AutomationIdProperty); cr.Add(AutomationElement.ClassNameProperty);
+      cr.Add(AutomationElement.BoundingRectangleProperty); cr.Add(AutomationElement.RuntimeIdProperty);
+      cr.AutomationElementMode = AutomationElementMode.Full;
+      return cr;
+    }
+
+    static void TrayParts() {
+      IntPtr bridge = Win32.FindWindowExW(Win32.FindWindowW("Shell_TrayWnd", null), IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
+      if (bridge == IntPtr.Zero) throw new InvalidOperationException("no island");
+      Func<Condition> tiles = delegate {
+        return new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty, "NotifyItemIcon"),
+          new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayIcon"));
+      };
+      Func<Condition> sites = delegate { return new PropertyCondition(AutomationElement.ClassNameProperty, "Windows.UI.Input.InputSite.WindowClass"); };
+      CacheRequest cr = NewRequest(); Condition tile = tiles(), isSite = sites();
+      AutomationElement root, site;
+      using (cr.Activate()) { root = AutomationElement.FromHandle(bridge); site = root.FindFirst(TreeScope.Children, isSite); }
+      _out.WriteLine("GROW tray parts: site " + (site == null ? "none (the whole island is searched)" : "found"));
+      AutomationElement from = site ?? root; TreeScope how = site == null ? TreeScope.Descendants : TreeScope.Children;
+      const int N = 300;
+      Measure("part: a request and the conditions made", N, delegate { NewRequest(); tiles(); sites(); });
+      Measure("part: a request made and active", N, delegate { using (NewRequest().Activate()) { } });
+      Measure("part: a kept request, the root from its window", N, delegate { using (cr.Activate()) AutomationElement.FromHandle(bridge); });
+      Measure("part: a kept request and root, the site found", N, delegate { using (cr.Activate()) root.FindFirst(TreeScope.Children, isSite); });
+      Measure("part: a kept request and site, the buttons found", N, delegate { using (cr.Activate()) from.FindAll(how, tile); });
+      Measure("(b) request and conditions kept", N, delegate {
+        using (cr.Activate()) {
+          AutomationElement r = AutomationElement.FromHandle(bridge), t = r.FindFirst(TreeScope.Children, isSite);
+          (t ?? r).FindAll(how, tile);
+        }
+      });
+      Measure("(c) b + the root kept", N, delegate {
+        using (cr.Activate()) { AutomationElement t = root.FindFirst(TreeScope.Children, isSite); (t ?? root).FindAll(how, tile); }
+      });
+      int seen = 0; string ids = "";
+      Com.Open();
+      Measure("(d) the COM client, one object kept", N, delegate { seen = Com.Read(bridge, out ids); });
+      var mine = new List<string>();
+      using (cr.Activate())
+        foreach (AutomationElement el in from.FindAll(how, tile)) mine.Add(string.Join(".", Array.ConvertAll(el.GetRuntimeId(), delegate (int x) { return x.ToString(); })));
+      _out.WriteLine("GROW (d) " + seen + " tiles by COM, " + mine.Count + " by the managed client; the same ids: " + (ids == string.Join(",", mine.ToArray())));
+    }
+
+    /// UI Automation's own COM client, as far as this read needs it. `void _n()` are the methods before the one that is called.
+    static class Com {
+      [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+      interface IUia {
+        void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); void _7();
+        IElement ElementFromHandleBuildCache(IntPtr hwnd, IRequest cache);
+        void _9(); void _10(); void _11(); void _12(); void _13(); void _14(); void _15(); void _16(); void _17();
+        IRequest CreateCacheRequest();
+        void _19(); void _20();
+        ICondition CreatePropertyCondition(int id, [MarshalAs(UnmanagedType.Struct)] object value);
+        void _22(); void _23(); void _24(); void _25();
+        ICondition CreateOrCondition(ICondition a, ICondition b);
+      }
+      [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+      interface IElement {
+        void _1(); void _2(); void _3(); void _4();
+        IElement FindFirstBuildCache(int scope, ICondition c, IRequest cache);
+        IArray FindAllBuildCache(int scope, ICondition c, IRequest cache);
+        void _7(); void _8(); void _9();
+        [return: MarshalAs(UnmanagedType.Struct)] object GetCachedPropertyValue(int id);
+      }
+      [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+      interface IArray { int Length(); IElement GetElement(int i); }
+      [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+      interface ICondition { }
+      [ComImport, Guid("b32a92b5-bc25-4078-9c08-d7ee95c48e03"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+      interface IRequest { void AddProperty(int id); }
+
+      static IUia _uia; static IRequest _cr; static ICondition _tile, _site;
+
+      public static void Open() {
+        _uia = (IUia)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+        _cr = _uia.CreateCacheRequest();
+        foreach (int id in new int[] { 30000, 30001, 30005, 30011 }) _cr.AddProperty(id);   // runtime id, rectangle, name, automation id
+        _tile = _uia.CreateOrCondition(_uia.CreatePropertyCondition(30011, "NotifyItemIcon"), _uia.CreatePropertyCondition(30011, "SystemTrayIcon"));
+        _site = _uia.CreatePropertyCondition(30012, "Windows.UI.Input.InputSite.WindowClass");
+      }
+
+      static void Free(object o) { if (o != null) Marshal.ReleaseComObject(o); }
+
+      public static int Read(IntPtr bridge, out string ids) {
+        IElement root = null, site = null; IArray all = null;
+        var l = new List<string>();
+        try {
+          root = _uia.ElementFromHandleBuildCache(bridge, _cr);
+          site = root.FindFirstBuildCache(2, _site, _cr);
+          all = site != null ? site.FindAllBuildCache(2, _tile, _cr) : root.FindAllBuildCache(4, _tile, _cr);
+          int n = all == null ? 0 : all.Length();
+          for (int i = 0; i < n; i++) {
+            IElement el = all.GetElement(i);
+            try {
+              object name = el.GetCachedPropertyValue(30005), rect = el.GetCachedPropertyValue(30001), aid = el.GetCachedPropertyValue(30011);
+              if (!(rect is double[]) || !(aid is string) || (name != null && !(name is string))) throw new InvalidOperationException("other types than expected");
+              l.Add(string.Join(".", Array.ConvertAll((int[])el.GetCachedPropertyValue(30000), delegate (int x) { return x.ToString(); })));
+            } finally { Free(el); }
+          }
+        } finally { Free(all); Free(site); Free(root); }
+        ids = string.Join(",", l.ToArray());
+        return l.Count;
+      }
     }
 
     static void Pieces() {
@@ -198,6 +311,14 @@ namespace Mantle {
           var first = read.Invoke(null, a) as ICollection;
           _out.WriteLine("GROW tray buttons: " + (first == null ? "none (" + a[1] + ")" : first.Count.ToString()));
           Measure("tray buttons (15 s)", 300, delegate { read.Invoke(null, new object[] { tray, null }); });
+        });
+      });
+      Piece("tray buttons, which part", delegate { OnNew(ApartmentState.STA, TrayParts); });
+      Piece("tray buttons, MTA", delegate {
+        OnNew(ApartmentState.MTA, delegate {
+          MethodInfo read = typeof(TrayUia).GetMethod("ReadButtons", S);
+          IntPtr tray = Win32.FindWindowW("Shell_TrayWnd", null);
+          Measure("tray buttons, as it is, on an MTA thread", 300, delegate { read.Invoke(null, new object[] { tray, null }); });
         });
       });
       Piece("game look", delegate {                      // asked by Mantle every 3 or 12 s (GameModeFeature)

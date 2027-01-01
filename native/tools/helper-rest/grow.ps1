@@ -1,14 +1,14 @@
 <#
   grow.ps1 - does something the helper repeats all day grow, and what does one round of it cost? (PKG-046)
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File native/tools/helper-rest/grow.ps1 [-Looks 1000000] [-Live] [-Shared]
+    powershell -NoProfile -ExecutionPolicy Bypass -File native/tools/helper-rest/grow.ps1 [-Looks 1000000] [-Live [-Only "tray buttons"]] [-Shared]
 
   Builds the helper's own files with Grow.cs's Main (same compiler, same native lines as the helper that ships) into
   native/out/helper-rest and runs it. Without -Live: only the look for new notifications, on a made-up database; no helper
-  starts and no window opens. -Live: also the pieces that need Windows; on a throwaway cloud PC only.
+  starts and no window opens. -Live: also the pieces that need Windows; on a throwaway cloud PC only. -Only: just the pieces with this in their name.
   -Shared: sidecar/ as it is, without native's own lines (the "before" side, and what Electron runs).
 #>
-param([int]$Looks = 1000000, [switch]$Live, [switch]$Shared)
+param([int]$Looks = 1000000, [switch]$Live, [string]$Only, [switch]$Shared)
 $ErrorActionPreference = 'Stop'
 $native = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $repo = Split-Path -Parent $native
@@ -46,7 +46,7 @@ if ($Live) {
     $notifier.Show($toast)
   }
   Write-Output ('GROW: notifications are ' + $notifier.Setting + ' for the ten made-up ones')
-  $psi = New-Object Diagnostics.ProcessStartInfo $exe, ('live "' + (Join-Path $dir 'live.txt') + '"')
+  $psi = New-Object Diagnostics.ProcessStartInfo $exe, ('live "' + (Join-Path $dir 'live.txt') + '"' + $(if ($Only) { ' "' + $Only + '"' }))
   $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
   $p = [Diagnostics.Process]::Start($psi)
   $drain = $p.StandardOutput.ReadToEndAsync()            # the helper's own lines are not wanted; its pipe must not fill
