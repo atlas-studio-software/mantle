@@ -241,7 +241,7 @@ public class UpdateBannersTests
         Assert.True(r.B.ShowAgain(held).Ok);
         r.B.Show(Out(), road: held);                 // the tray's card stays through a look
         Assert.Equal(("offer", "Mantle v0.4.0 is out"), r.Up);
-        Assert.StartsWith("Mantle did not install it by itself: " + UpdateMoment.SmartControlOn + ". Download Mantle-Setup.exe and run it.", r.Card!.Body, StringComparison.Ordinal);
+        Assert.StartsWith("A test release. Mantle did not install it by itself: " + UpdateMoment.SmartControlOn + ". Download Mantle-Setup.exe and run it.", r.Card!.Body, StringComparison.Ordinal);
         r.B.Show(Out(), road: Itself);               // switched off in Windows: Mantle goes on by itself
         Assert.Equal(None, r.Up);
     }

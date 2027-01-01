@@ -68,8 +68,13 @@ public class InstallerScriptTests
             Assert.Contains(Assert.Single(waits), broken);
             Assert.Matches(@"Call writeResult\s+SetErrorLevel 5\s+MessageBox ", broken);   // the result is written before anybody has to press OK
         } else Assert.Empty(waits);
+        // the one box a silent setup by hand answers with Yes: Smart App Control is on, install anyway? A person's No ends with 3
+        int smart = Array.FindIndex(lines, l => l.StartsWith("MessageBox ", StringComparison.Ordinal) && l.EndsWith(" /SD IDYES IDYES smartGoesOn", StringComparison.Ordinal));
+        Assert.True(smart > 0, "the Smart App Control box was not found");
+        Assert.Contains("\"Smart App Control is on in Windows.", lines[smart]);
+        Assert.Equal(["SetErrorLevel 3", "Quit", "smartGoesOn:"], lines[(smart + 1)..(smart + 4)]);
         for (int i = 0; i < lines.Length; i++) {
-            if (lines[i].StartsWith("MessageBox ", StringComparison.Ordinal) && !waits.Contains(lines[i])) Assert.Matches(@" /SD ID(OK|CANCEL)\b", lines[i]);   // a silent run never waits for a person
+            if (lines[i].StartsWith("MessageBox ", StringComparison.Ordinal) && i != smart && !waits.Contains(lines[i])) Assert.Matches(@" /SD ID(OK|CANCEL)\b", lines[i]);   // a silent run never waits for a person
             // the one Quit that is not a failure: the person's own Cancel on "Remove Mantle?"
             if (lines[i] == "Quit") Assert.True(lines[i - 1] == "SetErrorLevel 3" || lines[i - 1].Contains("Remove Mantle?"), "a Quit with no code after: " + lines[i - 1]);
         }
@@ -84,6 +89,10 @@ public class InstallerScriptTests
         }
         string nsi = Nsi();
         Assert.Equal("RequestExecutionLevel user", Assert.Single(Regex.Matches(nsi, @"RequestExecutionLevel \w+")).Value);
+        // the machine's registry is never written; one line reads it: is Smart App Control on?
+        const string smart = "  ReadRegDWORD $R0 HKLM \"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy\" \"VerifiedAndReputablePolicyState\"\n";
+        Assert.Equal(2, nsi.Split(smart).Length);
+        nsi = nsi.Replace(smart, "");
         Assert.DoesNotMatch(@"\bHKLM\b|\bSHCTX\b|SetShellVarContext", nsi);
     }
 
