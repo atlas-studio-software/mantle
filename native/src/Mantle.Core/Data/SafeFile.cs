@@ -86,13 +86,29 @@ public sealed class SafeFile
         }
     }
 
-    /// Rename <paramref name="path"/> to <paramref name="aside"/> (never over an existing file): the
-    /// <c>.unreadable</c> rule and look.json's <c>.bad-&lt;time&gt;</c> copies.
-    public string? MoveAside(string path, string aside)
+    /// <summary>Add <paramref name="text"/> (UTF-8, no mark in front) to the end of a file; the file and its folder are made when
+    /// missing. For a history of short lines (power use): never for a file that is replaced whole.</summary>
+    public string? AppendText(string path, string text)
+    {
+        string? no = Gate.Refusal(path);
+        if (no != null) return no;
+        try {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            fs.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            if (FlushToDisk) fs.Flush(true);
+            return null;
+        } catch (Exception e) { return Code(e); }
+    }
+
+    /// Rename <paramref name="path"/> to <paramref name="aside"/>: the <c>.unreadable</c> rule and look.json's
+    /// <c>.bad-&lt;time&gt;</c> copies. Never over an existing file, unless <paramref name="over"/> (the one <c>.bad</c> copy usage/ keeps).
+    public string? MoveAside(string path, string aside, bool over = false)
     {
         string? no = Gate.Refusal(path) ?? Gate.Refusal(aside);
         if (no != null) return no;
-        try { File.Move(path, aside, overwrite: false); return null; }
+        try { File.Move(path, aside, overwrite: over); return null; }
         catch (Exception e) { return Code(e); }
     }
 
@@ -113,6 +129,16 @@ public sealed class SafeFile
         string? no = Gate.Refusal(path);
         if (no != null) return no;
         return TryRemove(path);
+    }
+
+    /// <summary>Remove a folder with everything in it (a link to one: only the link). Missing is success. Only for a folder that
+    /// stands where one of our own files belongs, so the caller names it; never a data folder itself.</summary>
+    public string? RemoveFolder(string dir)
+    {
+        string? no = Gate.Refusal(dir);
+        if (no != null) return no;
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); return null; }
+        catch (Exception e) { return Code(e); }
     }
 
     string? TryRemove(string path)

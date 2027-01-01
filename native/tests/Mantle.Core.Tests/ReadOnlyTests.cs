@@ -94,7 +94,7 @@ public class ReadOnlyTests
         // a new public method on SafeFile must be added here, so it is proved gated
         var methods = typeof(SafeFile).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "EnsureFolder", "MoveAside", "Remove", "WriteAtomic" }, methods);
+        Assert.Equal(new[] { "AppendText", "EnsureFolder", "MoveAside", "Remove", "RemoveFolder", "WriteAtomic" }, methods);
 
         using var d = new TestDir("gate");
         d.Write("theme.json", "{\"mode\":\"dark\"}");
@@ -103,7 +103,11 @@ public class ReadOnlyTests
         Assert.Equal("closed for the test", f.WriteAtomic(d.File("theme.json"), new byte[] { 1 }, d.File("theme.json.tmp")));
         Assert.Equal("closed for the test", f.WriteAtomic(d.File(Path.Combine("new", "x.json")), new byte[] { 1 }, d.File(Path.Combine("new", "x.json.tmp"))));
         Assert.Equal("closed for the test", f.MoveAside(d.File("theme.json"), d.File("theme.json.unreadable")));
+        Assert.Equal("closed for the test", f.MoveAside(d.File("theme.json"), d.File("theme.json.bad"), over: true));
         Assert.Equal("closed for the test", f.Remove(d.File("theme.json")));
+        Assert.Equal("closed for the test", f.AppendText(d.File("theme.json"), "more"));
+        Assert.Equal("closed for the test", f.AppendText(d.File(Path.Combine("new", "x.jsonl")), "line"));
+        Assert.Equal("closed for the test", f.RemoveFolder(d.Path));
         Assert.Equal("closed for the test", f.EnsureFolder(d.File("look-sync")));
         Assert.Null(f.EnsureFolder(d.Path));   // an existing folder asks nothing and changes nothing
         var after = Snapshot(d.Path);
